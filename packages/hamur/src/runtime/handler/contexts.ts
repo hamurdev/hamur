@@ -374,10 +374,8 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     else signal.addEventListener("abort", note, { once: true })
   }
 
-  const requestFetch = (event: HamurEvent) => (
-    noteAbort(event),
+  const requestFetch = (event: HamurEvent) =>
     createFetch({ local: () => fetch, event, baseURL, cookies: cookiesOf(event), hooks: () => hooks })
-  )
 
   /** `url`, or the one the request asked for when a rewrite answers it with the page of `url`. */
   const shownURL = (event: HamurEvent, url: URL): URL => {
@@ -685,6 +683,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     errorsContext,
     documentContext,
     configsOf,
+    noteAbort,
     requestFetch,
     answerable,
     pathField,

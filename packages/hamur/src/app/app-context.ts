@@ -30,7 +30,7 @@ export function runtimeConfigOf(app: AppContext): ClientRuntimeConfig {
   return config
 }
 
-const hookTiming = (name: string, run: () => Promise<void>): Promise<void> => timed("hook", name, run)
+export const hookTiming = (name: string, run: () => Promise<void>): Promise<void> => timed("hook", name, run)
 
 /** The parts of an app context that hold no component data and no head. */
 export function createAppBase({
