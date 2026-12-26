@@ -823,6 +823,7 @@ export class ListboxEngine {
       return
     }
     const target = event.target as Element | null | undefined
+    const list = event.currentTarget as Element | null
     if (event.relatedTarget == null && target) {
       // Browsers blur the row before detaching it.
       const doc = target.ownerDocument
@@ -830,14 +831,13 @@ export class ListboxEngine {
         if (this.detached) return
         const active = activeElement(doc)
         if (target.isConnected) {
-          if (!contains(event.currentTarget as Element, active)) this.leave()
+          if (!contains(list, active)) this.leave()
         } else if (!this.isData() && !this.isVirtualFocus() && active === doc.body) {
           this.focusTabStop()
         }
       })
       return
     }
-    const list = event.currentTarget as Element | null
     if (leaveOnBlur === 'microtask' && list && event.relatedTarget != null) {
       queueMicrotask(() => {
         if (!contains(list, activeElement(list.ownerDocument))) {
