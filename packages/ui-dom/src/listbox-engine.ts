@@ -823,21 +823,21 @@ export class ListboxEngine {
       return
     }
     const target = event.target as Element | null | undefined
-    const list = event.currentTarget as Element | null
     if (event.relatedTarget == null && target) {
-      // Browsers blur the row before detaching it.
-      const doc = target.ownerDocument
+      // A browser blurs a focused row before it is detached: look again once the update is over.
+      const data = this.isData()
       queueMicrotask(() => {
-        if (this.detached) return
-        const active = activeElement(doc)
         if (target.isConnected) {
-          if (!contains(list, active)) this.leave()
-        } else if (!this.isData() && !this.isVirtualFocus() && active === doc.body) {
-          this.focusTabStop()
+          if (data) this.leave()
+        } else if (!data && !this.detached && !this.isVirtualFocus()) {
+          const doc = target.ownerDocument
+          if (activeElement(doc) === doc.body) this.focusTabStop()
         }
       })
+      if (!data) this.leave()
       return
     }
+    const list = event.currentTarget as Element | null
     if (leaveOnBlur === 'microtask' && list && event.relatedTarget != null) {
       queueMicrotask(() => {
         if (!contains(list, activeElement(list.ownerDocument))) {
