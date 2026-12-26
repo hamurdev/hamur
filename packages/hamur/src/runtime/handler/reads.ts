@@ -69,7 +69,7 @@ export interface ReadRun {
 }
 
 /** The runs of one request by what a read calls and its input, so equal reads of a page, its layout and its slots are one. */
-export type ReadRuns = Map<string, Promise<unknown>>
+export type ReadRuns = Map<string, Promise<unknown>> | undefined
 
 type InProcess = ((input: unknown, init: { event: HamurEvent } | ReadContext) => unknown) & { label?: string }
 
@@ -206,7 +206,7 @@ export async function readsOf(
     })
     const called = stringify(input, "input")
     const key = `${record.h ?? `${owner.file}#${name}`}\0${called}`
-    let pending = runs.get(key)
+    let pending = runs?.get(key)
     const watch = context.devReads && watchRead(context.devReads, owner.name, name, input)
     const memoized = () => record.h !== undefined && internals.memo?.get(record.h)?.has(called) === true
     const cache = watch && (pending || memoized()) ? "hit" : "miss"
@@ -220,7 +220,7 @@ export async function readsOf(
           return context.tracedRead(event, { name, owner: owner.name, handler: (fn as InProcess).label }, call)
         }),
       )
-      runs.set(key, pending)
+      runs?.set(key, pending)
     }
     watch?.(cache, pending)
     return pending
