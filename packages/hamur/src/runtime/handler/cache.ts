@@ -1,3 +1,4 @@
+import type { RenderPage } from "./render.ts"
 import type { RequestInput } from "../../shared/request-input.ts"
 import type { RouteRule } from "../../config/types.ts"
 import type { RouteTable } from "../../app/routes.ts"
@@ -49,7 +50,7 @@ export interface CacheContext {
   routeCaches: WeakMap<object, Map<string, CachedHandler>>
   forTenant: (event: HamurEvent) => boolean
   rewriteOf: (event: HamurEvent) => { from: string; to: string } | undefined
-  render: (event: HamurEvent, rule: RouteRule, cached: boolean) => Promise<Response>
+  render: RenderPage
 }
 
 export const siteKey = (event: HamurEvent) => `${cacheSite(event)}${event.url.pathname}${event.url.search}`
@@ -176,7 +177,7 @@ export function pageCache(
       id,
       (cached = cachedHandler(
         // rules with equal cache settings share this handler, so the rest of a rule comes from the request
-        (event) => render(event, eventInternals(event).routeRule!, true),
+        (event) => render(event, eventInternals(event).routeRule!, { cached: true }),
         options,
         (fork) => implicitTags(askedPath(context, fork), { route: routeName(context, fork), layouts: true }),
         seed,

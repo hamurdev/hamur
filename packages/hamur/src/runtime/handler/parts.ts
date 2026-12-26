@@ -2,7 +2,6 @@ import type { HamurError } from "../../app/error.ts"
 import type { AppHooks } from "../../app/hooks.ts"
 import type { HamurRedirect } from "../../app/redirect.ts"
 import type { LazyRoute } from "../../app/routes.ts"
-import type { RouteRule } from "../../config/types.ts"
 import type { Hooks } from "../../hooks/index.ts"
 import type { PipelineFetch, StageName } from "../../pipeline/stages.ts"
 import type { createCronEndpoint } from "../../server/cron-endpoint.ts"
@@ -29,7 +28,7 @@ import type { ErrorsContext } from "./errors.ts"
 import type { createPages } from "./pages.ts"
 import type { MatchContext } from "./match.ts"
 import type { AppHandlerOptions, GraphQLEndpoint } from "./options.ts"
-import type { FormPost } from "./render.ts"
+import type { RenderPage } from "./render.ts"
 import type { ResponseContext } from "./response.ts"
 import type { ServerComponentContext } from "./server-component.ts"
 import type { ServerFunctionContext } from "./server-function.ts"
@@ -101,14 +100,7 @@ export interface HandlerParts {
   runsStage: (name: StageName, event?: HamurEvent) => boolean
   siteOf: (event: HamurEvent) => SiteConfig | undefined
   syncedHooks: () => WebSocketHooks & WebSocketOptions
-  render: (
-    event: HamurEvent,
-    rule?: RouteRule,
-    cached?: boolean,
-    formPost?: FormPost,
-    marked?: boolean,
-    lostOnly?: boolean,
-  ) => Promise<Response>
+  render: RenderPage
   at: (event: HamurEvent, phase: ErrorPhase) => void
   redirectAnswer: (redirect: HamurRedirect, event: HamurEvent, url: URL) => Response
   noPage: () => HamurError

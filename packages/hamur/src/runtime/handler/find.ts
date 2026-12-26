@@ -144,6 +144,13 @@ const refused = <T>(match: () => T | undefined): Matched<T> => {
   }
 }
 
+/** Static finder hits share the original captures. Slotted pages rematch, as do routes that call app matchers. */
+export function pageRequest(found: Found) {
+  const page = !found.asksApp && found.page
+  if (!page || page.slots) return undefined
+  return { page: { ...page, params: copied(page.params) } }
+}
+
 function copied(params: Record<string, string | string[]>): Record<string, string | string[]> {
   const own = { ...params }
   for (const name of Object.keys(own)) {
