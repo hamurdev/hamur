@@ -1,3 +1,5 @@
+import type { DocumentContext } from "./document.ts"
+import { documentPolicy, documentTags, respond } from "./page-document.ts"
 import type { createPagePlans } from "./page-plan.ts"
 import type {
   AdapterServerEntry,
@@ -19,7 +21,6 @@ import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
 import type { SiteConfig } from "../../shared/site.ts"
 import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
 import { HTML_HEADERS } from "./page-document.ts"
-import type { DocumentPolicy, StandaloneContext } from "./standalone.ts"
 import type { createPayloadSecretCheck } from "../../shared/payload-secrets.ts"
 import { type DeferredWrite, type PayloadTypes, stringify } from "../../shared/serialize.ts"
 import { diagnostic, DiagnosticError } from "../../shared/diagnostic-link.ts"
@@ -295,14 +296,7 @@ export interface PageRenderContext {
   ruleHeaders: (rule: RouteRule) => Array<[string, string | false]>
   documentHooks: { html: boolean; stream: boolean }
   documentMode?: (event: HamurEvent, cached: boolean) => "nonce" | "hash" | undefined
-  documentPolicy: StandaloneContext["documentPolicy"]
-  documentTags: (
-    event: HamurEvent,
-    head: string[],
-    nonce: string | undefined,
-    bare?: boolean,
-    ...more: string[]
-  ) => string[]
+  documentContext: DocumentContext
   payloadTag: (
     event: HamurEvent,
     url: URL,
@@ -312,20 +306,6 @@ export interface PageRenderContext {
     script?: typeof payloadScript,
     deferred?: DeferredWrite,
   ) => string
-  respond: (
-    result: RenderResult,
-    parts: RenderHtmlParts,
-    status: number,
-    extra?: Headers,
-    text?: string,
-    tail?: () => string,
-    policy?: DocumentPolicy,
-    template?: DocumentTemplate,
-    scripts?: () => Promise<string | undefined>,
-    stop?: () => void,
-    transform?: (stream: ReadableStream<Uint8Array>) => Promise<ReadableStream<Uint8Array>>,
-    preloads?: { tags: string; script: () => string },
-  ) => Promise<Response>
   noPage: () => HamurError
   tracedMiddleware: (trace: TraceState | undefined) => MiddlewareRecord[]
   notFailedByRedirect: <T>(span: RecordingSpan, work: () => T | Promise<T>) => Promise<T>
@@ -469,8 +449,7 @@ export async function pageResponse(
     triggerText,
     speculation,
     speculationHashes,
-    documentPolicy,
-    documentTags,
+    documentContext,
     subresources,
     spaLoader,
     minifyBody,
@@ -481,7 +460,6 @@ export async function pageResponse(
     rootId,
     root,
     teleport,
-    respond,
     noPage,
   } = pageContext
   const url = withoutFormKey(new URL(inputOf(event).url))
@@ -1124,6 +1102,7 @@ export async function pageResponse(
     const policy =
       mode &&
       (await documentPolicy(
+        documentContext,
         event,
         mode,
         nonce,
@@ -1147,6 +1126,7 @@ export async function pageResponse(
     const registration = bare ? undefined : registrationOf(manifest)
     let headTags = withImportMap(
       documentTags(
+        documentContext,
         event,
         documentHead.head,
         nonce,
@@ -1176,79 +1156,78 @@ export async function pageResponse(
       bodyPrepend: documentHead.bodyOpen,
       body:
         loader?.location === "within" ? loader.html : typeof result.body === "string" ? minifyBody(result.body) : "",
-      bodyAppend: unscripted
-        ? [
-            ...(registration
-              ? [
-                  ...(baseField.baseURL === undefined ? [] : [payloadTag(event, url, baseField, nonce, app)]),
-                  routeTags.register,
-                ]
-              : []),
-            ...documentHead.bodyClose,
-          ]
-        : shipped
-          ? [
-              payloadTag(
-                event,
-                url,
-                {
-                  route: islandRoute(route),
-                  state: payload.state,
-                  config: payload.config,
-                  islands: true,
-                  ...path,
-                  ...(islandChunks ? { chunks: islandChunks } : {}),
-                  ...(waiting ? { waiting } : {}),
-                  ...(islandPlugins?.length ? { plugins: islandPlugins } : {}),
-                  ...(payload.documentComponents ? { documentComponents: payload.documentComponents } : {}),
-                  ...islandModules(
-                    app?.modulePayload,
-                    !manifest.islands
-                      ? Object.keys(app?.modulePayload ?? {})
-                      : islandPlugins
-                        ? islandPayloadKeys(manifest.islands, islandPlugins)
-                        : [],
-                  ),
-                  ...baseField,
-                  ...originField(event),
-                },
-                nonce,
-                app,
-              ),
-              envScript(env, nonce, taintCheck(event, dev), appId),
-              ...(preloads ? [preloads] : []),
-              routeTags.islandEntry,
-              routeTags.register,
-              ...documentHead.bodyClose,
-            ]
-          : [
-              ...(restoreText ? [scrollRestoreScript(restoreText, nonce)] : []),
-              payloadTag(
-                event,
-                url,
-                pageChunks ? { ...payload, chunks: { ...pageChunks }, ...(waiting ? { waiting } : {}) } : payload,
-                nonce,
-                app,
-                payloadScript,
-                written,
-              ),
-              envScript(env, nonce, taintCheck(event, dev), appId),
-              ...(preloads ? [preloads] : []),
-              triggered
-                ? startTriggerScript(
-                    triggered,
-                    nonce,
-                    renderPreload && prefetchURLs.length && !lost && !caught?.failure
-                      ? renderKeys(chain, layout)
-                      : undefined,
-                  )
-                : routeTags.entry,
-              ...(foreignAssets?.entry ? [routeTags.islandEntry] : []),
-              routeTags.register,
-              ...documentHead.bodyClose,
-            ],
+      bodyAppend: [],
       ...(nonce ? { nonce } : {}),
     }
+    const { bodyAppend } = parts
+    if (unscripted) {
+      if (registration) {
+        if (baseField.baseURL !== undefined) bodyAppend.push(payloadTag(event, url, baseField, nonce, app))
+        bodyAppend.push(routeTags.register)
+      }
+    } else {
+      if (shipped) {
+        bodyAppend.push(
+          payloadTag(
+            event,
+            url,
+            {
+              route: islandRoute(route),
+              state: payload.state,
+              config: payload.config,
+              islands: true,
+              ...path,
+              ...(islandChunks ? { chunks: islandChunks } : {}),
+              ...(waiting ? { waiting } : {}),
+              ...(islandPlugins?.length ? { plugins: islandPlugins } : {}),
+              ...(payload.documentComponents ? { documentComponents: payload.documentComponents } : {}),
+              ...islandModules(
+                app?.modulePayload,
+                !manifest.islands
+                  ? Object.keys(app?.modulePayload ?? {})
+                  : islandPlugins
+                    ? islandPayloadKeys(manifest.islands, islandPlugins)
+                    : [],
+              ),
+              ...baseField,
+              ...originField(event),
+            },
+            nonce,
+            app,
+          ),
+        )
+      } else {
+        if (restoreText) bodyAppend.push(scrollRestoreScript(restoreText, nonce))
+        bodyAppend.push(
+          payloadTag(
+            event,
+            url,
+            pageChunks ? { ...payload, chunks: { ...pageChunks }, ...(waiting ? { waiting } : {}) } : payload,
+            nonce,
+            app,
+            payloadScript,
+            written,
+          ),
+        )
+      }
+      bodyAppend.push(env ? envScript(env, nonce, taintCheck(event, dev), appId) : "")
+      if (preloads) bodyAppend.push(preloads)
+      if (!shipped)
+        bodyAppend.push(
+          triggered
+            ? startTriggerScript(
+                triggered,
+                nonce,
+                renderPreload && prefetchURLs.length && !lost && !caught?.failure
+                  ? renderKeys(chain, layout)
+                  : undefined,
+              )
+            : routeTags.entry,
+        )
+      if (shipped || foreignAssets?.entry) bodyAppend.push(routeTags.islandEntry)
+      bodyAppend.push(routeTags.register)
+    }
+    for (const tag of documentHead.bodyClose) bodyAppend.push(tag)
     if (loader?.location === "body") parts.bodyAppend.unshift(loader.html)
     const seen = app && !bare ? moduleEntries(app.modulePayload) : undefined
     const tail = () => {
@@ -1278,7 +1257,7 @@ export async function pageResponse(
     )
       appendLinks(headers, hints)
     notesOf(event).sent = true
-    const pending = written?.pending ?? []
+    const pending = written?.pending
     const transform =
       app && serverRendered && streaming && pageContext.documentHooks.stream
         ? (stream: ReadableStream<Uint8Array>) => streamHooks(pageContext, stream, event, route)
@@ -1287,9 +1266,9 @@ export async function pageResponse(
       typeof result.body === "string"
         ? undefined
         : { tags: preloads, script: () => modulePreloadScript(preloadURLs, nonce, subresources) }
-    const held = result.deferred ?? []
+    const held = result.deferred
     if (building) {
-      const unfilled = readEntries.find((_, id) => deferred?.unsettled().has(id) && !pending.includes(id))
+      const unfilled = readEntries.find((_, id) => deferred?.unsettled().has(id) && !pending?.includes(id))
       if (unfilled) {
         building.refused = `${url.pathname} has the lazy read "${unfilled.read}" and no page payload, as an island page has none, so nothing fills its hole in the shell; remove lazy from the read`
         return new Response(null, { status: 500 })
@@ -1301,7 +1280,7 @@ export async function pageResponse(
         html,
         end,
         holes: [
-          ...pending.map((id): ShellHole => {
+          ...(pending ?? []).map((id): ShellHole => {
             const { level, read } = readEntries[id]!
             return { kind: "deferred", id, level, read }
           }),
@@ -1312,8 +1291,9 @@ export async function pageResponse(
       answer.set("content-type", HTML_HEADERS["content-type"])
       return new Response(`${html}${end}`, { status, ...(statusText ? { statusText } : {}), headers: answer })
     }
-    if (!pending.length && !held.length)
+    if (!pending?.length && !held?.length)
       return respond(
+        documentContext,
         result,
         parts,
         status,
@@ -1328,7 +1308,7 @@ export async function pageResponse(
         preloaded,
       )
     owned = true
-    const swaps = held.length
+    const swaps = held?.length
       ? settleWithin(
           held.map((part) => part.value),
           { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
@@ -1342,8 +1322,8 @@ export async function pageResponse(
     }
     try {
       const sources = [
-        ...(pending.length ? [resolveScripts(pageContext, event, app, nonce, deferred!, pending)] : []),
-        ...(swaps
+        ...(pending?.length ? [resolveScripts(pageContext, event, app, nonce, deferred!, pending)] : []),
+        ...(swaps && held
           ? [
               swapScripts(
                 pageContext,
@@ -1358,6 +1338,7 @@ export async function pageResponse(
           : []),
       ]
       return await respond(
+        documentContext,
         result,
         parts,
         status,

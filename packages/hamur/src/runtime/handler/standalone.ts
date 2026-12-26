@@ -1,4 +1,6 @@
-import type { AdapterServerEntry, Payload, RenderContext, RenderResult, RenderTree } from "../../adapter/types.ts"
+import type { DocumentContext } from "./document.ts"
+import { documentPolicy, documentTags, respond } from "./page-document.ts"
+import type { AdapterServerEntry, Payload, RenderContext, RenderTree } from "../../adapter/types.ts"
 import type { AppConfigs, AppContext } from "../../app/app.ts"
 import type { AppHooks } from "../../app/hooks.ts"
 import type { Manifest } from "../../build/context.ts"
@@ -10,7 +12,7 @@ import type { SiteConfig } from "../../shared/site.ts"
 import { documentErrorStore, type ErrorPageProps, type HamurError } from "../../app/error.ts"
 import { beginIslandPage, renderedIslands } from "../../app/island.ts"
 import { renderedServerIslands } from "../../app/server-island.ts"
-import { createHead, preloadPageScripts, type Head, type HeadRender } from "../../app/head.ts"
+import { createHead, preloadPageScripts, type Head } from "../../app/head.ts"
 import { sealResponse, unsealResponse } from "../../app/response.ts"
 import { errorRoute } from "../../app/routes.ts"
 import { requestNonce } from "../../server/csp.ts"
@@ -100,40 +102,12 @@ export interface StandaloneContext {
   setupApp: (event: HamurEvent, head?: Head) => Promise<AppContext>
   report: (raw: unknown, event: HamurEvent, phase: ErrorPhase, options?: Parameters<ErrorReporter>[3]) => Promise<void>
   documentMode: (event: HamurEvent, cached: boolean) => "nonce" | "hash" | undefined
-  documentPolicy: (
-    event: HamurEvent,
-    mode: "nonce" | "hash",
-    nonce: string | undefined,
-    head: HeadRender,
-    adapterHashes: readonly string[],
-    bare: boolean,
-    path: string,
-    assets: { entry: string; js: string[] },
-    registered?: boolean,
-    fixedScripts?: string[],
-    foreign?: string,
-  ) => Promise<DocumentPolicy>
-  documentTags: (
-    event: HamurEvent,
-    head: string[],
-    nonce: string | undefined,
-    bare?: boolean,
-    ...more: string[]
-  ) => string[]
+  documentContext: DocumentContext
   minifyBody: (html: string) => string
   payloadTag: (event: HamurEvent, url: URL, payload: unknown, nonce: string | undefined, app?: AppContext) => string
   lateSignedCookie: (url: URL) => (name: string) => void
   ignoredWrite: (url: URL) => (message: string) => void
   writeDecisions: (app: AppContext, event: HamurEvent) => void
-  respond: (
-    result: RenderResult,
-    parts: RenderHtmlParts,
-    status: number,
-    extra?: Headers,
-    text?: string,
-    tail?: () => string,
-    policy?: DocumentPolicy,
-  ) => Promise<Response>
 }
 
 /** The HTML and head of a server-only component or a server island rendered alone. */
@@ -217,14 +191,12 @@ export async function standaloneResponse(
     setupApp,
     report,
     documentMode,
-    documentPolicy,
-    documentTags,
+    documentContext,
     minifyBody,
     payloadTag,
     lateSignedCookie,
     ignoredWrite,
     writeDecisions,
-    respond,
   } = context
   const { error } = page
   const bare = !scripts || page.bare === true
@@ -351,6 +323,7 @@ export async function standaloneResponse(
   const policy =
     mode &&
     (await documentPolicy(
+      documentContext,
       event,
       mode,
       nonce,
@@ -364,7 +337,14 @@ export async function standaloneResponse(
   const registration = bare ? undefined : registrationOf(manifest)
   const head = [
     ...withImportMap(
-      documentTags(event, documentHead.head, nonce, unscripted, tapsText ? startTriggerScript(tapsText, nonce) : ""),
+      documentTags(
+        documentContext,
+        event,
+        documentHead.head,
+        nonce,
+        unscripted,
+        tapsText ? startTriggerScript(tapsText, nonce) : "",
+      ),
       ...(!unscripted && importMap ? stylePreloads(styles, nonce, subresources) : []),
       ...(registration && unscripted ? [importMapTag(registration.importMapSource, nonce)] : []),
     ),
@@ -438,7 +418,16 @@ export async function standaloneResponse(
     typeof result.body === "string" || !scriptHashes
       ? result
       : { ...result, body: await new Response(result.body).text() }
-  return await respond(body, parts, page.status, event.response.headers, page.statusText, undefined, policy)
+  return await respond(
+    documentContext,
+    body,
+    parts,
+    page.status,
+    event.response.headers,
+    page.statusText,
+    undefined,
+    policy,
+  )
 }
 
 /** `app/redirect.<ext>` as the whole page of a redirect page, with `{ from, to, status }`. */
