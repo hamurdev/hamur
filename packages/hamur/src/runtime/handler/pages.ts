@@ -11,7 +11,7 @@ import { runtimeConfigOf, type AppContext } from "../../app/app.ts"
 import type { Head } from "../../app/head.ts"
 import { inputOf, type HamurEvent } from "../../server/event.ts"
 import type { ShellContext, shellStep } from "./shell.ts"
-import { pageResponse, resolveScripts, type FormPost, type PageRenderContext } from "./render.ts"
+import { pageResponse, resolveScripts, type PageRenderContext } from "./render.ts"
 import { documentMode, documentPolicy, documentTags, respond } from "./page-document.ts"
 import { readsOf, type ReadsContext } from "./reads.ts"
 import { findRoute, matchRoute } from "./match.ts"
@@ -269,14 +269,7 @@ export function createPages(
 
   return {
     error,
-    render: (
-      event: HamurEvent,
-      rule?: RouteRule,
-      cached?: boolean,
-      formPost?: FormPost,
-      marked?: boolean,
-      lostOnly?: boolean,
-    ) => pageResponse(pageRenderContext, event, rule, cached, formPost, marked, lostOnly),
+    render: pageResponse.bind(undefined, pageRenderContext),
     post: (event: HamurEvent, rule: RouteRule) => post(formContext, event, rule, submitForm),
     redirect: (url: URL, event: HamurEvent, redirect: RedirectPageProps) =>
       redirectPageResponse(standaloneContext, url, event, redirect),

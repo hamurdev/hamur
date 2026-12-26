@@ -46,7 +46,7 @@ import type { CdnContext } from "./cdn.ts"
 import type { ServerComponentContext, componentHandlers } from "./server-component.ts"
 import type { ErrorPageContext } from "./error-page.ts"
 import { createFinder } from "./find.ts"
-import type { FormPost } from "./render.ts"
+import type { PageRequest } from "./render.ts"
 import type { DocumentContext } from "./document.ts"
 import { failInProcess, type ServerFunctionContext, type FunctionInstallers } from "./server-function.ts"
 import type { CacheContext, InvalidateContext } from "./cache.ts"
@@ -410,21 +410,14 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
   const apiErrors = new WeakSet<object>()
 
   /** Every answer of a page, a redirect and an error too, passes the check for a read that took it out of the caches. */
-  async function render(
-    event: HamurEvent,
-    rule?: RouteRule,
-    cached?: boolean,
-    formPost?: FormPost,
-    marked?: boolean,
-    lostOnly?: boolean,
-  ): Promise<Response> {
+  async function render(event: HamurEvent, rule: RouteRule, options?: PageRequest): Promise<Response> {
     let answer: Response
     try {
       if (!pages) {
-        if (!marked && !lostOnly) findRoute(matchContext, new URL(inputOf(event).url))
+        if (!options?.marked && !options?.lostOnly) findRoute(matchContext, new URL(inputOf(event).url))
         throw noPage()
       }
-      answer = await pages.render(event, rule, cached, formPost, marked, lostOnly)
+      answer = await pages.render(event, rule, options)
     } catch (error) {
       try {
         refuseKeptRead(event)

@@ -37,7 +37,7 @@ export async function notFoundMarkStep(
     if (!rootNotFound) throw noPage()
     at(event, "render")
     return await rendered(errorsContext, event, async () =>
-      responseHooks(documentContext, await render(event, rule, false, undefined, true), event),
+      responseHooks(documentContext, await render(event, rule, { marked: true }), event),
     )
   }
   return undefined

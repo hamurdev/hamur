@@ -10,7 +10,7 @@ import { createServerRouter } from "../../server/routes.ts"
 import { setReroute } from "../../shared/reroute.ts"
 import type { TrailingSlash } from "../../shared/url.ts"
 import { createAppHandler } from "../handler.ts"
-import { createFinder } from "./find.ts"
+import { createFinder, pageRequest } from "./find.ts"
 
 afterEach(() => {
   setRouteMatching()
@@ -62,6 +62,27 @@ function finder({
     servesFile: (path) => path === `${baseURL}feed`,
   })
 }
+
+test("the renderer owns its captures and leaves app matchers to the rendering stage", () => {
+  const find = finder()
+  const found = find("/feed", "GET")
+  pageRequest(found)!.page.params.test = "changed"
+  expect(pageRequest(find("/feed", "GET"))!.page.params).toEqual({})
+  const parts = ["a"]
+  const match = { ...found.page!, params: { parts } }
+  const own = pageRequest({ ...found, page: match })!.page
+  expect(own.params.parts).toEqual(parts)
+  expect(own.params.parts).not.toBe(parts)
+  expect(
+    pageRequest({
+      ...found,
+      asksApp: true,
+      get page(): never {
+        throw new Error("early match")
+      },
+    }),
+  ).toBeUndefined()
+})
 
 test("a path a public file may answer keeps its entry, at the first request and after", () => {
   const find = finder()
