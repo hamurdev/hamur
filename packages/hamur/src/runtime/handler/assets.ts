@@ -15,7 +15,7 @@ import { renderedIslands } from "../../app/island.ts"
 import { renderedServerIslands } from "../../app/server-island.ts"
 import type { AppContext } from "../../app/app.ts"
 import type { WaitingChunks } from "../chunk-table.ts"
-import { importMapText, type Subresources } from "../document.ts"
+import { assetTags, entryScript, modulePreloads, stylePreloads, importMapText, type Subresources } from "../document.ts"
 import { pluginsRan, type RanPlugin } from "../../app/plugin.ts"
 
 /**
@@ -80,6 +80,70 @@ export const documentComponentAssets = (
 export const clientDocumentComponents = (manifest: Manifest, names: readonly string[]): string[] =>
   manifest.documentComponents ? names.filter((name) => documentEntry(manifest, name)?.js.length) : [...names]
 
+/** A page's stylesheet preloads, for before the import map, and its asset tags. */
+interface RouteTags {
+  styles: string[]
+  assets: string[]
+  /** The scripts the document preloads, and `modulePreloads` of them. */
+  modules: string[]
+  preloads: string
+  entry: string
+  register: string
+  islandEntry: string
+}
+
+interface PolicyAssets {
+  integrity: string[]
+  policies?: Map<string, string>
+}
+
+/** Owned by one layout and outlet in one handler. A render that adds files has no shared variants. */
+interface AssetVariants {
+  client?: RouteTags
+  bare?: RouteTags
+  islands?: RouteTags
+  sources?: Map<number, PolicyAssets>
+}
+
+export interface PolicySources {
+  entry: string
+  js: string[]
+  variants?: AssetVariants
+}
+
+/** A page's asset tags depend only on its route chain, layout and rendered islands unless they carry the request's nonce. */
+export function routeAssetTags(
+  context: { manifest: Manifest; importMap: string; subresources: Subresources },
+  selected: RouteAssets,
+  nonce: string | undefined,
+  bare: boolean,
+  islands?: ReturnType<typeof islandAssets>,
+  islandPage = false,
+): RouteTags {
+  const variants = nonce || islands ? undefined : selected.variants
+  const key = islandPage ? "islands" : bare ? "bare" : "client"
+  if (variants?.[key]) return variants[key]
+  const { manifest, importMap, subresources } = context
+  const assets = {
+    ...selected,
+    islandCss: islands?.css ?? [],
+    ...(islandPage ? { held: manifest.islands?.held } : { keepIslandCss: true }),
+  }
+  const modules = bare ? [] : [assets.entry, ...assets.js]
+  if (islands) modules.push(islands.entry, ...islands.js)
+  const tags = {
+    styles: importMap ? stylePreloads(assets, nonce, subresources) : [],
+    assets: assetTags(assets, nonce, subresources),
+    modules,
+    preloads: modulePreloads(modules, nonce, subresources),
+    entry: bare ? "" : entryScript(manifest.entry, nonce, subresources),
+    islandEntry: islands?.entry ? entryScript(islands.entry, nonce, subresources) : "",
+    register: entryScript(manifest.registerSW ?? "", nonce, subresources),
+  }
+  if (variants) variants[key] = tags
+  return tags
+}
+
 export type RouteAssets = ReturnType<typeof collectAssets>
 
 /** The two outlets of a fixed chain and layout. Slots and document components are selected by each render. */
@@ -94,7 +158,7 @@ export function planAssets(manifest: Manifest, chain: LazyRoute[], layout: strin
         : (page ??= collectAssets(manifest, chain, layout, false, [], appId))
     if (!components) return base
     const js = components.js.length ? [...new Set([...base.js, ...chunkClosure(manifest, components.js)])] : base.js
-    return { ...base, fixed: false, js, componentCss: components.css }
+    return { ...base, variants: undefined, js, componentCss: components.css }
   }
 }
 
@@ -109,7 +173,7 @@ function collectAssets(
   const { roots, css, layoutCss } = routeRoots(manifest, chain, layout, lost, slots)
   let table: Record<string, string> | undefined | null = null
   return {
-    fixed: !slots.length,
+    variants: slots.length ? undefined : ({} as AssetVariants),
     entry: manifest.entry,
     roots,
     chunks() {

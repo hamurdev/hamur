@@ -199,7 +199,6 @@ export function createPages(
       return setupContext.serverTiming
     },
     shellContext,
-    assetTagCache: new WeakMap(),
     warnedSlots: new Set(),
     warnedSsr: new Set(),
     triggerText,

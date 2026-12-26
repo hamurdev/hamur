@@ -13,6 +13,7 @@ import {
   islandPluginJs,
   islandPluginsOf,
   planAssets,
+  routeAssetTags,
   routeRoots,
   tableIslandKeys,
   waitingOf,
@@ -374,6 +375,20 @@ test("only fixed route files are shared across requests", () => {
   expect(page().js).toEqual(chunkClosure(manifest, [...routeRoots(manifest, chain, "guide").roots, ...components.js]))
   expect(base.js).not.toContain("/_hamur/page.js")
   expect(base.componentCss).toEqual([])
+})
+
+test("only fixed tags without a nonce belong to the outlet", () => {
+  const context = { manifest, importMap: "", subresources: {} }
+  const select = planAssets(manifest, [route("docs")], undefined, "shop")
+  const page = Object.freeze(select(false, []))
+  const tags = routeAssetTags(context, page, undefined, false)
+  expect(routeAssetTags(context, page, undefined, true).entry).toBe("")
+  expect(routeAssetTags(context, page, "one", false).entry).toContain('nonce="one"')
+  expect(routeAssetTags(context, page, "two", false).entry).toContain('nonce="two"')
+  expect(routeAssetTags(context, page, undefined, false)).toBe(tags)
+  expect(tags.entry).not.toContain("nonce")
+  expect(select(false, ["side"]).variants).toBeUndefined()
+  expect(select(false, [], { js: ["other.js"], css: [] }).variants).toBeUndefined()
 })
 
 test("island orders and lazy subsets never reuse a previous request's files", () => {

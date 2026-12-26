@@ -61,14 +61,11 @@ import {
 } from "../../app/routes.ts"
 import { readPlace } from "../../app/read-place.ts"
 import {
-  assetTags,
   documentClose,
   documentEnd,
   documentStart,
-  entryScript,
   envScript,
   importMapTag,
-  modulePreloads,
   modulePreloadScript,
   lateModules,
   moduleEntries,
@@ -82,7 +79,6 @@ import {
   speculationRulesTag,
   startTriggerScript,
   type HeldTapsTexts,
-  stylePreloads,
   type Subresources,
   swapScript,
   type TeleportElement,
@@ -161,7 +157,7 @@ import {
   islandPluginsOf,
   islandRoute,
   registrationOf,
-  type RouteAssets,
+  routeAssetTags,
   tableIslandKeys,
   waitingOf,
 } from "./assets.ts"
@@ -189,18 +185,6 @@ const noRender = (): Promise<{ html: string }> => {
   throw new DiagnosticError(HAMUR_E2106, { adapter: "app's", needs: "an island's children" })
 }
 
-/** A page's stylesheet preloads, for before the import map, and its asset tags. */
-interface RouteTags {
-  styles: string[]
-  assets: string[]
-  /** The scripts the document preloads, and `modulePreloads` of them. */
-  modules: string[]
-  preloads: string
-  entry: string
-  register: string
-  islandEntry: string
-}
-
 /** What a handler's form post leaves for the render of the page. */
 export type FormPost = {
   called: string
@@ -217,7 +201,7 @@ export type FormPost = {
 
 /**
  * What the render of a page reads: the app's options, the build's tables and the closure helpers it calls. It sets
- * `triggerHash` and `restoreText` once, fills `assetTagCache`, `speculationHashes` and the warned sets.
+ * `triggerHash` and `restoreText` once, fills `speculationHashes` and the warned sets.
  */
 export interface PageRenderContext {
   dev: boolean
@@ -260,7 +244,6 @@ export interface PageRenderContext {
   readonly metrics: ServerMetrics | undefined
   readonly serverTiming: boolean
   shellContext: (ShellContext & { step: typeof shellStep }) | undefined
-  assetTagCache: WeakMap<RouteAssets, Map<string, RouteTags>>
   /** The empty-slot lines `hamur dev` logged, once per slot and URL. */
   warnedSlots: Set<string>
   warnedSsr: Set<string>
@@ -349,43 +332,6 @@ export interface PageRenderContext {
 
 const traceMeta = (trace: TraceState) =>
   `<meta name="traceparent" content="${formatTraceparent(trace.traceId!, trace.span!.spanId, true)}">`
-
-/** A page's asset tags depend only on its route chain, layout and rendered islands unless they carry the request's nonce. */
-function routeAssetTags(
-  context: PageRenderContext,
-  selected: RouteAssets,
-  nonce: string | undefined,
-  bare: boolean,
-  islands?: ReturnType<typeof islandAssets>,
-  islandPage = false,
-): RouteTags {
-  const { manifest, importMap, subresources, assetTagCache } = context
-  const tagsOf = (): RouteTags => {
-    const assets = {
-      ...selected,
-      islandCss: islands?.css ?? [],
-      ...(islandPage ? { held: manifest.islands?.held } : { keepIslandCss: true }),
-    }
-    const modules = bare ? [] : [assets.entry, ...assets.js]
-    if (islands) modules.push(islands.entry, ...islands.js)
-    return {
-      styles: importMap ? stylePreloads(assets, nonce, subresources) : [],
-      assets: assetTags(assets, nonce, subresources),
-      modules,
-      preloads: modulePreloads(modules, nonce, subresources),
-      entry: bare ? "" : entryScript(manifest.entry, nonce, subresources),
-      islandEntry: islands?.entry ? entryScript(islands.entry, nonce, subresources) : "",
-      register: entryScript(manifest.registerSW ?? "", nonce, subresources),
-    }
-  }
-  if (nonce || islands || !selected.fixed) return tagsOf()
-  let variants = assetTagCache.get(selected)
-  if (!variants) assetTagCache.set(selected, (variants = new Map()))
-  const key = islandPage ? "islands" : bare ? "bare" : "client"
-  let tags = variants.get(key)
-  if (!tags) variants.set(key, (tags = tagsOf()))
-  return tags
-}
 
 /** What answers a URL no page matches; a marked request (the static 404 page) gets the root not-found component. */
 function notFoundMatch(context: PageRenderContext, url: URL, marked: boolean): NotFoundMatch | undefined {
