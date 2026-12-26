@@ -90,3 +90,22 @@ test("a failed page load retries and covering exports stay live", async () => {
   expect(second[2]).toEqual([{ error: "second" }])
   expect(second[3]).toEqual(["second"])
 })
+
+test("the layout and failure depth select only the owners of this render", () => {
+  keepImports(true)
+  const component = async () => ({ default: "page" })
+  const chain = ["store", "items"].map((name) => ({
+    name,
+    path: "/" + name,
+    children: [],
+    component,
+    reads: { item: { i: { "~s": "id" } } },
+  }))
+  const layouts = { store: Object.assign(build.layouts.store.bind(undefined), { reads: { title: {} } }) }
+  const plan = Object.freeze(createPagePlans({ ...build, layouts })(chain))
+  const owners = Object.freeze(plan.owners())
+  expect(plan.owners("store", 1).map((owner) => owner.name)).toEqual(["layout:store", "store"])
+  expect(plan.owners("store").map((owner) => owner.name)).toEqual(["layout:store", "store", "items"])
+  expect(owners).toBe(plan.owners())
+  expect(owners.map((owner) => owner.name)).toEqual(["store", "items"])
+})

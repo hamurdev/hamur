@@ -3,6 +3,7 @@ import {
   type AppRootLoader,
   appRootOf,
   type LayoutMap,
+  layoutName,
   type LazyRoute,
   loadAppRoot,
   loadBoundaries,
@@ -14,6 +15,7 @@ import {
   type PageModule,
   type TableMatch,
 } from "../../app/routes.ts"
+import { readOwners, type ReadOwner } from "./reads.ts"
 import { keepsImports } from "../../shared/memo-import.ts"
 import { knownShell, type SsrMode } from "../ssr-mode.ts"
 
@@ -44,6 +46,7 @@ function compose(chain: LazyRoute[], build: PageBuild, keep: boolean) {
   const templates = !keep || chain.some((entry) => entry.template)
   const shell = !keep || chain.every((entry) => entry.shellMeta)
   const reuse = keep && !chain.some((entry) => entry.folderConfig?.length)
+  let owners: ReadOwner[] | undefined
   let modules: PageModule[] | undefined
 
   return {
@@ -54,6 +57,12 @@ function compose(chain: LazyRoute[], build: PageBuild, keep: boolean) {
     async modules() {
       if (!reuse) return loadModules(chain)
       return (modules ??= await loadModules(chain))
+    },
+    layout: (meta: ResolvedRoute["meta"]) => layoutName(meta, build.layouts),
+    owners(layout?: string, failedAt?: number) {
+      if (failedAt !== undefined || !keep || (layout !== undefined && build.layouts[layout]?.reads))
+        return readOwners(failedAt === undefined ? chain : chain.slice(0, failedAt), layout, build.layouts)
+      return (owners ??= readOwners(chain, undefined, build.layouts))
     },
     foreign: (layout: string | undefined, missed: boolean) =>
       !island && !!(host || (missed && missing) || foreign?.includes(`layout:${layout}`)),

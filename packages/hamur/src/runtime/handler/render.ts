@@ -36,8 +36,6 @@ import {
   errorRoute,
   failureId,
   type FixedSource,
-  type LayoutMap,
-  layoutName,
   type LazyRoute,
   loadNotFound,
   metaHeads,
@@ -110,7 +108,7 @@ import { scopedApp } from "../../shared/app-id.ts"
 import { scrollRestoreHash, scrollRestoreScript, scrollRestoreText } from "../scroll-restore.ts"
 import { FILE_ONLY } from "../../shared/file-only.ts"
 import { notesOf } from "./notes.ts"
-import { createReadClock, pickReads, type ReadOutcome, type ReadOwner, readOwners, type ReadRuns } from "./reads.ts"
+import { createReadClock, pickReads, type ReadOutcome, type ReadOwner, type ReadRuns } from "./reads.ts"
 import { inSettleOrder, type ShellContext, type shellStep, storedShell } from "./shell.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { createRouteContextValues } from "../../app/route-context.ts"
@@ -238,7 +236,6 @@ export interface PageRenderContext {
   crossOrigin: CrossOrigin | false
   adapter: AdapterServerEntry
   adapterName: string | undefined
-  layouts: LayoutMap
   planFor: ReturnType<typeof createPagePlans>
   rootNotFound: NotFoundLoader | undefined
   notFoundHydrate: "full" | "islands" | undefined
@@ -485,7 +482,6 @@ export async function pageResponse(
     tracedMiddleware,
     redirectResponse,
     answerable,
-    layouts,
     streamTimeout,
     server,
     manifest,
@@ -639,7 +635,7 @@ export async function pageResponse(
     if (isRewrite(target)) throw target
     if (target) return answerRedirect(target)
   }
-  const layout = layoutName(meta, layouts)
+  const layout = plan.layout(meta)
   const template = documentTemplateOf(pageContext, meta.document)
   if (building && template && !/^\s*<\/body\s*>/i.test(template.end)) {
     building.refused = `${url.pathname} uses document "${String(meta.document)}", whose body marker is not followed by </body>; the holes of a shell stream after it, as children of <body>`
@@ -666,9 +662,7 @@ export async function pageResponse(
   const readData: Record<string, Record<string, unknown>> = {}
   at(event, "read")
   const loadedAt = Date.now()
-  const loaded = caught?.failure ? chain.slice(0, caught.failure.index) : chain
   const loading = serverRendered || full
-  const runs: ReadRuns = new Map()
   let heldReads: Map<string, Record<string, unknown>> | undefined
   // A shell's lazy reads are each request's own: at the build none runs, so nothing one writes is in the shell.
   const readsNow = (all: ReadOwner[]): ReadOwner[] => {
@@ -685,29 +679,35 @@ export async function pageResponse(
   const waitFor: typeof readsOf = readClock
     ? (event, owners, ...rest) => readClock.wait(owners, () => readsOf(event, owners, ...rest))
     : readsOf
-  const owners = loading ? readsNow(readOwners(loaded, layout, layouts)) : []
+  const owners = loading ? readsNow(plan.owners(layout, caught?.failure?.index)) : []
+  const runs: ReadRuns = match.slots || owners.length > 1 || (owners[0]?.names.length ?? 0) > 1 ? new Map() : undefined
   const reading = owners.length
     ? waitFor(event, owners, { ...readPlace(match, route), path: route.path, lost: lost !== undefined }, runs)
     : undefined
-  const slotPages = slotsWithReads(match, loading ? caught?.failure?.index : -1).map((slot) => ({
-    slot,
-    slotOwners: readsNow(readOwners(slot.match.chain, undefined, layouts)),
-  }))
-  const eachSlot = slotPages.map(async ({ slot, slotOwners }) => {
-    const input = await slotInput(url, slot.match)
-    const outcomes = slotOwners.length
-      ? await waitFor(event, slotOwners, { ...readPlace(slot.match, input), path: route.path }, runs)
+  const slotPages =
+    loading && match.slots
+      ? slotsWithReads(match, caught?.failure?.index).map((slot) => ({
+          slot,
+          slotOwners: readsNow(planFor(slot.match.chain).owners()),
+        }))
       : []
-    return { slot, outcomes }
-  })
-  const slotRuns = eachSlot.length ? Promise.all(eachSlot) : undefined
+  const eachSlot = slotPages.length
+    ? slotPages.map(async ({ slot, slotOwners }) => {
+        const input = await slotInput(url, slot.match)
+        const outcomes = slotOwners.length
+          ? await waitFor(event, slotOwners, { ...readPlace(slot.match, input), path: route.path }, runs)
+          : []
+        return { slot, outcomes }
+      })
+    : undefined
+  const slotRuns = eachSlot && Promise.all(eachSlot)
   slotRuns?.catch(() => {})
   const ran = reading ? await reading : []
   // The answer of a redirect or an error carries the headers every read set.
   // Keep the same await points on a page without slots.
   const slotsEnded =
-    reading || slotPages.some(({ slotOwners }) => slotOwners.length)
-      ? await (slotRuns ? Promise.allSettled(eachSlot) : [])
+    reading || (eachSlot && slotPages.some(({ slotOwners }) => slotOwners.length))
+      ? await (eachSlot ? Promise.allSettled(eachSlot) : [])
       : []
   if (readClock) {
     const ended = slotsEnded.flatMap((slot) => (slot.status === "fulfilled" ? slot.value.outcomes : []))
@@ -754,7 +754,7 @@ export async function pageResponse(
       keep(outcome)
     }
   }
-  const readEntries = deferredEntries(readData)
+  const readEntries = reading || slotRuns ? deferredEntries(readData) : []
   const runningReads = readEntries.length ? new Set(readEntries.map(({ promise }) => promise)) : undefined
   if (runningReads) {
     for (const promise of runningReads) {
@@ -829,7 +829,7 @@ export async function pageResponse(
     if (formPost && !failure) event.response.status = formPost.status
     at(event, "render")
     const path = pathField(event, cached || cachesAnswers(rule) || undefined)
-    const hasReads = Object.keys(readData).length > 0
+    const hasReads = (reading || slotRuns) && Object.keys(readData).length > 0
     const payload: Payload = {
       route: resumes && serverRendered ? resumedRoute(route, app && payloadTypesOf(app)) : route.name,
       data,
