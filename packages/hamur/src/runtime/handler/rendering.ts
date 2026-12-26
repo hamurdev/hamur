@@ -28,7 +28,7 @@ import type { DeferredWrite } from "../../shared/serialize.ts"
 import type { ErrorPageContext } from "./error-page.ts"
 import { standaloneResponse, type StandaloneContext } from "./standalone.ts"
 import type { PageRenderContext } from "./render.ts"
-import { documentMode, documentPolicy, documentTags, respond } from "./page-document.ts"
+import { documentMode } from "./page-document.ts"
 import type { DocumentContext } from "./document.ts"
 import type { ServerFunctionContext } from "./server-function.ts"
 import type { FormContext } from "./form.ts"
@@ -258,14 +258,12 @@ export function createRendering(values: HandlerValues, services: RenderServices,
     setupApp,
     report: (...args) => report(errorsContext, ...args),
     documentMode: (event, cached) => documentMode(documentContext, event, cached),
-    documentPolicy: (...args) => documentPolicy(documentContext, ...args),
-    documentTags: (...args) => documentTags(documentContext, ...args),
+    documentContext,
     minifyBody,
     payloadTag,
     lateSignedCookie,
     ignoredWrite,
     writeDecisions,
-    respond: (...args) => respond(documentContext, ...args),
   }
 
   return {
