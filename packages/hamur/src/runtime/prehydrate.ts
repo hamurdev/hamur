@@ -1,4 +1,4 @@
-import { PREHYDRATE_ATTRIBUTE, prehydrateScripts } from "../adapter/prehydrate.ts"
+import { hasPrehydrate, PREHYDRATE_ATTRIBUTE, prehydrateScripts } from "../adapter/prehydrate.ts"
 import type { RenderResult } from "../adapter/types.ts"
 import { cspHash } from "../shared/csp.ts"
 import { escapeHtml, escapeInlineScript } from "../shared/escape.ts"
@@ -248,21 +248,19 @@ export async function placePrehydrate(
   nonce: string | undefined,
   scriptHashes: string[] | undefined,
 ): Promise<RenderResult> {
-  const scripts = prehydrateScripts(app)
-  const placed = new Set<string>()
-  const tag = scriptTag(app, nonce, placed)
   if (typeof result.body !== "string")
-    return { ...result, body: placePrehydrateStream(result.body, () => scripts.size > 0, tag) }
-  if (!scripts.size) return result
-  const placer = prehydratePlacer(tag)
+    return { ...result, body: placePrehydrateStream(result.body, () => hasPrehydrate(app), scriptTag(app, nonce)) }
+  if (!hasPrehydrate(app)) return result
+  const placed = scriptHashes && new Set<string>()
+  const placer = prehydratePlacer(scriptTag(app, nonce, placed))
   const body = placer.push(result.body) + placer.end()
-  if (scriptHashes) for (const text of placed) scriptHashes.push(await cspHash(text))
+  if (scriptHashes && placed) for (const text of placed) scriptHashes.push(await cspHash(text))
   return { ...result, body }
 }
 
 /** A streamed deferred part's HTML with the `onPrehydrate` scripts its render recorded; they run when the swap moves the part in. */
 export function placePrehydrateHtml(html: string, app: object, nonce: string | undefined): string {
-  if (!prehydrateScripts(app).size) return html
+  if (!hasPrehydrate(app)) return html
   const placer = prehydratePlacer(scriptTag(app, nonce))
   return placer.push(html) + placer.end()
 }
