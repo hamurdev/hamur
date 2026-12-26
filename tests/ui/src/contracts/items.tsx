@@ -13,7 +13,7 @@ import { Files as TreeFiles } from '../treegrid/fixtures'
 import { Picker, hours, selected } from '../wheel-picker/fixtures'
 
 const { render } = createRenderer()
-const row = (city: string) => screen.getByTestId('row-' + city)
+const cityRow = (city: string) => screen.getByTestId('row-' + city)
 
 export function itemsContract(id: string, P: any) {
   it(`${id} navigates the current collection after a live replacement`, async () => {
@@ -242,7 +242,7 @@ export function itemsContract(id: string, P: any) {
           return row
         }
       const target = (city: string) =>
-        id === 'data-table' ? screen.getByTestId('cell-' + city + '-name') : row(city)
+        id === 'data-table' ? screen.getByTestId('cell-' + city + '-name') : cityRow(city)
       await screen.findByTestId('row-Oslo')
       await perform(() => target('Oslo').focus())
       expect(target('Oslo')).toHaveFocus()

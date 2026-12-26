@@ -960,7 +960,8 @@ export class TreeController {
     }
     const doc = ownerDocument(element)
     const active = activeElement(doc)
-    if (!active || active === doc.body || (active.tabIndex === -1 && active.contains(element))) {
+    const fallback = active?.getAttribute('tabindex') === '-1' && active.contains(element)
+    if (!active || active === doc.body || fallback) {
       element.focus()
     }
   }
