@@ -80,35 +80,22 @@ export const documentComponentAssets = (
 export const clientDocumentComponents = (manifest: Manifest, names: readonly string[]): string[] =>
   manifest.documentComponents ? names.filter((name) => documentEntry(manifest, name)?.js.length) : [...names]
 
-const selections = new WeakMap<Manifest, WeakMap<LazyRoute[], Map<string, ReturnType<typeof collectAssets>>>>()
+export type RouteAssets = ReturnType<typeof collectAssets>
 
-/** The entry, the static closure of `routeRoots` and `components` and the CSS of a page; the other arguments are `routeRoots`'. */
-export function routeAssets(
-  manifest: Manifest,
-  chain: LazyRoute[],
-  layout?: string,
-  lost = false,
-  slots: string[] = [],
-  components?: DocumentComponentAssets,
-) {
-  // Slot routes match the URL independently and precede the not-found outlet in the roots.
-  const base = slots.length
-    ? collectAssets(manifest, chain, layout, lost, slots)
-    : fixedAssets(manifest, chain, layout, lost)
-  if (!components) return base
-  const js = components.js.length ? [...new Set([...base.js, ...chunkClosure(manifest, components.js)])] : base.js
-  return { ...base, fixed: false, js, componentCss: components.css }
-}
-
-function fixedAssets(manifest: Manifest, chain: LazyRoute[], layout: string | undefined, lost: boolean) {
-  let routes = selections.get(manifest)
-  if (!routes) selections.set(manifest, (routes = new WeakMap()))
-  let sets = routes.get(chain)
-  if (!sets) routes.set(chain, (sets = new Map()))
-  const key = JSON.stringify([layout, lost])
-  let selected = sets.get(key)
-  if (!selected) sets.set(key, (selected = collectAssets(manifest, chain, layout, lost, [])))
-  return selected
+/** The two outlets of a fixed chain and layout. Slots and document components are selected by each render. */
+export function planAssets(manifest: Manifest, chain: LazyRoute[], layout: string | undefined, appId: string) {
+  let page: RouteAssets | undefined
+  let missing: RouteAssets | undefined
+  return (lost: boolean, slots: string[], components?: DocumentComponentAssets): RouteAssets => {
+    const base = slots.length
+      ? collectAssets(manifest, chain, layout, lost, slots, appId)
+      : lost
+        ? (missing ??= collectAssets(manifest, chain, layout, true, [], appId))
+        : (page ??= collectAssets(manifest, chain, layout, false, [], appId))
+    if (!components) return base
+    const js = components.js.length ? [...new Set([...base.js, ...chunkClosure(manifest, components.js)])] : base.js
+    return { ...base, fixed: false, js, componentCss: components.css }
+  }
 }
 
 function collectAssets(
@@ -117,11 +104,18 @@ function collectAssets(
   layout: string | undefined,
   lost: boolean,
   slots: string[],
+  appId: string,
 ) {
   const { roots, css, layoutCss } = routeRoots(manifest, chain, layout, lost, slots)
+  let table: Record<string, string> | undefined | null = null
   return {
     fixed: !slots.length,
     entry: manifest.entry,
+    roots,
+    chunks() {
+      if (table === null) table = chunkTable(manifest, roots, [], appId)
+      return table
+    },
     js: chunkClosure(manifest, roots),
     css: manifest.css,
     routeCss: css,
@@ -331,27 +325,6 @@ export function waitingOf(
   const reads = Object.keys(loads).length > 0
   if (!at.size && !reads) return undefined
   return { keys: [...at.keys()], of, ...(reads ? { loads } : {}), ...(crossOrigin ? { crossOrigin } : {}) }
-}
-
-const routeTables = new WeakMap<Manifest, Map<string, Record<string, string> | undefined>>()
-
-/** `chunkTable` of the `routeRoots` of a page, shared only for chains without a URL-dependent slot selection. */
-export function routeChunkTable(
-  manifest: Manifest,
-  chain: LazyRoute[],
-  layout: string | undefined,
-  lost: boolean,
-  slots: string[],
-  appId: string,
-): Record<string, string> | undefined {
-  if (slots.length) return chunkTable(manifest, routeRoots(manifest, chain, layout, lost, slots).roots, [], appId)
-  let tables = routeTables.get(manifest)
-  if (!tables) routeTables.set(manifest, (tables = new Map()))
-  const key = [appId, layout ?? "", lost ? "1" : "", ...chain.map((route) => route.name)].join("\n")
-  if (tables.has(key)) return tables.get(key)
-  const table = chunkTable(manifest, routeRoots(manifest, chain, layout, lost, slots).roots, [], appId)
-  tables.set(key, table)
-  return table
 }
 
 /** The island keys of the chunk table of a page that rendered the islands `keys`: those, `islands-runtime` on a fully hydrated page and `chunk-graph` on an island page, `island-app`, `island-plugins` when the page lists `plugins`, `island-waiting` when a key is `lazy`, and `swap`. */
