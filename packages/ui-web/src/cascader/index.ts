@@ -135,7 +135,15 @@ const columnKey = (column: CascaderColumn) =>
 /** A Column's items: a copy of its `<template>` (else an Item with its indicator, text and icon) for each one. */
 const renderItems = (element: Element, instance: AnyInstance, host: Props) =>
   renderEach<unknown>(element, instance, {
-    entries: () => (host.column as CascaderColumn | undefined)?.items ?? [],
+    entries: (view) => {
+      const current = host.column as CascaderColumn | undefined
+      if (!current) return []
+      return (
+        cascaderColumnsOf(view.state, view.options).find(
+          (column) => columnKey(column) === columnKey(current),
+        )?.items ?? []
+      )
+    },
     key: valueKey,
     give(nodes, value) {
       const column = host.column as CascaderColumn | undefined
@@ -177,14 +185,8 @@ const parts = defineParts(cascaderPrimitive, cascaderTags, {
         return followSelect(
           instance,
           (state, options) => {
-            const view = state as CascaderView
-            return [
-              view.value,
-              view.revision,
-              view.inputValue,
-              view.hasInput,
-              (options as Props).open,
-            ]
+            const { value, revision, inputValue, hasInput } = state as CascaderView
+            return [value, revision, inputValue, hasInput, (options as Props).open]
           },
           sync,
         )

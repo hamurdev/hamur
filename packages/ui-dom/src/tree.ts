@@ -831,7 +831,7 @@ export class TreeController {
       return
     }
     const target = event.target as Element | null | undefined
-    if (this.isVirtual() && event.relatedTarget == null && target) {
+    if (event.relatedTarget == null && target) {
       queueMicrotask(() => {
         if (target.isConnected) {
           this.leave()
@@ -960,7 +960,7 @@ export class TreeController {
     }
     const doc = ownerDocument(element)
     const active = activeElement(doc)
-    if (!active || active === doc.body) {
+    if (!active || active === doc.body || (active.tabIndex === -1 && active.contains(element))) {
       element.focus()
     }
   }
