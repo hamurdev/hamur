@@ -25,10 +25,11 @@ export function takeCaughtRenderError(app: object): { error: unknown } | undefin
 
 /** The errors route boundaries caught after the shell was sent (react's late states, solid's replaced fragments); the status and `payload.boundary` stay as sent. */
 export function takeLateRenderErrors(app: object): unknown[] {
-  const afterShell = takeClientFallbacks(app).errors
-  const late = [...afterShell, ...(lateOnServer.get(app) ?? [])]
+  const afterShell = fallbackOnServer.has(app) ? takeClientFallbacks(app).errors : undefined
+  const late = lateOnServer.get(app)
+  if (!late) return afterShell ?? []
   lateOnServer.delete(app)
-  return late
+  return afterShell ? afterShell.concat(late) : late
 }
 
 interface Fallback {
@@ -54,6 +55,7 @@ export function clientFallback(
 /** The `ClientFallback` ids recorded for `app` and the errors for the `error` hook, `onSsrError` having seen each; the handler calls it once the shell is rendered, and again for what is recorded after it. */
 export function takeClientFallbacks(app: object): { ids: string[]; errors: unknown[] } {
   const held = fallbackOnServer.get(app)
+  if (!held) return { ids: [], errors: [] }
   fallbackOnServer.delete(app)
   const errors: unknown[] = []
   const fail = (thrown: unknown) => {
@@ -61,7 +63,7 @@ export function takeClientFallbacks(app: object): { ids: string[]; errors: unkno
     if (list) list.push(thrown)
     else lateOnServer.set(app, [thrown])
   }
-  for (const { error, onSsrError } of held?.values() ?? []) {
+  for (const { error, onSsrError } of held.values()) {
     errors.push(error)
     if (!onSsrError) continue
     try {
@@ -70,7 +72,7 @@ export function takeClientFallbacks(app: object): { ids: string[]; errors: unkno
       errors.push(thrown)
     }
   }
-  return { ids: [...(held?.keys() ?? [])], errors }
+  return { ids: [...held.keys()], errors }
 }
 
 function reportCaught(

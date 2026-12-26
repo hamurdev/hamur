@@ -25,6 +25,10 @@ export function prehydrate(app: AppContext, fn: (el: Element) => void): string |
   return id
 }
 
+export function hasPrehydrate(app: object): boolean {
+  return !!recorded.get(app)?.size
+}
+
 /** The scripts `prehydrate` recorded for `app` by id, the same map as the render goes on; empty when there are none. */
 export function prehydrateScripts(app: object): ReadonlyMap<string, string> {
   let scripts = recorded.get(app)

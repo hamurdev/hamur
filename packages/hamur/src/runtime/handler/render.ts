@@ -1034,8 +1034,7 @@ export async function pageResponse(
     const slotAssets = match.slots ? slotEntryNames(match) : []
     const islands = islandPage && app ? renderedIslands(app) : undefined
     const foreignRendered = foreign && app ? renderedIslands(app) : undefined
-    const usedServerIslands = app ? renderedServerIslands(app) : []
-    const holdsIslands = islands !== undefined && (islands.keys.length > 0 || usedServerIslands.length > 0)
+    const holdsIslands = islands !== undefined && (islands.keys.length > 0 || renderedServerIslands(app!).length > 0)
     // `hamur dev` has no island chunks: its client entry starts the islands from the payload and imports their modules itself.
     const shipped = !holdsIslands
       ? undefined
