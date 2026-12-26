@@ -32,7 +32,7 @@ import { attempt, whenReady, NEXT_STAGE, type Answer, type MaybePromise } from "
 import { responseHooks } from "./document.ts"
 import { defaultMiss, rendered } from "./errors.ts"
 import { MODES, type PlanFacts, type PlanRoute } from "./facts.ts"
-import type { Found } from "./find.ts"
+import { pageRequest, type Found } from "./find.ts"
 import { functionIdOf } from "./match.ts"
 import { noteKeptByCdnAlone, noteProxied } from "./notes.ts"
 import type { PlanContext } from "./plan.ts"
@@ -137,7 +137,7 @@ export async function pageAnswer(ctx: PlanContext): Promise<Response> {
         : withSeedTags(
             cacheContext,
             event,
-            () => render(event, rule),
+            () => render(event, rule, pageRequest(ctx.found)),
             () =>
               implicitTags(askedPath(cacheContext, event), {
                 route: routeName(cacheContext, event),

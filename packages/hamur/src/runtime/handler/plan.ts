@@ -1067,7 +1067,7 @@ export const STEP_ROWS: readonly StepRow[] = [
         if (ctx.found.entry.malformed?.page) throw createError({ status: 400 })
         if (!ctx.found.page) return pageAnswer(ctx)
         return rendered(errorsContext, event, async () =>
-          responseHooks(documentContext, await render(event, rule, false, undefined, false, true), event),
+          responseHooks(documentContext, await render(event, rule, { lostOnly: true }), event),
         )
       },
   ),

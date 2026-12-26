@@ -2,7 +2,7 @@ import type { LazyRoute, TableMatch } from "../../app/routes.ts"
 import type { RouteRule } from "../../config/types.ts"
 import type { ErrorPhase } from "../../server/error-context.ts"
 import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
-import type { FormPost } from "./render.ts"
+import type { FormPost, RenderPage } from "./render.ts"
 import { isActionFailure } from "../../app/action.ts"
 import { createError } from "../../app/error.ts"
 import { FORM_KEY } from "../../app/form.ts"
@@ -52,7 +52,7 @@ export interface FormContext {
   redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
   shownURL: (event: HamurEvent, url: URL) => URL
   rendered: (event: HamurEvent, page: () => Promise<Response>) => Promise<Response>
-  render: (event: HamurEvent, rule?: RouteRule, cached?: boolean, formPost?: FormPost) => Promise<Response>
+  render: RenderPage
 }
 
 /** A page path answers `GET` and `HEAD` by rendering, a `POST` with `_fn` by running that handler, anything else with 405. */
@@ -171,5 +171,5 @@ export async function submitForm(
   }
   clearMemo(event)
   await exposedDecisions(event)
-  return rendered(event, async () => responseHooks(documentContext, await render(event, rule, false, formPost), event))
+  return rendered(event, async () => responseHooks(documentContext, await render(event, rule, { formPost }), event))
 }

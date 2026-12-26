@@ -442,19 +442,22 @@ async function fileOnlyAnswer(
   throw new DiagnosticError(HAMUR_E2122, { path: asked.pathname })
 }
 
-/**
- * `cached`: a route rule caches the document, so it carries no `traceparent` meta. `formPost`: the handler of a form
- * post already ran. `marked`: the request is the static 404 page, which shows the root not-found component. `lostOnly`:
- * the not-found component even where a page matches, for a pipeline without `pages()`.
- */
+/** The page terminal carries its match. A cache fill, a form post and the two not-found stages enter independently. */
+export interface PageRequest {
+  page?: TableMatch
+  cached?: boolean
+  formPost?: FormPost
+  marked?: boolean
+  lostOnly?: boolean
+}
+
+export type RenderPage = (event: HamurEvent, rule: RouteRule, request?: PageRequest) => Promise<Response>
+
 export async function pageResponse(
   pageContext: PageRenderContext,
   event: HamurEvent,
-  rule: RouteRule = {},
-  cached = false,
-  formPost?: FormPost,
-  marked = false,
-  lostOnly = false,
+  rule: RouteRule,
+  { page: matched, cached = false, formPost, marked = false, lostOnly = false }: PageRequest = {},
 ): Promise<Response> {
   const {
     matchRoute,
@@ -536,7 +539,14 @@ export async function pageResponse(
   } = pageContext
   const url = withoutFormKey(new URL(inputOf(event).url))
   const href = hrefOf(event)
-  const page = marked || lostOnly ? undefined : formPost ? matchRoute(url) : findRoute(url)
+  const page =
+    matched && matched.path === stripBase(url.pathname, baseURL)
+      ? matched
+      : marked || lostOnly
+        ? undefined
+        : formPost
+          ? matchRoute(url)
+          : findRoute(url)
   const lost = page ? undefined : notFoundMatch(pageContext, url, marked)
   if (!page && !lost) throw noPage()
   const match = page ?? lost!.match
