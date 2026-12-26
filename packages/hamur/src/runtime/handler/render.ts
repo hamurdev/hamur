@@ -1,4 +1,4 @@
-import { keepsImports } from "../../shared/memo-import.ts"
+import type { createPagePlans } from "./page-plan.ts"
 import type {
   AdapterServerEntry,
   Payload,
@@ -28,8 +28,6 @@ import { HAMUR_E2122 } from "../../shared/diagnostics/server/HAMUR_E2122.ts"
 import { HAMUR_W2016 } from "../../shared/diagnostics/server/HAMUR_W2016.ts"
 import { HAMUR_W2018 } from "../../shared/diagnostics/server/HAMUR_W2018.ts"
 import {
-  type AppRootLoader,
-  appRootOf,
   boundaryCatch,
   boundaryTree,
   type createNotFoundTable,
@@ -41,14 +39,7 @@ import {
   type LayoutMap,
   layoutName,
   type LazyRoute,
-  loadAppRoot,
-  loadBoundaries,
-  loadLayout,
-  loadModules,
   loadNotFound,
-  loadPending,
-  loadSlots,
-  loadTemplates,
   metaHeads,
   type NotFoundLoader,
   type NotFoundMatch,
@@ -105,7 +96,7 @@ import { inputOf, eventStage, type HamurEvent, runtimeInfo, type RuntimeInfo } f
 import { servePublic, type StaticOptions } from "../../shared/static.ts"
 import { useRuntimeEnv } from "../../server/runtime-env.ts"
 import { withoutFormKey } from "../../app/form.ts"
-import { chainSsr, type ChainSsr, knownShell, type SsrMode } from "../ssr-mode.ts"
+import { chainSsr, type ChainSsr, type SsrMode } from "../ssr-mode.ts"
 import {
   addIslandKeys,
   isFullPayload,
@@ -248,7 +239,7 @@ export interface PageRenderContext {
   adapter: AdapterServerEntry
   adapterName: string | undefined
   layouts: LayoutMap
-  appRoot: AppRootLoader | undefined
+  planFor: ReturnType<typeof createPagePlans>
   rootNotFound: NotFoundLoader | undefined
   notFoundHydrate: "full" | "islands" | undefined
   keepalive: KeepAliveOption | undefined
@@ -401,16 +392,6 @@ function routeAssetTags(
   return tags
 }
 
-const modulesByChain = new WeakMap<LazyRoute[], Awaited<ReturnType<typeof loadModules>>>()
-
-/** Keep only module namespaces. Loading folder configs also reads their current meta exports. */
-async function pageModules(chain: LazyRoute[]) {
-  if (!keepsImports() || chain.some((route) => route.folderConfig?.length)) return loadModules(chain)
-  let modules = modulesByChain.get(chain)
-  if (!modules) modulesByChain.set(chain, (modules = await loadModules(chain)))
-  return modules
-}
-
 /** What answers a URL no page matches; a marked request (the static 404 page) gets the root not-found component. */
 function notFoundMatch(context: PageRenderContext, url: URL, marked: boolean): NotFoundMatch | undefined {
   const { rootNotFound, baseURL, notFoundTable } = context
@@ -525,7 +506,7 @@ export async function pageResponse(
     baseField,
     originField,
     stream,
-    appRoot,
+    planFor,
     keepalive,
     renderBase,
     hrefOf,
@@ -566,12 +547,12 @@ export async function pageResponse(
   if (!page && !lost) throw noPage()
   const match = page ?? lost!.match
   const { chain } = match
-  const leaf = chain.at(-1)
-  const island = leaf ? leaf.islands === true : notFoundHydrate === "islands"
+  const plan = planFor(chain)
+  const { leaf, islandPage } = plan
   const full = isFullPayload(inputOf(event))
   const base = rule.ssr ?? (ssr || isFullRender(inputOf(event)))
-  const shell = island || full ? undefined : knownShell(base, chain)
-  const modules = shell ?? (await pageModules(chain))
+  const shell = islandPage || full ? undefined : plan.shell(base)
+  const modules = shell ?? (await plan.modules())
   if (metrics && leaf) eventStage(event).route = leaf.path
   if (dev) {
     for (const line of emptySlots(match)) {
@@ -587,7 +568,7 @@ export async function pageResponse(
     if (notFoundHydrate === "islands") resolved.meta.hydrate = "islands"
   }
   if (!scripts) resolved.meta.scripts = false
-  const chosen: ChainSsr = island ? { mode: true, warnings: [] } : chainSsr(base, modules, resolved)
+  const chosen: ChainSsr = islandPage ? { mode: true, warnings: [] } : chainSsr(base, modules, resolved)
   if (dev) {
     for (const line of chosen.warnings) {
       if (warnedSsr.has(line)) continue
@@ -604,7 +585,6 @@ export async function pageResponse(
   const rewritten = rewriteOf(event)
   if (rewritten) route.mask = rewritten.from
   const meta = route.meta
-  const islandPage = island ? { file: typeof leaf?.file === "string" ? leaf.file : (leaf?.name ?? "") } : undefined
   const building = shellBuildOf(inputOf(event))
   if (building && (!scripts || meta.scripts === false)) {
     building.refused = `${url.pathname} is script-free, and the holes of a shell are filled by scripts`
@@ -887,16 +867,7 @@ export async function pageResponse(
     // A shell's held values never settle, so its render streams and is read until the adapter waits on them.
     // A page holding a foreign island is sent whole, as its islands' heads, stylesheets and chunks are known only at the end.
     const missed = lost !== undefined || failure !== undefined
-    const foreign =
-      !islandPage &&
-      serverRendered &&
-      (manifest.foreignIslands ?? []).some(
-        (key) =>
-          key === "root" ||
-          key === `layout:${layout}` ||
-          (missed && key === ":not-found") ||
-          chain.some((entry) => entry.name === key || (missed && key === `${entry.name}:not-found`)),
-      )
+    const foreign = serverRendered && plan.foreign(layout, missed)
     const streaming =
       building !== undefined ||
       (restorable === undefined && !scriptHashes && !bare && !islandPage && !foreign && (rule.stream ?? stream))
@@ -920,14 +891,7 @@ export async function pageResponse(
           log.hamur.warn(line)
         }
       }
-      const [layout, root, boundaries, templates, slots, placeholder] = await Promise.all([
-        loadLayout(meta, layouts),
-        loadAppRoot(appRootOf(appRoot, meta)),
-        loadBoundaries(chain),
-        loadTemplates(chain),
-        match.slots?.length ? loadSlots(match) : [],
-        dataOnlyAt === undefined ? undefined : loadPending(chain[dataOnlyAt]!),
-      ])
+      const [layout, root, boundaries, templates, slots, placeholder] = await plan.load(meta, match, dataOnlyAt)
       if (dataOnlyAt !== undefined) payload.dataOnly = chain[dataOnlyAt]!.name
       const tree = withOutlets(
         markKeepAlive(
@@ -972,33 +936,15 @@ export async function pageResponse(
         ...(nonce ? { nonce } : {}),
         ...(scriptHashes ? { scriptHashes } : {}),
       }
-      if (foreign)
-        beginIslandPage(app, {
-          file: "",
-          library: adapterName ?? "",
-          render: adapter.renderComponent?.bind(adapter) ?? noRender,
-          context: {
-            app,
-            url,
-            route: islandRoute(route),
-            baseURL: renderBase,
-            href,
-            ...(nonce ? { nonce } : {}),
-            ...(scriptHashes ? { scriptHashes } : {}),
-          },
-          taint: taintCheck(event, dev),
-          directives: islandDirectives,
-          full: true,
-          ...(checkPayloadSecrets ? { checkText: (text: string) => checkSecrets(event, url, text) } : {}),
-        })
-      if (islandPage) {
-        if (!adapter.renderComponent)
+      if (foreign || islandPage) {
+        if (islandPage && !adapter.renderComponent)
           throw new DiagnosticError(HAMUR_E2106, { adapter: adapterName ?? "app's", needs: "island pages" })
-        const { file } = islandPage
         beginIslandPage(app, {
-          file: file.slice(file.lastIndexOf("/app/") + 1),
+          file: islandPage?.file ?? "",
           library: adapterName ?? "",
-          render: adapter.renderComponent.bind(adapter),
+          render: islandPage
+            ? adapter.renderComponent!.bind(adapter)
+            : (adapter.renderComponent?.bind(adapter) ?? noRender),
           context: {
             app,
             url,
@@ -1010,6 +956,7 @@ export async function pageResponse(
           },
           taint: taintCheck(event, dev),
           directives: islandDirectives,
+          ...(foreign ? { full: true } : {}),
           ...(checkPayloadSecrets ? { checkText: (text: string) => checkSecrets(event, url, text) } : {}),
         })
       }

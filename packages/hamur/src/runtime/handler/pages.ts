@@ -1,3 +1,4 @@
+import { createPagePlans } from "./page-plan.ts"
 import { pageOptions } from "./page-options.ts"
 import type { AdapterServerEntry } from "../../adapter/types.ts"
 import type { RedirectPageProps } from "../../shared/prerender.ts"
@@ -169,7 +170,7 @@ export function createPages(
     adapter,
     adapterName,
     layouts,
-    appRoot,
+    planFor: createPagePlans({ appRoot, layouts, notFoundHydrate, foreignIslands: manifest.foreignIslands }),
     rootNotFound,
     notFoundHydrate,
     keepalive,
