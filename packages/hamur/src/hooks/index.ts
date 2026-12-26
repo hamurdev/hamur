@@ -145,7 +145,10 @@ export function createHooks<T extends HooksShape<T>>(options: HooksOptions = {})
       return add(name, entry)
     },
     callHook(name, ...args) {
-      if (wrap) return wrap(String(name), () => serial(snapshot(name), args))
+      if (wrap)
+        return wrap(String(name), () =>
+          import.meta.server && !registry.has(name) ? Promise.resolve() : serial(snapshot(name), args),
+        )
       const list = registry.get(name)
       return list ? serial(list, args) : Promise.resolve()
     },

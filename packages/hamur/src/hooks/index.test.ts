@@ -186,3 +186,21 @@ describe("createHooks", () => {
     expect(ended).toEqual(["b"])
   })
 })
+
+test("a wrapped call looks up its listeners when the wrapper runs it", async () => {
+  const calls: number[] = []
+  const hooks = createHooks<TestHooks>({
+    wrap: async (_, run) => {
+      await Promise.resolve()
+      await run()
+    },
+  })
+  const { callHook, hook } = hooks
+  const first = callHook("a", 1)
+  const stop = hook("a", (value) => void calls.push(value))
+  await first
+  const next = callHook("a", 2)
+  stop()
+  await next
+  expect(calls).toEqual([1])
+})
