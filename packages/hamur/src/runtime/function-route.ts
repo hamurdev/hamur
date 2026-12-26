@@ -166,12 +166,18 @@ export class RouteInput implements SourcedInput {
     body: boolean,
     read?: QueryRecord,
   ) {
-    const fields: Record<string, unknown> = {}
-    this.input = fields
     this.#params = params
     this.#query = queryOf(inputOf(event).url, read)
     this.#route = route
     this.#body = body
+    // With no path fields or body to merge, the fresh query record is already the complete input.
+    if (!body && this.#query && Reflect.ownKeys(params).length === 0) {
+      this.#bare = false
+      this.input = this.#query
+      return
+    }
+    const fields: Record<string, unknown> = {}
+    this.input = fields
     const placed = !isEmpty(params)
     if (placed) this.#merge(fields, "path", params)
     if (this.#query) this.#merge(fields, "query", this.#query)

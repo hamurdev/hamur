@@ -5,7 +5,7 @@ import type { Handler } from "../app/server-function.ts"
 import type { StandardSchemaV1 } from "../server/standard-schema.ts"
 import { createEvent } from "../server/event.ts"
 import { defineHandler } from "./function.ts"
-import { checkJsonValue, routeReader, type JsonSafe, type RouteParams } from "./function-route.ts"
+import { checkJsonValue, RouteInput, routeReader, type JsonSafe, type RouteParams } from "./function-route.ts"
 
 type Equal<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false
 const same = <T extends true>(): T | void => {}
@@ -246,6 +246,35 @@ test("the input of a request without a body is read without a promise", () => {
   expect(input).toEqual(JSON.parse('{ "id": "7", "tag": ["a", "b"], "__proto__": "c" }'))
   expect(Object.getPrototypeOf(input)).toBe(Object.prototype)
   expect(["id", "tag", "other", "toString"].map(source)).toEqual(["params", "query", "query", "query"])
+})
+
+test("a query alone supplies the input without copying its fields", () => {
+  const event = sentTo("/items?q=one+two&q=three&__proto__=data")
+  const fields = { q: ["one two", "three"], ["__proto__"]: "data" }
+  const sent = new RouteInput(event, {}, "/items", false, () => fields)
+  expect(sent.input).toBe(fields)
+  expect(Object.getPrototypeOf(sent.input)).toBe(Object.prototype)
+  expect(sent.source("__proto__")).toBe("query")
+})
+
+test("query input is fresh for each request and keeps optional path fields in the path", async () => {
+  const read = routeReader("/items/:id?", false)
+  const event = sentTo("/items?tag=a&tag=b&constructor=own&__proto__=data")
+  const first = await read(event, {})
+  const input = first.input as Record<string, string[]>
+  input.tag!.push("changed")
+  delete input["__proto__"]
+  const second = await read(event, {})
+  expect(second.input).toEqual(JSON.parse('{"tag":["a","b"],"constructor":"own","__proto__":"data"}'))
+  expect(Object.getPrototypeOf(second.input)).toBe(Object.prototype)
+  expect(["id", "tag", "missing"].map(second.source)).toEqual(["params", "query", "query"])
+})
+
+test("a hidden path field still participates in query conflicts", () => {
+  const params = Object.defineProperty({}, "id", { value: "7" })
+  expect(() => routeReader("/items/:id", false)(sentTo("/items/7?id=8"), params)).toThrow(
+    'Input "id" differs between path and query',
+  )
 })
 
 test("the body joins the path and the query, and a name in two of them holds one value", async () => {
