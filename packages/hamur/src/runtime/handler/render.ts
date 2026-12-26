@@ -161,9 +161,7 @@ import {
   islandPluginsOf,
   islandRoute,
   registrationOf,
-  routeAssets,
-  routeChunkTable,
-  routeRoots,
+  type RouteAssets,
   tableIslandKeys,
   waitingOf,
 } from "./assets.ts"
@@ -262,7 +260,7 @@ export interface PageRenderContext {
   readonly metrics: ServerMetrics | undefined
   readonly serverTiming: boolean
   shellContext: (ShellContext & { step: typeof shellStep }) | undefined
-  assetTagCache: WeakMap<ReturnType<typeof routeAssets>, Map<string, RouteTags>>
+  assetTagCache: WeakMap<RouteAssets, Map<string, RouteTags>>
   /** The empty-slot lines `hamur dev` logged, once per slot and URL. */
   warnedSlots: Set<string>
   warnedSsr: Set<string>
@@ -355,7 +353,7 @@ const traceMeta = (trace: TraceState) =>
 /** A page's asset tags depend only on its route chain, layout and rendered islands unless they carry the request's nonce. */
 function routeAssetTags(
   context: PageRenderContext,
-  selected: ReturnType<typeof routeAssets>,
+  selected: RouteAssets,
   nonce: string | undefined,
   bare: boolean,
   islands?: ReturnType<typeof islandAssets>,
@@ -635,7 +633,8 @@ export async function pageResponse(
     if (isRewrite(target)) throw target
     if (target) return answerRedirect(target)
   }
-  const layout = plan.layout(meta)
+  const selectedLayout = plan.layout(meta)
+  const layout = selectedLayout.name
   const template = documentTemplateOf(pageContext, meta.document)
   if (building && template && !/^\s*<\/body\s*>/i.test(template.end)) {
     building.refused = `${url.pathname} uses document "${String(meta.document)}", whose body marker is not followed by </body>; the holes of a shell stream after it, as children of <body>`
@@ -655,7 +654,7 @@ export async function pageResponse(
     !islandPage &&
     !isPrerender(inputOf(event)) &&
     event.method === "GET"
-      ? preloadLinks(routeAssets(manifest, chain, layout, false, slotEntryNames(match)), crossOrigin, manifest.inline)
+      ? preloadLinks(selectedLayout.assets(false, slotEntryNames(match)), crossOrigin, manifest.inline)
       : []
   if (hints.length) sendEarlyHints(event, hints)
   const data: Record<string, unknown> = {}
@@ -679,7 +678,7 @@ export async function pageResponse(
   const waitFor: typeof readsOf = readClock
     ? (event, owners, ...rest) => readClock.wait(owners, () => readsOf(event, owners, ...rest))
     : readsOf
-  const owners = loading ? readsNow(plan.owners(layout, caught?.failure?.index)) : []
+  const owners = loading ? readsNow(selectedLayout.owners(caught?.failure?.index)) : []
   const runs: ReadRuns = match.slots || owners.length > 1 || (owners[0]?.names.length ?? 0) > 1 ? new Map() : undefined
   const reading = owners.length
     ? waitFor(event, owners, { ...readPlace(match, route), path: route.path, lost: lost !== undefined }, runs)
@@ -688,7 +687,7 @@ export async function pageResponse(
     loading && match.slots
       ? slotsWithReads(match, caught?.failure?.index).map((slot) => ({
           slot,
-          slotOwners: readsNow(planFor(slot.match.chain).owners()),
+          slotOwners: readsNow(planFor(slot.match.chain).layout().owners()),
         }))
       : []
   const eachSlot = slotPages.length
@@ -1075,7 +1074,7 @@ export async function pageResponse(
     const renderedHead = requestHead.render()
     const resumed = resumes && serverRendered && payload.dataOnly === undefined
     const documentHead = bare || islandPage || resumed ? renderedHead : preloadPageScripts(renderedHead)
-    const slotAssets = slotEntryNames(match)
+    const slotAssets = match.slots ? slotEntryNames(match) : []
     const islands = islandPage && app ? renderedIslands(app) : undefined
     const foreignRendered = foreign && app ? renderedIslands(app) : undefined
     const usedServerIslands = app ? renderedServerIslands(app) : []
@@ -1120,18 +1119,18 @@ export async function pageResponse(
     const components = documentNames.length
       ? documentComponentAssets(manifest, documentNames, !resumed && !unscripted && islandPage === undefined)
       : undefined
-    const selected = routeAssets(manifest, chain, layout, outlet, slotAssets, components)
+    const selected = selectedLayout.assets(outlet, slotAssets, components)
     const pageChunks =
       unscripted || islandPage !== undefined
         ? undefined
         : dev || components || foreignRendered?.keys.length
           ? chunkTable(
               manifest,
-              [...routeRoots(manifest, chain, layout, outlet, slotAssets).roots, ...(components?.js ?? [])],
+              [...selected.roots, ...(components?.js ?? [])],
               foreignRendered?.keys.length ? tableIslandKeys(foreignRendered.keys, true) : [],
               appId,
             )
-          : routeChunkTable(manifest, chain, layout, outlet, slotAssets, appId)
+          : selected.chunks()
     const waiting = unscripted
       ? undefined
       : shipped && islands
@@ -1271,7 +1270,7 @@ export async function pageResponse(
               payloadTag(
                 event,
                 url,
-                pageChunks ? { ...payload, chunks: pageChunks, ...(waiting ? { waiting } : {}) } : payload,
+                pageChunks ? { ...payload, chunks: { ...pageChunks }, ...(waiting ? { waiting } : {}) } : payload,
                 nonce,
                 app,
                 payloadScript,

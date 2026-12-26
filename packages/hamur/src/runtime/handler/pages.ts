@@ -169,7 +169,7 @@ export function createPages(
     crossOrigin,
     adapter,
     adapterName,
-    planFor: createPagePlans({ appRoot, layouts, notFoundHydrate, foreignIslands: manifest.foreignIslands }),
+    planFor: createPagePlans({ appRoot, layouts, notFoundHydrate, manifest, appId }),
     rootNotFound,
     notFoundHydrate,
     keepalive,
