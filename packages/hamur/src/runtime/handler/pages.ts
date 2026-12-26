@@ -1,3 +1,4 @@
+import { hasHook, mayRunHook, watchHooks } from "../../hooks/index.ts"
 import { createPagePlans } from "./page-plan.ts"
 import { pageOptions } from "./page-options.ts"
 import type { AdapterServerEntry } from "../../adapter/types.ts"
@@ -154,7 +155,13 @@ export function createPages(
     renderIsolated: isolated,
   }
 
+  const documentHooks = { html: mayRunHook(hooks, "render:html"), stream: hasHook(hooks, "render:stream") }
+  watchHooks(hooks, (name) => {
+    if (name === "render:html") documentHooks.html = mayRunHook(hooks, name)
+    if (name === "render:stream") documentHooks.stream = hasHook(hooks, name)
+  })
   const pageRenderContext: PageRenderContext = {
+    documentHooks,
     dev,
     scripts,
     ssr,
@@ -237,7 +244,7 @@ export function createPages(
     lateSignedCookie,
     writeDecisions,
     ruleHeaders,
-    documentMode: (event, cached) => documentMode(documentContext, event, cached),
+    documentMode: documentContext.csp ? (event, cached) => documentMode(documentContext, event, cached) : undefined,
     documentPolicy: (...args) => documentPolicy(documentContext, ...args),
     documentTags: (...args) => documentTags(documentContext, ...args),
     payloadTag,
