@@ -38,7 +38,8 @@ export function contractsFor({ parts }: Surface) {
         'EditTrigger',
         'LiveAnnouncer',
       ) ||
-      prop.has('linear') || prop.has('autoSubmit'),
+      prop.has('linear') ||
+      prop.has('autoSubmit'),
     reset:
       prop.has('form') ||
       (prop.has('defaultValue') &&

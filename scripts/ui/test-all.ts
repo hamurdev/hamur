@@ -204,8 +204,18 @@ const BUILDS: Record<string, Build> = {
     check: true,
     quick: true,
   },
-  contracts: { cwd: '.', command: ['bun', 'scripts/ui/check-contracts.ts', '--check'], check: true, quick: true },
-  'agent-coverage': { cwd: '.', command: ['bun', 'scripts/ui/check-agent.ts'], check: true, quick: true },
+  contracts: {
+    cwd: '.',
+    command: ['bun', 'scripts/ui/check-contracts.ts', '--check'],
+    check: true,
+    quick: true,
+  },
+  'agent-coverage': {
+    cwd: '.',
+    command: ['bun', 'scripts/ui/check-agent.ts'],
+    check: true,
+    quick: true,
+  },
   // Adapter logic does not grow over scripts/ui/reports/logic-budget-baseline.json (BN-288): under a second.
   'logic-budget': {
     cwd: '.',
