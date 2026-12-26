@@ -3,7 +3,7 @@ import { spanResult, type TraceState, type ReadonlySpan } from "../../server/tel
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { useEvent, type RequestStore } from "../../server/context.ts"
-import { $fetch } from "../../server/fetch.ts"
+import { $fetch, createFetch } from "../../server/fetch.ts"
 import { rawRoutes } from "../../../../../tests/utils/route.ts"
 import { rewrite } from "../../app/redirect.ts"
 import { setParamMatchers } from "../../app/params.ts"
@@ -397,6 +397,60 @@ describe("a plan", () => {
     const { asked, foreign } = planAt("/api/item")
     expect(asked).toEqual({ settle: 0, dress: 0, hook: 0, finish: 0 })
     expect([foreign.settle, foreign.dress > 0, foreign.hook, foreign.finish > 0]).toEqual([0, true, 0, true])
+  })
+
+  test("rewrites, nested calls and error pages leave both masks of every plan untouched", async () => {
+    const { fetch, planAt } = await served({
+      routeRules: {
+        "/from": { rewrite: "/middle", headers: { "x-from": "1" } },
+        "/middle": { rewrite: "/end" },
+      },
+      serverRoutes: rawRoutes([
+        {
+          name: "item",
+          path: "/end",
+          handler: async () => ({
+            default: eventHandler(async (event) => {
+              if (event.url.search) return { direct: true }
+              const inner = await createFetch({ local: () => fetch, event })("/inner")
+              return { inner }
+            }),
+          }),
+        },
+        {
+          name: "inner",
+          path: "/inner",
+          handler: async () => ({
+            default: eventHandler((event) => {
+              noteNegotiated(event)
+              return { ok: true }
+            }),
+          }),
+        },
+      ]),
+    })
+    for (const path of ["/from", "/middle", "/end", "/inner", "/missing"]) {
+      for (const mode of [MODES.request.first, MODES.request.target]) {
+        const plan = planAt(path, "GET", mode)
+        Object.freeze(plan.asked)
+        Object.freeze(plan.foreign)
+      }
+    }
+    const [rewritten, error, direct] = await Promise.all([
+      fetch(get("/from")),
+      fetch(get("/missing", { headers: { accept: "text/html" } })),
+      fetch(get("/end?direct")),
+    ])
+    expect(await rewritten.json()).toEqual({ inner: { ok: true } })
+    expect(rewritten.headers.get("x-from")).toBe("1")
+    expect(rewritten.headers.has("vary")).toBe(false)
+    expect(error.status).toBe(404)
+    expect(error.headers.get("content-type")).toContain("text/html")
+    expect(await direct.json()).toEqual({ direct: true })
+    expect(direct.headers.has("x-from")).toBe(false)
+    expect(direct.headers.has("vary")).toBe(false)
+    for (const answer of [rewritten, error, direct])
+      expect(answer.headers.get("x-content-type-options")).toBe("nosniff")
   })
 
   test("has the stages its entry can reach", async () => {
@@ -976,7 +1030,11 @@ test("after a failed start every path but the health path answers its error", as
 describe("the answer of a returned value", () => {
   afterEach(() => composeEverything(false))
 
-  const answering = (handle: (event: HamurEvent) => { item: number }, options: Partial<AppHandlerOptions> = {}) =>
+  const answering = (
+    handle: (event: HamurEvent) => { item: number },
+    options: Partial<AppHandlerOptions> = {},
+    raw = false,
+  ) =>
     createAppHandler({
       ...OPTIONS(),
       serverRoutes: [
@@ -984,11 +1042,12 @@ describe("the answer of a returned value", () => {
           name: "value",
           path: "/api/value",
           method: "GET",
-          fn: { id: "0123456789abcdef", name: "value", file: "server/value.ts", export: "value", raw: false },
+          fn: { id: "0123456789abcdef", name: "value", file: "server/value.ts", export: "value", raw },
           handler: async () => ({
             default: defineHandler({
               method: "GET",
               route: "/api/value",
+              raw,
               handler: (_input: unknown, { event }: HandlerContext) => handle(event),
             }),
           }),
@@ -1032,6 +1091,102 @@ describe("the answer of a returned value", () => {
     expect(await responses(() => handler.fetch(get("/api/value")))).toBe(1)
     composeEverything(true)
     expect(await headersOf(answering(() => ({ item: 1 })))).toEqual(headers)
+  })
+
+  test("only a raw JSON answer without event headers uses the app defaults", async () => {
+    let count = 0
+    let current!: HamurEvent
+    const handler = answering(
+      (event) => {
+        current = event
+        event.response.status = 201
+        event.response.statusText = "Stored"
+        if (++count === 2) setHeader(event, "content-type", "application/vnd.item+json")
+        return {
+          item: count,
+          toJSON() {
+            if (count === 3) setHeader(event, "x-content-type-options", "own")
+            return { item: count }
+          },
+        }
+      },
+      {},
+      true,
+    )
+    for (const item of [1, 2, 3, 4]) {
+      const answer = await handler.fetch(get("/api/value"))
+      expect(eventInternals(current).notes?.made).toBe(item === 1 || item === 4 ? answer : undefined)
+      expect([answer.status, answer.statusText]).toEqual([201, "Stored"])
+      expect(answer.headers.get("content-type")).toBe(
+        item === 2 ? "application/vnd.item+json" : "application/json; charset=utf-8",
+      )
+      expect(answer.headers.get("x-content-type-options")).toBe(item === 3 ? "own" : "nosniff")
+      answer.headers.set("x-content-type-options", "changed")
+      expect(await answer.json()).toEqual({ item })
+    }
+  })
+
+  test.each([false, true])(
+    "headers written while the value is serialized win over the app's (raw: %p)",
+    async (raw) => {
+      const handler = answering(
+        (event) => ({
+          item: 1,
+          toJSON() {
+            setHeader(event, "x-content-type-options", "own")
+            return { item: 1 }
+          },
+        }),
+        {},
+        raw,
+      )
+      expect((await headersOf(handler))["x-content-type-options"]).toBe("own")
+    },
+  )
+
+  test.each([false, true])("headers that work left running writes in time are all kept (raw: %p)", async (raw) => {
+    let turns = 0
+    const handler = answering(
+      (async (event: HamurEvent) => {
+        const left = turns
+        void (async () => {
+          for (let turn = 0; turn < left; turn++) await undefined
+          setHeader(event, "x-late", "1")
+          setHeader(event, "x-content-type-options", "own")
+          setHeader(event, "etag", '"v"')
+        })()
+        await undefined
+        return { item: 1 }
+      }) as never,
+      {},
+      raw,
+    )
+    await handler.fetch(get("/api/value"))
+    const kept: boolean[] = []
+    for (turns = 0; turns < 24; turns++) {
+      const { headers } = await handler.fetch(get("/api/value"))
+      const again = await handler.fetch(get("/api/value", { headers: { "if-none-match": '"v"' } }))
+      const late = headers.has("x-late")
+      kept.push(late)
+      expect([turns, headers.get("x-content-type-options"), again.status]).toEqual([
+        turns,
+        late ? "own" : "nosniff",
+        late ? 304 : 200,
+      ])
+    }
+    expect(kept[0]).toBe(true)
+  })
+
+  test("request middleware sees raw JSON before security headers are added", async () => {
+    let seen: string | null | undefined
+    const middleware = defineMiddleware(async ({ next }) => {
+      const answer = (await next()) as Response
+      seen = answer.headers.get("x-content-type-options")
+      return answer
+    })
+    const headers = await headersOf(answering(() => ({ item: 1 }), root({ middleware: [middleware] }), true))
+    expect(seen).toBeNull()
+    expect(headers["x-content-type-options"]).toBe("nosniff")
   })
 
   test("keeps the headers the handler set, one of them a security header", async () => {
