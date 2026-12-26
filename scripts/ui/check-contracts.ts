@@ -1,0 +1,173 @@
+import { mkdirSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { helpers, hasReason } from './check-agent'
+import { primitiveComponents } from './lib/primitive-components'
+import { neutralEnv } from './lib/neutral-components'
+import { ROOT } from './lib/sources'
+
+type Named = { name: string }
+export interface Surface {
+  component: string
+  parts: (Named & { props: Named[]; dataAttributes: Named[] })[]
+}
+
+export function contractsFor({ parts }: Surface) {
+  const part = new Set(parts.map((p) => p.name))
+  const prop = new Set(parts.flatMap((p) => p.props.map((a) => a.name)))
+  const state = new Set(parts.flatMap((p) => p.dataAttributes.map((a) => a.name)))
+  const has = (...names: string[]) => names.some((name) => part.has(name))
+  return {
+    items:
+      ((prop.has('items') || prop.has('rows')) &&
+        prop.has('defaultValue') &&
+        has('Item', 'Row', 'Slide')) ||
+      has('FilterProvider'),
+    drag:
+      ['data-dragging', 'data-swiping', 'data-scrubbing'].some((key) => state.has(key)) ||
+      has('Scrollbar', 'ResizeHandle') ||
+      prop.has('minTime'),
+    scope:
+      (has('Popup') && (prop.has('modal') || has('Backdrop'))) ||
+      has(
+        'FocusTrap',
+        'Validity',
+        'Form',
+        'ActiveCell',
+        'Strokes',
+        'Waveform',
+        'EditTrigger',
+        'LiveAnnouncer',
+      ) ||
+      prop.has('linear') || prop.has('autoSubmit'),
+    reset:
+      prop.has('form') ||
+      (prop.has('defaultValue') &&
+        (prop.has('name') || has('Input', 'TextareaAutosize', 'CheckboxGroup'))) ||
+      prop.has('defaultQuery'),
+    ime: has('Input', 'Search', 'Filter', 'TextareaAutosize', 'Cvc', 'ItemHandle', 'RowCheckbox'),
+  }
+}
+
+export type Contract = keyof ReturnType<typeof contractsFor>
+export const environments = {
+  items: 'chromium',
+  drag: 'chromium',
+  scope: 'chromium',
+  reset: 'jsdom',
+  ime: 'jsdom',
+} satisfies Record<Contract, string>
+
+const exceptions: Partial<Record<Contract, Record<string, string>>> = {
+  drag: {
+    'file-upload': 'The drag comes from the operating system and has no captured pointer.',
+    'tag-group': 'Tags use native drag and drop.',
+    'tags-input': 'Tags use native drag and drop.',
+    'grid-list': 'Rows use native drag and drop.',
+  },
+  scope: {
+    'navigation-menu': 'The backdrop handles outside presses in a non-modal navigation region.',
+    'preview-card': 'A hover preview does not isolate the page.',
+    'context-menu': 'The backdrop receives long presses and does not create a modal scope.',
+  },
+  ime: {
+    clipboard: 'The input displays read-only text.',
+  },
+  reset: {
+    menu: 'The filter state belongs to a provider without form submission.',
+    field: 'Field holds validity and delegates its value to the enclosed control.',
+    'emoji-picker': 'The name submits the last choice. The search editor has a separate query.',
+    spotlight: 'The value is a command query, not a submitted control.',
+  },
+}
+
+const dir = resolve(ROOT, 'tests/ui/src/contracts')
+const read = (file: string) => readFileSync(file, 'utf8')
+const kinds = Object.keys(environments) as Contract[]
+export function enrollment(surfaces: Map<string, Surface>, reasons = exceptions) {
+  const problems: string[] = []
+  const members = new Map(kinds.map((kind) => [kind, new Map<string, string>()]))
+  for (const [id, surface] of surfaces) {
+    const applies = contractsFor(surface)
+    for (const kind of kinds) if (applies[kind]) members.get(kind)!.set(id, surface.component)
+  }
+  for (const kind of kinds)
+    for (const [id, reason] of Object.entries(reasons[kind] ?? {})) {
+      if (!hasReason(reason)) problems.push(`${id}: add a reason for the ${kind} exception`)
+      if (!members.get(kind)!.delete(id)) problems.push(`${id}: remove stale ${kind} exception`)
+    }
+  return { members, problems }
+}
+
+export function cases(kind: Contract, members: Map<string, string>) {
+  return [
+    ...Array.from(members, ([id, name]) => `import { ${name} } from '@base-ui/react/${id}'`),
+    `import { ${kind}Contract } from '../${kind}'`,
+    '',
+    ...Array.from(members, ([id, name]) => `${kind}Contract('${id}', ${name})`),
+    '',
+  ].join('\n')
+}
+
+export function checkCases(kind: Contract, members: Map<string, string>, actual: string) {
+  const expected = cases(kind, members)
+  if (actual === expected) return []
+  const missing = [...members.keys()].filter((id) => !actual.includes(`${kind}Contract('${id}',`))
+  return [
+    `${kind}: ${missing.join(', ') || 'stale registrations'}. Add the fixture in tests/ui/src/contracts/${kind}.tsx and run bun scripts/ui/check-contracts.ts --write`,
+  ]
+}
+
+export function readSurfaces() {
+  const folder = resolve(ROOT, 'scripts/ui/reports/docs')
+  const ids = JSON.parse(read(resolve(folder, 'index.json'))).components as { id: string }[]
+  return new Map(
+    ids.map(({ id }) => [id, JSON.parse(read(resolve(folder, id + '.json'))) as Surface]),
+  )
+}
+
+export function selectedContracts(env: string, ids?: Set<string>) {
+  return kinds.filter(
+    (kind) =>
+      environments[kind] === env && (!ids || [...ids].some((id) => groups().get(kind)!.has(id))),
+  )
+}
+
+let cached: ReturnType<typeof enrollment>['members'] | undefined
+const groups = () => (cached ??= enrollment(readSurfaces()).members)
+
+export function checkContracts(write = false) {
+  const surfaces = readSurfaces()
+  const { members, problems } = enrollment(surfaces)
+  const primitives = primitiveComponents()
+  for (const id of primitives)
+    if (!surfaces.has(id))
+      problems.push(`${id}: add the component surface with bun scripts/ui/docs/gen.ts`)
+  for (const id of readdirSync(resolve(ROOT, 'packages/ui-react/src'))) {
+    if (
+      !helpers.has(id) &&
+      !surfaces.has(id) &&
+      existsSync(resolve(ROOT, `packages/ui-react/src/${id}/index.ts`))
+    )
+      problems.push(`${id}: add the component surface with bun scripts/ui/docs/gen.ts`)
+  }
+  const projects = (['vue', 'solid', 'svelte', 'angular', 'web'] as const).map(
+    (adapter) => new Set(neutralEnv(adapter).NEUTRAL_COMPONENTS.split(',')),
+  )
+  for (const [kind, group] of members) {
+    const path = resolve(dir, environments[kind], kind + '.test.tsx')
+    if (write) mkdirSync(resolve(dir, environments[kind]), { recursive: true })
+    for (const id of group.keys()) {
+      if (!primitives.has(id) || projects.some((project) => !project.has(id)))
+        problems.push(`${id}: add the public entry to the six renderer projects`)
+    }
+    if (write) writeFileSync(path, cases(kind, group))
+    problems.push(...checkCases(kind, group, existsSync(path) ? read(path) : ''))
+    console.log(kind, group.size, [...group.keys()].join(' '))
+  }
+  return problems
+}
+
+if (import.meta.main) {
+  const problems = checkContracts(process.argv.includes('--write'))
+  if (problems.length) throw new Error(problems.join('\n'))
+}

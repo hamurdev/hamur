@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { children, manifest, policy } from '../../packages/ui-core/src/agent/manifest'
 
 const root = resolve(import.meta.dirname, '../..')
-const helpers = new Set([
+export const helpers = new Set([
   'unstable-carousel-controls',
   'use-render',
   'unstable-use-media-query',
