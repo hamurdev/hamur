@@ -13,7 +13,7 @@ import { taintCheck } from "../../server/taint.ts"
 import { inputOf, type HamurEvent } from "../../server/event.ts"
 import { useRuntimeConfig } from "../../server/config.ts"
 import { createPayloadSecretCheck } from "../../shared/payload-secrets.ts"
-import { siteHeadInput, type SiteHeadPage } from "../../app/head-defaults.ts"
+import { siteHeadInput } from "../../app/head-defaults.ts"
 import type { SiteConfig } from "../../shared/site.ts"
 import { createFetch } from "../../server/fetch.ts"
 import { isDraftRequest } from "../../server/draft.ts"
@@ -102,13 +102,13 @@ export function createRendering(values: HandlerValues, services: RenderServices,
   const errorHeads = new WeakMap<Head, () => void>()
   const siteHeads = new WeakMap<SiteConfig, HeadInput | undefined>()
   /** A site without `url` gives every page the same defaults, so its entry is one fixed object. */
-  const siteHeadOf = (site: SiteConfig, page: SiteHeadPage): HeadInput | undefined => {
-    if (site.url !== undefined) return siteHeadInput(site, page)
-    if (!siteHeads.has(site)) {
-      const input = siteHeadInput(site, page)
-      siteHeads.set(site, input && fixedHead(input))
-    }
-    return siteHeads.get(site)
+  const siteHeadOf = (site: SiteConfig, url: URL, error: boolean): HeadInput | undefined => {
+    const fixed = site.url === undefined
+    if (fixed && siteHeads.has(site)) return siteHeads.get(site)
+    const input = siteHeadInput(site, { baseURL, trailingSlash, pathname: url.pathname, search: url.search, error })
+    if (!fixed) return input
+    siteHeads.set(site, input && fixedHead(input))
+    return input
   }
   const createRequestHead = (
     site: SiteConfig | undefined,
@@ -117,17 +117,11 @@ export function createRendering(values: HandlerValues, services: RenderServices,
     url?: URL,
     noindex?: boolean,
   ) => {
-    const manager = createHead({
-      nonce,
-      ...(headSubresource ? { subresource: headSubresource } : {}),
-      ...(site ? { site, baseURL } : {}),
-      ...(noindex ? { noindex } : {}),
-    })
-    const page = url && { baseURL, trailingSlash, pathname: url.pathname, search: url.search }
-    const siteHead = site && page && siteHeadOf(site, { ...page, error: error !== undefined })
+    const manager = createHead({ nonce, subresource: headSubresource, site, baseURL, noindex })
+    const siteHead = site && url && siteHeadOf(site, url, error !== undefined)
     if (siteHead) {
       const entry = manager.push(siteHead, { layer: "base" })
-      if (!error) errorHeads.set(manager, () => entry.patch(siteHeadOf(site, { ...page, error: true })!))
+      if (!error) errorHeads.set(manager, () => entry.patch(siteHeadOf(site, url, true)!))
     }
     if (error) manager.push({ title: `${error.status} ${error.message}` }, { layer: "base" })
     manager.push(configHead, { layer: "config" })
