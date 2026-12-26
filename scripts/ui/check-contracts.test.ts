@@ -5,6 +5,7 @@ import {
   checkCases,
   checkContracts,
   enrollment,
+  missingSurfaces,
   selectedContracts,
   type Surface,
 } from './check-contracts'
@@ -36,6 +37,11 @@ test('new parts, options and state enroll even before there is a test directory'
     assert.deepEqual(checkCases(kind, group, source), [])
     assert.ok(checkCases(kind, group, source.replace('Fresh)', 'Wrong)')).length)
   }
+})
+
+test('a primitive is caught before the first adapter or surface exists', () => {
+  assert.match(missingSurfaces([], ['freshPicker'])[0], /freshPickerPrimitive: add.*surface/)
+  assert.deepEqual(missingSurfaces(['fresh-picker'], ['freshPicker']), [])
 })
 
 test('exceptions must explain a current match', () => {

@@ -1126,7 +1126,7 @@ function narrowSuite(suite: (typeof SUITES)[number]) {
       const component = componentOf(path, components)
       return selection.files.has(path) || wanted.has(component) || own.has(component)
     })
-  return { files, vars }
+  return { files, vars, wanted }
 }
 
 /**
@@ -1289,7 +1289,10 @@ const jobsList: Job[] = (buildsOnly ? [] : envs).flatMap((env) =>
     if (suite.env) {
       const key = suite.name === 'react-next-upstream' ? 'HAMUR_COMPONENTS' : 'NEUTRAL_COMPONENTS'
       const list = (vars ?? suite.env)[key]
-      const ids = files && !selection?.contracts ? new Set(list.split(',')) : undefined
+      const ids =
+        cut.wanted && !selection?.contracts
+          ? new Set([...cut.wanted, ...list.split(',')])
+          : undefined
       const contracts = selectedContracts(env, ids)
       if (contracts.length) {
         vars = { ...vars, [key]: [list, `contracts/${env}`].filter(Boolean).join(',') }

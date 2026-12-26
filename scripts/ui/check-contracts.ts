@@ -1,6 +1,7 @@
 import { mkdirSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { helpers, hasReason } from './check-agent'
+import { children } from '../../packages/ui-core/src/agent/manifest'
+import { discoverPrimitives, helpers, hasReason } from './check-agent'
 import { primitiveComponents } from './lib/primitive-components'
 import { neutralEnv } from './lib/neutral-components'
 import { ROOT } from './lib/sources'
@@ -136,9 +137,21 @@ export function selectedContracts(env: string, ids?: Set<string>) {
 let cached: ReturnType<typeof enrollment>['members'] | undefined
 const groups = () => (cached ??= enrollment(readSurfaces()).members)
 
+export function missingSurfaces(ids: Iterable<string>, primitives: Iterable<string>) {
+  const known = new Set(
+    [...ids, ...Object.keys(children)].map((id) =>
+      id.replace(/-(\w)/g, (_, c: string) => c.toUpperCase()),
+    ),
+  )
+  return [...primitives]
+    .filter((name) => !known.has(name))
+    .map((name) => `${name}Primitive: add its component surface with bun scripts/ui/docs/gen.ts`)
+}
+
 export function checkContracts(write = false) {
   const surfaces = readSurfaces()
   const { members, problems } = enrollment(surfaces)
+  problems.push(...missingSurfaces(surfaces.keys(), discoverPrimitives()))
   const primitives = primitiveComponents()
   for (const id of primitives)
     if (!surfaces.has(id))
@@ -155,6 +168,8 @@ export function checkContracts(write = false) {
     (adapter) => new Set(neutralEnv(adapter).NEUTRAL_COMPONENTS.split(',')),
   )
   for (const [kind, group] of members) {
+    if (!existsSync(resolve(dir, kind + '.tsx')))
+      problems.push(`${kind}: add tests/ui/src/contracts/${kind}.tsx`)
     const path = resolve(dir, environments[kind], kind + '.test.tsx')
     if (write) mkdirSync(resolve(dir, environments[kind]), { recursive: true })
     for (const id of group.keys()) {
