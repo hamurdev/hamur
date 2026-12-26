@@ -12,8 +12,7 @@ import {
   islandPayloadKeys,
   islandPluginJs,
   islandPluginsOf,
-  routeAssets,
-  routeChunkTable,
+  planAssets,
   routeRoots,
   tableIslandKeys,
   waitingOf,
@@ -84,7 +83,7 @@ test("a route chain with a layout and a slot: each root file with a key, and non
     "#shop-chunk/page0001": "/_hamur/page.js",
     "#shop-chunk/side0001": "/_hamur/side.js",
   })
-  const assets = routeAssets(manifest, chain, "guide", false, ["side"])
+  const assets = planAssets(manifest, chain, "guide", "shop")(false, ["side"])
   expect(assets.js).toEqual(chunkClosure(manifest, roots))
   expect(assets.js).not.toContain("/_hamur/graph.json")
   expect(assets.js.filter((url) => url === "/_hamur/shared.js")).toHaveLength(1)
@@ -101,13 +100,14 @@ test("a route's chunk table is the table of its roots, for each chain, layout, n
     [[], undefined, true, []],
   ]
   for (const [routes, layout, lost, slots] of cases) {
-    const table = routeChunkTable(manifest, routes, layout, lost, slots, "shop")
+    const select = planAssets(manifest, routes, layout, "shop")
+    const table = select(lost, slots).chunks()
     expect(table).toEqual(chunkTable(manifest, routeRoots(manifest, routes, layout, lost, slots).roots, [], "shop"))
-    const again = routeChunkTable(manifest, [...routes], layout, lost, [...slots], "shop")
+    const again = select(lost, [...slots]).chunks()
     if (slots.length) expect(again).not.toBe(table)
     else expect(again).toBe(table)
   }
-  expect(routeChunkTable(manifest, chain, "guide", false, ["side"], "blog")).toEqual(
+  expect(planAssets(manifest, chain, "guide", "blog")(false, ["side"]).chunks()).toEqual(
     chunkTable(manifest, routeRoots(manifest, chain, "guide", false, ["side"]).roots, [], "blog"),
   )
 })
@@ -188,10 +188,11 @@ test("the components a page's documents took bring their chunks and stylesheets,
   expect(clientDocumentComponents(manifest, names)).toEqual(names)
   expect(documentComponentAssets(build, ["constructor"], true)).toEqual({ js: [], css: [] })
   expect(clientDocumentComponents(build, ["constructor"])).toEqual([])
-  const assets = routeAssets(build, [route("docs")], undefined, false, [], components)
+  const select = planAssets(build, [route("docs")], undefined, "shop")
+  const assets = select(false, [], components)
   expect(assets.js).toContain("/_hamur/side.js")
   expect(assets.componentCss).toEqual(components.css)
-  expect(routeAssets(build, [route("docs")]).js).not.toContain("/_hamur/side.js")
+  expect(select(false, []).js).not.toContain("/_hamur/side.js")
 })
 
 test("a build without chunk keys or islands writes no table", () => {
@@ -359,15 +360,16 @@ test("an island page with a waiting island loads what preloads its imports, one 
 
 test("only fixed route files are shared across requests", () => {
   const chain = [route("docs")]
-  const base = routeAssets(manifest, chain, "guide")
-  expect(routeAssets(manifest, chain, "guide")).toBe(base)
-  expect(routeAssets({ ...manifest }, chain, "guide")).not.toBe(base)
-  expect(routeAssets(manifest, chain, "guide", true)).not.toBe(base)
-  expect(routeAssets(manifest, chain).js).not.toContain("/_hamur/layout.js")
-  const slots = () => routeAssets(manifest, chain, "guide", false, ["side"])
+  const select = planAssets(manifest, chain, "guide", "shop")
+  const base = select(false, [])
+  expect(select(false, [])).toBe(base)
+  expect(planAssets({ ...manifest }, chain, "guide", "shop")(false, [])).not.toBe(base)
+  expect(select(true, [])).not.toBe(base)
+  expect(planAssets(manifest, chain, undefined, "shop")(false, []).js).not.toContain("/_hamur/layout.js")
+  const slots = () => select(false, ["side"])
   expect(slots()).not.toBe(slots())
   const components = { js: ["/_hamur/page.js", "/_hamur/side.js"], css: ["page.css"] }
-  const page = () => routeAssets(manifest, chain, "guide", false, [], components)
+  const page = () => select(false, [], components)
   expect(page()).not.toBe(page())
   expect(page().js).toEqual(chunkClosure(manifest, [...routeRoots(manifest, chain, "guide").roots, ...components.js]))
   expect(base.js).not.toContain("/_hamur/page.js")

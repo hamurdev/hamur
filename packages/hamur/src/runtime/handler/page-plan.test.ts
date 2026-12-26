@@ -9,7 +9,8 @@ const build = {
   layouts: { store: async () => ({ default: "store" }) },
   appRoot: undefined,
   notFoundHydrate: undefined,
-  foreignIslands: ["layout:store", "item:not-found"],
+  appId: "shop",
+  manifest: { entry: "entry.js", css: [], routes: {}, foreignIslands: ["layout:store", "item:not-found"] },
 }
 
 test("a frozen plan serves aliases with independent layouts, props and route keys", async () => {
@@ -103,9 +104,12 @@ test("the layout and failure depth select only the owners of this render", () =>
   }))
   const layouts = { store: Object.assign(build.layouts.store.bind(undefined), { reads: { title: {} } }) }
   const plan = Object.freeze(createPagePlans({ ...build, layouts })(chain))
-  const owners = Object.freeze(plan.owners())
-  expect(plan.owners("store", 1).map((owner) => owner.name)).toEqual(["layout:store", "store"])
-  expect(plan.owners("store").map((owner) => owner.name)).toEqual(["layout:store", "store", "items"])
-  expect(owners).toBe(plan.owners())
+  const plain = Object.freeze(plan.layout())
+  const store = Object.freeze(plan.layout({ layout: "store" }))
+  expect(plan.layout({ layout: { name: "store", props: {} } })).toBe(store)
+  const owners = Object.freeze(plain.owners())
+  expect(store.owners(1).map((owner) => owner.name)).toEqual(["layout:store", "store"])
+  expect(store.owners().map((owner) => owner.name)).toEqual(["layout:store", "store", "items"])
+  expect(owners).toBe(plain.owners())
   expect(owners.map((owner) => owner.name)).toEqual(["store", "items"])
 })
