@@ -823,15 +823,18 @@ export class ListboxEngine {
       return
     }
     const target = event.target as Element | null | undefined
-    if (this.isData() && event.relatedTarget == null && target) {
-      // A browser blurs a focused row as the virtualizer removes it, while it is still attached.
-      // That is not leaving: look again once the DOM update is over. The row is restored when it
-      // mounts again.
+    if (event.relatedTarget == null && target) {
+      // A browser blurs a focused row before it is detached: look again once the update is over.
+      const data = this.isData()
       queueMicrotask(() => {
         if (target.isConnected) {
-          this.leave()
+          if (data) this.leave()
+        } else if (!data && !this.detached && !this.isVirtualFocus()) {
+          const doc = target.ownerDocument
+          if (activeElement(doc) === doc.body) this.focusTabStop()
         }
       })
+      if (!data) this.leave()
       return
     }
     const list = event.currentTarget as Element | null

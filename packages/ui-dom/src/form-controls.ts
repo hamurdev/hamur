@@ -102,13 +102,25 @@ function formOf(instance: AnyInstance, element: Element) {
   return inputOf(instance)?.form ?? (named as HTMLFormElement | null) ?? getOwnerForm(element)
 }
 
+// A single picker's Control belongs to the field it renders, so the picker can have no bound part.
+function controlOf(instance: AnyInstance) {
+  const { control } = instance.state as { control?: Element }
+  return control?.nodeType === 1 ? control : null
+}
+
 /** The components that are controls of `form`, each with the name it is submitted under. */
 export function getFormControls(form: HTMLFormElement) {
   const controls = new Map<AnyInstance, string | undefined>()
-  for (const { instance, el } of realm.parts.keys()) {
-    if (controls.has(instance) || !isComponent(instance) || formOf(instance, el) !== form) continue
+  const collect = (instance: AnyInstance, element: Element) => {
+    if (controls.has(instance) || !isComponent(instance) || formOf(instance, element) !== form)
+      return
     const { field } = instance.state as { field?: { name?: string } }
     controls.set(instance, field?.name ?? (instance.options as { name?: string }).name)
+  }
+  for (const { instance, el } of realm.parts.keys()) collect(instance, el)
+  for (const instance of realm.kept) {
+    const control = controlOf(instance)
+    if (control) collect(instance, control)
   }
   return controls
 }
@@ -208,6 +220,9 @@ export function watchFormControls(listener: (form: HTMLFormElement) => void) {
   const stops = new Map<AnyInstance, () => void>()
   const changed = (instance: AnyInstance) => {
     if (!stops.has(instance)) return
+    const control = controlOf(instance)
+    const owner = control && formOf(instance, control)
+    if (owner) return listener(owner)
     for (const part of realm.parts.keys()) {
       const form = part.instance === instance && formOf(instance, part.el)
       if (form) {

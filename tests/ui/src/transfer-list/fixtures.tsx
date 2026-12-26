@@ -552,7 +552,9 @@ export async function focus(element: HTMLElement) {
 }
 
 export async function typeQuery(target: HTMLInputElement, value: string) {
-  await fireEvent.input(target, { target: { value } })
+  await act(async () => {
+    await fireEvent.input(target, { target: { value } })
+  })
 }
 
 export async function resetForm(target: HTMLFormElement) {

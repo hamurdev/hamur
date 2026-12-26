@@ -63,20 +63,7 @@ export function useTreegridRootOptions(_uid: string) {
 
 /** The visible rows, in order: what the Body renders and a Virtualizer windows. */
 export function useTreegridRows(instance: AnyInstance) {
-  const revision = useSelect(instance, (state: TreegridView) => state.revision)
-  const expanded = useSelect(instance, (state: TreegridView) => state.expanded)
-  const rows = $derived.by(() => {
-    void [revision.value, expanded.value]
-    return getTreegridRows(
-      instance.state as unknown as TreegridView,
-      instance.options as unknown as TreegridOptions,
-    )
-  })
-  return {
-    get value() {
-      return rows
-    },
-  }
+  return useSelect(instance, getTreegridRows)
 }
 
 /**

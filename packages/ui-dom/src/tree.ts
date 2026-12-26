@@ -319,6 +319,7 @@ export class TreeController {
   /** The last focused item: it keeps the tab stop after focus leaves. */
   private focusedValue: unknown = undefined
   private hasFocus = false
+  private blurred: Element | null = null
   /** The highlighted item: the focused one, or TreeSelect.Input's active descendant. */
   private highlightedValue: unknown = undefined
   private effects = new SelectionEffects((next) => selectionMatches(this.getParams(), next))
@@ -398,7 +399,8 @@ export class TreeController {
     }
     return () => {
       this.openCommit()
-      const wasFocused = contains(element, activeElement(ownerDocument(element)))
+      const wasFocused =
+        contains(element, activeElement(ownerDocument(element))) || contains(element, this.blurred)
       const previous = this.snapshot
       const meta = getMeta()
       this.registrations.delete(element)
@@ -831,13 +833,17 @@ export class TreeController {
       return
     }
     const target = event.target as Element | null | undefined
-    if (this.isVirtual() && event.relatedTarget == null && target) {
+    if (event.relatedTarget == null && target) {
+      const virtual = this.isVirtual()
+      // A browser blurs a focused row before it is detached: its removal still moves the focus.
+      this.blurred = target
       queueMicrotask(() => {
-        if (target.isConnected) {
+        if (this.blurred === target) this.blurred = null
+        if (virtual && target.isConnected) {
           this.leave()
         }
       })
-      return
+      if (virtual) return
     }
     this.leave()
   }
@@ -960,7 +966,8 @@ export class TreeController {
     }
     const doc = ownerDocument(element)
     const active = activeElement(doc)
-    if (!active || active === doc.body) {
+    const fallback = active?.getAttribute('tabindex') === '-1' && active.contains(element)
+    if (!active || active === doc.body || fallback) {
       element.focus()
     }
   }

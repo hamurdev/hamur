@@ -3,7 +3,7 @@ import { dirname, resolve } from 'node:path'
 import { children, manifest, policy } from '../../packages/ui-core/src/agent/manifest'
 
 const root = resolve(import.meta.dirname, '../..')
-const helpers = new Set([
+export const helpers = new Set([
   'unstable-carousel-controls',
   'use-render',
   'unstable-use-media-query',
@@ -51,6 +51,22 @@ function hasExport(file: string, expected: string, seen = new Set<string>()): bo
 export function hasReason(reason: string) {
   return !!reason.trim() && !/^none\s+yet\b/i.test(reason.trim())
 }
+export function discoverPrimitives(visit?: (name: string) => void) {
+  const exports = new Set<string>()
+  for (const pkg of ['core', 'dom']) {
+    const dir = resolve(root, 'packages/ui-' + pkg + '/src')
+    for (const path of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
+      if (!path.endsWith('.ts')) continue
+      const source = readFileSync(resolve(dir, path), 'utf8')
+      for (const name of primitiveExports(source)) exports.add(name)
+      for (const [, name] of source.matchAll(/definePrimitive\(\{\s*name:\s*['"]([^'"]+)['"]/g)) {
+        visit?.(name)
+      }
+    }
+  }
+  return exports
+}
+
 export function checkAgent() {
   const problems: string[] = []
   const components = Object.keys(manifest)
@@ -81,18 +97,9 @@ export function checkAgent() {
       if (!hasExport(file, name)) problems.push(adapter + ' missing export: ' + id + ' ' + name)
     }
   }
-  const exports = new Set<string>()
-  for (const pkg of ['core', 'dom']) {
-    const dir = resolve(root, 'packages/ui-' + pkg + '/src')
-    for (const path of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
-      if (!path.endsWith('.ts')) continue
-      const source = readFileSync(resolve(dir, path), 'utf8')
-      for (const name of primitiveExports(source)) exports.add(name)
-      for (const [, name] of source.matchAll(/definePrimitive\(\{\s*name:\s*['"]([^'"]+)['"]/g)) {
-        if (!policy(name)) problems.push('missing primitive policy: ' + name)
-      }
-    }
-  }
+  const exports = discoverPrimitives((name) => {
+    if (!policy(name)) problems.push('missing primitive policy: ' + name)
+  })
   const expected = [
     ...components.filter((k) => k !== 'hotkeys' && k !== 'color-mode'),
     ...Object.keys(children),

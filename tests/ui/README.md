@@ -11,6 +11,12 @@ otherwise, so a file that imports an unported component still loads. `exclude` l
 project does not run yet, `include` adds the adapter's own test files, and an empty
 `NEUTRAL_COMPONENTS` runs no upstream file.
 
+When adding a component, refresh its surface with `bun scripts/ui/docs/gen.ts`. Run
+`bun scripts/ui/check-contracts.ts --write` to enroll its parts, options and states in the
+shared suites under `src/contracts/`. Supply any missing fixture in the matching suite.
+Keep exceptions with their reasons in `check-contracts.ts`. Verify with
+`bun scripts/ui/check-contracts.ts --check` and `bun scripts/ui/test-all.ts --components <id>`.
+
 Components upstream does not have keep their suites here, in `src/<id>/` with a `fixtures.tsx`;
 the helpers more than one suite uses are in `src/neutral/` (`timing.ts` for frames, fake-timer
 ticks and spy readers, `media.ts`, `click.ts`). A suite written before its component exists

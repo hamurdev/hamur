@@ -135,7 +135,11 @@ const columnKey = (column: CascaderColumn) =>
 /** A Column's items: a copy of its `<template>` (else an Item with its indicator, text and icon) for each one. */
 const renderItems = (element: Element, instance: AnyInstance, host: Props) =>
   renderEach<unknown>(element, instance, {
-    entries: () => (host.column as CascaderColumn | undefined)?.items ?? [],
+    entries: (view) => {
+      const columns = cascaderColumnsOf(view.state, view.options)
+      const key = host.column && columnKey(host.column)
+      return columns.find((column) => columnKey(column) === key)?.items ?? []
+    },
     key: valueKey,
     give(nodes, value) {
       const column = host.column as CascaderColumn | undefined
@@ -177,14 +181,8 @@ const parts = defineParts(cascaderPrimitive, cascaderTags, {
         return followSelect(
           instance,
           (state, options) => {
-            const view = state as CascaderView
-            return [
-              view.value,
-              view.revision,
-              view.inputValue,
-              view.hasInput,
-              (options as Props).open,
-            ]
+            const { value, revision, inputValue, hasInput } = state as CascaderView
+            return [value, revision, inputValue, hasInput, (options as Props).open]
           },
           sync,
         )
@@ -235,14 +233,9 @@ const parts = defineParts(cascaderPrimitive, cascaderTags, {
     item: {
       options: (host) => ({ key: keyOf(host), id: host.id || keyOf(host), treeId: treeIdOf(host) }),
     },
-    itemText: textHooks(({ state, options }, host) => {
+    itemText: textHooks((view, host) => {
       const row = (host as Props).row as CascaderItemRow | undefined
-      return row
-        ? cascaderControllerOf(state as CascaderView, options as CascaderOptions).getItemText(
-            row.value,
-            Boolean(row.column?.results),
-          )
-        : ''
+      return row ? controllerOf(view).getItemText(row.value, Boolean(row.column?.results)) : ''
     }),
     itemIndicator: { options: (host) => ({ key: keyOf(host) }) },
     itemIcon: { ...textHooks(() => CASCADER_ITEM_ICON), options: (host) => ({ key: keyOf(host) }) },

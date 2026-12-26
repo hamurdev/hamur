@@ -93,6 +93,7 @@ import {
   isGraphSource,
 } from './affected'
 import { createGate } from './lib/gate'
+import { selectedContracts } from './check-contracts'
 import { neutralEnv } from './lib/neutral-components'
 import { logTail, noReportReason } from './lib/no-report'
 import { acquire, priorityOf, SLOTS, tryAcquire, withMutex, type Lease } from './lib/lock'
@@ -203,7 +204,18 @@ const BUILDS: Record<string, Build> = {
     check: true,
     quick: true,
   },
-  'agent-coverage': { cwd: '.', command: ['bun', 'scripts/ui/check-agent.ts'], check: true, quick: true },
+  contracts: {
+    cwd: '.',
+    command: ['bun', 'scripts/ui/check-contracts.ts', '--check'],
+    check: true,
+    quick: true,
+  },
+  'agent-coverage': {
+    cwd: '.',
+    command: ['bun', 'scripts/ui/check-agent.ts'],
+    check: true,
+    quick: true,
+  },
   // Adapter logic does not grow over scripts/ui/reports/logic-budget-baseline.json (BN-288): under a second.
   'logic-budget': {
     cwd: '.',
@@ -346,6 +358,7 @@ const suiteRoots = (name: string) =>
  * `whole` suites in full, and the package builds of `builds`. `all` means every test.
  */
 interface Selection {
+  contracts?: boolean
   all: boolean
   /** Components for every suite (`--components`, an upstream test file's folder). */
   components: Set<string>
@@ -414,6 +427,11 @@ function selectionOf(ref: string | undefined, named: string[] | undefined): Sele
     const pkg = owner?.pkg
     const inPackage = owner ? owner.inside : file
     let reason: string | undefined
+    if (file.startsWith('tests/ui/src/contracts/') || file === 'scripts/ui/check-contracts.ts') {
+      selection.reasons.push(file + ': shared contracts')
+      selection.contracts = true
+      continue
+    }
     if (isGraphSource(file)) {
       if (pkg && BUILDS[pkg]) selection.builds.add(pkg)
       // A deleted file reaches nothing: the files that imported it changed too.
@@ -1108,7 +1126,7 @@ function narrowSuite(suite: (typeof SUITES)[number]) {
       const component = componentOf(path, components)
       return selection.files.has(path) || wanted.has(component) || own.has(component)
     })
-  return { files, vars }
+  return { files, vars, wanted }
 }
 
 /**
@@ -1267,8 +1285,22 @@ const jobsList: Job[] = (buildsOnly ? [] : envs).flatMap((env) =>
     (suite) => (!only || only.includes(suite.name)) && (!suite.envs || suite.envs.includes(env)),
   ).flatMap((suite) => {
     const cut = narrowSuite(suite)
-    const { vars } = cut
-    let { files } = cut
+    let { files, vars } = cut
+    if (suite.env) {
+      const key = suite.name === 'react-next-upstream' ? 'HAMUR_COMPONENTS' : 'NEUTRAL_COMPONENTS'
+      const list = (vars ?? suite.env)[key]
+      const ids =
+        cut.wanted && !selection?.contracts
+          ? new Set([...cut.wanted, ...list.split(',')])
+          : undefined
+      const contracts = selectedContracts(env, ids)
+      if (contracts.length) {
+        vars = { ...vars, [key]: [list, `contracts/${env}`].filter(Boolean).join(',') }
+        if (files)
+          for (const kind of contracts)
+            files.push(resolve(ROOT, `tests/ui/src/contracts/${env}/${kind}.test.tsx`))
+      }
+    }
     let list: string[] | undefined
     const held = quarantinedIn(suite.name, env)
     if (held.length) {

@@ -293,6 +293,11 @@ function plan(): Step[][] {
           keep: /^Rose above|^  .* → /,
         },
         {
+          name: 'contracts',
+          command: ['bun', 'scripts/ui/check-contracts.ts', '--check'],
+          keep: /add the|Add the|exception/,
+        },
+        {
           name: 'docs/check',
           command: ['bun', 'scripts/ui/docs/gen.ts', '--check'],
           keep: /is stale|^docs --check: failed/,

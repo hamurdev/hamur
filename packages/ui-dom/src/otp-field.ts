@@ -16,6 +16,7 @@ import {
   getOTPInputStateParts,
   getOTPKeyDownAction,
   hasValidOTPLength,
+  isComposingKeyEvent,
   normalizeOTPValue,
   normalizeOTPValueWithDetails,
   resolveOTPValue,
@@ -560,6 +561,7 @@ function createOTPFieldRuntime(
         // The IME owns editing until `compositionend`.
         if (event.defaultPrevented || disabled || state.composing != null) return
         const key = event as KeyboardEvent
+        if (isComposingKeyEvent(key)) return
         const action = getOTPKeyDownAction({
           key: key.key,
           ctrlKey: key.ctrlKey,

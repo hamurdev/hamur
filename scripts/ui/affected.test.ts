@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
-import { createGraph, graph, type Reach } from './affected'
+import { componentIds, createGraph, graph, type Reach } from './affected'
 
 const root = mkdtempSync(join(tmpdir(), 'affected-'))
 after(() => rmSync(root, { recursive: true, force: true }))
@@ -200,3 +200,37 @@ test(
     assert.ok(seconds < 10, `parsing the whole graph took ${seconds} s`)
   },
 )
+
+test('shared DOM changes reach their consumers in every renderer', () => {
+  const consumers = {
+    'form-reset': ['wheel-picker', 'search-field', 'segment-group', 'transfer-list', 'rating'],
+    'formatted-input': ['masked-input', 'currency-input', 'phone-input', 'payment-card'],
+    'child-loader': ['tree', 'treegrid', 'tree-select', 'json-tree-view'],
+    'row-selection': ['grid-list', 'data-table', 'tree', 'treegrid', 'listbox'],
+    'cell-controls': ['data-table', 'treegrid', 'drill-down-menu'],
+    'hold-drag': [
+      'slider',
+      'number-field',
+      'splitter',
+      'scroll-area',
+      'availability-grid',
+      'scheduler',
+      'sortable-list',
+      'image-cropper',
+      'swipe-actions',
+    ],
+  }
+  const components = componentIds()
+  for (const [file, expected] of Object.entries(consumers)) {
+    const path = `packages/ui-dom/src/${file}.ts`
+    const before =
+      file === 'form-reset'
+        ? readFileSync(path, 'utf8').replace('!event.defaultPrevented', 'true')
+        : undefined
+    const hits = new Set(ids(graph().reach(path, before, components)))
+    for (const id of expected)
+      for (const pkg of ['react-next', 'angular', 'svelte', 'vue', 'solid', 'web'])
+        assert.ok(hits.has(`${pkg}/${id}`), `${path} missed ${pkg}/${id}`)
+    assert.ok(!hits.has('react-next/separator'), `${path} reached an unrelated component`)
+  }
+})

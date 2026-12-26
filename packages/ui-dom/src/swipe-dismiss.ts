@@ -183,6 +183,7 @@ export class SwipeDismissController {
   private maxSwipeDisplacement = 0
   private cancelledSwipe = false
   private swipeCancelBaseline: SwipePoint = { x: 0, y: 0 }
+  private pointerId: number | null = null
   private isFirstPointerMove = false
   private pendingSwipe = false
   private pendingSwipeStartPos: SwipePoint | null = null
@@ -341,6 +342,7 @@ export class SwipeDismissController {
 
   /** Forgets the gesture and the drag styles; called when the element closes. */
   reset = () => {
+    this.pointerId = null
     this.setState({ swipeDirection: undefined })
     this.setSwiping(false)
     this.setState({ dragDismissed: false })
@@ -464,6 +466,7 @@ export class SwipeDismissController {
   }
 
   private resetPendingSwipeState() {
+    this.pointerId = null
     this.clearPendingSwipeStartState()
     this.swipeFromScrollable = false
     this.lastMovePos = null
@@ -509,7 +512,7 @@ export class SwipeDismissController {
       return
     }
 
-    if (!isTouchEvent(event) && event.button !== 0) {
+    if (this.pointerId != null || (!isTouchEvent(event) && event.button !== 0)) {
       return
     }
 
@@ -518,6 +521,7 @@ export class SwipeDismissController {
       return
     }
 
+    if (!isTouchEvent(event)) this.pointerId = event.pointerId
     this.pendingSwipe = true
     this.pendingSwipeStartPos = startPos
     this.swipeFromScrollable = false
@@ -667,6 +671,7 @@ export class SwipeDismissController {
     }
 
     const { event } = input
+    if (!isTouchEvent(event) && this.pointerId != null && this.pointerId !== event.pointerId) return
     const resolvedDragOffset = this.dragOffset
     const resolvedInitialTransform = this.initialTransform
     const releaseDeltaX = resolvedDragOffset.x - resolvedInitialTransform.x
@@ -752,6 +757,7 @@ export class SwipeDismissController {
   handleMove = (input: SwipeDismissInput) => {
     const params = this.getParams()
     const { event } = input
+    if (!isTouchEvent(event) && this.pointerId != null && this.pointerId !== event.pointerId) return
     const currentPos = getPrimaryPointerPosition(event)
     if (!currentPos) {
       return

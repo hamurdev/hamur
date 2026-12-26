@@ -1631,8 +1631,8 @@
   },
   "svelte/menu": {
     "decision": "819",
-    "from": 92060,
-    "to": 93115
+    "from": 93115,
+    "to": 94054
   },
   "svelte/menubar": {
     "decision": "819",

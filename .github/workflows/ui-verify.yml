@@ -96,7 +96,8 @@ jobs:
 
   # Each heavy suite's Chromium run has a job of its own and the jsdom runs share a few. Within a job the jsdom runs go
   # one at a time with the builds and checks beside them (four workers for one suite, three for a group's suites, two for
-  # neutral-angular, whose three were killed for memory on 8x16, as two suites of a group at once were), then Chromium
+  # neutral-angular, whose three were killed for memory on 8x16, as neutral-svelte's four and two suites of a group at
+  # once were), then Chromium
   # alone in four shards at once, which keeps the CPU busy where two left it idle; the single-frame tests do not survive
   # a browser sharing CPU with a build. The neutral suites run from a bundle in Chromium, in two processes of seven
   # workers; `prebuilt/check.ts` breaks a source to prove that the bundle's tests still fail, and the nightly run compares
@@ -131,12 +132,13 @@ jobs:
             chromium: "neutral-vue vue,dom"
           - name: 6
             jsdom: "neutral-solid neutral-svelte"
+            workers: 3
           - name: 7
             jsdom: "neutral-angular react-next-upstream"
             workers: 2
           - name: 8
             jsdom: "neutral-vue neutral-web"
-            checks: "docs,surface,agent-coverage,logic-budget,gen-parts"
+            checks: "docs,surface,agent-coverage,contracts,logic-budget,gen-parts"
           - name: 9
             checks: "ui,ui-tests"
             chromium: "neutral-web solid,web"
