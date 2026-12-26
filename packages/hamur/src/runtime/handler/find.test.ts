@@ -417,3 +417,31 @@ describe("a request whose url is not serialized", () => {
     expect(await (await handler.fetch(raw("http://h/api/x/../item"))).json()).toEqual({ item: 1 })
   })
 })
+
+test("document hooks can join and leave while a page is rendering", async () => {
+  let duringRender = () => {}
+  const handler = createAppHandler({
+    routes: [page("index", "/")],
+    rootId: "r",
+    adapter: {
+      render: async () => {
+        duringRender()
+        return { body: "<p>before</p>" }
+      },
+    },
+  })
+  const read = async () => (await handler.fetch(new Request("http://localhost/"))).text()
+  expect(await read()).toContain("<p>before</p>")
+  duringRender = () => {
+    handler.hooks.hookOnce("render:html", (parts) => {
+      parts.body = "<p>once</p>"
+    })
+  }
+  expect(await read()).toContain("<p>once</p>")
+  duringRender = () => {}
+  expect(await read()).toContain("<p>before</p>")
+  duringRender = handler.hooks.hook("render:html", () => {
+    throw new Error("removed during render")
+  })
+  expect(await read()).toContain("<p>before</p>")
+})

@@ -138,7 +138,7 @@ import { missingOutlets } from "../../adapter/outlet.ts"
 import { HAMUR_W1238 } from "../../shared/diagnostics/build/HAMUR_W1238.ts"
 import { calledNoStore, markNoStore, refuseReadPage } from "../../server/cache.ts"
 import { requireFileAccess } from "../../server/file-access.ts"
-import { hasHook, hookEach, type Hooks } from "../../hooks/index.ts"
+import { hookEach, type Hooks } from "../../hooks/index.ts"
 import { CDN_CACHE_HEADERS, type ShellHole } from "../../shared/shells.ts"
 import { cachesAnswers, ruleNoindex } from "../../shared/route-rules.ts"
 import { formatTraceparent } from "../../server/telemetry/traceparent.ts"
@@ -293,7 +293,8 @@ export interface PageRenderContext {
   lateSignedCookie: (url: URL) => (name: string) => void
   writeDecisions: (app: AppContext, event: HamurEvent) => void
   ruleHeaders: (rule: RouteRule) => Array<[string, string | false]>
-  documentMode: (event: HamurEvent, cached: boolean) => "nonce" | "hash" | undefined
+  documentHooks: { html: boolean; stream: boolean }
+  documentMode?: (event: HamurEvent, cached: boolean) => "nonce" | "hash" | undefined
   documentPolicy: StandaloneContext["documentPolicy"]
   documentTags: (
     event: HamurEvent,
@@ -528,7 +529,7 @@ export async function pageResponse(
   }
   const serverRendered = chosen.mode !== false
   const caught = serverRendered ? boundaryCatch(chain, normalizeError) : undefined
-  if (page) await refuseUnlisted(page, fixedSource, caught)
+  if (page) await (fixedSource && refuseUnlisted(page, fixedSource, caught))
   if (page && !caught?.failure && (leaf?.fileOnly || modules.at(-1)?.default === FILE_ONLY))
     return fileOnlyAnswer(pageContext, event, url, page)
   const route = serverRendered || full ? await resolveSearch(resolved, modules, caught) : resolved
@@ -554,7 +555,7 @@ export async function pageResponse(
       ? undefined
       : shellContext && storedShell(shellContext, url)
 
-  const mode = documentMode(event, cached)
+  const mode = documentMode?.(event, cached)
   const nonce = requestNonce(event)
   const scriptHashes: string[] | undefined = mode === "hash" ? [] : undefined
   const requestHead = createRequestHead(siteOf(event), nonce, undefined, url, ruleNoindex(rule))
@@ -1269,7 +1270,7 @@ export async function pageResponse(
           )
         : ""
     }
-    await hooks.callHook("render:html", parts)
+    await (pageContext.documentHooks.html ? hooks.callHook("render:html", parts) : undefined)
     const { status, statusText, headers } = event.response
     if (
       hints.length &&
@@ -1280,7 +1281,7 @@ export async function pageResponse(
     notesOf(event).sent = true
     const pending = written?.pending ?? []
     const transform =
-      app && serverRendered && streaming && hasHook(hooks, "render:stream")
+      app && serverRendered && streaming && pageContext.documentHooks.stream
         ? (stream: ReadableStream<Uint8Array>) => streamHooks(pageContext, stream, event, route)
         : undefined
     const preloaded =
