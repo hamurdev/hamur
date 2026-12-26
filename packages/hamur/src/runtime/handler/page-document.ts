@@ -10,7 +10,7 @@ import { markStreamBody } from "../../server/telemetry/trace.ts"
 import { cspHash } from "../../shared/csp.ts"
 import { isPrerender, markNonce } from "../../shared/prerender.ts"
 import { cspMetaTag, cspPolicy, hasUnrecordedScript } from "../csp.ts"
-import { registrationOf } from "./assets.ts"
+import { registrationOf, type PolicySources } from "./assets.ts"
 import {
   documentClose,
   documentEnd,
@@ -91,29 +91,15 @@ export function documentMode(
   return mode
 }
 
-interface PolicyAssets {
-  integrity: string[]
-  policies?: Map<string, string>
-}
-
-// A document context owns one manifest and policy. Only build scripts can key a policy variant.
-const selections = new WeakMap<DocumentContext, WeakMap<object, Map<string, PolicyAssets>>>()
-
 function sourcesFor(
   context: DocumentContext,
-  assets: { entry: string; js: string[]; fixed?: boolean },
+  assets: PolicySources,
   bare: boolean,
   registered: boolean,
   foreign: string,
 ) {
-  let variants: Map<string, PolicyAssets> | undefined
-  if (assets.fixed) {
-    let routes = selections.get(context)
-    if (!routes) selections.set(context, (routes = new WeakMap()))
-    variants = routes.get(assets)
-    if (!variants) routes.set(assets, (variants = new Map()))
-  }
-  const key = String(Number(bare) + 2 * Number(registered)) + foreign
+  const variants = assets.variants && !foreign ? (assets.variants.sources ??= new Map()) : undefined
+  const key = Number(bare) + 2 * Number(registered)
   let found = variants?.get(key)
   if (!found) {
     const { manifest } = context
@@ -153,7 +139,7 @@ export async function documentPolicy(
   adapterHashes: readonly string[],
   bare: boolean,
   path: string,
-  assets: { entry: string; js: string[]; fixed?: boolean },
+  assets: PolicySources,
   registered = false,
   fixedScripts?: string[],
   foreign = "",
