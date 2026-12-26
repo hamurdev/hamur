@@ -1,5 +1,84 @@
 # Changelog
 
+## 0.9.0 (2026-12-26)
+
+AI agents can use every component through its own actions, each step with your approval, and more than 150 defects are fixed.
+
+### Breaking Changes
+
+- `createAgent` from `@hamur/ui-dom/agent/index` requires `allow` and asks it before every step. Pass a function that approves or refuses: `createAgent({ allow: ({ step }) => confirmStep(step) })`. The new `root` limits the agent to a part of the page.
+- `snapshot()` and `query()` of an agent return `{ entries, nextCursor, truncated }` instead of an array. Read `entries`, and pass the cursor to get the next page.
+- The state an agent reads names the choices of a list by key instead of by value. A key is valid while the component is mounted and its label stays the same; query again after that.
+- `agent` is gone from the definitions of Switch, Checkbox and Popover. The bridge knows what each component allows.
+- Autocomplete: types only. `Autocomplete.Root` no longer lists `valueChangeAction` and `onActionError`, which did nothing. Remove them.
+
+### AI agents
+
+- An agent can choose, type, set dates, times and numbers, page, sort, expand, play, zoom and check fields in every component that allows it. Limits, disabled choices and refused changes hold as they do for a person.
+- Submitting forms, signing, picking files, the camera, the microphone and running commands stay with a person. Passwords, card fields and one-time codes are never read.
+- `data-agent-hidden` and `data-agent-secret` keep parts of a page from the agent, also in portals, shadow roots and frames.
+- `registerTools` offers the same actions to the agent of the browser through WebMCP.
+- A refused step says what to do, such as which date is unavailable or which columns can be sorted.
+- A page that does not import the bridge does not load it.
+
+### Improvements
+
+- Menu loads its filtering only with `Menu.FilterProvider`. ContextMenu is about 6.7 kB gzip smaller in React, Vue, Svelte, Solid and Angular.
+- The packages no longer carry texts that only the docs tools read: about 5 kB gzip less on a page with every component.
+
+### Fixes
+
+- A drag belongs to the pointer that started it. A second finger, a lost capture, or a control that is disabled or removed no longer leaves it stuck: Slider, Splitter, NumberField, SwipeActions, ScrollArea, Scheduler, ImageCropper, ColorPicker and Drawer.
+- Keys pressed while an input method is composing no longer navigate, choose or close: Cascader, TreeSelect, TransferList, NumberField, the date and time fields, OTPField and the inputs inside grids.
+- Range selection in GridList, DataTable, Treegrid and Listbox starts at the right row after a canceled or refused change, and the announcement reports what was accepted.
+- Lists follow items that move, change or disappear while one has the focus: Listbox, Select, Combobox, Tree, Treegrid, GridList and DataTable.
+- Form controls find their form, label and focus inside shadow roots and frames, and follow a form that is replaced.
+- A modal hides the right siblings in shadow roots and frames, and keeps status, alert and log messages available behind it.
+- Select keeps a value whose option scrolls out of a virtualized list, and clears one whose option was deleted.
+- Tree and Treegrid: checking a branch that is not loaded waits for its children, and children that arrive after their branch is gone are ignored.
+- Listbox: a range no longer reaches items that left the data.
+- DataTable moves the focus when the active column is hidden.
+- DatePicker follows a value that changes while it is open, and Calendar moves the focus when new limits exclude the focused day.
+- The date and time fields fail native validation with an unavailable value.
+- TimePicker and TimeRangePicker: a step that rounds to zero no longer hangs the page, and an hour with free seconds can be chosen.
+- NumberField: an unfinished number blocks the submission instead of sending the previous one, and a pasted `1.2K` is refused in compact notation.
+- CurrencyInput shows amounts beyond the numeric range instead of infinity.
+- CurrencyInput, NumberField and Splitter show the same text on the server and in the first client render, whatever the locale of the browser.
+- TextareaAutosize, MentionInput and TokenField keep a leading blank line of the server HTML.
+- OTPField counts characters, not UTF-16 units.
+- FileUpload: a form reset drops files that are still being checked.
+- SaveBar checks every form it saves, keeps server errors with a moved Repeater row and sees changes of the pickers.
+- CheckboxGroup: the parent leaves read-only children alone.
+- Slider accepts a decimal step at the minimum distance, and thumbs that cannot cross expose their real bounds.
+- Autocomplete: a converter for object items no longer receives the typed text.
+- Popconfirm: a pending confirmation stays with the row it was opened from.
+- Popups: Escape closes a popover inside a dialog before the dialog, a press on a child of a nested dialog's backdrop closes that dialog, and a popup opened again keeps its exit animation.
+- Focus returns inside the right document, never to a disabled opener.
+- Menu applies its filter again when the text of an item changes, and a submenu whose close is canceled keeps the focus.
+- Toast: a toast added from `onRemove` is kept, and closing another toast no longer moves the focus.
+- Accordion and Collapsible: find in page inside a nested panel no longer closes the outer one.
+- Lightbox: a controlled `zoom` reaches the image, an RTL swipe shows the slide it leads to, `onValueChangeComplete` runs after a slide change, and a slideshow stops when reduced motion turns on.
+- Tour, Lightbox, Menu and NavigationMenu leave the arrow keys to a radio or range input inside them.
+- Tour: going back to a step without a target goes on backward.
+- Pagination reports a page that changes with the page size.
+- Drawer reports the right progress for an upward drag between snap points.
+- Toolbar: a disabled input cannot be edited by paste or drop.
+- Scheduler: an event cannot be dropped on an unavailable day in month view, and moving one by keyboard follows the arrow in RTL.
+- SortableList asks `canMove` again on drop.
+- InfiniteScroll: loads at both ends count and focus their own items.
+- Virtualizer: `align: 'auto'` leaves a visible item where it is.
+- MediaPlayer: a new media element brings its own volume and mute state, and `defaultCurrentTime` works when the metadata was there first.
+- Timer: a new `interval` keeps a paused countdown paused.
+- ImageCompare: a press on a vertical track snaps to the nearest step.
+- ImageCropper: an exported image stays within `maxArea`.
+- JsonTreeView highlights matches with quotes, line breaks, backslashes and a Greek final sigma.
+- MessageThread updates its day separators when the time zone changes and jumps to the right message among virtual rows.
+- BottomNavigation leaves keyboard mode when the keyboard closes while the page is zoomed.
+- Sidebar reads its saved state again when the browser restores the page.
+- An action that returns a lazy promise, such as a database query, runs once per change.
+- Treegrid shows its rows after they change.
+- Avatar keeps its loaded image when a listener changes, and its fallback appears on time when the initials change.
+
 ## 0.8.0 (2026-12-24)
 
 Thirty-two new components, from a page header to a voice recorder, and a long press that works with a pen.
