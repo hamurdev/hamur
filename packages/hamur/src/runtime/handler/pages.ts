@@ -13,7 +13,7 @@ import type { Head } from "../../app/head.ts"
 import { inputOf, type HamurEvent } from "../../server/event.ts"
 import type { ShellContext, shellStep } from "./shell.ts"
 import { pageResponse, resolveScripts, type PageRenderContext } from "./render.ts"
-import { documentMode, documentPolicy, documentTags, respond } from "./page-document.ts"
+import { documentMode } from "./page-document.ts"
 import { readsOf, type ReadsContext } from "./reads.ts"
 import { findRoute, matchRoute } from "./match.ts"
 import { ruleHeaders } from "./response.ts"
@@ -245,10 +245,8 @@ export function createPages(
     writeDecisions,
     ruleHeaders,
     documentMode: documentContext.csp ? (event, cached) => documentMode(documentContext, event, cached) : undefined,
-    documentPolicy: (...args) => documentPolicy(documentContext, ...args),
-    documentTags: (...args) => documentTags(documentContext, ...args),
+    documentContext,
     payloadTag,
-    respond: (...args) => respond(documentContext, ...args),
     noPage,
     tracedMiddleware: (trace) => tracedMiddleware(tracingContext, trace),
     notFailedByRedirect,
