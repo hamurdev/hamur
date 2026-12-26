@@ -16,6 +16,7 @@ import {
   getPlaceholderParts,
   getRangeError,
   getSegmentText,
+  isComposingKeyEvent,
   isFieldComplete,
   isFieldSeparator,
   isFieldStarted,
@@ -732,7 +733,8 @@ export class DateFieldController {
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
-      this.composing
+      this.composing ||
+      isComposingKeyEvent(event)
     ) {
       return
     }
