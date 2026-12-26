@@ -152,10 +152,8 @@ function editValue(id: string, initial: any): unknown {
       return 'PT1H30M'
     case 'file-upload':
       return [new File(['test'], 'file.txt')]
-
     case 'voice-recorder':
       return recording()
-
     case 'segment-group':
       return 'month'
     case 'phone-input':
@@ -163,13 +161,12 @@ function editValue(id: string, initial: any): unknown {
     case 'otp-field':
     case 'masked-input':
       return '12'
-
     case 'payment-card':
       return '4242424242424242'
     case 'repeater':
       return LINES.slice(1)
     case 'sortable-list':
-      return [...initial].reverse()
+      return initial.toReversed()
     case 'transfer-list':
       return ['Leather seats']
     case 'tree-select':
@@ -237,7 +234,7 @@ export function resetContract(id: string, P: any) {
         </div>
       ),
     )
-    const owner = document.querySelector<HTMLFormElement>(
+    let owner = document.querySelector<HTMLFormElement>(
       id === 'prompt-input' ? 'form:not(#other)' : '#owner',
     )!
     const other = document.querySelector<HTMLFormElement>('#other')!
@@ -294,6 +291,12 @@ export function resetContract(id: string, P: any) {
     })
     expect(read(), 'cancelled').toEqual(edited)
     expect(submitted()).toEqual(changed)
+    if (external) {
+      const replacement = document.createElement('form')
+      replacement.id = owner.id
+      owner.replaceWith(replacement)
+      owner = replacement
+    }
     await act(async () => {
       owner.reset()
       await afterReset()

@@ -21,6 +21,9 @@ import { Page } from '../swipe-actions/fixtures'
 import { Picker, hours, option, useLayout } from '../wheel-picker/fixtures'
 
 const { render } = createRenderer()
+const lock = () => [document.body.style.userSelect, document.documentElement.style.userSelect]
+const timeSlot = (time: string) =>
+  document.querySelector<HTMLElement>('hamur-scheduler-slot[start="' + time + '"]') ?? slot(time)
 
 function fixture(id: string, P: any, manager: any): [any, string] {
   switch (id) {
@@ -142,9 +145,6 @@ export function dragContract(id: string, P: any) {
     if (id === 'media-player') stubVolumeRect()
     if (id === 'carousel') await untilMeasured()
     await nextFrame()
-    const timeSlot = (time: string) =>
-      document.querySelector<HTMLElement>('hamur-scheduler-slot[start="' + time + '"]') ??
-      slot(time)
     const webHandle =
       id === 'repeater' ? document.querySelector<HTMLElement>('hamur-repeater-handle button') : null
     if (id === 'scheduler')
@@ -201,7 +201,6 @@ export function dragContract(id: string, P: any) {
               '[data-dragging],[data-resizing],[data-swiping],[data-scrubbing],[data-painting],[data-preview]',
             ),
           )
-    const lock = () => [document.body.style.userSelect, document.documentElement.style.userSelect]
     const before = lock()
     expect(active(), 'idle').toBe(false)
     await send('pointerdown')

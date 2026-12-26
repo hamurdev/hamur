@@ -10,13 +10,10 @@ const { render } = createRenderer()
 export function imeContract(id: string, P: unknown) {
   it(`${id} leaves composition keys and the active editor to the IME`, async () => {
     const change = vi.fn()
-    const { user } = await render(
-      editor(id, P, {
-        ...(['number-field', 'search-field'].includes(id)
-          ? { defaultValue: id === 'number-field' ? 42 : 'apple' }
-          : {}),
-      }),
-    )
+    const props = ['number-field', 'search-field'].includes(id)
+      ? { defaultValue: id === 'number-field' ? 42 : 'apple' }
+      : {}
+    const { user } = await render(editor(id, P, props))
     if (id === 'treegrid') {
       const cell = document.querySelector('[data-testid="cell-head-actions"]')!
       const note = cell.appendChild(document.createElement('input'))
