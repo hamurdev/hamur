@@ -1,6 +1,10 @@
 import type { AdapterServerEntry } from "../../adapter/types.ts"
 import "../../app/head-noindex.ts"
-import { createAppContext, type AppContext } from "../../app/app.ts"
+import type { AppContext, AppContextBase } from "../../app/app.ts"
+import { hookTiming, withRuntimeConfig } from "../../app/app-context.ts"
+import type { AppHooks } from "../../app/hooks.ts"
+import { trackMounted } from "../../app/ready.ts"
+import { createHooks } from "../../hooks/index.ts"
 import { createServerCookieJar } from "../cookie.ts"
 import type { HamurError } from "../../app/error.ts"
 import { createHead, fixedHead, type Head, type HeadInput } from "../../app/head.ts"
@@ -45,6 +49,7 @@ export interface RenderServices extends Pick<
   "answerable" | "pathField" | "originField" | "siteOf" | "rewriteOf" | "at" | "redirectResponse" | "noPage"
 > {
   configsOf(event: HamurEvent): HandlerValues["baseConfigs"]
+  noteAbort(event: HamurEvent): void
   requestFetch(event: HamurEvent): ReturnType<typeof createFetch>
   setupContext: SetupContext
   documentContext: DocumentContext
@@ -57,6 +62,8 @@ export interface RenderServices extends Pick<
   apiErrors: WeakSet<object>
 }
 
+const plainValue = (value: unknown) => ({ value, enumerable: true, writable: true, configurable: true })
+
 export function createRendering(values: HandlerValues, services: RenderServices, adapter: AdapterServerEntry) {
   const {
     siteOf,
@@ -64,6 +71,7 @@ export function createRendering(values: HandlerValues, services: RenderServices,
     errorsContext,
     documentContext,
     configsOf,
+    noteAbort,
     requestFetch,
     answerable,
     pathField,
@@ -139,16 +147,31 @@ export function createRendering(values: HandlerValues, services: RenderServices,
     })
     const cookies = createServerCookieJar(event)
     await cookies.prepare?.()
-    const app = createAppContext({
+    const config = configsOf(event).app
+    noteAbort(event)
+    let bound: AppContext["fetch"]
+    const app: AppContext = {
       state: createState(),
-      asyncData,
-      config: configsOf(event).app,
-      head,
+      hooks: createHooks<AppHooks>({ wrap: hookTiming }),
+      config,
+      modulePayload: {},
       cookies,
-      fetch: requestFetch(event),
+      // Used once, it is a plain property, which a plugin wraps, replaces or shadows on an object made from the app.
+      get fetch(): AppContext["fetch"] {
+        bound ??= requestFetch(event)
+        Reflect.defineProperty(app, "fetch", plainValue(bound))
+        return bound
+      },
+      set fetch(value: AppContext["fetch"]) {
+        Object.defineProperty(this, "fetch", plainValue(value))
+      },
       event,
-    })
-    app.maskError = mask
+      asyncData,
+      head,
+      maskError: mask,
+    } satisfies AppContextBase as AppContext
+    trackMounted(app)
+    withRuntimeConfig(asyncData, app)
     if (isDraftRequest(event)) startPreviewMode(app, true)
     notesOf(event).app = app
     if (serverIslands.size) {
