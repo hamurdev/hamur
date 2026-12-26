@@ -1,3 +1,4 @@
+import { DragOwner } from './hold-drag'
 import { isElement } from '@floating-ui/utils/dom'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
@@ -133,6 +134,7 @@ function getFinger(event: TouchEvent | PointerEvent, touchId: number | null) {
  * the pointer once it pans (as upstream Slider) does not end the drag.
  */
 export class ColorPointerController {
+  private drag: DragOwner | null = null
   private touchId: number | null = null
   private pointerGesture = false
   private offset: ColorPointerFinger = { x: 0, y: 0 }
@@ -200,6 +202,7 @@ export class ColorPointerController {
 
   /** Starts a session on a `pointerdown` in the surface. */
   pointerDown(event: ColorPointerDownEvent) {
+    if (this.active) return
     this.pointerGesture = false
     const params = this.getParams()
     const { surface } = params
@@ -223,22 +226,18 @@ export class ColorPointerController {
     if (!onThumb) {
       this.apply(finger, REASONS.trackPress, event.nativeEvent)
     }
-    if (event.nativeEvent.pointerId != null && typeof surface.setPointerCapture === 'function') {
-      try {
-        surface.setPointerCapture(event.nativeEvent.pointerId)
-      } catch {
-        // A synthetic pointer has no active pointer to capture.
-      }
-    }
+    this.drag = new DragOwner(event.nativeEvent.pointerId)
+    this.drag.capture(surface, this.handlePointerCancel)
     // Touch and pen presses can be followed by a compatibility `touchstart` (Apple Pencil).
     this.pointerGesture = isTouchLikePointerType(event.pointerType)
     const doc = ownerDocument(surface)
     doc.addEventListener('pointermove', this.handleMove, { passive: true })
-    doc.addEventListener('pointerup', this.handleEnd, { once: true })
-    doc.addEventListener('pointercancel', this.handlePointerCancel, { once: true })
+    doc.addEventListener('pointerup', this.handleEnd)
+    doc.addEventListener('pointercancel', this.handlePointerCancel)
   }
 
   private handleTouchStart = (event: TouchEvent) => {
+    if (this.active && !this.pointerGesture) return
     const startedByPointer = this.pointerGesture
     this.pointerGesture = false
     const params = this.getParams()
@@ -266,6 +265,7 @@ export class ColorPointerController {
   }
 
   private handleMove = (event: TouchEvent | PointerEvent) => {
+    if ('pointerId' in event && !this.drag?.owns(event)) return
     const finger = getFinger(event, this.touchId)
     if (finger == null) {
       return
@@ -279,6 +279,7 @@ export class ColorPointerController {
   }
 
   private handleEnd = (event: TouchEvent | PointerEvent) => {
+    if ('pointerId' in event && !this.drag?.owns(event)) return
     if (getFinger(event, this.touchId) == null) {
       return
     }
@@ -286,10 +287,6 @@ export class ColorPointerController {
     params.setDragging(false)
     if (this.changed) {
       params.commit(this.reason, event)
-    }
-    const { surface } = params
-    if ('pointerId' in event && surface?.hasPointerCapture?.(event.pointerId)) {
-      surface.releasePointerCapture(event.pointerId)
     }
     this.stop()
   }
@@ -303,6 +300,8 @@ export class ColorPointerController {
   }
 
   private stop() {
+    this.drag?.abort()
+    this.drag = null
     const doc = ownerDocument(this.getParams().surface)
     doc.removeEventListener('pointermove', this.handleMove)
     doc.removeEventListener('pointerup', this.handleEnd)
