@@ -438,15 +438,19 @@ describe("createStream", () => {
 
   test("onAbort after the abort runs on the next microtask, once", async () => {
     const controller = new AbortController()
+    const seen = Promise.withResolvers<number[]>()
     let calls = 0
     createStream(createEvent(new Request("http://localhost/", { signal: controller.signal })), async (s) => {
       controller.abort()
       await Bun.sleep(5)
       s.onAbort(() => void calls++)
+      const counts = [calls]
+      await undefined
+      counts.push(calls)
       await Bun.sleep(5)
+      seen.resolve([...counts, calls])
     })
-    await Bun.sleep(30)
-    expect(calls).toBe(1)
+    expect(await seen.promise).toEqual([0, 1, 1])
   })
 
   test("a throw errors the body and is logged, with no unhandled rejection", async () => {
