@@ -1323,3 +1323,18 @@ test("a field selected with and without a condition keeps a child required only 
     "{ user?: { friend: { id: string; name?: string } } }",
   )
 })
+
+test("a plugin name and quoted provides coexist with route and aggregate error types", async () => {
+  const app = await typegenApp(
+    {
+      "app/plugins/show.ts": 'export default { name:"show-key", setup(){ return {provide: {"foo-bar":1}} } }',
+      "app/pages/news.ts": 'export type Errors = { bad: string }; export default () => "ok"',
+    },
+    "",
+  )
+  const text = (file: string) => Bun.file(join(app.root, ".hamur/types", file)).text()
+  expect(await text("plugins.d.ts")).toContain('"show-key": true')
+  expect(await text("errors.d.ts")).toContain('"news": import(')
+  expect(await text("pages/app/pages/+types/news.d.ts")).toContain(").Errors;")
+  expect(providedKeys('({provide: {"foo-bar":1, other:2}})')).toEqual(["foo-bar", "other"])
+})
