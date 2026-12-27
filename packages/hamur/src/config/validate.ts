@@ -445,7 +445,10 @@ export function validateConfig(config: HamurConfig): string[] {
   if (isObject(debug)) closedSectionProblems("debug", DEBUG_CONFIG, debug, root, problems)
   else if (debug !== undefined && typeof debug !== "boolean")
     problems.push(`debug must be a boolean or { hooks?, templates?, modules? } (got ${show(debug)})`)
-  sectionProblems("devServer", DEV_SERVER_CONFIG, config.devServer, root, problems)
+  const devServer = config.devServer
+  if (devServer !== undefined && !isObject(devServer))
+    problems.push(`devServer must be an object (got ${show(devServer)})`)
+  else sectionProblems("devServer", DEV_SERVER_CONFIG, devServer, root, problems)
   const tasks = at("tasks")
   if (tasks !== undefined && !isObject(tasks))
     problems.push(`tasks must be an object { http?, runOnStart?, queue? } (got ${show(tasks)})`)
