@@ -1835,6 +1835,7 @@ const cascaderApi = (context: Context<any, any>): Omit<CascaderApi, 'fieldScope'
   }
   const controller = cascaderControllerOf(state(), options())
   context.own(() => {
+    cascaderApis.delete(instance)
     controller.syncForm(null)
     controller.dispose()
     box.nameCheck?.dispose()
