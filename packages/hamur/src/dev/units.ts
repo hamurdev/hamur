@@ -68,6 +68,21 @@ export const importSignature = (imports: readonly Import[]) =>
     .sort()
     .join("\n")
 
+function* bundledModules(inputs: Inputs, key: string): Generator<string> {
+  const seen = new Set<string>()
+  const stack = [key]
+  while (stack.length) {
+    const at = stack.pop()!
+    if (seen.has(at)) continue
+    seen.add(at)
+    yield at
+    for (const entry of inputs[at]?.imports ?? []) {
+      const target = targetOf(entry)
+      if (inputs[target] && unitKind(target, inputs[target]) === "inline") stack.push(target)
+    }
+  }
+}
+
 /**
  * How a unit links each import of its own module and of the modules it bundles: the import as written, the module it
  * leads to and that module's format and kind. A unit with the same sources links to other files once this changes, as
@@ -75,18 +90,12 @@ export const importSignature = (imports: readonly Import[]) =>
  */
 export function linkSignature(inputs: Inputs, key: string): string {
   const lines: string[] = []
-  const seen = new Set<string>()
-  const queue = [key]
-  while (queue.length) {
-    const at = queue.pop()!
-    if (seen.has(at)) continue
-    seen.add(at)
+  for (const at of bundledModules(inputs, key)) {
     for (const entry of inputs[at]?.imports ?? []) {
       const target = targetOf(entry)
       const input = inputs[target]
       const kind = input === undefined ? "outside" : unitKind(target, input)
       lines.push(`${at}\0${entry.kind}\0${entry.original ?? entry.path}\0${target}\0${input?.format ?? ""}\0${kind}`)
-      if (kind === "inline") queue.push(target)
     }
   }
   return lines.sort().join("\n")
@@ -171,20 +180,7 @@ export function unitsTouched(inputs: Inputs, importers: Map<string, string[]>, k
 
 /** The files each unit is built from: its own and those of the modules it bundles. */
 export function unitSources(inputs: Inputs, key: string): string[] {
-  const files: string[] = []
-  const seen = new Set<string>()
-  const queue = [key]
-  while (queue.length) {
-    const at = queue.pop()!
-    if (seen.has(at)) continue
-    seen.add(at)
-    if (isFileKey(at)) files.push(at)
-    for (const entry of inputs[at]?.imports ?? []) {
-      const target = targetOf(entry)
-      if (target in inputs && unitKind(target, inputs[target]) === "inline") queue.push(target)
-    }
-  }
-  return files
+  return [...bundledModules(inputs, key)].filter(isFileKey)
 }
 
 interface Built {
@@ -292,21 +288,11 @@ export function createUnitStore(
   const failed = new Set<string>()
   let turn: Promise<unknown> = Promise.resolve()
   const copies: Copy[] = []
-  /** Each importer's imports by kind and specifier, then by specifier alone; filled as a build asks. */
-  let lookup = new Map<string, Map<string, Import>>()
 
   function importOf(graph: Inputs, from: string, specifier: string, kind: string): Import | undefined {
-    let byWritten = lookup.get(from)
-    if (!byWritten) {
-      byWritten = new Map()
-      for (const candidate of graph[from]?.imports ?? []) {
-        const written = candidate.original ?? candidate.path
-        if (!byWritten.has(`${candidate.kind}\0${written}`)) byWritten.set(`${candidate.kind}\0${written}`, candidate)
-        if (!byWritten.has(written)) byWritten.set(written, candidate)
-      }
-      lookup.set(from, byWritten)
-    }
-    return byWritten.get(`${kind}\0${specifier}`) ?? byWritten.get(specifier)
+    const imports = graph[from]?.imports ?? []
+    const matches = (entry: Import) => (entry.original ?? entry.path) === specifier
+    return imports.find((entry) => entry.kind === kind && matches(entry)) ?? imports.find(matches)
   }
 
   /** An importer's key in the graph and the folder its imports resolve from; `undefined` for a module of another namespace. */
@@ -730,7 +716,6 @@ export function createUnitStore(
       if (closed) return
       const graph = absoluteInputs(relativeInputs, process.cwd())
       inputs = graph
-      lookup = new Map()
       failed.clear()
       importers = importersOf(graph)
       eager = importersOf(graph, false)
