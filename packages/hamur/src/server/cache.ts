@@ -608,14 +608,21 @@ function revalidatedDuring(fill: CacheFill, read = Infinity): boolean {
   return false
 }
 
+function createFill(tags: string[]): CacheFill {
+  return { tags: new Map(tags.map((tag) => [tag, undefined])), start: sequence }
+}
+
+function addTag(fill: CacheFill, tag: string, versions?: TagVersions): void {
+  const current = fill.tags.get(tag)
+  if (!current) fill.tags.set(tag, versions)
+  else if (versions) fill.tags.set(tag, merge(current, versions))
+}
+
 /** Reads the versions of the fill's tags that have none yet, merged with any a nested read gave meanwhile. */
 async function settle(fill: CacheFill): Promise<void> {
   const missing = [...fill.tags].filter(([, versions]) => !versions).map(([tag]) => tag)
   const versions = await tagVersions(missing)
-  missing.forEach((tag, i) => {
-    const current = fill.tags.get(tag)
-    fill.tags.set(tag, current ? merge(current, versions[i]!) : versions[i])
-  })
+  missing.forEach((tag, i) => addTag(fill, tag, versions[i]))
 }
 
 const creating = inFlight<number>()
@@ -659,10 +666,7 @@ async function readTags(fill: CacheFill, tags: string[]): Promise<void> {
   const read = await tagVersions(tags)
   const made: TagVersions[] = []
   for (const [i, tag] of tags.entries()) made.push(await withCounters(tag, read[i]!))
-  tags.forEach((tag, i) => {
-    const current = fill.tags.get(tag)
-    fill.tags.set(tag, current ? merge(current, made[i]!) : made[i])
-  })
+  tags.forEach((tag, i) => addTag(fill, tag, made[i]))
 }
 
 /** The versions to store, `undefined` when one is unread, absent or in conflict. */
@@ -680,12 +684,7 @@ function join(fill: CacheFill | undefined, answered: Answered<unknown>): void {
   if (!fill) return
   if (answered.unstorable) fill.unstorable = true
   if (answered.noStore) fill.noStore = true
-  for (const [tag, versions] of answered.tags) {
-    const current = fill.tags.get(tag)
-    if (!versions) {
-      if (!fill.tags.has(tag)) fill.tags.set(tag, undefined)
-    } else fill.tags.set(tag, current ? merge(current, versions) : versions)
-  }
+  for (const [tag, versions] of answered.tags) addTag(fill, tag, versions)
 }
 
 /** The innermost fill a cached read joins: the event in context, else the in-process callers it was made for. */
@@ -907,7 +906,7 @@ export function cacheTag(event: HamurEvent, ...tags: string[]): Promise<void> {
     return Promise.resolve()
   }
   const added = [...new Set(tags)].filter((tag) => !fill.tags.has(tag))
-  for (const tag of added) fill.tags.set(tag, undefined)
+  for (const tag of added) addTag(fill, tag)
   if (fill.tagsOnly || fill.ended) return Promise.resolve()
   if (added.length) (fill.reads ??= []).push(readTags(fill, added))
   return Promise.all(fill.reads ?? []).then(
@@ -1596,10 +1595,7 @@ export function createCache<T>(
       if (!found || !valid(found.value) || !Number.isFinite(found.mtime) || skipsCaches(event)) return undefined
       if ((await storage.increment(marker)) !== 1) return undefined
       const names = [...new Set([...known, ...(found.tags ?? []).filter((tag) => typeof tag === "string")])]
-      const fill: CacheFill = {
-        tags: new Map<string, TagVersions | undefined>(names.map((tag) => [tag, undefined])),
-        start: sequence,
-      }
+      const fill = createFill(names)
       await settle(fill)
       await createCounters(fill)
       const tags = storedVersions(fill)
@@ -1690,10 +1686,7 @@ export function createCache<T>(
     { produce, store, fail, discard, known, event }: Lookup,
     { s, key, flight, runs, evict, waited = false, alone = false }: Refresh,
   ): Promise<Answered<T> | typeof SKIPPED> {
-    const fill: CacheFill = {
-      tags: new Map<string, TagVersions | undefined>(known.map((tag) => [tag, undefined])),
-      start: sequence,
-    }
+    const fill = createFill(known)
     // A different definition can refresh this key while this fill is still running.
     // Keep its generation alive even on a cold miss, before a stored entry owns it.
     const pending = pendingKeys()
