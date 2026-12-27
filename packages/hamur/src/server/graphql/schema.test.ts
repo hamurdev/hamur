@@ -297,3 +297,41 @@ describe("loadSchema", () => {
     expect(value).toEqual({ id: "1", title: "t", sort: "NEW", tags: ["a"] })
   })
 })
+
+test("validated extensions keep their serialized order, defaults and directives", () => {
+  const built = build({
+    "a.graphql": `directive @tag(n: Int = 1) on FIELD_DEFINITION
+"Colors" enum Color { RED }
+input Filter { c: Color = RED }
+type Query { "Search" find(by: Filter = { c: RED }, n: Int = null): Color @tag @deprecated }`,
+    "b.graphql": `extend enum Color { BLUE @deprecated(reason: "old") }
+extend input Filter { n: Int }
+extend type Query { all: [Color] }`,
+  })
+  expect(built.errors).toEqual([])
+  const expected =
+    '{"v":1,"roots":{"query":"Query"},"types":[{"k":"E","n":"Color","v":[{"n":"RED"},{"n":"BLUE","r":"old"}],"d":"Colors"},{"k":"N","n":"Filter","f":[{"n":"c","t":"Color","dv":"RED"},{"n":"n","t":"Int"}]},{"k":"O","n":"Query","f":[{"n":"find","t":"Color","d":"Search","r":"No longer supported","a":[{"n":"by","t":"Filter","dv":{"c":"RED"},"dl":{"kind":"ObjectValue","fields":[{"kind":"ObjectField","name":{"kind":"Name","value":"c","loc":{"start":149,"end":150,"line":4,"column":43}},"value":{"kind":"EnumValue","value":"RED","loc":{"start":152,"end":155,"line":4,"column":46}},"loc":{"start":149,"end":155,"line":4,"column":43}}],"loc":{"start":147,"end":157,"line":4,"column":41}}},{"n":"n","t":"Int","dv":null}],"x":[{"n":"tag","a":{"n":1}}]},{"n":"all","t":"[Color]"}]}],"directives":[{"n":"tag","l":["FIELD_DEFINITION"],"a":[{"n":"n","t":"Int","dv":1}]}]}'
+  expect(serializeSchema(built.compact!, { descriptions: true })).toBe(expected)
+  expect(serializeSchema(built.compact!, { descriptions: false })).toBe(
+    expected.replace(',"d":"Colors"', "").replace(',"d":"Search"', ""),
+  )
+})
+
+test("duplicate arguments retain tied diagnostics for fields and directives", () => {
+  const result = build({
+    "a.graphql": `directive @bad(__n: Missing, __n: String) on FIELD
+type Query { find(__x: Int! @deprecated, __x: String): Int }`,
+    "b.graphql": `extend type Query { find: String }`,
+  })
+  expect(result.errors.map(formatSchemaError)).toEqual([
+    'a.graphql:1:16 Name "@bad(__n:)" must not begin with "__", which is reserved by GraphQL introspection.',
+    'a.graphql:1:21 Unknown type "Missing".',
+    'a.graphql:1:30 Argument "@bad(__n:)" can only be defined once.',
+    'a.graphql:1:30 Name "@bad(__n:)" must not begin with "__", which is reserved by GraphQL introspection.',
+    'a.graphql:2:19 Name "Query.find(__x:)" must not begin with "__", which is reserved by GraphQL introspection.',
+    'a.graphql:2:19 Required argument "Query.find(__x:)" cannot be deprecated.',
+    'a.graphql:2:42 Argument "Query.find(__x:)" can only be defined once.',
+    'a.graphql:2:42 Name "Query.find(__x:)" must not begin with "__", which is reserved by GraphQL introspection.',
+    'b.graphql:1:21 Field "Query.find" can only be defined once.',
+  ])
+})
