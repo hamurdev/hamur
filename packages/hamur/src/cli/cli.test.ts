@@ -9,6 +9,7 @@ import * as configs from "./migrate/config.ts"
 import { failureText } from "./output.ts"
 import { commands } from "./registry.ts"
 import { posix } from "../../../../tests/utils/paths.ts"
+import { createApp } from "../../../../tests/utils/app.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
 
@@ -499,4 +500,62 @@ test("migrate config counts a config that appeared meanwhile as neither created 
   }
   expect(lines.join("\n")).toContain("Rewrote 1 of 1 configs")
   expect(lines.join("\n")).not.toContain("created")
+})
+
+test("module commands wait for their handler and close once on every exit after startup", async () => {
+  const app = await createApp({})
+  const trace = join(app.root, "trace")
+  await writeFile(trace, "")
+  await app.write(
+    "hamur.config.ts",
+    `import { defineConfig } from ${DEFINE_CONFIG}
+    import { appendFileSync } from "node:fs"
+    export default defineConfig(() => ({ framework: "fake", hooks: { close() { appendFileSync(${JSON.stringify(trace)}, "close ") } } }))`,
+  )
+  const events = () => readFile(trace, "utf8")
+  try {
+    const invalid = await hamur("db", "status", app.root, "extra")
+    expect(invalid.stderr).toContain("HAMUR_E0068")
+    expect(await events()).toBe("")
+    const missing = await hamur("db", "status", app.root)
+    expect(missing.stderr).toContain("HAMUR_E0102")
+    expect(await events()).toBe("close ")
+    for (const [group, sub, flags, expected] of [
+      ["db", "status", ["--prod"], "production false status"],
+      ["cms", "pull", ["--mode", "staging", "--prod"], "staging false pull"],
+      ["i18n", "extract", [], "development true extract"],
+      ["polar", "sync", ["--all"], "development true sync"],
+    ] as const) {
+      await app.write(`node_modules/@hamur/${group}/package.json`, JSON.stringify({ exports: { "./cli": "./cli.js" } }))
+      const entry = `node_modules/@hamur/${group}/cli.js`
+      await writeFile(trace, "")
+      const name = "run" + group[0]!.toUpperCase() + group.slice(1) + "Command"
+      await app.write(
+        entry,
+        `export async function ${name}({ command, out }, { options }) {
+        await Bun.sleep(1)
+        await Bun.write(${JSON.stringify(trace)}, "done ")
+        out([options.mode, options.dev, command].join(" "))
+        return 7
+      }`,
+      )
+      const result = await hamur(group, sub, app.root, ...flags)
+      expect(result.code, result.stderr).toBe(7)
+      expect(result.stdout.trim()).toBe(expected)
+      expect(await events()).toBe("done close ")
+    }
+    for (const [code, message] of [
+      ['throw new Error("bad import")', "bad import"],
+      ['export async function runDbCommand() { await Bun.sleep(1); throw new Error("bad handler") }', "bad handler"],
+    ] as const) {
+      await writeFile(trace, "")
+      await app.write("node_modules/@hamur/db/cli.js", code)
+      const result = await hamur("db", "status", app.root)
+      expect(result.stderr).toContain(message)
+      expect(result.stderr).not.toContain("HAMUR_E0102")
+      expect(await events()).toBe("close ")
+    }
+  } finally {
+    await app.cleanup()
+  }
 })
