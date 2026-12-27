@@ -4,7 +4,6 @@ import type { RenderedPage, RenderPageOptions } from "../runtime/handler.ts"
 import type { AnswerStep, MaybePromise } from "../runtime/handler/compose.ts"
 import type { PlatformContext, PlatformSteps } from "../runtime/handler/platform-steps.ts"
 import type { Platform } from "../runtime/handler/response.ts"
-import { setShortCacheDigest } from "../server/cache.ts"
 import { useLogger } from "../server/event.ts"
 import { builtFrom } from "../server/handler.ts"
 import { addPublisher, hasJsonSubscriber, type SocketBinding } from "../server/websocket.ts"
@@ -30,7 +29,6 @@ export interface AppHandler {
   flush?(): Promise<void>
 }
 
-/** The app handler with the `fetch` that gives an answer which is ready as it is, with no promise around it. */
 export interface AnsweringHandler extends AppHandler {
   answer(request: Request, platform?: Platform): MaybePromise<Response>
 }
@@ -69,8 +67,6 @@ export const eventStreamTimeout: AnswerStep<PlatformContext> = {
 
 /** What the server entry gives its app handler to run around every answer. */
 export function platformSteps({ open = [], finish = [] }: PlatformSteps = {}): PlatformSteps {
-  if (typeof Bun !== "undefined" && Bun.CryptoHasher?.hash)
-    setShortCacheDigest((bytes) => Bun.CryptoHasher.hash("sha256", bytes, "hex"))
   return {
     open: [...previewHostSteps(globalThis.process?.env ?? {}), ...open],
     finish: [eventStreamTimeout, ...finish],
@@ -92,11 +88,7 @@ export function serveBun(handler: AnsweringHandler, options: EntryOptions, main:
     ...(env.HOST ? { hostname: env.HOST } : {}),
     ...served,
   }
-  if (!main)
-    return {
-      ...config,
-      fetch: async (request: Request, server?: Bun.Server<SocketBinding>) => served.fetch(request, server),
-    }
+  if (!main) return config
   let tls: ReturnType<typeof resolveHttps>
   let unix: string | undefined
   let protocols: Protocols
@@ -257,21 +249,15 @@ const servedBy = (handler: AnsweringHandler, options: EntryOptions) =>
   )
 
 export function serveRequests(handler: { fetch: AnsweringHandler["answer"] }, sockets: BunSockets) {
-  const sent = (request: Request, response: Response) => (sockets.upgraded.has(request) ? undefined : response)
-  const fetch = (request: Request, server?: Bun.Server<SocketBinding>): MaybePromise<Response | undefined> => {
+  const fetch = async (request: Request, server?: Bun.Server<SocketBinding>): Promise<Response | undefined> => {
     if (!server) return handler.fetch(request)
     try {
       // Read before anything is awaited: Bun has no address for a client that left, and no headers once the answer is sent when nothing read them before.
       const address = server.requestIP(request)?.address
       void request.headers
       const { upgrade, disableTimeout } = platformOf(server, sockets)
-      const answer = handler.fetch(request, { upgrade, disableTimeout, address })
-      return answer instanceof Promise
-        ? answer.then(
-            (response) => sent(request, response),
-            (error: unknown) => serveError(error, request),
-          )
-        : sent(request, answer)
+      const response = await handler.fetch(request, { upgrade, disableTimeout, address })
+      return sockets.upgraded.has(request) ? undefined : response
     } catch (error) {
       return serveError(error, request)
     }
