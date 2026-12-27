@@ -1155,7 +1155,13 @@ describe("the Workers scheduled, queue, email and tail handlers", () => {
     }
     return { value, calls }
   }
-  const batch = (queue: string, messages: Message[]) => ({ queue, messages, ackAll: () => {}, retryAll: () => {} })
+  const batch = (queue: string, messages: Message[]) => ({
+    queue,
+    messages,
+    metadata: { metrics: { backlogCount: 0, backlogBytes: 0 } },
+    ackAll: () => {},
+    retryAll: () => {},
+  })
   const hold = () => {
     let release!: () => void
     ;(seen() as Seen & { gate?: Promise<void> }).gate = new Promise<void>((resolve) => (release = resolve))
@@ -1343,6 +1349,31 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
     expect(await Promise.allSettled(waited)).toEqual([
       { status: "rejected", reason: new Error("queue listener failed") },
     ])
+  })
+
+  test("the task queue passes the original hook failure to the host after flushing", async () => {
+    const { ctx, waited } = context()
+    const failure = new Error("queue")
+    const events: string[] = []
+    const host = serve(
+      {
+        async ready() {},
+        hooks: {
+          async callHook(name: string) {
+            events.push(name)
+            throw failure
+          },
+        },
+        async flush() {
+          events.push("flush")
+        },
+      } as unknown as WorkersHandler,
+      { taskQueue: { name: "tasks" } },
+    )
+    await host.queue(batch("tasks", []), {}, ctx)
+    expect(waited).toHaveLength(1)
+    await expect(waited[0]).rejects.toBe(failure)
+    expect(events).toEqual(["cloudflare:queue", "flush"])
   })
 
   test("email awaits its listeners in the handler: a setReject they make is done when it resolves", async () => {
