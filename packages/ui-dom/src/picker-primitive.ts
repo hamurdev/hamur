@@ -1431,7 +1431,7 @@ export function definePicker(name: string, unit: CalendarUnit, range: boolean) {
             return false
           }
           notify?.(open, details)
-          if (details.isCanceled) return false
+          if ('isCanceled' in details && details.isCanceled) return false
           if (open) {
             if (details.reason !== REASONS.keyboard) {
               box.origin = { from: 'trigger', segment: null }

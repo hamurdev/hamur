@@ -227,7 +227,7 @@ const indicator = (items: ReadonlySet<string>): PartHooks => ({
 const menubarOf = (host: Element) => {
   for (let node = parentOf(host); node; node = parentOf(node)) {
     const instance = instanceOf(node)
-    if (instance?.primitive.name === 'menubar') return instance.api as unknown as MenubarApi
+    if (instance?.primitive.name === 'menubar') return instance
   }
   return undefined
 }
@@ -235,7 +235,7 @@ const menubarOf = (host: Element) => {
 /** A trigger inside a Menubar: an item of its roving focus, disabled with it. */
 const trigger: PartHooks = {
   options(host) {
-    const api = menubarOf(host)
+    const api = menubarOf(host)?.api as MenubarApi | undefined
     if (!api) return {}
     return {
       disabled: Boolean((host as Props).disabled) || Boolean(api.context.disabled),
@@ -243,9 +243,17 @@ const trigger: PartHooks = {
       keyboardEventRelay: (event: never) => api.roving.relayKeyDown(event),
     }
   },
-  bind(element, _, { host }) {
-    const api = menubarOf(host)
-    if (!api) return
+  bind(element, _, { host, refresh }) {
+    const menubar = menubarOf(host)
+    if (!menubar) return
+    const api = menubar.api as unknown as MenubarApi
+    let disabled = api.context.disabled
+    const stopDisabled = menubar.watch((tracker) => {
+      const next = (menubar.view(tracker).options as Props).disabled
+      if (next === disabled) return
+      disabled = next
+      refresh()
+    })
     const tabStop = (stop: boolean) => element.setAttribute('tabindex', stop ? '0' : '-1')
     const unregister = api.roving.register(element, { nested: true, onTabStopChange: tabStop })
     tabStop(api.roving.elements[api.roving.highlightedIndex] === element)
@@ -254,6 +262,7 @@ const trigger: PartHooks = {
     element.addEventListener('focusin', focus)
     return () => {
       element.removeEventListener('focusin', focus)
+      stopDisabled()
       unregister()
     }
   },

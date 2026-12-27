@@ -17,7 +17,7 @@ export interface Surface {
   })[]
 }
 
-export function contractsFor({ parts }: Surface) {
+export function contractsFor({ component, parts }: Surface) {
   const part = new Set(parts.map((p) => p.name))
   const prop = new Set(parts.flatMap((p) => p.props.map((a) => a.name)))
   const state = new Set(parts.flatMap((p) => p.dataAttributes.map((a) => a.name)))
@@ -36,9 +36,10 @@ export function contractsFor({ parts }: Surface) {
     ),
     limits: parts.some(
       (p) =>
-        ['Root', 'Column', 'Input', 'CheckboxGroup', 'RadioGroup', 'Toggle'].includes(p.name) &&
-        p.props.some((a) => ['disabled', 'min', 'max'].includes(a.name)) &&
-        p.props.some((a) => a.name.startsWith('default')),
+        ['Root', 'Column', 'Input', component].includes(p.name) &&
+        (p.props.some((a) => a.name === 'disabled') ||
+          (p.props.some((a) => ['min', 'max'].includes(a.name)) &&
+            p.props.some((a) => a.name.startsWith('default')))),
     ),
     controlled: paired,
     exit: has('Popup') && prop.has('onOpenChangeComplete'),

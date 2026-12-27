@@ -7,6 +7,7 @@ import { CameraCapture } from '@base-ui/react/camera-capture'
 import { Cascader } from '@base-ui/react/cascader'
 import { Checkbox } from '@base-ui/react/checkbox'
 import { CheckboxGroup } from '@base-ui/react/checkbox-group'
+import { Clipboard } from '@base-ui/react/clipboard'
 import { Collapsible } from '@base-ui/react/collapsible'
 import { ColorPicker } from '@base-ui/react/color-picker'
 import { ColorSwatchPicker } from '@base-ui/react/color-swatch-picker'
@@ -21,16 +22,19 @@ import { DateTimeField } from '@base-ui/react/date-time-field'
 import { DurationField } from '@base-ui/react/duration-field'
 import { Editable } from '@base-ui/react/editable'
 import { EmojiPicker } from '@base-ui/react/emoji-picker'
+import { Field } from '@base-ui/react/field'
 import { FileUpload } from '@base-ui/react/file-upload'
 import { GridList } from '@base-ui/react/grid-list'
 import { ImageCompare } from '@base-ui/react/image-compare'
 import { ImageCropper } from '@base-ui/react/image-cropper'
+import { InfiniteScroll } from '@base-ui/react/infinite-scroll'
 import { InlineCompletion } from '@base-ui/react/inline-completion'
 import { Listbox } from '@base-ui/react/listbox'
 import { MaskedInput } from '@base-ui/react/masked-input'
 import { MediaPlayer } from '@base-ui/react/media-player'
 import { MentionInput } from '@base-ui/react/mention-input'
 import { Menu } from '@base-ui/react/menu'
+import { Menubar } from '@base-ui/react/menubar'
 import { MonthCalendar } from '@base-ui/react/month-calendar'
 import { MonthField } from '@base-ui/react/month-field'
 import { MonthPicker } from '@base-ui/react/month-picker'
@@ -40,7 +44,10 @@ import { NumberField } from '@base-ui/react/number-field'
 import { OTPField } from '@base-ui/react/otp-field'
 import { Pagination } from '@base-ui/react/pagination'
 import { PasswordInput } from '@base-ui/react/password-input'
+import { PaymentCard } from '@base-ui/react/payment-card'
 import { PhoneInput } from '@base-ui/react/phone-input'
+import { PromptInput } from '@base-ui/react/prompt-input'
+import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@base-ui/react/radio-group'
 import { RangeCalendar } from '@base-ui/react/range-calendar'
 import { Rating } from '@base-ui/react/rating'
@@ -54,6 +61,7 @@ import { SignaturePad } from '@base-ui/react/signature-pad'
 import { Slider } from '@base-ui/react/slider'
 import { SortableList } from '@base-ui/react/sortable-list'
 import { Splitter } from '@base-ui/react/splitter'
+import { Spotlight } from '@base-ui/react/spotlight'
 import { Stepper } from '@base-ui/react/stepper'
 import { SwipeActions } from '@base-ui/react/swipe-actions'
 import { Switch } from '@base-ui/react/switch'
@@ -64,6 +72,7 @@ import { TimePicker } from '@base-ui/react/time-picker'
 import { TimeRangePicker } from '@base-ui/react/time-range-picker'
 import { Timer } from '@base-ui/react/timer'
 import { Toggle } from '@base-ui/react/toggle'
+import { ToggleGroup } from '@base-ui/react/toggle-group'
 import { TokenField } from '@base-ui/react/token-field'
 import { Toolbar } from '@base-ui/react/toolbar'
 import { Tooltip } from '@base-ui/react/tooltip'
@@ -93,6 +102,7 @@ limitsContract('camera-capture', CameraCapture)
 limitsContract('cascader', Cascader)
 limitsContract('checkbox', Checkbox)
 limitsContract('checkbox-group', CheckboxGroup)
+limitsContract('clipboard', Clipboard)
 limitsContract('collapsible', Collapsible)
 limitsContract('color-picker', ColorPicker)
 limitsContract('color-swatch-picker', ColorSwatchPicker)
@@ -107,16 +117,19 @@ limitsContract('date-time-field', DateTimeField)
 limitsContract('duration-field', DurationField)
 limitsContract('editable', Editable)
 limitsContract('emoji-picker', EmojiPicker)
+limitsContract('field', Field)
 limitsContract('file-upload', FileUpload)
 limitsContract('grid-list', GridList)
 limitsContract('image-compare', ImageCompare)
 limitsContract('image-cropper', ImageCropper)
+limitsContract('infinite-scroll', InfiniteScroll)
 limitsContract('inline-completion', InlineCompletion)
 limitsContract('listbox', Listbox)
 limitsContract('masked-input', MaskedInput)
 limitsContract('media-player', MediaPlayer)
 limitsContract('mention-input', MentionInput)
 limitsContract('menu', Menu)
+limitsContract('menubar', Menubar)
 limitsContract('month-calendar', MonthCalendar)
 limitsContract('month-field', MonthField)
 limitsContract('month-picker', MonthPicker)
@@ -126,7 +139,10 @@ limitsContract('number-field', NumberField)
 limitsContract('otp-field', OTPField)
 limitsContract('pagination', Pagination)
 limitsContract('password-input', PasswordInput)
+limitsContract('payment-card', PaymentCard)
 limitsContract('phone-input', PhoneInput)
+limitsContract('prompt-input', PromptInput)
+limitsContract('radio', Radio)
 limitsContract('radio-group', RadioGroup)
 limitsContract('range-calendar', RangeCalendar)
 limitsContract('rating', Rating)
@@ -140,6 +156,7 @@ limitsContract('signature-pad', SignaturePad)
 limitsContract('slider', Slider)
 limitsContract('sortable-list', SortableList)
 limitsContract('splitter', Splitter)
+limitsContract('spotlight', Spotlight)
 limitsContract('stepper', Stepper)
 limitsContract('swipe-actions', SwipeActions)
 limitsContract('switch', Switch)
@@ -150,6 +167,7 @@ limitsContract('time-picker', TimePicker)
 limitsContract('time-range-picker', TimeRangePicker)
 limitsContract('timer', Timer)
 limitsContract('toggle', Toggle)
+limitsContract('toggle-group', ToggleGroup)
 limitsContract('token-field', TokenField)
 limitsContract('toolbar', Toolbar)
 limitsContract('tooltip', Tooltip)
