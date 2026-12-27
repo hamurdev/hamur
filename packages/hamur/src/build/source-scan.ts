@@ -78,27 +78,7 @@ export function jsxOf(path: string): boolean {
  * source and brackets and identifiers found in it are code. `${…}` of a template and `{…}` of JSX stay code, and so do
  * the names of a JSX element and its attributes. `keepStrings` blanks the comments only.
  */
-export function mask(source: string, options: { jsx: boolean; keepStrings?: boolean }): string {
-  const kept = MASKS[(options.jsx ? 1 : 0) + (options.keepStrings === true ? 2 : 0)]!
-  const hit = kept.masks.get(source)
-  if (hit !== undefined) return hit
-  const masked = maskSource(source, options.jsx, options.keepStrings === true)
-  if (source.length > MASKS_KEPT_CHARS) return masked
-  for (const old of kept.masks.keys()) {
-    if (kept.chars + source.length <= MASKS_KEPT_CHARS) break
-    kept.masks.delete(old)
-    kept.chars -= old.length
-  }
-  kept.masks.set(source, masked)
-  kept.chars += source.length
-  return masked
-}
-
-// Every step of a file's transform chain masks the same source, and so does each build of one process.
-const MASKS_KEPT_CHARS = 2_000_000
-const MASKS = [0, 1, 2, 3].map(() => ({ masks: new Map<string, string>(), chars: 0 }))
-
-function maskSource(source: string, jsx: boolean, keepStrings: boolean): string {
+export function mask(source: string, { jsx, keepStrings = false }: { jsx: boolean; keepStrings?: boolean }): string {
   const n = source.length
   const out: string[] = []
   let kept = 0
