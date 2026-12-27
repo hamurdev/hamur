@@ -144,6 +144,20 @@ async function settle() {
 describe('<TreeSelect />', () => {
   const { render } = createRenderer()
 
+  it('keeps an explicit trigger label when no field wraps the picker', async () => {
+    await render(
+      <div>
+        <span id="folder-label">Folder</span>
+        <TreeSelect.Root {...DATA}>
+          <TreeSelect.Trigger aria-labelledby="folder-label">
+            <TreeSelect.Value placeholder="Choose a folder" />
+          </TreeSelect.Trigger>
+        </TreeSelect.Root>
+      </div>,
+    )
+    expect(screen.getByRole('combobox')).toHaveAccessibleName('Folder')
+  })
+
   it('names the picker dialog from its control', async () => {
     const { user } = await render(
       <Field.Root>
