@@ -1,27 +1,15 @@
-import {
-  APP_ID,
-  CSP_NONCE,
-  ErrorHandler,
-  ɵresetCompiledComponents as resetCompiledComponents,
-  type ApplicationRef,
-  type Provider,
-} from "@angular/core"
-import {
-  createApplication,
-  provideClientHydration,
-  withEventReplay,
-  withNoHttpTransferCache,
-} from "@angular/platform-browser"
+import { ErrorHandler, ɵresetCompiledComponents as resetCompiledComponents, type ApplicationRef } from "@angular/core"
 import { holdPendingParts, reportClientError, setAdapterInstance } from "hamur/adapter"
 import type { ClientContext } from "hamur/adapter"
 import type { AppContext, HamurError } from "hamur/app"
 import { pushAppHost } from "../app-host.ts"
 import { HamurApp } from "../app.ts"
-import { createState, hamurProviders, setupOf, type HamurState } from "../context.ts"
+import { createState, setupOf, type HamurState } from "../context.ts"
 import { boundaryKey, maskInPlace } from "../mask.ts"
 import { devHydration, type HydrationWatch } from "./hydration.ts"
+import { applicationHost, browserApplication } from "./application.ts"
 
-const HOST = "hamur-app"
+export { documentNonce } from "./application.ts"
 
 // A .ts edit reaches the client entry, which evaluates the edited class beside the old one before it reloads the page.
 if (import.meta.hot) import.meta.hot.on("bun:beforeUpdate", () => resetCompiledComponents())
@@ -69,10 +57,6 @@ export class ClientErrors extends ErrorHandler {
   }
 }
 
-/** The nonce a browser keeps as the DOM property of a script the server wrote. */
-export const documentNonce = (): string | null =>
-  document.querySelector<HTMLScriptElement>("script[nonce]")?.nonce || null
-
 let running: { appRef: ApplicationRef; state: HamurState } | undefined
 
 async function start(ctx: ClientContext, hydrating: boolean): Promise<void> {
@@ -91,19 +75,7 @@ async function start(ctx: ClientContext, hydrating: boolean): Promise<void> {
       reportClientError(ctx.app, error, mismatch ? { render: false, source: "render" } : { render: true }),
     )
   }
-  const providers: Provider[] = [
-    { provide: APP_ID, useValue: "hamur" },
-    { provide: CSP_NONCE, useValue: documentNonce() },
-    { provide: ErrorHandler, useValue: errors },
-    ...hamurProviders(ctx.app, state, fail),
-  ]
-  const appRef = await createApplication({
-    providers: [
-      ...(hydrating ? [provideClientHydration(withEventReplay(), withNoHttpTransferCache())] : []),
-      ...providers,
-      ...setup.providers,
-    ],
-  })
+  const appRef = await browserApplication(ctx.app, state, setup, { id: "hamur", hydrating, errors, fail })
   bootstrapped(appRef.injector)
   running = { appRef, state }
   if (hydrating) {
@@ -112,11 +84,7 @@ async function start(ctx: ClientContext, hydrating: boolean): Promise<void> {
     // Angular listens in a `@defer` part before the render that sets its inputs, and is not stable in between; `ngb` marks what is in a part until it hydrated.
     holdPendingParts(() => (stable ? [] : [...ctx.root.querySelectorAll("[ngb]")]))
   }
-  let host = ctx.root.querySelector(`:scope > ${HOST}`)
-  if (!hydrating || !host) {
-    host?.remove()
-    host = ctx.root.appendChild(document.createElement(HOST))
-  }
+  const host = applicationHost(ctx.root, hydrating)
   try {
     appRef.bootstrap(HamurApp, host)
   } catch (error) {
