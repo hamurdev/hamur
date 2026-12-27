@@ -1,6 +1,31 @@
+import { takeLateRenderErrors } from "../../adapter/boundary.ts"
+import { missingOutlets } from "../../adapter/outlet.ts"
 import type { ResolvedRoute, RenderResult } from "../../adapter/types.ts"
+import type { AppContext } from "../../app/app.ts"
+import { inlineScriptsOf, inlineStylesOf, scriptDigestsOf, type HeadRender } from "../../app/head.ts"
+import { ISLAND_ELEMENTS_RULE } from "../../app/island.ts"
+import { serverIslandHoles } from "../../app/server-island.ts"
 import type { RouteRule } from "../../config/types.ts"
+import { hasHook, hookEach } from "../../hooks/index.ts"
+import type { Logger } from "../../log/logger.ts"
+import { calledNoStore } from "../../server/cache.ts"
+import { createNonce, requestNonce } from "../../server/csp.ts"
+import { appendLinks } from "../../server/early-hints.ts"
+import { inputOf, type HamurEvent } from "../../server/event.ts"
+import { drainIfReady, holdBody, markReadyBody } from "../../server/handler.ts"
+import { taintCheck } from "../../server/taint.ts"
+import { type TraceState, markStreamBody } from "../../server/telemetry/trace.ts"
+import { formatTraceparent } from "../../server/telemetry/traceparent.ts"
+import { cspHash } from "../../shared/csp.ts"
+import { diagnostic } from "../../shared/diagnostic-link.ts"
+import { HAMUR_W1238 } from "../../shared/diagnostics/build/HAMUR_W1238.ts"
+import { HAMUR_W2022 } from "../../shared/diagnostics/server/HAMUR_W2022.ts"
+import type { DocumentTemplate } from "../../shared/document-template.ts"
+import { isPrerender, markNonce } from "../../shared/prerender.ts"
+import { renderKeys } from "../../shared/render-keys.ts"
 import type { DeferredWrite } from "../../shared/serialize.ts"
+import { CDN_CACHE_HEADERS, type ShellHole } from "../../shared/shells.ts"
+import { withCspMeta, cspMetaTag, cspPolicy, hasUnrecordedScript } from "../csp.ts"
 import {
   envScript,
   modulePreloadScript,
@@ -17,23 +42,14 @@ import {
   type RenderHtmlParts,
   startTriggerScript,
   withImportMap,
+  type RootElement,
+  type SpeculationKind,
+  type HeldTapsTexts,
+  type TeleportElement,
 } from "../document.ts"
 import { scrollRestoreHash, scrollRestoreScript, scrollRestoreText } from "../scroll-restore.ts"
-import { notesOf } from "./notes.ts"
-import { appendLinks } from "../../server/early-hints.ts"
-import { taintCheck } from "../../server/taint.ts"
-import { type TraceState, markStreamBody } from "../../server/telemetry/trace.ts"
-import { takeLateRenderErrors } from "../../adapter/boundary.ts"
-import { serverIslandHoles } from "../../app/server-island.ts"
-import { withCspMeta, cspMetaTag, cspPolicy, hasUnrecordedScript } from "../csp.ts"
-import { renderKeys } from "../../shared/render-keys.ts"
-import { missingOutlets } from "../../adapter/outlet.ts"
-import { HAMUR_W1238 } from "../../shared/diagnostics/build/HAMUR_W1238.ts"
-import { calledNoStore } from "../../server/cache.ts"
-import { hasHook, hookEach } from "../../hooks/index.ts"
-import { CDN_CACHE_HEADERS, type ShellHole } from "../../shared/shells.ts"
-import { formatTraceparent } from "../../server/telemetry/traceparent.ts"
 import {
+  type AssetSettings,
   islandModules,
   islandPayloadKeys,
   islandRoute,
@@ -43,21 +59,13 @@ import {
   registrationOf,
   type PolicySources,
 } from "./assets.ts"
-import { reportCaughtRender } from "./errors.ts"
-import type { PageRenderContext, LoadedPage, StartedPage, RenderedPage, PageView, PageData } from "./render.ts"
-import type { PageReads } from "./reads.ts"
-import { inputOf, type HamurEvent } from "../../server/event.ts"
-import type { DocumentTemplate } from "../../shared/document-template.ts"
-import type { DocumentPolicy } from "./standalone.ts"
-import { inlineScriptsOf, inlineStylesOf, scriptDigestsOf, type HeadRender } from "../../app/head.ts"
-import { ISLAND_ELEMENTS_RULE } from "../../app/island.ts"
-import { createNonce, requestNonce } from "../../server/csp.ts"
-import { drainIfReady, holdBody, markReadyBody } from "../../server/handler.ts"
-import { cspHash } from "../../shared/csp.ts"
-import { isPrerender, markNonce } from "../../shared/prerender.ts"
-import { diagnostic } from "../../shared/diagnostic-link.ts"
-import { HAMUR_W2022 } from "../../shared/diagnostics/server/HAMUR_W2022.ts"
 import { relay, NOINDEX_VALUE, type DocumentContext } from "./document.ts"
+import { type PageReporting, reportCaughtRender } from "./errors.ts"
+import { notesOf } from "./notes.ts"
+import type { PageData } from "./page-payload.ts"
+import type { LoadedPage, RenderedPage, PageView } from "./render.ts"
+import { ruleHeaders } from "./response.ts"
+import type { DocumentPolicy } from "./standalone.ts"
 
 export const HTML_HEADERS = { "content-type": "text/html; charset=utf-8" }
 
@@ -112,7 +120,7 @@ export function documentTags(
 
 /** How a document's inline scripts are allowed under `server.csp`; a nonce the app set wins, and `nonce` makes one when there is none. */
 export function documentMode(
-  context: DocumentContext,
+  context: Pick<DocumentContext, "csp">,
   event: HamurEvent,
   cached: boolean,
 ): "nonce" | "hash" | undefined {
@@ -199,7 +207,11 @@ export async function documentPolicy(
 }
 
 /** `hamur dev`: one warning per path for an inline script of a hash document that Hamur and the adapter did not write. */
-async function warnUnrecorded(context: DocumentContext, html: string, policy: DocumentPolicy): Promise<void> {
+async function warnUnrecorded(
+  context: Pick<DocumentContext, "log" | "scannedPaths">,
+  html: string,
+  policy: DocumentPolicy,
+): Promise<void> {
   const { scannedPaths, log } = context
   if (!policy.recorded || scannedPaths.has(policy.path)) return
   if (!(await hasUnrecordedScript(html, policy.recorded))) return
@@ -319,11 +331,10 @@ const traceMeta = (trace: TraceState) =>
 type PageScripts = Awaited<ReturnType<typeof pageScripts>>
 
 async function pageScripts(
-  pageContext: PageRenderContext,
+  pageContext: PageScriptsContext,
   event: HamurEvent,
   rule: RouteRule,
-  page: LoadedPage,
-  started: StartedPage,
+  { page, started }: PageView,
   rendered: RenderedPage,
   assets: PageAssets,
 ) {
@@ -365,13 +376,20 @@ async function pageScripts(
 type PageMarkup = ReturnType<typeof pageMarkup>
 
 function pageMarkup(
-  pageContext: PageRenderContext,
+  pageContext: PageDocumentServices,
   event: HamurEvent,
   { page, started, reads }: PageView,
-  rendered: RenderedPage,
-  assets: PageAssets,
-  scripts: PageScripts,
-  cached: boolean,
+  {
+    rendered,
+    assets,
+    scripts,
+    cached,
+  }: {
+    rendered: RenderedPage
+    assets: PageAssets
+    scripts: PageScripts
+    cached: boolean
+  },
 ) {
   const { islandPage, serverRendered } = page
   const { nonce, trace } = started
@@ -425,7 +443,7 @@ function pageMarkup(
 }
 
 function islandPayload(
-  pageContext: PageRenderContext,
+  pageContext: PageDocumentServices,
   event: HamurEvent,
   { page, started }: PageView,
   data: PageData,
@@ -460,14 +478,22 @@ function islandPayload(
 }
 
 function appendPageScripts(
-  pageContext: PageRenderContext,
+  pageContext: PageDocumentServices,
   event: HamurEvent,
   view: PageView,
-  data: PageData,
-  rendered: RenderedPage,
-  assets: PageAssets,
-  scripts: PageScripts,
-  markup: PageMarkup,
+  {
+    data,
+    rendered,
+    assets,
+    scripts,
+    markup,
+  }: {
+    data: PageData
+    rendered: RenderedPage
+    assets: PageAssets
+    scripts: PageScripts
+    markup: PageMarkup
+  },
 ) {
   const { payload } = data
   const { page, started } = view
@@ -523,11 +549,10 @@ function appendPageScripts(
 }
 
 function pageTail(
-  pageContext: PageRenderContext,
+  pageContext: PageTailContext,
   event: HamurEvent,
   rule: RouteRule,
-  page: LoadedPage,
-  started: StartedPage,
+  { page, started }: PageView,
   rendered: RenderedPage,
 ) {
   const { url, route } = page
@@ -559,13 +584,11 @@ function pageTail(
 export type PageOutput = Awaited<ReturnType<typeof pageDocument>>
 
 export async function pageDocument(
-  pageContext: PageRenderContext,
+  pageContext: PageDocumentServices,
   event: HamurEvent,
   rule: RouteRule,
   view: PageView,
-  data: PageData,
-  rendered: RenderedPage,
-  cached: boolean,
+  { data, rendered, cached }: { data: PageData; rendered: RenderedPage; cached: boolean },
 ) {
   const { page, started } = view
   const { serverRendered, route } = page
@@ -575,10 +598,10 @@ export async function pageDocument(
   const { hooks, subresources } = pageContext
 
   const assets = pageAssets(pageContext, event, view, data.payload, rendered)
-  const scripts = await pageScripts(pageContext, event, rule, page, started, rendered, assets)
-  const markup = pageMarkup(pageContext, event, view, rendered, assets, scripts, cached)
-  appendPageScripts(pageContext, event, view, data, rendered, assets, scripts, markup)
-  const tail = pageTail(pageContext, event, rule, page, started, rendered)
+  const scripts = await pageScripts(pageContext, event, rule, view, rendered, assets)
+  const markup = pageMarkup(pageContext, event, view, { rendered, assets, scripts, cached })
+  appendPageScripts(pageContext, event, view, { data, rendered, assets, scripts, markup })
+  const tail = pageTail(pageContext, event, rule, view, rendered)
   const { parts, routeTags, written } = markup
   const { modules: preloadURLs, preloads } = routeTags
   await hooks.callHook("render:html", parts)
@@ -613,10 +636,8 @@ export async function pageDocument(
 }
 
 export async function buildShell(
-  pageContext: PageRenderContext,
-  page: LoadedPage,
-  started: StartedPage,
-  reads: PageReads,
+  pageContext: PageDocumentServices,
+  { page, started, reads }: PageView,
   rendered: RenderedPage,
   document: PageOutput,
   building: NonNullable<LoadedPage["building"]>,
@@ -658,8 +679,8 @@ export async function buildShell(
 }
 
 /** Whether the headers of a streamed page, which left before its late decisions were made, let a cache keep it. */
-function keptByHeaders(context: PageRenderContext, event: HamurEvent, rule: RouteRule): boolean {
-  const { cdnCacheHeader, ruleHeaders } = context
+function keptByHeaders(context: Pick<PageTailContext, "cdnCacheHeader">, event: HamurEvent, rule: RouteRule): boolean {
+  const { cdnCacheHeader } = context
   if (calledNoStore(event)) return false
   const headers = event.response.headers
   const kept = /public|s-maxage|max-age=[1-9]/i
@@ -682,7 +703,7 @@ function keptByHeaders(context: PageRenderContext, event: HamurEvent, rule: Rout
 
 /** The document through each `render:stream` hook in order; a stream a hook left unread is cancelled. */
 async function streamHooks(
-  context: PageRenderContext,
+  context: Pick<PageReporting, "hooks">,
   source: ReadableStream<Uint8Array>,
   event: HamurEvent,
   route: ResolvedRoute,
@@ -701,4 +722,42 @@ async function streamHooks(
     throw error
   }
   return stream
+}
+export interface PageScriptsContext extends AssetSettings {
+  speculation: Record<SpeculationKind, string> | undefined
+  speculationHashes: Partial<Record<SpeculationKind, Promise<string>>>
+  documentContext: DocumentContext
+  rootId: string
+  triggerHash?: Promise<string>
+  heldTaps: HeldTapsTexts | undefined
+}
+
+export interface PageTailContext extends PageReporting {
+  cdnCacheHeader: string | undefined
+  log: { hamur: Pick<Logger, "warn"> }
+  warnedSsr: Set<string>
+  writeDecisions: (app: AppContext, event: HamurEvent) => void
+  appId: string
+  payloadTag: (
+    event: HamurEvent,
+    url: URL,
+    payload: unknown,
+    nonce: string | undefined,
+    app?: AppContext,
+    script?: typeof payloadScript,
+    deferred?: DeferredWrite,
+  ) => string
+}
+
+export interface PageDocumentServices extends PageScriptsContext, PageTailContext {
+  spaLoader: { html: string; location: "body" | "within" } | undefined
+  minifyBody: (html: string) => string
+  importMap: string
+  baseField: { baseURL?: string }
+  originField: (event: HamurEvent) => { origin?: string }
+  env: Record<string, unknown> | undefined
+  renderPreload: boolean
+  prefetchURLs: string[]
+  root: RootElement
+  teleport: TeleportElement
 }

@@ -1,13 +1,16 @@
-import type { Pass } from "./dispatch.ts"
-import { requestOf, type RequestInput } from "../../shared/request-input.ts"
+import type { RouteTable, TableMatch } from "../../app/routes.ts"
 import type { RouteRule } from "../../config/types.ts"
-import type { RouteTable } from "../../app/routes.ts"
 import { MalformedPathError } from "../../router/index.ts"
-import { runtimeInfo, type HamurEvent } from "../../server/event.ts"
 import { answerCors } from "../../server/cors.ts"
-import { corsPlan } from "../../shared/cors-plan.ts"
 import { skipsCaches } from "../../server/draft.ts"
+import { runtimeInfo, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
+import { requireFileAccess } from "../../server/file-access.ts"
+import { useRuntimeEnv } from "../../server/runtime-env.ts"
+import { corsPlan } from "../../shared/cors-plan.ts"
+import { DiagnosticError } from "../../shared/diagnostic-link.ts"
+import { HAMUR_E2122 } from "../../shared/diagnostics/server/HAMUR_E2122.ts"
 import { isFullPayload, isPrerender } from "../../shared/prerender.ts"
+import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import { decodeSegment } from "../../shared/route-rules.ts"
 import {
   contentType,
@@ -18,6 +21,7 @@ import {
   type StaticOptions,
 } from "../../shared/static.ts"
 import { locationHeaders, redirectedForm, redirectTarget, stripBase, type TrailingSlash } from "../../shared/url.ts"
+import type { Pass } from "./dispatch.ts"
 import { withCorsHeaders, withStepHeaders } from "./response.ts"
 
 const HTML = /^text\/html/i
@@ -219,4 +223,48 @@ async function bindingAnswer(
     return undefined
   }
   return answer
+}
+
+export interface PageFiles {
+  files: Pick<StaticOptions, "read" | "assetsPath"> | undefined
+  guardedFiles: Pick<StaticOptions, "read" | "assetsPath"> | undefined
+  runtime: RuntimeInfo
+  baseURL: string
+}
+
+/** A file-only page whose URL reached the server: the file a request from outside gets for the page's canonical path, else a 500 that names the missing file. */
+export async function fileOnlyAnswer(
+  context: PageFiles,
+  event: HamurEvent,
+  url: URL,
+  page: TableMatch,
+): Promise<Response> {
+  const { baseURL, files, guardedFiles, runtime } = context
+  const asked = new URL(url)
+  asked.search = ""
+  if (page.canonical) asked.pathname = `${baseURL.replace(/\/+$/, "")}${page.canonical}`
+  const request = new Request(asked, {
+    method: event.method === "HEAD" ? "HEAD" : "GET",
+    headers: event.request.headers,
+  })
+  // the request met the rules of the path it wrote, not those of the canonical one
+  if (guardedFiles && page.canonical) await requireFileAccess(event, page.canonical)
+  let answer = guardedFiles ? await servePublic(request, { ...guardedFiles, baseURL, guarded: true }) : undefined
+  if (answer) return answer
+  if (files) answer = await servePublic(request, { ...files, baseURL })
+  else if (runtime.name === "cloudflare") {
+    // An in-process $fetch has no env of its own; the platform's env holds the binding.
+    const binding = (runtimeInfo(event).env?.ASSETS ??
+      (useRuntimeEnv() as unknown as Record<string, unknown>).ASSETS) as
+      { fetch(request: Request): Promise<Response> } | undefined
+    if (typeof binding?.fetch === "function") {
+      answer = await binding.fetch(request)
+      if (answer.status === 404) {
+        await answer.body?.cancel().catch(() => {})
+        answer = undefined
+      }
+    }
+  }
+  if (answer) return answer
+  throw new DiagnosticError(HAMUR_E2122, { path: asked.pathname })
 }

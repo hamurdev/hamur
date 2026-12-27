@@ -1,14 +1,14 @@
 import type { AppHooks } from "../../app/hooks.ts"
 import type { Manifest } from "../../build/context.ts"
 import type { ResolvedCsp } from "../../config/types.ts"
+import { hasHook, hookEach, type Hooks } from "../../hooks/index.ts"
 import type { Logger } from "../../log/logger.ts"
 import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
 import type { HamurEvent } from "../../server/event.ts"
 import type { ServerHooks } from "../../server/plugin.ts"
-import type { SiteConfig } from "../../shared/site.ts"
-import { hasHook, hookEach, type Hooks } from "../../hooks/index.ts"
 import { isStreamBody, markStreamBody } from "../../server/telemetry/trace.ts"
 import { hasNonce, markNonce } from "../../shared/prerender.ts"
+import type { SiteConfig } from "../../shared/site.ts"
 import type { RootElement, TeleportElement } from "../document.ts"
 
 const encoder = /* @__PURE__ */ new TextEncoder()
@@ -145,7 +145,7 @@ function waits(read: Promise<unknown>): Promise<boolean> {
  * it was, unless the hook read or locked its body: then it is rethrown and the error page answers.
  */
 export async function responseHooks(
-  context: DocumentContext,
+  context: Pick<DocumentContext, "hooks" | "report" | "answerSources">,
   response: Response,
   event: HamurEvent,
 ): Promise<Response> {

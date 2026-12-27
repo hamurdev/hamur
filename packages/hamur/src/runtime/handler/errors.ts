@@ -1,12 +1,4 @@
 import type { AppContext } from "../../app/app.ts"
-import type { PageRenderContext } from "./render.ts"
-import { requestOf, type RequestInput } from "../../shared/request-input.ts"
-import type { AppHooks } from "../../app/hooks.ts"
-import type { Logger } from "../../log/logger.ts"
-import type { ErrorContext, ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
-import type { ServerHooks } from "../../server/plugin.ts"
-import type { Hooks } from "../../hooks/index.ts"
-import { type errorChain, type renderChain, runErrorChain, runRenderChain } from "../server-root.ts"
 import {
   answerError,
   answeredError,
@@ -17,13 +9,19 @@ import {
   markForeign,
   type HamurError,
 } from "../../app/error.ts"
+import type { Head } from "../../app/head.ts"
+import type { AppHooks } from "../../app/hooks.ts"
 import { isRewrite } from "../../app/redirect.ts"
+import type { Hooks } from "../../hooks/index.ts"
+import type { Logger } from "../../log/logger.ts"
 import { isIncompleteBody } from "../../server/body.ts"
 import { flushSignedCookies, hasSignedCookies } from "../../server/cookie.ts"
 import { corsHeaders } from "../../server/cors.ts"
 import { isDeadlineError } from "../../server/deadline.ts"
+import type { ErrorContext, ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
 import { inputOf, eventStage, type HamurEvent } from "../../server/event.ts"
 import { errorJson, prefersHtml } from "../../server/handler.ts"
+import type { ServerHooks } from "../../server/plugin.ts"
 import { flushSessions, hasSessionWrites, withSessionHeaders } from "../../server/session.ts"
 import { getRequestId } from "../../server/telemetry/request-id.ts"
 import { eventTrace, isStreamBody, markStreamBody } from "../../server/telemetry/trace.ts"
@@ -36,7 +34,9 @@ import {
   markMiddlewareRedirect,
   markNonce,
 } from "../../shared/prerender.ts"
+import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import { stripBase } from "../../shared/url.ts"
+import { type errorChain, type renderChain, runErrorChain, runRenderChain } from "../server-root.ts"
 import { responseHooks, type DocumentContext } from "./document.ts"
 import { errorResponse, type ErrorPageContext } from "./error-page.ts"
 import { noteNegotiated, notesOf } from "./notes.ts"
@@ -47,26 +47,29 @@ import { functionReply, type ServerFunctionContext } from "./server-function.ts"
  * What an error's answer and report read: the error and render handlers, the error page, the document and server
  * function contexts, the `error` hooks and the log. It adds to `maskLogged` each error the render masked and logged.
  */
-export interface ErrorsContext {
+interface ErrorReporting {
   dev: boolean
-  baseURL: string
   hooks: Hooks<ServerHooks & AppHooks>
   log: { logger: Logger }
+  abortReasons: WeakSet<object>
+  shownErrors: WeakSet<object>
+  maskLogged: WeakSet<object>
+  routeOf: (request: RequestInput) => string | undefined
+}
+
+export interface ErrorsContext extends ErrorReporting {
+  baseURL: string
   errorStack: ((error: unknown) => Promise<string[]>) | undefined
   errorLinks: ReturnType<typeof errorChain>
   renderLinks: ReturnType<typeof renderChain>
-  abortReasons: WeakSet<object>
-  shownErrors: WeakSet<object>
   reportedErrors: WeakMap<object, unknown>
   /** Errors a page path answers as an API does, JSON unless the request prefers HTML. */
   apiErrors: WeakSet<object>
-  maskLogged: WeakSet<object>
   documentContext: DocumentContext
   errorPageContext: ErrorPageContext
   serverFunctionContext: ServerFunctionContext
   functionIdOf: (pathname: string) => string | undefined
   answersPage: (request: RequestInput, url: URL) => boolean
-  routeOf: (request: RequestInput) => string | undefined
 }
 
 /** Thrown for a request asked to fall through, whose answer is then `undefined`. */
@@ -170,7 +173,11 @@ function carryAnswerMarks(page: Response, answer: Response): Response {
 }
 
 /** A page answer, through the render handlers when a door sets one. */
-export function rendered(context: ErrorsContext, event: HamurEvent, page: () => Promise<Response>): Promise<Response> {
+export function rendered(
+  context: ErrorReporting & Pick<ErrorsContext, "renderLinks">,
+  event: HamurEvent,
+  page: () => Promise<Response>,
+): Promise<Response> {
   const { renderLinks } = context
   if (!renderLinks.length) return page()
   return runRenderChain(event, {
@@ -209,7 +216,7 @@ async function written(
 }
 
 /** A client that left: an incomplete body or an abort reason. */
-export function leftOut(context: ErrorsContext, raw: unknown, event: HamurEvent): boolean {
+export function leftOut(context: Pick<ErrorReporting, "abortReasons">, raw: unknown, event: HamurEvent): boolean {
   const { abortReasons } = context
   if (isIncompleteBody(raw)) return true
   if (typeof raw === "object" && raw !== null && abortReasons.has(raw)) return true
@@ -219,7 +226,7 @@ export function leftOut(context: ErrorsContext, raw: unknown, event: HamurEvent)
 
 /** One log record for the error, then the `error` hooks; the hooks are awaited for an answered error and run through `waitUntil` for one no answer carries. */
 export async function report(
-  errors: ErrorsContext,
+  errors: ErrorReporting,
   raw: unknown,
   event: HamurEvent,
   phase: ErrorPhase,
@@ -263,7 +270,7 @@ export async function report(
   else event.waitUntil(run())
 }
 
-export const callErrorHook = (context: ErrorsContext, error: unknown, event: HamurEvent) =>
+export const callErrorHook = (context: ErrorReporting, error: unknown, event: HamurEvent) =>
   report(context, error, event, eventStage(event).phase ?? "request")
 
 /** A same-origin 4xx of an in-process call, which keeps its message and data. */
@@ -272,12 +279,12 @@ function isLocalAnswer(raw: unknown): raw is FetchError {
 }
 
 /** The masked error an answer takes its status from. */
-export function normalizeError(context: ErrorsContext, raw: unknown): HamurError {
+export function normalizeError(context: Pick<ErrorReporting, "dev">, raw: unknown): HamurError {
   return answerError(maskedValue(context, raw), raw)
 }
 
 /** The masked error a component reads, with the status of a foreign error. */
-export function maskedValue(context: ErrorsContext, raw: unknown): HamurError {
+export function maskedValue(context: Pick<ErrorReporting, "dev">, raw: unknown): HamurError {
   const { dev } = context
   if (isHamurError(raw)) return raw
   if (isLocalAnswer(raw)) return createError({ status: raw.status, ...answeredError(raw.status, raw.data), cause: raw })
@@ -287,7 +294,7 @@ export function maskedValue(context: ErrorsContext, raw: unknown): HamurError {
 }
 
 /** What the app masks while it renders (`useAsyncData` failures, error boundaries) never reaches the `error` hook, so the original is logged here. */
-export const maskRendered = (context: ErrorsContext, event: HamurEvent) => (raw: unknown) => {
+export const maskRendered = (context: ErrorReporting, event: HamurEvent) => (raw: unknown) => {
   const { maskLogged } = context
   const error = maskedValue(context, raw)
   if (
@@ -304,7 +311,7 @@ export const maskRendered = (context: ErrorsContext, event: HamurEvent) => (raw:
 
 /** What a route boundary caught while rendering runs the `error` hooks, the request log and `page:error` once. */
 export async function reportCaughtRender(
-  context: PageRenderContext,
+  context: PageReporting,
   raw: unknown,
   event: HamurEvent,
   app: AppContext,
@@ -316,7 +323,7 @@ export async function reportCaughtRender(
 }
 
 export async function pageErrorHooks(
-  { hooks, report }: PageRenderContext,
+  { hooks, report }: PageReporting,
   error: HamurError,
   event: HamurEvent,
   app?: AppContext,
@@ -324,4 +331,17 @@ export async function pageErrorHooks(
   const failed = (cause: unknown) => report(cause, event, "hook", { handled: false })
   await hooks.callHook("page:error", error).catch(failed)
   await app?.hooks.callHook("page:error", error).catch(failed)
+}
+
+export interface PageReporting {
+  hooks: Hooks<ServerHooks & AppHooks>
+  report: (raw: unknown, event: HamurEvent, phase: ErrorPhase, options?: Parameters<ErrorReporter>[3]) => Promise<void>
+  normalizeError: (raw: unknown) => HamurError
+  callErrorHook: (error: unknown, event: HamurEvent) => Promise<void>
+}
+
+export interface PageFailures extends PageReporting {
+  dev: boolean
+  showsError: (head: Head) => void
+  baseURL: string
 }

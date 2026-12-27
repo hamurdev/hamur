@@ -1,13 +1,7 @@
 import type { Payload, ResolvedRoute } from "../../adapter/types.ts"
-import { slotEntryNames, type LazyRoute, ROOT_NOT_FOUND_ID } from "../../app/routes.ts"
-import type { HamurEvent } from "../../server/event.ts"
-import { addIslandKeys } from "../../shared/prerender.ts"
-import { preloadPageScripts } from "../../app/head.ts"
+import type { AppContext } from "../../app/app.ts"
 import { renderedDocumentComponents } from "../../app/document-names.ts"
-import type { PageRenderContext, PageView, RenderedPage } from "./render.ts"
-import type { Manifest } from "../../build/context.ts"
-import { chunkClosure, positionsOf } from "../chunk-closure.ts"
-import { chunkPrefix } from "../../shared/app-id.ts"
+import { preloadPageScripts } from "../../app/head.ts"
 import {
   CHUNK_GRAPH_CHUNK,
   ISLAND_APP_CHUNK,
@@ -17,11 +11,17 @@ import {
   WAITING_CHUNK,
 } from "../../app/island-keys.ts"
 import { renderedIslands } from "../../app/island.ts"
+import { pluginsRan, type RanPlugin } from "../../app/plugin.ts"
+import { slotEntryNames, type LazyRoute, ROOT_NOT_FOUND_ID } from "../../app/routes.ts"
 import { renderedServerIslands } from "../../app/server-island.ts"
-import type { AppContext } from "../../app/app.ts"
+import type { Manifest } from "../../build/context.ts"
+import type { HamurEvent } from "../../server/event.ts"
+import { chunkPrefix } from "../../shared/app-id.ts"
+import { addIslandKeys } from "../../shared/prerender.ts"
+import { chunkClosure, positionsOf } from "../chunk-closure.ts"
 import type { WaitingChunks } from "../chunk-table.ts"
 import { assetTags, entryScript, modulePreloads, stylePreloads, importMapText, type Subresources } from "../document.ts"
-import { pluginsRan, type RanPlugin } from "../../app/plugin.ts"
+import type { PageView, RenderedPage } from "./render.ts"
 
 /**
  * The files a page's start imports: the app modules, the client plugins and the JS of each record its route chain, layout and slots
@@ -447,7 +447,7 @@ export function registrationOf(manifest: Manifest): Registration | undefined {
 export type PageAssets = ReturnType<typeof pageAssets>
 
 function pageIslands(
-  { manifest, dev, triggerText, appId }: PageRenderContext,
+  { manifest, dev, triggerText, appId }: AssetSettings,
   event: HamurEvent,
   { page, started }: PageView,
   payload: Payload,
@@ -505,7 +505,7 @@ function pageIslands(
 }
 
 export function pageAssets(
-  pageContext: PageRenderContext,
+  pageContext: AssetSettings,
   event: HamurEvent,
   view: PageView,
   payload: Payload,
@@ -574,4 +574,13 @@ export function pageAssets(
     pageChunks,
     waiting,
   }
+}
+
+export interface AssetSettings {
+  manifest: Manifest
+  dev: boolean
+  triggerText: string | undefined
+  appId: string
+  resumes: boolean
+  subresources: Subresources
 }

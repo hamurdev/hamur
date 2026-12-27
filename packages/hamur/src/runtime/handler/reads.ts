@@ -1,3 +1,8 @@
+import { watchSlowRead } from "../../app/dev-warn.ts"
+import { createError, type HamurError } from "../../app/error.ts"
+import { readPlace } from "../../app/read-place.ts"
+import type { ReadContext, Reads } from "../../app/read.ts"
+import { isRedirect, isRewrite, type HamurRedirect, type HamurRewrite } from "../../app/redirect.ts"
 import {
   boundaryCatch,
   type RouteFailure,
@@ -7,29 +12,26 @@ import {
   type LazyRoute,
   type LayoutMap,
 } from "../../app/routes.ts"
-import { readPlace } from "../../app/read-place.ts"
-import { inputOf, eventInternals, type HamurEvent } from "../../server/event.ts"
-import { isPrerender } from "../../shared/prerender.ts"
-import { deferredEntries, heldPromise } from "../../shared/deferred.ts"
-import { deferValues } from "../deferred.ts"
+import type { Logger } from "../../log/logger.ts"
 import { markNoStore } from "../../server/cache.ts"
-import type { PageRenderContext, LoadedPage, StartedPage } from "./render.ts"
-import { readKeys } from "../../server/memo.ts"
-import { transport } from "../../shared/payload-types.ts"
-import { watchSlowRead } from "../../app/dev-warn.ts"
-import { createError } from "../../app/error.ts"
-import type { ReadContext, Reads } from "../../app/read.ts"
-import { isRedirect, isRewrite, type HamurRedirect, type HamurRewrite } from "../../app/redirect.ts"
 import { endRun, startRun, withinPageRead, type RequestStore } from "../../server/context.ts"
+import type { ErrorPhase } from "../../server/error-context.ts"
+import { inputOf, eventInternals, type HamurEvent } from "../../server/event.ts"
+import { readKeys } from "../../server/memo.ts"
 import { guardReadHeaders } from "../../server/read-headers.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
+import type { AsyncContext } from "../../server/telemetry/trace.ts"
+import { deferredEntries, heldPromise } from "../../shared/deferred.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E3084 } from "../../shared/diagnostics/client/HAMUR_E3084.ts"
 import { missingParam, bindReadInput, type ReadPlace, type ReadRecord } from "../../shared/page-reads.ts"
-import { slashPath } from "../../shared/slash-path.ts"
+import { transport } from "../../shared/payload-types.ts"
+import { isPrerender } from "../../shared/prerender.ts"
 import { stringify } from "../../shared/serialize.ts"
-import type { Logger } from "../../log/logger.ts"
-import type { AsyncContext } from "../../server/telemetry/trace.ts"
+import { slashPath } from "../../shared/slash-path.ts"
+import { deferValues } from "../deferred.ts"
+import type { LoadedPage, StartedPage } from "./render.ts"
+import type { ShellContext } from "./shell.ts"
 import { guardLazyRead, guardStatic } from "./static-window.ts"
 import type { tracedRead } from "./tracing.ts"
 
@@ -283,7 +285,7 @@ export async function readsOf(
   return outcomes
 }
 
-async function startReads(pageContext: PageRenderContext, event: HamurEvent, page: LoadedPage, started: StartedPage) {
+async function startReads(pageContext: PageReadServices, event: HamurEvent, page: LoadedPage, started: StartedPage) {
   const { url, lost, match, full, serverRendered, caught, route, building } = page
   const { layout } = started
   const { chain } = match
@@ -344,7 +346,7 @@ async function startReads(pageContext: PageRenderContext, event: HamurEvent, pag
 export type PageReads = Exclude<Awaited<ReturnType<typeof readPage>>, Response>
 
 export async function readPage(
-  pageContext: PageRenderContext,
+  pageContext: PageReadServices,
   event: HamurEvent,
   page: LoadedPage,
   started: StartedPage,
@@ -409,4 +411,16 @@ export async function readPage(
       )
     : undefined
   return { loadedAt, readData, failedSlots, deferred, runningReads, readEntries }
+}
+
+export interface PageReadServices {
+  at: (event: HamurEvent, phase: ErrorPhase) => void
+  readsOf: ShellContext["readsOf"]
+  layouts: LayoutMap
+  readonly serverTiming: boolean
+  normalizeError: (raw: unknown) => HamurError
+  redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
+  answerable: (redirect: HamurRedirect, event: HamurEvent, url: URL) => HamurRedirect
+  streamTimeout: number
+  maskRendered: ShellContext["maskRendered"]
 }

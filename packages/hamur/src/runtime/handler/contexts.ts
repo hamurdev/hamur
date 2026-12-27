@@ -1,7 +1,4 @@
 import type { AdapterServerEntry } from "../../adapter/types.ts"
-import type { createPages, PageInstallers } from "./pages.ts"
-import type { RenderServices, createRendering } from "./rendering.ts"
-import type { RouteRule } from "../../config/types.ts"
 import { createError, type HamurError } from "../../app/error.ts"
 import {
   assertNotSelf,
@@ -12,7 +9,13 @@ import {
   type HamurRedirect,
 } from "../../app/redirect.ts"
 import type { LazyRoute } from "../../app/routes.ts"
-import { once } from "../../server/in-flight.ts"
+import type { RouteRule } from "../../config/types.ts"
+import type { StageName } from "../../pipeline/stages.ts"
+import { isCacheFork, refuseKeptRead } from "../../server/cache.ts"
+import { freezeRuntimeConfig, type ServerRuntimeConfig } from "../../server/config.ts"
+import { createForwardedCookies, type ForwardedCookies } from "../../server/cookie.ts"
+import { createCronEndpoint } from "../../server/cron-endpoint.ts"
+import type { ErrorPhase } from "../../server/error-context.ts"
 import {
   inputOf,
   eventSettings,
@@ -23,48 +26,45 @@ import {
   type RuntimeInfo,
   type EventTelemetry,
 } from "../../server/event.ts"
-import { freezeRuntimeConfig, type ServerRuntimeConfig } from "../../server/config.ts"
-import { payloadSite, type SiteConfig } from "../../shared/site.ts"
-import type { ErrorPhase } from "../../server/error-context.ts"
-import { DEFAULT_REQUEST_ID_HEADER, callerOf } from "../../server/telemetry/request-id.ts"
-import { isCacheFork, refuseKeptRead } from "../../server/cache.ts"
 import { createFetch } from "../../server/fetch.ts"
-import { createForwardedCookies, type ForwardedCookies } from "../../server/cookie.ts"
+import { once } from "../../server/in-flight.ts"
 import { setMaintenanceStorage } from "../../server/maintenance.ts"
-import { createCronEndpoint } from "../../server/cron-endpoint.ts"
-import { createTaskEndpoint } from "../../server/task-endpoint.ts"
 import { createRevalidateEndpoint } from "../../server/revalidate-endpoint.ts"
-import { getRequestURL, requestTenant } from "../../server/utils.ts"
-import { skewAnswer } from "../skew.ts"
-import { accessRuleOf, createAccessRules } from "../../shared/route-rules.ts"
-import { stripBase } from "../../shared/url.ts"
-import { isMarkedNotFound, isPrerender, markedErrorPage, markMiddlewareRedirect } from "../../shared/prerender.ts"
-import { fileNames, type StaticContext } from "./static.ts"
-import type { AccessContext } from "./access.ts"
-import type { CdnContext } from "./cdn.ts"
-import type { ServerComponentContext, componentHandlers } from "./server-component.ts"
-import type { ErrorPageContext } from "./error-page.ts"
-import { createFinder } from "./find.ts"
-import type { PageRequest } from "./render.ts"
-import type { DocumentContext } from "./document.ts"
-import { failInProcess, type ServerFunctionContext, type FunctionInstallers } from "./server-function.ts"
-import type { CacheContext, InvalidateContext } from "./cache.ts"
-import { answersPage, findRoute, functionIdOf, routeOf, serverPrefixesOf, type MatchContext } from "./match.ts"
-import { withHeaders, type Platform, type ResponseContext } from "./response.ts"
-import { sampledTrace, timed, type TracingContext } from "./tracing.ts"
-import { FALL_THROUGH, leftOut, normalizeError, report, type ErrorsContext } from "./errors.ts"
-import type { SocketsContext } from "./sockets.ts"
-import { createServing } from "./serving.ts"
-import { notesOf } from "./notes.ts"
-import { createServerLog, ready, setPayloadSite, setup, startPlugins, startSetup, type SetupContext } from "./setup.ts"
-import type { StageName } from "../../pipeline/stages.ts"
-import { withOrigin } from "../../shared/public-url.ts"
-import { locationHeaders } from "../../shared/url.ts"
 import { memoryStorage, syncedSocket, syncedStore, type SyncedStore } from "../../server/synced-state.ts"
+import { createTaskEndpoint } from "../../server/task-endpoint.ts"
+import { DEFAULT_REQUEST_ID_HEADER, callerOf } from "../../server/telemetry/request-id.ts"
+import { getRequestURL, requestTenant } from "../../server/utils.ts"
 import type { WebSocketHooks, WebSocketOptions } from "../../server/websocket.ts"
 import { diagnostic } from "../../shared/diagnostic-link.ts"
 import { HAMUR_W2009 } from "../../shared/diagnostics/server/HAMUR_W2009.ts"
+import { isMarkedNotFound, isPrerender, markedErrorPage, markMiddlewareRedirect } from "../../shared/prerender.ts"
+import { withOrigin } from "../../shared/public-url.ts"
+import { accessRuleOf, createAccessRules } from "../../shared/route-rules.ts"
+import { payloadSite, type SiteConfig } from "../../shared/site.ts"
+import { stripBase, locationHeaders } from "../../shared/url.ts"
+import { skewAnswer } from "../skew.ts"
+import type { AccessContext } from "./access.ts"
+import type { CacheContext, InvalidateContext } from "./cache.ts"
+import type { CdnContext } from "./cdn.ts"
+import type { DocumentContext } from "./document.ts"
+import type { ErrorPageContext } from "./error-page.ts"
+import { FALL_THROUGH, leftOut, normalizeError, report, type ErrorsContext } from "./errors.ts"
+import { createFinder } from "./find.ts"
+import { answersPage, findRoute, functionIdOf, routeOf, serverPrefixesOf, type MatchContext } from "./match.ts"
+import { notesOf } from "./notes.ts"
 import type { HandlerValues } from "./options.ts"
+import type { createPages, PageInstallers } from "./pages.ts"
+import type { PageRequest } from "./render.ts"
+import type { RenderServices, createRendering } from "./rendering.ts"
+import { withHeaders, type Platform, type ResponseContext } from "./response.ts"
+import type { ServerComponentContext, componentHandlers } from "./server-component.ts"
+import { failInProcess, type ServerFunctionContext, type FunctionInstallers } from "./server-function.ts"
+import { createServing } from "./serving.ts"
+import { createServerLog, ready, setPayloadSite, setup, startPlugins, startSetup, type SetupContext } from "./setup.ts"
+import type { SocketsContext } from "./sockets.ts"
+import { fileNames, type StaticContext } from "./static.ts"
+import { sampledTrace, timed, type TracingContext } from "./tracing.ts"
+
 const PAGE_STAGES: ReadonlySet<StageName> = /* @__PURE__ */ new Set(["pages", "notFound"])
 /** The 404s the handler makes for a path no page matches: an answer nothing threw, so `renderPage` gives no `error` for them. */
 const unmatched = /* @__PURE__ */ new WeakSet<object>()
@@ -92,6 +92,7 @@ export type HandlerInstallers = FunctionInstallers & { componentHandlers?: typeo
 
 export function buildContexts(values: HandlerValues, installers: HandlerInstallers) {
   const { dev, server, runtime, lifetime, baseURL, hooks, routes, manifest } = values
+  const reportError: EventTelemetry["report"] = (...args) => report(errorsContext, ...args)
   const graphql = values.graphqlOption?.({ onError: (error, event) => report(errorsContext, error, event, "graphql") })
   const log = createServerLog(server, {
     dev,
@@ -119,7 +120,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
   const telemetry: EventTelemetry = {
     logger: log.logger,
     requestIdHeader: server.requestIdHeader ?? DEFAULT_REQUEST_ID_HEADER,
-    report: (...args) => report(errorsContext, ...args),
+    report: reportError,
   }
   const setupContext: SetupContext = {
     dev,
@@ -439,7 +440,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     hooks,
     log,
     siteOf,
-    report: (...args) => report(errorsContext, ...args),
+    report: reportError,
   }
 
   const cacheContext: CacheContext = {
@@ -475,7 +476,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     functionCaches: new WeakMap(),
     liveOwners: new WeakMap(),
     leftOut: (raw, event) => leftOut(errorsContext, raw, event),
-    report: (...args) => report(errorsContext, ...args),
+    report: reportError,
     normalizeError: (raw) => normalizeError(errorsContext, raw),
     timed,
     sampledTrace,
@@ -524,7 +525,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     cspHeader: values.cspHeader,
     reportingHeader: values.reportingHeader,
     unmatched,
-    report: (...args) => report(errorsContext, ...args),
+    report: reportError,
     normalizeError: (raw) => normalizeError(errorsContext, raw),
     standaloneResponse: async (url, event, page) => {
       if (pages) return pages.error(url, event, page)
