@@ -60,26 +60,21 @@ export interface FieldGroup {
   readonly key: string
   readonly nodes: FieldNode[]
   readonly info: FieldInfo
-  /** The object type and sub-collection of the last completion, so a field of one object type skips the `subs` lookup. */
-  last?: { readonly type: ObjectType; readonly sub: Collected | typeof DYNAMIC }
-  subs?: Map<string, Collected | typeof DYNAMIC>
+  subs?: Map<string, Selection>
 }
 
 export interface Collected {
   readonly groups: FieldGroup[]
 }
 
-interface OperationPlan {
-  readonly rootType: ObjectType
-  collected?: Collected | typeof DYNAMIC
-}
+type Selection = Collected | typeof DYNAMIC
 
 /** A request's variables pick which field nodes merge, so the combinations are the client's to choose. */
 const MAX_GROUP_VARIANTS = 8
 
 /** What is kept per cached document: the collected fields and coerced arguments of each operation. */
 export interface PlanStore {
-  readonly operations: Map<OperationDefinitionNode, OperationPlan>
+  readonly operations: Map<OperationDefinitionNode, Selection>
   readonly fieldInfos: WeakMap<FieldNode, Map<string, FieldInfo>>
   /** The groups made for a first field node, so a per-request collection reuses their sub-collections. */
   readonly groups: WeakMap<FieldNode, FieldGroup[]>
@@ -599,6 +594,21 @@ function selectionSetsOf(group: FieldGroup): SelectionSetNode[] {
   return sets
 }
 
+function selection<K>(
+  run: Run,
+  type: ObjectType,
+  plans: Map<K, Selection>,
+  key: K,
+  sets: SelectionSetNode[],
+): Collected {
+  let plan = plans.get(key)
+  if (plan === undefined) {
+    plan = collect(run, type, sets, undefined)
+    plans.set(key, plan)
+  }
+  return plan === DYNAMIC ? (collect(run, type, sets, run.variables) as Collected) : plan
+}
+
 function executeObject(
   run: Run,
   type: ObjectType,
@@ -606,13 +616,7 @@ function executeObject(
   path: Path,
   value: unknown,
 ): MaybePromise<unknown> {
-  let sub = group.last?.type === type ? group.last.sub : group.subs?.get(type.name)
-  if (sub === undefined) {
-    sub = collect(run, type, selectionSetsOf(group), undefined)
-    ;(group.subs ??= new Map()).set(type.name, sub)
-  }
-  if (group.last?.type !== type) group.last = { type, sub }
-  if (sub === DYNAMIC) sub = collect(run, type, selectionSetsOf(group), run.variables) as Collected
+  const sub = selection(run, type, (group.subs ??= new Map()), type.name, selectionSetsOf(group))
   return executeFields(run, sub.groups, value, path)
 }
 
@@ -681,13 +685,7 @@ export function prepare(args: ExecuteArgs): { run: Run; groups: ReadonlyArray<Fi
     errors: [],
   }
 
-  let plan = plans.operations.get(operation)
-  if (!plan) plans.operations.set(operation, (plan = { rootType }))
-  plan.collected ??= collect(run, rootType, [operation.selectionSet], undefined)
-  const collected =
-    plan.collected === DYNAMIC
-      ? (collect(run, rootType, [operation.selectionSet], run.variables) as Collected)
-      : plan.collected
+  const collected = selection(run, rootType, plans.operations, operation, [operation.selectionSet])
   return { run, groups: collected.groups }
 }
 

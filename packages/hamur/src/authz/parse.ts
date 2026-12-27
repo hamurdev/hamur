@@ -10,6 +10,7 @@ import {
   type Loc,
   type Token,
 } from "./lexer.ts"
+import { EXTENSION_SIGNATURES } from "./signatures.ts"
 import { wrongArity } from "./values.ts"
 
 export { CedarSyntaxError, type LikePart, type Loc }
@@ -112,45 +113,24 @@ export const EXTENSION_FUNCTIONS: ReadonlyMap<string, number> = new Map([
   ["duration", 1],
 ])
 
-export const BUILTIN_METHODS: ReadonlySet<string> = new Set([
-  "contains",
-  "containsAll",
-  "containsAny",
-  "isEmpty",
-  "getTag",
-  "hasTag",
-])
-
-export const METHODS: ReadonlyMap<string, number> = new Map([
+const builtins = new Map([
   ["contains", 1],
   ["containsAll", 1],
   ["containsAny", 1],
   ["isEmpty", 0],
   ["getTag", 1],
   ["hasTag", 1],
-  ["lessThan", 1],
-  ["lessThanOrEqual", 1],
-  ["greaterThan", 1],
-  ["greaterThanOrEqual", 1],
-  ["isIpv4", 0],
-  ["isIpv6", 0],
-  ["isLoopback", 0],
-  ["isMulticast", 0],
-  ["isInRange", 1],
-  ["offset", 1],
-  ["durationSince", 1],
-  ["toDate", 0],
-  ["toTime", 0],
-  ["toMilliseconds", 0],
-  ["toSeconds", 0],
-  ["toMinutes", 0],
-  ["toHours", 0],
-  ["toDays", 0],
+])
+
+export const BUILTIN_METHODS: ReadonlySet<string> = new Set(builtins.keys())
+export const METHODS: ReadonlyMap<string, number> = new Map([
+  ...builtins,
+  ...Array.from(EXTENSION_SIGNATURES, ([name, signature]): [string, number] => [name, signature.arg === null ? 0 : 1]),
 ])
 
 export function methodArityError(name: string, count: number): string | null {
   const arity = METHODS.get(name)!
-  const variadic = name === "isInRange"
+  const variadic = EXTENSION_SIGNATURES.get(name)?.variadic
   return count === arity || (variadic && count > arity) ? null : wrongArity(name, arity, count, variadic)
 }
 

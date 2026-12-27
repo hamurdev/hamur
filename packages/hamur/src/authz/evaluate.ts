@@ -77,14 +77,9 @@ export function createEntityStore(entities: Iterable<Entity>): EntityStore {
 const EMPTY_RECORD: CedarRecord = new Map()
 const byId = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0)
 
-export function evaluate(request: AuthzRequest, policies: Iterable<PolicyEntry>, entities: EntityStore): AuthzResult {
+function interpreter(request: AuthzRequest, entities: EntityStore) {
   const context = request.context ?? EMPTY_RECORD
   const ancestorsOf = new Map<string, Set<string>>()
-  const permits = new Set<string>()
-  const forbids = new Set<string>()
-  /** By id: the links of one template share its id and its conditions. */
-  const erred = new Map<string, AuthzError>()
-
   const ancestors = (uid: EntityRef): Set<string> => {
     const key = uidKey(uid)
     let found = ancestorsOf.get(key)
@@ -308,6 +303,20 @@ export function evaluate(request: AuthzRequest, policies: Iterable<PolicyEntry>,
     }
     throw new Error(`unknown expression ${(expr as Expr).kind}`)
   }
+
+  return { interpret, evaluatePolicy }
+}
+
+export function evaluateExpression(request: AuthzRequest, expression: Expr, entities: EntityStore): Value {
+  return interpreter(request, entities).interpret(expression)
+}
+
+export function evaluate(request: AuthzRequest, policies: Iterable<PolicyEntry>, entities: EntityStore): AuthzResult {
+  const { evaluatePolicy } = interpreter(request, entities)
+  const permits = new Set<string>()
+  const forbids = new Set<string>()
+  /** By id: the links of one template share its id and its conditions. */
+  const erred = new Map<string, AuthzError>()
 
   for (const entry of policies) {
     let satisfied: boolean

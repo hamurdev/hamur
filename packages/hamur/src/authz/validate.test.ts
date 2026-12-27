@@ -471,3 +471,29 @@ describe("validate: schema errors", () => {
     expect(errors.map((error) => error.reason)).toEqual([`unknown entity type "Grup" in the parents of "User"`])
   })
 })
+
+test("nested entity references are checked in expression order even in an unused branch", () => {
+  const source = when(
+    VIEW,
+    `if true then true else
+    { flags: [First::"a"].contains(Second::"b"), member: resource is Missing in Third::"c" }.flags`,
+  )
+  expect(messages(source)).toEqual(
+    [
+      ["First", "First"],
+      ["Second", "Second"],
+      ["resource is", "Missing"],
+      ["Third", "Third"],
+    ].map(([at, name]) => `${FILE}:${position(source, at!)}: policy "p": unknown entity type "${name}"`),
+  )
+})
+
+test("extension methods report arity before receiver errors", () => {
+  expectError(when(VIEW, "principal.age.isInRange()"), "principal.age", "isInRange takes at least 1 argument, found 0")
+  expectError(
+    when(VIEW, 'principal.age.isInRange(ip("::1"))'),
+    "principal.age",
+    "isInRange is a method of ipaddr, found Long",
+  )
+  expectError(when(VIEW, "context.ip.isIpv6(1, 2)"), "context.ip", "isIpv6 takes 0 arguments, found 2")
+})

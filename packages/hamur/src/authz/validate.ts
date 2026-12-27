@@ -1,3 +1,4 @@
+import { subexpressions } from "./expressions.ts"
 import { callFunction } from "./extensions.ts"
 import {
   methodArityError,
@@ -9,9 +10,10 @@ import {
   type Policy,
 } from "./parse.ts"
 import type { ActionDecl, EntityDecl, Schema, SchemaType, TypeDecl } from "./schema.ts"
+import { BOOL, LONG, extension, EXTENSION_SIGNATURES, type ExtensionType } from "./signatures.ts"
 import { CedarEvaluationError, wrongArity } from "./values.ts"
 
-export type ExtensionType = "decimal" | "ipaddr" | "datetime" | "duration"
+export type { ExtensionType } from "./signatures.ts"
 
 export type CedarType =
   | { readonly kind: "bool"; readonly value: boolean | null }
@@ -72,15 +74,12 @@ export class CedarValidationError extends Error {
   }
 }
 
-const BOOL: CedarType = { kind: "bool", value: null }
 const TRUE: CedarType = { kind: "bool", value: true }
 const FALSE: CedarType = { kind: "bool", value: false }
-const LONG: CedarType = { kind: "long" }
 const STRING: CedarType = { kind: "string" }
 const EMPTY_RECORD: RecordType = { kind: "record", attributes: new Map() }
-const extension = (name: ExtensionType): CedarType => ({ kind: "extension", name })
 
-const BUILTIN_TYPES: ReadonlyMap<string, CedarType> = new Map([
+const BUILTIN_TYPES = new Map<string, CedarType>([
   ["Bool", BOOL],
   ["Long", LONG],
   ["String", STRING],
@@ -396,30 +395,6 @@ function exprText(expr: Expr): string | null {
   return IDENTIFIER.test(expr.attr) ? `${target}.${expr.attr}` : `${target}[${JSON.stringify(expr.attr)}]`
 }
 
-const EXTENSION_METHODS: ReadonlyMap<
-  string,
-  { readonly self: ExtensionType; readonly arg: ExtensionType | null; readonly result: CedarType }
-> = new Map([
-  ["lessThan", { self: "decimal", arg: "decimal", result: BOOL }],
-  ["lessThanOrEqual", { self: "decimal", arg: "decimal", result: BOOL }],
-  ["greaterThan", { self: "decimal", arg: "decimal", result: BOOL }],
-  ["greaterThanOrEqual", { self: "decimal", arg: "decimal", result: BOOL }],
-  ["isIpv4", { self: "ipaddr", arg: null, result: BOOL }],
-  ["isIpv6", { self: "ipaddr", arg: null, result: BOOL }],
-  ["isLoopback", { self: "ipaddr", arg: null, result: BOOL }],
-  ["isMulticast", { self: "ipaddr", arg: null, result: BOOL }],
-  ["isInRange", { self: "ipaddr", arg: "ipaddr", result: BOOL }],
-  ["offset", { self: "datetime", arg: "duration", result: extension("datetime") }],
-  ["durationSince", { self: "datetime", arg: "datetime", result: extension("duration") }],
-  ["toDate", { self: "datetime", arg: null, result: extension("datetime") }],
-  ["toTime", { self: "datetime", arg: null, result: extension("duration") }],
-  ["toMilliseconds", { self: "duration", arg: null, result: LONG }],
-  ["toSeconds", { self: "duration", arg: null, result: LONG }],
-  ["toMinutes", { self: "duration", arg: null, result: LONG }],
-  ["toHours", { self: "duration", arg: null, result: LONG }],
-  ["toDays", { self: "duration", arg: null, result: LONG }],
-])
-
 const EXTENSION_CONSTRUCTORS: ReadonlyMap<string, { readonly type: ExtensionType; readonly what: string }> = new Map([
   ["decimal", { type: "decimal", what: "decimal" }],
   ["ip", { type: "ipaddr", what: "IP address or range" }],
@@ -575,48 +550,6 @@ function validatePolicy(
     }
   }
   return [...found.values()]
-}
-
-function* subexpressions(expr: Expr): Generator<Expr> {
-  yield expr
-  switch (expr.kind) {
-    case "if":
-      yield* subexpressions(expr.test)
-      yield* subexpressions(expr.then)
-      yield* subexpressions(expr.else)
-      return
-    case "and":
-    case "or":
-    case "binary":
-      yield* subexpressions(expr.left)
-      yield* subexpressions(expr.right)
-      return
-    case "not":
-    case "neg":
-      yield* subexpressions(expr.operand)
-      return
-    case "has":
-    case "get":
-    case "like":
-      yield* subexpressions(expr.target)
-      return
-    case "is":
-      yield* subexpressions(expr.target)
-      if (expr.in) yield* subexpressions(expr.in)
-      return
-    case "method":
-      yield* subexpressions(expr.target)
-      for (const arg of expr.args) yield* subexpressions(arg)
-      return
-    case "call":
-      for (const arg of expr.args) yield* subexpressions(arg)
-      return
-    case "set":
-      for (const element of expr.elements) yield* subexpressions(element)
-      return
-    case "record":
-      for (const entry of expr.entries) yield* subexpressions(entry.value)
-  }
 }
 
 function createChecker(
@@ -922,7 +855,7 @@ function createChecker(
     const target = check(expr.target, caps)
     const args = expr.args.map((arg) => check(arg, caps))
     const name = expr.name
-    const signature = EXTENSION_METHODS.get(name)
+    const signature = EXTENSION_SIGNATURES.get(name)
     if (signature) {
       const arityError = methodArityError(name, args.length)
       if (arityError) {

@@ -229,7 +229,7 @@ const BUILT_IN_DIRECTIVES: ReadonlyArray<DirectiveDef> = [
   builtInDirective("oneOf", ["INPUT_OBJECT"]),
 ]
 
-const WITH_BUILT_INS = new Set(["skip", "include", "deprecated", "specifiedBy", "oneOf"])
+const BUILT_IN_NAMES = new Set(BUILT_IN_DIRECTIVES.map(({ name }) => name))
 
 function builtInScalar(name: string): ScalarType {
   return { kind: "scalar", name, builtIn: true }
@@ -670,7 +670,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
       )
       return
     }
-    if (WITH_BUILT_INS.has(name)) {
+    if (BUILT_IN_NAMES.has(name)) {
       report("3.13", file, node.name, `Directive "@${name}" is built in and cannot be redefined.`)
       return
     }
@@ -967,6 +967,26 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
     return first
   }
 
+  function checkArguments(nodes: readonly InputValueDefinitionNode[], file: string, owner: string, rule: string) {
+    const first = checkUniqueMembers(
+      located(file, nodes),
+      rule,
+      (name) => `Argument "${owner}(${name}:)" can only be defined once.`,
+    )
+    for (const node of nodes) {
+      const name = node.name.value
+      const label = `${owner}(${name}:)`
+      if (name.startsWith("__"))
+        report(
+          rule,
+          file,
+          node.name,
+          `Name "${label}" must not begin with "__", which is reserved by GraphQL introspection.`,
+        )
+      if (first.get(name)?.node === node) checkInputValue({ node, file }, label, "ARGUMENT_DEFINITION", rule)
+    }
+  }
+
   const firstFields = new Map<string, Map<string, Located<FieldDefinitionNode>>>()
   const validInterfaces = new Map<string, Array<Located<NamedTypeNode>>>()
 
@@ -999,28 +1019,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
       }
       checkTypeRef(field.node.type, field.file, "output", fieldLabel)
       checkDirectives(located(field.file, field.node.directives), "FIELD_DEFINITION")
-      const args = checkUniqueMembers(
-        located(field.file, field.node.arguments),
-        "3.6.1",
-        (name) => `Argument "${fieldLabel}(${name}:)" can only be defined once.`,
-      )
-      for (const arg of field.node.arguments) {
-        if (arg.name.value.startsWith("__")) {
-          report(
-            "3.6.1",
-            field.file,
-            arg.name,
-            `Name "${fieldLabel}(${arg.name.value}:)" must not begin with "__", which is reserved by GraphQL introspection.`,
-          )
-        }
-        if (args.get(arg.name.value)?.node !== arg) continue
-        checkInputValue(
-          { node: arg, file: field.file },
-          `${fieldLabel}(${arg.name.value}:)`,
-          "ARGUMENT_DEFINITION",
-          "3.6.1",
-        )
-      }
+      checkArguments(field.node.arguments, field.file, fieldLabel, "3.6.1")
     }
     checkDirectives(info.directives, LOCATION_FOR_KIND[info.kind])
 
@@ -1050,15 +1049,18 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
     validInterfaces.set(info.name, valid)
   }
 
-  function interfaceReaches(from: string, to: string, visited = new Set<string>()): boolean {
-    if (visited.has(from)) return false
-    visited.add(from)
-    for (const entry of validInterfaces.get(from) ?? []) {
-      const next = entry.node.name.value
-      if (next === to || interfaceReaches(next, to, visited)) return true
+  function reaches(from: string, to: string, outgoing: (name: string) => Iterable<string>): boolean {
+    const seen = new Set([from])
+    for (const name of seen) {
+      for (const next of outgoing(name)) {
+        if (next === to) return true
+        seen.add(next)
+      }
     }
     return false
   }
+
+  const implementedBy = (name: string) => (validInterfaces.get(name) ?? []).map(({ node }) => node.name.value)
 
   function isSubTypeName(sub: string, sup: string): boolean {
     if (sub === sup) return true
@@ -1087,7 +1089,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
 
   function checkImplementations(info: TypeInfo) {
     const rule = info.kind === "object" ? "3.6" : "3.7"
-    const declared = new Set((validInterfaces.get(info.name) ?? []).map((entry) => entry.node.name.value))
+    const declared = new Set(implementedBy(info.name))
     const fields = firstFields.get(info.name)!
     for (const entry of validInterfaces.get(info.name) ?? []) {
       const name = entry.node.name.value
@@ -1100,7 +1102,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
         )
         continue
       }
-      if (interfaceReaches(name, info.name)) {
+      if (reaches(name, info.name, implementedBy)) {
         report(
           rule,
           entry.file,
@@ -1376,36 +1378,13 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
     if (!info.definition) continue
     directiveEdges.set(info.name, referencedDirectives(info))
   }
-  const directiveReaches = (from: string, to: string, visited = new Set<string>()): boolean => {
-    if (visited.has(from)) return false
-    visited.add(from)
-    for (const next of directiveEdges.get(from) ?? []) {
-      if (next === to || directiveReaches(next, to, visited)) return true
-    }
-    return false
-  }
+  const directiveReaches = (from: string, to: string) => reaches(from, to, (name) => directiveEdges.get(name) ?? [])
 
   for (const info of directiveInfos.values()) {
     const definition = info.definition
     if (!definition) continue
     const { node, file } = definition
-    const args = checkUniqueMembers(
-      located(file, node.arguments),
-      "3.13",
-      (name) => `Argument "@${info.name}(${name}:)" can only be defined once.`,
-    )
-    for (const arg of node.arguments) {
-      if (arg.name.value.startsWith("__")) {
-        report(
-          "3.13",
-          file,
-          arg.name,
-          `Name "@${info.name}(${arg.name.value}:)" must not begin with "__", which is reserved by GraphQL introspection.`,
-        )
-      }
-      if (args.get(arg.name.value)?.node !== arg) continue
-      checkInputValue({ node: arg, file }, `@${info.name}(${arg.name.value}:)`, "ARGUMENT_DEFINITION", "3.13")
-    }
+    checkArguments(node.arguments, file, `@${info.name}`, "3.13")
     checkDirectives(info.directives, "DIRECTIVE_DEFINITION")
     const appliedSelf = info.directives.find((entry) => entry.node.name.value === info.name)
     const appliedReaching = info.directives.find((entry) => directiveReaches(entry.node.name.value, info.name))
@@ -1505,7 +1484,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
   )
   if (errors.length > 0) return { errors }
 
-  const compactInput = (node: InputValueDefinitionNode, file: string, label: string): CompactInputValue => {
+  const compactInput = (node: InputValueDefinitionNode, label: string): CompactInputValue => {
     const value: CompactInputValue = { n: node.name.value, t: typeRefToString(typeRefFromNode(node.type)) }
     if (node.description) value.d = node.description.value
     const reason = deprecationOf(node.directives)
@@ -1536,18 +1515,18 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
       case "object":
       case "interface": {
         const fields: CompactField[] = []
-        for (const { node, file } of firstFields.get(info.name)!.values()) {
+        for (const { node } of info.fields) {
           const field: CompactField = { n: node.name.value, t: typeRefToString(typeRefFromNode(node.type)) }
           if (node.description) field.d = node.description.value
           const reason = deprecationOf(node.directives)
           if (reason !== undefined) field.r = reason
           if (node.arguments.length > 0) {
             field.a = node.arguments.map((arg) =>
-              compactInput(arg, file, `${info.name}.${node.name.value}(${arg.name.value}:)`),
+              compactInput(arg, `${info.name}.${node.name.value}(${arg.name.value}:)`),
             )
           }
           const applied = node.directives
-            .filter((directive) => !WITH_BUILT_INS.has(directive.name.value))
+            .filter((directive) => !BUILT_IN_NAMES.has(directive.name.value))
             .map((directive): CompactAppliedDirective => {
               const args = evaluated.get(directive) ?? {}
               return Object.keys(args).length > 0 ? { n: directive.name.value, a: args } : { n: directive.name.value }
@@ -1557,7 +1536,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
         }
         const entry: CompactType = { k: info.kind === "object" ? "O" : "I", n: info.name, f: fields }
         if (description !== undefined) entry.d = description
-        const interfaces = [...new Set(info.interfaces.map((iface) => iface.node.name.value))]
+        const interfaces = info.interfaces.map((iface) => iface.node.name.value)
         if (interfaces.length > 0) entry.i = interfaces
         compactTypes.push(entry)
         break
@@ -1566,18 +1545,15 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
         const entry: CompactType = {
           k: "U",
           n: info.name,
-          m: [...new Set(info.members.map((member) => member.node.name.value))],
+          m: info.members.map((member) => member.node.name.value),
         }
         if (description !== undefined) entry.d = description
         compactTypes.push(entry)
         break
       }
       case "enum": {
-        const seen = new Set<string>()
         const values: CompactEnumValue[] = []
         for (const { node } of info.values) {
-          if (seen.has(node.name.value)) continue
-          seen.add(node.name.value)
           const value: CompactEnumValue = { n: node.name.value }
           if (node.description) value.d = node.description.value
           const reason = deprecationOf(node.directives)
@@ -1590,13 +1566,8 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
         break
       }
       case "input": {
-        const fields = inputTypes.inputFields(info.name)
-        const list: CompactInputValue[] = []
-        for (const { node, file } of info.inputFields) {
-          if (fields.get(node.name.value) === undefined) continue
-          list.push(compactInput(node, file, `${info.name}.${node.name.value}`))
-        }
-        const entry: CompactType = { k: "N", n: info.name, f: dedupeByName(list) }
+        const fields = info.inputFields.map(({ node }) => compactInput(node, `${info.name}.${node.name.value}`))
+        const entry: CompactType = { k: "N", n: info.name, f: fields }
         if (description !== undefined) entry.d = description
         if (isOneOf(info)) entry.o = true
         compactTypes.push(entry)
@@ -1608,14 +1579,14 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
   const compactDirectives: CompactDirective[] = []
   for (const info of directiveInfos.values()) {
     if (!info.definition) continue
-    const { node, file } = info.definition
+    const { node } = info.definition
     const directive: CompactDirective = { n: info.name, l: node.locations.map((location) => location.value) }
     if (node.description) directive.d = node.description.value
     if (node.repeatable) directive.p = true
     const reason = deprecationOf(info.directives.map((entry) => entry.node))
     if (reason !== undefined) directive.r = reason
     if (node.arguments.length > 0) {
-      directive.a = node.arguments.map((arg) => compactInput(arg, file, `@${info.name}(${arg.name.value}:)`))
+      directive.a = node.arguments.map((arg) => compactInput(arg, `@${info.name}(${arg.name.value}:)`))
     }
     compactDirectives.push(directive)
   }
@@ -1633,9 +1604,4 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
   const described = schemaDefinitions[0]?.node.description
   if (described) compact.d = described.value
   return { errors, compact, schema: loadSchema(compact) }
-}
-
-function dedupeByName<T extends { n: string }>(list: T[]): T[] {
-  const seen = new Set<string>()
-  return list.filter((entry) => (seen.has(entry.n) ? false : (seen.add(entry.n), true)))
 }
