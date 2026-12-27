@@ -1,3 +1,4 @@
+import { scriptLoader } from "../scan/script-loader.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import type { BunPlugin, OnLoadCallback, OnLoadResult, PluginBuilder, PluginConstraints } from "bun"
 import { shownPath } from "../config/errors.ts"
@@ -108,17 +109,6 @@ export const createChainCache = (): ChainCache => new Map()
 const cacheKey = (steps: readonly ChainStep[], content: string, ctx: StepContext): string =>
   `${Bun.hash(content).toString(36)}:${content.length}:${ctx.loader}:${steps.map((step) => `${step.name}@${step.version?.(ctx.id, content) ?? ""}`).join(",")}`
 
-const SCRIPT_LOADERS: Record<string, Bun.Loader> = {
-  js: "js",
-  mjs: "js",
-  cjs: "js",
-  jsx: "jsx",
-  ts: "ts",
-  mts: "ts",
-  cts: "ts",
-  tsx: "tsx",
-}
-const SCRIPT = /\.([cm]?[jt]sx?)$/
 const LOADERS: readonly Bun.Loader[] = [
   "js",
   "jsx",
@@ -141,9 +131,7 @@ const BINARY_LOADERS = new Set<Bun.Loader>(["file", "napi", "wasm"])
 const VALUE_NAMESPACES = new Set(["hamur-query", "hamur-asset", "hamur-wasm"])
 const MAP_COMMENT = "//# sourceMappingURL=data:application/json;base64,"
 
-export function scriptLoader(path: string): Bun.Loader | undefined {
-  return SCRIPT_LOADERS[SCRIPT.exec(path)?.[1] ?? ""]
-}
+export { scriptLoader }
 
 /** `pattern.test(text)` from the start, whatever a `g` or `y` flag left in `lastIndex`. */
 export function matches(pattern: RegExp, text: string): boolean {

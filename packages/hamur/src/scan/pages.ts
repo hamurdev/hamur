@@ -1,3 +1,4 @@
+import { SCRIPT_FILE, SCRIPT_LOADERS } from "./script-loader.ts"
 import { readdir } from "node:fs/promises"
 import { extname, join, relative } from "node:path"
 import type { RouteRecord, RouteSlot } from "./types.ts"
@@ -486,17 +487,7 @@ async function readPageLiterals(pages: Page[], files: Map<string, PageFile>, roo
 
 /** The extensions of a script that holds no markup. */
 export const MODULE_EXTENSIONS = [".ts", ".mts", ".js", ".mjs"]
-export const SCRIPT_LOADERS: Record<string, "js" | "jsx" | "ts" | "tsx"> = {
-  js: "js",
-  mjs: "js",
-  cjs: "js",
-  jsx: "jsx",
-  ts: "ts",
-  mts: "ts",
-  cts: "ts",
-  tsx: "tsx",
-}
-export const SCRIPT_FILE = /\.([cm]?[jt]sx?)$/
+export { SCRIPT_FILE, SCRIPT_LOADERS }
 const scanners = new Map<string, Bun.Transpiler>()
 const MISPLACED_EXPORTS: Record<string, string> = {
   load: "name what it calls in export const reads = { … }",
