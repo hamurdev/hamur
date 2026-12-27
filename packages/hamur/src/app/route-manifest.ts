@@ -181,36 +181,32 @@ export async function createRouteDiscovery(
     await new Promise((resolve) => setTimeout(resolve, CHUNK_RETRY_DELAY))
     return loadRouteManifest(url)
   }
-  const discovery: RouteDiscovery = {
+  async function load(segment: string, url: string): Promise<void> {
+    try {
+      const added = await fetchFile(url)
+      if (!added) throw new Error(`The route manifest ${url} is gone: the app was deployed again`)
+      unread.delete(segment)
+      discovery.routes = [...mergeRoutes(discovery.routes, added)]
+    } finally {
+      reading.delete(segment)
+    }
+  }
+
+  const discovery = {
     routes: await discoverRoutes(routes, document),
     names: routePathList(),
     unread(path) {
-      const segment = pathSegment(path, caseSensitive)
-      return buildId !== undefined && (unread.has(segment) || reading.has(segment))
+      return buildId !== undefined && unread.has(pathSegment(path, caseSensitive))
     },
     read(path) {
       const segment = pathSegment(path, caseSensitive)
-      if (reading.has(segment) || buildId === undefined || !unread.has(segment)) return reading.get(segment)
-      unread.delete(segment)
-      const url = routeManifestURL(baseURL, buildAssetsDir, buildId, segment)
-      const run = fetchFile(url).then(
-        (added) => {
-          reading.delete(segment)
-          if (!added) {
-            unread.add(segment)
-            throw new Error(`The route manifest ${url} is gone: the app was deployed again`)
-          }
-          ;(discovery as { routes: LazyRoute[] }).routes = [...mergeRoutes(discovery.routes, added)]
-        },
-        (error: unknown) => {
-          reading.delete(segment)
-          unread.add(segment)
-          throw error
-        },
-      )
+      if (buildId === undefined || !unread.has(segment)) return undefined
+      const pending = reading.get(segment)
+      if (pending) return pending
+      const run = load(segment, routeManifestURL(baseURL, buildAssetsDir, buildId, segment))
       reading.set(segment, run)
       return run
     },
-  }
+  } satisfies RouteDiscovery
   return discovery
 }
