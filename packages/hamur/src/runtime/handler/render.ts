@@ -81,6 +81,7 @@ import {
 import { cachesAnswers, ruleNoindex } from "../../shared/route-rules.ts"
 import type { SiteConfig } from "../../shared/site.ts"
 import { stripBase } from "../../shared/url.ts"
+import type { IndexedManifest } from "../chunk-closure.ts"
 import { restoreFormValues } from "../form-restore.ts"
 import { placePrehydrate } from "../prehydrate.ts"
 import { limitSettled } from "../shells.ts"
@@ -195,7 +196,7 @@ interface PageStart extends PageMiddleware {
   layouts: LayoutMap
   documentTemplates: Map<string, DocumentTemplate>
   server: { earlyHints?: boolean }
-  manifest: Manifest
+  manifest: IndexedManifest
   crossOrigin: CrossOrigin | false
   streamTimeout: number
   documentContext: DocumentContext
@@ -223,7 +224,7 @@ interface TreeSettings extends PageWarnings, PageLayers {
 }
 
 interface StreamSettings {
-  manifest: Manifest
+  manifest: IndexedManifest
   scripts: boolean
   stream: boolean
 }

@@ -18,7 +18,7 @@ import type { RouteRecord } from "../scan/types.ts"
 import { isDynamicPage, leaves, pageUrl, probeOf } from "./prerender.ts"
 import { BUILD_PHASES, type BuildPhase, type PhaseTime } from "./phases.ts"
 import { formatSize } from "./report.ts"
-import { chunkClosure } from "../runtime/chunk-closure.ts"
+import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import type { ChunkGraph } from "../runtime/preload.ts"
 import { chunkPrefix } from "../shared/app-id.ts"
 import { assetsPath } from "./asset-name.ts"
@@ -141,7 +141,7 @@ export const LEGEND = "○ prerendered  ◇ cached by a route rule  λ rendered 
 const MARKS: Record<RouteMode, string> = { "script-free": "∅", spa: "◌", prerendered: "○", cached: "◇", request: "λ" }
 
 function manifestUrls(hamur: HamurContext): string[] {
-  const { manifest } = hamur
+  const manifest = indexChunks(hamur.manifest)
   const groups = [manifest.app, manifest.root, ...Object.values(manifest.routes)]
   const runtime = manifest.islands?.runtime
   return [
@@ -311,7 +311,8 @@ export function createReport(
   prerendered: string[],
   fileOnly: ReadonlySet<RouteRecord> = new Set(),
 ): Pick<BuildReport, "routes" | "server"> {
-  const { options, manifest } = hamur
+  const { options } = hamur
+  const manifest = indexChunks(hamur.manifest)
   const rules = createRouteRules(hamur.routeRules, hamur.options.app.caseSensitive)
   const routes: BuildReport["routes"] = []
   const written = new Set(prerendered)

@@ -1,27 +1,28 @@
 import type { Manifest } from "../build/context.ts"
 
-type Chunks = NonNullable<Manifest["chunks"]>
+type ChunkSource = Pick<Manifest, "entry" | "chunks">
+export type IndexedManifest = Manifest & { chunkPositions: ReadonlyMap<string, number> }
 
-export function positionsOf(chunks: Chunks): Map<string, number> {
-  return new Map(chunks.urls.map((url, at) => [url, at]))
+export function indexChunks<T extends ChunkSource>(manifest: T) {
+  const chunkPositions = new Map<string, number>()
+  manifest.chunks?.urls.forEach((url, index) => chunkPositions.set(url, index))
+  return { ...manifest, chunkPositions }
 }
 
 /**
  * `urls` with the client JS files each imports statically, from `manifest.chunks`: a file's imports before it, each file once, the entry
  * left out. A URL that `chunks` does not list is kept where it is, with no imports.
  */
-
 export function chunkClosure(
-  { entry, chunks }: Pick<Manifest, "entry" | "chunks">,
+  { entry, chunks, chunkPositions }: Pick<IndexedManifest, "entry" | "chunks" | "chunkPositions">,
   urls: readonly string[],
-  positions = chunks && positionsOf(chunks),
 ): string[] {
   const out: string[] = []
   const extra = new Set<string>()
   const visited = new Set<number>()
   for (const url of urls) {
     if (url === entry) continue
-    const root = positions?.get(url)
+    const root = chunkPositions.get(url)
     if (!chunks || root === undefined) {
       if (!extra.has(url)) out.push(url)
       extra.add(url)

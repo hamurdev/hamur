@@ -6,7 +6,6 @@ import { dumpHydration } from "../../app/hydration.ts"
 import { onceKeys } from "../../app/once.ts"
 import { payloadTypesOf } from "../../app/payload.ts"
 import { pluginsRan } from "../../app/plugin.ts"
-import type { Manifest } from "../../build/context.ts"
 import type { RouteRule } from "../../config/types.ts"
 import { isDraftRequest } from "../../server/draft.ts"
 import { inputOf, type HamurEvent, eventStage } from "../../server/event.ts"
@@ -14,6 +13,7 @@ import { scopedApp } from "../../shared/app-id.ts"
 import { prerenderFields } from "../../shared/prerender.ts"
 import { cachesAnswers } from "../../shared/route-rules.ts"
 import { type PayloadTypes, stringify } from "../../shared/serialize.ts"
+import type { IndexedManifest } from "../chunk-closure.ts"
 import { clientDocumentComponents, islandPageRender, islandPluginsOf } from "./assets.ts"
 import type { PageView, PageRequest, LoadedPage } from "./render.ts"
 import { requestState } from "./request-state.ts"
@@ -100,7 +100,7 @@ export async function pagePayload(
 
 export interface PayloadState {
   dev: boolean
-  manifest: Manifest
+  manifest: IndexedManifest
   resumes: boolean
   lateSignedCookie: (url: URL) => (name: string) => void
   writeDecisions: (app: AppContext, event: HamurEvent) => void

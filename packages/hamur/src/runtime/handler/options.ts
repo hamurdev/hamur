@@ -26,6 +26,7 @@ import type { HamurEvent, RuntimeInfo, RequestIPOptions } from "../../server/eve
 import { getRequestURL } from "../../server/utils.ts"
 import { DEFAULT_APP_ID, graphSpecifier } from "../../shared/app-id.ts"
 import { getReroute } from "../../shared/reroute.ts"
+import { indexChunks } from "../chunk-closure.ts"
 import { stringEnv } from "../config.ts"
 import type { WebAppManifest } from "../../shared/manifest.ts"
 import { siteBase, type SiteBase } from "../../shared/site.ts"
@@ -473,7 +474,7 @@ export function handlerOptions({
   const startPrefix = dev ? undefined : startPublicPath(builtManifest, startEnv, baseURL, buildAssetsDir ?? "/_hamur/")
   const relocated = startPrefix ? relocateManifest(builtManifest, startPrefix) : builtManifest
   const deploymentId = dev ? undefined : builtManifest.deploymentId
-  const manifest = deploymentId ? pinManifest(relocated, deploymentId) : relocated
+  const manifest = indexChunks(deploymentId ? pinManifest(relocated, deploymentId) : relocated)
   /** Under a run-time base the build's HTML (prerendered pages, their payload files, shells and isr seeds) holds the old base, so pages render on demand. */
   const baseMoved = baseURL !== builtBaseURL
   const baseField = baseMoved ? { baseURL } : {}

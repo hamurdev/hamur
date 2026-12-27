@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { Manifest } from "../../build/context.ts"
 import type { LazyRoute } from "../../app/routes.ts"
-import { chunkClosure } from "../chunk-closure.ts"
+import { chunkClosure, indexChunks } from "../chunk-closure.ts"
 import {
   chunkTable,
   clientDocumentComponents,
@@ -30,7 +30,7 @@ const route = (name: string): LazyRoute => ({
 const files = (name: string) => ({ js: [`/_hamur/${name}.js`], css: [] })
 
 /** A build whose files import `shared` statically, which the import map names; `#shop-chunk/` is the chunk prefix. */
-const manifest: Manifest = {
+const manifest = indexChunks({
   publicPath: "/_hamur/",
   entry: "/_hamur/entry.js",
   css: [],
@@ -72,7 +72,7 @@ const manifest: Manifest = {
     },
     appLibraries: ["vue"],
   },
-}
+})
 
 test("a route chain with a layout and a slot: each root file with a key, and none the import map names", () => {
   const chain = [route("docs"), route("docs-page")]
@@ -129,7 +129,7 @@ test("a fully hydrated page with a lazy foreign island names the island, its lib
 
 test("a fully hydrated page preloads its foreign islands, and its script is islands-start only when its entry waits for an event", () => {
   const keys = ["islands/vue/Card", "island-libraries/vue", "island-directives/visible"]
-  const assets = (waits?: boolean) => foreignIslandAssets(manifest, manifest.islands!, keys, keys.slice(0, 2), waits)
+  const assets = (waits?: boolean) => foreignIslandAssets(manifest, manifest.islands, keys, keys.slice(0, 2), waits)
   expect(assets().entry).toBe("")
   expect([...assets().js].sort()).toEqual(["/_hamur/islands-runtime.js", "/_hamur/visible.js"])
   expect(assets(true).entry).toBe("/_hamur/islands-start.js")
@@ -154,7 +154,7 @@ test("an island page names its islands, the chunk graph module, the islands' app
 
 test("an island page names the chunks of the island plugins it lists, and none of a plugin it does not list", () => {
   const islands = {
-    ...manifest.islands!,
+    ...manifest.islands,
     plugins: [
       { file: "app/plugins/count.ts", payload: [], js: ["/_hamur/plugin.js"] },
       { file: "app/plugins/side.ts", payload: [], js: ["/_hamur/side.js"], keys: [] },
@@ -172,7 +172,7 @@ test("an island page names the chunks of the island plugins it lists, and none o
 })
 
 test("the components a page's documents took bring their chunks and stylesheets, a chunk the client does not hold its stylesheet alone", () => {
-  const build: Manifest = {
+  const build = {
     ...manifest,
     documentComponents: {
       alert: { js: ["/_hamur/side.js"], css: ["/_hamur/alert.css"] },
@@ -195,7 +195,7 @@ test("the components a page's documents took bring their chunks and stylesheets,
 })
 
 test("a build without chunk keys or islands writes no table", () => {
-  const bare: Manifest = { entry: manifest.entry, css: [], routes: manifest.routes }
+  const bare = indexChunks({ entry: manifest.entry, css: [], routes: manifest.routes })
   expect(chunkTable(bare, ["/_hamur/docs.js"], tableIslandKeys(["islands/vue/Card"], true), "shop")).toBeUndefined()
 })
 
@@ -225,13 +225,13 @@ const pluginIslands: NonNullable<Manifest["islands"]> = {
   ],
 }
 
-const pluginManifest = {
+const pluginManifest = indexChunks({
   publicPath: "/_hamur/",
   entry: "/_hamur/e.js",
   css: [],
   routes: {},
   islands: pluginIslands,
-} as Manifest
+})
 
 const page = (render: Partial<IslandPageRender>): IslandPageRender => ({
   keys: ["islands/Counter", "island-libraries/react"],
@@ -306,7 +306,7 @@ test("an island page carries authz and the payload keys of its island plugins on
 })
 
 /** `card` imports `shared`, which imports `deep`, and has an `import()`; its library and the islands' app import `shared` alone. */
-const waitingManifest: Manifest = {
+const waitingManifest = indexChunks({
   ...manifest,
   chunks: {
     urls: ["app", "card", "deep", "island-app", "shared", "vue"].map((name) => `/_hamur/${name}.js`),
@@ -315,7 +315,7 @@ const waitingManifest: Manifest = {
     loads: [1],
   },
   importMap: { ...manifest.importMap, "#shop-chunk/deep0001": "/_hamur/deep.js" },
-}
+})
 const waits = ["islands/vue/Card", "island-libraries/vue"]
 
 test("an island page tells what its waiting islands, their library and the islands' app import, and which have an import()", () => {
@@ -350,7 +350,7 @@ test("a page none of whose islands waits tells nothing", () => {
 
 test("an island page with a waiting island loads what preloads its imports, one without does not", () => {
   const keys = ["island-directives/visible", ...waits]
-  const js = (lazy: string[]) => islandAssets(waitingManifest, waitingManifest.islands!, keys, lazy).js
+  const js = (lazy: string[]) => islandAssets(waitingManifest, waitingManifest.islands, keys, lazy).js
   expect(js(waits)).toContain("/_hamur/island-waiting.js")
   expect(js([])).not.toContain("/_hamur/island-waiting.js")
   expect(tableIslandKeys(keys, false, [], waits)).toContain("island-waiting")
@@ -401,7 +401,7 @@ test("interleaved nonces, slots and components do not change another page's tags
 test("island orders and lazy subsets never reuse a previous request's files", () => {
   const keys = ["a", "b", "c", "d", "e", "f", "g"]
   const chunks = Object.fromEntries(keys.map((key) => [key, { js: [key], css: [key + ".css"] }]))
-  const islands = { ...manifest.islands!, chunks }
+  const islands = { ...manifest.islands, chunks }
   const build = { ...manifest, islands }
   let orders = 0
   function visit(order: string[]) {

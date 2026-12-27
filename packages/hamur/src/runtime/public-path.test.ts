@@ -3,7 +3,7 @@ import type { Manifest } from "../build/context.ts"
 import { resolveCsp } from "../config/defaults.ts"
 import type { ResolvedCsp } from "../config/types.ts"
 import { cspPolicy } from "./csp.ts"
-import { chunkClosure } from "./chunk-closure.ts"
+import { chunkClosure, indexChunks } from "./chunk-closure.ts"
 import { diagnostic } from "../shared/diagnostic-link.ts"
 import {
   pinManifest,
@@ -39,7 +39,7 @@ test("HAMUR_APP_CDN_URL at start moves every URL and URL key of the manifest; th
   expect(to).toBe("https://b.test/_hamur/")
   const moved = relocateManifest(manifest, to!)
   expect(moved).toEqual({ ...built("https://b.test/_hamur/"), routeManifest: manifest.routeManifest })
-  expect(chunkClosure(moved, moved.routes.index!.js)).toEqual([
+  expect(chunkClosure(indexChunks(moved), moved.routes.index!.js)).toEqual([
     "https://b.test/_hamur/shared-e.js",
     "https://b.test/_hamur/page-d.js",
   ])
@@ -204,7 +204,10 @@ test("pinManifest adds ?dpl=<id> to every URL of the build's files, the keys of 
     routeManifest: manifest.routeManifest,
     deploymentId: "dpl_a b",
   })
-  expect(chunkClosure(pinned, pinned.routes.index!.js)).toEqual([`/_hamur/shared-e.js${q}`, `/_hamur/page-d.js${q}`])
+  expect(chunkClosure(indexChunks(pinned), pinned.routes.index!.js)).toEqual([
+    `/_hamur/shared-e.js${q}`,
+    `/_hamur/page-d.js${q}`,
+  ])
 })
 
 test("HAMUR_ORIGIN replaces app.origin at start; empty or unset keeps the config's; a value with a path fails", () => {

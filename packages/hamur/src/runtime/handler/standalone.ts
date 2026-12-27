@@ -3,7 +3,6 @@ import { documentPolicy, documentTags, respond } from "./page-document.ts"
 import type { AdapterServerEntry, Payload, RenderContext, RenderTree } from "../../adapter/types.ts"
 import type { AppConfigs, AppContext } from "../../app/app.ts"
 import type { AppHooks } from "../../app/hooks.ts"
-import type { Manifest } from "../../build/context.ts"
 import type { Hooks } from "../../hooks/index.ts"
 import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
 import { inputOf, type HamurEvent } from "../../server/event.ts"
@@ -21,7 +20,7 @@ import { HAMUR_E2106 } from "../../shared/diagnostics/server/HAMUR_E2106.ts"
 import { isDraftRequest } from "../../server/draft.ts"
 import { taintCheck } from "../../server/taint.ts"
 import { prerenderFields, type RedirectPageProps } from "../../shared/prerender.ts"
-import { chunkClosure } from "../chunk-closure.ts"
+import { chunkClosure, type IndexedManifest } from "../chunk-closure.ts"
 import { renderedDocumentComponents } from "../../app/document-names.ts"
 import {
   chunkTable,
@@ -71,7 +70,7 @@ export interface StandaloneContext {
   dev: boolean
   appId: string
   env: Record<string, unknown> | undefined
-  manifest: Manifest
+  manifest: IndexedManifest
   redirectPage: unknown
   importMap: string
   subresources: Subresources

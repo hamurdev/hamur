@@ -18,7 +18,7 @@ import type { Manifest } from "../../build/context.ts"
 import type { HamurEvent } from "../../server/event.ts"
 import { chunkPrefix } from "../../shared/app-id.ts"
 import { addIslandKeys } from "../../shared/prerender.ts"
-import { chunkClosure, positionsOf } from "../chunk-closure.ts"
+import { chunkClosure, type IndexedManifest } from "../chunk-closure.ts"
 import type { WaitingChunks } from "../chunk-table.ts"
 import { assetTags, entryScript, modulePreloads, stylePreloads, importMapText, type Subresources } from "../document.ts"
 import type { PageView, RenderedPage } from "./render.ts"
@@ -139,7 +139,7 @@ export function routeAssetTags(
 type RouteAssets = ReturnType<typeof routeAssets>
 
 export function routeAssets(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   chain: LazyRoute[],
   {
     layout,
@@ -258,7 +258,7 @@ export function islandPluginJs(islands: NonNullable<Manifest["islands"]>, plugin
  * island plugin, with what runs them (`island-plugins`), or beside an island that starts at load whose library reads it (`islands.appLibraries`).
  */
 export function islandAssets(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   islands: NonNullable<Manifest["islands"]>,
   keys: string[],
   lazy: string[],
@@ -295,7 +295,7 @@ export function islandAssets(
  * its file; a specifier the import map names is left out. `undefined` when none is left.
  */
 export function chunkTable(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   urls: readonly string[],
   islandKeys: readonly string[],
   appId: string,
@@ -308,9 +308,9 @@ export function chunkTable(
     if (key && url && !Object.hasOwn(mapped, specifier)) table[specifier] ??= url
   }
   const { chunks } = manifest
-  const positions = chunks && positionsOf(chunks)
+  const positions = manifest.chunkPositions
   for (const url of urls) {
-    const at = positions?.get(url)
+    const at = positions.get(url)
     if (at !== undefined && chunks) add(chunks.keys[at] ?? "", url)
   }
   for (const key of islandKeys) add(key, manifest.islands?.chunks[key]?.js[0])
@@ -323,7 +323,7 @@ export function chunkTable(
  * module that reads the chunk graph, when one of them has `import()`s. `undefined` when there is nothing to tell.
  */
 export function waitingOf(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   lazy: readonly string[],
   loaded: readonly string[],
   hydrated: boolean,
@@ -331,7 +331,7 @@ export function waitingOf(
 ): WaitingChunks | undefined {
   const { chunks, islands } = manifest
   if (!lazy.length || !chunks || !islands) return undefined
-  const positions = positionsOf(chunks)
+  const positions = manifest.chunkPositions
   const loading = new Set(chunks.loads)
   const held = new Set(loaded)
   const mapped = new Set(Object.values(manifest.importMap ?? {}))
@@ -343,7 +343,7 @@ export function waitingOf(
     if (file === undefined || held.has(file)) return
     const own: number[] = []
     const parts: string[] = []
-    for (const url of chunkClosure(manifest, [file], positions)) {
+    for (const url of chunkClosure(manifest, [file])) {
       const position = positions.get(url)
       if (position === undefined) continue
       const name = chunks.keys[position]
@@ -389,7 +389,7 @@ export const tableIslandKeys = (
  * the page's own entry runs. With `waits`, on a page whose entry waits for an event, `entry` is the script that starts the islands.
  */
 export function foreignIslandAssets(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   islands: NonNullable<Manifest["islands"]>,
   keys: string[],
   lazy: string[],
@@ -430,7 +430,7 @@ export interface Registration {
 }
 
 /** The registration script of the service worker, `undefined` when the build has none. */
-export function registrationOf(manifest: Manifest): Registration | undefined {
+export function registrationOf(manifest: IndexedManifest): Registration | undefined {
   const script = manifest.registerSW
   if (!script) return undefined
   const files = chunkClosure(manifest, [script])
@@ -577,7 +577,7 @@ export function pageAssets(
 }
 
 export interface AssetSettings {
-  manifest: Manifest
+  manifest: IndexedManifest
   dev: boolean
   triggerText: string | undefined
   appId: string

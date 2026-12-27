@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { formatSize } from "../build/report.ts"
 import type { BuildReport } from "../build/route-report.ts"
-import { chunkClosure } from "../runtime/chunk-closure.ts"
+import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import { linkPackages } from "../../../../tests/utils/app.ts"
 
 const bin = join(import.meta.dir, "../../bin/hamur.ts")
@@ -56,7 +56,7 @@ test("the route report lists each page route with the mark of its rule, sorted b
 })
 
 test("each first-load size is the gzip sum of the route's chunks read from disk", async () => {
-  const manifest = await Bun.file(join(root, ".output/server/manifest.json")).json()
+  const manifest = indexChunks(await Bun.file(join(root, ".output/server/manifest.json")).json())
   const publicPath: string = manifest.publicPath ?? ""
   const onDisk = (url: string) => join(root, ".output/public/_hamur", url.slice(publicPath.length))
   const lines = stdout.split("\n")

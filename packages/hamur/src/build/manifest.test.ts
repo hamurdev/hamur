@@ -12,7 +12,7 @@ import {
   noVirtualOutput,
   unlinkRepeatedStyles,
 } from "./manifest.ts"
-import { chunkClosure } from "../runtime/chunk-closure.ts"
+import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import type { RouteRecord } from "../scan/types.ts"
 import type { Manifest } from "./context.ts"
 import type { ChunkGraph } from "../runtime/preload.ts"
@@ -204,7 +204,7 @@ describe("records of their own files and the chunk table", () => {
       keys: ["", "", "", "", ""],
       imports: [[3, 2], [], [4], [4], []],
     })
-    expect(chunkClosure(manifest, manifest.routes.a!.js)).toEqual([
+    expect(chunkClosure(indexChunks(manifest), manifest.routes.a!.js)).toEqual([
       "/_hamur/d.js",
       "/_hamur/c.js",
       "/_hamur/b.js",
@@ -294,7 +294,7 @@ describe("records of their own files and the chunk table", () => {
       publicPath: "/_hamur/",
     })
     expect(manifest.app).toEqual({ js: ["/_hamur/app.js", "/_hamur/shared.js"], css: [] })
-    expect(chunkClosure(manifest, [...manifest.app!.js, ...manifest.routes.a!.js])).toEqual([
+    expect(chunkClosure(indexChunks(manifest), [...manifest.app!.js, ...manifest.routes.a!.js])).toEqual([
       "/_hamur/app.js",
       "/_hamur/base.js",
       "/_hamur/shared.js",
@@ -466,6 +466,7 @@ describe("records of their own files and the chunk table", () => {
         routes: pages.map(page),
         publicPath: "/_hamur/",
       })
+      const indexed = indexChunks(manifest)
       const entryChunks = outputs["./entry.js"]!.imports.flatMap(({ path, kind }) =>
         kind === "import-statement" ? [path] : [],
       )
@@ -476,7 +477,7 @@ describe("records of their own files and the chunk table", () => {
             ...closureOf(outputs, "./entry.js", `./${name}.js`, url),
           ]),
         ]
-        expect(chunkClosure(manifest, [...manifest.app!.js, ...manifest.routes[name]!.js])).toEqual(listed)
+        expect(chunkClosure(indexed, [...manifest.app!.js, ...manifest.routes[name]!.js])).toEqual(listed)
       }
     })
 })
