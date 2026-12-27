@@ -3,11 +3,9 @@ import { setEnvValues } from "../runtime/env.ts"
 import { defineCachedFunction, revalidateTag, sha256 } from "./cache.ts"
 import { memoryDriver } from "./storage/drivers/memory.ts"
 import {
-  createStorage,
   memoryValues,
   mountConfigured,
   mountStorage,
-  setStorage,
   unmountStorage,
   useStorage,
   withMountDriver,
@@ -114,12 +112,10 @@ test("a replaced batch method, a driver override and a replacement mount keep co
       item.mockRestore()
     }
   })
-  const supplied = memoryDriver()
-  mountStorage("cache", supplied)
+  mountStorage("cache", memoryDriver())
   expect(await read()).toBe(2)
   expect(memoryValues("cache", ["posts"])).toBeUndefined()
-  const custom = createStorage(memoryDriver())
-  setStorage("cache", custom, supplied)
+  mountStorage("cache", memoryDriver())
   expect(await read()).toBe(3)
   expect(await read()).toBe(3)
 })

@@ -16,15 +16,7 @@ import { cacheFetch } from "./fetch-cache.ts"
 import { createEvent } from "./event.ts"
 import { builtFrom, runHandler } from "./handler.ts"
 import { memoryDriver, memoryStore } from "./storage/drivers/memory.ts"
-import {
-  createStorage,
-  mountConfigured,
-  mountStorage,
-  setStorage,
-  unmountStorage,
-  useStorage,
-  withMountDriver,
-} from "./storage/index.ts"
+import { mountConfigured, mountStorage, unmountStorage, useStorage, withMountDriver } from "./storage/index.ts"
 
 const url = "http://localhost/item"
 const reset = () => Promise.all(["cache", "fast"].map(unmountStorage))
@@ -228,10 +220,9 @@ test("a storage override, driver override and same-name replacements remain auth
   } finally {
     write.mockRestore()
   }
-  const driver = memoryDriver()
-  mountStorage("cache", driver)
+  mountStorage("cache", memoryDriver())
   expect(await read()).toBe("3")
-  setStorage("cache", createStorage(memoryDriver()), driver)
+  mountStorage("cache", memoryDriver())
   expect(await read()).toBe("4")
   expect(await read()).toBe("4")
 })
