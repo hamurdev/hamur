@@ -6,7 +6,9 @@ function labelText(node: Node): string {
   if (node.nodeType !== 1) return ''
   const element = node as Element
   if (
-    element.matches('button, input, select, textarea, [role="button"], [hidden], [aria-hidden="true"]')
+    element.matches(
+      'button, input, select, textarea, [role="button"], [hidden], [aria-hidden="true"]',
+    )
   )
     return ''
   return Array.from(node.childNodes, labelText).join(' ').trim()
