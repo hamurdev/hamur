@@ -2,6 +2,8 @@ import { afterEach, expect, test } from "bun:test"
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { mountStorage, unmountStorage } from "../index.ts"
+import { memoryDriver } from "./memory.ts"
 import { entriesSource, mountAssets } from "./assets.ts"
 import { liveSource } from "./assets-fs.ts"
 
@@ -73,4 +75,17 @@ test("getItems on an assets mount gives what getItem gives, for json, text and b
     { key: "d.json", value: { n: 1 } },
   ])
   for (const { key, value } of batch) expect(value).toEqual(await storage.getItem(key))
+})
+
+test("a kept assets handle refuses reads after replacement or removal", async () => {
+  const name = "assets:kept"
+  const source = entriesSource({ "note.txt": async () => new TextEncoder().encode("hi") })
+  const replaced = mountAssets(name, source)
+  expect(await replaced.getItem("note.txt")).toBe("hi")
+  mountStorage(name, memoryDriver())
+  const removed = mountAssets(name, source)
+  await unmountStorage(name)
+  for (const storage of [replaced, removed]) {
+    await expect(storage.getItem("note.txt")).rejects.toThrow('storage "assets:kept" was unmounted')
+  }
 })

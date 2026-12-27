@@ -3,6 +3,7 @@ import { utimesSync, writeFileSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { entriesSource, mountAssets } from "./drivers/assets.ts"
 import { fsDriver } from "./drivers/fs.ts"
 import { memoryDriver } from "./drivers/memory.ts"
 import { overlayDriver } from "./drivers/overlay.ts"
@@ -452,3 +453,86 @@ test("an async listener of a prefixed view that rejects does not crash", async (
   await view.setItem("a", 1)
   await sleep(20)
 })
+
+test("replacing one of two mounts sharing a driver moves only its own listeners", async () => {
+  let stops = 0
+  const driver = {
+    ...memoryDriver(),
+    watch: () => () => {
+      stops++
+    },
+  }
+  const a = recorder(mountStorage("watch-a", driver))
+  const b = recorder(mountStorage("watch-b", driver))
+  const direct = recorder(createStorage(driver, "watch-a"))
+  try {
+    await useStorage("watch-a").setItem("shared", 1)
+    mountStorage("watch-a", driver)
+    const replacement = mountStorage("watch-a", memoryDriver())
+    await useStorage("watch-b").setItem("original", 2)
+    await replacement.setItem("replacement", 3)
+    expect(b.events).toEqual([
+      ["update", "shared"],
+      ["update", "original"],
+    ])
+    expect(direct.events).toEqual(b.events)
+    expect(stops).toBe(0)
+    b.unwatch()
+    expect(stops).toBe(0)
+    direct.unwatch()
+    expect(stops).toBe(1)
+    expect(a.events).toEqual([
+      ["update", "shared"],
+      ["update", "replacement"],
+    ])
+  } finally {
+    a.unwatch()
+    b.unwatch()
+    direct.unwatch()
+    await unmountStorage("watch-a")
+    await unmountStorage("watch-b")
+  }
+})
+
+test("an assets listener follows both replacements of its mount", async () => {
+  const name = "assets:server"
+  mountAssets(name, entriesSource({}))
+  const { events, unwatch } = recorder(useStorage(name))
+  try {
+    await mountStorage(name, memoryDriver()).setItem("first", 1)
+    const second = mountStorage(name, memoryDriver())
+    await second.setItem("second", 2)
+    unwatch()
+    await second.setItem("third", 3)
+    expect(events).toEqual([
+      ["update", "first"],
+      ["update", "second"],
+    ])
+  } finally {
+    unwatch()
+    await unmountStorage(name)
+  }
+})
+
+for (const same of [true, false]) {
+  test(`a kept handle follows the current and next mount after replacement with ${same ? "the same" : "another"} driver`, async () => {
+    const name = "watch-kept"
+    const driver = memoryDriver()
+    mountStorage(name, driver)
+    const kept = useStorage(name)
+    const current = mountStorage(name, same ? driver : memoryDriver())
+    const { events, unwatch } = recorder(kept)
+    try {
+      await current.setItem("current", 0)
+      await mountStorage(name, memoryDriver()).setItem("new", 1)
+      await createStorage(driver).setItem("old", 2)
+      expect(events).toEqual([
+        ["update", "current"],
+        ["update", "new"],
+      ])
+    } finally {
+      unwatch()
+      await unmountStorage(name)
+    }
+  })
+}

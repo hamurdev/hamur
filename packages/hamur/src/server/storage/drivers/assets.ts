@@ -1,12 +1,4 @@
-import {
-  createStorage,
-  namedDriver,
-  readOnlyError,
-  readsFiles,
-  setStorage,
-  type Storage,
-  type StorageDriver,
-} from "../index.ts"
+import { mountStorage, namedDriver, readOnlyError, readsFiles, type Storage, type StorageDriver } from "../index.ts"
 import { underPrefix } from "../keys.ts"
 
 /** What a server assets mount reads: the keys (`/` turned into `:`) and the bytes of one. */
@@ -41,8 +33,5 @@ export function assetsDriver(mount: string, source: AssetSource): StorageDriver 
 
 /** The assets driver is marked `readsFiles`, so its `Storage` reads files as values. */
 export function mountAssets(mount: string, source: AssetSource): Storage {
-  const driver = assetsDriver(mount, source)
-  const mounted = createStorage(driver, mount)
-  setStorage(mount, mounted, driver)
-  return mounted
+  return mountStorage(mount, assetsDriver(mount, source))
 }
