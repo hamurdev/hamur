@@ -61,6 +61,10 @@ it.
 
 ## A Switch in plain HTML
 
+Put the example in the `index.html` of a Vite vanilla app and run `npm run dev`. Vite resolves
+`@hamur/ui-web/switch` from the installed package. A browser loading the HTML directly needs
+an import map for bare package names.
+
 ```html
 <hamur-switch aria-label="Notifications" name="notifications" checked>
   <hamur-switch-thumb></hamur-switch-thumb>
