@@ -5,7 +5,15 @@
  * registered for the `fieldLabel` and `fieldDescription` references (rule 13); the hidden inputs
  * are the capability's slots, rendered after the root's part.
  */
-import { onBeforeUnmount, onMounted, onScopeDispose, onUpdated, shallowRef, watch } from 'vue'
+import {
+  onBeforeUnmount,
+  onMounted,
+  onScopeDispose,
+  onUpdated,
+  shallowRef,
+  triggerRef,
+  watch,
+} from 'vue'
 import type { PropType, Ref, VNode } from 'vue'
 import { makeEventPreventable } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
@@ -27,7 +35,7 @@ import { handlersOf, usePart } from './primitive'
 import { commitEagerly } from '@hamur/ui-dom/primitive/controls'
 import type { PartLife, RootCapability } from './primitive'
 import { isServerRendering } from './server'
-import { createStyleApplier } from './style'
+import { assignRef, createStyleApplier } from './style'
 
 export type InputRef =
   | ((input: HTMLInputElement | null) => void)
@@ -36,13 +44,8 @@ export type InputRef =
 /** A value of the instance's view that follows its changes. */
 export function useSelect<T>(instance: AnyInstance, select: (view: any) => T): Ref<T> {
   const value = shallowRef(select(instance.view(undefined))) as Ref<T>
-  if (!isServerRendering()) {
-    onScopeDispose(
-      instance.watch((tracker) => {
-        value.value = select(instance.view(tracker))
-      }),
-    )
-  }
+  if (!isServerRendering())
+    onScopeDispose(instance.watch((tracker) => (value.value = select(instance.view(tracker)))))
   return value
 }
 
@@ -106,7 +109,6 @@ export const formControl: RootCapability<{ inputRef?: InputRef | undefined }> = 
     const form = useFormContext()
     const field = useFieldContext()
     const labelable = useLabelableContext()
-    const { validation } = field
     const link = new FieldControlLink(instance)
     const inputRef = { current: null as HTMLInputElement | null }
     const controlRef = {
@@ -117,13 +119,8 @@ export const formControl: RootCapability<{ inputRef?: InputRef | undefined }> = 
     const setInput = (element: Element | undefined) => {
       const input = (element as HTMLInputElement | undefined) ?? null
       inputRef.current = input
-      validation.inputRef.current = input
-      const user = props.inputRef as InputRef | undefined
-      if (typeof user === 'function') {
-        user(input)
-      } else if (user) {
-        user.current = input
-      }
+      field.validation.inputRef.current = input
+      assignRef(props.inputRef as InputRef | undefined, input)
     }
     expose({ rootRef: controlRef, inputRef })
     const id = useGeneratedId()
@@ -141,7 +138,10 @@ export const formControl: RootCapability<{ inputRef?: InputRef | undefined }> = 
     const onFocus = chain('focus', () => link.focused(true))
     const onBlur = chain('blur', () => link.blurred())
     // A native control is its own input: its `input` event is the change, Enter validates.
-    const onInput = chain('input', (event) => link.changed(event))
+    const onInput = chain('input', (event) => {
+      link.changed(event)
+      if (value.value !== undefined) triggerRef(value)
+    })
     const onKeydown = chain('keydown', (event) => link.keydown(event as KeyboardEvent))
     // A hidden input's style is applied by key (as React does): `invalid` grows it by hand.
     const inputs = ((hiddenInput?.slots ?? []) as string[]).map((slot) => {
@@ -163,10 +163,10 @@ export const formControl: RootCapability<{ inputRef?: InputRef | undefined }> = 
         ),
       }
     })
-    onMounted(() => latest && link.sync(latest))
-    onUpdated(() => latest && link.sync(latest))
-    // A sibling `<label for>` can mount or unmount in a render of the provider alone.
-    onBeforeUnmount(labelable.subscribeUpdated(() => latest && link.sync(latest)))
+    const sync = () => latest && link.sync(latest)
+    onMounted(sync)
+    onUpdated(sync)
+    onBeforeUnmount(labelable.subscribeUpdated(sync))
 
     return {
       attrs(rest) {

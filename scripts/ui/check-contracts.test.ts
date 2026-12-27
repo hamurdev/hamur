@@ -16,12 +16,20 @@ const fresh: Surface = {
   parts: [
     {
       name: 'Column',
-      props: names('items', 'defaultValue', 'form'),
+      props: names(
+        'items',
+        'defaultValue',
+        'form',
+        'value',
+        'onValueChange',
+        'valueChangeAction',
+        'disabled',
+      ),
       dataAttributes: names('data-dragging'),
     },
     { name: 'Item', props: [], dataAttributes: [] },
     { name: 'Input', props: [], dataAttributes: [] },
-    { name: 'Popup', props: names('modal'), dataAttributes: [] },
+    { name: 'Popup', props: names('modal', 'onOpenChangeComplete'), dataAttributes: [] },
   ],
 }
 const surfaces = new Map([['fresh', fresh]])
@@ -29,7 +37,7 @@ const surfaces = new Map([['fresh', fresh]])
 test('new parts, options and state enroll even before there is a test directory', () => {
   const { members, problems } = enrollment(surfaces, {})
   assert.deepEqual(problems, [])
-  assert.equal(members.size, 5)
+  assert.equal(members.size, 10)
   for (const [kind, group] of members) {
     assert.equal(group.get('fresh'), 'Fresh')
     assert.match(checkCases(kind, group, '')[0], /fresh.*Add the fixture.*--write/)
@@ -55,6 +63,6 @@ test('registrations match the component surfaces and narrowed runs', () => {
   assert.deepEqual(checkContracts(), [])
   const wheel = new Set(['wheel-picker'])
   assert.deepEqual(selectedContracts('chromium', wheel), ['items', 'drag'])
-  assert.deepEqual(selectedContracts('jsdom', wheel), ['reset'])
+  assert.deepEqual(selectedContracts('jsdom', wheel), ['limits', 'controlled', 'cancel', 'reset'])
   assert.deepEqual(selectedContracts('jsdom', new Set(['separator'])), [])
 })

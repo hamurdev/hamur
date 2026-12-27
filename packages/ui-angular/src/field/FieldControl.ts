@@ -31,7 +31,7 @@ export interface FieldControlValueChangeEvent {
   details: ChangeEventDetails
 }
 
-const EVENTS = ['input', 'focus', 'blur', 'keydown'] as const
+const EVENTS = ['beforeinput', 'input', 'focus', 'blur', 'keydown'] as const
 
 /** The input of a Field. Apply it to an `input` (or `textarea`) inside `hamurFieldRoot`. */
 @Directive({
@@ -118,32 +118,22 @@ export class FieldControl {
 
     const syncFilled = () => {
       const value = untracked(serializedValue) ?? validation.inputRef.current?.value
-      if (value !== undefined) {
-        field.setFilled(value !== '')
-      }
+      if (value !== undefined) field.setFilled(value !== '')
     }
     afterNextRender(syncFilled)
 
     useValueChanged(serializedValue, () => {
       const value = untracked(serializedValue)
-      if (value === undefined) {
-        return
-      }
+      if (value === undefined) return
       // Validation reads the element's validity, and this runs before the host props write the value.
       const shown = untracked(() => this.controlShownValue()) ?? value
-      if (host.value !== shown) {
-        host.value = shown
-      }
+      if (host.value !== shown) host.value = shown
       form.clearErrors(untracked(name))
       field.setDirty(value !== (untracked(validityData).initialValue ?? ''))
       validation.change(value)
     })
 
-    const focus = useFieldFocus(
-      field,
-      () => isDisabled(),
-      () => host,
-    )
+    const focus = useFieldFocus(field, isDisabled, () => host)
     const setFocused = focus.track
     const enter = new FieldEnter()
     inject(DestroyRef).onDestroy(enter.clear)
@@ -161,6 +151,7 @@ export class FieldControl {
       }
     })
 
+    let accepted: string | undefined
     const hostProps = useHostProps({
       owner: this,
       selector: [
@@ -187,22 +178,27 @@ export class FieldControl {
           ...(isControlled()
             ? { value: this.controlShownValue() ?? this.controlValue() }
             : { defaultValue: this.defaultValue() }),
+          onBeforeInput: () => {
+            accepted = host.value
+          },
           onInput: (event: Event) => {
             const target = event.currentTarget as HTMLInputElement
             const inputValue = target.value
             const details = createChangeEventDetails(REASONS.none, event)
             this.valueChange.emit({ value: inputValue, details })
 
-            // Controlled values sync from the `value` input instead.
-            if (isControlled()) {
+            if (isControlled()) return
+
+            if (details.isCanceled) {
+              target.value = accepted ?? host.defaultValue
               return
             }
-
+            accepted = inputValue
             // `validation.change` reads the dirty marker, so update dirty before validating.
             field.setDirty(inputValue !== (untracked(validityData).initialValue ?? ''))
             field.setFilled(inputValue !== '')
 
-            if (!event.defaultPrevented && !details.isCanceled) {
+            if (!event.defaultPrevented) {
               form.clearErrors(untracked(name))
               validation.change(inputValue)
             }

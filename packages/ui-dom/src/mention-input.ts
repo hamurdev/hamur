@@ -204,8 +204,9 @@ export class MentionInputController extends SuggestionController<MentionInputCon
       return
     }
     const reason = this.inserting?.reason ?? REASONS.inputChange
-    this.getParams().setValue(element.value, createChangeEventDetails(reason, event))
-    this.handleTextChange(event)
+    const details = createChangeEventDetails(reason, event)
+    this.getParams().setValue(element.value, details)
+    if (!details.isCanceled) this.handleTextChange(event)
   }
 
   private handleReset(event: Event) {
@@ -418,6 +419,11 @@ export const mentionInputKind: ComboboxKind = {
             : `${char}${stringifyAsLabel(item, current.itemToStringValue)}`,
         setValue: (next, details) => {
           current.onValueChange?.(next, details)
+          if (details.isCanceled) {
+            const input = runtime.store.state.inputElement
+            if (input) input.value = getMentionInputValue(view(), current)
+            return
+          }
           if (current.value !== undefined) return
           // At once: React restores a controlled element's text when the event ends.
           const renderer = current.renderer as { flushSync(fn: () => void): void } | undefined

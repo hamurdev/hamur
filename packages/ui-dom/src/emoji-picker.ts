@@ -416,7 +416,11 @@ export class EmojiPickerController {
       void state.revision
       const source = options.data
       if (typeof source !== 'function' && source !== this.lastSource) {
-        queueMicrotask(() => !this.disposed && this.start())
+        queueMicrotask(() => {
+          if (!this.disposed && source === this.options.data && source !== this.lastSource) {
+            this.start()
+          }
+        })
       } else if (options.emojiVersion !== this.lastVersion) {
         queueMicrotask(() => !this.disposed && this.refreshSupport())
       }

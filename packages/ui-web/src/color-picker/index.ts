@@ -169,14 +169,15 @@ const parts = defineParts(colorPickerPrimitive, colorPickerTags, {
   },
 })
 
+;(parts.Root.prototype as Props).onOpenChangeComplete = undefined
+
 /** The open change of the picker's popup: none while disabled, the Inputs' text committed first. */
 function openChange(picker: Element) {
   return (open: boolean, details: Props) => {
     const instance = instanceOf(picker)
     if (instance) {
       if (open && modelOf(instance).disabled) {
-        details.cancel()
-        return
+        return details.cancel()
       }
       if (!open) apiOf(instance).flushInputs(details.event)
     }

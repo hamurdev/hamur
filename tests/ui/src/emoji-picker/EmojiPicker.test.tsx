@@ -699,6 +699,22 @@ describe('<EmojiPicker />', () => {
       expect(data).toHaveBeenCalledTimes(1)
     })
 
+    it('keeps the loaded list when a parent renders a new inline loader', async () => {
+      const load = vi.fn(() => Promise.resolve(emojiFixture))
+      function Parent({ label }: { label: string }) {
+        return <Picker rootProps={{ 'aria-label': label, data: () => load() }} />
+      }
+      const { setProps } = await render(<Parent label="First" />)
+      await settle()
+      const count = cells().length
+      expect(count).toBeGreaterThan(0)
+      await setProps({ label: 'Second' })
+      await settle()
+      expect(load).toHaveBeenCalledOnce()
+      expect(root()).not.toHaveAttribute('data-loading')
+      expect(cells()).toHaveLength(count)
+    })
+
     it('shows the Error part and announces the failure when the data cannot load', async () => {
       await render(<Picker rootProps={{ data: () => Promise.reject(new Error('offline')) }} />)
       await settle()

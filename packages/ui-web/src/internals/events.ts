@@ -1,3 +1,6 @@
+import { changeKey } from '@hamur/ui-core/primitive/index'
+import { silent } from './primitive'
+
 type Props = Record<string, any>
 
 const made = new WeakMap<Element, Props>()
@@ -12,8 +15,9 @@ export function changeEvents(host: HTMLElement, keys: readonly string[]) {
   if (!own) {
     own = {}
     for (const key of keys) {
-      const name = `on${key.charAt(0).toUpperCase()}${key.slice(1)}Change`
+      const name = changeKey(key)
       own[name] = (value: unknown, details: unknown) => {
+        if (silent) return
         ;(host as Props)[name]?.(value, details)
         host.dispatchEvent(
           new CustomEvent(`${key.toLowerCase()}change`, {
