@@ -147,7 +147,7 @@ export function createPass(
     state,
     rewrite,
     found: context.matchContext.find(url.pathname, input.method),
-    below: stripBase(url.pathname, context.baseURL),
+    below: stripBase(url.pathname, context.setupContext.baseURL),
     entered: rewrite?.entered ?? new Set(),
     rule: NO_RULE.rule,
     matched: NO_RULE,
@@ -167,7 +167,7 @@ export async function runPass(pass: Pass): Promise<Response> {
     }
     await checkAccess(pass)
     if (mode !== "renderPage" && context.custom && !SAFE_METHODS.has(input.method)) {
-      if (!pass.rewrite && context.revalidate) {
+      if (!pass.rewrite && context.routing.revalidate) {
         const answer = await revalidated(pass)
         if (answer) return answer
       }
@@ -185,7 +185,7 @@ export async function runPass(pass: Pass): Promise<Response> {
 async function openRequest(pass: Pass): Promise<Response | undefined> {
   const { context, event, input, mode } = pass
   const { setupContext } = context
-  if (context.tenants || context.runtime.name === "vercel") {
+  if (context.tenants || context.setupContext.runtime.name === "vercel") {
     try {
       await resolveRequestTenant(setupContext.tenants, event)
     } finally {
@@ -205,39 +205,40 @@ async function openRequest(pass: Pass): Promise<Response | undefined> {
   }
 
   // Dev tasks and discovery must be reachable before application middleware can refuse them.
-  const task = context.devTasks ? context.taskEndpoint(event, pass.below ?? "") : undefined
+  const task = context.endpoints.devTasks ? context.endpoints.taskEndpoint(event, pass.below ?? "") : undefined
   if (task) {
     pass.answerErrorsAsApi = true
     return task
   }
-  if (context.runsStage("serverRoutes", event)) {
-    const cron = context.cronEndpoint?.(event, pass.below ?? "")
+  if (context.routing.runsStage("serverRoutes", event)) {
+    const cron = context.setupContext.cronEndpoint?.(event, pass.below ?? "")
     if (cron) {
       pass.answerErrorsAsApi = true
       pass.state.ownCacheControl = true
       return cron
     }
-    if (context.mcpMetadata) {
+    if (context.endpoints.mcpMetadata) {
       pass.answerErrorsAsApi = true
-      const metadata = context.mcpMetadata.serve(event, pass.url.pathname, context.baseURL)
+      const metadata = context.endpoints.mcpMetadata.serve(event, pass.url.pathname, context.setupContext.baseURL)
       if (metadata) return metadata
       pass.answerErrorsAsApi = false
     }
   }
-  await context.hooks.callHook("request", event)
+  await context.setupContext.hooks.callHook("request", event)
   return undefined
 }
 
 async function prerenderEntry({ context, event, input, url, rule }: Pass) {
-  const { errorsContext, documentContext, pages } = context
+  const { errorsContext } = context
+  const { documentContext, pages } = context.rendering
   const request = requestOf(input)
   const entries = entriesAsk(request)
-  if (entries) return entriesAnswer(context, entries)
+  if (entries) return entriesAnswer(context.setupContext, entries)
   if (isMarkedNotFound(request)) {
-    if (!context.rootNotFound) throw context.noPage()
+    if (!context.rendering.rootNotFound) throw context.rendering.noPage()
     context.at(event, "render")
     return rendered(errorsContext, event, async () =>
-      responseHooks(documentContext, await context.render(event, rule, { marked: true }), event),
+      responseHooks(documentContext, await context.rendering.render(event, rule, { marked: true }), event),
     )
   }
   context.at(event, "request")
@@ -246,12 +247,12 @@ async function prerenderEntry({ context, event, input, url, rule }: Pass) {
     return rendered(errorsContext, event, async () =>
       responseHooks(
         documentContext,
-        await errorResponse(context.errorPageContext, url, createError({ status }), event, false),
+        await errorResponse(context.errorsContext.errorPageContext, url, createError({ status }), event, false),
         event,
       ),
     )
   const redirect = markedRedirectPage(request)
-  if (redirect && context.redirectPage !== undefined && pages)
+  if (redirect && context.rendering.redirectPage !== undefined && pages)
     return rendered(errorsContext, event, async () =>
       responseHooks(documentContext, await pages.redirect(url, event, redirect), event),
     )
@@ -261,7 +262,8 @@ async function prerenderEntry({ context, event, input, url, rule }: Pass) {
 async function checkAccess(pass: Pass) {
   const { ipRestrictionRules, basicAuthRules } = pass.context.accessContext
   if (ipRestrictionRules.empty && basicAuthRules.empty) return
-  const { runsStage, staticContext } = pass.context
+  const { runsStage } = pass.context.routing
+  const { staticContext } = pass.context
   const { event, url, below } = pass
   const { files, builtAssets, builtBaseURL } = staticContext
 
@@ -305,7 +307,7 @@ async function runStages(pass: Pass): Promise<Response> {
     return runStage(pass, name, next)
   })
   try {
-    const answer = await context.appFetch(requestOf(pass.input), {
+    const answer = await context.routing.appFetch(requestOf(pass.input), {
       event,
       waitUntil: (promise) => event.waitUntil(promise),
     })
@@ -349,7 +351,7 @@ async function staticFiles(pass: Pass, next: Next) {
 async function routeRules(pass: Pass, next: Next): Promise<Response> {
   const { context, mode, event, rule } = pass
   if (!pass.rewrite) {
-    if (mode === "request" && context.maintenance) {
+    if (mode === "request" && context.routing.maintenance) {
       const answer = await maintenanceStep(pass)
       if (answer) return answer
     }
@@ -367,14 +369,17 @@ async function routeRules(pass: Pass, next: Next): Promise<Response> {
 
 async function routeTarget(pass: Pass, next: Next): Promise<Response> {
   const { context, url, event, below, rule, matched } = pass
-  if (!pass.rewrite && context.revalidate) {
+  if (!pass.rewrite && context.routing.revalidate) {
     const response = await revalidated(pass)
     if (response) return response
   }
   if (!context.custom) originStep(pass)
   if (functionIdOf(context.matchContext, url.pathname) !== undefined) return next()
   if (!pass.rewrite) {
-    const listed = below === undefined ? undefined : context.redirects?.get(redirectKey(below, context.caseSensitive))
+    const listed =
+      below === undefined
+        ? undefined
+        : context.setupContext.redirects?.get(redirectKey(below, context.routing.caseSensitive))
     if (listed)
       return new Response(null, { status: listed.status, headers: locationHeaders(listed.to, event.response.headers) })
     if (rule.redirect) {
@@ -386,7 +391,7 @@ async function routeTarget(pass: Pass, next: Next): Promise<Response> {
         })
     }
     if (context.reroutes) {
-      const redirected = await reroute(pass, context.baseURL)
+      const redirected = await reroute(pass, context.setupContext.baseURL)
       if (redirected) return redirected
     }
   }
@@ -402,19 +407,19 @@ async function middleware(pass: Pass, next: Next): Promise<Response> {
   const { context, event } = pass
   pass.answerErrorsAsApi = true
   context.at(event, "middleware")
-  if (context.serverMiddleware.length || context.setupContext.serverTiming) {
+  if (context.setupContext.serverMiddleware.length || context.setupContext.serverTiming) {
     const answer = await runServerMiddleware(pass)
     if (answer) return answer
   }
-  if (!context.steps.length) return next()
-  const matches = requestMatcher(pass.url.pathname, context.baseURL, context.caseSensitive)
-  return runRequestList(event, pass.entered, context.steps, next, {
+  if (!context.setupContext.steps.length) return next()
+  const matches = requestMatcher(pass.url.pathname, context.setupContext.baseURL, context.routing.caseSensitive)
+  return runRequestList(event, pass.entered, context.setupContext.steps, next, {
     applies: (step) => matches(step, inputOf(event).method),
     answer: (value) =>
       isRewrite(value)
         ? rewritten(pass, value, pass)
         : isRedirect(value)
-          ? context.redirectAnswer(value, event, pass.url)
+          ? context.routing.redirectAnswer(value, event, pass.url)
           : toResponse(value, event),
     after: withAddedHeaders,
     run: (step, work) => {
@@ -426,7 +431,7 @@ async function middleware(pass: Pass, next: Next): Promise<Response> {
 
 async function serverRoutes(pass: Pass, next: Next): Promise<Response> {
   const { context, event, found } = pass
-  if (context.custom && !pass.rewrite && context.revalidate) {
+  if (context.custom && !pass.rewrite && context.routing.revalidate) {
     const response = await revalidated(pass)
     if (response) return response
   }
@@ -463,7 +468,8 @@ async function serverRoutes(pass: Pass, next: Next): Promise<Response> {
 
 function endpointResponse(pass: Pass) {
   const { context, event, rule, below, input: request } = pass
-  const { serverComponentContext, baseURL, webManifest, openapi, graphql, synced } = context
+  const { serverComponentContext } = context.endpoints
+  const { baseURL, webManifest, openapi, graphql, synced } = context.setupContext
   const component = serverComponentNameOf(below)
   if (component !== undefined)
     return serverComponentRoute(serverComponentContext, event, requestOf(request), component, rule)
@@ -471,22 +477,29 @@ function endpointResponse(pass: Pass) {
   if (island !== undefined) return serverIslandRoute(serverComponentContext, event, requestOf(request), island, rule)
   const reads = request.method === "GET" || request.method === "HEAD"
   if (webManifest && reads && below === `/${MANIFEST_FILE}`) {
-    const body = manifestBody(webManifest, context.siteOf(event) ?? context.siteDefaults, baseURL)
+    const body = manifestBody(
+      webManifest,
+      context.rendering.siteOf(event) ?? context.setupContext.siteDefaults,
+      baseURL,
+    )
     return new Response(request.method === "HEAD" ? null : body, { headers: { "content-type": MANIFEST_TYPE } })
   }
-  if (openapi && reads && below === openapi.path) return openapi.serve(event, context.serverRoutes, baseURL)
+  if (openapi && reads && below === openapi.path)
+    return openapi.serve(event, context.setupContext.serverRoutes, baseURL)
   if (openapi?.ui && reads && below === openapi.ui.path) return openapi.ui.serve(event, baseURL)
   if (graphql && below === graphql.path) return graphql.serve(event)
   if (synced && request.method === "GET" && below === synced.path) {
     eventStage(event).route = synced.path
-    return upgradeSocket(event, context.syncedHooks(), "same")
+    return upgradeSocket(event, context.endpoints.syncedHooks(), "same")
   }
-  if (!context.devTasks) return context.taskEndpoint(event, below ?? "")
+  if (!context.endpoints.devTasks) return context.endpoints.taskEndpoint(event, below ?? "")
 }
 
 async function pages(pass: Pass, next: Next): Promise<Response> {
   const { context, found, url, input, event, state } = pass
-  const { caseSensitive, baseURL, trailingSlash, matchContext } = context
+  const { caseSensitive, trailingSlash } = context.routing
+  const { baseURL } = context.setupContext
+  const { matchContext } = context
   pass.answerErrorsAsApi = false
   context.at(event, "render")
 
@@ -516,7 +529,7 @@ async function pages(pass: Pass, next: Next): Promise<Response> {
   if (entry.malformed?.page) throw createError({ status: 400 })
   if (!found.matchPage()) return next()
   if (input.method !== "GET" && input.method !== "HEAD") {
-    const form = await context.pages?.post(event, pass.rule)
+    const form = await context.rendering.pages?.post(event, pass.rule)
     if (form) return form
   }
   return pageAnswer(pass)
@@ -524,7 +537,9 @@ async function pages(pass: Pass, next: Next): Promise<Response> {
 
 async function notFound(pass: Pass): Promise<Response> {
   const { context, event, input: request, url, rule } = pass
-  const { matchContext, runsStage, errorsContext, documentContext, render, fallbackPrefix } = context
+  const { matchContext, errorsContext } = context
+  const { runsStage, fallbackPrefix } = context.routing
+  const { documentContext, render } = context.rendering
   context.at(event, "render")
   // A custom pipeline can reach a miss directly from middleware or a handler.
   if (!context.custom || pass.mode === "renderPage") pass.answerErrorsAsApi = false
@@ -588,7 +603,7 @@ function setRule(pass: Pass, matched: RouteRuleMatch): void {
   if (pass.rewrite) state.targetRule = rule
   else {
     state.matched = matched
-    if (context.dev)
+    if (context.setupContext.dev)
       internals.cachePattern = cachesAnswers(rule)
         ? matches.findLast((entry) => cachesAnswers(entry.rule))?.pattern
         : undefined
@@ -602,7 +617,7 @@ function matchRules(pass: Pass): void {
     pass,
     below === undefined
       ? NO_RULE
-      : pass.context.rules.match(
+      : pass.context.routing.rules.match(
           below,
           ruleRequest(request, url, () => ownRequestURL(event).hostname),
         ),
@@ -620,7 +635,8 @@ async function rewriteTo(pass: Pass, to: string, within: Pass | undefined, statu
   refuseOnceClosed(within, "staticFiles")
   const { context, url, event, rewrite } = pass
   const request = requestOf(pass.input)
-  const { baseURL, apiErrors } = context
+  const { baseURL } = context.setupContext
+  const { apiErrors } = context.errorsContext
   const visited: [string, ...string[]] = rewrite?.visited ?? [
     `${stripBase(url.pathname, baseURL) ?? url.pathname}${url.search}`,
   ]
@@ -675,7 +691,7 @@ async function rewriteRequest(request: Request, target: URL, event: HamurEvent, 
 }
 
 const rewritten = (pass: Pass, value: HamurRewrite, within: Pass | undefined) =>
-  rewriteTo(pass, rewriteAppPath(value, pass.context.routes), within, value.status)
+  rewriteTo(pass, rewriteAppPath(value, pass.context.setupContext.routes), within, value.status)
 
 async function reroute(pass: Pass, baseURL: string): Promise<Response | undefined> {
   const { url, below } = pass

@@ -56,7 +56,7 @@ export const envTarget =
 
 export function originStep(pass: Pass): void {
   if (SAFE_METHODS.has(pass.input.method)) return
-  const { originCheck } = pass.context
+  const { originCheck } = pass.context.routing
   if (originCheck) {
     pass.answerErrorsAsApi = true
     checkOrigin(pass.event, pass.rule, originCheck)
@@ -67,7 +67,8 @@ export function originStep(pass: Pass): void {
 // Before the origin check, which it is exempt from: it reads no cookie
 export async function revalidated(pass: Pass): Promise<Response | undefined> {
   const { event, below } = pass
-  const { runsStage, revalidate, setupContext } = pass.context
+  const { runsStage, revalidate } = pass.context.routing
+  const { setupContext } = pass.context
   const answer = runsStage("serverRoutes", event)
     ? revalidate?.(event, below, setupContext.revalidateSecret)
     : undefined
@@ -78,7 +79,7 @@ export async function revalidated(pass: Pass): Promise<Response | undefined> {
 }
 
 export const forwards = ({ context, mode, rewrite }: Pass) =>
-  context.fallbackPrefix !== undefined && mode === "request" && !rewrite
+  context.routing.fallbackPrefix !== undefined && mode === "request" && !rewrite
 
 /** A route-rule cache may answer without rendering, so the page's path is noted here for `http.route`. */
 function notePageRoute(event: HamurEvent, found: Found): void {
@@ -89,7 +90,8 @@ function notePageRoute(event: HamurEvent, found: Found): void {
 export async function pageAnswer(pass: Pass): Promise<Response> {
   const { event, rule, input: request, context } = pass
   const { pageAsk } = pass.state
-  const { cacheContext, setupContext, errorsContext, documentContext, render } = context
+  const { cacheContext, setupContext, errorsContext } = context
+  const { documentContext, render } = context.rendering
   // A nonce page is rendered for its own request and never kept, so it neither reads nor refreshes an entry.
   const kept = keptInFunction(cacheContext, event, rule)
   const cached = requestNonce(event) || pageAsk ? undefined : pageCache(cacheContext, rule, request, kept)
@@ -144,7 +146,9 @@ export async function runHandlerRoute(pass: Pass, route: LazyServerRoute): Promi
 }
 
 export async function runServerMiddleware({ event, entered, url, context }: Pass) {
-  const { setupContext, serverMiddleware, redirectAnswer } = context
+  const { setupContext } = context
+  const { serverMiddleware } = context.setupContext
+  const { redirectAnswer } = context.routing
   const trace = sampledTrace(event)
   const start = setupContext.serverTiming ? performance.now() : 0
   let response: Response | undefined
@@ -169,7 +173,9 @@ export async function runServerMiddleware({ event, entered, url, context }: Pass
 }
 
 export async function maintenanceStep(pass: Pass): Promise<Response | undefined> {
-  const { shownErrors, matchContext, serverFunctionContext, baseURL } = pass.context
+  const { shownErrors } = pass.context.errorsContext
+  const { matchContext, serverFunctionContext } = pass.context
+  const { baseURL } = pass.context.setupContext
   const { event, url, below } = pass
   const answer = await maintenanceAnswer(event, below, baseURL)
   if (answer) pass.state.ownCacheControl = true

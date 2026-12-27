@@ -213,7 +213,7 @@ export interface SetupContext {
   readonly steps: RequestStep[]
   readonly appStages: ReadonlySet<StageName> | undefined
   readonly serverRoutes: LazyServerRoute[]
-  readonly reports: ClientReports | undefined
+  reports: ClientReports | undefined
   startPlugins: () => Promise<void>
   runtimeConfig: Record<string, unknown>
   resolvedConfig: ServerRuntimeConfig | undefined

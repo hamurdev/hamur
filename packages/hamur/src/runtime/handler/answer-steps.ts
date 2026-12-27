@@ -35,7 +35,14 @@ import {
 } from "./response.ts"
 import { withServerTiming, endRequestSpan } from "./tracing.ts"
 
-const keptByNone = (response: Response, { cdnCacheHeader, cdnTagHeader }: Server) =>
+const keptByNone = (
+  response: Response,
+  {
+    delivery: {
+      cdnContext: { cdnCacheHeader, cdnTagHeader },
+    },
+  }: Server,
+) =>
   withHeaders(response, [
     ["cache-control", "private, no-store"],
     ...[
@@ -53,12 +60,14 @@ async function settle({ context, event, input }: Pass, response: Response): Prom
   response = await withSessionsWritten(context.errorsContext, response, input, event)
   if (!SAFE_METHODS.has(input.method)) response = await withPrincipal(event, response)
   response = withoutBodyForHead(input, response)
-  return context.dev ? prettyJson(response, requestOf(input)) : response
+  return context.setupContext.dev ? prettyJson(response, requestOf(input)) : response
 }
 
 function policyHeaders({ context, state, event, url }: Pass, response: Response): Response {
-  const { mcpMetadata, baseURL, fileCsp, cspHeader, reportingHeader } = context
-  response = withSecurityHeaders(context.responseContext, response)
+  const { mcpMetadata } = context.endpoints
+  const { baseURL } = context.setupContext
+  const { fileCsp, cspHeader, reportingHeader } = context.delivery
+  response = withSecurityHeaders(context.delivery.responseContext, response)
   if (mcpMetadata && response.status === 401 && !response.headers.has("www-authenticate")) {
     const challenge = mcpMetadata.challenge(event, url.pathname, baseURL)
     if (challenge) response = withHeaders(response, [["www-authenticate", challenge]])
@@ -72,12 +81,15 @@ function policyHeaders({ context, state, event, url }: Pass, response: Response)
   ) {
     response = withHeaders(response, [[cspHeader, fileCsp], ...reportingHeader])
   }
-  if (!state.ownCacheControl && context.runsStage("routeRules", event)) {
+  if (!state.ownCacheControl && context.routing.runsStage("routeRules", event)) {
     const headers = ruleHeaders(state.matched.rule)
     if (state.targetRule) headers.push(...ruleHeaders(state.targetRule))
     response = withHeaders(response, mergedVary(response, headers))
   }
-  if (context.siteOf(event)?.indexable === false && /^text\/html/i.test(response.headers.get("content-type") ?? "")) {
+  if (
+    context.rendering.siteOf(event)?.indexable === false &&
+    /^text\/html/i.test(response.headers.get("content-type") ?? "")
+  ) {
     response = withHeaders(response, [["x-robots-tag", NOINDEX_VALUE]])
   }
   return response
@@ -89,49 +101,53 @@ async function applyHeaders(pass: Pass, response: Response): Promise<Response> {
   state.answered = true
   const rule = state.targetRule ?? state.matched.rule
   if (state.keptByCdnAlone || answeredByCache(event) || answerTags(event) !== undefined) {
-    response = cdnCacheControl(context.cdnContext, response, event, input, rule)
+    response = cdnCacheControl(context.delivery.cdnContext, response, event, input, rule)
   }
   response = withBypassStatus(response, event)
-  if (!context.dev && runsCode(pass.below)) response = withHeaders(response, [[BUILD_HEADER, context.build]])
+  if (!context.setupContext.dev && runsCode(pass.below))
+    response = withHeaders(response, [[BUILD_HEADER, context.build]])
   if (state.negotiated) response = withHeaders(response, [["vary", varyAccept(response.headers.get("vary"))]])
   response = policyHeaders(pass, response)
   response = withSessionHeaderUse(response, event)
-  if (hasNonce(response)) response = withNoStore(context.responseContext, response, rule, url.pathname)
+  if (hasNonce(response)) response = withNoStore(context.delivery.responseContext, response, rule, url.pathname)
   if (state.shell && !state.file) response = keptByNone(response, context)
   if (
-    context.cdnTagHeader !== undefined ||
+    context.delivery.cdnContext.cdnTagHeader !== undefined ||
     state.noStore ||
     state.checked ||
     eventInternals(event).draft?.enabled ||
     callerOf(input)
   ) {
-    if (cdnMayKeep(context.cdnContext, response, event)) {
-      if (context.cdnTagHeader) response = withCdnTags(context.cdnContext, response, event, requestOf(pass.input))
+    if (cdnMayKeep(context.delivery.cdnContext, response, event)) {
+      if (context.delivery.cdnContext.cdnTagHeader)
+        response = withCdnTags(context.delivery.cdnContext, response, event, requestOf(pass.input))
     } else {
       state.keptByNone = true
       response = keptByNone(response, context)
     }
   }
-  return withETag(context.responseContext, response, event, input)
+  return withETag(context.delivery.responseContext, response, event, input)
 }
 
 async function beforeResponse({ context, event, state }: Pass, response: Response): Promise<Response> {
-  if (!mayRunHook(context.hooks, "beforeResponse")) return response
+  if (!mayRunHook(context.setupContext.hooks, "beforeResponse")) return response
   try {
-    await context.hooks.callHook("beforeResponse", event, response)
+    await context.setupContext.hooks.callHook("beforeResponse", event, response)
   } catch (error) {
     await report(context.errorsContext, error, event, "hook", { handled: false })
   }
   // The hook can read private data or change the cache headers.
   const privateAnswer =
     state.keptByNone && !state.readNoStore
-      ? sharedPastRule(context.cdnContext, response, event)
-      : !cdnMayKeep(context.cdnContext, response, event)
+      ? sharedPastRule(context.delivery.cdnContext, response, event)
+      : !cdnMayKeep(context.delivery.cdnContext, response, event)
   return privateAnswer ? keptByNone(response, context) : response
 }
 
 function recordRequest({ context, event, input, url, state }: Pass, response: Response): Response {
-  const { log, devFetchLog, matchContext, setupContext, lifetime } = context
+  const { log, lifetime } = context.setupContext
+  const { devFetchLog } = context.delivery
+  const { matchContext, setupContext } = context
   const { requestLog } = log
   const { counted, start, trace, platform } = state
   if (
@@ -144,8 +160,9 @@ function recordRequest({ context, event, input, url, state }: Pass, response: Re
   if (setupContext.serverTiming && response.status !== 101) response = withServerTiming(response, event, start)
   counted?.end(input.method, eventStage(event).route, response.status, (performance.now() - start) / 1000)
   if (counted && lifetime === "request") event.waitUntil(counted.flush())
-  if (trace?.span) response = endRequestSpan(context.tracingContext, trace.span, event, input, response, platform)
-  const { requestIdHeader } = context.telemetry
+  if (trace?.span)
+    response = endRequestSpan(context.delivery.tracingContext, trace.span, event, input, response, platform)
+  const { requestIdHeader } = context.delivery.telemetry
   const id = peekRequestId(event)
   if (id !== undefined && response.status !== 101 && !response.headers.has(requestIdHeader)) {
     response = withHeaders(response, [[requestIdHeader, id]])
@@ -159,14 +176,14 @@ function recordRequest({ context, event, input, url, state }: Pass, response: Re
 
 function finish(pass: Pass, answer: Response): Response {
   const { context, event, input, state } = pass
-  state.storable = () => isStorable(context.cdnContext, answer)
+  state.storable = () => isStorable(context.delivery.cdnContext, answer)
   let response = recordRequest(pass, answer)
   // Register work with the host now, but let the hook run only after handoff.
-  if (state.platform.waitUntil || mayRunHook(context.hooks, "afterResponse")) {
+  if (state.platform.waitUntil || mayRunHook(context.setupContext.hooks, "afterResponse")) {
     const sent = response
     event.waitUntil(
       Promise.resolve()
-        .then(() => context.hooks.callHook("afterResponse", event, sent))
+        .then(() => context.setupContext.hooks.callHook("afterResponse", event, sent))
         .catch((error) => report(context.errorsContext, error, event, "hook", { handled: false })),
     )
   }

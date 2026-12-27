@@ -25,7 +25,11 @@ export interface Server extends HandlerParts {
   bodyLimit: number
 }
 export function startedServer(context: HandlerParts, build: string): Server {
-  const { setupContext, server, dev, baseURL, appFetch } = context
+  const {
+    setupContext,
+    routing: { appFetch },
+  } = context
+  const { server, dev, baseURL } = setupContext
   return {
     ...context,
     build,

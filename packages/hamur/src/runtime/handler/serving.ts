@@ -82,7 +82,7 @@ const scraped = ({ setupContext: { metrics } }: HandlerParts, { request, mode }:
   metrics?.matches(request.url) && mode !== "renderPage" ? metrics.scrape(requestOf(request)) : undefined
 
 function reported(
-  { setupContext: { reports }, startError, runsStage }: Server,
+  { setupContext: { reports }, startError, routing: { runsStage } }: Server,
   { request, platform, mode }: Call,
 ): Promise<Response> | undefined {
   return reports?.matches(request.url) && mode === "request" && !startError && runsStage("serverRoutes")
@@ -94,7 +94,7 @@ function inContext(server: Server, call: Call): Promise<Response> {
   const { tracer, requestContext, noContext } = server.setupContext
   const { request, mode } = call
   const trace =
-    tracer && mode !== "prerender" && !(server.dev && isWarmup(requestOf(request)))
+    tracer && mode !== "prerender" && !(server.setupContext.dev && isWarmup(requestOf(request)))
       ? startTrace(tracer, request)
       : undefined
   if (requestContext) {
@@ -113,7 +113,8 @@ async function dispatch(
   trace: TraceState | undefined,
   store: RequestStore | undefined,
 ): Promise<Response> {
-  const { setupContext, log, dev } = server
+  const { setupContext } = server
+  const { log, dev } = server.setupContext
   const { request, url, platform, mode, pageAsk } = call
   const warmup = dev && isWarmup(requestOf(request))
   const counted = warmup ? undefined : setupContext.metrics
@@ -130,15 +131,15 @@ async function dispatch(
   }
   const event = eventOf(server, call, state)
   if (store) store.event = event
-  const ctx = createPass(server, mode, request, url, event, state)
+  const pass = createPass(server, mode, request, url, event, state)
   let routed: Response
   try {
-    routed = await runPass(ctx)
+    routed = await runPass(pass)
   } catch (error) {
     if (!platform.fallthrough) throw error
-    return passed(ctx, error)
+    return passed(pass, error)
   }
-  return finishResponse(ctx, routed)
+  return finishResponse(pass, routed)
 }
 
 function eventOf(server: Server, { request, platform, mode, pageAsk }: Call, state: AnswerState): HamurEvent {
@@ -184,7 +185,7 @@ function passed({ state, event, input }: Pass, error: unknown): Response {
   return undefined as unknown as Response
 }
 
-function platformRuntime({ runtime }: Server, platform: Platform): RuntimeInfo {
+function platformRuntime({ setupContext: { runtime } }: Server, platform: Platform): RuntimeInfo {
   if (platform.env === undefined) return runtime
   return {
     ...runtime,

@@ -2067,3 +2067,17 @@ test("concurrent first requests share plugin setup and get separate events", asy
   expect(starts).toBe(1)
   expect(events.size).toBe(2)
 })
+
+test("an API miss never loads the optional error page", async () => {
+  let loads = 0
+  const app = served({
+    loadErrorPage: async () => {
+      loads++
+      throw new Error("unexpected page load")
+    },
+  })
+  const response = await app.fetch(get("/api/missing", { headers: { accept: "application/json" } }))
+  expect(response.status).toBe(404)
+  expect(response.headers.get("content-type")).toContain("application/json")
+  expect(loads).toBe(0)
+})

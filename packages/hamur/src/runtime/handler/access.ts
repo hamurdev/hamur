@@ -16,7 +16,7 @@ export interface AccessContext {
 }
 
 function answersPreflight({ context, mode, rewrite }: Pass) {
-  if (rewrite || mode === "renderPage" || !context.runsStage("routeRules")) return false
+  if (rewrite || mode === "renderPage" || !context.routing.runsStage("routeRules")) return false
   const stages = context.order ?? STAGE_NAMES
   return stages.slice(0, stages.indexOf("routeRules")).every((name) => name === "staticFiles" || name === "middleware")
 }
