@@ -1,5 +1,5 @@
 import type { hashId } from "../scroll.ts"
-import type { AdapterClientEntry, Payload, RenderTree, ResolvedRoute } from "../../adapter/types.ts"
+import type { AdapterClientEntry, ClientContext, Payload, RenderTree, ResolvedRoute } from "../../adapter/types.ts"
 import type { AppErrorSource } from "../../shared/client-reports.ts"
 import type { appTarget, rewriteTarget, stripBase } from "../../shared/url.ts"
 import type { appGlobal, chunkPrefix } from "../../shared/app-id.ts"
@@ -35,20 +35,12 @@ import type { ClientFeatures } from "../features.ts"
 import type { pastCache } from "../function-page.ts"
 import type { HeadInput } from "../head.ts"
 import type { PageHookInfo } from "../hooks.ts"
-import type { createHref, RouteLocation, withBase } from "../location.ts"
+import type { RouteLocation, withBase } from "../location.ts"
 import type { MiddlewareRecord, runMiddleware } from "../middleware.ts"
 import type { commitOnceNavigation, visitOnceNavigation } from "../once-context.ts"
 import type { Navigation, setNavigationTiming } from "../navigation.ts"
 import type { EntryState } from "./history.ts"
-import type {
-  Attempt,
-  DataCacheOptions,
-  GoOptions,
-  HookChain,
-  NavigationState,
-  Navigator,
-  NavigatorOptions,
-} from "./index.ts"
+import type { Attempt, DataCacheOptions, GoOptions, HookChain, NavigationState, NavigatorOptions } from "./index.ts"
 import type { automatically, isAutomatic, isOnline } from "../online.ts"
 import type {
   assertSameOrigin,
@@ -208,13 +200,10 @@ export interface BaseFunctions {
 export interface NavigatorHost extends BaseFunctions {
   readonly app: AppContext
   readonly features: ClientFeatures
-  readonly navigator: Navigator
   readonly layouts: LayoutMap
   readonly appRoot: NavigatorOptions["appRoot"]
   readonly root: Element
-  readonly setRootHTML: (html: string) => void
-  readonly contextBase: string
-  readonly contextHref: ReturnType<typeof createHref>
+  updateContext(url: URL, route: ResolvedRoute, tree: RenderTree, payload: Payload): ClientContext
   readonly cssURL: NavigatorOptions["cssURL"]
   readonly middleware: MiddlewareRecord[]
   readonly guards: ReadonlyArray<{ fn: NavigationGuard }>

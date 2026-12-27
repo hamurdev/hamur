@@ -44,7 +44,7 @@ export function createNavigate(context: NavigateState) {
     app,
     adapter,
     root,
-    setRootHTML,
+    updateContext,
     payload,
     baseURL,
     fixedParams,
@@ -60,8 +60,6 @@ export function createNavigate(context: NavigateState) {
     browser,
     dom,
     hasReroute,
-    contextBase,
-    contextHref,
     focusMode,
     rewrittenEntries,
     guards,
@@ -1294,25 +1292,18 @@ export function createNavigate(context: NavigateState) {
     const plan = view || options.uaTransition ? undefined : transitionFor(route, from)
     abortSwap()
     let before: Leaving[] | undefined
-    const paint: Parameters<typeof adapter.update>[0] = {
+    const paint = updateContext(
       url,
       route,
-      tree: outlets(
+      outlets(
         renderTree(match, modules, layout, rootComponent, boundaries, templates, route),
         match,
         slots,
         route,
         state.shownPayload,
       ),
-      payload: state.shownPayload,
-      head: app.head,
-      app,
-      navigator: context.navigator,
-      baseURL: contextBase,
-      href: contextHref,
-      root,
-      setRootHTML,
-    }
+      state.shownPayload,
+    )
     // After `outlets`, which puts the reads of a slot the page keeps in the payload.
     void app.hooks
       ?.callHook("page:data", {

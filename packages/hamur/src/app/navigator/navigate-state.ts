@@ -8,7 +8,7 @@ import type { ErrorPageProps } from "../error.ts"
 import type { HeadInput } from "../head.ts"
 import type { History as SessionHistory } from "../history.ts"
 import type { PageHookInfo } from "../hooks.ts"
-import type { createHref, RouteLocation } from "../location.ts"
+import type { RouteLocation } from "../location.ts"
 import type { MiddlewareRecord } from "../middleware.ts"
 import type { Navigation, NavigationType } from "../navigation.ts"
 import type { createBlockers } from "./blockers.ts"
@@ -27,7 +27,6 @@ import type {
   HookChain,
   Intercepted,
   NavigationState,
-  Navigator,
   NavigatorOptions,
   Outcome,
   PendingGate,
@@ -46,7 +45,7 @@ export interface NavigateState extends BaseFunctions {
   readonly app: NavigatorOptions["app"]
   readonly adapter: NavigatorOptions["adapter"]
   readonly root: NavigatorOptions["root"]
-  readonly setRootHTML: (html: string) => void
+  readonly updateContext: NavigatorHost["updateContext"]
   readonly payload: NavigatorOptions["payload"]
   readonly baseURL: NavigatorOptions["baseURL"]
   readonly state: NavigatorState
@@ -56,7 +55,6 @@ export interface NavigateState extends BaseFunctions {
   readonly middleware: MiddlewareRecord[]
   readonly layouts: LayoutMap
   readonly appRoot: NavigatorOptions["appRoot"]
-  readonly navigator: Navigator
   readonly entries: SessionHistory
   readonly named: NonNullable<NavigatorOptions["discovery"]>["names"] | NavigatorOptions["routes"]
   readonly origin: string
@@ -64,8 +62,6 @@ export interface NavigateState extends BaseFunctions {
   readonly browser: boolean
   readonly dom: boolean
   readonly hasReroute: boolean
-  readonly contextBase: string
-  readonly contextHref: ReturnType<typeof createHref>
   readonly focusMode: "heading" | "root" | "none"
   readonly rewrittenEntries: Set<string>
   readonly guards: Array<{ fn: NavigationGuard }>

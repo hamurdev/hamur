@@ -22,10 +22,7 @@ export function createShallow(host: NavigatorHost): Shallow {
     features,
     layouts,
     appRoot,
-    root,
-    setRootHTML,
-    contextBase,
-    contextHref,
+    updateContext,
     shallowEntries,
     loadDocument,
     logClient,
@@ -117,22 +114,7 @@ export function createShallow(host: NavigatorHost): Shallow {
       let painting: Promise<void> | undefined
       const paintOnce = () =>
         (painting ??= (async () => {
-          const painted = runUpdate(
-            {
-              url,
-              route,
-              tree,
-              payload: state.shownPayload,
-              head: app.head,
-              app,
-              navigator: host.navigator,
-              baseURL: contextBase,
-              href: contextHref,
-              root,
-              setRootHTML,
-            },
-            false,
-          )
+          const painted = runUpdate(updateContext(url, route, tree, state.shownPayload), false)
           if (painted) await painted
         })())
       if (view) features.viewTransitions!.startViewTransition(document, paintOnce, view.types, direction!)

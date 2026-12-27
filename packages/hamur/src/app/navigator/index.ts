@@ -1,5 +1,5 @@
 import { hashId } from "../scroll.ts"
-import type { Payload, ResolvedRoute } from "../../adapter/types.ts"
+import type { ClientContext, Payload, RenderTree, ResolvedRoute } from "../../adapter/types.ts"
 import {
   cacheDrops,
   fetchData,
@@ -750,6 +750,22 @@ export function createNavigator({
     entries.go(0)
   }
 
+  function updateContext(url: URL, route: ResolvedRoute, tree: RenderTree, payload: Payload): ClientContext {
+    return {
+      url,
+      route,
+      tree,
+      payload,
+      head: app.head,
+      app,
+      navigator,
+      baseURL: contextBase,
+      href: contextHref,
+      root,
+      setRootHTML,
+    }
+  }
+
   /**
    * An adapter may render inside `update`. `showError` there would paint the error page and then let the page that called it paint over it,
    * so it throws instead, as on the server, and the caller of `update` shows the error page once the render is aborted.
@@ -810,15 +826,9 @@ export function createNavigator({
     app,
     table,
     payload,
-    root,
-    setRootHTML,
-    contextBase,
-    contextHref,
+    updateContext,
     loadErrorPage,
     initialError,
-    get navigator() {
-      return navigator
-    },
     state,
     appPathname,
     syncHead,
@@ -994,7 +1004,7 @@ export function createNavigator({
     app,
     adapter,
     root,
-    setRootHTML,
+    updateContext,
     payload,
     baseURL,
     state,
@@ -1004,9 +1014,6 @@ export function createNavigator({
     middleware,
     layouts,
     appRoot,
-    get navigator() {
-      return navigator
-    },
     entries,
     named,
     origin,
@@ -1014,8 +1021,6 @@ export function createNavigator({
     browser,
     dom,
     hasReroute,
-    contextBase,
-    contextHref,
     focusMode,
     rewrittenEntries,
     guards,

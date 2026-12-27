@@ -2,7 +2,7 @@ import type { Payload, ResolvedRoute } from "../../adapter/types.ts"
 import type { AppErrorSource } from "../../shared/client-reports.ts"
 import type { Head } from "../head.ts"
 import type { BaseFunctions, NavigatorHost } from "./host.ts"
-import type { Attempt, Navigator, NavigatorOptions } from "./types.ts"
+import type { Attempt, NavigatorOptions } from "./types.ts"
 import type { Covering, LayoutMap, LazyRoute, LoadedSlot, PageModule, ResolvedLayout, TableMatch } from "../routes.ts"
 import type { NavigatorState } from "./state.ts"
 
@@ -25,13 +25,9 @@ export interface RepaintContext extends Pick<
   | "toResolvedRoute"
 > {
   readonly app: NavigatorOptions["app"]
-  readonly navigator: Navigator
   readonly layouts: LayoutMap
   readonly appRoot: NavigatorOptions["appRoot"]
-  readonly root: Element
-  readonly setRootHTML: (html: string) => void
-  readonly contextBase: string
-  readonly contextHref: NavigatorHost["contextHref"]
+  readonly updateContext: NavigatorHost["updateContext"]
   readonly loadErrorPage: NavigatorOptions["loadErrorPage"]
   readonly startURL: URL
 
@@ -54,10 +50,7 @@ export function createRepaint(parent: RepaintContext) {
     app,
     layouts,
     appRoot,
-    root,
-    setRootHTML,
-    contextBase,
-    contextHref,
+    updateContext,
     loadErrorPage,
     startURL,
     pageURL,
@@ -168,22 +161,7 @@ export function createRepaint(parent: RepaintContext) {
         route,
         next,
       )
-      const painted = runUpdate(
-        {
-          url,
-          route,
-          tree,
-          payload: next,
-          head: app.head,
-          app,
-          navigator: parent.navigator,
-          baseURL: contextBase,
-          href: contextHref,
-          root,
-          setRootHTML,
-        },
-        false,
-      )
+      const painted = runUpdate(updateContext(url, route, tree, next), false)
       if (state.shownDuringUpdate) throw state.shownDuringUpdate
       if (painted) await painted
     } catch (error) {
