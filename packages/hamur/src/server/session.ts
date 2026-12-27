@@ -292,6 +292,7 @@ interface SessionRegistry {
   read: Set<string>
   sent: Set<string>
   renewed: boolean
+  // lastUse checks idleness on every read. keptAt spaces out store TTL refreshes on a busy socket.
   lastUse: Map<string, number>
   keptAt: Map<string, number>
 }
@@ -720,7 +721,7 @@ async function load<T extends SessionData, F extends Flash>(
     stored = true
     return session
   }
-  /** A frame counts as use of the session, unless it has run out since the last one. */
+  // Frames reuse the handshake cookie, so only the socket can record activity since the handshake.
   function use(): Promise<void> {
     return serial(async () => {
       const now = Date.now()
