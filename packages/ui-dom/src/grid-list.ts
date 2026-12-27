@@ -1,4 +1,3 @@
-import { elementDirection } from '@hamur/ui-utils/elementDirection'
 import { composingKey } from './popups/event'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
@@ -968,8 +967,7 @@ export class GridListController {
     if (key !== 'ArrowRight' && key !== 'ArrowLeft') {
       return
     }
-    const direction = elementDirection(event.target, params.direction)
-    const forward = (key === 'ArrowRight') !== (direction === 'rtl')
+    const forward = (key === 'ArrowRight') !== (params.direction === 'rtl')
     const controls = this.getControls(entry)
     const index = controls.findIndex((control) => contains(control, target))
     if (forward) {
@@ -1084,8 +1082,7 @@ export class GridListController {
       params.orientation === 'vertical' &&
       (key === 'ArrowRight' || key === 'ArrowLeft')
     ) {
-      const direction = elementDirection(event.target, params.direction)
-      const forward = (key === 'ArrowRight') !== (direction === 'rtl')
+      const forward = (key === 'ArrowRight') !== (params.direction === 'rtl')
       if (noModifier && forward && !this.isRowDisabled(meta)) {
         const controls = this.getControls(entry)
         if (controls.length > 0) {
@@ -1100,7 +1097,7 @@ export class GridListController {
       modifiers: event,
       layout: params.layout,
       orientation: params.orientation,
-      direction: elementDirection(event.target, params.direction),
+      direction: params.direction,
     })
     if (move != null) {
       if (event.shiftKey && !(params.multiple && params.selectable)) {
@@ -1440,7 +1437,7 @@ export class GridListController {
     const inline = params.layout === 'grid' || params.orientation === 'horizontal'
     const size = inline ? rect.width : rect.height
     const offset = inline
-      ? elementDirection(element, params.direction) === 'rtl'
+      ? params.direction === 'rtl'
         ? rect.right - event.clientX
         : event.clientX - rect.left
       : event.clientY - rect.top

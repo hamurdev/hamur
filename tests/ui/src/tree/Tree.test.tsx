@@ -1219,17 +1219,6 @@ describe('<Tree />', () => {
       })
     })
 
-    it('follows changes to the nearest direction while focused', async () => {
-      const { user, container } = await render(<Files />)
-      await user.tab()
-      container.dir = 'rtl'
-      await user.keyboard('{ArrowLeft}')
-      expect(item('docs')).toHaveAttribute('aria-expanded', 'true')
-      container.dir = 'ltr'
-      await user.keyboard('{ArrowLeft}')
-      expect(item('docs')).toHaveAttribute('aria-expanded', 'false')
-    })
-
     it('in RTL, Right collapses and Left expands', async () => {
       const { user } = await render(
         <DirectionProvider direction="rtl">

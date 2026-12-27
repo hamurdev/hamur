@@ -1,4 +1,3 @@
-import { elementDirection } from '@hamur/ui-utils/elementDirection'
 import {
   REASONS,
   createChangeEventDetails,
@@ -89,7 +88,7 @@ export function getRatingPointerFraction(
     return Number.NaN
   }
   const fraction = (clientX - rect.left) / rect.width
-  return elementDirection(element, direction) === 'rtl' ? 1 - fraction : fraction
+  return direction === 'rtl' ? 1 - fraction : fraction
 }
 
 /** The style of a star's fill: `--rating-item-fill` from 0% to 100%. */
@@ -339,7 +338,7 @@ export class RatingController {
       value: model.value,
       scale: model.scale,
       orientation: params.orientation,
-      direction: elementDirection(this.items.get(index), params.direction),
+      direction: params.direction,
       loopFocus: params.loopFocus,
       allowClear: model.allowClear,
       disabledItems: model.disabledItems,

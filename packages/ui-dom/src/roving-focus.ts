@@ -1,4 +1,3 @@
-import { elementDirection } from '@hamur/ui-utils/elementDirection'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { isElementDisabled } from '@hamur/ui-utils/isElementDisabled'
 import type { CompositeChangeEventDetails } from '@hamur/ui-core'
@@ -73,18 +72,12 @@ class RovingFocusEngine<Metadata> implements RovingFocus<Metadata> {
   private disposed = false
   map: ReadonlyMap<Element, CompositeMetadata<Metadata>> = new Map()
 
-  constructor(
-    private readonly getParams: () => RovingFocusParams,
-    private readonly inheritDirection = false,
-  ) {
+  constructor(private readonly getParams: () => RovingFocusParams) {
     this.ownIndex = getParams().defaultHighlightedIndex ?? 0
     this.controller = new CompositeRootController(() => {
       const params = this.getParams()
       return {
         ...params,
-        direction: this.inheritDirection
-          ? elementDirection(this.root, params.direction ?? 'ltr')
-          : params.direction,
         highlightedIndex: this.highlightedIndex,
         setHighlightedIndex: this.commit,
         getRootElement: () => this.root,
@@ -315,10 +308,7 @@ export function rovingFocusRoot<St = any, Op = any>(
       let kept = retired.get(instance)
       retired.delete(instance)
       if (!kept) {
-        const roving = new RovingFocusEngine(
-          () => params(context.state, context.options, instance),
-          instance.primitive.name === 'listbox' || instance.primitive.name === 'stepper',
-        )
+        const roving = createRovingFocus(() => params(context.state, context.options, instance))
         let last: unknown[] | undefined
         const stop = instance.watch((tracker) => {
           const view = instance.view(tracker)

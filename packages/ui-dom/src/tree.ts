@@ -1,4 +1,3 @@
-import { elementDirection } from '@hamur/ui-utils/elementDirection'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
@@ -1498,8 +1497,7 @@ export class TreeController {
     if (node && !this.getSnapshot().rowIndex.has(node)) {
       node = undefined
     }
-    const direction = elementDirection(input, params.direction)
-    const move = getTreeKeyMove(event.key, params.orientation, direction)
+    const move = getTreeKeyMove(event.key, params.orientation, params.direction)
     if (move === 'in' || move === 'out') {
       const atStart = input.selectionStart === 0 && input.selectionEnd === 0
       const atEnd =
@@ -1507,7 +1505,7 @@ export class TreeController {
       const caretKey =
         params.orientation === 'vertical' || event.key === 'ArrowLeft' || event.key === 'ArrowRight'
       if (caretKey && input.value !== '') {
-        const forward = (event.key === 'ArrowRight') !== (direction === 'rtl')
+        const forward = (event.key === 'ArrowRight') !== (params.direction === 'rtl')
         if ((forward && !atEnd) || (!forward && !atStart)) {
           return false
         }
@@ -1621,8 +1619,7 @@ export class TreeController {
       return false
     }
 
-    const direction = elementDirection(event.target, params.direction)
-    const move = getTreeKeyMove(key, params.orientation, direction)
+    const move = getTreeKeyMove(key, params.orientation, params.direction)
     if (move != null && !event.altKey) {
       event.preventDefault()
       if (move === 'in' || move === 'out') {
@@ -1908,8 +1905,7 @@ export class TreeController {
     let size: number
     if (params.orientation === 'horizontal') {
       size = rect.width
-      const direction = elementDirection(element, params.direction)
-      offset = direction === 'rtl' ? rect.right - event.clientX : event.clientX - rect.left
+      offset = params.direction === 'rtl' ? rect.right - event.clientX : event.clientX - rect.left
     } else {
       size = rect.height
       offset = event.clientY - rect.top
