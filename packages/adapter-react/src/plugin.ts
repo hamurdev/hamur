@@ -4,7 +4,7 @@ import { dropDevOnly } from "hamur/adapter/build"
 import { slashPath } from "hamur/kit"
 import type { BunPlugin } from "bun"
 import type { AdapterBuildContext, AdapterTransform } from "hamur/adapter"
-import { locateJsx } from "./jsx-locator.ts"
+import { locateJsx } from "hamur/adapter/internal"
 
 const WINDOWS = /^[A-Za-z]:[\\/]/
 const NODE_MODULES = /[\\/]node_modules[\\/]/

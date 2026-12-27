@@ -6,7 +6,7 @@ import { dirname, join, posix, relative, win32 } from "node:path"
 import type { AdapterBuildContext, AdapterTransform } from "hamur/adapter"
 import { dropDevOnly } from "hamur/adapter/build"
 import { mask, slashPath } from "hamur/kit"
-import { locateJsx } from "./jsx-locator.ts"
+import { locateJsx } from "hamur/adapter/internal"
 import { mdxDynamicTags } from "./mdx-tags.ts"
 
 const HMR_RUNTIME = join(import.meta.dir, "runtime/hmr.ts")

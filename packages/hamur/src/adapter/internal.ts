@@ -2,6 +2,8 @@ import type { PluginBuilder } from "bun"
 import { availableParallelism, totalmem } from "node:os"
 import type { AdapterBuildContext } from "./types.ts"
 
+export { locateJsx } from "../shared/jsx-locator.ts"
+
 /** A large build needs about 7 GB without workers, so a host with 8 GiB or less starts none. */
 export function compilerLimits(cores: number, memory: number) {
   return {

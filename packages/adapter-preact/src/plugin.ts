@@ -3,7 +3,7 @@ import { join, posix, relative, win32 } from "node:path"
 import type { AdapterBuildContext, AdapterTransform } from "hamur/adapter"
 import { dropDevOnly } from "hamur/adapter/build"
 import { slashPath } from "hamur/kit"
-import { locateJsx } from "./jsx-locator.ts"
+import { locateJsx } from "hamur/adapter/internal"
 
 const HMR_RUNTIME = join(import.meta.dir, "runtime/hmr.ts")
 const CLIENT_RUNTIME = join(import.meta.dir, "runtime/client.ts")
