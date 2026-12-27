@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, spyOn, test } from "bun:test"
 import { resolve } from "node:path"
 import {
   $fetch,
@@ -12,7 +12,13 @@ import {
   type Served,
 } from "./app.ts"
 import { onInterrupt } from "./processes.ts"
-import { nonJson, resolveSetup, setup } from "./setup.ts"
+import { createApp } from "../../../../tests/utils/app.ts"
+import * as processes from "./processes.ts"
+import * as ports from "./ports.ts"
+import * as modules from "../kit/module.ts"
+import * as builds from "../build/build.ts"
+import { existsSync } from "node:fs"
+import { nonJson, resolveSetup, setup, startTestApp } from "./setup.ts"
 
 afterEach(() => setActiveApp(undefined))
 
@@ -306,4 +312,91 @@ describe("setup under vitest", () => {
       "HAMUR_E1330 hamur/test: registerEndpoint needs bun test",
     )
   })
+})
+
+test("dev picks a port before serializing overrides and only dev sends an address", async () => {
+  const app = await createApp({})
+  const calls: string[] = []
+  const port = spyOn(ports, "pickPort").mockImplementation(async () => {
+    calls.push("port")
+    return 4132
+  })
+  const serialize = spyOn(modules, "usesToJson").mockImplementation(async () => {
+    calls.push("serialize")
+    return []
+  })
+  const spawn = spyOn(processes, "startProcess").mockImplementation(() => {
+    throw new Error("captured input")
+  })
+  try {
+    for (const dev of [true, false]) {
+      const options = resolveSetup({
+        rootDir: app.root,
+        dev,
+        runner: "vitest",
+        mode: "preview",
+        dotenv: false,
+        overrides: { use: [] },
+        storage: "memory",
+      })
+      await expect(startTestApp(options)).rejects.toThrow("captured input")
+      const [, args, { input }] = spawn.mock.calls.at(-1)!
+      expect(args.at(-1)).toBe(dev ? "dev" : "build")
+      const { buildDir, outputDir } = JSON.parse(input!).overrides
+      expect(input).toBe(
+        JSON.stringify({
+          rootDir: app.root,
+          ...(dev ? { port: 4132, host: "127.0.0.1" } : {}),
+          mode: "preview",
+          testDotenv: false,
+          env: options.env,
+          overrides: { use: [], ...(dev ? {} : { preset: "bun" }), buildDir, outputDir },
+          storage: "memory",
+        }),
+      )
+    }
+    expect(calls).toEqual(["port", "serialize", "serialize"])
+  } finally {
+    spawn.mockRestore()
+    serialize.mockRestore()
+    port.mockRestore()
+    await app.cleanup()
+  }
+})
+
+test("a failed test build sees memory storage and closes before restoring the environment", async () => {
+  const app = await createApp({ ".env.test": "HAMUR_SETUP_PIN=dotenv" })
+  const saved = process.env.HAMUR_SETUP_PIN
+  const calls: unknown[] = []
+  let output = ""
+  const build = spyOn(builds, "build").mockImplementation(async (hamur) => {
+    output = hamur.options.outputDir
+    calls.push(["build", hamur.options.storage.data?.builtIn, process.env.HAMUR_SETUP_PIN])
+    throw new Error("build failed")
+  })
+  try {
+    const options = resolveSetup({
+      rootDir: app.root,
+      runner: "bun",
+      env: { HAMUR_SETUP_PIN: "override" },
+      storage: "memory",
+      overrides: {
+        hooks: {
+          close() {
+            calls.push(["close", process.env.HAMUR_SETUP_PIN])
+          },
+        },
+      },
+    })
+    await expect(startTestApp(options)).rejects.toThrow("build failed")
+    expect(calls).toEqual([
+      ["build", "memory", "override"],
+      ["close", "override"],
+    ])
+    expect(process.env.HAMUR_SETUP_PIN).toBe(saved)
+    expect(existsSync(resolve(output, ".."))).toBe(false)
+  } finally {
+    build.mockRestore()
+    await app.cleanup()
+  }
 })
