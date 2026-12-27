@@ -908,8 +908,9 @@ function setupNavigator({
       if (parts instanceof Promise)
         try {
           parts = await parts
+          if (state.destroyed) return run.attempt.failure
         } catch (error) {
-          if (id !== state.counter) return run.attempt.failure
+          if (state.destroyed || id !== state.counter) return run.attempt.failure
           logClient("error", error)
           state.unloading = true
           if (popstate) return void loadDocument(entries.location, "reload")
