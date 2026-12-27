@@ -43,17 +43,18 @@ function headersOf(raw: string[]): Headers {
   return headers
 }
 
+const hasBody = (method: string) => method !== "GET" && method !== "HEAD"
+
 /** A Web `Request` for a `node:http` request; `signal` aborts when the client goes away. */
 export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyCap, origin?: string): Request {
   const url = targetOf(req, origin)
   const headers = headersOf(req.rawHeaders)
   const method = req.method ?? "GET"
-  const hasBody = method !== "GET" && method !== "HEAD"
   return new Request(url, {
     method,
     headers,
     signal,
-    ...(hasBody
+    ...(hasBody(method)
       ? {
           body: cap ? cappedBody(req, cap) : (Readable.toWeb(req) as unknown as ReadableStream<Uint8Array>),
           duplex: "half",
@@ -70,6 +71,25 @@ interface BodyCap {
   reader?: BodyReader
   /** Set once the rest of the body is dropped: a later read fails instead of missing bytes. */
   dropped?: boolean
+}
+
+interface ActiveBodyCap extends BodyCap {
+  exceeded: boolean
+  overflow: Promise<undefined>
+}
+
+export function requestBodyCap(method: string, limit: number | undefined): ActiveBodyCap | undefined {
+  if (limit === undefined || !hasBody(method)) return
+  const { promise, resolve } = Promise.withResolvers<undefined>()
+  return {
+    limit,
+    overflow: promise,
+    exceeded: false,
+    onExceed() {
+      this.exceeded = true
+      resolve(undefined)
+    },
+  }
 }
 
 type BodyReader = ReadableStreamDefaultReader<Uint8Array>
@@ -120,14 +140,14 @@ async function dropBody(reader: BodyReader): Promise<boolean> {
  * Once `res` is sent and the body still arrives, drops the rest: left on the socket it stalls the client's upload and the next request.
  * The connection goes on when the body ends within the bounds, and is closed when it does not.
  */
-function lingerAfter(req: IncomingMessage, res: ServerResponse, cap: BodyCap, reader: BodyReader): void {
+function lingerAfter(req: IncomingMessage, res: ServerResponse, reader: BodyReader, cap?: BodyCap): void {
   // Ahead of node:http's own listener, which closes the connection of a last answer with `destroySoon`.
   res.prependOnceListener("finish", () => {
     const { socket } = res
     if (!socket || req.readableEnded) return
     // A body that has arrived whole stays readable, but may have paused the socket.
     if (req.complete) return void socket.resume()
-    cap.dropped = true
+    if (cap) cap.dropped = true
     const { destroySoon } = socket
     const timer = setTimeout(() => socket.destroy(), LINGER_MS)
     const clear = () => clearTimeout(timer)
@@ -147,11 +167,11 @@ function lingerAfter(req: IncomingMessage, res: ServerResponse, cap: BodyCap, re
   })
 }
 
-function payloadTooLarge(req: IncomingMessage, res: ServerResponse, cap: BodyCap): void {
-  const reader = cap.reader ?? bodyReader(req)
+function payloadTooLarge(req: IncomingMessage, res: ServerResponse, cap?: BodyCap): void {
+  const reader = cap?.reader ?? bodyReader(req)
   // Marks the body as read, or node:http reads all of it once the answer is sent.
   req.read(0)
-  lingerAfter(req, res, cap, reader)
+  lingerAfter(req, res, reader, cap)
   res.statusCode = 413
   res.setHeader("content-type", "text/plain; charset=utf-8")
   res.setHeader("connection", "close")
@@ -260,32 +280,17 @@ export function nodeListener(
   return async (req: IncomingMessage, res: ServerResponse) => {
     // A request sent behind the last answer gets none, so it must not run.
     if (closing.has(req.socket)) return
-    if (isRefusedMethod(req.method ?? "GET")) {
+    const method = req.method ?? "GET"
+    if (isRefusedMethod(method)) {
       res.setHeader("connection", "close")
       return sendResponse(res, notImplemented())
     }
-    if (limit !== undefined && Number(req.headers["content-length"]) > limit)
-      return payloadTooLarge(req, res, { limit, onExceed: () => {} })
+    if (limit !== undefined && Number(req.headers["content-length"]) > limit) return payloadTooLarge(req, res)
     const controller = new AbortController()
     res.on("close", () => {
       if (!res.writableFinished) controller.abort()
     })
-    const method = req.method ?? "GET"
-    const bodyless = method === "GET" || method === "HEAD"
-    let tooLarge = false
-    let cap: BodyCap | undefined
-    let overflow: Promise<undefined> | undefined
-    if (!bodyless && limit !== undefined) {
-      const { promise, resolve } = Promise.withResolvers<undefined>()
-      overflow = promise
-      cap = {
-        limit,
-        onExceed() {
-          tooLarge = true
-          resolve(undefined)
-        },
-      }
-    }
+    const cap = requestBodyCap(method, limit)
     let response: Response | undefined
     try {
       const request = toRequest(req, controller.signal, cap)
@@ -302,8 +307,8 @@ export function nodeListener(
         ...(options.fallthrough ? { fallthrough: true } : {}),
       }
       const pending = handler.fetch(request, platform)
-      response = await (overflow ? Promise.race([pending, overflow]) : pending)
-      if (tooLarge && !response) void pending.then((late) => late?.body?.cancel()).catch(() => {})
+      response = await (cap ? Promise.race([pending, cap.overflow]) : pending)
+      if (cap?.exceeded && !response) void pending.then((late) => late?.body?.cancel()).catch(() => {})
     } catch (error) {
       useLogger().child({ name: "hamur" }).error(error)
       response = new Response("Internal Server Error", {
@@ -311,14 +316,14 @@ export function nodeListener(
         headers: { "content-type": "text/plain; charset=utf-8" },
       })
     }
-    if (!response && !tooLarge && options.fallthrough) return options.fallthrough(req, res)
     if (!response) {
+      if (!cap?.exceeded && options.fallthrough) return options.fallthrough(req, res)
       controller.abort()
       if (cap) return payloadTooLarge(req, res, cap)
       res.destroy()
       throw new TypeError("The request handler did not return a Response")
     }
-    if (cap?.reader && !req.readableEnded) lingerAfter(req, res, cap, cap.reader)
+    if (cap?.reader && !req.readableEnded) lingerAfter(req, res, cap.reader, cap)
     else if (limit === undefined && response.status === 413 && !req.readableEnded) {
       res.setHeader("connection", "close")
       res.once("finish", () => req.destroy())
