@@ -1,3 +1,4 @@
+import { nameList } from './listName'
 import { composingKey } from './event'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { ownerWindow } from '@hamur/ui-utils/owner'
@@ -838,6 +839,10 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   const inputDisabled = () => aria().disabled || inputDisabledProp
 
   base.addRootEffects(false)
+  effects.add(
+    () => [store.state.listElement, anchorOf(store.state)],
+    () => nameList(store.state.listElement, anchorOf(store.state)),
+  )
 
   // The anchor: the input, its group, or the trigger when the input is inside the popup.
   effects.add(
@@ -1361,7 +1366,8 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       () => {
         if (!dismissible()) return undefined
         const button = createDismissButton(element)
-        element.before(button)
+        const anchor = element.closest('label') ?? element
+        anchor.before(button)
         local.startDismiss = button
         return () => {
           button.remove()
@@ -1910,7 +1916,11 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
             : false,
         returnFocus: () => (store.state.inputInsidePopup ? true : false),
         ignoreInitialFocus: () => !store.state.inputInsidePopup,
-        getInsideElements: () => [local.startDismiss, local.endDismiss],
+        getInsideElements: () => [
+          local.startDismiss,
+          local.endDismiss,
+          ...Array.from(store.state.inputElement?.labels ?? []),
+        ],
         marker: () => local.backdrop,
       }),
     )
