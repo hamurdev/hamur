@@ -1688,46 +1688,86 @@ export function createCache<T>(
       fill.skipped = true
       return true
     }
-    const work = async (): Promise<Answered<T> | typeof SKIPPED> => {
-      const versioned = (): Promise<boolean> =>
-        settle(fill).then(
-          () => true,
-          (error) => (fail(error), false),
-        )
-      const created = (): Promise<boolean> =>
-        createCounters(fill).then(
-          () => true,
-          (error) => (fail(error), false),
-        )
-      const tagged = (): Promise<boolean> =>
-        Promise.all(fill.reads ?? []).then(
-          () => true,
-          (error) => (fail(error), false),
-        )
-      let value: T
-      let before: boolean
-      let unstorable = false
-      let written: Entry<T> | undefined
-      const settleWrites = async () => {
-        await lateWritesSettled()
-        if (started !== memoryGeneration && expiredSince(key, started) && (await memoryTiers()).length)
-          run.detached = true
-      }
-      const removed = async (): Promise<void> => {
-        const change = beginChange((other) => other === key)
-        run.writing = Promise.all(tiers().map((base) => useStorage(base).removeItem(key).catch(fail))).finally(() =>
-          endChange(change),
-        )
-        await run.writing
-      }
-      /** The end of a fill `leaveCache` ran in: nothing is stored, and the entry it was to replace answers no one else. */
-      const dropped = async (): Promise<typeof SKIPPED> => {
-        await settleWrites()
-        if (evict && !run.detached) await removed()
-        return SKIPPED
-      }
+    async function tagsSucceeded(operation: Promise<unknown>): Promise<boolean> {
       try {
-        before = await versioned()
+        await operation
+        return true
+      } catch (error) {
+        fail(error)
+        return false
+      }
+    }
+
+    // A back-fill must land first, or it could put the older copy back over this fill.
+    async function settleWrites() {
+      await lateWritesSettled()
+      if (started !== memoryGeneration && expiredSince(key, started) && (await memoryTiers()).length)
+        run.detached = true
+    }
+
+    function changeTiers(change: (base: string) => Promise<unknown>) {
+      const current = beginChange((other) => other === key)
+      run.writing = Promise.all(tiers().map((base) => change(base).catch(fail))).finally(() => endChange(current))
+      return run.writing
+    }
+
+    const removeEntry = (base: string) => useStorage(base).removeItem(key)
+
+    /** `leaveCache` drops the entry even when the producer threw or the request bypassed the cache. */
+    async function dropped(): Promise<typeof SKIPPED> {
+      await settleWrites()
+      if (evict && !run.detached) await changeTiers(removeEntry)
+      return SKIPPED
+    }
+
+    function answer(value: T, { entry, unstorable }: Pick<Answered<T>, "entry" | "unstorable"> = {}): Answered<T> {
+      return {
+        value,
+        entry: entry ?? { value, mtime: Date.now(), ...(fill.life ? { life: fill.life } : {}) },
+        tags: [...fill.tags],
+        ...(unstorable || fill.noStore ? { unstorable: true as const } : {}),
+        ...(fill.noStore ? { noStore: true as const } : {}),
+        ...(fill.life ? { life: fill.life } : {}),
+      }
+    }
+
+    async function publish(value: T, initialVersionsRead: boolean): Promise<Answered<T>> {
+      const tags =
+        initialVersionsRead &&
+        !fill.unstorable &&
+        (await tagsSucceeded(Promise.all(fill.reads ?? []))) &&
+        (await tagsSucceeded(settle(fill))) &&
+        (await tagsSucceeded(createCounters(fill))) &&
+        !revalidatedDuring(fill)
+          ? storedVersions(fill)
+          : undefined
+      await settleWrites()
+      if (skipped() || !tags || run.detached) return answer(value, { unstorable: true })
+
+      const mtime = Date.now()
+      const makeEntry = (life: CacheLife | undefined): Entry<T> => ({
+        value,
+        mtime,
+        ...(tags.length ? { tags } : {}),
+        ...(life ? { life } : {}),
+      })
+      const life = lifeOf(fill, makeEntry(fill.life), fail)
+      if (life) fill.life = life
+      const entry = makeEntry(life)
+      const stored = stash(value, fail)
+      // `getMaxAge` and `serialize` are the app's code, which may have called `bypassCache`.
+      if (skipped() || !stored) return answer(value, { entry, unstorable: true })
+
+      const ttl = lifeTtl(s, life)
+      await changeTiers((base) => write(base, key, { ...entry, value: stored.value }, ttl, stored.serialized))
+      return answer(value, { entry })
+    }
+
+    async function work(): Promise<Answered<T> | typeof SKIPPED> {
+      let value: T
+      let initialVersionsRead: boolean
+      try {
+        initialVersionsRead = await tagsSucceeded(settle(fill))
         if (skipped()) return SKIPPED
         // the caller already has its 504
         deadline?.signal.throwIfAborted()
@@ -1747,54 +1787,15 @@ export function createCache<T>(
         discard(value)
         return { value, tags: [...fill.tags] }
       }
-      if (skipped()) unstorable = true
-      else if (!fill.noStore && store(value)) {
-        const tags =
-          before &&
-          !fill.unstorable &&
-          (await tagged()) &&
-          (await versioned()) &&
-          (await created()) &&
-          !revalidatedDuring(fill)
-            ? storedVersions(fill)
-            : undefined
-        // a back-fill of the entry this fill replaces must land first, or it would put the older copy back over the new one
+      if (skipped()) return answer(value, { unstorable: true })
+      if (!fill.noStore && store(value)) return publish(value, initialVersionsRead)
+      if (evict) {
         await settleWrites()
-        if (!skipped() && tags && !run.detached) {
-          const mtime = Date.now()
-          const life = lifeOf(
-            fill,
-            { value, mtime, ...(tags.length ? { tags } : {}), ...(fill.life ? { life: fill.life } : {}) },
-            fail,
-          )
-          if (life) fill.life = life
-          written = { value, mtime, ...(tags.length ? { tags } : {}), ...(life ? { life } : {}) }
-          const stored = stash(value, fail)
-          // `getMaxAge` and `serialize` are the app's code, which may have called `bypassCache`
-          if (!skipped() && stored) {
-            const ttl = lifeTtl(s, life)
-            const change = beginChange((other) => other === key)
-            run.writing = Promise.all(
-              tiers().map((base) =>
-                write(base, key, { ...written!, value: stored.value }, ttl, stored.serialized).catch(fail),
-              ),
-            ).finally(() => endChange(change))
-            await run.writing
-          } else unstorable = true
-        } else unstorable = true
-      } else if (evict) {
-        await settleWrites()
-        if (!skipped() && !run.detached) await removed()
+        if (!skipped() && !run.detached) await changeTiers(removeEntry)
       }
-      return {
-        value,
-        entry: written ?? { value, mtime: Date.now(), ...(fill.life ? { life: fill.life } : {}) },
-        tags: [...fill.tags],
-        ...(unstorable || fill.noStore ? { unstorable: true as const } : {}),
-        ...(fill.noStore ? { noStore: true as const } : {}),
-        ...(fill.life ? { life: fill.life } : {}),
-      }
+      return answer(value)
     }
+
     const launch = () => {
       // Only a revalidation during the actual fill can make its result obsolete.
       fill.start = sequence

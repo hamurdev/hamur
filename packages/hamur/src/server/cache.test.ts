@@ -5686,3 +5686,50 @@ test("tag counter batches keep first occurrence order on a fill and a hit", asyn
     await unmountStorage("cache:tags")
   }
 })
+
+test("a fill publishes to both tiers before transforming its answer, even when invalidated during a write", async () => {
+  const started = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const base = freshBase()
+  const slow = `cache-test-${++mounts}`
+  const driver = memoryDriver()
+  const log: string[] = []
+  mountStorage(slow, {
+    ...driver,
+    async setItem(key, bytes, expires) {
+      started.resolve()
+      await resume.promise
+      await driver.setItem(key, bytes, expires)
+      log.push("written")
+    },
+    async removeItem(key) {
+      log.push("remove")
+      return driver.removeItem(key)
+    },
+  })
+  const read = defineCachedFunction(() => 42, {
+    base: [base, slow],
+    maxAge: 60,
+    serialize(value) {
+      log.push("serialize")
+      return String(value)
+    },
+    transform({ value }) {
+      log.push("transform")
+      return value
+    },
+  })
+  const pending = read()
+  await started.promise
+  const invalidate = read.invalidate()
+  const [key] = await read.resolveKeys()
+  expect(await useStorage(base).getItem(key!)).toMatchObject({ value: "42" })
+  expect(log).toEqual(["serialize"])
+  resume.resolve()
+  expect(await pending).toBe(42)
+  await invalidate
+  expect(log.indexOf("written")).toBeLessThan(log.indexOf("transform"))
+  expect(log.indexOf("written")).toBeLessThan(log.indexOf("remove"))
+  expect(await useStorage(base).getKeys()).toEqual([])
+  expect(await useStorage(slow).getKeys()).toEqual([])
+})
