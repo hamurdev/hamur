@@ -11,7 +11,8 @@ import { fromRealPath, importPath, shownFile } from "../build/paths.ts"
 import type { AppPlugin, RouteRecord, ToolEntry } from "../scan/types.ts"
 import { TOOL_NAME, toolFromFile } from "../scan/tools.ts"
 import { isIgnoredPath } from "../scan/ignore.ts"
-import { pageRules } from "../scan/page-meta.ts"
+import { mainRecords } from "../scan/route-records.ts"
+import { pageRulePatterns, pageRuleSources } from "../scan/page-meta.ts"
 import { hasServiceWorker } from "../scan/service-worker.ts"
 import { badTaskSegment } from "../scan/tasks.ts"
 import { buildLogger, type Logger } from "../log/index.ts"
@@ -40,7 +41,7 @@ import { checkImportHook, importHooksPlugin, type ImportHook } from "../build/im
 import type { AdapterBuildContext } from "../adapter/types.ts"
 import { RESERVED_DIRECTIVES } from "../app/island.ts"
 import { mapImport } from "../build/imports.ts"
-import { pagesDirs } from "../build/layers.ts"
+import { pagesDirs, pagesLabel } from "../build/layers.ts"
 import { layerName } from "../config/layers.ts"
 import { FIRST_PARTY_ADAPTERS, UNPUBLISHED_ADAPTERS } from "../adapter/load.ts"
 import {
@@ -1038,9 +1039,21 @@ export function setGlobalHead(input: ConfigHead): void {
   }
 }
 
-/** The app's first pages folder relative to `rootDir`, as a route rule's message names it. */
-const pagesFolder = ({ options }: HamurContext): string =>
-  relative(options.rootDir, resolve(options.srcDir, options.dir.pages[0]!)).split(sep).join("/")
+function ruleValidator(hamur: HamurContext) {
+  const ruleKeys = moduleRuleKeys(hamur)
+  return (pattern: string, rule: RouteRule, origin: string) => {
+    const rules = { [pattern]: rule }
+    const problem =
+      routeRuleProblems(
+        rules,
+        hamur.options.server.maxRequestBodySize,
+        hamur.options.app,
+        profileNames(hamur),
+        pagesLabel(hamur.options),
+      )[0] ?? moduleRuleProblems(rules, ruleKeys)[0]
+    if (problem !== undefined) throw new DiagnosticError("HAMUR_E1286", diagnostic("HAMUR_E1286", { problem, origin }))
+  }
+}
 
 /** Route rules a module adds once the routes are known; the config's rule on the same pattern wins. */
 export function addRouteRules(rules: Record<string, RouteRule>): void {
@@ -1056,19 +1069,8 @@ export function addRouteRules(rules: Record<string, RouteRule>): void {
         problem: `must be an object of patterns to rules (got ${show(rules)})`,
       }),
     )
-  const ruleKeys = moduleRuleKeys(hamur)
-  for (const [pattern, rule] of Object.entries(rules)) {
-    const problem =
-      routeRuleProblems(
-        { [pattern]: rule },
-        hamur.options.server.maxRequestBodySize,
-        hamur.options.app,
-        profileNames(hamur),
-        pagesFolder(hamur),
-      )[0] ?? moduleRuleProblems({ [pattern]: rule }, ruleKeys)[0]
-    if (problem !== undefined)
-      throw new DiagnosticError("HAMUR_E1286", diagnostic("HAMUR_E1286", { problem, origin: "addRouteRules" }))
-  }
+  const validate = ruleValidator(hamur)
+  for (const [pattern, rule] of Object.entries(rules)) validate(pattern, rule, "addRouteRules")
   for (const warning of routeRuleWarnings(rules)) buildLogger("hamur").warn(`${prefix}${warning}`)
   const state = kitState(hamur)
   const scan = extending("pages:extend") !== undefined || extending("server:extend") !== undefined
@@ -1099,19 +1101,14 @@ export function routeRuleTable(hamur: HamurContext, routes: RouteRecord[] = hamu
   const config = hamur.options.routeRules
   const { routeRules, ruleScan } = kitState(hamur)
   const added = routeRules.filter(({ scan }) => scan === undefined || scan === ruleScan.live).map(({ rules }) => rules)
-  const pages = pageRules(routes, hamur.options.rootDir)
+  const pages = pageRuleSources(routes, hamur.options.rootDir)
   const worker: RouteRuleTable = {
     ...(hasServiceWorker(hamur.options) ? SERVICE_WORKER_RULE : {}),
     ...(hamur.options.dev ? {} : VERSION_FILE_RULE),
   }
-  const patterns = new Set([
-    ...added.flatMap((rules) => Object.keys(rules)),
-    ...Object.keys(pages),
-    ...Object.keys(worker),
-  ])
+  const patterns = new Set([...added.flatMap((rules) => Object.keys(rules)), ...pages.keys(), ...Object.keys(worker)])
   if (!patterns.size) return config
-  const pageSource = (pattern: string) =>
-    `meta.rules of ${relative(hamur.options.rootDir, pageRuleFile(routes, pattern) ?? "")}`
+  const pageSource = (pattern: string) => `meta.rules of ${relative(hamur.options.rootDir, pages.get(pattern)!.file)}`
   const ruleOf = (pattern: string): RouteRule | RuleEntry[] => {
     const values = [
       { from: () => "the config", value: config[pattern] },
@@ -1119,7 +1116,7 @@ export function routeRuleTable(hamur: HamurContext, routes: RouteRecord[] = hamu
         from: () => "addRouteRules",
         value: rules[pattern] as RouteRule | RuleEntry[] | undefined,
       })),
-      { from: () => pageSource(pattern), value: pages[pattern] },
+      { from: () => pageSource(pattern), value: pages.get(pattern)?.rule },
       {
         from: () => (pattern === "/_version.json" ? "the version file" : "the service worker"),
         value: worker[pattern] as RouteRule | RuleEntry[] | undefined,
@@ -1151,63 +1148,32 @@ export function routeRuleTable(hamur: HamurContext, routes: RouteRecord[] = hamu
   return { ...config, ...Object.fromEntries([...patterns].map((pattern) => [pattern, ruleOf(pattern)])) }
 }
 
-/** The keys an entry list cannot hold, so a list must not silently drop them from another source of its key. */
 /** The profile names a rule may use. */
 const profileNames = (hamur: HamurContext) => [
   ...Object.keys(BUILTIN_CACHE_PROFILES),
   ...Object.keys(hamur.options.server.cache.profiles),
 ]
 
+/** The keys an entry list cannot hold, so a list must not silently drop them from another source of its key. */
 const ACCESS_KEYS = ["basicAuth", "ipRestriction", "rateLimit"] as const
-
-/** The file of the page whose `meta.redirect` or `meta.rules` writes a rule under `pattern`. */
-function pageRuleFile(routes: RouteRecord[], pattern: string): string | undefined {
-  for (const route of routes) {
-    if ((route.rules || route.redirect) && Object.hasOwn(pageRules([{ ...route, children: [] }]), pattern))
-      return route.file
-    const found = pageRuleFile(route.children, pattern)
-    if (found) return found
-  }
-  return undefined
-}
 
 /** The build fails on a `meta.rules` the config's checks refuse, and logs each page rule a config rule on the same pattern overrides. */
 export function reportPageRules(hamur: HamurContext): void {
   const config = hamur.options.routeRules
   const logger = buildLogger("hamur")
-  const ruleKeys = moduleRuleKeys(hamur)
-  const walk = (routes: RouteRecord[]) => {
-    for (const route of routes) {
-      if (route.rules) {
-        const shown = slashPath(relative(hamur.options.rootDir, route.file))
-        const { redirect: _redirect, ...own } = route
-        for (const pattern of Object.keys(pageRules([{ ...own, children: [] }], hamur.options.rootDir))) {
-          const problem =
-            routeRuleProblems(
-              { [pattern]: route.rules },
-              hamur.options.server.maxRequestBodySize,
-              hamur.options.app,
-              profileNames(hamur),
-              pagesFolder(hamur),
-            )[0] ?? moduleRuleProblems({ [pattern]: route.rules }, ruleKeys)[0]
-          if (problem !== undefined)
-            throw new DiagnosticError(
-              "HAMUR_E1286",
-              diagnostic("HAMUR_E1286", { problem, origin: `meta.rules of ${shown}` }),
-            )
-          const from = ` (from meta.rules of ${shown})`
-          if (config[pattern] !== undefined)
-            logger.warn(
-              diagnostic("HAMUR_W1233", diagnostic("HAMUR_W1233", { pattern: JSON.stringify(pattern), shown })),
-            )
-          const buffered = streamRuleWarning(pattern, route.rules, from)
-          if (buffered) logger.warn(diagnostic("HAMUR_W0194", buffered))
-        }
-      }
-      walk(route.children)
+  const validate = ruleValidator(hamur)
+  for (const route of mainRecords(hamur.routes)) {
+    if (!route.rules) continue
+    const shown = slashPath(relative(hamur.options.rootDir, route.file))
+    for (const pattern of pageRulePatterns(route, shown)) {
+      validate(pattern, route.rules, `meta.rules of ${shown}`)
+      const from = ` (from meta.rules of ${shown})`
+      if (config[pattern] !== undefined)
+        logger.warn(diagnostic("HAMUR_W1233", diagnostic("HAMUR_W1233", { pattern: JSON.stringify(pattern), shown })))
+      const buffered = streamRuleWarning(pattern, route.rules, from)
+      if (buffered) logger.warn(diagnostic("HAMUR_W0194", buffered))
     }
   }
-  walk(hamur.routes)
 }
 
 /** The build logger's child bound with `name: tag`. */

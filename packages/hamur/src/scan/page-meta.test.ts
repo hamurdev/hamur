@@ -355,6 +355,16 @@ describe("pageRules", () => {
     ...extra,
   })
 
+  test("expanded aliases keep the first rule and independent copies of its headers", () => {
+    const first = ruleOnly("/:lang?/news", { aliases: ["/updates"], rules: { headers: { a: "1" } } })
+    const second = ruleOnly("/news", { rules: { headers: { a: "2" } } })
+    const rules = pageRules([first, second])
+    expect(Object.keys(rules)).toEqual(["/:lang/news", "/news", "/updates"])
+    expect(rules["/news"]).toEqual({ headers: { a: "1" } })
+    expect(rules["/news"]!.headers).not.toBe(rules["/updates"]!.headers)
+    expect(rules["/news"]!.headers).not.toBe(first.rules!.headers)
+  })
+
   test("a path and its aliases become rule patterns, params as written", () => {
     expect(pageRules([record("/old", { aliases: ["/older"] })])).toEqual({
       "/old": { redirect: { to: "/x", status: 307 } },
