@@ -572,6 +572,91 @@ export function useOwnedSession<
   return session
 }
 
+function createSession<T extends SessionData, F extends Flash>({
+  current,
+  rotated,
+  makeId,
+  write,
+  drop,
+  touch,
+  canWrite,
+}: {
+  current: () => Sealed
+  rotated: boolean
+  makeId: () => string
+  write: (next: Sealed) => Promise<Session<T, F>>
+  drop: () => Session<T, F>
+  touch?: (key: string) => void
+  canWrite?: () => boolean
+}) {
+  let queue: Promise<unknown> = Promise.resolve()
+  function serial<R>(task: () => Promise<R>): Promise<R> {
+    const run = queue.then(task)
+    queue = run.catch(() => {})
+    return run
+  }
+
+  function enqueue<R>(method: string, task: () => Promise<R>): Promise<R> {
+    if (canWrite && !canWrite()) return Promise.reject(new Error(`session.${method} after the response started`))
+    return serial(task)
+  }
+
+  const session: Session<T, F> = {
+    get id() {
+      return current().id
+    },
+    get data() {
+      return current().data as T
+    },
+    async update(patch) {
+      if (typeof patch !== "object" || patch === null || Array.isArray(patch))
+        throw new DiagnosticError(HAMUR_E2286, {})
+      const copy = merge({}, patch)
+      return enqueue("update", () => {
+        const state = current()
+        return write({ ...state, data: merge(state.data, copy) })
+      })
+    },
+    async regenerate(options) {
+      const replace = options?.data
+      if (replace !== undefined && (typeof replace !== "object" || replace === null || Array.isArray(replace)))
+        throw new DiagnosticError(HAMUR_E2287, {})
+      const copy = replace === undefined ? undefined : merge({}, replace)
+      return enqueue("regenerate", () => {
+        const state = current()
+        const now = Date.now()
+        return write({ id: makeId(), data: copy ?? state.data, flash: state.flash, createdAt: now, touchedAt: now })
+      })
+    },
+    clear() {
+      return enqueue("clear", async () => drop())
+    },
+    async flash(key, value) {
+      checkFlashKey("flash", key)
+      const copy = copyFlashValue(key, value)
+      await enqueue("flash", () => {
+        const state = current()
+        touch?.(key)
+        return write({ ...state, flash: withFlash(state.flash, key, copy) })
+      })
+    },
+    async consumeFlash(key) {
+      checkFlashKey("consumeFlash", key)
+      return enqueue("consumeFlash", async () => {
+        const state = current()
+        if (!hasFlash(state.flash, key)) return undefined
+        const value = state.flash[key]
+        touch?.(key)
+        await write({ ...state, flash: withoutFlash(state.flash, key) })
+        return value as F[typeof key]
+      })
+    },
+    rotated,
+  }
+
+  return { session, serial }
+}
+
 async function load<T extends SessionData, F extends Flash>(
   event: HamurEvent,
   passwords: string[],
@@ -595,61 +680,13 @@ async function load<T extends SessionData, F extends Flash>(
   let stored = live
   const rotated = live && found!.index > 0
   let state: Sealed = live ? opened : fresh()
-  let queue: Promise<unknown> | undefined
-  const serial = <R>(task: () => Promise<R>): Promise<R> => {
-    const run = (queue ?? Promise.resolve()).then(task)
-    queue = run.catch(() => {})
-    return run
-  }
-
-  const session: Session<T, F> = {
-    get id() {
-      return state.id
-    },
-    get data() {
-      return state.data as T
-    },
-    async update(patch) {
-      if (typeof patch !== "object" || patch === null || Array.isArray(patch))
-        throw new DiagnosticError(HAMUR_E2286, {})
-      const copy = merge({}, patch)
-      return serial(() => write({ ...state, data: merge(state.data, copy) }))
-    },
-    async regenerate(options) {
-      const replace = options?.data
-      if (replace !== undefined && (typeof replace !== "object" || replace === null || Array.isArray(replace)))
-        throw new DiagnosticError(HAMUR_E2287, {})
-      const copy = replace === undefined ? undefined : merge({}, replace)
-      return serial(() => {
-        const now = Date.now()
-        return write({
-          id: crypto.randomUUID(),
-          data: copy ?? state.data,
-          flash: state.flash,
-          createdAt: now,
-          touchedAt: now,
-        })
-      })
-    },
-    clear() {
-      return serial(async () => drop())
-    },
-    async flash(key, value) {
-      checkFlashKey("flash", key)
-      const copy = copyFlashValue(key, value)
-      await serial(() => write({ ...state, flash: withFlash(state.flash, key, copy) }))
-    },
-    async consumeFlash(key) {
-      checkFlashKey("consumeFlash", key)
-      return serial(async () => {
-        if (!hasFlash(state.flash, key)) return undefined
-        const value = state.flash[key]
-        await write({ ...state, flash: withoutFlash(state.flash, key) })
-        return value as F[typeof key]
-      })
-    },
+  const { session, serial } = createSession<T, F>({
+    current: () => state,
     rotated,
-  }
+    makeId: () => crypto.randomUUID(),
+    write,
+    drop,
+  })
 
   /** A refresh (`touching`) that would go over the size limit is skipped and logged once, so a read never fails for it. */
   async function write(next: Sealed, touching = false): Promise<Session<T, F>> {
@@ -777,61 +814,15 @@ async function loadStored<T extends SessionData, F extends Flash>(
   let dirty = false
   let touched = false
   let line: SessionHeader | undefined = idled ? way.end() : undefined
-  let queue: Promise<unknown> = Promise.resolve()
-  const serial = <R>(method: string, task: () => Promise<R>): Promise<R> => {
-    if (readOnly || eventInternals(event).sessionsEnded)
-      return Promise.reject(new Error(`session.${method} after the response started`))
-    const run = queue.then(task)
-    queue = run.catch(() => {})
-    return run
-  }
-
-  const session: Session<T, F> = {
-    get id() {
-      return state.id
-    },
-    get data() {
-      return state.data as T
-    },
-    async update(patch) {
-      if (typeof patch !== "object" || patch === null || Array.isArray(patch))
-        throw new DiagnosticError(HAMUR_E2286, {})
-      const copy = merge({}, patch)
-      return serial("update", () => write({ ...state, data: merge(state.data, copy) }))
-    },
-    async regenerate(options) {
-      const replace = options?.data
-      if (replace !== undefined && (typeof replace !== "object" || replace === null || Array.isArray(replace)))
-        throw new DiagnosticError(HAMUR_E2287, {})
-      const copy = replace === undefined ? undefined : merge({}, replace)
-      return serial("regenerate", () => {
-        const now = Date.now()
-        return write({ id: storedId(), data: copy ?? state.data, flash: state.flash, createdAt: now, touchedAt: now })
-      })
-    },
-    clear() {
-      return serial("clear", async () => drop())
-    },
-    async flash(key, value) {
-      checkFlashKey("flash", key)
-      const copy = copyFlashValue(key, value)
-      await serial("flash", () => {
-        touch(key)
-        return write({ ...state, flash: withFlash(state.flash, key, copy) })
-      })
-    },
-    async consumeFlash(key) {
-      checkFlashKey("consumeFlash", key)
-      return serial("consumeFlash", async () => {
-        if (!hasFlash(state.flash, key)) return undefined
-        const value = state.flash[key]
-        touch(key)
-        await write({ ...state, flash: withoutFlash(state.flash, key) })
-        return value as F[typeof key]
-      })
-    },
+  const { session, serial } = createSession<T, F>({
+    current: () => state,
     rotated,
-  }
+    makeId: storedId,
+    write,
+    drop,
+    touch,
+    canWrite: () => !readOnly && !eventInternals(event).sessionsEnded,
+  })
 
   /** Seals `next` again with `touchedAt` now; false when the session has run out and was dropped. */
   async function issue(next: Sealed): Promise<boolean> {
@@ -912,14 +903,12 @@ async function loadStored<T extends SessionData, F extends Flash>(
     return line
   }
   storedIds.set(session, () => (stored ? state.id : undefined))
-  writers.set(session, () => {
-    const run = queue.then(() => {
+  writers.set(session, () =>
+    serial(() => {
       const writes = dirty || !stored || (touched && maxAge === undefined)
       return origin && writes ? locked(origin.id, persist) : persist()
-    })
-    queue = run.catch(() => {})
-    return run
-  })
+    }),
+  )
   if (origin && owned && needsTouch(origin.touchedAt, idleTimeout, loadedAt) && (await issue(state))) touched = true
   return session
 }
