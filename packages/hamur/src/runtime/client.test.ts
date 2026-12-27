@@ -639,6 +639,35 @@ for (const [mode, serverRendered, hasChildren] of [
   })
 }
 
+test.each(["missing root", "plugin redirect"])(
+  "a retry after a %s has only the navigator's pop listener",
+  async (exit) => {
+    const listeners = new Set<EventListener>()
+    Object.assign(globalThis, {
+      addEventListener(type: string, fn: EventListener) {
+        if (type === "popstate") listeners.add(fn)
+      },
+      removeEventListener(type: string, fn: EventListener) {
+        if (type === "popstate") listeners.delete(fn)
+      },
+    })
+    const options = { routes, rootId: "__hamur", adapter: { hydrate() {}, mount() {}, update() {} } }
+    if (exit === "missing root") {
+      const find = document.getElementById
+      document.getElementById = (id) => (id === "missing" ? null : find(id))
+      await expect(start({ ...options, rootId: "missing" })).rejects.toThrow("HAMUR_E2116")
+    } else {
+      await start({ ...options, plugins: [record("move", () => navigateTo("/login"))] })
+    }
+    const afterExit = listeners.size
+    let navigator: Navigator | undefined
+    await start({ ...options, onNavigator: (made) => void (navigator = made) })
+    const afterRetry = listeners.size
+    navigator!.destroy()
+    expect([afterExit, afterRetry, listeners.size]).toEqual([0, 1, 0])
+  },
+)
+
 test("the element with id app.rootId reaches the adapter as ctx.root, and a missing one fails before plugins run", async () => {
   const element = { hasChildNodes: () => true, querySelectorAll: () => [] }
   const fake = document as unknown as { getElementById: (id: string) => unknown }

@@ -489,16 +489,22 @@ export async function loadAppModules<T>(
   }
 }
 
+interface FirstPage {
+  scripts?: Promise<void> | void
+  stopWatchingPop?: () => void
+}
+
 /** Payload, app context, plugins, route, `hydrate` or `mount`, navigator; a click `holdClicks` still holds when it ends loads its document. */
 export async function start(options: ClientOptions): Promise<void> {
   const painted = Promise.withResolvers<void>()
   const earlyReads = new AbortController()
   const taps = earlyTaps()
   if (taps) taps.load = () => import("../app/replay-taps.ts")
-  const page: { scripts?: Promise<void> | void } = {}
+  const page: FirstPage = {}
   try {
     await startApp(options, painted.promise, earlyReads, page)
   } finally {
+    page.stopWatchingPop?.()
     earlyReads.abort()
     releaseClicks(options.clicks)
     // After `app:mounted`, where a page without a UI library adds its listeners, and the start of the page's scripts.
@@ -559,7 +565,7 @@ async function startApp(
   }: ClientOptions,
   painted: Promise<void>,
   earlyReads: AbortController,
-  first: { scripts?: Promise<void> | void },
+  first: FirstPage,
 ): Promise<void> {
   const early = readEarly
   readEarly = undefined
@@ -579,8 +585,11 @@ async function startApp(
   /** A back or forward from here until the navigator listens, which then handles it. */
   let popped = false
   let valuesAt = cacheDrops()
-  const onPop = () => void (popped = true)
-  if (!history) addEventListener("popstate", onPop)
+  if (!history) {
+    const onPop = () => void (popped = true)
+    addEventListener("popstate", onPop)
+    first.stopWatchingPop = () => removeEventListener("popstate", onPop)
+  }
   setPublicOrigin(typeof payload.origin === "string" ? payload.origin : undefined)
   setRouteBase(baseURL)
   if (history) setHistoryBase(history, baseURL)
@@ -877,7 +886,8 @@ async function startApp(
       hydrated: hydrates,
       popped,
     })
-    if (!history) removeEventListener("popstate", onPop)
+    first.stopWatchingPop?.()
+    delete first.stopWatchingPop
     onNavigator?.(navigator)
     setNavigateTarget({ navigator, href: createHref(named, baseURL, trailingSlash), origin: url.href })
     setIslandHost({ route: () => navigator.currentRoute, navigator })
