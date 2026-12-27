@@ -1,3 +1,4 @@
+import { recordsWithSlots } from "../scan/route-records.ts"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { dropMdxChildren } from "../adapter/dev-only.ts"
@@ -195,17 +196,8 @@ function isPage(hamur: HamurContext, file: string): boolean {
   let files = mdxPages.get(hamur.routes)
   if (!files) {
     files = new Set()
-    const visit = (routes: RouteRecord[]): void => {
-      for (const route of routes) {
-        if (isMdxPage(route.file)) files!.add(route.file).add(realPath(route.file))
-        visit(route.children)
-        for (const slot of Object.values(route.slots ?? {})) {
-          visit(slot.routes)
-          visit(slot.intercepts)
-        }
-      }
-    }
-    visit(hamur.routes)
+    for (const route of recordsWithSlots(hamur.routes))
+      if (isMdxPage(route.file)) files.add(route.file).add(realPath(route.file))
     mdxPages.set(hamur.routes, files)
   }
   return files.has(file)

@@ -1,3 +1,4 @@
+import { mainRecords } from "../scan/route-records.ts"
 import { basename, isAbsolute, join, relative } from "node:path"
 import { adapterLabel, loadAdapter, loadIslandLibraries } from "../adapter/load.ts"
 import type { Adapter } from "../adapter/types.ts"
@@ -84,7 +85,6 @@ import {
   scanLayeredDocuments,
   scanLayeredLayouts,
   scanLayeredPages,
-  scanLayeredParams,
   scanLayeredPlugins,
   scanLayeredRootNotFound,
   scanLayeredTools,
@@ -487,25 +487,21 @@ function scanServerIslandFiles(options: ResolvedConfig, adapter: Adapter): Promi
   })
 }
 
-/** The records of the pages directories after `pages:extend`, and the routes `app/routes.ts` made of them, with their hydration mode. */
-async function scanRoutes(options: ResolvedConfig, adapter: Adapter, hooks: Hooks<HamurHooks>) {
-  const scanned = await scanLayeredPages(options, adapter.extensions)
+async function scanRoutes(hamur: HamurContext, options: ResolvedConfig, adapter: Adapter) {
+  const { params, scanned } = await scanLayeredPages(options, adapter.extensions)
   const literals = scannedLiterals(scanned)
-  await hooks.callHook("pages:extend", scanned)
+  await hamur.hooks.callHook("pages:extend", scanned)
   const routes = await applyRouteTable(options, scanned)
   await readUnscanned(routes, literals, options.rootDir)
   resolveHydration(routes, options)
-  return { scanned, routes }
-}
-
-async function scanAgain(hamur: HamurContext) {
-  const { options, adapter, hooks } = hamur
-  const params = await scanLayeredParams(options)
-  const { routes } = await scanRoutes(options, adapter, hooks)
   checkServerOnlyPages(routes, adapter, options.framework, options.rootDir)
   checkMarkdownPages(routes, adapter, adapterLabelOf(hamur))
   checkMdxPages(routes, adapter, options.rootDir, adapterLabelOf(hamur))
   checkIslandPages(routes, adapter, options)
+  return { params, scanned, routes }
+}
+
+async function scanLayouts(options: ResolvedConfig, adapter: Adapter) {
   const layouts = await scanLayeredLayouts(options, adapter.extensions)
   const documents = await scanLayeredDocuments(options)
   await checkRemovedAppConfig(options)
@@ -515,41 +511,41 @@ async function scanAgain(hamur: HamurContext) {
   const notFoundHydrate = await scanStandaloneHydrate(notFound, adapter, options)
   const errorPage = await findLayered(options, "error", adapter.extensions)
   const errorPageHydrate = await scanStandaloneHydrate(errorPage, adapter, options)
+  return { layouts, documents, appRoot, notFound, notFoundHydrate, errorPage, errorPageHydrate }
+}
+
+async function scanComponents(options: ResolvedConfig, adapter: Adapter, islandLibraries?: Adapter[]) {
   const serverComponents = await scanServerComponentFiles(options, adapter)
   const clientComponents = await scanClientComponentFiles(options, adapter, serverComponents)
   const serverIslands = await scanServerIslandFiles(options, adapter)
   const documentComponents = await scanDocumentComponents(options, adapter.extensions)
-  const islands = await scanIslandFiles(options, adapter, hamur.islandLibraries)
+  const islands = await scanIslandFiles(options, adapter, islandLibraries)
+  return { serverComponents, clientComponents, serverIslands, documentComponents, islands }
+}
+
+async function scanPluginsAndTools(hamur: HamurContext, options: ResolvedConfig, routes: RouteRecord[]) {
   const plugins = await scanLayeredPlugins(options)
-  const { tools, pageTools } = await scanTools(hamur, routes)
+  return { plugins, ...(await scanTools(hamur, routes)) }
+}
+
+async function scanServerRoutes(hamur: HamurContext) {
   const serverRoutes = handlerRouteRecords(hamur)
-  await hooks.callHook("server:extend", serverRoutes)
+  await hamur.hooks.callHook("server:extend", serverRoutes)
   checkRoutes(hamur, serverRoutes)
+  return serverRoutes
+}
+
+async function scanAgain(hamur: HamurContext) {
+  const { options, adapter } = hamur
+  const { routes, params } = await scanRoutes(hamur, options, adapter)
+  const layouts = await scanLayouts(options, adapter)
+  const components = await scanComponents(options, adapter, hamur.islandLibraries)
+  const pluginsAndTools = await scanPluginsAndTools(hamur, options, routes)
+  const serverRoutes = await scanServerRoutes(hamur)
   const appEvents = await scanAppEventsOf(hamur)
   const tasks = await scanAllTasks(hamur, appEvents)
   scheduledTaskTable({ ...hamur, tasks })
-  return {
-    routes,
-    params,
-    layouts,
-    documents,
-    appRoot,
-    notFound,
-    notFoundHydrate,
-    errorPage,
-    errorPageHydrate,
-    serverComponents,
-    clientComponents,
-    serverIslands,
-    documentComponents,
-    islands,
-    plugins,
-    tools,
-    pageTools,
-    serverRoutes,
-    tasks,
-    appEvents,
-  }
+  return { routes, params, ...layouts, ...components, ...pluginsAndTools, serverRoutes, tasks, appEvents }
 }
 
 function scanAppEventsOf(hamur: HamurContext): Promise<AppEventsScan> {
@@ -723,10 +719,6 @@ const platformServesFiles = (preset: Preset | undefined): boolean =>
   preset !== undefined &&
   (["iis-node", "aws-amplify"].includes(preset.name) || (!preset.serveStatic && preset.runtime !== "cloudflare"))
 
-function routeCount(routes: RouteRecord[]): number {
-  return routes.reduce((sum, route) => sum + 1 + routeCount(route.children), 0)
-}
-
 export async function createContext(options: CreateContextOptions = {}): Promise<HamurContext> {
   const trace = options.trace ?? createTrace()
   return trace.step("scan", async () => {
@@ -794,48 +786,32 @@ export async function createContext(options: CreateContextOptions = {}): Promise
     const { params, routes } = await trace.step(
       "scan/pages",
       async () => {
-        const params = await scanLayeredParams(resolved)
-        const { scanned, routes } = await scanRoutes(resolved, adapter, hooks)
-        checkServerOnlyPages(routes, adapter, resolved.framework, resolved.rootDir)
-        checkMarkdownPages(routes, adapter, adapterLabelOf(hamur))
-        checkMdxPages(routes, adapter, resolved.rootDir, adapterLabelOf(hamur))
-        checkIslandPages(routes, adapter, resolved)
-        pageCounts.pages = routeCount(scanned)
-        pageCounts.routes = routeCount(routes)
+        const { params, scanned, routes } = await scanRoutes(hamur, resolved, adapter)
+        pageCounts.pages = mainRecords(scanned).length
+        pageCounts.routes = mainRecords(routes).length
         return { params, routes }
       },
       pageCounts,
     )
     const layoutCounts: TraceArgs = {}
-    const { layouts, documents, appRoot, notFound, notFoundHydrate, errorPage, errorPageHydrate } = await trace.step(
+    const roots = await trace.step(
       "scan/layouts",
       async () => {
-        const layouts = await scanLayeredLayouts(resolved, adapter.extensions)
-        const documents = await scanLayeredDocuments(resolved)
-        await checkRemovedAppConfig(resolved)
-        await checkRemovedMiddlewareNames(resolved)
-        const appRoot = await scanLayeredAppRoot(resolved, adapter.extensions)
-        const notFound = await scanLayeredRootNotFound(resolved, adapter.extensions)
-        const notFoundHydrate = await scanStandaloneHydrate(notFound, adapter, resolved)
-        const errorPage = await findLayered(resolved, "error", adapter.extensions)
-        const errorPageHydrate = await scanStandaloneHydrate(errorPage, adapter, resolved)
-        layoutCounts.layouts = layouts.length
-        return { layouts, documents, appRoot, notFound, notFoundHydrate, errorPage, errorPageHydrate }
+        const result = await scanLayouts(resolved, adapter)
+        layoutCounts.layouts = result.layouts.length
+        return result
       },
       layoutCounts,
     )
     const componentCounts: TraceArgs = {}
-    const { serverComponents, clientComponents, serverIslands, documentComponents, islands } = await trace.step(
+    const components = await trace.step(
       "scan/components",
       async () => {
-        const serverComponents = await scanServerComponentFiles(resolved, adapter)
-        const clientComponents = await scanClientComponentFiles(resolved, adapter, serverComponents)
-        const serverIslands = await scanServerIslandFiles(resolved, adapter)
-        const documentComponents = await scanDocumentComponents(resolved, adapter.extensions)
-        const islands = await scanIslandFiles(resolved, adapter, islandLibraries)
+        const result = await scanComponents(resolved, adapter, islandLibraries)
+        const { serverComponents, clientComponents, serverIslands, islands } = result
         componentCounts.files =
           serverComponents.length + clientComponents.length + serverIslands.length + islands.length
-        return { serverComponents, clientComponents, serverIslands, documentComponents, islands }
+        return result
       },
       componentCounts,
     )
@@ -843,16 +819,14 @@ export async function createContext(options: CreateContextOptions = {}): Promise
     const { plugins, tools, pageTools, serverRoutes } = await trace.step(
       "scan/server",
       async () => {
-        const plugins = await scanLayeredPlugins(resolved)
-        const { tools, pageTools } = await scanTools(hamur, routes)
+        const { plugins, tools, pageTools } = await scanPluginsAndTools(hamur, resolved, routes)
+        const { layouts, appRoot } = roots
         if (resolved.experimental.webmcp)
           for (const warning of checkFormTools({ rootDir: resolved.rootDir, routes, layouts, appRoot, tools }))
             buildLogger("hamur").warn(diagnostic("HAMUR_W1203", warning))
         await writeDoorTemplates(hamur)
         hamur.authz = await compileAuthz(resolved, kitState(hamur).policies)
-        const serverRoutes = handlerRouteRecords(hamur)
-        await hooks.callHook("server:extend", serverRoutes)
-        checkRoutes(hamur, serverRoutes)
+        const serverRoutes = await scanServerRoutes(hamur)
         serverCounts.serverRoutes = serverRoutes.length
         return { plugins, tools, pageTools, serverRoutes }
       },
@@ -868,18 +842,8 @@ export async function createContext(options: CreateContextOptions = {}): Promise
       routes,
       params,
       serverRoutes,
-      layouts,
-      documents,
-      appRoot,
-      notFound,
-      notFoundHydrate,
-      errorPage,
-      errorPageHydrate,
-      serverComponents,
-      clientComponents,
-      serverIslands,
-      documentComponents,
-      islands,
+      ...roots,
+      ...components,
       islandLibraries,
       plugins,
       tools,

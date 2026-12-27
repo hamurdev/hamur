@@ -11,6 +11,7 @@ import {
   inspectFinal,
   inspectKey,
   runChain,
+  scriptLoader,
   withChain,
   type ChainStep,
   type StepContext,
@@ -370,4 +371,37 @@ test("hamur:css-imports rewrites #, bare and relative @imports, leaves url() alo
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test("discovery selects script loaders by the final suffix", () => {
+  const files = [
+    "a.js",
+    "a.mjs",
+    "a.cjs",
+    "a.jsx",
+    "a.ts",
+    "a.mts",
+    "a.cts",
+    "a.tsx",
+    ".ts",
+    "a.ts?raw",
+    "a.vue",
+    "a.mtsx",
+    "a.TS",
+  ]
+  expect(files.map(scriptLoader)).toEqual([
+    "js",
+    "js",
+    "js",
+    "jsx",
+    "ts",
+    "ts",
+    "ts",
+    "tsx",
+    "ts",
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+  ])
 })

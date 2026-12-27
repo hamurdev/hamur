@@ -1,10 +1,10 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { join } from "node:path"
 import { createApp, linkPackages, type FakeApp } from "../../../../tests/utils/app.ts"
-import { addRouteRules, defineModule } from "../kit/index.ts"
+import { addTemplate, addRouteRules, defineModule } from "../kit/index.ts"
 import { setBuildLogLevel } from "../log/index.ts"
 import { build } from "./build.ts"
-import { createContext } from "./context.ts"
+import { createContext, rescanSources } from "./context.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 import { ADAPTER_CONTRACT } from "../adapter/types.ts"
 
@@ -474,4 +474,40 @@ export default { name: "html", contract: ${ADAPTER_CONTRACT}, extensions: [".ts"
     warn.mockRestore()
     delete scope.__hookOrder
   }
+})
+
+test("discovery publishes routes to templates only after the server hook succeeds", async () => {
+  const made = await app()
+  const log: string[] = []
+  let reject = false
+  const observe = defineModule({
+    meta: { name: "observe" },
+    setup(_options, hamur) {
+      hamur.hooks.hook("pages:extend", (pages) => {
+        log.push("pages " + pages.length)
+      })
+      hamur.hooks.hook("server:extend", () => {
+        log.push("server " + hamur.routes.length)
+        if (reject) throw new Error("stop discovery")
+      })
+      addTemplate({
+        filename: "routes.txt",
+        write: true,
+        getContents(ctx) {
+          log.push("write " + ctx.routes.length)
+          return ctx.routes.map((route) => route.name).join(",")
+        },
+      })
+    },
+  })
+  const hamur = await createContext({ rootDir: made.root, overrides: { use: [observe()] } })
+  expect(hamur.trace.events().find((event) => event.name === "scan/pages")?.args).toEqual({ pages: 3, routes: 3 })
+  const initial = hamur.routes
+  await made.write("app/pages/contact.ts", "export default () => 'contact'")
+  reject = true
+  await expect(rescanSources(hamur)).rejects.toThrow("stop discovery")
+  expect(hamur.routes).toBe(initial)
+  reject = false
+  await rescanSources(hamur)
+  expect(log).toEqual(["pages 3", "server 0", "write 3", "pages 4", "server 3", "pages 4", "server 3", "write 4"])
 })

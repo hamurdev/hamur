@@ -1,3 +1,4 @@
+import { SCRIPT_FILE, scriptLoader } from "../scan/script-loader.ts"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { HamurContext } from "./context.ts"
@@ -70,17 +71,6 @@ function internalFiles(): Set<string> {
     }
   } catch {}
   return internalFileSet
-}
-const SCANNABLE = /\.([cm]?[jt]sx?)$/
-const LOADERS: Record<string, "js" | "jsx" | "ts" | "tsx"> = {
-  js: "js",
-  mjs: "js",
-  cjs: "js",
-  jsx: "jsx",
-  ts: "ts",
-  mts: "ts",
-  cts: "ts",
-  tsx: "tsx",
 }
 const CLIENT_EXTENSIONS = ["ts", "tsx", "js", "jsx", "mts", "cts", "mjs", "cjs", "vue", "svelte"]
 const scanner = new Bun.Transpiler({ loader: "tsx" })
@@ -678,7 +668,7 @@ export function serverOnlyGuard(hamur: HamurContext, target: BuildTarget): Impor
     for (const known of queue) read.add(known)
     for (let index = 0; index < queue.length && !importers.has(file); index++) {
       const from = queue[index]!
-      const loader = LOADERS[SCANNABLE.exec(from)?.[1] ?? ""]
+      const loader = scriptLoader(from)
       if (!loader) continue
       let code: string
       try {
@@ -777,7 +767,7 @@ export function serverOnlyGuard(hamur: HamurContext, target: BuildTarget): Impor
       const source = found.importer ? readFileSync(found.importer, "utf8") : ""
       // `hamur:import-case` adds an extension that the file does not have.
       position =
-        importPosition(source, found.specifier) ?? importPosition(source, found.specifier.replace(SCANNABLE, ""))
+        importPosition(source, found.specifier) ?? importPosition(source, found.specifier.replace(SCRIPT_FILE, ""))
     } catch {}
     throw new ImportGuardError(code, text, placeOf(rootDir, found.importer, position))
   }
@@ -861,7 +851,7 @@ export function serverOnlyGuard(hamur: HamurContext, target: BuildTarget): Impor
 
   /** The adapter's module for a client-only component in this build, written under `<buildDir>/client-components`. */
   function clientComponentModule(entry: ComponentEntry): string {
-    const named = SCANNABLE.test(entry.file)
+    const named = SCRIPT_FILE.test(entry.file)
       ? scanner.scan(readFileSync(entry.file, "utf8")).exports.filter((name) => name !== "default")
       : []
     if (named.length)
@@ -901,7 +891,7 @@ export function serverOnlyGuard(hamur: HamurContext, target: BuildTarget): Impor
   const builtinsScanned = new Set<string>()
   // Bun's server build takes node: and bun: imports as built-ins before any onResolve sees them, so the component graph's own files are read for them.
   function refuseBuiltins(file: string): void {
-    const loader = LOADERS[SCANNABLE.exec(file)?.[1] ?? ""]
+    const loader = scriptLoader(file)
     if (!loader || builtinsScanned.has(file)) return
     builtinsScanned.add(file)
     let imports: Bun.Import[]
@@ -1080,7 +1070,7 @@ export function serverOnlyGuard(hamur: HamurContext, target: BuildTarget): Impor
     const door = doorDirs.some((root) => root.door === file)
     refreshDoors(file, door || code.includes(DEFINE))
     // A `.client.` file a specifier did not name (a package's export, tsconfig `paths`) reaches the server as itself.
-    if (target === "server" && clientFile.test(file)) return clientOnlyStub(code, SCANNABLE.test(file))
+    if (target === "server" && clientFile.test(file)) return clientOnlyStub(code, SCRIPT_FILE.test(file))
     const entries = entriesHandlers(hamur)
     if (door) return doorModule(file, doors().doors.get(file) ?? [], target, baseURL, withoutAddress(hamur), entries)
     const found = code.includes(DEFINE) ? doors().files.get(file) : undefined
@@ -1236,10 +1226,10 @@ export function serverOnlyGuard(hamur: HamurContext, target: BuildTarget): Impor
       if (target === "server") {
         build.onLoad({ filter: /.*/, namespace: CLIENT_NAMESPACE }, async (args) => {
           const path = namespaceFile(rootDir, args.path)
-          const script = SCANNABLE.test(path)
+          const script = SCRIPT_FILE.test(path)
           return {
             contents: clientOnlyStub(script ? await Bun.file(path).text() : "", script),
-            loader: LOADERS[SCANNABLE.exec(path)?.[1] ?? "js"] ?? "js",
+            loader: scriptLoader(path) ?? "js",
           }
         })
       }

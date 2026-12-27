@@ -1,3 +1,4 @@
+import { recordsWithSlots } from "../scan/route-records.ts"
 import { layoutRenderKey, ROOT_RENDER_KEY } from "../shared/render-keys.ts"
 import { readFile, rm } from "node:fs/promises"
 import { barrelNames } from "./barrel-names.ts"
@@ -119,17 +120,9 @@ async function dropComponentChunks(metafile: Bun.BuildMetafile, outdir: string):
   }
 }
 
-function flatten(routes: RouteRecord[]): RouteRecord[] {
-  return routes.flatMap((route) => [
-    route,
-    ...flatten(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...flatten(slot.routes), ...flatten(slot.intercepts)]),
-  ])
-}
-
 /** The files whose chunks, with the entry, get the compile hint. */
 function compileHintFiles(hamur: HamurContext): string[] {
-  const routes = flatten(hamur.routes)
+  const routes = recordsWithSlots(hamur.routes)
   return [
     ...routes.map((route) => route.file),
     ...hamur.layouts.map((layout) => layout.file),
@@ -159,7 +152,8 @@ function renderImportsOf(hamur: HamurContext, metafile: Bun.BuildMetafile): Rend
   }
   const at = (file: string) => resolve(process.cwd(), file)
   const components: Record<string, string> = {}
-  for (const route of flatten(hamur.routes)) components[route.name] = at(pageComponentFile(hamur, route, "client"))
+  for (const route of recordsWithSlots(hamur.routes))
+    components[route.name] = at(pageComponentFile(hamur, route, "client"))
   for (const layout of hamur.layouts) components[layoutRenderKey(layout.name)] = at(layout.file)
   if (hamur.appRoot) components[ROOT_RENDER_KEY] = at(hamur.appRoot)
   return { imports, components }
@@ -167,21 +161,22 @@ function renderImportsOf(hamur: HamurContext, metafile: Bun.BuildMetafile): Rend
 
 /** The entries of a build without a client entry are the files that can carry CSS; the scripts they bundle to are deleted afterwards. */
 function styleEntries(hamur: HamurContext): string[] {
+  const routes = recordsWithSlots(hamur.routes)
   return [
     "#hamur/app-modules",
-    ...flatten(hamur.routes).map((route) => pageComponentFile(hamur, route, "client")),
-    ...flatten(hamur.routes).flatMap((route) =>
+    ...routes.map((route) => pageComponentFile(hamur, route, "client")),
+    ...routes.flatMap((route) =>
       Object.values(route.slots ?? {}).flatMap((slot) => (slot.default ? [slot.default] : [])),
     ),
     ...new Set(
-      flatten(hamur.routes).flatMap((route) =>
+      routes.flatMap((route) =>
         [route.error, route.notFound, route.outletNotFound, route.pending].filter(
           (file): file is string => file !== undefined,
         ),
       ),
     ),
-    ...new Set(flatten(hamur.routes).flatMap((route) => (route.template ? [route.template] : []))),
-    ...new Set(flatten(hamur.routes).flatMap((route) => route.folderConfig ?? [])),
+    ...new Set(routes.flatMap((route) => (route.template ? [route.template] : []))),
+    ...new Set(routes.flatMap((route) => route.folderConfig ?? [])),
     ...(hamur.notFound ? [hamur.notFound] : []),
     ...hamur.layouts.map((layout) => layout.file),
     ...(hamur.appRoot ? [hamur.appRoot] : []),

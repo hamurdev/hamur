@@ -1,10 +1,10 @@
+import { recordsWithSlots } from "../../scan/route-records.ts"
 import type { VirtualModuleSpec } from "../vfs.ts"
 import { join } from "node:path"
 import type { HamurContext } from "../context.ts"
 import { hasPathRules } from "./client-paths.ts"
 import { opensByDocument } from "../fixed-params.ts"
 import { type ClientFeatures, asksTransition, asksViewTransition, asksKeepAlive } from "../../app/features.ts"
-import type { RouteRecord } from "../../scan/types.ts"
 import { runsInBrowser } from "../../shared/page-reads.ts"
 import { appRules } from "../../shared/route-rules.ts"
 import { runtimeName } from "../../presets/index.ts"
@@ -79,14 +79,6 @@ const FEATURE_FILES: Record<Exclude<keyof ClientFeatures, "routeRules" | "keepAl
   pageScripts: join(import.meta.dir, "../../app/page-scripts.ts"),
 }
 
-/** Every route record, with the pages and intercepting routes of each slot. */
-const everyRoute = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [
-    route,
-    ...everyRoute(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...everyRoute(slot.routes), ...everyRoute(slot.intercepts)]),
-  ])
-
 /** The browser takes every page's reads from its payload file. */
 const readsPrerendered = ({ options }: HamurContext): boolean =>
   runtimeName(options.preset) === "static" && !options.dev && options.app.history !== "hash"
@@ -99,7 +91,7 @@ const readsPrerendered = ({ options }: HamurContext): boolean =>
  */
 function configuredFeatures(hamur: HamurContext): Array<keyof ClientFeatures> {
   const { app, dev, ssr } = hamur.options
-  const routes = dev ? [] : everyRoute(hamur.routes)
+  const routes = dev ? [] : recordsWithSlots(hamur.routes)
   const slots = routes.flatMap((route) => Object.values(route.slots ?? {}))
   const reads = dev || [...routes, ...hamur.layouts].some((record) => runsInBrowser(record.reads))
   return [

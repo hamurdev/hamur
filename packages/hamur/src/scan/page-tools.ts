@@ -1,3 +1,4 @@
+import { recordsWithSlots } from "./route-records.ts"
 import { relative } from "node:path"
 import { transpiledScripts } from "./page-meta.ts"
 import { ScanError } from "./pages.ts"
@@ -62,13 +63,6 @@ function literalNames(tokens: Token[]): string[] {
   return names
 }
 
-const recordsOf = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [
-    route,
-    ...recordsOf(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...recordsOf(slot.routes), ...recordsOf(slot.intercepts)]),
-  ])
-
 /** The pages whose module exports `tools`, read without running them; a literal name equal to an `app/tools/` tool or used twice in one page is a build error. An island page registers none: `warn` gets the line. */
 export async function scanPageTools({
   rootDir,
@@ -83,7 +77,7 @@ export async function scanPageTools({
 }): Promise<PageToolEntry[]> {
   const found: PageToolEntry[] = []
   const seen = new Set<string>()
-  for (const route of recordsOf(routes)) {
+  for (const route of recordsWithSlots(routes)) {
     if (seen.has(route.name) || (route.serverOnly && !route.islands)) continue
     seen.add(route.name)
     const shown = slashPath(relative(rootDir, route.file))

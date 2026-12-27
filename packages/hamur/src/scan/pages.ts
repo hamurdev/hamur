@@ -1,12 +1,15 @@
+import { SCRIPT_FILE, SCRIPT_LOADERS } from "./script-loader.ts"
 import { readdir } from "node:fs/promises"
 import { extname, join, relative } from "node:path"
 import type { RouteRecord, RouteSlot } from "./types.ts"
 import { oldFileError } from "./page-modules.ts"
 import { checkFolderConfig } from "./folder-config.ts"
 import {
-  metaLiteralsOf,
-  parentsOf,
-  serverPageOf,
+  literalsFromEntries,
+  metaEntries,
+  parentsFromEntries,
+  serverPageFromScripts,
+  transpiledScripts,
   setReadLiterals,
   setsOnlyDynamicParams,
   type MetaLiterals,
@@ -29,6 +32,7 @@ export interface ScanPagesOptions {
   rootDir?: string
   /** The `app/params` folders a `[id=integer]` matcher is looked up in, highest priority first; default the one beside `pagesDir`. */
   paramsDirs?: string[]
+  matcherNames?: ReadonlySet<string>
   ignore?: Ignore
   /** `.md` and `.mdx` files are pages too, after `extensions`; convention files (`_error`, `x.error`, …) stay in `extensions`. */
   markdown?: boolean
@@ -428,30 +432,20 @@ const paramsOfSegments = (segments: Segment[]): string[] =>
         : [segment.name],
   )
 
-/** Reads `meta.path`, `meta.alias`, `meta.redirect`, `meta.rules`, `meta.serverOnly`, `meta.hydrate` and `meta.dynamicParams` of every page file and applies `path` to the page; of a pathless page, only what `metaLiteralsOf` says. */
-async function readPageLiterals(pages: Page[], rootDir: string | undefined): Promise<void> {
+async function readPageLiterals(pages: Page[], files: Map<string, PageFile>, rootDir: string | undefined) {
+  const metadata = new Map<Page, ReturnType<typeof metaEntries>>()
   for (const page of pages) {
     const shown = slashPath(rootDir ? relative(rootDir, page.file) : page.file)
-    const source = await Bun.file(page.file).text()
-    const literals = metaLiteralsOf(page.file, source, shown, page.pathless)
+    const source = files.get(page.file)?.source ?? (await Bun.file(page.file).text())
+    const scripts = transpiledScripts(page.file, source, shown)
+    const entries = scripts.flatMap(metaEntries)
+    metadata.set(page, entries)
+    const literals = literalsFromEntries(entries, shown, page.pathless)
     if (literals.hydrate !== undefined && (page.slot || page.intercept))
       throw new ScanError("HAMUR_E1483", diagnostic("HAMUR_E1483", { file: shown }))
-    if (page.pathless) {
-      if (Object.keys(literals).length) page.literals = literals
-      continue
-    }
-    if (
-      literals.path === undefined &&
-      literals.alias === undefined &&
-      literals.redirect === undefined &&
-      literals.rules === undefined &&
-      literals.serverOnly === undefined &&
-      literals.hydrate === undefined &&
-      literals.ssr === undefined &&
-      literals.dynamicParams === undefined &&
-      literals.title === undefined
-    )
-      continue
+    if (!Object.keys(literals).length) continue
+    page.literals = literals
+    if (page.pathless) continue
     const parse = (key: "path" | "alias", pattern: string) => {
       checkOptional(pattern, shown)
       try {
@@ -466,7 +460,7 @@ async function readPageLiterals(pages: Page[], rootDir: string | undefined): Pro
     if (literals.serverOnly) {
       if (parent) throw new ScanError("HAMUR_E1020", diagnostic("HAMUR_E1020", { shown }))
       if (page.slot || page.intercept) throw new ScanError("HAMUR_E1021", diagnostic("HAMUR_E1021", { shown }))
-      serverPageOf(page.file, source, shown)
+      serverPageFromScripts(scripts, shown)
     }
     if (literals.path !== undefined) {
       if (parent) throw new ScanError("HAMUR_E1022", diagnostic("HAMUR_E1022", { shown }))
@@ -487,23 +481,13 @@ async function readPageLiterals(pages: Page[], rootDir: string | undefined): Pro
           diagnostic("HAMUR_E1024", { alias, shown, path: page.path, own: own.join(", ") || "none" }),
         )
     }
-    page.literals = literals
   }
+  return metadata
 }
 
 /** The extensions of a script that holds no markup. */
 export const MODULE_EXTENSIONS = [".ts", ".mts", ".js", ".mjs"]
-export const SCRIPT_LOADERS: Record<string, "js" | "jsx" | "ts" | "tsx"> = {
-  js: "js",
-  mjs: "js",
-  cjs: "js",
-  jsx: "jsx",
-  ts: "ts",
-  mts: "ts",
-  cts: "ts",
-  tsx: "tsx",
-}
-export const SCRIPT_FILE = /\.([cm]?[jt]sx?)$/
+export { SCRIPT_FILE, SCRIPT_LOADERS }
 const scanners = new Map<string, Bun.Transpiler>()
 const MISPLACED_EXPORTS: Record<string, string> = {
   load: "name what it calls in export const reads = { … }",
@@ -520,21 +504,30 @@ const ENTRIES_ADVICE = {
 
 /** The export names of a script file, of the `<script>` blocks of a `.vue` or `.svelte` file, or of an `.mdx` file's ESM; none for another file or one that does not parse (the build reports that). */
 export async function exportedNames(file: string): Promise<string[]> {
-  if (file.endsWith(MDX_EXTENSION)) return mdxExportNames(await Bun.file(file).text())
+  return (await readPageFile(file))?.names ?? []
+}
+
+interface PageFile {
+  source: string
+  names: string[]
+}
+
+export async function readPageFile(file: string): Promise<PageFile | undefined> {
   const ext = SCRIPT_FILE.exec(file)?.[1]
-  if (!ext && !/\.(?:vue|svelte)$/.test(file)) return []
-  const loader = ext ? SCRIPT_LOADERS[ext]! : "ts"
-  let transpiler = scanners.get(loader)
-  if (!transpiler) scanners.set(loader, (transpiler = new Bun.Transpiler({ loader })))
+  const mdx = file.endsWith(MDX_EXTENSION)
+  if (!ext && !mdx && !/\.(?:vue|svelte)$/.test(file)) return undefined
   const source = await Bun.file(file).text()
+  if (mdx) return { source, names: mdxExportNames(source) }
+  const transpiler = scannerOf(ext ?? "ts")
   const blocks = ext ? [source] : scriptBlocks(source).map(({ start, end }) => source.slice(start, end))
-  return blocks.flatMap((code) => {
+  const names = blocks.flatMap((code) => {
     try {
       return transpiler.scan(code).exports
     } catch {
       return []
     }
   })
+  return { source, names }
 }
 
 const scannerOf = (ext: string): Bun.Transpiler => {
@@ -620,12 +613,8 @@ function distance(a: string, b: string): number {
 }
 
 /** A file of an old layout, or a page file that exports a name nothing runs there, fails. Reads exports by text and runs nothing. */
-async function checkPageFiles(
-  files: string[],
-  extensions: string[],
-  pagesDir: string,
-  rootDir: string | undefined,
-): Promise<void> {
+async function checkPageFiles(files: string[], extensions: string[], pagesDir: string, rootDir: string | undefined) {
+  const checked = new Map<string, PageFile>()
   const shown = (rel: string) => {
     const file = join(pagesDir, rel)
     return slashPath(rootDir ? relative(rootDir, file) : file)
@@ -634,12 +623,18 @@ async function checkPageFiles(
     const old = oldFileError(rel, "page", shown)
     if (old) throw old
     if (!extensions.some((extension) => rel.endsWith(extension))) continue
-    const exports = await exportedNames(join(pagesDir, rel))
-    const misplaced = misplacedExportError(exports, shown(rel))
+    const file = join(pagesDir, rel)
+    const page = await readPageFile(file)
+    if (!page) continue
+    checked.set(file, page)
+    const misplaced = misplacedExportError(page.names, shown(rel))
     if (misplaced) throw misplaced
-    const name = (["dynamicParams", "generateStaticParams"] as const).find((candidate) => exports.includes(candidate))
+    const name = (["dynamicParams", "generateStaticParams"] as const).find((candidate) =>
+      page.names.includes(candidate),
+    )
     if (name) throw misplacedList(shown(rel), name, ENTRIES_ADVICE[name](rel))
   }
+  return checked
 }
 
 const misplacedList = (file: string, name: string, advice: string): ScanError =>
@@ -963,6 +958,7 @@ export async function scanPages({
   pagesDir,
   extensions,
   rootDir,
+  matcherNames,
   paramsDirs = [join(pagesDir, "..", "params")],
   ignore = NO_IGNORE,
   markdown = false,
@@ -973,7 +969,7 @@ export async function scanPages({
   const pageExtensions = markdown
     ? [...extensions, ...[MARKDOWN_EXTENSION, MDX_EXTENSION].filter((extension) => !extensions.includes(extension))]
     : extensions
-  await checkPageFiles(files, pageExtensions, pagesDir, rootDir)
+  const checked = await checkPageFiles(files, pageExtensions, pagesDir, rootDir)
   const conventions = [...extensions].sort((a, b) => b.length - a.length)
   const byLength = [...pageExtensions].sort((a, b) => b.length - a.length)
   checkSlots(files, fileSet, byLength, pagesDir, rootDir)
@@ -989,12 +985,10 @@ export async function scanPages({
     ...boundaries.pending.suffix.values(),
   ])
   const misplaced = async (rel: string) => {
-    if ((await exportedNames(join(pagesDir, rel))).includes("entries"))
-      throw misplacedList(
-        slashPath(rootDir ? relative(rootDir, join(pagesDir, rel)) : join(pagesDir, rel)),
-        "entries",
-        "only a page lists its paths",
-      )
+    const file = join(pagesDir, rel)
+    const names = checked.get(file)?.names ?? (await exportedNames(file))
+    if (names.includes("entries"))
+      throw misplacedList(slashPath(rootDir ? relative(rootDir, file) : file), "entries", "only a page lists its paths")
   }
   for (const rel of [
     ...boundaries.error.folder.values(),
@@ -1019,7 +1013,7 @@ export async function scanPages({
     pages.push(buildPage(rel, extension, pagesDir))
   }
 
-  const matchers = new Set((await scanParams({ paramsDirs, rootDir })).map((entry) => entry.name))
+  const matchers = matcherNames ?? new Set((await scanParams({ paramsDirs, rootDir })).map((entry) => entry.name))
   for (const page of pages) {
     for (const matcher of Object.values(page.matchers ?? {})) {
       if (matchers.has(matcher)) continue
@@ -1044,7 +1038,7 @@ export async function scanPages({
     )
   }
 
-  await readPageLiterals(pages, rootDir)
+  const metadata = await readPageLiterals(pages, checked, rootDir)
 
   const owners = new Map(pages.filter((page) => !page.slot).map((page) => [page.key, page]))
   for (const page of pages) {
@@ -1140,7 +1134,7 @@ export async function scanPages({
       throw new ScanError("HAMUR_E1046", diagnostic("HAMUR_E1046", { name, first: clash.file, second: page.file }))
     named.set(name, page)
     names.set(page, name)
-    const parents = parentsOf(page.file, await Bun.file(page.file).text(), shown(page.file))
+    const parents = parentsFromEntries(metadata.get(page)!, shown(page.file))
     if (parents === false || typeof parents === "string") leaves.set(page, parents)
   }
   /** The parent page the record of `page` sits under, once `meta.parents` of it and of its parents is followed. */

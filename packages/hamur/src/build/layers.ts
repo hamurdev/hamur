@@ -11,7 +11,7 @@ import { scanParams } from "../scan/params.ts"
 import { scanPlugins } from "../scan/plugins.ts"
 import { scanTools } from "../scan/tools.ts"
 import type { ServerRouteRecord } from "../scan/server.ts"
-import type { AppPlugin, DocumentFile, Layout, ParamMatcherEntry, RouteRecord, ToolEntry } from "../scan/types.ts"
+import type { AppPlugin, DocumentFile, Layout, RouteRecord, ToolEntry } from "../scan/types.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 import { slashPath } from "../shared/slash-path.ts"
 
@@ -146,8 +146,6 @@ export async function checkRemovedMiddlewareNames(options: ResolvedConfig): Prom
   }
 }
 
-const paramsDirs = (options: ResolvedConfig) => sourceDirs(options).map(({ srcDir }) => join(srcDir, "params"))
-
 /** The `dir.pages` folders of one source dir, in the order the config lists them. */
 export const pagesDirs = (options: ResolvedConfig, srcDir: string): string[] =>
   options.dir.pages.map((dir) => resolve(srcDir, dir))
@@ -160,16 +158,21 @@ export const hasNoPages = (hamur: { routes: RouteRecord[]; appRoot?: string }): 
 export const pagesLabel = (options: ResolvedConfig): string =>
   relative(options.rootDir, resolve(options.srcDir, options.dir.pages[0]!)).split(sep).join("/")
 
-export async function scanLayeredPages(options: ResolvedConfig, extensions: string[]): Promise<RouteRecord[]> {
+export async function scanLayeredPages(options: ResolvedConfig, extensions: string[]) {
+  const sources = sourceDirs(options)
+  const paramsDirs = sources.map(({ srcDir }) => join(srcDir, "params"))
+  const params = await scanParams({ paramsDirs, rootDir: options.rootDir })
+  const matcherNames = new Set(params.map(({ name }) => name))
   const lists = await Promise.all(
-    sourceDirs(options).map(async ({ srcDir }) => {
+    sources.map(async ({ srcDir }) => {
       const dirs = await Promise.all(
         pagesDirs(options, srcDir).map((pagesDir) =>
           scanPages({
             pagesDir,
             extensions,
             rootDir: options.rootDir,
-            paramsDirs: paramsDirs(options),
+            paramsDirs,
+            matcherNames,
             ignore: ignoreOf(options),
             markdown: true,
           }),
@@ -180,16 +183,12 @@ export async function scanLayeredPages(options: ResolvedConfig, extensions: stri
       return routes
     }),
   )
-  return byPriority(
+  const scanned = byPriority(
     lists,
     (route) =>
       `${route.path}${route.matchers ? `\0${JSON.stringify(route.matchers)}` : ""}${route.pathless ? `\0${route.name}` : ""}`,
   )
-}
-
-/** The `app/params/<name>.ts` matchers of the app and its layers, the highest layer's file for a name two have. */
-export async function scanLayeredParams(options: ResolvedConfig): Promise<ParamMatcherEntry[]> {
-  return scanParams({ paramsDirs: paramsDirs(options), rootDir: options.rootDir })
+  return { params, scanned }
 }
 
 /** The `pages/_not-found.<ext>` of the app, else of the first layer that has one. */
