@@ -36,7 +36,7 @@ import {
 import { checkCacheTag, implicitTags, layoutTag, pathTag, routeTag } from "./cache-tag.ts"
 import { currentRuns, noteNoStore, requestStore, withCallers, withEvent, type CallRun } from "./context.ts"
 import { isDraftRequest, skipsCaches } from "./draft.ts"
-import { createEvent, eventInternals, eventStage, inputOf, isEvent, reportError, type HamurEvent } from "./event.ts"
+import { createEvent, eventInternals, eventStage, isEvent, reportError, type HamurEvent } from "./event.ts"
 import {
   eventHandler,
   holdBody,
@@ -672,7 +672,7 @@ function join(fill: CacheFill | undefined, answered: Answered<unknown>): void {
 
 /** The innermost fill a cached read joins: the event in context, else the in-process callers it was made for. */
 function outerFill(): CacheFill | undefined {
-  for (let event = requestStore()?.event; event; event = callerOf(inputOf(event))) {
+  for (let event = requestStore()?.event; event; event = callerOf(event.request)) {
     const fill = eventInternals(event).cacheFill
     if (fill) return fill
   }
@@ -783,7 +783,7 @@ export function notePrerenderCheck(event: HamurEvent, name: string): void {
     runs.push(...currentRuns(at), ...(asker?.runs ?? []))
     // `$fetch` without an event leaves no caller for `keepUnstored`
     for (const fill of fillsOn(at)) if (!fill.tagsOnly) fill.checked = fill.unstorable = true
-    at = asker?.event ?? callerOf(inputOf(at))
+    at = asker?.event ?? callerOf(at.request)
   }
   noteRunChecks(runs, [name])
 }
@@ -2253,15 +2253,15 @@ export function cacheFork(
   const state = eventInternals(event)
   const headers = new Headers()
   for (const name of state.settings.trustProxy ? [...varies, ...FORWARDED] : varies) {
-    const value = requestHeaders(inputOf(event)).get(name)
+    const value = requestHeaders(event.request).get(name)
     if (value !== null) headers.set(name, value)
   }
   if (allow?.cookies) {
-    const cookie = allowedCookieHeader(requestHeaders(inputOf(event)).get("cookie"), allow.cookies)
+    const cookie = allowedCookieHeader(requestHeaders(event.request).get("cookie"), allow.cookies)
     if (cookie) headers.set("cookie", cookie)
   }
   let url = event.url
-  const requestUrl = new URL(inputOf(event).url)
+  const requestUrl = new URL(event.request.url)
   if (allow?.query) {
     url = new URL(event.url)
     url.search = allowedSearch(event.url.search, allow.query)
@@ -2649,7 +2649,7 @@ export function cachedHandler<T>(
   // A page key only reads the site, URL and rewrite. Always isolate application callbacks and filtered inputs.
   const plainPage = pageKey && !allow && !storable.length && !seed && typeof options.tags !== "function"
   const keyEvent = (event: HamurEvent) =>
-    plainPage && !eventInternals(event).settings.trustProxy && !isCacheFork(event) && !isPrerender(inputOf(event))
+    plainPage && !eventInternals(event).settings.trustProxy && !isCacheFork(event) && !isPrerender(event.request)
       ? event
       : cacheFork(event, varies, undefined, undefined, undefined, allow)
 
@@ -2672,7 +2672,7 @@ export function cachedHandler<T>(
   async function handler(event: HamurEvent): Promise<Response> {
     servedTenants = eventInternals(event).tenantResolver ?? null
     if (event.method !== "GET" && event.method !== "HEAD") return toResponse(await inner.handler(event), event)
-    if (requestHeaders(inputOf(event)).has("range") || skipsCaches(event) || (await hooks.bypass([event])))
+    if (requestHeaders(event.request).has("range") || skipsCaches(event) || (await hooks.bypass([event])))
       return uncached(event)
     const response = await cached(event, await hooks.invalidate([event]))
     if (!response) return uncached(event)
@@ -2699,7 +2699,7 @@ export function cachedHandler<T>(
     let status: CacheStatus = "MISS"
     const header = statusHeaderName(options.statusHeader)
     const answer = (response: Response, answeredStatus: CacheStatus) => {
-      noteCacheState(inputOf(event), answeredStatus === "MISS" ? "miss" : answeredStatus === "STALE" ? "stale" : "hit")
+      noteCacheState(event.request, answeredStatus === "MISS" ? "miss" : answeredStatus === "STALE" ? "stale" : "hit")
       return withCacheStatus(response, header, answeredStatus)
     }
     const parts = [methodKey(await keyOf(fork), event.method), variant]
@@ -2783,10 +2783,10 @@ export function cachedHandler<T>(
     if (event.method === "GET" && value.status === 200 && !headers.some(([name]) => name.toLowerCase() === "etag"))
       headers = [...headers, ["etag", await bodyETag(value.body)]]
     if (value.status === 200) {
-      const request = requestHeaders(inputOf(event))
-      if (request.has("if-none-match") || request.has("if-modified-since")) {
+      const incoming = requestHeaders(event.request)
+      if (incoming.has("if-none-match") || incoming.has("if-modified-since")) {
         const validators = new Headers(headers)
-        if (validatorsMatch(request, validators)) return answer(notModifiedResponse(validators, event), "REVALIDATED")
+        if (validatorsMatch(incoming, validators)) return answer(notModifiedResponse(validators, event), "REVALIDATED")
       }
     }
     const init = { status: value.status, statusText: value.statusText, headers }

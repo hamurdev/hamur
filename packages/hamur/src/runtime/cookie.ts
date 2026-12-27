@@ -3,7 +3,7 @@ import { deleteCookie, flushSignedCookies, hasSignedCookies, setCookie } from ".
 import { parseCookies } from "../shared/cookie.ts"
 import { peekAppKey } from "../server/crypto/app-key.ts"
 import { verifyCookieValue } from "../server/crypto/signed-cookie.ts"
-import { inputOf, type HamurEvent } from "../server/event.ts"
+import type { HamurEvent } from "../server/event.ts"
 
 type Listeners = Map<string, Set<(value: string | undefined) => void>>
 
@@ -17,8 +17,8 @@ export function createServerCookieJar(event: HamurEvent): CookieJar {
   const verified = new Map<string, string>()
   const served = new Map<string, string>()
   let late: ((name: string) => void) | undefined
-  let request: Record<string, string> | undefined
-  const requestCookies = () => (request ??= parseCookies(inputOf(event).headers.get("cookie")))
+  let parsed: Record<string, string> | undefined
+  const requestCookies = () => (parsed ??= parseCookies(event.request.headers.get("cookie")))
   return {
     get(name, options) {
       const own = written.get(name)

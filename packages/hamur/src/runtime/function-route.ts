@@ -2,7 +2,7 @@ import { createError } from "../app/error.ts"
 import type { HamurRedirect } from "../app/redirect.ts"
 import type { IsError } from "../app/serialized.ts"
 import { bodyBytes, declaredAbove } from "../server/body.ts"
-import { inputOf, eventInternals, type HamurEvent } from "../server/event.ts"
+import { eventInternals, type HamurEvent } from "../server/event.ts"
 import type { ValidationIssue } from "../server/handler.ts"
 import { routeParams } from "../server/routes.ts"
 import { readQuery, type QueryRecord } from "../shared/query.ts"
@@ -101,7 +101,7 @@ function queryOf(url: string, read?: QueryRecord): Record<string, unknown> | und
 }
 
 function refused(event: HamurEvent): never {
-  const { method } = inputOf(event)
+  const { method } = event.request
   const { headers } = event.response
   if (method === "POST") headers.set("accept-post", JSON_TYPE)
   if (method === "PATCH") headers.set("accept-patch", JSON_TYPE)
@@ -142,8 +142,8 @@ export async function readRoute<T>(
   options: { raw: boolean; queryRecord?: QueryRecord | undefined },
   answer: (sent: RouteInput) => T | Promise<T>,
 ): Promise<T> {
-  const query = queryOf(inputOf(event).url, options.queryRecord)
-  const body = !options.raw && !NO_BODY.has(inputOf(event).method)
+  const query = queryOf(event.request.url, options.queryRecord)
+  const body = !options.raw && !NO_BODY.has(event.request.method)
   const fields: Record<string, unknown> = {}
   const fromURL = (key: string) =>
     Object.hasOwn(params, key) ? "path" : query && Object.hasOwn(query, key) ? "query" : undefined
