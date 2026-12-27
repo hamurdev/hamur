@@ -20,7 +20,6 @@ import { BUILD_PHASES, type BuildPhase, type PhaseTime } from "./phases.ts"
 import { formatSize } from "./report.ts"
 import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import type { ChunkGraph } from "../runtime/preload.ts"
-import { chunkPrefix } from "../shared/app-id.ts"
 import { assetsPath } from "./asset-name.ts"
 import { ENTRY_KEY, graphSpecifier } from "./chunks.ts"
 import { ROOT_RENDER_KEY } from "../shared/render-keys.ts"
@@ -166,7 +165,7 @@ const fileOf = (hamur: HamurContext, url: string): string => {
 
 /** The chunk graph file of the build when it holds render imports. */
 async function renderGraph(hamur: HamurContext): Promise<ChunkGraph | undefined> {
-  const url = hamur.chunkURLs?.[graphSpecifier(hamur.options.appId)]
+  const url = hamur.manifest.importMap?.[graphSpecifier(hamur.options.appId)]
   if (!url) return undefined
   const file = Bun.file(fileOf(hamur, url))
   if (!(await file.exists())) return undefined
@@ -233,15 +232,14 @@ export function renderClosure(
 async function navigationUrls(hamur: HamurContext): Promise<Map<string, string[]> | undefined> {
   const graph = await renderGraph(hamur)
   if (!graph) return undefined
-  const prefix = chunkPrefix(hamur.options.appId)
-  const urls = hamur.chunkURLs ?? {}
+  const base = hamur.manifest.publicPath ?? ""
   const navigation = new Map<string, string[]>()
   const all = chains(hamur.routes)
   for (const route of leaves(hamur.routes)) {
     const names = [...(all.get(route.name) ?? [route.name]), ROOT_RENDER_KEY]
     navigation.set(
       route.name,
-      renderClosure(graph, names).flatMap((at) => urls[`${prefix}${graph.keys[at]}`] ?? []),
+      renderClosure(graph, names).map((at) => `${base}${graph.files[at]}.js`),
     )
   }
   return navigation

@@ -495,3 +495,28 @@ test("fresh and restored builds measure once before handing the result to build:
     ])
   }
 }, 60000)
+
+test("a restored build reports the same navigation chunks as a fresh build", async () => {
+  app = await phaseApp("{ cache: true }")
+  await app.write("app/pages/index.ts", 'export default () => import("./_late.ts")')
+  await app.write("app/pages/_late.ts", 'export default "late"')
+  const run = async (rootDir: string) => {
+    const hamur = await createContext({ rootDir })
+    hamur.adapter = {
+      ...hamur.adapter,
+      renderImports: ({ metafile }) => {
+        const key = (end: string) => Object.keys(metafile.inputs).find((input) => input.endsWith(end))!
+        return { [key("app/pages/index.ts")]: [key("app/pages/_late.ts")] }
+      },
+    }
+    return (await build(hamur)).report
+  }
+  const fresh = await run(app.root)
+  expect(fresh.cache).toBe("miss")
+  const navigation = fresh.routes[0]!.navigation
+  expect(navigation?.bytes).toBeGreaterThan(0)
+  expect(navigation?.files).toHaveLength(1)
+  const restored = await run(app.root)
+  expect(restored.cache).toBe("hit")
+  expect(restored.routes[0]!.navigation).toEqual(navigation)
+}, 60_000)
