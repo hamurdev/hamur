@@ -113,3 +113,43 @@ test("a level the logger does not know throws a coded error from createLogger an
   expect(() => createLogger({ level: "loud" as "info" })).toThrow(/^HAMUR_E2462 Unknown log level "loud"/)
   expect(() => createLogger().setLevel("loud" as "info")).toThrow(/^HAMUR_E2462 Unknown log level "loud"/)
 })
+
+test("an existing child follows every level without reading fields of dropped records", () => {
+  const levels = ["trace", "debug", "info", "warn", "error", "fatal"] as const
+  const { records, sink } = memory()
+  const root = createLogger({ sink: false })
+  const child = root.child({ id: 1 })
+  const fields = {
+    get bad() {
+      throw new Error("read dropped fields")
+    },
+  }
+  child.fatal("sinkless", fields)
+  root.addSink(sink)
+  for (const [threshold, level] of [...levels, "silent" as const].entries()) {
+    root.setLevel(level)
+    records.length = 0
+    for (const [index, name] of levels.entries()) {
+      expect(child.enabled(name)).toBe(index >= threshold)
+      child[name](name, index < threshold ? fields : { index })
+    }
+    expect(records.map(({ time, ...rest }) => rest)).toEqual(
+      levels.slice(threshold).map((name, i) => ({
+        level: name,
+        msg: name,
+        bindings: { id: 1 },
+        fields: { index: i + threshold },
+      })),
+    )
+  }
+})
+
+test("removing a sink during delivery takes effect on the next record", () => {
+  const { records, sink } = memory()
+  const root = createLogger()
+  root.addSink({ write: () => remove() })
+  const remove = root.addSink(sink)
+  root.info("one")
+  root.info("two")
+  expect(records.map((record) => record.msg)).toEqual(["one"])
+})

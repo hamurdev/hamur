@@ -55,14 +55,11 @@ export interface LoggerOptions {
   bindings?: LogFields
 }
 
-const SILENT = 70
 const MAX_SINK_ERRORS = 3
 const EMPTY: LogFields = Object.freeze({}) as LogFields
 
 export const isLogLevel = (value: unknown): value is LogLevel | "silent" =>
   value === "silent" || (typeof value === "string" && Object.hasOwn(LOG_LEVELS, value))
-
-const rankOf = (level: LogLevel | "silent") => (level === "silent" ? SILENT : LOG_LEVELS[level])
 
 interface SinkEntry {
   sink: LogSink
@@ -71,7 +68,6 @@ interface SinkEntry {
 
 interface Root {
   level: LogLevel | "silent"
-  rank: number
   sinks: SinkEntry[]
   fallback: SinkEntry | undefined
   redactor: Redactor
@@ -122,7 +118,8 @@ class TreeLogger implements Logger {
   }
 
   enabled(level: LogLevel): boolean {
-    return LOG_LEVELS[level] >= this.#root.rank
+    const threshold = this.#root.level
+    return threshold !== "silent" && LOG_LEVELS[level] >= LOG_LEVELS[threshold]
   }
 
   child(bindings: LogFields): Logger {
@@ -130,38 +127,32 @@ class TreeLogger implements Logger {
   }
 
   trace(first: unknown, second?: unknown, third?: LogFields): void {
-    if (this.#root.rank > 10) return
     this.#write("trace", first, second, third)
   }
 
   debug(first: unknown, second?: unknown, third?: LogFields): void {
-    if (this.#root.rank > 20) return
     this.#write("debug", first, second, third)
   }
 
   info(first: unknown, second?: unknown, third?: LogFields): void {
-    if (this.#root.rank > 30) return
     this.#write("info", first, second, third)
   }
 
   warn(first: unknown, second?: unknown, third?: LogFields): void {
-    if (this.#root.rank > 40) return
     this.#write("warn", first, second, third)
   }
 
   error(first: unknown, second?: unknown, third?: LogFields): void {
-    if (this.#root.rank > 50) return
     this.#write("error", first, second, third)
   }
 
   fatal(first: unknown, second?: unknown, third?: LogFields): void {
-    if (this.#root.rank > 60) return
     this.#write("fatal", first, second, third)
   }
 
   #write(level: LogLevel, first: unknown, second: unknown, third: LogFields | undefined): void {
     const root = this.#root
-    if (!root.sinks.length) return
+    if (!root.sinks.length || !this.enabled(level)) return
     const record: LogRecord = { time: Date.now(), level, msg: "", bindings: this.#bindings }
     let fields: unknown
     if (typeof first === "string") {
@@ -188,7 +179,6 @@ class TreeRoot extends TreeLogger implements RootLogger {
   setLevel(level: LogLevel | "silent"): void {
     if (!isLogLevel(level)) throw new DiagnosticError(HAMUR_E2462, { level: JSON.stringify(level) })
     this.#root.level = level
-    this.#root.rank = rankOf(level)
   }
 
   addSink(sink: LogSink): () => void {
@@ -209,6 +199,6 @@ export function createLogger(options: LoggerOptions = {}): RootLogger {
   if (!isLogLevel(level)) throw new DiagnosticError(HAMUR_E2462, { level: JSON.stringify(level) })
   const fallback = options.sink ? { sink: options.sink, errors: 0 } : undefined
   const redactor = createRedactor(options.redact)
-  const root: Root = { level, rank: rankOf(level), sinks: fallback ? [fallback] : [], fallback, redactor }
+  const root: Root = { level, sinks: fallback ? [fallback] : [], fallback, redactor }
   return new TreeRoot(root, options.bindings ? redactor.fields({ ...options.bindings }) : EMPTY)
 }
