@@ -78,30 +78,39 @@ export function lineOf(source: string, offset: number): number {
   return source.slice(0, offset).split("\n").length
 }
 
+interface MiddlewareParts {
+  server: Array<{ start: number; end: number; step?: true }>
+  client: boolean
+}
+
 /**
  * In the client build `defineMiddleware` takes a request step, which is all server code, or one inline
- * object literal whose members are `server` and `client`, written out; returns what to drop, with the trailing comma if
- * any, or the reason it cannot be split.
+ * object literal. The stub drops the server members and a page read waits for any client member.
  */
-function serverMembers(masked: string, call: CallSite): Array<{ start: number; end: number; step?: true }> | string {
+export function middlewareParts(masked: string, call: Pick<CallSite, "open" | "close">): MiddlewareParts | string {
   const inside = masked.slice(call.open + 1, call.close)
   const brace = inside.search(/\S/)
   if (/^\s*(?:async\s+)?(?:function\b|\(|[\w$]+\s*=>)/.test(inside))
-    return [{ start: call.open + 1 + brace, end: call.open + 1 + inside.trimEnd().length, step: true }]
+    return {
+      server: [{ start: call.open + 1 + brace, end: call.open + 1 + inside.trimEnd().length, step: true }],
+      client: false,
+    }
   const refused =
     "its argument must be one inline object literal with server and client written as members, without a spread"
   if (brace === -1 || inside[brace] !== "{") return refused
   const open = call.open + 1 + brace
   const close = closing(masked, open)
   if (close === -1 || !/^\s*,?\s*$/.test(masked.slice(close + 1, call.close))) return refused
-  const found: Array<{ start: number; end: number }> = []
+  const server: Array<{ start: number; end: number }> = []
+  let client = false
   for (const part of members(masked, open, close)) {
     const side = SIDE_MEMBER.exec(masked.slice(part.start, part.end))
     if (!side) return refused
     if ((side[1] ?? side[3]) === "server")
-      found.push({ start: part.start, end: masked[part.end] === "," ? part.end + 1 : part.end })
+      server.push({ start: part.start, end: masked[part.end] === "," ? part.end + 1 : part.end })
+    else client = true
   }
-  return found
+  return { server, client }
 }
 
 interface Bindings {
@@ -275,15 +284,16 @@ function rewriteHelpers(source: string, target: BuildTarget, jsx: boolean, file:
     const helper = found.names.get(callee) ?? (callee.split(".").pop() as Helper)
     let text: string | undefined
     if (helper === "defineMiddleware") {
-      const parts = target === "client" ? serverMembers(masked, call) : []
+      if (target !== "client") continue
+      const parts = middlewareParts(masked, call)
       if (typeof parts === "string")
         throw new DiagnosticError("HAMUR_E1419", diagnostic("HAMUR_E1419", { part: parts }), {
           at: `${file()}:${lineOf(source, call.start)}`,
         })
-      if (!parts.length) continue
+      if (!parts.server.length) continue
       let kept = ""
       let from = call.start
-      for (const part of parts) {
+      for (const part of parts.server) {
         kept += source.slice(from, part.start) + (part.step ? "{}" : "")
         from = part.end
         for (const name of identifiers(source.slice(part.start, part.end))) dropped.add(name)

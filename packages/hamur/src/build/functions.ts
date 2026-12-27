@@ -288,9 +288,11 @@ export function doorTable(hamur: HamurContext): DoorTable {
     const chain = [...reaching.filter((root) => root !== ownerRoot), ...(ownerRoot ? [ownerRoot] : [])].flatMap(
       ({ door }) => servers.get(door)?.handlerMiddleware ?? [],
     )
-    if (chain.length) chains.set(handler.id, chain)
+    if (chain.length) {
+      handler.chain = chain
+      chains.set(handler.id, chain)
+    }
   }
-  for (const found of files.values()) found.exports = found.exports.map((row) => withChain(row, chains))
   const listed = new Set(
     [...servers.values()].flatMap(({ handlerMiddleware }) => handlerMiddleware.map(({ file }) => file)),
   )
@@ -301,11 +303,6 @@ export function doorTable(hamur: HamurContext): DoorTable {
     ...byFile.keys(),
   ])
   return { roots, doors, files, servers, chains, listed, inputs }
-}
-
-const withChain = (row: ServerFunctionExport, chains: DoorTable["chains"]): ServerFunctionExport => {
-  const chain = chains.get(row.id)
-  return chain ? { ...row, chain } : row
 }
 
 /** A virtual module has no directory, so `#hamur/server-root` names each import by the file its door resolves. */

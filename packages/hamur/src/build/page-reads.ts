@@ -199,6 +199,7 @@ function doorExportOf(table: DoorTable, file: string, from: NonNullable<ScannedR
 function resolveRead(
   hamur: HamurContext,
   table: DoorTable,
+  middleware: MiddlewareReader,
   file: string,
   name: string,
   read: ScannedRead,
@@ -223,23 +224,32 @@ function resolveRead(
       }),
     )
   }
+  const needsCode =
+    handler.middleware !== undefined ||
+    handler.chain?.some(({ file, exported }) => !middleware.exported(file, exported))
   return {
     record: {
       h: handler.id,
       ...input,
       ...lazy,
-      ...(handler.middleware !== undefined || handler.chain ? { code: true } : {}),
+      ...(needsCode ? { code: true } : {}),
       ...(handler.prerender ? { prerender: true } : {}),
     },
     info: { read, label: handler.label, handler: { file: found.file, exported: found.exported } },
   }
 }
 
-function resolveOwner(hamur: HamurContext, table: DoorTable, owner: RouteRecord | Layout, reads: ScannedReads): void {
+function resolveOwner(
+  hamur: HamurContext,
+  table: DoorTable,
+  middleware: MiddlewareReader,
+  owner: RouteRecord | Layout,
+  reads: ScannedReads,
+): void {
   const records: Record<string, ReadRecord> = {}
   const found = new Map<string, ReadSourceInfo>()
   for (const [name, read] of Object.entries(reads)) {
-    const { record, info } = resolveRead(hamur, table, owner.file, name, read)
+    const { record, info } = resolveRead(hamur, table, middleware, owner.file, name, read)
     records[name] = record
     found.set(name, info)
   }
@@ -473,11 +483,11 @@ export async function readPageReads(hamur: HamurContext): Promise<void> {
       const reads = files.get(route.file)?.reads
       if (!reads) continue
       checkParams(reads, chain)
-      resolveOwner(hamur, table, route, reads)
+      resolveOwner(hamur, table, middleware, route, reads)
     }
     for (const layout of hamur.layouts) {
       const reads = files.get(layout.file)?.reads
-      if (reads) resolveOwner(hamur, table, layout, reads)
+      if (reads) resolveOwner(hamur, table, middleware, layout, reads)
     }
     checkLayoutParams(hamur, scan)
     markFacts(
@@ -561,7 +571,7 @@ export async function pageReadsChanged(hamur: HamurContext, files: string[]): Pr
   return changed.includes(true)
 }
 
-/** Dev: the files the last scan read a middleware's `readsWait` in, those of packages too. */
+/** Dev: the files the last scan checked for middleware a read must wait for, those of packages too. */
 export const middlewareFiles = (hamur: HamurContext): string[] => [...(scans.get(hamur)?.answers.keys() ?? [])]
 
 /** Dev: the reads and the `entries` as the route table holds them, which an edit of a door may change with no edit of a page. */
