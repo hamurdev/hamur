@@ -49,8 +49,6 @@ export interface PlanFacts extends HandlerParts {
   bodyLimit: number
   /** Every row and every answer step is in every plan. */
   everything: boolean
-  /** Keeps the plans of the paths whose entry is not known before their stages ask. */
-  unknown: Pick<PlanEntry, "methods" | "plans">
 }
 
 /** What a plan is composed for; `entry` and `terminal` are absent where only the request tells them. */
@@ -91,6 +89,5 @@ export function makeFacts(context: HandlerParts, build: string): PlanFacts {
     reroutes: getReroute()?.input !== undefined,
     bodyLimit: server.maxBodySize ?? DEFAULT_MAX_BODY_SIZE,
     everything,
-    unknown: { methods: new Map(), plans: undefined },
   }
 }

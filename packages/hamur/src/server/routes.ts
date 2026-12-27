@@ -61,6 +61,10 @@ export interface ServerPathMatch {
 
 const ANY = "*"
 
+export function routeForMethod(methods: ServerPathMatch["methods"], method: string) {
+  return methods.get(method) ?? (method === "HEAD" ? methods.get("GET") : undefined) ?? methods.get(ANY)
+}
+
 export function createServerRouter(routes: LazyServerRoute[], baseURL = "/"): ServerRouter {
   const router = createRouter<Omit<ServerPathMatch, "params">>({ escapes: false })
   const byPath = new Map<string, Map<string, LazyServerRoute>>()
@@ -84,7 +88,7 @@ export function createServerRouter(routes: LazyServerRoute[], baseURL = "/"): Se
       const found = at(pathname)
       if (!found) return undefined
       const { methods, params } = found
-      const route = methods.get(method) ?? (method === "HEAD" ? methods.get("GET") : undefined) ?? methods.get(ANY)
+      const route = routeForMethod(methods, method)
       return route && { route, params }
     },
   }

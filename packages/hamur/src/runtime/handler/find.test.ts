@@ -54,7 +54,6 @@ function finder({
   return createFinder({
     routes: PAGES,
     table: createRouteTable(PAGES, baseURL),
-    serverRoutes,
     serverRouter: createServerRouter(serverRoutes, baseURL),
     baseURL,
     caseSensitive,
@@ -132,7 +131,7 @@ describe("find", () => {
     expect(first.params).toEqual({ slug: "new" })
     first.params.slug = "changed"
     const again = find("/blog/new", "GET")
-    expect(again.entry).toBe(first.entry)
+    expect(again.entry).toEqual(first.entry)
     expect(again.params).toEqual({ slug: "new" })
     expect(find("/blog/new", "POST").terminal).toEqual({
       kind: "not allowed",
@@ -150,12 +149,12 @@ describe("find", () => {
     expect(find("/feed", "OPTIONS").terminal).toEqual({ kind: "options", allow: "GET, HEAD, OPTIONS" })
   })
 
-  test("a path nothing has is the one not-found entry, for every method", () => {
+  test("a path nothing has is a miss, for every method", () => {
     const find = finder()
     const missing = find("/nope", "GET")
     expect(missing.terminal).toEqual({ kind: "none" })
     expect(missing.entry.concrete).toBe(false)
-    expect(find("/other/missing", "DELETE").entry).toBe(missing.entry)
+    expect(find("/other/missing", "DELETE").entry).toEqual(missing.entry)
   })
 
   test("both routers see decoded segments and a canonical redirect keeps the raw param", () => {
@@ -164,7 +163,6 @@ describe("find", () => {
     const serverRoutes = rawRoutes([handled("post", "GET", "/BLOG/:name", () => ({}))])
     const find = createFinder({
       routes,
-      serverRoutes,
       table: createRouteTable(routes),
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
@@ -322,7 +320,6 @@ describe("the app's code runs where a stage asks for it", () => {
     const found = createFinder({
       routes,
       table: createRouteTable(routes),
-      serverRoutes,
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
       caseSensitive: true,
@@ -366,7 +363,6 @@ describe("the app's code runs where a stage asks for it", () => {
     const find = createFinder({
       routes,
       table: createRouteTable(routes),
-      serverRoutes,
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
       caseSensitive: true,

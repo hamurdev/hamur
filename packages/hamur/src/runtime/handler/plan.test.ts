@@ -413,14 +413,19 @@ describe("a plan", () => {
     }
   })
 
-  test("is one for an entry, a method and a mode, and one for every method the entry does not name", async () => {
-    const { planAt } = await served()
-    expect(planAt("/docs/b")).toBe(planAt("/docs/a"))
-    expect(planAt("/docs/a", "HEAD")).not.toBe(planAt("/docs/a"))
-    expect(planAt("/docs/a", "GET", MODES.request.target)).not.toBe(planAt("/docs/a"))
-    expect(planAt("/docs/a", "PURGE")).toBe(planAt("/docs/a", "ANYTHING"))
+  test("a dynamic page keeps its method, path and rewrite target separate on repeated requests", async () => {
+    const app = createAppHandler({ ...OPTIONS(), routeRules: { "/start": { rewrite: "/docs/a" } } })
+    for (const path of ["/docs/a", "/docs/b", "/start"]) {
+      const response = await app.fetch(get(path))
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain("<p>docs</p>")
+      expect((await app.fetch(get(path, { method: "HEAD" }))).body).toBeNull()
+    }
+    for (const method of ["PURGE", "ANYTHING"]) {
+      const response = await app.fetch(get("/unknown", { method }))
+      expect(response.status).toBe(404)
+    }
   })
-
   test("matches the route rules at the request only where a request can tell them apart", async () => {
     const { requestSteps } = await served({
       routeRules: {
@@ -1481,10 +1486,10 @@ test("two rewrites keep one event while a nested fetch gets its own request and 
   expect(response.headers.has("x-inner")).toBe(false)
 })
 
-test("the plan shared under an app matcher keeps each route's terminal and each call's params separate", async () => {
+test("an app matcher keeps each route's terminal and each call's params separate", async () => {
   setParamMatchers({ known: { file: "app/params/known.ts", match: () => true } })
   try {
-    const { fetch, planAt } = await served({
+    const { fetch } = await served({
       routes: [{ ...page("item", "/items/:id"), matchers: { id: "known" } }],
       serverRoutes: rawRoutes(
         ["a", "b"].map((name) => ({
@@ -1495,7 +1500,6 @@ test("the plan shared under an app matcher keeps each route's terminal and each 
         })),
       ),
     })
-    expect(planAt("/api/a/1")).toBe(planAt("/api/b/2"))
     const answers = await Promise.all(
       ["a/1", "b/2", "a/3"].map(async (path) => (await fetch(get("/api/" + path))).json()),
     )

@@ -31,7 +31,7 @@ import {
 import { attempt, whenReady, NEXT_STAGE, type Answer, type MaybePromise } from "./compose.ts"
 import { responseHooks } from "./document.ts"
 import { defaultMiss, rendered } from "./errors.ts"
-import { MODES, type PlanFacts, type PlanRoute } from "./facts.ts"
+import { MODES, type PlanFacts } from "./facts.ts"
 import { pageRequest, type Found } from "./find.ts"
 import { functionIdOf } from "./match.ts"
 import { noteKeptByCdnAlone, noteProxied } from "./notes.ts"
@@ -154,70 +154,31 @@ export async function releaseFile({ lookedUp }: PlanContext): Promise<void> {
   if (lookedUp && !lookedUp.taken) await lookedUp.file?.body?.cancel().catch(() => {})
 }
 
-type RouteAnswer = (event: HamurEvent, handler: EventHandler) => MaybePromise<Response>
-type HandlerStepAnswer = Response | typeof NEXT_STAGE
-
-/** One chain per plan. A request still chooses whether a cache applies and whether its trace is sampled. */
-export function composeHandler(
-  { setupContext, serverFunctionContext, cacheContext }: PlanFacts,
-  route: LazyServerRoute,
-  plan: PlanRoute,
-) {
+export async function runHandlerRoute(ctx: PlanContext, route: LazyServerRoute): Promise<Response | typeof NEXT_STAGE> {
+  const { context, event, input, rule } = ctx
+  const { setupContext, serverFunctionContext, cacheContext } = context
+  event.params = ctx.found.params
+  if (setupContext.metrics || route.fn.websocket) eventStage(event).route = route.path
   const handler = routeHandler(serverFunctionContext, route)
-  const { constant } = plan.rules
-  const cacheable = (plan.method === "GET" || plan.method === "HEAD") && (!constant || cachesAnswers(constant.rule))
-  const mark = setupContext.metrics || route.fn.websocket
-  // Our own handler always returns a Response and has no handler hooks. A cache may supply a different handler.
-  const direct: RouteAnswer = (event, chosen) =>
-    chosen === handler ? handler.handler(event) : handlerAnswer(chosen, event)
-  const answer: RouteAnswer = (event, chosen) =>
-    collectsTags(cacheContext, event)
-      ? withSeedTags(
-          cacheContext,
-          event,
-          () => direct(event, chosen),
-          () => implicitTags(askedPath(cacheContext, event), { layouts: true }),
-        )
-      : direct(event, chosen)
-  const measured: RouteAnswer = setupContext.serverTiming
-    ? (event, chosen) => timed(event, "handler", () => answer(event, chosen))
-    : answer
-  const run: RouteAnswer = setupContext.tracer
-    ? (event, chosen) => {
-        const trace = sampledTrace(event)
-        return trace
-          ? spanResult(trace, `handler ${route.path}`, { "http.route": route.path }, () => measured(event, chosen))
-          : measured(event, chosen)
-      }
-    : measured
-  const ended = (event: HamurEvent, chosen: EventHandler, response: Response): HandlerStepAnswer => {
-    if (eventInternals(event).passedOn) return NEXT_STAGE
-    if (chosen !== handler) return response
-    return withWrittenHeaders(response, event.response.headers)
-  }
-  function answered(event: HamurEvent, chosen: EventHandler): MaybePromise<HandlerStepAnswer> {
-    const response = run(event, chosen)
-    return response instanceof Promise
-      ? response.then((late) => ended(event, chosen, late))
-      : ended(event, chosen, response)
-  }
-  return (ctx: PlanContext): MaybePromise<Response | typeof NEXT_STAGE> => {
-    const { event, input, rule } = ctx
-    event.params = ctx.found.params
-    if (mark) eventStage(event).route = route.path
-    if (!cacheable) return answered(event, handler)
+  let chosen: EventHandler = handler
+  if ((input.method === "GET" || input.method === "HEAD") && cachesAnswers(rule)) {
     const kept = keptInFunction(cacheContext, event, rule)
     const cached = routeCache(cacheContext, route, handler, rule, input, kept)
     if (!kept && !skipsCaches(event)) noteKeptByCdnAlone(event)
-    if (cached === handler) {
-      if (!route.fn.websocket) noteBypass(cacheContext, event, rule, input)
-      return answered(event, handler)
-    }
-    return answersPerCaller(route).then((perCaller) => {
-      if (perCaller) noteBypass(cacheContext, event, rule, input)
-      return answered(event, perCaller ? handler : cached)
-    })
+    if (cached !== handler && !(await answersPerCaller(route))) chosen = cached
+    else if (!route.fn.websocket) noteBypass(cacheContext, event, rule, input)
   }
+
+  const invoke = () => (chosen === handler ? handler.handler(event) : handlerAnswer(chosen, event))
+  const answer = () =>
+    collectsTags(cacheContext, event)
+      ? withSeedTags(cacheContext, event, invoke, () => implicitTags(askedPath(cacheContext, event), { layouts: true }))
+      : invoke()
+  const run = () => (setupContext.serverTiming ? timed(event, "handler", answer) : answer())
+  const trace = sampledTrace(event)
+  const response = await (trace ? spanResult(trace, "handler " + route.path, { "http.route": route.path }, run) : run())
+  if (eventInternals(event).passedOn) return NEXT_STAGE
+  return chosen === handler ? withWrittenHeaders(response, event.response.headers) : response
 }
 
 export function runServerMiddleware(

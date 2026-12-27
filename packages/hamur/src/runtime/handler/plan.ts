@@ -46,7 +46,6 @@ import { appliesWithin, requestMatcher } from "../../shared/route-match.ts"
 import {
   cachesAnswers,
   rewriteQuery,
-  RULE_METHODS,
   ruleRedirect,
   ruleRewrite,
   type RouteRuleMatch,
@@ -112,7 +111,7 @@ import {
   concrete,
   pageAnswer,
   releaseFile,
-  composeHandler,
+  runHandlerRoute,
   runServerMiddleware,
   maintenanceStep,
   limitRate,
@@ -150,14 +149,6 @@ export interface RoutePlan {
   /** Each stage by itself, where the app's own `fetch` calls them. */
   stages: Record<StageName, Composed<PlanContext>> | undefined
   canCatchMiss: boolean
-  /** The stages after a handler that always answers, composed once such a handler passed a request on. */
-  rest: Composed<PlanContext> | undefined
-}
-
-/** The plans of an entry, by mode, method and whether a public file may answer, for the facts they were composed with. */
-export interface EntryPlans {
-  facts: PlanFacts
-  modes: Array<Map<string, RoutePlan> | undefined>
 }
 
 /** What a target pass carries; `entered` holds the request steps and server middleware already run, `bodyLimit` the limit before any rule's. */
@@ -273,14 +264,14 @@ export function runPass(ctx: PlanContext): MaybePromise<Response> {
 /** A handler that always answers called its `next()`: the stages the plan left out behind it run. */
 function passedOn(ctx: PlanContext): MaybePromise<Answer> {
   const { context, plan, mode } = ctx
-  plan.rest ??= composeStages(
+  const rest = composeStages(
     ["pages", "notFound"],
     rowsOf(context, { ...plan.route, terminal: { kind: "none" } }, mode),
     context,
     mode,
     plan.route,
   )
-  return plan.rest(ctx, noAnswer)
+  return rest(ctx, noAnswer)
 }
 
 async function caught(ctx: PlanContext, error: unknown): Promise<Response> {
@@ -878,32 +869,15 @@ export const STEP_ROWS: readonly StepRow[] = [
       needed: (_facts, { terminal }) => !terminal || terminal.kind === "handler" || terminal.kind === "malformed",
       marks: IN_ROUTES,
     },
-    (facts, _mode, plan) => {
-      const handler = (terminal: Terminal): BeforeStep["run"] => {
-        if (terminal.kind === "malformed")
-          return () => {
-            throw createError({ status: 400 })
-          }
-        if (terminal.kind !== "handler") return () => undefined
-        const run = composeHandler(facts, terminal.route, plan)
-        if (!terminal.negotiates) return run
-        return (ctx) => {
-          noteNegotiated(ctx.event)
-          return acceptsHtml(ctx.input) ? undefined : run(ctx)
-        }
+    () => (ctx) => {
+      const { terminal } = ctx.found
+      if (terminal.kind === "malformed") throw createError({ status: 400 })
+      if (terminal.kind !== "handler") return undefined
+      if (terminal.negotiates) {
+        noteNegotiated(ctx.event)
+        if (acceptsHtml(ctx.input)) return undefined
       }
-      if (plan.terminal) return handler(plan.terminal)
-      const handlers = new Map<Terminal, BeforeStep["run"]>()
-      // An app matcher decides which terminal runs only when this stage asks.
-      return (ctx) => {
-        const { terminal } = ctx.found
-        let run = handlers.get(terminal)
-        if (!run) {
-          run = handler(terminal)
-          handlers.set(terminal, run)
-        }
-        return run(ctx)
-      }
+      return runHandlerRoute(ctx, terminal.route)
     },
   ),
   before(
@@ -1184,7 +1158,6 @@ function composePlan(facts: PlanFacts, route: PlanRoute, mode: Mode): RoutePlan 
         ) as Record<StageName, Composed<PlanContext>>)
       : undefined,
     canCatchMiss: apart || rows.some(({ name }) => name === "request list"),
-    rest: undefined,
   }
 }
 
@@ -1223,22 +1196,8 @@ function routeFor(
 }
 
 /** A method that no route of an entry and no key of a route rule names, all of which are answered alike. */
-const OTHER = "*"
-
-/** The plan of an entry, a method, a mode and whether a public file may answer, composed at their first request and kept on the entry until the facts change. */
 export function planOf(facts: PlanFacts, found: Found, method: string, mode: Mode): RoutePlan {
   const known = !found.asksApp
-  const kept = known ? found.entry : facts.unknown
-  if (kept.plans?.facts !== facts) kept.plans = { facts, modes: [] }
-  const plans = (kept.plans.modes[mode.index] ??= new Map<string, RoutePlan>())
-  const named = kept.methods.has(method) || RULE_METHODS.includes(method) ? method : OTHER
-  const key = found.file ? `${named} file` : named
-  let plan = plans.get(key)
-  if (!plan) {
-    const terminal: Terminal | undefined =
-      mode.from === "renderPage" ? { kind: "none" } : known ? found.terminal : undefined
-    plan = composePlan(facts, routeFor(facts, known ? found.entry : undefined, method, terminal, found.file), mode)
-    plans.set(key, plan)
-  }
-  return plan
+  const terminal = mode.from === "renderPage" ? { kind: "none" as const } : known ? found.terminal : undefined
+  return composePlan(facts, routeFor(facts, known ? found.entry : undefined, method, terminal, found.file), mode)
 }

@@ -461,7 +461,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     find: createFinder({
       routes,
       table,
-      serverRoutes,
       serverRouter,
       baseURL,
       caseSensitive,
