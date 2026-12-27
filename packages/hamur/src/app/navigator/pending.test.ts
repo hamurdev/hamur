@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test"
 import type { NavigationState, Navigator, NavigatorOptions } from "./index.ts"
 import { setDevWarnings, type NavigationWait } from "../dev-warn.ts"
 import { createError } from "../error.ts"
+import { getCacheDropper } from "../data.ts"
 import type { LazyRoute } from "../routes.ts"
 import {
   assigned,
@@ -14,6 +15,7 @@ import {
   readPage,
   root,
   shownData,
+  testApp,
   uninstall,
   windowListeners,
 } from "./test-helpers.ts"
@@ -100,6 +102,79 @@ describe("pending components", () => {
     jest.useFakeTimers()
     return { updates, navigator }
   }
+
+  test("a slot that finishes while its pending component loads joins the page before the slower slot", async () => {
+    const app = testApp()
+    const published: unknown[] = []
+    app.hooks!.hook("page:data", ({ data }) => void published.push(structuredClone(data)))
+    const dash = {
+      ...page("dash", "/dash"),
+      slots: {
+        first: { routes: [{ ...readPage("dash@first", "/dash", after(400, "first")), pending }] },
+        second: {
+          routes: [
+            {
+              ...readPage("dash@second", "/dash", after(100, "second")),
+              pending: async () => {
+                await after(200, null)()
+                return { default: "SecondPending" }
+              },
+            },
+          ],
+        },
+      },
+    }
+    const { navigator, updates } = await pendingSetup({ app, routes: [page("dash-a", "/dash/a"), dash] })
+    published.length = 0
+    const length = history.length
+    const done = navigator.navigate("/dash")
+    await advance(150)
+    expect(updates).toEqual([])
+    await advance(100)
+    await done
+    expect(updates.map(({ data }) => data)).toEqual([{ "dash@second": "second" }])
+    expect(published).toEqual([{ "dash@second": { page: "second" } }])
+    await advance(200)
+    expect(updates.map(({ data }) => data)).toEqual([
+      { "dash@second": "second" },
+      { "dash@first": "first", "dash@second": "second" },
+    ])
+    expect(published).toHaveLength(1)
+    expect(history.length).toBe(length + 1)
+  })
+
+  test("a drop during the minimum pending time retries the failed page and the slot its boundary hid", async () => {
+    let main = 0
+    let side = 0
+    const dash: LazyRoute = {
+      ...readPage("dash", "/dash", async () => {
+        if (++main === 1) {
+          await after(100, null)()
+          throw createError({ status: 503 })
+        }
+        return "ready"
+      }),
+      error: async () => ({ default: "Boundary" }),
+      slots: { side: { routes: [readPage("dash@side", "/dash", () => ++side)] } },
+    }
+    const { navigator, updates } = await pendingSetup({
+      routes: [page("dash-a", "/dash/a"), dash],
+      navigation: { pendingMs: 50, pendingMinMs: 300 },
+    })
+    expect(navigator.get().pending).toBe(false)
+    const length = history.length
+    const done = navigator.navigate("/dash")
+    await advance(150)
+    expect(navigator.get().pending).toBe(true)
+    expect([main, side]).toEqual([1, 1])
+    expect(updates).toEqual([])
+    getCacheDropper()!()
+    await advance(300)
+    await done
+    expect([main, side]).toEqual([2, 2])
+    expect(updates.map(({ data }) => data)).toEqual([{ dash: "ready", "dash@side": 2 }])
+    expect(history.length).toBe(length + 1)
+  })
 
   test("pending CSS is fetched while a guard waits, before pendingMs", async () => {
     const dom = installHead([])
