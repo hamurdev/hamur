@@ -89,7 +89,8 @@ export interface RefreshResult {
  * module's other components all see the wrapper once the module has run.
  */
 export function refreshTransform(source: string, { id, route, runtime = HMR_RUNTIME }: RefreshOptions): RefreshResult {
-  const { exports, imports } = new Bun.Transpiler({ loader: "tsx" }).scan(source)
+  const transpiler = new Bun.Transpiler({ loader: "tsx" })
+  const { exports, imports } = transpiler.scan(source)
   const dependencies = [
     ...new Set(
       imports
@@ -128,8 +129,15 @@ export function refreshTransform(source: string, { id, route, runtime = HMR_RUNT
     components.set("default", "__hamurDefault")
   }
   if (components.size === 0) return { code: source, signature: "", accepted: false }
-  const accepted = route || exports.every((name) => components.has(name))
+  const others = exports.filter((name) => !components.has(name))
+  const accepted = route || others.length === 0
   const names = [...components]
+  const bindings = names.map(([name, local]) => (name === local ? name : `${local} as ${name}`))
+  // Rewriting `export const Card = …, count = 1` to `let` removes the export of every sibling binding.
+  if (others.length) {
+    const retained = new Set(transpiler.scan(body).exports)
+    for (const name of others) if (!retained.has(name)) bindings.push(name)
+  }
   return {
     signature,
     accepted,
@@ -139,7 +147,7 @@ export function refreshTransform(source: string, { id, route, runtime = HMR_RUNT
       `const __hamurMod = __hamurHot(import.meta.hot ? import.meta.hot.data.hamur : undefined, ${JSON.stringify(id)}, ${JSON.stringify(signature)}, ${JSON.stringify(String(Bun.hash(source)))}, [${dependencies.map((_, index) => `__hamurDep${index}`).join(", ")}]);`,
       `if (import.meta.hot) import.meta.hot.data.hamur = __hamurMod;`,
       ...names.map(([name, local]) => `${local} = __hamurMod.component(${JSON.stringify(name)}, ${local});`),
-      `export { ${names.map(([name, local]) => (name === local ? name : `${local} as ${name}`)).join(", ")} };`,
+      `export { ${bindings.join(", ")} };`,
       `__hamurMod.commit();`,
       ...(accepted ? [`if (import.meta.hot) import.meta.hot.accept();`] : []),
     ].join("\n"),
