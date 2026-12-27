@@ -55,7 +55,7 @@ const edgeButton = h(Button, {
     <div :class="dataTablePaginationSelectionClassName"><slot name="selection" /></div>
     <div :class="dataTablePaginationControlsClassName">
       <label v-if="pageSizeOptions" :class="dataTablePaginationPageSizeClassName">
-        <span :class="dataTablePaginationPageSizeLabelClassName">Rows per page</span>
+        <span :class="dataTablePaginationPageSizeLabelClassName">{{ labels?.pageSize ?? 'Rows per page' }}</span>
         <Pagination.PageSize
           :options="pageSizeOptions"
           :class="dataTablePaginationPageSizeSelectClassName"
@@ -64,7 +64,7 @@ const edgeButton = h(Button, {
       <Pagination.Value :class="dataTablePaginationPageClassName" />
       <div :class="dataTablePaginationButtonsClassName">
         <Pagination.First :render="edgeButton">
-          <span class="sr-only">Go to first page</span>
+          <span class="sr-only">{{ labels?.first ?? defaultLabels.first }}</span>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"
@@ -80,7 +80,7 @@ const edgeButton = h(Button, {
           </svg>
         </Pagination.First>
         <Pagination.Previous :render="button">
-          <span class="sr-only">Go to previous page</span>
+          <span class="sr-only">{{ labels?.previous ?? defaultLabels.previous }}</span>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"
@@ -95,7 +95,7 @@ const edgeButton = h(Button, {
           </svg>
         </Pagination.Previous>
         <Pagination.Next :render="button">
-          <span class="sr-only">Go to next page</span>
+          <span class="sr-only">{{ labels?.next ?? defaultLabels.next }}</span>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"
@@ -110,7 +110,7 @@ const edgeButton = h(Button, {
           </svg>
         </Pagination.Next>
         <Pagination.Last :render="edgeButton">
-          <span class="sr-only">Go to last page</span>
+          <span class="sr-only">{{ labels?.last ?? defaultLabels.last }}</span>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"

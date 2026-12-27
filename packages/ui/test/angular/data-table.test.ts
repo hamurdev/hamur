@@ -14,7 +14,7 @@ import {
   tableRowClassName,
 } from '../../styles/table.ts'
 import { cn } from '../../styles/utils.ts'
-import { columns, payments, view, type PaymentSort } from '../data-table-fixture.ts'
+import { columns, pageLabels, paginationText, payments, view, type PaymentSort } from '../data-table-fixture.ts'
 import { classes, classesOf } from './classes.ts'
 import { slot } from './parts.ts'
 import { flush, render, unmountAll } from './render.ts'
@@ -87,6 +87,7 @@ const template = `
     uiDataTablePagination
     [itemCount]="current().filtered.length"
     [pageSize]="pageSize()"
+    [labels]="labels"
     [pageSizeOptions]="[2, 10]"
     [value]="page()"
     (valueChange)="page.set($event.value)"
@@ -99,7 +100,7 @@ const template = `
 let hosts = 0
 
 /** The payments page with `pageSize` rows per page, as React's `<Payments pageSize={…} />`. */
-function paymentsPage(pageSize = 10): Type<object> {
+function paymentsPage(pageSize = 10, labels?: typeof pageLabels): Type<object> {
   hosts += 1
   return Component({
     selector: `ui-payments-${hosts}`,
@@ -114,6 +115,7 @@ function paymentsPage(pageSize = 10): Type<object> {
       readonly visible = signal(columns.map((column) => column.value))
       readonly selected = signal<string[]>([])
       readonly page = signal(1)
+      readonly labels = labels
       readonly pageSize = signal(pageSize)
       readonly current = computed(() =>
         view(this.query(), this.sort(), this.page(), this.pageSize()),
@@ -304,6 +306,11 @@ describe('DataTable', () => {
     expect(page()).toBe('Page 3 of 3')
     expect(next.getAttribute('aria-disabled')).toBe('true')
     expect(document.activeElement).toBe(next)
+  })
+
+  it('uses the pagination labels for the page size and hidden button text', async () => {
+    await render(paymentsPage(2, pageLabels))
+    expect(paginationText(pagination())).toEqual(Object.values(pageLabels))
   })
 
   it('changes the page size from the native "Rows per page" select', async () => {

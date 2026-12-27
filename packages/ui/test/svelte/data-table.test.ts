@@ -13,7 +13,7 @@ import {
 import { cn } from '../../styles/utils.ts'
 import { registry } from '../../registry.ts'
 import { buildRegistry, stripHeader } from '../../scripts/build-registry.ts'
-import { payments } from '../data-table-fixture.ts'
+import { pageLabels, paginationText, payments } from '../data-table-fixture.ts'
 import MergedFixture from './fixtures/DataTableMergedFixture.svelte'
 import PaymentsFixture from './fixtures/DataTablePaymentsFixture.svelte'
 import { interact, mount, unmountAll } from './mount.ts'
@@ -164,6 +164,11 @@ describe('DataTable', () => {
     expect(page()).toBe('Page 3 of 3')
     expect(next.getAttribute('aria-disabled')).toBe('true')
     expect(document.activeElement).toBe(next)
+  })
+
+  it('uses the pagination labels for the page size and hidden button text', async () => {
+    await mount(PaymentsFixture, { labels: pageLabels })
+    expect(paginationText(pagination())).toEqual(Object.values(pageLabels))
   })
 
   it('changes the page size from the native "Rows per page" select', async () => {

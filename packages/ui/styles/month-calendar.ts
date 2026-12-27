@@ -34,7 +34,7 @@ export const monthCalendarRowClassName = 'mt-2 flex w-full first:mt-0'
 
 /** The cell, the focus holder: the range band, the focus ring, the disabled dimming. */
 export const monthCalendarCellClassName =
-  'relative flex h-9 min-w-14 flex-1 items-center justify-center rounded-md p-0 text-center text-sm outline-hidden select-none focus-visible:z-10 focus-visible:ring-[3px] focus-visible:ring-ring/50 data-disabled:opacity-50 data-preview:bg-muted/60 data-preview:not-data-preview-start:rounded-l-none data-preview:not-data-preview-end:rounded-r-none data-in-range:rounded-none data-in-range:bg-muted data-range-start:bg-muted data-range-start:not-data-range-end:rounded-r-none data-range-end:bg-muted data-range-end:not-data-range-start:rounded-l-none'
+  'relative flex h-9 min-w-14 flex-1 items-center justify-center rounded-md p-0 text-center text-sm outline-hidden select-none focus-visible:z-10 focus-visible:ring-[3px] focus-visible:ring-ring/50 data-disabled:opacity-50 data-preview:bg-muted/60 data-preview:not-data-preview-start:rounded-s-none data-preview:not-data-preview-end:rounded-e-none data-in-range:rounded-none data-in-range:bg-muted data-range-start:bg-muted data-range-start:not-data-range-end:rounded-e-none data-range-end:bg-muted data-range-end:not-data-range-start:rounded-s-none'
 
 /** The Month or Year inside the cell: `buttonVariants` ghost plus these. */
 export const monthCalendarPeriodClassName =

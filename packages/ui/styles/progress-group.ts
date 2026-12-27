@@ -8,7 +8,7 @@ export const progressGroupClassName = 'flex flex-wrap gap-3'
 
 export const progressGroupLabelClassName = 'text-sm font-medium'
 
-export const progressGroupValueClassName = 'ml-auto text-sm text-muted-foreground tabular-nums'
+export const progressGroupValueClassName = 'ms-auto text-sm text-muted-foreground tabular-nums'
 
 export const progressGroupTrackClassName =
   'relative flex h-1.5 w-full items-center overflow-x-hidden rounded-full bg-muted'

@@ -21,7 +21,7 @@
   } from '../../../svelte/data-table'
   import { columns, payments, view } from '../../data-table-fixture.ts'
 
-  let { pageSize: initialPageSize = 10 }: { pageSize?: number } = $props()
+  let { pageSize: initialPageSize = 10, labels }: { pageSize?: number; labels?: Record<string, string> } = $props()
 
   let query = $state('')
   let sort = $state<DataTableSort>(null)
@@ -88,6 +88,7 @@
 <DataTablePagination
   itemCount={current.filtered.length}
   {pageSize}
+  {labels}
   pageSizeOptions={[2, 10]}
   value={page}
   onValueChange={(next) => (page = next)}

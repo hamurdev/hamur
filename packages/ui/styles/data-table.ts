@@ -47,7 +47,7 @@ export const dataTablePaginationPageSizeSelectClassName =
 export const dataTablePaginationPageClassName =
   'flex min-w-[100px] items-center justify-center text-sm font-medium'
 
-export const dataTablePaginationButtonsClassName = 'flex items-center gap-2'
+export const dataTablePaginationButtonsClassName = 'flex items-center gap-2 [&_svg:dir(rtl)]:-scale-x-100'
 
 /** The previous and next page buttons. */
 export const dataTablePaginationButtonClassName = 'size-8'

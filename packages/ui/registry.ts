@@ -468,7 +468,7 @@ export const registry: RegistryEntry[] = [
     title: 'Select',
     // 0.1.1: Angular's SelectContent gives the positioner React's sideOffset of 4 through
     // provideDefaultInputs.
-    version: '0.1.10',
+    version: '0.1.11',
     base: true,
     parts: [
       'content',
@@ -603,21 +603,21 @@ export const registry: RegistryEntry[] = [
   styleItem({
     name: 'dropdown-menu',
     title: 'Dropdown Menu',
-    version: '0.1.8',
+    version: '0.1.9',
     base: true,
     parts: [...menuParts, 'input', 'list', 'clear', 'empty'].toSorted(),
   }),
   styleItem({
     name: 'context-menu',
     title: 'Context Menu',
-    version: '0.1.7',
+    version: '0.1.8',
     base: true,
     parts: menuParts,
   }),
   styleItem({
     name: 'menubar',
     title: 'Menubar',
-    version: '0.1.7',
+    version: '0.1.8',
     base: true,
     parts: [...menuParts, 'menu'].toSorted(),
     registryDependencies: ['dropdown-menu'],
@@ -664,14 +664,14 @@ export const registry: RegistryEntry[] = [
   }),
   styleItem({
     name: 'progress',
-    version: '0.1.3',
+    version: '0.1.4',
     title: 'Progress',
     base: true,
     parts: ['indicator', 'label', 'track', 'value'],
   }),
   styleItem({
     name: 'meter',
-    version: '0.1.3',
+    version: '0.1.4',
     title: 'Meter',
     base: true,
     parts: ['indicator', 'label', 'track', 'value'],
@@ -844,7 +844,7 @@ export const registry: RegistryEntry[] = [
     // 0.2.0: thin styled parts over hamur's Data Table in table mode; TanStack Table is gone
     // (0.1.x). 0.1.1: DataTablePagination is the headless Pagination, so Next keeps focus on
     // the last page. 0.1.2: DataTableRowCheckbox and DataTableSelectAllCheckbox.
-    version: '0.2.1',
+    version: '0.2.2',
     parts: [
       'body',
       'caption',
@@ -981,14 +981,14 @@ export const registry: RegistryEntry[] = [
   styleItem({
     name: 'tree',
     title: 'Tree',
-    version: '0.1.3',
+    version: '0.1.4',
     base: true,
     parts: ['empty', 'group', 'item', 'item-content', 'item-indicator', 'item-text', 'item-toggle'],
   }),
   styleItem({
     name: 'tree-select',
     title: 'Tree Select',
-    version: '0.1.3',
+    version: '0.1.4',
     base: true,
     cva: true,
     parts: [
@@ -1049,7 +1049,7 @@ export const registry: RegistryEntry[] = [
   styleItem({
     name: 'calendar',
     title: 'Calendar',
-    version: '0.2.5',
+    version: '0.2.6',
     base: true,
     cva: true,
     parts: ['content', 'day-button', 'month', 'month-grid', 'view-trigger', 'year', 'year-grid'],
@@ -1280,7 +1280,7 @@ export const registry: RegistryEntry[] = [
   styleItem({
     name: 'month-calendar',
     title: 'Month Calendar',
-    version: '0.1.3',
+    version: '0.1.4',
     base: true,
     cva: true,
     parts: [
@@ -1315,7 +1315,7 @@ export const registry: RegistryEntry[] = [
   styleItem({
     name: 'year-calendar',
     title: 'Year Calendar',
-    version: '0.1.3',
+    version: '0.1.4',
     base: true,
     cva: true,
     parts: [
@@ -1715,14 +1715,14 @@ export const registry: RegistryEntry[] = [
   // items as its legend.
   styleItem({
     name: 'meter-group',
-    version: '0.1.2',
+    version: '0.1.3',
     title: 'Meter Group',
     base: true,
     parts: ['indicator', 'item', 'item-label', 'item-value', 'label', 'track', 'value'],
   }),
   styleItem({
     name: 'progress-group',
-    version: '0.1.2',
+    version: '0.1.3',
     title: 'Progress Group',
     base: true,
     parts: ['indicator', 'item', 'item-label', 'item-value', 'label', 'track', 'value'],
