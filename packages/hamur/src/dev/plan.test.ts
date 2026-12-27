@@ -100,3 +100,23 @@ test("a file written with the same text, or dated in the future, is unchanged", 
   expect(await changedSince(files)).toEqual([config])
   expect(sameStamps(files, await baseline(options))).toBe(false)
 })
+
+test("an explicit config replaces only the main root's default config names", async () => {
+  const root = await app("export default defineConfig(() => ({}))", {
+    "config/other.ts": `import { defineConfig } from ${DEFINE_CONFIG}
+import base from "../layers/base/hamur.config.ts"
+export default defineConfig(() => ({ framework: "fake", use: [base()] }))`,
+    "layers/base/hamur.config.ts": `import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({}))`,
+  })
+  const { restartOn } = await planOf({ rootDir: root, configFile: "config/other.ts" })
+  expect(restartOn[root]!.slice(0, 2)).toEqual(["bunfig.toml", ".hamurignore"])
+  expect(restartOn[join(root, "config")]).toEqual(["other.ts"])
+  expect(restartOn[join(root, "layers/base")]).toEqual([
+    "hamur.config.ts",
+    "hamur.config.js",
+    "hamur.config.mjs",
+    "bunfig.toml",
+    ".hamurignore",
+  ])
+})
