@@ -217,15 +217,48 @@ interface Block {
   jsx: boolean
 }
 
-export function blocksOf(file: string, source: string): Block[] {
+/** One revision of a page. Markdown metadata and MDX exports come from different parts of the file. */
+export function pageInput(file: string, source: string, shown: string) {
+  const component = SFC.test(file) ? scriptBlocks(source) : undefined
+  let script: string | undefined
+  let blocks: Block[] | undefined
+  let imports: Map<string, Imported> | undefined
+  let reExports: ReExport[] | undefined
+  let scripts: string[] | undefined
+  return {
+    file,
+    source,
+    shown,
+    component,
+    get script() {
+      return (script ??= isMdxPage(file) ? mdxScript(source) : source)
+    },
+    get blocks() {
+      return (blocks ??= blocksOf(file, this.script, component))
+    },
+    get imports() {
+      return (imports ??= importsOf(this.blocks))
+    },
+    get reExports() {
+      return (reExports ??= [...reExportsOf(this.script, this.blocks)])
+    },
+    scripts(at = shown) {
+      return (scripts ??= transpiledScripts(file, source, at, component))
+    },
+  }
+}
+
+export type PageInput = ReturnType<typeof pageInput>
+
+function blocksOf(file: string, source: string, component: ReturnType<typeof scriptBlocks> | undefined): Block[] {
   const block = (start: number, text: string, jsx: boolean): Block => ({
     start,
     text,
     masked: mask(text, { jsx }),
     jsx,
   })
-  if (!SFC.test(file)) return [block(0, source, jsxOf(file))]
-  return scriptBlocks(source).map(({ start, end, lang }) =>
+  if (!component) return [block(0, source, jsxOf(file))]
+  return component.map(({ start, end, lang }) =>
     block(start, source.slice(start, end), lang === "tsx" || lang === "jsx"),
   )
 }
@@ -266,7 +299,7 @@ interface ReExport {
 }
 
 /** The `export … from` statements of a file. */
-export function* reExportsOf(source: string, blocks: Block[]): Generator<ReExport> {
+function* reExportsOf(source: string, blocks: Block[]): Generator<ReExport> {
   for (const { start, text, masked } of blocks)
     for (const found of masked.matchAll(RE_EXPORT)) {
       const list = found[1]!
@@ -282,8 +315,8 @@ export function* reExportsOf(source: string, blocks: Block[]): Generator<ReExpor
     }
 }
 
-function checkReExports(source: string, blocks: Block[], shown: string, fix: string): void {
-  for (const { names, specifier, line } of reExportsOf(source, blocks))
+function checkReExports({ reExports, shown }: PageInput, fix: string): void {
+  for (const { names, specifier, line } of reExports)
     if (!names || names.includes("reads"))
       throw unreadable(place(shown, line), `the file re-exports from ${q(specifier)}`, fix)
 }
@@ -295,7 +328,7 @@ export interface Imported {
 }
 
 /** The static imports that give a value, by local name. */
-export function importsOf(blocks: Block[]): Map<string, Imported> {
+function importsOf(blocks: Block[]): Map<string, Imported> {
   const imports = new Map<string, Imported>()
   for (const { text, masked, jsx } of blocks) {
     const uncommented = mask(text, { jsx, keepStrings: true })
@@ -496,14 +529,18 @@ const literalError = (file: string): ScanError =>
 
 /** The `export const reads = { … }` of a page or layout file, without running it; `undefined` when it exports none. What the build cannot read is a `ScanError`. */
 export function pageReadsOf(file: string, source: string, shown: string): ScannedReads | undefined {
+  return pageReadsFrom(pageInput(file, source, shown))
+}
+
+export function pageReadsFrom(input: PageInput): ScannedReads | undefined {
+  const { file, source, shown } = input
   if (isMarkdownPage(file)) return undefined
   const named = /\breads\b/.test(source)
   const mdx = isMdxPage(file)
   if (!mdx && !SCRIPT_FILE.test(file) && !SFC.test(file)) return undefined
   if (!named && !/\bexport\b[^;'"]*\*/.test(source)) return undefined
   if (mdx) {
-    const script = mdxScript(source)
-    const blocks = blocksOf(file, script)
+    const { script, blocks } = input
     const { statement } = linesOf(script, blocks)
     if (statement !== undefined || mdxExportNames(source).includes("reads"))
       throw unreadable(
@@ -511,17 +548,16 @@ export function pageReadsOf(file: string, source: string, shown: string): Scanne
         "a Markdown page has none",
         "call useAsyncData in a component the page shows",
       )
-    checkReExports(script, blocks, shown, "name what the page exports: a Markdown page has no reads")
+    checkReExports(input, "name what the page exports: a Markdown page has no reads")
     return undefined
   }
-  const blocks = blocksOf(file, source)
-  checkReExports(source, blocks, shown, "import the component and write reads in this file")
+  checkReExports(input, "import the component and write reads in this file")
   if (!named) return undefined
-  const lines = linesOf(source, blocks)
-  const scripts = transpiledScripts(file, source, shown)
+  const lines = linesOf(source, input.blocks)
+  const scripts = input.scripts()
   for (const code of scripts) {
     const start = literalStart(code, "reads")
-    if (start !== undefined) return readEntries(code, start, shown, lines, importsOf(blocks), scripts)
+    if (start !== undefined) return readEntries(code, start, shown, lines, input.imports, scripts)
     if (exportScanner.scan(code).exports.includes("reads")) throw literalError(place(shown, lines.statement))
   }
   return undefined
@@ -590,9 +626,12 @@ export function readFactsOf(
   shown: string,
   declared?: (code: string, at: number) => boolean,
 ): ReadFacts {
-  const mdx = isMdxPage(file)
-  const scripts = transpiledScripts(file, source, shown)
-  const blocks = SFC.test(file) ? scriptBlocks(source) : undefined
+  return readFactsFrom(pageInput(file, source, shown), declared)
+}
+
+export function readFactsFrom(input: PageInput, declared?: (code: string, at: number) => boolean): ReadFacts {
+  const { file, component: blocks } = input
+  const scripts = input.scripts()
   if (scripts.length < (blocks?.length ?? 1) || blocks?.some(({ tag }) => SCRIPT_SRC.test(tag))) return unknownFacts()
   const waits = new Set<ReadWait>()
   const meta: ReadFacts["meta"] = {}
@@ -602,7 +641,7 @@ export function readFactsOf(
     waits.add("params").add("validate").add("middleware")
     for (const key of KNOWN) meta[key] = null
   }
-  if (mdx && blocksOf(file, mdxScript(source)).some(({ masked }) => /\bexport\b[\s\S]*\bsearch\b/.test(masked)))
+  if (isMdxPage(file) && input.blocks.some(({ masked }) => /\bexport\b[\s\S]*\bsearch\b/.test(masked)))
     waits.add("search")
   for (const code of scripts) {
     const { exports } = exportScanner.scan(code)

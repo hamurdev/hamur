@@ -1,10 +1,10 @@
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, isAbsolute, resolve } from "node:path"
-import { literalOf, skipLiteral, transpiledScripts } from "../scan/page-meta.ts"
+import { literalOf, skipLiteral } from "../scan/page-meta.ts"
 import {
-  blocksOf,
+  pageInput,
+  type PageInput,
   expressionEnd,
-  importsOf,
   nameAt,
   objectMembers,
   OWN_SPECIFIER,
@@ -44,8 +44,8 @@ export interface PluginMiddleware {
 
 /** Reads which middleware say `readsWait: false` in one state of the files. A value the text does not settle counts as one that waits. */
 export interface MiddlewareReader {
-  /** The value of a `meta.middleware` of `file`, at `at` of its transpiled `code`. */
-  meta(file: string, code: string, at: number): boolean
+  /** The value of a `meta.middleware` of `page`, at `at` of its transpiled `code`. */
+  meta(page: PageInput, code: string, at: number): boolean
   /** The export `name` of `file`. */
   exported(file: string, name: string): boolean
   plugin(file: string): PluginMiddleware
@@ -155,15 +155,16 @@ export function createMiddlewareReader(shown: (file: string) => string): Middlew
   /** What a `const` of a file holds, by the file and its name; `false` while it is looked up, so a circle ends. */
   const held = new Map<string, boolean>()
 
-  function moduleOf(file: string): ModuleNames {
+  function moduleOf(file: string, input?: PageInput): ModuleNames {
     const known = modules.get(file)
     if (known) return known
     const names: ModuleNames = { imports: new Map(), consts: new Map(), exports: new Map() }
     modules.set(file, names)
-    if (!(SCRIPT_FILE.test(file) || SFC.test(file)) || !existsSync(file)) return names
-    const source = readFileSync(file, "utf8")
-    names.imports = importsOf(blocksOf(file, source))
-    for (const code of transpiledScripts(file, source)) readTopLevel(code, names)
+    if (!(SCRIPT_FILE.test(file) || SFC.test(file))) return names
+    if (!input && !existsSync(file)) return names
+    const page = input ?? pageInput(file, readFileSync(file, "utf8"), file)
+    names.imports = page.imports
+    for (const code of page.scripts()) readTopLevel(code, names)
     return names
   }
 
@@ -246,7 +247,9 @@ export function createMiddlewareReader(shown: (file: string) => string): Middlew
     return options.free && code[options.end] === ")" && skip(code, options.end + 1) >= end
   }
 
-  function meta(file: string, code: string, start: number): boolean {
+  function meta(page: PageInput, code: string, start: number): boolean {
+    const { file } = page
+    moduleOf(file, page)
     const at = skip(code, start)
     if (code[at] !== "[") return value(file, code, at)
     let next = skip(code, at + 1)
@@ -264,8 +267,9 @@ export function createMiddlewareReader(shown: (file: string) => string): Middlew
     if (!existsSync(file)) return { adds: true, waits: true }
     const source = readFileSync(file, "utf8")
     if (!source.includes(ADD)) return { adds: false, waits: false }
-    const { imports } = moduleOf(file)
-    const scripts = transpiledScripts(file, source)
+    const input = pageInput(file, source, file)
+    const { imports } = moduleOf(file, input)
+    const scripts = input.scripts()
     const from = imports.get(ADD)
     if (!scripts.length || from?.imported !== ADD || OWN_SPECIFIER.test(from.specifier))
       return { adds: true, waits: true }

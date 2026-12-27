@@ -18,13 +18,18 @@ function transpilerOf(loader: "js" | "jsx" | "ts" | "tsx"): Bun.Transpiler {
 }
 
 /** The code of a script file, or of each `<script>` block of a `.vue` or `.svelte` file, transpiled; a Markdown or MDX page's `meta` export; none for another file or one that does not parse (the build reports that). */
-export function transpiledScripts(file: string, source: string, shown = file): string[] {
+export function transpiledScripts(
+  file: string,
+  source: string,
+  shown = file,
+  component?: ReturnType<typeof scriptBlocks>,
+): string[] {
   if (isMarkdownPage(file)) return [markdownMetaSource(source, shown)]
   if (isMdxPage(file)) return [mdxMetaSource(source, shown)]
   const ext = SCRIPT_FILE.exec(file)?.[1]
   if (!ext && !/\.(?:vue|svelte)$/.test(file)) return []
   const loaders = ext ? [SCRIPT_LOADERS[ext]!] : (["ts", "tsx"] as const)
-  const blocks = ext ? [source] : scriptBlocks(source).map(({ start, end }) => source.slice(start, end))
+  const blocks = ext ? [source] : (component ?? scriptBlocks(source)).map(({ start, end }) => source.slice(start, end))
   return blocks.flatMap((block) => {
     for (const loader of loaders) {
       try {

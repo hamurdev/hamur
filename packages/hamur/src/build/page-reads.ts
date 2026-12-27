@@ -7,15 +7,18 @@ import { expandOptional } from "../router/pattern.ts"
 import {
   objectMembers,
   pageReadsOf,
-  readFactsOf,
+  pageInput,
+  pageReadsFrom,
+  readFactsFrom,
+  type PageInput,
   SFC,
   unknownFacts,
   type ReadFacts,
   type ScannedRead,
   type ScannedReads,
 } from "../scan/page-reads.ts"
-import { literalStart, transpiledScripts } from "../scan/page-meta.ts"
-import { pageEntriesOf, type ScannedEntries } from "../scan/page-entries.ts"
+import { literalStart } from "../scan/page-meta.ts"
+import { pageEntriesFrom, type ScannedEntries } from "../scan/page-entries.ts"
 import { SCRIPT_FILE, ScanError } from "../scan/pages.ts"
 import { pluginsFor } from "../scan/plugins.ts"
 import type { Layout, RouteRecord } from "../scan/types.ts"
@@ -55,7 +58,7 @@ interface ReadsScan {
   pages: Set<string>
   /** The plugins the browser runs, and the route middleware each may add; read when `any` is set. */
   plugins: Map<string, PluginMiddleware>
-  middleware: MiddlewareReader
+  answers: MiddlewareReader["answers"]
   any: boolean
   /** The app has an `app/search.ts`. */
   codec: boolean
@@ -101,9 +104,9 @@ const shownOf = (hamur: HamurContext, file: string) => slashPath(relative(hamur.
 
 // A component update alone does not run the navigator again. Compare only the declaration
 // so a change in the body below it still takes the adapter's in-place update.
-function metaDeclaration(file: string, source: string): string | undefined {
-  if (!source.includes("meta")) return
-  for (const code of transpiledScripts(file, source)) {
+function metaDeclaration(input: PageInput): string | undefined {
+  if (!input.source.includes("meta")) return
+  for (const code of input.scripts(input.file)) {
     const start = literalStart(code, "meta")
     if (start === undefined) continue
     const object = objectMembers(code, start)
@@ -112,16 +115,15 @@ function metaDeclaration(file: string, source: string): string | undefined {
   return undefined
 }
 
-async function readFileReads(
-  hamur: HamurContext,
-  file: string,
-  { folders, pages }: Pick<ReadsScan, "folders" | "pages">,
-): Promise<FileReads> {
-  if (folders.has(file) || !(await Bun.file(file).exists())) return {}
-  const source = await Bun.file(file).text()
-  const reads = pageReadsOf(file, source, shownOf(hamur, file))
-  const entries = pages.has(file) ? pageEntriesOf(file, source, shownOf(hamur, file)) : undefined
-  const meta = hamur.options.dev && pages.has(file) ? metaDeclaration(file, source) : undefined
+async function loadPage(hamur: HamurContext, file: string) {
+  const source = Bun.file(file)
+  if (await source.exists()) return pageInput(file, await source.text(), shownOf(hamur, file))
+}
+
+function declarations(input: PageInput, page: boolean, dev: boolean): FileReads {
+  const reads = pageReadsFrom(input)
+  const entries = page ? pageEntriesFrom(input) : undefined
+  const meta = dev && page ? metaDeclaration(input) : undefined
   return {
     ...(meta ? { meta } : {}),
     ...(reads && Object.keys(reads).length ? { reads } : {}),
@@ -129,12 +131,22 @@ async function readFileReads(
   }
 }
 
-async function readFacts(hamur: HamurContext, file: string, reader: MiddlewareReader): Promise<ReadFacts> {
-  const source = Bun.file(file)
-  if (!(await source.exists())) return unknownFacts()
-  const declared =
-    SCRIPT_FILE.test(file) || SFC.test(file) ? (code: string, at: number) => reader.meta(file, code, at) : undefined
-  return readFactsOf(file, await source.text(), shownOf(hamur, file), declared)
+async function readFileReads(
+  hamur: HamurContext,
+  file: string,
+  { folders, pages }: Pick<ReadsScan, "folders" | "pages">,
+) {
+  const folder = folders.has(file)
+  const input = folder ? undefined : await loadPage(hamur, file)
+  const found: FileReads = input ? declarations(input, pages.has(file), hamur.options.dev) : {}
+  async function facts(reader: MiddlewareReader) {
+    const page = folder ? await loadPage(hamur, file) : input
+    if (!page) return unknownFacts()
+    const declared =
+      SCRIPT_FILE.test(file) || SFC.test(file) ? (code: string, at: number) => reader.meta(page, code, at) : undefined
+    return readFactsFrom(page, declared)
+  }
+  return { file, found, facts }
 }
 
 const bareName = (name: string) => name.replace(/^\.\.\.|\?$/g, "")
@@ -437,24 +449,23 @@ export async function readPageReads(hamur: HamurContext): Promise<void> {
   ])
   const pages = new Set(records.map(({ file }) => file))
   const paths = [...new Set([...pages, ...hamur.layouts.map(({ file }) => file), ...folders])]
-  const files = new Map(
-    await Promise.all(paths.map(async (file) => [file, await readFileReads(hamur, file, { folders, pages })] as const)),
-  )
+  const inputs = await Promise.all(paths.map((file) => readFileReads(hamur, file, { folders, pages })))
+  const files = new Map(inputs.map(({ file, found }) => [file, found]))
   const any = [...files.values()].some(({ reads }) => reads)
   const middleware = createMiddlewareReader((file) => shownOf(hamur, file))
   const plugins = new Map(
     any ? pluginsFor(hamur.plugins, "client").map(({ src }) => [src, middleware.plugin(src)] as const) : [],
   )
   const codec = any && (await searchCodecFile(hamur)) !== undefined
-  const scan: ReadsScan = { files, folders, pages, plugins, middleware, any, codec }
+  const scan: ReadsScan = { files, folders, pages, plugins, answers: middleware.answers, any, codec }
   const calls = any || [...files.values()].some(({ entries }) => entries?.fn !== undefined)
   const table = calls ? doorTable(hamur) : undefined
   if (any && table) {
     for (const entry of hamur.middleware)
       if (middleware.exported(pathFile(entry.path) ?? entry.path, "default")) entry.readsWait = false
     await Promise.all(
-      [...files].map(async ([file, found]) => {
-        found.facts = await readFacts(hamur, file, middleware)
+      inputs.map(async ({ found, facts }) => {
+        found.facts = await facts(middleware)
       }),
     )
     for (const chain of everyChain(hamur.routes)) {
@@ -533,14 +544,14 @@ export async function pageReadsChanged(hamur: HamurContext, files: string[]): Pr
       try {
         const plugin = scan.plugins.get(file)
         if (plugin && !Bun.deepEquals(middleware.plugin(file), plugin)) return true
-        for (const [name, free] of scan.middleware.answers.get(file) ?? [])
+        for (const [name, free] of scan.answers.get(file) ?? [])
           if (middleware.exported(file, name) !== free) return true
         if (!known) return false
-        const found = await readFileReads(hamur, file, scan)
+        const { found, facts } = await readFileReads(hamur, file, scan)
         return (
           found.meta !== known.meta ||
           !Bun.deepEquals(withoutLines(found), withoutLines(known)) ||
-          (scan.any && !Bun.deepEquals(await readFacts(hamur, file, middleware), known.facts))
+          (scan.any && !Bun.deepEquals(await facts(middleware), known.facts))
         )
       } catch {
         return true
@@ -551,9 +562,7 @@ export async function pageReadsChanged(hamur: HamurContext, files: string[]): Pr
 }
 
 /** Dev: the files the last scan read a middleware's `readsWait` in, those of packages too. */
-export const middlewareFiles = (hamur: HamurContext): string[] => [
-  ...(scans.get(hamur)?.middleware.answers.keys() ?? []),
-]
+export const middlewareFiles = (hamur: HamurContext): string[] => [...(scans.get(hamur)?.answers.keys() ?? [])]
 
 /** Dev: the reads and the `entries` as the route table holds them, which an edit of a door may change with no edit of a page. */
 export const resolvedReads = (hamur: HamurContext): string => {
