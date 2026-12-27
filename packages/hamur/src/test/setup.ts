@@ -1,5 +1,5 @@
 import { DiagnosticError, diagnostic } from "../shared/diagnostics/index.ts"
-import { TEST_BUILD_ENV } from "./build-env.ts"
+import { TEST_BUILD_ENV, testBuildResult } from "./build-env.ts"
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs"
 import { readFile, rm } from "node:fs/promises"
 import { basename, join, resolve } from "node:path"
@@ -406,6 +406,7 @@ export function beginTestApp(options: ResolvedSetup): PendingTestApp {
           "HAMUR_E1339",
           diagnostic("HAMUR_E1339", { subject: "the test build", problem: `failed:\n${child.output()}` }),
         )
+      ;({ baseURL } = JSON.parse(await readFile(testBuildResult(buildDir), "utf8")))
       // The build child read its own dotenv files; the server child starts in the temp dir and gets the same values from here.
       const serverEnv: Record<string, string | undefined> = { ...process.env }
       await applyTestDotenv({

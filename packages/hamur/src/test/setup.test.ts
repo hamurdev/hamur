@@ -436,3 +436,27 @@ test("the test build returns the resolved app metadata before closing", async ()
     await app.cleanup()
   }
 })
+
+test("Vitest test URLs use the base path resolved by the build child", async () => {
+  const app = await createApp({ "app/pages/index.ts": 'export default () => "shop"' })
+  try {
+    const started = await startTestApp(
+      resolveSetup({
+        rootDir: app.root,
+        runner: "vitest",
+        server: "bun",
+        overrides: { app: { baseURL: "/shop/" } },
+      }),
+    )
+    try {
+      const fixture = createTestApp(app.root, "bun", () => started.served, started.close)
+      expect(new URL(fixture.url("/cart")).pathname).toBe("/shop/cart")
+      expect(new URL(fixture.url("/shop/cart")).pathname).toBe("/shop/cart")
+      expect((await fixture.fetch("/")).status).toBe(200)
+    } finally {
+      await started.close()
+    }
+  } finally {
+    await app.cleanup()
+  }
+})
