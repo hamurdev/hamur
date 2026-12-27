@@ -8,7 +8,18 @@ import { parseCookies } from "../shared/cookie.ts"
 import { createConsoleSink, createLogger } from "../log/index.ts"
 import { createEvent, setServerLogger } from "./event.ts"
 import { eventHandler } from "./handler.ts"
-import { flushSessions, renewSessions, seal, storedSessionId, unseal, useOwnedSession, useSession } from "./session.ts"
+import {
+  adoptSessionHeaderUse,
+  hasSessionWrites,
+  sessionHeaderUse,
+  flushSessions,
+  renewSessions,
+  seal,
+  storedSessionId,
+  unseal,
+  useOwnedSession,
+  useSession,
+} from "./session.ts"
 import {
   defaultStorage,
   mountStorage,
@@ -2527,4 +2538,57 @@ test("reading empty session data needs no id until it is read or written", async
   } finally {
     uuid.mockRestore()
   }
+})
+
+test("flush keeps registration order across a failed load and a slow first session", async () => {
+  const driver = memoryDriver()
+  const resume = Promise.withResolvers<void>()
+  let seeded = false
+  mountStorage(STORE, {
+    ...driver,
+    async getItem(key) {
+      if (seeded && key.startsWith("first:")) await resume.promise
+      if (seeded && key.startsWith("bad:")) throw new Error("failed read")
+      return driver.getItem(key)
+    },
+  })
+  const options = (name: string) => ({ ...storeOptions, name, header: "x-" + name })
+  const seed = event()
+  for (const name of ["first", "bad", "last"]) await (await useSession(seed, options(name))).update({ name })
+  const headers = new Headers(Object.fromEntries(await flushSessions(seed)))
+  seeded = true
+  const fork = createEvent(new Request("http://localhost", { headers }))
+  const first = useSession(fork, options("first"))
+  expect(useSession(fork, options("first"))).toBe(first)
+  await expect(useSession(fork, options("bad"))).rejects.toThrow("failed read")
+  await (await useSession(fork, options("last"))).update({ n: 1 })
+  resume.resolve()
+  await (await first).update({ n: 2 })
+  await renewSessions(fork)
+  expect(hasSessionWrites(fork)).toBe(true)
+  const flushing = flushSessions(fork)
+  expect(hasSessionWrites(fork)).toBe(false)
+  expect(await flushSessions(fork)).toEqual([])
+  expect((await flushing).map(([name]) => name)).toEqual(["x-first", "x-last"])
+  const parent = event()
+  adoptSessionHeaderUse(parent, fork)
+  expect(sessionHeaderUse(parent)).toEqual({ read: ["x-first", "x-bad", "x-last"], sent: ["x-first", "x-last"] })
+})
+
+test("one rejected session writer prevents all headers from being sent", async () => {
+  const driver = memoryDriver()
+  mountStorage(STORE, {
+    ...driver,
+    async setItem(key, value, expires) {
+      if (key.startsWith("bad:")) throw new Error("failed write")
+      return driver.setItem(key, value, expires)
+    },
+  })
+  const e = event()
+  for (const name of ["ok", "bad"])
+    await (await useSession(e, { ...storeOptions, name, header: "x-" + name })).update({ name })
+  await expect(flushSessions(e)).rejects.toThrow("failed write")
+  expect([...e.response.headers]).toEqual([])
+  expect(sessionHeaderUse(e).sent).toEqual([])
+  expect(await flushSessions(e)).toEqual([])
 })
