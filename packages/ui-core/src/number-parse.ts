@@ -1,13 +1,9 @@
+import { toAsciiDigits } from './dateField'
 import { getFormatter } from './range'
 
 // Han numerals in digit order, with both zero forms first ('零' at 0, '〇' at 1), so a
 // character's digit value is `max(indexOf - 1, 0)`.
 const HAN_NUMERALS = '零〇一二三四五六七八九'
-
-// Arabic-Indic (U+0660–0669), Persian (U+06F0–06F9), and fullwidth (U+FF10–FF19) digits are
-// contiguous ranges whose bases are divisible by 16, so `charCode % 16` is the digit value for
-// all three systems.
-const NON_ASCII_DIGIT_RE = /[٠-٩۰-۹０-９]/
 
 export const PERCENTAGES = ['%', '٪', '％', '﹪']
 export const PERMILLE = ['‰', '؉']
@@ -24,7 +20,7 @@ export const PERMILLE_RE = /[‰؉]/
 export const ARABIC_PERSIAN_DETECT_RE = /[٠-٩۰-۹]/
 export const HAN_DETECT_RE = /[零〇一二三四五六七八九]/
 
-const ANY_NUMERAL_DETECT_RE = /[0-9٠-٩۰-۹０-９零〇一二三四五六七八九]/
+const ANY_NUMERAL_DETECT_RE = /[\p{Nd}零〇一二三四五六七八九]/u
 
 // Whether the character is a digit in any numeral system the field accepts.
 export function isNumeralChar(char: string) {
@@ -192,7 +188,7 @@ export function normalizeNumberText(
     })
 
   // Numeral systems to ASCII digits
-  const toAsciiDigits = (text: string) =>
+  const normalizeDigits = (text: string) =>
     text.replace(/[\p{Nd}零〇一二三四五六七八九]/gu, (ch) => {
       const localeDigit = localeDigits.indexOf(ch)
       const hanDigit = HAN_NUMERALS.indexOf(ch)
@@ -202,13 +198,13 @@ export function normalizeNumberText(
       if (hanDigit !== -1) {
         return String(Math.max(hanDigit - 1, 0))
       }
-      return NON_ASCII_DIGIT_RE.test(ch) ? String(ch.charCodeAt(0) % 16) : ch
+      return toAsciiDigits(ch)
     })
 
-  input = toAsciiDigits(input)
+  input = normalizeDigits(input)
   // The exponent separator can contain digits (`×۱۰^` in fa-IR), typed in either numeral system
   if (exponentSeparator) {
-    input = input.replaceAll(toAsciiDigits(exponentSeparator), 'e')
+    input = input.replaceAll(normalizeDigits(exponentSeparator), 'e')
   }
   // Read a trailing sign once labels, digits and exponents are resolved (`12 kg-`, `一二-`). A
   // hyphen right after a letter belongs to a partly deleted label (`US-` from `US-Dollar`) or an
