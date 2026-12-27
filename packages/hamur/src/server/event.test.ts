@@ -1,4 +1,3 @@
-import { deferred, requestOf, type DeferredRequest } from "../shared/request-input.ts"
 import {
   cacheTagsOf,
   collectCacheTags,
@@ -17,7 +16,7 @@ import { defineHandler } from "../runtime/function.ts"
 import { createAppHandler } from "../runtime/handler.ts"
 import { bunServe } from "../presets/bun-sockets.ts"
 import { after } from "./after.ts"
-import { createEvent, eventSettings, requestEvent, inputOf, eventInternals, isEvent, type HamurEvent } from "./event.ts"
+import { createEvent, eventInternals, isEvent, type HamurEvent } from "./event.ts"
 import type { LazyServerRoute } from "./routes.ts"
 import { getRequestIP } from "./utils.ts"
 
@@ -128,6 +127,36 @@ test("event.url is the target's after a rewrite, read before it or not", async (
   expect(seen).toEqual(["/plain", "/old", "/plain"])
 })
 
+test("a rewritten handler sees the target request and the platform keeps the original", async () => {
+  const original = request("/old")
+  const handler = app(
+    (event) => ({
+      url: event.request.url,
+      same: event.request === original,
+      native: eventInternals(event).native === original,
+      own: Object.hasOwn(event, "request"),
+    }),
+    { routeRules: { "/old": { rewrite: "/plain" } } },
+  )
+  const response = await handler.fetch(original)
+  expect(await response.json()).toEqual({ url: "http://localhost/plain", same: false, native: true, own: false })
+})
+
+test("a request hook can replace the request seen by the handler", async () => {
+  const original = request("/plain")
+  const replacement = request("/other")
+  const handler = app((event) => ({
+    replaced: event.request === replacement,
+    native: eventInternals(event).native === original,
+    path: event.url.pathname,
+  }))
+  handler.hooks.hook("request", (event) => {
+    event.request = replacement
+  })
+  const response = await handler.fetch(original)
+  expect(await response.json()).toEqual({ replaced: true, native: true, path: "/plain" })
+})
+
 test("event.context has htmlLimitedBot at its first read, by the user-agent of the first request", async () => {
   const seen: unknown[] = []
   const handler = app((event) => (seen.push(event.context.htmlLimitedBot), { ok: true }), { htmlLimitedBots: /slurp/ })
@@ -166,35 +195,27 @@ test("a plain object is an event with the default internals once they are asked 
 })
 
 test("the prototype gives the native request and accepts a replacement", () => {
-  const first = Object.assign(request(), { materialize: () => request("/wrong") })
+  const first = request()
   const event = createEvent(first)
   expect("request" in event).toBe(true)
   expect(Object.hasOwn(event, "request")).toBe(false)
   expect(event.request).toBe(first)
-  expect(inputOf(event)).toBe(first)
+  expect({ ...event }).not.toHaveProperty("request")
   const other = request("/other")
   event.request = other
-  expect(inputOf(event)).toBe(other)
   expect(event.request).toBe(other)
   expect(eventInternals(event).native).toBe(first)
-  expect(inputOf({ ...event, request: first })).toBe(first)
+  expect(Object.hasOwn(event, "request")).toBe(false)
+  expect({ ...event }).not.toHaveProperty("request")
+  const copy = { ...event, request: first }
+  expect(eventInternals(copy).native).toBe(first)
 })
 
-test("marks belong to the first real request, never its input, clone or replacement", () => {
-  let made: Request | undefined
-  const input: DeferredRequest = {
-    [deferred]: true,
-    url: "http://localhost/first",
-    method: "GET",
-    body: null,
-    headers: new Headers(),
-    signal: new AbortController().signal,
-    current: () => made,
-    materialize: () => (made ??= new Request(input.url)),
-  }
-  const event = requestEvent(input, eventSettings({}), {})
+test("marks belong to one request, never its clone or replacement", () => {
+  const first = request("/first")
+  const event = createEvent(first)
   const tracer = { options: { sample: 0 } } as Tracer
-  const marks = (value: Request | DeferredRequest) => [
+  const marks = (value: Request) => [
     callerOf(value),
     clientOf(value),
     startTrace(tracer, value).traceId,
@@ -204,23 +225,21 @@ test("marks belong to the first real request, never its input, clone or replacem
     cacheTagsOf(value),
   ]
   const empty = [undefined, undefined, undefined, false, false, false, undefined]
-  expect(marks(inputOf(event))).toEqual(empty)
-  expect(made).toBeUndefined()
-  const real = requestOf(input)
-  expect(event.request).toBe(real)
+  expect(marks(event.request)).toEqual(empty)
+  expect(event.request).toBe(first)
   const caller = createEvent(request())
-  linkRequest(real, caller)
-  linkTenant(real, caller)
-  linkTrace(real, { sampled: false, traceId: "parent" })
-  markPrerender(real)
-  markNotFound(real)
-  markFullPayload(real)
-  collectCacheTags(real).push("a")
-  expect(marks(inputOf(event))).toEqual([caller, caller, "parent", true, true, true, ["a"]])
-  expect(marks(real.clone())).toEqual(empty)
+  linkRequest(first, caller)
+  linkTenant(first, caller)
+  linkTrace(first, { sampled: false, traceId: "parent" })
+  markPrerender(first)
+  markNotFound(first)
+  markFullPayload(first)
+  collectCacheTags(first).push("a")
+  expect(marks(event.request)).toEqual([caller, caller, "parent", true, true, true, ["a"]])
+  expect(marks(first.clone())).toEqual(empty)
   event.request = request("/other")
-  expect(marks(inputOf(event))).toEqual(empty)
-  expect(requestOf(eventInternals(event).native)).toBe(real)
+  expect(marks(event.request)).toEqual(empty)
+  expect(eventInternals(event).native).toBe(first)
 })
 
 test("detached waitUntil retains the event as the platform callback receiver", async () => {

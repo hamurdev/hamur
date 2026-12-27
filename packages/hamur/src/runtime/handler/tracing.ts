@@ -1,4 +1,3 @@
-import { type RequestInput } from "../../shared/request-input.ts"
 import type { MiddlewareRecord } from "../../app/middleware.ts"
 import type { HamurEvent, RuntimeInfo } from "../../server/event.ts"
 import { type MaybePromise } from "../../shared/ready.ts"
@@ -25,7 +24,7 @@ export interface TracingContext {
   runtime: RuntimeInfo
   lifetime: "process" | "request"
   readonly tracer: Tracer | undefined
-  routeOf: (request: RequestInput) => string | undefined
+  routeOf: (request: Request) => string | undefined
 }
 
 export async function timed<T>(event: HamurEvent, name: string, work: () => MaybePromise<T>): Promise<T> {
@@ -108,7 +107,7 @@ export function endRequestSpan(
   context: TracingContext,
   span: RecordingSpan,
   event: HamurEvent,
-  request: RequestInput,
+  request: Request,
   response: Response,
   platform: Platform,
 ): Response {

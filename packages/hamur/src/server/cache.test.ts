@@ -1,7 +1,6 @@
 import { DiagnosticError, diagnostic } from "../shared/diagnostic-link.ts"
 import { afterEach, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
-import { deferred, type DeferredRequest } from "../shared/request-input.ts"
 import { createError, isHamurError } from "../app/error.ts"
 import {
   answeredByCache,
@@ -33,7 +32,7 @@ import { sharedRequestContext, useEvent, withEvent, type RequestStore } from "./
 import { getCookie, getSignedCookie, setCookie } from "./cookie.ts"
 import { flushSessions, useSession } from "./session.ts"
 import { isDraftRequest, skipsCaches } from "./draft.ts"
-import { createEvent, eventInternals, eventSettings, requestEvent, type HamurEvent } from "./event.ts"
+import { createEvent, eventInternals, type HamurEvent } from "./event.ts"
 import { eventHandler, runHandler, type EventHandler } from "./handler.ts"
 import { getRequestIP, getRequestURL } from "./utils.ts"
 import { memoryDriver } from "./storage/drivers/memory.ts"
@@ -179,7 +178,7 @@ describe("defineCachedFunction", () => {
 })
 
 describe("cachedHandler", () => {
-  test("a fresh hit reads the variant and validators without making the visitor's Web Request", async () => {
+  test("a fresh hit respects the variant and validators", async () => {
     let calls = 0
     const handler = cachedHandler((e) => `${e.request.headers.get("x-lang")}:${++calls}`, {
       maxAge: 60,
@@ -189,20 +188,7 @@ describe("cachedHandler", () => {
     const get = async (lang: string, etag?: string) => {
       const headers = new Headers({ "x-lang": lang })
       if (etag) headers.set("if-none-match", etag)
-      let made: Request | undefined
-      const input: DeferredRequest = {
-        [deferred]: true,
-        url: "http://localhost/page",
-        method: "GET",
-        body: null,
-        headers,
-        signal: new AbortController().signal,
-        current: () => made,
-        materialize: () => (made ??= new Request(input.url, { headers })),
-      }
-      const response = await runHandler(handler, requestEvent(input, eventSettings({}), {}))
-      expect(made).toBeUndefined()
-      return response
+      return runHandler(handler, createEvent(new Request("http://localhost/page", { headers })))
     }
     const first = await get("en")
     expect(await first.text()).toBe("en:1")

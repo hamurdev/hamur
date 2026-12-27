@@ -12,7 +12,7 @@ import { createState } from "../../app/state.ts"
 import { payloadDecisions } from "../../server/authz/expose.ts"
 import { useRuntimeConfig } from "../../server/config.ts"
 import { isDraftRequest } from "../../server/draft.ts"
-import { inputOf, type HamurEvent } from "../../server/event.ts"
+import type { HamurEvent } from "../../server/event.ts"
 import { createFetch } from "../../server/fetch.ts"
 import { taintCheck } from "../../server/taint.ts"
 import type { AuthzDecisions } from "../../shared/authz.ts"
@@ -127,7 +127,7 @@ export function createRendering(values: HandlerValues, services: RenderServices,
     if (isDraftRequest(event)) startPreviewMode(app, true)
     requestState(event).app = app
     if (values.serverIslands.size) {
-      const prerendered = isPrerender(inputOf(event))
+      const prerendered = isPrerender(event.request)
       beginServerIslands(app, {
         names: serverIslandNames,
         seal: async (name, text) => sealServerIslandProps(name, await values.buildId, text),

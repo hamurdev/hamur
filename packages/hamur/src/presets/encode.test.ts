@@ -1,4 +1,3 @@
-import { requestOf } from "../shared/request-input.ts"
 import { expect, spyOn, test } from "bun:test"
 import * as zlib from "node:zlib"
 import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib"
@@ -12,8 +11,7 @@ const HTML = `<html><body>${"hello world ".repeat(300)}</body></html>`
 
 function served(make: (request: Request) => Response, options = OPTIONS) {
   const seen: Request[] = []
-  const answer = throughPlatform(compressionSteps(options), (input) => {
-    const request = requestOf(input)
+  const answer = throughPlatform(compressionSteps(options), (request) => {
     seen.push(request)
     return make(request)
   })
