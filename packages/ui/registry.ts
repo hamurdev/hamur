@@ -445,7 +445,7 @@ export const registry: RegistryEntry[] = [
   }),
   styleItem({ name: 'switch', version: '0.1.6', title: 'Switch', base: true }),
   // 0.1.1: Angular's Slider defaults thumbAlignment to edge through provideDefaultInputs.
-  styleItem({ name: 'slider', title: 'Slider', version: '0.1.8', base: true }),
+  styleItem({ name: 'slider', title: 'Slider', version: '0.1.9', base: true }),
   styleItem({ name: 'toggle', version: '0.1.3', title: 'Toggle', base: true, cva: true }),
   styleItem({
     name: 'toggle-group',
@@ -1462,7 +1462,7 @@ export const registry: RegistryEntry[] = [
   styleItem({
     name: 'time-field',
     title: 'Time Field',
-    version: '0.1.3',
+    version: '0.1.4',
     base: true,
     cva: true,
     parts: ['clear', 'input', 'segment'],
@@ -1471,7 +1471,7 @@ export const registry: RegistryEntry[] = [
   styleItem({
     name: 'date-time-field',
     title: 'Date Time Field',
-    version: '0.1.3',
+    version: '0.1.4',
     base: true,
     cva: true,
     parts: ['clear', 'input', 'segment'],
