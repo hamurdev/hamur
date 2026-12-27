@@ -36,3 +36,34 @@ it('shows which refreshed result Enter will choose', async () => {
   await user.keyboard('{Enter}')
   expect(input).toHaveValue('Paris')
 })
+
+for (const [locale, item, query] of [
+  ['de-DE', 'Hauptstraße', 'STRASSE'],
+  ['de-DE', 'StraSSe', 'straße'],
+  ['de-DE', 'Café', 'Cafe\u0301'],
+  ['tr-TR', 'İzmir', 'izmir'],
+  ['tr-TR', 'Isparta', 'ısparta'],
+  ['ko-KR', '한글', '한'],
+  ['en-US', 'New-York', 'newyork'],
+  ['en-US', '👩🏽‍💻', '👩🏽‍💻'],
+]) {
+  it(`finds ${item} with ${query} in ${locale}`, async () => {
+    const { user } = await render(
+      <Combobox.Root items={[item, 'Oslo']} locale={locale} inline>
+        <Combobox.Input aria-label="Search" />
+        <Combobox.List>
+          {(value: string) => (
+            <Combobox.Item key={value} value={value}>
+              {value}
+            </Combobox.Item>
+          )}
+        </Combobox.List>
+      </Combobox.Root>,
+    )
+    await user.click(screen.getByRole('combobox'))
+    await user.paste(query)
+    await waitFor(() => {
+      expect(screen.queryAllByRole('option').map((option) => option.textContent)).toEqual([item])
+    })
+  })
+}
