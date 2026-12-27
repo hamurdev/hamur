@@ -814,6 +814,18 @@ export default async () => { try { await enqueue("echo", {}); } catch (error) { 
     expect(queues.calls.slice(before).map((call) => call.split(" ")[0])).toEqual(["DELETE"])
   })
 
+  test("an inline empty body fails without receiving the message again or acknowledging it", async () => {
+    const id = await send({})
+    queues.messages.get(id)!.body = ""
+    const before = queues.calls.length
+    expect(await deliver(queues.callback(id, { inline: true }))).toEqual([
+      500,
+      { error: "Failed to process queue message" },
+    ])
+    expect(queues.calls.slice(before)).toEqual([])
+    expect(queues.messages.get(id)!.acked).toBe(false)
+  })
+
   test("a task that throws answers 500, reaches task:error with trigger queue and leaves the message for redelivery", async () => {
     seen().runs.length = 0
     seen().errors.length = 0
@@ -903,6 +915,7 @@ export default async () => { try { await enqueue("echo", {}); } catch (error) { 
     seen().gate = new Promise<void>((resolve) => (release = resolve))
     seen().runs.length = 0
     const id = await send(undefined, undefined, "slow")
+    const before = queues.calls.length
     queues.patchAnswers.push(429, 409)
     const answered = deliver(queues.callback(id, { inline: true, deadline: Date.now() - 1000 }))
     const deadline = Date.now() + 6000
@@ -914,6 +927,9 @@ export default async () => { try { await enqueue("echo", {}); } catch (error) { 
     ])
     release()
     expect(await answered).toEqual([200, { status: "success" }])
+    const [renew, retry, ack] = queues.calls.slice(before)
+    expect(retry).toBe(renew!)
+    expect(ack).toBe(renew!.replace(/^PATCH /, "DELETE "))
     expect(seen().runs).toEqual(["slow"])
     expect(queues.messages.get(id)!.acked).toBe(true)
   }, 15_000)
