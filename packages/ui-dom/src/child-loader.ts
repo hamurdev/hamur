@@ -223,17 +223,18 @@ export class ChildLoader {
     } catch (error) {
       result = Promise.reject(error)
     }
+    const finish = () => {
+      if (controller.signal.aborted) return null
+      this.loads = this.loads.filter((load) => load.controller !== controller)
+      const latest = this.getParams()
+      if (latest.getSelection().model.find(value)) return latest
+      latest.onChange()
+      return null
+    }
     load.result = Promise.resolve(result).then(
       (children) => {
-        if (controller.signal.aborted) {
-          return null
-        }
-        this.loads = this.loads.filter((load) => load.controller !== controller)
-        const latest = this.getParams()
-        if (!latest.getSelection().model.find(value)) {
-          latest.onChange()
-          return null
-        }
+        const latest = finish()
+        if (!latest) return null
         this.loaded.add(value)
         const count = Array.isArray(children) ? children.length : null
         if (count === 0) {
@@ -246,12 +247,9 @@ export class ChildLoader {
         return count ?? -1
       },
       (error) => {
-        if (controller.signal.aborted) {
-          return null
-        }
-        this.loads = this.loads.filter((load) => load.controller !== controller)
+        const latest = finish()
+        if (!latest) return null
         this.errors.add(value)
-        const latest = this.getParams()
         latest.onChange()
         latest.onLoadChildrenError?.(value, error)
         latest.announce({ type: 'loadError', name })
