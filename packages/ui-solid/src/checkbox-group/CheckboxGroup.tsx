@@ -1,4 +1,4 @@
-import { createComponent, createEffect, createRenderEffect, untrack } from 'solid-js'
+import { createComponent, createEffect, createMemo, createRenderEffect, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import { checkboxGroupPrimitive, checkboxGroupTags } from '@hamur/ui-core/checkbox-group'
 import type {
@@ -55,7 +55,10 @@ const groupField: RootCapability = (instance, options, props) => {
   return { props }
 }
 
-export const parts = createParts(checkboxGroupPrimitive, checkboxGroupTags, groupField)
+export const parts = createParts(checkboxGroupPrimitive, checkboxGroupTags, groupField, (props) => {
+  const value = createMemo(() => props.value?.slice())
+  return () => ({ value: value() })
+})
 
 /**
  * Provides a shared state to a series of checkboxes.
