@@ -67,6 +67,9 @@ process.exit(0);
 
 /** Runs on node with `PORT` set: the port is closed after the import, open after `listen()`, closed again after `close()`. */
 const NODE_DRIVER = `import { connect } from "node:net";
+import { channel } from "node:diagnostics_channel";
+let server;
+channel("http.server.request.start").subscribe((event) => { server = event.server; });
 const port = Number(process.env.PORT);
 const open = () => new Promise((resolve) => {
   const socket = connect(port, "127.0.0.1");
@@ -84,6 +87,18 @@ out.url = listening.url === "http://127.0.0.1:" + port + "/";
 out.openAfterListen = await open();
 const answer = await fetch(listening.url, { headers: { accept: "text/html" } });
 out.listened = { status: answer.status, text: (await answer.text()).includes("home page") };
+const ws = new WebSocket(listening.url.replace("http:", "ws:") + "ws");
+out.afterError = await new Promise((resolve, reject) => {
+  ws.onclose = ({ code }) => resolve("closed " + code);
+  ws.onerror = () => { if (!out.handled) reject(new Error("WebSocket failed to open")); };
+  ws.onmessage = ({ data }) => resolve(data);
+  ws.onopen = () => {
+    server.once("error", (error) => { out.handled = error.message; });
+    server.emit("error", new Error("after listen"));
+    ws.send("still open");
+  };
+});
+ws.close();
 out.second = await entry.listen({ host: "127.0.0.1" }).then(() => "listened", (error) => error.code);
 await listening.close();
 out.openAfterClose = await open();
@@ -166,6 +181,8 @@ describe("fetch, listen and renderPage of the built entry", () => {
         url: true,
         openAfterListen: true,
         listened: { status: 200, text: true },
+        handled: "after listen",
+        afterError: "still open",
         second: "EADDRINUSE",
         openAfterClose: false,
       })

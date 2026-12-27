@@ -554,10 +554,17 @@ export function entryExports(handler: EntryHandler, options: NodeEntryOptions = 
       server.on("upgrade", upgrade)
       const stop = stoppable(server, sockets)
       await new Promise<void>((resolve, reject) => {
-        server.once("error", (error) => (sockets.destroyAll(), reject(error)))
+        const failed = (error: Error) => {
+          sockets.destroyAll()
+          reject(error)
+        }
+        server.once("error", failed)
         server.listen(
           { port: port ?? (Number(process.env.PORT) || 3000), ...(hostname ? { host: hostname } : {}) },
-          () => (server.off("error", reject), resolve()),
+          () => {
+            server.off("error", failed)
+            resolve()
+          },
         )
       })
       const address = server.address()
