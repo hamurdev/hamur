@@ -3,6 +3,7 @@ import { readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { compressing, compressionSteps } from "../packages/hamur/src/presets/encode.ts"
 import {
+  answerLines,
   answersOf,
   checkRecord,
   type Answer,
@@ -20,6 +21,20 @@ beforeAll(() => {
 afterAll(() => {
   if (saved === undefined) delete process.env.HAMUR_KEY
   else process.env.HAMUR_KEY = saved
+})
+
+test("CSP nonces starting with a duration are hidden before masking timings and hashing the body", () => {
+  const answer = (nonce: string) =>
+    answerLines(
+      "200",
+      [["content-security-policy", `script-src 'nonce-${nonce}'`]],
+      `<script nonce="${nonce}">4ms</script>\n`,
+    )
+  const result = answer("4ms/hf0AbcDE==")
+  expect(result.body).toBe('<script nonce="<nonce>"><ms></script>\n')
+  expect(result.lines).toContain("content-security-policy: script-src 'nonce-<nonce>'")
+  expect(result.lines.at(-1)).toContain("sha256")
+  expect(result).toEqual(answer("xYzAbcDeFgHi=="))
 })
 
 /** Each answer without the order of its calls. */

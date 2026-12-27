@@ -137,7 +137,7 @@ export function answerLines(
   const nonces = headers.flatMap(([name, value]) =>
     name.startsWith("content-security-policy") ? [...value.matchAll(/'nonce-([^']+)'/g)].map((match) => match[1]!) : [],
   )
-  const shown = (text: string) => nonces.reduce((given, nonce) => given.replaceAll(nonce, "<nonce>"), masked(text))
+  const shown = (text: string) => masked(nonces.reduce((given, nonce) => given.replaceAll(nonce, "<nonce>"), text))
   const secure = DEFAULT_SECURITY.every(([name, value]) =>
     headers.some(([given, sent]) => given === name && sent === value),
   )
