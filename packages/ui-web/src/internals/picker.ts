@@ -282,7 +282,7 @@ export function definePickerPopover(
                   id: _id,
                   'data-disabled': _flag,
                   ...attrs
-                } = hooks.trigger(picker, ownTrigger(part.host))
+                } = hooks.trigger(picker, ownTrigger(part.host, element))
                 writeAttrs(element, attrs)
               }
               write()
@@ -381,8 +381,8 @@ export function definePickerPopover(
       },
     },
   )
-  const ownTrigger = (host: Element) => {
-    const own = ownLabels(host.firstElementChild ?? host)
+  const ownTrigger = (host: Element, element = host.firstElementChild ?? host) => {
+    const own = ownLabels(element)
     return {
       'aria-label': own['aria-label'],
       'aria-labelledby': own['aria-labelledby'],
