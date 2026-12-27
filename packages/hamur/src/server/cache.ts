@@ -203,17 +203,36 @@ export function withCacheStatus(response: Response, name: string | undefined, st
   }
 }
 
-const bypassed = new WeakMap<HamurEvent, string>()
+interface CacheAnswer {
+  bypassHeader?: string
+  notModified?: boolean
+  cached?: boolean
+  control?: CacheSettings & { maxAge: number; varies?: string[] }
+  life?: CacheLife | undefined
+  rescued?: boolean
+  tags?: string[]
+}
+
+const answers = new WeakMap<HamurEvent, CacheAnswer>()
+
+function cacheAnswer(event: HamurEvent): CacheAnswer {
+  let answer = answers.get(event)
+  if (!answer) {
+    answer = {}
+    answers.set(event, answer)
+  }
+  return answer
+}
 
 /** A `GET`/`HEAD` request a cache would have taken and skipped, so `withBypassStatus` adds the header to its answer. */
 export function markCacheBypass(event: HamurEvent, option?: boolean | string): void {
   const name = statusHeaderName(option)
   if (name === undefined) return
-  bypassed.set(event, name)
+  cacheAnswer(event).bypassHeader = name
 }
 
 export function withBypassStatus(response: Response, event: HamurEvent): Response {
-  return withCacheStatus(response, bypassed.get(event), "BYPASS")
+  return withCacheStatus(response, answers.get(event)?.bypassHeader, "BYPASS")
 }
 
 function profileOf(name: string): CacheProfile {
@@ -395,7 +414,6 @@ export function validatorsMatch(request: Pick<Headers, "get">, answer: Headers):
 }
 
 const NOT_MODIFIED_HEADERS = ["etag", "last-modified", "cache-control", "expires", "vary", "content-location"]
-const notModifiedEvents = new WeakSet<HamurEvent>()
 
 /** The `304` of an answer whose validators matched: the headers RFC 9110 §15.4.5 asks for and no body. */
 export function notModifiedResponse(answer: Headers, event: HamurEvent): Response {
@@ -404,13 +422,13 @@ export function notModifiedResponse(answer: Headers, event: HamurEvent): Respons
     const value = answer.get(name)
     if (value !== null) headers.set(name, value)
   }
-  notModifiedEvents.add(event)
+  cacheAnswer(event).notModified = true
   return new Response(null, { status: 304, headers })
 }
 
 /** True when `notModifiedResponse` answered this event. */
 export function answeredNotModified(event: HamurEvent): boolean {
-  return notModifiedEvents.has(event)
+  return answers.get(event)?.notModified === true
 }
 
 function seconds(value: unknown, name: string, positive: boolean): number {
@@ -2463,44 +2481,34 @@ type HandOver = (response: Response, fill: CacheFill | undefined) => void
 /** A `HEAD` answer has no body, so it is kept under its own key and never served to a `GET`. */
 const methodKey = (key: string, method: string) => (method === "HEAD" ? `HEAD:${key}` : key)
 
-const answered = new WeakSet<HamurEvent>()
-const sendControls = new WeakMap<HamurEvent, CacheSettings & { maxAge: number; varies?: string[] }>()
-
 /** The settings of the `sendCacheControl` handler that answered this event, `undefined` when none did. */
-export function answerSendControl(
-  event: HamurEvent,
-): (CacheSettings & { maxAge: number; varies?: string[] }) | undefined {
-  return sendControls.get(event)
+export function answerSendControl(event: HamurEvent): CacheAnswer["control"] {
+  return answers.get(event)?.control
 }
-const lives = new WeakMap<HamurEvent, CacheLife>()
-
-const rescuedEvents = new WeakSet<HamurEvent>()
 
 /** True when `staleIfError` answered this event with an entry past its stale window, which is sent with no fresh lifetime. */
 export function answerRescued(event: HamurEvent): boolean {
-  return rescuedEvents.has(event)
+  return answers.get(event)?.rescued === true
 }
 
 /** The lifetime `cacheLife` set for the entry that answered this event, `undefined` when none did. */
 export function answerLife(event: HamurEvent): CacheLife | undefined {
-  return lives.get(event)
+  return answers.get(event)?.life
 }
-
-const answerTagLists = new WeakMap<HamurEvent, string[]>()
 
 /** The tags of the entry that answered this event, `undefined` when no cache entry did. */
 export function answerTags(event: HamurEvent): string[] | undefined {
-  return answerTagLists.get(event)
+  return answers.get(event)?.tags
 }
 
 /** Called when a cache entry or a fresh fill answers `event`, with that entry's tags. */
 export function setAnswerTags(event: HamurEvent, tags: string[]): void {
-  answerTagLists.set(event, tags)
+  cacheAnswer(event).tags = tags
 }
 
 /** True when a cached handler's own `GET`/`HEAD` path answered this event, so the answer ran on a cache fork. */
 export function answeredByCache(event: HamurEvent): boolean {
-  return answered.has(event)
+  return answers.get(event)?.cached === true
 }
 
 /** The request's pathname below `app.baseURL`. */
@@ -2657,16 +2665,17 @@ export function cachedHandler<T>(
       return uncached(event)
     const response = await cached(event, await hooks.invalidate([event]))
     if (!response) return uncached(event)
-    answered.add(event)
+    const answer = cacheAnswer(event)
+    answer.cached = true
     if (send) {
       const found = cacheSettings(options)
-      sendControls.set(event, {
+      answer.control = {
         ...found,
         maxAge: found.maxAge ?? 1,
         ...(options.varies?.length || allow?.cookies
           ? { varies: [...(options.varies ?? []), ...(allow?.cookies ? ["Cookie"] : [])] }
           : {}),
-      })
+      }
     }
     return response
   }
@@ -2706,10 +2715,9 @@ export function cachedHandler<T>(
       tags,
       (life, found, answeredStatus, _entry, rescued) => {
         if (handed) return
-        if (life) lives.set(event, life)
-        else lives.delete(event)
-        if (rescued) rescuedEvents.add(event)
-        else rescuedEvents.delete(event)
+        const result = cacheAnswer(event)
+        result.life = life
+        result.rescued = rescued
         entryTags = found
         status = answeredStatus
       },
@@ -2741,9 +2749,9 @@ export function cachedHandler<T>(
         handed = true
         // the rest of the body and the write go on after the answer; a fill error then reaches only the requests that waited for it
         event.waitUntil(filled.catch(() => {}))
-        if (first.fill?.life) lives.set(event, first.fill.life)
-        else lives.delete(event)
-        setAnswerTags(event, first.fill ? [...first.fill.tags.keys()] : [])
+        const result = cacheAnswer(event)
+        result.life = first.fill?.life
+        result.tags = first.fill ? [...first.fill.tags.keys()] : []
         return answer(first.response, "MISS")
       }
       value = first.found
@@ -2810,8 +2818,11 @@ export function cachedHandler<T>(
     (async (event, response) => {
       const replaced = await after(event, response)
       if (replaced !== undefined) {
-        answered.delete(event)
-        answerTagLists.delete(event)
+        const result = answers.get(event)
+        if (result) {
+          result.cached = false
+          delete result.tags
+        }
       }
       return replaced
     })

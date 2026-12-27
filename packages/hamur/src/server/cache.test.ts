@@ -4,6 +4,12 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { createError, isHamurError } from "../app/error.ts"
 import {
   answeredByCache,
+  answeredNotModified,
+  answerLife,
+  answerRescued,
+  answerSendControl,
+  markCacheBypass,
+  withBypassStatus,
   answerTags,
   bypassCache,
   cacheFork,
@@ -5502,4 +5508,83 @@ test("a buffered stream keeps every byte at the entry limit and replays the pref
     }
     expect(calls).toBe(bytes.length > 3 ? 2 : 1)
   }
+})
+
+test("replacing a conditional answer clears only its cache ownership and tags, local to the event", async () => {
+  const request = event("/x", { headers: { "if-none-match": '"one"' } })
+  const other = event()
+  eventInternals(other).answer = eventInternals(request).answer
+  markCacheBypass(request, "x-status")
+  const facts = (e: HamurEvent) => ({
+    cached: answeredByCache(e),
+    tags: answerTags(e),
+    life: answerLife(e),
+    maxAge: answerSendControl(e)?.maxAge,
+    rescued: answerRescued(e),
+    conditional: answeredNotModified(e),
+    status: withBypassStatus(new Response(), e).headers.get("x-status"),
+  })
+  const empty = facts(other)
+  expect(empty.status).toBeNull()
+  const handler = cachedHandler(
+    eventHandler({
+      handler(e) {
+        cacheLife(e, { maxAge: 2 })
+        return new Response("one", { headers: { etag: '"one"' } })
+      },
+      onBeforeResponse(e, response) {
+        expect(response.status).toBe(304)
+        expect(facts(e)).toEqual({
+          cached: true,
+          tags: ["path:/x"],
+          life: [2, null, null],
+          maxAge: 10,
+          rescued: false,
+          conditional: true,
+          status: "BYPASS",
+        })
+        return new Response("replacement")
+      },
+    }),
+    { base: freshBase(), maxAge: 10, sendCacheControl: true },
+  )
+  expect(await (await runHandler(handler, request)).text()).toBe("replacement")
+  expect(facts(request)).toEqual({
+    cached: false,
+    tags: undefined,
+    life: [2, null, null],
+    maxAge: 10,
+    rescued: false,
+    conditional: true,
+    status: "BYPASS",
+  })
+  expect(facts(other)).toEqual(empty)
+})
+
+test("completing a streamed fill keeps the answer seen at handoff", async () => {
+  const waits: Promise<unknown>[] = []
+  const request = event("/stream", { waits })
+  let end!: () => void
+  const handler = cachedHandler(
+    (e) => {
+      cacheLife(e, { maxAge: 4 })
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            end = () => controller.close()
+          },
+        }),
+      )
+    },
+    { base: freshBase(), maxAge: 10, streamFill: true },
+  )
+  const response = await runHandler(handler, request)
+  const tags = answerTags(request)
+  expect(tags).toEqual(["path:/stream"])
+  expect(answerLife(request)).toEqual([4, null, null])
+  end()
+  await response.text()
+  await Promise.all(waits)
+  expect(answerTags(request)).toBe(tags)
+  expect(answerLife(request)).toEqual([4, null, null])
 })
