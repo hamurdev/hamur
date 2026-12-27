@@ -225,20 +225,30 @@ function lazyValues(
   route: ResolvedRoute,
   holes: DeferredHole[],
 ): (hole: DeferredHole) => Promise<unknown> {
+  const holesByLevel = new Map<string, Set<string>>()
+  for (const { level, read } of holes) {
+    const names = holesByLevel.get(level) ?? new Set<string>()
+    names.add(read)
+    holesByLevel.set(level, names)
+  }
   const runs: ReadRuns = new Map()
   const values = new Map<string, Promise<ReadOutcome | undefined>>()
   const run = (owners: ReadOwner[], page: TableMatch, input: () => ReturnType<typeof slotInput> | undefined) => {
-    const filling = pickReads(owners, ({ name: level }, name) =>
-      holes.some((hole) => hole.level === level && hole.read === name),
-    ).filter(({ calls }) => Object.keys(calls).length > 0)
+    const filling = pickReads(owners, ({ name: level }, name) => holesByLevel.get(level)?.has(name) ?? false).filter(
+      ({ calls }) => Object.keys(calls).length > 0,
+    )
     if (!filling.length) return
     const reading = async () =>
       readsOf(event, filling, { ...readPlace(page, (await input()) ?? route), path: route.path }, runs)
-    const outcomes = reading()
+    const outcomes = reading().then((found) => {
+      const first = new Map<string, ReadOutcome>()
+      for (const outcome of found) if (!first.has(outcome.name)) first.set(outcome.name, outcome)
+      return first
+    })
     for (const { name } of filling)
       values.set(
         name,
-        outcomes.then((found) => found.find((outcome) => outcome.name === name)),
+        outcomes.then((first) => first.get(name)),
       )
   }
   // The shell shows the layout of the build, whatever layout the middleware of this request sets.

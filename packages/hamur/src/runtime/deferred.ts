@@ -72,66 +72,84 @@ export function settleWithin(
   raws: readonly Promise<unknown>[],
   { timeout, mask, signal }: DeferOptions,
 ): SettlingValues {
-  const timers = new Set<ReturnType<typeof setTimeout>>()
-  const { promise: stopped, resolve: halt } = Promise.withResolvers<undefined>()
-  let halted = false
-  const stop = () => {
-    if (halted) return
-    halted = true
-    for (const timer of timers) clearTimeout(timer)
-    timers.clear()
+  const ready: number[] = []
+  const pending = new Map<number, () => void>()
+  const done = Promise.withResolvers<void>()
+  let changed = Promise.withResolvers<void>()
+  let stopped = false
+
+  function stop() {
+    stopped = true
     signal.removeEventListener("abort", stop)
-    halt(undefined)
+    for (const cancel of pending.values()) cancel()
+    pending.clear()
+    ready.length = 0
+    done.resolve()
+    changed.resolve()
   }
-  const promises = raws.map((raw) => {
+
+  const promises = raws.map((raw, id) => {
     const { promise, resolve, reject } = Promise.withResolvers<unknown>()
     promise.catch(() => {})
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const settle = (settled: Settled) => {
-      if (halted || settledOf(promise)) return
-      if (timer !== undefined) {
-        clearTimeout(timer)
-        timers.delete(timer)
-      }
-      markSettled(promise, settled)
-      if (settled.status === "fulfilled") resolve(settled.value)
-      else reject(settled.reason)
+    const finish = (result: Settled) => {
+      if (!pending.delete(id)) return
+      clearTimeout(timer)
+      markSettled(promise, result)
+      if (result.status === "fulfilled") resolve(result.value)
+      else reject(result.reason)
+      ready.push(id)
+      changed.resolve()
+      changed = Promise.withResolvers<void>()
+      if (!pending.size) done.resolve()
     }
-    timer = setTimeout(
-      () => settle({ status: "rejected", reason: createError({ status: 504, message: DEFERRED_TIMEOUT_MESSAGE }) }),
-      timeout,
+    const timer = setTimeout(() => {
+      detach()
+      finish({ status: "rejected", reason: createError({ status: 504, message: DEFERRED_TIMEOUT_MESSAGE }) })
+    }, timeout)
+    const detach = observe(raw, (result) =>
+      finish(result.status === "fulfilled" ? result : { status: "rejected", reason: mask(result.reason) }),
     )
-    timers.add(timer)
-    raw.then(
-      (value) => settle({ status: "fulfilled", value }),
-      (error) => !halted && settle({ status: "rejected", reason: mask(error) }),
-    )
+    pending.set(id, () => {
+      clearTimeout(timer)
+      detach()
+    })
     return promise
   })
+  if (!pending.size) done.resolve()
   if (signal.aborted) stop()
   else signal.addEventListener("abort", stop, { once: true })
 
-  const done = promises.map((promise, id) =>
-    promise.then(
-      () => id,
-      () => id,
-    ),
-  )
   return {
     promises,
-    all: async () => {
-      await Promise.race([Promise.allSettled(promises), stopped])
-    },
+    all: () => done.promise,
     unsettled: () => new Set(promises.flatMap((promise, id) => (settledOf(promise) ? [] : [id]))),
-    settling(pending) {
-      const left = new Set(pending)
+    settling(ids) {
+      const wanted = new Set(ids)
+      let cursor = 0
       return async () => {
-        if (!left.size || halted) return undefined
-        const id = await Promise.race([stopped, ...[...left].map((id) => done[id]!)])
-        if (id !== undefined) left.delete(id)
-        return id
+        while (!stopped && wanted.size) {
+          const id = ready[cursor]
+          if (id === undefined) {
+            if (!pending.size) return
+            await changed.promise
+            continue
+          }
+          cursor++
+          if (wanted.delete(id)) return id
+        }
       }
     },
     stop,
+  }
+}
+
+// A promise supplied by the app can outlive both its timeout and the request.
+function observe(raw: Promise<unknown>, notify: ((result: Settled) => void) | undefined) {
+  raw.then(
+    (value) => notify?.({ status: "fulfilled", value }),
+    (reason) => notify?.({ status: "rejected", reason }),
+  )
+  return () => {
+    notify = undefined
   }
 }
