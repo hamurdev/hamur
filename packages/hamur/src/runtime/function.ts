@@ -1100,14 +1100,14 @@ async function runMiddleware(
     const wait = pending(returned)
     value = wait ? await wait : returned
   } catch (error) {
-    called?.noteAnswer(call.event, error)
+    called?.noteAnswer(call.event, { reason: error })
     throw error
   } finally {
     ended = true
   }
   if (expired) throw expired.error
   if (value !== undefined) {
-    called?.noteAnswer(call.event, value)
+    called?.noteAnswer(call.event, { value })
     return value
   }
   if (called) return called.promise

@@ -354,16 +354,16 @@ export function runRequestList(
     let value: unknown
     try {
       value = await run(step, () => server({ event, input: undefined, context: event.context, next }))
+      if (value !== undefined) called?.noteAnswer(event, { value })
     } catch (error) {
+      called?.noteAnswer(event, { reason: error })
       if (!isRedirect(error) && !isRewrite(error)) {
-        called?.noteAnswer(event, error)
         discard(called?.promise, undefined)
         throw error
       }
       value = error
     }
     if (value !== undefined && value !== passed) {
-      called?.noteAnswer(event, value)
       let kept: Response | undefined
       try {
         kept = await answer(value)

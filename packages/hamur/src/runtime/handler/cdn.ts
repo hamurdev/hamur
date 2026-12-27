@@ -1,6 +1,6 @@
 import type { RouteRule } from "../../config/types.ts"
 import type { Logger } from "../../log/logger.ts"
-import { eventInternals, eventStage, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
+import { eventInternals, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
 import { cacheVariantOf } from "../../server/cache-key.ts"
 import {
   answerLife,
@@ -78,7 +78,7 @@ export function sharedPastRule({ cdnCacheHeader }: CdnContext, { headers }: Resp
 }
 
 export function privateReplacement(event: HamurEvent, response: Response): boolean {
-  const { replacedNext } = eventStage(event)
+  const { replacedNext } = eventInternals(event).answer
   return replacedNext === "pending" || (replacedNext === "settled" && response.headers.has("set-cookie"))
 }
 

@@ -463,3 +463,120 @@ for (const kind of ["wrapped", "same", "other", "empty", "no cookie"]) {
     else expectPrivate(response)
   })
 }
+
+for (const phase of ["lookup", "render"]) {
+  test(`a fallback during ${phase} preserves the route fill for waiting and later requests`, async () => {
+    const lookup = Promise.withResolvers<void>()
+    const read = Promise.withResolvers<void>()
+    const started = Promise.withResolvers<void>()
+    const waiting = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const fallback = Promise.withResolvers<Response>()
+    const memory = memoryDriver()
+    let reads = 0
+    let renders = 0
+    mountStorage("cache:handlers", {
+      ...memory,
+      async getItem(key) {
+        if (++reads === 1) {
+          lookup.resolve()
+          await read.promise
+        } else if (reads === 2) waiting.resolve()
+        return memory.getItem(key)
+      },
+    })
+    try {
+      let first: Promise<unknown> | undefined
+      const step = defineMiddleware(({ next }) => {
+        if (first) return next()
+        first = next()
+        return Promise.race([first, fallback.promise])
+      })
+      const app = createAppHandler({
+        rootId: "app",
+        routes: [],
+        adapter: { render: async () => ({ body: "" }) },
+        serverRoot: [{ door: "server/index.ts", server: { middleware: [step] } }],
+        routeRules: { "/item": { cache: { maxAge: 60 } } },
+        serverRoutes: rawRoutes([
+          {
+            name: "item",
+            path: "/item",
+            handler: async () => ({
+              default: eventHandler(async () => {
+                const count = ++renders
+                started.resolve()
+                await release.promise
+                return String(count)
+              }),
+            }),
+          },
+        ]),
+      })
+      const outer = app.fetch(request())
+      await lookup.promise
+      if (phase === "render") {
+        read.resolve()
+        await started.promise
+      }
+      fallback.resolve(new Response("fallback"))
+      const selected = await outer
+      expectPrivate(selected)
+      expect(await selected.text()).toBe("fallback")
+      read.resolve()
+      await started.promise
+      const joined = app.fetch(request())
+      await waiting.promise
+      release.resolve()
+      await first
+      expect(await (await joined).text()).toBe("1")
+      expect(await (await app.fetch(request())).text()).toBe("1")
+      expect(renders).toBe(1)
+    } finally {
+      read.resolve()
+      release.resolve()
+      await unmountStorage("cache:handlers")
+    }
+  })
+}
+
+for (const level of ["request", "function"]) {
+  for (const action of ["pass", "rethrow", "replace"]) {
+    test(`${level} middleware can ${action} a rejection from next`, async () => {
+      const started = Promise.withResolvers<void>()
+      const release = Promise.withResolvers<void>()
+      const step = defineMiddleware(({ next }) => {
+        if (action === "pass") return next()
+        return next().catch((reason) => {
+          if (action === "replace") throw redirect("/other")
+          throw reason
+        })
+      })
+      const handler = async (event: HamurEvent) => {
+        setCookie(event, "item", "one")
+        started.resolve()
+        await release.promise
+        if (level === "request") throw new Error("stopped")
+        throw redirect("/")
+      }
+      const fn = defineHandler({
+        method: "GET",
+        middleware: [step],
+        handler: (_input: unknown, { event }) => handler(event),
+      })
+      const app =
+        level === "request"
+          ? serve([step, defineMiddleware(({ event }) => handler(event))], () => "unused")
+          : serve([], (event) => fn(undefined, { event }))
+      const answer = app.fetch(request())
+      await started.promise
+      release.resolve()
+      const response = await answer
+      expect(response.headers.has("set-cookie")).toBe(true)
+      if (level === "request" && action !== "replace") expect(response.status).toBe(500)
+      else expect(response.headers.get("location")).toBe(action === "replace" ? "/other" : "/")
+      if (action === "replace") expectPrivate(response)
+      else expect(response.headers.get("cache-control")).toBe(shared["cache-control"])
+    })
+  }
+}

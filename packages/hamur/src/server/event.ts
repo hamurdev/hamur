@@ -209,6 +209,8 @@ interface EventInternals {
 }
 
 export interface AnswerMarks {
+  /** Replacing a pending next() takes precedence over a later replacement of a settled result. */
+  replacedNext?: "pending" | "settled"
   /** `noStore`, `bypassCache` or `leaveCache` ran for the answer: no cache keeps it. */
   noStore?: boolean
   /** With `noStore`, a read of the page asked for it: no header written later, a `beforeResponse` hook's too, takes it back. */
@@ -231,8 +233,6 @@ export interface AnswerMarks {
 
 /** `route`: the matched server route pattern or page path, noted only while metrics are on. */
 export interface EventStage {
-  /** Shared with cache fills. Replacing a pending next() takes precedence over any later replacement. */
-  replacedNext?: "pending" | "settled"
   phase?: ErrorPhase
   route?: string
 }
