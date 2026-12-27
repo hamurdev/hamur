@@ -371,13 +371,24 @@ export const listPosts = defineHandler({ method: "GET", handler: () => globalThi
   const file = (lang: string) => Bun.file(join(root, `.output/public/blog/a/_search/lang~3D${lang}/_payload.json`))
   expect((await generate(root)).count).toBe("Prerender: 2 rendered, 0 reused")
   expect(await file("de").exists()).toBe(true)
+  const cold = await publicFiles(root)
+  const cached = await readPrerenderIndex(join(root, ".hamur/cache/prerender"))
+  expect(cached?.pages["/blog/a"]?.files).toEqual([
+    "blog/a/index.html",
+    "blog/a/_payload.json",
+    "blog/a/_search/lang~3Dde/_payload.json",
+  ])
+  const list = () => Bun.file(join(root, ".output/public/_payloads.json")).json()
+  expect((await list()).paths).toEqual(["/blog/a", "/blog/a?lang=de"])
   expect((await generate(root)).count).toBe("Prerender: 0 rendered, 2 reused")
   expect(await file("de").exists()).toBe(true)
+  expect(await publicFiles(root)).toEqual(cold)
   keyed.__queryEntries = [{ cacheKey: "1" }, { lang: "de", cacheKey: "2" }]
   expect((await generate(root)).count).toBe("Prerender: 1 rendered, 1 reused")
   keyed.__queryEntries = [...keyed.__queryEntries, { lang: "fr", cacheKey: "1" }]
   expect((await generate(root)).count).toBe("Prerender: 1 rendered, 1 reused")
   expect(await file("fr").exists()).toBe(true)
+  expect((await list()).paths).toEqual(["/blog/a", "/blog/a?lang=de", "/blog/a?lang=fr"])
   keyed.__queryEntries = keyed.__queryEntries.slice(0, 2)
   expect((await generate(root)).count).toBe("Prerender: 1 rendered, 1 reused")
   expect(await file("fr").exists()).toBe(false)
