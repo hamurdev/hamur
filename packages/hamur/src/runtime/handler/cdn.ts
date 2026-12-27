@@ -1,4 +1,3 @@
-import type { RequestInput } from "../../shared/request-input.ts"
 import type { RouteRule } from "../../config/types.ts"
 import type { Logger } from "../../log/logger.ts"
 import { eventInternals, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
@@ -39,7 +38,7 @@ export interface CdnContext {
 }
 
 /** The options of a cached handler with `sendCacheControl` that answered, for the same writer a rule uses. */
-function sentControl(event: HamurEvent, request: RequestInput) {
+function sentControl(event: HamurEvent, request: Request) {
   return request.headers.get("upgrade")?.toLowerCase() === "websocket" ? undefined : answerSendControl(event)
 }
 
@@ -94,7 +93,7 @@ export function cdnCacheControl(
   context: CdnContext,
   response: Response,
   event: HamurEvent,
-  request: RequestInput,
+  request: Request,
   rule: RouteRule,
 ): Response {
   const { runtime, cdnCacheHeader, withHeaders } = context

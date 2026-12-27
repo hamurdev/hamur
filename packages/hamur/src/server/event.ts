@@ -1,4 +1,3 @@
-import { requestOf, type RequestInput } from "../shared/request-input.ts"
 import { createConsoleSink, createLogger, type Logger } from "../log/index.ts"
 import type { ErrorPhase, ErrorReporter, ErrorReportOptions } from "./error-context.ts"
 import { getRequestId } from "./telemetry/request-id.ts"
@@ -134,7 +133,7 @@ interface EventInternals {
   /** The handler's own object, so a change for one event is a new object in its place. */
   settings: EventSettings
   /** The request as the platform gave it, which its `upgrade` and `disableTimeout` take. */
-  native: RequestInput
+  native: Request
   address?: string
   /** The limit of this request's body, which a route rule and `assertBodySize` change. */
   maxBodySize: number
@@ -339,11 +338,11 @@ type WaitUntil = (promise: Promise<unknown>) => void
 
 /** Prototype properties keep request data out of spreads and enumeration. */
 class RequestEvent {
-  #input: RequestInput
+  #request: Request
   method: string
   runtime: RuntimeInfo
   /** The request the event was made for, whatever `request` holds since. */
-  #first: RequestInput
+  readonly #initialRequest: Request
   #internals: EventInternals
   #url: URL | undefined = undefined
   #params: Record<string, string | string[]>
@@ -351,11 +350,11 @@ class RequestEvent {
   #response: HamurEvent["response"] = new EventResponse()
   #waitUntil: WaitUntil
 
-  constructor(request: RequestInput, settings: EventSettings, call: EventCall, answer: AnswerMarks) {
-    this.#input = request
+  constructor(request: Request, settings: EventSettings, call: EventCall, answer: AnswerMarks) {
+    this.#request = request
     this.method = request.method
     this.runtime = call.runtime ?? { name: "unknown" }
-    this.#first = request
+    this.#initialRequest = request
 
     const { waitUntil } = call
     this.#waitUntil = (promise) => {
@@ -376,17 +375,12 @@ class RequestEvent {
     }
   }
 
-  static input(event: HamurEvent): RequestInput {
-    const own: object = event
-    return #input in own ? own.#input : event.request
-  }
-
   get request(): Request {
-    return requestOf(this.#input)
+    return this.#request
   }
 
   set request(request: Request) {
-    this.#input = request
+    this.#request = request
   }
 
   static internals(event: object): EventInternals | undefined {
@@ -399,7 +393,7 @@ class RequestEvent {
   }
 
   get url(): URL {
-    return (this.#url ??= new URL(this.#first.url))
+    return (this.#url ??= new URL(this.#initialRequest.url))
   }
 
   set url(url: URL) {
@@ -417,7 +411,7 @@ class RequestEvent {
   get context(): HamurEvent["context"] {
     if (this.#context) return this.#context
     const { htmlLimitedBots } = this.#internals.settings
-    const limited = htmlLimitedBots?.test(requestHeaders(this.#first).get("user-agent") ?? "")
+    const limited = htmlLimitedBots?.test(requestHeaders(this.#initialRequest).get("user-agent") ?? "")
     return (this.#context = limited ? { htmlLimitedBot: true } : {})
   }
 
@@ -452,13 +446,9 @@ class RequestEvent {
   }
 }
 
-export function inputOf(event: HamurEvent): RequestInput {
-  return RequestEvent.input(event)
-}
-
 /** The event of `request` for a handler that keeps its `settings`. */
 export function requestEvent(
-  request: RequestInput,
+  request: Request,
   settings: EventSettings,
   call: EventCall,
   answer: AnswerMarks = {},

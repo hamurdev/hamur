@@ -6,7 +6,7 @@ import { sealResponse } from "../../app/response.ts"
 import { type LayoutMap, type TableMatch, slotInput, slotsWithReads } from "../../app/routes.ts"
 import type { Manifest } from "../../build/context.ts"
 import { requestNonce } from "../../server/csp.ts"
-import { inputOf, type HamurEvent } from "../../server/event.ts"
+import type { HamurEvent } from "../../server/event.ts"
 import { markStreamBody } from "../../server/telemetry/trace.ts"
 import { settledOf } from "../../shared/deferred.ts"
 import { HAMUR_E3069 } from "../../shared/diagnostics/client/HAMUR_E3069.ts"
@@ -141,7 +141,7 @@ export function shellStep(
     const settling = settleWithin(raws, {
       timeout: streamTimeout,
       mask: maskRendered(event),
-      signal: inputOf(event).signal,
+      signal: event.request.signal,
     })
     stops.push(settling.stop)
     sources.push(
@@ -156,7 +156,7 @@ export function shellStep(
   }
   if (islandHoles.length) {
     let previous: Promise<unknown> = Promise.resolve()
-    const { signal } = inputOf(event)
+    const { signal } = event.request
     const renders = islandHoles.map((hole, index) => {
       // An island nothing can send any more is not started; its wait already ended, so the value is ignored.
       const html = previous.then(() =>

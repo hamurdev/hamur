@@ -57,7 +57,7 @@ import type { Logger } from "../../log/logger.ts"
 import { refuseReadPage } from "../../server/cache.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { preloadLinks, sendEarlyHints } from "../../server/early-hints.ts"
-import { inputOf, eventStage, type HamurEvent } from "../../server/event.ts"
+import { eventStage, type HamurEvent } from "../../server/event.ts"
 import { wireStatusText } from "../../server/handler.ts"
 import { taintCheck } from "../../server/taint.ts"
 import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
@@ -322,7 +322,7 @@ async function resolvePage(
   rule: RouteRule,
   { page: matched, formPost, marked = false, lostOnly = false }: PageRequest,
 ) {
-  const url = withoutFormKey(new URL(inputOf(event).url))
+  const url = withoutFormKey(new URL(event.request.url))
   const href = pageContext.hrefOf(event)
   function matchRequest() {
     if (matched && matched.path === stripBase(url.pathname, pageContext.baseURL)) return matched
@@ -340,8 +340,8 @@ async function resolvePage(
   const island = leaf ? leaf.islands === true : pageContext.notFoundHydrate === "islands"
   const file = leaf?.file ?? leaf?.name ?? ""
   const islandPage = island ? { file: file.slice(file.lastIndexOf("/app/") + 1) } : undefined
-  const full = isFullPayload(inputOf(event))
-  const base = rule.ssr ?? (pageContext.ssr || isFullRender(inputOf(event)))
+  const full = isFullPayload(event.request)
+  const base = rule.ssr ?? (pageContext.ssr || isFullRender(event.request))
   const shell = islandPage || full ? undefined : knownShell(base, chain)
   const modules = shell ?? (await pageContext.loadPage(chain))
   if (pageContext.metrics && leaf) eventStage(event).route = leaf.path
@@ -374,7 +374,7 @@ async function resolvePage(
   const rewritten = pageContext.rewriteOf(event)
   if (rewritten) route.mask = rewritten.from
   const meta = route.meta
-  const building = shellBuildOf(inputOf(event))
+  const building = shellBuildOf(event.request)
   if (building && (!pageContext.scripts || meta.scripts === false)) {
     building.refused = `${url.pathname} is script-free, and the holes of a shell are filled by scripts`
     return new Response(null, { status: 500 })
@@ -404,7 +404,7 @@ function storedPage(
   rule: RouteRule,
   { cached, formPost }: PageRequest,
 ) {
-  if (building || cached || formPost || requestState(event).pageRender || isPrerender(inputOf(event))) return
+  if (building || cached || formPost || requestState(event).pageRender || isPrerender(event.request)) return
   if (rule.prerender !== "shell" || cachesAnswers(rule) || event.context.htmlLimitedBot === true) return
   if ((event.method !== "GET" && event.method !== "HEAD") || url.search !== "") return
   return shellContext && storedShell(shellContext, url)
@@ -451,7 +451,7 @@ async function startPage(
     !building &&
     !formPost &&
     !page.islandPage &&
-    !isPrerender(inputOf(event)) &&
+    !isPrerender(event.request) &&
     event.method === "GET"
       ? preloadLinks(
           routeAssets(pageContext.manifest, chain, { layout, slots: slotEntryNames(match) }),
@@ -588,9 +588,9 @@ async function prepareStreaming(
     (restorable === undefined && !scriptHashes && !bare && !islandPage && !foreign && (rule.stream ?? stream))
   if (deferred && !building && !(app && serverRendered && streaming && !sentWhole(event, rule, cached))) {
     await deferred.all()
-    inputOf(event).signal.throwIfAborted()
+    event.request.signal.throwIfAborted()
     // A read cut off at `app.streamTimeout` never said whether its answer may be kept, so no cache keeps it.
-    if (runningReads?.size && !isPrerender(inputOf(event))) refuseReadPage(event)
+    if (runningReads?.size && !isPrerender(event.request)) refuseReadPage(event)
   }
   if (deferred && building?.settlesReads) await Promise.allSettled(deferred.promises)
   return { streaming, bare, foreign, restorable }
@@ -809,7 +809,7 @@ async function finishPageAndWritePayload(
     await app.asyncData.settled()
     const redirected = app.asyncData.redirected()
     if (redirected) {
-      if (typeof result.body === "string" || shellRedirect || isPrerender(inputOf(event))) {
+      if (typeof result.body === "string" || shellRedirect || isPrerender(event.request)) {
         if (typeof result.body !== "string") void result.body.cancel().catch(() => {})
         return redirectResponse(redirected, event.response.headers)
       }
@@ -892,10 +892,10 @@ function sentWhole(event: HamurEvent, rule: RouteRule, cached: boolean): boolean
   return (
     cached ||
     requestState(event).pageRender !== undefined ||
-    inputOf(event).method === "HEAD" ||
+    event.request.method === "HEAD" ||
     event.context.htmlLimitedBot === true ||
     rule.prerender === true ||
-    isPrerender(inputOf(event)) ||
+    isPrerender(event.request) ||
     cachesAnswers(rule)
   )
 }

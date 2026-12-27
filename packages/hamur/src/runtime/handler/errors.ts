@@ -19,7 +19,7 @@ import { flushSignedCookies, hasSignedCookies } from "../../server/cookie.ts"
 import { corsHeaders } from "../../server/cors.ts"
 import { isDeadlineError } from "../../server/deadline.ts"
 import type { ErrorContext, ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
-import { inputOf, eventStage, type HamurEvent } from "../../server/event.ts"
+import { eventStage, type HamurEvent } from "../../server/event.ts"
 import { errorJson, prefersHtml } from "../../server/handler.ts"
 import type { ServerHooks } from "../../server/plugin.ts"
 import { flushSessions, hasSessionWrites, withSessionHeaders } from "../../server/session.ts"
@@ -34,7 +34,6 @@ import {
   markMiddlewareRedirect,
   markNonce,
 } from "../../shared/prerender.ts"
-import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import { stripBase } from "../../shared/url.ts"
 import { type errorChain, type renderChain, runErrorChain, runRenderChain } from "../server-root.ts"
 import { responseHooks, type DocumentContext } from "./document.ts"
@@ -54,7 +53,7 @@ interface ErrorReporting {
   abortReasons: WeakSet<object>
   shownErrors: WeakSet<object>
   maskLogged: WeakSet<object>
-  routeOf: (request: RequestInput) => string | undefined
+  routeOf: (request: Request) => string | undefined
 }
 
 export interface ErrorsContext extends ErrorReporting {
@@ -69,7 +68,7 @@ export interface ErrorsContext extends ErrorReporting {
   errorPageContext: ErrorPageContext
   serverFunctionContext: ServerFunctionContext
   functionIdOf: (pathname: string) => string | undefined
-  answersPage: (request: RequestInput, url: URL) => boolean
+  answersPage: (request: Request, url: URL) => boolean
 }
 
 /** Thrown for a request asked to fall through, whose answer is then `undefined`. */
@@ -78,7 +77,7 @@ export const FALL_THROUGH = /* @__PURE__ */ Object.freeze({})
 export async function failed(
   context: ErrorsContext,
   error: unknown,
-  request: RequestInput,
+  request: Request,
   event: HamurEvent,
   url: URL,
   errorFormat: "api" | "page",
@@ -111,7 +110,7 @@ export async function failed(
       (errorFormat === "api" ||
         isDeadlineError(event, raw) ||
         (typeof raw === "object" && raw !== null && context.apiErrors.has(raw))) &&
-      !prefersHtml(requestOf(request))
+      !prefersHtml(request)
     return json
       ? errorJson(
           normalizeError(context, raw),
@@ -184,7 +183,7 @@ export function rendered(
 export async function withSessionsWritten(
   context: ErrorsContext,
   response: Response,
-  request: RequestInput,
+  request: Request,
   event: HamurEvent,
 ): Promise<Response> {
   if (!hasSignedCookies(event) && !hasSessionWrites(event)) return response
@@ -201,7 +200,7 @@ export function leftOut(context: Pick<ErrorReporting, "abortReasons">, raw: unkn
   const { abortReasons } = context
   if (isIncompleteBody(raw)) return true
   if (typeof raw === "object" && raw !== null && abortReasons.has(raw)) return true
-  const { signal } = inputOf(event)
+  const { signal } = event.request
   return signal.aborted && raw === signal.reason
 }
 
@@ -216,7 +215,7 @@ export async function report(
   const { hooks, log, shownErrors, maskLogged, routeOf } = errors
   if (leftOut(errors, raw, event) || (typeof raw === "object" && raw !== null && shownErrors.has(raw))) return
   const masked = answered ?? maskedOf(normalizeError(errors, raw))
-  const route = routeOf(inputOf(event))
+  const route = routeOf(event.request)
   const span = eventTrace(event)?.span
   const context: ErrorContext = {
     phase,

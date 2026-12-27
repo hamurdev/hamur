@@ -269,7 +269,7 @@ function createImageCompareRuntime(context: {
       const dx = Math.abs(event.clientX - session.start.x)
       const dy = Math.abs(event.clientY - session.start.y)
       const [along, across] = isVertical(options) ? [dy, dx] : [dx, dy]
-      if (along === 0 || along <= across) return
+      if (along < 8 || along <= across) return
       session.dragging = true
       set('dragging', true)
       focusInput()
@@ -283,21 +283,27 @@ function createImageCompareRuntime(context: {
       move(fingerOf(event), REASONS.trackPress, event)
     }
     const { changed, reason } = session
-    end(event)
+    end()
     if (changed) commit(reason, event)
+  }
+  const handleSecondTouch = (event: PointerEvent) => {
+    if (session?.touch && event.pointerType === 'touch' && event.pointerId !== session.pointerId) {
+      end()
+    }
   }
   const handleCancel = (event: PointerEvent) => {
     if (!session || event.pointerId !== session.pointerId) return
-    end(event)
+    end()
   }
-  const end = (event?: PointerEvent) => {
+  const end = () => {
     if (!session) return
-    if (event && root?.hasPointerCapture?.(event.pointerId)) {
-      root.releasePointerCapture(event.pointerId)
+    if (root?.hasPointerCapture?.(session.pointerId)) {
+      root.releasePointerCapture(session.pointerId)
     }
     session = null
     if (state.dragging) set('dragging', false)
     const doc = ownerDocument(root)
+    doc.removeEventListener('pointerdown', handleSecondTouch, true)
     doc.removeEventListener('pointermove', handleMove)
     doc.removeEventListener('pointerup', handleUp)
     doc.removeEventListener('pointercancel', handleCancel)
@@ -400,6 +406,7 @@ function createImageCompareRuntime(context: {
         }
       }
       const doc = ownerDocument(root)
+      if (touch) doc.addEventListener('pointerdown', handleSecondTouch, true)
       doc.addEventListener('pointermove', handleMove, { passive: true })
       doc.addEventListener('pointerup', handleUp)
       doc.addEventListener('pointercancel', handleCancel)
