@@ -70,7 +70,6 @@ import {
   inMemoryDefault,
   mountStorage,
   normalizeKey,
-  setStorage,
   unmountStorage,
   useStorage,
   withMountDriver,
@@ -1646,9 +1645,9 @@ test("a fractional ttl reaches the driver as a whole millisecond, rounded up", a
 })
 
 test("a mount that has no driver of its own cannot be served by a handler", async () => {
-  setStorage("bare", createStorage(memoryDriver()))
+  mountStorage("bare", undefined as never)
   try {
-    expect(() => withMountDriver("bare", async () => 1)).toThrow(
+    await expect(withMountDriver("bare", async () => 1)).rejects.toThrow(
       'HAMUR_E2231 createStorageHandler: storage "bare" has no driver to serve',
     )
   } finally {

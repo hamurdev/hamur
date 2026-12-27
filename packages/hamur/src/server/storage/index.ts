@@ -330,6 +330,7 @@ type StorageListener = (event: StorageEvent, key: string) => void
 
 interface Entry {
   callback: StorageListener
+  mount?: string
   state: Watching
 }
 
@@ -396,10 +397,10 @@ function startWatcher(driver: StorageDriver, state: Watching): void {
   }
 }
 
-function watchDriver(driver: StorageDriver, callback: StorageListener): () => void {
+function watchDriver(driver: StorageDriver, callback: StorageListener, mount?: string): () => void {
   if (typeof callback !== "function") throw new DiagnosticError(HAMUR_E2215, {})
   const state = stateOf(driver)
-  const entry: Entry = { callback, state }
+  const entry: Entry = { callback, mount, state }
   state.entries.add(entry)
   startWatcher(driver, state)
   return () => {
@@ -411,21 +412,26 @@ function watchDriver(driver: StorageDriver, callback: StorageListener): () => vo
   }
 }
 
-/** Hands the listeners of a replaced driver to its successor, which starts watching if anyone listens. */
-function moveWatchers(from: StorageDriver, to: StorageDriver): void {
+/** Several mounts and standalone stores can share a driver. Only the replaced mount follows its successor. */
+function moveWatchers(name: string, from: StorageDriver, to: StorageDriver): void {
+  if (from === to) return
   const old = watching.get(from)
-  if (from === to || !old?.entries.size) return
-  const stop = old.stop
-  old.stop = undefined
-  try {
-    stop?.()
-  } catch {}
+  if (!old?.entries.size) return
+  const moving = [...old.entries].filter((entry) => entry.mount === name)
+  if (!moving.length) return
+  if (moving.length === old.entries.size) {
+    const stop = old.stop
+    old.stop = undefined
+    try {
+      stop?.()
+    } catch {}
+  }
   const next = stateOf(to)
-  for (const entry of old.entries) {
+  for (const entry of moving) {
+    old.entries.delete(entry)
     entry.state = next
     next.entries.add(entry)
   }
-  old.entries.clear()
   startWatcher(to, next)
 }
 
@@ -761,7 +767,7 @@ interface Mount {
   active: number
   retired: boolean
   idle: Array<() => void>
-  enter?: <T>(work: (driver: StorageDriver) => Promise<T>) => Promise<T>
+  enter: <T>(work: (driver: StorageDriver) => Promise<T>) => Promise<T>
   /** The driver the mount's `Storage` announces changes on; a stand-in until a deferred mount opens, whose listeners then move to it. */
   watched: StorageDriver
   /** Set once the mount opens: `encrypt` seals its values. */
@@ -837,6 +843,12 @@ function mountOf(name: string, open: () => Opened, driver?: StorageDriver): Moun
     retired: false,
     idle: [],
     watched: driver ?? ({} as StorageDriver),
+    enter: <T>(work: (driver: StorageDriver) => Promise<T>) =>
+      counted(() => {
+        opened()
+        if (!mount.driver) throw new DiagnosticError(HAMUR_E2231, { name: JSON.stringify(name) })
+        return work(mount.driver)
+      })() as Promise<T>,
   }
   let inner: Storage | undefined
   const opened = (): Storage => {
@@ -845,7 +857,7 @@ function mountOf(name: string, open: () => Opened, driver?: StorageDriver): Moun
     mount.driver = driver
     mount.sealed = storage !== driver
     inner = createStorage(storage, name)
-    moveWatchers(mount.watched, storage)
+    moveWatchers(name, mount.watched, storage)
     mount.watched = storage
     return inner
   }
@@ -854,11 +866,6 @@ function mountOf(name: string, open: () => Opened, driver?: StorageDriver): Moun
     method,
     counted((...args: unknown[]) => (opened()[method] as (...args: unknown[]) => Promise<unknown>)(...args)),
   ])
-  mount.enter = <T>(work: (driver: StorageDriver) => Promise<T>): Promise<T> =>
-    counted(() => {
-      opened()
-      return work(mount.driver!)
-    })() as Promise<T>
   mount.storage = {
     ...Object.fromEntries(methods),
     watch: (callback: StorageListener) => {
@@ -867,7 +874,9 @@ function mountOf(name: string, open: () => Opened, driver?: StorageDriver): Moun
       try {
         if (!mount.retired) opened()
       } catch {}
-      return watchDriver(mount.watched, callback)
+      const current = mounts.get(name)
+      if (current && current !== mount) return current.storage.watch(callback)
+      return watchDriver(mount.watched, callback, name)
     },
   } as unknown as Storage
   onClearBelow(
@@ -914,8 +923,8 @@ export function mountStorage(name: string, driver: StorageDriver): Storage {
 function mountWith(name: string, mount: Mount): Storage {
   const previous = mounts.get(name)
   mounts.set(name, mount)
-  if (previous) moveWatchers(previous.watched, mount.watched)
   if (previous) {
+    moveWatchers(name, previous.watched, mount.watched)
     retire(previous).catch((error) =>
       useLogger()
         .child({ name: "hamur" })
@@ -1022,20 +1031,6 @@ export function implementStorageDriver<F extends (options: never, mount: string)
   return factory
 }
 
-/** Mounts a storage that is not `createStorage(driver)` as it is, such as the server assets. */
-export function setStorage(name: string, storage: Storage, driver?: StorageDriver): void {
-  const previous = mounts.get(name)
-  const mount: Mount = { storage, active: 0, retired: false, idle: [], watched: driver ?? ({} as StorageDriver) }
-  if (driver) {
-    const counted = countedCalls(name, mount)
-    mount.driver = driver
-    mount.enter = <T>(work: (driver: StorageDriver) => Promise<T>): Promise<T> =>
-      counted(() => work(driver))() as Promise<T>
-  }
-  mounts.set(name, mount)
-  if (previous) void retire(previous).catch(() => {})
-}
-
 /** The live factory mount, with the original operation and the built-in payload codec. */
 function implicitMemory(name: string, method: "getItem" | "getItems" | "setItem") {
   const mount = mounts.get(name)
@@ -1079,7 +1074,7 @@ export function memoryResponse(name: string, key: string, storage?: Storage): Me
 export function writeMemoryResponse(name: string, key: string, entry: MemoryResponse, options?: SetItemOptions) {
   const store = implicitMemory(name, "setItem")
   if (!store) return
-  return mounts.get(name)!.enter!(async (driver) => {
+  return mounts.get(name)!.enter(async (driver) => {
     const normalized = itemKey(key)
     const expires = expiry(options)
     await writeWithMeta(driver, normalized, store.write(normalized, entry, expires), expires)
@@ -1135,9 +1130,7 @@ export function inMemoryDefault(name: string, preset: string): StorageDriver {
 
 export function withMountDriver<T>(name: string, work: (driver: StorageDriver) => Promise<T>): Promise<T> {
   useStorage(name)
-  const mount = mounts.get(name)!
-  if (!mount.enter) throw new DiagnosticError(HAMUR_E2231, { name: JSON.stringify(name) })
-  return mount.enter(work)
+  return mounts.get(name)!.enter(work)
 }
 
 /** The name of the driver mount `name` writes through (`"custom"` for one Hamur does not name), whether `encrypt` seals it and whether it `evicts` live entries, opening the mount; `undefined` when `name` has no mount and no build default. */
@@ -1156,8 +1149,8 @@ export async function storageMountDriver(
 export async function mountLease(name: string): Promise<StorageLease | undefined> {
   useStorage(name)
   const { enter } = mounts.get(name)!
-  const lease = await enter?.(async (driver) => leases.get(driver))
-  if (!enter || !lease) return undefined
+  const lease = await enter(async (driver) => leases.get(driver))
+  if (!lease) return undefined
   const run = (
     operation: "acquire" | "release",
     event: StorageEvent,
