@@ -1480,3 +1480,22 @@ describe("stableChunks with a content memo", () => {
     expect(second.map!.names).toEqual(first.map!.names!)
   }, 30_000)
 })
+
+test("common and disjoint chunk URLs agree on open calls and import options", () => {
+  const code = 'log("An import",import ( `/a.js` ));import("/a.js",{with:{}});import("/a.js"'
+  expect(dynamicImportURLs(code)).toEqual(["/a.js"])
+  for (const other of ["/b.js", "https://example.test/b.js"]) {
+    const edit = importEditor(
+      new Map([
+        ["/a.js", { specifier: "#a" }],
+        [other, { specifier: "#b" }],
+      ]),
+    )
+    const { edits, bare, dynamic } = edit(code, () => "part")
+    expect(bare).toEqual(["/a.js", "/a.js"])
+    expect(dynamic).toEqual(["/a.js"])
+    expect(applyEdits(code, edits)).toBe(
+      'log("An import",__hamur_import("#a","part"));import("#a",{with:{}});import("#a"',
+    )
+  }
+})
