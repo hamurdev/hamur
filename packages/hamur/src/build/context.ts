@@ -84,7 +84,6 @@ import {
   scanLayeredDocuments,
   scanLayeredLayouts,
   scanLayeredPages,
-  scanLayeredParams,
   scanLayeredPlugins,
   scanLayeredRootNotFound,
   scanLayeredTools,
@@ -488,8 +487,7 @@ function scanServerIslandFiles(options: ResolvedConfig, adapter: Adapter): Promi
 }
 
 async function scanRoutes(hamur: HamurContext, options: ResolvedConfig, adapter: Adapter) {
-  const params = await scanLayeredParams(options)
-  const scanned = await scanLayeredPages(options, adapter.extensions)
+  const { params, scanned } = await scanLayeredPages(options, adapter.extensions)
   const literals = scannedLiterals(scanned)
   await hamur.hooks.callHook("pages:extend", scanned)
   const routes = await applyRouteTable(options, scanned)
