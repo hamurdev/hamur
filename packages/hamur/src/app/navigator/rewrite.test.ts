@@ -11,13 +11,16 @@ import {
   assigned,
   bindNavigator,
   browserReplaceState,
+  entry,
   install,
   makeNavigator,
   page,
+  pop,
   readPage,
   root,
   testApp,
   uninstall,
+  until,
 } from "./test-helpers.ts"
 
 let navigator: Navigator | undefined
@@ -188,6 +191,26 @@ describe("rewrites in the navigator", () => {
     })
     await navigator.navigate("/en//evil.com/x")
     expect(assigned).toEqual(["http://localhost/en//evil.com/x"])
+  })
+
+  test("a pop rewritten to a redirect replaces the popped entry once and drops the mask", async () => {
+    const { navigator, shown } = open([
+      page("index", "/"),
+      page("other", "/other"),
+      guarded("old", "/old", rewriting("/middle")),
+      guarded("middle", "/middle", () => redirect("/new")),
+      page("new", "/new"),
+    ])
+    await navigator.navigate("/other")
+    const after: string[] = []
+    navigator.afterEach((to) => void after.push(to.path))
+    pop("/old", { hamurIndex: 0, hamurKey: "old" })
+    await until(() => after.length > 0)
+    expect(after).toEqual(["/new"])
+    expect(shown.map(({ route }) => route)).toEqual(["other", "new"])
+    expect(location.href).toBe("http://localhost/new")
+    expect(entry().hamurIndex).toBe(0)
+    expect(history.state.hamurMask).toBeUndefined()
   })
 
   test("a redirect after a rewrite leaves the mask: the address bar shows the redirect's target", async () => {
