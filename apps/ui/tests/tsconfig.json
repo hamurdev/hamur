@@ -1,0 +1,16 @@
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "experimentalDecorators": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "noEmit": true
+  },
+  "include": ["hold.test.ts", "../../ui-examples/app/own/*", "../app/islands/svelte/HoldDemo.svelte", "../app/islands/angular/HoldDemo.ts"],
+  "exclude": ["../app/islands/solid/HoldDemo.tsx"]
+}

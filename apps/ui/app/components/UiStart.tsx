@@ -243,6 +243,10 @@ function WhatYouCopy({
   return (
     <Section id="what" title="What you copy">
       <p>
+        Need a different component? <a href="/ui/build-your-own">Build your own</a> and use the
+        same behavior in six frameworks.
+      </p>
+      <p>
         Behavior lives in the npm package of your framework: focus, keyboard, ARIA, state and
         positioning. The styled layer adds only markup and classes. Each component is a small file
         per part that renders a headless part with Tailwind CSS classes and a <code>data-slot</code>

@@ -29,6 +29,7 @@ export const llms = defineHandler({
       '',
       `- [Docs home](${ORIGIN}/docs): the install command of each framework, and where to go from there`,
       `- [Styled components](${ORIGIN}/ui/installation): set up an app and install a theme and components`,
+      `- [Build your own](${ORIGIN}/ui/build-your-own): write one component for six renderers`,
       ...HANDBOOK.map((page) => `- [${page.label}](${ORIGIN}/handbook/${page.slug}): ${page.text}`),
       '',
       '## Integrations',

@@ -73,6 +73,7 @@ export default defineConfig(() => ({
       '/llms.txt',
       '/ui',
       '/ui/agents',
+      '/ui/build-your-own',
       '/ui/cli',
       '/ui/components',
       '/ui/components/sonner',
