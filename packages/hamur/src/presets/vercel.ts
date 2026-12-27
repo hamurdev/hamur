@@ -103,9 +103,13 @@ interface Delivery {
   group: string
   messageId: string
   region: string
-  receiptHandle?: string
+  inline?: Leased
+}
+
+interface Leased {
+  receiptHandle: string
+  body: string
   deadline?: number
-  body?: string
 }
 
 class CallbackError extends Error {}
@@ -132,9 +136,11 @@ async function delivery(request: Request): Promise<Delivery> {
       group,
       messageId,
       region: region(regionCode),
-      receiptHandle,
-      body: await request.text(),
-      ...(Number.isNaN(deadline) ? {} : { deadline }),
+      inline: {
+        receiptHandle,
+        body: await request.text(),
+        ...(Number.isNaN(deadline) ? {} : { deadline }),
+      },
     }
   }
   if (!request.headers.get("content-type")?.includes("application/cloudevents+json"))
@@ -169,7 +175,9 @@ async function firstPart(response: Response): Promise<{ headers: Headers; body: 
   return { headers, body: content.slice(split.index + split[0].length) }
 }
 
-type Leased = Required<Pick<Delivery, "receiptHandle" | "body">>
+function leaseURL(target: Delivery, leased: Leased): string {
+  return topicURL(target.region, target.topic, "consumer", target.group, "lease", leased.receiptHandle)
+}
 
 async function receive(target: Delivery, headers: Headers): Promise<Leased | undefined> {
   const request = new Headers(headers)
@@ -194,7 +202,7 @@ async function receive(target: Delivery, headers: Headers): Promise<Leased | und
 /** `@vercel/queue`'s renewal: every `min(60, max(10, lease / 5))` seconds, the first before the pushed deadline; it ends on the codes that say the lease is lost or the call is wrong, any other failure is tried again after 3 s. */
 function keepLease(target: Delivery, leased: Leased, headers: Headers): () => void {
   const interval = (seconds: number) => Math.min(60, Math.max(10, seconds / 5)) * 1000
-  const remaining = target.deadline === undefined ? LEASE : (target.deadline - Date.now()) / 1000
+  const remaining = leased.deadline === undefined ? LEASE : (leased.deadline - Date.now()) / 1000
   let timer: ReturnType<typeof setTimeout> | undefined
   let running = true
   const extend = async () => {
@@ -202,14 +210,11 @@ function keepLease(target: Delivery, leased: Leased, headers: Headers): () => vo
     const request = new Headers(headers)
     request.set("content-type", "application/json")
     try {
-      const response = await fetch(
-        topicURL(target.region, target.topic, "consumer", target.group, "lease", leased.receiptHandle),
-        {
-          method: "PATCH",
-          headers: request,
-          body: JSON.stringify({ visibilityTimeoutSeconds: LEASE }),
-        },
-      )
+      const response = await fetch(leaseURL(target, leased), {
+        method: "PATCH",
+        headers: request,
+        body: JSON.stringify({ visibilityTimeoutSeconds: LEASE }),
+      })
       if (LEASE_LOST.has(response.status)) {
         hamurLog().warn(await refused(response, `extending the lease of message ${target.messageId}`))
         return
@@ -247,10 +252,7 @@ async function consume(request: Request): Promise<Response> {
     return answer(400, { error: error.message })
   }
   const headers = queueHeaders(request)
-  const leased =
-    target.receiptHandle !== undefined && target.body !== undefined
-      ? { receiptHandle: target.receiptHandle, body: target.body }
-      : await receive(target, headers)
+  const leased = target.inline ?? (await receive(target, headers))
   if (!leased) return answer(200, { status: "skipped" })
   const run = parseTask(leased.body)
   if (!run) {
@@ -266,10 +268,7 @@ async function consume(request: Request): Promise<Response> {
     stop()
   }
   if (!done) return answer(500, { error: "Failed to process queue message" })
-  const response = await fetch(
-    topicURL(target.region, target.topic, "consumer", target.group, "lease", leased.receiptHandle),
-    { method: "DELETE", headers },
-  )
+  const response = await fetch(leaseURL(target, leased), { method: "DELETE", headers })
   if (response.status === 404 || response.status === 409) {
     await response.body?.cancel()
     return answer(200, { status: "skipped" })
