@@ -2143,6 +2143,25 @@ describe.skipIf(!ported)('<JsonTreeView />', () => {
       expect(snapshot(client.container)).toEqual(serverSnapshot)
     })
 
+    it('keeps the initial sort stable across runtime locales', async () => {
+      const Collator = Intl.Collator
+      const spy = vi.spyOn(Intl, 'Collator').mockImplementation(function (locale, options) {
+        return new Collator(locale ?? 'sv-SE', options)
+      })
+      try {
+        const { container, hydrate } = await renderToString(
+          <Viewer value={{ z: 1, ä: 2 }} rootProps={{ sortKeys: true }} />,
+        )
+        const keys = () =>
+          Array.from(container.querySelectorAll('[data-testid^="key-"]'), (key) => key.textContent)
+        expect(keys()).toEqual(['ä', 'z'])
+        await hydrate()
+        expect(keys()).toEqual(['z', 'ä'])
+      } finally {
+        spy.mockRestore()
+      }
+    })
+
     it('renders ranges on the server', async () => {
       const { container } = await renderToString(<LongArray />)
 

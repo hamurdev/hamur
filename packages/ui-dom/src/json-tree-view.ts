@@ -596,10 +596,11 @@ function jsonParamsOf(box: JsonTreeViewBox, tree: JsonTreeViewTreeLinks) {
 
 type JsonTreeViewTreeLinks = Pick<
   JsonTreeViewControllerParams,
-  'isRendered' | 'getHighlightedId' | 'getMatchCount' | 'announce' | 'clearStatus'
+  'locale' | 'isRendered' | 'getHighlightedId' | 'getMatchCount' | 'announce' | 'clearStatus'
 >
 
 const treeLinksOf = (box: JsonTreeViewBox): JsonTreeViewTreeLinks => ({
+  locale: 'en-US',
   isRendered: (id) => box.controller?.getRows().some((row) => row.value === id) ?? false,
   getHighlightedId: () => box.controller?.getHighlightedValue(),
   getMatchCount: () => box.controller?.getFilter()?.count ?? 0,
@@ -614,11 +615,16 @@ const jsonTreeViewState = (options: JsonTreeViewOptions) => {
   const box = state.box as JsonTreeViewBox
   box.raw = () => options
   box.status = null
-  box.json = new JsonTreeViewController(jsonParamsOf(box, treeLinksOf(box)))
+  const links = treeLinksOf(box)
+  box.json = new JsonTreeViewController(jsonParamsOf(box, links))
   // Read on each of the tree's reads of its params: compared field by field, no allocation.
   let adapted: TreeOptions | undefined
   let last: unknown[] = []
-  box.adapt = (_, given: JsonTreeViewOptions) => {
+  box.adapt = (view, given: JsonTreeViewOptions) => {
+    if (view.mounted && links.locale) {
+      links.locale = undefined
+      adapted = undefined
+    }
     const { value, sortKeys, rangeThreshold, labels, virtualized, loopFocus, direction, query } =
       given
     const { onItemHighlighted } = given
