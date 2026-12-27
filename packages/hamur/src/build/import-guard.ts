@@ -110,35 +110,6 @@ export function scanImports(code: string, loader: Bun.Loader): Bun.Import[] {
   }
 }
 
-interface ServerScan {
-  loader: Bun.Loader
-  length: number
-  digest: string
-  imports: readonly string[]
-}
-
-// One server version per module for the lifetime of a dev context. Client transforms must not evict it.
-const serverScans = new WeakMap<HamurContext, Map<string, ServerScan>>()
-
-/** Share only the specifiers. Resolution, graph updates and refusals run on every load. */
-function moduleImports(hamur: HamurContext, target: BuildTarget, path: string, code: string, loader: Bun.Loader) {
-  const scans = hamur.options.dev ? serverScans.get(hamur) : undefined
-  const previous = scans?.get(path)
-  const comparable = previous?.loader === loader && previous.length === code.length
-  const remember = hamur.options.dev && target === "server"
-  // Hash the final code including any inline map, without keeping the compiled module alive.
-  const digest = remember || comparable ? Bun.SHA256.hash(Buffer.from(code, "utf16le"), "hex") : undefined
-  if (comparable && previous.digest === digest) return previous.imports
-  const imports: string[] = []
-  for (const entry of scanImports(code, loader)) if (RESOLVED_KINDS.has(entry.kind)) imports.push(entry.path)
-  if (remember && digest !== undefined) {
-    const files = scans ?? new Map<string, ServerScan>()
-    if (!scans) serverScans.set(hamur, files)
-    files.set(path, { loader, length: code.length, digest, imports })
-  }
-  return imports
-}
-
 /** The first import, dynamic import or `export … from` of `specifier` in `source`, with its 1-based line and column and its line's text. */
 function importPosition(
   source: string,
@@ -1158,7 +1129,9 @@ export function serverOnlyGuard(hamur: HamurContext, target: BuildTarget): Impor
       const resolveDir = dirname(file ? path : hamur.vfs.path(path, target))
       if (file) refuseLoaded(importer)
       if (file && !appModule(importer)) return undefined
-      const imports = moduleImports(hamur, target, path, code, loader)
+      const imports = scanImports(code, loader)
+        .filter(({ kind }) => RESOLVED_KINDS.has(kind))
+        .map(({ path }) => path)
       scanned.add(importer)
       if (lasting) forget(importer)
       if (imports.length) pending.set(lasting ? `scan:${importer}` : nextBatch++, { importer, resolveDir, imports })

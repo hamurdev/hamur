@@ -2207,3 +2207,15 @@ test("a mount a module adds in the removed form fails like one in the config, na
   })
   expect(added.options.storage.cache).toEqual(memory())
 })
+
+test("a list conflict names the page that supplied an alias", async () => {
+  const app = await createApp({
+    "app/pages/news.ts":
+      'export const meta = { alias: "/latest", rules: { basicAuth: {username:"u", password:"p"} } }; export default () => ""',
+  })
+  apps.push(app)
+  const list = [{ when: { has: [{ type: "cookie", key: "a" }] }, headers: { a: "1" } }]
+  await expect(
+    createContext({ rootDir: app.root, overrides: { routeRules: { "/latest": list } as never } }),
+  ).rejects.toThrow("basicAuth that meta.rules of " + join("app", "pages", "news.ts") + " sets")
+})

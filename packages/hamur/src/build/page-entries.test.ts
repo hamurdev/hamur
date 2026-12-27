@@ -611,3 +611,14 @@ export default () => "layout";`,
     )
   }, 60_000)
 })
+
+test("entry keys exclude params supplied by a grandparent across an unlisted page", async () => {
+  const { app } = await context({
+    "app/pages/[lang].ts": page('[{ lang: "en" }, { lang: "en" }]'),
+    "app/pages/[lang]/docs.ts": "export default () => 'docs'",
+    "app/pages/[lang]/docs/v[[version]]/[[...parts]].ts": page("[]"),
+  })
+  const code = await Bun.file(join(app.root, ".hamur/types/entries.ts")).text()
+  expect(code).toContain('OtherKeys<typeof entries1, "version" | "parts">')
+  expect(code).toContain('Entries<"lang-docs-vversion-parts", "lang">')
+})

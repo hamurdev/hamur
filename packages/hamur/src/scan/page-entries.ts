@@ -1,18 +1,18 @@
 import { diagnostic } from "../shared/diagnostics/index.ts"
-import { mask, scriptBlocks } from "../build/source-scan.ts"
+import { mask } from "../build/source-scan.ts"
 import { exportsEntries, readsEntries, withoutEntries } from "./entries-export.ts"
-import { isMdxPage, mdxScript } from "./markdown-pages.ts"
+import { isMdxPage } from "./markdown-pages.ts"
 import { exportScanner, literalStart, transpiledScripts } from "./page-meta.ts"
 import {
-  blocksOf,
+  pageInput,
+  type PageInput,
   expression,
   expressionEnd,
-  importsOf,
+  type Imported,
   IN_PLACE,
   lineOf,
   nameAt,
   place,
-  reExportsOf,
   SFC,
   skip,
   valueAt,
@@ -53,10 +53,10 @@ const SETUP_SCRIPT = /\ssetup(?=[\s=>])/
  * Refuses `entries` in a script block whose code runs for each component: the compiler moves it into the component, where no step
  * finds an export. So is one in a block Bun does not parse, which would pass for a page without `entries`.
  */
-function checkBlocks(file: string, source: string, shown: string): void {
-  if (!SFC.test(file)) return
+function checkBlocks({ file, source, shown, component }: PageInput): void {
+  if (!component) return
   const svelte = file.endsWith(".svelte")
-  for (const { start, end, lang, tag } of scriptBlocks(source)) {
+  for (const { start, end, lang, tag } of component) {
     const code = source.slice(start, end)
     const exported = exportsEntries(code, lang)
     if (typeof exported === "object") {
@@ -86,24 +86,30 @@ function checkBlocks(file: string, source: string, shown: string): void {
 
 /** The `export const entries = …` of a page file, without running it; `undefined` when it exports none. What the build cannot read is a `ScanError`. */
 export function pageEntriesOf(file: string, source: string, shown: string): ScannedEntries | undefined {
-  if (!/\bentries\b/.test(source)) return undefined
-  if (isMdxPage(file)) return pageEntriesOf(`${file}.tsx`, mdxScript(source), shown)
-  if (!SCRIPT_FILE.test(file) && !SFC.test(file)) return undefined
-  checkBlocks(file, source, shown)
-  const blocks = blocksOf(file, source)
-  for (const { names, specifier, line } of reExportsOf(source, blocks))
+  return pageEntriesFrom(pageInput(file, source, shown))
+}
+
+export function pageEntriesFrom(input: PageInput): ScannedEntries | undefined {
+  const { file, shown } = input
+  if (!/\bentries\b/.test(input.source)) return undefined
+  const mdx = isMdxPage(file)
+  if (!mdx && !SCRIPT_FILE.test(file) && !SFC.test(file)) return undefined
+  const source = input.script
+  if (mdx && !/\bentries\b/.test(source)) return undefined
+  checkBlocks(input)
+  for (const { names, specifier, line } of input.reExports)
     if (names?.includes("entries"))
       throw entriesFormError(place(shown, line), `re-exported from ${JSON.stringify(specifier)}`)
-  const line = blocks.flatMap(({ start, masked }) => {
+  const line = input.blocks.flatMap(({ start, masked }) => {
     const found = EXPORT.exec(masked)
     return found ? [lineOf(source, start + found.index)] : []
   })[0]
   const at = place(shown, line)
-  const scripts = [...transpiledScripts(file, source, shown)]
+  const scripts = mdx ? transpiledScripts(file + ".tsx", source, shown) : input.scripts()
   for (const code of scripts) {
     const start = literalStart(code, "entries")
     if (start !== undefined) {
-      const found = valueOf(code, skip(code, start), at, importsOf(blocks))
+      const found = valueOf(code, skip(code, start), at, input.imports)
       if (scripts.some((other) => (other === code ? withoutEntries(code, "js")?.read : readsEntries(other, "js"))))
         throw entriesReadError(at)
       return { at, ...found }
@@ -121,7 +127,7 @@ function valueOf(
   code: string,
   at: number,
   shown: string,
-  imports: ReturnType<typeof importsOf>,
+  imports: Map<string, Imported>,
 ): { list: unknown[] } | { fn: string; from: { specifier: string; imported: string } } {
   const end = expressionEnd(code, at)
   if (code[at] === "[") {

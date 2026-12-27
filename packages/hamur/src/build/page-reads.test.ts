@@ -682,3 +682,19 @@ describe("hamur dev", () => {
     expect(resolvedReads(hamur)).toBe("[]")
   }, 60_000)
 })
+
+test("a page with reads and entries compares declarations and waits on every save", async () => {
+  const name = "app/pages/blog/[id].ts"
+  const source = page('post: read(getPost, { id: param("id") })', 'export const entries = [{id:"1"}];')
+  const { app, hamur } = await context({ [name]: source })
+  const file = join(app.root, name)
+  expect(recordOf(hamur, "blog-id")).toMatchObject({ entries: true, reads: { post: { h: expect.any(String) } } })
+  await app.write(name, "\n" + source)
+  expect(await pageReadsChanged(hamur, [file])).toBe(false)
+  await app.write(name, source.replace('id:"1"', 'id:"2"'))
+  expect(await pageReadsChanged(hamur, [file])).toBe(true)
+  await app.write(name, source + "\nexport const search = {}")
+  expect(await pageReadsChanged(hamur, [file])).toBe(true)
+  await app.write(name, source)
+  expect(await pageReadsChanged(hamur, [file])).toBe(false)
+})

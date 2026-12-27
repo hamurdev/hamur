@@ -18,13 +18,18 @@ function transpilerOf(loader: "js" | "jsx" | "ts" | "tsx"): Bun.Transpiler {
 }
 
 /** The code of a script file, or of each `<script>` block of a `.vue` or `.svelte` file, transpiled; a Markdown or MDX page's `meta` export; none for another file or one that does not parse (the build reports that). */
-export function transpiledScripts(file: string, source: string, shown = file): string[] {
+export function transpiledScripts(
+  file: string,
+  source: string,
+  shown = file,
+  component?: ReturnType<typeof scriptBlocks>,
+): string[] {
   if (isMarkdownPage(file)) return [markdownMetaSource(source, shown)]
   if (isMdxPage(file)) return [mdxMetaSource(source, shown)]
   const ext = SCRIPT_FILE.exec(file)?.[1]
   if (!ext && !/\.(?:vue|svelte)$/.test(file)) return []
   const loaders = ext ? [SCRIPT_LOADERS[ext]!] : (["ts", "tsx"] as const)
-  const blocks = ext ? [source] : scriptBlocks(source).map(({ start, end }) => source.slice(start, end))
+  const blocks = ext ? [source] : (component ?? scriptBlocks(source)).map(({ start, end }) => source.slice(start, end))
   return blocks.flatMap((block) => {
     for (const loader of loaders) {
       try {
@@ -706,21 +711,32 @@ function rulePattern(pattern: string, shown: string, key: string): string {
   return `/${segments.join("/")}`
 }
 
-/** Each page's `meta.redirect` and `meta.rules` as a route rule under the page's path and aliases; a rule of the config or a module on the same pattern wins. */
-export function pageRules(routes: RouteRecord[], rootDir?: string): Record<string, RouteRule> {
-  const rules: Record<string, RouteRule> = {}
+export function pageRulePatterns(route: RouteRecord, shown: string, key = "meta.rules"): string[] {
+  const paths = [route.path, ...(route.aliases ?? [])].flatMap(expandOptional)
+  return [...new Set(paths.map((path) => rulePattern(path, shown, key)))]
+}
+
+/** The first page to supply each rule also supplies its location in diagnostics. */
+export function pageRuleSources(routes: RouteRecord[], rootDir?: string) {
+  const pages = new Map<string, { file: string; rule: RouteRule }>()
   for (const route of mainRecords(routes)) {
     if (!route.redirect && !route.rules) continue
     const shown = slashPath(rootDir ? relative(rootDir, route.file) : route.file)
     const key = route.redirect ? "meta.redirect" : "meta.rules"
-    for (const pattern of [route.path, ...(route.aliases ?? [])]
-      .flatMap(expandOptional)
-      .map((path) => rulePattern(path, shown, key))) {
-      rules[pattern] ??= {
-        ...(route.rules ? (structuredClone(route.rules) as RouteRule) : {}),
-        ...(route.redirect ? { redirect: { ...route.redirect } } : {}),
-      }
+    for (const pattern of pageRulePatterns(route, shown, key)) {
+      if (pages.has(pattern)) continue
+      pages.set(pattern, {
+        file: route.file,
+        rule: {
+          ...(route.rules ? (structuredClone(route.rules) as RouteRule) : {}),
+          ...(route.redirect ? { redirect: { ...route.redirect } } : {}),
+        },
+      })
     }
   }
-  return rules
+  return pages
+}
+
+export function pageRules(routes: RouteRecord[], rootDir?: string): Record<string, RouteRule> {
+  return Object.fromEntries([...pageRuleSources(routes, rootDir)].map(([pattern, { rule }]) => [pattern, rule]))
 }

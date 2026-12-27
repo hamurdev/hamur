@@ -79,26 +79,7 @@ export function jsxOf(path: string): boolean {
  * the names of a JSX element and its attributes. `keepStrings` blanks the comments only.
  */
 export function mask(source: string, options: { jsx: boolean; keepStrings?: boolean }): string {
-  const kept = MASKS[(options.jsx ? 1 : 0) + (options.keepStrings === true ? 2 : 0)]!
-  const hit = kept.masks.get(source)
-  if (hit !== undefined) return hit
-  const masked = maskSource(source, options.jsx, options.keepStrings === true)
-  if (source.length > MASKS_KEPT_CHARS) return masked
-  for (const old of kept.masks.keys()) {
-    if (kept.chars + source.length <= MASKS_KEPT_CHARS) break
-    kept.masks.delete(old)
-    kept.chars -= old.length
-  }
-  kept.masks.set(source, masked)
-  kept.chars += source.length
-  return masked
-}
-
-// Every step of a file's transform chain masks the same source, and so does each build of one process.
-const MASKS_KEPT_CHARS = 2_000_000
-const MASKS = [0, 1, 2, 3].map(() => ({ masks: new Map<string, string>(), chars: 0 }))
-
-function maskSource(source: string, jsx: boolean, keepStrings: boolean): string {
+  const { jsx, keepStrings = false } = options
   const n = source.length
   const out: string[] = []
   let kept = 0
@@ -525,6 +506,15 @@ function parseClause(text: string): ImportBinding[] | undefined {
   return bindings
 }
 
+const typeClause = (text: string) => /^\s*type(?=[\s{*])/.test(text) && !/^\s*type\s+from\b/.test(text)
+
+/** Value imports already include their bindings. Extracted TypeScript also needs the names from type imports. */
+export function typeBindings(clause: string): ImportBinding[] {
+  const text = mask(clause.replace(/^\s*type\s+/, ""), { jsx: false })
+  if (typeClause(text)) return []
+  return (parseClause(text) ?? []).map((binding) => ({ ...binding, typeOnly: true }))
+}
+
 /** The top-level static imports of a module, from the masked code and the source it came from. */
 export function parseImports(source: string, masked: string): ImportStatement[] {
   const found: ImportStatement[] = []
@@ -554,7 +544,7 @@ export function parseImports(source: string, masked: string): ImportStatement[] 
     const clauseStart = start + 6
     const clauseEnd = clauseStart + from.index
     const text = before.slice(0, from.index)
-    const typeOnly = /^\s*type(?=[\s{*])/.test(text) && !/^\s*type\s+from\b/.test(text)
+    const typeOnly = typeClause(text)
     if (typeOnly) {
       found.push({
         start,
@@ -665,4 +655,32 @@ export function bodyOf(source: string, name: string, from: number): { start: num
     } else if (!openingTag(source, found.index + found[0].length)?.selfClosing) depth++
   }
   return undefined
+}
+
+export function literalKeys(source: string, pattern: RegExp): string[] {
+  const keys: string[] = []
+  for (const start of source.matchAll(pattern)) {
+    let depth = 1
+    let expectKey = true
+    for (let i = start.index + start[0].length; i < source.length && depth > 0; i++) {
+      const char = source[i]!
+      if (char === '"' || char === "'" || char === "`") {
+        const open = i
+        for (i++; i < source.length && source[i] !== char; i++) if (source[i] === "\\") i++
+        if (depth === 1 && expectKey && char !== "`") keys.push(source.slice(open + 1, i))
+        expectKey = false
+      } else if ("{[(".includes(char)) {
+        depth++
+        expectKey = false
+      } else if ("}])".includes(char)) depth--
+      else if (depth === 1 && char === ",") expectKey = true
+      else if (depth === 1 && expectKey && /[\w$]/.test(char)) {
+        const word = /^[\w$]+/.exec(source.slice(i))![0]
+        keys.push(word)
+        i += word.length - 1
+        expectKey = false
+      }
+    }
+  }
+  return keys
 }

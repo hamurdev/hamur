@@ -36,6 +36,7 @@ export interface DoorEntry {
 }
 
 export interface DoorReader {
+  modules?: Map<string, ParsedModule>
   /** The specifier of the door being read; a re-export from another door keeps that door's. */
   owner: string
   /** `file` as messages name it. */
@@ -91,13 +92,16 @@ interface Star {
   namespace?: string
 }
 
-interface ParsedModule {
+export interface ParsedModule {
   code: string
+  plain: string
+  imports: ImportStatement[]
+  level: boolean[]
   masked: string
   named: ExportedName[]
   stars: Star[]
   /** Top-level `const <name> = defineHandler(…)`. */
-  definitions: Set<string>
+  definitions: Map<string, CallSite>
   /** Top-level `class <name> extends <base>`: name → base. */
   classes: Map<string, string>
   /** Runtime exports that are declarations and not definitions, with whether they are a `default`. */
@@ -154,7 +158,7 @@ function typeEnd(masked: string, start: number): number {
   return masked.length
 }
 
-export function* handlerDeclarations(masked: string, level = topLevel(masked)) {
+function* handlerDeclarations(masked: string, level: boolean[]) {
   const calls = findCalls(masked, [DEFINE])
   for (const match of masked.matchAll(/(?<![\w$.])(export\s+)?const\s+([\w$]+)\s*(?::[^=]+)?=\s*/g)) {
     if (!level[match.index]) continue
@@ -163,16 +167,18 @@ export function* handlerDeclarations(masked: string, level = topLevel(masked)) {
   }
 }
 
-function parseModule(file: string): ParsedModule {
-  const code = readFileSync(file, "utf8")
+export function parseModule(code: string, file: string): ParsedModule {
   const masked = mask(code, { jsx: jsxOf(file) })
   const level = topLevel(masked)
   const parsed: ParsedModule = {
     code,
     masked,
+    level,
+    imports: parseImports(code, masked),
+    plain: mask(code, { jsx: jsxOf(file), keepStrings: true }),
     named: [],
     stars: [],
-    definitions: new Set(),
+    definitions: new Map(),
     classes: new Map(),
     declared: [],
     defaultAt: -1,
@@ -202,7 +208,7 @@ function parseModule(file: string): ParsedModule {
 
   for (const { name, exported, start, call } of handlerDeclarations(masked, level)) {
     if (call) {
-      parsed.definitions.add(name)
+      parsed.definitions.set(name, call)
       parsed.spans.push({ start, end: withSemicolon(masked, call.close + 1) })
       if (exported) parsed.named.push({ exported: name, local: name })
     } else if (exported) parsed.declared.push(name)
@@ -226,20 +232,34 @@ function parseModule(file: string): ParsedModule {
   return parsed
 }
 
-const cache = new WeakMap<DoorReader, Map<string, ParsedModule>>()
+interface DoorInputs {
+  modules: Map<string, ParsedModule>
+  files: Set<string>
+  searched: Set<string>
+}
 
-const searched = new WeakMap<DoorReader, Set<string>>()
+const inputs = new WeakMap<DoorReader, DoorInputs>()
 
-/** The files `reader` has read, and the folders it looked a specifier up in, where a new file would change what the specifier resolves to. */
+function inputsOf(reader: DoorReader): DoorInputs {
+  let found = inputs.get(reader)
+  if (!found) {
+    found = { modules: reader.modules ?? new Map(), files: new Set(), searched: new Set() }
+    inputs.set(reader, found)
+  }
+  return found
+}
+
+/** Each door depends on files in its own traversal order, then folders where new files could change resolution. */
 export function readFiles(reader: DoorReader): string[] {
-  return [...(cache.get(reader)?.keys() ?? []), ...(searched.get(reader) ?? [])]
+  const { files, searched } = inputsOf(reader)
+  return [...files, ...searched]
 }
 
 function moduleOf(reader: DoorReader, file: string): ParsedModule {
-  let modules = cache.get(reader)
-  if (!modules) cache.set(reader, (modules = new Map()))
+  const { files, modules } = inputsOf(reader)
   let parsed = modules.get(file)
-  if (!parsed) modules.set(file, (parsed = parseModule(file)))
+  if (!parsed) modules.set(file, (parsed = parseModule(readFileSync(file, "utf8"), file)))
+  files.add(file)
   return parsed
 }
 
@@ -267,9 +287,7 @@ function resolveFrom(reader: DoorReader, importer: string, specifier: string): s
   const base = doorPath(importer, specifier)
   if (base === undefined)
     throw new ScanError("HAMUR_E1148", diagnostic("HAMUR_E1148", { specifier: q(specifier) }), { at: shown })
-  let folders = searched.get(reader)
-  if (!folders) searched.set(reader, (folders = new Set()))
-  folders.add(dirname(base))
+  inputsOf(reader).searched.add(dirname(base))
   const file = pathFile(base)
   if (file) return file
   throw new ScanError("HAMUR_E1149", diagnostic("HAMUR_E1149", { direction: "export", specifier: q(specifier) }), {
@@ -294,7 +312,7 @@ function importedBinding(
   parsed: ParsedModule,
   local: string,
 ): { specifier: string; binding: ImportBinding } | undefined {
-  for (const statement of parseImports(parsed.code, parsed.masked)) {
+  for (const statement of parsed.imports) {
     if (statement.typeOnly) continue
     const binding = statement.bindings.find((candidate) => candidate.local === local && !candidate.typeOnly)
     if (binding) return { specifier: statement.specifier, binding }
@@ -481,7 +499,7 @@ function checkDoorCode(reader: DoorReader, door: string): void {
   const parsed = moduleOf(reader, door)
   const shown = reader.shown(door)
   const rest = parsed.masked.split("")
-  const kept = parseImports(parsed.code, parsed.masked).filter((statement) => statement.typeOnly || statement.clause)
+  const kept = parsed.imports.filter((statement) => statement.typeOnly || statement.clause)
   const call = defaultCall(parsed, shown)
   for (const { start, end } of [
     ...kept,
@@ -600,7 +618,7 @@ export function readRoot(door: string, reader: DoorReader): ServerRoot | undefin
   const close = at === -1 || masked[open] !== "{" ? -1 : closing(masked, open)
   if (close === -1 || !/^\s*,?\s*$/.test(masked.slice(close + 1, call.close)))
     throw new ScanError("HAMUR_E1162", diagnostic("HAMUR_E1162", {}), { at: shown })
-  const imports = parseImports(code, masked).filter((statement) => !statement.typeOnly)
+  const imports = parsed.imports.filter((statement) => !statement.typeOnly)
   const root: ServerRoot = { middleware: [], handlerMiddleware: [], exports: [], plugins: 0, pluginFiles: [], text: "" }
   const parts = members(masked, open, close)
   let exportsPart: { start: number; end: number } | undefined
@@ -684,7 +702,7 @@ export function readRoot(door: string, reader: DoorReader): ServerRoot | undefin
 /** What a door exports, read as text, with no user code run. A definition exported twice keeps its first name as the id's. */
 export function readDoor(door: string, reader: DoorReader): DoorEntry[] {
   const parsed = moduleOf(reader, door)
-  for (const local of parsed.definitions) {
+  for (const local of parsed.definitions.keys()) {
     const name = parsed.named.find((entry) => entry.from === undefined && entry.local === local)?.exported ?? local
     throw new ScanError("HAMUR_E1167", diagnostic("HAMUR_E1167", { name: q(name) }), {
       at: reader.shown(door),
