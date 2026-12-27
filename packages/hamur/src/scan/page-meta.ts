@@ -586,24 +586,35 @@ export function serverPageFromScripts(scripts: string[], shown: string): Record<
   return meta ?? {}
 }
 
-const read = new WeakMap<RouteRecord, MetaLiterals & { parents?: false | string }>()
+interface PageScan {
+  literals: MetaLiterals & { parents?: false | string }
+  folders?: ReadonlyMap<string, SsrLiteral>
+}
+
+const read = new WeakMap<RouteRecord, PageScan>()
 
 /** What `readUnscanned` read for a record of a hook, `addPage` or `app/routes.ts`; such a record may come back on the next scan, which reads its file again. */
-const readLater = new WeakMap<RouteRecord, MetaLiterals & { parents?: false | string }>()
+const readLater = new WeakMap<RouteRecord, PageScan>()
+
+const scanOf = (record: RouteRecord) => read.get(record) ?? readLater.get(record)
 
 /** What the build read from the page file of `record`. */
 export function readLiterals(record: RouteRecord): MetaLiterals & { parents?: false | string } {
-  return read.get(record) ?? readLater.get(record) ?? {}
+  return scanOf(record)?.literals ?? {}
 }
 
-export function setReadLiterals(record: RouteRecord, literals: MetaLiterals & { parents?: false | string }): void {
-  read.set(record, literals)
+export function setReadLiterals(
+  record: RouteRecord,
+  literals: PageScan["literals"],
+  folders?: ReadonlyMap<string, SsrLiteral>,
+): void {
+  read.set(record, folders ? { literals, folders } : { literals })
 }
 
 /** Gives `copy` what the scan read for `record`, when the scan made it. */
 export function copyReadLiterals(record: RouteRecord, copy: RouteRecord): void {
-  const literals = read.get(record)
-  if (literals) read.set(copy, literals)
+  const scan = read.get(record)
+  if (scan) read.set(copy, scan)
 }
 
 /** The `hydrate` the record sets, else the literal `meta.hydrate` of its file. */
@@ -611,10 +622,8 @@ export const hydrateOf = (record: RouteRecord): "full" | "islands" | undefined =
   record.hydrate ?? readLiterals(record).hydrate
 
 /** What the scan read of each page file, taken before `pages:extend` and `app/routes.ts` change the records. */
-export function scannedLiterals(
-  scanned: RouteRecord[],
-): ReadonlyMap<string, MetaLiterals & { parents?: false | string }> {
-  const literals = new Map<string, MetaLiterals & { parents?: false | string }>()
+export function scannedLiterals(scanned: RouteRecord[]): ReadonlyMap<string, PageScan> {
+  const literals = new Map<string, PageScan>()
   for (const record of recordsWithSlots(scanned)) if (read.has(record)) literals.set(record.file, read.get(record)!)
   return literals
 }
@@ -627,18 +636,20 @@ export async function readUnscanned(
   routes: RouteRecord[],
   scanned: ReturnType<typeof scannedLiterals>,
   rootDir: string,
+  folders: ReadonlyMap<string, SsrLiteral>,
 ): Promise<void> {
   const visit = async (list: RouteRecord[], slot: boolean): Promise<void> => {
     for (const record of list) {
       if (!read.has(record)) {
         const shown = slashPath(relative(rootDir, record.file))
         const file = Bun.file(record.file)
-        const literals =
-          scanned.get(record.file) ??
-          ((await file.exists()) ? metaLiteralsOf(record.file, await file.text(), shown, true) : {})
-        if (slot && literals.hydrate !== undefined)
+        const scan = scanned.get(record.file) ?? {
+          folders,
+          literals: (await file.exists()) ? metaLiteralsOf(record.file, await file.text(), shown, true) : {},
+        }
+        if (slot && scan.literals.hydrate !== undefined)
           throw new ScanError("HAMUR_E1483", diagnostic("HAMUR_E1483", { file: shown }))
-        readLater.set(record, literals)
+        readLater.set(record, scan)
       }
       await visit(record.children, slot)
       for (const { routes: pages, intercepts } of Object.values(record.slots ?? {})) {
@@ -650,30 +661,26 @@ export async function readUnscanned(
   await visit(routes, false)
 }
 
-const folderSsrs = new Map<string, SsrLiteral>()
-
-/** `meta.ssr` of the folder config `file`, as the scan read it. */
-export const folderSsr = (file: string): SsrLiteral | undefined => folderSsrs.get(file)
-
-/** The `meta.ssr` that holds for the page of `record` alone: its own, else the one of its innermost folder config that sets it, with that `folder` config. */
-export function ssrOf(record: RouteRecord): { value: SsrLiteral | undefined; folder?: string } {
-  const own = readLiterals(record).ssr
-  const folder = own === undefined ? record.folderConfig?.findLast((file) => folderSsr(file) !== undefined) : undefined
-  return folder === undefined ? { value: own } : { value: folderSsr(folder), folder }
+export function folderSsr(entries: Array<{ key: string; rest: string }>): SsrLiteral | undefined {
+  const entry = entries.find(({ key }) => key === "ssr")
+  return entry && ssrLiteral(entry.rest)
 }
 
-/** Keeps `meta.ssr` of the folder config `file`, whose `meta` has `entries`. */
-export function setFolderSsr(file: string, entries: Array<{ key: string; rest: string }>): void {
-  const entry = entries.find(({ key }) => key === "ssr")
-  if (entry) folderSsrs.set(file, ssrLiteral(entry.rest))
-  else folderSsrs.delete(file)
+/** The page's own ssr wins over the innermost folder that sets it. */
+export function ssrOf(record: RouteRecord): { value: SsrLiteral | undefined; folder?: string } {
+  const scan = scanOf(record)
+  const own = scan?.literals.ssr
+  const folder = own === undefined ? record.folderConfig?.findLast((file) => scan?.folders?.has(file)) : undefined
+  return folder === undefined ? { value: own } : { value: scan?.folders?.get(folder), folder }
 }
 
 /** Dev: whether one of the saved `files` is a scanned page whose literal meta keys (`parents`, `path`, `alias`, `redirect`, `rules`, `serverOnly`, `hydrate`, `ssr`, `dynamicParams`) now differ from the scan, or no longer read as literals, or a folder config whose `ssr` does. */
 export async function metaLiteralsChanged(routes: RouteRecord[], files: string[]): Promise<boolean> {
   const all = recordsWithSlots(routes)
   const records = new Map(all.map((route) => [route.file, route]))
-  const folders = new Set(all.flatMap((route) => route.folderConfig ?? []))
+  const folders = new Map<string, SsrLiteral | undefined>()
+  for (const route of all)
+    for (const file of route.folderConfig ?? []) folders.set(file, scanOf(route)?.folders?.get(file))
   const changed = await Promise.all(
     files.map(async (file) => {
       const record = records.get(file)
@@ -681,10 +688,7 @@ export async function metaLiteralsChanged(routes: RouteRecord[], files: string[]
       try {
         const source = await Bun.file(file).text()
         const entries = transpiledScripts(file, source).flatMap(metaEntries)
-        if (!record) {
-          const entry = entries.find(({ key }) => key === "ssr")
-          return !Bun.deepEquals(entry && ssrLiteral(entry.rest), folderSsr(file))
-        }
+        if (!record) return !Bun.deepEquals(folderSsr(entries), folders.get(file))
         const parents = parentsFromEntries(entries, file)
         const now = {
           ...literalsFromEntries(entries, file, record.pathless),

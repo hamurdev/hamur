@@ -1,6 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
+import { addPage, defineModule } from "../kit/index.ts"
+import { metaLiteralsChanged, ssrOf } from "../scan/page-meta.ts"
 import { createContext, rescanSources } from "./context.ts"
 import { posix } from "../../../../tests/utils/paths.ts"
 
@@ -183,4 +185,89 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
 
   expect(hamur.tools.map((tool) => tool.name)).toEqual(["search", "lookup"])
   expect(hamur.pageTools).toEqual([{ route: "about", file: join(app.root, "app/pages/about.ts"), names: ["about"] }])
+})
+
+test("a failed rescan keeps the previous folder SSR setting and dev comparison", async () => {
+  const folder = "app/pages/_meta.ts"
+  app = await createApp(
+    {
+      [folder]: "export const meta = { ssr: false }",
+      "app/pages/about.ts": "export default () => 'about'",
+    },
+    `import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({ framework: "fake" }));`,
+  )
+  const hamur = await createContext({ rootDir: app.root })
+  const before = hamur.routes[0]!
+  const path = join(app.root, folder)
+  expect(ssrOf(before)).toEqual({ value: false, folder: path })
+  await app.write(folder, "export const meta = { ssr: true }")
+  let reject = true
+  hamur.hooks.hook("server:extend", () => {
+    if (reject) throw new Error("stop discovery")
+  })
+  await expect(rescanSources(hamur)).rejects.toThrow("stop discovery")
+  expect(hamur.routes[0]).toBe(before)
+  expect(ssrOf(before)).toEqual({ value: false, folder: path })
+  expect(await metaLiteralsChanged(hamur.routes, [path])).toBe(true)
+  reject = false
+  await rescanSources(hamur)
+  expect(ssrOf(hamur.routes[0]!)).toEqual({ value: true, folder: path })
+  expect(await metaLiteralsChanged(hamur.routes, [path])).toBe(false)
+})
+
+test("a route added by a hook can inherit a scanned folder's SSR setting", async () => {
+  app = await createApp({
+    "app/pages/_meta.ts": "export const meta = { ssr: false }",
+    "app/pages/about.ts": "export default () => 'about'",
+    "app/extra.ts": "export default () => 'extra'",
+  })
+  const folder = join(app.root, "app/pages/_meta.ts")
+  const file = join(app.root, "app/extra.ts")
+  const hamur = await createContext({
+    rootDir: app.root,
+    overrides: {
+      hooks: {
+        "pages:extend": (routes) => {
+          routes.push({ file, name: "extra", path: "/extra", children: [], folderConfig: [folder] })
+        },
+      },
+    },
+  })
+  expect(ssrOf(hamur.routes.find((route) => route.name === "extra")!)).toEqual({ value: false, folder })
+})
+
+test("a failed rescan keeps the active addPage literals until a successful scan", async () => {
+  const page = (ssr: boolean) => `export const meta = { ssr: ${ssr} }; export default () => 'module'`
+  app = await createApp({ "module.ts": page(false), "side.ts": page(false) })
+  const file = join(app.root, "module.ts")
+  const side = join(app.root, "side.ts")
+  const extra = defineModule({
+    meta: { name: "extra" },
+    setup() {
+      addPage({
+        name: "extra",
+        path: "/extra",
+        file,
+        slots: { side: { routes: [{ name: "side", path: "/extra", file: side, children: [] }], intercepts: [] } },
+      })
+    },
+  })
+  const hamur = await createContext({ rootDir: app.root, overrides: { use: [extra()] } })
+  const before = hamur.routes[0]!
+  const settings = (route: typeof before) => [ssrOf(route).value, ssrOf(route.slots!.side!.routes[0]!).value]
+  expect(settings(before)).toEqual([false, false])
+  await app.write("module.ts", page(true))
+  await app.write("side.ts", page(true))
+  hamur.hooks.hookOnce("server:extend", () => {
+    throw new Error("stop discovery")
+  })
+  await expect(rescanSources(hamur)).rejects.toThrow("stop discovery")
+  expect(settings(hamur.routes[0]!)).toEqual([false, false])
+  expect(await metaLiteralsChanged(hamur.routes, [file])).toBe(true)
+  expect(await metaLiteralsChanged(hamur.routes, [side])).toBe(true)
+  await rescanSources(hamur)
+  expect(settings(hamur.routes[0]!)).toEqual([true, true])
+  expect(await metaLiteralsChanged(hamur.routes, [file, side])).toBe(false)
+  expect(settings(before)).toEqual([false, false])
 })
