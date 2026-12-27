@@ -537,6 +537,7 @@ export const checkboxPrimitive = /* @__PURE__ */ definePrimitive({
         }),
       },
       attrs: {
+        'aria-hidden': 'true',
         ...styleHooks,
         'data-starting-style': (state) => present(state.transitionStatus === 'starting'),
         'data-ending-style': (state) => present(state.transitionStatus === 'ending'),
