@@ -222,3 +222,17 @@ test("marks belong to the first real request, never its input, clone or replacem
   expect(marks(inputOf(event))).toEqual(empty)
   expect(requestOf(eventInternals(event).native)).toBe(real)
 })
+
+test("detached waitUntil retains the event as the platform callback receiver", async () => {
+  const seen: unknown[] = []
+  const event = createEvent(request(), {
+    waitUntil(promise) {
+      seen.push(this, promise)
+    },
+  })
+  const { waitUntil } = event
+  waitUntil(Promise.resolve())
+  expect(seen[0]).toBe(event)
+  expect(seen[1]).toBeInstanceOf(Promise)
+  await seen[1]
+})

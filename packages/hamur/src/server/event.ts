@@ -337,28 +337,34 @@ class EventResponse {
 
 type WaitUntil = (promise: Promise<unknown>) => void
 
-/** Accessors on the prototype over private fields: a field nobody reads is never made, and every event has one shape. */
+/** Prototype properties keep request data out of spreads and enumeration. */
 class RequestEvent {
   #input: RequestInput
   method: string
   runtime: RuntimeInfo
   /** The request the event was made for, whatever `request` holds since. */
   #first: RequestInput
-  #wait: WaitUntil | undefined
   #internals: EventInternals
   #url: URL | undefined = undefined
-  #params: Record<string, string | string[]> | undefined
+  #params: Record<string, string | string[]>
   #context: HamurEvent["context"] | undefined = undefined
-  #response: HamurEvent["response"] | undefined = undefined
-  #waitUntil: WaitUntil | undefined = undefined
+  #response: HamurEvent["response"] = new EventResponse()
+  #waitUntil: WaitUntil
 
   constructor(request: RequestInput, settings: EventSettings, call: EventCall, answer: AnswerMarks) {
     this.#input = request
     this.method = request.method
     this.runtime = call.runtime ?? { name: "unknown" }
     this.#first = request
-    this.#wait = call.waitUntil
-    this.#params = call.params
+
+    const { waitUntil } = call
+    this.#waitUntil = (promise) => {
+      const guarded = Promise.resolve(promise).catch((error) =>
+        reportError(this.#event, error, "background", { handled: false }),
+      )
+      waitUntil?.call(this, guarded)
+    }
+    this.#params = call.params ?? {}
     this.#internals = {
       settings,
       native: call.native ?? request,
@@ -401,7 +407,7 @@ class RequestEvent {
   }
 
   get params(): Record<string, string | string[]> {
-    return (this.#params ??= {})
+    return this.#params
   }
 
   set params(params: Record<string, string | string[]>) {
@@ -420,7 +426,7 @@ class RequestEvent {
   }
 
   get response(): HamurEvent["response"] {
-    return (this.#response ??= new EventResponse())
+    return this.#response
   }
 
   set response(response: HamurEvent["response"]) {
@@ -430,12 +436,7 @@ class RequestEvent {
   }
 
   get waitUntil(): WaitUntil {
-    return (this.#waitUntil ??= (promise) => {
-      const guarded = Promise.resolve(promise).catch((error) =>
-        reportError(this.#event, error, "background", { handled: false }),
-      )
-      this.#wait?.(guarded)
-    })
+    return this.#waitUntil
   }
 
   set waitUntil(waitUntil: WaitUntil) {

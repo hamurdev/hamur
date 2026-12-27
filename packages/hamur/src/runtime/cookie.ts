@@ -12,21 +12,21 @@ type Listeners = Map<string, Set<(value: string | undefined) => void>>
  * A signed cookie is read from the values `prepare` verified; a signed write is signed by `flush`, since signing is asynchronous.
  */
 export function createServerCookieJar(event: HamurEvent): CookieJar {
-  let listeners: Listeners | undefined
-  let written: Map<string, { value: string | undefined; signed: boolean; httpOnly: boolean }> | undefined
-  let verified: Map<string, string> | undefined
-  let served: Map<string, string> | undefined
+  const listeners: Listeners = new Map()
+  const written = new Map<string, { value: string | undefined; signed: boolean; httpOnly: boolean }>()
+  const verified = new Map<string, string>()
+  const served = new Map<string, string>()
   let late: ((name: string) => void) | undefined
   let request: Record<string, string> | undefined
   const requestCookies = () => (request ??= parseCookies(inputOf(event).headers.get("cookie")))
   return {
     get(name, options) {
-      const own = written?.get(name)
+      const own = written.get(name)
       if (options?.signed) {
-        const value = own ? (own.signed ? own.value : undefined) : verified?.get(name)
-        if (value !== undefined && !own?.httpOnly && !served?.has(name)) {
+        const value = own ? (own.signed ? own.value : undefined) : verified.get(name)
+        if (value !== undefined && !own?.httpOnly && !served.has(name)) {
           if (late) late(name)
-          else (served ??= new Map()).set(name, value)
+          else served.set(name, value)
         }
         return value
       }
@@ -38,19 +38,18 @@ export function createServerCookieJar(event: HamurEvent): CookieJar {
       const { signed, ...attributes } = options ?? {}
       if (value === undefined) deleteCookie(event, name, attributes)
       else setCookie(event, name, value, signed ? { ...attributes, signed: true } : attributes)
-      ;(written ??= new Map()).set(name, { value, signed: signed === true, httpOnly: attributes.httpOnly === true })
-      served?.delete(name)
-      const subscribed = listeners?.get(name)
+      written.set(name, { value, signed: signed === true, httpOnly: attributes.httpOnly === true })
+      served.delete(name)
+      const subscribed = listeners.get(name)
       if (subscribed) for (const listener of [...subscribed]) listener(value)
     },
     subscribe(name, listener) {
-      const groups = (listeners ??= new Map())
-      let set = groups.get(name)
-      if (!set) groups.set(name, (set = new Set()))
+      let set = listeners.get(name)
+      if (!set) listeners.set(name, (set = new Set()))
       set.add(listener)
       return () => {
         set.delete(listener)
-        if (!set.size) groups.delete(name)
+        if (!set.size) listeners.delete(name)
       }
     },
     async prepare() {
@@ -59,16 +58,16 @@ export function createServerCookieJar(event: HamurEvent): CookieJar {
       await Promise.all(
         Object.entries(requestCookies()).map(async ([name, raw]) => {
           const value = await verifyCookieValue(name, raw, secrets)
-          if (value !== undefined) (verified ??= new Map()).set(name, value)
+          if (value !== undefined) verified.set(name, value)
         }),
       )
     },
     async flush() {
-      await (hasSignedCookies(event) && flushSignedCookies(event))
+      if (hasSignedCookies(event)) await flushSignedCookies(event)
     },
     signedValues(onLate) {
       late = onLate ?? (() => {})
-      return served ? Object.fromEntries(served) : {}
+      return Object.fromEntries(served)
     },
   }
 }

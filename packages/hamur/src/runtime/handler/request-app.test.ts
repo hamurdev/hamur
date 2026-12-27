@@ -1,3 +1,5 @@
+import { rawRoutes } from "../../../../../tests/utils/route.ts"
+import type { HamurEvent } from "../../server/event.ts"
 import { expect, test } from "bun:test"
 import type { AppContext } from "../../app/app.ts"
 import { createAppHandler } from "../handler.ts"
@@ -81,8 +83,45 @@ test("a plugin wraps the app's fetch, shadows it on its own object or freezes a 
   expect(seen).toEqual([true, true, true, true, true, true, 5])
   await handlerOf((app) => {
     described = Object.getOwnPropertyDescriptors(app)
+    expect(described.fetch).toMatchObject({ writable: true, configurable: true, enumerable: true })
+    expect(described.fetch?.value).toBe(app.fetch)
   }).fetch(new Request("http://localhost/"))
   const copy = Object.freeze(Object.defineProperties({}, described)) as AppContext
   expect(copy.fetch).toBe(copy.fetch)
   expect(() => (copy.fetch = own)).toThrow(TypeError)
+})
+
+test("a bound fetch forwards the current request only at the call", async () => {
+  const seen: string[] = []
+  const handler = createAppHandler({
+    routes,
+    rootId: "app",
+    plugins: [
+      {
+        name: "forward",
+        load: async () => ({
+          async default(app: AppContext) {
+            const { event, fetch } = app
+            if (!event || !fetch) throw new Error("missing request")
+            event.request = new Request(event.request.url, { headers: { cookie: "version=new" } })
+            seen.push(await fetch<string>("/version"))
+          },
+        }),
+      },
+    ],
+    serverRoutes: rawRoutes([
+      {
+        name: "version",
+        path: "/version",
+        method: "GET",
+        handler: async () => ({
+          default: (event: HamurEvent) => new Response(event.request.headers.get("cookie")),
+        }),
+      },
+    ]),
+    adapter: { render: async () => ({ body: "ok" }) },
+  })
+  const response = await handler.fetch(new Request("http://localhost/", { headers: { cookie: "version=old" } }))
+  expect(response.status).toBe(200)
+  expect(seen).toEqual(["version=new"])
 })
