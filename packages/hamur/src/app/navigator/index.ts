@@ -439,6 +439,7 @@ function setupNavigator({
   const afterNavigateHooks: Array<Registered<AfterNavigateHook>> = []
   const waiters = new Set<() => void>()
   const attemptsPart = createAttempts({
+    releasePop: () => releasePop(),
     app,
     dom,
     appId,
@@ -499,47 +500,56 @@ function setupNavigator({
   state.loadedPage = state.rendered
   /** The entries a shallow update painted, with the `loadedPage` they show. */
   const shallowEntries = new Map<string, string>()
-  const { writeEntry, withEntry, pageURL, writeShallow, showEntryState, watchHistory, scrollRestoration } =
-    createHistory({
-      app,
-      entries,
-      baseURL,
-      scoped,
-      browser,
-      dom,
-      discovery,
-      cleanups,
-      first,
-      moved,
-      loadType,
-      rewrittenEntries,
-      shallowEntries,
-      linkMarks,
-      state,
-      uncovered: () => pageReads()?.uncovered(),
-      closeStyles: (id) => settleStyles(id, [], true),
-      get scrolls() {
-        return scrolls
-      },
-      get scrollSlot() {
-        return scrollSlot
-      },
-      get saveScroll() {
-        return saveScroll
-      },
-      get scrollFor() {
-        return scrollFor
-      },
-      appLocation,
-      pageOf,
-      checkedTarget,
-      matchPath,
-      onScreen,
-      go,
-      shallow,
-      cancelPending,
-      repaint,
-    })
+  const {
+    writeEntry,
+    withEntry,
+    pageURL,
+    writeShallow,
+    showEntryState,
+    watchHistory,
+    scrollRestoration,
+    controlPop,
+    releasePop,
+  } = createHistory({
+    app,
+    entries,
+    baseURL,
+    scoped,
+    browser,
+    dom,
+    discovery,
+    cleanups,
+    first,
+    moved,
+    loadType,
+    rewrittenEntries,
+    shallowEntries,
+    linkMarks,
+    state,
+    uncovered: () => pageReads()?.uncovered(),
+    closeStyles: (id) => settleStyles(id, [], true),
+    get scrolls() {
+      return scrolls
+    },
+    get scrollSlot() {
+      return scrollSlot
+    },
+    get saveScroll() {
+      return saveScroll
+    },
+    get scrollFor() {
+      return scrollFor
+    },
+    appLocation,
+    pageOf,
+    checkedTarget,
+    matchPath,
+    onScreen,
+    go,
+    shallow,
+    cancelPending,
+    repaint,
+  })
   state.currentRoute = initialRoute && withEntry(initialRoute)
   let markReady: () => void = () => {}
   const ready = new Promise<void>((resolve) => (markReady = resolve))
@@ -1068,6 +1078,7 @@ function setupNavigator({
     onScreen,
     shallow,
     writeEntry,
+    controlPop,
     go,
     navigationError,
     loadDocument,

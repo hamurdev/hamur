@@ -7,7 +7,7 @@ import { stripBase } from "../../shared/url.ts"
 import { logClient } from "../client-log.ts"
 import { animatedByBrowser, newKey, type History as SessionHistory } from "../history.ts"
 import type { createLinkMarks } from "../link-pending.ts"
-import type { GoOptions, NavigatorOptions } from "./index.ts"
+import type { GoOptions, NavigatorOptions, PopControl } from "./index.ts"
 import type { createScrollFocus } from "./scroll-focus.ts"
 import type { Shallow } from "./shallow.ts"
 import { errorRoute, type TableMatch } from "../routes.ts"
@@ -241,19 +241,56 @@ export function createHistory(context: HistoryContext) {
     return stamped
   }
 
+  type Move = { index: number; landed?: () => void }
+  let restoring: Move | undefined
+  let replaying: Move | undefined
+
+  /** A superseded visit stops waiting, but the browser can still deliver its move. */
+  function releasePop() {
+    for (const move of [restoring, replaying]) {
+      if (!move?.landed) continue
+      move.landed()
+      delete move.landed
+    }
+  }
+
+  function controlPop(index: number | undefined): PopControl | undefined {
+    if (index === undefined) return
+    let undone: Promise<void> | undefined
+    return {
+      undo() {
+        if (undone || index === state.index) return
+        restoring?.landed?.()
+        undone = new Promise<void>((landed) => {
+          restoring = { index: state.index, landed }
+        })
+        entries.go(state.index - index)
+      },
+      async replay(stale) {
+        if (!undone) return
+        await undone
+        undone = undefined
+        if (stale()) return
+        await new Promise<void>((landed) => {
+          replaying = { index, landed }
+          entries.go(index - state.index)
+        })
+      },
+    }
+  }
+
   const onPop = (data: unknown, uaTransition = false) => {
     const goOptions: GoOptions = uaTransition ? { uaTransition } : {}
     scrollRestoration("manual")
     let popped = entryState(data)
-    const expected = state.restoring
-    state.restoring = undefined
-    state.restoreLanded?.()
-    state.restoreLanded = undefined
-    if (state.replaying && popped.hamurIndex === state.replaying.index) {
-      const { landed } = state.replaying
-      state.replaying = undefined
+    const expected = restoring?.index
+    restoring?.landed?.()
+    restoring = undefined
+    if (replaying && popped.hamurIndex === replaying.index) {
+      replaying.landed?.()
+      replaying = undefined
       state.at = popped.hamurIndex
-      return landed()
+      return
     }
     // A history.go that leaves the session history fires nothing, so only the popstate landing on the rendered entry is ours.
     if (expected !== undefined && popped.hamurIndex === expected && pageOf(appLocation()) === state.rendered)
@@ -438,5 +475,15 @@ export function createHistory(context: HistoryContext) {
     }
   }
 
-  return { writeEntry, withEntry, pageURL, writeShallow, showEntryState, watchHistory, scrollRestoration }
+  return {
+    writeEntry,
+    withEntry,
+    pageURL,
+    writeShallow,
+    showEntryState,
+    watchHistory,
+    scrollRestoration,
+    controlPop,
+    releasePop,
+  }
 }

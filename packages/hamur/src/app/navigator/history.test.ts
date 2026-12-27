@@ -101,6 +101,26 @@ test("a middleware returning false on back/forward restores the URL with history
   expect(updates).toEqual(["/plain", "/"])
 })
 
+test("when an undo never lands, another URL at the expected index is still a visit", async () => {
+  const { navigator, updates } = setup(async () => routesAnswer({}))
+  await navigator.navigate("/plain")
+  const plain = entry()
+  const after: unknown[] = []
+  navigator.afterEach((to, from, failure) => void after.push([to.path, from.path, failure?.type]))
+  navigator.beforeEach((to) => to.path !== "/")
+  pop("/", { hamurKey: "old", hamurIndex: 0 })
+  await until(() => goes.length === 1)
+  pop("/login", { hamurKey: "other", hamurIndex: plain.hamurIndex })
+  await until(() => after.length === 2)
+  expect(after).toEqual([
+    ["/", "/plain", "cancelled"],
+    ["/login", "/plain", undefined],
+  ])
+  expect(goes).toEqual([1])
+  expect(entry().hamurKey).toBe("other")
+  expect(updates.map(({ path }) => path)).toEqual(["/plain", "/login"])
+})
+
 test("a back or forward before the navigator listened is handled as that popstate", async () => {
   history.replaceState({ hamurKey: "earlier", hamurIndex: 0 }, "", "/fast")
   const { updates, navigator } = setup(async () => routesAnswer({ fast: "F" }), {
