@@ -1410,6 +1410,38 @@ describe("stableChunks with a content memo", () => {
       expect(partly.result).toEqual(fresh.result)
     }, 60_000)
 
+  test("a small input cancels a table for shared targets and duplicates count once", async () => {
+    const app = await createApp(PAGES)
+    apps.push(app)
+    const hamur = await createContext({ rootDir: app.root })
+    const outdir = await scratch()
+    const build = output()
+    const { inputs, outputs } = build.metafile!
+    const entry = outputs["./chunk-b.js"]!
+    const points = Array.from({ length: 33 }, (_, i) => "app/lazy-" + i + ".ts")
+    const files: Record<string, string> = { ...CHUNKS, "chunk-b.js": 'import("/_hamur/0.js");import("/_hamur/32.js");' }
+    for (const [i, entryPoint] of points.entries()) {
+      outputs["./" + i + ".js"] = { ...entry, entryPoint, imports: [], inputs: { [entryPoint]: { bytesInOutput: 1 } } }
+      files[i + ".js"] = "export default " + i
+    }
+    const small = "app/small.ts"
+    entry.inputs[small] = { bytesInOutput: 1 }
+    const input = (names: string[]) => ({
+      bytes: 1,
+      imports: names.map((entryPoint) => ({ kind: "dynamic-import" as const, path: entryPoint, entryPoint })),
+    })
+    inputs[entry.entryPoint!] = input(points)
+    inputs[small] = input([...points.slice(0, 32), points[0]!])
+    for (const [name, code] of Object.entries(files)) await writeFile(join(outdir, name), code)
+    const result = await stableChunks(hamur, build, { outdir, sourcemap: "none", minify: false })
+    const owner = chunkKey(Object.keys(entry.inputs), app.root)
+    const first = chunkKey([points[0]!], app.root)
+    const last = chunkKey([points[32]!], app.root)
+    expect(result.loads[owner]).toEqual([first])
+    expect(result.loads[owner + "/" + last[0]]).toEqual([last])
+    expect([...result.asking]).toEqual([owner])
+  })
+
   test("a build without maps leaves unrelated .map files alone", async () => {
     const outdir = await scratch()
     for (const [file, code] of Object.entries(CHUNKS)) await writeFile(join(outdir, file), code)
@@ -1479,4 +1511,23 @@ describe("stableChunks with a content memo", () => {
     expect(second.map!.mappings).toBe(first.map!.mappings)
     expect(second.map!.names).toEqual(first.map!.names!)
   }, 30_000)
+})
+
+test("common and disjoint chunk URLs agree on open calls and import options", () => {
+  const code = 'log("An import",import ( `/a.js` ));import("/a.js",{with:{}});import("/a.js"'
+  expect(dynamicImportURLs(code)).toEqual(["/a.js"])
+  for (const other of ["/b.js", "https://example.test/b.js"]) {
+    const edit = importEditor(
+      new Map([
+        ["/a.js", { specifier: "#a" }],
+        [other, { specifier: "#b" }],
+      ]),
+    )
+    const { edits, bare, dynamic } = edit(code, () => "part")
+    expect(bare).toEqual(["/a.js", "/a.js"])
+    expect(dynamic).toEqual(["/a.js"])
+    expect(applyEdits(code, edits)).toBe(
+      'log("An import",__hamur_import("#a","part"));import("#a",{with:{}});import("#a"',
+    )
+  }
 })

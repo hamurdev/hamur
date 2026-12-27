@@ -16,7 +16,7 @@ import {
 } from "./page-meta.ts"
 import { scriptBlocks } from "../build/source-scan.ts"
 import { expandOptional, InvalidPatternError, parsePagePath, type Segment } from "../router/pattern.ts"
-import { scanParams } from "./params.ts"
+import { scanParams, type PageMatchers } from "./params.ts"
 import { isReservedName, NO_IGNORE, type Ignore } from "./ignore.ts"
 import { MARKDOWN_EXTENSION, MDX_EXTENSION, mdxExportNames } from "./markdown-pages.ts"
 import { DiagnosticError, diagnostic } from "../shared/diagnostics/index.ts"
@@ -30,9 +30,8 @@ export interface ScanPagesOptions {
   extensions: string[]
   /** The paths in reserved-name warnings are relative to it. */
   rootDir?: string
-  /** The `app/params` folders a `[id=integer]` matcher is looked up in, highest priority first; default the one beside `pagesDir`. */
-  paramsDirs?: string[]
-  matcherNames?: ReadonlySet<string>
+  /** Defaults to the params folder beside the pages directory. */
+  matchers?: PageMatchers
   ignore?: Ignore
   /** `.md` and `.mdx` files are pages too, after `extensions`; convention files (`_error`, `x.error`, …) stay in `extensions`. */
   markdown?: boolean
@@ -958,8 +957,7 @@ export async function scanPages({
   pagesDir,
   extensions,
   rootDir,
-  matcherNames,
-  paramsDirs = [join(pagesDir, "..", "params")],
+  matchers,
   ignore = NO_IGNORE,
   markdown = false,
 }: ScanPagesOptions): Promise<RouteRecord[]> {
@@ -1013,17 +1011,17 @@ export async function scanPages({
     pages.push(buildPage(rel, extension, pagesDir))
   }
 
-  const matchers = matcherNames ?? new Set((await scanParams({ paramsDirs, rootDir })).map((entry) => entry.name))
+  const params = matchers ?? (await scanParams({ paramsDirs: [join(pagesDir, "..", "params")], rootDir }))
   for (const page of pages) {
     for (const matcher of Object.values(page.matchers ?? {})) {
-      if (matchers.has(matcher)) continue
+      if (params.entries.some(({ name }) => name === matcher)) continue
       const shown = (file: string) => slashPath(rootDir ? relative(rootDir, file) : file)
       throw new ScanError(
         "HAMUR_E1041",
         diagnostic("HAMUR_E1041", {
           matcher,
           file: shown(page.file),
-          expected: shown(join(paramsDirs[0]!, `${matcher}.ts`)),
+          expected: shown(join(params.dir, `${matcher}.ts`)),
         }),
       )
     }

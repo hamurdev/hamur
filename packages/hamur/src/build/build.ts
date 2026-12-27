@@ -136,10 +136,6 @@ export interface BuildOptions extends Omit<PrerenderOptions, "checkOnly"> {
   buildRefused?: boolean
 }
 
-// A large split bundle leaves the previous pass's working data pending collection.
-// Count artifacts in constant time without walking a metafile or charging small builds for a full GC.
-const LARGE_BUNDLE_ARTIFACTS = 10_000
-
 interface Compiled {
   client?: Bun.BuildOutput
   server?: Bun.BuildOutput
@@ -153,6 +149,15 @@ interface Compiled {
 async function compile(hamur: HamurContext, edge: boolean, analyze: BuildOptions["analyze"]): Promise<Compiled> {
   const { options, trace } = hamur
   const log = buildLogger("hamur")
+  async function measureClient(): Promise<ClientSizes> {
+    await trace.step("close-unreached", () => closeUnreachedHandlers(hamur, clientOutDir(hamur)))
+    const sizesArgs: TraceArgs = {}
+    const sizes = await trace.step("client-sizes", () => clientSizes(hamur, sizesArgs), sizesArgs)
+    const unreached = unreachedWarning(hamur)
+    if (unreached) log.warn(diagnostic("HAMUR_W1186", unreached))
+    return sizes
+  }
+
   const cacheStart = performance.now()
   const cached = options.build.cache && !analyze
   const opened = cached
@@ -169,11 +174,7 @@ async function compile(hamur: HamurContext, edge: boolean, analyze: BuildOptions
   if (cache && lookup?.restored) {
     hamur.manifest = (await Bun.file(join(serverOutDir(hamur), "manifest.json")).json()) as Manifest
     hamur.buildId = await buildIdOf(hamur.manifest)
-    await trace.step("close-unreached", () => closeUnreachedHandlers(hamur, clientOutDir(hamur)))
-    const sizesArgs: TraceArgs = {}
-    const sizes = await trace.step("client-sizes", () => clientSizes(hamur, sizesArgs), sizesArgs)
-    const unreached = unreachedWarning(hamur)
-    if (unreached) log.warn(diagnostic("HAMUR_W1186", unreached))
+    const sizes = await measureClient()
     log.info(`Build cache: restored the client and server build (${cache.key.slice(0, 12)})`)
     for (const phase of ["client", "server", "store"] as const) trace.add(phase, cacheEnd, cacheEnd)
     return { sizes, onDemand: lookup.onDemand, cache: "hit" }
@@ -189,11 +190,7 @@ async function compile(hamur: HamurContext, edge: boolean, analyze: BuildOptions
   hamur.buildId = await buildIdOf(hamur.manifest)
   emitIcons(hamur)
   emitMetadataImages(hamur)
-  await trace.step("close-unreached", () => closeUnreachedHandlers(hamur, clientOutDir(hamur)))
-  const sizesArgs: TraceArgs = {}
-  const sizes = await trace.step("client-sizes", () => clientSizes(hamur, sizesArgs), sizesArgs)
-  const unreached = unreachedWarning(hamur)
-  if (unreached) log.warn(diagnostic("HAMUR_W1186", unreached))
+  const sizes = await measureClient()
   const directives = await tailwindWarning(hamur, clientOutDir(hamur), client.output.metafile!)
   if (directives) log.warn(diagnostic("HAMUR_W1508", directives))
   const assetsWarning = await trace.step("server-assets-warning", () => serverAssetsWarning(hamur))
@@ -228,10 +225,7 @@ async function compile(hamur: HamurContext, edge: boolean, analyze: BuildOptions
       }),
     )
   }
-  const initialServer = () => {
-    if (client.output.outputs.length >= LARGE_BUNDLE_ARTIFACTS) Bun.gc(true)
-    return buildServer(hamur, false, true)
-  }
+  const initialServer = () => buildServer(hamur, false, true)
   let server!: Bun.BuildOutput
   let analyzed: string[] | undefined
   let edgeMeta: Bun.BuildMetafile | undefined
@@ -506,9 +500,7 @@ async function runSteps(
   const trimmed = fileOnly.size
     ? await trace.step("trim", async () => {
         // Link checks import the saved directory. Only the deployed build goes to build:done and the caller.
-        const artifacts = built.server?.outputs.length ?? 0
         delete built.server
-        if (artifacts >= LARGE_BUNDLE_ARTIFACTS) Bun.gc(true)
         const trimmed = await trimServer(hamur, fileOnly, checkPass)
         const pages = leaves(hamur.routes).filter((route) => fileOnly.has(route)).length
         hamur.fileOnlySummary = `${pages} prerendered ${pages === 1 ? "page is served as a file" : "pages are served as files"} only; the server bundle is ${formatSize(trimmed.after)} instead of ${formatSize(trimmed.before)}`

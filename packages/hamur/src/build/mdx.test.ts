@@ -716,3 +716,16 @@ test("a saved server-only MDX page gets its headings and frontmatter in its brow
   await refreshServerOnlyPages(hamur, [route.file])
   expect(await Bun.file(client).text()).toBe(written)
 })
+
+test("disabled MDX contents still export headings inside JSX", async () => {
+  const given = await app(
+    { "x.mdx": "# Top\n\n<div>\n\n## Inside\n\n</div>\n", "entry.ts": RENDER("./x.mdx", "X, { markdownPage }") },
+    { markdown: { toc: false } },
+  )
+  const { markdownPage } = (await run(given, "entry.ts")) as { markdownPage: { headings: unknown[]; toc: unknown[] } }
+  expect(markdownPage.headings).toEqual([
+    { depth: 1, id: "top", text: "Top" },
+    { depth: 2, id: "inside", text: "Inside" },
+  ])
+  expect(markdownPage.toc).toEqual([])
+})
