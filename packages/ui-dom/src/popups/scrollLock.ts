@@ -1,4 +1,3 @@
-'use client'
 import { isOverflowElement } from '@floating-ui/utils/dom'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { platform } from '@hamur/ui-utils/platform'
