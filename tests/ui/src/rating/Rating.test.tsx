@@ -1334,6 +1334,26 @@ describe('<Rating />', () => {
 describe('direction inheritance', () => {
   const { render } = createRenderer()
 
+  for (const page of ['html', 'body']) {
+    it(`keeps an RTL provider inside an LTR ${page}`, async () => {
+      const element = page === 'html' ? document.documentElement : document.body
+      const initial = element.getAttribute('dir')
+      try {
+        element.dir = 'ltr'
+        const { user } = await render(
+          <DirectionProvider direction="rtl">
+            <Stars rootProps={{ defaultValue: 3 }} />
+          </DirectionProvider>,
+        )
+        await user.keyboard('{Tab}{ArrowRight}')
+        expect(checked()).toEqual(['star-2'])
+      } finally {
+        if (initial == null) element.removeAttribute('dir')
+        else element.dir = initial
+      }
+    })
+  }
+
   for (const source of ['page', 'parent', 'provider', 'island', 'changed']) {
     it(`follows the ${source} direction`, async () => {
       const initial = document.documentElement.getAttribute('dir')
