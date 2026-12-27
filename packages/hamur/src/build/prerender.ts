@@ -1233,6 +1233,11 @@ async function prerenderRoutes(
   const payloadDocuments = new Map<string, string>()
   let reused = 0
 
+  function registerPayload(path: string, query: string, name: string, htmlName?: string) {
+    payloadFiles.set(payloadKey(path, query), name)
+    if (htmlName !== undefined) payloadDocuments.set(name, htmlName)
+  }
+
   async function writePayloadFile(
     path: string,
     html: string,
@@ -1304,9 +1309,9 @@ async function prerenderRoutes(
         `the payload file of ${asked} is not written`,
       )
     ) {
-      files.push(nameOf(name))
-      payloadFiles.set(payloadKey(path, query), nameOf(name))
-      if (htmlName !== undefined) payloadDocuments.set(nameOf(name), htmlName)
+      const output = nameOf(name)
+      files.push(output)
+      registerPayload(path, query, output, htmlName)
     }
   }
 
@@ -1604,15 +1609,14 @@ async function prerenderRoutes(
     for (const [index, name] of rest.entries()) {
       if (!(await write(name, read(index + 1), `the payload file of ${path} is not written`))) continue
       if (name === own) {
-        payloadFiles.set(path, name)
-        if (htmlName !== undefined) payloadDocuments.set(name, htmlName)
+        registerPayload(path, "", name, htmlName)
         continue
       }
       const query =
         name.startsWith(queryDir) && name.endsWith("/_payload.json")
           ? folderQuery(name.slice(queryDir.length, -"/_payload.json".length))
           : undefined
-      if (query !== undefined) payloadFiles.set(payloadKey(path, query), name)
+      if (query !== undefined) registerPayload(path, query, name)
     }
     for (const handedPath of page.handed ?? []) await follow(handedPath, path, true)
     await followLinks(page.links, path)
