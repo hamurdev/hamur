@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { LazyLocation, openPopup } from '../cascader/fixtures'
 import { Posts, clickTrigger, createSource, fail, sentinel } from '../infinite-scroll/fixtures'
 import { Basic as Copy, stubClipboard, statuses, trigger } from '../clipboard/fixtures'
-import { Picker, emojiFixture, cells } from '../emoji-picker/fixtures'
+import { Picker, createLargeEmojiFixture, emojiFixture, cells } from '../emoji-picker/fixtures'
 import { Completion, edit, ghost, requests } from '../inline-completion/fixtures'
 import { Basic as Player, useFakeMedia, volumeInput } from '../media-player/fixtures'
 import { Prompt, input as prompt, key as press, typeText } from '../prompt-input/fixtures'
@@ -123,9 +123,12 @@ function testLate(id: string, P: any) {
       await perform(() => first.reject(new Error('stale')))
       expect(document.querySelector('[data-testid=error]:not([hidden])')).toBeNull()
       expect(cells().length).toBeGreaterThan(0)
-      await setProps({ rootProps: { data: run } })
+      await setProps({ rootProps: { data: createLargeEmojiFixture(1, 2) } })
+      await waitFor(() => expect(cells()).toHaveLength(2))
+      await perform(unmount)
+      const pending = await render(<Picker rootProps={{ data: run }} />)
       await waitFor(() => expect(run).toHaveBeenCalledTimes(2))
-      await remove(unmount, last, undefined, emojiFixture)
+      await remove(pending.unmount, last, undefined, emojiFixture)
       return
     }
     if (id === 'popconfirm') {

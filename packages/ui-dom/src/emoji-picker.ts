@@ -415,7 +415,7 @@ export class EmojiPickerController {
       const view = getEmojiPickerView(state, options)
       void state.revision
       const source = options.data
-      if (source !== this.lastSource) {
+      if (typeof source !== 'function' && source !== this.lastSource) {
         queueMicrotask(() => {
           if (!this.disposed && source === this.options.data && source !== this.lastSource) {
             this.start()
