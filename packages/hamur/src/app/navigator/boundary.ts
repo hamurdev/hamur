@@ -2,11 +2,10 @@ import type { AdapterClientEntry, Payload, ResolvedRoute } from "../../adapter/t
 import type { AppErrorSource } from "../../shared/client-reports.ts"
 import type { ErrorPageProps, ErrorStore } from "../error.ts"
 import type { Head, HeadInput } from "../head.ts"
-import type { createHref } from "../location.ts"
 import type { Covering, PageModule, ResolvedLayout, TableMatch } from "../routes.ts"
-import type { BaseFunctions } from "./host.ts"
+import type { BaseFunctions, NavigatorHost } from "./host.ts"
 import type { NavigatorState } from "./state.ts"
-import type { HookChain, Navigator, NavigatorOptions } from "./types.ts"
+import type { HookChain, NavigatorOptions } from "./types.ts"
 
 /** What a route boundary shown by a navigation reads of `createNavigator`'s closure: the navigator state, which it reads and writes. */
 export interface BoundaryContext extends Pick<
@@ -15,11 +14,7 @@ export interface BoundaryContext extends Pick<
 > {
   readonly app: NavigatorOptions["app"]
   readonly payload: Payload
-  readonly root: NavigatorOptions["root"]
-  readonly setRootHTML: (html: string) => void
-  readonly contextBase: string
-  readonly contextHref: ReturnType<typeof createHref>
-  readonly navigator: Navigator
+  readonly updateContext: NavigatorHost["updateContext"]
   readonly errorStore: ErrorStore
   readonly state: NavigatorState
 
@@ -44,10 +39,7 @@ export function createBoundary(context: BoundaryContext) {
   const {
     app,
     payload,
-    root,
-    setRootHTML,
-    contextBase,
-    contextHref,
+    updateContext,
     errorStore,
     appPathname,
     syncHead,
@@ -106,19 +98,12 @@ export function createBoundary(context: BoundaryContext) {
     let painted: ReturnType<AdapterClientEntry["update"]>
     try {
       painted = runUpdate(
-        {
+        updateContext(
           url,
           route,
-          tree: boundaryTree(match, modules, layout, rootComponent, boundaries, failing, props, errorStore.clear),
-          payload: state.shownPayload,
-          head: app.head,
-          app,
-          navigator: context.navigator,
-          baseURL: contextBase,
-          href: contextHref,
-          root,
-          setRootHTML,
-        },
+          boundaryTree(match, modules, layout, rootComponent, boundaries, failing, props, errorStore.clear),
+          state.shownPayload,
+        ),
         true,
       )
       if (state.shownDuringUpdate) throw state.shownDuringUpdate

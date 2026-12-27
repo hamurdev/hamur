@@ -15,14 +15,10 @@ export type ShowPending = (
 
 export function createPending(host: NavigatorHost): ShowPending {
   const {
-    app,
     layouts,
     appRoot,
     cssURL,
-    root,
-    setRootHTML,
-    contextBase,
-    contextHref,
+    updateContext,
     layoutName,
     loadLayout,
     loadAppRoot,
@@ -91,19 +87,12 @@ export function createPending(host: NavigatorHost): ShowPending {
     state.shownDuringUpdate = undefined
     try {
       const painted = runUpdate(
-        {
-          url: pageURL(),
-          route: screen,
-          tree: pendingTree(match, modules, layout, rootComponent, boundaries, templates, route, at, pending),
-          payload: state.shownPayload,
-          head: app.head,
-          app,
-          navigator: host.navigator,
-          baseURL: contextBase,
-          href: contextHref,
-          root,
-          setRootHTML,
-        },
+        updateContext(
+          pageURL(),
+          screen,
+          pendingTree(match, modules, layout, rootComponent, boundaries, templates, route, at, pending),
+          state.shownPayload,
+        ),
         true,
       )
       if (painted) void Promise.resolve(painted).catch((error) => logClient("error", error))
