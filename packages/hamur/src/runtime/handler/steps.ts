@@ -11,7 +11,7 @@ import { originCheck as checkOrigin, SAFE_METHODS } from "../../server/origin.ts
 import { limitByRule } from "../../server/rate-limit.ts"
 import { loadHandler, type LazyServerRoute } from "../../server/routes.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
-import { spanResult } from "../../server/telemetry/trace.ts"
+import { inSpan } from "../../server/telemetry/trace.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2482 } from "../../shared/diagnostics/server/HAMUR_E2482.ts"
 import { fillEnvTarget } from "../../shared/env-ref.ts"
@@ -140,7 +140,7 @@ export async function runHandlerRoute(pass: Pass, route: LazyServerRoute): Promi
       : invoke()
   const run = () => (setupContext.serverTiming ? timed(event, "handler", answer) : answer())
   const trace = sampledTrace(event)
-  const response = await (trace ? spanResult(trace, "handler " + route.path, { "http.route": route.path }, run) : run())
+  const response = await (trace ? inSpan(trace, "handler " + route.path, { "http.route": route.path }, run) : run())
   if (eventInternals(event).passedOn) return undefined
   return chosen === handler ? withWrittenHeaders(response, event.response.headers) : response
 }
@@ -164,7 +164,7 @@ export async function runServerMiddleware({ event, entered, url, context }: Pass
       }
     }
     response = await (trace
-      ? spanResult(trace, "middleware " + entry.name, { "hamur.middleware": entry.name }, invoke)
+      ? inSpan(trace, "middleware " + entry.name, { "hamur.middleware": entry.name }, invoke)
       : invoke())
     if (response) break
   }

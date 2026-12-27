@@ -29,20 +29,3 @@ export function catching<T>(work: () => MaybePromise<T>, caught: (error: unknown
   }
   return result instanceof Promise ? result.catch(caught) : result
 }
-
-/** Only failures of work reach failed. The continuation belongs to the next step. */
-export function attempt<T, R>(
-  work: () => MaybePromise<T>,
-  done: (value: T) => MaybePromise<R>,
-  failed: (error: unknown) => MaybePromise<R>,
-): MaybePromise<R> {
-  let result: MaybePromise<T>
-  let wait: Promise<T> | undefined
-  try {
-    result = work()
-    wait = pending(result)
-  } catch (error) {
-    return failed(error)
-  }
-  return wait ? wait.then(done, failed) : done(result as T)
-}

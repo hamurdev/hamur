@@ -17,6 +17,7 @@ import { HAMUR_E3085 } from "../shared/diagnostics/client/HAMUR_E3085.ts"
 import { HAMUR_E2101 } from "../shared/diagnostics/server/HAMUR_E2101.ts"
 import { HAMUR_E2102 } from "../shared/diagnostics/server/HAMUR_E2102.ts"
 import { HAMUR_E2103 } from "../shared/diagnostics/server/HAMUR_E2103.ts"
+import { HAMUR_E2105 } from "../shared/diagnostics/server/HAMUR_E2105.ts"
 import { HAMUR_E2104 } from "../shared/diagnostics/server/HAMUR_E2104.ts"
 import { HAMUR_E2488 } from "../shared/diagnostics/server/HAMUR_E2488.ts"
 import { HAMUR_E2491 } from "../shared/diagnostics/server/HAMUR_E2491.ts"
@@ -29,15 +30,15 @@ import {
   isFunctionMiddleware,
   type FunctionMiddleware,
   type FunctionResult,
-  type ServerStep,
   type Handler,
   type HandlerInit,
+  type ServerStep,
   type HandlerCallMethod,
   type LiveHandler,
 } from "../app/server-function.ts"
 import { firstValueQuery } from "../app/live-query.ts"
 import type { Serialized } from "../app/serialized.ts"
-import { readBodyBytes, validateValue } from "../server/body.ts"
+import { readBodyBytes, validated } from "../server/body.ts"
 import type { CacheOptions } from "../server/cache.ts"
 import { currentRuns, requestStore } from "../server/context.ts"
 import { signalOwner, type Deadline } from "../server/deadline.ts"
@@ -54,7 +55,7 @@ import { isPrerender, recordFunctionCall, sharedPrerenderRun } from "../shared/p
 import { BOUNDED_INPUT_TYPES, decodeSendContext } from "./function-input.ts"
 import { functionInputHash } from "../shared/function-hash.ts"
 import { nextPromise } from "./handler/compose.ts"
-import { attempt, pending, whenReady, type MaybePromise } from "../shared/ready.ts"
+import { pending } from "../shared/ready.ts"
 import { parse } from "../shared/parse.ts"
 import { stringify } from "../shared/stringify.ts"
 import { cacheHooks, keyAllow } from "../server/cache-key.ts"
@@ -325,7 +326,8 @@ interface Internals {
   options: HandlerOptions<unknown, unknown, any> | BatchHandlerOptions<unknown, unknown, any>
   meta?: HandlerBuildMeta
   /** Made at the first call, which concurrent ones share; a `handlerMiddleware` list that did not load is tried again. */
-  composed?: MaybePromise<ComposedFunction>
+  middleware?: ServerMiddleware[]
+  loading?: Promise<ServerMiddleware[]>
 }
 
 const internals = new WeakMap<object, Internals>()
@@ -776,7 +778,8 @@ export function nameServerFunction(fn: unknown, meta: HandlerBuildMeta): void {
   if (!state && isServerFunction(fn) && !lazyLoads.has(fn)) throw new DiagnosticError(HAMUR_E2491, { name: meta.label })
   if (!state) return
   state.meta = meta
-  state.composed = undefined
+  state.middleware = undefined
+  state.loading = undefined
 }
 
 const lazyLoads = new WeakMap<object, () => Promise<unknown>>()
@@ -848,11 +851,11 @@ const pathKey = (segment: PropertyKey | StandardSchemaV1.PathSegment) =>
 
 /** Whether a middleware of `fn`, its `handlerMiddleware` included, identifies the caller of every request. */
 export async function runsPerCaller(fn: Handler<unknown, unknown>): Promise<boolean> {
-  return (await composedFunction(internals.get(fn)!)).perCaller
+  return (await loadMiddleware(definition(fn))).some((part) => isPerCaller(part.server))
 }
 
 /** A `Response`, `Blob`, stream or redirect carries its own answer, and a rewrite is refused with its own error; a refusal is the server's bug, so it is a plain error the masking hides. */
-function checkedOutput(value: unknown, schema: StandardSchemaV1, label: string): MaybePromise<unknown> {
+async function checkedOutput(value: unknown, schema: StandardSchemaV1, label: string): Promise<unknown> {
   if (
     value instanceof Response ||
     value instanceof Blob ||
@@ -862,17 +865,13 @@ function checkedOutput(value: unknown, schema: StandardSchemaV1, label: string):
     isActionFailure(value)
   )
     return value
-  return whenReady(schema["~standard"].validate(value), (result) => {
-    if (!result.issues) {
-      const checked = result.value
-      return pending(checked) ?? checked
-    }
-    const [issue] = result.issues
-    throw new DiagnosticError(HAMUR_E2102, {
-      handler: label,
-      issue: String(issue?.message),
-      path: issue?.path?.map(pathKey).join(".") || "the root",
-    })
+  const result = await schema["~standard"].validate(value)
+  if (!result.issues) return result.value
+  const [issue] = result.issues
+  throw new DiagnosticError(HAMUR_E2102, {
+    handler: label,
+    issue: String(issue?.message),
+    path: issue?.path?.map(pathKey).join(".") || "the root",
   })
 }
 
@@ -895,16 +894,15 @@ function formFailure(error: unknown, values: Record<string, unknown>): unknown {
 
 /** A route's refused input lists the source of each issue. */
 function routeFailure(error: unknown, sent: SourcedInput): unknown {
-  const issues = isHamurError(error)
-    ? (error.data as { issues?: readonly StandardSchemaV1.Issue[] } | undefined)?.issues
-    : undefined
+  if (!isHamurError(error)) return error
+  const issues = (error.data as { issues?: readonly StandardSchemaV1.Issue[] } | undefined)?.issues
   if (!issues) return error
   const { source } = sent
   const sourced = ({ path, message }: StandardSchemaV1.Issue) => {
     const at = issuePath(path)
     return { in: source(at[0]), path: at, message }
   }
-  return createError({ status: 400, message: (error as HamurError).message, data: { issues: issues.map(sourced) } })
+  return createError({ status: 400, message: error.message, data: { issues: issues.map(sourced) } })
 }
 
 /**
@@ -912,79 +910,41 @@ function routeFailure(error: unknown, sent: SourcedInput): unknown {
  * validation and the handler. `clientContext` is the decoded `x-hamur-context` of a call through the endpoint; `values`
  * are the posted fields of a form; `sent` says where a route's input key came from.
  */
-export async function runServerFunction(...call: Parameters<typeof serverFunctionValue>): Promise<unknown> {
-  return serverFunctionValue(...call)
-}
-
-/** `runServerFunction` that gives a value which is ready as it is, with no promise around it, and throws at once what a handler threw at once. */
-export function serverFunctionValue(
+export async function runServerFunction(
   fn: Handler<unknown, unknown>,
   input: unknown,
   event: HamurEvent,
   clientContext: Record<string, unknown> = {},
   values?: Record<string, unknown>,
   sent?: SourcedInput,
-): MaybePromise<unknown> {
-  const state = internals.get(fn)!
-  const composed = composedFunction(state)
-  return composed instanceof Promise
-    ? composed.then((ready) => new HandlerCall(state, ready, input, event, clientContext, values, sent).start())
-    : new HandlerCall(state, composed, input, event, clientContext, values, sent).start()
-}
-
-/** One call of a handler, through its composed function. */
-class HandlerCall implements FunctionCall {
-  readonly input: unknown
-  readonly event: HamurEvent
-  readonly deadline: Deadline | undefined
-  readonly values: Record<string, unknown> | undefined
-  readonly sent: SourcedInput | undefined
-  readonly #state: Internals
-  readonly #composed: ComposedFunction
-  readonly #clientContext: Record<string, unknown>
-  readonly #signal: CallSignal
-
-  constructor(
-    state: Internals,
-    composed: ComposedFunction,
-    input: unknown,
-    event: HamurEvent,
-    clientContext: Record<string, unknown>,
-    values: Record<string, unknown> | undefined,
-    sent: SourcedInput | undefined,
-  ) {
-    this.input = input
-    this.event = event
-    this.deadline = deadlineAhead(event)
-    this.values = values
-    this.sent = sent
-    this.#state = state
-    this.#composed = composed
-    this.#clientContext = clientContext
-    this.#signal = new CallSignal(state.meta?.label)
+): Promise<unknown> {
+  const state = definition(fn)
+  const { options, meta } = state
+  if (options.batch) {
+    const [outcome] = await runBatchFunction(fn, [input], event, clientContext, values)
+    if (!outcome) throw new DiagnosticError(HAMUR_E2104, { handler: meta?.label ?? "(unnamed)", count: 0, inputs: 1 })
+    if ("error" in outcome) throw outcome.error
+    return outcome.value
   }
-
-  start(): MaybePromise<unknown> {
-    const result = this.#composed.run(this, {})
-    return result instanceof Promise ? result.then((value) => this.#ended(value)) : this.#ended(result)
-  }
-
-  handle(value: unknown, context: Record<string, unknown>): MaybePromise<unknown> {
-    const handler = this.#state.options.handler as (input: unknown, ctx: HandlerContext<any>) => unknown
-    this.#signal.start(this.event)
-    const returned = handler(value, handlerContext(this.event, this.#signal, context, this.#clientContext))
-    return whenReady(returned, (late) => this.#output(late))
-  }
-
-  #output(returned: unknown): unknown {
-    const value = identityStream(returned)
-    return this.#composed.output ? this.#composed.output(value) : value
-  }
-
-  #ended(result: unknown): unknown {
-    if (isStreamResult(result)) streamCalls.set(result, [...(streamCalls.get(result) ?? []), this.#signal])
-    return result
-  }
+  // Once loaded, enter the first callback before the caller of next() can change context.
+  const middleware = state.middleware ?? (await loadMiddleware(state))
+  const signal = new CallSignal(meta?.label)
+  const { handler, output } = options
+  const result = await invoke(state, middleware, {
+    input,
+    event,
+    deadline: deadlineAhead(event),
+    values,
+    sent,
+    async handle(checked, context) {
+      signal.start(event)
+      const returned = await handler(checked, handlerContext(event, signal, context, clientContext))
+      const value = identityStream(returned)
+      return output ? checkedOutput(value, output, meta?.label ?? "A server function") : value
+    },
+  })
+  if (isStreamResult(result)) streamCalls.set(result, [...(streamCalls.get(result) ?? []), signal])
+  return result
 }
 
 /** The `ctx.signal` of one call, made at its first read: the signal of the request the handler starts with, joined with `abort()`. */
@@ -1085,110 +1045,98 @@ interface FunctionCall {
   deadline: Deadline | undefined
   values?: Record<string, unknown> | undefined
   sent?: SourcedInput | undefined
-  handle(input: unknown, context: Record<string, unknown>): MaybePromise<unknown>
+  handle(input: unknown, context: Record<string, unknown>): Promise<unknown>
 }
 
-type FunctionStep = (call: FunctionCall, context: Record<string, unknown>) => MaybePromise<unknown>
-
-/** A definition made ready to be called, whatever the call came by. */
-interface ComposedFunction {
-  /** The server parts of the middleware around the check of `input`, `authorize` and the call's `handle`. */
-  run: FunctionStep
-  /** The value a handler returned as it leaves. */
-  output: ((value: unknown) => unknown) | undefined
-  perCaller: boolean
+interface ServerMiddleware {
+  server: ServerStep<any, any>
+  receiver: FunctionMiddleware<any, any>
 }
 
-function composedFunction(state: Internals): MaybePromise<ComposedFunction> {
-  if (state.composed) return state.composed
-  const composing = composeFunction(state).then(
-    (composed) => {
-      if (state.composed === composing) state.composed = composed
-      return composed
-    },
-    (error) => {
-      state.composed = undefined
-      throw error
-    },
-  )
-  return (state.composed = composing)
+function definition(fn: Handler<unknown, unknown>): Internals {
+  const state = internals.get(fn)
+  if (!state) throw new DiagnosticError(HAMUR_E2105, { name: fn.label ?? "A server function" })
+  return state
 }
 
-async function composeFunction({ options, meta }: Internals): Promise<ComposedFunction> {
-  const parts = [...(await sharedList(meta)), ...(options.middleware ?? [])].flatMap((middleware) =>
-    middleware.server ? [{ given: middleware.server, part: middleware.server.bind(middleware) }] : [],
-  )
-  const { output } = options
-  const label = meta?.label ?? "A server function"
-  return {
-    run: parts.reduceRight<FunctionStep>(
-      (rest, { part }, index) => {
-        const step = middlewareStep(part, rest, label)
-        // Bound the synchronous stack even for a generated list of thousands of calls to next().
-        return index > 0 && index % 64 === 0
-          ? (call, context) => Promise.resolve().then(() => step(call, context))
-          : step
-      },
-      refusingStep(checkedStep(options, meta?.source ?? label), label),
-    ),
-    output: output ? (value) => checkedOutput(value, output, label) : undefined,
-    perCaller: parts.some(({ given }) => isPerCaller(given)),
+async function loadMiddleware(state: Internals): Promise<ServerMiddleware[]> {
+  if (state.middleware) return state.middleware
+  if (state.loading) return state.loading
+
+  const loading = sharedList(state.meta).then((shared) => {
+    const parts: ServerMiddleware[] = []
+    for (const receiver of [...shared, ...(state.options.middleware ?? [])]) {
+      const { server } = receiver
+      if (server) parts.push({ server, receiver })
+    }
+    return parts
+  })
+  state.loading = loading
+  try {
+    const parts = await loading
+    if (state.loading === loading) state.middleware = parts
+    return parts
+  } finally {
+    if (state.loading === loading) state.loading = undefined
   }
 }
 
-/** Each step refuses a rewrite before the middleware around it sees it, which could answer with it inside its own value. */
-function refusingStep(step: FunctionStep, label: string): FunctionStep {
-  const refused = (raw: unknown): never => {
-    throw withoutRewrite(raw, label)
-  }
-  const passed = (value: unknown): unknown => (isRewrite(value) ? refused(value) : value)
-  return (call, context) => {
-    let result: MaybePromise<unknown>
+function invoke(state: Internals, middleware: ServerMiddleware[], call: FunctionCall): Promise<unknown> {
+  const label = state.meta?.label ?? "A server function"
+  async function run(index: number, context: Record<string, unknown>): Promise<unknown> {
     try {
-      result = step(call, context)
+      const part = middleware[index]
+      // Bound the stack even if thousands of middleware call next() immediately.
+      if (part && index > 0 && index % 64 === 0) await Promise.resolve()
+      const value = part
+        ? await runMiddleware(part, call, context, (more) => run(index + 1, more))
+        : await checkAndHandle(state, call, context)
+      if (isRewrite(value)) throw value
+      return value
     } catch (error) {
-      return refused(error)
+      throw withoutRewrite(error, label)
     }
-    return result instanceof Promise ? result.then(passed, refused) : passed(result)
   }
+  return run(0, {})
 }
 
-function middlewareStep(part: ServerStep<any, any>, rest: FunctionStep, label: string): FunctionStep {
-  return (call, context) => {
-    let called: Promise<unknown> | undefined
-    let started = false
-    let ended = false
-    let expired = false
-    const next = (more: { context?: Record<string, unknown> } = {}) => {
-      if (ended) return refuseLate(call.event, "next() was called", MIDDLEWARE_ENDED)
-      if (started) throw new DiagnosticError(HAMUR_E2103, {})
-      if (call.deadline?.passed) {
-        started = expired = true
-        return (called = refuseLate(call.event, "next() was called", DEADLINE_PASSED))
-      }
-      const given = more.context ? { ...context, ...more.context } : context
+async function runMiddleware(
+  part: ServerMiddleware,
+  call: FunctionCall,
+  context: Record<string, unknown>,
+  rest: (more: Record<string, unknown>) => Promise<unknown>,
+): Promise<unknown> {
+  let called: Promise<unknown> | undefined
+  let started = false
+  let ended = false
+  let expired: Deadline | undefined
+  const next = (more: { context?: Record<string, unknown> } = {}) => {
+    if (ended) return refuseLate(call.event, "next() was called", MIDDLEWARE_ENDED)
+    if (started) throw new DiagnosticError(HAMUR_E2103, {})
+    if (call.deadline?.passed) {
       started = true
-      return (called = nextPromise(eventInternals(call.event), () => rest(call, given)))
+      expired = call.deadline
+      return (called = refuseLate(call.event, "next() was called", DEADLINE_PASSED))
     }
-    return attempt(
-      () => part({ input: call.input, context, event: call.event, next }),
-      (value) => {
-        ended = true
-        if (expired) throw call.deadline!.error
-        if (isRewrite(value)) throw withoutRewrite(value, label)
-        if (value !== undefined) return value
-        if (called) return called
-        // Falling through a synchronous middleware used to await its return before starting the next step.
-        return eventInternals(call.event).insideNext
-          ? Promise.resolve().then(() => rest(call, context))
-          : rest(call, context)
-      },
-      (error) => {
-        ended = true
-        throw withoutRewrite(error, label)
-      },
-    )
+    const given = more.context ? { ...context, ...more.context } : context
+    started = true
+    return (called = nextPromise(() => rest(given)))
   }
+  let value
+  try {
+    const returned = part.server.call(part.receiver, { input: call.input, context, event: call.event, next })
+    // Close a synchronous return before a queued next() can start work after hand-off.
+    const wait = pending(returned)
+    value = wait ? await wait : returned
+  } finally {
+    ended = true
+  }
+  if (expired) throw expired.error
+  if (value !== undefined) return value
+  if (called) return called
+  // Implicit fallthrough follows the enclosing next() caller's finally.
+  await Promise.resolve()
+  return rest(context)
 }
 
 const MIDDLEWARE_ENDED = "its middleware had returned or thrown"
@@ -1206,27 +1154,23 @@ function deadlineAhead(event: HamurEvent): Deadline | undefined {
   return deadline?.passed ? undefined : deadline
 }
 
-function checkedStep({ input, authorize }: Internals["options"], label: string): FunctionStep {
-  if (!input && !authorize) return (call, context) => handled(call, call.input, context)
-  return (call, context) => {
-    const checked = (value: unknown) =>
-      authorize
-        ? authorizeHandler(call.event, authorize, value, label).then(() => handled(call, value, context))
-        : handled(call, value, context)
-    if (!input) return checked(call.input)
-    return attempt(
-      () => validateValue(call.input, input, call.event),
-      // A caller returning next() runs its finally after validation and before the handler.
-      (value) => (eventInternals(call.event).insideNext ? Promise.resolve(value).then(checked) : checked(value)),
-      (error) =>
-        refusedInput(
-          call.values ? formFailure(error, call.values) : call.sent ? routeFailure(error, call.sent) : error,
-        ),
-    )
+async function checkAndHandle(
+  { options, meta }: Internals,
+  call: FunctionCall,
+  context: Record<string, unknown>,
+): Promise<unknown> {
+  let value = call.input
+  if (options.input) {
+    try {
+      value = await validated(value, options.input, call.event)
+    } catch (error) {
+      if (call.values) refusedInput(formFailure(error, call.values))
+      if (call.sent) refusedInput(routeFailure(error, call.sent))
+      refusedInput(error)
+    }
   }
-}
-
-function handled(call: FunctionCall, value: unknown, context: Record<string, unknown>): MaybePromise<unknown> {
+  if (options.authorize)
+    await authorizeHandler(call.event, options.authorize, value, meta?.source ?? meta?.label ?? "A server function")
   if (call.deadline?.passed) {
     void refuseLate(call.event, "The check of the input ended", DEADLINE_PASSED)
     throw call.deadline.error
@@ -1269,10 +1213,10 @@ export async function runBatchFunction(
   clientContext: Record<string, unknown> = {},
   values?: Record<string, unknown>,
 ): Promise<BatchOutcome[]> {
-  const state = internals.get(fn)!
+  const state = definition(fn)
   const { options, meta } = state
-  const handler = options.handler as (inputs: unknown[], ctx: HandlerContext<any>) => unknown
-  const { run, output } = await composedFunction(state)
+  const { handler, output } = options
+  const middleware = await loadMiddleware(state)
   const arrived: Array<{
     index: number
     value: unknown
@@ -1284,18 +1228,19 @@ export async function runBatchFunction(
   const deadline = deadlineAhead(event)
   let waiting = inputs.length
   const callHandler = async () => {
-    if (!arrived.length) return
+    arrived.sort((a, b) => a.index - b.index)
+    const [first] = arrived
+    if (!first) return
     const signal = new CallSignal(meta?.label)
     signal.start(event)
-    arrived.sort((a, b) => a.index - b.index)
     try {
       if (deadline?.passed) {
         void refuseLate(event, "The last input of a batch was ready", DEADLINE_PASSED)
         throw deadline.error
       }
-      const results = await arrived[0]!.answer(
+      const results = await first.answer(
         arrived.map((entry) => entry.value),
-        handlerContext(event, signal, arrived[0]!.context, clientContext),
+        handlerContext(event, signal, first.context, clientContext),
       )
       if (!Array.isArray(results) || results.length !== arrived.length) {
         throw new DiagnosticError(HAMUR_E2104, {
@@ -1319,15 +1264,15 @@ export async function runBatchFunction(
         if (--waiting === 0) void callHandler()
       }
       try {
-        const handle = (value: unknown, context: Record<string, unknown>) => {
+        const handle = async (value: unknown, context: Record<string, unknown>) => {
           if (settled) return refuseLate(event, "The check of the input ended", MIDDLEWARE_ENDED)
           const result = new Promise((resolve, reject) =>
             arrived.push({ index, value, context, answer: keepIdentity(handler), resolve, reject }),
           )
           settle()
-          return output ? result.then(output) : result
+          return output ? checkedOutput(await result, output, meta?.label ?? "A server function") : result
         }
-        return { value: await run({ input, event, deadline, values, handle }, {}) }
+        return { value: await invoke(state, middleware, { input, event, deadline, values, handle }) }
       } catch (error) {
         return { error }
       } finally {

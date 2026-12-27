@@ -1,4 +1,3 @@
-import type { EventInternals } from "../../server/event.ts"
 import { type MaybePromise } from "../../shared/ready.ts"
 
 export type Answer = Response | undefined
@@ -26,18 +25,9 @@ export interface AnswerStep<C> {
   run(ctx: C, response: Response): MaybePromise<Response>
 }
 
-/** A caller may drop next(), even when the rest threw before giving it a promise. */
-export function nextPromise<T>(state: EventInternals, work: () => MaybePromise<T>): Promise<T> {
-  const call = async () => {
-    const nested = state.insideNext === true
-    state.insideNext = true
-    try {
-      return work()
-    } finally {
-      state.insideNext = nested
-    }
-  }
-  const result = call()
+/** A caller may drop next(), even when the rest rejects. */
+export function nextPromise<T>(work: () => Promise<T>): Promise<T> {
+  const result = work()
   void result.catch(() => {})
   return result
 }

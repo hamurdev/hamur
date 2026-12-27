@@ -26,7 +26,7 @@ import { acceptsHtml, toResponse } from "../../server/handler.ts"
 import { SAFE_METHODS } from "../../server/origin.ts"
 import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
 import { keepCaller } from "../../server/telemetry/request-id.ts"
-import { spanResult, type TraceState } from "../../server/telemetry/trace.ts"
+import { inSpan, type TraceState } from "../../server/telemetry/trace.ts"
 import { resolveRequestTenant } from "../../server/tenant-source.ts"
 import { ownRequestURL } from "../../server/utils.ts"
 import { upgradeSocket } from "../../server/websocket.ts"
@@ -424,7 +424,7 @@ async function middleware(pass: Pass, next: Next): Promise<Response> {
     after: withAddedHeaders,
     run: (step, work) => {
       const trace = sampledTrace(event)
-      return trace ? spanResult(trace, "middleware " + step.name, { "hamur.middleware": step.name }, work) : work()
+      return trace ? inSpan(trace, "middleware " + step.name, { "hamur.middleware": step.name }, work) : work()
     },
   })
 }

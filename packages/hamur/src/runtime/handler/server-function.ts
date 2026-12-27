@@ -10,7 +10,7 @@ import { isRedirect, answerFlags, type HamurRedirect } from "../../app/redirect.
 import { withEvent } from "../../server/context.ts"
 import { taintCheck } from "../../server/taint.ts"
 import { inputOf, eventInternals, reportError, type HamurEvent } from "../../server/event.ts"
-import { spanResult, markStreamBody, type TraceState } from "../../server/telemetry/trace.ts"
+import { inSpan, markStreamBody, type TraceState } from "../../server/telemetry/trace.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
 import { cacheHooks, keyAllow, variantKey } from "../../server/cache-key.ts"
 import {
@@ -76,7 +76,8 @@ import {
   readClientContext,
   readFunctionInput,
   runBatchFunction,
-  serverFunctionValue,
+  runServerFunction,
+  type BatchOutcome,
   type FunctionFailure,
   streamAnswer,
   wrapsStream,
@@ -116,7 +117,7 @@ export interface ServerFunctionContext extends FunctionInstallers {
   shownErrors: WeakSet<object>
   /** The errors a route's call already reported, each with what its handler threw, so the catch of the plan only answers them, with the handler's stack in dev. */
   reportedErrors: WeakMap<object, unknown>
-  functionTerminals: WeakMap<ServerFunctionEntry, MaybePromise<FunctionTerminal>>
+  functionTerminals: WeakMap<ServerFunctionEntry, Promise<FunctionTerminal>>
   routeHandlers: WeakMap<LazyServerRoute, EventHandler<Response>>
   functionCaches: WeakMap<object, ReturnType<typeof createCache<FilledAnswer | LiveAnswer>>>
   liveOwners: WeakMap<LiveAnswer, HamurEvent>
@@ -140,7 +141,7 @@ export function functionFailure(
 ) {
   const { hooks, shownErrors, leftOut, report } = context
   return async (raw: unknown, handled: boolean): Promise<HamurError> => {
-    if (shownErrors.has(raw as object)) return raw as HamurError
+    if (typeof raw === "object" && raw !== null && shownErrors.has(raw) && isHamurError(raw)) return raw
     let shown: HamurError | undefined
     if (name !== undefined && !leftOut(raw, event)) {
       try {
@@ -174,45 +175,33 @@ export function failInProcess(
 }
 
 /** The run of a handler with its `function` timing and span. */
-export function measuredRun<T>(
+export async function measuredRun<T>(
   context: ServerFunctionContext,
   event: HamurEvent,
   label: string,
   work: () => MaybePromise<T>,
-): MaybePromise<T> {
+): Promise<T> {
   const { serverTiming, timed, sampledTrace } = context
   const timedWork = serverTiming ? () => timed(event, "function", work) : work
   const trace = sampledTrace(event)
-  return trace ? spanResult(trace, `function ${label}`, { "hamur.function": label }, timedWork) : timedWork()
+  return trace ? inSpan(trace, `function ${label}`, { "hamur.function": label }, timedWork) : timedWork()
 }
 
 /** One call of a handler; a redirect or `fail()`, thrown or returned, comes back as a value. */
-export function callFunction(
+export async function callFunction(
   fn: Handler<unknown, unknown>,
-  batch: boolean,
   input: unknown,
   on: HamurEvent,
   clientContext: Record<string, unknown>,
   values?: Record<string, unknown>,
   sent?: SourcedInput,
-): MaybePromise<unknown> {
-  let value: MaybePromise<unknown>
+): Promise<unknown> {
   try {
-    value = batch
-      ? runBatchFunction(fn, [input], on, clientContext, values).then(([outcome]) => {
-          if ("error" in outcome!) throw outcome.error
-          return outcome!.value
-        })
-      : serverFunctionValue(fn, input, on, clientContext, values, sent)
+    return await runServerFunction(fn, input, on, clientContext, values, sent)
   } catch (error) {
-    return answeringThrow(error)
+    if (isRedirect(error) || isActionFailure(error)) return error
+    throw error
   }
-  return value instanceof Promise ? value.catch(answeringThrow) : value
-}
-
-function answeringThrow(error: unknown): unknown {
-  if (!isRedirect(error) && !isActionFailure(error)) throw error
-  return error
 }
 
 /** A `Response`, stream or file answers for itself, at the endpoint and on a form post; `init` holds the headers the handler wrote on its event. */
@@ -260,35 +249,24 @@ interface FunctionRequest {
 /** The last step of an endpoint's requests, composed from its definition and its build record. */
 interface FunctionTerminal {
   timeout: number | undefined
-  answer(call: FunctionRequest): MaybePromise<Response>
+  answer(call: FunctionRequest): Promise<Response>
 }
 
-/** The terminal of an endpoint's entry: composed at the first request, which concurrent ones share, and again after a module that did not load. */
-function terminalOf(
-  { functionTerminals }: ServerFunctionContext,
-  record: ServerFunctionEntry,
-  compose: () => Promise<FunctionTerminal>,
-): MaybePromise<FunctionTerminal> {
-  let terminal = functionTerminals.get(record)
-  if (!terminal) {
-    terminal = compose().then(
-      (composed) => {
-        functionTerminals.set(record, composed)
-        return composed
-      },
-      (error) => {
-        functionTerminals.delete(record)
-        throw error
-      },
-    )
-    functionTerminals.set(record, terminal)
-  }
-  return terminal
-}
-
-function answerInTime({ timeout, answer }: FunctionTerminal, call: FunctionRequest): MaybePromise<Response> {
-  if (timeout !== undefined) armDeadline(call.event, timeout)
-  return withinDeadline(call.event, answer(call))
+function loadEndpoint(
+  context: ServerFunctionContext,
+  id: string,
+  entry: ServerFunctionEntry,
+): Promise<FunctionTerminal> {
+  const { functionTerminals, composeEndpoint } = context
+  const loaded = functionTerminals.get(entry)
+  if (loaded) return loaded
+  if (!composeEndpoint) throw new DiagnosticError(HAMUR_E2105, { name: entry.label })
+  const pending = composeEndpoint(context, id, entry).catch((error) => {
+    functionTerminals.delete(entry)
+    throw error
+  })
+  functionTerminals.set(entry, pending)
+  return pending
 }
 
 /** Shared by requests and cache fills. Only the loaded program survives the call, never its event. */
@@ -296,7 +274,8 @@ export function routeHandler(context: ServerFunctionContext, route: LazyServerRo
   const { routeHandlers } = context
   const known = routeHandlers.get(route)
   if (known) return known
-  const handler = context.createRoute!(context, route)
+  if (!context.createRoute) throw new DiagnosticError(HAMUR_E2105, { name: route.file ?? route.path })
+  const handler = context.createRoute(context, route)
   routeHandlers.set(route, handler)
   return handler
 }
@@ -346,7 +325,7 @@ async function loadRoute(context: ServerFunctionContext, route: LazyServerRoute)
     async answer(call: FunctionRequest, sent: RouteInput) {
       const { event } = call
       const run = (on: HamurEvent) =>
-        measuredRun(context, on, label, () => callFunction(fn, false, sent.input, on, {}, undefined, sent))
+        measuredRun(context, on, label, () => callFunction(fn, sent.input, on, {}, undefined, sent))
       const reply = (value: unknown, status: number, headers: Headers) =>
         routeResponse(context, call, { label, success }, value, status, headers)
       if (cache) {
@@ -448,8 +427,10 @@ export async function serverFunction(context: ServerFunctionContext, event: Hamu
       event.response.headers.set("allow", methods.join(", "))
       throw createError({ status: 405 })
     }
-    const terminal = await terminalOf(context, entry, () => context.composeEndpoint!(context, id, entry))
-    return await answerInTime(terminal, { event, request, failed })
+
+    const { timeout, answer } = await loadEndpoint(context, id, entry)
+    if (timeout !== undefined) armDeadline(event, timeout)
+    return await withinDeadline(event, answer({ event, request, failed }))
   } catch (raw) {
     if (isDeadlineError(event, raw)) throw raw
     return await errorReply(raw)
@@ -485,7 +466,8 @@ export async function composeEndpoint(
     : (ownCache ?? ("prerender" in options && options.prerender ? DEFAULT_PRERENDER_CACHE : undefined))
   return {
     timeout: options.timeout,
-    async answer({ event, request, failed }) {
+    async answer(call) {
+      const { event, request, failed } = call
       const reply = (kind: FunctionReply, body: Record<string, unknown>, status: number, init?: Headers) =>
         functionReply(context, event, kind, body, status, init ?? event.response.headers)
       if ("prerender" in options && isPrerender(request) && request.headers.get(PRERENDER_INPUTS_HEADER) === "inputs") {
@@ -495,46 +477,24 @@ export async function composeEndpoint(
       const input = await readFunctionInput(event, eventInternals(event).maxBodySize, options.form)
       const clientContext = readClientContext(event)
       const batchSize = request.headers.get(BATCH_HEADER)
-      if (
-        batchSize !== null &&
-        (!batches ||
+      if (batchSize !== null) {
+        if (
+          !batches ||
           !/^[1-9]\d{0,2}$/.test(batchSize) ||
           Number(batchSize) > MAX_BATCH ||
           !Array.isArray(input) ||
-          input.length !== Number(batchSize))
-      ) {
-        throw createError({ status: 400, message: "Invalid function input" })
-      }
-      if (batchSize !== null) {
-        const outcomes = await measuredRun(context, event, entry.label, () =>
-          runBatchFunction(fn, input as unknown[], event, clientContext),
-        )
-        const seen = new Map<unknown, Promise<HamurError>>()
-        const failedOnce = (raw: unknown) => {
-          let shown = seen.get(raw)
-          if (!shown) seen.set(raw, (shown = failed(raw, true)))
-          return shown
+          input.length !== Number(batchSize)
+        ) {
+          throw createError({ status: 400, message: "Invalid function input" })
         }
-        const results = await Promise.all(
-          outcomes.map(async (outcome) => {
-            const result = "value" in outcome ? outcome.value : outcome.error
-            if (isActionFailure(result)) return { failure: result.data, status: result.status }
-            if ("value" in outcome) return { value: outcome.value }
-            if (isRedirect(outcome.error)) {
-              try {
-                const answered = answerable(outcome.error, event, new URL(request.url), true)
-                return { redirect: answered.to, ...answerFlags(answered) }
-              } catch (error) {
-                return { error: await failedOnce(error) }
-              }
-            }
-            return { error: await failedOnce(outcome.error) }
-          }),
+        const outcomes = await measuredRun(context, event, entry.label, () =>
+          runBatchFunction(fn, input, event, clientContext),
         )
+        const results = await batchResults(context, call, outcomes)
         return reply("batch", { results, ...(await exposedDecisions(event)) }, 200)
       }
       const run = (on: HamurEvent) =>
-        measuredRun(context, event, entry.label, () => callFunction(fn, batches, input, on, clientContext))
+        measuredRun(context, event, entry.label, () => callFunction(fn, input, on, clientContext))
       const answerOf = (value: unknown, status: number, init: Headers): Response => {
         if (isRedirect(value)) {
           const answered = answerable(value, event, new URL(request.url), true)
@@ -563,6 +523,35 @@ export async function composeEndpoint(
       return answerOf(value, status, event.response.headers)
     },
   }
+}
+
+async function batchResults(
+  context: ServerFunctionContext,
+  { event, request, failed }: FunctionRequest,
+  outcomes: BatchOutcome[],
+) {
+  const seen = new Map<unknown, Promise<HamurError>>()
+  const failedOnce = (raw: unknown) => {
+    let shown = seen.get(raw)
+    if (!shown) seen.set(raw, (shown = failed(raw, true)))
+    return shown
+  }
+  return Promise.all(
+    outcomes.map(async (outcome) => {
+      const result = "value" in outcome ? outcome.value : outcome.error
+      if (isActionFailure(result)) return { failure: result.data, status: result.status }
+      if ("value" in outcome) return { value: outcome.value }
+      if (isRedirect(outcome.error)) {
+        try {
+          const answered = context.answerable(outcome.error, event, new URL(request.url), true)
+          return { redirect: answered.to, ...answerFlags(answered) }
+        } catch (error) {
+          return { error: await failedOnce(error) }
+        }
+      }
+      return { error: await failedOnce(outcome.error) }
+    }),
+  )
 }
 
 /** A live handler's `timeout` bounds the time to its first value; the stream after it runs on, and its end aborts the call's `ctx.signal`. */
@@ -628,7 +617,7 @@ async function cachedFunction(
   fn: Handler<unknown, unknown>,
   input: unknown,
   options: HandlerCache,
-  run: (on: HamurEvent) => MaybePromise<unknown>,
+  run: (on: HamurEvent) => Promise<unknown>,
   answerOf: (value: unknown, status: number, init: Headers) => Response,
   byBuild = false,
   route?: { encode(value: unknown, on: HamurEvent): string; status(current: number): number },

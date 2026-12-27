@@ -127,7 +127,7 @@ export async function submitForm(
     const value = await withinDeadline(
       event,
       measuredRun(serverFunctionContext, event, entry.label, () =>
-        callFunction(fn, options.batch === true, body.input, event, {}, body.values),
+        callFunction(fn, body.input, event, {}, body.values),
       ),
     )
     if (isRedirect(value))

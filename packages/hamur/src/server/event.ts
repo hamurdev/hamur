@@ -207,8 +207,6 @@ export interface EventInternals {
   sessionsEnded?: boolean
   /** Set only on handler events, false while serving and true once handed to the host. */
   handedOver?: boolean
-  /** A middleware calling next() can still have a synchronous finally to run. */
-  insideNext?: boolean
 }
 
 export interface AnswerMarks {

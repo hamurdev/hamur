@@ -1,5 +1,5 @@
 import { runInNewContext } from "node:vm"
-import { spanResult, type TraceState, type ReadonlySpan } from "../../server/telemetry/trace.ts"
+import { inSpan, type TraceState, type ReadonlySpan } from "../../server/telemetry/trace.ts"
 import { afterEach, describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { useEvent, type RequestStore } from "../../server/context.ts"
@@ -1738,19 +1738,20 @@ test("a synchronous failure and a rejection reach one catch, including a throwin
   }
 })
 
-test("synchronous spans end once, including empty work and a throw", () => {
+test("spans end once before the result or error reaches the caller", async () => {
   const spans: ReadonlySpan[] = []
   const trace = {
     tracer: { processor: { onEnd: (span: ReadonlySpan) => spans.push(span) } },
     span: { spanId: "parent" },
     traceId: "trace",
   } as unknown as TraceState
-  expect(spanResult(trace, "empty", undefined, () => undefined)).toBeUndefined()
-  expect(() =>
-    spanResult(trace, "failed", undefined, () => {
+  expect(await inSpan(trace, "empty", undefined, () => undefined)).toBeUndefined()
+  expect(spans.map((span) => span.name)).toEqual(["empty"])
+  await expect(
+    inSpan(trace, "failed", undefined, () => {
       throw new Error("failed")
     }),
-  ).toThrow("failed")
+  ).rejects.toThrow("failed")
   expect(spans.map((span) => [span.name, span.endTime >= span.startTime, span.status.code])).toEqual([
     ["empty", true, "unset"],
     ["failed", true, "error"],

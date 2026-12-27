@@ -1,7 +1,7 @@
 import { nextPromise } from "./handler/compose.ts"
 import { isFunctionMiddleware, type FunctionMiddleware, type ServerStep } from "../app/server-function.ts"
 import { isRedirect, isRewrite } from "../app/redirect.ts"
-import { eventInternals, type HamurEvent } from "../server/event.ts"
+import { type HamurEvent } from "../server/event.ts"
 import type { ServerPlugin } from "../server/plugin.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2089 } from "../shared/diagnostics/server/HAMUR_E2089.ts"
@@ -348,7 +348,7 @@ export function runRequestList(
       if (started) throw new DiagnosticError(HAMUR_E2103, {})
       if (more.context) setContext(event, more.context)
       started = true
-      called = nextPromise(eventInternals(event), async () => {
+      called = nextPromise(async () => {
         passed = await proceed(index, step)
         before = new Headers(event.response.headers)
         return passed
