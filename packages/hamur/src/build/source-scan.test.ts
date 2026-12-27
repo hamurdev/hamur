@@ -148,3 +148,12 @@ test("the same source masked again, with JSX, without, or keeping strings, gets 
   expect(masks()).toEqual(expected)
   expect(masks()).toEqual(expected)
 })
+
+test("alternating mask modes preserve offsets and distinguish same-length edits", () => {
+  for (const jsx of [true, false, true]) {
+    const source = 'const a = "one" /* two */'
+    expect(mask(source, { jsx })).toBe('const a = "   "          ')
+    expect(mask(source, { jsx, keepStrings: true })).toBe('const a = "one"          ')
+    expect(mask(source.replace("one", "two"), { jsx, keepStrings: true })).toBe('const a = "two"          ')
+  }
+})
