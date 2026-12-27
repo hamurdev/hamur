@@ -302,7 +302,7 @@ jobs:
         working-directory: apps/ui
       - run: bun scripts/ui/check-site-size.ts
       - run: bun scripts/ui/docs/shapes.ts --check
-      - run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.json
+      - run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
       - run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
       - run: bunx vitest run --config scripts/ui/vitest.own.config.mts
       - run: VITEST_ENV=chromium bunx vitest run --config scripts/ui/vitest.own.config.mts

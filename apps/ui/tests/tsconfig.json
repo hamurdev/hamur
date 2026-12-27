@@ -11,6 +11,6 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "include": ["../../ui-examples/app/own/*", "../app/islands/svelte/HoldDemo.svelte"],
+  "include": ["hold.test.ts", "../../ui-examples/app/own/*", "../app/islands/svelte/HoldDemo.svelte"],
   "exclude": ["../../ui-examples/app/own/Solid.ts"]
 }

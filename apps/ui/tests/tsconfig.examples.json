@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.json",
+  "include": ["../../ui-examples/app/own/*", "../app/islands/svelte/HoldDemo.svelte"]
+}
