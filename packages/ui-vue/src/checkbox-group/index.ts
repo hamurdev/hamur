@@ -1,7 +1,7 @@
 import { checkboxGroupPrimitive, checkboxGroupTags } from '@hamur/ui-core/checkbox-group'
 import type { FieldRootState } from '@hamur/ui-core'
 import { CheckboxGroupFieldLink } from '@hamur/ui-dom/checkbox-group'
-import { createBareParts } from '../primitive'
+import { createBareParts, useArrayValue } from '../primitive'
 import { groupControl } from '../primitive-form'
 
 export { useCheckboxGroupContext } from './context'
@@ -12,11 +12,10 @@ export interface CheckboxGroupState extends FieldRootState {
   disabled: boolean
 }
 
-const parts = createBareParts(
-  checkboxGroupPrimitive,
-  checkboxGroupTags,
-  groupControl(CheckboxGroupFieldLink),
-)
+const parts = createBareParts(checkboxGroupPrimitive, checkboxGroupTags, {
+  ...groupControl(CheckboxGroupFieldLink),
+  before: useArrayValue,
+})
 
 /**
  * Provides a shared state to a series of checkboxes.

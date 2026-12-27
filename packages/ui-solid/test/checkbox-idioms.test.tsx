@@ -1,4 +1,4 @@
-import { createSignal, flush } from 'solid-js'
+import { createSignal, createStore, flush } from 'solid-js'
 import { render } from '@solidjs/testing-library'
 import { Field } from '../src/field'
 import { Form } from '../src/form'
@@ -409,4 +409,25 @@ describe('CheckboxGroup idioms', () => {
     flush()
     expect(group.hasAttribute('data-filled')).toBe(true)
   })
+})
+
+it('tracks edits inside a store selection', () => {
+  const [selected, setSelected] = createStore<string[]>([])
+  const { container } = render(() => (
+    <CheckboxGroup value={selected}>
+      <Checkbox.Root value="a" />
+      <Checkbox.Root value="b" />
+    </CheckboxGroup>
+  ))
+  setSelected((draft) => {
+    draft.push('a')
+  })
+  flush()
+  expect(rootOf(container).getAttribute('aria-checked')).toBe('true')
+  setSelected((draft) => {
+    draft[0] = 'b'
+  })
+  flush()
+  expect(rootOf(container).getAttribute('aria-checked')).toBe('false')
+  expect(rootOf(container, 1).getAttribute('aria-checked')).toBe('true')
 })

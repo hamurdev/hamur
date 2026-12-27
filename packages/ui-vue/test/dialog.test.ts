@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApp, h, nextTick, shallowRef } from 'vue'
+import { createApp, h, KeepAlive, nextTick, shallowRef } from 'vue'
 import { fireEvent, screen, waitFor } from '@testing-library/dom'
 import '@testing-library/jest-dom/vitest'
 import { AlertDialog } from '../src/alert-dialog'
@@ -191,4 +191,28 @@ describe('Vue Dialog markup parity with upstream', () => {
       }
     }
   })
+})
+
+const locked = () =>
+  [document.body, document.documentElement].some(
+    (element) => getComputedStyle(element).overflowY === 'hidden',
+  )
+
+it('takes the open dialog off the page while cached by KeepAlive', async () => {
+  const active = shallowRef(true)
+  const page = { render: () => parts({ defaultOpen: true }) }
+  mount(() => h(KeepAlive, null, () => (active.value ? h(page) : null)))
+  const original = await screen.findByTestId('popup')
+  await waitFor(() => expect(locked()).toBe(true))
+  active.value = false
+  await nextTick()
+  expect(screen.queryByTestId('popup')).toBeNull()
+  await waitFor(() => expect(locked()).toBe(false))
+  expect(document.body.style.overflow).not.toBe('hidden')
+  active.value = true
+  const popup = await screen.findByTestId('popup')
+  expect(popup).toBe(original)
+  await waitFor(() => expect(locked()).toBe(true))
+  fireEvent.keyDown(popup, { key: 'Escape' })
+  await waitFor(() => expect(screen.queryByTestId('popup')).toBeNull())
 })
