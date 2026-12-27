@@ -539,15 +539,14 @@ const tagIndex = () => useStorage(providerMount("cache:tags"))
 const tagKeys = new Map<string, string>()
 const MAX_TAG_KEYS = 1024
 
-async function tagKey(tag: string): Promise<string> {
-  let key = tagKeys.get(tag)
-  if (!key) {
-    key = `tags:${await sha256(tag)}`
-    tagKeys.set(tag, key)
-    if (tagKeys.size > MAX_TAG_KEYS) tagKeys.delete(tagKeys.keys().next().value!)
-  }
+async function digestTag(tag: string): Promise<string> {
+  const key = `tags:${await sha256(tag)}`
+  tagKeys.set(tag, key)
+  if (tagKeys.size > MAX_TAG_KEYS) tagKeys.delete(tagKeys.keys().next().value!)
   return key
 }
+
+const tagKey = (tag: string) => tagKeys.get(tag) ?? digestTag(tag)
 
 const counterKey = async (tag: string, stale: boolean) => `${await tagKey(tag)}${stale ? ":stale" : ""}`
 
@@ -574,18 +573,9 @@ export async function recordPathInvalidation(path: string, remote: boolean): Pro
 
 async function tagVersions(tags: string[]): Promise<TagVersions[]> {
   if (!tags.length) return []
-  const keys: string[] = []
-  let pending: Promise<void>[] | undefined
-  const add = (i: number, key: string) => {
-    keys[2 * i] = key
-    keys[2 * i + 1] = `${key}:stale`
-  }
-  tags.forEach((tag, i) => {
-    const key = tagKeys.get(tag)
-    if (key) add(i, key)
-    else (pending ??= []).push(tagKey(tag).then((key) => add(i, key)))
-  })
-  if (pending) await Promise.all(pending)
+  const parts = tags.map(tagKey)
+  const names = parts.every((key) => typeof key === "string") ? parts : await Promise.all(parts)
+  const keys = names.flatMap((key) => [key, `${key}:stale`])
   const base = providerMount("cache:tags")
   const local = memoryValues(base, keys)
   const items = local ? undefined : await useStorage(base).getItems(keys)
@@ -653,7 +643,7 @@ async function withCounters(tag: string, versions: TagVersions): Promise<TagVers
 }
 
 async function createCounters(fill: CacheFill): Promise<void> {
-  // Recheck each missing counter immediately before creating it, in tag order even when some keys are warm.
+  // Recheck each missing counter immediately before creating it, in tag order.
   for (const [tag, versions] of [...fill.tags]) {
     if (!versions?.includes(ABSENT)) continue
     const made = await withCounters(tag, versions)
@@ -1088,11 +1078,7 @@ const isStrings = (value: unknown): value is string[] =>
 
 const pendingKeys = perOwner(() => new MemoryCacheIndex())
 
-// Every unvaried handler has the same empty last part. Retain its digest, never request inputs or a pending promise.
-let emptyDigest: string | undefined
-const partDigest = (part: string) =>
-  part === "" ? (emptyDigest ?? sha256(part).then((digest) => (emptyDigest = digest))) : sha256(part)
-const storedKey = async (id: string, parts: string[]) => [id, ...(await Promise.all(parts.map(partDigest)))].join(":")
+const storedKey = async (id: string, parts: string[]) => [id, ...(await Promise.all(parts.map(sha256)))].join(":")
 
 /**
  * Runs an invalidation another instance sent on this instance's `memory` mounts only, and sends nothing back. A call it does
