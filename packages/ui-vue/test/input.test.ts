@@ -359,3 +359,26 @@ describe('Input: the idioms of the Input before the primitive', () => {
     }
   })
 })
+
+it.each([
+  { modifiers: { trim: true }, expected: '12' },
+  { modifiers: { number: true }, expected: 12 },
+])('applies $modifiers only to the model update', async ({ modifiers, expected }) => {
+  const change = vi.fn()
+  const update = vi.fn()
+  const once = vi.fn()
+  const { input } = await mount(() =>
+    h(Input, {
+      value: '',
+      valueModifiers: modifiers,
+      onValueChange: change,
+      'onUpdate:value': update,
+      'onUpdate:valueOnce': once,
+    }),
+  )
+  await type(input, ' 12 ')
+  expect(change.mock.calls[0][0]).toBe(' 12 ')
+  expect(update).toHaveBeenCalledWith(expected)
+  expect(once).toHaveBeenCalledWith(expected)
+  expect(input.hasAttribute('valueModifiers')).toBe(false)
+})
