@@ -1,4 +1,3 @@
-import { requestOf } from "../shared/request-input.ts"
 import { createError, isHamurError } from "../app/error.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import {
@@ -453,7 +452,7 @@ export function createStream(
     }
   }
   const { disableTimeout, native } = eventInternals(event)
-  disableTimeout?.(requestOf(native))
+  disableTimeout?.(native)
   void Promise.resolve()
     .then(() => write(writer))
     .then(

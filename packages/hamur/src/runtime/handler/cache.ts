@@ -1,11 +1,10 @@
 import type { RenderPage } from "./render.ts"
-import type { RequestInput } from "../../shared/request-input.ts"
 import type { RouteRule } from "../../config/types.ts"
 import type { RouteTable } from "../../app/routes.ts"
 import type { EventHandler } from "../../server/handler.ts"
 import type { LazyServerRoute, ServerRouter } from "../../server/routes.ts"
 import { MalformedPathError } from "../../router/index.ts"
-import { inputOf, eventInternals, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
+import { eventInternals, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
 import { variantKey } from "../../server/cache-key.ts"
 import {
   appPath,
@@ -55,7 +54,7 @@ export interface CacheContext {
 
 export const siteKey = (event: HamurEvent) => `${cacheSite(event)}${event.url.pathname}${event.url.search}`
 
-export function cacheOptions(rule: RouteRule, request: RequestInput) {
+export function cacheOptions(rule: RouteRule, request: Request) {
   const cache = ruleCache(rule)
   if (!cache) return undefined
   if (request.headers.get("upgrade")?.toLowerCase() === "websocket") return undefined
@@ -111,7 +110,7 @@ export async function withSeedTags(
   run: () => MaybePromise<Response>,
   implicit: () => string[],
 ): Promise<Response> {
-  const collected = cacheTagsOf(inputOf(event))
+  const collected = cacheTagsOf(event.request)
   const tagged = tagsAnswer(context, event)
   return collected || tagged ? withFillTags(event, run, collected, tagged ? implicit : undefined) : run()
 }
@@ -140,7 +139,7 @@ async function withFillTags(
 }
 
 /** A `GET`/`HEAD` request a caching rule would have taken but `cacheOptions` or the nonce refused answers `BYPASS`. */
-export function noteBypass(context: CacheContext, event: HamurEvent, rule: RouteRule, request: RequestInput): void {
+export function noteBypass(context: CacheContext, event: HamurEvent, rule: RouteRule, request: Request): void {
   const cache = ruleCache(rule)
   if (
     !cache ||
@@ -156,7 +155,7 @@ export function noteBypass(context: CacheContext, event: HamurEvent, rule: Route
 export function pageCache(
   context: CacheContext,
   rule: RouteRule,
-  request: RequestInput,
+  request: Request,
   kept: boolean,
 ): CachedHandler | undefined {
   const { pageCaches, buildId, rewriteOf, render } = context
@@ -207,7 +206,7 @@ export function routeCache(
   route: LazyServerRoute,
   handler: EventHandler,
   rule: RouteRule,
-  request: RequestInput,
+  request: Request,
   kept: boolean,
 ): EventHandler {
   const { routeCaches } = context

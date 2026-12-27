@@ -41,9 +41,9 @@ import type { Serialized } from "../app/serialized.ts"
 import { readBodyBytes, validated } from "../server/body.ts"
 import type { CacheOptions } from "../server/cache.ts"
 import { currentRuns, requestStore } from "../server/context.ts"
-import { signalOwner, type Deadline } from "../server/deadline.ts"
+import { requestSignal, type Deadline } from "../server/deadline.ts"
 import { isTimeout } from "../shared/rule-values.ts"
-import { inputOf, eventInternals, reportError, type HamurEvent } from "../server/event.ts"
+import { eventInternals, reportError, type HamurEvent } from "../server/event.ts"
 import { inIdentity, isPerCaller, keepIdentity } from "../server/identity.ts"
 import { transport } from "../shared/payload-types.ts"
 import { clearMemo, memoized, readKeys } from "../server/memo.ts"
@@ -54,7 +54,7 @@ import { authorizeHandler, checkAuthorizeKey, type HandlerAuthorize } from "../s
 import { isPrerender, recordFunctionCall, sharedPrerenderRun } from "../shared/prerender.ts"
 import { BOUNDED_INPUT_TYPES, decodeSendContext } from "./function-input.ts"
 import { functionInputHash } from "../shared/function-hash.ts"
-import { nextPromise } from "./handler/compose.ts"
+import { type NextCall, watchNext } from "./middleware-result.ts"
 import { pending } from "../shared/ready.ts"
 import { parse } from "../shared/parse.ts"
 import { stringify } from "../shared/stringify.ts"
@@ -477,7 +477,7 @@ export function defineHandler(
         : stringify(input, "input")
     }
     if (live) return memoized(event, state.meta?.id ?? call, key(), () => firstValue(input, event))
-    if (state.meta && isPrerender(inputOf(event)))
+    if (state.meta && isPrerender(event.request))
       recordFunctionCall(state.meta.id, input, new URL(event.request.url).pathname)
     if (options.method === "GET") return memoized(event, state.meta?.id ?? call, key(), () => invoke(input, event))
     clearMemo(event)
@@ -492,7 +492,7 @@ export function defineHandler(
       if (!options.batch)
         return await sharedPrerenderRun(
           event,
-          isPrerender(inputOf(event)) ? sharedKey(state, options.method, input) : undefined,
+          isPrerender(event.request) ? sharedKey(state, options.method, input) : undefined,
           () => runServerFunction(call as never, input, event),
           () => eventInternals(event).staticGuard,
           () => currentRuns(event).some(({ checks }) => checks),
@@ -928,7 +928,7 @@ export async function runServerFunction(
   }
   // Once loaded, enter the first callback before the caller of next() can change context.
   const middleware = state.middleware ?? (await loadMiddleware(state))
-  const signal = new CallSignal(meta?.label)
+  const controller = new AbortController()
   const { handler, output } = options
   const result = await invoke(state, middleware, {
     input,
@@ -937,59 +937,29 @@ export async function runServerFunction(
     values,
     sent,
     async handle(checked, context) {
-      signal.start(event)
-      const returned = await handler(checked, handlerContext(event, signal, context, clientContext))
+      const returned = await handler(checked, handlerContext(event, context, clientContext, controller.signal))
       const value = identityStream(returned)
       return output ? checkedOutput(value, output, meta?.label ?? "A server function") : value
     },
   })
-  if (isStreamResult(result)) streamCalls.set(result, [...(streamCalls.get(result) ?? []), signal])
+  if (isStreamResult(result)) {
+    const calls = streamCalls.get(result) ?? []
+    streamCalls.set(result, [...calls, { handler: meta?.label, controller }])
+  }
   return result
 }
 
-/** The `ctx.signal` of one call, made at its first read: the signal of the request the handler starts with, joined with `abort()`. */
-class CallSignal {
-  readonly handler: string | undefined
-  #owner: { readonly signal: AbortSignal } | undefined = undefined
-  #left: AbortController | undefined = undefined
-  #aborted = false
-  #joined: AbortSignal | undefined = undefined
-
-  constructor(handler: string | undefined) {
-    this.handler = handler
-  }
-
-  start(event: HamurEvent): void {
-    this.#owner = signalOwner(event)
-    if (this.#aborted) this.#joined = this.#join(this.#owner)
-  }
-
-  get value(): AbortSignal {
-    return (this.#joined ??= this.#join(this.#owner!))
-  }
-
-  set value(own: AbortSignal) {
-    this.#joined = own
-  }
-
-  /** Without a read before it the signal is joined now, so a request aborted later does not take over the reason; a middleware may return a stream before the handler starts, whose signal is then joined at `start`. */
-  abort(): void {
-    this.#aborted = true
-    if (this.#left) this.#left.abort()
-    else if (this.#owner) this.#joined ??= this.#join(this.#owner)
-  }
-
-  #join({ signal }: { readonly signal: AbortSignal }): AbortSignal {
-    return AbortSignal.any([signal, this.#aborted ? AbortSignal.abort() : (this.#left = new AbortController()).signal])
-  }
+interface StreamCall {
+  handler: string | undefined
+  controller: AbortController
 }
 
 /** What aborts the `ctx.signal` of the calls that returned a stream, aborted when the client reading that stream goes and when a live handler's ends; a handler that returns another's stream adds its own. */
-const streamCalls = new WeakMap<object, CallSignal[]>()
+const streamCalls = new WeakMap<object, StreamCall[]>()
 
 /** `return()` never enters a `subscribe` that its generator has not read yet, so only the signal closes it. */
 export function abortCalls(source: object): void {
-  streamCalls.get(source)?.forEach((call) => call.abort())
+  streamCalls.get(source)?.forEach((call) => call.controller.abort())
 }
 
 /** `wrapper` answers in place of the stream `source`, so a client that leaves it aborts the calls of `source`. */
@@ -1106,7 +1076,7 @@ async function runMiddleware(
   context: Record<string, unknown>,
   rest: (more: Record<string, unknown>) => Promise<unknown>,
 ): Promise<unknown> {
-  let called: Promise<unknown> | undefined
+  let called: NextCall<unknown> | undefined
   let started = false
   let ended = false
   let expired: Deadline | undefined
@@ -1116,11 +1086,12 @@ async function runMiddleware(
     if (call.deadline?.passed) {
       started = true
       expired = call.deadline
-      return (called = refuseLate(call.event, "next() was called", DEADLINE_PASSED))
+      return refuseLate(call.event, "next() was called", DEADLINE_PASSED)
     }
     const given = more.context ? { ...context, ...more.context } : context
     started = true
-    return (called = nextPromise(() => rest(given)))
+    called = watchNext(rest(given))
+    return called.promise
   }
   let value
   try {
@@ -1128,12 +1099,18 @@ async function runMiddleware(
     // Close a synchronous return before a queued next() can start work after hand-off.
     const wait = pending(returned)
     value = wait ? await wait : returned
+  } catch (error) {
+    called?.noteAnswer(call.event, { reason: error })
+    throw error
   } finally {
     ended = true
   }
   if (expired) throw expired.error
-  if (value !== undefined) return value
-  if (called) return called
+  if (value !== undefined) {
+    called?.noteAnswer(call.event, { value })
+    return value
+  }
+  if (called) return called.promise
   // Implicit fallthrough follows the enclosing next() caller's finally.
   await Promise.resolve()
   return rest(context)
@@ -1181,21 +1158,13 @@ async function checkAndHandle(
 /** The `ctx` of a handler. */
 function handlerContext(
   event: HamurEvent,
-  signal: CallSignal,
   context: Record<string, unknown>,
   clientContext: Record<string, unknown>,
+  stream?: AbortSignal,
 ): HandlerContext<any> {
-  return {
-    event,
-    get signal() {
-      return signal.value
-    },
-    set signal(own) {
-      signal.value = own
-    },
-    context,
-    clientContext,
-  }
+  const signals = [requestSignal(event)]
+  if (stream) signals.push(stream)
+  return { event, signal: AbortSignal.any(signals), context, clientContext }
 }
 
 export type BatchOutcome = { value: unknown } | { error: unknown }
@@ -1231,8 +1200,6 @@ export async function runBatchFunction(
     arrived.sort((a, b) => a.index - b.index)
     const [first] = arrived
     if (!first) return
-    const signal = new CallSignal(meta?.label)
-    signal.start(event)
     try {
       if (deadline?.passed) {
         void refuseLate(event, "The last input of a batch was ready", DEADLINE_PASSED)
@@ -1240,7 +1207,7 @@ export async function runBatchFunction(
       }
       const results = await first.answer(
         arrived.map((entry) => entry.value),
-        handlerContext(event, signal, first.context, clientContext),
+        handlerContext(event, first.context, clientContext),
       )
       if (!Array.isArray(results) || results.length !== arrived.length) {
         throw new DiagnosticError(HAMUR_E2104, {
@@ -1284,7 +1251,7 @@ export async function runBatchFunction(
 
 /** The `x-hamur-context` header of a call; 400 when it is not base64url of a serialized object of at most 4096 bytes. */
 export function readClientContext(event: HamurEvent): Record<string, unknown> {
-  const header = inputOf(event).headers.get(CONTEXT_HEADER)
+  const header = event.request.headers.get(CONTEXT_HEADER)
   if (header === null) return {}
   const value = decodeSendContext(header)
   if (!value) throw createError({ status: 400, message: "Invalid function context" })

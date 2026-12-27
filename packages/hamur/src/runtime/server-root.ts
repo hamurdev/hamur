@@ -1,4 +1,3 @@
-import { nextPromise } from "./handler/compose.ts"
 import { isFunctionMiddleware, type FunctionMiddleware, type ServerStep } from "../app/server-function.ts"
 import { isRedirect, isRewrite } from "../app/redirect.ts"
 import { type HamurEvent } from "../server/event.ts"
@@ -9,7 +8,9 @@ import { HAMUR_E2112 } from "../shared/diagnostics/server/HAMUR_E2112.ts"
 import { HAMUR_E2113 } from "../shared/diagnostics/server/HAMUR_E2113.ts"
 import { HAMUR_E2114 } from "../shared/diagnostics/server/HAMUR_E2114.ts"
 import { HAMUR_E2103 } from "../shared/diagnostics/server/HAMUR_E2103.ts"
+import { quiet } from "../shared/ready.ts"
 import type { PipelineFetch } from "../pipeline/stages.ts"
+import { type NextCall, watchNext } from "./middleware-result.ts"
 
 /** A request step that runs only under `route`. */
 export interface RoutedMiddleware {
@@ -142,12 +143,6 @@ interface ErrorChainRun {
   mask(error: unknown): { status: number; message: string }
   /** Logs what a handler threw or wrongly returned, once, with phase `"hook"`. */
   fault(error: unknown): Promise<void>
-}
-
-/** A promise nobody may await: its rejection is read where it matters, never left unhandled. */
-function quiet<T>(promise: Promise<T>): Promise<T> {
-  promise.catch(() => {})
-  return promise
 }
 
 const refused = (message: string) => quiet(Promise.reject(new Error(message)))
@@ -341,26 +336,29 @@ export function runRequestList(
     index: number,
   ): Promise<Response> {
     let started = false
-    let called: Promise<Response> | undefined
+    let called: NextCall<Response> | undefined
     let passed: Response | undefined
     let before: Headers | undefined
+    async function runNext() {
+      passed = await proceed(index, step)
+      before = new Headers(event.response.headers)
+      return passed
+    }
     const next = (more: { context?: Record<string, unknown> } = {}) => {
       if (started) throw new DiagnosticError(HAMUR_E2103, {})
       if (more.context) setContext(event, more.context)
       started = true
-      called = nextPromise(async () => {
-        passed = await proceed(index, step)
-        before = new Headers(event.response.headers)
-        return passed
-      })
-      return called
+      called = watchNext(runNext())
+      return called.promise
     }
     let value: unknown
     try {
       value = await run(step, () => server({ event, input: undefined, context: event.context, next }))
+      if (value !== undefined) called?.noteAnswer(event, { value })
     } catch (error) {
+      called?.noteAnswer(event, { reason: error })
       if (!isRedirect(error) && !isRewrite(error)) {
-        discard(called, undefined)
+        discard(called?.promise, undefined)
         throw error
       }
       value = error
@@ -371,10 +369,10 @@ export function runRequestList(
         kept = await answer(value)
         return kept
       } finally {
-        discard(called, kept)
+        discard(called?.promise, kept)
       }
     }
-    if (called) return after(await called, event, before)
+    if (called) return after(await called.promise, event, before)
     return proceed(index)
   }
   return proceed(0)

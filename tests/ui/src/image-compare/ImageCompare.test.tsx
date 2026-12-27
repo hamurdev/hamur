@@ -404,6 +404,38 @@ describe('<ImageCompare />', () => {
     })
   })
 
+  describe('touch gestures', () => {
+    it('ignores a small sideways touch movement before a page scroll', async () => {
+      const onValueChange = vi.fn()
+      await render(<Compare rootProps={{ onValueChange }} />)
+      if (isJSDOM) {
+        vi.spyOn(root(), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100))
+      }
+      const touch = { pointerType: 'touch' } as const
+      await pointer.down(before(), pointAt(20), touch)
+      await pointer.move(pointAt(21), touch)
+      await pointer.move(pointAt(22, 90), touch)
+      await pointer.cancel()
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(input()).not.toHaveFocus()
+    })
+
+    it('leaves a two-finger touch to pinch zoom', async () => {
+      const onValueChange = vi.fn()
+      await render(<Compare rootProps={{ onValueChange }} />)
+      if (isJSDOM) {
+        vi.spyOn(root(), 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 200, 100))
+      }
+      const touch = { pointerType: 'touch' } as const
+      await pointer.down(before(), pointAt(20), touch)
+      await fireEvent.pointerDown(after(), { ...touch, pointerId: 2, isPrimary: false })
+      await pointer.move(pointAt(10), touch)
+      await pointer.cancel()
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(input()).not.toHaveFocus()
+    })
+  })
+
   describe.skipIf(isJSDOM)('pointer', () => {
     it.each(['mouse', 'pen'] as PointerType[])(
       'moves to a %s press off the Handle, focuses the input and commits on release',

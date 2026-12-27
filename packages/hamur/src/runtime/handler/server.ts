@@ -1,12 +1,16 @@
 import type { HamurError } from "../../app/error.ts"
 import type { HamurRedirect } from "../../app/redirect.ts"
-import type { PipelineFetch, StageName } from "../../pipeline/stages.ts"
-import type { EventSettings, EventTelemetry, HamurEvent } from "../../server/event.ts"
+import { defaultPipeline } from "../../pipeline/index.ts"
+import { stageOrder, type PipelineFetch, type StageName } from "../../pipeline/stages.ts"
+import { peekAppKey } from "../../server/crypto/app-key.ts"
+import type { DraftBuild } from "../../server/draft.ts"
+import { DEFAULT_MAX_BODY_SIZE, type EventSettings, type EventTelemetry, type HamurEvent } from "../../server/event.ts"
 import type { FetchLogOptions } from "../../server/fetch-log.ts"
 import type { McpMetadata } from "../../server/mcp/metadata.ts"
 import type { RevalidateEndpoint } from "../../server/revalidate-endpoint.ts"
 import type { TaskEndpoint } from "../../server/task-endpoint.ts"
 import type { WebSocketHooks, WebSocketOptions } from "../../server/websocket.ts"
+import { getReroute } from "../../shared/reroute.ts"
 import type { RouteRules } from "../../shared/route-rules.ts"
 import type { SiteConfig } from "../../shared/site.ts"
 import type { TrailingSlash } from "../../shared/url.ts"
@@ -74,5 +78,44 @@ export interface HandlerParts {
     siteOf: (event: HamurEvent) => SiteConfig | undefined
     render: RenderPage
     noPage: () => HamurError
+  }
+}
+
+export type Mode = "request" | "prerender" | "renderPage"
+
+export interface Server extends HandlerParts {
+  /** The build id. */
+  build: string
+  /** The error of a failed start. */
+  startError: { error: unknown } | undefined
+  /** The app has its own `fetch`, so its stages may stand in another order, and one of them may be missing. */
+  custom: boolean
+  /** The stages in their order; absent where the app's own code runs them. */
+  order: readonly StageName[] | undefined
+  tenants: boolean
+  appKey: boolean
+  draftBuild: DraftBuild
+  /** `app/reroute.ts` has an `input`. */
+  reroutes: boolean
+  bodyLimit: number
+}
+
+export function startedServer(context: HandlerParts, build: string): Server {
+  const {
+    setupContext,
+    routing: { appFetch },
+  } = context
+  const { server, dev, baseURL } = setupContext
+  return {
+    ...context,
+    build,
+    startError: setupContext.startFailure,
+    custom: appFetch !== defaultPipeline,
+    order: stageOrder(appFetch),
+    tenants: setupContext.tenants?.active === true,
+    appKey: Boolean(peekAppKey()),
+    draftBuild: { buildId: build, dev, path: baseURL },
+    reroutes: getReroute()?.input !== undefined,
+    bodyLimit: server.maxBodySize ?? DEFAULT_MAX_BODY_SIZE,
   }
 }

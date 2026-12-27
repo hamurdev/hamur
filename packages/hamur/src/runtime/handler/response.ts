@@ -1,4 +1,3 @@
-import type { RequestInput } from "../../shared/request-input.ts"
 import type { RouteRule } from "../../config/types.ts"
 import type { Logger } from "../../log/logger.ts"
 import { createError, isHamurError, type HamurError } from "../../app/error.ts"
@@ -6,7 +5,7 @@ import { endRequest, watchedBody } from "../../server/after.ts"
 import { declaresMore, requestBody, tooLarge } from "../../server/body.ts"
 import { bodyETag, notModifiedResponse, validatorsMatch } from "../../server/cache.ts"
 import { corsHeaders } from "../../server/cors.ts"
-import { clearDeadline, deadlineBody, signalOwner } from "../../server/deadline.ts"
+import { clearDeadline, deadlineBody, requestSignal } from "../../server/deadline.ts"
 import { isDraftRequest } from "../../server/draft.ts"
 import { eventInternals, type CreateEventOptions, type HamurEvent } from "../../server/event.ts"
 import {
@@ -90,7 +89,7 @@ export function withETag(
   context: ResponseContext,
   response: Response,
   event: HamurEvent,
-  request: RequestInput,
+  request: Request,
 ): Response | Promise<Response> {
   const { server } = context
   if (
@@ -120,7 +119,7 @@ async function hashed(response: Response, strong: boolean): Promise<Response> {
   return markBufferedBody(new Response(bytes, { status: response.status, statusText: response.statusText, headers }))
 }
 
-function revalidated(answer: Response, event: HamurEvent, request: RequestInput): Response {
+function revalidated(answer: Response, event: HamurEvent, request: Request): Response {
   if (!validatorsMatch(request.headers, answer.headers)) return answer
   void answer.body?.cancel().catch(() => {})
   const notModified = notModifiedResponse(answer.headers, event)
@@ -246,7 +245,7 @@ export async function proxy(event: HamurEvent, target: string, url: URL, limit =
   const headers = withoutHopByHop(request.headers, ["host", "accept-encoding"])
   const hasBody = request.method !== "GET" && request.method !== "HEAD" && request.body !== null
   if (hasBody && declaresMore(event, limit)) throw tooLarge()
-  const { signal } = signalOwner(event)
+  const signal = requestSignal(event)
   let upstream: Response
   try {
     upstream = await globalThis.fetch(
@@ -286,7 +285,7 @@ export type Platform = Pick<CreateEventOptions, "upgrade" | "waitUntil" | "addre
 }
 
 /** A `HEAD` answer has `GET`'s status and headers and no body; a streamed body is cancelled, not read. */
-export function withoutBodyForHead(request: RequestInput, response: Response): Response {
+export function withoutBodyForHead(request: Request, response: Response): Response {
   if (request.method !== "HEAD" || response.body === null) return response
   void response.body.cancel().catch(() => {})
   return rebodied(response, null)
@@ -315,11 +314,11 @@ export async function prettyJson(response: Response, request: Request): Promise<
  * Reports the end of the request to its after tasks and disposers: the client leaving (`signal`), node's `afterSend`,
  * the last chunk of a stream body, else a macrotask after the answer, whose body is sent as it is.
  */
-export function afterSent(event: HamurEvent, request: RequestInput, response: Response, platform: Platform): Response
-export function afterSent(event: HamurEvent, request: RequestInput, response: undefined, platform: Platform): undefined
+export function afterSent(event: HamurEvent, request: Request, response: Response, platform: Platform): Response
+export function afterSent(event: HamurEvent, request: Request, response: undefined, platform: Platform): undefined
 export function afterSent(
   event: HamurEvent,
-  request: RequestInput,
+  request: Request,
   response: Response | undefined,
   platform: Platform,
 ): Response | undefined {

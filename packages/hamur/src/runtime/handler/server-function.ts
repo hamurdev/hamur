@@ -31,7 +31,7 @@ import { withEvent } from "../../server/context.ts"
 import { armDeadline, clearDeadline, isDeadlineError, withinDeadline } from "../../server/deadline.ts"
 import { skipsCaches } from "../../server/draft.ts"
 import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
-import { inputOf, eventInternals, reportError, type HamurEvent, eventStage } from "../../server/event.ts"
+import { eventInternals, reportError, type HamurEvent, eventStage } from "../../server/event.ts"
 import { noteCacheState } from "../../server/fetch-log.ts"
 import {
   answerHeaders,
@@ -63,7 +63,6 @@ import { HAMUR_E2105 } from "../../shared/diagnostics/server/HAMUR_E2105.ts"
 import { PRERENDER_INPUTS_HEADER, isPrerender } from "../../shared/prerender.ts"
 import type { QueryRecord } from "../../shared/query.ts"
 import type { MaybePromise } from "../../shared/ready.ts"
-import type { RequestInput } from "../../shared/request-input.ts"
 import { stringify } from "../../shared/serialize.ts"
 import { routeJson, type RouteInput, readRoute, type SourcedInput } from "../function-route.ts"
 import {
@@ -240,7 +239,7 @@ export function directAnswer(
 interface FunctionRequest {
   event: HamurEvent
   /** The request it came with; a handler may replace `event.request`. */
-  request: RequestInput
+  request: Request
   failed: ReturnType<typeof functionFailure>
 }
 
@@ -282,7 +281,7 @@ export function createRoute(context: ServerFunctionContext, route: LazyServerRou
   let loaded: Awaited<ReturnType<typeof loadRoute>> | undefined
   const load = once(async () => (loaded = await loadRoute(context, route)))
   return eventHandler<Response>(async (event) => {
-    const request = inputOf(event)
+    const request = event.request
     const { id, name, raw } = route.fn
     const failed = functionFailure(context, event, id, name)
     try {
@@ -383,7 +382,7 @@ function routeResponse(
     answer.headers.delete("x-hamur-fn")
     return answer
   }
-  if (inputOf(event).method === "HEAD")
+  if (event.request.method === "HEAD")
     return markSerializedJson(new Response(null, { status, headers: answerHeaders(init, JSON_TYPE) }))
   return jsonAnswer(routeJson(value, label, taintCheck(event, dev)), {
     status,

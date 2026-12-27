@@ -1,28 +1,13 @@
 import type { MaybePromise } from "../../shared/ready.ts"
-import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import type { Platform } from "./response.ts"
 
 /** What the steps of a platform share for one request. */
-export class PlatformContext {
+interface PlatformContext {
   /** The request the app answers; an open step may put another in its place. */
-  input: RequestInput
+  request: Request
   /** The request as the platform gave it. */
-  readonly native: RequestInput
+  readonly native: Request
   readonly platform: Platform
-
-  constructor(input: RequestInput, platform: Platform) {
-    this.input = input
-    this.native = platform.native ?? input
-    this.platform = platform
-  }
-
-  get request(): Request {
-    return requestOf(this.input)
-  }
-
-  set request(request: Request) {
-    this.input = request
-  }
 }
 
 /** Ends the request with a Response, or lets it go on with undefined. */
@@ -54,19 +39,17 @@ export interface PlatformSteps {
   finish?: readonly AnswerStep[]
 }
 
-type Answer = (request: RequestInput, platform: Platform) => MaybePromise<Response>
+type Answer = (request: Request, platform: Platform) => MaybePromise<Response>
 
 /** `app` between the open and the finish steps of the platform. */
 export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: Answer) {
-  function answer(request: RequestInput, platform?: Platform): Promise<Response>
-  async function answer(request: RequestInput, platform: Platform = {}): Promise<Response | undefined> {
-    const ctx = new PlatformContext(request, platform)
+  function answer(request: Request, platform?: Platform): Promise<Response>
+  async function answer(request: Request, platform: Platform = {}): Promise<Response | undefined> {
+    const native = platform.native ?? request
+    const ctx: PlatformContext = { request, native, platform }
     async function serve(): Promise<Response> {
-      const { input, native } = ctx
-      let response = await app(
-        input,
-        input === native || platform.native ? platform : { ...platform, native: requestOf(native) },
-      )
+      const { request } = ctx
+      let response = await app(request, request === native || platform.native ? platform : { ...platform, native })
       // A middleware host may have taken responsibility for answering.
       if (!response) return response
       for (const step of finish) response = await step.run(ctx, response)

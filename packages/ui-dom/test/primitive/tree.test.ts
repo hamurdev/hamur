@@ -74,6 +74,22 @@ describe('treePrimitive in the DOM', () => {
     expect(empty.element.isConnected).toBe(false)
   })
 
+  it('orders a batch of siblings once and publishes their positions together', async () => {
+    const instance = create()
+    const root = render(instance, 'root', 'div', { 'aria-label': 'Files' }).element
+    const add = (value: string) =>
+      render(instance, 'item', 'div', { key: value, value }, root).element
+    const first = add('a')
+    const second = add('b')
+    const compare = vi.spyOn(second, 'compareDocumentPosition')
+    add('c')
+    const last = add('d')
+    expect(compare).not.toHaveBeenCalled()
+    await flush()
+    expect(first.getAttribute('aria-setsize')).toBe('4')
+    expect(last.getAttribute('aria-posinset')).toBe('4')
+  })
+
   it('selects an item on a click and reports it with the item in the details', async () => {
     const onValueChange = vi.fn()
     const { items } = files({ onValueChange })

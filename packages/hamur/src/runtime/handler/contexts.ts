@@ -16,7 +16,6 @@ import { freezeRuntimeConfig, type ServerRuntimeConfig } from "../../server/conf
 import { createForwardedCookies, type ForwardedCookies } from "../../server/cookie.ts"
 import { createCronEndpoint } from "../../server/cron-endpoint.ts"
 import {
-  inputOf,
   eventSettings,
   eventStage,
   requestEvent,
@@ -248,7 +247,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
   const shownErrors = new WeakSet<object>()
   const notedSignals = new WeakSet<AbortSignal>()
   function noteAbort(event: HamurEvent): void {
-    const { signal } = inputOf(event)
+    const { signal } = event.request
     if (notedSignals.has(signal)) return
     notedSignals.add(signal)
     const note = () => typeof signal.reason === "object" && signal.reason !== null && abortReasons.add(signal.reason)
@@ -294,7 +293,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     let answer: Response
     try {
       if (!pages) {
-        if (!options?.marked && !options?.lostOnly) findRoute(matchContext, new URL(inputOf(event).url))
+        if (!options?.marked && !options?.lostOnly) findRoute(matchContext, new URL(event.request.url))
         throw noPage()
       }
       answer = await pages.render(event, rule, options)
@@ -409,7 +408,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
    * several queries (`stored`), and none for a fallback's HTML, which answers any URL.
    */
   const pathField = (event: HamurEvent, stored = isCacheFork(event)): { path?: string } => {
-    const request = inputOf(event)
+    const request = event.request
     if (isMarkedNotFound(request) || markedErrorPage(request) !== undefined) return {}
     const url = new URL(request.url)
     const asked = rewriteOf(event)?.from ?? `${stripBase(url.pathname, baseURL) ?? url.pathname}${url.search}`

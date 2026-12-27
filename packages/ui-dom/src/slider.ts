@@ -188,6 +188,7 @@ export class SliderControlController {
   // Whether `pointerdown` started the current gesture, so the `touchstart` that follows it
   // doesn't restart it.
   private pointerGesture = false
+  private pendingTouch: { x: number; y: number } | null = null
   private latestValues: readonly number[]
   private readonly focusFrame = AnimationFrame.create()
 
@@ -398,6 +399,17 @@ export class SliderControlController {
       return
     }
 
+    if (this.pendingTouch) {
+      const dx = Math.abs(fingerCoords.x - this.pendingTouch.x)
+      const dy = Math.abs(fingerCoords.y - this.pendingTouch.y)
+      const params = this.getParams()
+      const [along, across] = params.vertical ? [dy, dx] : [dx, dy]
+      if (along < 8 || along <= across) return
+      this.pendingTouch = null
+      params.setDragging(true)
+      this.focusThumb(params.pressedThumbIndexRef.current)
+    }
+
     this.moveCount += 1
 
     // Cancel move in case some other element consumed a pointerup event and it was not fired.
@@ -434,6 +446,15 @@ export class SliderControlController {
     }
 
     const params = this.getParams()
+    if (this.pendingTouch && nativeEvent.type === 'pointerup') {
+      const finger = this.getFingerState(this.pendingTouch)
+      if (finger) {
+        this.focusThumb(finger.thumbIndex)
+        if (params.pressedThumbCenterOffsetRef.current == null) {
+          this.setValueFromPointer(finger, 'track-press', nativeEvent)
+        }
+      }
+    }
     params.setActive(-1)
     params.setDragging(false)
 
@@ -475,6 +496,8 @@ export class SliderControlController {
     if (params.disabled || this.touchId != null || (this.drag && !startedByPointer)) {
       return
     }
+
+    if (nativeEvent.touches.length > 1) return
 
     if (this.isTargetDisabledThumb(getTarget(nativeEvent))) {
       this.resetPressedThumb()
@@ -524,6 +547,7 @@ export class SliderControlController {
     this.drag?.abort()
     this.drag = null
     this.touchId = null
+    this.pendingTouch = null
     params.pressedValuesRef.current = null
     this.currentInteractionValue = null
     this.pointerGesture = false
@@ -563,24 +587,34 @@ export class SliderControlController {
       return
     }
 
-    const pressedOnFocusedThumb = contains(
-      params.thumbs[finger.thumbIndex],
-      activeElement(ownerDocument(control)),
-    )
-
-    if (pressedOnFocusedThumb) {
-      event.preventDefault()
+    const action = this.styles?.touchAction || control.style.touchAction
+    const canPan = action?.includes(params.vertical ? 'pan-x' : 'pan-y')
+    if (event.pointerType === 'touch' && canPan) {
+      if (event.nativeEvent.isPrimary === false) {
+        this.resetPressedThumb()
+        return
+      }
+      this.pendingTouch = fingerCoords
     } else {
-      this.focusFrame.request(() => {
-        this.focusThumb(finger.thumbIndex)
-      })
-    }
+      const pressedOnFocusedThumb = contains(
+        params.thumbs[finger.thumbIndex],
+        activeElement(ownerDocument(control)),
+      )
 
-    params.setDragging(true)
+      if (pressedOnFocusedThumb) {
+        event.preventDefault()
+      } else {
+        this.focusFrame.request(() => {
+          this.focusThumb(finger.thumbIndex)
+        })
+      }
 
-    const pressedOnAnyThumb = params.pressedThumbCenterOffsetRef.current != null
-    if (!pressedOnAnyThumb) {
-      this.setValueFromPointer(finger, 'track-press', event.nativeEvent)
+      params.setDragging(true)
+
+      const pressedOnAnyThumb = params.pressedThumbCenterOffsetRef.current != null
+      if (!pressedOnAnyThumb) {
+        this.setValueFromPointer(finger, 'track-press', event.nativeEvent)
+      }
     }
 
     this.drag?.abort()
@@ -588,7 +622,19 @@ export class SliderControlController {
     this.drag.capture(control, this.handlePointerCancel)
     this.moveCount = 0
     // Touch and pen presses can be followed by a compatibility `touchstart` (Apple Pencil).
-    this.pointerGesture = isTouchLikePointerType(event.pointerType)
+    this.pointerGesture = !this.pendingTouch && isTouchLikePointerType(event.pointerType)
+    if (this.pendingTouch) {
+      const drag = this.drag
+      ownerDocument(control).addEventListener(
+        'pointerdown',
+        (next) => {
+          if (next.pointerType !== 'touch' || drag.owns(next) || !this.pendingTouch) return
+          this.resetPressedThumb()
+          this.stopListening()
+        },
+        { capture: true, signal: drag.signal },
+      )
+    }
     followDrag(
       ownerDocument(control),
       this.drag.signal,
