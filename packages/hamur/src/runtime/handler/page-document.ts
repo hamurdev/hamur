@@ -582,6 +582,19 @@ function pageTail(
   }
 }
 
+export async function runHtmlHooks(
+  hooks: DocumentContext["hooks"],
+  parts: RenderHtmlParts,
+  body: RenderResult["body"],
+) {
+  try {
+    await hooks.callHook("render:html", parts)
+  } catch (error) {
+    if (typeof body !== "string") void body.cancel(error).catch(() => {})
+    throw error
+  }
+}
+
 export type PageOutput = Awaited<ReturnType<typeof pageDocument>>
 
 export async function pageDocument(
@@ -605,7 +618,7 @@ export async function pageDocument(
   const tail = pageTail(pageContext, event, rule, view, rendered)
   const { parts, routeTags, written } = markup
   const { modules: preloadURLs, preloads } = routeTags
-  await hooks.callHook("render:html", parts)
+  await runHtmlHooks(hooks, parts, result.body)
   const { status, statusText, headers } = event.response
   if (hints.length && !calledNoStore(event) && !/(^|[\s,])no-store([\s,=]|$)/i.test(headers.get("cache-control") ?? ""))
     appendLinks(headers, hints)
