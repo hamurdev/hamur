@@ -91,6 +91,7 @@ export interface AttemptsContext {
   readonly state: NavigatorState
 
   now(): number
+  releasePop(): void
   noop(): void
   appLocation(): string
   repaint(stale: () => boolean, next: Payload, committed?: () => void): Promise<boolean>
@@ -161,12 +162,7 @@ export function createAttempts(context: AttemptsContext) {
 
   /** A navigation or refresh takes the next id; it also ends the navigation that runs. */
   function nextId(): number {
-    state.restoreLanded?.()
-    state.restoreLanded = undefined
-    if (state.replaying && !state.replaying.released) {
-      state.replaying.landed()
-      state.replaying = { index: state.replaying.index, landed: noop, released: true }
-    }
+    context.releasePop()
     if (state.attempt)
       settle(state.attempt, state.attempt.committed ? { commit: true } : { failure: { type: "superseded" } })
     return ++state.counter

@@ -403,6 +403,35 @@ describe("blockers and history", () => {
     expect(navigator.get()).toEqual({ state: "idle", pending: false })
   })
 
+  test("refresh during replay waits for the pop and leaves the blocker and completion alone", async () => {
+    const { navigator } = setup(async () => routesAnswer({}))
+    const start = entry()
+    await navigator.navigate("/plain")
+    const plain = entry()
+    const after: string[] = []
+    let calls = 0
+    let complete: Promise<void> | undefined
+    navigator.onBeforeNavigate((nav) => void (complete = nav.complete))
+    navigator.afterEach((to) => void after.push(to.path))
+    navigator.block(async () => {
+      calls++
+      return false
+    })
+    pop("/", start)
+    await until(() => goes.length === 1)
+    pop("/plain", plain)
+    await until(() => goes.length === 2)
+    const refreshing = navigator.refresh()
+    expect(after).toEqual([])
+    pop("/", start)
+    await refreshing
+    await expect(complete!).resolves.toBeUndefined()
+    expect(after).toEqual(["/"])
+    expect(calls).toBe(1)
+    expect(goes).toEqual([1, -1])
+    expect(entry()).toEqual(start)
+  })
+
   test("the replay of a blocked pop waits for the undo's popstate", async () => {
     const { navigator, updates } = setup(async () => routesAnswer({}))
     await navigator.navigate("/plain")

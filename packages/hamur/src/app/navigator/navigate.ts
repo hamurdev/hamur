@@ -5,7 +5,7 @@ import type { DataResult } from "../data.ts"
 import type { Head } from "../head.ts"
 import type { EngineContext } from "./engine.ts"
 import type { EntryState } from "./history.ts"
-import type { HookChain, Attempt, GoOptions, PopControl } from "./index.ts"
+import type { HookChain, Attempt, GoOptions } from "./index.ts"
 import type { PageReads } from "../reads.ts"
 import type { EarlyReads } from "./reads.ts"
 import type { HamurRedirect, HamurRewrite, RedirectFlags } from "../redirect.ts"
@@ -54,6 +54,7 @@ export function createNavigate(context: EngineContext) {
     layouts,
     appRoot,
     entries,
+    controlPop,
     named,
     origin,
     base,
@@ -396,33 +397,10 @@ export function createNavigate(context: EngineContext) {
     const record = run.attempt
     let { from } = record
     let target: ResolvedRoute | undefined
-    let undone: Promise<void> | undefined
-    const undoPop = () => {
-      if (!undone && popstate && pop?.hamurIndex !== undefined && pop.hamurIndex !== state.index) {
-        state.restoreLanded?.()
-        undone = new Promise<void>((landed) => (state.restoreLanded = landed))
-        state.restoring = state.index
-        entries.go(state.index - pop.hamurIndex)
-      }
-    }
-    const popControl: PopControl | undefined = popstate
-      ? {
-          undo: undoPop,
-          async replay(stale) {
-            if (!undone) return
-            await undone
-            undone = undefined
-            if (stale()) return
-            await new Promise<void>((landed) => {
-              state.replaying = { index: pop!.hamurIndex!, landed }
-              entries.go(pop!.hamurIndex! - state.index)
-            })
-          },
-        }
-      : undefined
+    const popControl = popstate ? controlPop(pop?.hamurIndex) : undefined
     const cancelled = () => {
       settle(record, { failure: { type: "cancelled" } })
-      undoPop()
+      popControl?.undo()
     }
     const leaving = async () => {
       record.nav.willUnload = true
