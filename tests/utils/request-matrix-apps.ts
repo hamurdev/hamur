@@ -22,7 +22,7 @@ import { after, onDispose } from "../../packages/hamur/src/server/after.ts"
 import { readBodyBytes } from "../../packages/hamur/src/server/body.ts"
 import { noStore } from "../../packages/hamur/src/server/cache.ts"
 import { setCookie } from "../../packages/hamur/src/server/cookie.ts"
-import { signalOwner } from "../../packages/hamur/src/server/deadline.ts"
+import { requestSignal } from "../../packages/hamur/src/server/deadline.ts"
 import { useDraftMode } from "../../packages/hamur/src/server/draft-mode.ts"
 import type { HamurEvent } from "../../packages/hamur/src/server/event.ts"
 import { eventHandler } from "../../packages/hamur/src/server/handler.ts"
@@ -1500,13 +1500,13 @@ const MISSING: MatrixApp[] = [
             path: "/api/wait",
             answer: (event) => {
               onDispose(event, (reason) => note(`disposed ${reason === undefined ? "after the answer" : "early"}`))
-              return waitThenRead(note, "route", () => signalOwner(event).signal)
+              return waitThenRead(note, "route", () => requestSignal(event))
             },
           },
           {
             name: "wait-timed",
             path: "/api/wait-timed",
-            answer: (event) => waitThenRead(note, "route", () => signalOwner(event).signal),
+            answer: (event) => waitThenRead(note, "route", () => requestSignal(event)),
           },
         ]),
         ...rules({ "/api/wait-timed": { timeout: 5 } }),

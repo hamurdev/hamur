@@ -1,4 +1,3 @@
-import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import { holdAfterWork } from "../../server/after.ts"
 import { currentRequestContext, type RequestStore } from "../../server/context.ts"
 import { eventInternals, requestEvent, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
@@ -12,15 +11,14 @@ import { FALL_THROUGH } from "./errors.ts"
 import { actionCallOf } from "./match.ts"
 import type { PageRenderCall } from "./request-state.ts"
 import type { RenderedPage, RenderPageOptions } from "./options.ts"
-import type { HandlerParts } from "./parts.ts"
 import { finishResponse } from "./answer-steps.ts"
-import { startedServer, type Mode, type Server } from "./facts.ts"
+import { startedServer, type HandlerParts, type Mode, type Server } from "./server.ts"
 import { NO_RULE, createPass, type Pass, runPass, type AnswerState } from "./dispatch.ts"
 import { afterSent, type Platform } from "./response.ts"
 import { ready, setup } from "./setup.ts"
 
 interface Call {
-  request: RequestInput
+  request: Request
   url: URL
   platform: Platform
   mode: Mode
@@ -29,15 +27,14 @@ interface Call {
 
 export interface Serving {
   /** With `fallthrough` the answer is `undefined` where nothing matched; the type stays `Response` so no other caller changes. */
-  answer(request: RequestInput, platform: Platform): Promise<Response>
+  answer(request: Request, platform: Platform): Promise<Response>
   /** The `pages()` stage alone for a `GET` of `request`, its HTML read whole and the payload object the render built. */
   renderPage(request: Request, options?: RenderPageOptions): Promise<RenderedPage>
 }
 
-const modeOf = (request: RequestInput): Mode =>
-  isPrerender(request) || isMarkedNotFound(request) ? "prerender" : "request"
+const modeOf = (request: Request): Mode => (isPrerender(request) || isMarkedNotFound(request) ? "prerender" : "request")
 
-const callOf = (request: RequestInput, platform: Platform, mode: Mode, pageRender?: PageRenderCall): Call => ({
+const callOf = (request: Request, platform: Platform, mode: Mode, pageRender?: PageRenderCall): Call => ({
   request,
   url: new URL(request.url),
   platform,
@@ -79,14 +76,14 @@ function healthOf({ healthPath, setupContext }: HandlerParts, { request, url, mo
 }
 
 const scraped = ({ setupContext: { metrics } }: HandlerParts, { request, mode }: Call): Response | undefined =>
-  metrics?.matches(request.url) && mode !== "renderPage" ? metrics.scrape(requestOf(request)) : undefined
+  metrics?.matches(request.url) && mode !== "renderPage" ? metrics.scrape(request) : undefined
 
 function reported(
   { setupContext: { reports }, startError, routing: { runsStage } }: Server,
   { request, platform, mode }: Call,
 ): Promise<Response> | undefined {
   return reports?.matches(request.url) && mode === "request" && !startError && runsStage("serverRoutes")
-    ? reports.handle(requestOf(request), platform.env)
+    ? reports.handle(request, platform.env)
     : undefined
 }
 
@@ -94,7 +91,7 @@ function inContext(server: Server, call: Call): Promise<Response> {
   const { tracer, requestContext, noContext } = server.setupContext
   const { request, mode } = call
   const trace =
-    tracer && mode !== "prerender" && !(server.setupContext.dev && isWarmup(requestOf(request)))
+    tracer && mode !== "prerender" && !(server.setupContext.dev && isWarmup(request))
       ? startTrace(tracer, request)
       : undefined
   if (requestContext) {
@@ -116,7 +113,7 @@ async function dispatch(
   const { setupContext } = server
   const { log, dev } = server.setupContext
   const { request, url, platform, mode, pageRender } = call
-  const warmup = dev && isWarmup(requestOf(request))
+  const warmup = dev && isWarmup(request)
   const counted = warmup ? undefined : setupContext.metrics
   const start = log.requestLog || setupContext.serverTiming || setupContext.metrics ? performance.now() : 0
   counted?.begin()
@@ -175,12 +172,12 @@ function eventOf(server: Server, { request, platform, mode, pageRender }: Call, 
 }
 
 /** The answer `undefined` of a request nothing matched under `fallthrough`; every other throw goes on. The request ends when the host has sent its own answer. */
-function passed({ state, event, input }: Pass, error: unknown): Response {
+function passed({ state, event, request }: Pass, error: unknown): Response {
   if (error !== FALL_THROUGH) throw error
   state.counted?.cancel()
   state.trace?.span?.end()
   eventInternals(event).handedOver = true
-  if (holdAfterWork(event, false)) afterSent(event, input, undefined, state.platform)
+  if (holdAfterWork(event, false)) afterSent(event, request, undefined, state.platform)
   // The middleware host accepts a missing response. The published handler type is shared by all hosts.
   return undefined as unknown as Response
 }

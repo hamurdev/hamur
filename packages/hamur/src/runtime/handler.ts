@@ -19,5 +19,4 @@ export function createAppHandler(options: AppHandlerOptions) {
 }
 
 export type { LazyRoute } from "../app/routes.ts"
-export type { WriteLine } from "./handler/setup.ts"
-export type { AppHandlerOptions, GraphQLEndpoint, RenderedPage, RenderPageOptions } from "./handler/options.ts"
+export type { AppHandlerOptions, RenderedPage, RenderPageOptions } from "./handler/options.ts"

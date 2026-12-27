@@ -10,7 +10,6 @@ import { corsPlan } from "../../shared/cors-plan.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2122 } from "../../shared/diagnostics/server/HAMUR_E2122.ts"
 import { isFullPayload, isPrerender } from "../../shared/prerender.ts"
-import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import { decodeSegment } from "../../shared/route-rules.ts"
 import {
   contentType,
@@ -74,7 +73,7 @@ export function fileNames({
 
 export async function lookUpFile({
   context: { staticContext: context },
-  input: request,
+  request,
   event,
   url,
   rule,
@@ -93,7 +92,7 @@ export async function lookUpFile({
  * The redirect to the form `app.trailingSlash` gives the address of a prerendered page, whose file would answer both. A request whose
  * page renders on demand gets it from the step of the pages.
  */
-function slashAnswer(context: StaticContext, request: RequestInput, event: HamurEvent, url: URL): Response | undefined {
+function slashAnswer(context: StaticContext, request: Request, event: HamurEvent, url: URL): Response | undefined {
   const { baseURL, trailingSlash, files, guardedFiles, baseMoved } = context
   const to = redirectedForm(url.pathname, baseURL, trailingSlash)
   if (to === undefined || (request.method !== "GET" && request.method !== "HEAD")) return undefined
@@ -120,7 +119,7 @@ export function withRuleCors(answer: Response, event: HamurEvent, rule: RouteRul
  */
 async function fileAnswer(
   context: StaticContext,
-  request: RequestInput,
+  request: Request,
   event: HamurEvent,
   url: URL,
   guarded: boolean,
@@ -141,7 +140,7 @@ async function fileAnswer(
   return files
     ? await fromFiles({ ...files, guarded })
     : assetsBinding
-      ? await bindingAnswer(context, requestOf(request), event, url)
+      ? await bindingAnswer(context, request, event, url)
       : undefined
 }
 
@@ -162,7 +161,7 @@ function pageMatches({ table }: StaticContext, url: URL): boolean {
  */
 async function staticAnswer(
   context: StaticContext,
-  request: RequestInput,
+  request: Request,
   event: HamurEvent,
   url: URL,
   options: StaticOptions,
@@ -177,7 +176,7 @@ async function staticAnswer(
       Object.hasOwn(table, name) && HTML.test(contentType(name)) && pageMatches(context, url)
     return servePublic(request, { ...options, read: async (name) => (rendered(name) ? undefined : options.read(name)) })
   }
-  const headers = new Headers(requestOf(request).headers)
+  const headers = new Headers(request.headers)
   for (const name of ["if-none-match", "if-modified-since", "if-range", "range"]) headers.delete(name)
   const probe = await servePublic(new Request(request.url, { method: "HEAD", headers }), options)
   if (probe && HTML.test(probe.headers.get("content-type") ?? "") && pageMatches(context, url)) return undefined

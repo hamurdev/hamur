@@ -1,6 +1,5 @@
-import { currentOf, type RequestInput } from "../../shared/request-input.ts"
 import { requestStore, type CallRun } from "../context.ts"
-import { inputOf, eventInternals, type HamurEvent } from "../event.ts"
+import { eventInternals, type HamurEvent } from "../event.ts"
 
 /** The header each platform sets itself and a client cannot forge there. */
 export const PLATFORM_REQUEST_ID_HEADERS: Readonly<Record<string, string>> = {
@@ -21,15 +20,14 @@ export function linkRequest(request: Request, caller: HamurEvent): void {
 }
 
 /** The event of the request an in-process call or a cache fork was made for, `undefined` for a request from outside. */
-export function callerOf(request: RequestInput): HamurEvent | undefined {
-  const current = currentOf(request)
-  return current && callers.get(current)
+export function callerOf(request: Request): HamurEvent | undefined {
+  return callers.get(request)
 }
 
 /** The event, then each event it was forked or called in-process for, outermost last. */
 export function callerChain(event: HamurEvent): HamurEvent[] {
   const chain: HamurEvent[] = []
-  for (let at: HamurEvent | undefined = event; at && !chain.includes(at); at = callerOf(inputOf(at))) chain.push(at)
+  for (let at: HamurEvent | undefined = event; at && !chain.includes(at); at = callerOf(at.request)) chain.push(at)
   return chain
 }
 
@@ -83,9 +81,9 @@ function trusted(value: string | null): string | undefined {
 
 function fromRequest(event: HamurEvent): string | undefined {
   const state = eventInternals(event)
-  const input = inputOf(event)
-  const { headers } = input
-  const caller = callerOf(input)
+  const request = event.request
+  const { headers } = request
+  const caller = callerOf(request)
   if (caller) return getRequestId(caller)
   if (state.settings.trustProxy) {
     const id = trusted(headers.get(requestIdHeader(event)))

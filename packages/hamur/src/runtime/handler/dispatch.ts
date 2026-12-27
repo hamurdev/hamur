@@ -14,14 +14,7 @@ import { notePlatformKept } from "../../server/cache.ts"
 import { answerCors } from "../../server/cors.ts"
 import { armDeadline, withinDeadline } from "../../server/deadline.ts"
 import { readDraftMode } from "../../server/draft.ts"
-import {
-  inputOf,
-  eventInternals,
-  eventStage,
-  type AnswerMarks,
-  type EventStage,
-  type HamurEvent,
-} from "../../server/event.ts"
+import { eventInternals, eventStage, type AnswerMarks, type EventStage, type HamurEvent } from "../../server/event.ts"
 import { acceptsHtml, toResponse } from "../../server/handler.ts"
 import { SAFE_METHODS } from "../../server/origin.ts"
 import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
@@ -46,7 +39,6 @@ import {
   entriesAsk,
 } from "../../shared/prerender.ts"
 import { redirectKey } from "../../shared/redirects.ts"
-import { currentOf, requestOf, type RequestInput } from "../../shared/request-input.ts"
 import { rerouteInput } from "../../shared/reroute.ts"
 import { requestMatcher } from "../../shared/route-match.ts"
 import {
@@ -66,7 +58,7 @@ import { responseHooks } from "./document.ts"
 import { entriesAnswer } from "./entries.ts"
 import { errorResponse } from "./error-page.ts"
 import { FALL_THROUGH, rendered, failed } from "./errors.ts"
-import type { Mode, Server } from "./facts.ts"
+import type { Mode, Server } from "./server.ts"
 import type { Found } from "./find.ts"
 import { actionCallOf, functionIdOf, pageMayAnswer } from "./match.ts"
 import type { RequestState } from "./request-state.ts"
@@ -112,7 +104,7 @@ type Next = () => Promise<Response>
 export interface Pass {
   context: Server
   mode: Mode
-  input: RequestInput
+  request: Request
   url: URL
   event: HamurEvent
   state: AnswerState
@@ -131,7 +123,7 @@ export interface Pass {
 export function createPass(
   context: Server,
   mode: Mode,
-  input: RequestInput,
+  request: Request,
   url: URL,
   event: HamurEvent,
   state: AnswerState,
@@ -140,12 +132,12 @@ export function createPass(
   return {
     context,
     mode,
-    input,
+    request,
     url,
     event,
     state,
     rewrite,
-    found: context.matchContext.find(url.pathname, input.method),
+    found: context.matchContext.find(url.pathname, request.method),
     below: stripBase(url.pathname, context.setupContext.baseURL),
     progress: "running",
     enteredMiddleware: rewrite?.enteredMiddleware ?? new Set(),
@@ -157,7 +149,7 @@ export function createPass(
 }
 
 export async function runPass(pass: Pass): Promise<Response> {
-  const { context, mode, input } = pass
+  const { context, mode, request } = pass
   try {
     matchRules(pass)
     if (context.startError) throw context.startError.error
@@ -166,7 +158,7 @@ export async function runPass(pass: Pass): Promise<Response> {
       if (response) return response
     }
     await checkAccess(pass)
-    if (mode !== "renderPage" && context.custom && !SAFE_METHODS.has(input.method)) {
+    if (mode !== "renderPage" && context.custom && !SAFE_METHODS.has(request.method)) {
       if (!pass.rewrite && context.routing.revalidate) {
         const answer = await revalidated(pass)
         if (answer) return answer
@@ -183,7 +175,7 @@ export async function runPass(pass: Pass): Promise<Response> {
 }
 
 async function openRequest(pass: Pass): Promise<Response | undefined> {
-  const { context, event, input, mode } = pass
+  const { context, event, request, mode } = pass
   const { setupContext } = context
   if (context.tenants || context.setupContext.runtime.name === "vercel") {
     try {
@@ -191,8 +183,7 @@ async function openRequest(pass: Pass): Promise<Response | undefined> {
     } finally {
       const { admittedHost, ownOrigin } = eventInternals(event)
       if (admittedHost !== undefined || ownOrigin !== undefined) matchRules(pass)
-      const current = currentOf(input)
-      if (current) notePlatformKept(event, current)
+      notePlatformKept(event, request)
     }
   }
   if (mode === "prerender") {
@@ -201,7 +192,7 @@ async function openRequest(pass: Pass): Promise<Response | undefined> {
   } else {
     const gate = await setupContext.tenantSource?.gate?.(event)
     if (gate) return gate
-    if (context.appKey && input.headers.has("cookie")) await readDraftMode(event, context.draftBuild)
+    if (context.appKey && request.headers.has("cookie")) await readDraftMode(event, context.draftBuild)
   }
 
   // Dev tasks and discovery must be reachable before application middleware can refuse them.
@@ -228,10 +219,9 @@ async function openRequest(pass: Pass): Promise<Response | undefined> {
   return undefined
 }
 
-async function prerenderEntry({ context, event, input, url, rule }: Pass) {
+async function prerenderEntry({ context, event, request, url, rule }: Pass) {
   const { errorsContext } = context
   const { documentContext, pages } = context.rendering
-  const request = requestOf(input)
   const entries = entriesAsk(request)
   if (entries) return entriesAnswer(context.setupContext, entries)
   if (isMarkedNotFound(request)) {
@@ -267,7 +257,7 @@ async function checkAccess(pass: Pass) {
   const { event, url, below } = pass
   const { files, builtAssets, builtBaseURL } = staticContext
 
-  const asked = ruleRequest(pass.input, url, () => ownRequestURL(event).hostname)
+  const asked = ruleRequest(pass.request, url, () => ownRequestURL(event).hostname)
   const access = accessStep(pass, below, asked)
   // Under a base moved at run time the server's own files also answer below the build's base, where the rules hold as well.
   const builtFile =
@@ -308,7 +298,7 @@ async function runStages(pass: Pass): Promise<Response> {
     return runStage(pass, name, next)
   })
   try {
-    const answer = await context.routing.appFetch(requestOf(pass.input), {
+    const answer = await context.routing.appFetch(pass.request, {
       event,
       waitUntil: (promise) => event.waitUntil(promise),
     })
@@ -414,7 +404,7 @@ async function middleware(pass: Pass, next: Next): Promise<Response> {
   if (!context.setupContext.steps.length) return next()
   const matches = requestMatcher(pass.url.pathname, context.setupContext.baseURL, context.routing.caseSensitive)
   return runRequestList(event, pass.enteredMiddleware, context.setupContext.steps, next, {
-    applies: (step) => matches(step, inputOf(event).method),
+    applies: (step) => matches(step, event.request.method),
     answer: (value) =>
       isRewrite(value)
         ? followRewrite(pass, value, pass)
@@ -443,7 +433,7 @@ async function serverRoutes(pass: Pass, next: Next): Promise<Response> {
   if (terminal.kind === "malformed") throw createError({ status: 400 })
   if (terminal.kind === "handler") {
     if (terminal.negotiates) pass.state.negotiated = true
-    if (!terminal.negotiates || !acceptsHtml(pass.input)) {
+    if (!terminal.negotiates || !acceptsHtml(pass.request)) {
       const response = await runHandlerRoute(pass, terminal.route)
       return response ?? next()
     }
@@ -467,14 +457,13 @@ async function serverRoutes(pass: Pass, next: Next): Promise<Response> {
 }
 
 function endpointResponse(pass: Pass) {
-  const { context, event, rule, below, input: request } = pass
+  const { context, event, rule, below, request } = pass
   const { serverComponentContext } = context.endpoints
   const { baseURL, webManifest, openapi, graphql, synced } = context.setupContext
   const component = serverComponentNameOf(below)
-  if (component !== undefined)
-    return serverComponentRoute(serverComponentContext, event, requestOf(request), component, rule)
+  if (component !== undefined) return serverComponentRoute(serverComponentContext, event, request, component, rule)
   const island = serverIslandNameOf(below)
-  if (island !== undefined) return serverIslandRoute(serverComponentContext, event, requestOf(request), island, rule)
+  if (island !== undefined) return serverIslandRoute(serverComponentContext, event, request, island, rule)
   const reads = request.method === "GET" || request.method === "HEAD"
   if (webManifest && reads && below === `/${MANIFEST_FILE}`) {
     const body = manifestBody(
@@ -496,7 +485,7 @@ function endpointResponse(pass: Pass) {
 }
 
 async function pages(pass: Pass, next: Next): Promise<Response> {
-  const { context, found, url, input, event, state } = pass
+  const { context, found, url, request, event, state } = pass
   const { caseSensitive, trailingSlash } = context.routing
   const { baseURL } = context.setupContext
   const { matchContext } = context
@@ -523,12 +512,12 @@ async function pages(pass: Pass, next: Next): Promise<Response> {
   const entry = found.matchPath()
   if (
     !entry.concrete &&
-    (state.platform.fallthrough || (forwards(pass) && !state.negotiated) || !pageMayAnswer(matchContext, input, url))
+    (state.platform.fallthrough || (forwards(pass) && !state.negotiated) || !pageMayAnswer(matchContext, request, url))
   )
     return next()
   if (entry.malformed?.page) throw createError({ status: 400 })
   if (!found.matchPage()) return next()
-  if (input.method !== "GET" && input.method !== "HEAD") {
+  if (request.method !== "GET" && request.method !== "HEAD") {
     const form = await context.rendering.pages?.post(event, pass.rule)
     if (form) return form
   }
@@ -536,7 +525,7 @@ async function pages(pass: Pass, next: Next): Promise<Response> {
 }
 
 async function notFound(pass: Pass): Promise<Response> {
-  const { context, event, input: request, url, rule } = pass
+  const { context, event, request, url, rule } = pass
   const { matchContext, errorsContext } = context
   const { runsStage, fallbackPrefix } = context.routing
   const { documentContext, render } = context.rendering
@@ -573,7 +562,7 @@ function canRender({ found, mode }: Pass) {
 async function caught(pass: Pass, error: unknown): Promise<Response> {
   if (error === FALL_THROUGH) throw error
   const { errorsContext } = pass.context
-  const { input: request, event, url } = pass
+  const { request, event, url } = pass
   if (!isRewrite(error)) {
     eventStage(event).phase ??= "request"
     return failed(errorsContext, error, request, event, url, pass.errorFormat)
@@ -599,7 +588,7 @@ function setRule(pass: Pass, matched: RouteRuleMatch): void {
   pass.rule = rule
   internals.routeRule = rule
   internals.frozenRouteRule = undefined
-  if (rule.prerender === "shell" && canRender(pass) && !isPrerender(pass.input)) state.shell = true
+  if (rule.prerender === "shell" && canRender(pass) && !isPrerender(pass.request)) state.shell = true
   if (pass.rewrite) state.targetRule = rule
   else {
     state.matched = matched
@@ -612,7 +601,7 @@ function setRule(pass: Pass, matched: RouteRuleMatch): void {
 
 /** Matches the route rules by the request's host as `ownRequestURL` gives it, which the tenant step may change. */
 function matchRules(pass: Pass): void {
-  const { below, input: request, url, event } = pass
+  const { below, request, url, event } = pass
   setRule(
     pass,
     below === undefined
@@ -633,8 +622,7 @@ function requireOpenPass(pass: Pass | undefined, name: StageName): void {
 /** A rewrite thrown out of a pass answers its caller directly. Only a stage still awaiting the target can close it. */
 async function rewriteTo(pass: Pass, to: string, waitingPass: Pass | undefined, status?: number): Promise<Response> {
   requireOpenPass(waitingPass, "staticFiles")
-  const { context, url, event, rewrite } = pass
-  const request = requestOf(pass.input)
+  const { context, url, event, rewrite, request } = pass
   const { baseURL } = context.setupContext
   const { apiErrors } = context.errorsContext
   const visited: [string, ...string[]] = rewrite?.visited ?? [

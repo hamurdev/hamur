@@ -1,5 +1,4 @@
 import type { MaybePromise } from "../shared/ready.ts"
-import { requestOf } from "../shared/request-input.ts"
 import { previewHostSteps } from "../dev/hosts.ts"
 import type { RenderedPage, RenderPageOptions } from "../runtime/handler.ts"
 import type { AnswerStep, PlatformSteps } from "../runtime/handler/platform-steps.ts"
@@ -59,7 +58,7 @@ export const eventStreamTimeout: AnswerStep = {
   run({ native, platform }, response) {
     // An answer built from memory is sent whole, so it is never quiet.
     if (builtFrom(response) === undefined && response.headers.get("content-type")?.startsWith("text/event-stream"))
-      platform.disableTimeout?.(requestOf(native))
+      platform.disableTimeout?.(native)
     return response
   },
 }
