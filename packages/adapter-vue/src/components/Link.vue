@@ -106,13 +106,8 @@ if (typeof document !== "undefined") {
   onUnmounted(() => kept && setLinkState(kept, undefined))
 }
 
-function marked() {
-  const { active, exact } = matched.value
-  const left = linked.value.props as Record<string, unknown>
-  const bound: Record<string, unknown> = Object.fromEntries(Object.entries(attrs).filter(([name]) => name in left))
-  const classes = normalizeClass([attrs.class, active && linkClasses.value.active, exact && linkClasses.value.exact])
-  if (classes) bound.class = classes
-  const { rel, ...written } = linkAttributes({
+function writtenAttributes(current: () => boolean) {
+  return linkAttributes({
     href: resolved.value,
     external: props.external,
     ...linkPrefetchProps(props, resolvedDefaults.value),
@@ -122,7 +117,7 @@ function marked() {
     trim: !!props.query || isQueryLocation(props.to),
     mask: props.mask === undefined ? undefined : resolve(props.mask),
     unmaskOnReload: props.unmaskOnReload,
-    ariaCurrent: exact && bound["aria-current"] === undefined ? props.ariaCurrentValue : undefined,
+    ariaCurrent: current() ? props.ariaCurrentValue : undefined,
     rel: attrs.rel,
     target: attrs.target,
     noRel: props.noRel,
@@ -132,6 +127,15 @@ function marked() {
     prefetchDelay: props.prefetchDelay ?? resolvedDefaults.value.prefetchDelay,
     externalRelAttribute: resolvedDefaults.value.externalRelAttribute,
   })
+}
+
+function marked() {
+  const { active, exact } = matched.value
+  const left = linked.value.props as Record<string, unknown>
+  const bound: Record<string, unknown> = Object.fromEntries(Object.entries(attrs).filter(([name]) => name in left))
+  const classes = normalizeClass([attrs.class, active && linkClasses.value.active, exact && linkClasses.value.exact])
+  if (classes) bound.class = classes
+  const { rel, ...written } = writtenAttributes(() => exact && bound["aria-current"] === undefined)
   return Object.assign(bound, rel === undefined ? {} : { rel }, written)
 }
 
@@ -142,26 +146,7 @@ const linkSlot = computed(() =>
   createLinkSlot({
     href: resolved.value,
     to: linked.value.to,
-    attrs: linkAttributes({
-      href: resolved.value,
-      external: props.external,
-      ...linkPrefetchProps(props, resolvedDefaults.value),
-      replace: props.replace,
-      viewTransition: props.viewTransition,
-      pendingClass: linkClasses.value.pending,
-      trim: !!props.query || isQueryLocation(props.to),
-      mask: props.mask === undefined ? undefined : resolve(props.mask),
-      unmaskOnReload: props.unmaskOnReload,
-      ariaCurrent: matched.value.exact ? props.ariaCurrentValue : undefined,
-      rel: attrs.rel,
-      target: attrs.target,
-      noRel: props.noRel,
-      prefetchedClass: linkClasses.value.prefetched,
-      scroll: props.scroll,
-      keepFocus: props.keepFocus,
-      prefetchDelay: props.prefetchDelay ?? resolvedDefaults.value.prefetchDelay,
-      externalRelAttribute: resolvedDefaults.value.externalRelAttribute,
-    }),
+    attrs: writtenAttributes(() => matched.value.exact),
     active: matched.value.active,
     exact: matched.value.exact,
     pending: navigation !== null && linkPending(resolved.value, navigation.value, baseURL),

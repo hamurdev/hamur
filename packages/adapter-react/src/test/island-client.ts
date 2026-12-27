@@ -71,4 +71,12 @@ const updatedEarly = [...log]
 unmountIsland(changed)
 const unmountedLater = [...log]
 
-console.log(JSON.stringify({ reported, unmountedEarly, updatedEarly, unmountedLater }))
+const removed = container()
+const pending = hydrateIsland(removed, Island, { label: "removed" }, context("i2"))
+updateIsland(removed, { label: "queued" })
+unmountIsland(removed)
+await pending
+updateIsland(removed, { label: "late" })
+await settle()
+const removedBeforeCommit = log.slice(unmountedLater.length)
+console.log(JSON.stringify({ reported, unmountedEarly, updatedEarly, unmountedLater, removedBeforeCommit }))

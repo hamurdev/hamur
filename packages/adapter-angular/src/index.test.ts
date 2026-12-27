@@ -280,6 +280,86 @@ describe("CSP", () => {
   })
 })
 
+describe("browser islands", () => {
+  test("hydration reuses the direct host, a mount creates one and removal during setup skips bootstrap", async () => {
+    const browser = await import("@angular/platform-browser")
+    const { APP_ID, CSP_NONCE } = await import("@angular/core")
+    const { mountIsland, hydrateIsland, unmountIsland } = await import("./runtime/island.ts")
+    const app = makeApp()
+    const ctx = { app, url: new URL("http://localhost/"), route: route(), baseURL: "/", idPrefix: "i2", slots: {} }
+    const override = { provide: APP_ID, useValue: "override" }
+    app.hooks.hook("app:adapter", (setup) => {
+      const { providers } = setup as { providers: unknown[] }
+      providers.push(override)
+    })
+    const events: string[] = []
+    let host: string | undefined = "existing"
+    const el = {
+      ownerDocument: {
+        body: { childNodes: [], prepend: () => events.push("marker") },
+        createComment: (text: string) => text,
+      },
+      querySelector(selector: string) {
+        expect(selector).toBe(":scope > hamur-app")
+        return host
+      },
+      replaceChildren() {
+        host = undefined
+      },
+      appendChild(tag: string) {
+        return (host = tag)
+      },
+    } as unknown as Element
+    const create = spyOn(browser, "createApplication").mockImplementation(async (options) => {
+      expect(options?.providers).toContainEqual({ provide: APP_ID, useValue: "i2" })
+      expect(options?.providers).toContainEqual({ provide: CSP_NONCE, useValue: "nonce" })
+      expect(options?.providers?.at(-1)).toBe(override)
+      return {
+        bootstrap(_: unknown, tag: string) {
+          events.push(tag)
+        },
+        whenStable: async () => {
+          events.push("stable")
+        },
+        destroy() {
+          events.push("destroy")
+        },
+      } as unknown as import("@angular/core").ApplicationRef
+    })
+    const original = Object.getOwnPropertyDescriptor(globalThis, "document")
+    try {
+      Object.assign(globalThis, {
+        document: { querySelector: () => ({ nonce: "nonce" }), createElement: (name: string) => name },
+      })
+      await hydrateIsland(el, Home, {}, ctx)
+      host = undefined
+      await hydrateIsland(el, Home, {}, ctx)
+      await mountIsland(el, Home, {}, ctx)
+      const pending = mountIsland(el, Home, {}, ctx)
+      unmountIsland(el)
+      await pending
+      expect(events).toEqual([
+        "marker",
+        "existing",
+        "stable",
+        "marker",
+        "destroy",
+        "hamur-app",
+        "stable",
+        "destroy",
+        "hamur-app",
+        "stable",
+        "destroy",
+        "destroy",
+      ])
+    } finally {
+      create.mockRestore()
+      if (original) Object.defineProperty(globalThis, "document", original)
+      else Reflect.deleteProperty(globalThis, "document")
+    }
+  })
+})
+
 describe("renderComponent", () => {
   test("each island is an application with its idPrefix; its replay script is scoped to its element and only the first island returns the contract, as head", async () => {
     const app = makeApp()

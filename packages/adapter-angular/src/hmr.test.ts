@@ -183,7 +183,9 @@ test("a template error in a templateUrl file throws for its component with the t
   expect(await emitted(step, join(root, "app/pages/index.ts"))).toContain("Home")
 
   await put(html, `<p class="version">template fixed</p>`)
-  const fixed = await program.hotUpdate(html)
+  const [fixed, output] = await Promise.all([program.hotUpdate(html), emitted(step, counter)])
+  expect(output).toContain("template fixed")
+  expect(fixed.updates).toHaveLength(1)
   expect(fixed.reload).toEqual([realpathSync(counter)])
   expect(fixed.updates[0]!.code).toContain("template fixed")
   expect(await emitted(step, counter)).toContain("template fixed")

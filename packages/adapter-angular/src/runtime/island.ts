@@ -1,17 +1,10 @@
-import { APP_ID, CSP_NONCE, ErrorHandler, type ApplicationRef, type Provider } from "@angular/core"
-import {
-  createApplication,
-  provideClientHydration,
-  withEventReplay,
-  withNoHttpTransferCache,
-} from "@angular/platform-browser"
+import type { ApplicationRef } from "@angular/core"
 import { reportIslandError, setAdapterInstance } from "hamur/adapter"
 import type { IslandContext } from "hamur/adapter"
 import { HamurApp } from "../app.ts"
-import { createState, hamurProviders, islandSource, setupOf, type HamurState } from "../context.ts"
-import { ClientErrors, documentNonce } from "./client.ts"
-
-const HOST = "hamur-app"
+import { createState, islandSource, setupOf, type HamurState } from "../context.ts"
+import { ClientErrors } from "./client.ts"
+import { applicationHost, browserApplication } from "./application.ts"
 
 interface Running {
   appRef?: ApplicationRef
@@ -43,28 +36,17 @@ async function start(
   islands.set(el, running)
   const { setup, bootstrapped } = setupOf(ctx.app)
   await setAdapterInstance(ctx.app, setup)
-  const providers: Provider[] = [
-    { provide: APP_ID, useValue: ctx.idPrefix },
-    { provide: CSP_NONCE, useValue: documentNonce() },
-    { provide: ErrorHandler, useValue: new IslandErrors(ctx.app) },
-    ...hamurProviders(ctx.app, running.state, (error) => reportIslandError(ctx.app, el, error, { render: true })),
-  ]
-  const appRef = await createApplication({
-    providers: [
-      ...(hydrating ? [provideClientHydration(withEventReplay(), withNoHttpTransferCache())] : []),
-      ...providers,
-      ...setup.providers,
-    ],
+  const appRef = await browserApplication(ctx.app, running.state, setup, {
+    id: ctx.idPrefix,
+    hydrating,
+    errors: new IslandErrors(ctx.app),
+    fail: (error) => reportIslandError(ctx.app, el, error, { render: true }),
   })
   // An unmountIsland during the awaits found no application yet; starting now would leave one live on a removed element.
   if (islands.get(el) !== running) return void appRef.destroy()
   running.appRef = appRef
   bootstrapped(appRef.injector)
-  let host = el.querySelector(`:scope > ${HOST}`)
-  if (!hydrating || !host) {
-    host?.remove()
-    host = el.appendChild(document.createElement(HOST))
-  }
+  const host = applicationHost(el, hydrating)
   appRef.bootstrap(HamurApp, host)
   await appRef.whenStable()
 }

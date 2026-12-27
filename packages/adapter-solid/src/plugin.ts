@@ -1,12 +1,12 @@
 import { transformAsync } from "@babel/core"
 import presetTypescript from "@babel/preset-typescript"
 import solidBabel from "@solidjs/babel-plugin"
-import { readFileSync, realpathSync } from "node:fs"
-import { dirname, join, posix, relative, win32 } from "node:path"
+import { readFileSync } from "node:fs"
+import { dirname, join, relative } from "node:path"
 import type { AdapterBuildContext, AdapterTransform } from "hamur/adapter"
 import { dropDevOnly } from "hamur/adapter/build"
 import { mask, slashPath } from "hamur/kit"
-import { locateJsx } from "./jsx-locator.ts"
+import { appModuleId, locateJsx } from "hamur/adapter/internal"
 import { mdxDynamicTags } from "./mdx-tags.ts"
 
 const HMR_RUNTIME = join(import.meta.dir, "runtime/hmr.ts")
@@ -17,7 +17,6 @@ const WEB_IMPORT = /^import\s*\{([^}]*)\}\s*from\s*(["'])@solidjs\/web\2;?/gm
 const PORTAL_SPECIFIER = /^Portal(?:\s+as\s+[\w$]+)?$/
 const SHIM = join(import.meta.dir, "runtime/hmr-solid.ts")
 const ROUTE_MODULE = /(^|\/)((pages|layouts)\/|app\.[jt]sx$)/
-const WINDOWS = /^[A-Za-z]:[\\/]/
 const NODE_MODULES = /[\\/]node_modules[\\/]/
 const SIGNATURE_CALL = /\b(createSignal|createStore)\s*(?:<[^>]*>)?\s*\(/g
 const SIGNATURE_ARGUMENTS = new Set(["createSignal", "createStore"])
@@ -164,27 +163,6 @@ export function refreshTransform(source: string, { id, route, runtime = HMR_RUNT
       `__hamurMod.commit();`,
       ...(accepted ? [`if (import.meta.hot) import.meta.hot.accept();`] : []),
     ].join("\n"),
-  }
-}
-
-/** The module's path relative to `rootDir` when it is an app source (not under `node_modules` or the build dir). */
-export function appModuleId(rootDir: string, buildDir: string): (path: string) => string | undefined {
-  const at = WINDOWS.test(rootDir) ? win32 : posix
-  let real = rootDir
-  try {
-    real = realpathSync(rootDir)
-  } catch {}
-  const roots = [...new Set([rootDir, real])]
-  const build = slashPath(at.relative(rootDir, buildDir))
-  const inBuild = (id: string) =>
-    build !== "" && !build.startsWith("..") && (id === build || id.startsWith(`${build}/`))
-  return (path) => {
-    if (NODE_MODULES.test(path)) return undefined
-    for (const root of roots) {
-      const id = slashPath(at.relative(root, path))
-      if (!id.startsWith("..") && !at.isAbsolute(id)) return inBuild(id) ? undefined : id
-    }
-    return undefined
   }
 }
 

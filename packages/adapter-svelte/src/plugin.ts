@@ -2,14 +2,13 @@ import type { BunPlugin } from "bun"
 import { realpathSync } from "node:fs"
 import { basename, join, posix, relative, win32 } from "node:path"
 import { styleMark, type AdapterBuildContext, type AdapterTransform } from "hamur/adapter"
-import { createCompiler, devServerComponents } from "hamur/adapter/internal"
+import { appModuleId, createCompiler, devServerComponents } from "hamur/adapter/internal"
 import { DiagnosticError, slashPath } from "hamur/kit"
 import { HAMUR_E4201 } from "./diagnostics/HAMUR_E4201.ts"
 import { compile, compileModule, parse, preprocess } from "svelte/compiler"
 
 const STYLE_NS = "hamur-svelte-style"
 const WINDOWS = /^[A-Za-z]:[\\/]/
-const NODE_MODULES = /[\\/]node_modules[\\/]/
 const HMR_RUNTIME = join(import.meta.dir, "runtime/hmr.ts")
 const CLIENT_RUNTIME = join(import.meta.dir, "runtime/client.ts")
 const HYDRATION_DEV = join(import.meta.dir, "runtime/hydration-dev.ts")
@@ -359,27 +358,6 @@ export function compileSvelteModule(
   }
 }
 
-/** The module's path relative to `rootDir` when it is an app source (not under `node_modules` or the build dir). */
-export function appModuleId(rootDir: string, buildDir: string): (path: string) => string | undefined {
-  const at = WINDOWS.test(rootDir) ? win32 : posix
-  let real = rootDir
-  try {
-    real = realpathSync(rootDir)
-  } catch {}
-  const roots = [...new Set([rootDir, real])]
-  const build = slashPath(at.relative(rootDir, buildDir))
-  const inBuild = (id: string) =>
-    build !== "" && !build.startsWith("..") && (id === build || id.startsWith(`${build}/`))
-  return (path) => {
-    if (NODE_MODULES.test(path)) return undefined
-    for (const root of roots) {
-      const id = slashPath(at.relative(root, path))
-      if (!id.startsWith("..") && !at.isAbsolute(id)) return inBuild(id) ? undefined : id
-    }
-    return undefined
-  }
-}
-
 interface Node {
   type: string
   start: number
@@ -560,23 +538,23 @@ export function sveltePlugin(ctx: AdapterBuildContext): BunPlugin {
   const { target, dev, hmr, svelteAsync = false } = ctx
   const cache = dev && target === "server" && !ctx.styleMarks ? devServerComponents(ctx) : undefined
   const isAwait = (path: string) => path === AWAIT || (svelteAsync && sameFile(path, AWAIT))
-  const styles = new Map<string, string>()
-  const appModule = hmr && target === "client" ? appModuleId(ctx.rootDir, ctx.buildDir) : () => undefined
-  const locatable = dev ? appModuleId(ctx.rootDir, ctx.buildDir) : () => undefined
+  const hotClient = hmr && target === "client"
+  const styles = target === "client" && !hmr && !ctx.styleMarks ? new Map<string, string>() : undefined
+  const appModule = dev || hotClient ? appModuleId(ctx.rootDir, ctx.buildDir) : undefined
   return {
     name: `hamur-svelte-${target}`,
     setup(build) {
       const compileFile = createCompiler(build, ctx, new URL("./compile-worker.ts", import.meta.url), compileComponent)
       build.onLoad({ filter: /\.svelte$/, namespace: "file" }, async ({ path }) => {
         const written = await Bun.file(isAwait(path) && svelteAsync ? AWAIT_ASYNC : path).text()
-        const file = locatable(path)
+        const id = appModule?.(path)
+        const file = dev ? id : undefined
         const entry = cache?.lookup(path, written, JSON.stringify(["svelte", file, hmr, svelteAsync, ctx.rootDir]))
         if (entry?.output) return entry.output
         const marked = titleToHead(
           dev ? (file === undefined ? written : locateRootElement(written, file)) : dropDevOnlyMarkup(written),
         )
-        const id = appModule(path)
-        const hot = id === undefined ? marked : hotTransform(marked, join(ctx.rootDir, id), ctx.rootDir)
+        const hot = !hotClient || id === undefined ? marked : hotTransform(marked, join(ctx.rootDir, id), ctx.rootDir)
         const preprocessed = await preprocessStyles(hot, path, ctx.preprocessStyle)
         let compiled: ReturnType<typeof compileComponent>
         try {
@@ -601,7 +579,7 @@ export function sveltePlugin(ctx: AdapterBuildContext): BunPlugin {
           }
           throw error
         }
-        if (compiled.css && !ctx.styleMarks) styles.set(`${path}.css`, compiled.css)
+        if (compiled.css) styles?.set(`${path}.css`, compiled.css)
         const output = { contents: compiled.contents, loader: "js" as const }
         if (entry && !preprocessed && !/\bsrc\s*=/i.test(written)) entry.save(output)
         return output
@@ -618,8 +596,8 @@ export function sveltePlugin(ctx: AdapterBuildContext): BunPlugin {
       }))
       build.onLoad({ filter: /.*/, namespace: STYLE_NS }, async ({ path }) => {
         if (ctx.styleMarks) return { contents: styleMark(`${STYLE_NS}:${path}`), loader: "css" }
-        const first = styles.get(path)
-        if (first !== undefined && !hmr) {
+        const first = styles?.get(path)
+        if (styles && first !== undefined) {
           styles.delete(path)
           return { contents: first, loader: "css" }
         }

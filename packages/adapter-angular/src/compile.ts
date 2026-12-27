@@ -683,8 +683,6 @@ export function angularProgram(ctx: AdapterBuildContext): Promise<Map<string, An
       (program) => defaultExportErrors(ng.ts, program, ctx.rootDir, roots),
       linked.map(({ prefix }) => prefix),
     )
-    // At 5,698 parsed files, collecting the finished app program before package emit freed 2.9 GiB in 0.7 s.
-    if (parsed && parsed.size >= 5_000) Bun.gc(true)
     await emitPackages(ng, ctx, options, emitted, parsed, linked)
     return emitted
   })
@@ -801,17 +799,22 @@ export class AngularDevProgram {
     this.emits = emitScope(ctx)
   }
 
+  private rebuildIfNeeded(source?: { path: string; text: string | undefined }): Promise<void> {
+    const next = this.queue.then(async () => {
+      const modified = this.modifiedResources()
+      if (modified.length || (source && (!this.built || this.stale(source.path, source.text)))) {
+        await this.build(modified)
+      }
+    })
+    this.queue = next.catch(() => {})
+    return next
+  }
+
   /** The emit of `path` (a real path) after any build its load calls for; throws the program's errors for that file. */
   async load(path: string): Promise<AngularEmit | undefined> {
     const text = existsSync(path) ? readFileSync(path, "utf8") : undefined
     if (!this.emits(path, text ?? "")) return undefined
-    const next = this.queue.then(async () => {
-      const modified = this.modifiedResources()
-      if (this.built && modified.length === 0 && !this.stale(path, text)) return
-      await this.build(modified)
-    })
-    this.queue = next.catch(() => {})
-    await next
+    await this.rebuildIfNeeded({ path, text })
     if (this.failure) throw this.failure
     if (!this.texts.has(path)) return undefined
     const problems = await this.problemsOf(path)
@@ -867,12 +870,7 @@ export class AngularDevProgram {
     const path = real(file)
     const resources = [...this.resources.keys()].filter((resource) => real(resource) === path)
     if (!resources.length) return { updates: [], reload: [] }
-    const next = this.queue.then(async () => {
-      const modified = this.modifiedResources()
-      if (modified.length) await this.build(modified)
-    })
-    this.queue = next.catch(() => {})
-    await next
+    await this.rebuildIfNeeded()
     const components = this.dependentsOf(path)
     const program = this.program
     const failing: string[] = []
@@ -1215,9 +1213,7 @@ export function hydrationStep(): AdapterTransform {
   }
 }
 
-const linked = new Map<string, { source: string; code: string }>()
-
-/** Angular's linker on a partial-compiled package file (`ɵɵngDeclare*`), kept per path and source for the life of the process. */
+/** Angular's linker on a partial-compiled package file (`ɵɵngDeclare*`). */
 export function linkStep(ctx: AdapterBuildContext): AdapterTransform {
   return {
     name: "hamur-angular-link",
@@ -1225,8 +1221,6 @@ export function linkStep(ctx: AdapterBuildContext): AdapterTransform {
     async transform(code, { id }) {
       const ng = await loadAngular(ctx.rootDir)
       if (!ng.needsLinking(id, code)) return undefined
-      const hit = linked.get(id)
-      if (hit?.source === code) return hit.code
       const result = await ng.babel.transformAsync(code, {
         filename: id,
         plugins: [ng.linkerPlugin],
@@ -1235,9 +1229,7 @@ export function linkStep(ctx: AdapterBuildContext): AdapterTransform {
         compact: false,
         sourceMaps: false,
       })
-      const out = result?.code ?? code
-      linked.set(id, { source: code, code: out })
-      return out
+      return result?.code ?? code
     },
   }
 }

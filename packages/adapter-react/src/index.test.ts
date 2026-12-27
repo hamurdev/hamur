@@ -1537,6 +1537,7 @@ test("an island unmounted or given new props before its hydration commits waits 
   expect(JSON.parse(out)).toEqual({
     reported: [],
     unmountedEarly: ["+early", "-early"],
+    removedBeforeCommit: ["+removed", "-removed"],
     updatedEarly: ["+early", "-early", "+first", "-first", "+second"],
     unmountedLater: ["+early", "-early", "+first", "-first", "+second", "-second"],
   })
