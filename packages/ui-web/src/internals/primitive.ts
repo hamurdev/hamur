@@ -315,7 +315,7 @@ export function moveBefore(parent: Element, element: Element, before: Node | nul
 /** The parts that name their root by its id (`for`) before it connects. */
 const waiting = new Map<string, Set<PartElement>>()
 /** While a property write runs `on<Key>Change`, no event is dispatched: as `input.checked = true`. */
-let silent = false
+export let silent = false
 let sequence = 0
 
 /** What each element evaluation calls: exported for the renderer's tests, which count renders. */
@@ -806,17 +806,6 @@ class PartElement extends Base {
     const { primitive, hooks } = this.#config
     const hooked = hooks?.options?.(this)
     const options = { ...this.#read(primitive.options, false), ...hooked }
-    if (hooked) {
-      for (const key of controlledKeys(primitive.options)) {
-        const name = changeKey(key)
-        const notify = hooked[name]
-        if (typeof notify === 'function') {
-          options[name] = (value: unknown, details: unknown) => {
-            if (!silent) notify(value, details)
-          }
-        }
-      }
-    }
     const element = this.#config.idOption ? this.#idElement() : null
     if (element) {
       // An `id` the binding did not write is the author's, the root's `id` option.

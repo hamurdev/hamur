@@ -247,11 +247,8 @@ const trigger: PartHooks = {
     const menubar = menubarOf(host)
     if (!menubar) return
     const api = menubar.api as unknown as MenubarApi
-    let disabled = api.context.disabled
     const stopDisabled = menubar.watch((tracker) => {
-      const next = (menubar.view(tracker).options as Props).disabled
-      if (next === disabled) return
-      disabled = next
+      void menubar.view(tracker).options.disabled
       refresh()
     })
     const tabStop = (stop: boolean) => element.setAttribute('tabindex', stop ? '0' : '-1')

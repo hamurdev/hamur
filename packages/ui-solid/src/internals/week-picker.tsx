@@ -48,7 +48,7 @@ export const selectWeekPickerModel = (state: unknown, options: unknown) =>
 const selectValue = (state: { value: unknown }) => state.value
 
 /** The native input that carries the value and its validity: the Field validates it. */
-function HiddenInput(props: { instance: AnyInstance; inputRef: unknown }) {
+function HiddenInput(props: { instance: AnyInstance; host: { inputRef: unknown } }) {
   const { validation } = useFieldContext()
   onCleanup(() => {
     validation.inputRef.current = null
@@ -58,7 +58,7 @@ function HiddenInput(props: { instance: AnyInstance; inputRef: unknown }) {
     'hiddenInput',
     {
       get ref() {
-        return [validation.inputRef, props.inputRef] as never
+        return [validation.inputRef, props.host.inputRef] as never
       },
     },
     'input',
@@ -130,14 +130,7 @@ export function createWeekPickerRoot() {
       get children() {
         return [
           host.children,
-          instance
-            ? createComponent(HiddenInput, {
-                instance,
-                get inputRef() {
-                  return host.inputRef
-                },
-              })
-            : undefined,
+          instance ? createComponent(HiddenInput, { instance, host }) : undefined,
         ]
       },
     })

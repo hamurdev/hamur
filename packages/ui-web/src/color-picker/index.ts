@@ -177,8 +177,7 @@ function openChange(picker: Element) {
     const instance = instanceOf(picker)
     if (instance) {
       if (open && modelOf(instance).disabled) {
-        details.cancel()
-        return
+        return details.cancel()
       }
       if (!open) apiOf(instance).flushInputs(details.event)
     }

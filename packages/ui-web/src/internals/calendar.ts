@@ -52,7 +52,6 @@ interface GridRows {
 const CHANGES = ['visibleMonth', 'visibleYear', 'highlight']
 const GRID_UNITS = { grid: 'day', 'month-grid': 'month', 'year-grid': 'year' } as const
 const CELL_KEY = { day: 'date', month: 'month', year: 'year' } as const
-const VALUE_PART = { day: 'day', month: 'month', year: 'year' } as const
 
 /** What a grid tells the Cells inside it: its unit and the month it shows. */
 const grids = new WeakMap<Element, { unit: CalendarUnit; month: string }>()
@@ -188,8 +187,7 @@ export function calendarParts(root: string, rootHooks?: PartHooks, field = true)
         const value = values[at]
         const cell = pool.get(value) ?? make(row, 'cell', 'td', { [CELL_KEY[unit]]: value })
         pool.delete(value)
-        if (!cell.firstElementChild!.firstElementChild)
-          inner(cell).append(make(cell, VALUE_PART[unit]))
+        if (!cell.firstElementChild!.firstElementChild) inner(cell).append(make(cell, unit))
         return cell
       })
       return row
@@ -228,21 +226,14 @@ export function calendarParts(root: string, rootHooks?: PartHooks, field = true)
         const focused = doc.activeElement
         for (const each of updaters.get(instance)!) each()
         ;(instance.api as CalendarApi).controller.flushFocus()
-        if (
-          doc.activeElement === doc.body &&
-          focused?.matches('[role="gridcell"][tabindex="0"]') &&
-          rootOf(host)?.contains(focused)
-        ) {
-          ;(focused as HTMLElement).focus({ preventScroll: true })
-        }
+        if (doc.activeElement !== doc.body || !focused || !rootOf(host)?.contains(focused)) return
+        if (focused.matches('[role="gridcell"][tabindex="0"]'))
+          (focused as HTMLElement).focus({ preventScroll: true })
       }
-      updateAll()
-      let first = true
       // At once, so a keyboard move into another page finds its cells when the root flushes focus.
       const stop = instance.watch((tracker) => {
         modelOf(instance.view(tracker))
-        if (first) first = false
-        else updateAll()
+        updateAll()
       })
       return () => {
         siblings.delete(update)
@@ -271,10 +262,7 @@ export function calendarParts(root: string, rootHooks?: PartHooks, field = true)
   }
   const cellValue = (cell: Element | null) => {
     if (!cell) return null
-    const grid = gridOf(cell)
-    const unit = grid
-      ? GRID_UNITS[grid.localName.slice(root.length + 1) as keyof typeof GRID_UNITS]
-      : undefined
+    const { gridUnit: unit } = gridProps(cell)
     return resolveCalendarCellUnit(
       {
         date: cell.getAttribute('date') ?? undefined,
