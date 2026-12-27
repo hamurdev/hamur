@@ -1,3 +1,4 @@
+import { mainRecords } from "../scan/route-records.ts"
 import { readFileSync } from "node:fs"
 import { copyFile, mkdir, rm, stat } from "node:fs/promises"
 import { basename, dirname, extname, join, relative, resolve, sep } from "node:path"
@@ -172,9 +173,7 @@ export interface PrerenderResult {
   exists: PrerenderRun["exists"]
 }
 
-export function flatten(routes: RouteRecord[]): RouteRecord[] {
-  return routes.flatMap((route) => [route, ...flatten(route.children)])
-}
+export { mainRecords as flatten }
 
 export function lazyRoutes(routes: RouteRecord[]): LazyRoute[] {
   return routes.map((route) => ({
@@ -382,7 +381,7 @@ const isCatchAll = (route: RouteRecord) => route.path.includes("**")
 
 /** The page, or a page of one of its slots, declares reads. */
 const hasReads = (route: RouteRecord): boolean =>
-  route.reads !== undefined || Object.values(route.slots ?? {}).some((slot) => flatten(slot.routes).some(hasReads))
+  route.reads !== undefined || Object.values(route.slots ?? {}).some((slot) => mainRecords(slot.routes).some(hasReads))
 
 /** `prerender.staticPages`: the paths of pages without params that neither they nor a route above them read data for. */
 function readFreePaths(routes: RouteRecord[], inherited = false): string[] {
@@ -870,7 +869,7 @@ async function prerenderRoutes(
       bundle = `${await bundleHash(serverOutDir(hamur), hamur.manifest)}:${options.prerender.format}`
     }
   }
-  const records = flatten(hamur.routes).filter((route) => !route.pathless)
+  const records = mainRecords(hamur.routes).filter((route) => !route.pathless)
   const rules = createRouteRules(hamur.routeRules, hamur.options.app.caseSensitive)
   const leftOut = new Set<string>()
   const filter = hamur.routeFilter
@@ -1114,7 +1113,7 @@ async function prerenderRoutes(
 
   const nameOf = (file: string) => fileName(file).replace(/^\/+/, "")
 
-  const routeByName = new Map(flatten(hamur.routes).map((route) => [route.name, route]))
+  const routeByName = new Map(mainRecords(hamur.routes).map((route) => [route.name, route]))
   /** Writes a prerendered file; a file the app's `public/` already has stays. Returns whether it was written. */
   async function write(
     file: string,

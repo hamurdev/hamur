@@ -1,3 +1,4 @@
+import { mainRecords } from "../scan/route-records.ts"
 import { basename, isAbsolute, join, relative } from "node:path"
 import { adapterLabel, loadAdapter, loadIslandLibraries } from "../adapter/load.ts"
 import type { Adapter } from "../adapter/types.ts"
@@ -718,10 +719,6 @@ const platformServesFiles = (preset: Preset | undefined): boolean =>
   preset !== undefined &&
   (["iis-node", "aws-amplify"].includes(preset.name) || (!preset.serveStatic && preset.runtime !== "cloudflare"))
 
-function routeCount(routes: RouteRecord[]): number {
-  return routes.reduce((sum, route) => sum + 1 + routeCount(route.children), 0)
-}
-
 export async function createContext(options: CreateContextOptions = {}): Promise<HamurContext> {
   const trace = options.trace ?? createTrace()
   return trace.step("scan", async () => {
@@ -790,8 +787,8 @@ export async function createContext(options: CreateContextOptions = {}): Promise
       "scan/pages",
       async () => {
         const { params, scanned, routes } = await scanRoutes(hamur, resolved, adapter)
-        pageCounts.pages = routeCount(scanned)
-        pageCounts.routes = routeCount(routes)
+        pageCounts.pages = mainRecords(scanned).length
+        pageCounts.routes = mainRecords(routes).length
         return { params, routes }
       },
       pageCounts,

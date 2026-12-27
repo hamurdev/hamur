@@ -1,3 +1,4 @@
+import { mainRecords } from "../scan/route-records.ts"
 import { mkdir, readdir, rm } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative } from "node:path"
 import { layerName } from "../config/layers.ts"
@@ -232,8 +233,6 @@ function markdownSource(file: string, source: string): string {
   }
 }
 
-const flatten = (routes: RouteRecord[]): RouteRecord[] => routes.flatMap((route) => [route, ...flatten(route.children)])
-
 /**
  * One route types file per page, under `<buildDir>/types/pages/` or `types/layers/<key>/`. The files of pages that
  * are gone are removed first, so a rename that changes only case on a case-insensitive disk keeps the new file; a file is
@@ -271,7 +270,7 @@ export async function writePageTypes(hamur: HamurContext): Promise<void> {
   }
   await visit(hamur.routes, [])
   const declared: string[] = []
-  for (const route of flatten(hamur.routes)) {
+  for (const route of mainRecords(hamur.routes)) {
     const code = await codeOf(route.file)
     if (code !== undefined && ERRORS_EXPORT.test(code) && included(route.file))
       declared.push(`    ${q(route.name)}: import(${q(typeImportPath(dir, route.file))}).Errors;`)

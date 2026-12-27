@@ -1,3 +1,4 @@
+import { recordsWithSlots } from "../scan/route-records.ts"
 import { readFileSync } from "node:fs"
 import { isAbsolute, join, relative } from "node:path"
 import type { ResolvedConfig } from "../config/types.ts"
@@ -75,13 +76,6 @@ export const startDocumentsOption = (hamur: HamurContext): string[] =>
         "documents: (payload) => loadChunk(() => startDocument(payload.documentComponents, () => ({ cssURL, integrityOf, loadGraph })))",
       ]
     : []
-
-const records = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [
-    route,
-    ...records(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...records(slot.routes), ...records(slot.intercepts)]),
-  ])
 
 /**
  * The islands of `app/islands/` of the app and every layer: the framework's own under `islands` with an adapter that
@@ -183,7 +177,7 @@ function leftOutOf(routes: RouteRecord[]): ReadonlySet<string> {
     if (!below || !(route.pathless || route.islands)) return false
     names.add(route.name)
     for (const slot of Object.values(route.slots ?? {}))
-      for (const page of records([...slot.routes, ...slot.intercepts])) names.add(page.name)
+      for (const page of recordsWithSlots([...slot.routes, ...slot.intercepts])) names.add(page.name)
     return true
   }
   for (const route of routes) visit(route)
@@ -200,7 +194,7 @@ export function leavesClient(hamur: HamurContext, route: RouteRecord): boolean {
 
 /** `meta.hydrate: "islands"` needs `islands` and an adapter with `islandEntry`. */
 export function checkIslandPages(routes: RouteRecord[], adapter: Adapter, options: ResolvedConfig): void {
-  for (const route of records(routes)) {
+  for (const route of recordsWithSlots(routes)) {
     if (hydrateOf(route) !== "islands") continue
     const shown = slashPath(relative(options.rootDir, route.file))
     if (!options.islands) throw new ScanError("HAMUR_E1127", diagnostic("HAMUR_E1127", { shown }))
@@ -325,12 +319,12 @@ export const hydratesDocuments = (hamur: HamurContext): boolean =>
   hamur.options.dev ||
   hamur.notFoundHydrate !== "islands" ||
   hamur.errorPageHydrate !== "islands" ||
-  records(hamur.routes).some((route) => !route.islands)
+  recordsWithSlots(hamur.routes).some((route) => !route.islands)
 
 /** Whether the client build holds an island page. */
 export const buildsIslandPages = (hamur: HamurContext): boolean =>
   ((hamur.islands?.length ?? 0) > 0 || (hamur.serverIslands?.length ?? 0) > 0) &&
-  (records(hamur.routes).some((route) => route.islands) || isIslandNotFound(hamur) || isIslandErrorPage(hamur))
+  (recordsWithSlots(hamur.routes).some((route) => route.islands) || isIslandNotFound(hamur) || isIslandErrorPage(hamur))
 
 /** Whether the client build holds the islands runtime and the island chunks: an island page and an island or a server island exist, or an island of a library folder. */
 export function buildsIslands(hamur: HamurContext): boolean {

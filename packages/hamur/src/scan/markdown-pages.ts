@@ -1,3 +1,4 @@
+import { recordsWithSlots } from "./route-records.ts"
 import { relative, sep } from "node:path"
 import { splitFrontmatter } from "../markdown/frontmatter.ts"
 import type { RouteRecord } from "./types.ts"
@@ -99,13 +100,6 @@ export function pageSourceOf(file: string, source: string, shown: string): strin
       : source
 }
 
-const records = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [
-    route,
-    ...records(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...records(slot.routes), ...records(slot.intercepts)]),
-  ])
-
 /** A Markdown page needs the adapter's `markdownComponent`. */
 export function checkMarkdownPages(
   routes: RouteRecord[],
@@ -113,7 +107,7 @@ export function checkMarkdownPages(
   label = `@hamur/adapter-${adapter.name}`,
 ): void {
   if (adapter.markdownComponent) return
-  if (records(routes).some((route) => isMarkdownPage(route.file)))
+  if (recordsWithSlots(routes).some((route) => isMarkdownPage(route.file)))
     throw new ScanError("HAMUR_E1116", diagnostic("HAMUR_E1116", { label }))
 }
 
@@ -125,7 +119,7 @@ export function checkMdxPages(
   label = `@hamur/adapter-${adapter.name}`,
 ): void {
   if (adapter.mdx) return
-  const page = records(routes).find((route) => isMdxPage(route.file))
+  const page = recordsWithSlots(routes).find((route) => isMdxPage(route.file))
   if (page)
     throw new ScanError("HAMUR_E1265", diagnostic("HAMUR_E1265", { label }), {
       at: relative(rootDir, page.file).split(sep).join("/"),
@@ -134,5 +128,5 @@ export function checkMdxPages(
 
 /** The Markdown page files of `routes`, by absolute path. */
 export function markdownPageFiles(routes: RouteRecord[]): Set<string> {
-  return new Set(records(routes).flatMap((route) => (isMarkdownPage(route.file) ? [route.file] : [])))
+  return new Set(recordsWithSlots(routes).flatMap((route) => (isMarkdownPage(route.file) ? [route.file] : [])))
 }

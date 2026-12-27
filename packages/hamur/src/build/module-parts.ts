@@ -4,7 +4,6 @@ import { writeGenerated } from "./server-only-pages.ts"
 import { highlightThemeCss } from "../markdown/highlight/themes.ts"
 import { readFileSync, existsSync } from "node:fs"
 import pkg from "../../package.json" with { type: "json" }
-import type { RouteRecord } from "../scan/types.ts"
 import { iconLinks } from "./icons.ts"
 import { headWithManifest } from "../shared/manifest.ts"
 import { doorFiles } from "./functions.ts"
@@ -44,9 +43,7 @@ export function resourceInfo(rootDir: string): { name?: string; version?: string
   }
 }
 
-export function flattenRoutes(routes: RouteRecord[]): RouteRecord[] {
-  return routes.flatMap((route) => [route, ...flattenRoutes(route.children)])
-}
+export { mainRecords as flattenRoutes } from "../scan/route-records.ts"
 
 /** `head: app.head`, with the icon links and the manifest link when `app.manifest` is an object. */
 export function appHeadOption(hamur: HamurContext): string[] {
