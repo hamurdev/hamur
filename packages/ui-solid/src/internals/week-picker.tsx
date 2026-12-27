@@ -131,7 +131,12 @@ export function createWeekPickerRoot() {
         return [
           host.children,
           instance
-            ? createComponent(HiddenInput, { instance, inputRef: host.inputRef })
+            ? createComponent(HiddenInput, {
+                instance,
+                get inputRef() {
+                  return host.inputRef
+                },
+              })
             : undefined,
         ]
       },
