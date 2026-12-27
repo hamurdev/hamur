@@ -23,7 +23,12 @@ export function removedBranch(id: string, P: any) {
           </P.ItemContent>
         </P.Item>
       )
-      if (id === 'tree') return <P.Root aria-label="Files" {...props}>{node}</P.Root>
+      if (id === 'tree')
+        return (
+          <P.Root aria-label="Files" {...props}>
+            {node}
+          </P.Root>
+        )
       return (
         <P.Root defaultOpen {...props}>
           <P.Trigger>Open</P.Trigger>
