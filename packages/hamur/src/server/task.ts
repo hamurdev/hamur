@@ -678,12 +678,11 @@ function runInProcess(name: string, text: string, delay: number): void {
   const id = crypto.randomUUID()
   const record = onRun ? newRecord(id, name, runOptions, text, "pending") : undefined
   if (record) record.startsAt = record.createdAt + delay * 1000
+  const timer = outsideCaller(() => later(id, delay, record))
   emit(record)
   const run = outsideCaller(() =>
     counted(
-      later(id, delay, record).then((due) =>
-        due ? settled(begin(name, parse(text), runOptions, record), name, runOptions) : undefined,
-      ),
+      timer.then((due) => (due ? settled(begin(name, parse(text), runOptions, record), name, runOptions) : undefined)),
     ),
   )
   if (table.prerender) trackPrerenderRun(run)
