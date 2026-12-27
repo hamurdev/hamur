@@ -26,18 +26,16 @@ export async function changedSince(stamps: FileStamps): Promise<string[]> {
 export const sameStamps = (a: FileStamps, b: FileStamps): boolean =>
   Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([file, stamp]) => b[file] === stamp)
 
+export const rootRestartNames = (defaultConfig = true) => [
+  ...(defaultConfig ? CONFIG_FILE_NAMES : []),
+  "bunfig.toml",
+  IGNORE_FILE,
+]
+
 /** Folder → the names in it that restart the runner, as far as they are known before the config is read. */
 export function knownNames(options: RunnerOptions, rootDir: string): Map<string, Set<string>> {
   const names = new Map([
-    [
-      rootDir,
-      new Set([
-        ...(options.configFile === undefined ? CONFIG_FILE_NAMES : []),
-        "bunfig.toml",
-        IGNORE_FILE,
-        ...DEPENDENCY_FILES,
-      ]),
-    ],
+    [rootDir, new Set([...rootRestartNames(options.configFile === undefined), ...DEPENDENCY_FILES])],
   ])
   for (const file of dotenvFiles(rootDir, options.dotenv, options.mode))
     if (dirname(file) === rootDir) addNames(names, rootDir, [basename(file)])

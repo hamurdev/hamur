@@ -30,3 +30,10 @@ test("with --config the root's own hamur.config.ts restarts nothing, a layer's s
   expect(isRestartFile(`${ROOT}/bunfig.toml`, ROOT, roots, ROOT)).toBe(true)
   expect(isRestartFile(`${LAYER}/hamur.config.ts`, ROOT, roots, ROOT)).toBe(true)
 })
+
+test("ignore files restart either root with --config, dependency files only the app", () => {
+  for (const root of roots) {
+    expect(isRestartFile(`${root}/.hamurignore`, ROOT, roots, ROOT)).toBe(true)
+    expect(isRestartFile(`${root}/bun.lock`, ROOT, roots, ROOT)).toBe(root === ROOT)
+  }
+})

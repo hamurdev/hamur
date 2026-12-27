@@ -6,7 +6,16 @@ import { dirname, join } from "node:path"
 import type { HamurContext } from "../build/context.ts"
 import { runBuild } from "../build/shared.ts"
 import { createVfs } from "../build/vfs.ts"
-import { createUnitStore, importersOf, lazyRoots, linkSignature, unitKind, unitName, unitsTouched } from "./units.ts"
+import {
+  createUnitStore,
+  importersOf,
+  lazyRoots,
+  linkSignature,
+  unitKind,
+  unitName,
+  unitSources,
+  unitsTouched,
+} from "./units.ts"
 
 type Inputs = Bun.BuildMetafile["inputs"]
 
@@ -522,4 +531,26 @@ describe("unit store", () => {
     await whole()
     expect((await run(await next())).a).toBe("a1")
   }, 60_000)
+})
+
+test("inline cycles visit a shared file once while signatures retain every edge", () => {
+  const inputs = {
+    [ENTRY]: input([["/a.css"], ["/b.css"]]),
+    "/a.css": input([["/shared.css"]], "css"),
+    "/b.css": input([["/shared.css"], ["outside"]], "css"),
+    "/shared.css": input([["/b.css"]], "css"),
+  }
+  expect(unitSources(inputs, ENTRY)).toEqual(["/b.css", "/shared.css", "/a.css"])
+  const edge = (from: string, to: string, format = "css", kind = "inline") =>
+    [from, "import-statement", to, to, format, kind].join("\0")
+  expect(linkSignature(inputs, ENTRY)).toBe(
+    [
+      edge("/a.css", "/shared.css"),
+      edge("/b.css", "/shared.css"),
+      edge("/b.css", "outside", "", "outside"),
+      edge("/shared.css", "/b.css"),
+      edge(ENTRY, "/a.css"),
+      edge(ENTRY, "/b.css"),
+    ].join("\n"),
+  )
 })

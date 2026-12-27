@@ -31,7 +31,6 @@ import { compileAuthz, PolicyError } from "../build/authz.ts"
 import { writePageTypes } from "../build/typegen-pages.ts"
 import { createDevPageStyles } from "../build/page-styles.ts"
 import { refreshServerOnlyPages, serverPageFiles } from "../build/server-only-pages.ts"
-import { CONFIG_FILE_NAMES } from "../config/file-names.ts"
 import {
   DEPENDENCY_FILES,
   dotenvFiles,
@@ -44,7 +43,7 @@ import {
   type RunnerOptions,
 } from "./runner-protocol.ts"
 import type { DevStart } from "./plan.ts"
-import { changedSince } from "./stamps.ts"
+import { changedSince, rootRestartNames } from "./stamps.ts"
 import { wasSet } from "../config/explicit.ts"
 import { shownPath } from "../config/errors.ts"
 import { loadRedirects, redirectsFile } from "../config/redirects.ts"
@@ -123,7 +122,7 @@ import { WHOLE_BUILD } from "./units.ts"
 import { createDevVirtual, RELOAD_ENDPOINT, type ReloadSocket, type ReloadSocketData } from "./virtual.ts"
 import { createDevServiceWorker } from "./service-worker.ts"
 import { createDevWorkers } from "./web-workers.ts"
-import { ignoreOf, IGNORE_FILE } from "../scan/ignore.ts"
+import { ignoreOf } from "../scan/ignore.ts"
 import { EVENTS_FILES } from "../scan/events.ts"
 import {
   batchScans,
@@ -151,7 +150,6 @@ export const SHELL_ROUTE = "/_hamur/shell"
 const DEV_ENDPOINTS = new Set([RELOAD_ENDPOINT])
 const CLIENT_SCRIPT = /\/_bun\/client\/[^"]+\.js/
 const CLIENT_TAGS = /<link\b[^>]*>|<script\b[^>]*>[\s\S]*?<\/script>/g
-const RESTART_FILES = new Set([...CONFIG_FILE_NAMES, "bunfig.toml", IGNORE_FILE])
 
 const BUILD_ERROR_STAMP = "build-error"
 /** Bun 1.4.4's page never clears a plugin error (a vue or svelte compile error), so it would not reload after the fix on its own. */
@@ -172,8 +170,10 @@ const log = (line: string) => buildLogger("hamur").info(line)
 export function isRestartFile(file: string, rootDir: string, rootDirs: Set<string>, configDir?: string): boolean {
   const dir = dirname(file)
   const name = basename(file)
-  if (dir === configDir && CONFIG_FILE_NAMES.includes(name)) return false
-  return (rootDirs.has(dir) && RESTART_FILES.has(name)) || (dir === rootDir && DEPENDENCY_FILES.has(name))
+  return (
+    (rootDirs.has(dir) && rootRestartNames(dir !== configDir).includes(name)) ||
+    (dir === rootDir && DEPENDENCY_FILES.has(name))
+  )
 }
 
 function pageFiles(routes: RouteRecord[], files = new Set<string>()): Set<string> {
@@ -532,16 +532,13 @@ async function startDev(
     .rebuild()
     .then((ready) => ready && log(`Server built in ${Math.round(performance.now() - started)} ms`), report)
 
-  let seen = 0
-  let handled = 0
-  const waiting: { upTo: number; done: () => void }[] = []
-  /** The file of each counted save not handled yet. */
-  const unhandled: { at: number; file: string }[] = []
-  /** Waits for the saves seen so far, not for the ones after: a file saved again and again would hold the caller forever. */
-  const settled = () => {
-    const upTo = seen
-    return handled >= upTo ? undefined : new Promise<void>((done) => waiting.push({ upTo, done }))
-  }
+  type SaveBatch = { files: string[]; done: PromiseWithResolvers<void> }
+  const pending: SaveBatch[] = []
+  let collecting: SaveBatch | undefined
+
+  // A request can arrive before debounce. Later batches must not extend its wait.
+  const settled = () => pending.at(-1)?.done.promise
+
   const modules = new Set(moduleFiles(hamur.options.modules))
   const watchedFiles = new Set([
     ...devHandlerFiles(hamur),
@@ -570,7 +567,7 @@ async function startDev(
    * left to the graph: the page that renders it imports it.
    */
   function spared(path: string): boolean {
-    const files = unhandled.map(({ file }) => file)
+    const files = pending.flatMap((batch) => batch.files)
     if (
       !files.length ||
       files.some(
@@ -1104,6 +1101,25 @@ async function startDev(
     if (await rewriteInPlace(file)) await taken.take(file)
   }
 
+  async function reloadBrowser(): Promise<void> {
+    await virtual.reload()
+    log("Reloading the browser")
+  }
+
+  async function rescanReason(files: string[], structural: string[], images: number): Promise<string | undefined> {
+    if (structural.length) return "Files added or removed"
+    if (files.includes(routeTable)) return `${slashPath(relative(rootDir, routeTable))} changed`
+    if (files.some((file) => documentDirs.some((dir) => isInside(file, dir)))) return "Document changed"
+    if (images) return "Icon or image files changed"
+    if (
+      (await metaLiteralsChanged(hamur.routes, files)) ||
+      (await shellMetaChanged(hamur, files)) ||
+      (await pageReadsChanged(hamur, files)) ||
+      (await standaloneHydrateChanged(hamur, files))
+    )
+      return "Page meta or reads changed"
+  }
+
   async function handle(saved: string[]): Promise<void> {
     forwardConsole.reset()
     const fresh = await Promise.all(saved.map((file) => taken.isNew(file)))
@@ -1119,8 +1135,7 @@ async function startDev(
       changes.some((change) => change.reload) ||
       (!hmr && virtual.reloadCount() === reloadsBefore && written.some((file) => !serverOnly(file)))
     ) {
-      await virtual.reload()
-      log("Reloading the browser")
+      await reloadBrowser()
     }
   }
 
@@ -1291,35 +1306,17 @@ async function startDev(
     const workerEdit = [webWorkers, serviceWorker].map((workers) => workers.changed(files)).includes(true)
     const globs = await refreshGlobs(hamur, files)
     const structural = (await structure.update(files)).filter((path) => !unscanned(path))
-    if (!images && structural.length && structural.every((path) => publicFolders.some((dir) => isInside(path, dir)))) {
-      await virtual.write()
-    } else if (
-      images ||
-      structural.length ||
-      files.includes(routeTable) ||
-      files.some((file) => documentDirs.some((dir) => isInside(file, dir))) ||
-      (await metaLiteralsChanged(hamur.routes, files)) ||
-      (await shellMetaChanged(hamur, files)) ||
-      (await pageReadsChanged(hamur, files)) ||
-      (await standaloneHydrateChanged(hamur, files))
-    ) {
+    const publicOnly =
+      !images && structural.length && structural.every((path) => publicFolders.some((dir) => isInside(path, dir)))
+    if (publicOnly) await virtual.write()
+    const reason = publicOnly ? undefined : await rescanReason(files, structural, images)
+    if (reason) {
       if (images) await virtual.write()
       await rescan(structural.length ? undefined : [...files, ...globs])
       await typegen(hamur)
       await rewriteStubs()
-      await rebuildServer(
-        structural.length
-          ? "Files added or removed"
-          : files.includes(routeTable)
-            ? `${slashPath(relative(rootDir, routeTable))} changed`
-            : files.some((file) => documentDirs.some((dir) => isInside(file, dir)))
-              ? "Document changed"
-              : images
-                ? "Icon or image files changed"
-                : "Page meta or reads changed",
-      )
-      await virtual.reload()
-      log("Reloading the browser")
+      await rebuildServer(reason)
+      await reloadBrowser()
       return
     }
 
@@ -1353,7 +1350,8 @@ async function startDev(
       ...globs.filter((file) => !files.includes(file)),
     ]
     const operations = !!hamur.graphql && graphqlIn("srcDir")
-    if (hamur.graphql && (operations || graphqlIn("serverDir"))) {
+    const schema = graphqlIn("serverDir")
+    if (hamur.graphql && (operations || schema)) {
       await refreshGraphQL(hamur)
       for (const error of [...(hamur.graphql?.errors ?? []), ...(hamur.graphql?.operationErrors ?? [])])
         buildLogger("hamur").error(String(error))
@@ -1361,29 +1359,24 @@ async function startDev(
     }
     if (!server.length) {
       if (workerEdit || pageScriptEdit || proseEdit) {
-        await virtual.reload()
-        log("Reloading the browser")
+        await reloadBrowser()
       }
       return
     }
     // What a door or a glob reaches, a GraphQL schema and a worker are read when the whole graph is built.
-    const wholeReason = whole
-      ? "a dev:change hook asked for it or rewrote a template"
-      : doorEdit
-        ? "a door changed"
-        : operations || graphqlIn("serverDir")
-          ? "a GraphQL file changed"
-          : workerEdit
-            ? "a worker changed"
-            : globs.length
-              ? "a glob import reaches the file"
-              : undefined
+    function wholeBuildReason(): string | undefined {
+      if (whole) return "a dev:change hook asked for it or rewrote a template"
+      if (doorEdit) return "a door changed"
+      if (operations || schema) return "a GraphQL file changed"
+      if (workerEdit) return "a worker changed"
+      if (globs.length) return "a glob import reaches the file"
+    }
+    const wholeReason = wholeBuildReason()
     if (wholeReason) buildLogger("hamur").debug(`${WHOLE_BUILD}: ${wholeReason}`)
-    const unitEdit = wholeReason === undefined
     if (
       !(await rebuildServer(
         server.map((file) => slashPath(relative(rootDir, file))).join(", "),
-        unitEdit ? server : undefined,
+        wholeReason ? undefined : server,
       ))
     )
       return
@@ -1407,8 +1400,7 @@ async function startDev(
       ) ||
       files.some((file) => reloadConfigFiles.has(file) || serverPageFiles(hamur).has(file))
     ) {
-      await virtual.reload()
-      log("Reloading the browser")
+      await reloadBrowser()
     } else {
       const { folderOf } = fileLibraries(hamur)
       virtual.reloadBare(files.every((file) => (folderOf(file) ?? islandOfFile(hamur, file)) !== undefined))
@@ -1485,8 +1477,7 @@ async function startDev(
     )
     expectLoads(files)
     if (touched.includes(false)) {
-      await virtual.reload()
-      log("Reloading the browser")
+      await reloadBrowser()
     }
   }
 
@@ -1504,7 +1495,8 @@ async function startDev(
       const loads = poll === false ? expectLoads(files, ssr.unitsReady()) : undefined
       // A server rebuild runs its plugins on this thread, where Bun's dev bundler runs its own: an open page's update goes first, for up to CLIENT_FIRST_MS.
       const client = loads && virtual.clientPages() > 0 ? Promise.race([loads, Bun.sleep(CLIENT_FIRST_MS)]) : undefined
-      const upTo = seen
+      const batch = collecting
+      collecting = undefined
       queue = queue
         .then(() => client)
         .then(() => handle(files))
@@ -1514,18 +1506,20 @@ async function startDev(
         .then(reloadErrorPages)
         .catch(report)
         .finally(() => {
-          handled = upTo
-          unhandled.splice(0, unhandled.filter(({ at }) => at <= handled).length)
-          for (const wait of waiting.filter((wait) => wait.upTo <= handled)) {
-            waiting.splice(waiting.indexOf(wait), 1)
-            wait.done()
-          }
+          if (!batch) return
+          pending.shift()
+          batch.done.resolve()
         })
     },
     (file) => {
       guard.changed(file)
       importCaseChanged(hamur, file)
-      if (feedsServer(file) || named.counts(file)) unhandled.push({ at: ++seen, file })
+      if (!feedsServer(file) && !named.counts(file)) return
+      if (!collecting) {
+        collecting = { files: [], done: Promise.withResolvers<void>() }
+        pending.push(collecting)
+      }
+      collecting.files.push(file)
     },
     ignored,
     poll === false ? undefined : poll,
