@@ -11,6 +11,7 @@ import { UI_CRUMB, UiLayout, UiPager, uiLinks } from '../../components/UiLayout'
 const toc = [
   { id: 'app', label: 'In your app' },
   { id: 'browser', label: 'In the browser' },
+  { id: 'try', label: 'Try it with an agent' },
   { id: 'approval', label: 'Approval and privacy' },
   { id: 'actions', label: 'Component actions' },
 ]
@@ -41,6 +42,10 @@ const remove = registerTools(agent, {
     window.confirm('Allow the browser to change Daily digest?')
 })
 await remove.ready`
+const connectAgent =
+  'claude mcp add chrome-devtools -- npx -y chrome-devtools-mcp@latest --category-experimental-webmcp --chrome-arg=--enable-features=WebMCP'
+const ask = `Open https://hamur.dev/ui/agents and press Enable WebMCP.
+Then use the WebMCP tools of the page to turn on Daily digest and Weekly recap.`
 
 export default function UiAgents() {
   useHead({ title: 'Agents · UI' })
@@ -85,6 +90,30 @@ export default function UiAgents() {
                 <code>experimental.webmcp</code>. Set <code>prefix</code> to change all three. A
                 conflict withdraws the group. Call <code>remove()</code> and{' '}
                 <code>agent.destroy()</code> on teardown.
+              </p>
+            </Section>
+            <Section id="try" title="Try it with an agent">
+              <p>
+                WebMCP is experimental and needs Chrome 150 or later. Chrome DevTools MCP opens a
+                Chrome window with it turned on and passes the tools of the page to your assistant.
+                With Claude Code, run this once:
+              </p>
+              <CodeBlock lang="sh" code={connectAgent} />
+              <p>Start a new session and ask:</p>
+              <CodeBlock lang="text" code={ask} />
+              <p>
+                Chrome asks you to allow each change. For Weekly recap, first press Approve in the
+                demo above. The assistant waits for your answers, and a step you decline changes
+                nothing.
+              </p>
+              <p>
+                To run the tools by hand in your own Chrome, turn on{' '}
+                <code>chrome://flags/#enable-webmcp-testing</code>, relaunch and press Enable WebMCP
+                in the demo. The tools are in DevTools, under Application, in the{' '}
+                <a href="https://developer.chrome.com/docs/devtools/application/webmcp">
+                  WebMCP pane
+                </a>
+                .
               </p>
             </Section>
             <Section id="approval" title="Approval and privacy">
