@@ -11,7 +11,7 @@ import {
   parentsOf,
   pageRules,
   serverPageOf,
-  setFolderSsr,
+  ssrOf,
   setReadLiterals,
   shellLiteralsOf,
   unreadShellKeys,
@@ -96,15 +96,18 @@ describe("metaLiteralsChanged", () => {
   test("the ssr of a folder config counts, its other keys do not", async () => {
     const config = await page('export const meta = { ssr: false, layout: "x" };')
     const below = { ...record(join(tmpdir(), "below.tsx")), folderConfig: [config] }
-    setFolderSsr(config, [{ key: "ssr", rest: ": false }" }])
-    expect(folderSsr(config)).toBe(false)
+    const value = folderSsr([{ key: "ssr", rest: ": false }" }])
+    expect(value).toBe(false)
+    setReadLiterals(below, {}, new Map([[config, value!]]))
+    expect(ssrOf(below)).toEqual({ value: false, folder: config })
     expect(await metaLiteralsChanged([below], [config])).toBe(false)
     await writeFile(config, 'export const meta = { ssr: false, layout: "y" };')
     expect(await metaLiteralsChanged([below], [config])).toBe(false)
     await writeFile(config, 'export const meta = { layout: "y" };')
     expect(await metaLiteralsChanged([below], [config])).toBe(true)
-    setFolderSsr(config, [])
-    expect(folderSsr(config)).toBeUndefined()
+    expect(folderSsr([])).toBeUndefined()
+    setReadLiterals(below, {}, new Map())
+    expect(ssrOf(below).value).toBeUndefined()
     expect(await metaLiteralsChanged([below], [config])).toBe(false)
   })
 

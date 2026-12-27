@@ -488,11 +488,11 @@ function scanServerIslandFiles(options: ResolvedConfig, adapter: Adapter): Promi
 }
 
 async function scanRoutes(hamur: HamurContext, options: ResolvedConfig, adapter: Adapter) {
-  const { params, scanned } = await scanLayeredPages(options, adapter.extensions)
+  const { params, scanned, folders } = await scanLayeredPages(options, adapter.extensions)
   const literals = scannedLiterals(scanned)
   await hamur.hooks.callHook("pages:extend", scanned)
   const routes = await applyRouteTable(options, scanned)
-  await readUnscanned(routes, literals, options.rootDir)
+  await readUnscanned(routes, literals, options.rootDir, folders)
   resolveHydration(routes, options)
   checkServerOnlyPages(routes, adapter, options.framework, options.rootDir)
   checkMarkdownPages(routes, adapter, adapterLabelOf(hamur))

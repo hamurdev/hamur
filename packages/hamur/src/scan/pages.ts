@@ -13,6 +13,7 @@ import {
   setReadLiterals,
   setsOnlyDynamicParams,
   type MetaLiterals,
+  type SsrLiteral,
 } from "./page-meta.ts"
 import { scriptBlocks } from "../build/source-scan.ts"
 import { expandOptional, InvalidPatternError, parsePagePath, type Segment } from "../router/pattern.ts"
@@ -32,6 +33,8 @@ export interface ScanPagesOptions {
   rootDir?: string
   /** Defaults to the params folder beside the pages directory. */
   matchers?: PageMatchers
+  /** One scan shares folder settings across layers and routes supplied by hooks. */
+  folders?: Map<string, SsrLiteral>
   ignore?: Ignore
   /** `.md` and `.mdx` files are pages too, after `extensions`; convention files (`_error`, `x.error`, …) stay in `extensions`. */
   markdown?: boolean
@@ -958,6 +961,7 @@ export async function scanPages({
   extensions,
   rootDir,
   matchers,
+  folders = new Map<string, SsrLiteral>(),
   ignore = NO_IGNORE,
   markdown = false,
 }: ScanPagesOptions): Promise<RouteRecord[]> {
@@ -972,11 +976,11 @@ export async function scanPages({
   const byLength = [...pageExtensions].sort((a, b) => b.length - a.length)
   checkSlots(files, fileSet, byLength, pagesDir, rootDir)
   const boundaries = routeBoundaries(files, underscored, fileSet, conventions, pagesDir, rootDir, byLength)
-  for (const rel of boundaries.meta.values())
-    await checkFolderConfig(
-      join(pagesDir, rel),
-      slashPath(rootDir ? relative(rootDir, join(pagesDir, rel)) : join(pagesDir, rel)),
-    )
+  for (const rel of boundaries.meta.values()) {
+    const file = join(pagesDir, rel)
+    const ssr = await checkFolderConfig(file, slashPath(rootDir ? relative(rootDir, file) : file))
+    if (ssr !== undefined) folders.set(file, ssr)
+  }
   const boundaryFiles = new Set([
     ...boundaries.error.suffix.values(),
     ...boundaries["not-found"].suffix.values(),
@@ -1200,7 +1204,7 @@ export async function scanPages({
       ...(page.literals?.title !== undefined ? { title: page.literals.title } : {}),
       children: [],
     }
-    setReadLiterals(record, { ...page.literals, ...(parents === undefined ? {} : { parents }) })
+    setReadLiterals(record, { ...page.literals, ...(parents === undefined ? {} : { parents }) }, folders)
     records.set(page, record)
   }
   for (const parent of new Set(parentOf.values())) {
