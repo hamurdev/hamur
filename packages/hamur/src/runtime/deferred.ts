@@ -73,7 +73,8 @@ export function settleWithin(
   { timeout, mask, signal }: DeferOptions,
 ): SettlingValues {
   const ready: number[] = []
-  const pending = new Map<number, () => void>()
+  const cleanup: Array<() => void> = []
+  let remaining = raws.length
   const done = Promise.withResolvers<void>()
   let changed = Promise.withResolvers<void>()
   let stopped = false
@@ -81,8 +82,8 @@ export function settleWithin(
   function stop() {
     stopped = true
     signal.removeEventListener("abort", stop)
-    for (const cancel of pending.values()) cancel()
-    pending.clear()
+    for (const cancel of cleanup) cancel()
+    cleanup.length = 0
     ready.length = 0
     done.resolve()
     changed.resolve()
@@ -92,7 +93,8 @@ export function settleWithin(
     const { promise, resolve, reject } = Promise.withResolvers<unknown>()
     promise.catch(() => {})
     const finish = (result: Settled) => {
-      if (!pending.delete(id)) return
+      if (settledOf(promise)) return
+      remaining--
       clearTimeout(timer)
       markSettled(promise, result)
       if (result.status === "fulfilled") resolve(result.value)
@@ -100,22 +102,22 @@ export function settleWithin(
       ready.push(id)
       changed.resolve()
       changed = Promise.withResolvers<void>()
-      if (!pending.size) done.resolve()
+      if (!remaining) done.resolve()
     }
     const timer = setTimeout(() => {
-      detach()
+      // A timeout settles the client value. Keep reporting rejections until the request stops.
       finish({ status: "rejected", reason: createError({ status: 504, message: DEFERRED_TIMEOUT_MESSAGE }) })
     }, timeout)
     const detach = observe(raw, (result) =>
       finish(result.status === "fulfilled" ? result : { status: "rejected", reason: mask(result.reason) }),
     )
-    pending.set(id, () => {
+    cleanup.push(() => {
       clearTimeout(timer)
       detach()
     })
     return promise
   })
-  if (!pending.size) done.resolve()
+  if (!remaining) done.resolve()
   if (signal.aborted) stop()
   else signal.addEventListener("abort", stop, { once: true })
 
@@ -130,7 +132,7 @@ export function settleWithin(
         while (!stopped && wanted.size) {
           const id = ready[cursor]
           if (id === undefined) {
-            if (!pending.size) return
+            if (!remaining) return
             await changed.promise
             continue
           }

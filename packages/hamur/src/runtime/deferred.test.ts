@@ -172,3 +172,31 @@ test("one subscription per value even when many pulls pass a blocked value", asy
   expect(await last).toBeUndefined()
   expect(subscriptions).toBe(values.length)
 })
+
+test("a timeout reports a later rejection until stop and keeps the original 504", async () => {
+  jest.useFakeTimers()
+  const first = Promise.withResolvers<unknown>()
+  const second = Promise.withResolvers<unknown>()
+  const reported: unknown[] = []
+  const values = settleWithin([first.promise, second.promise], {
+    ...options(),
+    mask(error) {
+      reported.push(error)
+      return error
+    },
+  })
+  const next = values.settling([0, 1])
+  await advance(1000)
+  expect(await next()).toBe(0)
+  const cause = new Error("late rejection")
+  first.reject(cause)
+  await advance(0)
+  expect(reported).toEqual([cause])
+  expect(await next()).toBe(1)
+  expect(await next()).toBeUndefined()
+  await expect(values.promises[0]).rejects.toMatchObject({ status: 504 })
+  values.stop()
+  second.reject(new Error("after stop"))
+  await advance(0)
+  expect(reported).toEqual([cause])
+})
