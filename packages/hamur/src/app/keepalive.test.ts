@@ -276,3 +276,9 @@ describe("the kept units", () => {
     expect(again.tree.components[1]!.keepalive).toBe("b")
   })
 })
+
+test("a kept page reserves the missing optional parameter before a mixed segment", () => {
+  const item = { name: "item", path: "/:lang?/shop/:kind-:id" }
+  const shown = route([item], { id: "42", kind: "shirt" })
+  expect(keepAliveKey({ id: item.name, component: null }, shown)).toBe('item:[null,"shirt","42"]')
+})

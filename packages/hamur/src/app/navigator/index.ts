@@ -145,7 +145,8 @@ import { createRouteGuards } from "./route-guards.ts"
 import { createBlockers } from "./blockers.ts"
 import { createUnload } from "./unload.ts"
 import type { Run } from "./navigate.ts"
-import { createPayload, ownParams } from "./payload.ts"
+import { createPayload } from "./payload.ts"
+import { pageParamNames } from "../../router/pattern.ts"
 import { EMPTY_PAYLOAD } from "./payload-list.ts"
 import { createErrors } from "./errors.ts"
 import { createClicks } from "./clicks.ts"
@@ -1199,7 +1200,7 @@ export function createNavigator({
     navigateHooks,
     dispatchNavigation,
     loadPending,
-    ownParams,
+    pageParamNames,
     pageTransition,
     layoutTransition,
     devWarn,

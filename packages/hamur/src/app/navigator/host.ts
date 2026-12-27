@@ -95,7 +95,7 @@ import type {
   TableMatch,
   toResolvedRoute,
 } from "../routes.ts"
-import type { ownParams } from "./payload.ts"
+import type { pageParamNames } from "../../router/pattern.ts"
 import type { EMPTY_PAYLOAD } from "./payload-list.ts"
 import type { NavigatorReads } from "./reads.ts"
 import type { NavigatorState } from "./state.ts"
@@ -192,7 +192,7 @@ export interface BaseFunctions {
   cspNonce: typeof cspNonce
   linkTakesNonce: typeof linkTakesNonce
   loadPending: typeof loadPending
-  ownParams: typeof ownParams
+  pageParamNames: typeof pageParamNames
   diagnostic: typeof diagnostic
   HAMUR_W3001: typeof HAMUR_W3001
   targetsFromList: typeof targetsFromList

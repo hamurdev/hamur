@@ -1,23 +1,6 @@
-import { parsePagePath } from "../router/index.ts"
+import { pageParamNames } from "../router/pattern.ts"
 import type { MatchedRoute } from "./api.ts"
 import type { ResolvedRoute } from "./types.ts"
-
-const paramNames = new Map<string, string[]>()
-
-function paramsIn(path: string): string[] {
-  let names = paramNames.get(path)
-  if (!names) {
-    names = parsePagePath(path).flatMap((segment) =>
-      segment.kind === "static"
-        ? []
-        : segment.kind === "mixed"
-          ? segment.parts.flatMap((part) => (typeof part === "string" ? [] : [part.param]))
-          : [segment.name],
-    )
-    paramNames.set(path, names)
-  }
-  return names
-}
 
 /**
  * `route.matched`, outermost first, with the `params` its path names and as `data` the values of its reads (`payload.reads`).
@@ -30,7 +13,7 @@ export function matchesOf(
   return route.matched.map((match) => ({
     ...match,
     params: Object.fromEntries(
-      paramsIn(match.path)
+      pageParamNames(match.path)
         .filter((name) => Object.hasOwn(route.params, name))
         .map((name) => [name, route.params[name]!]),
     ),
