@@ -839,9 +839,10 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   const inputDisabled = () => aria().disabled || inputDisabledProp
 
   base.addRootEffects(false)
+  const listControl = () => anchorOf(store.state) ?? store.state.inputElement
   effects.add(
-    () => [store.state.listElement, anchorOf(store.state)],
-    () => namePopup(store.state.listElement, anchorOf(store.state)),
+    () => [store.state.listElement, listControl()],
+    () => namePopup(store.state.listElement, listControl()),
   )
 
   effects.add(
