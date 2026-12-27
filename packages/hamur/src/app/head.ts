@@ -618,22 +618,12 @@ function orderForDocument(tags: HeadTag[]): {
     else if (t.position === "bodyClose") bodyClose.push(t)
     else after.push(t)
   }
-  const byPriority = (list: HeadTag[]) => {
-    if (list.length < 2) return list
-    const keys = list.map(orderKey)
-    for (let i = 1; i < keys.length; i++) {
-      if (keys[i]! >= keys[i - 1]!) continue
-      const ranked = list.map((tag, index) => ({ tag, key: keys[index]! }))
-      ranked.sort((a, b) => a.key - b.key)
-      return ranked.map((item) => item.tag)
-    }
-    return list
-  }
+  const byPriority = (a: HeadTag, b: HeadTag) => orderKey(a) - orderKey(b)
   return {
     before: charset.concat(viewport, base),
-    after: byPriority(after),
-    bodyOpen: byPriority(bodyOpen),
-    bodyClose: byPriority(bodyClose),
+    after: after.sort(byPriority),
+    bodyOpen: bodyOpen.sort(byPriority),
+    bodyClose: bodyClose.sort(byPriority),
   }
 }
 
@@ -749,6 +739,17 @@ interface Written {
   subresource: CreateHeadOptions["subresource"]
 }
 const written = new WeakMap<HeadRender, Written>()
+
+function copyRender(render: HeadRender): HeadRender {
+  const copy = {
+    ...render,
+    head: render.head.slice(),
+    bodyOpen: render.bodyOpen.slice(),
+    bodyClose: render.bodyClose.slice(),
+  }
+  written.set(copy, written.get(render)!)
+  return copy
+}
 
 /** A function `innerHTML` as the text of a script that calls it, marked as a server tag so the browser keeps the one that ran. */
 function withSource(t: HeadTag): HeadTag {
@@ -993,18 +994,7 @@ export function createHead({
 
     render() {
       const slot = keptSlot()
-      const hit = slot?.render
-      if (hit) {
-        const copy = {
-          htmlAttrs: hit.htmlAttrs,
-          head: hit.head.slice(),
-          bodyOpen: hit.bodyOpen.slice(),
-          bodyClose: hit.bodyClose.slice(),
-          bodyAttrs: hit.bodyAttrs,
-        }
-        written.set(copy, written.get(hit)!)
-        return copy
-      }
+      if (slot?.render) return copyRender(slot.render)
       const all = inputs()
       const server = entries.map((entry) => entry.server)
       const tags = resolved(all, server).map((t) => withSource(subresource ? withSubresource(t, subresource) : t))
@@ -1023,17 +1013,7 @@ export function createHead({
         bodyAttrs: attrText(resolveAttrs(all, "bodyAttrs"), [], serverOnlyAttrs(all, server, "bodyAttrs")),
       }
       written.set(result, { tags, final, subresource })
-      if (slot) {
-        const kept = {
-          htmlAttrs: result.htmlAttrs,
-          head: head.slice(),
-          bodyOpen: result.bodyOpen.slice(),
-          bodyClose: result.bodyClose.slice(),
-          bodyAttrs: result.bodyAttrs,
-        }
-        written.set(kept, written.get(result)!)
-        slot.render = kept
-      }
+      if (slot) slot.render = copyRender(result)
       return result
     },
 

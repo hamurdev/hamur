@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test"
-import { createHead, sanitizeHead } from "./head.ts"
+import { createHead, fixedHead, sanitizeHead } from "./head.ts"
 import type { SiteConfig } from "../shared/site.ts"
 
 const site: SiteConfig = {
@@ -15,6 +15,14 @@ const site: SiteConfig = {
 const titleOf = (html: string[]) => html.find((line) => line.startsWith("<title>"))
 
 describe("templateParams", () => {
+  test("a fixed input still calls a title function for every render", () => {
+    let calls = 0
+    const head = createHead()
+    head.push(fixedHead({ title: "Post", titleTemplate: (title) => `${title} ${++calls}` }))
+    expect(head.render().head).toEqual(["<title>Post 1</title>"])
+    expect(head.render().head).toEqual(["<title>Post 2</title>"])
+  })
+
   test("a separator and a site name fill the template", () => {
     const head = createHead()
     head.push({
