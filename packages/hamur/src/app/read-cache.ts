@@ -8,13 +8,15 @@ export interface ReadCacheEntry {
   readonly status?: number
   /** The history keys of the entries that showed it. */
   readonly historyKeys: Set<string>
+  /** A built value is reusable only on pages covered by its file. */
+  readonly file?: true
 }
 
 export interface ReadCache {
   /** The entry of `key`: the latest one `historyKey` showed, else the latest one. */
   get(key: string, historyKey?: string): ReadCacheEntry | undefined
   /** Stores a value loaded at `loadedAt`; `undefined` when the cache already holds one of `key` loaded later. */
-  set(key: string, data: unknown, loadedAt: number, status?: number): ReadCacheEntry | undefined
+  set(key: string, data: unknown, loadedAt: number, status?: number, file?: true): ReadCacheEntry | undefined
   /** `entries` are now on screen under `historyKey`; an entry that leaves the screen is deleted `gcTime` ms later, the longest it was shown under. */
   show(entries: Iterable<ReadCacheEntry>, historyKey: string | undefined, gcTime: number): void
   /** Deletes every entry, or those whose key `test` matches. */
@@ -57,7 +59,7 @@ export function createReadCache({ max = READ_CACHE_LIMIT }: { max?: number } = {
       }
       return latest.get(key)
     },
-    set(key, data, loadedAt, status) {
+    set(key, data, loadedAt, status, file) {
       const previous = latest.get(key)
       if (previous && previous.loadedAt > loadedAt) return undefined
       const entry: ReadCacheEntry = {
@@ -66,6 +68,7 @@ export function createReadCache({ max = READ_CACHE_LIMIT }: { max?: number } = {
         loadedAt,
         ...(status !== undefined ? { status } : {}),
         historyKeys: new Set(),
+        ...(file ? { file } : {}),
       }
       entries.add(entry)
       latest.set(key, entry)
