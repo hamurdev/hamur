@@ -1000,6 +1000,29 @@ async function prerenderRoutes(
   await hamur.hooks.callHook("prerender:routes", seedSet)
   for (const path of seedSet) if (!before.has(path)) listed.add(path)
   const seeds = [...new Set([...seedSet].map(canonical))].filter((path) => !excluded(path))
+
+  const nameOf = (file: string) => fileName(file).replace(/^\/+/, "")
+  const publicDir = join(options.outputDir, "public")
+  const base = options.app.baseURL.replace(/\/+$/, "")
+  // a preset's finalize can move the files below app.baseURL before the --check-links pass
+  const writtenDirs = [publicDir, join(publicDir, ...base.split("/").filter(Boolean))]
+  const served = runtimeName(options.preset) !== "static"
+  const exists: PrerenderRun["exists"] = async (path, { pages = true } = {}) => {
+    try {
+      if (pages && table.match(path) !== undefined) return true
+      if ((pages || served) && getRoutes.match(path) !== undefined) return true
+    } catch {}
+    const { rule } = rules.match(path)
+    if (rule.redirect !== undefined || rule.rewrite !== undefined || rule.proxy !== undefined) return true
+    if (options.app.manifest && path === `/${MANIFEST_FILE}`) return true
+    if (hasPublicFile(hamur, path)) return true
+    for (const dir of writtenDirs) {
+      const own = inside(dir, nameOf(path))
+      if (own !== undefined && (await isFile(own))) return true
+    }
+    return false
+  }
+
   if (!seeds.length) {
     reportLeftOut()
     const skipped = reportUnseen(new Set())
@@ -1014,7 +1037,7 @@ async function prerenderRoutes(
       empty: [],
       lookups: [],
       failed: [],
-      exists: async () => false,
+      exists,
     }
   }
 
@@ -1036,9 +1059,7 @@ async function prerenderRoutes(
 
   const server = await loadServer()
   await server.takeFunctionCalls()
-  const base = options.app.baseURL.replace(/\/+$/, "")
   const publicOrigin = startOrigin(options.app.origin, process.env)
-  const publicDir = join(options.outputDir, "public")
 
   /** The server route that answers `path`, which comes before every page but one of the same shape. */
   function serverRouteOf(path: string): { route?: ServerRouteRecord } | undefined {
@@ -1110,8 +1131,6 @@ async function prerenderRoutes(
     }
     return `${path.replace(/\/+$/, "")}.html`
   }
-
-  const nameOf = (file: string) => fileName(file).replace(/^\/+/, "")
 
   const routeByName = new Map(mainRecords(hamur.routes).map((route) => [route.name, route]))
   /** Writes a prerendered file; a file the app's `public/` already has stays. Returns whether it was written. */
@@ -1936,24 +1955,6 @@ async function prerenderRoutes(
   }
   if (options.prerender.cache && !checkOnly)
     log.info(`Prerender: ${written.length - reused} rendered, ${reused} reused`)
-  // a preset's finalize can move the files below app.baseURL before the --check-links pass
-  const writtenDirs = [publicDir, join(publicDir, ...base.split("/").filter(Boolean))]
-  const served = runtimeName(options.preset) !== "static"
-  const exists: PrerenderRun["exists"] = async (path, { pages = true } = {}) => {
-    try {
-      if (pages && table.match(path) !== undefined) return true
-      if ((pages || served) && getRoutes.match(path) !== undefined) return true
-    } catch {}
-    const { rule } = rules.match(path)
-    if (rule.redirect !== undefined || rule.rewrite !== undefined || rule.proxy !== undefined) return true
-    if (options.app.manifest && path === `/${MANIFEST_FILE}`) return true
-    if (hasPublicFile(hamur, path)) return true
-    for (const dir of writtenDirs) {
-      const own = inside(dir, nameOf(path))
-      if (own !== undefined && (await isFile(own))) return true
-    }
-    return false
-  }
   return {
     routes: written,
     pages: pages.toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)),
