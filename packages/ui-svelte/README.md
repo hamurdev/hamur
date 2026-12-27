@@ -16,7 +16,7 @@ that notice and adds its own in [`LICENSE`](./LICENSE).
 </Switch.Root>
 ```
 
-Each part folder exports `index.ts` (`import { Switch } from '.../switch'`) and `index.parts.ts` (`import * as Switch from '.../switch/index.parts'`). Part names match upstream (`Switch.Root`, `Field.Control`, `Fieldset.Legend`).
+Import the namespace from the component entry point (`import { Switch } from '@hamur/ui-svelte/switch'`). Use its parts as `Switch.Root` and `Switch.Thumb`.
 
 ## Install
 

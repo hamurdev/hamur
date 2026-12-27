@@ -44,7 +44,7 @@ export function Example() {
 }
 ```
 
-Part names match upstream (`Switch.Root`, `Field.Control`, `Fieldset.Legend`). Each part folder exports `index.ts` (`import { Switch } from '.../switch'`) and `index.parts.ts` (`import * as Switch from '.../switch/index.parts'`).
+Import the namespace from the component entry point (`import { Switch } from '@hamur/ui-solid/switch'`). Use its parts as `Switch.Root` and `Switch.Thumb`.
 
 Parts never destructure `props` and read them in JSX, a memo or an effect, as Solid 2 requires. Test setup: `packages/ui-solid/test/setup.ts` fails a test that logs a Solid dev diagnostic. The reactivity findings (`EFFECT_WRITES_OWN_SOURCE`, `EFFECT_RELAY_TEAR`) need Solid's attribution engine; a test turns it on with `enableReactivityDiagnostics()` from `test/diagnostics.ts` (Tabs, Checkbox.Indicator, NavigationMenu, Popover, Tooltip and Avatar do), and `SOLID_REACTIVITY_DIAGNOSTICS=1` runs the whole jsdom suite with it on and prints each finding. A value that follows from what an effect reads is derived in a memo, not written back by the effect. `test/prod` runs against the production builds of Solid (`SOLID_PROD=1 bunx vitest run --project solid packages/ui-solid/test/prod`): `@solidjs/signals` renames the private fields of an owner there, so a part with `render` gets its children's context from the call site's owner by `carryContext` (`internals/release.ts`), not by a field name (BN-724). The popup store tracks each state property separately; an effect that writes the store state it reads passes `settled` to `createEffectOn` so that it does not run again for its own write.
 
