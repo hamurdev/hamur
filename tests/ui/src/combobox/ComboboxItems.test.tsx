@@ -52,7 +52,7 @@ for (const [locale, item, query] of [
   ['tr-TR', 'İzmir', 'izmir'],
   ['tr-TR', 'Isparta', 'ısparta'],
   ['ko-KR', '한글', '한'],
-  ['en-US', 'New-York', 'newyork'],
+  ['en-US', 'New-York', 'new-york'],
   ['en-US', '👩🏽‍💻', '👩🏽‍💻'],
 ]) {
   it(`finds ${item} with ${query} in ${locale}`, async () => {
@@ -69,5 +69,10 @@ for (const [locale, item, query] of [
     await waitFor(() => {
       expect(screen.queryAllByRole('option').map((option) => option.textContent)).toEqual([item])
     })
+    if (item === 'New-York') {
+      await user.clear(screen.getByRole('combobox'))
+      await user.paste('newyork')
+      await waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(0))
+    }
   })
 }

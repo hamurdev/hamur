@@ -46,26 +46,10 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
   const collator = new Intl.Collator(locale, collatorOptions)
 
   const expandSharpS = collator.compare('ß', 'ss') === 0
-  const punctuation = new Map<string, string>()
-  const replacePunctuation = (char: string) => {
-    let replacement = punctuation.get(char)
-    if (replacement === undefined) {
-      replacement = collator.compare(char, '') === 0 ? '' : char
-      punctuation.set(char, replacement)
-    }
-    return replacement
-  }
   const normalize = (text: string) => {
-    if (/^[a-zA-Z0-9]*$/.test(text)) return text
-    let value = text
-    if (/\P{ASCII}/u.test(text)) {
-      value = text.normalize()
-      if (expandSharpS) value = value.replace(/[ßẞ]/g, 'ss')
-    }
-    if (collatorOptions.ignorePunctuation) {
-      value = value.replace(/[\p{P}\p{Z}]/gu, replacePunctuation)
-    }
-    return value || text
+    if (!/\P{ASCII}/u.test(text)) return text
+    const value = text.normalize()
+    return expandSharpS ? value.replace(/[ßẞ]/g, 'ss') : value
   }
 
   let lastQuery = ''
