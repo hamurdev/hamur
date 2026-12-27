@@ -56,6 +56,7 @@ export default function serve(handler: AppHandler, options: { maxRequestBodySize
       try {
         let response = await (cap ? Promise.race([call.response, cap.overflow]) : call.response)
         if (!response) {
+          void call.response.then((late) => late?.body?.cancel()).catch(() => {})
           controller.abort()
           response = tooLarge()
         }

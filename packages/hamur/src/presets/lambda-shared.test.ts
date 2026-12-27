@@ -157,6 +157,43 @@ test("EdgeOne sends the size error before work finishes and flushes before the s
   expect(events).toEqual(["abort", "work", "flush"])
 })
 
+test("EdgeOne cancels a late stream once without reading it or delaying the 413", async () => {
+  const late = Promise.withResolvers<Response>()
+  const events: string[] = []
+  const { handler } = edgeone(
+    {
+      async fetch(request) {
+        await request.text().catch(() => {})
+        return late.promise
+      },
+      async flush() {
+        events.push("flush")
+      },
+    },
+    { maxRequestBodySize: 1 },
+  )
+  const response = await handler(incoming())
+  expect(response.status).toBe(413)
+  expect(await response.text()).toBe("Payload Too Large")
+  expect(events).toEqual(["flush"])
+
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull() {
+        events.push("pull")
+      },
+      cancel() {
+        events.push("cancel")
+        throw new Error("cancel")
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  late.resolve(new Response(body))
+  await Bun.sleep(0)
+  expect(events).toEqual(["flush", "cancel"])
+})
+
 test("EdgeOne flushes even when cancelling the response rejects", async () => {
   let flushed = false
   const failure = new Error("cancel")
