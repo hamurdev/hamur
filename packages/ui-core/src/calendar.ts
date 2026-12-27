@@ -1343,7 +1343,8 @@ export function getCalendarDayPartState(day: CalendarDayState): CalendarDayPartS
   }
 }
 
-const flag = (name: string) => (value: boolean) => (value ? { [name]: '' } : null)
+const flag = (name: string) => (value: boolean): Record<string, string> | null =>
+  value ? { [name]: '' } : null
 
 /** The `data-*` names of the camel case keys of a day's state (the others are their lower case). */
 export const calendarDayStateAttributes = {
