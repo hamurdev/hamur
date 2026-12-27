@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite"
 import { afterEach, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
+import { createEntityStore, evaluate } from "../../authz/evaluate.ts"
 import { parsePolicies } from "../../authz/parse.ts"
 import { parseSchema } from "../../authz/schema.ts"
 import { resolveSchema } from "../../authz/validate.ts"
@@ -306,4 +307,49 @@ test("nested resource tests select SQL only for the branch the principal takes",
   expect(await failure(where(when(condition), { principal: { type: "User", id: "bob" } }))).toContain(
     "resource.labels.containsAll(…)",
   )
+})
+
+test("known expressions bind the same values as literals and select the rows Cedar permits", async () => {
+  const policies = `
+    permit (principal, action, resource) when {
+      if decimal("-1.0").lessThan(decimal("0.0")) && ["ada", "bob"].contains(principal.name)
+      then resource.title == principal.name else false
+    };
+    forbid (principal, action, resource) when { resource.note == "secret" };
+    forbid (principal, action, resource) when { context.ip.isIpv4() };`
+  const actual = await where(policies)
+  const literal = await where(
+    `${when('resource.title == "ada"')} forbid (principal, action, resource) when { resource.note == "secret" };`,
+  )
+  for (const dialect of ["sqlite", "mysql", "postgres"] as const) {
+    expect(actual[sqlFragment](dialect, 3)).toEqual(literal[sqlFragment](dialect, 3))
+    expect(actual[sqlFragment](dialect, 3).values).toEqual(["ada", "secret"])
+  }
+
+  const entries = parsePolicies(policies, "docs.cedar").map((policy, i) => ({ id: String(i), policy }))
+  const database = new Database(":memory:")
+  database.run("create table documents (id text, title text, note text)")
+  const allowed: string[] = []
+  for (const [id, title, note] of [
+    ["a", "ada", null],
+    ["b", "ada", "secret"],
+    ["c", "bob", "ok"],
+  ] as const) {
+    database.run("insert into documents values (?, ?, ?)", [id, title, note])
+    const resource = { type: "Document", id }
+    const attrs = new Map<string, string>([["title", title]])
+    if (note) attrs.set("note", note)
+    const entities = createEntityStore([
+      { uid: ADA, attrs: new Map([["name", "ada"]]), parents: [] },
+      { uid: resource, attrs, parents: [] },
+    ])
+    const request = { principal: ADA, action: { type: "Action", id: "view" }, resource }
+    if (evaluate(request, entries, entities).decision === "allow") allowed.push(id)
+  }
+  expect(allowed).toEqual(["a"])
+  const { text, values } = actual[sqlFragment]("sqlite", 1)
+  expect(database.query(`select id from documents where ${text} order by id`).values(...(values as never[]))).toEqual(
+    allowed.map((id) => [id]),
+  )
+  database.close()
 })
