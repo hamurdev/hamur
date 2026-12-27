@@ -583,6 +583,7 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
       let record: MetaRecord | undefined
       if (bytes !== undefined) {
         record = parse(decoder.decode(bytes)) as MetaRecord
+        // Preserve the batch format: only fields mark a record to refresh. Single writes refresh any existing record.
         if (!record.fields) return
       }
       const next = nextRecord(driver, record, expires)
