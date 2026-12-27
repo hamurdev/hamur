@@ -1,6 +1,6 @@
 import { exportsOf } from "./engine.ts"
-import { capital, code, configKeys, exported, importedFrom, imports } from "./rows.ts"
-import { convention, ENDPOINT_METHODS, lift } from "./sveltekit.ts"
+import { convention, code, configKeys, exported, importedFrom, imports } from "./rows.ts"
+import { rawEndpoint } from "./endpoint.ts"
 import type { FixResult, MigrationRow, MigrationSource, SourceFile, Status } from "./types.ts"
 
 const APP = "hamur/app"
@@ -38,24 +38,7 @@ function endpoint(file: SourceFile): FixResult {
   }
   const names = exportsOf(file.masked).map((entry) => entry.name)
   if (names.includes("ALL")) return leave('exports `ALL`; write a handler with `method: "*"` by hand')
-  const methods = ENDPOINT_METHODS.filter((method) => names.includes(method))
-  if (!methods.length) return leave("exports none of `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS`")
-  const serverPath = `server/routes/${rel}.ts`
-  const copied = new Set<string>()
-  const parts: string[] = []
-  const door: string[] = []
-  for (const method of methods) {
-    const lifted = lift(file, method, ["params", "url", "request"], serverPath, OWNED)
-    if (typeof lifted === "string") return leave(`\`${method}\` ${lifted}`)
-    for (const line of lifted.copied) copied.add(line)
-    const name = `${method.toLowerCase()}${words.map(capital).join("") || "Index"}`
-    door.push(name)
-    parts.push(
-      `${lifted.text}\n\nexport const ${name} = defineHandler({\n  route: ${JSON.stringify(`/${route.join("/")}`)},\n  method: "${method}",\n  raw: true,\n  handler: (_, { event }) => ${method}({ params: event.params, url: event.url, request: event.request }),\n});\n`,
-    )
-  }
-  const text = `${[`import { defineHandler } from "${SERVER}";`, ...copied].join("\n")}\n\n${parts.join("\n")}`
-  return { edits: [], left: [], files: [{ path: serverPath, text, door }] }
+  return rawEndpoint(file, { names, route, words, serverPath: `server/routes/${rel}.ts`, owned: OWNED })
 }
 
 const astroGlobal = (name: string, hamur: string, status: Status, note: string): MigrationRow => ({
