@@ -102,6 +102,12 @@ async function closed() {
 describe('<Cascader />', () => {
   const { render, renderToString } = createRenderer()
 
+  it('names the picker dialog from its control', async () => {
+    const { user } = await render(<Location />)
+    await openPopup(user)
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('Location Choose a city')
+  })
+
   describe('roles and names', () => {
     it('the Trigger is a combobox button named by the label with aria-haspopup="tree", and aria-controls names the tree only while open', async () => {
       const { user } = await render(<Location />)

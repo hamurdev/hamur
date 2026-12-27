@@ -1,4 +1,4 @@
-import { nameList } from './listName'
+import { namePopup } from './popupName'
 import { composingKey } from './event'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { ownerWindow } from '@hamur/ui-utils/owner'
@@ -841,7 +841,15 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   base.addRootEffects(false)
   effects.add(
     () => [store.state.listElement, anchorOf(store.state)],
-    () => nameList(store.state.listElement, anchorOf(store.state)),
+    () => namePopup(store.state.listElement, anchorOf(store.state)),
+  )
+
+  effects.add(
+    () => [store.state.popupElement, store.state.inputInsidePopup, store.state.triggerElement],
+    () =>
+      store.state.inputInsidePopup
+        ? namePopup(store.state.popupElement, store.state.triggerElement)
+        : undefined,
   )
 
   // The anchor: the input, its group, or the trigger when the input is inside the popup.

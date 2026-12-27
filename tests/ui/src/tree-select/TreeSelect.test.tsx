@@ -144,6 +144,17 @@ async function settle() {
 describe('<TreeSelect />', () => {
   const { render } = createRenderer()
 
+  it('names the picker dialog from its control', async () => {
+    const { user } = await render(
+      <Field.Root>
+        <Field.Label>File</Field.Label>
+        <Picker />
+      </Field.Root>,
+    )
+    await open(user)
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('File')
+  })
+
   describe('Trigger', () => {
     it('the trigger has role="combobox" and aria-haspopup="tree", with aria-expanded and aria-controls following the popup', async () => {
       const { user } = await render(<Picker />)

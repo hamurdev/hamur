@@ -1,3 +1,4 @@
+import { namePopup } from './popupName'
 import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
 import { getBackdropClipPath, shouldTouchOpenLockScroll } from './anchoredScrollLock'
 import { createAnimationsFinished } from './animations'
@@ -140,6 +141,15 @@ export function createPopoverRuntime(kernel: PopoverKernel, config: PopoverRunti
 
   // The root's effects (`usePopupRoot`, `PopoverRoot`).
   base.addRootEffects(false)
+  effects.add(
+    () => [store.state.popupElement, store.state.activeTriggerElement],
+    () => {
+      const trigger = store.state.activeTriggerElement
+      return trigger?.getAttribute('role') === 'combobox' && trigger instanceof HTMLElement
+        ? namePopup(store.state.popupElement, trigger)
+        : undefined
+    },
+  )
   effects.add(
     () => [store.select('open')],
     () => {

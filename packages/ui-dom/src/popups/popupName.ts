@@ -1,12 +1,12 @@
 import { getAriaLabelledBy } from '@hamur/ui-core'
 
-export function nameList(list: HTMLElement | null, control: HTMLElement | null) {
-  if (!list || !control) return undefined
+export function namePopup(popup: HTMLElement | null, control: HTMLElement | null) {
+  if (!popup || !control) return undefined
 
   let release: (() => void) | undefined
   const sync = () => {
     release?.()
-    if (list.hasAttribute('aria-label') || list.hasAttribute('aria-labelledby')) return
+    if (popup.hasAttribute('aria-label') || popup.hasAttribute('aria-labelledby')) return
     const label = control.getAttribute('aria-label')
     const labelledBy =
       control.getAttribute('aria-labelledby') ||
@@ -14,9 +14,9 @@ export function nameList(list: HTMLElement | null, control: HTMLElement | null) 
     const value = labelledBy || label
     if (!value) return
     const attr = labelledBy ? 'aria-labelledby' : 'aria-label'
-    list.setAttribute(attr, value)
+    popup.setAttribute(attr, value)
     release = () => {
-      if (list.getAttribute(attr) === value) list.removeAttribute(attr)
+      if (popup.getAttribute(attr) === value) popup.removeAttribute(attr)
     }
   }
   sync()
