@@ -31,7 +31,7 @@ export interface FieldControlValueChangeEvent {
   details: ChangeEventDetails
 }
 
-const EVENTS = ['input', 'focus', 'blur', 'keydown'] as const
+const EVENTS = ['beforeinput', 'input', 'focus', 'blur', 'keydown'] as const
 
 /** The input of a Field. Apply it to an `input` (or `textarea`) inside `hamurFieldRoot`. */
 @Directive({
@@ -161,6 +161,7 @@ export class FieldControl {
       }
     })
 
+    let accepted: string | undefined
     const hostProps = useHostProps({
       owner: this,
       selector: [
@@ -187,6 +188,9 @@ export class FieldControl {
           ...(isControlled()
             ? { value: this.controlShownValue() ?? this.controlValue() }
             : { defaultValue: this.defaultValue() }),
+          onBeforeInput: () => {
+            accepted = host.value
+          },
           onInput: (event: Event) => {
             const target = event.currentTarget as HTMLInputElement
             const inputValue = target.value
@@ -198,6 +202,11 @@ export class FieldControl {
               return
             }
 
+            if (details.isCanceled) {
+              target.value = accepted ?? host.defaultValue
+              return
+            }
+            accepted = inputValue
             // `validation.change` reads the dirty marker, so update dirty before validating.
             field.setDirty(inputValue !== (untracked(validityData).initialValue ?? ''))
             field.setFilled(inputValue !== '')
