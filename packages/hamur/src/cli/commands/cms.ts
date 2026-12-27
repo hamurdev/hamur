@@ -1,9 +1,8 @@
-import { createContext } from "../../build/context.ts"
+import { runModuleCommand } from "../module-command.ts"
 import { CliError, defineCommand } from "../types.ts"
 import { diagnostic } from "../../shared/diagnostics/index.ts"
 
 const SUBCOMMANDS = ["init", "migrate", "pull", "export", "import"]
-const NEEDS = () => diagnostic("HAMUR_E0102", { command: "cms", package: "@hamur/cms" })
 
 type RunCmsCommand = (
   args: {
@@ -59,37 +58,32 @@ export const cms = defineCommand({
     const [format, file] = isImport ? rest.splice(0, 2) : ([] as string[])
     if (rest.length > 1) throw new CliError("HAMUR_E0068", diagnostic("HAMUR_E0068", { argument: rest[1]! }))
     const prod = values.prod === true
-    const hamur = await createContext({
-      rootDir: rest[0] ?? ".",
-      dev: !prod,
-      mode: values.mode ?? (prod ? "production" : undefined),
-      debug,
-      ...config,
-    })
-    try {
-      let entry: string
-      try {
-        entry = Bun.resolveSync("@hamur/cms/cli", hamur.options.rootDir)
-      } catch {
-        throw new CliError("HAMUR_E0102", NEEDS())
-      }
-      const { runCmsCommand } = (await import(entry)) as { runCmsCommand: RunCmsCommand }
-      const { to, site, token, collection, map, path } = values
-      const given = {
-        ...(to === undefined ? {} : { to }),
-        ...(site === undefined ? {} : { site }),
-        ...(token === undefined ? {} : { token }),
-        ...(format === undefined ? {} : { format }),
-        ...(file === undefined ? {} : { file }),
-        ...(collection === undefined ? {} : { collection }),
-        ...(map === undefined ? {} : { map }),
-        ...(path === undefined ? {} : { path }),
-        ...(values["dry-run"] === true ? { dryRun: true } : {}),
-        ...(values["all-tenants"] === true ? { allTenants: true } : {}),
-      }
-      return await runCmsCommand({ command, ...given, out: out.line }, hamur)
-    } finally {
-      await hamur.hooks.callHook("close")
-    }
+    return runModuleCommand(
+      "cms",
+      {
+        rootDir: rest[0] ?? ".",
+        dev: !prod,
+        mode: values.mode ?? (prod ? "production" : undefined),
+        debug,
+        ...config,
+      },
+      async (entry, hamur) => {
+        const { runCmsCommand } = (await import(entry)) as { runCmsCommand: RunCmsCommand }
+        const { to, site, token, collection, map, path } = values
+        const given = {
+          ...(to === undefined ? {} : { to }),
+          ...(site === undefined ? {} : { site }),
+          ...(token === undefined ? {} : { token }),
+          ...(format === undefined ? {} : { format }),
+          ...(file === undefined ? {} : { file }),
+          ...(collection === undefined ? {} : { collection }),
+          ...(map === undefined ? {} : { map }),
+          ...(path === undefined ? {} : { path }),
+          ...(values["dry-run"] === true ? { dryRun: true } : {}),
+          ...(values["all-tenants"] === true ? { allTenants: true } : {}),
+        }
+        return runCmsCommand({ command, ...given, out: out.line }, hamur)
+      },
+    )
   },
 })
