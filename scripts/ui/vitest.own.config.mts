@@ -9,6 +9,7 @@ const { default: solid } = await plugin('solid', '@solidjs/vite-plugin')
 
 export default defineConfig({
   root: 'apps/ui',
+  tsconfig: new URL('../../apps/ui/tests/tsconfig.json', import.meta.url).pathname,
   optimizeDeps: { include: ['react/jsx-dev-runtime'] },
   oxc: { target: 'es2022', decorator: { legacy: true } },
   plugins: [svelte(), solid({ include: ['**/ui-solid/**/*.tsx'] })],
