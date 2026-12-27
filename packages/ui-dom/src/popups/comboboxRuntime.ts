@@ -328,6 +328,14 @@ const sameList = (previous: unknown, next: readonly unknown[]) =>
     ? previous
     : next
 
+const embedded = 'button,input,select,textarea,[role=button],[hidden],[aria-hidden=true]'
+
+function labelText(node: Node): string {
+  if (node.nodeType === 3) return node.nodeValue!
+  if (node.nodeType !== 1 || (node as Element).matches(embedded)) return ''
+  return Array.from(node.childNodes, labelText).join(' ').trim()
+}
+
 export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntimeHost) {
   const options = () => kernel.options
   const aria = () => host.aria()
@@ -842,7 +850,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   const listControl = () => anchorOf(store.state) ?? store.state.inputElement
   effects.add(
     () => [store.state.listElement, listControl()],
-    () => namePopup(store.state.listElement, listControl()),
+    () => namePopup(store.state.listElement, listControl(), labelText),
   )
 
   effects.add(

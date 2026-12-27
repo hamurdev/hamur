@@ -146,15 +146,6 @@ export function createPopoverRuntime(kernel: PopoverKernel, config: PopoverRunti
   // The root's effects (`usePopupRoot`, `PopoverRoot`).
   base.addRootEffects(false)
   effects.add(
-    () => [store.state.popupElement, store.state.activeTriggerElement],
-    () => {
-      const trigger = store.state.activeTriggerElement
-      if (trigger instanceof HTMLElement) {
-        return triggerPopupBindings.get(trigger)?.(store.state.popupElement, trigger)
-      }
-    },
-  )
-  effects.add(
     () => [store.select('open')],
     () => {
       if (!store.select('open')) {
@@ -455,6 +446,15 @@ export function createPopoverRuntime(kernel: PopoverKernel, config: PopoverRunti
           'focusManagerModal',
           isPopoverFocusManagerModal(store.state.modal, local.closeParts > 0),
         )
+      },
+    )
+    add(
+      () => [store.state.activeTriggerElement],
+      () => {
+        const trigger = store.state.activeTriggerElement
+        if (trigger instanceof HTMLElement) {
+          return triggerPopupBindings.get(trigger)?.(element, trigger)
+        }
       },
     )
     cleanups.push(
