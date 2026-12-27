@@ -1562,6 +1562,75 @@ test.each(["page", "slot"])(
   },
 )
 
+test.each(["redirect", "self", "reload", "boundary"])(
+  "startup reads stop at the right page for %s",
+  async (outcome) => {
+    install({ route: "index", data: {}, state: {}, config: { public: {} }, serverRendered: false }, false)
+    if (outcome === "reload") seedStamp()
+    const events: unknown[] = []
+    const side: LazyRoute = {
+      name: "index@side",
+      path: "/",
+      children: [],
+      component: async () => ({ default: "side" }),
+      reads: { me: { h: "me", code: true } },
+    }
+    await start({
+      rootId: "__hamur",
+      routes: [{ ...routes[0]!, error: async () => ({ default: "boundary" }), slots: { side: { routes: [side] } } }],
+      history: {
+        location: "http://localhost/",
+        state: null,
+        push() {},
+        replace: (href, state) => void events.push(["replace", href, state]),
+        go: (delta) => void events.push(["go", delta]),
+        listen: () => () => {},
+      },
+      features: {
+        reads: {
+          ...readsFeature,
+          async startReads({ slots }) {
+            events.push("read")
+            const redirect = { type: "redirect", to: outcome === "self" ? "/" : "/login" } as const
+            return {
+              loadedAt: 1,
+              drops: undefined,
+              result:
+                outcome === "boundary"
+                  ? { type: "error", route: "index", error: createError({ status: 503 }) }
+                  : outcome === "reload"
+                    ? { type: "reload" }
+                    : redirect,
+              slots: slots.map((slot) => ({ slot, result: redirect })),
+            }
+          },
+        },
+      },
+      errorPage: "E",
+      adapter: {
+        hydrate() {},
+        mount: ({ tree, payload }) => void events.push(["mount", tree.components[0]?.component, payload.error]),
+        update() {},
+      },
+    })
+    expect(reloads).toBe(0)
+    if (outcome === "redirect") expect(events).toEqual(["read", ["replace", "http://localhost/login", null], ["go", 0]])
+    if (outcome === "reload") expect(events).toEqual(["read"])
+    const initial = ["replace", "http://localhost/", { hamurIndex: 0, hamurKey: expect.any(String) }]
+    if (outcome === "boundary") expect(events).toEqual(["read", initial, ["mount", "boundary", undefined]])
+    if (outcome === "self")
+      expect(events).toEqual([
+        "read",
+        initial,
+        [
+          "mount",
+          "E",
+          { url: "/", route: "index", status: 500, message: 'Redirect loop: "/" was reached twice in one navigation' },
+        ],
+      ])
+  },
+)
+
 test("the failed read of a slot shows its boundary in the outlet, on an SPA first load and from payload.slotErrors on hydration; uncovered it mounts the error page", async () => {
   const getSide = Object.assign(
     async () => {
@@ -2180,6 +2249,50 @@ test("a linked part that fails is read again after 250 ms, then its read alone r
   expect(inputs).toEqual([{}])
   expect(hydrated).toEqual({ user: "build", tree: { from: "handler" } })
   expect(reloads).toBe(0)
+})
+
+test("a missing part on a rewritten page reads the matched URL before hydrating the shown URL", async () => {
+  install({
+    route: "docs-a",
+    rewrite: "/docs/a?v=2",
+    data: {},
+    reads: { docs: { user: "build" } },
+    parts: { docs: { tree: PART } },
+    state: {},
+    config: { public: {} },
+    serverRendered: true,
+    prerendered: true,
+    buildId: "b1",
+  })
+  const events: unknown[] = []
+  const warn = spyOn(console, "warn").mockImplementation(() => {})
+  try {
+    await withFetch(
+      async () => new Response("missing", { status: 404 }),
+      () =>
+        start({
+          routes: docsRoutes([]),
+          rootId: "__hamur",
+          features: {
+            reads: {
+              ...readsFeature,
+              readUnread(page) {
+                events.push([page.url.href, page.shown.href, page.search])
+                return readsFeature.readUnread(page)
+              },
+            },
+          },
+          adapter: { hydrate: ({ payload }) => void events.push(readsOfDocs(payload)), mount() {}, update() {} },
+        }),
+    )
+  } finally {
+    warn.mockRestore()
+    setBuildId(undefined)
+  }
+  expect(events).toEqual([
+    ["http://localhost/docs/a?v=2", "http://localhost/", { v: "2" }],
+    { user: "build", tree: { from: "handler" } },
+  ])
 })
 
 test("a handler that redirects where a linked part could not be read leaves the document without hydrating it", async () => {
