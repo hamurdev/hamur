@@ -15,7 +15,8 @@ import { mapImport } from "./imports.ts"
 import { importPath } from "./paths.ts"
 import {
   DEFINE,
-  handlerDeclarations,
+  parseModule,
+  type ParsedModule,
   readDoor,
   readFiles,
   readRoot,
@@ -198,6 +199,7 @@ export function doorTable(hamur: HamurContext): DoorTable {
   const { rootDir } = hamur.options
   const shown = (file: string) => shownPath(rootDir, file)
   const read = new Map<string, DoorEntry[]>()
+  const modules = new Map<string, ParsedModule>()
   const readers = new Map<string, DoorReader>()
   const searched = new Set<string>()
   const readerOf = (root: DoorRoot): DoorReader => {
@@ -210,6 +212,7 @@ export function doorTable(hamur: HamurContext): DoorTable {
       readers.set(
         root.door,
         (reader = {
+          modules,
           owner: root.specifier,
           shown,
           foreign,
@@ -238,12 +241,9 @@ export function doorTable(hamur: HamurContext): DoorTable {
   const files = new Map<string, ServerFunctionFile>()
   const handlers = new Map<string, ServerFunctionExport>()
   for (const [file, entries] of byFile) {
-    const code = readFileSync(file, "utf8")
-    const parsed = parseDefinitions(
-      code,
-      shown(file),
-      entries.map(({ local }) => local),
-      hamur.options.experimental.mcp,
+    const module = modules.get(file)!
+    const parsed = entries.map(({ local }) =>
+      readDefinition(module, module.definitions.get(local), local, shown(file), hamur.options.experimental.mcp),
     )
     const rows = entries.map((entry, index): ServerFunctionExport => {
       const owner = roots.find(({ specifier }) => specifier === entry.owner)!
@@ -262,7 +262,7 @@ export function doorTable(hamur: HamurContext): DoorTable {
       handlers.set(key(entry), handler)
       return handler
     })
-    files.set(file, { file, exports: rows, imports: middlewareImports(code, shown(file), parsed) })
+    files.set(file, { file, exports: rows, imports: middlewareImports(module, shown(file), parsed) })
   }
   const doors = new Map(
     opened.map((root) => [
@@ -382,17 +382,10 @@ export function unexportedRoutes(hamur: HamurContext): string[] {
       const code = readFileSync(file, "utf8")
       if (!code.includes(DEFINE) || !/(?<![\w$])route(?![\w$])/.test(code)) continue
       const exported = new Set(table.files.get(file)?.exports.map((row) => row.local ?? row.export))
-      const masked = mask(code, { jsx: jsxOf(file) })
-      for (const [local, call] of definitions(masked)) {
+      const module = parseModule(code, file)
+      for (const [local, call] of module.definitions) {
         if (exported.has(local)) continue
-        const { route } = readDefinition(
-          code,
-          masked,
-          call,
-          local,
-          shownPath(rootDir, file),
-          hamur.options.experimental.mcp,
-        )
+        const { route } = readDefinition(module, call, local, shownPath(rootDir, file), hamur.options.experimental.mcp)
         if (route !== undefined)
           warnings.push(
             diagnostic("HAMUR_W1195", {
@@ -436,7 +429,7 @@ export function missingDoorExport(
   )
   const defined = serverFiles(door.base).find((file) => {
     const code = readFileSync(file, "utf8")
-    return code.includes(DEFINE) && definitions(mask(code, { jsx: jsxOf(file) })).has(name)
+    return code.includes(DEFINE) && parseModule(code, file).definitions.has(name)
   })
   const hint = other?.specifier ?? (defined ? `./${posix(relative(door.base, defined))}` : "./<file>.ts")
   return `${from} imports ${name} from "#server", which ${door.shown} does not export; add it: export { ${name} } from ${q(hint)}`
@@ -476,16 +469,9 @@ export interface AuthorizeLiteral {
   denyStatus?: 403 | 404
 }
 
-function definitions(masked: string) {
-  const found = new Map<string, CallSite>()
-  for (const { name, call } of handlerDeclarations(masked)) if (call) found.set(name, call)
-  return found
-}
-
 export function parseDefinitions(source: string, shown: string, names: string[], mcp = false): ParsedFunction[] {
-  const masked = mask(source, { jsx: jsxOf(shown) })
-  const calls = definitions(masked)
-  return names.map((name) => readDefinition(source, masked, calls.get(name), name, shown, mcp))
+  const module = parseModule(source, shown)
+  return names.map((name) => readDefinition(module, module.definitions.get(name), name, shown, mcp))
 }
 
 /**
@@ -493,7 +479,8 @@ export function parseDefinitions(source: string, shown: string, names: string[],
  * `<shown>: export "<name>" is not defined with defineHandler`. Type exports are not runtime exports.
  */
 export function parseFunctionExports(source: string, shown: string): ParsedFunction[] {
-  const masked = mask(source, { jsx: jsxOf(shown) })
+  const module = parseModule(source, shown)
+  const { masked } = module
   const fail = (problem: string): never => {
     throw new ScanError("HAMUR_E1170", diagnostic("HAMUR_E1170", { name: "*", problem }), { at: shown })
   }
@@ -512,13 +499,12 @@ export function parseFunctionExports(source: string, shown: string): ParsedFunct
     const call = declaration
       ? calls.find((found) => found.start === declaration.index + declaration[0].length)
       : undefined
-    return readDefinition(source, masked, call, name, shown)
+    return readDefinition(module, call, name, shown)
   })
 }
 
 function readDefinition(
-  source: string,
-  masked: string,
+  { masked, plain, imports }: ParsedModule,
   call: CallSite | undefined,
   name: string,
   shown: string,
@@ -534,7 +520,6 @@ function readDefinition(
   const close = at === -1 || inside[at] !== "{" ? -1 : closing(masked, open)
   if (close === -1 || !/^\s*,?\s*$/.test(masked.slice(close + 1, call.close)))
     return fail("defineHandler needs an object literal")
-  const plain = mask(source, { jsx: jsxOf(shown), keepStrings: true })
   let written: RouteMethod | undefined
   let middleware: string | undefined
   let cache = false
@@ -631,7 +616,7 @@ function readDefinition(
         if (starred) generator = isAsync !== undefined
         else if (/^\s*:\s*async\s+function\s*\*/.test(code)) generator = true
         else if (/^\s*(?:\(|:\s*(?:async\s+)?(?:function\b|\(|[\w$]+\s*=>))/.test(code)) generator = false
-        handlerImport = importedCall(plain, masked, at, part.end)
+        handlerImport = importedCall(imports, masked, at, part.end)
         break
       }
       case "route": {
@@ -731,7 +716,7 @@ function readDefinition(
   if (prerender && method !== "GET") return fail(`prerender needs method "GET"`)
   if (authorize && (cache || prerender))
     return fail("authorize cannot be used with cache or prerender: a stored answer is not checked")
-  if (middleware && (cache || prerender) && listsAccessToken(source, masked, middleware, jsxOf(shown)))
+  if (middleware && (cache || prerender) && listsAccessToken(imports, middleware, jsxOf(shown)))
     return fail(`requireAccessToken cannot be used with cache or prerender: a stored answer is not checked`)
   const wire: FunctionMethod = method === "GET" ? "GET" : "POST"
   return {
@@ -755,9 +740,9 @@ function readDefinition(
 }
 
 /** Whether the `middleware` expression names the `requireAccessToken` of `@hamur/auth`, under any local name. */
-function listsAccessToken(source: string, masked: string, middleware: string, jsx: boolean): boolean {
+function listsAccessToken(imports: ParsedModule["imports"], middleware: string, jsx: boolean): boolean {
   const used = identifiers(mask(middleware, { jsx }))
-  return parseImports(source, masked).some(
+  return imports.some(
     ({ specifier, bindings }) =>
       specifier === "@hamur/auth/middleware" &&
       bindings.some(({ imported, local }) => imported === "requireAccessToken" && used.has(local)),
@@ -950,7 +935,12 @@ function readMcpLiteral(
 }
 
 /** `<id>(…)` and nothing else between `start` (after the key) and `end`, where `<id>` is a named value import of the file. */
-function importedCall(source: string, masked: string, start: number, end: number): HandlerImport | undefined {
+function importedCall(
+  imports: ParsedModule["imports"],
+  masked: string,
+  start: number,
+  end: number,
+): HandlerImport | undefined {
   const callee = /^\s*:\s*([A-Za-z_$][\w$]*)\s*(?:<[^()<>]*(?:<[^()<>]*>[^()<>]*)*>)?\s*\(/.exec(
     masked.slice(start, end),
   )
@@ -958,7 +948,7 @@ function importedCall(source: string, masked: string, start: number, end: number
   const open = start + callee[0].length - 1
   const close = closing(masked, open)
   if (close === -1 || close >= end || masked.slice(close + 1, end).trim() !== "") return undefined
-  for (const statement of parseImports(source, masked)) {
+  for (const statement of imports) {
     if (statement.typeOnly) continue
     const binding = statement.bindings.find((found) => found.local === callee[1])
     if (binding)
@@ -977,36 +967,27 @@ const DECLARED = /(?<![\w$.])(?:const|let|var|function\*?|class)\s+([A-Za-z_$][\
  * is declared where the client may import it.
  */
 function middlewareImports(
-  source: string,
+  { masked, imports, level }: ParsedModule,
   shown: string,
   parsed: Array<{ export: string; middleware?: string }>,
 ): string[] {
   const jsx = jsxOf(shown)
-  const used = new Set<string>()
-  for (const entry of parsed)
-    if (entry.middleware) for (const name of identifiers(mask(entry.middleware, { jsx }))) used.add(name)
-  if (!used.size) return []
-  const masked = mask(source, { jsx })
-  const topLevel: boolean[] = []
-  let depth = 0
-  for (let i = 0; i < masked.length; i++) {
-    const char = masked[i]
-    topLevel.push(depth === 0)
-    if (char === "(" || char === "[" || char === "{") depth++
-    else if (char === ")" || char === "]" || char === "}") depth--
+  const used = new Map<string, string>()
+  for (const entry of parsed) {
+    if (!entry.middleware) continue
+    for (const name of identifiers(mask(entry.middleware, { jsx }))) if (!used.has(name)) used.set(name, entry.export)
   }
+  if (!used.size) return []
   for (const declared of masked.matchAll(DECLARED)) {
-    if (!topLevel[declared.index]) continue
-    const owner = parsed.find(
-      (entry) => entry.middleware && identifiers(mask(entry.middleware, { jsx })).has(declared[1]!),
-    )
+    if (!level[declared.index]) continue
+    const owner = used.get(declared[1]!)
     if (owner)
-      throw new ScanError("HAMUR_E1173", diagnostic("HAMUR_E1173", { owner: owner.export, declared: declared[1]! }), {
+      throw new ScanError("HAMUR_E1173", diagnostic("HAMUR_E1173", { owner, declared: declared[1]! }), {
         at: shown,
       })
   }
   const lines: string[] = []
-  for (const statement of parseImports(source, masked)) {
+  for (const statement of imports) {
     if (statement.typeOnly || !statement.bindings.length) continue
     const kept = statement.bindings.filter((binding) => !binding.typeOnly && used.has(binding.local))
     if (!kept.length) continue

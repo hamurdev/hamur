@@ -984,3 +984,26 @@ test(
   },
   LOAD_TIMEOUT,
 )
+
+test("renamed handlers share a definition across doors and a later scan sees edits", async () => {
+  const file = "layers/base/server/posts.ts"
+  const source = H + fn("one", "1", 'method: "GET", ') + fn("two", "2")
+  const app = await appOf(
+    {
+      ...BASE,
+      "server/index.ts": 'export { first as fromBase } from "#server/base";',
+      "layers/base/server/index.ts": 'export { one as first, two } from "./posts";',
+      [file]: source,
+    },
+    LAYERED,
+  )
+  const hamur = await createContext({ rootDir: app.root })
+  const before = doorTable(hamur)
+  const found = before.files.get(join(app.root, file))!
+  expect(found.exports.map((h) => h.method)).toEqual(["GET", "POST"])
+  expect(before.doors.get(before.roots[0]!.door)![0]!.handler.id).toBe(found.exports[0]!.id)
+  await app.write(file, source.replace("GET", "POST"))
+  const after = doorTable(hamur)
+  expect(after.files.get(found.file)!.exports.map((h) => h.method)).toEqual(["POST", "POST"])
+  expect([...after.inputs]).toEqual([...before.inputs])
+})
