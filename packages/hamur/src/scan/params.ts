@@ -15,8 +15,14 @@ export interface ScanParamsOptions {
   rootDir?: string
 }
 
+export interface PageMatchers {
+  /** Where diagnostics suggest adding a missing matcher. */
+  dir: string
+  entries: ParamMatcherEntry[]
+}
+
 /** The `app/params/<name>.ts` files, each checked to export `match`, read with nothing imported. */
-export async function scanParams({ paramsDirs, rootDir }: ScanParamsOptions): Promise<ParamMatcherEntry[]> {
+export async function scanParams({ paramsDirs, rootDir }: ScanParamsOptions): Promise<PageMatchers> {
   const shown = (file: string) => slashPath(rootDir ? relative(rootDir, file) : file)
   const found = new Map<string, ParamMatcherEntry>()
   for (const dir of paramsDirs) {
@@ -52,5 +58,5 @@ export async function scanParams({ paramsDirs, rootDir }: ScanParamsOptions): Pr
     }
     for (const [name, file] of own) if (!found.has(name)) found.set(name, { name, file })
   }
-  return [...found.values()].sort((a, b) => a.name.localeCompare(b.name))
+  return { dir: paramsDirs[0]!, entries: [...found.values()].sort((a, b) => a.name.localeCompare(b.name)) }
 }

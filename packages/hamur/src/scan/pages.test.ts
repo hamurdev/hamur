@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { scanParams } from "./params.ts"
 import { buildPage, checkRouteTable, refusalNeedsOf, scanPages, scanRootNotFound } from "./pages.ts"
 import type { RouteRecord } from "./types.ts"
 import { posix } from "../../../../tests/utils/paths.ts"
@@ -1589,7 +1590,7 @@ describe("param matchers", () => {
       pagesDir: join(dir, "app/pages"),
       extensions: [".tsx"],
       rootDir: dir,
-      paramsDirs: [join(dir, "app/params"), join(dir, "layer/params")],
+      matchers: await scanParams({ paramsDirs: [join(dir, "app/params"), join(dir, "layer/params")], rootDir: dir }),
     })
     expect(routes[0]!.matchers).toEqual({ id: "integer" })
   })
@@ -1713,7 +1714,6 @@ describe("literal meta path, alias and redirect", () => {
       pagesDir: join(dir, "app/pages"),
       extensions: [".tsx"],
       rootDir: dir,
-      paramsDirs: [join(dir, "app/params")],
     })
   }
   const page = (meta: string) => `export const meta = ${meta};\nexport default function P() { return <p />; }`

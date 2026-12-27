@@ -161,8 +161,7 @@ export const pagesLabel = (options: ResolvedConfig): string =>
 export async function scanLayeredPages(options: ResolvedConfig, extensions: string[]) {
   const sources = sourceDirs(options)
   const paramsDirs = sources.map(({ srcDir }) => join(srcDir, "params"))
-  const params = await scanParams({ paramsDirs, rootDir: options.rootDir })
-  const matcherNames = new Set(params.map(({ name }) => name))
+  const matchers = await scanParams({ paramsDirs, rootDir: options.rootDir })
   const lists = await Promise.all(
     sources.map(async ({ srcDir }) => {
       const dirs = await Promise.all(
@@ -171,8 +170,7 @@ export async function scanLayeredPages(options: ResolvedConfig, extensions: stri
             pagesDir,
             extensions,
             rootDir: options.rootDir,
-            paramsDirs,
-            matcherNames,
+            matchers,
             ignore: ignoreOf(options),
             markdown: true,
           }),
@@ -188,7 +186,7 @@ export async function scanLayeredPages(options: ResolvedConfig, extensions: stri
     (route) =>
       `${route.path}${route.matchers ? `\0${JSON.stringify(route.matchers)}` : ""}${route.pathless ? `\0${route.name}` : ""}`,
   )
-  return { params, scanned }
+  return { params: matchers.entries, scanned }
 }
 
 /** The `pages/_not-found.<ext>` of the app, else of the first layer that has one. */
