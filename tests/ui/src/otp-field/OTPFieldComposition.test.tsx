@@ -46,6 +46,20 @@ describe('OTPField composition', () => {
     expect(submit).toHaveBeenCalledTimes(1)
   })
 
+  for (const digits of ['١٢', '१२']) {
+    for (const method of ['keyboard', 'paste'] as const) {
+      it(`accepts decimal code ${digits} via ${method}`, async () => {
+        const onValueChange = vi.fn()
+        const { user } = await render(<Code slot="first" onValueChange={onValueChange} />)
+        await user.click(first())
+        await user[method](digits)
+        expect(first()).toHaveValue('1')
+        expect(screen.getByTestId('second')).toHaveValue('2')
+        expect(onValueChange.mock.lastCall?.[0]).toBe('12')
+      })
+    }
+  }
+
   it('counts each unrestricted Unicode code point as one slot', async () => {
     const onValueComplete = vi.fn()
     const { user } = await render(
