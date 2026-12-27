@@ -649,3 +649,22 @@ describe("delete and binary move", () => {
     ])
   })
 })
+
+test("top-level declarations in either Vue script shadow globals, nested ones do not", async () => {
+  const dir = await tree({
+    "app/pages/index.vue": [
+      '<script lang="ts">',
+      'const open = "{" // }',
+      "function* useState() {}",
+      "interface useHead {}",
+      "function nested() { const useFetch = 1 }",
+      "</script>",
+      '<script setup lang="ts">',
+      'useState(); useHead(); useFetch("/api")',
+      "</script>",
+    ].join("\n"),
+  })
+  const { migration, changes } = await planApp(dir, nuxt)
+  expect(rows(migration)).toEqual(["app/pages/index.vue:5,8 useFetch manual yes"])
+  expect(changes[0]?.after).toContain('import { useFetch } from "@hamur/adapter-vue";')
+})

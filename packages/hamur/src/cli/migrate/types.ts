@@ -24,9 +24,8 @@ export type Match =
   | { kind: "query"; name: string }
 
 export type Rewrite =
-  | { kind: "rename"; to: string }
-  /** `below` also matches every specifier under `from`: `$lib` and `$lib/utils`. On a `module` row the `modules` entry becomes the default import of `from`. */
-  | { kind: "import"; from: string; name?: string; below?: true }
+  /** On a `module` row the `modules` entry becomes the default import of `from`. */
+  | { kind: "import"; from: string; name?: string }
   | { kind: "add-import"; from: string }
   | { kind: "key"; to: string }
   /** `transform` also runs over the file, for the files it creates. */

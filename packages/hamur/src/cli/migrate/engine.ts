@@ -36,6 +36,7 @@ import { configFunction } from "../config-edit.ts"
 import type { FixResult, Match, MigrationRow, MigrationSource, SourceFile, Status } from "./types.ts"
 import { diagnostic } from "../../shared/diagnostics/index.ts"
 import { LeftError } from "./load-file.ts"
+import { topLevel } from "./source.ts"
 import { moduleRows } from "./modules.ts"
 
 export const REPORT = "hamur-migration.md"
@@ -444,23 +445,6 @@ function ownNames(texts: Map<string, string>, dependencies: ReadonlySet<string>)
   return { exports, serverExports, sharedExports, components }
 }
 
-const DECLARATION =
-  /(?<![\w$.])(?:function\s*\*?\s*|(?:class|interface|type|enum)\s+|(?:const|let|var)\s+)([A-Za-z_$][\w$]*)/g
-
-/** The names a range of masked code declares outside every brace. */
-function declared(masked: string): Set<string> {
-  const depth: number[] = []
-  let level = 0
-  for (let i = 0; i < masked.length; i++) {
-    if (masked[i] === "}") level--
-    depth.push(level)
-    if (masked[i] === "{") level++
-  }
-  const names = new Set<string>()
-  for (const found of masked.matchAll(DECLARATION)) if (depth[found.index] === 0) names.add(found[1]!)
-  return names
-}
-
 interface Context {
   source: MigrationSource
   config?: string
@@ -619,7 +603,7 @@ function codeUses(file: SourceFile, context: Context): Found[] {
   const statements: Array<[number, number]> = []
   const imports = importsOf(file)
   file.code.forEach((range, index) => {
-    for (const name of declared(file.masked.slice(range.start, range.end))) locals.add(name)
+    for (const name of topLevel(file.masked.slice(range.start, range.end))) locals.add(name)
     for (const statement of imports[index]!) {
       const at = statement.start
       statements.push([at, statement.end])

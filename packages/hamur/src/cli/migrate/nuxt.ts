@@ -1,3 +1,4 @@
+import { capital, code, importedFrom } from "./rows.ts"
 import { closing, findCalls, mask, members, parseImports, type Edit } from "../../build/source-scan.ts"
 import { literalOf } from "../../scan/page-meta.ts"
 import { middlewareCookies, providedNames, redirectStatus } from "./nuxt-names.ts"
@@ -29,8 +30,6 @@ interface Api {
   when?: string[]
 }
 
-const code = (text: string): string => `\`${text}\``
-const importedFrom = (name: string, from: string): string => `${code(name)} (${code(from)})`
 const IDENTIFIER = /^[A-Za-z_$][\w$]*$/
 
 /** The rows of names Nuxt or Nitro imports for the app: one for a use without an import, one per specifier it can be imported from. */
@@ -471,7 +470,6 @@ const RESERVED = new Set(
 )
 /** Nitro route files of a method no `Request` can have. */
 const REFUSED_ROUTES = "server/{api,routes}/**/*.{connect,trace}.{ts,mts,cts,js,mjs,cjs}"
-const capital = (word: string): string => word[0]!.toUpperCase() + word.slice(1)
 
 /** A Nitro route file's route, method and handler name: `server/api/users/[id].get.ts` is `GET /api/users/:id`, `getApiUsersId`; `[...path]` is `**:path`. */
 export function routeOf(path: string): { route: string; method: string; name: string } | undefined {

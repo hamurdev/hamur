@@ -1,21 +1,8 @@
 import { posix } from "node:path"
 import { applyEdits, closing, members, parseImports, type Edit } from "../../build/source-scan.ts"
 import { exportsOf, sourceFile } from "./engine.ts"
-import {
-  capital,
-  code,
-  configKeys,
-  declarationAt,
-  exported,
-  importedFrom,
-  imports,
-  namesOf,
-  topLevel,
-  typeDeclaration,
-  used,
-  withoutImports,
-  type Declaration,
-} from "./next.ts"
+import { capital, code, configKeys, exported, importedFrom, imports } from "./rows.ts"
+import { declarationAt, namesOf, topLevel, typeDeclaration, used, withoutImports, type Declaration } from "./source.ts"
 import { browserReason, HANDLER_ADDRESS, HANDLER_ON_SERVER } from "./load-body.ts"
 import { pageRead } from "./page-read.ts"
 import type { FixResult, MigrationRow, MigrationSource, SourceFile, Status } from "./types.ts"

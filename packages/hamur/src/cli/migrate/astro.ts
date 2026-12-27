@@ -1,5 +1,5 @@
 import { exportsOf } from "./engine.ts"
-import { capital, code, configKeys, exported, importedFrom, imports } from "./next.ts"
+import { capital, code, configKeys, exported, importedFrom, imports } from "./rows.ts"
 import { convention, ENDPOINT_METHODS, lift } from "./sveltekit.ts"
 import type { FixResult, MigrationRow, MigrationSource, SourceFile, Status } from "./types.ts"
 
