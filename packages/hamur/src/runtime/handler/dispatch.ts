@@ -91,9 +91,9 @@ import { sampledTrace } from "./tracing.ts"
 
 interface Rewrite {
   visited: [string, ...string[]]
-  entered: Set<object>
+  enteredMiddleware: Set<object>
   /** A deadline on an enclosing pass also closes its target. */
-  within: Pass | undefined
+  waitingPass: Pass | undefined
 }
 
 /** What the answer of a request is made with beside its event; `matched` is the request's own rule, not a rewrite target's, `NO_RULE` until rule matching. */
@@ -119,14 +119,13 @@ export interface Pass {
   found: Found
   rewrite?: Rewrite
   below: string | undefined
-  entered: Set<object>
+  enteredMiddleware: Set<object>
   rule: RouteRule
   matched: RouteRuleMatch
   errorFormat: "api" | "page"
   guardsFile: boolean
   checkedFile?: { response: Response | undefined }
-  closed?: boolean
-  rewritten?: boolean
+  progress: "running" | "rewritten" | "closed"
 }
 
 export function createPass(
@@ -148,7 +147,8 @@ export function createPass(
     rewrite,
     found: context.matchContext.find(url.pathname, input.method),
     below: stripBase(url.pathname, context.setupContext.baseURL),
-    entered: rewrite?.entered ?? new Set(),
+    progress: "running",
+    enteredMiddleware: rewrite?.enteredMiddleware ?? new Set(),
     rule: NO_RULE.rule,
     matched: NO_RULE,
     errorFormat: "page",
@@ -177,7 +177,7 @@ export async function runPass(pass: Pass): Promise<Response> {
   } catch (error) {
     return caught(pass, error)
   } finally {
-    pass.closed = true
+    pass.progress = "closed"
     if (pass.checkedFile?.response?.body) await pass.checkedFile.response.body.cancel().catch(() => {})
   }
 }
@@ -296,6 +296,7 @@ async function runStages(pass: Pass): Promise<Response> {
     const run = async (index: number): Promise<Response> => {
       const name = stages[index]
       if (!name) return notFound(pass)
+      if (pass.progress === "rewritten") throw new DiagnosticError(HAMUR_E2170, { name })
       return runStage(pass, name, () => run(index + 1))
     }
     return run(0)
@@ -320,8 +321,7 @@ async function runStages(pass: Pass): Promise<Response> {
 }
 
 async function runStage(pass: Pass, name: StageName, next: Next): Promise<Response> {
-  if (pass.rewritten) throw new DiagnosticError(HAMUR_E2170, { name })
-  refuseOnceClosed(pass, name)
+  requireOpenPass(pass, name)
   switch (name) {
     case "staticFiles":
       return staticFiles(pass, next)
@@ -413,11 +413,11 @@ async function middleware(pass: Pass, next: Next): Promise<Response> {
   }
   if (!context.setupContext.steps.length) return next()
   const matches = requestMatcher(pass.url.pathname, context.setupContext.baseURL, context.routing.caseSensitive)
-  return runRequestList(event, pass.entered, context.setupContext.steps, next, {
+  return runRequestList(event, pass.enteredMiddleware, context.setupContext.steps, next, {
     applies: (step) => matches(step, inputOf(event).method),
     answer: (value) =>
       isRewrite(value)
-        ? rewritten(pass, value, pass)
+        ? followRewrite(pass, value, pass)
         : isRedirect(value)
           ? context.routing.redirectAnswer(value, event, pass.url)
           : toResponse(value, event),
@@ -579,7 +579,7 @@ async function caught(pass: Pass, error: unknown): Promise<Response> {
     return failed(errorsContext, error, request, event, url, pass.errorFormat)
   }
   try {
-    return await rewritten(pass, error, pass.rewrite?.within)
+    return await followRewrite(pass, error, pass.rewrite?.waitingPass)
   } catch (refused) {
     return failed(errorsContext, refused, request, event, url, "api")
   }
@@ -625,14 +625,14 @@ function matchRules(pass: Pass): void {
 }
 
 /** Refuses what app code asks for once this pass, or one that waits for it, is answered. */
-function refuseOnceClosed(pass: Pass | undefined, name: StageName): void {
-  for (let current = pass; current; current = current.rewrite?.within)
-    if (current.closed) throw new DiagnosticError(HAMUR_E2170, { name })
+function requireOpenPass(pass: Pass | undefined, name: StageName): void {
+  for (let current = pass; current; current = current.rewrite?.waitingPass)
+    if (current.progress === "closed") throw new DiagnosticError(HAMUR_E2170, { name })
 }
 
-/** `within` is `pass` where one of its stages waits for the answer, and the pass around it where its stages have settled. */
-async function rewriteTo(pass: Pass, to: string, within: Pass | undefined, status?: number): Promise<Response> {
-  refuseOnceClosed(within, "staticFiles")
+/** A rewrite thrown out of a pass answers its caller directly. Only a stage still awaiting the target can close it. */
+async function rewriteTo(pass: Pass, to: string, waitingPass: Pass | undefined, status?: number): Promise<Response> {
+  requireOpenPass(waitingPass, "staticFiles")
   const { context, url, event, rewrite } = pass
   const request = requestOf(pass.input)
   const { baseURL } = context.setupContext
@@ -649,8 +649,8 @@ async function rewriteTo(pass: Pass, to: string, within: Pass | undefined, statu
   const target = new URL(`${url.origin}${baseURL.replace(/\/+$/, "")}${path}`)
   if (target.origin !== url.origin || stripBase(target.pathname, baseURL) === undefined)
     throw new DiagnosticError(HAMUR_E2109, { path, baseURL })
-  const next = await rewriteRequest(request, target, event, within)
-  refuseOnceClosed(within, "staticFiles")
+  const next = await rewriteRequest(request, target, event, waitingPass)
+  requireOpenPass(waitingPass, "staticFiles")
   keepCaller(request, next)
   event.request = next
   eventInternals(event).actionCall = () => actionCallOf(context.matchContext, next)
@@ -659,17 +659,17 @@ async function rewriteTo(pass: Pass, to: string, within: Pass | undefined, statu
   if (status !== undefined) event.response.status = status
   pass.state.rewritten = { from: visited[0], to: path }
   eventStage(event).phase = "request"
-  pass.rewritten = true
+  if (pass.progress === "running") pass.progress = "rewritten"
   return runPass(
     createPass(context, pass.mode, next, new URL(next.url), event, pass.state, {
       visited: [...visited, path],
-      entered: pass.entered,
-      within,
+      enteredMiddleware: pass.enteredMiddleware,
+      waitingPass,
     }),
   )
 }
 
-async function rewriteRequest(request: Request, target: URL, event: HamurEvent, within: Pass | undefined) {
+async function rewriteRequest(request: Request, target: URL, event: HamurEvent, waitingPass: Pass | undefined) {
   const init: RequestInit & { duplex?: "half" } = {
     method: request.method,
     headers: request.headers,
@@ -679,7 +679,7 @@ async function rewriteRequest(request: Request, target: URL, event: HamurEvent, 
     const { rawBody } = eventInternals(event)
     if (rawBody) {
       const bytes = await rawBody
-      refuseOnceClosed(within, "staticFiles")
+      requireOpenPass(waitingPass, "staticFiles")
       if (bytes) init.body = new Uint8Array(bytes)
     } else {
       if (request.bodyUsed || request.body?.locked) throw alreadyRead()
@@ -690,8 +690,8 @@ async function rewriteRequest(request: Request, target: URL, event: HamurEvent, 
   return carryMarks(request, new Request(target, init))
 }
 
-const rewritten = (pass: Pass, value: HamurRewrite, within: Pass | undefined) =>
-  rewriteTo(pass, rewriteAppPath(value, pass.context.setupContext.routes), within, value.status)
+const followRewrite = (pass: Pass, value: HamurRewrite, waitingPass: Pass | undefined) =>
+  rewriteTo(pass, rewriteAppPath(value, pass.context.setupContext.routes), waitingPass, value.status)
 
 async function reroute(pass: Pass, baseURL: string): Promise<Response | undefined> {
   const { url, below } = pass

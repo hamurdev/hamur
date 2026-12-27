@@ -15,6 +15,7 @@ import {
   notFound,
   pages,
   pipeline,
+  routeRules,
   serverRoutes,
   staticFiles,
   type Stage,
@@ -217,6 +218,19 @@ function served(options: Partial<AppHandlerOptions> = {}) {
   return createAppHandler({ ...OPTIONS(), ...options })
 }
 describe("dispatch", () => {
+  test("an app fetch may try another stage when a rewrite answers 404", async () => {
+    const fetch: PipelineFetch = async (request, ctx) => {
+      const miss = async () => new Response(null, { status: 404 })
+      const first = await routeRules()(request, ctx, miss)
+      if (first.status !== 404) return first
+      return serverRoutes()(request, ctx, miss)
+    }
+    const app = served({ ...root({ fetch }), routeRules: { "/api/item": { rewrite: "/missing" } } })
+    const answer = await app.fetch(get("/api/item"))
+    expect(answer.status).toBe(200)
+    expect(await answer.json()).toEqual({ item: 1 })
+  })
+
   test("rewrites, nested calls and error pages keep their headers separate", async () => {
     const { fetch } = served({
       routeRules: {
