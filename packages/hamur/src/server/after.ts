@@ -2,7 +2,7 @@ import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2394 } from "../shared/diagnostics/texts/server.ts"
 import { currentRequestContext, requestStore, type RequestStore } from "./context.ts"
 import type { CacheFill } from "./cache.ts"
-import { eventInternals, inputOf, reportError, type HamurEvent } from "./event.ts"
+import { eventInternals, reportError, type HamurEvent } from "./event.ts"
 import { keepIdentity } from "./identity.ts"
 import { callerOf, runningFor } from "./telemetry/request-id.ts"
 
@@ -55,7 +55,7 @@ function workEvent(event: HamurEvent): HamurEvent {
 
 /** The state of the request `fork` was made for; none when nothing reports the end of that request. */
 function callerState(fork: HamurEvent): AfterState | undefined {
-  const caller = callerOf(inputOf(fork))
+  const caller = callerOf(fork.request)
   if (!caller) return
   const { handedOver, cacheFork } = eventInternals(caller)
   if (handedOver === undefined && !cacheFork) return

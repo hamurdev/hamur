@@ -8,7 +8,7 @@ import { payloadTypesOf } from "../../app/payload.ts"
 import { pluginsRan } from "../../app/plugin.ts"
 import type { RouteRule } from "../../config/types.ts"
 import { isDraftRequest } from "../../server/draft.ts"
-import { inputOf, type HamurEvent, eventStage } from "../../server/event.ts"
+import { type HamurEvent, eventStage } from "../../server/event.ts"
 import { scopedApp } from "../../shared/app-id.ts"
 import { prerenderFields } from "../../shared/prerender.ts"
 import { cachesAnswers } from "../../shared/route-rules.ts"
@@ -75,7 +75,7 @@ export async function pagePayload(
     config: configsOf(event).config,
     serverRendered,
     ...(hasReads ? { loadedAt } : {}),
-    ...prerenderFields(inputOf(event)),
+    ...prerenderFields(event.request),
     ...(isDraftRequest(event) ? { draft: true } : {}),
     ...(await buildIdField()),
     ...pageContext.deploymentField,

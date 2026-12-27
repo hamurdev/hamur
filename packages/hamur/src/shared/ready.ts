@@ -29,3 +29,9 @@ export function catching<T>(work: () => MaybePromise<T>, caught: (error: unknown
   }
   return result instanceof Promise ? result.catch(caught) : result
 }
+
+/** A promise nobody may await: its rejection is read where it matters, never left unhandled. */
+export function quiet<T>(promise: Promise<T>): Promise<T> {
+  promise.catch(() => {})
+  return promise
+}

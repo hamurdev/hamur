@@ -1,4 +1,3 @@
-import { currentOf, type RequestInput } from "../../shared/request-input.ts"
 import { requestStore } from "../context.ts"
 import type { HamurEvent } from "../event.ts"
 import { eventInternals } from "../event.ts"
@@ -272,9 +271,8 @@ export function linkTrace(request: Request, link: TraceLink): void {
 const unsampled = /* @__PURE__ */ new WeakMap<Tracer, TraceState>()
 
 /** The request's trace, decided once: an in-process caller's, else a trusted incoming `traceparent`, else a new trace when `Math.random() < sample`. */
-export function startTrace(tracer: Tracer, request: RequestInput): TraceState {
-  const current = currentOf(request)
-  const link = current && links.get(current)
+export function startTrace(tracer: Tracer, request: Request): TraceState {
+  const link = links.get(request)
   let parent: { traceId?: string; spanId?: string; sampled: boolean } | undefined = link
   let tracestate = link?.tracestate
   if (!link && tracer.options.trustIncoming) {
