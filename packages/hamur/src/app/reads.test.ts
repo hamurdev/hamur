@@ -119,6 +119,40 @@ test("reads of one key share a call, which ends when the last reader lets go", a
   await expect(waiting).rejects.toThrow()
 })
 
+test("each level chooses its reads before the next level decides whether to refresh", async () => {
+  const { engine, called, route, request, reuse } = setup()
+  const chain = [route("parent"), route("page")]
+  const first = engine.open(request("1", { chain, reuse }))!
+  ;(await called(1)).answer("one")
+  const { reads } = (await first.join(NONE)) as { reads: unknown }
+  engine.show([first], reads, "one", 1000)
+
+  const events: string[] = []
+  for (const record of chain) {
+    const load = record.component
+    record.component = () => {
+      events.push(record.name)
+      return load()
+    }
+  }
+  const next = engine.open(
+    request("2", {
+      chain,
+      reuse: {
+        ...reuse,
+        modules: chain.map(({ name }) => ({ default: name })),
+        ask(page, same) {
+          events.push(`ask ${page.default} ${same}`)
+          return page.default === "parent"
+        },
+      },
+    }),
+  )!
+  ;(await called(2)).answer("two")
+  expect(await next.join(NONE)).toMatchObject({ reads: { parent: { post: "two" }, page: { post: "one" } } })
+  expect(events).toEqual(["ask parent false", "parent", "ask page false"])
+})
+
 test("a run sent before a drop is neither joined nor stored, and its page reads again", async () => {
   const { engine, called, request, reuse } = setup()
   const before = engine.open(request("1", { reuse }))!
@@ -175,6 +209,24 @@ test("the screen, the history entry and staleTime decide what is taken; backgrou
 
   engine.open(request("1", { reuse }))
   await called(4)
+})
+
+test("a newer answer already in hand replaces stale data without a background renewal", async () => {
+  const { engine, calls, called, request, reuse, at } = setup()
+  const first = engine.open(request("1", { reuse }))!
+  ;(await called(1)).answer("old")
+  const { reads } = (await first.join(NONE)) as { reads: unknown }
+  engine.show([first], reads, "one", 1000)
+  engine.show([], {}, "two", 1000)
+  at(500)
+  const sent = engine.open(request("1"))!
+  const early: EarlyRuns = new Map(sent.wanted.map(({ key, run }) => [key, run!]))
+  ;(await called(2)).answer("new")
+  await sent.join(NONE)
+  const page = engine.open(request("1", { early, reuse: { ...reuse, background: true } }))!
+  expect(await page.join(NONE)).toMatchObject({ reads: { page: { post: "new" } } })
+  expect(renewals(page)).toEqual([])
+  expect(calls).toHaveLength(2)
 })
 
 test("every old value whose read is refused is forgotten, not only the first", async () => {
