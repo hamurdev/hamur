@@ -2,14 +2,13 @@ import type { BunPlugin } from "bun"
 import { realpathSync } from "node:fs"
 import { basename, join, posix, relative, win32 } from "node:path"
 import { styleMark, type AdapterBuildContext, type AdapterTransform } from "hamur/adapter"
-import { createCompiler, devServerComponents } from "hamur/adapter/internal"
+import { appModuleId, createCompiler, devServerComponents } from "hamur/adapter/internal"
 import { DiagnosticError, slashPath } from "hamur/kit"
 import { HAMUR_E4201 } from "./diagnostics/HAMUR_E4201.ts"
 import { compile, compileModule, parse, preprocess } from "svelte/compiler"
 
 const STYLE_NS = "hamur-svelte-style"
 const WINDOWS = /^[A-Za-z]:[\\/]/
-const NODE_MODULES = /[\\/]node_modules[\\/]/
 const HMR_RUNTIME = join(import.meta.dir, "runtime/hmr.ts")
 const CLIENT_RUNTIME = join(import.meta.dir, "runtime/client.ts")
 const HYDRATION_DEV = join(import.meta.dir, "runtime/hydration-dev.ts")
@@ -356,27 +355,6 @@ export function compileSvelteModule(
     }).js.code
   } catch (error) {
     throw located(svelteAsync ? error : hinted(error), path, js, rootDir)
-  }
-}
-
-/** The module's path relative to `rootDir` when it is an app source (not under `node_modules` or the build dir). */
-export function appModuleId(rootDir: string, buildDir: string): (path: string) => string | undefined {
-  const at = WINDOWS.test(rootDir) ? win32 : posix
-  let real = rootDir
-  try {
-    real = realpathSync(rootDir)
-  } catch {}
-  const roots = [...new Set([rootDir, real])]
-  const build = slashPath(at.relative(rootDir, buildDir))
-  const inBuild = (id: string) =>
-    build !== "" && !build.startsWith("..") && (id === build || id.startsWith(`${build}/`))
-  return (path) => {
-    if (NODE_MODULES.test(path)) return undefined
-    for (const root of roots) {
-      const id = slashPath(at.relative(root, path))
-      if (!id.startsWith("..") && !at.isAbsolute(id)) return inBuild(id) ? undefined : id
-    }
-    return undefined
   }
 }
 

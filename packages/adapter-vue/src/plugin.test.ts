@@ -5,9 +5,9 @@ import { mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { SourceMap } from "node:module"
 import { join } from "node:path"
-import { devComponents, ServerComponents } from "hamur/adapter/internal"
+import { appModuleId, devComponents, ServerComponents } from "hamur/adapter/internal"
 import { styleMark } from "hamur/adapter"
-import { appModuleId, devOnlyTags, vueFeatureFlags, vuePlugin } from "./plugin.ts"
+import { devOnlyTags, vueFeatureFlags, vuePlugin } from "./plugin.ts"
 
 const dir = await mkdtemp(join(await realpath(tmpdir()), "hamur-vue-plugin-"))
 await symlink(join(import.meta.dir, "../node_modules"), join(dir, "node_modules"))

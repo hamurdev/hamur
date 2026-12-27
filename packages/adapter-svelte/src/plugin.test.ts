@@ -5,12 +5,11 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { SourceMap } from "node:module"
-import { devComponents, ServerComponents } from "hamur/adapter/internal"
+import { appModuleId, devComponents, ServerComponents } from "hamur/adapter/internal"
 import { styleMark } from "hamur/adapter"
 import { linkPackages } from "../../../tests/utils/app.ts"
 import adapter from "./adapter.ts"
 import {
-  appModuleId,
   compileSvelte,
   compileSvelteModule,
   dropDevOnlyMarkup,

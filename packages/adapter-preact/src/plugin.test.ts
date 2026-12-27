@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test"
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { appModuleId, preactDebugPlugin, preactPlugin, refreshTransform } from "./plugin.ts"
+import { appModuleId } from "hamur/adapter/internal"
+import { preactDebugPlugin, preactPlugin, refreshTransform } from "./plugin.ts"
 
 const PAGE = `import { useState } from "preact/hooks";
 import { useRoute } from "@hamur/adapter-preact";
@@ -216,4 +217,24 @@ describe("preactDebugPlugin", () => {
     for (const file of ["runtime/server.ts", "runtime/hmr.ts", "context.ts"])
       expect(step.filter.id.test(join(import.meta.dir, file))).toBe(false)
   })
+})
+
+test("app ids agree through a symlink and exclude only the build directory and dependencies", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "hamur-preact-id-"))
+  try {
+    const root = join(dir, "app-root")
+    const alias = join(dir, "alias")
+    await mkdir(root)
+    await symlink(root, alias, "junction")
+    const id = appModuleId(alias, join(alias, ".hamur"))
+    for (const path of [alias, await realpath(alias)]) {
+      expect(id(join(path, "layers/blog/Page.tsx"))).toBe("layers/blog/Page.tsx")
+      expect(id(join(path, ".hamur/Page.tsx"))).toBeUndefined()
+      expect(id(join(path, ".hamur-extra/Page.tsx"))).toBe(".hamur-extra/Page.tsx")
+      expect(id(join(path, "layers/node_modules/x/Page.tsx"))).toBeUndefined()
+    }
+    expect(id(join(dir, "other/Page.tsx"))).toBeUndefined()
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
 })
