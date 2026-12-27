@@ -166,7 +166,6 @@ function balanced(masked: string): boolean {
   }
   return depth === 0
 }
-const nameRegExp = (name: string): string => name.replace(/\$/g, "\\$")
 export const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 export function lineAt(source: string): (offset: number) => number {
@@ -412,7 +411,7 @@ function asyncDefaults(masked: string): Array<{ name: string; at: number }> {
       ([, name]) =>
         name === "async" ||
         new RegExp(
-          `(?<![\\w$.])(?:async\\s+function\\s+${nameRegExp(name!)}(?![\\w$])|const\\s+${nameRegExp(name!)}\\s*(?::[^=]*)?=\\s*async(?![\\w$]))`,
+          `(?<![\\w$.])(?:async\\s+function\\s+${RegExp.escape(name!)}(?![\\w$])|const\\s+${RegExp.escape(name!)}\\s*(?::[^=]*)?=\\s*async(?![\\w$]))`,
         ).test(masked),
     )
     .map((found) => ({ name: "async default", at: found.index }))
@@ -653,7 +652,10 @@ function codeUses(file: SourceFile, context: Context): Found[] {
     for (const [name, entry] of globals) {
       if (locals.has(name)) continue
       for (const use of masked.matchAll(
-        new RegExp(`(?<![\\w$.])${nameRegExp(name)}(?![\\w$])${entry.call ? "(?=\\s*\\()" : "(?!\\s*\\??\\s*:)"}`, "g"),
+        new RegExp(
+          `(?<![\\w$.])${RegExp.escape(name)}(?![\\w$])${entry.call ? "(?=\\s*\\()" : "(?!\\s*\\??\\s*:)"}`,
+          "g",
+        ),
       )) {
         if (outsideImports(range.start + use.index))
           found.push({ item: entry.item, at: range.start + use.index, fix: fixOf(entry, name, index) })
@@ -662,7 +664,7 @@ function codeUses(file: SourceFile, context: Context): Found[] {
     for (const row of calls) {
       const name = sourceOf(row.match)
       if (locals.has(name)) continue
-      for (const call of findCalls(masked, [nameRegExp(name)]))
+      for (const call of findCalls(masked, [RegExp.escape(name)]))
         found.push({ item: itemOf(row, row.note, false), at: range.start + call.start })
     }
   })
@@ -699,7 +701,7 @@ function codeUses(file: SourceFile, context: Context): Found[] {
     for (const { start, end } of [...file.code, ...file.template])
       for (const use of file.masked
         .slice(start, end)
-        .matchAll(new RegExp(`(?<=\\.)${nameRegExp(row.match.name)}(?![\\w$])`, "g")))
+        .matchAll(new RegExp(`(?<=\\.)${RegExp.escape(row.match.name)}(?![\\w$])`, "g")))
         found.push({ item: itemOf(row), at: start + use.index })
   }
   return found
@@ -708,7 +710,7 @@ function codeUses(file: SourceFile, context: Context): Found[] {
 /** The object literal that `export default` (or `module.exports =`) gives, directly, through one call or through one `const`; with `name`, the one that the call `name({ … })` takes. */
 function configLiteral(masked: string, name?: string): { open: number } | { at: number } | undefined {
   if (name !== undefined) {
-    const call = new RegExp(`(?<![\\w$.])${nameRegExp(name)}\\s*\\(\\s*`).exec(masked)
+    const call = new RegExp(`(?<![\\w$.])${RegExp.escape(name)}\\s*\\(\\s*`).exec(masked)
     if (!call || masked[call.index + call[0].length] === ")") return undefined
     const open = call.index + call[0].length
     return masked[open] === "{" && closing(masked, open) !== -1 ? { open } : { at: call.index }
@@ -721,7 +723,7 @@ function configLiteral(masked: string, name?: string): { open: number } | { at: 
     if (call) return masked[at + call[0].length] === "{" ? at + call[0].length : undefined
     const name = /^[A-Za-z_$][\w$]*/.exec(masked.slice(at))
     if (!name || !binding) return undefined
-    const constant = new RegExp(`(?<![\\w$.])const\\s+${nameRegExp(name[0])}\\s*(?::[^=]*)?=\\s*`).exec(masked)
+    const constant = new RegExp(`(?<![\\w$.])const\\s+${RegExp.escape(name[0])}\\s*(?::[^=]*)?=\\s*`).exec(masked)
     return constant ? from(constant.index + constant[0].length, false) : undefined
   }
   const open = from(exported.index + exported[0].length, true)
@@ -1246,7 +1248,7 @@ function typeEdits(file: SourceFile, statement: ImportStatement, fixes: Array<Ex
     for (const range of file.code)
       for (const use of masked
         .slice(range.start, range.end)
-        .matchAll(new RegExp(`(?<![\\w$.])${nameRegExp(local)}(?![\\w$])(?!\\s*\\??\\s*:)`, "g"))) {
+        .matchAll(new RegExp(`(?<![\\w$.])${RegExp.escape(local)}(?![\\w$])(?!\\s*\\??\\s*:)`, "g"))) {
         const at = range.start + use.index
         if (at < statement.start || at >= statement.end) edits.push({ start: at, end: at + local.length, text: to })
       }
@@ -1346,7 +1348,7 @@ function fileEdits(file: SourceFile, plan: FilePlan, context: Context) {
       const statements = imports[fix.range]!
       for (const use of masked
         .slice(range.start, range.end)
-        .matchAll(new RegExp(`(?<![\\w$.])${nameRegExp(binding.local)}(?![\\w$])(?!\\s*\\??\\s*:)`, "g"))) {
+        .matchAll(new RegExp(`(?<![\\w$.])${RegExp.escape(binding.local)}(?![\\w$])(?!\\s*\\??\\s*:)`, "g"))) {
         const at = range.start + use.index
         if (!statements.some((statement) => at >= statement.start && at < statement.end))
           edits.push({ start: at, end: at + binding.local.length, text: imported })

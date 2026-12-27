@@ -530,3 +530,10 @@ test("the report says an async Server Component names a handler in reads, and me
   }
   for (const name of ["metadata", "generateMetadata"]) expect(rows(name)[0]!.hamur).toContain("useHead")
 })
+
+test("the Next report matches only the literal dot in process.env", async () => {
+  const { migration } = await plan({
+    "pages/index.tsx": "console.log(processXenv.MODE)\nconsole.log(process.env.MODE)\n",
+  })
+  expect(migration.uses.filter((use) => use.source === "process.env").map((use) => use.lines)).toEqual([[2]])
+})
