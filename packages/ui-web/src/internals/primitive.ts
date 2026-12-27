@@ -806,6 +806,17 @@ class PartElement extends Base {
     const { primitive, hooks } = this.#config
     const hooked = hooks?.options?.(this)
     const options = { ...this.#read(primitive.options, false), ...hooked }
+    if (hooked) {
+      for (const key of controlledKeys(primitive.options)) {
+        const name = changeKey(key)
+        const notify = hooked[name]
+        if (typeof notify === 'function') {
+          options[name] = (value: unknown, details: unknown) => {
+            if (!silent) notify(value, details)
+          }
+        }
+      }
+    }
     const element = this.#config.idOption ? this.#idElement() : null
     if (element) {
       // An `id` the binding did not write is the author's, the root's `id` option.
