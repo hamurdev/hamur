@@ -1,3 +1,4 @@
+import { SCRIPT_FILE, scriptLoader } from "../scan/script-loader.ts"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve, sep } from "node:path"
 import { shownPath } from "../config/errors.ts"
@@ -40,17 +41,6 @@ export function unregisterWorker(hamur: HamurContext): string {
   ].join("\n")
 }
 
-const SCRIPT = /\.[cm]?[jt]sx?$/
-const SCRIPT_LOADERS: Record<string, Bun.JavaScriptLoader> = {
-  js: "js",
-  mjs: "js",
-  cjs: "js",
-  jsx: "jsx",
-  ts: "ts",
-  mts: "ts",
-  cts: "ts",
-  tsx: "tsx",
-}
 const STATIC_KINDS = new Set<string>(["import-statement", "require-call", "require-resolve"])
 const ALLOWED_MODULE = "#hamur/service-worker"
 
@@ -145,9 +135,9 @@ export function serviceWorkerGuard(hamur: HamurContext): Bun.BunPlugin {
   return {
     name: "hamur-service-worker-guard",
     setup(build) {
-      build.onLoad({ filter: SCRIPT }, async ({ path }) => {
+      build.onLoad({ filter: SCRIPT_FILE }, async ({ path }) => {
         if (path.includes(`${sep}node_modules${sep}`)) return undefined
-        const loader = SCRIPT_LOADERS[path.slice(path.lastIndexOf(".") + 1)]
+        const loader = scriptLoader(path)
         if (!loader) return undefined
         let imports: Bun.Import[]
         try {

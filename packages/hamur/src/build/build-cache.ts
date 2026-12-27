@@ -1,3 +1,4 @@
+import { scriptLoader } from "../scan/script-loader.ts"
 import { existsSync, type Dirent } from "node:fs"
 import { mkdir, readdir, rename, rm, stat, utimes } from "node:fs/promises"
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
@@ -28,17 +29,6 @@ const OUTPUTS = ["public", "server", "server-edge", ".hamur-license.md"]
 const KEEP = 10
 const LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"]
 const ROOT_FILES = ["package.json", "tsconfig.json", "jsconfig.json", "bunfig.toml", ".hamurignore"]
-const LOADERS: Record<string, Bun.JavaScriptLoader> = {
-  ".ts": "ts",
-  ".mts": "ts",
-  ".cts": "ts",
-  ".tsx": "tsx",
-  ".js": "js",
-  ".mjs": "js",
-  ".cjs": "js",
-  ".jsx": "jsx",
-}
-
 export const buildCacheDir = (cacheDir: string): string => join(cacheDir, "build")
 
 interface StoredInputs {
@@ -166,7 +156,7 @@ async function localImports(entries: string[]): Promise<string[]> {
     const file = queue.pop()!
     if (seen.has(file)) continue
     seen.add(file)
-    const loader = LOADERS[extname(file)]
+    const loader = scriptLoader(extname(file))
     if (!loader) continue
     let transpiler = transpilers.get(loader)
     if (!transpiler) transpilers.set(loader, (transpiler = new Bun.Transpiler({ loader })))
