@@ -306,11 +306,14 @@ const NO_STORE = { select: () => null }
 /** React Aria's DropZone activation delay: a hovered closed parent opens after it. */
 const DRAG_EXPAND_DELAY = 800
 
+const pendingItems = new WeakSet<TreeController>()
+
 export class TreeController {
   private registrations = new Map<HTMLElement, Registration>()
   private order = new RegistrationOrder(this.registrations, () => this.notifyItems())
   private stateRevision = 0
   private snapshot: Snapshot | null = null
+  private snapshotOrder = 0
   private snapshotKey: unknown[] = []
   private typeahead: Typeahead
   private labelsList: Array<string | null> = []
@@ -570,7 +573,7 @@ export class TreeController {
   }
 
   /** The model, the visible rows and the derived state, rebuilt only when an input changed. */
-  private getSnapshot(): Snapshot {
+  private getSnapshot(rendering = false): Snapshot {
     if (this.removed && !this.removed.resolved && !this.committing) {
       this.resolveRemoval()
     }
@@ -578,8 +581,9 @@ export class TreeController {
     const expanded = params.getExpanded()
     const value = params.getValue()
     const filterInput = params.getFilter?.() ?? null
+    // Interleaved renders share the last registration batch until flushItems publishes the next.
+    const order = this.order.revision
     const key = [
-      this.order.revision,
       this.stateRevision,
       params.items,
       params.getItemChildren,
@@ -595,7 +599,11 @@ export class TreeController {
       params.isItemEqualToValue,
       params.disabled,
     ]
-    if (this.snapshot && key.every((entry, index) => Object.is(entry, this.snapshotKey[index]))) {
+    if (
+      this.snapshot &&
+      (order === this.snapshotOrder || (rendering && pendingItems.has(this))) &&
+      key.every((entry, index) => Object.is(entry, this.snapshotKey[index]))
+    ) {
       return this.snapshot
     }
     const comparer = params.isItemEqualToValue
@@ -649,6 +657,7 @@ export class TreeController {
       isExpanded,
       selected: isSelected,
     }
+    this.snapshotOrder = order
     this.snapshotKey = key
     return this.snapshot
   }
@@ -721,7 +730,7 @@ export class TreeController {
   /** What an item renders. `contextLevel` is its depth from the enclosing items. */
   getItemInfo(value: unknown, contextLevel: number): TreeItemInfo {
     const params = this.getParams()
-    const snapshot = this.getSnapshot()
+    const snapshot = this.getSnapshot(true)
     const node = this.findNodeIn(snapshot.model, value)
     const branch = node ? node.children !== undefined : false
     const index = node ? snapshot.rowIndex.get(node) : undefined
@@ -2546,15 +2555,13 @@ export function createTreeApi(context: Context<any, any>): TreeApi {
   box.bump = () => {
     if (!box.controller?.removalPending) context.set('revision', state().revision + 1)
   }
-  let itemsQueued = false
   box.flushItems = () => {
-    if (!itemsQueued) return
-    itemsQueued = false
+    if (!pendingItems.delete(controller)) return
     if (!instance.destroyed) box.bump?.()
   }
   box.bumpItems = () => {
-    if (itemsQueued) return
-    itemsQueued = true
+    if (pendingItems.has(controller)) return
+    pendingItems.add(controller)
     queueMicrotask(() => box.flushItems?.())
   }
   const change = context.change as (key: string, value: unknown, init: object) => unknown
