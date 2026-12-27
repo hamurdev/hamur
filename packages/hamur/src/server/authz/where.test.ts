@@ -293,3 +293,17 @@ test("a table source or a name that cannot become SQL has its code", async () =>
   expect(await codeOf(where(when(`resource.title == "a"`), { Document: table({ attributes }) }))).toBe("HAMUR_E2309")
   expect(await codeOf(where(`${ANY}\nforbid (principal, action, resource in Workspace::"w");`))).toBe("HAMUR_E1264")
 })
+
+test("nested resource tests select SQL only for the branch the principal takes", async () => {
+  const condition = `if { names: ["resource", "ada"] }.names.contains(principal.name)
+    then resource is Document in Folder::"f" else resource.labels.containsAll(["a"])`
+  const actual = await where(when(condition))
+  const direct = await where(when(`resource in Folder::"f"`))
+  for (const dialect of ["sqlite", "mysql", "postgres"] as const) {
+    expect(actual[sqlFragment](dialect, 2)).toEqual(direct[sqlFragment](dialect, 2))
+    expect(actual[sqlFragment](dialect, 2).values).toEqual(["f"])
+  }
+  expect(await failure(where(when(condition), { principal: { type: "User", id: "bob" } }))).toContain(
+    "resource.labels.containsAll(…)",
+  )
+})
