@@ -1,10 +1,12 @@
+import type { AppContext } from "../../app/app.ts"
+import type { PageRenderContext } from "./render.ts"
 import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import type { AppHooks } from "../../app/hooks.ts"
 import type { Logger } from "../../log/logger.ts"
 import type { ErrorContext, ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
 import type { ServerHooks } from "../../server/plugin.ts"
-import { type Hooks } from "../../hooks/index.ts"
-import type { errorChain, renderChain } from "../server-root.ts"
+import type { Hooks } from "../../hooks/index.ts"
+import { type errorChain, type renderChain, runErrorChain, runRenderChain } from "../server-root.ts"
 import {
   answerError,
   answeredError,
@@ -35,7 +37,6 @@ import {
   markNonce,
 } from "../../shared/prerender.ts"
 import { stripBase } from "../../shared/url.ts"
-import { runErrorChain, runRenderChain } from "../server-root.ts"
 import { responseHooks, type DocumentContext } from "./document.ts"
 import { errorResponse, type ErrorPageContext } from "./error-page.ts"
 import { noteNegotiated, notesOf } from "./notes.ts"
@@ -299,4 +300,28 @@ export const maskRendered = (context: ErrorsContext, event: HamurEvent) => (raw:
     if (typeof raw === "object" && raw !== null) maskLogged.add(raw)
   }
   return error
+}
+
+/** What a route boundary caught while rendering runs the `error` hooks, the request log and `page:error` once. */
+export async function reportCaughtRender(
+  context: PageRenderContext,
+  raw: unknown,
+  event: HamurEvent,
+  app: AppContext,
+): Promise<void> {
+  const { normalizeError, callErrorHook } = context
+  const error = normalizeError(raw)
+  await callErrorHook(raw, event)
+  await pageErrorHooks(context, error, event, app)
+}
+
+export async function pageErrorHooks(
+  { hooks, report }: PageRenderContext,
+  error: HamurError,
+  event: HamurEvent,
+  app?: AppContext,
+) {
+  const failed = (cause: unknown) => report(cause, event, "hook", { handled: false })
+  await hooks.callHook("page:error", error).catch(failed)
+  await app?.hooks.callHook("page:error", error).catch(failed)
 }

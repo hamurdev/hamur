@@ -418,16 +418,12 @@ export async function standaloneResponse(
     typeof result.body === "string" || !scriptHashes
       ? result
       : { ...result, body: await new Response(result.body).text() }
-  return await respond(
-    documentContext,
-    body,
-    parts,
-    page.status,
-    event.response.headers,
-    page.statusText,
-    undefined,
+  return respond(documentContext, body, parts, {
+    status: page.status,
+    headers: event.response.headers,
+    statusText: page.statusText,
     policy,
-  )
+  })
 }
 
 /** `app/redirect.<ext>` as the whole page of a redirect page, with `{ from, to, status }`. */

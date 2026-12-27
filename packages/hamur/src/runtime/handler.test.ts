@@ -5521,6 +5521,25 @@ describe("answer hooks", () => {
     await stopped()
   })
 
+  test("a failed page:finish cancels the unsent adapter body and stops deferred reads", async () => {
+    const { get, stopped } = leakProbe({
+      plugins: [
+        {
+          name: "finish",
+          load: async () => ({
+            default(app: AppContext) {
+              app.hooks.hook("page:finish", () => {
+                throw new Error("failed finish")
+              })
+            },
+          }),
+        },
+      ],
+    })
+    expect((await get()).status).toBe(500)
+    await stopped()
+  })
+
   test("an app:rendered hook that throws answers the error page; the adapter's stream is cancelled and the deferred timers stop", async () => {
     const failing = {
       name: "failing",

@@ -1,12 +1,26 @@
+import {
+  boundaryCatch,
+  type RouteFailure,
+  slotInput,
+  type SlotPage,
+  slotsWithReads,
+  type LazyRoute,
+  type LayoutMap,
+} from "../../app/routes.ts"
+import { readPlace } from "../../app/read-place.ts"
+import { inputOf, eventInternals, type HamurEvent } from "../../server/event.ts"
+import { isPrerender } from "../../shared/prerender.ts"
+import { deferredEntries, heldPromise } from "../../shared/deferred.ts"
+import { deferValues } from "../deferred.ts"
+import { markNoStore } from "../../server/cache.ts"
+import type { PageRenderContext, LoadedPage, StartedPage } from "./render.ts"
 import { readKeys } from "../../server/memo.ts"
 import { transport } from "../../shared/payload-types.ts"
 import { watchSlowRead } from "../../app/dev-warn.ts"
 import { createError } from "../../app/error.ts"
 import type { ReadContext, Reads } from "../../app/read.ts"
 import { isRedirect, isRewrite, type HamurRedirect, type HamurRewrite } from "../../app/redirect.ts"
-import type { LazyRoute, LayoutMap } from "../../app/routes.ts"
-import { endRun, startRun, withinPageRead } from "../../server/context.ts"
-import { eventInternals, type HamurEvent } from "../../server/event.ts"
+import { endRun, startRun, withinPageRead, type RequestStore } from "../../server/context.ts"
 import { guardReadHeaders } from "../../server/read-headers.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
@@ -15,7 +29,6 @@ import { missingParam, bindReadInput, type ReadPlace, type ReadRecord } from "..
 import { slashPath } from "../../shared/slash-path.ts"
 import { stringify } from "../../shared/serialize.ts"
 import type { Logger } from "../../log/logger.ts"
-import type { RequestStore } from "../../server/context.ts"
 import type { AsyncContext } from "../../server/telemetry/trace.ts"
 import { guardLazyRead, guardStatic } from "./static-window.ts"
 import type { tracedRead } from "./tracing.ts"
@@ -268,4 +281,132 @@ export async function readsOf(
     outcomes.push(outcome ?? { name, type: "reads", data })
   }
   return outcomes
+}
+
+async function startReads(pageContext: PageRenderContext, event: HamurEvent, page: LoadedPage, started: StartedPage) {
+  const { url, lost, match, full, serverRendered, caught, route, building } = page
+  const { layout } = started
+  const { chain } = match
+  const { at, readsOf, layouts, serverTiming } = pageContext
+  at(event, "read")
+  const loadedAt = Date.now()
+  const loading = serverRendered || full
+  let heldReads: Map<string, Record<string, unknown>> | undefined
+  // A shell's lazy reads are each request's own: at the build none runs, so nothing one writes is in the shell.
+  const readsNow = (all: ReadOwner[]): ReadOwner[] => {
+    if (!building || building.settlesReads) return all
+    const holding = pickReads(all, (_owner, _name, { lazy }) => !lazy)
+    all.forEach(({ name, calls }, index) => {
+      const held = Object.keys(calls).filter((read) => !Object.hasOwn(holding[index]!.calls, read))
+      if (held.length)
+        (heldReads ??= new Map()).set(name, Object.fromEntries(held.map((read) => [read, heldPromise()])))
+    })
+    return holding
+  }
+  const readClock = serverTiming ? createReadClock() : undefined
+  const waitFor: typeof readsOf = readClock
+    ? (event, owners, ...rest) => readClock.wait(owners, () => readsOf(event, owners, ...rest))
+    : readsOf
+  const owners = loading ? readsNow(readOwners(chain, layout, layouts, caught?.failure?.index)) : []
+  const runs: ReadRuns = new Map()
+  const reading = owners.length
+    ? waitFor(event, owners, { ...readPlace(match, route), path: route.path, lost: lost !== undefined }, runs)
+    : undefined
+  const slotPages =
+    loading && match.slots
+      ? slotsWithReads(match, caught?.failure?.index).map((slot) => ({
+          slot,
+          slotOwners: readsNow(readOwners(slot.match.chain, undefined, layouts)),
+        }))
+      : []
+
+  const eachSlot = slotPages.map(async ({ slot, slotOwners }) => {
+    const input = await slotInput(url, slot.match)
+    const outcomes = slotOwners.length
+      ? await waitFor(event, slotOwners, { ...readPlace(slot.match, input), path: route.path }, runs)
+      : []
+    return { slot, outcomes }
+  })
+  const slots = Promise.all(eachSlot)
+  // The page can redirect before consuming a rejected slot.
+  void slots.catch(() => {})
+  const ran = await (reading ?? [])
+  const slotsEnded = await Promise.allSettled(eachSlot)
+  if (readClock) {
+    const ended = slotsEnded.flatMap((slot) => (slot.status === "fulfilled" ? slot.value.outcomes : []))
+    // The page a rewrite leads to is rendered on the same event, and its reads are those of the document.
+    if (![...ran, ...ended].some(({ type }) => type === "rewrite"))
+      readClock.add(event, [...owners, ...slotPages.flatMap((page) => page.slotOwners)])
+  }
+  return { ran, slots, heldReads, loadedAt }
+}
+
+export type PageReads = Exclude<Awaited<ReturnType<typeof readPage>>, Response>
+
+export async function readPage(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  page: LoadedPage,
+  started: StartedPage,
+) {
+  const { url, match, serverRendered, caught } = page
+  const { chain } = match
+  const { ran, slots, heldReads, loadedAt } = await startReads(pageContext, event, page, started)
+  const readData: Record<string, Record<string, unknown>> = {}
+  const { normalizeError, redirectResponse, answerable, streamTimeout, maskRendered } = pageContext
+  const keep = ({ name, data: values }: Extract<ReadOutcome, { type: "reads" }>) => {
+    readData[name] = { ...values, ...heldReads?.get(name) }
+  }
+  for (const outcome of ran) {
+    if (outcome.type === "redirect")
+      return redirectResponse(answerable(outcome.redirect, event, url), event.response.headers)
+    if (outcome.type === "rewrite") throw outcome.rewrite
+    if (outcome.type === "error") {
+      if (
+        caught?.take(
+          chain.findIndex((entry) => entry.name === outcome.name),
+          outcome.error,
+        )
+      )
+        break
+      throw outcome.error
+    }
+    keep(outcome)
+  }
+  const failedSlots: Array<{ slot: SlotPage; failure: RouteFailure }> = []
+  for (const { slot, outcomes: slotOutcomes } of await slots) {
+    if (caught?.failure && slot.owner >= caught.failure.index) continue
+    const slotCaught = boundaryCatch(slot.match.chain, normalizeError)
+    for (const outcome of slotOutcomes) {
+      if (outcome.type === "redirect")
+        return redirectResponse(answerable(outcome.redirect, event, url), event.response.headers)
+      if (outcome.type === "rewrite") throw outcome.rewrite
+      if (outcome.type === "error") {
+        const index = slot.match.chain.findIndex((entry) => entry.name === outcome.name)
+        // A file or a cached answer would keep the failure until the next build or fill.
+        if (!serverRendered || isPrerender(inputOf(event)) || !slotCaught.take(index, outcome.error))
+          throw outcome.error
+        markNoStore(event)
+        failedSlots.push({ slot, failure: { index, error: outcome.error } })
+        break
+      }
+      keep(outcome)
+    }
+  }
+  const readEntries = deferredEntries(readData)
+  const runningReads = readEntries.length ? new Set(readEntries.map(({ promise }) => promise)) : undefined
+  if (runningReads) {
+    for (const promise of runningReads) {
+      const done = () => void runningReads.delete(promise)
+      promise.then(done, done)
+    }
+  }
+  const deferred = readEntries.length
+    ? deferValues(
+        readData,
+        { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
+        readEntries,
+      )
+    : undefined
+  return { loadedAt, readData, failedSlots, deferred, runningReads, readEntries }
 }

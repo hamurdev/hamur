@@ -1,13 +1,6 @@
 import type { DocumentContext } from "./document.ts"
-import { documentPolicy, documentTags, respond } from "./page-document.ts"
-import type {
-  AdapterServerEntry,
-  Payload,
-  RenderContext,
-  RenderResult,
-  RenderTree,
-  ResolvedRoute,
-} from "../../adapter/types.ts"
+import { respond, pageDocument, buildShell, type PageOutput } from "./page-document.ts"
+import type { AdapterServerEntry, Payload, RenderContext, RenderResult, ResolvedRoute } from "../../adapter/types.ts"
 import type { RouteRule } from "../../config/types.ts"
 import type { AppConfigs, AppContext } from "../../app/app.ts"
 import type { DocumentTemplate } from "../../shared/document-template.ts"
@@ -19,7 +12,6 @@ import type { Logger } from "../../log/logger.ts"
 import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
 import type { SiteConfig } from "../../shared/site.ts"
 import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
-import { HTML_HEADERS } from "./page-document.ts"
 import type { createPayloadSecretCheck } from "../../shared/payload-secrets.ts"
 import { type DeferredWrite, type PayloadTypes, stringify } from "../../shared/serialize.ts"
 import { diagnostic, DiagnosticError } from "../../shared/diagnostic-link.ts"
@@ -62,38 +54,21 @@ import {
   type ShownFailure,
   slotEntryNames,
   type SlotErrors,
-  slotInput,
   slotKey,
-  type SlotPage,
-  slotsWithReads,
   type TableMatch,
   toResolvedRoute,
   withOutlets,
 } from "../../app/routes.ts"
-import { readPlace } from "../../app/read-place.ts"
 import {
-  documentClose,
-  documentEnd,
-  documentStart,
-  envScript,
-  importMapTag,
-  modulePreloadScript,
-  lateModules,
-  moduleEntries,
-  modulesScript,
   payloadScript,
-  type RenderHtmlParts,
   replaceDeferred,
   resolveScript,
   type RootElement,
   type SpeculationKind,
-  speculationRulesTag,
-  startTriggerScript,
   type HeldTapsTexts,
   type Subresources,
   swapScript,
   type TeleportElement,
-  withImportMap,
 } from "../document.ts"
 import { createError, type HamurError } from "../../app/error.ts"
 import { stripBase } from "../../shared/url.ts"
@@ -103,7 +78,6 @@ import { useRuntimeEnv } from "../../server/runtime-env.ts"
 import { withoutFormKey } from "../../app/form.ts"
 import { knownShell, chainSsr, type ChainSsr, type SsrMode } from "../ssr-mode.ts"
 import {
-  addIslandKeys,
   isFullPayload,
   isFullRender,
   isPrerender,
@@ -112,27 +86,25 @@ import {
   shellBuildOf,
 } from "../../shared/prerender.ts"
 import { scopedApp } from "../../shared/app-id.ts"
-import { scrollRestoreHash, scrollRestoreScript, scrollRestoreText } from "../scroll-restore.ts"
 import { FILE_ONLY } from "../../shared/file-only.ts"
 import { notesOf } from "./notes.ts"
-import { readOwners, createReadClock, pickReads, type ReadOutcome, type ReadOwner, type ReadRuns } from "./reads.ts"
 import { inSettleOrder, type ShellContext, type shellStep, storedShell } from "./shell.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { createRouteContextValues } from "../../app/route-context.ts"
 import { abortedError, type MiddlewareRecord, runMiddleware } from "../../app/middleware.ts"
 import { type HamurRedirect, isRedirect, isRewrite } from "../../app/redirect.ts"
 import { limitSettled } from "../shells.ts"
-import { appendLinks, preloadLinks, sendEarlyHints } from "../../server/early-hints.ts"
-import { deferredEntries, heldPromise, settledOf } from "../../shared/deferred.ts"
-import { type DeferredValues, deferValues, settleWithin, type SettlingValues } from "../deferred.ts"
+import { preloadLinks, sendEarlyHints } from "../../server/early-hints.ts"
+import { settledOf } from "../../shared/deferred.ts"
+import { type DeferredValues, settleWithin, type SettlingValues } from "../deferred.ts"
 import { wireStatusText } from "../../server/handler.ts"
 import { payloadTypesOf } from "../../app/payload.ts"
 import { isDraftRequest } from "../../server/draft.ts"
 import { type KeepAliveOption, markKeepAlive } from "../../app/keepalive-key.ts"
-import { beginIslandPage, renderedIslands } from "../../app/island.ts"
+import { beginIslandPage } from "../../app/island.ts"
 import { taintCheck } from "../../server/taint.ts"
 import { inSpan, type RecordingSpan, type TraceState } from "../../server/telemetry/trace.ts"
-import { takeCaughtRenderError, takeClientFallbacks, takeLateRenderErrors } from "../../adapter/boundary.ts"
+import { takeCaughtRenderError, takeClientFallbacks } from "../../adapter/boundary.ts"
 import { placePrehydrate, placePrehydrateHtml } from "../prehydrate.ts"
 import { repeatedPartialNames, repeatedPartialWarning } from "../../app/partial.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
@@ -140,39 +112,17 @@ import { sealResponse } from "../../app/response.ts"
 import { restoreFormValues } from "../form-restore.ts"
 import { onceKeys } from "../../app/once.ts"
 import { dumpHydration } from "../../app/hydration.ts"
-import { type Head, preloadPageScripts } from "../../app/head.ts"
-import { renderedServerIslands, serverIslandHoles } from "../../app/server-island.ts"
-import { type CrossOrigin, cspHash } from "../../shared/csp.ts"
-import { withCspMeta } from "../csp.ts"
-import { renderKeys } from "../../shared/render-keys.ts"
-import { missingOutlets } from "../../adapter/outlet.ts"
-import { HAMUR_W1238 } from "../../shared/diagnostics/build/HAMUR_W1238.ts"
-import { calledNoStore, markNoStore, refuseReadPage } from "../../server/cache.ts"
+import type { Head } from "../../app/head.ts"
+import type { CrossOrigin } from "../../shared/csp.ts"
+import { refuseReadPage } from "../../server/cache.ts"
 import { requireFileAccess } from "../../server/file-access.ts"
-import { hookEach, type Hooks } from "../../hooks/index.ts"
-import { CDN_CACHE_HEADERS, type ShellHole } from "../../shared/shells.ts"
+import type { Hooks } from "../../hooks/index.ts"
 import { cachesAnswers, ruleNoindex } from "../../shared/route-rules.ts"
-import { formatTraceparent } from "../../server/telemetry/traceparent.ts"
 import { renderDeferred } from "../../app/hydrate-on.ts"
 import { documentsSettled, renderedDocumentComponents } from "../../app/document-names.ts"
-import {
-  chunkTable,
-  clientDocumentComponents,
-  documentComponentAssets,
-  foreignIslandAssets,
-  islandAssets,
-  islandModules,
-  islandPageRender,
-  planAssets,
-  islandPayloadKeys,
-  islandPluginJs,
-  islandPluginsOf,
-  islandRoute,
-  registrationOf,
-  routeAssetTags,
-  tableIslandKeys,
-  waitingOf,
-} from "./assets.ts"
+import { clientDocumentComponents, islandPageRender, planAssets, islandPluginsOf, islandRoute } from "./assets.ts"
+import { readPage, type PageReads } from "./reads.ts"
+import { reportCaughtRender, pageErrorHooks } from "./errors.ts"
 
 /** What a resumable adapter's client reads of the route before its modules load: the `meta` keys the payload can carry, and the validated `params` and `search`. */
 function resumedRoute(
@@ -350,9 +300,6 @@ export interface PageRenderContext {
   notFailedByRedirect: <T>(span: RecordingSpan, work: () => T | Promise<T>) => Promise<T>
 }
 
-const traceMeta = (trace: TraceState) =>
-  `<meta name="traceparent" content="${formatTraceparent(trace.traceId!, trace.span!.spanId, true)}">`
-
 /** What answers a URL no page matches; a marked request (the static 404 page) gets the root not-found component. */
 function notFoundMatch(context: PageRenderContext, url: URL, marked: boolean): NotFoundMatch | undefined {
   const { rootNotFound, baseURL, notFoundTable } = context
@@ -423,989 +370,730 @@ export async function pageResponse(
   pageContext: PageRenderContext,
   event: HamurEvent,
   rule: RouteRule,
-  { page: matched, cached = false, formPost, marked = false, lostOnly = false }: PageRequest = {},
+  request: PageRequest = {},
 ): Promise<Response> {
-  const {
-    matchRoute,
-    findRoute,
-    metrics,
-    dev,
-    warnedSlots,
-    log,
-    scripts,
-    ssr,
-    warnedSsr,
-    normalizeError,
-    fixedSource,
-    rewriteOf,
-    shellContext,
-    documentMode,
-    createRequestHead,
-    showsError,
-    siteOf,
-    at,
-    sampledTrace,
-    setupApp,
-    tracedMiddleware,
-    redirectResponse,
-    answerable,
-    streamTimeout,
-    server,
-    manifest,
-    notFoundHydrate,
-    crossOrigin,
-    readsOf,
-    maskRendered,
-    callErrorHook,
-    hooks,
-    report,
-    baseURL,
-    resumes,
-    configsOf,
-    buildIdField,
-    deploymentField,
-    routesField,
-    pathField,
-    baseField,
-    originField,
-    stream,
-    layouts,
-    keepalive,
-    renderBase,
-    hrefOf,
-    adapterName,
-    adapter,
-    islandDirectives,
-    checkPayloadSecrets,
-    checkSecrets,
-    serverTiming,
-    notFailedByRedirect,
-    ignoredWrite,
-    lateSignedCookie,
-    writeDecisions,
-    maskedValue,
-    appId,
-    triggerText,
-    speculation,
-    speculationHashes,
-    documentContext,
-    subresources,
-    spaLoader,
-    minifyBody,
-    payloadTag,
-    env,
-    renderPreload,
-    prefetchURLs,
-    rootId,
-    root,
-    teleport,
-    noPage,
-  } = pageContext
+  const page = await resolvePage(pageContext, event, rule, request)
+  if (page instanceof Response) return page
+  const started = await startPage(pageContext, event, rule, page, request)
+  if (started instanceof Response) return started
+  const reads = await readPage(pageContext, event, page, started)
+  if (reads instanceof Response) return reads
+  let handedOff = false
+  try {
+    const errors = await pageErrors(pageContext, event, page, started, reads, request.formPost)
+    const view = { page, started, reads, errors }
+    const data = await pagePayload(pageContext, event, rule, view, request)
+    const rendered = await renderPage(pageContext, event, rule, view, data, request)
+    if (rendered instanceof Response) return rendered
+    const document = await pageDocument(pageContext, event, rule, view, data, rendered, request.cached ?? false)
+    if (page.building) return await buildShell(pageContext, page, started, reads, rendered, document, page.building)
+    if (!document.pending?.length && !rendered.result.deferred?.length)
+      return respond(pageContext.documentContext, rendered.result, document.parts, document.options)
+    handedOff = true
+    return await streamPage(pageContext, event, started, reads, rendered, document)
+  } finally {
+    if (!handedOff) reads.deferred?.stop()
+  }
+}
+
+export interface PageView {
+  readonly page: LoadedPage
+  readonly started: StartedPage
+  readonly reads: PageReads
+  readonly errors: PageErrors
+}
+
+export type LoadedPage = Exclude<Awaited<ReturnType<typeof resolvePage>>, Response>
+
+async function resolvePage(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  rule: RouteRule,
+  { page: matched, formPost, marked = false, lostOnly = false }: PageRequest,
+) {
   const url = withoutFormKey(new URL(inputOf(event).url))
-  const href = hrefOf(event)
-  const page =
-    matched && matched.path === stripBase(url.pathname, baseURL)
+  const href = pageContext.hrefOf(event)
+  const matchedPage =
+    matched && matched.path === stripBase(url.pathname, pageContext.baseURL)
       ? matched
       : marked || lostOnly
         ? undefined
         : formPost
-          ? matchRoute(url)
-          : findRoute(url)
-  const lost = page ? undefined : notFoundMatch(pageContext, url, marked)
-  if (!page && !lost) throw noPage()
-  const match = page ?? lost!.match
+          ? pageContext.matchRoute(url)
+          : pageContext.findRoute(url)
+  const lost = matchedPage ? undefined : notFoundMatch(pageContext, url, marked)
+  const match = matchedPage ?? lost?.match
+  if (!match) throw pageContext.noPage()
   const { chain } = match
 
   const leaf = chain.at(-1)
-  const island = leaf ? leaf.islands === true : notFoundHydrate === "islands"
+  const island = leaf ? leaf.islands === true : pageContext.notFoundHydrate === "islands"
   const file = leaf?.file ?? leaf?.name ?? ""
   const islandPage = island ? { file: file.slice(file.lastIndexOf("/app/") + 1) } : undefined
   const full = isFullPayload(inputOf(event))
-  const base = rule.ssr ?? (ssr || isFullRender(inputOf(event)))
+  const base = rule.ssr ?? (pageContext.ssr || isFullRender(inputOf(event)))
   const shell = islandPage || full ? undefined : knownShell(base, chain)
   const modules = shell ?? (await pageContext.loadPage(chain))
-  if (metrics && leaf) eventStage(event).route = leaf.path
-  if (dev) {
+  if (pageContext.metrics && leaf) eventStage(event).route = leaf.path
+  if (pageContext.dev) {
     for (const line of emptySlots(match)) {
-      if (warnedSlots.has(line)) continue
-      warnedSlots.add(line)
-      log.hamur.warn(line)
+      if (pageContext.warnedSlots.has(line)) continue
+      pageContext.warnedSlots.add(line)
+      pageContext.log.hamur.warn(line)
     }
   }
   const resolved = lost && !leaf ? errorRoute(url) : toResolvedRoute(url, match, modules)
   if (lost && !leaf) {
     const own = (shell && lost.component.shellMeta) ?? (await notFoundMeta(lost).catch(() => undefined))
     if (own?.scripts === false) resolved.meta.scripts = false
-    if (notFoundHydrate === "islands") resolved.meta.hydrate = "islands"
+    if (pageContext.notFoundHydrate === "islands") resolved.meta.hydrate = "islands"
   }
-  if (!scripts) resolved.meta.scripts = false
+  if (!pageContext.scripts) resolved.meta.scripts = false
   const chosen: ChainSsr = islandPage ? { mode: true, warnings: [] } : chainSsr(base, modules, resolved)
-  if (dev) {
+  if (pageContext.dev) {
     for (const line of chosen.warnings) {
-      if (warnedSsr.has(line)) continue
-      warnedSsr.add(line)
-      log.hamur.warn(diagnostic("HAMUR_W2015", line))
+      if (pageContext.warnedSsr.has(line)) continue
+      pageContext.warnedSsr.add(line)
+      pageContext.log.hamur.warn(diagnostic("HAMUR_W2015", line))
     }
   }
   const serverRendered = chosen.mode !== false
-  const caught = serverRendered ? boundaryCatch(chain, normalizeError) : undefined
-  if (page) await (fixedSource && refuseUnlisted(page, fixedSource, caught))
-  if (page && !caught?.failure && (leaf?.fileOnly || modules.at(-1)?.default === FILE_ONLY))
-    return fileOnlyAnswer(pageContext, event, url, page)
+  const caught = serverRendered ? boundaryCatch(chain, pageContext.normalizeError) : undefined
+  if (matchedPage && pageContext.fixedSource) await refuseUnlisted(matchedPage, pageContext.fixedSource, caught)
+  if (matchedPage && !caught?.failure && (leaf?.fileOnly || modules.at(-1)?.default === FILE_ONLY))
+    return fileOnlyAnswer(pageContext, event, url, matchedPage)
   const route = serverRendered || full ? await resolveSearch(resolved, modules, caught) : resolved
-  const rewritten = rewriteOf(event)
+  const rewritten = pageContext.rewriteOf(event)
   if (rewritten) route.mask = rewritten.from
   const meta = route.meta
   const building = shellBuildOf(inputOf(event))
-  if (building && (!scripts || meta.scripts === false)) {
+  if (building && (!pageContext.scripts || meta.scripts === false)) {
     building.refused = `${url.pathname} is script-free, and the holes of a shell are filled by scripts`
     return new Response(null, { status: 500 })
   }
-  const stored =
-    building ||
-    cached ||
-    formPost ||
-    notesOf(event).pageAsk ||
-    isPrerender(inputOf(event)) ||
-    rule.prerender !== "shell" ||
-    cachesAnswers(rule) ||
-    event.context.htmlLimitedBot === true ||
-    (event.method !== "GET" && event.method !== "HEAD") ||
-    url.search !== ""
-      ? undefined
-      : shellContext && storedShell(shellContext, url)
+  return {
+    url,
+    href,
+    lost,
+    match,
+    leaf,
+    islandPage,
+    full,
+    modules,
+    chosen,
+    serverRendered,
+    caught,
+    route,
+    rewritten,
+    building,
+  }
+}
 
-  const mode = documentMode?.(event, cached)
+function storedPage(
+  { shellContext }: PageRenderContext,
+  event: HamurEvent,
+  { building, url }: LoadedPage,
+  rule: RouteRule,
+  { cached, formPost }: PageRequest,
+) {
+  if (building || cached || formPost || notesOf(event).pageAsk || isPrerender(inputOf(event))) return
+  if (rule.prerender !== "shell" || cachesAnswers(rule) || event.context.htmlLimitedBot === true) return
+  if ((event.method !== "GET" && event.method !== "HEAD") || url.search !== "") return
+  return shellContext && storedShell(shellContext, url)
+}
+export type StartedPage = Exclude<Awaited<ReturnType<typeof startPage>>, Response>
+
+async function startPage(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  rule: RouteRule,
+  page: LoadedPage,
+  { cached = false, formPost }: PageRequest,
+) {
+  const { url, match, route, building } = page
+  const { chain } = match
+  const meta = route.meta
+
+  const stored = storedPage(pageContext, event, page, rule, { cached, formPost })
+  const mode = pageContext.documentMode?.(event, cached)
   const nonce = requestNonce(event)
   const scriptHashes: string[] | undefined = mode === "hash" ? [] : undefined
-  const requestHead = createRequestHead(siteOf(event), nonce, undefined, url, ruleNoindex(rule))
-  if (leaf?.files) requestHead.push(leaf.files, { layer: "files" })
+  const requestHead = pageContext.createRequestHead(pageContext.siteOf(event), nonce, undefined, url, ruleNoindex(rule))
+  if (page.leaf?.files) requestHead.push(page.leaf.files, { layer: "files" })
   for (const input of metaHeads(route)) requestHead.push(input, { layer: "route" })
-  at(event, "middleware")
-  const trace = sampledTrace(event)
+
+  const before = await pageMiddleware(pageContext, event, page, requestHead)
+  if (before instanceof Response) return before
+  const { trace, app, metaLayout } = before
+  const layout = layoutName(meta, pageContext.layouts)
+  const assets = planAssets(pageContext.manifest, chain, layout, pageContext.appId)
+  const template = documentTemplateOf(pageContext, meta.document)
+  if (building && template && !/^\s*<\/body\s*>/i.test(template.end)) {
+    building.refused = `${url.pathname} uses document "${String(meta.document)}", whose body marker is not followed by </body>; the holes of a shell stream after it, as children of <body>`
+    return new Response(null, { status: 500 })
+  }
+  if (building && app) limitSettled(app.asyncData, building, pageContext.streamTimeout)
+  event.params = route.params
+  if (stored && app && pageContext.shellContext)
+    return pageContext.shellContext.step(pageContext.shellContext, event, url, stored, match, chain, route, app)
+  const hints =
+    pageContext.server.earlyHints &&
+    !page.lost &&
+    !cached &&
+    !page.full &&
+    !building &&
+    !formPost &&
+    !page.islandPage &&
+    !isPrerender(inputOf(event)) &&
+    event.method === "GET"
+      ? preloadLinks(assets(false, slotEntryNames(match)), pageContext.crossOrigin, pageContext.manifest.inline)
+      : []
+  if (hints.length) sendEarlyHints(event, hints)
+  return { requestHead, nonce, mode, scriptHashes, trace, app, metaLayout, layout, template, hints, assets }
+}
+
+async function pageMiddleware(pageContext: PageRenderContext, event: HamurEvent, page: LoadedPage, requestHead: Head) {
+  const { url, route } = page
+  const meta = route.meta
+  pageContext.at(event, "middleware")
+  const trace = pageContext.sampledTrace(event)
   const answerRedirect = (target: HamurRedirect) =>
-    markMiddlewareRedirect(redirectResponse(answerable(target, event, url), new Headers(event.response.headers)))
-  const started =
-    serverRendered || full
-      ? await setupApp(event, requestHead).catch((error: unknown) => {
-          if (isRedirect(error)) return error
-          throw error
-        })
-      : undefined
-  if (isRedirect(started)) return answerRedirect(started)
-  const app = started
+    markMiddlewareRedirect(
+      pageContext.redirectResponse(pageContext.answerable(target, event, url), new Headers(event.response.headers)),
+    )
+
+  let app: AppContext | undefined
+  if (page.serverRendered || page.full) {
+    try {
+      app = await pageContext.setupApp(event, requestHead)
+    } catch (error) {
+      if (isRedirect(error)) return answerRedirect(error)
+      throw error
+    }
+  }
   const context = createRouteContextValues()
   const metaLayout = meta.layout
-  if (app && leaf) {
+  if (app && page.leaf) {
     const target = await runMiddleware(
-      tracedMiddleware(trace),
-      modules,
+      pageContext.tracedMiddleware(trace),
+      page.modules,
       route,
       undefined,
       { state: app.state, app, event, context },
-      caught,
+      page.caught,
     )
     await app.cookies?.flush?.()
     if (target === false) throw abortedError(url.pathname)
     if (isRewrite(target)) throw target
     if (target) return answerRedirect(target)
   }
-  const layout = layoutName(meta, layouts)
-  const assets = planAssets(manifest, chain, layout, appId)
-  const template = documentTemplateOf(pageContext, meta.document)
-  if (building && template && !/^\s*<\/body\s*>/i.test(template.end)) {
-    building.refused = `${url.pathname} uses document "${String(meta.document)}", whose body marker is not followed by </body>; the holes of a shell stream after it, as children of <body>`
-    return new Response(null, { status: 500 })
+  return { trace, app, metaLayout }
+}
+
+export type PageErrors = Awaited<ReturnType<typeof pageErrors>>
+
+async function pageErrors(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  page: LoadedPage,
+  started: StartedPage,
+  reads: PageReads,
+  formPost: FormPost | undefined,
+) {
+  const { url, lost, match, leaf, caught } = page
+  const { requestHead, app } = started
+  const { failedSlots } = reads
+  const { chain } = match
+  const { dev, normalizeError, showsError, callErrorHook, baseURL } = pageContext
+  const nothingThrown = lost && caught && !caught.failure
+  if (lost && caught && !caught.failure) caught.failure = { index: chain.length, error: createError({ status: 404 }) }
+  if (lost && !caught) {
+    const missing = createError({ status: 404 })
+    await callErrorHook(missing, event)
+    event.response.status = 404
+    event.response.statusText = wireStatusText(missing)
+    await pageErrorHooks(pageContext, missing, event, app)
   }
-  if (building && app) limitSettled(app.asyncData, building, streamTimeout)
-  event.params = route.params
-  if (stored && app && shellContext)
-    return shellContext.step(shellContext, event, url, stored, match, chain, route, app)
-  const hints =
-    server.earlyHints &&
-    page &&
-    !cached &&
-    !full &&
-    !building &&
-    !formPost &&
-    !islandPage &&
-    !isPrerender(inputOf(event)) &&
-    event.method === "GET"
-      ? preloadLinks(assets(false, slotEntryNames(match)), crossOrigin, manifest.inline)
-      : []
-  if (hints.length) sendEarlyHints(event, hints)
+  const failure = caught?.failure
+  if (failure || (lost && !caught)) showsError(requestHead)
+  const outlet = lost !== undefined && failure?.index === chain.length
+  const caughtBy = async (
+    routes: LazyRoute[],
+    { index, error: raw }: RouteFailure,
+    route: string | undefined,
+    scope: "page" | "slot",
+  ): Promise<ShownFailure> => {
+    const error = normalizeError(raw)
+    await callErrorHook(raw, event)
+    const stack = dev ? (raw instanceof Error ? raw.stack : error.stack) : undefined
+    if (scope === "page") {
+      event.response.status = error.status
+      event.response.statusText = wireStatusText(error)
+    }
+    await pageErrorHooks(pageContext, error, event, app)
+    return {
+      id: failureId(routes, index, error.status),
+      error: {
+        ...error.toJSON(),
+        url: stripBase(url.pathname, baseURL) ?? url.pathname,
+        ...(route === undefined ? {} : { route }),
+        ...(stack ? { stack } : {}),
+      },
+    }
+  }
+  const boundary = failure && (await caughtBy(chain, failure, lost ? undefined : leaf?.name, "page"))
+  const slotErrors: SlotErrors = {}
+  for (const { slot, failure: failed } of failedSlots) {
+    const routes = slot.match.chain
+    slotErrors[slotKey(match, slot)] = await caughtBy(routes, failed, routes.at(-1)?.name, "slot")
+  }
+  if (formPost && !failure) event.response.status = formPost.status
+  return { failure, boundary, slotErrors, outlet, nothingThrown }
+}
+
+export type PageData = Awaited<ReturnType<typeof pagePayload>>
+
+async function pagePayload(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  rule: RouteRule,
+  { page, started, reads, errors }: PageView,
+  { cached = false, formPost }: PageRequest,
+) {
+  const { url, serverRendered, route, rewritten } = page
+  const { app, metaLayout } = started
+  const { loadedAt, readData, failedSlots } = reads
+  const { failure, boundary, slotErrors, nothingThrown } = errors
+  const meta = route.meta
+  const { at, resumes, configsOf, buildIdField, pathField, appId } = pageContext
+  at(event, "render")
+  const path = pathField(event, cached || cachesAnswers(rule) || undefined)
+  const hasReads = Object.keys(readData).length > 0
   const data: Record<string, unknown> = {}
-  const readData: Record<string, Record<string, unknown>> = {}
-  at(event, "read")
-  const loadedAt = Date.now()
-  const loading = serverRendered || full
-  let heldReads: Map<string, Record<string, unknown>> | undefined
-  // A shell's lazy reads are each request's own: at the build none runs, so nothing one writes is in the shell.
-  const readsNow = (all: ReadOwner[]): ReadOwner[] => {
-    if (!building || building.settlesReads) return all
-    const holding = pickReads(all, (_owner, _name, { lazy }) => !lazy)
-    all.forEach(({ name, calls }, index) => {
-      const held = Object.keys(calls).filter((read) => !Object.hasOwn(holding[index]!.calls, read))
-      if (held.length)
-        (heldReads ??= new Map()).set(name, Object.fromEntries(held.map((read) => [read, heldPromise()])))
+  const payload: Payload = {
+    route: resumes && serverRendered ? resumedRoute(route, app && payloadTypesOf(app)) : route.name,
+    data,
+    ...(hasReads ? { reads: readData } : {}),
+    state: {},
+    config: configsOf(event).config,
+    serverRendered,
+    ...(hasReads ? { loadedAt } : {}),
+    ...prerenderFields(inputOf(event)),
+    ...(isDraftRequest(event) ? { draft: true } : {}),
+    ...(await buildIdField()),
+    ...pageContext.deploymentField,
+    ...pageContext.routesField(url),
+    ...(serverRendered || scopedApp(appId) ? path : {}),
+    ...pageContext.baseField,
+    ...pageContext.originField(event),
+    ...(formPost ? { handlerState: formPost.state } : {}),
+    ...(rewritten ? { rewrite: rewritten.to } : {}),
+  }
+  if (event.response.status !== 200) payload.status = event.response.status
+  const asked = notesOf(event).pageAsk
+  if (asked) {
+    asked.payload = payload
+    if (failure && !nothingThrown) asked.error = { value: failure.error }
+  }
+  if (boundary) payload.boundary = boundary
+  if (failedSlots.length) payload.slotErrors = slotErrors
+  if (meta.layout !== metaLayout) payload.layout = meta.layout
+  return { payload, path, data }
+}
+
+async function renderMode(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  rule: RouteRule,
+  { page, started, reads, errors }: PageView,
+  { cached = false, formPost }: PageRequest,
+) {
+  const { lost, match, islandPage, serverRendered, route, building } = page
+  const { scriptHashes, app, layout } = started
+  const { deferred, runningReads } = reads
+  const { failure } = errors
+  const { chain } = match
+  const { scripts, manifest, stream } = pageContext
+  const restorable = typeof formPost?.values === "object" && formPost.values !== null ? formPost.values : undefined
+  const bare = !scripts || route.meta.scripts === false
+  // An island page's runtime script, stylesheets and payload depend on the islands its whole render wrote.
+  // A shell's held values never settle, so its render streams and is read until the adapter waits on them.
+  // A page holding a foreign island is sent whole, as its islands' heads, stylesheets and chunks are known only at the end.
+  const missed = lost !== undefined || failure !== undefined
+  const foreign =
+    serverRendered && !islandPage && hasForeignIslands(manifest, chain, layout, missed ? "missing" : "page")
+  const streaming =
+    building !== undefined ||
+    (restorable === undefined && !scriptHashes && !bare && !islandPage && !foreign && (rule.stream ?? stream))
+  if (deferred && !building && !(app && serverRendered && streaming && !sentWhole(event, rule, cached))) {
+    await deferred.all()
+    inputOf(event).signal.throwIfAborted()
+    // A read cut off at `app.streamTimeout` never said whether its answer may be kept, so no cache keeps it.
+    if (runningReads?.size && !isPrerender(inputOf(event))) refuseReadPage(event)
+  }
+  if (deferred && building?.settlesReads) await Promise.allSettled(deferred.promises)
+  return { streaming, bare, foreign, restorable }
+}
+
+type RenderMode = Awaited<ReturnType<typeof renderMode>>
+
+async function pageTree(
+  pageContext: PageRenderContext,
+  page: LoadedPage,
+  errors: PageErrors,
+  payload: Payload,
+  mode: RenderMode,
+) {
+  const { url, lost, match, modules, chosen, route } = page
+  const { failure, boundary, slotErrors, outlet } = errors
+  const { bare } = mode
+  const { chain } = match
+  const { dev, log, warnedSsr, keepalive } = pageContext
+  const cut = chosen.at !== undefined && (!failure || chosen.at < failure.index) ? chosen.at : undefined
+  const dataOnlyAt = bare ? undefined : cut
+  if (dev && bare && cut !== undefined) {
+    const line = diagnostic(HAMUR_W2016, {
+      name: pageNameOf(modules[cut]!) ?? chain[cut]!.name,
+      path: url.pathname,
     })
-    return holding
-  }
-  const readClock = serverTiming ? createReadClock() : undefined
-  const waitFor: typeof readsOf = readClock
-    ? (event, owners, ...rest) => readClock.wait(owners, () => readsOf(event, owners, ...rest))
-    : readsOf
-  const owners = loading ? readsNow(readOwners(chain, layout, layouts, caught?.failure?.index)) : []
-  const runs: ReadRuns = match.slots || owners.length > 1 || (owners[0]?.names.length ?? 0) > 1 ? new Map() : undefined
-  const reading = owners.length
-    ? waitFor(event, owners, { ...readPlace(match, route), path: route.path, lost: lost !== undefined }, runs)
-    : undefined
-  const slotPages =
-    loading && match.slots
-      ? slotsWithReads(match, caught?.failure?.index).map((slot) => ({
-          slot,
-          slotOwners: readsNow(readOwners(slot.match.chain, undefined, layouts)),
-        }))
-      : []
-  const eachSlot = slotPages.length
-    ? slotPages.map(async ({ slot, slotOwners }) => {
-        const input = await slotInput(url, slot.match)
-        const outcomes = slotOwners.length
-          ? await waitFor(event, slotOwners, { ...readPlace(slot.match, input), path: route.path }, runs)
-          : []
-        return { slot, outcomes }
-      })
-    : undefined
-  const slotRuns = eachSlot && Promise.all(eachSlot)
-  slotRuns?.catch(() => {})
-  const ran = reading ? await reading : []
-  // The answer of a redirect or an error carries the headers every read set.
-  // Keep the same await points on a page without slots.
-  const slotsEnded =
-    reading || (eachSlot && slotPages.some(({ slotOwners }) => slotOwners.length))
-      ? await (eachSlot ? Promise.allSettled(eachSlot) : [])
-      : []
-  if (readClock) {
-    const ended = slotsEnded.flatMap((slot) => (slot.status === "fulfilled" ? slot.value.outcomes : []))
-    // The page a rewrite leads to is rendered on the same event, and its reads are those of the document.
-    if (![...ran, ...ended].some(({ type }) => type === "rewrite"))
-      readClock.add(event, [...owners, ...slotPages.flatMap((page) => page.slotOwners)])
-  }
-  const keep = ({ name, data: values }: Extract<ReadOutcome, { type: "reads" }>) => {
-    readData[name] = { ...values, ...heldReads?.get(name) }
-  }
-  for (const outcome of ran) {
-    if (outcome.type === "redirect")
-      return redirectResponse(answerable(outcome.redirect, event, url), event.response.headers)
-    if (outcome.type === "rewrite") throw outcome.rewrite
-    if (outcome.type === "error") {
-      if (
-        caught?.take(
-          chain.findIndex((entry) => entry.name === outcome.name),
-          outcome.error,
-        )
-      )
-        break
-      throw outcome.error
-    }
-    keep(outcome)
-  }
-  const failedSlots: Array<{ slot: SlotPage; failure: RouteFailure }> = []
-  for (const { slot, outcomes: slotOutcomes } of await (slotRuns ?? [])) {
-    if (caught?.failure && slot.owner >= caught.failure.index) continue
-    const slotCaught = boundaryCatch(slot.match.chain, normalizeError)
-    for (const outcome of slotOutcomes) {
-      if (outcome.type === "redirect")
-        return redirectResponse(answerable(outcome.redirect, event, url), event.response.headers)
-      if (outcome.type === "rewrite") throw outcome.rewrite
-      if (outcome.type === "error") {
-        const index = slot.match.chain.findIndex((entry) => entry.name === outcome.name)
-        // A file or a cached answer would keep the failure until the next build or fill.
-        if (!serverRendered || isPrerender(inputOf(event)) || !slotCaught.take(index, outcome.error))
-          throw outcome.error
-        markNoStore(event)
-        failedSlots.push({ slot, failure: { index, error: outcome.error } })
-        break
-      }
-      keep(outcome)
+    if (!warnedSsr.has(line)) {
+      warnedSsr.add(line)
+      log.hamur.warn(line)
     }
   }
-  const readEntries = reading || slotRuns ? deferredEntries(readData) : []
-  const runningReads = readEntries.length ? new Set(readEntries.map(({ promise }) => promise)) : undefined
-  if (runningReads) {
-    for (const promise of runningReads) {
-      const done = () => void runningReads.delete(promise)
-      promise.then(done, done)
-    }
+  const [layout, root, boundaries, templates, slots, placeholder] = await loadPageLayers(
+    pageContext,
+    route.meta,
+    match,
+    dataOnlyAt,
+  )
+
+  let tree
+  if (dataOnlyAt !== undefined) {
+    payload.dataOnly = chain[dataOnlyAt]?.name
+    tree = dataOnlyTree(match, modules, layout, root, boundaries, templates, route, dataOnlyAt, placeholder)
+  } else if (outlet && lost && boundary) {
+    tree = notFoundTree(
+      match,
+      modules,
+      layout,
+      root,
+      boundaries,
+      await loadNotFound(lost),
+      boundary.error,
+      async () => {},
+    )
+  } else if (failure && boundary) {
+    tree = boundaryTree(match, modules, layout, root, boundaries, failure.index, boundary.error, async () => {})
+  } else {
+    tree = renderTree(match, modules, layout, root, boundaries, templates, route)
   }
-  const deferred =
-    loading && readEntries.length
-      ? deferValues(
-          readData,
-          { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
-          readEntries,
-        )
-      : undefined
-  let owned = false
-  let unsettled: Set<number> | undefined
-  try {
-    const nothingThrown = lost && caught && !caught.failure
-    if (lost && caught && !caught.failure) caught.failure = { index: chain.length, error: createError({ status: 404 }) }
-    if (lost && !caught) {
-      const missing = createError({ status: 404 })
-      await callErrorHook(missing, event)
-      event.response.status = 404
-      event.response.statusText = wireStatusText(missing)
-      await hooks
-        .callHook("page:error", missing)
-        .catch((hookError) => report(hookError, event, "hook", { handled: false }))
-      if (app)
-        await app.hooks
-          .callHook("page:error", missing)
-          .catch((hookError) => report(hookError, event, "hook", { handled: false }))
-    }
-    const failure = caught?.failure
-    if (failure || (lost && !caught)) showsError(requestHead)
-    const outlet = lost !== undefined && failure?.index === chain.length
-    const caughtBy = async (
-      routes: LazyRoute[],
-      { index, error: raw }: RouteFailure,
-      route: string | undefined,
-      answers: boolean,
-    ): Promise<ShownFailure> => {
-      const error = normalizeError(raw)
-      await callErrorHook(raw, event)
-      const stack = dev ? (raw instanceof Error ? raw.stack : error.stack) : undefined
-      if (answers) {
-        event.response.status = error.status
-        event.response.statusText = wireStatusText(error)
-      }
-      await hooks
-        .callHook("page:error", error)
-        .catch((hookError) => report(hookError, event, "hook", { handled: false }))
-      await app!.hooks
-        .callHook("page:error", error)
-        .catch((hookError) => report(hookError, event, "hook", { handled: false }))
-      return {
-        id: failureId(routes, index, error.status),
-        error: {
-          ...error.toJSON(),
-          url: stripBase(url.pathname, baseURL) ?? url.pathname,
-          ...(route === undefined ? {} : { route }),
-          ...(stack ? { stack } : {}),
-        },
-      }
-    }
-    const boundary = failure && (await caughtBy(chain, failure, lost ? undefined : leaf!.name, true))
-    const slotErrors: SlotErrors = {}
-    for (const { slot, failure: failed } of failedSlots) {
-      const routes = slot.match.chain
-      slotErrors[slotKey(match, slot)] = await caughtBy(routes, failed, routes.at(-1)!.name, false)
-    }
-    if (formPost && !failure) event.response.status = formPost.status
-    at(event, "render")
-    const path = pathField(event, cached || cachesAnswers(rule) || undefined)
-    const hasReads = (reading || slotRuns) && Object.keys(readData).length > 0
-    const payload: Payload = {
-      route: resumes && serverRendered ? resumedRoute(route, app && payloadTypesOf(app)) : route.name,
-      data,
-      ...(hasReads ? { reads: readData } : {}),
-      state: {},
-      config: configsOf(event).config,
-      serverRendered,
-      ...(hasReads ? { loadedAt } : {}),
-      ...prerenderFields(inputOf(event)),
-      ...(isDraftRequest(event) ? { draft: true } : {}),
-      ...(await buildIdField()),
-      ...deploymentField,
-      ...routesField(url),
-      ...(serverRendered || scopedApp(appId) ? path : {}),
-      ...baseField,
-      ...originField(event),
-      ...(formPost ? { handlerState: formPost.state } : {}),
-      ...(rewritten ? { rewrite: rewritten.to } : {}),
-    }
-    if (event.response.status !== 200) payload.status = event.response.status
-    const asked = notesOf(event).pageAsk
-    if (asked) {
-      asked.payload = payload
-      if (failure && !nothingThrown) asked.error = { value: failure.error }
-    }
-    if (boundary) payload.boundary = boundary
-    if (failedSlots.length) payload.slotErrors = slotErrors
-    if (meta.layout !== metaLayout) payload.layout = meta.layout
-    let result: RenderResult = { body: "" }
-    let renderedTree: RenderTree | undefined
-    let islandPlugins: string[] | undefined
-    const restorable = typeof formPost?.values === "object" && formPost.values !== null ? formPost.values : undefined
-    const bare = !scripts || meta.scripts === false
-    // An island page's runtime script, stylesheets and payload depend on the islands its whole render wrote.
-    // A shell's held values never settle, so its render streams and is read until the adapter waits on them.
-    // A page holding a foreign island is sent whole, as its islands' heads, stylesheets and chunks are known only at the end.
-    const missed = lost !== undefined || failure !== undefined
-    const foreign =
-      serverRendered && !islandPage && hasForeignIslands(manifest, chain, layout, missed ? "missing" : "page")
-    const streaming =
-      building !== undefined ||
-      (restorable === undefined && !scriptHashes && !bare && !islandPage && !foreign && (rule.stream ?? stream))
-    if (deferred && !building && !(app && serverRendered && streaming && !sentWhole(event, rule, cached))) {
-      await deferred.all()
-      inputOf(event).signal.throwIfAborted()
-      // A read cut off at `app.streamTimeout` never said whether its answer may be kept, so no cache keeps it.
-      if (runningReads?.size && !isPrerender(inputOf(event))) refuseReadPage(event)
-    }
-    if (deferred && building?.settlesReads) await Promise.allSettled(deferred.promises)
-    if (app && serverRendered) {
-      const cut = chosen.at !== undefined && (!failure || chosen.at < failure.index) ? chosen.at : undefined
-      const dataOnlyAt = bare ? undefined : cut
-      if (dev && bare && cut !== undefined) {
-        const line = diagnostic(HAMUR_W2016, {
-          name: pageNameOf(modules[cut]!) ?? chain[cut]!.name,
-          path: url.pathname,
-        })
-        if (!warnedSsr.has(line)) {
-          warnedSsr.add(line)
-          log.hamur.warn(line)
-        }
-      }
-      const [layout, root, boundaries, templates, slots, placeholder] = await loadPageLayers(
-        pageContext,
-        meta,
-        match,
-        dataOnlyAt,
-      )
-      if (dataOnlyAt !== undefined) payload.dataOnly = chain[dataOnlyAt]!.name
-      const tree = withOutlets(
-        markKeepAlive(
-          dataOnlyAt !== undefined
-            ? dataOnlyTree(match, modules, layout, root, boundaries, templates, route, dataOnlyAt, placeholder)
-            : outlet
-              ? notFoundTree(
-                  match,
-                  modules,
-                  layout,
-                  root,
-                  boundaries,
-                  await loadNotFound(lost!),
-                  boundary!.error,
-                  async () => {},
-                )
-              : failure
-                ? boundaryTree(match, modules, layout, root, boundaries, failure.index, boundary!.error, async () => {})
-                : renderTree(match, modules, layout, root, boundaries, templates, route),
-          route,
-          keepalive,
-        ),
-        match,
-        slots,
-        route,
-        undefined,
-        { errors: slotErrors },
-      )
-      if (dev) renderedTree = tree
-      await app.hooks.callHook("page:data", { route, data: readData })
-      await app.hooks.callHook("page:start", route)
-      const renderContext = {
-        url,
-        route,
-        tree,
-        payload,
-        head: requestHead,
+  return withOutlets(markKeepAlive(tree, route, keepalive), match, slots, route, undefined, { errors: slotErrors })
+}
+
+function startIslands(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  page: LoadedPage,
+  started: StartedPage,
+  mode: RenderMode,
+  app: AppContext,
+) {
+  const { url, href, islandPage, route } = page
+  const { foreign } = mode
+  const { nonce, scriptHashes } = started
+  const { dev, renderBase, adapterName, adapter, islandDirectives, checkPayloadSecrets, checkSecrets } = pageContext
+  if (foreign || islandPage) {
+    if (islandPage && !adapter.renderComponent)
+      throw new DiagnosticError(HAMUR_E2106, { adapter: adapterName ?? "app's", needs: "island pages" })
+    beginIslandPage(app, {
+      file: islandPage?.file ?? "",
+      library: adapterName ?? "",
+      render: adapter.renderComponent?.bind(adapter) ?? noRender,
+      context: {
         app,
-        stream: streaming,
+        url,
+        route: islandRoute(route),
         baseURL: renderBase,
         href,
         ...(nonce ? { nonce } : {}),
         ...(scriptHashes ? { scriptHashes } : {}),
-      }
-      if (foreign || islandPage) {
-        if (islandPage && !adapter.renderComponent)
-          throw new DiagnosticError(HAMUR_E2106, { adapter: adapterName ?? "app's", needs: "island pages" })
-        beginIslandPage(app, {
-          file: islandPage?.file ?? "",
-          library: adapterName ?? "",
-          render: islandPage
-            ? adapter.renderComponent!.bind(adapter)
-            : (adapter.renderComponent?.bind(adapter) ?? noRender),
-          context: {
-            app,
-            url,
-            route: islandRoute(route),
-            baseURL: renderBase,
-            href,
-            ...(nonce ? { nonce } : {}),
-            ...(scriptHashes ? { scriptHashes } : {}),
-          },
-          taint: taintCheck(event, dev),
-          directives: islandDirectives,
-          ...(foreign ? { full: true } : {}),
-          ...(checkPayloadSecrets ? { checkText: (text: string) => checkSecrets(event, url, text) } : {}),
-        })
-      }
-      const renderStart = serverTiming ? performance.now() : 0
-      try {
-        result = trace
-          ? await inSpan(
-              trace,
-              `render ${route.name}`,
-              { "hamur.route.name": route.name, ...(adapterName ? { "hamur.adapter": adapterName } : {}) },
-              (span) =>
-                notFailedByRedirect(span, async () => {
-                  const rendered = await adapter.render(renderContext)
-                  span.setAttribute("hamur.render.stream", typeof rendered.body !== "string")
-                  return rendered
-                }),
-            )
-          : await adapter.render(renderContext)
-      } catch (error) {
-        if (!isRedirect(error)) throw error
-        await app.cookies?.flush?.()
-        return redirectResponse(answerable(error, event, url), event.response.headers)
-      }
-      unsettled = deferred?.unsettled()
-      const caughtInRender = takeCaughtRenderError(app)
-      if (caughtInRender) {
-        if (asked) asked.error = { value: caughtInRender.error }
-        await reportCaughtRender(pageContext, caughtInRender.error, event, app)
-      }
-      const fallbacks = takeClientFallbacks(app)
-      if (fallbacks.ids.length) payload.clientFallback = fallbacks.ids
-      for (const error of fallbacks.errors)
-        await report(error, event, "render", {
-          masked: { status: event.response.status, message: "rendered on the client" },
-        })
-      const whole = !renderContext.stream || sentWhole(event, rule, cached)
-      if ((whole || building) && typeof result.body !== "string")
-        result = { ...result, body: await new Response(result.body).text() }
-      if (building && result.deferred) {
-        const kept = { ...result }
-        delete kept.deferred
-        result = kept
-      }
-      if (whole && result.deferred?.length) {
-        const { deferred: held, ...rest } = result
-        result = { ...rest, body: await inPlace(pageContext, event, app, rest.body as string, held) }
-      }
-      if (!bare) result = await placePrehydrate(result, app, nonce, scriptHashes)
-      if (dev && islandPage && typeof result.body === "string") {
-        for (const message of repeatedPartialNames(result.body).map((name) =>
-          diagnostic("HAMUR_W2017", repeatedPartialWarning(name)),
-        )) {
-          if (warnedSsr.has(message)) continue
-          warnedSsr.add(message)
-          log.hamur.warn(message)
-        }
-      }
-      if (serverTiming) addServerTiming(event, "render", performance.now() - renderStart)
-      try {
-        await app.cookies?.flush?.()
-        const shellRedirect = app.asyncData.redirected() !== undefined
-        sealResponse(app, ignoredWrite(url))
-        if (restorable && typeof result.body === "string")
-          result = {
-            ...result,
-            body: restoreFormValues(result.body, restorable, {
-              url: new URL(href(route.fullPath), url),
-              fn: formPost!.called,
-            }),
-          }
-        await app.hooks.callHook("page:finish", route)
-        await app.asyncData.settled()
-        const redirected = app.asyncData.redirected()
-        if (redirected) {
-          if (typeof result.body === "string" || shellRedirect || isPrerender(inputOf(event))) {
-            if (typeof result.body !== "string") void result.body.cancel().catch(() => {})
-            return redirectResponse(redirected, event.response.headers)
-          }
-          if (dev) log.hamur.warn(diagnostic(HAMUR_W2018, { to: JSON.stringify(redirected.to), path: url.pathname }))
-        }
-        payload.state = app.state.dump()
-        if (!resumes) {
-          const names = clientDocumentComponents(manifest, renderedDocumentComponents(app))
-          if (names.length) payload.documentComponents = names
-        }
-        const signedCookies = app.cookies?.signedValues?.(lateSignedCookie(url)) ?? {}
-        if (Object.keys(signedCookies).length) payload.signedCookies = signedCookies
-        writeDecisions(app, event)
-        if (Object.keys(app.modulePayload).length) payload.modules = app.modulePayload
-        const once = onceKeys(app)
-        if (once.length) payload.once = once
-        const hydration = dumpHydration(app)
-        if (hydration) payload.hydration = hydration
-        const asyncData = app.asyncData.dump()
-        for (const [key, entry] of Object.entries(asyncData))
-          if ("error" in entry) asyncData[key] = { error: maskedValue(entry.error) }
-        if (Object.keys(asyncData).length) data.$async = asyncData
-        if (app.asyncData.hasDeferred()) data.$deferred = true
-        const rendered = islandPage && manifest.islands ? islandPageRender(app) : undefined
-        if (rendered) islandPlugins = islandPluginsOf(manifest.islands!, rendered)
-        // `hamur dev` has no island plugin table: an island page runs each plugin the server ran, with all module data.
-        else if (islandPage && dev)
-          islandPlugins = pluginsRan(app).flatMap(({ file }) => (file === undefined ? [] : [file]))
-        await app.hooks.callHook("app:rendered", {
-          ...(typeof result.body === "string" ? { html: result.body } : {}),
-          payload,
-          route,
-          ...(islandPlugins ? { islandPlugins } : {}),
-        })
-      } catch (error) {
-        if (typeof result.body !== "string") void result.body.cancel(error).catch(() => {})
-        throw error
-      }
-    }
+      },
+      taint: taintCheck(event, dev),
+      directives: islandDirectives,
+      ...(foreign ? { full: true } : {}),
+      ...(checkPayloadSecrets ? { checkText: (text: string) => checkSecrets(event, url, text) } : {}),
+    })
+  }
+}
 
-    const renderedHead = requestHead.render()
-    const resumed = resumes && serverRendered && payload.dataOnly === undefined
-    const documentHead = bare || islandPage || resumed ? renderedHead : preloadPageScripts(renderedHead)
-    const slotAssets = match.slots ? slotEntryNames(match) : []
-    const islands = islandPage && app ? renderedIslands(app) : undefined
-    const foreignRendered = foreign && app ? renderedIslands(app) : undefined
-    const holdsIslands = islands !== undefined && (islands.keys.length > 0 || renderedServerIslands(app!).length > 0)
-    // `hamur dev` has no island chunks: its client entry starts the islands from the payload and imports their modules itself.
-    const shipped = !holdsIslands
-      ? undefined
-      : manifest.islands
-        ? islandAssets(manifest, manifest.islands, islands.keys, islands.lazy, islandPlugins)
-        : dev
-          ? { entry: "", js: [], css: [] }
-          : undefined
-    const islandChunks =
-      shipped && islands && manifest.islands
-        ? chunkTable(
-            manifest,
-            islandPluginJs(manifest.islands, islandPlugins ?? []),
-            tableIslandKeys(islands.keys, false, islandPlugins, islands.lazy),
-            appId,
-          )
-        : undefined
-    const unscripted = bare || (islandPage !== undefined && !shipped)
-    if (foreignRendered?.keys.length && !unscripted)
-      addIslandKeys(
-        event.request,
-        foreignRendered.keys.filter((key) => !foreignRendered.lazy.includes(key)),
+async function renderAdapter(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  renderContext: RenderContext,
+  trace: StartedPage["trace"],
+) {
+  const { route, url, app } = renderContext
+  const { redirectResponse, answerable, adapterName, adapter, notFailedByRedirect } = pageContext
+
+  try {
+    return trace
+      ? await inSpan(
+          trace,
+          `render ${route.name}`,
+          { "hamur.route.name": route.name, ...(adapterName ? { "hamur.adapter": adapterName } : {}) },
+          (span) =>
+            notFailedByRedirect(span, async () => {
+              const rendered = await adapter.render(renderContext)
+              span.setAttribute("hamur.render.stream", typeof rendered.body !== "string")
+              return rendered
+            }),
+        )
+      : await adapter.render(renderContext)
+  } catch (error) {
+    if (!isRedirect(error)) throw error
+    await app.cookies?.flush?.()
+    return redirectResponse(answerable(error, event, url), event.response.headers)
+  }
+}
+
+async function finishBody(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  rule: RouteRule,
+  { page, started }: PageView,
+  renderContext: RenderContext,
+  result: RenderResult,
+  request: PageRequest,
+  { bare }: RenderMode,
+) {
+  const { islandPage, building } = page
+  const { app, payload } = renderContext
+
+  const { nonce, scriptHashes } = started
+  const { dev, log, warnedSsr, report } = pageContext
+  const asked = notesOf(event).pageAsk
+  const caughtInRender = takeCaughtRenderError(app)
+  if (caughtInRender) {
+    if (asked) asked.error = { value: caughtInRender.error }
+    await reportCaughtRender(pageContext, caughtInRender.error, event, app)
+  }
+  const fallbacks = takeClientFallbacks(app)
+  if (fallbacks.ids.length) payload.clientFallback = fallbacks.ids
+  for (const error of fallbacks.errors)
+    await report(error, event, "render", {
+      masked: { status: event.response.status, message: "rendered on the client" },
+    })
+  const whole = !renderContext.stream || sentWhole(event, rule, request.cached ?? false)
+  if ((whole || building) && typeof result.body !== "string")
+    result = { ...result, body: await new Response(result.body).text() }
+  if (building && result.deferred) {
+    const kept = { ...result }
+    delete kept.deferred
+    result = kept
+  }
+  if (whole && typeof result.body === "string" && result.deferred?.length) {
+    const { deferred: held, ...rest } = result
+    result = { ...rest, body: await inPlace(pageContext, event, app, result.body, held) }
+  }
+  if (!bare) result = await placePrehydrate(result, app, nonce, scriptHashes)
+  if (dev && islandPage && typeof result.body === "string") {
+    for (const message of repeatedPartialNames(result.body).map((name) =>
+      diagnostic("HAMUR_W2017", repeatedPartialWarning(name)),
+    )) {
+      if (warnedSsr.has(message)) continue
+      warnedSsr.add(message)
+      log.hamur.warn(message)
+    }
+  }
+  return result
+}
+
+function collectState(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  page: LoadedPage,
+  app: AppContext,
+  { payload, data }: PageData,
+) {
+  const { url, islandPage } = page
+  let islandPlugins: string[] | undefined
+  const { dev, manifest, resumes, lateSignedCookie, writeDecisions, maskedValue } = pageContext
+  payload.state = app.state.dump()
+  if (!resumes) {
+    const names = clientDocumentComponents(manifest, renderedDocumentComponents(app))
+    if (names.length) payload.documentComponents = names
+  }
+  const signedCookies = app.cookies?.signedValues?.(lateSignedCookie(url)) ?? {}
+  if (Object.keys(signedCookies).length) payload.signedCookies = signedCookies
+  writeDecisions(app, event)
+  if (Object.keys(app.modulePayload).length) payload.modules = app.modulePayload
+  const once = onceKeys(app)
+  if (once.length) payload.once = once
+  const hydration = dumpHydration(app)
+  if (hydration) payload.hydration = hydration
+  const asyncData = app.asyncData.dump()
+  for (const [key, entry] of Object.entries(asyncData))
+    if ("error" in entry) asyncData[key] = { error: maskedValue(entry.error) }
+  if (Object.keys(asyncData).length) data.$async = asyncData
+  if (app.asyncData.hasDeferred()) data.$deferred = true
+  const rendered = islandPage && manifest.islands ? islandPageRender(app) : undefined
+  if (rendered && manifest.islands) islandPlugins = islandPluginsOf(manifest.islands, rendered)
+  // `hamur dev` has no island plugin table: an island page runs each plugin the server ran, with all module data.
+  else if (islandPage && dev) islandPlugins = pluginsRan(app).flatMap(({ file }) => (file === undefined ? [] : [file]))
+  return islandPlugins
+}
+
+async function settlePage(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  page: LoadedPage,
+  app: AppContext,
+  data: PageData,
+  result: RenderResult,
+  mode: RenderMode,
+  formPost: FormPost | undefined,
+) {
+  const { url, href, route } = page
+  const { restorable } = mode
+  const { dev, log, redirectResponse, ignoredWrite } = pageContext
+  try {
+    await app.cookies?.flush?.()
+    const shellRedirect = app.asyncData.redirected() !== undefined
+    sealResponse(app, ignoredWrite(url))
+    if (formPost && restorable && typeof result.body === "string")
+      result = {
+        ...result,
+        body: restoreFormValues(result.body, restorable, {
+          url: new URL(href(route.fullPath), url),
+          fn: formPost.called,
+        }),
+      }
+    await app.hooks.callHook("page:finish", route)
+    await app.asyncData.settled()
+    const redirected = app.asyncData.redirected()
+    if (redirected) {
+      if (typeof result.body === "string" || shellRedirect || isPrerender(inputOf(event))) {
+        if (typeof result.body !== "string") void result.body.cancel().catch(() => {})
+        return redirectResponse(redirected, event.response.headers)
+      }
+      if (dev) log.hamur.warn(diagnostic(HAMUR_W2018, { to: JSON.stringify(redirected.to), path: url.pathname }))
+    }
+    const islandPlugins = collectState(pageContext, event, page, app, data)
+    const { payload } = data
+    await app.hooks.callHook("app:rendered", {
+      ...(typeof result.body === "string" ? { html: result.body } : {}),
+      payload,
+      route,
+      ...(islandPlugins ? { islandPlugins } : {}),
+    })
+    return { result, islandPlugins }
+  } catch (error) {
+    if (typeof result.body !== "string") void result.body.cancel(error).catch(() => {})
+    throw error
+  }
+}
+
+export type RenderedPage = Exclude<Awaited<ReturnType<typeof renderPage>>, Response>
+
+async function renderPage(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  rule: RouteRule,
+  view: PageView,
+  data: PageData,
+  request: PageRequest,
+) {
+  const { renderBase } = pageContext
+
+  const { page, started, reads, errors } = view
+  const { payload } = data
+  const mode = await renderMode(pageContext, event, rule, view, request)
+  const { app, requestHead, nonce, scriptHashes, trace } = started
+  const { route, url, href } = page
+  if (!app || !page.serverRendered) {
+    const result: RenderResult = { body: "" }
+    return { mode, result, renderedTree: undefined, islandPlugins: undefined, unsettled: undefined }
+  }
+  const tree = await pageTree(pageContext, page, errors, payload, mode)
+  await app.hooks.callHook("page:data", { route, data: reads.readData })
+  await app.hooks.callHook("page:start", route)
+  const renderContext = {
+    url,
+    route,
+    tree,
+    payload,
+    head: requestHead,
+    app,
+    stream: mode.streaming,
+    baseURL: renderBase,
+    href,
+    ...(nonce ? { nonce } : {}),
+    ...(scriptHashes ? { scriptHashes } : {}),
+  }
+
+  startIslands(pageContext, event, page, started, mode, app)
+  const start = pageContext.serverTiming ? performance.now() : 0
+  const rendered = await renderAdapter(pageContext, event, renderContext, trace)
+  if (rendered instanceof Response) return rendered
+  const unsettled = reads.deferred?.unsettled()
+  const body = await finishBody(pageContext, event, rule, view, renderContext, rendered, request, mode)
+  if (pageContext.serverTiming) addServerTiming(event, "render", performance.now() - start)
+  const settled = await settlePage(pageContext, event, page, app, data, body, mode, request.formPost)
+  if (settled instanceof Response) return settled
+  return { ...settled, mode, unsettled, renderedTree: pageContext.dev ? tree : undefined }
+}
+
+async function streamPage(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  started: StartedPage,
+  reads: PageReads,
+  rendered: RenderedPage,
+  document: PageOutput,
+) {
+  const { nonce, app } = started
+  const { deferred } = reads
+  const { result } = rendered
+  const held = result.deferred
+  const { parts, pending, options } = document
+  const { streamTimeout, maskRendered } = pageContext
+  const swaps = held?.length
+    ? settleWithin(
+        held.map((part) => part.value),
+        { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
       )
-    const triggered =
-      triggerText &&
-      serverRendered &&
-      !unscripted &&
-      islandPage === undefined &&
-      payload.dataOnly === undefined &&
-      app?.asyncData.redirected() === undefined
-        ? triggerText
-        : ""
-    const foreignAssets =
-      foreignRendered?.keys.length && manifest.islands
-        ? foreignIslandAssets(manifest, manifest.islands, foreignRendered.keys, foreignRendered.lazy, triggered !== "")
-        : undefined
-    const documentNames = renderedDocumentComponents(app)
-    const components = documentNames.length
-      ? documentComponentAssets(manifest, documentNames, !resumed && !unscripted && islandPage === undefined)
-      : undefined
-    const selected = assets(outlet, slotAssets, components)
-    const pageChunks =
-      unscripted || islandPage !== undefined
-        ? undefined
-        : dev || components || foreignRendered?.keys.length
-          ? chunkTable(
-              manifest,
-              [...selected.roots, ...(components?.js ?? [])],
-              foreignRendered?.keys.length ? tableIslandKeys(foreignRendered.keys, true) : [],
-              appId,
-            )
-          : selected.chunks()
-    const waiting = unscripted
-      ? undefined
-      : shipped && islands
-        ? waitingOf(manifest, islands.lazy, [shipped.entry, ...shipped.js], false, subresources.crossOrigin)
-        : foreignAssets && foreignRendered
-          ? waitingOf(
-              manifest,
-              foreignRendered.lazy,
-              [...foreignAssets.js, ...(triggered ? [] : selected.js)],
-              true,
-              subresources.crossOrigin,
-            )
-          : undefined
-    const fixedScripts = scriptHashes?.length === 0 ? ([] as string[]) : undefined
-    const addHash = (hash: string) => {
-      fixedScripts?.push(hash)
-      scriptHashes!.push(hash)
-    }
-    const kind = unscripted ? "bare" : islandPage ? "islands" : "client"
-    const rulesText = speculation && rule.speculation !== false ? speculation[kind] : ""
-    if (rulesText && scriptHashes) addHash(await (speculationHashes[kind] ??= cspHash(rulesText)))
-    if (triggered && scriptHashes) addHash(await (pageContext.triggerHash ??= cspHash(triggered)))
-    // A page that starts on an event has no navigator to keep the position while it is read, so the browser restores it.
-    const restoreText =
-      serverRendered && !unscripted && islandPage === undefined && !triggered
-        ? (pageContext.restoreText ??= scrollRestoreText(rootId, appId))
-        : ""
-    if (restoreText && scriptHashes) addHash(await scrollRestoreHash(restoreText))
-    const tapsText =
-      unscripted || triggered || !(serverRendered || islandPage)
-        ? undefined
-        : pageContext.heldTaps?.[islandPage ? "islands" : "page"]
-    if (tapsText && scriptHashes) addHash(await scrollRestoreHash(tapsText))
-    const sources = islandPage ? (shipped ?? { entry: "", js: [] }) : selected
-    const policy =
-      mode &&
-      (await documentPolicy(
-        documentContext,
-        event,
-        mode,
-        nonce,
-        documentHead,
-        scriptHashes ?? [],
-        unscripted,
-        url.pathname,
-        sources,
-        !bare,
-        fixedScripts,
-        foreignAssets?.entry,
-      ))
-    const routeTags = routeAssetTags(
-      pageContext,
-      selected,
-      nonce,
-      bare || islandPage !== undefined || triggered !== "",
-      shipped ?? foreignAssets,
-      islandPage !== undefined,
-    )
-    const registration = bare ? undefined : registrationOf(manifest)
-    let headTags = withImportMap(
-      documentTags(
-        documentContext,
-        event,
-        documentHead.head,
-        nonce,
-        unscripted,
-        tapsText ? startTriggerScript(tapsText, nonce) : "",
-        speculationRulesTag(rulesText, nonce),
-      ),
-      ...(unscripted ? [] : routeTags.styles),
-      ...(registration && unscripted ? [importMapTag(registration.importMapSource, nonce)] : []),
-      trace && !cached && !bare ? traceMeta(trace) : "",
-    )
-    if (policy && policy.meta) headTags = withCspMeta(headTags, policy.meta)
-    if (result.head) headTags.push(result.head)
-    for (const tag of islands?.head ?? foreignRendered?.head ?? []) headTags.push(tag)
-    for (const tag of routeTags.assets) headTags.push(tag)
-    const { modules: preloadURLs, preloads } = routeTags
-    const written: DeferredWrite | undefined = deferred && {
-      ids: deferred.ids,
-      pending: [],
-      ...(unsettled ? { unsettled } : {}),
-    }
-    const loader = !serverRendered && !unscripted && spaLoader?.html ? spaLoader : undefined
-    const parts: RenderHtmlParts = {
-      htmlAttrs: documentHead.htmlAttrs,
-      head: headTags,
-      bodyAttrs: documentHead.bodyAttrs,
-      bodyPrepend: documentHead.bodyOpen,
-      body:
-        loader?.location === "within" ? loader.html : typeof result.body === "string" ? minifyBody(result.body) : "",
-      bodyAppend: [],
-      ...(nonce ? { nonce } : {}),
-    }
-    const { bodyAppend } = parts
-    if (unscripted) {
-      if (registration) {
-        if (baseField.baseURL !== undefined) bodyAppend.push(payloadTag(event, url, baseField, nonce, app))
-        bodyAppend.push(routeTags.register)
-      }
-    } else {
-      if (shipped) {
-        bodyAppend.push(
-          payloadTag(
-            event,
-            url,
-            {
-              route: islandRoute(route),
-              state: payload.state,
-              config: payload.config,
-              islands: true,
-              ...path,
-              ...(islandChunks ? { chunks: islandChunks } : {}),
-              ...(waiting ? { waiting } : {}),
-              ...(islandPlugins?.length ? { plugins: islandPlugins } : {}),
-              ...(payload.documentComponents ? { documentComponents: payload.documentComponents } : {}),
-              ...islandModules(
-                app?.modulePayload,
-                !manifest.islands
-                  ? Object.keys(app?.modulePayload ?? {})
-                  : islandPlugins
-                    ? islandPayloadKeys(manifest.islands, islandPlugins)
-                    : [],
-              ),
-              ...baseField,
-              ...originField(event),
-            },
-            nonce,
-            app,
-          ),
-        )
-      } else {
-        if (restoreText) bodyAppend.push(scrollRestoreScript(restoreText, nonce))
-        bodyAppend.push(
-          payloadTag(
-            event,
-            url,
-            pageChunks ? { ...payload, chunks: { ...pageChunks }, ...(waiting ? { waiting } : {}) } : payload,
-            nonce,
-            app,
-            payloadScript,
-            written,
-          ),
-        )
-      }
-      bodyAppend.push(env ? envScript(env, nonce, taintCheck(event, dev), appId) : "")
-      if (preloads) bodyAppend.push(preloads)
-      if (!shipped)
-        bodyAppend.push(
-          triggered
-            ? startTriggerScript(
-                triggered,
-                nonce,
-                renderPreload && prefetchURLs.length && !lost && !caught?.failure
-                  ? renderKeys(chain, layout)
-                  : undefined,
-              )
-            : routeTags.entry,
-        )
-      if (shipped || foreignAssets?.entry) bodyAppend.push(routeTags.islandEntry)
-      bodyAppend.push(routeTags.register)
-    }
-    for (const tag of documentHead.bodyClose) bodyAppend.push(tag)
-    if (loader?.location === "body") parts.bodyAppend.unshift(loader.html)
-    const seen = app && !bare ? moduleEntries(app.modulePayload) : undefined
-    const tail = () => {
-      if (app) for (const error of takeLateRenderErrors(app)) void reportCaughtRender(pageContext, error, event, app)
-      if (renderedTree) {
-        for (const { parent, child } of missingOutlets(renderedTree, route)) {
-          const line = diagnostic(HAMUR_W1238, { parent, child })
-          if (warnedSsr.has(line)) continue
-          warnedSsr.add(line)
-          log.hamur.warn(line)
-        }
-      }
-      if (seen && !keptByHeaders(pageContext, event, rule)) writeDecisions(app!, event)
-      const late = seen && lateModules(app!.modulePayload, seen)
-      return late
-        ? payloadTag(event, url, late, nonce, app, (modules, tagNonce, tagApp, taint) =>
-            modulesScript(modules, tagNonce, tagApp, taint, appId),
-          )
-        : ""
-    }
-    await (pageContext.documentHooks.html ? hooks.callHook("render:html", parts) : undefined)
-    const { status, statusText, headers } = event.response
-    if (
-      hints.length &&
-      !calledNoStore(event) &&
-      !/(^|[\s,])no-store([\s,=]|$)/i.test(headers.get("cache-control") ?? "")
-    )
-      appendLinks(headers, hints)
-    notesOf(event).sent = true
-    const pending = written?.pending
-    const transform =
-      app && serverRendered && streaming && pageContext.documentHooks.stream
-        ? (stream: ReadableStream<Uint8Array>) => streamHooks(pageContext, stream, event, route)
-        : undefined
-    const preloaded =
-      typeof result.body === "string"
-        ? undefined
-        : { tags: preloads, script: () => modulePreloadScript(preloadURLs, nonce, subresources) }
-    const held = result.deferred
-    if (building) {
-      const unfilled = readEntries.find((_, id) => deferred?.unsettled().has(id) && !pending?.includes(id))
-      if (unfilled) {
-        building.refused = `${url.pathname} has the lazy read "${unfilled.read}" and no page payload, as an island page has none, so nothing fills its hole in the shell; remove lazy from the read`
-        return new Response(null, { status: 500 })
-      }
-      const late = tail()
-      const html = `${documentStart(parts, rootId, root, template)}${parts.body}${documentEnd(parts, result.teleports, teleport, root, template, false, late)}`
-      const end = documentClose(template)
-      building.shell = {
-        html,
-        end,
-        holes: [
-          ...(pending ?? []).map((id): ShellHole => {
-            const { level, read } = readEntries[id]!
-            return { kind: "deferred", id, level, read }
-          }),
-          ...(app ? await serverIslandHoles(app) : []),
-        ],
-      }
-      const answer = new Headers(headers)
-      answer.set("content-type", HTML_HEADERS["content-type"])
-      return new Response(`${html}${end}`, { status, ...(statusText ? { statusText } : {}), headers: answer })
-    }
-    if (!pending?.length && !held?.length)
-      return respond(
-        documentContext,
-        result,
-        parts,
-        status,
-        headers,
-        statusText,
-        tail,
-        policy,
-        template,
-        undefined,
-        undefined,
-        transform,
-        preloaded,
-      )
-    owned = true
-    const swaps = held?.length
-      ? settleWithin(
-          held.map((part) => part.value),
-          { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
-        )
-      : undefined
-    const halted = new AbortController()
-    const stop = () => {
-      deferred?.stop()
-      swaps?.stop()
-      halted.abort()
-    }
-    try {
-      const sources = [
-        ...(pending?.length ? [resolveScripts(pageContext, event, app, nonce, deferred!, pending)] : []),
-        ...(swaps && held
-          ? [
-              swapScripts(
-                pageContext,
-                event,
-                app,
-                held,
-                swaps,
-                nonce,
-                AbortSignal.any([inputOf(event).signal, halted.signal]),
-              ),
-            ]
-          : []),
-      ]
-      return await respond(
-        documentContext,
-        result,
-        parts,
-        status,
-        headers,
-        statusText,
-        tail,
-        policy,
-        template,
-        sources.length === 1 ? sources[0]! : inSettleOrder(sources),
-        stop,
-        transform,
-        preloaded,
-      )
-    } catch (error) {
-      stop()
-      throw error
-    }
-  } finally {
-    if (!owned) deferred?.stop()
+    : undefined
+  const halted = new AbortController()
+  const stop = () => {
+    deferred?.stop()
+    swaps?.stop()
+    halted.abort()
+  }
+  try {
+    const sources = [
+      ...(deferred && pending?.length ? [resolveScripts(pageContext, event, app, nonce, deferred, pending)] : []),
+      ...(swaps && held
+        ? [
+            swapScripts(
+              pageContext,
+              event,
+              app,
+              held,
+              swaps,
+              nonce,
+              AbortSignal.any([inputOf(event).signal, halted.signal]),
+            ),
+          ]
+        : []),
+    ]
+
+    const [single] = sources
+    const scripts = sources.length === 1 ? single : inSettleOrder(sources)
+    return await respond(pageContext.documentContext, result, parts, { ...options, scripts, stop })
+  } catch (error) {
+    stop()
+    throw error
   }
 }
 
@@ -1536,29 +1224,6 @@ async function inPlace(
   return html
 }
 
-/** Whether the headers of a streamed page, which left before its late decisions were made, let a cache keep it. */
-function keptByHeaders(context: PageRenderContext, event: HamurEvent, rule: RouteRule): boolean {
-  const { cdnCacheHeader, ruleHeaders } = context
-  if (calledNoStore(event)) return false
-  const headers = event.response.headers
-  const kept = /public|s-maxage|max-age=[1-9]/i
-  if (kept.test(headers.get("cache-control") ?? "")) return true
-  for (const name of CDN_CACHE_HEADERS) if (headers.has(name)) return true
-  if (cdnCacheHeader && headers.has(cdnCacheHeader)) return true
-  if (!rule.headers) return false
-  for (const [name, value] of ruleHeaders(rule)) {
-    if (value === false) continue
-    const key = name.toLowerCase()
-    if (
-      CDN_CACHE_HEADERS.includes(key) ||
-      key === cdnCacheHeader?.toLowerCase() ||
-      (key === "cache-control" && kept.test(value))
-    )
-      return true
-  }
-  return false
-}
-
 /** The answers sent whole although the adapter streams: the adapter renders as it would stream and the core reads it to the end, so the document is the streamed one. */
 function sentWhole(event: HamurEvent, rule: RouteRule, cached: boolean): boolean {
   return (
@@ -1579,43 +1244,4 @@ function documentTemplateOf(context: PageRenderContext, name: unknown): Document
   const template = typeof name === "string" ? documentTemplates.get(name) : undefined
   if (!template) throw createError({ status: 500, message: `Unknown document "${String(name)}"` })
   return template
-}
-
-/** The document through each `render:stream` hook in order; a stream a hook left unread is cancelled. */
-async function streamHooks(
-  context: PageRenderContext,
-  source: ReadableStream<Uint8Array>,
-  event: HamurEvent,
-  route: ResolvedRoute,
-): Promise<ReadableStream<Uint8Array>> {
-  const { hooks } = context
-  let stream = source
-  try {
-    await hookEach(hooks, "render:stream", async (hook) => {
-      const next = await hook(stream, { event, route })
-      if (!next || next === stream) return
-      if (!stream.locked) void stream.cancel().catch(() => {})
-      stream = next
-    })
-  } catch (error) {
-    if (!stream.locked) void stream.cancel(error).catch(() => {})
-    throw error
-  }
-  return stream
-}
-
-/** What a route boundary caught while rendering runs the `error` hooks, the request log and `page:error` once. */
-async function reportCaughtRender(
-  context: PageRenderContext,
-  raw: unknown,
-  event: HamurEvent,
-  app: AppContext,
-): Promise<void> {
-  const { normalizeError, callErrorHook, hooks, report } = context
-  const error = normalizeError(raw)
-  await callErrorHook(raw, event)
-  await hooks.callHook("page:error", error).catch((hookError) => report(hookError, event, "hook", { handled: false }))
-  await app.hooks
-    .callHook("page:error", error)
-    .catch((hookError) => report(hookError, event, "hook", { handled: false }))
 }

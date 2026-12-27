@@ -1,6 +1,11 @@
-import type { ResolvedRoute } from "../../adapter/types.ts"
+import type { Payload, ResolvedRoute } from "../../adapter/types.ts"
+import { slotEntryNames, type LazyRoute, ROOT_NOT_FOUND_ID } from "../../app/routes.ts"
+import type { HamurEvent } from "../../server/event.ts"
+import { addIslandKeys } from "../../shared/prerender.ts"
+import { preloadPageScripts } from "../../app/head.ts"
+import { renderedDocumentComponents } from "../../app/document-names.ts"
+import type { PageRenderContext, LoadedPage, StartedPage, PageErrors, RenderedPage } from "./render.ts"
 import type { Manifest } from "../../build/context.ts"
-import { type LazyRoute, ROOT_NOT_FOUND_ID } from "../../app/routes.ts"
 import { chunkClosure, positionsOf } from "../chunk-closure.ts"
 import { chunkPrefix } from "../../shared/app-id.ts"
 import {
@@ -475,4 +480,109 @@ export function registrationOf(manifest: Manifest): Registration | undefined {
     )
   }
   return found
+}
+
+export type PageAssets = ReturnType<typeof pageAssets>
+
+export function pageAssets(
+  pageContext: PageRenderContext,
+  event: HamurEvent,
+  page: LoadedPage,
+  started: StartedPage,
+  errors: PageErrors,
+  payload: Payload,
+  rendered: RenderedPage,
+) {
+  const { match, islandPage, serverRendered } = page
+  const { app, requestHead } = started
+  const { outlet } = errors
+  const { islandPlugins } = rendered
+  const { bare, foreign } = rendered.mode
+  const { dev, manifest, resumes, appId, triggerText, subresources } = pageContext
+  const renderedHead = requestHead.render()
+  const resumed = resumes && serverRendered && payload.dataOnly === undefined
+  const documentHead = bare || islandPage || resumed ? renderedHead : preloadPageScripts(renderedHead)
+  const slotAssets = match.slots ? slotEntryNames(match) : []
+  const islands = islandPage && app ? renderedIslands(app) : undefined
+  const foreignRendered = foreign && app ? renderedIslands(app) : undefined
+  const holdsIslands =
+    app && islands !== undefined && (islands.keys.length > 0 || renderedServerIslands(app).length > 0)
+  // `hamur dev` has no island chunks: its client entry starts the islands from the payload and imports their modules itself.
+  const shipped = !holdsIslands
+    ? undefined
+    : manifest.islands
+      ? islandAssets(manifest, manifest.islands, islands.keys, islands.lazy, islandPlugins)
+      : dev
+        ? { entry: "", js: [], css: [] }
+        : undefined
+  const islandChunks =
+    shipped && islands && manifest.islands
+      ? chunkTable(
+          manifest,
+          islandPluginJs(manifest.islands, islandPlugins ?? []),
+          tableIslandKeys(islands.keys, false, islandPlugins, islands.lazy),
+          appId,
+        )
+      : undefined
+  const unscripted = bare || (islandPage !== undefined && !shipped)
+  if (foreignRendered?.keys.length && !unscripted)
+    addIslandKeys(
+      event.request,
+      foreignRendered.keys.filter((key) => !foreignRendered.lazy.includes(key)),
+    )
+  const triggered =
+    triggerText &&
+    serverRendered &&
+    !unscripted &&
+    islandPage === undefined &&
+    payload.dataOnly === undefined &&
+    app?.asyncData.redirected() === undefined
+      ? triggerText
+      : ""
+  const foreignAssets =
+    foreignRendered?.keys.length && manifest.islands
+      ? foreignIslandAssets(manifest, manifest.islands, foreignRendered.keys, foreignRendered.lazy, triggered !== "")
+      : undefined
+  const documentNames = renderedDocumentComponents(app)
+  const components = documentNames.length
+    ? documentComponentAssets(manifest, documentNames, !resumed && !unscripted && islandPage === undefined)
+    : undefined
+  const selected = started.assets(outlet, slotAssets, components)
+  const pageChunks =
+    unscripted || islandPage !== undefined
+      ? undefined
+      : dev || components || foreignRendered?.keys.length
+        ? chunkTable(
+            manifest,
+            [...selected.roots, ...(components?.js ?? [])],
+            foreignRendered?.keys.length ? tableIslandKeys(foreignRendered.keys, true) : [],
+            appId,
+          )
+        : selected.chunks()
+  const waiting = unscripted
+    ? undefined
+    : shipped && islands
+      ? waitingOf(manifest, islands.lazy, [shipped.entry, ...shipped.js], false, subresources.crossOrigin)
+      : foreignAssets && foreignRendered
+        ? waitingOf(
+            manifest,
+            foreignRendered.lazy,
+            [...foreignAssets.js, ...(triggered ? [] : selected.js)],
+            true,
+            subresources.crossOrigin,
+          )
+        : undefined
+  return {
+    documentHead,
+    islands,
+    foreignRendered,
+    shipped,
+    islandChunks,
+    unscripted,
+    triggered,
+    foreignAssets,
+    selected,
+    pageChunks,
+    waiting,
+  }
 }
