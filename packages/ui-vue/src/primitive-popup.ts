@@ -22,8 +22,10 @@ import {
   h,
   inject,
   nextTick,
+  onActivated,
   onBeforeMount,
   onBeforeUnmount,
+  onDeactivated,
   onMounted,
   onUpdated,
   provide,
@@ -311,6 +313,13 @@ export function createPortalPart(
       const parent = inject(PortalNodeKey, null)
       const node = shallowRef<HTMLElement | null>(null)
       const target = shallowRef<Element | null>(null)
+      const cached = shallowRef(false)
+      onDeactivated(() => {
+        cached.value = true
+      })
+      onActivated(() => {
+        cached.value = false
+      })
       provide(PortalNodeKey, node)
       provide(
         PortalKeepMountedKey,
@@ -435,9 +444,11 @@ export function createPortalPart(
       return () => {
         const element = part({ ...props }, { id, ...attrs }, children(slots.default as Children))
         const api = runtime(instance)
-        const shown = guardsOn.value && node.value && element && api
+        const shown = !cached.value && guardsOn.value && node.value && element && api
         return h(Fragment, [
-          target.value && element ? h(Teleport, { to: target.value }, [element]) : null,
+          target.value && element
+            ? h(Teleport, { to: target.value, disabled: cached.value }, [element])
+            : null,
           shown ? guard('before', api) : null,
           shown
             ? h('span', {
