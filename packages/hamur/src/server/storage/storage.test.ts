@@ -4125,3 +4125,65 @@ test("memory keeps its own copy of a Buffer, on the way in and out", async () =>
   read.fill(0)
   expect(new TextDecoder().decode((await driver.getItem("k"))!)).toBe("abc")
 })
+
+test("batch metadata follows the last normalized write and notifications follow removals", async () => {
+  for (const native of [true, false]) {
+    const driver = memoryDriver()
+    const calls: string[] = []
+    const kv = createStorage({
+      ...driver,
+      getMeta: native ? driver.getMeta : undefined,
+      async setItems(items) {
+        for (const { key, value, expires } of items) {
+          calls.push(key)
+          if (value) await driver.setItem(key, value, expires)
+          else await driver.removeItem(key)
+        }
+      },
+    })
+    await kv.setItem("a/b", 1, { ttl: 30 })
+    await kv.setMeta("a:b", { owner: "ada" })
+    const stop = kv.watch((event, key) => {
+      calls.push(event + " " + key)
+    })
+    await kv.setItems([
+      { key: "a/b", value: 2, options: { ttl: 20 } },
+      { key: "c", value: 3, options: { ttl: 10 } },
+      { key: "gone", value: undefined },
+      { key: "a:b", value: 4 },
+    ])
+    stop()
+    expect(calls).toEqual([
+      "c",
+      "a:b",
+      ...(native ? [] : ["c$"]),
+      "a:b$",
+      "gone",
+      "gone$",
+      "remove gone",
+      "update c",
+      "update a:b",
+    ])
+    expect((await kv.getMeta("a/b")).owner).toBe("ada")
+    expect((await kv.getMeta("a/b")).expires).toBeUndefined()
+    expect((await kv.getMeta("c")).expires).toBeNumber()
+  }
+})
+
+test("a failed value write wins over a simultaneous metadata read failure", async () => {
+  const write = new Error("value")
+  const calls: string[] = []
+  const kv = createStorage({
+    ...memoryDriver(),
+    async setItem(key) {
+      calls.push(key)
+      throw write
+    },
+    async getItem(key) {
+      calls.push(key)
+      throw new Error("metadata")
+    },
+  })
+  await expect(kv.setItem("a/b", 1)).rejects.toBe(write)
+  expect(calls).toEqual(["a:b", "a:b$"])
+})
