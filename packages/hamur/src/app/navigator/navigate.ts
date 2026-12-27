@@ -377,6 +377,12 @@ export function createNavigate(context: EngineContext) {
     }
   }
 
+  function handOff(parent: Attempt, next: string, options: GoOptions, hops: number) {
+    parent.done = true
+    if (state.attempt === parent) state.attempt = undefined
+    return go(next, { ...options, type: "goto", parent }, false, undefined, hops)
+  }
+
   return async function navigate(
     id: number,
     to: string,
@@ -473,15 +479,7 @@ export function createNavigate(context: EngineContext) {
             const next = assertSameOrigin(resolveRedirect(answer, named, baseURL, addressURL), base).to
             const loop = redirectLoop(next, url, hops)
             if (loop) throw loop
-            record.done = true
-            if (state.attempt === record) state.attempt = undefined
-            redirecting = go(
-              next,
-              { ...options, shallow: false, type: "goto", parent: record },
-              false,
-              undefined,
-              hops + 1,
-            )
+            redirecting = handOff(record, next, { ...options, shallow: false }, hops + 1)
           } catch (error) {
             if (stale()) return true
             record.error = toPageError(error)
@@ -652,19 +650,14 @@ export function createNavigate(context: EngineContext) {
       }
       if (chain.includes(path) || chain.length > MAX_REWRITES)
         return failToErrorPage(rewriteLoopError([...chain, path], 500))
-      record.done = true
-      if (state.attempt === record) state.attempt = undefined
-      return go(
+      return handOff(
+        record,
         next,
         {
           ...(popstate ? { replace: true } : options),
           mask: options.mask ?? url.href,
           rewrite: [...chain, path],
-          type: "goto",
-          parent: record,
         },
-        false,
-        undefined,
         hops,
       )
     }
@@ -771,19 +764,14 @@ export function createNavigate(context: EngineContext) {
           if (parent === record) return failToErrorPage(loop)
           throw loop
         }
-        parent.done = true
-        if (state.attempt === parent) state.attempt = undefined
-        await go(
+        await handOff(
+          parent,
           next,
           {
             ...(popstate ? { replace: true } : unrewritten(how)),
             ...(entered || flags.replace ? { replace: true } : {}),
             ...(flags.document ? { document: true } : {}),
-            type: "goto",
-            parent,
           },
-          false,
-          undefined,
           hops + 1,
         )
       }

@@ -265,6 +265,24 @@ describe("intercepting routes and route masks", () => {
     expect((history.state as { hamurKey: string }).hamurKey).toBe(photoEntry.hamurKey)
   })
 
+  test("a restored overlay redirects after the background commits without a second pop hook", async () => {
+    const { navigator } = open("/feed", at("feed", "/feed"))
+    await navigator.navigate("/photo/1")
+    const overlay = history.state
+    await navigator.navigate("/photos")
+    const after: string[] = []
+    const before: string[] = []
+    navigator.onBeforeNavigate(({ to }) => void before.push(to!.path))
+    navigator.afterEach((to) => void after.push(to.path))
+    navigator.beforeEach((to) => (to.path === "/photo/1" ? "/photos" : true))
+    pop("/photo/1", overlay)
+    await until(() => after.includes("/photos"))
+    expect(after).toEqual(["/feed", "/photos"])
+    expect(before).toEqual(["/feed", "/photos"])
+    expect(history.state.hamurIndex).toBe(overlay.hamurIndex)
+    expect(pathname()).toBe("/photos")
+  })
+
   test("a draft page gives the reads of the intercepting page on screen, and paints it with others", async () => {
     const key = Symbol.for("hamur.draftPage")
     const app = testApp()
