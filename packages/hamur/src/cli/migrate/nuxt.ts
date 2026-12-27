@@ -1,3 +1,4 @@
+import { NO_AUTO_IMPORT } from "./nuxt-imports.ts"
 import { capital, code, importedFrom } from "./rows.ts"
 import { closing, findCalls, mask, members, parseImports, type Edit } from "../../build/source-scan.ts"
 import { literalOf } from "../../scan/page-meta.ts"
@@ -8,7 +9,6 @@ import type { FixResult, Match, MigrationRow, MigrationSource, Rewrite, SourceFi
 const VUE = "@hamur/adapter-vue"
 const APP = "hamur/app"
 const SERVER = "hamur/server"
-const NO_AUTO_IMPORT = "used without an import; Hamur has no auto-imports"
 const RENAMED = "another name"
 const ASYNC_DATA_KEY = (name: string): string =>
   `a plain function first needs a key: \`${name}("name", fn)\`; a handler keys itself`

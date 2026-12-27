@@ -4,7 +4,6 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import {
   checkPlan,
-  componentName,
   planApp,
   planDiff,
   planFixes,
@@ -15,7 +14,11 @@ import {
   type Migration,
 } from "./engine.ts"
 import { next } from "./next.ts"
+import { astro } from "./astro.ts"
+import { sveltekit } from "./sveltekit.ts"
+import { qwikCity } from "./qwik-city.ts"
 import type { MigrationSource } from "./types.ts"
+import { componentName } from "./nuxt-imports.ts"
 import { nuxt } from "./nuxt.ts"
 
 const made: string[] = []
@@ -820,6 +823,26 @@ test("a conflicting config key keeps its own reason beside a successful rewrite"
     lines: [2],
     now: { path: "next.config.js", lines: [2] },
   })
+})
+
+test("only Nuxt discovers local utilities and Pinia stores as auto-imports", async () => {
+  const dir = await tree({
+    "app/utils/a.ts": "export const localValue = 1",
+    "app/utils/b.ts": "export const localValue = 2",
+    "app/stores/shop.ts": "export const useShop = () => 1",
+    "app/view.ts": "localValue + useShop()",
+    "package.json": '{"dependencies":{"@pinia/nuxt":"latest"}}',
+  })
+  for (const source of [nuxt, next, sveltekit, astro, qwikCity]) {
+    const { uses } = await readApp(dir, { ...source, dirs: ["app"] })
+    const imports = uses.filter((use) => use.path === "app/view.ts" && ["localValue", "useShop"].includes(use.source))
+    expect(
+      imports.map((use) => use.hamur),
+      source.id,
+    ).toEqual(source === nuxt ? ["`localValue` (`#app/utils/a.ts`)", "`useShop` (`#app/stores/shop.ts`)"] : [])
+  }
+  await writeFile(join(dir, "package.json"), "{}")
+  expect((await readApp(dir, nuxt)).uses.some((use) => use.source === "useShop")).toBe(false)
 })
 
 test("a bad script stops the plan at its path and later checks still parse every loader", async () => {

@@ -37,12 +37,13 @@ import type { FixResult, Match, MigrationRow, MigrationSource, SourceFile, Statu
 import { diagnostic } from "../../shared/diagnostics/index.ts"
 import { LeftError } from "./load-file.ts"
 import { topLevel } from "./source.ts"
+import { importedFrom } from "./rows.ts"
+import { NO_AUTO_IMPORT, nuxtImports, type AutoImport } from "./nuxt-imports.ts"
 import { moduleRows } from "./modules.ts"
 
 export const REPORT = "hamur-migration.md"
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"])
-const NO_AUTO_IMPORT = "used without an import; Hamur has no auto-imports"
 const REMOVED_ALIAS = 'the ~ and @ aliases were removed; add "#app/*": "./app/*" to package.json imports'
 const UNKNOWN = "not in the migration table"
 const NOT_LITERAL = "value is not a literal; move it by hand"
@@ -151,8 +152,8 @@ const item = (source: string, hamur: string, status: Status, note: string | unde
 const itemOf = (row: MigrationRow, note = row.note, rewrite = row.rewrite !== undefined): Item =>
   item(sourceOf(row.match), row.hamur, row.status, note, rewrite)
 const unknown = (source: string, note = UNKNOWN): Item => item(source, "–", "none", note, false)
-const own = (source: string, name: string, from: string): Item =>
-  item(source, `\`${name}\` (\`${from}\`)`, "manual", NO_AUTO_IMPORT, true)
+const autoImport = (source: string, name: string, from: string): Item =>
+  item(source, importedFrom(name, from), "manual", NO_AUTO_IMPORT, true)
 
 const blank = (text: string): string => text.replace(/[^\r\n]/g, " ")
 
@@ -321,30 +322,6 @@ export async function collect(
   return { files, notRead, config }
 }
 
-const OWN_EXPORTS = /^(?:app\/)?(composables|utils|stores)\/([^/]+)\.([cm]?[jt]sx?)$/
-const OWN_SERVER_EXPORTS = /^server\/utils\/.+\.([cm]?[jt]sx?)$/
-const OWN_SHARED_EXPORTS = /^shared\/(?:utils|types)\/[^/]+\.([cm]?[jt]sx?)$/
-const EXPORTED_TYPE =
-  /(?<![\w$.])export\s+(?:interface|type)\s+([A-Za-z_$][\w$]*)\s*[<{=]|(?<![\w$.])export\s+interface\s+([A-Za-z_$][\w$]*)\s+extends\b/g
-/** The package whose module imports the exports of `stores/` for the app. */
-const STORES = "@pinia/nuxt"
-const OWN_COMPONENT = /^(?:app\/)?components\/(.+)\.vue$/
-const pascal = (text: string): string =>
-  text
-    .split(/[-_.]/)
-    .filter(Boolean)
-    .map((word) => word[0]!.toUpperCase() + word.slice(1))
-    .join("")
-
-/** Nuxt's name for `components/<path>.vue`: its folders and file in PascalCase, a folder dropped when the file name starts with it. */
-export function componentName(path: string): string {
-  const parts = path.split("/").map(pascal)
-  const file = parts.pop()!
-  if (file === "Index" && parts.length) return parts.join("")
-  if (parts.length && file.startsWith(parts[parts.length - 1]!)) parts.pop()
-  return parts.join("") + file
-}
-
 const kebab = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()
 
 /** A name the file uses, what the report says of it, and the import `--write` adds for it. */
@@ -356,8 +333,6 @@ interface Entry {
   transform?: string
   call?: boolean
   type?: true
-  /** A file of the app that each file imports by a relative path. */
-  file?: string
 }
 
 function entryOf(row: MigrationRow, name: string): Entry {
@@ -369,80 +344,12 @@ function entryOf(row: MigrationRow, name: string): Entry {
   return { item: itemOf(row), call }
 }
 
-/** The names a script exports, and its exported types; none when it does not parse. */
-function exportedBy(text: string, ext: string): { names: string[]; types: string[] } {
-  try {
-    const names = new Bun.Transpiler({ loader: SCRIPT_LOADERS[ext]! }).scan(text).exports
-    const types = [...mask(text, { jsx: ext.endsWith("x") }).matchAll(EXPORTED_TYPE)].map(
-      (found) => found[1] ?? found[2]!,
-    )
-    return { names, types: types.filter((name) => !names.includes(name)) }
-  } catch {
-    return { names: [], types: [] }
-  }
-}
-
-interface OwnNames {
-  exports: Map<string, Entry>
-  /** The exports of `server/utils/`. */
-  serverExports: Map<string, Entry>
-  /** The exports of `shared/utils/` and `shared/types/`, for both sides. */
-  sharedExports: Map<string, Entry>
-  components: Map<string, Entry>
-}
-
-/** What Nuxt imports for the app from its own `composables/`, `utils/`, `stores/`, `components/`, `server/utils/` and `shared/` (each is a manual row). */
-function ownNames(texts: Map<string, string>, dependencies: ReadonlySet<string>): OwnNames {
-  const exports = new Map<string, Entry>()
-  const serverExports = new Map<string, Entry>()
-  const sharedExports = new Map<string, Entry>()
-  const components = new Map<string, Entry>()
-  for (const [path, text] of texts) {
-    const server = OWN_SERVER_EXPORTS.exec(path)
-    const shared = OWN_SHARED_EXPORTS.exec(path)
-    if (server || shared) {
-      const into = server ? serverExports : sharedExports
-      const { names, types } = exportedBy(text, (server ?? shared)![1]!)
-      const from = server ? path : `#${path}`
-      for (const name of [...names, ...types])
-        if (name !== "default" && !into.has(name))
-          into.set(name, {
-            item: own(name, name, from),
-            to: name,
-            from,
-            ...(types.includes(name) ? { type: true as const } : {}),
-            ...(server ? { file: path } : {}),
-          })
-      continue
-    }
-    const exported = OWN_EXPORTS.exec(path)
-    if (exported && (exported[1] !== "stores" || dependencies.has(STORES))) {
-      const [, dir, base, ext] = exported
-      const { names } = exportedBy(text, ext!)
-      for (const name of names) {
-        const local = name === "default" ? pascal(base!).replace(/^./, (first) => first.toLowerCase()) : name
-        const from = `#app/${dir}/${base}.${ext}`
-        if (!exports.has(local))
-          exports.set(local, { item: own(local, local, from), to: local, from, default: name === "default" })
-      }
-    }
-    const component = OWN_COMPONENT.exec(path)
-    if (component) {
-      const name = componentName(component[1]!)
-      const from = `#app/components/${component[1]}.vue`
-      if (!components.has(name))
-        components.set(name, { item: own(`<${name}>`, name, from), to: name, from, default: true })
-    }
-  }
-  return { exports, serverExports, sharedExports, components }
-}
-
 interface Context {
   source: MigrationSource
   config?: string
   /** The call in `config` that takes the config, when it is not the default export. */
   configCall?: string
-  own: OwnNames
+  autoImports?: ReturnType<typeof nuxtImports>
   globs: Array<[Bun.Glob, MigrationRow]>
   paths: Set<string>
   texts: ReadonlyMap<string, string>
@@ -578,15 +485,6 @@ const fixOf = (entry: Entry, name: string, range: number): Fix | undefined =>
         }
       : undefined
 
-/** The entry for the file `path`: an entry of `server/utils/` is imported by its path from there, and is no import in its own file. */
-function entryIn(path: string, entry: Entry): Entry | undefined {
-  if (entry.file === undefined) return entry.from === `#${path}` ? undefined : entry
-  if (entry.file === path) return undefined
-  const to = posix.relative(posix.dirname(path), entry.file)
-  const from = to.startsWith(".") ? to : `./${to}`
-  return { ...entry, from, item: own(entry.to!, entry.to!, from) }
-}
-
 function codeUses(file: SourceFile, context: Context): Found[] {
   const { rows, specifiers } = context.source
   const found: Found[] = []
@@ -697,25 +595,32 @@ function codeUses(file: SourceFile, context: Context): Found[] {
     }
   })
   const outsideImports = (at: number) => !statements.some(([start, end]) => at >= start && at < end)
+  const { autoImports } = context
   const globals = new Map<string, Entry>()
   for (const row of rows) {
     if (row.match.kind !== "global" || (row.match.side && row.match.side !== side) || globals.has(row.match.name))
       continue
-    if (
-      row.when &&
-      (context.own.exports.has(row.match.name) || !row.when.some((name) => context.dependencies.has(name)))
-    )
+    if (row.when && (autoImports?.app.has(row.match.name) || !row.when.some((name) => context.dependencies.has(name))))
       continue
     globals.set(row.match.name, entryOf(row, row.match.name))
   }
-  for (const names of [
-    ...(side === "app" ? [context.own.exports] : side === "server" ? [context.own.serverExports] : []),
-    context.own.sharedExports,
-  ])
+  function addImports(names: Map<string, AutoImport>, relative = false) {
     for (const [name, entry] of names) {
-      const here = entryIn(file.path, entry)
-      if (here && !globals.has(name)) globals.set(name, here)
+      if (globals.has(name)) continue
+      let { from } = entry
+      if (relative) {
+        if (from === file.path) continue
+        const path = posix.relative(posix.dirname(file.path), from)
+        from = path.startsWith(".") ? path : `./${path}`
+      } else if (from === `#${file.path}`) continue
+      globals.set(name, { ...entry, from, to: name, item: autoImport(name, name, from) })
     }
+  }
+  if (autoImports) {
+    if (side === "app") addImports(autoImports.app)
+    if (side === "server") addImports(autoImports.server, true)
+    addImports(autoImports.shared)
+  }
   const calls = rows.filter((row) => row.match.kind === "call")
   const exportRows = new Map(
     rows.flatMap((row): Array<[string, MigrationRow]> => (row.match.kind === "export" ? [[row.match.name, row]] : [])),
@@ -764,7 +669,10 @@ function codeUses(file: SourceFile, context: Context): Found[] {
   if (file.template.length) {
     const tags = new Map<string, Entry>()
     for (const row of rows) if (row.match.kind === "element") tags.set(row.match.name, entryOf(row, row.match.name))
-    if (side === "app") for (const [name, entry] of context.own.components) if (!tags.has(name)) tags.set(name, entry)
+    if (side === "app" && autoImports)
+      for (const [name, from] of autoImports.components)
+        if (!tags.has(name))
+          tags.set(name, { to: name, from, default: true, item: autoImport(`<${name}>`, name, from) })
     for (const range of file.template) {
       const masked = file.masked.slice(range.start, range.end)
       for (const [name, entry] of tags) {
@@ -1864,12 +1772,11 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
   const texts = new Map<string, string>()
   for (const path of files) texts.set(path, await readFile(join(dir, path), "utf8"))
   const dependencies = dependencyNames(texts.get("package.json"))
-  const autoImports = source.rows.some((row) => row.match.kind === "global" && !row.match.name.includes("."))
   const context: Context = {
     source,
     config,
     configCall: ownConfig === undefined ? source.configCall?.name : undefined,
-    own: ownNames(autoImports ? texts : new Map(), dependencies),
+    autoImports: source.id === "nuxt" ? nuxtImports(texts, dependencies) : undefined,
     paths: new Set(files),
     texts,
     dependencies,
