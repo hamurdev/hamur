@@ -139,3 +139,37 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
   const hamur = await createContext({ rootDir: made.root })
   expect(hamur.notFound).toEndWith(join("layers", "base", "app", "pages", "_not-found.ts"))
 })
+
+test("discovery checks shadowed matchers before pages and shares winners across directories", async () => {
+  const match = "export const match = () => true"
+  const made = await app(
+    {
+      "layers/base/hamur.config.ts": "import { defineConfig } from 'hamur'; export default defineConfig(() => ({}))",
+      "layers/base/app/params/id.ts": match,
+      "layers/base/app/params/code.ts": match,
+      "app/params/id.ts": match,
+      "app/pages/a/[n=code].ts": "export default () => 'a'",
+      "app/more/b/[n=id].ts": "export default () => 'b'",
+    },
+    `import base from "./layers/base/hamur.config.ts";
+import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({framework:"fake", use:[base()], dir:{pages:["pages","more"]}}))`,
+  )
+  const scan = () => createContext({ rootDir: made.root })
+  const hamur = await scan()
+  expect(hamur.params).toEqual([
+    { name: "code", file: join(made.root, "layers/base/app/params/code.ts") },
+    { name: "id", file: join(made.root, "app/params/id.ts") },
+  ])
+  expect(hamur.routes.filter((r) => r.matchers).map((r) => r.matchers)).toEqual([{ n: "code" }, { n: "id" }])
+  await made.write("app/more/[n=missing].ts", "export default () => ''")
+  await expect(scan()).rejects.toThrow(
+    diagnostic("HAMUR_E1041", {
+      matcher: "missing",
+      file: "app/more/[n=missing].ts",
+      expected: "app/params/missing.ts",
+    }),
+  )
+  await made.write("layers/base/app/params/id.ts", "export const x = 1")
+  await expect(scan()).rejects.toThrow(diagnostic("HAMUR_E1111", { file: "layers/base/app/params/id.ts" }))
+})

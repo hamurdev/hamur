@@ -29,6 +29,7 @@ export interface ScanPagesOptions {
   rootDir?: string
   /** The `app/params` folders a `[id=integer]` matcher is looked up in, highest priority first; default the one beside `pagesDir`. */
   paramsDirs?: string[]
+  matcherNames?: ReadonlySet<string>
   ignore?: Ignore
   /** `.md` and `.mdx` files are pages too, after `extensions`; convention files (`_error`, `x.error`, …) stay in `extensions`. */
   markdown?: boolean
@@ -963,6 +964,7 @@ export async function scanPages({
   pagesDir,
   extensions,
   rootDir,
+  matcherNames,
   paramsDirs = [join(pagesDir, "..", "params")],
   ignore = NO_IGNORE,
   markdown = false,
@@ -1019,7 +1021,7 @@ export async function scanPages({
     pages.push(buildPage(rel, extension, pagesDir))
   }
 
-  const matchers = new Set((await scanParams({ paramsDirs, rootDir })).map((entry) => entry.name))
+  const matchers = matcherNames ?? new Set((await scanParams({ paramsDirs, rootDir })).map((entry) => entry.name))
   for (const page of pages) {
     for (const matcher of Object.values(page.matchers ?? {})) {
       if (matchers.has(matcher)) continue
