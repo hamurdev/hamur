@@ -745,3 +745,79 @@ test("generated files reserve their names before text moves and assets", async (
     { path: "src/logo.png", reason: "new.ts exists; move src/logo.png by hand or remove new.ts" },
   ])
 })
+
+test("a later file conflict leaves a dependent rewrite after the trial page edit", async () => {
+  const dir = await tree({
+    "src/handler.ts": "load()\nload()\nshow()\n",
+    "src/page.ts": "page()\n",
+    "src/skip.ts": "load()\n",
+    "taken.ts": "existing",
+  })
+  const calls: string[] = []
+  const source: MigrationSource = {
+    ...next,
+    dirs: ["src"],
+    leave: ["src/skip.ts"],
+    rows: ["load", "show"].map((name) => ({
+      match: { kind: "global", name },
+      status: "same",
+      hamur: name,
+      rewrite: { kind: "transform", name },
+    })),
+    renames: {
+      record: (file) => {
+        calls.push(file.path)
+        return { edits: [], left: [] }
+      },
+    },
+    transforms: {
+      load: () => {
+        calls.push("load")
+        return { edits: [], left: [], files: [{ path: "taken.ts", text: "new" }] }
+      },
+      show: () => ({
+        edits: [{ start: 0, end: 0, text: "added\n" }],
+        left: [],
+        after: { transform: "load", reason: "needs load" },
+        page: {
+          path: "src/page.ts",
+          write: (text) => {
+            calls.push(text)
+            return "render()\n" + text
+          },
+        },
+      }),
+    },
+  }
+  const { changes, migration } = await planApp(dir, source)
+  expect(calls).toEqual(["src/handler.ts", "load", "src/page.ts", "page()\n"])
+  expect(changes).toEqual([])
+  expect(migration.uses.map(({ path, lines, note, now }) => [path, lines, note, now?.lines])).toEqual([
+    ["src/handler.ts", [1, 2], "taken.ts already exists; move it by hand", [1, 2]],
+    ["src/handler.ts", [3], "needs load", [3]],
+    ["src/skip.ts", [1], undefined, [1]],
+  ])
+})
+
+test("a conflicting config key keeps its own reason beside a successful rewrite", async () => {
+  const dir = await tree({ "next.config.js": "export default {\n  old: 1,\n  taken: 2,\n  another: 3,\n}\n" })
+  const { migration, changes } = await planApp(dir, {
+    ...next,
+    rows: [
+      { match: { kind: "config", key: "old" }, status: "same", hamur: "taken", rewrite: { kind: "key", to: "taken" } },
+      {
+        match: { kind: "config", key: "another" },
+        status: "same",
+        hamur: "newKey",
+        rewrite: { kind: "key", to: "newKey" },
+      },
+    ],
+  })
+  expect(changes[0]?.after).toBe("export default {\n  old: 1,\n  taken: 2,\n  newKey: 3,\n}\n")
+  expect(migration.uses.find((use) => use.source === "old")).toMatchObject({
+    note: "taken already exists; move it by hand",
+    rewrite: false,
+    lines: [2],
+    now: { path: "next.config.js", lines: [2] },
+  })
+})
