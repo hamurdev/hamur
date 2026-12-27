@@ -5637,3 +5637,52 @@ test("a nested read can supply a tag version while cacheTag is creating its coun
     await unmountStorage("cache:tags")
   }
 })
+
+test("GET and HEAD store the empty variant digest after their own key", async () => {
+  const base = freshBase()
+  const handler = cachedHandler(
+    function article() {
+      return "body"
+    },
+    {
+      base,
+      maxAge: 60,
+      integrity: "v1",
+      getKey: () => "article",
+    },
+  )
+  const id = "handlers:article:" + (await sha256("v1")).slice(0, 16)
+  const prefixes = [id + ":" + (await sha256("article")), id + ":" + (await sha256("HEAD:article"))]
+  expect(await handler.resolveKeys("http://localhost/x")).toEqual(prefixes)
+  for (const method of ["GET", "HEAD"]) await runHandler(handler, event("/x", { method }))
+  const variant = await sha256("")
+  expect((await useStorage(base).getKeys()).sort()).toEqual(prefixes.map((prefix) => prefix + ":" + variant).sort())
+})
+
+test("tag counter batches keep first occurrence order on a fill and a hit", async () => {
+  const index = memoryDriver()
+  const batches: string[][] = []
+  mountStorage("cache:tags", {
+    ...index,
+    getItems(keys) {
+      batches.push([...keys])
+      return Promise.all(keys.map((key) => index.getItem(key)))
+    },
+  })
+  try {
+    let calls = 0
+    const read = defineCachedFunction(() => ++calls, {
+      base: freshBase(),
+      maxAge: 60,
+      tags: ["zeta", "alpha", "zeta"],
+    })
+    expect(await read()).toBe(1)
+    expect(await read()).toBe(1)
+    const z = "tags:" + (await sha256("zeta"))
+    const a = "tags:" + (await sha256("alpha"))
+    const keys = [z, z + ":stale", a, a + ":stale"]
+    expect(batches).toEqual([keys, keys])
+  } finally {
+    await unmountStorage("cache:tags")
+  }
+})
