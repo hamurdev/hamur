@@ -1049,15 +1049,18 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
     validInterfaces.set(info.name, valid)
   }
 
-  function interfaceReaches(from: string, to: string, visited = new Set<string>()): boolean {
-    if (visited.has(from)) return false
-    visited.add(from)
-    for (const entry of validInterfaces.get(from) ?? []) {
-      const next = entry.node.name.value
-      if (next === to || interfaceReaches(next, to, visited)) return true
+  function reaches(from: string, to: string, outgoing: (name: string) => Iterable<string>): boolean {
+    const seen = new Set([from])
+    for (const name of seen) {
+      for (const next of outgoing(name)) {
+        if (next === to) return true
+        seen.add(next)
+      }
     }
     return false
   }
+
+  const implementedBy = (name: string) => (validInterfaces.get(name) ?? []).map(({ node }) => node.name.value)
 
   function isSubTypeName(sub: string, sup: string): boolean {
     if (sub === sup) return true
@@ -1086,7 +1089,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
 
   function checkImplementations(info: TypeInfo) {
     const rule = info.kind === "object" ? "3.6" : "3.7"
-    const declared = new Set((validInterfaces.get(info.name) ?? []).map((entry) => entry.node.name.value))
+    const declared = new Set(implementedBy(info.name))
     const fields = firstFields.get(info.name)!
     for (const entry of validInterfaces.get(info.name) ?? []) {
       const name = entry.node.name.value
@@ -1099,7 +1102,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
         )
         continue
       }
-      if (interfaceReaches(name, info.name)) {
+      if (reaches(name, info.name, implementedBy)) {
         report(
           rule,
           entry.file,
@@ -1375,14 +1378,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
     if (!info.definition) continue
     directiveEdges.set(info.name, referencedDirectives(info))
   }
-  const directiveReaches = (from: string, to: string, visited = new Set<string>()): boolean => {
-    if (visited.has(from)) return false
-    visited.add(from)
-    for (const next of directiveEdges.get(from) ?? []) {
-      if (next === to || directiveReaches(next, to, visited)) return true
-    }
-    return false
-  }
+  const directiveReaches = (from: string, to: string) => reaches(from, to, (name) => directiveEdges.get(name) ?? [])
 
   for (const info of directiveInfos.values()) {
     const definition = info.definition
