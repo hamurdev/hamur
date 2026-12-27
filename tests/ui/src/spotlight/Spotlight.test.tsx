@@ -160,6 +160,11 @@ describe.skipIf(!ported)('<Spotlight />', () => {
     return view
   }
 
+  it('names the inline list from the search field', async () => {
+    await openPalette()
+    expect(screen.getByRole('listbox')).toHaveAccessibleName('Search commands')
+  })
+
   describe('roles and names (rows 7 and 9)', () => {
     it('names the dialog by its Title and describes it by its Description', async () => {
       await openPalette()

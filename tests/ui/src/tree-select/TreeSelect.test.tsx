@@ -144,6 +144,43 @@ async function settle() {
 describe('<TreeSelect />', () => {
   const { render } = createRenderer()
 
+  it('keeps an explicit trigger label when no field wraps the picker', async () => {
+    const { user } = await render(
+      <div>
+        <span id="folder-label">Folder</span>
+        <TreeSelect.Root {...DATA}>
+          <TreeSelect.Trigger aria-labelledby="folder-label">
+            <TreeSelect.Value placeholder="Choose a folder" />
+          </TreeSelect.Trigger>
+          <TreeSelect.Portal>
+            <TreeSelect.Positioner>
+              <TreeSelect.Popup>
+                <TreeSelect.Tree aria-label="Folders">{renderNodes(ROOTS, {})}</TreeSelect.Tree>
+              </TreeSelect.Popup>
+            </TreeSelect.Positioner>
+          </TreeSelect.Portal>
+        </TreeSelect.Root>
+      </div>,
+    )
+    const button = screen.getByRole('combobox')
+    expect(button).toHaveAccessibleName('Folder')
+    await user.click(button)
+    const dialog = await screen.findByRole('dialog')
+    expect(button).toHaveAccessibleName('Folder')
+    expect(dialog).toHaveAccessibleName('Folder')
+  })
+
+  it('names the picker dialog from its control', async () => {
+    const { user } = await render(
+      <Field.Root>
+        <Field.Label>File</Field.Label>
+        <Picker />
+      </Field.Root>,
+    )
+    await open(user)
+    expect(screen.getByRole('dialog')).toHaveAccessibleName('File')
+  })
+
   describe('Trigger', () => {
     it('the trigger has role="combobox" and aria-haspopup="tree", with aria-expanded and aria-controls following the popup', async () => {
       const { user } = await render(<Picker />)

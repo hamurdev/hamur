@@ -1,3 +1,4 @@
+import { namePopup } from './popupName'
 import { composingKey } from './event'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import {
@@ -157,6 +158,10 @@ export function createSelectRuntime(kernel: PopupKernel, host: SelectRuntimeHost
   }
 
   base.addRootEffects(false)
+  effects.add(
+    () => [store.state.listElement, store.state.popupElement, store.state.activeTriggerElement],
+    () => namePopup(store.state.listElement ?? store.state.popupElement, local.trigger),
+  )
   effects.add(
     () => [store.state.mounted, open()],
     () => {

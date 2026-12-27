@@ -21,6 +21,12 @@ import {
 describe.skipIf(!ported)('<PhoneInput />', () => {
   const { render } = createRenderer()
 
+  it('names the picker dialog from its control', async () => {
+    const { user } = await render(<PhoneFixture />)
+    await user.click(byTestId('trigger'))
+    expect(await screen.findByRole('dialog')).toHaveAccessibleName('Country')
+  })
+
   describe('markup', () => {
     it('renders the Root as a group named by the Field label', async () => {
       await render(<PhoneFixture />)

@@ -125,6 +125,7 @@ export type CheckboxIndicatorState = SlotStateOf<typeof PRIMITIVE, 'indicator'>
     '[attr.data-focused]': "part.attr('data-focused')",
     '[attr.data-valid]': "part.attr('data-valid')",
     '[attr.data-invalid]': "part.attr('data-invalid')",
+    '[attr.aria-hidden]': "part.attr('aria-hidden')",
     '[attr.data-checked]': "part.attr('data-checked')",
     '[attr.data-unchecked]': "part.attr('data-unchecked')",
     '[attr.data-indeterminate]': "part.attr('data-indeterminate')",
