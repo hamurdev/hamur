@@ -495,6 +495,22 @@ describe("Link", () => {
       expect(found[2]).toContain('class="own on')
     })
 
+    test("useLink inherits the same prefetch settings as an anchor on the active page", async () => {
+      const options = { ...here, ...withApp({ prefetchOn: "render", prefetchDelay: 50 }) }
+      const anchor = (await anchors(options))[0]!
+      await html([{ id: "p", component: UseLinkCase }], options)
+      const attrs = useLinkProbe.slot!.attrs
+      expect(attrs).toEqual({
+        "aria-current": "page",
+        href: "/about",
+        "data-hamur-prefetch": "render",
+        "data-hamur-prefetch-delay": "50",
+        "data-hamur-replace": "",
+      })
+      for (const name of ["href", "aria-current", "data-hamur-prefetch", "data-hamur-prefetch-delay"])
+        expect(anchor).toContain(`${name}="${attrs[name]}"`)
+    })
+
     test("a MyButtonLink built on useLink gets aria-current and navigates without a document request", async () => {
       const calls: unknown[][] = []
       const markup = await html([{ id: "p", component: UseLinkCase }], {

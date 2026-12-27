@@ -568,6 +568,39 @@ describe("Link", () => {
       expect(markup).toContain('class="own on"')
     })
 
+    test("the custom slot and anchor share masked destinations, target and prefetch defaults", async () => {
+      const props = { to: "/about", mask: "/shown?q=1", target: "_blank", ariaCurrentValue: "step" as const }
+      const options = { ...here, ...withApp({ prefetchOn: "render", prefetchDelay: 50 }) }
+      const anchor = await page(() => h(Link, { ...props, "aria-current": "location" }, () => "A"), options)
+      let slot!: LinkSlot
+      await page(
+        () =>
+          h(
+            Link,
+            { ...props, custom: true },
+            {
+              default: (link: LinkSlot) => {
+                slot = link
+                return "A"
+              },
+            },
+          ),
+        options,
+      )
+      expect(slot.attrs).toEqual({
+        "aria-current": "step",
+        href: "/about",
+        "data-hamur-prefetch": "render",
+        "data-hamur-prefetch-delay": "50",
+        "data-hamur-mask": "/shown?q=1",
+        target: "_blank",
+        rel: "noopener noreferrer",
+      })
+      expect(anchor).toContain('aria-current="location"')
+      for (const [name, value] of Object.entries(slot.attrs))
+        if (name !== "aria-current") expect(anchor).toContain(`${name}="${value}"`)
+    })
+
     test("a MyButtonLink built on useLink gets aria-current and navigates without a document request", async () => {
       const calls: unknown[][] = []
       let slot!: LinkSlot
