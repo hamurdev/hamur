@@ -202,7 +202,8 @@ export class NativeControl {
     }
     const { field, form } = scope
     field.setDirty(value !== (field.validityData.initialValue ?? ''))
-    field.setFilled(value !== '')
+    if (!written) input.value = String(instance.state.value ?? input.defaultValue)
+    field.setFilled(input.value !== '')
     if (!event.defaultPrevented && written) {
       form.clearErrors(field.name ?? name)
       field.validation.change(value)
@@ -291,7 +292,7 @@ export class FieldControlLink {
   private registered: [unknown[], (() => void) | void] | undefined
 
   constructor(private readonly instance: AnyInstance) {
-    this.native = new NativeControl(instance, () => this.params)
+    this.native = new NativeControl(instance, () => this.params, true)
     this.controlRef = {
       get current() {
         return (instance.state as ControlState).controlElement ?? null
