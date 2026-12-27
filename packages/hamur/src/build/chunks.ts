@@ -286,48 +286,53 @@ const TABLE_IMPORTS = 32
 /** A table of more modules than this has 256 parts of the chunk graph instead of 16, and the entry's, the pages of a large app, parts at all. */
 const LARGE_TABLE = 512
 
-/** By output path, the outputs it loads with `import()` only from tables, each with how many its table names. */
-function tableTargets({ inputs, outputs }: Bun.BuildMetafile): (path: string) => ReadonlyMap<string, number> {
-  const byEntry = new Map(
-    Object.entries(outputs).flatMap(([path, { entryPoint }]) => (path.endsWith(".js") ? [[entryPoint, path]] : [])),
-  )
-  return (path) => {
-    const listed = new Map<string, number>()
-    const named = new Set<string>()
-    for (const input of Object.keys(outputs[path]?.inputs ?? {})) {
-      const targets = new Set(
-        (inputs[input]?.imports ?? []).flatMap(({ kind, entryPoint }) =>
-          kind === "dynamic-import" && entryPoint !== undefined ? (byEntry.get(entryPoint) ?? []) : [],
-        ),
-      )
-      for (const target of targets)
-        if (targets.size > TABLE_IMPORTS) listed.set(target, Math.max(targets.size, listed.get(target) ?? 0))
-        else named.add(target)
+interface DynamicInput {
+  input: string
+  targets: Set<string>
+}
+
+/** Distinct import() targets of each source file that contributes to an output. */
+function dynamicTargets({ inputs, outputs }: Bun.BuildMetafile, paths: string[]) {
+  const byEntry = new Map(paths.map((path) => [outputs[path]!.entryPoint, path]))
+  const chunks = new Map<string, DynamicInput[]>()
+  for (const path of paths) {
+    const sources: DynamicInput[] = []
+    for (const input of Object.keys(outputs[path]!.inputs)) {
+      const targets = new Set<string>()
+      for (const { kind, entryPoint } of inputs[input]?.imports ?? []) {
+        if (kind !== "dynamic-import" || entryPoint === undefined) continue
+        const target = byEntry.get(entryPoint)
+        if (target !== undefined) targets.add(target)
+      }
+      if (targets.size) sources.push({ input, targets })
     }
-    for (const target of named) listed.delete(target)
-    return listed
+    chunks.set(path, sources)
   }
+  return chunks
+}
+
+/** The largest table for each target, unless a small input also names it. */
+function tableSizes(sources: DynamicInput[]) {
+  const listed = new Map<string, number>()
+  const named = new Set<string>()
+  for (const { targets } of sources) {
+    for (const target of targets)
+      if (targets.size > TABLE_IMPORTS) listed.set(target, Math.max(targets.size, listed.get(target) ?? 0))
+      else named.add(target)
+  }
+  for (const target of named) listed.delete(target)
+  return listed
 }
 
 /** Every module of this package, whose own `import()`s run only for a failure, a redirect or a plugin. */
 const CORE_SOURCE = `${realPath(join(import.meta.dir, ".."))}${sep}`
 
-/** By output path, the outputs a module that is not Hamur's loads with `import()`. */
-function appTargets({ inputs, outputs }: Bun.BuildMetafile): (path: string) => ReadonlySet<string> {
-  const byEntry = new Map(
-    Object.entries(outputs).flatMap(([path, { entryPoint }]) => (path.endsWith(".js") ? [[entryPoint, path]] : [])),
-  )
-  const own = (input: string) =>
-    input.startsWith("hamur-virtual:") || realPath(metafilePath(input)).startsWith(CORE_SOURCE)
-  return (path) =>
-    new Set(
-      Object.keys(outputs[path]?.inputs ?? {}).flatMap((input) => {
-        const targets = (inputs[input]?.imports ?? []).flatMap(({ kind, entryPoint }) =>
-          kind === "dynamic-import" && entryPoint !== undefined ? (byEntry.get(entryPoint) ?? []) : [],
-        )
-        return targets.length && !own(input) ? targets : []
-      }),
-    )
+function askedByApp(sources: DynamicInput[], asked: string[]) {
+  for (const { input, targets } of sources) {
+    if (!asked.some((target) => targets.has(target))) continue
+    if (!input.startsWith("hamur-virtual:") && !realPath(metafilePath(input)).startsWith(CORE_SOURCE)) return true
+  }
+  return false
 }
 
 /** An import map of up to this many entries is small on every page, so the edit of a chunk renames that chunk alone. */
@@ -565,7 +570,7 @@ export async function stableChunks(
   const targets = new Map<string, ImportTarget>()
   for (const [url, path] of byURL) targets.set(url, { specifier: specifiers.get(path)! })
   const editor = importEditor(targets, hamur.options.appId)
-  const tabled = tableTargets(output.metafile!)
+  const targetsByChunk = dynamicTargets(output.metafile!, js)
   const keyOf = (path: string) => specifiers.get(path)!.slice(chunkPrefix(hamur.options.appId).length)
   const loads: ChunkLoads = {}
   const written = new Map<string, string[]>()
@@ -593,7 +598,7 @@ export async function stableChunks(
       const framework = path === entry || outputs[path]!.entryPoint?.startsWith("hamur-virtual:")
       // What the route manifest files name; the browser asks for their part without knowing how many there are.
       const discovered = outputs[path]!.entryPoint === ROUTE_CHUNKS_INPUT
-      const table = tabled(path)
+      const table = tableSizes(targetsByChunk.get(path)!)
       const partOf = (target: string) => {
         const size = table.get(target) ?? 0
         const key = keyOf(target)
@@ -631,13 +636,11 @@ export async function stableChunks(
       break
     }
   }
-  const fromApp = appTargets(output.metafile!)
   const asking = new Set(
     [...written].flatMap(([path, loaded]) => {
       const stated = statedBy(path)
       const asked = loaded.filter((target) => !mapped.has(target) && !stated.has(target))
-      const app = asked.length ? fromApp(path) : undefined
-      return app && asked.some((target) => app.has(target)) ? [keyOf(path)] : []
+      return askedByApp(targetsByChunk.get(path)!, asked) ? [keyOf(path)] : []
     }),
   )
   const dynamic = dynamicImports(
