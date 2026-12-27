@@ -335,3 +335,31 @@ type Query { find(__x: Int! @deprecated, __x: String): Int }`,
     'b.graphql:1:21 Field "Query.find" can only be defined once.',
   ])
 })
+
+test("a diamond is not a cycle, and interface and directive cycles identify their own edges", () => {
+  expect(
+    build({
+      "a.graphql": `interface Root { id: ID }
+interface L implements Root { id: ID }
+interface R implements Root { id: ID }
+type Query implements L & R & Root { id: ID }`,
+    }).errors,
+  ).toEqual([])
+  const cycles = build({
+    "a.graphql": `interface Self implements Self { id: ID }
+interface A implements B { id: ID }
+directive @a(x: Int @b) on ARGUMENT_DEFINITION
+type Query { ok: Int }`,
+    "b.graphql": `interface B implements A { id: ID }
+directive @b(x: Int @a) on ARGUMENT_DEFINITION
+directive @c(x: Int @c) on ARGUMENT_DEFINITION`,
+  })
+  expect(cycles.errors.map(formatSchemaError)).toEqual([
+    'a.graphql:1:27 Type "Self" cannot implement itself because it would create a circular reference.',
+    'a.graphql:2:24 Type "A" cannot implement "B" because it would create a circular reference.',
+    'a.graphql:3:12 Directive "@a" must not reference itself indirectly.',
+    'b.graphql:1:24 Type "B" cannot implement "A" because it would create a circular reference.',
+    'b.graphql:2:12 Directive "@b" must not reference itself indirectly.',
+    'b.graphql:3:12 Directive "@c" must not reference itself directly.',
+  ])
+})
