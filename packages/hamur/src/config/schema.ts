@@ -2622,6 +2622,7 @@ export function topLevelProblems(
 export type RuleScope = {
   /** The key of the rule, method included. */
   pattern: string
+  at: string
   /** The whole rule, for a check that reads a key beside its own. */
   rule: Readonly<Record<string, unknown>>
   /** The named groups of the entry's `when.has` values, which its targets take as params. */
@@ -2739,7 +2740,7 @@ export const ROUTE_RULE_KEYS = {
     unknownProfile(path, value, scope, problems),
   ),
   /** Seconds a cached page or `GET` route is fresh before it revalidates in the background; `true` until the next deploy or a revalidation; `false` lifts a broader `isr`. */
-  isr: /* @__PURE__ */ ruleKey<number | true | false>((value, path, problems, { pattern, rule }) => {
+  isr: /* @__PURE__ */ ruleKey<number | true | false>((value, path, problems, { at, rule }) => {
     if (typeof value !== "boolean" && !(typeof value === "number" && Number.isFinite(value) && value > 0))
       return void problems.push(`${path} must be a positive number of seconds, true or false (got ${show(value)})`)
     if (value === false) return
@@ -2754,8 +2755,7 @@ export const ROUTE_RULE_KEYS = {
             : isObject(cache) && cache.profile !== undefined
               ? "cache.profile"
               : undefined
-    if (lifetime)
-      problems.push(`routeRules[${JSON.stringify(pattern)}] sets isr and ${lifetime}; isr already caches these paths`)
+    if (lifetime) problems.push(`${at} sets isr and ${lifetime}; isr already caches these paths`)
   }),
   /** A string replaces the answer's header of that name; `false` sends none of that name. */
   headers: /* @__PURE__ */ ruleKey<Record<string, string | false>>(),

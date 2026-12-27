@@ -1,17 +1,7 @@
 import type { ResolvedConfig, HamurConfig } from "./types.ts"
 
 /** The keys whose default depends on something other than the config (the preset, the CLI, a module), so a reader asks if the user set them. */
-export type ExplicitKey =
-  | "islands"
-  | "experimental.islands"
-  | "prerender.crawl"
-  | "prerender.errorPages"
-  | "devServer.port"
-  | "server.tracing"
-  | "site.env"
-  | "site.indexable"
-
-const KEYS: readonly ExplicitKey[] = [
+const KEYS = [
   "islands",
   "experimental.islands",
   "prerender.crawl",
@@ -20,7 +10,9 @@ const KEYS: readonly ExplicitKey[] = [
   "server.tracing",
   "site.env",
   "site.indexable",
-]
+] as const
+
+export type ExplicitKey = (typeof KEYS)[number]
 
 const recorded = new WeakMap<object, Set<ExplicitKey>>()
 
