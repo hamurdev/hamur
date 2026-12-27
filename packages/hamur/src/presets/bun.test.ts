@@ -325,6 +325,29 @@ describe("WebSocket topics on Bun.serve", () => {
   })
 })
 
+test("embedded listen builds routes at listen time and leaves relay and cron to the host", async () => {
+  const events: string[] = []
+  const failure = new Error("route factory")
+  const entry = entryExports(handler, {
+    maxBodySize: 1024,
+    startRelay() {
+      events.push("relay")
+      return { close() {} }
+    },
+    startCron() {
+      events.push("cron")
+      return () => {}
+    },
+    routes() {
+      events.push("routes")
+      throw failure
+    },
+  })
+  expect(events).toEqual([])
+  await expect(entry.listen({ port: 0 })).rejects.toBe(failure)
+  expect(events).toEqual(["routes"])
+})
+
 test("publish reaches a live embedded server without keeping it alive after stop", async () => {
   const { fetch } = entryExports(handler, { maxBodySize: 1024, sockets: () => bunSockets({ maxPayloadLength: 1024 }) })
   const { websocket } = bunServe(handler, { maxPayloadLength: 1024 })

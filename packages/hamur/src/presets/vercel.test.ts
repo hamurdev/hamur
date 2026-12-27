@@ -814,6 +814,18 @@ export default async () => { try { await enqueue("echo", {}); } catch (error) { 
     expect(queues.calls.slice(before).map((call) => call.split(" ")[0])).toEqual(["DELETE"])
   })
 
+  test("an inline empty body fails without receiving the message again or acknowledging it", async () => {
+    const id = await send({})
+    queues.messages.get(id)!.body = ""
+    const before = queues.calls.length
+    expect(await deliver(queues.callback(id, { inline: true }))).toEqual([
+      500,
+      { error: "Failed to process queue message" },
+    ])
+    expect(queues.calls.slice(before)).toEqual([])
+    expect(queues.messages.get(id)!.acked).toBe(false)
+  })
+
   test("a task that throws answers 500, reaches task:error with trigger queue and leaves the message for redelivery", async () => {
     seen().runs.length = 0
     seen().errors.length = 0
@@ -843,6 +855,17 @@ export default async () => { try { await enqueue("echo", {}); } catch (error) { 
     const response = await realFetch(consumerURL, { method: "POST", body: "{}" })
     expect(response.status).toBe(400)
     expect(await response.json()).toEqual({ error: "Invalid content type: expected 'application/cloudevents+json'" })
+  })
+
+  test("malformed outer JSON and invalid serialized payloads both leave the lease unacknowledged", async () => {
+    seen().runs.length = 0
+    for (const body of ["{", "null", JSON.stringify({ task: "echo", payload: "{" })]) {
+      const id = await send({})
+      queues.messages.get(id)!.body = body
+      expect(await deliver(queues.callback(id))).toEqual([500, { error: "Failed to process queue message" }])
+      expect(queues.messages.get(id)!.acked).toBe(false)
+    }
+    expect(seen().runs).toEqual([])
   })
 
   test("a message id the service does not know yet answers 500, so Vercel delivers the callback again", async () => {
@@ -892,6 +915,7 @@ export default async () => { try { await enqueue("echo", {}); } catch (error) { 
     seen().gate = new Promise<void>((resolve) => (release = resolve))
     seen().runs.length = 0
     const id = await send(undefined, undefined, "slow")
+    const before = queues.calls.length
     queues.patchAnswers.push(429, 409)
     const answered = deliver(queues.callback(id, { inline: true, deadline: Date.now() - 1000 }))
     const deadline = Date.now() + 6000
@@ -903,6 +927,9 @@ export default async () => { try { await enqueue("echo", {}); } catch (error) { 
     ])
     release()
     expect(await answered).toEqual([200, { status: "success" }])
+    const [renew, retry, ack] = queues.calls.slice(before)
+    expect(retry).toBe(renew!)
+    expect(ack).toBe(renew!.replace(/^PATCH /, "DELETE "))
     expect(seen().runs).toEqual(["slow"])
     expect(queues.messages.get(id)!.acked).toBe(true)
   }, 15_000)
@@ -1220,6 +1247,22 @@ export default async (event) => { const { path, url } = await event.request.json
     expect(at(blog.src)).toBeLessThan(srcs.lastIndexOf("^/.*$"))
   })
 
+  test("the generated ISR destination and environment restore the original raw query", async () => {
+    const { environment } = await Bun.file(join(out, "functions/__hamur-isr.func/.vc-config.json")).json()
+    const route = config.routes.find(({ dest }) => dest?.startsWith("/api/where-isr?"))!
+    const path = route.dest.replace("$__isr_route", encodeURIComponent("/api/where"))
+    const saved = process.env.HAMUR_VERCEL_ISR
+    try {
+      process.env.HAMUR_VERCEL_ISR = environment.HAMUR_VERCEL_ISR
+      const query = "x=a+b&x=%2F&empty="
+      const response = await entry.fetch(new Request("http://x" + path + "&" + query))
+      expect(await response.json()).toEqual({ path: "/api/where", search: "?" + query })
+    } finally {
+      if (saved === undefined) delete process.env.HAMUR_VERCEL_ISR
+      else process.env.HAMUR_VERCEL_ISR = saved
+    }
+  })
+
   test("the function restores the path from __isr_route, the query or the x-now-route-matches header, and drops the parameter", async () => {
     const where = async (path: string, headers: Record<string, string> = {}) =>
       inIsrFunction(async () => (await realFetch(`${origin}${path}`, { headers })).json())
@@ -1249,6 +1292,15 @@ export default async (event) => { const { path, url } = await event.request.json
     heads.length = 0
     await revalidate({ path: "/blog/hello" })
     expect(heads).toEqual([{ url: `https://${HOST}/blog/hello`, method: "HEAD", token: TOKEN }])
+    heads.length = 0
+    process.env.HAMUR_ISR_BYPASS_TOKEN = "runtime-override"
+    try {
+      await revalidate({ path: "/news" })
+      expect(heads).toEqual([{ url: `https://${HOST}/news`, method: "HEAD", token: "runtime-override" }])
+    } finally {
+      if (saved.HAMUR_ISR_BYPASS_TOKEN === undefined) delete process.env.HAMUR_ISR_BYPASS_TOKEN
+      else process.env.HAMUR_ISR_BYPASS_TOKEN = saved.HAMUR_ISR_BYPASS_TOKEN
+    }
     heads.length = 0
     await revalidate({ url: "https://example.com/news" })
     expect(heads).toEqual([{ url: `https://${HOST}/news`, method: "HEAD", token: TOKEN }])

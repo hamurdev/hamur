@@ -34,6 +34,7 @@ import {
   socketObjectConfig,
   globsIntersect,
   moduleRules,
+  runWorkerFirst,
   workerFirstPatterns,
 } from "./cloudflare-output.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
@@ -762,6 +763,30 @@ describe("run_worker_first and the assets binding", () => {
     expect(((await output()).assets.run_worker_first as string[]).length).toBe(100)
   })
 
+  test("only the file over its limit sends its routes to the worker", async () => {
+    const hamur = await createContext({ rootDir: app.root })
+    hamur.routeRules = { "/h": { headers: { "x-test": "1" } }, "/r": { redirect: "/new" } }
+    const paths = async (headers: string, redirects: string) => {
+      await app.write("public/_headers", headers)
+      await app.write("public/_redirects", redirects)
+      return runWorkerFirst(hamur, {}).value
+    }
+    const header = workerFirstPatterns("/h", "/")
+    const redirect = workerFirstPatterns("/r", "/")
+    try {
+      const headers = "/a\n".repeat(97)
+      const redirects = "/a /b 301\n".repeat(1999) + "/a/* /b 301\n".repeat(100)
+      expect(await paths(headers, redirects)).toEqual([])
+      expect(await paths(headers + "/b", redirects)).toEqual(header)
+      expect(await paths(headers, redirects + "/b /c 301")).toEqual(redirect)
+      expect(await paths(headers, redirects + "/b/* /c 301")).toEqual(redirect)
+      expect(await paths(" ".repeat(2000), "/".repeat(1000))).toEqual([])
+      expect(await paths(" ".repeat(2001), "/".repeat(1001))).toEqual([...header, ...redirect])
+    } finally {
+      for (const file of ["_headers", "_redirects"]) await rm(join(app.root, "public", file), { force: true })
+    }
+  })
+
   test("more than 100 header rules of _headers send them to the worker", async () => {
     const routeRules = Object.fromEntries(
       Array.from({ length: 101 }, (_, n) => [`/h${n}`, { headers: { "x-n": String(n) } }]),
@@ -1268,6 +1293,34 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
     expect(seen().hooks).toEqual([["queue", "jobs", ["m1", "m2", "m3"]]])
   })
 
+  test("a queue retries malformed objects and string envelopes without running a task", async () => {
+    const bodies = [null, { task: "echo" }, { task: "echo", payload: "{" }, '{"task":"echo","payload":"{}"}']
+    const messages = bodies.map((body, i) => message(String(i), body))
+    seen().runs.length = 0
+    const { ctx, settled } = context()
+    const errors = spyOn(console, "error").mockImplementation(() => {})
+    try {
+      await worker.queue(
+        batch(
+          "jobs",
+          messages.map(({ value }) => value),
+        ),
+        {},
+        ctx,
+      )
+      await settled()
+      expect(seen().runs).toEqual([])
+      for (const { value, calls } of messages) {
+        expect(calls).toEqual(["retry"])
+        expect(errors.mock.calls.flat()).toContainEqual(
+          expect.objectContaining({ msg: `queue "jobs" message ${value.id} is not a task message { task, payload }` }),
+        )
+      }
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
   test("queue(fakeBatch, env, ctx) of another queue runs no task and reaches the plugin's cloudflare:queue hook", async () => {
     seen().runs.length = 0
     seen().hooks.length = 0
@@ -1315,6 +1368,44 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
     await expect(
       worker.email({ from: "a@example.com", to: "bounce@example.com", setReject: () => {} }, {}, ctx),
     ).rejects.toThrow("forward refused")
+  })
+
+  test("scheduled and tail wait for readiness, log hook failures and flush before background work ends", async () => {
+    for (const name of ["scheduled", "tail"]) {
+      const gate = Promise.withResolvers<void>()
+      const events: string[] = []
+      const { ctx, waited } = context()
+      const host = serve({
+        ready: () => gate.promise,
+        hooks: {
+          async callHook(hook: string) {
+            events.push(hook)
+            throw new Error("listener")
+          },
+        },
+        async flush() {
+          events.push("flush")
+        },
+      } as unknown as WorkersHandler)
+      const error = spyOn(console, "error").mockImplementation(() => {
+        events.push("log")
+      })
+      try {
+        const pending =
+          name === "tail"
+            ? host.tail([], {}, ctx)
+            : host.scheduled({ cron: "* * * * *", scheduledTime: 0, noRetry() {} }, {}, ctx)
+        expect(waited).toHaveLength(0)
+        expect(events).toEqual([])
+        gate.resolve()
+        await pending
+        expect(waited).toHaveLength(1)
+        await Promise.all(waited)
+        expect(events).toEqual(["cloudflare:" + name, "log", "flush"])
+      } finally {
+        error.mockRestore()
+      }
+    }
   })
 
   test("tail reaches its hook, and the hook's promise is what ctx.waitUntil holds", async () => {

@@ -33,6 +33,13 @@ export function platformCalls(handler: AppHandler, request: Request, address: st
   return { response: fetch(), settle }
 }
 
+export function finishCall<T>(
+  call: ReturnType<typeof platformCalls>,
+  convert: (response: Response) => Promise<T>,
+): Promise<T> {
+  return finish(call.response.then(convert), call.settle)
+}
+
 const TEXT_TYPE = /^(?:text\/|application\/(?:json|xml|javascript|ecmascript|x-javascript)\b)|\+(?:json|xml)\b/i
 
 /** Whether the body of an answer goes out as text rather than base64: a text type that is not content-encoded. */
