@@ -1,6 +1,5 @@
 import { EMPTY_ARRAY } from '@hamur/ui-utils/empty'
 import { contains } from '@hamur/ui-utils/shadowDom'
-import { getFilter } from '../filter'
 import { isElementVisible, isListIndexDisabled } from './listIndex'
 import type { DisabledIndices } from './listIndex'
 import { stopEvent } from './event'
@@ -25,12 +24,14 @@ export interface TypeaheadParams {
 }
 
 let segmenter: Intl.Segmenter | undefined
+let accent: Intl.Collator | undefined
+let base: Intl.Collator | undefined
 
 function isCharacter(key: string) {
   if (key.length === 1) return true
   if (!/\P{ASCII}/u.test(key)) return false
-  if (typeof Intl.Segmenter !== 'function') return Array.from(key).length === 1
-  segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  if (!Intl.Segmenter) return [...key].length === 1
+  segmenter ??= new Intl.Segmenter()
   return segmenter.segment(key).containing(0)?.segment === key
 }
 
@@ -61,9 +62,6 @@ export class Typeahead {
     const { open, listRef, elementsRef, activeIndex, selectedIndex, disabledIndices, resetMs } =
       this.getParams()
     const { onMatch, onTyping, matches } = this.getParams()
-    const match =
-      matches ?? getFilter({ ignorePunctuation: false, sensitivity: 'accent' }).startsWith
-    const fallback = matches ? undefined : getFilter({ ignorePunctuation: false }).startsWith
 
     function getElement(index: number) {
       return elementsRef?.current[index]
@@ -89,15 +87,23 @@ export class Typeahead {
 
       const normalizedStartIndex = ((startIndex % list.length) + list.length) % list.length
 
+      const query = string.normalize()
       let candidate = -1
       for (let offset = 0; offset < list.length; offset += 1) {
         const index = (normalizedStartIndex + offset) % list.length
         const text = list[index]
         if (!text) continue
-        if (match(text, string)) {
+        if (matches) {
+          if (matches(text, string) && isItemAvailable(index)) return index
+          continue
+        }
+        const prefix = text.normalize().slice(0, query.length)
+        accent ??= new Intl.Collator(undefined, { usage: 'search', sensitivity: 'accent' })
+        if (!accent.compare(prefix, query)) {
           if (isItemAvailable(index)) return index
-        } else if (candidate === -1 && fallback?.(text, string) && isItemAvailable(index)) {
-          candidate = index
+        } else if (candidate === -1) {
+          base ??= new Intl.Collator(undefined, { usage: 'search', sensitivity: 'base' })
+          if (!base.compare(prefix, query) && isItemAvailable(index)) candidate = index
         }
       }
       return candidate
