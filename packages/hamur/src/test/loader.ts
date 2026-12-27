@@ -270,7 +270,6 @@ async function register(rootDir: string, target: LoaderTarget): Promise<TestLoad
   const resolvers: Hook<OnResolveCallback>[] = []
   const loads: Hook<OnLoadCallback>[] = []
   const modules = new Set<string>()
-  const transpilers = new Map<JavaScriptLoader, Bun.Transpiler>()
   let replace: (code: string) => string = (code) => code
   let runtimeBuild: PluginBuilder | undefined
   const jsx = hamur.adapter.jsx?.importSource
@@ -336,8 +335,7 @@ async function register(rootDir: string, target: LoaderTarget): Promise<TestLoad
   }
 
   const rewriteImports = async (code: string, loader: JavaScriptLoader, importer: string, namespace: string) => {
-    let transpiler = transpilers.get(loader)
-    if (!transpiler) transpilers.set(loader, (transpiler = new Bun.Transpiler({ loader })))
+    const transpiler = new Bun.Transpiler({ loader })
     const imports = new Map(transpiler.scanImports(code).map((entry): [string, ImportKind] => [entry.path, entry.kind]))
     let rewritten = code
     for (const [specifier, kind] of imports) {

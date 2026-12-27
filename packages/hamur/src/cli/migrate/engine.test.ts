@@ -821,3 +821,35 @@ test("a conflicting config key keeps its own reason beside a successful rewrite"
     now: { path: "next.config.js", lines: [2] },
   })
 })
+
+test("a bad script stops the plan at its path and later checks still parse every loader", async () => {
+  const dir = await tree({})
+  const scripts = ["js", "tsx", "jsx", "ts"].map((ext) => ({
+    path: "a." + ext,
+    to: "a." + ext,
+    after: ext.endsWith("x") ? "export default <div/>" : "export const ok = true",
+  }))
+  const bad = { path: "bad.ts", to: "bad.ts", after: "export const =" }
+  await expect(checkPlan(dir, dir, { changes: [...scripts, bad, { ...bad, to: "later.ts" }] })).rejects.toThrow(
+    "bad.ts",
+  )
+  await checkPlan(dir, dir, { changes: scripts })
+})
+
+test("Nuxt scans valid exports after a failed scan and across mixed loaders", async () => {
+  const dir = await tree({
+    "app/utils/a.ts": "export const broken =",
+    "app/utils/b.ts": "export const fromTs: number = 1",
+    "app/utils/c.jsx": "export const fromJsx = <div />",
+    "app/utils/d.js": "export const fromJs = 2",
+    "app/utils/e.tsx": "export const fromTsx = <div />",
+    "app/view.ts": "console.log(broken, fromTs, fromJsx, fromJs, fromTsx)",
+  })
+  const { uses } = await readApp(dir, nuxt)
+  expect(uses.filter((use) => use.path === "app/view.ts").map((use) => use.source)).toEqual([
+    "fromJs",
+    "fromJsx",
+    "fromTs",
+    "fromTsx",
+  ])
+})

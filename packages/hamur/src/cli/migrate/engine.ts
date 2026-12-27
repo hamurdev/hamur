@@ -321,13 +321,6 @@ export async function collect(
   return { files, notRead, config }
 }
 
-const transpilers = new Map<string, Bun.Transpiler>()
-function transpiler(loader: "js" | "jsx" | "ts" | "tsx"): Bun.Transpiler {
-  let found = transpilers.get(loader)
-  if (!found) transpilers.set(loader, (found = new Bun.Transpiler({ loader })))
-  return found
-}
-
 const OWN_EXPORTS = /^(?:app\/)?(composables|utils|stores)\/([^/]+)\.([cm]?[jt]sx?)$/
 const OWN_SERVER_EXPORTS = /^server\/utils\/.+\.([cm]?[jt]sx?)$/
 const OWN_SHARED_EXPORTS = /^shared\/(?:utils|types)\/[^/]+\.([cm]?[jt]sx?)$/
@@ -379,7 +372,7 @@ function entryOf(row: MigrationRow, name: string): Entry {
 /** The names a script exports, and its exported types; none when it does not parse. */
 function exportedBy(text: string, ext: string): { names: string[]; types: string[] } {
   try {
-    const names = transpiler(SCRIPT_LOADERS[ext]!).scan(text).exports
+    const names = new Bun.Transpiler({ loader: SCRIPT_LOADERS[ext]! }).scan(text).exports
     const types = [...mask(text, { jsx: ext.endsWith("x") }).matchAll(EXPORTED_TYPE)].map(
       (found) => found[1] ?? found[2]!,
     )
@@ -1626,7 +1619,7 @@ function scriptsOf(path: string, text: string): Array<{ code: string; loader: "j
 function parseError(path: string, text: string): string | undefined {
   for (const { code, loader } of scriptsOf(path, text)) {
     try {
-      transpiler(loader).transformSync(code)
+      new Bun.Transpiler({ loader }).transformSync(code)
     } catch (error) {
       return error instanceof Error ? error.message : String(error)
     }

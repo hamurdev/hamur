@@ -89,3 +89,20 @@ test(
   },
   TIMEOUT,
 )
+
+test(
+  "the test loader follows mixed script imports across repeated loaders",
+  async () => {
+    const result = await probe({
+      "package.json": IMPORTS,
+      "app/pages/index.ts": 'import { title } from "#app/title.tsx"; export default () => "<h1>" + title + "</h1>";',
+      "app/title.tsx": 'export { title } from "./title.jsx";',
+      "app/title.jsx": 'export { title } from "./title.js";',
+      "app/title.js": 'export { title } from "./text.ts";',
+      "app/text.ts": 'export const title: string = "mixed loaders";',
+    })
+    expect(result.code, result.stderr).toBe(0)
+    expect(result.stdout).toContain("<h1>mixed loaders</h1>")
+  },
+  TIMEOUT,
+)
