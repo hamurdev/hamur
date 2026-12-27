@@ -20,6 +20,7 @@ import {
   install,
   quiet,
   routesAnswer,
+  scrolled,
   settle,
   setup,
   testApp,
@@ -172,6 +173,34 @@ test("Back and Forward supersede an immediate click while the navigation chunk l
     if (previous) Object.defineProperty(globalThis, "HTMLAnchorElement", previous)
     else Reflect.deleteProperty(globalThis, "HTMLAnchorElement")
     held.resolve()
+    FEATURE_CHUNKS.navigate = original
+  }
+})
+
+test.each(["loads", "fails"])("destroy stops a hash visit when the first navigation chunk %s late", async (outcome) => {
+  const original = FEATURE_CHUNKS.navigate
+  const started = Promise.withResolvers<void>()
+  const gate = Promise.withResolvers<void>()
+  FEATURE_CHUNKS.navigate = async () => {
+    started.resolve()
+    await gate.promise
+    if (outcome === "fails") throw new Error("navigation unavailable")
+    return original()
+  }
+  try {
+    const { navigator } = setup(async () => routesAnswer({}), LAZY)
+    const home = entry()
+    const visit = navigator.navigate("/#section")
+    await started.promise
+    navigator.destroy()
+    gate.resolve()
+    await visit
+    expect(assigned).toEqual([])
+    expect(location.href).toBe("http://localhost/")
+    expect(entry()).toEqual(home)
+    expect(history.length).toBe(1)
+    expect(scrolled).toEqual([])
+  } finally {
     FEATURE_CHUNKS.navigate = original
   }
 })
