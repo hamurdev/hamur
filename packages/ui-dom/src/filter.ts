@@ -46,15 +46,36 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
   const collator = new Intl.Collator(locale, collatorOptions)
 
   const expandSharpS = collator.compare('ß', 'ss') === 0
+  const punctuation = new Map<string, string>()
+  const replacePunctuation = (char: string) => {
+    let replacement = punctuation.get(char)
+    if (replacement === undefined) {
+      replacement = collator.compare(char, '') === 0 ? '' : char
+      punctuation.set(char, replacement)
+    }
+    return replacement
+  }
   const normalize = (text: string) => {
-    let value = text.normalize()
-    if (expandSharpS) value = value.replace(/[ßẞ]/g, 'ss')
+    if (/^[a-zA-Z0-9]*$/.test(text)) return text
+    let value = text
+    if (/\P{ASCII}/u.test(text)) {
+      value = text.normalize()
+      if (expandSharpS) value = value.replace(/[ßẞ]/g, 'ss')
+    }
     if (collatorOptions.ignorePunctuation) {
-      value = value.replace(/[\p{P}\p{Z}]/gu, (char) =>
-        collator.compare(char, '') === 0 ? '' : char,
-      )
+      value = value.replace(/[\p{P}\p{Z}]/gu, replacePunctuation)
     }
     return value || text
+  }
+
+  let lastQuery = ''
+  let normalizedQuery = ''
+  const normalizeQuery = (query: string) => {
+    if (query !== lastQuery) {
+      normalizedQuery = normalize(query)
+      lastQuery = query
+    }
+    return normalizedQuery
   }
 
   const filter: Filter = {
@@ -64,7 +85,7 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
       }
 
       const itemString = normalize(stringifyAsLabel(item, itemToString))
-      query = normalize(query)
+      query = normalizeQuery(query)
 
       for (let i = 0; i <= itemString.length - query.length; i += 1) {
         if (collator.compare(itemString.slice(i, i + query.length), query) === 0) {
@@ -80,7 +101,7 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
       }
 
       const itemString = normalize(stringifyAsLabel(item, itemToString))
-      query = normalize(query)
+      query = normalizeQuery(query)
 
       return collator.compare(itemString.slice(0, query.length), query) === 0
     },
@@ -90,7 +111,7 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
       }
 
       const itemString = normalize(stringifyAsLabel(item, itemToString))
-      query = normalize(query)
+      query = normalizeQuery(query)
       const queryLength = query.length
 
       return (
