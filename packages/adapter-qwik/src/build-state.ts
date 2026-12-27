@@ -70,8 +70,7 @@ export function setMapping(buildDir: string, manifest: QwikSymbolManifest, publi
   project(buildDir).mapping = { manifest, publicPath }
 }
 
-export const mappingOf = (buildDir: string): QwikSymbolManifest | undefined =>
-  projects.get(buildDir)?.mapping?.manifest
+export const mappingOf = (buildDir: string): QwikSymbolManifest | undefined => projects.get(buildDir)?.mapping?.manifest
 
 export const builtPublicPath = (buildDir: string): string | undefined => projects.get(buildDir)?.mapping?.publicPath
 

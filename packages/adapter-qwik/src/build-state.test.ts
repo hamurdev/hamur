@@ -47,7 +47,8 @@ test("refreshing one side preserves the others and a rescan stays visible until 
     const previous = stateOf(dev)
     const components = [{ name: "Map", file: "map" }]
     setClientComponents(buildDir, () => components.slice())
-    setMapping(buildDir, { manifestHash: "one", mapping: {} }, "/assets/")
+    const manifest = { manifestHash: "one", mapping: {} }
+    setMapping(buildDir, manifest, "/assets/")
     expect(clientComponentsOf(buildDir)).toEqual(components)
     components.push({ name: "Clock", file: "clock" })
     const current = freshState(dev)
@@ -56,6 +57,7 @@ test("refreshing one side preserves the others and a rescan stays visible until 
     expect(stateOf(server)).toBe(rendered)
     expect(builtClient(buildDir)).toBe(built)
     expect(clientComponentsOf(buildDir)).toEqual(components)
+    expect(mappingOf(buildDir)).toBe(manifest)
     expect(builtPublicPath(buildDir)).toBe("/assets/")
     releaseBuild(buildDir)
     releaseBuild(buildDir)
