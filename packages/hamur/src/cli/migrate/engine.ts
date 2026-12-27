@@ -1497,33 +1497,32 @@ function fileEdits(
     if (statements.some((statement) => leaving.has(statement.start)))
       edits.push(...importEdits(source, file.code[range]!.start, statements, leaving, new Map()))
   }
+  return checkedEdits(file, outsideDeletions(edits), context.source.id)
+}
+
+function outsideDeletions(edits: Edit[]): Edit[] {
+  const deletions = edits.filter((edit) => !edit.text && edit.start < edit.end)
+  return edits.filter(
+    (edit) =>
+      !deletions.some((span) => {
+        if (edit.start === edit.end) return span.start < edit.start && edit.end < span.end
+        if (edit.start === span.start && edit.end === span.end) return false
+        return span.start <= edit.start && edit.end <= span.end
+      }),
+  )
+}
+
+function checkedEdits(file: SourceFile, edits: Edit[], from: string): Edit[] {
   edits.sort((a, b) => a.start - b.start || a.end - b.end)
-  const deleted = edits.filter((edit) => edit.text === "" && edit.end > edit.start)
-  if (deleted.length)
-    edits.splice(
-      0,
-      edits.length,
-      ...edits.filter(
-        (edit) =>
-          !deleted.some(
-            (span) =>
-              span !== edit &&
-              edit.start >= span.start &&
-              edit.end <= span.end &&
-              (edit.end > edit.start
-                ? edit.start > span.start || edit.end < span.end
-                : edit.start > span.start && edit.end < span.end),
-          ),
-      ),
-    )
   for (let i = 1; i < edits.length; i++) {
-    if (edits[i]!.start < edits[i - 1]!.end)
+    const current = edits[i]!
+    if (current.start < edits[i - 1]!.end)
       throw new CliError(
         "HAMUR_E0208",
         diagnostic("HAMUR_E0208", {
           file: file.path,
-          line: lineAt(source)(edits[i]!.start),
-          from: context.source.id,
+          line: lineAt(file.source)(current.start),
+          from,
         }),
       )
   }
@@ -2184,15 +2183,7 @@ export async function planFixes(
       }
       for (const { at, reason } of result.left) plan.left.push({ path, line: line(at), id, reason })
     }
-    edits.sort((a, b) => a.start - b.start || a.end - b.end)
-    for (let i = 1; i < edits.length; i++) {
-      if (edits[i]!.start < edits[i - 1]!.end)
-        throw new CliError(
-          "HAMUR_E0208",
-          diagnostic("HAMUR_E0208", { file: path, line: line(edits[i]!.start), from: "deprecations" }),
-        )
-    }
-    const after = applyEdits(before, edits)
+    const after = applyEdits(before, checkedEdits(file, edits, "deprecations"))
     if (after !== before) plan.changes.push({ path, to: path, before, after })
   }
   plan.fixed = ids.map((id) => ({ id, ...uses.get(id)! })).filter((entry) => entry.uses > 0)

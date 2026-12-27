@@ -668,3 +668,29 @@ test("top-level declarations in either Vue script shadow globals, nested ones do
   expect(rows(migration)).toEqual(["app/pages/index.vue:5,8 useFetch manual yes"])
   expect(changes[0]?.after).toContain('import { useFetch } from "@hamur/adapter-vue";')
 })
+
+test("migration keeps insertions at deletion boundaries and upgrade reports the first overlap", async () => {
+  const dir = await tree({ "src/a.ts": "a\nbcd\ne" })
+  const fix = () => ({
+    edits: [
+      { start: 5, end: 5, text: "R" },
+      { start: 2, end: 5, text: "" },
+      { start: 3, end: 3, text: "inside" },
+      { start: 2, end: 2, text: "L" },
+      { start: 3, end: 5, text: "covered" },
+    ],
+    left: [],
+  })
+  const source = { ...next, dirs: ["src"], rows: [], renames: { fix } }
+  expect((await planApp(dir, source)).changes[0]?.after).toBe("a\nLR\ne")
+  await expect(planFixes(dir, ["src"], [], { fix })).rejects.toThrow(
+    "edits overlap at src/a.ts:2; this is a bug in the deprecations table",
+  )
+  const deletion = { start: 2, end: 5, text: "" }
+  for (const other of [deletion, { start: 4, end: 6, text: "x" }]) {
+    const conflict = () => ({ edits: [other, deletion], left: [] })
+    await expect(planApp(dir, { ...source, renames: { conflict } })).rejects.toThrow(
+      "edits overlap at src/a.ts:2; this is a bug in the next table",
+    )
+  }
+})
