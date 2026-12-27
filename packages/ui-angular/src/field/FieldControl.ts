@@ -118,32 +118,22 @@ export class FieldControl {
 
     const syncFilled = () => {
       const value = untracked(serializedValue) ?? validation.inputRef.current?.value
-      if (value !== undefined) {
-        field.setFilled(value !== '')
-      }
+      if (value !== undefined) field.setFilled(value !== '')
     }
     afterNextRender(syncFilled)
 
     useValueChanged(serializedValue, () => {
       const value = untracked(serializedValue)
-      if (value === undefined) {
-        return
-      }
+      if (value === undefined) return
       // Validation reads the element's validity, and this runs before the host props write the value.
       const shown = untracked(() => this.controlShownValue()) ?? value
-      if (host.value !== shown) {
-        host.value = shown
-      }
+      if (host.value !== shown) host.value = shown
       form.clearErrors(untracked(name))
       field.setDirty(value !== (untracked(validityData).initialValue ?? ''))
       validation.change(value)
     })
 
-    const focus = useFieldFocus(
-      field,
-      () => isDisabled(),
-      () => host,
-    )
+    const focus = useFieldFocus(field, isDisabled, () => host)
     const setFocused = focus.track
     const enter = new FieldEnter()
     inject(DestroyRef).onDestroy(enter.clear)
@@ -197,10 +187,7 @@ export class FieldControl {
             const details = createChangeEventDetails(REASONS.none, event)
             this.valueChange.emit({ value: inputValue, details })
 
-            // Controlled values sync from the `value` input instead.
-            if (isControlled()) {
-              return
-            }
+            if (isControlled()) return
 
             if (details.isCanceled) {
               target.value = accepted ?? host.defaultValue
@@ -211,7 +198,7 @@ export class FieldControl {
             field.setDirty(inputValue !== (untracked(validityData).initialValue ?? ''))
             field.setFilled(inputValue !== '')
 
-            if (!event.defaultPrevented && !details.isCanceled) {
+            if (!event.defaultPrevented) {
               form.clearErrors(untracked(name))
               validation.change(inputValue)
             }

@@ -292,7 +292,7 @@ export class FieldControlLink {
   private registered: [unknown[], (() => void) | void] | undefined
 
   constructor(private readonly instance: AnyInstance) {
-    this.native = new NativeControl(instance, () => this.params, true)
+    this.native = new NativeControl(instance, () => this.params)
     this.controlRef = {
       get current() {
         return (instance.state as ControlState).controlElement ?? null
