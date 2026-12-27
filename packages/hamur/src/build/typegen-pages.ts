@@ -1,3 +1,4 @@
+import { pageInput, SFC } from "../scan/page-reads.ts"
 import { mainRecords } from "../scan/route-records.ts"
 import { mkdir, readdir, rm } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative } from "node:path"
@@ -7,7 +8,7 @@ import { expandOptional } from "../router/pattern.ts"
 import type { RouteRecord } from "../scan/types.ts"
 import { matchAppRule, split, type AppRule } from "../shared/route-rules.ts"
 import type { HamurContext } from "./context.ts"
-import { scriptBlocks } from "./source-scan.ts"
+import { jsxOf, mask, scriptBlocks } from "./source-scan.ts"
 import { doorOf, doorRoots, isFile } from "./functions.ts"
 import { typeImportPath } from "./paths.ts"
 import { isMarkdownPage, isMdxPage, pageSourceOf } from "../scan/markdown-pages.ts"
@@ -77,13 +78,18 @@ function skipString(code: string, start: number): number {
   return i + 1
 }
 
-/** The script code of a page: the file, or the `<script>` blocks of a `.vue` or `.svelte` file, without comments. */
+function exportsErrors(file: string, source: string): boolean {
+  if (SFC.test(file)) return pageInput(file, source, file).blocks.some(({ masked }) => ERRORS_EXPORT.test(masked))
+  return ERRORS_EXPORT.test(mask(markdownSource(file, source), { jsx: jsxOf(file) }))
+}
+
+/** The script code of a page without comments, retaining strings for meta.layout. */
 export function pageCode(file: string, source: string): string {
-  const code = /\.(?:vue|svelte)$/.test(file)
+  const code = SFC.test(file)
     ? scriptBlocks(source)
         .map((block) => source.slice(block.start, block.end))
         .join("\n")
-    : source
+    : markdownSource(file, source)
   let out = ""
   for (let i = 0; i < code.length;) {
     const char = code[i]!
@@ -156,7 +162,7 @@ export async function readMetaLayout(file: string): Promise<string | false | nul
     .text()
     .catch(() => undefined)
   if (source === undefined) return undefined
-  const layout = metaLayout(pageCode(file, markdownSource(file, source)))
+  const layout = metaLayout(pageCode(file, source))
   return layout === UNKNOWN ? null : layout
 }
 
@@ -261,10 +267,7 @@ export async function writePageTypes(hamur: HamurContext): Promise<void> {
         const source = await Bun.file(file)
           .text()
           .catch(() => undefined)
-        errors.set(
-          file,
-          source === undefined ? undefined : ERRORS_EXPORT.test(pageCode(file, markdownSource(file, source))),
-        )
+        errors.set(file, source === undefined ? undefined : exportsErrors(file, source))
       }
       const hasErrors = errors.get(file)
       if (path !== undefined && hasErrors !== undefined)

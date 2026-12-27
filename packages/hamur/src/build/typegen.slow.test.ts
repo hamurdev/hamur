@@ -1338,3 +1338,52 @@ test("a plugin name and quoted provides coexist with route and aggregate error t
   expect(await text("pages/app/pages/+types/news.d.ts")).toContain(").Errors;")
   expect(providedKeys('({provide: {"foo-bar":1, other:2}})')).toEqual(["foo-bar", "other"])
 })
+
+test("quoted error declarations do not add a page to HamurErrors", async () => {
+  const app = await typegenApp(
+    {
+      "app/pages/quoted.ts": 'export default () => "export type Errors = {}"',
+      "app/pages/real.ts": 'export interface Errors { bad: string }; export default () => "ok"',
+    },
+    "",
+  )
+  const text = (file: string) => Bun.file(join(app.root, ".hamur/types", file)).text()
+  const errors = await text("errors.d.ts")
+  expect(errors).not.toContain('"quoted":')
+  expect(errors).toContain('"real": import(')
+  expect(await text("pages/app/pages/+types/quoted.d.ts")).toContain("type Errors = {};")
+  expect(await text("pages/app/pages/+types/real.d.ts")).toContain(").Errors;")
+})
+
+for (const extension of ["vue", "svelte"]) {
+  test(`Errors follows each ${extension} script block's language`, async () => {
+    const scripts = {
+      generic:
+        '<script lang="ts">const first = <T>(list: T[]) => list[0]; export interface Errors { bad: string }</script>',
+      assertion: '<script lang="ts">const title = <string>value; export type Errors = { bad: string }</script>',
+      mixed:
+        '<script lang="tsx">const view = <div>export type Errors</div></script><script lang="ts">const v = <number>x; export interface Errors {}</script>',
+      tsx: '<script lang="tsx">const view = <div>export type Errors</div></script>',
+      plain: '<script>const text = "export type Errors = {}"</script>',
+    }
+    const app = await createApp({})
+    apps.push(app)
+    const hamur = await createContext({ rootDir: app.root })
+    for (const [name, source] of Object.entries(scripts)) {
+      const file = `app/pages/${name}.${extension}`
+      await app.write(file, source)
+      hamur.routes.push({ name, path: `/${name}`, file: join(app.root, file), children: [] })
+    }
+    await writePageTypes(hamur)
+    const text = (file: string) => Bun.file(join(app.root, ".hamur/types", file)).text()
+    const errors = await text("errors.d.ts")
+    for (const name of ["generic", "assertion", "mixed"]) {
+      expect(errors).toContain(`"${name}": import(`)
+      expect(await text(`pages/app/pages/+types/${name}.d.ts`)).toContain(").Errors;")
+    }
+    for (const name of ["tsx", "plain"]) {
+      expect(errors).not.toContain(`"${name}":`)
+      expect(await text(`pages/app/pages/+types/${name}.d.ts`)).toContain("type Errors = {};")
+    }
+  })
+}
