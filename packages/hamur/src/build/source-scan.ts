@@ -78,7 +78,8 @@ export function jsxOf(path: string): boolean {
  * source and brackets and identifiers found in it are code. `${…}` of a template and `{…}` of JSX stay code, and so do
  * the names of a JSX element and its attributes. `keepStrings` blanks the comments only.
  */
-export function mask(source: string, { jsx, keepStrings = false }: { jsx: boolean; keepStrings?: boolean }): string {
+export function mask(source: string, options: { jsx: boolean; keepStrings?: boolean }): string {
+  const { jsx, keepStrings = false } = options
   const n = source.length
   const out: string[] = []
   let kept = 0
