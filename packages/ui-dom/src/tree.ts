@@ -2512,7 +2512,10 @@ export function getTreeRowState(
   options: TreeOptions,
   row: TreeItemRow | undefined,
 ) {
-  const info = treeInfoOf(state, options, row)
+  return rowState(treeInfoOf(state, options, row), options, row)
+}
+
+function rowState(info: TreeItemInfo, options: TreeOptions, row: TreeItemRow | undefined) {
   return getTreeItemState({
     expanded: info.expanded,
     leaf: !info.branch,
@@ -2770,19 +2773,36 @@ const ITEM_FLAGS = [
   'moving',
 ] as const
 
+// Part.evaluate resolves a fresh props object for each pass through the attributes and state.
+function rowRender<Props extends object>(rowOf: (props: Props) => TreeItemRow | undefined) {
+  const renders = new WeakMap<Props, { info: TreeItemInfo; state: ReturnType<typeof rowState> }>()
+  return (state: TreeView, options: TreeOptions, props: Props) => {
+    let render = renders.get(props)
+    if (!render) {
+      const row = rowOf(props)
+      const info = treeInfoOf(state, options, row)
+      render = { info, state: rowState(info, options, row) }
+      renders.set(props, render)
+    }
+    return render
+  }
+}
+
+const renderItem = rowRender(itemRowOf)
+const renderContent = rowRender(partRowOf)
+
 /** The data attributes of an item's state, which ItemContent shares. */
-const itemStateAttrs = (rowOf: (props: any) => TreeItemRow | undefined) => {
+const itemStateAttrs = (render: typeof renderItem | typeof renderContent) => {
   const attrs: Record<string, (state: any, options: any, props: any) => string | undefined> = {}
   for (const key of ITEM_FLAGS) {
     attrs[`data-${key}`] = (state, options, props) =>
-      treeFlag(getTreeRowState(state, options, rowOf(props))[key])
+      treeFlag(render(state, options, props).state[key])
   }
   attrs['data-load-error'] = (state, options, props) =>
-    treeFlag(treeInfoOf(state, options, rowOf(props)).loadError)
-  attrs['data-level'] = (state, options, props) =>
-    String(treeInfoOf(state, options, rowOf(props)).level)
+    treeFlag(render(state, options, props).info.loadError)
+  attrs['data-level'] = (state, options, props) => String(render(state, options, props).info.level)
   attrs['data-drop-target'] = (state, options, props) =>
-    treeInfoOf(state, options, rowOf(props)).dropTarget ?? undefined
+    render(state, options, props).info.dropTarget ?? undefined
   return attrs
 }
 
@@ -2873,28 +2893,28 @@ export const treeSlots = (slot: any) => ({
         `base-ui-${String(props.key)}`,
       role: 'treeitem',
       'aria-level': (state: TreeView, options: TreeOptions, props: TreeItemPartProps) =>
-        String(treeInfoOf(state, options, itemRowOf(props)).level),
+        String(renderItem(state, options, props).info.level),
       'aria-posinset': (state: TreeView, options: TreeOptions, props: TreeItemPartProps) =>
-        String(treeInfoOf(state, options, itemRowOf(props)).posinset ?? 1),
+        String(renderItem(state, options, props).info.posinset ?? 1),
       'aria-setsize': (state: TreeView, options: TreeOptions, props: TreeItemPartProps) =>
-        String(treeInfoOf(state, options, itemRowOf(props)).setsize ?? 1),
+        String(renderItem(state, options, props).info.setsize ?? 1),
       'aria-expanded': (state: TreeView, options: TreeOptions, props: TreeItemPartProps) => {
-        const info = treeInfoOf(state, options, itemRowOf(props))
+        const info = renderItem(state, options, props).info
         return info.branch ? String(info.expanded) : undefined
       },
       'aria-selected': (state: TreeView, options: TreeOptions, props: TreeItemPartProps) => {
-        const info = treeInfoOf(state, options, itemRowOf(props))
+        const info = renderItem(state, options, props).info
         return info.selectable && !cascadeOf(options) ? String(info.selected) : undefined
       },
       'aria-checked': (state: TreeView, options: TreeOptions, props: TreeItemPartProps) => {
-        const info = treeInfoOf(state, options, itemRowOf(props))
+        const info = renderItem(state, options, props).info
         if (!info.selectable || !cascadeOf(options)) return undefined
         return info.checked === 'mixed' ? 'mixed' : String(info.checked === 'checked')
       },
       'aria-disabled': (state: TreeView, options: TreeOptions, props: TreeItemPartProps) =>
-        treeAria(treeInfoOf(state, options, itemRowOf(props)).disabled),
+        treeAria(renderItem(state, options, props).info.disabled),
       'aria-busy': (state: TreeView, options: TreeOptions, props: TreeItemPartProps) =>
-        treeAria(treeInfoOf(state, options, itemRowOf(props)).loading),
+        treeAria(renderItem(state, options, props).info.loading),
       'aria-current': (_: TreeView, __: TreeOptions, props: TreeItemPartProps) =>
         props.active ? 'page' : undefined,
       'aria-labelledby': (_: TreeView, __: TreeOptions, props: TreeItemPartProps) =>
@@ -2902,12 +2922,12 @@ export const treeSlots = (slot: any) => ({
       tabindex: (state: TreeView, options: TreeOptions, props: TreeItemPartProps) =>
         treeOptionsOf(state, options).focusMode === 'virtual'
           ? undefined
-          : treeInfoOf(state, options, itemRowOf(props)).tabStop
+          : renderItem(state, options, props).info.tabStop
             ? '0'
             : '-1',
       hidden: (state: TreeView, options: TreeOptions, props: TreeItemPartProps) =>
-        treeFlag(treeInfoOf(state, options, itemRowOf(props)).hidden),
-      ...itemStateAttrs(itemRowOf),
+        treeFlag(renderItem(state, options, props).info.hidden),
+      ...itemStateAttrs(renderItem),
     },
     on: {
       click: (event: Event, part: PartContext) =>
@@ -2981,19 +3001,19 @@ export const treeSlots = (slot: any) => ({
       }
     },
     state: (state: TreeView, options: TreeOptions, props: TreeItemPartProps) =>
-      getTreeRowState(state, options, itemRowOf(props)),
+      renderItem(state, options, props).state,
   }),
   itemContent: slot({
     props: { key: treeKeyProp(), row: treeRowProp() },
     attrs: {
       id: (_: TreeView, __: TreeOptions, props: RowPartProps) => props.row?.contentId || undefined,
       style: (state: TreeView, options: TreeOptions, props: RowPartProps) =>
-        `--tree-item-level:${treeInfoOf(state, options, props.row).level}`,
+        `--tree-item-level:${renderContent(state, options, props).info.level}`,
       draggable: (state: TreeView, options: TreeOptions) =>
         options.allowMove && !isTreeDisabled(state, options) && !options.readOnly
           ? 'true'
           : undefined,
-      ...itemStateAttrs(partRowOf),
+      ...itemStateAttrs(renderContent),
     },
     on: Object.fromEntries(
       Object.keys(TREE_DRAG_HANDLERS).map((type) => [
@@ -3011,7 +3031,7 @@ export const treeSlots = (slot: any) => ({
       return keepTreePart((part.state as TreeView).box.parts.contents, row.key, el as HTMLElement)
     },
     state: (state: TreeView, options: TreeOptions, props: RowPartProps) =>
-      getTreeRowState(state, options, props.row),
+      renderContent(state, options, props).state,
   }),
   itemText: slot({
     props: { key: treeKeyProp(), row: treeRowProp() },
