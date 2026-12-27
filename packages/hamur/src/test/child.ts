@@ -1,3 +1,4 @@
+import { testBuildResult } from "./build-env.ts"
 import type { RunnerOptions } from "../dev/runner-protocol.ts"
 import { applyTestDotenv } from "./dotenv.ts"
 
@@ -14,7 +15,9 @@ if (command === "build") {
     options.overrides.use = await (await import("../kit/module.ts")).usesFromJson(options.overrides.use)
   const { buildTestApp } = await import("./build-app.ts")
   try {
-    await buildTestApp(options)
+    const { baseURL } = await buildTestApp(options)
+    if (options.overrides?.buildDir)
+      await Bun.write(testBuildResult(options.overrides.buildDir), JSON.stringify({ baseURL }))
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`)
     process.exit(1)
