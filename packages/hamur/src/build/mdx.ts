@@ -6,9 +6,10 @@ import { shownPath } from "../config/errors.ts"
 import { adapterLabelOf, adapterPackageOf, kitState } from "../kit/context.ts"
 import type { MdHeading } from "../markdown/ast.ts"
 import { splitFrontmatter } from "../markdown/frontmatter.ts"
-import { HEADING_LINK_DEPTH, TOC_DEFAULTS, type MarkdownAttacher, type MarkdownOptions } from "../markdown/options.ts"
+import { contentsOf, searchDepthOf } from "../markdown/document.ts"
+import { HEADING_LINK_DEPTH, type MarkdownAttacher, type MarkdownOptions } from "../markdown/options.ts"
 import { createSlugger } from "../markdown/slug.ts"
-import { toc, type TocLink } from "../markdown/toc.ts"
+import type { TocLink } from "../markdown/toc.ts"
 import { isMdxPage, markdownPageMeta, metaExport } from "../scan/markdown-pages.ts"
 import type { RouteRecord } from "../scan/types.ts"
 import { DiagnosticError, diagnostic } from "../shared/diagnostics/index.ts"
@@ -74,7 +75,7 @@ function eachHeading(tree: HastNode, each: (node: HastNode, depth: number, text:
  * JSX elements deep, with the ids the app's plugins left, and then adds `markdown.headingLinks`.
  */
 export function mdxHeadings(markdown: MarkdownOptions, headings: MdHeading[]): [MarkdownAttacher, MarkdownAttacher] {
-  const searchDepth = (markdown.toc === false ? undefined : markdown.toc?.searchDepth) ?? TOC_DEFAULTS.searchDepth
+  const searchDepth = searchDepthOf(markdown)
   const linkDepths = markdown.headingLinkDepth ?? HEADING_LINK_DEPTH
   function hamurMdxHeadingIds() {
     return (tree: HastNode): undefined => {
@@ -269,7 +270,7 @@ async function compileMdx(hamur: HamurContext, file: string, source: string, dev
     throw mdxError(error, shown)
   }
   const json = (value: unknown) => JSON.stringify(value)
-  const contents = markdown.toc === false ? [] : toc(headings, { depth: markdown.toc?.depth ?? TOC_DEFAULTS.depth })
+  const contents = contentsOf(headings, markdown)
   const markdownPage: MdxMarkdownPage = { frontmatter, headings, toc: contents }
   const exports = [
     `export const frontmatter = ${json(frontmatter)};`,

@@ -57,3 +57,13 @@ test("storedDocument passes over what is no node", () => {
     text: "Part",
   })
 })
+
+test("stored documents keep headings when the contents list is disabled or shallow", async () => {
+  const { ast, headings } = await parseMarkdown(SOURCE)
+  const disabled = storedDocument(ast, { toc: false })
+  expect(disabled.headings).toEqual(headings)
+  expect(disabled.toc).toEqual([])
+  expect(storedDocument(ast, { toc: { depth: [3, 3] } }).toc).toEqual([
+    { id: "deep", text: "Deep", depth: 3, children: [] },
+  ])
+})
