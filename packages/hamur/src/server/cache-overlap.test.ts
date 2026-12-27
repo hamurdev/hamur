@@ -4,7 +4,7 @@ import { applyCacheInvalidation, createCache } from "./cache.ts"
 import { clearSubscriptionGap, expireMemoryCaches } from "./cache-generation.ts"
 import { LiveSet } from "./in-flight.ts"
 import { memoryDriver } from "./storage/drivers/memory.ts"
-import { mountStorage, unmountStorage } from "./storage/index.ts"
+import { defaultStorage, mountStorage, unmountStorage, useStorage } from "./storage/index.ts"
 
 function gate() {
   const reached = Promise.withResolvers<void>()
@@ -80,12 +80,13 @@ async function setup(prefix = false) {
   }
   const values = () => Promise.all(both.map((s) => s.getItem(key)))
   const waits: Promise<unknown>[] = []
+  const errors: unknown[] = []
   const get = (produce = async () => 2, store = true, seed?: () => Promise<typeof entry>) =>
     cache.get(
       parts,
       produce,
       (promise) => void waits.push(promise),
-      () => {},
+      (error) => void errors.push(error),
       () => store,
       undefined,
       undefined,
@@ -96,7 +97,7 @@ async function setup(prefix = false) {
   const expire = () => cache.expire(["a"], prefix)
   const remove = (name = "a") => (prefix ? cache.clear([name]) : cache.remove([name]))
   const peer = () => applyCacheInvalidation("expire", [key.split(":").slice(0, 3).join(":"), ["a"], prefix])
-  return { fast, slow, cache, key, entry, put, values, waits, get, expire, remove, peer }
+  return { fast, slow, cache, key, entry, put, values, waits, errors, get, expire, remove, peer }
 }
 
 for (const prefix of [false, true]) {
@@ -514,4 +515,56 @@ test("doubling prefix variants at most doubles the entries visited in live sets"
   const large = await visits(32)
   expect(small).toBeGreaterThan(0)
   expect(large).toBeLessThanOrEqual(2 * small)
+})
+
+test("a tier that fails to open reports the error and lets the fill write the next tier", async () => {
+  const { cache, get, slow, key, entry, waits, errors } = await setup()
+  const name = base[0]!
+  const failure = new Error("cannot open the fast tier")
+  defaultStorage(name, () => {
+    throw failure
+  })
+  try {
+    expect(
+      await get(async () => {
+        await unmountStorage(name)
+        return 2
+      }),
+    ).toBe(2)
+    expect(errors).toEqual([failure])
+    expect(await slow.storage.getItem(key)).toMatchObject({ value: 2 })
+  } finally {
+    defaultStorage(name, memoryDriver)
+  }
+
+  await slow.storage.setItem(key, entry)
+  expect(await get()).toBe(1)
+  await Promise.all(waits)
+  expect(await useStorage(name).getItem(key)).toEqual(entry)
+  expect(cache.trackedChanges()).toBe(0)
+})
+
+test("remove waits for the fast write when opening the slow tier throws", async () => {
+  const { cache, get, fast, key, remove, errors } = await setup()
+  const name = base[1]!
+  const failure = new Error("cannot open the slow tier")
+  defaultStorage(name, () => {
+    throw failure
+  })
+  const write = fast.write()
+  const fill = get(async () => {
+    await unmountStorage(name)
+    return 2
+  })
+  const result = Promise.allSettled([fill])
+  await write.reached
+  defaultStorage(name, memoryDriver)
+  const pending = remove()
+  await Bun.sleep(0)
+  write.release()
+  await pending
+  expect(await fast.storage.getItem(key)).toBeUndefined()
+  expect(await result).toEqual([{ status: "fulfilled", value: 2 }])
+  expect(errors).toEqual([failure])
+  expect(cache.trackedChanges()).toBe(0)
 })
