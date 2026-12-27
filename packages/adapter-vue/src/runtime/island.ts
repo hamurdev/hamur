@@ -5,8 +5,7 @@ import type { IslandContext } from "hamur/adapter"
 import { createIslandRoot } from "../island-root.ts"
 import { islandErrorHandler } from "./island-errors.ts"
 
-const apps = new WeakMap<Element, App>()
-const roots = new WeakMap<Element, ReturnType<typeof createIslandRoot>>()
+const islands = new WeakMap<Element, { app: App; root: ReturnType<typeof createIslandRoot> }>()
 
 async function start(
   create: typeof createSSRApp,
@@ -20,11 +19,10 @@ async function start(
   app.config.idPrefix = ctx.idPrefix
   app.config.errorHandler = islandErrorHandler(ctx.app, el)
   root.install(app)
-  apps.set(el, app)
-  roots.set(el, root)
+  islands.set(el, { app, root })
   await setAdapterInstance(ctx.app, app)
   // An unmountIsland during the await found the app not mounted yet; mounting now would leave it live on a removed element.
-  if (apps.get(el) === app) app.mount(el)
+  if (islands.get(el)?.app === app) app.mount(el)
 }
 
 /** Hydrates the island's server HTML in `el` as an app of its own. */
@@ -49,12 +47,11 @@ export function mountIsland(
 }
 
 export function unmountIsland(el: Element): void {
-  apps.get(el)?.unmount()
-  apps.delete(el)
-  roots.delete(el)
+  islands.get(el)?.app.unmount()
+  islands.delete(el)
 }
 
 /** Gives the island's app new props, which keeps its state. */
 export function updateIsland(el: Element, props: Record<string, unknown>): Promise<void> | void {
-  return roots.get(el)?.setProps(props)
+  return islands.get(el)?.root.setProps(props)
 }

@@ -4,8 +4,7 @@ import { reportIslandError } from "hamur/adapter"
 import type { IslandContext } from "hamur/adapter"
 import { islandElement } from "../island-element.ts"
 
-const roots = new WeakMap<Element, Root>()
-const sources = new WeakMap<Element, { component: unknown; ctx: IslandContext }>()
+const islands = new WeakMap<Element, { root: Root; component: unknown; ctx: IslandContext }>()
 /** A `render` or `unmount` of a root before its hydration commits makes React drop the server HTML and report error 424, so both wait for that commit. */
 const unhydrated = new WeakMap<Element, (() => void)[]>()
 
@@ -51,8 +50,8 @@ export function hydrateIsland(
   ctx: IslandContext,
 ): Promise<void> {
   unhydrated.set(el, [])
-  roots.set(el, hydrateRoot(el, tree(el, component, props, ctx), options(el, ctx)))
-  sources.set(el, { component, ctx })
+  const root = hydrateRoot(el, tree(el, component, props, ctx), options(el, ctx))
+  islands.set(el, { root, component, ctx })
   return new Promise((resolve) => afterHydration(el, resolve))
 }
 
@@ -60,22 +59,20 @@ export function hydrateIsland(
 export function mountIsland(el: Element, component: unknown, props: Record<string, unknown>, ctx: IslandContext): void {
   const root = createRoot(el, options(el, ctx))
   root.render(tree(el, component, props, ctx))
-  roots.set(el, root)
-  sources.set(el, { component, ctx })
+  islands.set(el, { root, component, ctx })
 }
 
 export function unmountIsland(el: Element): void {
   afterHydration(el, () => {
-    roots.get(el)?.unmount()
-    roots.delete(el)
-    sources.delete(el)
+    islands.get(el)?.root.unmount()
+    islands.delete(el)
   })
 }
 
 /** Renders the island's root again with new props, which keeps its state. */
 export function updateIsland(el: Element, props: Record<string, unknown>): void {
   afterHydration(el, () => {
-    const source = sources.get(el)
-    if (source) roots.get(el)?.render(tree(el, source.component, props, source.ctx))
+    const island = islands.get(el)
+    if (island) island.root.render(tree(el, island.component, props, island.ctx))
   })
 }
