@@ -470,3 +470,28 @@ test("an HTML file of public/ that stands for a page's path is a warning; any ot
     `[hamur] ${diagnostic("HAMUR_W1509", "public/index.html answers / before the page app/pages/index.ts: delete the file, or the page")}`,
   ])
 })
+
+test("fresh and restored builds measure once before handing the result to build:done", async () => {
+  app = await phaseApp("{ cache: true }")
+  for (const cache of ["miss", "hit"] as const) {
+    const hamur = await createContext({ rootDir: app.root })
+    let done: BuildOutputs | undefined
+    hamur.hooks.hook("build:done", (output) => void (done = output))
+    const output = await build(hamur)
+    expect(output.report.cache).toBe(cache)
+    expect(done).toBe(output)
+    expect(output.client.outputs.length > 0).toBe(cache === "miss")
+    const steps = hamur.trace.events().map((event) => event.name)
+    expect(
+      steps.filter((name) =>
+        ["close-unreached", "client-sizes", "server-assets-warning", "report-json", "hook:build:done"].includes(name),
+      ),
+    ).toEqual([
+      "close-unreached",
+      "client-sizes",
+      ...(cache === "miss" ? ["server-assets-warning"] : []),
+      "report-json",
+      "hook:build:done",
+    ])
+  }
+}, 60000)
