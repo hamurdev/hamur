@@ -1330,3 +1330,51 @@ describe('<Rating />', () => {
     })
   })
 })
+
+describe('direction inheritance', () => {
+  const { render } = createRenderer()
+
+  for (const source of ['page', 'parent', 'provider', 'island', 'changed']) {
+    it(`follows the ${source} direction`, async () => {
+      const initial = document.documentElement.getAttribute('dir')
+      try {
+        if (source === 'page') document.documentElement.dir = 'rtl'
+        const rating = <Stars rootProps={{ defaultValue: 3 }} />
+        const { user } = await render(
+          source === 'provider' || source === 'island' ? (
+            <DirectionProvider direction="rtl">
+              {source === 'island' ? <div dir="ltr">{rating}</div> : rating}
+            </DirectionProvider>
+          ) : (
+            <div dir={source === 'parent' ? 'rtl' : undefined}>{rating}</div>
+          ),
+        )
+        if (source === 'changed') root().parentElement!.dir = 'rtl'
+        await user.keyboard('{Tab}{ArrowRight}')
+        expect(checked()).toEqual([source === 'island' ? 'star-4' : 'star-2'])
+      } finally {
+        if (initial == null) document.documentElement.removeAttribute('dir')
+        else document.documentElement.dir = initial
+      }
+    })
+  }
+})
+
+describe('direction inheritance for fractional stars', () => {
+  const { render } = createRenderer()
+
+  it('previews and selects from the right edge under an RTL parent', async () => {
+    const onPreviewValueChange = vi.fn()
+    const onValueChange = vi.fn()
+    await render(
+      <div dir="rtl">
+        <Stars rootProps={{ step: 0.5, onPreviewValueChange, onValueChange }} />
+      </div>,
+    )
+    layOut('rtl')
+    await hover(star(3), { at: 0.75 })
+    await press(star(3), { at: 0.75 })
+    expect(onValueChange.mock.calls[0][0]).toBe(2.5)
+    expect(onPreviewValueChange.mock.calls[0][0]).toBe(2.5)
+  })
+})
