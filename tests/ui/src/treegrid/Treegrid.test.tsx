@@ -301,6 +301,13 @@ describe('<Treegrid />', () => {
       expect(row('src')).toHaveAttribute('aria-expanded', 'true')
     })
 
+    it('matches a single decomposed character in typeahead', async () => {
+      const { user } = await render(<Files />)
+      await user.tab()
+      await fireEvent.keyDown(row('src'), { key: 't\u0307' })
+      expect(row('test')).toHaveFocus()
+    })
+
     it('typeahead moves to the next row whose name starts with the typed text', async () => {
       const { user } = await render(<Files />)
       await focus(row('src'))

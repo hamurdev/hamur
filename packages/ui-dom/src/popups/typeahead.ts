@@ -1,5 +1,6 @@
 import { EMPTY_ARRAY } from '@hamur/ui-utils/empty'
 import { contains } from '@hamur/ui-utils/shadowDom'
+import { getFilter } from '../filter'
 import { isElementVisible, isListIndexDisabled } from './listIndex'
 import type { DisabledIndices } from './listIndex'
 import { stopEvent } from './event'
@@ -23,8 +24,15 @@ export interface TypeaheadParams {
   matches?: ((label: string, typed: string) => boolean) | undefined
 }
 
-const startsWith = (label: string, typed: string) =>
-  label.toLowerCase().startsWith(typed.toLowerCase())
+let segmenter: Intl.Segmenter | undefined
+
+function isCharacter(key: string) {
+  if (key.length === 1) return true
+  if (!/\P{ASCII}/u.test(key)) return false
+  if (typeof Intl.Segmenter !== 'function') return Array.from(key).length === 1
+  segmenter ??= new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  return segmenter.segment(key).containing(0)?.segment === key
+}
 
 /** Matches items as the user types, often used in tandem with list navigation. */
 export class Typeahead {
@@ -52,7 +60,8 @@ export class Typeahead {
   onKeyDown = (event: any) => {
     const { open, listRef, elementsRef, activeIndex, selectedIndex, disabledIndices, resetMs } =
       this.getParams()
-    const { onMatch, onTyping, matches = startsWith } = this.getParams()
+    const { onMatch, onTyping, matches } = this.getParams()
+    const match = matches ?? getFilter({ ignorePunctuation: false }).startsWith
 
     function getElement(index: number) {
       return elementsRef?.current[index]
@@ -81,7 +90,7 @@ export class Typeahead {
       for (let offset = 0; offset < list.length; offset += 1) {
         const index = (normalizedStartIndex + offset) % list.length
         const text = list[index]
-        if (!text || !matches(text, string) || !isItemAvailable(index)) {
+        if (!text || !match(text, string) || !isItemAvailable(index)) {
           continue
         }
         return index
@@ -106,7 +115,7 @@ export class Typeahead {
     if (
       listContent == null ||
       // Character key.
-      event.key.length !== 1 ||
+      !isCharacter(event.key) ||
       // Modifier key.
       event.ctrlKey ||
       event.metaKey ||

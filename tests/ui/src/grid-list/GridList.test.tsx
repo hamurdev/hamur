@@ -1191,6 +1191,13 @@ describe('<GridList />', () => {
   })
 
   describe('typeahead', () => {
+    it('matches a single decomposed character in typeahead', async () => {
+      const { user } = await render(<Files />)
+      await user.tab()
+      await fireEvent.keyDown(row('report'), { key: 'b\u0307' })
+      expect(row('budget')).toHaveFocus()
+    })
+
     it('focuses the next row whose text starts with the typed characters', async () => {
       const { user } = await render(<Files />)
 

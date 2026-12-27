@@ -1653,7 +1653,7 @@ export class TreegridController {
     if (this.handleMove(event, entry, null, native)) {
       return
     }
-    if (key.length === 1 && !mod && !event.altKey) {
+    if ((key.length === 1 || /\P{ASCII}/u.test(key)) && !mod && !event.altKey) {
       this.runTypeahead(event, node)
     }
   }

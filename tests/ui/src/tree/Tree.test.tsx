@@ -1239,6 +1239,13 @@ describe('<Tree />', () => {
   })
 
   describe('typeahead', () => {
+    it('matches a single decomposed character in typeahead', async () => {
+      const { user } = await render(<Files />)
+      await user.tab()
+      await fireEvent.keyDown(item('docs'), { key: 'r\u0307' })
+      expect(item('reports')).toHaveFocus()
+    })
+
     it('typing "re" focuses "Reports"', async () => {
       const { user } = await render(<Files />)
 

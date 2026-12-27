@@ -1643,7 +1643,7 @@ export class TreeController {
       return true
     }
 
-    if (!fromInput && key.length === 1 && !mod && !event.altKey) {
+    if (!fromInput && (key.length === 1 || /\P{ASCII}/u.test(key)) && !mod && !event.altKey) {
       this.runTypeahead(event, node)
       return true
     }

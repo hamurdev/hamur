@@ -1442,3 +1442,26 @@ describe('<Listbox />', () => {
     })
   })
 })
+
+describe('character typeahead', () => {
+  const { render } = createRenderer()
+
+  for (const [label, key] of [
+    ['Évora', 'e'],
+    ['😀 City', '😀'],
+    ['👩🏽‍💻 City', '👩🏽‍💻'],
+    ['한글', '한'],
+  ]) {
+    it(`moves to ${label} for the character ${key}`, async () => {
+      const { user } = await render(
+        <Listbox.Root aria-label="Places">
+          <Listbox.Item value="a">Oslo</Listbox.Item>
+          <Listbox.Item value="b">{label}</Listbox.Item>
+        </Listbox.Root>,
+      )
+      await user.tab()
+      await fireEvent.keyDown(getOption('Oslo'), { key })
+      expect(getOption(label)).toHaveFocus()
+    })
+  }
+})
