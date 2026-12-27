@@ -1,6 +1,6 @@
 import { mainRecords, recordsWithSlots } from "../scan/route-records.ts"
 import { mkdir, readdir, rm } from "node:fs/promises"
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
+import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
 import { kitState, type KitState, type TypeContext } from "../kit/context.ts"
 import { runtimeName } from "../presets/index.ts"
 import { expandOptional, fillMixed, parsePattern, type Segment } from "../router/pattern.ts"
@@ -1631,6 +1631,7 @@ export async function typegen(hamur: HamurContext): Promise<void> {
   ]
   const elsewhere = kitState(hamur).typeTemplates.filter((template) => !sees(template, "app"))
   await mkdir(dir, { recursive: true })
+  await pruneTypes(dir, files)
   const wasm = await writeWasmTypes(hamur)
   const { root, contexts } = tsconfigs(hamur, wasm, await importPaths(hamur, buildRel(hamur)))
   await hamur.hooks.callHook("prepare:types", contexts)
@@ -1674,8 +1675,24 @@ export async function typegen(hamur: HamurContext): Promise<void> {
       .map(({ filename }) => `/// <reference path="./${filename}" />`)
       .join("\n")}\n`,
   )
+}
+
+async function pruneTypes(dir: string, files: TypeFile[]): Promise<void> {
+  const index = Bun.file(join(dir, "hamur.d.ts"))
+  const kept = new Set(["hamur.d.ts", ...files.map(({ filename }) => normalize(filename))])
+  // Other generators share these directories. Only remove nested declarations the previous index referenced.
+  if (await index.exists()) {
+    const stale = new Set<string>()
+    for (const match of (await index.text()).matchAll(/^\/\/\/ <reference path="\.\/([^"]+\.d\.ts)" \/>$/gm)) {
+      const file = normalize(match[1]!)
+      if (dirname(file) !== "." && !kept.has(file)) stale.add(file)
+    }
+    if (stale.size) {
+      for await (const file of new Bun.Glob("**/*.d.ts").scan({ cwd: dir, dot: true }))
+        if (stale.has(normalize(file))) await rm(join(dir, file), { force: true })
+    }
+  }
   // The tsconfig includes the whole directory, so a file this run no longer writes would keep its types alive.
-  const kept = new Set(["hamur.d.ts", ...files.map(({ filename }) => filename)])
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     if (!entry.isDirectory() && !kept.has(entry.name)) await rm(join(dir, entry.name), { force: true })
   }
@@ -1685,15 +1702,15 @@ export async function typegen(hamur: HamurContext): Promise<void> {
 async function writeTemplatesOutsideTypes(hamur: HamurContext, templates: TypeTemplate[]): Promise<void> {
   const dir = join(hamur.options.buildDir, "types-templates")
   await mkdir(dir, { recursive: true })
-  for (const template of templates) {
-    const contents = await template.getContents(hamur)
-    if (contents !== undefined) await Bun.write(join(dir, template.filename), contents)
-  }
   const kept = templates.map(({ filename }) => join(dir, filename))
   for (const name of await readdir(dir, { recursive: true })) {
     const path = join(dir, name)
     if (!kept.some((file) => file === path || file.startsWith(`${path}${sep}`)))
       await rm(path, { recursive: true, force: true })
+  }
+  for (const template of templates) {
+    const contents = await template.getContents(hamur)
+    if (contents !== undefined) await Bun.write(join(dir, template.filename), contents)
   }
 }
 

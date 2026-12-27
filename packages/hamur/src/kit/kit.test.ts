@@ -2219,3 +2219,72 @@ test("a list conflict names the page that supplied an alias", async () => {
     createContext({ rootDir: app.root, overrides: { routeRules: { "/latest": list } as never } }),
   ).rejects.toThrow("basicAuth that meta.rules of " + join("app", "pages", "news.ts") + " sets")
 })
+
+test("removing a nested app type template clears its global declarations", async () => {
+  const app = await createApp({ "app/pages/index.ts": 'export default () => "home"' })
+  apps.push(app)
+  const typegen = (names: string[]) =>
+    createContext({
+      rootDir: app.root,
+      overrides: {
+        use: [
+          kit.defineModule({
+            meta: { name: "test" },
+            setup() {
+              for (const name of names)
+                kit.addTypeTemplate({ filename: `extra/${name}.d.ts`, getContents: () => `interface ${name} {}\n` })
+            },
+          })(),
+        ],
+      },
+    })
+  const file = (name: string) => Bun.file(join(app.root, ".hamur/types", name))
+  await typegen(["Banner", "Badge"])
+  expect(await file("extra/Banner.d.ts").text()).toBe("interface Banner {}\n")
+  await Bun.write(file("extra/other.d.ts"), "export {}")
+  await typegen(["Badge"])
+  expect(await file("hamur.d.ts").text()).not.toContain("Banner.d.ts")
+  expect(await file("extra/Banner.d.ts").exists()).toBe(false)
+  expect(await file("extra/other.d.ts").exists()).toBe(true)
+  expect(await file("extra/Badge.d.ts").exists()).toBe(true)
+  expect(await file("pages/app/pages/+types/index.d.ts").exists()).toBe(true)
+})
+
+for (const [dir, oldName, newName] of [
+  ["types", "Extra/a.d.ts", "extra/a.d.ts"],
+  ["types", "Banner.d.ts", "banner.d.ts"],
+  ["types-templates", "Extra/a.d.ts", "extra/a.d.ts"],
+] as const) {
+  test(`a case-only type template rename prunes ${dir}/${oldName} before writing ${newName}`, async () => {
+    const app = await createApp({ "app/pages/index.ts": 'export default () => "home"' })
+    apps.push(app)
+    const file = (name: string) => Bun.file(join(app.root, ".hamur", dir, name))
+    const generate = (name: string, previous?: string) =>
+      createContext({
+        rootDir: app.root,
+        overrides: {
+          use: [
+            kit.defineModule({
+              meta: { name: "test" },
+              setup() {
+                kit.addTypeTemplate(
+                  {
+                    filename: name,
+                    async getContents() {
+                      if (previous) expect(await file(previous).exists()).toBe(false)
+                      return "interface Banner {}"
+                    },
+                  },
+                  dir === "types" ? {} : { context: ["server"] },
+                )
+              },
+            })(),
+          ],
+        },
+      })
+    await generate(oldName)
+    expect(await file(oldName).exists()).toBe(true)
+    await generate(newName, oldName)
+    expect(await file(newName).text()).toBe("interface Banner {}")
+  })
+}
