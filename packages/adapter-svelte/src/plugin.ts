@@ -560,23 +560,23 @@ export function sveltePlugin(ctx: AdapterBuildContext): BunPlugin {
   const { target, dev, hmr, svelteAsync = false } = ctx
   const cache = dev && target === "server" && !ctx.styleMarks ? devServerComponents(ctx) : undefined
   const isAwait = (path: string) => path === AWAIT || (svelteAsync && sameFile(path, AWAIT))
-  const styles = new Map<string, string>()
-  const appModule = hmr && target === "client" ? appModuleId(ctx.rootDir, ctx.buildDir) : () => undefined
-  const locatable = dev ? appModuleId(ctx.rootDir, ctx.buildDir) : () => undefined
+  const hotClient = hmr && target === "client"
+  const styles = target === "client" && !hmr && !ctx.styleMarks ? new Map<string, string>() : undefined
+  const appModule = dev || hotClient ? appModuleId(ctx.rootDir, ctx.buildDir) : undefined
   return {
     name: `hamur-svelte-${target}`,
     setup(build) {
       const compileFile = createCompiler(build, ctx, new URL("./compile-worker.ts", import.meta.url), compileComponent)
       build.onLoad({ filter: /\.svelte$/, namespace: "file" }, async ({ path }) => {
         const written = await Bun.file(isAwait(path) && svelteAsync ? AWAIT_ASYNC : path).text()
-        const file = locatable(path)
+        const id = appModule?.(path)
+        const file = dev ? id : undefined
         const entry = cache?.lookup(path, written, JSON.stringify(["svelte", file, hmr, svelteAsync, ctx.rootDir]))
         if (entry?.output) return entry.output
         const marked = titleToHead(
           dev ? (file === undefined ? written : locateRootElement(written, file)) : dropDevOnlyMarkup(written),
         )
-        const id = appModule(path)
-        const hot = id === undefined ? marked : hotTransform(marked, join(ctx.rootDir, id), ctx.rootDir)
+        const hot = !hotClient || id === undefined ? marked : hotTransform(marked, join(ctx.rootDir, id), ctx.rootDir)
         const preprocessed = await preprocessStyles(hot, path, ctx.preprocessStyle)
         let compiled: ReturnType<typeof compileComponent>
         try {
@@ -601,7 +601,7 @@ export function sveltePlugin(ctx: AdapterBuildContext): BunPlugin {
           }
           throw error
         }
-        if (compiled.css && !ctx.styleMarks) styles.set(`${path}.css`, compiled.css)
+        if (compiled.css) styles?.set(`${path}.css`, compiled.css)
         const output = { contents: compiled.contents, loader: "js" as const }
         if (entry && !preprocessed && !/\bsrc\s*=/i.test(written)) entry.save(output)
         return output
@@ -618,8 +618,8 @@ export function sveltePlugin(ctx: AdapterBuildContext): BunPlugin {
       }))
       build.onLoad({ filter: /.*/, namespace: STYLE_NS }, async ({ path }) => {
         if (ctx.styleMarks) return { contents: styleMark(`${STYLE_NS}:${path}`), loader: "css" }
-        const first = styles.get(path)
-        if (first !== undefined && !hmr) {
+        const first = styles?.get(path)
+        if (styles && first !== undefined) {
           styles.delete(path)
           return { contents: first, loader: "css" }
         }

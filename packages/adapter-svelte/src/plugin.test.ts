@@ -699,13 +699,14 @@ describe("<style lang>", () => {
     }
   })
 
-  test("in dev every load of the style module compiles the block again, so a changed partial shows", async () => {
+  test.each([true, false])("style loads after a partial changes with hmr=%s", async (hmr) => {
     const dir = await mkdtemp(join(tmpdir(), "hamur-svelte-style-"))
     try {
       await mkdir(join(dir, "app/pages"), { recursive: true })
       const page = join(dir, "app/pages/styles.svelte")
       await writeFile(page, `<style lang="scss">\n  .a { color: $c; }\n</style>\n<p class="a">x</p>\n`)
       let color = "teal"
+      const colors: string[] = []
       const loads: Array<{
         namespace?: string
         filter: RegExp
@@ -719,10 +720,13 @@ describe("<style lang>", () => {
       sveltePlugin({
         target: "client",
         dev: true,
-        hmr: true,
+        hmr,
         rootDir: dir,
         buildDir: join(dir, ".hamur"),
-        preprocessStyle: async ({ code }) => ({ code: code.replace("$c", color), dependencies: [] }),
+        preprocessStyle: async ({ code }) => {
+          colors.push(color)
+          return { code: code.replace("$c", color), dependencies: [] }
+        },
       }).setup(build)
       const component = loads.find(({ filter, namespace }) => namespace === "file" && filter.test(page))!
       const contents = (
@@ -735,8 +739,10 @@ describe("<style lang>", () => {
         ((await sheet.callback({ path: style, namespace: "hamur-svelte-style" } as OnLoadArgs)) as { contents: string })
           .contents
       expect(await read()).toContain("color: teal")
+      expect(colors).toEqual(hmr ? ["teal", "teal"] : ["teal"])
       color = "navy"
       expect(await read()).toContain("color: navy")
+      expect(colors).toEqual(hmr ? ["teal", "teal", "navy"] : ["teal", "navy"])
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
