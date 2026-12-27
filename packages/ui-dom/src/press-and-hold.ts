@@ -62,6 +62,9 @@ export class PressAndHoldController {
   private readonly tickInterval = Interval.create()
   private readonly intentionalTouchCheckTimeout = Timeout.create()
 
+  private pointerId: number | undefined
+  private releaseListeners: AbortController | null = null
+  private started = false
   private isPressed = false
   private movesAfterTouch = 0
   private downCoords = { x: 0, y: 0 }
@@ -69,7 +72,6 @@ export class PressAndHoldController {
   private ignoreClick = false
   private pointerType = ''
   private unsubscribeFromGlobalContextMenu: () => void = () => {}
-  private unsubscribeFromGlobalPointerUp: () => void = () => {}
 
   constructor(private readonly getParams: () => PressAndHoldParams) {}
 
@@ -84,7 +86,7 @@ export class PressAndHoldController {
 
   dispose() {
     this.stopAutoChange()
-    this.unsubscribeFromGlobalPointerUp()
+    this.releaseListeners?.abort()
   }
 
   /** Resets the press state while the control is disabled. */
@@ -114,22 +116,7 @@ export class PressAndHoldController {
       event.preventDefault()
     })
 
-    // The release listener stays registered through `stopAutoChange` so a hold that auto-stops at
-    // a boundary (a repeat tick returning `false`) still fires `onStop` on release. Replace any
-    // existing one first so a mouseleave/mouseenter cycle during a hold doesn't stack listeners
-    // (which would otherwise fire `onStop` more than once on release).
-    this.unsubscribeFromGlobalPointerUp()
-    this.unsubscribeFromGlobalPointerUp = addEventListener(
-      win,
-      'pointerup',
-      (event) => {
-        this.isPressed = false
-        this.stopAutoChange()
-        this.getParams().onStop?.(event)
-      },
-      { once: true },
-    )
-
+    this.started = true
     if (!params.tick(triggerNativeEvent)) {
       this.stopAutoChange()
       return
@@ -160,6 +147,26 @@ export class PressAndHoldController {
       return
     }
 
+    const pointer = (event.nativeEvent ?? event) as PointerEvent
+    if (this.isPressed && pointer.pointerId !== this.pointerId) return
+    this.releaseListeners?.abort()
+    this.started = false
+    this.pointerId = pointer.pointerId
+    if (params.element) {
+      const win = ownerWindow(params.element)
+      this.releaseListeners = new AbortController()
+      const options = { signal: this.releaseListeners.signal, capture: true }
+      const finish = (up: PointerEvent) => {
+        if (up.pointerId !== this.pointerId) return
+        this.isPressed = false
+        this.isTouchingButton = false
+        this.dispose()
+        // A repeat that stopped at a boundary still commits when its pointer lifts.
+        if (this.started && up.type === 'pointerup') this.getParams().onStop?.(up)
+      }
+      win.addEventListener('pointerup', finish, options)
+      win.addEventListener('pointercancel', finish, options)
+    }
     this.pointerType = event.pointerType
     this.ignoreClick = false
     this.isPressed = true
@@ -192,6 +199,7 @@ export class PressAndHoldController {
   }
 
   pointerUp(event: { pointerType: string }) {
+    if ((event as PointerEvent).pointerId !== this.pointerId) return
     // Ensure we mark the press as released for touch flows even if auto-change never
     // started, so the delayed auto-change check won't start after a quick tap.
     if (isTouchLikePointerType(event.pointerType)) {
@@ -205,6 +213,7 @@ export class PressAndHoldController {
       return
     }
 
+    if ((event as PointerEvent).pointerId !== this.pointerId) return
     this.movesAfterTouch += 1
 
     const { x, y } = this.downCoords
