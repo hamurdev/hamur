@@ -1,3 +1,4 @@
+import type { ExtensionMethod } from "./signatures.ts"
 import {
   CedarEvaluationError,
   Datetime,
@@ -229,69 +230,50 @@ const durationIn =
   (target, _args, name) =>
     expectKind<Duration>(target, "duration", name).ms / unit
 
-export const EXTENSION_METHODS: ReadonlyMap<string, Method> = new Map<string, Method>([
-  ["lessThan", decimalOrder((left, right) => left < right)],
-  ["lessThanOrEqual", decimalOrder((left, right) => left <= right)],
-  ["greaterThan", decimalOrder((left, right) => left > right)],
-  ["greaterThanOrEqual", decimalOrder((left, right) => left >= right)],
-  ["isIpv4", ipTest((ip) => ip.version === 4)],
-  ["isIpv6", ipTest((ip) => ip.version === 6)],
-  [
-    "isLoopback",
-    ipTest((ip) =>
-      ip.version === 4 ? ip.address >> 24n === 127n && ip.prefix >= 8 : ip.address === 1n && ip.prefix >= 128,
-    ),
-  ],
-  [
-    "isMulticast",
-    ipTest((ip) =>
-      ip.version === 4 ? ip.address >> 28n === 0xen && ip.prefix >= 4 : ip.address >> 120n === 0xffn && ip.prefix >= 8,
-    ),
-  ],
-  [
-    "isInRange",
-    (target, args, name) => {
-      const ip = expectKind<IpAddr>(target, "ipaddr", name)
-      const ranges = args.map((range) => expectKind<IpAddr>(range, "ipaddr", name))
-      return ranges.some((range) => inRange(ip, range))
-    },
-  ],
-  [
-    "offset",
-    (target, [other], name) => {
-      const datetime = expectKind<Datetime>(target, "datetime", name)
-      const duration = expectKind<Duration>(other!, "duration", name)
-      return new Datetime(checked(datetime.ms + duration.ms, name, "datetime"))
-    },
-  ],
-  [
-    "durationSince",
-    (target, [other], name) => {
-      const datetime = expectKind<Datetime>(target, "datetime", name)
-      const since = expectKind<Datetime>(other!, "datetime", name)
-      return new Duration(checked(datetime.ms - since.ms, name, "duration"))
-    },
-  ],
-  [
-    "toDate",
-    (target, _args, name) => {
-      const { ms } = expectKind<Datetime>(target, "datetime", name)
-      return new Datetime(checked(ms - (((ms % DAY_MS) + DAY_MS) % DAY_MS), name, "datetime"))
-    },
-  ],
-  [
-    "toTime",
-    (target, _args, name) => {
-      const { ms } = expectKind<Datetime>(target, "datetime", name)
-      return new Duration(((ms % DAY_MS) + DAY_MS) % DAY_MS)
-    },
-  ],
-  ["toMilliseconds", durationIn(1n)],
-  ["toSeconds", durationIn(1000n)],
-  ["toMinutes", durationIn(60_000n)],
-  ["toHours", durationIn(3_600_000n)],
-  ["toDays", durationIn(DAY_MS)],
-])
+const methods: Record<ExtensionMethod, Method> = {
+  lessThan: decimalOrder((left, right) => left < right),
+  lessThanOrEqual: decimalOrder((left, right) => left <= right),
+  greaterThan: decimalOrder((left, right) => left > right),
+  greaterThanOrEqual: decimalOrder((left, right) => left >= right),
+  isIpv4: ipTest((ip) => ip.version === 4),
+  isIpv6: ipTest((ip) => ip.version === 6),
+  isLoopback: ipTest((ip) =>
+    ip.version === 4 ? ip.address >> 24n === 127n && ip.prefix >= 8 : ip.address === 1n && ip.prefix >= 128,
+  ),
+  isMulticast: ipTest((ip) =>
+    ip.version === 4 ? ip.address >> 28n === 0xen && ip.prefix >= 4 : ip.address >> 120n === 0xffn && ip.prefix >= 8,
+  ),
+  isInRange: (target, args, name) => {
+    const ip = expectKind<IpAddr>(target, "ipaddr", name)
+    const ranges = args.map((range) => expectKind<IpAddr>(range, "ipaddr", name))
+    return ranges.some((range) => inRange(ip, range))
+  },
+  offset: (target, [other], name) => {
+    const datetime = expectKind<Datetime>(target, "datetime", name)
+    const duration = expectKind<Duration>(other!, "duration", name)
+    return new Datetime(checked(datetime.ms + duration.ms, name, "datetime"))
+  },
+  durationSince: (target, [other], name) => {
+    const datetime = expectKind<Datetime>(target, "datetime", name)
+    const since = expectKind<Datetime>(other!, "datetime", name)
+    return new Duration(checked(datetime.ms - since.ms, name, "duration"))
+  },
+  toDate: (target, _args, name) => {
+    const { ms } = expectKind<Datetime>(target, "datetime", name)
+    return new Datetime(checked(ms - (((ms % DAY_MS) + DAY_MS) % DAY_MS), name, "datetime"))
+  },
+  toTime: (target, _args, name) => {
+    const { ms } = expectKind<Datetime>(target, "datetime", name)
+    return new Duration(((ms % DAY_MS) + DAY_MS) % DAY_MS)
+  },
+  toMilliseconds: durationIn(1n),
+  toSeconds: durationIn(1000n),
+  toMinutes: durationIn(60_000n),
+  toHours: durationIn(3_600_000n),
+  toDays: durationIn(DAY_MS),
+}
+
+export const EXTENSION_METHODS: ReadonlyMap<string, Method> = new Map(Object.entries(methods))
 
 export function compareOrdered(left: Value, right: Value, operator: string): -1 | 0 | 1 {
   const leftKind = kindOf(left)

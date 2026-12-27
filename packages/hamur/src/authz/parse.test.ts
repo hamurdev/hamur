@@ -470,3 +470,47 @@ describe("parsePolicies: errors", () => {
     expectError(inCondition("if true then 1"), "}", `expected "else" after the "then" branch, found "}"`)
   })
 })
+
+test("the parser checks built-in arities and leaves extension arguments for validation", () => {
+  const builtins = ["contains", "containsAll", "containsAny", "isEmpty", "getTag", "hasTag"]
+  const extensions = [
+    "lessThan",
+    "lessThanOrEqual",
+    "greaterThan",
+    "greaterThanOrEqual",
+    "isIpv4",
+    "isIpv6",
+    "isLoopback",
+    "isMulticast",
+    "isInRange",
+    "offset",
+    "durationSince",
+    "toDate",
+    "toTime",
+    "toMilliseconds",
+    "toSeconds",
+    "toMinutes",
+    "toHours",
+    "toDays",
+  ]
+  const zero = new Set([
+    "isEmpty",
+    "isIpv4",
+    "isIpv6",
+    "isLoopback",
+    "isMulticast",
+    "toDate",
+    "toTime",
+    "toMilliseconds",
+    "toSeconds",
+    "toMinutes",
+    "toHours",
+    "toDays",
+  ])
+  expect([...METHODS]).toEqual([...builtins, ...extensions].map((name) => [name, zero.has(name) ? 0 : 1]))
+  for (const name of builtins) {
+    const source = inCondition(`principal.${name}(${zero.has(name) ? "1" : ""})`)
+    expectError(source, name, name + (zero.has(name) ? " takes 0 arguments, found 1" : " takes 1 argument, found 0"))
+  }
+  for (const name of extensions) expect(condition(`principal.${name}(1, 2)`).kind).toBe("method")
+})
