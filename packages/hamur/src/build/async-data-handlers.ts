@@ -13,7 +13,7 @@ import {
   parseImports,
   typeArgumentsEnd,
   type Edit,
-  type ImportBinding,
+  typeBindings,
   type ImportStatement,
 } from "./source-scan.ts"
 import type { ChainStep } from "./transform-chain.ts"
@@ -700,17 +700,6 @@ export function maybeShadowed(
   return false
 }
 
-/** The bindings of an import, those of `import type` too. */
-function bindingsOf(statement: ImportStatement, code: string): ImportBinding[] {
-  if (!statement.typeOnly) return statement.bindings
-  if (!statement.clause) return []
-  const synthetic = `import ${code.slice(statement.clause.start, statement.clause.end).replace(/^\s*type\s+/, "")} from "./x";`
-  return (parseImports(synthetic, mask(synthetic, { jsx: false }))[0]?.bindings ?? []).map((binding) => ({
-    ...binding,
-    typeOnly: true,
-  }))
-}
-
 function specifierFor(specifier: string, file: string, chunk: string): string {
   if (!specifier.startsWith("./") && !specifier.startsWith("../")) return specifier
   const query = specifier.indexOf("?")
@@ -729,7 +718,7 @@ function importsOf(
 ): string[] {
   const lines: string[] = []
   for (const statement of statements) {
-    const used = bindingsOf(statement, code).filter((binding) => names.has(binding.local))
+    const used = statement.bindings.filter((binding) => names.has(binding.local))
     if (!used.length) continue
     const text = code.slice(statement.start, statement.end)
     const tail = text.slice(text.lastIndexOf(statement.specifier) + statement.specifier.length + 1)
@@ -779,7 +768,9 @@ export function extractAsyncDataHandlers(code: string, options: ExtractOptions):
   const imports = new Set<string>()
   const callees: string[] = []
   for (const statement of statements) {
-    for (const binding of bindingsOf(statement, code)) {
+    if (statement.typeOnly && statement.clause)
+      statement.bindings = typeBindings(code.slice(statement.clause.start, statement.clause.end))
+    for (const binding of statement.bindings) {
       imports.add(binding.local)
       if (binding.typeOnly || statement.specifier !== options.adapter) continue
       if (binding.kind === "named" && binding.imported === "useAsyncData") callees.push(escape(binding.local))
