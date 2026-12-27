@@ -12,7 +12,7 @@ import {
   islandPayloadKeys,
   islandPluginJs,
   islandPluginsOf,
-  planAssets,
+  routeAssets,
   routeAssetTags,
   routeRoots,
   tableIslandKeys,
@@ -84,7 +84,7 @@ test("a route chain with a layout and a slot: each root file with a key, and non
     "#shop-chunk/page0001": "/_hamur/page.js",
     "#shop-chunk/side0001": "/_hamur/side.js",
   })
-  const assets = planAssets(manifest, chain, "guide", "shop")(false, ["side"])
+  const assets = routeAssets(manifest, chain, { layout: "guide", slots: ["side"] })
   expect(assets.js).toEqual(chunkClosure(manifest, roots))
   expect(assets.js).not.toContain("/_hamur/graph.json")
   expect(assets.js.filter((url) => url === "/_hamur/shared.js")).toHaveLength(1)
@@ -101,16 +101,15 @@ test("a route's chunk table is the table of its roots, for each chain, layout, n
     [[], undefined, true, []],
   ]
   for (const [routes, layout, lost, slots] of cases) {
-    const select = planAssets(manifest, routes, layout, "shop")
-    const table = select(lost, slots).chunks()
+    const selected = routeAssets(manifest, routes, { layout, lost, slots })
+    const table = chunkTable(manifest, selected.roots, [], "shop")
     expect(table).toEqual(chunkTable(manifest, routeRoots(manifest, routes, layout, lost, slots).roots, [], "shop"))
-    const again = select(lost, [...slots]).chunks()
-    if (slots.length) expect(again).not.toBe(table)
-    else expect(again).toBe(table)
+    const again = routeAssets(manifest, routes, { layout, lost, slots: [...slots] })
+    expect(chunkTable(manifest, again.roots, [], "shop")).toEqual(table)
   }
-  expect(planAssets(manifest, chain, "guide", "blog")(false, ["side"]).chunks()).toEqual(
-    chunkTable(manifest, routeRoots(manifest, chain, "guide", false, ["side"]).roots, [], "blog"),
-  )
+  expect(
+    chunkTable(manifest, routeAssets(manifest, chain, { layout: "guide", slots: ["side"] }).roots, [], "blog"),
+  ).toEqual(chunkTable(manifest, routeRoots(manifest, chain, "guide", false, ["side"]).roots, [], "blog"))
 })
 
 test("a fully hydrated page with a lazy foreign island names the island, its library, its directive, islands-runtime, the islands' app and swap", () => {
@@ -189,11 +188,10 @@ test("the components a page's documents took bring their chunks and stylesheets,
   expect(clientDocumentComponents(manifest, names)).toEqual(names)
   expect(documentComponentAssets(build, ["constructor"], true)).toEqual({ js: [], css: [] })
   expect(clientDocumentComponents(build, ["constructor"])).toEqual([])
-  const select = planAssets(build, [route("docs")], undefined, "shop")
-  const assets = select(false, [], components)
+  const assets = routeAssets(build, [route("docs")], { components })
   expect(assets.js).toContain("/_hamur/side.js")
   expect(assets.componentCss).toEqual(components.css)
-  expect(select(false, []).js).not.toContain("/_hamur/side.js")
+  expect(routeAssets(build, [route("docs")]).js).not.toContain("/_hamur/side.js")
 })
 
 test("a build without chunk keys or islands writes no table", () => {
@@ -359,36 +357,45 @@ test("an island page with a waiting island loads what preloads its imports, one 
   expect(tableIslandKeys(keys, false)).not.toContain("island-waiting")
 })
 
-test("only fixed route files are shared across requests", () => {
+test("selecting missing pages, other layouts and slots does not change a previous page", () => {
   const chain = [route("docs")]
-  const select = planAssets(manifest, chain, "guide", "shop")
-  const base = select(false, [])
-  expect(select(false, [])).toBe(base)
-  expect(planAssets({ ...manifest }, chain, "guide", "shop")(false, [])).not.toBe(base)
-  expect(select(true, [])).not.toBe(base)
-  expect(planAssets(manifest, chain, undefined, "shop")(false, []).js).not.toContain("/_hamur/layout.js")
-  const slots = () => select(false, ["side"])
-  expect(slots()).not.toBe(slots())
+  const layout = "guide"
+  const build = { ...manifest, outletNotFound: { docs: files("missing") } }
+  const base = routeAssets(build, chain, { layout })
+  expect(routeAssets(build, chain, { layout, lost: true }).js).toContain("/_hamur/missing.js")
+  expect(routeAssets(build, chain).js).not.toContain("/_hamur/layout.js")
+  expect(routeAssets(build, chain, { layout, slots: ["side"] }).js).toContain("/_hamur/side.js")
+  expect(base.js).toContain("/_hamur/layout.js")
+  expect(base.js).not.toContain("/_hamur/side.js")
+  expect(base.js).not.toContain("/_hamur/missing.js")
+  expect(routeAssets({ ...build }, chain, { layout })).toEqual(base)
   const components = { js: ["/_hamur/page.js", "/_hamur/side.js"], css: ["page.css"] }
-  const page = () => select(false, [], components)
-  expect(page()).not.toBe(page())
+  const page = () => routeAssets(build, chain, { layout, components })
+  expect(page()).toEqual(page())
   expect(page().js).toEqual(chunkClosure(manifest, [...routeRoots(manifest, chain, "guide").roots, ...components.js]))
   expect(base.js).not.toContain("/_hamur/page.js")
   expect(base.componentCss).toEqual([])
 })
 
-test("only fixed tags without a nonce belong to the outlet", () => {
+test("interleaved nonces, slots and components do not change another page's tags", () => {
   const context = { manifest, importMap: "", subresources: {} }
-  const select = planAssets(manifest, [route("docs")], undefined, "shop")
-  const page = Object.freeze(select(false, []))
-  const tags = routeAssetTags(context, page, undefined, false)
-  expect(routeAssetTags(context, page, undefined, true).entry).toBe("")
-  expect(routeAssetTags(context, page, "one", false).entry).toContain('nonce="one"')
-  expect(routeAssetTags(context, page, "two", false).entry).toContain('nonce="two"')
-  expect(routeAssetTags(context, page, undefined, false)).toBe(tags)
+  const chain = [route("docs")]
+  const page = Object.freeze(routeAssets(manifest, chain))
+  const tags = routeAssetTags(context, page, { bare: false })
+  expect(routeAssetTags(context, page, { bare: true }).entry).toBe("")
+  for (const nonce of ["one", "two"]) {
+    const own = routeAssetTags(context, page, { nonce, bare: false })
+    expect(own.entry).toContain('nonce="' + nonce + '"')
+    expect(own.preloads).toContain('nonce="' + nonce + '"')
+  }
+  const withSlot = routeAssets(manifest, chain, { slots: ["side"] })
+  expect(routeAssetTags(context, withSlot, { bare: false }).preloads).toContain("side.js")
+  const withComponent = routeAssets(manifest, chain, { components: { js: ["other.js"], css: [] } })
+  expect(routeAssetTags(context, withComponent, { bare: false }).preloads).toContain("other.js")
+  expect(routeAssetTags(context, page, { bare: false })).toEqual(tags)
   expect(tags.entry).not.toContain("nonce")
-  expect(select(false, ["side"]).variants).toBeUndefined()
-  expect(select(false, [], { js: ["other.js"], css: [] }).variants).toBeUndefined()
+  expect(tags.preloads).not.toContain("side.js")
+  expect(tags.preloads).not.toContain("other.js")
 })
 
 test("island orders and lazy subsets never reuse a previous request's files", () => {
@@ -412,4 +419,29 @@ test("island orders and lazy subsets never reuse a previous request's files", ()
   }
   visit([])
   expect(orders).toBe(5040)
+})
+
+test("island plugins follow reverse dependencies through duplicate names, files and cycles in manifest order", () => {
+  const plugins = ["a", "b", "a", "c", "d", "unused"].map((file) => ({
+    file,
+    keys: file === "d" ? ["start"] : [],
+    payload: [],
+    js: [],
+  }))
+  const ran = [
+    { file: "a", name: "base", dependsOn: ["end"] },
+    { file: "b", name: "shared", dependsOn: ["base"] },
+    { file: "c", name: "shared", dependsOn: [] },
+    { file: "d", name: "end", dependsOn: ["unknown"] },
+    { file: "d", name: "also", dependsOn: ["shared"] },
+    { file: "outside", name: "unknown", dependsOn: ["unused"] },
+    { file: "unused", name: "unused", dependsOn: [] },
+  ]
+  expect(islandPluginsOf({ ...pluginIslands, plugins }, page({ ran, keys: ["start"] }))).toEqual([
+    "a",
+    "b",
+    "a",
+    "c",
+    "d",
+  ])
 })

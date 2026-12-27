@@ -1,4 +1,3 @@
-import { hasHook, mayRunHook, watchHooks } from "../../hooks/index.ts"
 import { loadModules, type LazyRoute, type PageModule } from "../../app/routes.ts"
 import { keepsImports } from "../../shared/memo-import.ts"
 import { pageOptions } from "./page-options.ts"
@@ -169,13 +168,7 @@ export function createPages(
     renderIsolated: isolated,
   }
 
-  const documentHooks = { html: mayRunHook(hooks, "render:html"), stream: hasHook(hooks, "render:stream") }
-  watchHooks(hooks, (name) => {
-    if (name === "render:html") documentHooks.html = mayRunHook(hooks, name)
-    if (name === "render:stream") documentHooks.stream = hasHook(hooks, name)
-  })
   const pageRenderContext: PageRenderContext = {
-    documentHooks,
     dev,
     scripts,
     ssr,

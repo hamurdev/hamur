@@ -612,15 +612,21 @@ test("startTriggerText passes the files to preload, escaped for a script, and ap
   )
 })
 
-test("preload links follow first use and keep only nonce-free build chunks", () => {
+test("preload links follow first use and carry only the current nonce", () => {
   const urls = ["/one?a&b", "/two"]
-  const preloads = new Map<string, string>(urls.map((url) => [url, ""]))
   const options = { integrity: { "/two": "sha384-two" }, crossOrigin: "anonymous" as const }
   for (const nonce of [N, undefined, "another", undefined]) {
     for (const order of [urls, ["/two", "", "/other", ...urls], ["/two"]]) {
-      expect(modulePreloads(order, nonce, { ...options, preloads })).toBe(modulePreloads(order, nonce, options))
+      const links = modulePreloads(order, nonce, options)
+      const expected = [...new Set(order)]
+        .filter(Boolean)
+        .map((url) => modulePreloads([url], nonce, options))
+        .join("")
+      expect(links).toBe(expected)
+      expect(links.includes("nonce=")).toBe(nonce !== undefined)
+      if (nonce) expect(links).toContain('nonce="' + nonce + '"')
+      if (order.includes("/two")) expect(links).toContain("sha384-two")
+      if (order.includes("/one?a&b")) expect(links).toContain("/one?a&amp;b")
     }
   }
-  expect([...preloads.keys()]).toEqual(urls)
-  for (const [url, link] of preloads) expect(link).toBe(modulePreloads([url], undefined, options))
 })

@@ -654,10 +654,6 @@ export function derivedOptions(options: HandlerOptions) {
   const hrefOf = (event: HamurEvent): RenderContext["href"] =>
     getReroute()?.output ? createHref(routes, baseURL, trailingSlash, false, getRequestURL(event).origin) : sharedHref
   const subresources = {
-    preloads:
-      manifest.chunks && manifest.islands
-        ? new Map<string, string>(manifest.chunks.urls.map((url) => [url, ""]))
-        : undefined,
     ...(manifest.integrity ? { integrity: manifest.integrity } : {}),
     ...(manifest.inline ? { inline: manifest.inline } : {}),
     crossOrigin,

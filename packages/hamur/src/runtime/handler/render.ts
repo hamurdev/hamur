@@ -120,7 +120,7 @@ import type { Hooks } from "../../hooks/index.ts"
 import { cachesAnswers, ruleNoindex } from "../../shared/route-rules.ts"
 import { renderDeferred } from "../../app/hydrate-on.ts"
 import { documentsSettled, renderedDocumentComponents } from "../../app/document-names.ts"
-import { clientDocumentComponents, islandPageRender, planAssets, islandPluginsOf, islandRoute } from "./assets.ts"
+import { clientDocumentComponents, islandPageRender, routeAssets, islandPluginsOf, islandRoute } from "./assets.ts"
 import { readPage, type PageReads } from "./reads.ts"
 import { reportCaughtRender, pageErrorHooks } from "./errors.ts"
 
@@ -240,7 +240,6 @@ export interface PageRenderContext {
   triggerText: string | undefined
   triggerHash?: Promise<string>
   heldTaps: HeldTapsTexts | undefined
-  restoreText?: string
   speculation: Record<SpeculationKind, string> | undefined
   speculationHashes: Partial<Record<SpeculationKind, Promise<string>>>
   prefetchURLs: string[]
@@ -283,7 +282,6 @@ export interface PageRenderContext {
   lateSignedCookie: (url: URL) => (name: string) => void
   writeDecisions: (app: AppContext, event: HamurEvent) => void
   ruleHeaders: (rule: RouteRule) => Array<[string, string | false]>
-  documentHooks: { html: boolean; stream: boolean }
   documentMode?: (event: HamurEvent, cached: boolean) => "nonce" | "hash" | undefined
   documentContext: DocumentContext
   payloadTag: (
@@ -526,7 +524,6 @@ async function startPage(
   if (before instanceof Response) return before
   const { trace, app, metaLayout } = before
   const layout = layoutName(meta, pageContext.layouts)
-  const assets = planAssets(pageContext.manifest, chain, layout, pageContext.appId)
   const template = documentTemplateOf(pageContext, meta.document)
   if (building && template && !/^\s*<\/body\s*>/i.test(template.end)) {
     building.refused = `${url.pathname} uses document "${String(meta.document)}", whose body marker is not followed by </body>; the holes of a shell stream after it, as children of <body>`
@@ -546,10 +543,14 @@ async function startPage(
     !page.islandPage &&
     !isPrerender(inputOf(event)) &&
     event.method === "GET"
-      ? preloadLinks(assets(false, slotEntryNames(match)), pageContext.crossOrigin, pageContext.manifest.inline)
+      ? preloadLinks(
+          routeAssets(pageContext.manifest, chain, { layout, slots: slotEntryNames(match) }),
+          pageContext.crossOrigin,
+          pageContext.manifest.inline,
+        )
       : []
   if (hints.length) sendEarlyHints(event, hints)
-  return { requestHead, nonce, mode, scriptHashes, trace, app, metaLayout, layout, template, hints, assets }
+  return { requestHead, nonce, mode, scriptHashes, trace, app, metaLayout, layout, template, hints }
 }
 
 async function pageMiddleware(pageContext: PageRenderContext, event: HamurEvent, page: LoadedPage, requestHead: Head) {

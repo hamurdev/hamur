@@ -320,21 +320,18 @@ export async function standaloneResponse(
   const pageChunks = scripted ? chunkTable(manifest, roots, [], appId) : undefined
   const tapsText = unscripted ? undefined : context.heldTaps?.[island ? "islands" : "page"]
   if (tapsText && scriptHashes) scriptHashes.push(await scrollRestoreHash(tapsText))
-  const policy =
-    mode &&
-    (await documentPolicy(
-      documentContext,
-      event,
-      mode,
-      nonce,
-      documentHead,
-      scriptHashes ?? [],
-      unscripted,
-      url.pathname,
-      island ? (shipped ?? { entry: "", js: [] }) : assets,
-      !bare,
-    ))
+
   const registration = bare ? undefined : registrationOf(manifest)
+  const policy = await documentPolicy(documentContext, event, {
+    mode,
+    nonce,
+    head: documentHead,
+    adapterHashes: scriptHashes ?? [],
+    bare: unscripted,
+    path: url.pathname,
+    assets: island ? (shipped ?? { entry: "", js: [] }) : assets,
+    registration,
+  })
   const head = [
     ...withImportMap(
       documentTags(
