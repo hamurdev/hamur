@@ -31,7 +31,6 @@ import { compileAuthz, PolicyError } from "../build/authz.ts"
 import { writePageTypes } from "../build/typegen-pages.ts"
 import { createDevPageStyles } from "../build/page-styles.ts"
 import { refreshServerOnlyPages, serverPageFiles } from "../build/server-only-pages.ts"
-import { CONFIG_FILE_NAMES } from "../config/file-names.ts"
 import {
   DEPENDENCY_FILES,
   dotenvFiles,
@@ -44,7 +43,7 @@ import {
   type RunnerOptions,
 } from "./runner-protocol.ts"
 import type { DevStart } from "./plan.ts"
-import { changedSince } from "./stamps.ts"
+import { changedSince, rootRestartNames } from "./stamps.ts"
 import { wasSet } from "../config/explicit.ts"
 import { shownPath } from "../config/errors.ts"
 import { loadRedirects, redirectsFile } from "../config/redirects.ts"
@@ -123,7 +122,7 @@ import { WHOLE_BUILD } from "./units.ts"
 import { createDevVirtual, RELOAD_ENDPOINT, type ReloadSocket, type ReloadSocketData } from "./virtual.ts"
 import { createDevServiceWorker } from "./service-worker.ts"
 import { createDevWorkers } from "./web-workers.ts"
-import { ignoreOf, IGNORE_FILE } from "../scan/ignore.ts"
+import { ignoreOf } from "../scan/ignore.ts"
 import { EVENTS_FILES } from "../scan/events.ts"
 import {
   batchScans,
@@ -151,7 +150,6 @@ export const SHELL_ROUTE = "/_hamur/shell"
 const DEV_ENDPOINTS = new Set([RELOAD_ENDPOINT])
 const CLIENT_SCRIPT = /\/_bun\/client\/[^"]+\.js/
 const CLIENT_TAGS = /<link\b[^>]*>|<script\b[^>]*>[\s\S]*?<\/script>/g
-const RESTART_FILES = new Set([...CONFIG_FILE_NAMES, "bunfig.toml", IGNORE_FILE])
 
 const BUILD_ERROR_STAMP = "build-error"
 /** Bun 1.4.4's page never clears a plugin error (a vue or svelte compile error), so it would not reload after the fix on its own. */
@@ -172,8 +170,10 @@ const log = (line: string) => buildLogger("hamur").info(line)
 export function isRestartFile(file: string, rootDir: string, rootDirs: Set<string>, configDir?: string): boolean {
   const dir = dirname(file)
   const name = basename(file)
-  if (dir === configDir && CONFIG_FILE_NAMES.includes(name)) return false
-  return (rootDirs.has(dir) && RESTART_FILES.has(name)) || (dir === rootDir && DEPENDENCY_FILES.has(name))
+  return (
+    (rootDirs.has(dir) && rootRestartNames(dir !== configDir).includes(name)) ||
+    (dir === rootDir && DEPENDENCY_FILES.has(name))
+  )
 }
 
 function pageFiles(routes: RouteRecord[], files = new Set<string>()): Set<string> {

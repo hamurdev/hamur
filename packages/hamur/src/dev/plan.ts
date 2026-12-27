@@ -2,15 +2,13 @@ import { resolve } from "node:path"
 import { targetDefines } from "../build/defines.ts"
 import { loadEnv } from "../build/env.ts"
 import { sourceDirs } from "../build/layers.ts"
-import { CONFIG_FILE_NAMES } from "../config/file-names.ts"
 import { openConfig, type OpenConfig } from "../config/load.ts"
 import type { ResolvedConfig } from "../config/types.ts"
 import { moduleFiles } from "../kit/module.ts"
 import { buildLogger } from "../log/index.ts"
-import { IGNORE_FILE } from "../scan/ignore.ts"
 import { devBunfigText } from "./bunfig.ts"
 import type { DevPlan, RunnerOptions } from "./runner-protocol.ts"
-import { addNames, fileStamps, knownNames, restartFiles, type FileStamps } from "./stamps.ts"
+import { addNames, fileStamps, knownNames, restartFiles, rootRestartNames, type FileStamps } from "./stamps.ts"
 import { usesDevCertificate } from "./tls.ts"
 
 /** The `[serve.static] define` of the dev bunfig: what the dev client bundle inlines, read from `source` as the env. */
@@ -23,7 +21,7 @@ export async function devBunfigDefines(
 
 function restartNames(options: RunnerOptions, rootDir: string, config: ResolvedConfig): Map<string, Set<string>> {
   const names = knownNames(options, rootDir)
-  for (const layer of config.layers) addNames(names, layer.rootDir, [...CONFIG_FILE_NAMES, "bunfig.toml", IGNORE_FILE])
+  for (const layer of config.layers) addNames(names, layer.rootDir, rootRestartNames())
   for (const { srcDir } of sourceDirs(config)) addNames(names, srcDir, ["env.ts"])
   return names
 }
