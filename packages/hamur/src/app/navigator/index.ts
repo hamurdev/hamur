@@ -131,7 +131,6 @@ import type { PageHookInfo } from "../hooks.ts"
 import { isViewTransitionCall } from "../view-transition-option.ts"
 import { featureOf, FEATURE_CHUNKS, readsOf, slotsOf, type ClientFeatures } from "../features.ts"
 import { trustedHTML } from "../trusted.ts"
-import type { NavigatorHost } from "./host.ts"
 import type { AskedRefresh, Refresh } from "./refresh.ts"
 import type { Shallow } from "./shallow.ts"
 import type { ShowIntercept } from "./intercept.ts"
@@ -167,7 +166,6 @@ import {
 } from "../navigation.ts"
 import { publicPathOf } from "../../shared/public-url.ts"
 import { createAttempts, register, runRouteHooks, stayChanged, type Registered } from "./attempts.ts"
-import type { EngineHost } from "./engine.ts"
 import { createNavigatorState, pagePayload } from "./state.ts"
 import type {
   Attempt,
@@ -276,7 +274,14 @@ export function rootHTMLWriter(root: Element): (html: string) => void {
   }
 }
 
-export function createNavigator({
+export function createNavigator(options: NavigatorOptions): Navigator {
+  return setupNavigator(options).navigator
+}
+
+/** Lazy features receive the navigator's functions through the host so they need no runtime imports from the entry. */
+export type NavigatorHost = Readonly<ReturnType<typeof setupNavigator>["host"]>
+
+function setupNavigator({
   routes: entryRoutes,
   fixedParams,
   discovery,
@@ -323,7 +328,7 @@ export function createNavigator({
   appId = bundleAppId(),
   start,
   popped = false,
-}: NavigatorOptions): Navigator {
+}: NavigatorOptions) {
   const scoped = scopedApp(appId)
   const browser = given === undefined
   const hashed = isHashHistory(given)
@@ -1000,7 +1005,7 @@ export function createNavigator({
       : undefined
   }
 
-  const host: EngineHost = {
+  const host = {
     app,
     adapter,
     root,
@@ -1025,7 +1030,6 @@ export function createNavigator({
     rewrittenEntries,
     guards,
     deciding,
-    matchPage,
     heldPayloads,
     routeAnnouncer,
     blocked,
@@ -1162,7 +1166,6 @@ export function createNavigator({
     setRouteHeads,
     hasRedirectRule,
     ruleRewrite,
-    nativeReason,
     noteBlocked,
     hashId,
     createError,
@@ -1180,8 +1183,6 @@ export function createNavigator({
     slotKey,
     slotFailure,
     ownsDocument,
-    fetchServerPage: (...args) => features.serverHTML?.fetchServerPage(...args) ?? Promise.resolve(undefined),
-    setServerPageHTML: (...args) => features.serverHTML?.setServerPageHTML(...args),
     leavingFrom,
     settled,
     untilSettled,
@@ -1323,28 +1324,31 @@ export function createNavigator({
       : parts.prefetch(...args)
   }
 
-  function repaint(...args: Parameters<NavigatorHost["repaint"]>): Promise<boolean> {
+  function repaint(
+    stale: () => boolean,
+    next: Payload,
+    committed?: () => void,
+    meta?: ResolvedRoute["meta"],
+  ): Promise<boolean> {
     const parts = engineOf()
     return parts instanceof Promise
-      ? parts.then((loaded) => loaded.repaint.repaint(...args))
-      : parts.repaint.repaint(...args)
+      ? parts.then((loaded) => loaded.repaint(stale, next, committed, meta))
+      : parts.repaint(stale, next, committed, meta)
   }
 
   function pageFailed(raw: unknown): void {
     const parts = engineOf()
     if (parts instanceof Promise)
       void parts.then(
-        (loaded) => loaded.repaint.pageFailed(raw),
+        (loaded) => loaded.pageFailed(raw),
         (error) => logClient("error", error),
       )
-    else parts.repaint.pageFailed(raw)
+    else parts.pageFailed(raw)
   }
 
   function resumeShown(record?: Attempt): Promise<void> {
     const parts = engineOf()
-    return parts instanceof Promise
-      ? parts.then((loaded) => loaded.repaint.resumeShown(record))
-      : parts.repaint.resumeShown(record)
+    return parts instanceof Promise ? parts.then((loaded) => loaded.resumeShown(record)) : parts.resumeShown(record)
   }
 
   function pageHook(name: "page:start" | "page:finish", route: ResolvedRoute, info: PageHookInfo): void {
@@ -1743,5 +1747,5 @@ export function createNavigator({
       }),
     )
   }
-  return navigator
+  return { navigator, host }
 }

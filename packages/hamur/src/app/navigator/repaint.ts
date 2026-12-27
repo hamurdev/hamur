@@ -1,51 +1,10 @@
+import type { NavigatorHost } from "./index.ts"
 import type { Payload, ResolvedRoute } from "../../adapter/types.ts"
-import type { AppErrorSource } from "../../shared/client-reports.ts"
 import type { Head } from "../head.ts"
-import type { BaseFunctions, NavigatorHost } from "./host.ts"
-import type { Attempt, NavigatorOptions } from "./types.ts"
-import type { Covering, LayoutMap, LazyRoute, LoadedSlot, PageModule, ResolvedLayout, TableMatch } from "../routes.ts"
-import type { NavigatorState } from "./state.ts"
+import type { Attempt } from "./types.ts"
+import type { Covering, LoadedSlot, PageModule, ResolvedLayout } from "../routes.ts"
 
-/** What repainting the page on screen and rebuilding a resumed one read of `createNavigator`'s closure: the navigator state, which they read and write. */
-export interface RepaintContext extends Pick<
-  BaseFunctions,
-  | "logRenderFailure"
-  | "logShownError"
-  | "setRouteHeads"
-  | "toPageError"
-  | "appRootOf"
-  | "loadAppRoot"
-  | "startBoundaries"
-  | "loadLayout"
-  | "loadSlots"
-  | "loadTemplates"
-  | "metaHeads"
-  | "renderTree"
-  | "resolveSearch"
-  | "toResolvedRoute"
-> {
-  readonly app: NavigatorOptions["app"]
-  readonly layouts: LayoutMap
-  readonly appRoot: NavigatorOptions["appRoot"]
-  readonly updateContext: NavigatorHost["updateContext"]
-  readonly loadErrorPage: NavigatorOptions["loadErrorPage"]
-  readonly startURL: URL
-
-  readonly state: NavigatorState
-
-  pageURL(): URL
-  matchPath(pathname: string): TableMatch | undefined
-  loadModules(chain: LazyRoute[], retry?: boolean): Promise<PageModule[]>
-  readonly syncHead: NavigatorHost["syncHead"]
-  readonly outlets: NavigatorHost["outlets"]
-  readonly runUpdate: NavigatorHost["runUpdate"]
-  appError(error: unknown, source: AppErrorSource): void
-  showErrorPage(raw: unknown, url: URL): boolean
-  loadDocument(href: string, how?: "assign" | "replace" | "reload"): void
-  navigationError(raw: unknown, source: AppErrorSource, to: ResolvedRoute | undefined): void
-}
-
-export function createRepaint(parent: RepaintContext) {
+export function createRepaint(parent: NavigatorHost) {
   const {
     app,
     layouts,

@@ -1,30 +1,10 @@
-import type { ResolvedRoute } from "../../adapter/types.ts"
+import type { NavigatorHost } from "./index.ts"
 import { layoutRenderKey, ROOT_RENDER_KEY } from "../../shared/render-keys.ts"
 import type { DataResult } from "../data.ts"
 import type { PrefetchResult } from "../prefetch.ts"
 import type { LazyRoute } from "../routes.ts"
-import type { BaseFunctions } from "./host.ts"
-import type { NavigatorState } from "./state.ts"
-import type { NavigatorOptions } from "./types.ts"
 
-/** What the render and island preloads and the prefetch links of a navigation or a page prefetch read of `createNavigator`'s closure. */
-export interface PreloadsContext extends Pick<
-  BaseFunctions,
-  "logClient" | "appGlobal" | "chunkPrefix" | "cspNonce" | "linkTakesNonce"
-> {
-  readonly app: NavigatorOptions["app"]
-  readonly appId: string
-  readonly dom: boolean
-  readonly cssURL: NavigatorOptions["cssURL"]
-  readonly subresource: NavigatorOptions["subresource"]
-  readonly state: NavigatorState
-  noop(): void
-  layoutOf(route: ResolvedRoute): string | undefined
-  appPathname(url: URL): string
-  stylesheet(url: string): Element | undefined
-}
-
-export function createPreloads(context: PreloadsContext) {
+export function createPreloads(context: NavigatorHost) {
   const {
     app,
     appId,
