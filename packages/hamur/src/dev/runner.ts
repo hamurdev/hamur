@@ -1104,6 +1104,25 @@ async function startDev(
     if (await rewriteInPlace(file)) await taken.take(file)
   }
 
+  async function reloadBrowser(): Promise<void> {
+    await virtual.reload()
+    log("Reloading the browser")
+  }
+
+  async function rescanReason(files: string[], structural: string[], images: number): Promise<string | undefined> {
+    if (structural.length) return "Files added or removed"
+    if (files.includes(routeTable)) return `${slashPath(relative(rootDir, routeTable))} changed`
+    if (files.some((file) => documentDirs.some((dir) => isInside(file, dir)))) return "Document changed"
+    if (images) return "Icon or image files changed"
+    if (
+      (await metaLiteralsChanged(hamur.routes, files)) ||
+      (await shellMetaChanged(hamur, files)) ||
+      (await pageReadsChanged(hamur, files)) ||
+      (await standaloneHydrateChanged(hamur, files))
+    )
+      return "Page meta or reads changed"
+  }
+
   async function handle(saved: string[]): Promise<void> {
     forwardConsole.reset()
     const fresh = await Promise.all(saved.map((file) => taken.isNew(file)))
@@ -1119,8 +1138,7 @@ async function startDev(
       changes.some((change) => change.reload) ||
       (!hmr && virtual.reloadCount() === reloadsBefore && written.some((file) => !serverOnly(file)))
     ) {
-      await virtual.reload()
-      log("Reloading the browser")
+      await reloadBrowser()
     }
   }
 
@@ -1291,35 +1309,17 @@ async function startDev(
     const workerEdit = [webWorkers, serviceWorker].map((workers) => workers.changed(files)).includes(true)
     const globs = await refreshGlobs(hamur, files)
     const structural = (await structure.update(files)).filter((path) => !unscanned(path))
-    if (!images && structural.length && structural.every((path) => publicFolders.some((dir) => isInside(path, dir)))) {
-      await virtual.write()
-    } else if (
-      images ||
-      structural.length ||
-      files.includes(routeTable) ||
-      files.some((file) => documentDirs.some((dir) => isInside(file, dir))) ||
-      (await metaLiteralsChanged(hamur.routes, files)) ||
-      (await shellMetaChanged(hamur, files)) ||
-      (await pageReadsChanged(hamur, files)) ||
-      (await standaloneHydrateChanged(hamur, files))
-    ) {
+    const publicOnly =
+      !images && structural.length && structural.every((path) => publicFolders.some((dir) => isInside(path, dir)))
+    if (publicOnly) await virtual.write()
+    const reason = publicOnly ? undefined : await rescanReason(files, structural, images)
+    if (reason) {
       if (images) await virtual.write()
       await rescan(structural.length ? undefined : [...files, ...globs])
       await typegen(hamur)
       await rewriteStubs()
-      await rebuildServer(
-        structural.length
-          ? "Files added or removed"
-          : files.includes(routeTable)
-            ? `${slashPath(relative(rootDir, routeTable))} changed`
-            : files.some((file) => documentDirs.some((dir) => isInside(file, dir)))
-              ? "Document changed"
-              : images
-                ? "Icon or image files changed"
-                : "Page meta or reads changed",
-      )
-      await virtual.reload()
-      log("Reloading the browser")
+      await rebuildServer(reason)
+      await reloadBrowser()
       return
     }
 
@@ -1353,7 +1353,8 @@ async function startDev(
       ...globs.filter((file) => !files.includes(file)),
     ]
     const operations = !!hamur.graphql && graphqlIn("srcDir")
-    if (hamur.graphql && (operations || graphqlIn("serverDir"))) {
+    const schema = graphqlIn("serverDir")
+    if (hamur.graphql && (operations || schema)) {
       await refreshGraphQL(hamur)
       for (const error of [...(hamur.graphql?.errors ?? []), ...(hamur.graphql?.operationErrors ?? [])])
         buildLogger("hamur").error(String(error))
@@ -1361,29 +1362,24 @@ async function startDev(
     }
     if (!server.length) {
       if (workerEdit || pageScriptEdit || proseEdit) {
-        await virtual.reload()
-        log("Reloading the browser")
+        await reloadBrowser()
       }
       return
     }
     // What a door or a glob reaches, a GraphQL schema and a worker are read when the whole graph is built.
-    const wholeReason = whole
-      ? "a dev:change hook asked for it or rewrote a template"
-      : doorEdit
-        ? "a door changed"
-        : operations || graphqlIn("serverDir")
-          ? "a GraphQL file changed"
-          : workerEdit
-            ? "a worker changed"
-            : globs.length
-              ? "a glob import reaches the file"
-              : undefined
+    function wholeBuildReason(): string | undefined {
+      if (whole) return "a dev:change hook asked for it or rewrote a template"
+      if (doorEdit) return "a door changed"
+      if (operations || schema) return "a GraphQL file changed"
+      if (workerEdit) return "a worker changed"
+      if (globs.length) return "a glob import reaches the file"
+    }
+    const wholeReason = wholeBuildReason()
     if (wholeReason) buildLogger("hamur").debug(`${WHOLE_BUILD}: ${wholeReason}`)
-    const unitEdit = wholeReason === undefined
     if (
       !(await rebuildServer(
         server.map((file) => slashPath(relative(rootDir, file))).join(", "),
-        unitEdit ? server : undefined,
+        wholeReason ? undefined : server,
       ))
     )
       return
@@ -1407,8 +1403,7 @@ async function startDev(
       ) ||
       files.some((file) => reloadConfigFiles.has(file) || serverPageFiles(hamur).has(file))
     ) {
-      await virtual.reload()
-      log("Reloading the browser")
+      await reloadBrowser()
     } else {
       const { folderOf } = fileLibraries(hamur)
       virtual.reloadBare(files.every((file) => (folderOf(file) ?? islandOfFile(hamur, file)) !== undefined))
@@ -1485,8 +1480,7 @@ async function startDev(
     )
     expectLoads(files)
     if (touched.includes(false)) {
-      await virtual.reload()
-      log("Reloading the browser")
+      await reloadBrowser()
     }
   }
 
