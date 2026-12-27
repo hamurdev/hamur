@@ -34,6 +34,7 @@ import {
   socketObjectConfig,
   globsIntersect,
   moduleRules,
+  runWorkerFirst,
   workerFirstPatterns,
 } from "./cloudflare-output.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
@@ -760,6 +761,30 @@ describe("run_worker_first and the assets binding", () => {
     const exact = Object.fromEntries(Array.from({ length: 25 }, (_, n) => [`/e${n}`, { cors: true }]))
     expect(await rebuild({ routeRules: exact })).toEqual([])
     expect(((await output()).assets.run_worker_first as string[]).length).toBe(100)
+  })
+
+  test("only the file over its limit sends its routes to the worker", async () => {
+    const hamur = await createContext({ rootDir: app.root })
+    hamur.routeRules = { "/h": { headers: { "x-test": "1" } }, "/r": { redirect: "/new" } }
+    const paths = async (headers: string, redirects: string) => {
+      await app.write("public/_headers", headers)
+      await app.write("public/_redirects", redirects)
+      return runWorkerFirst(hamur, {}).value
+    }
+    const header = workerFirstPatterns("/h", "/")
+    const redirect = workerFirstPatterns("/r", "/")
+    try {
+      const headers = "/a\n".repeat(97)
+      const redirects = "/a /b 301\n".repeat(1999) + "/a/* /b 301\n".repeat(100)
+      expect(await paths(headers, redirects)).toEqual([])
+      expect(await paths(headers + "/b", redirects)).toEqual(header)
+      expect(await paths(headers, redirects + "/b /c 301")).toEqual(redirect)
+      expect(await paths(headers, redirects + "/b/* /c 301")).toEqual(redirect)
+      expect(await paths(" ".repeat(2000), "/".repeat(1000))).toEqual([])
+      expect(await paths(" ".repeat(2001), "/".repeat(1001))).toEqual([...header, ...redirect])
+    } finally {
+      for (const file of ["_headers", "_redirects"]) await rm(join(app.root, "public", file), { force: true })
+    }
   })
 
   test("more than 100 header rules of _headers send them to the worker", async () => {

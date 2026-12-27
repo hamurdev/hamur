@@ -22,7 +22,7 @@ import { builtInName } from "../storage/built-in.ts"
 import type { ResolvedConfig } from "../config/types.ts"
 import { COMPATIBILITY_DATE, projectName, isRecord, belowBase } from "./output.ts"
 import { appWranglerConfig, selectEnvironment } from "./wrangler-config.ts"
-import { ruleFiles, ruleFileWarnings, rulesOf, writeRuleFiles } from "./rule-files.ts"
+import { ruleFiles, headerWarnings, redirectWarnings, rulesOf, writeRuleFiles } from "./rule-files.ts"
 
 export const WRANGLER_DEPLOY = "wrangler deploy --config .output/wrangler.json"
 
@@ -434,13 +434,9 @@ function ruleFilesOverflow(hamur: HamurContext): { headers: boolean; redirects: 
   if (!entries.some((entry) => entry.headers || entry.noindex || entry.redirect || entry.rewrite))
     return { headers: false, redirects: false }
   const files = ruleFiles(hamur)
-  const warnings = ruleFileWarnings({
-    headers: `${ownRuleFile(hamur, "headers")}\n${files.headers}`,
-    redirects: `${ownRuleFile(hamur, "redirects")}\n${files.redirects}`,
-  })
   return {
-    headers: warnings.some((text) => text.startsWith("_headers")),
-    redirects: warnings.some((text) => text.startsWith("_redirects")),
+    headers: headerWarnings(`${ownRuleFile(hamur, "headers")}\n${files.headers}`).length > 0,
+    redirects: redirectWarnings(`${ownRuleFile(hamur, "redirects")}\n${files.redirects}`).length > 0,
   }
 }
 

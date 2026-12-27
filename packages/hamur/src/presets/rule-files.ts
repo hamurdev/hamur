@@ -301,7 +301,7 @@ const REDIRECTS_DYNAMIC_LIMIT = 100
 const REDIRECTS_LINE_LIMIT = 1000
 
 /** The limits Cloudflare documents for `_headers` and `_redirects`; past them it drops rules without a word. Netlify documents none. */
-export function ruleFileWarnings({ headers, redirects }: { headers: string; redirects: string }): string[] {
+export function headerWarnings(headers: string): string[] {
   const warnings: string[] = []
   const headerLines = headers.split("\n")
   const rules = headerLines.filter((line) => line !== "" && !/^[\s#]/.test(line)).length
@@ -312,6 +312,11 @@ export function ruleFileWarnings({ headers, redirects }: { headers: string; redi
     warnings.push(
       `_headers has ${longHeaders} line${longHeaders === 1 ? "" : "s"} over ${HEADERS_LINE_LIMIT} characters; Cloudflare does not accept them`,
     )
+  return warnings
+}
+
+export function redirectWarnings(redirects: string): string[] {
+  const warnings: string[] = []
   const redirectLines = rulesOf(redirects)
   const dynamic = redirectLines.filter(isDynamic).length
   const fixed = redirectLines.length - dynamic
@@ -329,6 +334,10 @@ export function ruleFileWarnings({ headers, redirects }: { headers: string; redi
       `_redirects has ${longRedirects} line${longRedirects === 1 ? "" : "s"} over ${REDIRECTS_LINE_LIMIT} characters; Cloudflare does not accept them`,
     )
   return warnings
+}
+
+export function ruleFileWarnings({ headers, redirects }: { headers: string; redirects: string }): string[] {
+  return [...headerWarnings(headers), ...redirectWarnings(redirects)]
 }
 
 export const rulesOf = (redirects: string) =>
