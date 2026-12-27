@@ -303,6 +303,7 @@ export function nodeListener(
       }
       const pending = handler.fetch(request, platform)
       response = await (overflow ? Promise.race([pending, overflow]) : pending)
+      if (tooLarge && !response) void pending.then((late) => late?.body?.cancel()).catch(() => {})
     } catch (error) {
       useLogger().child({ name: "hamur" }).error(error)
       response = new Response("Internal Server Error", {
