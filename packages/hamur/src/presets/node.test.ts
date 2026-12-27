@@ -487,7 +487,7 @@ test("a host with an underscore is the request's own, and one that is not a host
   }
 })
 
-test("the built node server makes one Web request on first read and follows the client across that read", async () => {
+test("the built node server makes one Web request at entry and follows the client across reads", async () => {
   const app = await createApp(
     {
       "probe.mjs": `
@@ -587,21 +587,21 @@ test("the built node server makes one Web request on first read and follows the 
       expect(await page("/plain-page")).toContain("<h1>rendered 2</h1>")
       expect(await get("/plain")).toEqual({ ok: true })
       expect(await get("/plain", "HEAD")).toBeUndefined()
-      expect(await get("/count")).toBe(start)
+      expect(await get("/count")).toBe(start + 5)
       expect(await get("/read")).toEqual([true, true, true])
       await output("finished:true")
-      expect(await get("/count")).toBe(start + 1)
+      expect(await get("/count")).toBe(start + 7)
       expect(await get("/replace")).toEqual([true, "/replace", "GET"])
-      expect(await get("/count")).toBe(start + 2)
-      expect(await get("/post", "POST")).toBe(start + 3)
+      expect(await get("/count")).toBe(start + 10)
+      expect(await get("/post", "POST")).toBe(start + 11)
       expect(await get("/forward")).toEqual([true, true, true, "1", { ok: true }])
       const count = Number(await get("/count"))
       const missing = await fetch(server.origin + "/missing")
       expect(missing.status).toBe(404)
       await missing.text()
-      expect(await get("/count")).toBe(count)
+      expect(await get("/count")).toBe(count + 2)
       expect(await page("/read-page")).toContain("<h1>read page</h1>")
-      expect(await get("/count")).toBe(count + 1)
+      expect(await get("/count")).toBe(count + 4)
       const raw = (target: string, lines: string[] = []) =>
         new Promise<string>((resolve, reject) => {
           const socket = connect(Number(new URL(server.origin).port), "127.0.0.1", () => {
@@ -615,6 +615,9 @@ test("the built node server makes one Web request on first read and follows the 
           socket.on("end", () => resolve(text))
         })
       expect(await raw("http://user:password@localhost/plain")).toStartWith("HTTP/1.1 500 ")
+      expect(await raw("http://localhost/plain")).toStartWith("HTTP/1.1 200 ")
+      expect(await raw("//plain")).toStartWith("HTTP/1.1 404 ")
+      expect(await raw("/fields", ["bad header: value"])).toStartWith("HTTP/1.1 400 ")
       const answer = await raw("/fields", [
         "Cookie: a=1",
         "cookie: b=2",

@@ -65,11 +65,3 @@ export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: 
   }
   return answer
 }
-
-type InputFetch = (input: RequestInput, platform?: Platform) => Promise<Response>
-
-/** Only the app handler accepts a deferred input. A preset can also be given an ordinary Web fetch handler. */
-export const inputFetch = /* @__PURE__ */ new WeakMap<
-  (request: Request, platform?: Platform) => Promise<Response>,
-  InputFetch
->()
