@@ -21,17 +21,9 @@ import {
 } from "../../pipeline/index.ts"
 import { STAGE_NAMES, type PipelineFetch } from "../../pipeline/stages.ts"
 import { after, onDispose } from "../../server/after.ts"
-import {
-  ANSWER_ORDER,
-  ANSWER_PLACES,
-  ask,
-  noAnswerSteps,
-  SEGMENTS,
-  type AnswerStepName,
-} from "../../server/answer-mask.ts"
 import { assertBodySize, readBody } from "../../server/body.ts"
 import { configureAppKey } from "../../server/crypto/app-key.ts"
-import { createEvent, eventInternals, type HamurEvent } from "../../server/event.ts"
+import { eventInternals, type HamurEvent } from "../../server/event.ts"
 import { eventHandler } from "../../server/handler.ts"
 import { setCookie } from "../../server/cookie.ts"
 import { setHeader } from "../../server/utils.ts"
@@ -50,8 +42,7 @@ import { componentHandlers } from "./server-component.ts"
 import { composeEndpoint, createRoute } from "./server-function.ts"
 import { buildContexts } from "./contexts.ts"
 import { derivedOptions, handlerOptions, type AppHandlerOptions } from "./options.ts"
-import { noteFile, noteKeptByCdnAlone, noteNegotiated, noteProxied, noteShell } from "./notes.ts"
-import { ANSWER_STEPS, answerHalves } from "./answer-steps.ts"
+import { noteNegotiated } from "./notes.ts"
 import {
   compose,
   composeAnswer,
@@ -103,10 +94,6 @@ test("the request half has its groups in one fixed order, each in one place, the
     "pipeline",
     ...STAGE_NAMES,
   ])
-})
-
-test("the answer half runs settle, dress, hook and finish, each segment in one place", () => {
-  expect(runs(ANSWER_STEPS, (step) => step.segment)).toEqual(["settle", "dress", "hook", "finish"])
 })
 
 test("the revalidation endpoint is tried before the origin check it is exempt from", () => {
@@ -264,62 +251,6 @@ test("a stage that ends itself goes to its end, and one that lets the request go
   expect(ctx.seen).toEqual(["a", "last", "c", "last"])
 })
 
-const NAMES: readonly AnswerStepName[] = SEGMENTS.flatMap((segment) => ANSWER_ORDER[segment])
-
-test("each answer step has its row, in the order its bit says", () => {
-  expect(ANSWER_STEPS.map(({ name }): string => name)).toEqual([...NAMES])
-})
-
-test("a step that asks for another runs it when it is of a later segment, and only then", async () => {
-  for (const asker of NAMES)
-    for (const wanted of NAMES) {
-      const event = createEvent(new Request("http://localhost/"))
-      const masks = noAnswerSteps()
-      eventInternals(event).masks = masks
-      ask(event, asker)
-      const ran: string[] = []
-      const halves = answerHalves<undefined>(
-        NAMES.map((name) => ({
-          name,
-          ...ANSWER_PLACES[name],
-          needed: () => false,
-          run: (_ctx, response) => {
-            ran.push(name)
-            if (name === asker) ask(event, wanted)
-            return response
-          },
-        })),
-      )
-      let answer = new Response(null)
-      for (const segment of SEGMENTS) answer = await halves.composed(segment, masks[segment])(undefined, answer)
-      const later = SEGMENTS.indexOf(ANSWER_PLACES[wanted].segment) > SEGMENTS.indexOf(ANSWER_PLACES[asker].segment)
-      expect([asker, wanted, ...ran]).toEqual([asker, wanted, asker, ...(later ? [wanted] : [])])
-    }
-})
-
-test("an answer half is composed once for a mask", () => {
-  const halves = answerHalves(ANSWER_STEPS)
-  expect(halves.composed("dress", 3)).toBe(halves.composed("dress", 3))
-  expect(halves.composed("dress", 1)).not.toBe(halves.composed("dress", 3))
-  expect(halves.kept.dress.size).toBe(2)
-})
-
-test("a note asks for the step that reads it", () => {
-  const writers: Array<[(event: HamurEvent) => void, AnswerStepName]> = [
-    [noteNegotiated, "negotiated vary"],
-    [noteKeptByCdnAlone, "cdn cache control"],
-    [noteFile, "file csp"],
-    [noteShell, "shell"],
-    [noteProxied, "network mark"],
-  ]
-  for (const [write, step] of writers) {
-    const event = createEvent(new Request("http://localhost/"))
-    const masks = (eventInternals(event).masks = noAnswerSteps())
-    write(event)
-    expect(NAMES.filter((name) => masks[ANSWER_PLACES[name].segment] & ANSWER_PLACES[name].bit)).toEqual([step])
-  }
-})
-
 const page = (name: string, path: string): LazyRoute => ({
   name,
   path,
@@ -366,12 +297,10 @@ async function served(options: Partial<AppHandlerOptions> = {}) {
     const facts = contexts.serving.facts!
     return planOf(facts, facts.matchContext.find(path, method), method, mode)
   }
-  const answerNames = new Set<string>(ANSWER_STEPS.map(({ name }) => name))
   return {
     ...contexts,
     planAt,
-    requestSteps: (...asked: Parameters<typeof planAt>) =>
-      planAt(...asked).steps.filter((name) => !answerNames.has(name)),
+    requestSteps: (...asked: Parameters<typeof planAt>) => planAt(...asked).steps,
   }
 }
 
@@ -387,20 +316,8 @@ describe("a plan", () => {
     clear()
   })
 
-  test("of a plain GET handler in the default config has the handler and the steps that read a foreign answer's own headers", async () => {
-    const { planAt } = await served()
-    expect(planAt("/api/item").steps).toEqual(["handler route", "security headers", "nonce", "etag", "after work"])
-  })
-
-  test("asks for no answer step before a plain GET handler in the default config runs, but for a foreign answer", async () => {
-    const { planAt } = await served()
-    const { asked, foreign } = planAt("/api/item")
-    expect(asked).toEqual({ settle: 0, dress: 0, hook: 0, finish: 0 })
-    expect([foreign.settle, foreign.dress > 0, foreign.hook, foreign.finish > 0]).toEqual([0, true, 0, true])
-  })
-
-  test("rewrites, nested calls and error pages leave both masks of every plan untouched", async () => {
-    const { fetch, planAt } = await served({
+  test("rewrites, nested calls and error pages keep their headers separate", async () => {
+    const { fetch } = await served({
       routeRules: {
         "/from": { rewrite: "/middle", headers: { "x-from": "1" } },
         "/middle": { rewrite: "/end" },
@@ -429,13 +346,6 @@ describe("a plan", () => {
         },
       ]),
     })
-    for (const path of ["/from", "/middle", "/end", "/inner", "/missing"]) {
-      for (const mode of [MODES.request.first, MODES.request.target]) {
-        const plan = planAt(path, "GET", mode)
-        Object.freeze(plan.asked)
-        Object.freeze(plan.foreign)
-      }
-    }
     const [rewritten, error, direct] = await Promise.all([
       fetch(get("/from")),
       fetch(get("/missing", { headers: { accept: "text/html" } })),
@@ -2113,3 +2023,27 @@ for (const path of ["/about?q=1", "/api/item", "/moved", "/_hamur/fn/0123456789a
     }
   })
 }
+
+test("response hooks see the final defaults and can register work before handoff", async () => {
+  const handler = createAppHandler(OPTIONS())
+  const order: string[] = []
+  const done = Promise.withResolvers<void>()
+  handler.hooks.hook("beforeResponse", (event, answer) => {
+    order.push(answer.headers.get("x-content-type-options") ?? "missing")
+    getRequestId(event)
+    onDispose(event, () => {
+      order.push("dispose")
+    })
+    after(event, () => {
+      order.push("after")
+      done.resolve()
+    })
+  })
+  handler.hooks.hook("afterResponse", () => {
+    order.push("hook")
+  })
+  const answer = await handler.fetch(get("/api/item"))
+  expect(answer.headers.has("x-request-id")).toBe(true)
+  await done.promise
+  expect(order).toEqual(["nosniff", "hook", "dispose", "after"])
+})

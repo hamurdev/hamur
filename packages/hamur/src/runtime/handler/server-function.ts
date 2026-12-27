@@ -11,7 +11,6 @@ import { taintCheck } from "../../server/taint.ts"
 import { inputOf, eventInternals, reportError, type HamurEvent } from "../../server/event.ts"
 import { spanResult, markStreamBody, type TraceState } from "../../server/telemetry/trace.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
-import { ask } from "../../server/answer-mask.ts"
 import { cacheHooks, keyAllow, variantKey } from "../../server/cache-key.ts"
 import {
   markNoStore,
@@ -87,7 +86,6 @@ import { BATCH_HEADER, CONTEXT_HEADER, MAX_BATCH, type Handler } from "../../app
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2105 } from "../../shared/diagnostics/server/HAMUR_E2105.ts"
 
-export { JSON_TYPE }
 const DEFAULT_PRERENDER_CACHE: HandlerCache = { maxAge: 31536000 }
 /** The handler results that answer as `x-hamur-fn: value`. */
 const isValueResult = (value: unknown) =>
@@ -852,7 +850,6 @@ async function cachedFunction(
     return withCacheStatus(filled.sent ? withSessionHeaders(response, filled.sent) : response, statusName, status)
   }
   setAnswerTags(event, answer.tags ?? [])
-  ask(event, "cdn cache control")
   if (!filled.html) headers.set("content-type", JSON_TYPE)
   else if (!headers.has("content-type")) headers.set("content-type", HTML_TYPE)
   if (!route) headers.set("x-hamur-fn", "value")

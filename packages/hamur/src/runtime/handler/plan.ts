@@ -10,7 +10,6 @@ import {
 } from "../../app/redirect.ts"
 import type { RouteRule } from "../../config/types.ts"
 import { bindSteps, STAGE_NAMES, type StageName } from "../../pipeline/stages.ts"
-import type { AnswerMasks } from "../../server/answer-mask.ts"
 import { alreadyRead } from "../../server/body.ts"
 import { notePlatformKept } from "../../server/cache.ts"
 import { answerCors } from "../../server/cors.ts"
@@ -58,7 +57,6 @@ import { serverComponentNameOf } from "../server-components.ts"
 import { serverIslandNameOf } from "../server-islands.ts"
 import { composeRequestList } from "../server-root.ts"
 import { accessStep } from "./access.ts"
-import { ANSWER_STEPS, masksOf } from "./answer-steps.ts"
 import {
   NEXT_STAGE,
   runHook,
@@ -147,15 +145,10 @@ export interface StepRow {
 
 export interface RoutePlan {
   route: PlanRoute
-  /** The names of its steps in order, those of the answer half after those of the request half. */
   steps: readonly string[]
   request: Composed<PlanContext>
   /** Each stage by itself, where the app's own `fetch` calls them. */
   stages: Record<StageName, Composed<PlanContext>> | undefined
-  /** The answer steps it asks for. */
-  asked: Readonly<AnswerMasks>
-  /** Those it asks for when the answer is foreign. */
-  foreign: Readonly<AnswerMasks>
   canCatchMiss: boolean
   /** The stages after a handler that always answers, composed once such a handler passed a request on. */
   rest: Composed<PlanContext> | undefined
@@ -177,7 +170,7 @@ export interface TargetPass {
 }
 
 /** What the answer of a request is made with beside its event; `matched` is the request's own rule, not a rewrite target's, `NO_RULE` until its plan has it. */
-export interface AnswerState extends RequestNotes, AnswerMasks, AnswerMarks, EventStage {
+export interface AnswerState extends RequestNotes, AnswerMarks, EventStage {
   matched: RouteRuleMatch
   platform: Platform
   trace: TraceState | undefined
@@ -186,16 +179,6 @@ export interface AnswerState extends RequestNotes, AnswerMasks, AnswerMarks, Eve
   start: number
   /** No cache outside the app may keep the answer, and its headers say so. */
   keptByNone?: boolean
-  /** Extra steps for foreign responses across all passes. */
-  foreign: Readonly<AnswerMasks>
-}
-
-/** Preserve steps requested by earlier passes and by the event itself. */
-function mergeMasks(into: AnswerMasks, from: Readonly<AnswerMasks>): void {
-  into.settle |= from.settle
-  into.dress |= from.dress
-  into.hook |= from.hook
-  into.finish |= from.finish
 }
 
 /** One pass of a request through the plan; a rewrite's target pass has its own, sharing the event and the answer state. */
@@ -241,13 +224,6 @@ export class PlanContext {
     this.context = context
     this.mode = mode
     this.plan = planOf(context, found, request.method, mode)
-    mergeMasks(state, this.plan.asked)
-    if (pass) {
-      // Only a rewrite combines plans. Leave the first plan's masks for its other requests.
-      const combined = { ...state.foreign }
-      mergeMasks(combined, this.plan.foreign)
-      state.foreign = combined
-    } else state.foreign = this.plan.foreign
     this.input = request
     this.url = url
     this.event = event
@@ -1189,12 +1165,11 @@ const composeStages = (
 function composePlan(facts: PlanFacts, route: PlanRoute, mode: Mode): RoutePlan {
   const taken = rowsOf(facts, route, mode)
   const rows = facts.startError ? taken.filter(({ group }) => group === "rules" || group === "open") : taken
-  const needs = new Map(ANSWER_STEPS.map((row) => [row, facts.everything || row.needed(facts, route)]))
   const apart = rows.some(({ group }) => group === "pipeline")
   const stages = apart ? undefined : composeStages(stagesOf(facts, mode), rows, facts, mode, route)
   return {
     route,
-    steps: [...rows, ...ANSWER_STEPS.filter((row) => needs.get(row))].map(({ name }) => name),
+    steps: rows.map(({ name }) => name),
     request: composeGroup(
       (group) => !isStage(group),
       rows,
@@ -1208,8 +1183,6 @@ function composePlan(facts: PlanFacts, route: PlanRoute, mode: Mode): RoutePlan 
           STAGE_NAMES.map((name) => [name, composeGroup((group) => group === name, rows, facts, mode, route)]),
         ) as Record<StageName, Composed<PlanContext>>)
       : undefined,
-    asked: masksOf((row) => needs.get(row) === true),
-    foreign: masksOf((row) => needs.get(row) === "foreign"),
     canCatchMiss: apart || rows.some(({ name }) => name === "request list"),
     rest: undefined,
   }

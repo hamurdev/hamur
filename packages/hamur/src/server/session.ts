@@ -21,7 +21,6 @@ import { serializeCookie, TOKEN, type CookieOptions } from "../shared/cookie.ts"
 import { useAppKey } from "./crypto/app-key.ts"
 import { toBase64Url } from "./crypto/base64url.ts"
 import { aesKey, openText, sealText } from "./crypto/seal.ts"
-import { ask } from "./answer-mask.ts"
 import { inputOf, eventInternals, useLogger, type HamurEvent } from "./event.ts"
 import { keyedLock } from "./in-flight.ts"
 import { parse, stringify } from "../shared/serialize.ts"
@@ -291,7 +290,6 @@ const useOf = (event: HamurEvent) => {
   let use = headerUse.get(event)
   if (!use) {
     headerUse.set(event, (use = { read: new Set(), sent: new Set() }))
-    ask(event, "session header use")
   }
   return use
 }
@@ -569,7 +567,6 @@ export function useOwnedSession<
     let writes = pendingWrites.get(event)
     if (!writes) {
       pendingWrites.set(event, (writes = []))
-      ask(event, "sessions")
     }
     writes.push(session)
   }

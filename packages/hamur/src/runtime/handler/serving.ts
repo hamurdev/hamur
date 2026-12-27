@@ -1,11 +1,9 @@
 import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import { watchHooks } from "../../hooks/index.ts"
 import { holdAfterWork } from "../../server/after.ts"
-import { ask, noAnswerSteps } from "../../server/answer-mask.ts"
 import { currentRequestContext, type RequestStore } from "../../server/context.ts"
 import { eventInternals, requestEvent, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
 import { healthResponse, isDraining } from "../../server/health.ts"
-import { callerOf } from "../../server/telemetry/request-id.ts"
 import { startServerTiming } from "../../server/telemetry/server-timing.ts"
 import { startTrace, type TraceState } from "../../server/telemetry/trace.ts"
 import { clientOf } from "../../server/tenant-source.ts"
@@ -16,8 +14,8 @@ import { actionCallOf } from "./match.ts"
 import type { PageAsk } from "./notes.ts"
 import type { RenderedPage, RenderPageOptions } from "./options.ts"
 import type { HandlerParts } from "./parts.ts"
-import { runAnswer, runFinish } from "./answer-steps.ts"
-import { goOn, type MaybePromise } from "./compose.ts"
+import { finishResponse } from "./answer-steps.ts"
+import type { MaybePromise } from "./compose.ts"
 import { makeFacts, MODES, type Mode, type PlanFacts } from "./facts.ts"
 import { NO_RULE, PlanContext, runPass, type AnswerState } from "./plan.ts"
 import { afterSent, type Platform } from "./response.ts"
@@ -58,7 +56,6 @@ export function createServing(parts: HandlerParts): Serving {
   const { setupContext, hooks } = parts
   let facts: PlanFacts | undefined
   let build = ""
-  const latest = () => facts!
   let answerCall: (call: Call) => MaybePromise<Response> = starting
 
   /** The env a request brings may still set what the start could not read: until then each request makes the facts again. */
@@ -74,7 +71,7 @@ export function createServing(parts: HandlerParts): Serving {
     await ready(setupContext).catch(() => {})
     if (answerCall === starting) {
       build = await parts.buildId
-      facts = makeFacts(parts, build, latest)
+      facts = makeFacts(parts, build)
       if (setupContext.originRead && !setupContext.log.pending) answerCall = started
     }
     return started(call)
@@ -85,7 +82,7 @@ export function createServing(parts: HandlerParts): Serving {
   }
 
   watchHooks(hooks, (name) => {
-    if (facts && name in facts.hooked) facts = makeFacts(parts, build, latest)
+    if (facts && name in facts.hooked) facts = makeFacts(parts, build)
   })
   return {
     answer: (request, platform) => answerCall(callOf(request, platform, modeOf(request))),
@@ -131,14 +128,12 @@ function inContext(facts: PlanFacts, call: Call): MaybePromise<Response> {
     : planned(facts, call, trace, undefined)
 }
 
-const EMPTY_FOREIGN = /* @__PURE__ */ Object.freeze(noAnswerSteps())
-
-function planned(
+async function planned(
   facts: PlanFacts,
   call: Call,
   trace: TraceState | undefined,
   store: RequestStore | undefined,
-): MaybePromise<Response> {
+): Promise<Response> {
   const { setupContext, log, matchContext, dev } = facts
   const { request, url, platform, mode, pageAsk } = call
   const warmup = dev && isWarmup(requestOf(request))
@@ -153,30 +148,23 @@ function planned(
     warmup,
     counted,
     start,
-    settle: 0,
-    dress: 0,
-    hook: 0,
-    finish: 0,
-    foreign: EMPTY_FOREIGN,
   }
   const event = eventOf(facts, call, state)
   if (store) store.event = event
   const internals = eventInternals(event)
   internals.notes = state
-  internals.masks = state
+  internals.handedOver = false
   internals.stage = state
-  // The request that made this in-process call may be a draft.
-  if (callerOf(request)) ask(event, "cdn tags")
   const found = matchContext.find(url.pathname, request.method)
   const ctx = new PlanContext(facts, mode, request, url, event, state, found)
-  // The pass catches request errors. Only fallthrough can leave it without an answer.
-  const routed = runPass(ctx)
-  return routed instanceof Promise
-    ? routed.then(
-        (response) => finished(ctx, response),
-        platform.fallthrough ? (error) => passed(ctx, error) : undefined,
-      )
-    : finished(ctx, routed)
+  let routed: Response
+  try {
+    routed = await runPass(ctx)
+  } catch (error) {
+    if (!platform.fallthrough) throw error
+    return passed(ctx, error)
+  }
+  return finishResponse(ctx, routed)
 }
 
 function eventOf(facts: PlanFacts, { request, platform, mode, pageAsk }: Call, state: AnswerState): HamurEvent {
@@ -216,15 +204,6 @@ function passed({ state, event, input }: PlanContext, error: unknown): Response 
   eventInternals(event).handedOver = true
   const response = undefined as unknown as Response
   return holdAfterWork(event, false) ? afterSent(event, input, response, state.platform) : response
-}
-
-/** The answer half. Its finish runs in the tick the answer is given back in, so after work and the afterResponse hook start only once it is. */
-function finished(ctx: PlanContext, routed: Response): MaybePromise<Response> {
-  const answer = runAnswer(ctx, routed)
-  // The host can observe waitUntil. Concurrent beforeResponse calls run before that handoff.
-  const handoff =
-    ctx.state.platform.waitUntil && ctx.context.latest().hooked.beforeResponse ? Promise.resolve(answer) : answer
-  return goOn(ctx, handoff, runFinish)
 }
 
 function platformRuntime({ runtime }: PlanFacts, platform: Platform): RuntimeInfo {

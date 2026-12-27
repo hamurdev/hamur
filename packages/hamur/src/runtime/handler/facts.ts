@@ -40,7 +40,7 @@ export interface PlanFacts extends HandlerParts {
   /** The stages in their order; absent where the app's own code runs them. */
   order: readonly StageName[] | undefined
   /** The hooks a request may have to call. */
-  hooked: { request: boolean; beforeResponse: boolean; afterResponse: boolean }
+  hooked: { request: boolean }
   tenants: boolean
   appKey: boolean
   draftBuild: DraftBuild
@@ -51,8 +51,6 @@ export interface PlanFacts extends HandlerParts {
   everything: boolean
   /** Keeps the plans of the paths whose entry is not known before their stages ask. */
   unknown: Pick<PlanEntry, "methods" | "plans">
-  /** The facts as they are now, for the answer half of a request that began under earlier ones. */
-  latest: () => PlanFacts
 }
 
 /** What a plan is composed for; `entry` and `terminal` are absent where only the request tells them. */
@@ -76,7 +74,7 @@ export function composeEverything(on: boolean): void {
 }
 
 /** The facts of a server whose setup and plugins are done; `build` is its build id. */
-export function makeFacts(context: HandlerParts, build: string, latest: () => PlanFacts): PlanFacts {
+export function makeFacts(context: HandlerParts, build: string): PlanFacts {
   const { setupContext, hooks, server, dev, baseURL, appFetch } = context
   return {
     ...context,
@@ -86,8 +84,6 @@ export function makeFacts(context: HandlerParts, build: string, latest: () => Pl
     order: stageOrder(appFetch),
     hooked: {
       request: mayRunHook(hooks, "request"),
-      beforeResponse: mayRunHook(hooks, "beforeResponse"),
-      afterResponse: mayRunHook(hooks, "afterResponse"),
     },
     tenants: setupContext.tenants?.active === true,
     appKey: Boolean(peekAppKey()),
@@ -96,6 +92,5 @@ export function makeFacts(context: HandlerParts, build: string, latest: () => Pl
     bodyLimit: server.maxBodySize ?? DEFAULT_MAX_BODY_SIZE,
     everything,
     unknown: { methods: new Map(), plans: undefined },
-    latest,
   }
 }

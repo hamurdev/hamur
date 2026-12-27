@@ -1,6 +1,5 @@
 import { hookList, type Hooks, type HooksShape } from "../../hooks/index.ts"
 import type { EventInternals } from "../../server/event.ts"
-import type { Segment } from "../../server/answer-mask.ts"
 import { attempt, pending, whenReady, type MaybePromise } from "../../shared/ready.ts"
 import type { PlanContext } from "./plan.ts"
 
@@ -30,7 +29,7 @@ export type AnswerHalf<C> = (ctx: C, response: Response) => MaybePromise<Respons
 
 export interface AnswerStep<C = PlanContext> {
   name: string
-  segment: Segment
+  segment: "settle" | "dress" | "hook" | "finish"
   run(ctx: C, response: Response): MaybePromise<Response>
 }
 
@@ -102,10 +101,6 @@ function beforeLink<C>(step: BeforeStep<C>, rest: Composed<C>, end: Composed<C>)
     const wait = pending(answer)
     return wait ? wait.then((value) => go(value, ctx, tail)) : go(answer as Answer | typeof NEXT_STAGE, ctx, tail)
   }
-}
-
-export const goOn = <C>(ctx: C, answer: MaybePromise<Response>, next: AnswerHalf<C>): MaybePromise<Response> => {
-  return answer instanceof Promise ? answer.then((value) => next(ctx, value)) : next(ctx, answer)
 }
 
 export function composeAnswer<C>(steps: readonly AnswerStep<C>[]): AnswerHalf<C> {

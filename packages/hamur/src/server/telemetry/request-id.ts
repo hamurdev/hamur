@@ -1,5 +1,4 @@
 import { currentOf, type RequestInput } from "../../shared/request-input.ts"
-import { ask } from "../answer-mask.ts"
 import { requestStore, type CallRun } from "../context.ts"
 import { inputOf, eventInternals, type HamurEvent } from "../event.ts"
 
@@ -100,6 +99,5 @@ function fromRequest(event: HamurEvent): string | undefined {
 export function getRequestId(event: HamurEvent): string {
   const state = eventInternals(event)
   if (state.requestId !== undefined) return state.requestId
-  ask(event, "request id")
   return (state.requestId = fromRequest(event) ?? crypto.randomUUID())
 }

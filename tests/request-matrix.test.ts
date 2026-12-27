@@ -2,7 +2,6 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { readdir } from "node:fs/promises"
 import { join } from "node:path"
 import { compressing, compressionSteps } from "../packages/hamur/src/presets/encode.ts"
-import { HALVES } from "../packages/hamur/src/runtime/handler/answer-steps.ts"
 import {
   answersOf,
   checkRecord,
@@ -34,11 +33,14 @@ describe("the answers of each app are the recorded ones", () => {
     test(app.name, async () => checkRecord(`request-matrix/${app.name}`, await answersOf(app)), 60_000)
 })
 
-test("the requests of the matrix share few answer halves", () => {
-  const sizes = Object.entries(HALVES.kept).map(([segment, { size }]) => `${segment} ${size}`)
-  console.info(`answer halves of the matrix: ${sizes.join(", ")}`)
-  for (const { size } of Object.values(HALVES.kept)) expect(size).toBeLessThan(200)
-})
+for (const app of APPS.filter((app) => app.name.startsWith("guarded-cdn"))) {
+  test(`repeating ${app.name} keeps each response's cache policy isolated`, async () => {
+    const replies = await answersOf({ ...app, asks: [...app.asks, ...app.asks] })
+    const lines = [...replies.values()].map((answer) => answer.lines)
+    expect(lines).toHaveLength(2 * app.asks.length)
+    expect(lines.slice(app.asks.length)).toEqual(lines.slice(0, app.asks.length))
+  })
+}
 
 describe("a step a plan leaves out would have changed no answer", () => {
   for (const app of APPS)

@@ -4,7 +4,6 @@ import type { ErrorPhase, ErrorReporter, ErrorReportOptions } from "./error-cont
 import { getRequestId } from "./telemetry/request-id.ts"
 import type { FunctionFailure } from "../runtime/function.ts"
 import type { RequestNotes } from "../runtime/handler/notes.ts"
-import type { AnswerMasks } from "./answer-mask.ts"
 import { requestHeaders } from "./static-guard.ts"
 import type { CacheFill } from "./cache.ts"
 import type { Deadline } from "./deadline.ts"
@@ -200,15 +199,13 @@ export interface EventInternals {
   client?: HamurEvent | null
   /** The tenants of the app whose handler serves the request, shared with its cache forks. */
   tenantResolver?: TenantResolver
-  /** The answer steps asked for so far, on an event the app handler made: what `ask` adds to. */
-  masks?: AnswerMasks
   /** What the app handler's steps leave for each other. */
   notes?: RequestNotes
   /** Set by `hamur/test`: the value the read `name` of a page or a layout (`level`, its key in `payload.reads`) gives instead of its call. */
   givenRead?: (level: string, name: string) => { value: unknown } | undefined
   /** The answer is being made: a storage session is no longer written. */
   sessionsEnded?: boolean
-  /** The app handler gave its answer back: `after()` without earlier after work runs at once. */
+  /** Set only on handler events, false while serving and true once handed to the host. */
   handedOver?: boolean
   /** A middleware calling next() can still have a synchronous finally to run. */
   insideNext?: boolean

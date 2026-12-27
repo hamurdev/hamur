@@ -667,8 +667,9 @@ describe("the ready-body mark", () => {
   })
 })
 
-test("a route that answers at once is answered without a promise once it has loaded", async () => {
-  const { answer } = createAppHandler({
+test("a loaded route still runs its handler before each response hook", async () => {
+  const calls: string[] = []
+  const { answer, hooks } = createAppHandler({
     routes: [],
     adapter: { render: async () => ({ body: "" }) },
     rootId: "r",
@@ -676,13 +677,23 @@ test("a route that answers at once is answered without a promise once it has loa
       {
         name: "now",
         path: "/now",
-        handler: async () => ({ default: defineHandler({ raw: true, handler: () => new Response("x") }) }),
+        handler: async () => ({
+          default: defineHandler({
+            raw: true,
+            handler: () => {
+              calls.push("handler")
+              return new Response("x")
+            },
+          }),
+        }),
       },
     ]),
   })
+  hooks.hook("beforeResponse", () => {
+    calls.push("before")
+  })
   const asked = () => answer(new Request("http://localhost/now"))
   expect(await (await asked()).text()).toBe("x")
-  const ready = asked()
-  expect(ready).toBeInstanceOf(Response)
-  expect(await (await ready).text()).toBe("x")
+  expect(await (await asked()).text()).toBe("x")
+  expect(calls).toEqual(["handler", "before", "handler", "before"])
 })

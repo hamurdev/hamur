@@ -1,7 +1,6 @@
 import type { RequestInput } from "../shared/request-input.ts"
 import { createError, type HamurError } from "../app/error.ts"
 import { pending, type MaybePromise } from "../shared/ready.ts"
-import { ask } from "./answer-mask.ts"
 import { inputOf, eventInternals, type HamurEvent } from "./event.ts"
 
 /** The request's `timeout`, armed by a route rule and re-armed by the handler's own value. */
@@ -52,7 +51,6 @@ export function armDeadline(event: HamurEvent, seconds: number): void {
   const state = eventInternals(event)
   if (!state.deadline) {
     state.deadline = new Deadline(inputOf(event))
-    ask(event, "deadline body")
   }
   state.deadline.arm(seconds)
 }

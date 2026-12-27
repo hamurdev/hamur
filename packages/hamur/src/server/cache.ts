@@ -25,7 +25,6 @@ import { matchesETag } from "../shared/static.ts"
 import { addPrerenderCheck, collectsChecks, isPrerender } from "../shared/prerender.ts"
 import { documentHeaders } from "../shared/document-headers.ts"
 import { stripBase } from "../shared/url.ts"
-import { ask } from "./answer-mask.ts"
 import { BUILTIN_CACHE_PROFILES, type CacheProfile } from "./cache-profile.ts"
 import {
   expireMemoryKey,
@@ -211,7 +210,6 @@ export function markCacheBypass(event: HamurEvent, option?: boolean | string): v
   const name = statusHeaderName(option)
   if (name === undefined) return
   bypassed.set(event, name)
-  ask(event, "bypass status")
 }
 
 export function withBypassStatus(response: Response, event: HamurEvent): Response {
@@ -733,7 +731,6 @@ function refuseCaches(event: HamurEvent, byRead: boolean): void {
   const { answer } = eventInternals(event)
   answer.noStore = true
   if (byRead) answer.readNoStore = true
-  ask(event, "cdn tags")
   documentHeaders(event.response.headers).set("cache-control", "private, no-store")
 }
 
@@ -757,7 +754,6 @@ export function keepUnstored(event: HamurEvent): void {
   const chain = [...runningFor(event), ...callerChain(event)]
   for (const at of chain) {
     eventInternals(at).answer.checked = true
-    ask(at, "cdn tags")
     for (const fill of fillsOn(at)) fill.checked = true
   }
   if (chain.some((at) => eventInternals(at).cacheFork === true || fillsOn(at).length > 0)) markNoStore(event)
@@ -2691,7 +2687,6 @@ export function cachedHandler<T>(
     const response = await cached(event, await hooks.invalidate([event]))
     if (!response) return uncached(event)
     answered.add(event)
-    ask(event, "cdn cache control")
     if (send) {
       const found = cacheSettings(options)
       sendControls.set(event, {

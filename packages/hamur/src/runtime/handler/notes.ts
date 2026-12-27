@@ -1,7 +1,6 @@
 import type { Payload } from "../../adapter/types.ts"
 import type { AppContext } from "../../app/app.ts"
 import type { RouteRule } from "../../config/types.ts"
-import { ask } from "../../server/answer-mask.ts"
 import type { ForwardedCookies } from "../../server/cookie.ts"
 import { eventInternals, type HamurEvent } from "../../server/event.ts"
 import type { StaticWindow } from "./static-window.ts"
@@ -45,25 +44,20 @@ export const notesOf = (event: HamurEvent): RequestNotes => (eventInternals(even
 
 export function noteNegotiated(event: HamurEvent): void {
   notesOf(event).negotiated = true
-  ask(event, "negotiated vary")
 }
 
 export function noteKeptByCdnAlone(event: HamurEvent): void {
   notesOf(event).keptByCdnAlone = true
-  ask(event, "cdn cache control")
 }
 
 export function noteFile(event: HamurEvent): void {
   notesOf(event).file = true
-  ask(event, "file csp")
 }
 
 export function noteShell(event: HamurEvent): void {
   notesOf(event).shell = true
-  ask(event, "shell")
 }
 
 export function noteProxied(event: HamurEvent): void {
   notesOf(event).proxied = true
-  ask(event, "network mark")
 }
