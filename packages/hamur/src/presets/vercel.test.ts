@@ -845,6 +845,17 @@ export default async () => { try { await enqueue("echo", {}); } catch (error) { 
     expect(await response.json()).toEqual({ error: "Invalid content type: expected 'application/cloudevents+json'" })
   })
 
+  test("malformed outer JSON and invalid serialized payloads both leave the lease unacknowledged", async () => {
+    seen().runs.length = 0
+    for (const body of ["{", "null", JSON.stringify({ task: "echo", payload: "{" })]) {
+      const id = await send({})
+      queues.messages.get(id)!.body = body
+      expect(await deliver(queues.callback(id))).toEqual([500, { error: "Failed to process queue message" }])
+      expect(queues.messages.get(id)!.acked).toBe(false)
+    }
+    expect(seen().runs).toEqual([])
+  })
+
   test("a message id the service does not know yet answers 500, so Vercel delivers the callback again", async () => {
     expect(await deliver(queues.callback("msg_not_yet"))).toEqual([500, { error: "Failed to process queue message" }])
     expect(queues.calls.at(-1)).toBe("POST iad1 /api/v3/topic/jobs/consumer/__hamur_Svercel_Squeue/id/msg_not_yet")

@@ -37,7 +37,7 @@ import {
   type TopicSource,
   type WebSocketData,
 } from "../server/websocket.ts"
-import { parse } from "../shared/serialize.ts"
+import { invalidTaskMessage, taskMessage } from "./task-message.ts"
 import type { AppHandler } from "./bun.ts"
 import { postPurge, purgeSecret } from "./cdn-purge.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostic-link.ts"
@@ -858,17 +858,6 @@ export function cloudflarePurge({ zoneId, token }: NonNullable<CdnPurgeConfig["c
 
 const hamurLog = () => useLogger().child({ name: "hamur" })
 
-function taskMessage(body: unknown): { task: string; payload: unknown } | undefined {
-  if (typeof body !== "object" || body === null) return undefined
-  const { task, payload } = body as Record<string, unknown>
-  if (typeof task !== "string" || typeof payload !== "string") return undefined
-  try {
-    return { task, payload: parse(payload) }
-  } catch {
-    return undefined
-  }
-}
-
 /** The cloudflare preset entry: a Workers module; `env` becomes `event.runtime.env`, `ctx.waitUntil` the event's. `scheduled`, `queue`, `email` and `tail` run after the plugins and call the `cloudflare:*` hooks. */
 export default function serve(handler: WorkersHandler, options: CloudflareEntryOptions = {}) {
   setCdnPurge(options.cdnPurge && cloudflarePurge(options.cdnPurge))
@@ -944,9 +933,7 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
         batch.messages.map(async (message) => {
           const run = taskMessage(message.body)
           if (!run) {
-            hamurLog().error(
-              `queue ${JSON.stringify(batch.queue)} message ${message.id} is not a task message { task, payload }`,
-            )
+            hamurLog().error(invalidTaskMessage(batch.queue, message.id))
             message.retry()
             return
           }
