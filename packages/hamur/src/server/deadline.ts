@@ -1,6 +1,5 @@
 import type { RequestInput } from "../shared/request-input.ts"
 import { createError, type HamurError } from "../app/error.ts"
-import { pending, type MaybePromise } from "../shared/ready.ts"
 import { inputOf, eventInternals, type HamurEvent } from "./event.ts"
 
 /** The request's `timeout`, armed by a route rule and re-armed by the handler's own value. */
@@ -67,17 +66,12 @@ export function signalOwner(event: HamurEvent): { readonly signal: AbortSignal }
 }
 
 /** `work`, or the 504 when the deadline passes first, which cancels the body of a `Response` that comes later; `work` as it is when no deadline is armed. */
-export function withinDeadline<T>(event: HamurEvent, work: Promise<T>): Promise<T>
-export function withinDeadline<T>(event: HamurEvent, work: MaybePromise<T>): MaybePromise<T>
-export function withinDeadline<T>(event: HamurEvent, work: MaybePromise<T>): MaybePromise<T> {
+export function withinDeadline<T>(event: HamurEvent, work: Promise<T>): Promise<T> {
   const deadline = eventInternals(event).deadline
   if (!deadline) return work
-  const wait = pending(work)
-  if (!wait && !deadline.passed) return work
-  work = wait ?? work
   const first = Promise.race([work, deadline.expired])
   first.catch((error: unknown) => {
-    if (error === deadline.error) void Promise.resolve(work).then(discard, () => {})
+    if (error === deadline.error) void work.then(discard, () => {})
   })
   return first
 }

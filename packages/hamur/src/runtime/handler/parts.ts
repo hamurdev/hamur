@@ -1,7 +1,6 @@
 import type { HamurError } from "../../app/error.ts"
 import type { HamurRedirect } from "../../app/redirect.ts"
 import type { PipelineFetch, StageName } from "../../pipeline/stages.ts"
-import type { ErrorPhase } from "../../server/error-context.ts"
 import type { EventSettings, EventTelemetry, HamurEvent } from "../../server/event.ts"
 import type { FetchLogOptions } from "../../server/fetch-log.ts"
 import type { McpMetadata } from "../../server/mcp/metadata.ts"
@@ -16,9 +15,9 @@ import type { CacheContext } from "./cache.ts"
 import type { CdnContext } from "./cdn.ts"
 import type { DocumentContext } from "./document.ts"
 import type { ErrorsContext } from "./errors.ts"
-import type { createPages } from "./pages.ts"
 import type { MatchContext } from "./match.ts"
 import type { AppHandlerOptions } from "./options.ts"
+import type { createPages } from "./pages.ts"
 import type { RenderPage } from "./render.ts"
 import type { ResponseContext } from "./response.ts"
 import type { ServerComponentContext } from "./server-component.ts"
@@ -38,7 +37,6 @@ export interface HandlerParts {
   cacheContext: CacheContext
   serverFunctionContext: ServerFunctionContext
   errorsContext: ErrorsContext
-  at: (event: HamurEvent, phase: ErrorPhase) => void
   routing: {
     caseSensitive: boolean
     trailingSlash: TrailingSlash

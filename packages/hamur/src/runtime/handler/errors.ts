@@ -39,7 +39,7 @@ import { stripBase } from "../../shared/url.ts"
 import { type errorChain, type renderChain, runErrorChain, runRenderChain } from "../server-root.ts"
 import { responseHooks, type DocumentContext } from "./document.ts"
 import { errorResponse, type ErrorPageContext } from "./error-page.ts"
-import { noteNegotiated, notesOf } from "./notes.ts"
+import { requestState } from "./request-state.ts"
 import { withHeaders } from "./response.ts"
 import { functionReply, type ServerFunctionContext } from "./server-function.ts"
 
@@ -81,37 +81,25 @@ export async function failed(
   request: RequestInput,
   event: HamurEvent,
   url: URL,
-  api: boolean,
+  errorFormat: "api" | "page",
 ): Promise<Response> {
-  const {
-    dev,
-    baseURL,
-    errorStack,
-    errorLinks,
-    reportedErrors,
-    apiErrors,
-    documentContext,
-    errorPageContext,
-    serverFunctionContext,
-    functionIdOf,
-    answersPage,
-  } = context
-  noteNegotiated(event)
+  const { reportedErrors, errorLinks, errorStack } = context
+  requestState(event).negotiated = true
   if (typeof error !== "object" || error === null || !reportedErrors.has(error))
     await callErrorHook(context, error, event)
   const expired = isDeadlineError(event, error)
-  if (expired && functionIdOf(url.pathname) !== undefined)
+  if (expired && context.functionIdOf(url.pathname) !== undefined)
     return withHeaders(
-      functionReply(serverFunctionContext, event, "error", { error }, 504, event.response.headers),
+      functionReply(context.serverFunctionContext, event, "error", { error }, 504, event.response.headers),
       corsHeaders(event.response.headers),
     )
   const page = async (raw: unknown) => {
-    const answer = () => errorResponse(errorPageContext, url, raw, event, !isMarkedNotFound(request))
-    if (!answersPage(request, url)) return answer()
+    const answer = () => errorResponse(context.errorPageContext, url, raw, event, !isMarkedNotFound(request))
+    if (!context.answersPage(request, url)) return answer()
     return rendered(context, event, async () => {
       const first = await answer()
       try {
-        return await responseHooks(documentContext, first, event)
+        return await responseHooks(context.documentContext, first, event)
       } catch (hookError) {
         await report(context, hookError, event, "hook", { handled: false })
         return answer()
@@ -120,13 +108,15 @@ export async function failed(
   }
   const own = async (raw: unknown) => {
     const json =
-      (api || isDeadlineError(event, raw) || (typeof raw === "object" && raw !== null && apiErrors.has(raw))) &&
+      (errorFormat === "api" ||
+        isDeadlineError(event, raw) ||
+        (typeof raw === "object" && raw !== null && context.apiErrors.has(raw))) &&
       !prefersHtml(requestOf(request))
     return json
       ? errorJson(
           normalizeError(context, raw),
           event.response.headers,
-          dev && errorStack
+          context.dev && errorStack
             ? await errorStack(
                 typeof raw === "object" && raw !== null && reportedErrors.has(raw) ? reportedErrors.get(raw) : raw,
               ).catch(() => undefined)
@@ -134,7 +124,7 @@ export async function failed(
         )
       : await page(raw)
   }
-  const below = stripBase(url.pathname, baseURL)
+  const below = stripBase(url.pathname, context.baseURL)
   const internal = below === undefined || below.startsWith("/_hamur/") || url.pathname.includes("/_hamur/")
   const fallback = async (failure: unknown) => {
     await report(context, failure, event, "error-page", { handled: false })
@@ -145,10 +135,10 @@ export async function failed(
     })
   }
   const last = (raw: unknown) => own(raw).catch(fallback)
-  const notes = notesOf(event)
-  if (errorLinks.length === 0 || internal || notes.inErrorHandlers)
+  const state = requestState(event)
+  if (errorLinks.length === 0 || internal || state.inErrorHandlers)
     return withHeaders(await last(error), corsHeaders(event.response.headers))
-  notes.inErrorHandlers = true
+  state.inErrorHandlers = true
   try {
     const response = await runErrorChain(error, event, {
       links: errorLinks,
@@ -158,7 +148,7 @@ export async function failed(
     }).catch(fallback)
     return withHeaders(response, corsHeaders(event.response.headers))
   } finally {
-    notes.inErrorHandlers = false
+    state.inErrorHandlers = false
   }
 }
 
@@ -191,27 +181,18 @@ export function rendered(
 }
 
 /** The storage sessions' write lands before the answer leaves and their cookies join it then; a failed write answers as an error without them. */
-export function withSessionsWritten(
-  context: ErrorsContext,
-  response: Response,
-  request: RequestInput,
-  event: HamurEvent,
-): Response | Promise<Response> {
-  if (!hasSignedCookies(event) && !hasSessionWrites(event)) return response
-  return written(context, response, request, event)
-}
-
-async function written(
+export async function withSessionsWritten(
   context: ErrorsContext,
   response: Response,
   request: RequestInput,
   event: HamurEvent,
 ): Promise<Response> {
+  if (!hasSignedCookies(event) && !hasSessionWrites(event)) return response
   try {
     return withSessionHeaders(response, [...(await flushSignedCookies(event)), ...(await flushSessions(event))])
   } catch (error) {
     await response.body?.cancel().catch(() => {})
-    return failed(context, error, request, event, new URL(request.url), true)
+    return failed(context, error, request, event, new URL(request.url), "api")
   }
 }
 
@@ -233,7 +214,7 @@ export async function report(
   { handled = true, masked: answered, tags }: Parameters<ErrorReporter>[3] = {},
 ): Promise<void> {
   const { hooks, log, shownErrors, maskLogged, routeOf } = errors
-  if (leftOut(errors, raw, event) || shownErrors.has(raw as object)) return
+  if (leftOut(errors, raw, event) || (typeof raw === "object" && raw !== null && shownErrors.has(raw))) return
   const masked = answered ?? maskedOf(normalizeError(errors, raw))
   const route = routeOf(inputOf(event))
   const span = eventTrace(event)?.span

@@ -135,8 +135,7 @@ export function endRequestSpan(
     if (ray) span.setAttribute("cloudflare.ray", ray)
   }
   if (response.status >= 500) span.setStatus("error")
-  let done!: () => void
-  const ended = new Promise<void>((resolve) => (done = resolve))
+  const { promise: ended, resolve: done } = Promise.withResolvers<void>()
   if (lifetime === "request")
     event.waitUntil(
       ended.then(() => new Promise((resolve) => setTimeout(resolve, 0))).then(() => tracer!.processor.flush()),
@@ -158,8 +157,5 @@ function pipedBody(response: Response, end: () => void): Response {
     end()
     return response
   }
-  return rebodied(
-    response,
-    relay(response.body, "", () => "", end),
-  )
+  return rebodied(response, relay(response.body, { start: "", end: () => "", done: end }))
 }

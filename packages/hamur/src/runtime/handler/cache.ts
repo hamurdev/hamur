@@ -28,7 +28,7 @@ import { cacheTagsOf, isPrerender } from "../../shared/prerender.ts"
 import { isServerFunction, runsPerCaller } from "../function.ts"
 import type { AccessContext } from "./access.ts"
 import type { MaybePromise } from "../../shared/ready.ts"
-import { notesOf } from "./notes.ts"
+import { requestState } from "./request-state.ts"
 import { routeHandler, type ServerFunctionContext } from "./server-function.ts"
 
 /** Presets whose CDN keeps an `isr` answer, so the function keeps no page cache of its own for it. */
@@ -105,12 +105,12 @@ function seedOf(
  * gathers tags, so the seed and the answer's tag header carry the tags its reads added; `implicit` gives the
  * answer's `path:`, `route:` and `layout:` tags.
  */
-export function withSeedTags(
+export async function withSeedTags(
   context: CacheContext,
   event: HamurEvent,
   run: () => MaybePromise<Response>,
   implicit: () => string[],
-): MaybePromise<Response> {
+): Promise<Response> {
   const collected = cacheTagsOf(inputOf(event))
   const tagged = tagsAnswer(context, event)
   return collected || tagged ? withFillTags(event, run, collected, tagged ? implicit : undefined) : run()
@@ -118,11 +118,7 @@ export function withSeedTags(
 
 /** Vercel reads no headers of an ISR function's answer. */
 const tagsAnswer = ({ cdnTagHeader, runtime }: CacheContext, event: HamurEvent): boolean =>
-  cdnTagHeader !== undefined && notesOf(event).keptByCdnAlone === true && runtime.name !== "vercel"
-
-/** Whether `withSeedTags` has tags to gather for the request. */
-export const collectsTags = (context: CacheContext, event: HamurEvent): boolean =>
-  tagsAnswer(context, event) || cacheTagsOf(inputOf(event)) !== undefined
+  cdnTagHeader !== undefined && requestState(event).keptByCdnAlone === true && runtime.name !== "vercel"
 
 async function withFillTags(
   event: HamurEvent,

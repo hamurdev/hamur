@@ -66,10 +66,10 @@ import { responseHooks } from "./document.ts"
 import { entriesAnswer } from "./entries.ts"
 import { errorResponse } from "./error-page.ts"
 import { FALL_THROUGH, rendered, failed } from "./errors.ts"
-import { type Mode, type Server } from "./facts.ts"
+import type { Mode, Server } from "./facts.ts"
 import type { Found } from "./find.ts"
 import { actionCallOf, functionIdOf, pageMayAnswer } from "./match.ts"
-import { noteFile, noteNegotiated, noteShell, type RequestNotes } from "./notes.ts"
+import type { RequestState } from "./request-state.ts"
 import { withAddedHeaders, type Platform } from "./response.ts"
 import { serverComponentRoute, serverIslandRoute } from "./server-component.ts"
 import { serverFunction } from "./server-function.ts"
@@ -97,7 +97,7 @@ interface Rewrite {
 }
 
 /** What the answer of a request is made with beside its event; `matched` is the request's own rule, not a rewrite target's, `NO_RULE` until rule matching. */
-export interface AnswerState extends RequestNotes, AnswerMarks, EventStage {
+export interface AnswerState extends RequestState, AnswerMarks, EventStage {
   matched: RouteRuleMatch
   platform: Platform
   trace: TraceState | undefined
@@ -122,7 +122,7 @@ export interface Pass {
   entered: Set<object>
   rule: RouteRule
   matched: RouteRuleMatch
-  answerErrorsAsApi: boolean
+  errorFormat: "api" | "page"
   guardsFile: boolean
   checkedFile?: { response: Response | undefined }
   closed?: boolean
@@ -151,7 +151,7 @@ export function createPass(
     entered: rewrite?.entered ?? new Set(),
     rule: NO_RULE.rule,
     matched: NO_RULE,
-    answerErrorsAsApi: false,
+    errorFormat: "page",
     guardsFile: false,
   }
 }
@@ -207,21 +207,21 @@ async function openRequest(pass: Pass): Promise<Response | undefined> {
   // Dev tasks and discovery must be reachable before application middleware can refuse them.
   const task = context.endpoints.devTasks ? context.endpoints.taskEndpoint(event, pass.below ?? "") : undefined
   if (task) {
-    pass.answerErrorsAsApi = true
+    pass.errorFormat = "api"
     return task
   }
   if (context.routing.runsStage("serverRoutes", event)) {
     const cron = context.setupContext.cronEndpoint?.(event, pass.below ?? "")
     if (cron) {
-      pass.answerErrorsAsApi = true
+      pass.errorFormat = "api"
       pass.state.ownCacheControl = true
       return cron
     }
     if (context.endpoints.mcpMetadata) {
-      pass.answerErrorsAsApi = true
+      pass.errorFormat = "api"
       const metadata = context.endpoints.mcpMetadata.serve(event, pass.url.pathname, context.setupContext.baseURL)
       if (metadata) return metadata
-      pass.answerErrorsAsApi = false
+      pass.errorFormat = "page"
     }
   }
   await context.setupContext.hooks.callHook("request", event)
@@ -236,12 +236,12 @@ async function prerenderEntry({ context, event, input, url, rule }: Pass) {
   if (entries) return entriesAnswer(context.setupContext, entries)
   if (isMarkedNotFound(request)) {
     if (!context.rendering.rootNotFound) throw context.rendering.noPage()
-    context.at(event, "render")
+    eventStage(event).phase = "render"
     return rendered(errorsContext, event, async () =>
       responseHooks(documentContext, await context.rendering.render(event, rule, { marked: true }), event),
     )
   }
-  context.at(event, "request")
+  eventStage(event).phase = "request"
   const status = markedErrorPage(request)
   if (status !== undefined)
     return rendered(errorsContext, event, async () =>
@@ -344,7 +344,7 @@ async function staticFiles(pass: Pass, next: Next) {
   const file = checkedFile ? checkedFile.response : await lookUpFile(pass)
   pass.checkedFile = undefined
   if (!file) return next()
-  noteFile(pass.event)
+  pass.state.file = true
   return file
 }
 
@@ -405,8 +405,8 @@ async function routeTarget(pass: Pass, next: Next): Promise<Response> {
 
 async function middleware(pass: Pass, next: Next): Promise<Response> {
   const { context, event } = pass
-  pass.answerErrorsAsApi = true
-  context.at(event, "middleware")
+  pass.errorFormat = "api"
+  eventStage(event).phase = "middleware"
   if (context.setupContext.serverMiddleware.length || context.setupContext.serverTiming) {
     const answer = await runServerMiddleware(pass)
     if (answer) return answer
@@ -435,14 +435,14 @@ async function serverRoutes(pass: Pass, next: Next): Promise<Response> {
     const response = await revalidated(pass)
     if (response) return response
   }
-  pass.answerErrorsAsApi = true
-  context.at(event, "route")
+  pass.errorFormat = "api"
+  eventStage(event).phase = "route"
   const endpoint = endpointResponse(pass)
   if (endpoint) return endpoint
   const terminal = found.selectRoute()
   if (terminal.kind === "malformed") throw createError({ status: 400 })
   if (terminal.kind === "handler") {
-    if (terminal.negotiates) noteNegotiated(event)
+    if (terminal.negotiates) pass.state.negotiated = true
     if (!terminal.negotiates || !acceptsHtml(pass.input)) {
       const response = await runHandlerRoute(pass, terminal.route)
       return response ?? next()
@@ -460,8 +460,8 @@ async function serverRoutes(pass: Pass, next: Next): Promise<Response> {
     throw createError({ status: 405 })
   }
   const id = functionIdOf(context.matchContext, pass.url.pathname)
-  pass.answerErrorsAsApi = false
-  context.at(event, "render")
+  pass.errorFormat = "page"
+  eventStage(event).phase = "render"
   if (id === undefined) return next()
   return serverFunction(context.serverFunctionContext, event, id)
 }
@@ -500,8 +500,8 @@ async function pages(pass: Pass, next: Next): Promise<Response> {
   const { caseSensitive, trailingSlash } = context.routing
   const { baseURL } = context.setupContext
   const { matchContext } = context
-  pass.answerErrorsAsApi = false
-  context.at(event, "render")
+  pass.errorFormat = "page"
+  eventStage(event).phase = "render"
 
   if (!caseSensitive) {
     const lowerCased = found.findCanonicalPath()
@@ -540,16 +540,16 @@ async function notFound(pass: Pass): Promise<Response> {
   const { matchContext, errorsContext } = context
   const { runsStage, fallbackPrefix } = context.routing
   const { documentContext, render } = context.rendering
-  context.at(event, "render")
+  eventStage(event).phase = "render"
   // A custom pipeline can reach a miss directly from middleware or a handler.
-  if (!context.custom || pass.mode === "renderPage") pass.answerErrorsAsApi = false
+  if (!context.custom || pass.mode === "renderPage") pass.errorFormat = "page"
   const concrete = runsStage("pages", event) && pass.found.matchPath().concrete
   if (fallbackPrefix !== undefined && forwards(pass) && !concrete && !pass.state.negotiated)
     return fallbackProxy(pass, fallbackPrefix)
   if (pass.state.platform.fallthrough && !concrete) throw FALL_THROUGH
 
   if (!concrete && !pageMayAnswer(matchContext, request, url)) {
-    pass.answerErrorsAsApi = true
+    pass.errorFormat = "api"
     throw createError({ status: 404 })
   }
   if (request.method !== "GET" && request.method !== "HEAD") throw createError({ status: 404 })
@@ -562,7 +562,7 @@ async function notFound(pass: Pass): Promise<Response> {
 }
 
 function canRender({ found, mode }: Pass) {
-  if (found.asksApp) return true
+  if (found.hasCustomMatchers) return true
   const terminal = found.selectRoute()
   const entry = found.matchPath()
   if (mode !== "renderPage" && terminal.kind !== "none" && !(terminal.kind === "handler" && terminal.negotiates))
@@ -576,12 +576,12 @@ async function caught(pass: Pass, error: unknown): Promise<Response> {
   const { input: request, event, url } = pass
   if (!isRewrite(error)) {
     eventStage(event).phase ??= "request"
-    return failed(errorsContext, error, request, event, url, pass.answerErrorsAsApi)
+    return failed(errorsContext, error, request, event, url, pass.errorFormat)
   }
   try {
     return await rewritten(pass, error, pass.rewrite?.within)
   } catch (refused) {
-    return failed(errorsContext, refused, request, event, url, true)
+    return failed(errorsContext, refused, request, event, url, "api")
   }
 }
 
@@ -599,7 +599,7 @@ function setRule(pass: Pass, matched: RouteRuleMatch): void {
   pass.rule = rule
   internals.routeRule = rule
   internals.frozenRouteRule = undefined
-  if (rule.prerender === "shell" && canRender(pass) && !isPrerender(pass.input)) noteShell(event)
+  if (rule.prerender === "shell" && canRender(pass) && !isPrerender(pass.input)) state.shell = true
   if (pass.rewrite) state.targetRule = rule
   else {
     state.matched = matched
@@ -658,7 +658,7 @@ async function rewriteTo(pass: Pass, to: string, within: Pass | undefined, statu
   event.params = {}
   if (status !== undefined) event.response.status = status
   pass.state.rewritten = { from: visited[0], to: path }
-  context.at(event, "request")
+  eventStage(event).phase = "request"
   pass.rewritten = true
   return runPass(
     createPass(context, pass.mode, next, new URL(next.url), event, pass.state, {

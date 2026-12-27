@@ -1,5 +1,4 @@
-import type { PlanStep } from "../runtime/handler/compose.ts"
-import type { PlatformContext } from "../runtime/handler/platform-steps.ts"
+import type { OpenStep } from "../runtime/handler/platform-steps.ts"
 import { fill } from "../shared/diagnostics/row.ts"
 import { HAMUR_W1228 } from "../shared/diagnostics/build/HAMUR_W1228.ts"
 
@@ -79,7 +78,7 @@ export function blockedHostHeader(host: string | undefined, options: HostOptions
 }
 
 /** The step that refuses a host `hamur preview` does not allow; none when `HAMUR_PREVIEW_HOSTS` is unset. */
-export function previewHostSteps(env: Record<string, string | undefined>): PlanStep<PlatformContext>[] {
+export function previewHostSteps(env: Record<string, string | undefined>): OpenStep[] {
   const options = previewHosts(env)
   if (!options) return []
   return [

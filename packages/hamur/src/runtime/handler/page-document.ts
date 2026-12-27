@@ -61,7 +61,7 @@ import {
 } from "./assets.ts"
 import { relay, NOINDEX_VALUE, type DocumentContext } from "./document.ts"
 import { type PageReporting, reportCaughtRender } from "./errors.ts"
-import { notesOf } from "./notes.ts"
+import { requestState } from "./request-state.ts"
 import type { PageData } from "./page-payload.ts"
 import type { LoadedPage, RenderedPage, PageView } from "./render.ts"
 import { ruleHeaders } from "./response.ts"
@@ -312,7 +312,7 @@ function streamedDocument(
         return preloads.script()
       }
     : undefined
-  if (!scripts) return answer(relay(body, start, end, undefined, undefined, source, shell))
+  if (!scripts) return answer(relay(body, { start, end, handle: source, shell }))
   let closed = false
   const rest = async () => {
     if (closed) return undefined
@@ -321,11 +321,13 @@ function streamedDocument(
     closed = true
     return documentClose(template)
   }
-  return answer(relay(body, start, () => end(false), stop, rest, source, shell))
+  return answer(relay(body, { start, end: () => end(false), done: stop, rest, handle: source, shell }))
 }
 
 const traceMeta = (trace: TraceState) =>
-  `<meta name="traceparent" content="${formatTraceparent(trace.traceId!, trace.span!.spanId, true)}">`
+  trace.traceId && trace.span
+    ? `<meta name="traceparent" content="${formatTraceparent(trace.traceId, trace.span.spanId, true)}">`
+    : ""
 
 type PageScripts = Awaited<ReturnType<typeof pageScripts>>
 
@@ -607,7 +609,7 @@ export async function pageDocument(
   const { status, statusText, headers } = event.response
   if (hints.length && !calledNoStore(event) && !/(^|[\s,])no-store([\s,=]|$)/i.test(headers.get("cache-control") ?? ""))
     appendLinks(headers, hints)
-  notesOf(event).sent = true
+  requestState(event).sent = true
 
   const transform =
     app && serverRendered && streaming && hasHook(hooks, "render:stream")

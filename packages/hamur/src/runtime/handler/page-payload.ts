@@ -9,18 +9,16 @@ import { pluginsRan } from "../../app/plugin.ts"
 import type { Manifest } from "../../build/context.ts"
 import type { RouteRule } from "../../config/types.ts"
 import { isDraftRequest } from "../../server/draft.ts"
-import type { ErrorPhase } from "../../server/error-context.ts"
-import { inputOf, type HamurEvent } from "../../server/event.ts"
+import { inputOf, type HamurEvent, eventStage } from "../../server/event.ts"
 import { scopedApp } from "../../shared/app-id.ts"
 import { prerenderFields } from "../../shared/prerender.ts"
 import { cachesAnswers } from "../../shared/route-rules.ts"
 import { type PayloadTypes, stringify } from "../../shared/serialize.ts"
 import { clientDocumentComponents, islandPageRender, islandPluginsOf } from "./assets.ts"
-import { notesOf } from "./notes.ts"
 import type { PageView, PageRequest, LoadedPage } from "./render.ts"
+import { requestState } from "./request-state.ts"
 
 export interface PayloadFields {
-  at: (event: HamurEvent, phase: ErrorPhase) => void
   resumes: boolean
   configsOf: (event: HamurEvent) => { config: AppConfigs }
   buildIdField: () => Promise<{ buildId?: string }>
@@ -64,8 +62,8 @@ export async function pagePayload(
   const { loadedAt, readData, failedSlots } = reads
   const { failure, boundary, slotErrors, nothingThrown } = errors
   const meta = route.meta
-  const { at, resumes, configsOf, buildIdField, pathField, appId } = pageContext
-  at(event, "render")
+  const { resumes, configsOf, buildIdField, pathField, appId } = pageContext
+  eventStage(event).phase = "render"
   const path = pathField(event, cached || cachesAnswers(rule) || undefined)
   const hasReads = Object.keys(readData).length > 0
   const data: Record<string, unknown> = {}
@@ -89,7 +87,7 @@ export async function pagePayload(
     ...(rewritten ? { rewrite: rewritten.to } : {}),
   }
   if (event.response.status !== 200) payload.status = event.response.status
-  const asked = notesOf(event).pageAsk
+  const asked = requestState(event).pageRender
   if (asked) {
     asked.payload = payload
     if (failure && !nothingThrown) asked.error = { value: failure.error }

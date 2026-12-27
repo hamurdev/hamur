@@ -193,6 +193,14 @@ function withoutHtmlSibling(url: URL, options: StaticOptions): StaticOptions {
   return { ...options, read: (name) => (name === sibling ? Promise.resolve(undefined) : options.read(name)) }
 }
 
+function isAssetBinding(value: unknown): value is { fetch(request: Request): Promise<Response> } {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof Reflect.get(value, "fetch") === "function"
+  )
+}
+
 /** The static step on a Worker whose `assets.run_worker_first` sent the request here: the binding's answer, a miss left to the next step. */
 async function bindingAnswer(
   context: StaticContext,
@@ -204,8 +212,8 @@ async function bindingAnswer(
   const below = stripBase(url.pathname, context.baseURL)
   // 404.html is the platform's answer to a miss, not a page
   if (below === undefined || /^\/404\/?$/.test(below) || !staticCandidates(below).length) return undefined
-  const binding = runtimeInfo(event).env?.ASSETS as { fetch(request: Request): Promise<Response> } | undefined
-  if (typeof binding?.fetch !== "function") return undefined
+  const binding = runtimeInfo(event).env?.ASSETS
+  if (!isAssetBinding(binding)) return undefined
   const draft = skipsCaches(event) || context.forTenant(event)
   if (draft && PAYLOAD_FILE.test(url.pathname)) return undefined
   let asked = request
@@ -254,10 +262,8 @@ export async function fileOnlyAnswer(
   if (files) answer = await servePublic(request, { ...files, baseURL })
   else if (runtime.name === "cloudflare") {
     // An in-process $fetch has no env of its own; the platform's env holds the binding.
-    const binding = (runtimeInfo(event).env?.ASSETS ??
-      (useRuntimeEnv() as unknown as Record<string, unknown>).ASSETS) as
-      { fetch(request: Request): Promise<Response> } | undefined
-    if (typeof binding?.fetch === "function") {
+    const binding = runtimeInfo(event).env?.ASSETS ?? Reflect.get(useRuntimeEnv(), "ASSETS")
+    if (isAssetBinding(binding)) {
       answer = await binding.fetch(request)
       if (answer.status === 404) {
         await answer.body?.cancel().catch(() => {})

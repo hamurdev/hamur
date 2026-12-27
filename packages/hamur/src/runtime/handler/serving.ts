@@ -10,7 +10,7 @@ import { isFullRender, isMarkedNotFound, isPrerender, markFullRender } from "../
 import { isWarmup } from "../../shared/warmup.ts"
 import { FALL_THROUGH } from "./errors.ts"
 import { actionCallOf } from "./match.ts"
-import type { PageAsk } from "./notes.ts"
+import type { PageRenderCall } from "./request-state.ts"
 import type { RenderedPage, RenderPageOptions } from "./options.ts"
 import type { HandlerParts } from "./parts.ts"
 import { finishResponse } from "./answer-steps.ts"
@@ -24,7 +24,7 @@ interface Call {
   url: URL
   platform: Platform
   mode: Mode
-  pageAsk: PageAsk | undefined
+  pageRender: PageRenderCall | undefined
 }
 
 export interface Serving {
@@ -37,12 +37,12 @@ export interface Serving {
 const modeOf = (request: RequestInput): Mode =>
   isPrerender(request) || isMarkedNotFound(request) ? "prerender" : "request"
 
-const callOf = (request: RequestInput, platform: Platform, mode: Mode, pageAsk?: PageAsk): Call => ({
+const callOf = (request: RequestInput, platform: Platform, mode: Mode, pageRender?: PageRenderCall): Call => ({
   request,
   url: new URL(request.url),
   platform,
   mode,
-  pageAsk,
+  pageRender,
 })
 
 export function createServing(parts: HandlerParts): Serving {
@@ -115,13 +115,13 @@ async function dispatch(
 ): Promise<Response> {
   const { setupContext } = server
   const { log, dev } = server.setupContext
-  const { request, url, platform, mode, pageAsk } = call
+  const { request, url, platform, mode, pageRender } = call
   const warmup = dev && isWarmup(requestOf(request))
   const counted = warmup ? undefined : setupContext.metrics
   const start = log.requestLog || setupContext.serverTiming || setupContext.metrics ? performance.now() : 0
   counted?.begin()
   const state: AnswerState = {
-    pageAsk,
+    pageRender,
     matched: NO_RULE,
     platform,
     trace,
@@ -142,7 +142,7 @@ async function dispatch(
   return finishResponse(pass, routed)
 }
 
-function eventOf(server: Server, { request, platform, mode, pageAsk }: Call, state: AnswerState): HamurEvent {
+function eventOf(server: Server, { request, platform, mode, pageRender }: Call, state: AnswerState): HamurEvent {
   const { trace } = state
   const { setupContext, settings, matchContext, serverFunctionContext } = server
   const event = requestEvent(
@@ -157,9 +157,9 @@ function eventOf(server: Server, { request, platform, mode, pageAsk }: Call, sta
     },
     state,
   )
-  if (pageAsk) Object.assign(event.context, pageAsk.context)
+  if (pageRender) Object.assign(event.context, pageRender.context)
   const internals = eventInternals(event)
-  internals.notes = state
+  internals.requestState = state
   internals.handedOver = false
   internals.stage = state
   if (trace) internals.trace = trace
@@ -205,7 +205,7 @@ async function renderedPage(
   for (const name of ["if-none-match", "if-modified-since"]) headers.delete(name)
   const asked = new Request(request.url, { method: "GET", headers, signal: request.signal })
   if (isFullRender(request)) markFullRender(asked)
-  const ask: PageAsk = options.context ? { context: options.context } : {}
+  const ask: PageRenderCall = options.context ? { context: options.context } : {}
   const platform = options.address === undefined ? {} : { address: options.address }
   const response = await answer(callOf(asked, platform, "renderPage", ask))
   const location = response.headers.get("location")

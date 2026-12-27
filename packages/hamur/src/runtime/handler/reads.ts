@@ -1,7 +1,8 @@
+import { runtimeConfigOf } from "../../app/app.ts"
 import { watchSlowRead } from "../../app/dev-warn.ts"
 import { createError, type HamurError } from "../../app/error.ts"
 import { readPlace } from "../../app/read-place.ts"
-import type { ReadContext, Reads } from "../../app/read.ts"
+import type { Reads } from "../../app/read.ts"
 import { isRedirect, isRewrite, type HamurRedirect, type HamurRewrite } from "../../app/redirect.ts"
 import {
   boundaryCatch,
@@ -15,8 +16,7 @@ import {
 import type { Logger } from "../../log/logger.ts"
 import { markNoStore } from "../../server/cache.ts"
 import { endRun, startRun, withinPageRead, type RequestStore } from "../../server/context.ts"
-import type { ErrorPhase } from "../../server/error-context.ts"
-import { inputOf, eventInternals, type HamurEvent } from "../../server/event.ts"
+import { inputOf, eventInternals, type HamurEvent, eventStage } from "../../server/event.ts"
 import { readKeys } from "../../server/memo.ts"
 import { guardReadHeaders } from "../../server/read-headers.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
@@ -27,10 +27,13 @@ import { HAMUR_E3084 } from "../../shared/diagnostics/client/HAMUR_E3084.ts"
 import { missingParam, bindReadInput, type ReadPlace, type ReadRecord } from "../../shared/page-reads.ts"
 import { transport } from "../../shared/payload-types.ts"
 import { isPrerender } from "../../shared/prerender.ts"
+import { requestOf } from "../../shared/request-input.ts"
 import { stringify } from "../../shared/serialize.ts"
 import { slashPath } from "../../shared/slash-path.ts"
 import { deferValues } from "../deferred.ts"
+import type { HandlerValues } from "./options.ts"
 import type { LoadedPage, StartedPage } from "./render.ts"
+import { requestState } from "./request-state.ts"
 import type { ShellContext } from "./shell.ts"
 import { guardLazyRead, guardStatic } from "./static-window.ts"
 import type { tracedRead } from "./tracing.ts"
@@ -44,7 +47,7 @@ export interface ReadsContext {
   /** Dev only: told of each read that ended. */
   devReads: ((run: ReadRun) => void) | undefined
   /** What a function of `app/` a page reads gets beside its input. */
-  readContext: (event: HamurEvent) => ReadContext
+  configsOf(event: HamurEvent): HandlerValues["baseConfigs"]
   tracedRead: typeof tracedRead
 }
 
@@ -84,7 +87,26 @@ export interface ReadRun {
 /** The runs of one request by what a read calls and its input, so equal reads of a page, its layout and its slots are one. */
 export type ReadRuns = Map<string, Promise<unknown>> | undefined
 
-type InProcess = ((input: unknown, init: { event: HamurEvent } | ReadContext) => unknown) & { label?: string }
+type InProcess = ((input: unknown, init: { event: HamurEvent } | ReturnType<typeof readContext>) => unknown) & {
+  label?: string
+}
+
+function readContext({ configsOf }: ReadsContext, event: HamurEvent) {
+  const app = requestState(event).app
+  let runtimeConfig
+  if (app) runtimeConfig = runtimeConfigOf(app)
+  else {
+    const config = configsOf(event).app
+    runtimeConfig = { public: config.public, app: config.runtimeApp }
+  }
+  const input = inputOf(event)
+  return {
+    runtimeConfig,
+    get signal() {
+      return requestOf(input).signal
+    },
+  }
+}
 
 function pageFileOf(route: LazyRoute): string {
   if (route.file === undefined) return route.name
@@ -217,13 +239,14 @@ export async function readsOf(
     const memoized = () => record.h !== undefined && internals.memo?.get(record.h)?.has(called) === true
     const cache = watch && (pending || memoized()) ? "hit" : "miss"
     if (!pending) {
-      const init = record.h === undefined ? context.readContext(event) : { event }
+      const init = record.h === undefined ? readContext(context, event) : { event }
       pending = watchSlowRead(name, owner.name, place.path, () =>
         owner.calls[name]!().then((fn) => {
           if (owned) readKeys.set(init, { fn, input, key: called })
-          const call = () => (fn as InProcess)(input, init)
+          const handler = fn as InProcess
+          const call = () => handler(input, init)
           if (memoized()) return call()
-          return context.tracedRead(event, { name, owner: owner.name, handler: (fn as InProcess).label }, call)
+          return context.tracedRead(event, { name, owner: owner.name, handler: handler.label }, call)
         }),
       )
       runs?.set(key, pending)
@@ -289,8 +312,8 @@ async function startReads(pageContext: PageReadServices, event: HamurEvent, page
   const { url, lost, match, full, serverRendered, caught, route, building } = page
   const { layout } = started
   const { chain } = match
-  const { at, readsOf, layouts, serverTiming } = pageContext
-  at(event, "read")
+  const { readsOf, layouts, serverTiming } = pageContext
+  eventStage(event).phase = "read"
   const loadedAt = Date.now()
   const loading = serverRendered || full
   let heldReads: Map<string, Record<string, unknown>> | undefined
@@ -299,7 +322,7 @@ async function startReads(pageContext: PageReadServices, event: HamurEvent, page
     if (!building || building.settlesReads) return all
     const holding = pickReads(all, (_owner, _name, { lazy }) => !lazy)
     all.forEach(({ name, calls }, index) => {
-      const held = Object.keys(calls).filter((read) => !Object.hasOwn(holding[index]!.calls, read))
+      const held = Object.keys(calls).filter((read) => !Object.hasOwn(holding[index]?.calls ?? {}, read))
       if (held.length)
         (heldReads ??= new Map()).set(name, Object.fromEntries(held.map((read) => [read, heldPromise()])))
     })
@@ -414,7 +437,6 @@ export async function readPage(
 }
 
 export interface PageReadServices {
-  at: (event: HamurEvent, phase: ErrorPhase) => void
   readsOf: ShellContext["readsOf"]
   layouts: LayoutMap
   readonly serverTiming: boolean

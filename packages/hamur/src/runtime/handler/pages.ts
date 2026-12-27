@@ -1,16 +1,13 @@
 import type { AdapterServerEntry } from "../../adapter/types.ts"
-import { runtimeConfigOf, type AppContext } from "../../app/app.ts"
 import type { Head } from "../../app/head.ts"
 import { loadModules, type LazyRoute, type PageModule } from "../../app/routes.ts"
 import type { RouteRule } from "../../config/types.ts"
-import { inputOf, type HamurEvent } from "../../server/event.ts"
+import type { HamurEvent } from "../../server/event.ts"
 import { keepsImports } from "../../shared/memo-import.ts"
 import type { RedirectPageProps } from "../../shared/prerender.ts"
-import { requestOf } from "../../shared/request-input.ts"
 import { callErrorHook, maskedValue, maskRendered, normalizeError, rendered, report } from "./errors.ts"
 import { post, type submitForm, type FormContext } from "./form.ts"
 import { findRoute, matchRoute } from "./match.ts"
-import { notesOf } from "./notes.ts"
 import type { HandlerValues } from "./options.ts"
 import { pageOptions } from "./page-options.ts"
 import { resolveScripts } from "./page-stream.ts"
@@ -55,17 +52,6 @@ export function createPages(
   )
   const { setupApp, createRequestHead, checkSecrets, ignoredWrite, lateSignedCookie, writeDecisions } =
     standaloneContext
-  /** A read of a function of `app/` sees the client runtime config on both sides, and the request's signal. */
-  const withSignal = <T>(event: HamurEvent, runtimeConfig: T) => {
-    const input = inputOf(event)
-    return {
-      runtimeConfig,
-      get signal() {
-        return requestOf(input).signal
-      },
-    }
-  }
-
   const readsContext: ReadsContext = {
     dev: values.dev,
     get requestContext() {
@@ -74,8 +60,7 @@ export function createPages(
     log,
     warnedStatic: new Set(),
     devReads: values.devReads,
-    readContext: (event) =>
-      withSignal(event, runtimeConfigOf(notesOf(event).app ?? ({ config: configsOf(event).app } as AppContext))),
+    configsOf,
     tracedRead,
   }
 
@@ -170,7 +155,6 @@ export function createPages(
     showsError: (head: Head) => errorHeads.get(head)?.(),
     setupApp,
     rewriteOf: services.rewriteOf,
-    at: services.at,
     answerable: services.answerable,
     redirectResponse: services.redirectResponse,
     readsOf: readPage,
@@ -201,7 +185,6 @@ export function createPages(
     documentContext: services.documentContext,
     apiErrors: services.apiErrors,
     matchRoute: (url) => matchRoute(matchContext, url),
-    at: services.at,
     redirectResponse: services.redirectResponse,
     shownURL: services.shownURL,
     rendered: (event, page) => rendered(errorsContext, event, page),

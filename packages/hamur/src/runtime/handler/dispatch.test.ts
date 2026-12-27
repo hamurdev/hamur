@@ -36,11 +36,10 @@ import type { ServerDefinition } from "../server-root.ts"
 import { createAppHandler } from "../handler.ts"
 import type { AppHandlerOptions } from "./options.ts"
 import { markPrerender } from "../../shared/prerender.ts"
-import { throughPlatform, type PlatformContext } from "./platform-steps.ts"
-import { noteNegotiated } from "./notes.ts"
-import { type AnswerStep, type AroundStep, type BeforeStep } from "./compose.ts"
+import { throughPlatform, type AnswerStep, type BeforeStep, type AroundStep } from "./platform-steps.ts"
+import { requestState } from "./request-state.ts"
 
-function opening(seen: string[], name: string, work: BeforeStep<PlatformContext>["run"]): BeforeStep<PlatformContext> {
+function opening(seen: string[], name: string, work: BeforeStep["run"]): BeforeStep {
   return {
     name,
     kind: "before",
@@ -104,7 +103,7 @@ test("only the continuation reaches the app, after each open step settles", asyn
 
 test("an around step may end the stage or wrap later steps and the app once", async () => {
   const seen: string[] = []
-  const wrap: AroundStep<PlatformContext> = {
+  const wrap: AroundStep = {
     name: "wrap",
     kind: "around",
     run: async (ctx, next) => {
@@ -165,9 +164,8 @@ test("a wrapper catches throws and rejections exactly once and leaves success al
 
 test("finish steps see each preceding response in order and can keep it unchanged", async () => {
   const seen: string[] = []
-  const header = (name: string): AnswerStep<PlatformContext> => ({
+  const header = (name: string): AnswerStep => ({
     name,
-    segment: "dress",
     run: (_, response) => {
       seen.push(name)
       const headers = new Headers(response.headers)
@@ -182,7 +180,7 @@ test("finish steps see each preceding response in order and can keep it unchange
   expect(response.headers.get("x-steps")).toBe("a, b, c")
   expect(seen).toEqual(["a", "b", "c"])
   expect(await response.text()).toBe("body")
-  const same: AnswerStep<PlatformContext> = { name: "same", segment: "finish", run: (_, value) => value }
+  const same: AnswerStep = { name: "same", run: (_, value) => value }
   expect(await throughPlatform({ finish: [same, same] }, () => response)(get("/"))).toBe(response)
 })
 
@@ -242,7 +240,7 @@ describe("dispatch", () => {
           path: "/inner",
           handler: async () => ({
             default: eventHandler((event) => {
-              noteNegotiated(event)
+              requestState(event).negotiated = true
               return { ok: true }
             }),
           }),
@@ -1927,7 +1925,6 @@ for (const path of ["/about?q=1", "/api/item", "/moved", "/_hamur/fn/0123456789a
         finish: [
           {
             name: "host",
-            segment: "finish",
             run: (_, answer) => {
               calls.push("host")
               return answer
@@ -2013,7 +2010,6 @@ test("a host that takes over a miss controls disposal and skips response hooks",
       finish: [
         {
           name: "host",
-          segment: "finish",
           run: (_, response) => {
             order.push("finish")
             return response

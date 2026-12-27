@@ -21,7 +21,6 @@ import {
   pageCache,
   keptInFunction,
   noteBypass,
-  collectsTags,
   withSeedTags,
   askedPath,
   routeName,
@@ -32,7 +31,6 @@ import { responseHooks } from "./document.ts"
 import { rendered } from "./errors.ts"
 import { pageRequest, type Found } from "./find.ts"
 import { functionIdOf } from "./match.ts"
-import { noteKeptByCdnAlone, noteProxied } from "./notes.ts"
 import type { Pass } from "./dispatch.ts"
 import { withHeaders, withStepHeaders, proxy } from "./response.ts"
 import { functionReply, routeHandler } from "./server-function.ts"
@@ -58,9 +56,9 @@ export function originStep(pass: Pass): void {
   if (SAFE_METHODS.has(pass.input.method)) return
   const { originCheck } = pass.context.routing
   if (originCheck) {
-    pass.answerErrorsAsApi = true
+    pass.errorFormat = "api"
     checkOrigin(pass.event, pass.rule, originCheck)
-    pass.answerErrorsAsApi = false
+    pass.errorFormat = "page"
   }
 }
 
@@ -73,7 +71,7 @@ export async function revalidated(pass: Pass): Promise<Response | undefined> {
     ? revalidate?.(event, below, setupContext.revalidateSecret)
     : undefined
   if (!answer) return undefined
-  pass.answerErrorsAsApi = true
+  pass.errorFormat = "api"
   pass.state.ownCacheControl = true
   return answer
 }
@@ -89,13 +87,13 @@ function notePageRoute(event: HamurEvent, found: Found): void {
 
 export async function pageAnswer(pass: Pass): Promise<Response> {
   const { event, rule, input: request, context } = pass
-  const { pageAsk } = pass.state
+  const { pageRender } = pass.state
   const { cacheContext, setupContext, errorsContext } = context
   const { documentContext, render } = context.rendering
   // A nonce page is rendered for its own request and never kept, so it neither reads nor refreshes an entry.
   const kept = keptInFunction(cacheContext, event, rule)
-  const cached = requestNonce(event) || pageAsk ? undefined : pageCache(cacheContext, rule, request, kept)
-  if (!requestNonce(event) && !kept && !skipsCaches(event) && !pageAsk) noteKeptByCdnAlone(event)
+  const cached = requestNonce(event) || pageRender ? undefined : pageCache(cacheContext, rule, request, kept)
+  if (!requestNonce(event) && !kept && !skipsCaches(event) && !pageRender) pass.state.keptByCdnAlone = true
   if (!cached) noteBypass(cacheContext, event, rule, request)
   if (cached && setupContext.metrics) notePageRoute(event, pass.found)
   return await rendered(errorsContext, event, async () =>
@@ -128,16 +126,14 @@ export async function runHandlerRoute(pass: Pass, route: LazyServerRoute): Promi
   if ((input.method === "GET" || input.method === "HEAD") && cachesAnswers(rule)) {
     const kept = keptInFunction(cacheContext, event, rule)
     const cached = routeCache(cacheContext, route, handler, rule, input, kept)
-    if (!kept && !skipsCaches(event)) noteKeptByCdnAlone(event)
+    if (!kept && !skipsCaches(event)) pass.state.keptByCdnAlone = true
     if (cached !== handler && !(await answersPerCaller(route))) chosen = cached
     else if (!route.fn.websocket) noteBypass(cacheContext, event, rule, input)
   }
 
   const invoke = () => (chosen === handler ? handler.handler(event) : runHandler(chosen, event))
   const answer = () =>
-    collectsTags(cacheContext, event)
-      ? withSeedTags(cacheContext, event, invoke, () => implicitTags(askedPath(cacheContext, event), { layouts: true }))
-      : invoke()
+    withSeedTags(cacheContext, event, invoke, () => implicitTags(askedPath(cacheContext, event), { layouts: true }))
   const run = () => (setupContext.serverTiming ? timed(event, "handler", answer) : answer())
   const trace = sampledTrace(event)
   const response = await (trace ? inSpan(trace, "handler " + route.path, { "http.route": route.path }, run) : run())
@@ -187,26 +183,26 @@ export async function maintenanceStep(pass: Pass): Promise<Response | undefined>
         functionReply(serverFunctionContext, event, "error", { error: answer }, 503, event.response.headers),
         corsHeaders(event.response.headers),
       )
-    pass.answerErrorsAsApi = true
+    pass.errorFormat = "api"
     throw answer
   }
   return undefined
 }
 
 export async function limitRate(pass: Pass, limit: Exclude<RouteRule["rateLimit"], false | undefined>): Promise<void> {
-  pass.answerErrorsAsApi = true
+  pass.errorFormat = "api"
   await limitByRule(
     pass.event,
     limit,
     pass.matched.matches.findLast((entry) => entry.rule.rateLimit !== undefined)?.pattern ?? pass.url.pathname,
   )
-  pass.answerErrorsAsApi = false
+  pass.errorFormat = "page"
 }
 
 export async function ruleProxy(pass: Pass, target: NonNullable<RouteRule["proxy"]>): Promise<Response> {
   const { rule, event, matched, url } = pass
-  pass.answerErrorsAsApi = true
-  noteProxied(event)
+  pass.errorFormat = "api"
+  pass.state.proxied = true
   return withStepHeaders(
     await proxy(event, ruleTarget(target, matched, "proxy", envTarget(matched, "proxy")), url, rule.bodyLimit),
     event,
@@ -215,8 +211,8 @@ export async function ruleProxy(pass: Pass, target: NonNullable<RouteRule["proxy
 
 export async function fallbackProxy(pass: Pass, fallbackPrefix: string) {
   const { event, url, rule } = pass
-  pass.answerErrorsAsApi = true
-  noteProxied(event)
+  pass.errorFormat = "api"
+  pass.state.proxied = true
   return withStepHeaders(
     await proxy(event, `${fallbackPrefix}${url.pathname}${url.search}`, url, rule.bodyLimit),
     event,

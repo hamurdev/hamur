@@ -5,16 +5,16 @@ import type { ForwardedCookies } from "../../server/cookie.ts"
 import { eventInternals, type HamurEvent } from "../../server/event.ts"
 import type { StaticWindow } from "./static-window.ts"
 
-export interface PageAsk {
+export interface PageRenderCall {
   context?: Record<string, unknown>
   payload?: Payload
   error?: { value: unknown }
 }
 
 /** What the steps of a request leave for each other; a cache fork has its own. */
-export interface RequestNotes {
+export interface RequestState {
   /** `renderPage` made the request: the context to merge and the payload the render built. */
-  pageAsk?: PageAsk | undefined
+  pageRender?: PageRenderCall | undefined
   /** The headers are settled, so a cookie of an in-process call no longer reaches the answer. */
   sent?: boolean
   /** The answer depends on `Accept`. */
@@ -40,24 +40,4 @@ export interface RequestNotes {
   inErrorHandlers?: boolean
 }
 
-export const notesOf = (event: HamurEvent): RequestNotes => (eventInternals(event).notes ??= {})
-
-export function noteNegotiated(event: HamurEvent): void {
-  notesOf(event).negotiated = true
-}
-
-export function noteKeptByCdnAlone(event: HamurEvent): void {
-  notesOf(event).keptByCdnAlone = true
-}
-
-export function noteFile(event: HamurEvent): void {
-  notesOf(event).file = true
-}
-
-export function noteShell(event: HamurEvent): void {
-  notesOf(event).shell = true
-}
-
-export function noteProxied(event: HamurEvent): void {
-  notesOf(event).proxied = true
-}
+export const requestState = (event: HamurEvent): RequestState => (eventInternals(event).requestState ??= {})

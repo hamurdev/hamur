@@ -3,7 +3,7 @@ import { createConsoleSink, createLogger, type Logger } from "../log/index.ts"
 import type { ErrorPhase, ErrorReporter, ErrorReportOptions } from "./error-context.ts"
 import { getRequestId } from "./telemetry/request-id.ts"
 import type { FunctionFailure } from "../runtime/function.ts"
-import type { RequestNotes } from "../runtime/handler/notes.ts"
+import type { RequestState } from "../runtime/handler/request-state.ts"
 import { requestHeaders } from "./static-guard.ts"
 import type { CacheFill } from "./cache.ts"
 import type { Deadline } from "./deadline.ts"
@@ -200,7 +200,7 @@ interface EventInternals {
   /** The tenants of the app whose handler serves the request, shared with its cache forks. */
   tenantResolver?: TenantResolver
   /** What the app handler's steps leave for each other. */
-  notes?: RequestNotes
+  requestState?: RequestState
   /** Set by `hamur/test`: the value the read `name` of a page or a layout (`level`, its key in `payload.reads`) gives instead of its call. */
   givenRead?: (level: string, name: string) => { value: unknown } | undefined
   /** The answer is being made: a storage session is no longer written. */

@@ -74,7 +74,7 @@ test("the renderer owns its captures and leaves app matchers to the rendering st
   expect(
     pageRequest({
       ...found,
-      asksApp: true,
+      hasCustomMatchers: true,
       get page(): never {
         throw new Error("early match")
       },

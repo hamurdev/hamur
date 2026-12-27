@@ -6,8 +6,7 @@ import * as zlib from "node:zlib"
 import type { Transform } from "node:stream"
 import type { CompressCoding, CompressOptions } from "../config/types.ts"
 import { builtFrom, heldBody, holdBody, isBufferedBody, isReadyBody } from "../server/handler.ts"
-import type { AnswerStep, PlanStep } from "../runtime/handler/compose.ts"
-import type { PlatformContext } from "../runtime/handler/platform-steps.ts"
+import type { OpenStep, AnswerStep } from "../runtime/handler/platform-steps.ts"
 import type { AppHandler } from "./bun.ts"
 
 export const COMPRESSIBLE =
@@ -206,8 +205,8 @@ export function compressionSteps(
   options: CompressOptions,
   { declareLength = false }: { declareLength?: boolean } = {},
 ): {
-  open: PlanStep<PlatformContext>[]
-  finish: AnswerStep<PlatformContext>[]
+  open: OpenStep[]
+  finish: AnswerStep[]
 } {
   return {
     open: [
@@ -225,7 +224,6 @@ export function compressionSteps(
     finish: [
       {
         name: "compression",
-        segment: "finish",
         run({ native }, response) {
           const coding = codingOf(native, options)
           return coding === undefined ? response : encodeResponse(native, response, coding, options, { declareLength })

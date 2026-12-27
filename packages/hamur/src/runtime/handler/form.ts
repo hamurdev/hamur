@@ -1,17 +1,15 @@
-import type { LazyRoute, TableMatch } from "../../app/routes.ts"
-import type { RouteRule } from "../../config/types.ts"
-import type { ErrorPhase } from "../../server/error-context.ts"
-import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
-import type { FormPost, RenderPage } from "./render.ts"
 import { isActionFailure } from "../../app/action.ts"
 import { createError } from "../../app/error.ts"
 import { FORM_KEY } from "../../app/form.ts"
 import { assertSameOrigin, isRedirect, resolveRedirect } from "../../app/redirect.ts"
+import type { LazyRoute, TableMatch } from "../../app/routes.ts"
+import type { RouteRule } from "../../config/types.ts"
 import { exposedDecisions } from "../../server/authz/expose.ts"
 import { armDeadline, isDeadlineError, withinDeadline } from "../../server/deadline.ts"
 import { eventInternals, eventStage, type HamurEvent } from "../../server/event.ts"
 import { clearMemo } from "../../server/memo.ts"
 import { taintCheck } from "../../server/taint.ts"
+import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
 import { getRequestURL } from "../../server/utils.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2105 } from "../../shared/diagnostics/server/HAMUR_E2105.ts"
@@ -25,6 +23,7 @@ import {
   type ServerFunctionEntry,
 } from "../function.ts"
 import { responseHooks, type DocumentContext } from "./document.ts"
+import type { FormPost, RenderPage } from "./render.ts"
 import {
   callFunction,
   directAnswer,
@@ -48,7 +47,6 @@ export interface FormContext {
   /** Errors a page path answers as an API does, JSON unless the request prefers HTML. */
   apiErrors: WeakSet<object>
   matchRoute: (url: URL) => TableMatch
-  at: (event: HamurEvent, phase: ErrorPhase) => void
   redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
   shownURL: (event: HamurEvent, url: URL) => URL
   rendered: (event: HamurEvent, page: () => Promise<Response>) => Promise<Response>
@@ -98,7 +96,6 @@ export async function submitForm(
     serverFunctionContext,
     documentContext,
     apiErrors,
-    at,
     redirectResponse,
     shownURL,
     rendered,
@@ -108,7 +105,7 @@ export async function submitForm(
     event.response.headers.set("allow", "GET, HEAD")
     throw createError({ status: 405 })
   }
-  at(event, "function")
+  eventStage(event).phase = "function"
   const fn = await entry.load()
   if (!isServerFunction(fn)) throw new DiagnosticError(HAMUR_E2105, { name: entry.label })
   const { options } = functionInternals(fn)
@@ -161,7 +158,7 @@ export async function submitForm(
       : { called, state: { ...keyed, value }, status: event.response.status, values: undefined }
   } catch (raw) {
     if (isDeadlineError(event, raw)) throw raw
-    const error = await failed(raw, true)
+    const error = await failed(raw, { handled: true })
     formPost = {
       called,
       state: { ...keyed, error },

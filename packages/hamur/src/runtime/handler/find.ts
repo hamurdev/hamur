@@ -32,7 +32,7 @@ interface PathMatch {
 }
 
 export interface Found {
-  asksApp: boolean
+  hasCustomMatchers: boolean
   params: Record<string, string | string[]>
   file: boolean
   matchPath(): PathMatch
@@ -101,7 +101,7 @@ const refused = <T>(match: () => T | undefined): Matched<T> => {
 
 /** Slotted pages and pages with user matchers must match at render time. */
 export function pageRequest(found: Found) {
-  if (found.asksApp) return undefined
+  if (found.hasCustomMatchers) return undefined
   const page = found.matchPage()
   if (!page || page.slots) return undefined
   return { page: { ...page, params: structuredClone(page.params) } }
@@ -109,7 +109,7 @@ export function pageRequest(found: Found) {
 
 export function createFinder({ routes, table, serverRouter, baseURL, trailingSlash, servesFile }: FindContext): Finder {
   const base = baseURL.replace(/\/+$/, "")
-  const asksApp = hasMatchers(routes)
+  const hasCustomMatchers = hasMatchers(routes)
   const entryOf = (routed: Matched<ServerPathMatch>, paged: Matched<TableMatch>): PathMatch => {
     const route = routed.value?.path
     const own = paged.value && pagePatterns(paged.value)
@@ -144,13 +144,13 @@ export function createFinder({ routes, table, serverRouter, baseURL, trailingSla
     const shared = {}
     const routed = routeAt(path, shared)
     // A user matcher must run at the stage that needs its result, where its errors can be handled.
-    const known = asksApp ? undefined : pageAt(path, shared)
+    const known = hasCustomMatchers ? undefined : pageAt(path, shared)
     const page = () => known ?? pageAt(path, shared)
     const matchPath = () => entryOf(routed, page())
     const own = terminalOf(entryOf(routed, { value: undefined, malformed: false }), method)
     const needsPage = own.kind === "handler" ? reads(method) : own.kind === "options" || own.kind === "not allowed"
     return {
-      asksApp,
+      hasCustomMatchers,
       params: routed.value?.params ?? {},
       file: servesFile(path),
       matchPath,

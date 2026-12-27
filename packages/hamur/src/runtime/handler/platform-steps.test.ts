@@ -19,7 +19,6 @@ test("an open step may replace the request; the finish steps run in order and st
       open: [{ name: "replace", kind: "before", run: (ctx) => void (ctx.request = other) }],
       finish: ["first", "second"].map((name) => ({
         name,
-        segment: "finish",
         run: ({ native }, response) => (seen.push(name, native === asked), response),
       })),
     },
@@ -40,7 +39,7 @@ test("an answer of an open step is sent as it is, and no step reads the answer o
   let finished = 0
   const steps = (answer?: Response): PlatformSteps => ({
     open: [{ name: "answer", kind: "before", run: () => answer }],
-    finish: [{ name: "count", segment: "finish", run: (_ctx, response) => (finished++, response) }],
+    finish: [{ name: "count", run: (_ctx, response) => (finished++, response) }],
   })
   const own = new Response("own")
   expect(await throughPlatform(steps(own), () => new Response("app"))(get())).toBe(own)

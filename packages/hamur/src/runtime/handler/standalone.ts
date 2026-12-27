@@ -38,7 +38,7 @@ import {
   tableIslandKeys,
   waitingOf,
 } from "./assets.ts"
-import { notesOf } from "./notes.ts"
+import { requestState } from "./request-state.ts"
 import { withCspMeta } from "../csp.ts"
 import {
   assetTags,
@@ -123,7 +123,7 @@ export async function renderIsolated(
   const route = errorRoute(url)
   route.meta.scripts = false
   const recorded = recordingHead(createHead())
-  const app = notesOf(event).app ?? (await setupApp(event, createHead()))
+  const app = requestState(event).app ?? (await setupApp(event, createHead()))
   app.head = recorded.head
   unsealResponse(app)
   const result = await adapter.render({
@@ -221,13 +221,13 @@ export async function standaloneResponse(
     ...baseField,
     ...originField(event),
   }
-  const asked = notesOf(event).pageAsk
+  const asked = requestState(event).pageRender
   if (asked) asked.payload = payload
   const mode = documentMode(event, false)
   const nonce = requestNonce(event)
   const scriptHashes: string[] | undefined = mode === "hash" ? [] : undefined
   const requestHead = createRequestHead(siteOf(event), nonce, error, url)
-  const app = notesOf(event).app ?? (await setupApp(event, requestHead))
+  const app = requestState(event).app ?? (await setupApp(event, requestHead))
   app.head = requestHead
   if (error)
     await app.hooks
@@ -410,7 +410,7 @@ export async function standaloneResponse(
     ...(nonce ? { nonce } : {}),
   }
   await hooks.callHook("render:html", parts)
-  notesOf(event).sent = true
+  requestState(event).sent = true
   const body =
     typeof result.body === "string" || !scriptHashes
       ? result

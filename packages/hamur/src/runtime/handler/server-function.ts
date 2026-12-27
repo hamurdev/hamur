@@ -1,18 +1,12 @@
-import { once } from "../../server/in-flight.ts"
-import type { QueryRecord } from "../../shared/query.ts"
-import type { RequestInput } from "../../shared/request-input.ts"
-import type { ServerHooks } from "../../server/plugin.ts"
-import type { AppHooks } from "../../app/hooks.ts"
-import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
-import { hookResults, type Hooks } from "../../hooks/index.ts"
+import { isActionFailure } from "../../app/action.ts"
 import { createError, isHamurError, type HamurError } from "../../app/error.ts"
+import type { AppHooks } from "../../app/hooks.ts"
 import { isRedirect, answerFlags, type HamurRedirect } from "../../app/redirect.ts"
-import { withEvent } from "../../server/context.ts"
-import { taintCheck } from "../../server/taint.ts"
-import { inputOf, eventInternals, reportError, type HamurEvent } from "../../server/event.ts"
-import { inSpan, markStreamBody, type TraceState } from "../../server/telemetry/trace.ts"
-import { addServerTiming } from "../../server/telemetry/server-timing.ts"
+import { BATCH_HEADER, CONTEXT_HEADER, MAX_BATCH, type Handler } from "../../app/server-function.ts"
+import { hookResults, type Hooks } from "../../hooks/index.ts"
+import { exposedDecisions } from "../../server/authz/expose.ts"
 import { cacheHooks, keyAllow, variantKey } from "../../server/cache-key.ts"
+import { implicitTags } from "../../server/cache-tag.ts"
 import {
   markNoStore,
   bodyETag,
@@ -33,10 +27,12 @@ import {
   type CacheStatus,
   type CacheLife,
 } from "../../server/cache.ts"
-import { implicitTags } from "../../server/cache-tag.ts"
-import { noteCacheState } from "../../server/fetch-log.ts"
+import { withEvent } from "../../server/context.ts"
+import { armDeadline, clearDeadline, isDeadlineError, withinDeadline } from "../../server/deadline.ts"
 import { skipsCaches } from "../../server/draft.ts"
-import { isHtmlString } from "../../server/html.ts"
+import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
+import { inputOf, eventInternals, reportError, type HamurEvent, eventStage } from "../../server/event.ts"
+import { noteCacheState } from "../../server/fetch-log.ts"
 import {
   answerHeaders,
   eventHandler,
@@ -52,20 +48,24 @@ import {
   withWrittenHeaders,
   type EventHandler,
 } from "../../server/handler.ts"
-import { armDeadline, clearDeadline, isDeadlineError, withinDeadline } from "../../server/deadline.ts"
-import { cacheSite, cdnMixesHosts } from "../../server/utils.ts"
-import type { MaybePromise } from "../../shared/ready.ts"
-import { mergedVary, withHeaders } from "./response.ts"
-import { fromOtherBuild } from "../skew.ts"
+import { isHtmlString } from "../../server/html.ts"
+import { once } from "../../server/in-flight.ts"
+import { clearMemo } from "../../server/memo.ts"
+import type { ServerHooks } from "../../server/plugin.ts"
 import { checkHandlerRoute, type LazyServerRoute } from "../../server/routes.ts"
 import { adoptSessionHeaderUse, withSessionHeaders, type SessionHeader } from "../../server/session.ts"
+import { taintCheck } from "../../server/taint.ts"
+import { addServerTiming } from "../../server/telemetry/server-timing.ts"
+import { inSpan, markStreamBody } from "../../server/telemetry/trace.ts"
+import { cacheSite, cdnMixesHosts } from "../../server/utils.ts"
+import { DiagnosticError } from "../../shared/diagnostic-link.ts"
+import { HAMUR_E2105 } from "../../shared/diagnostics/server/HAMUR_E2105.ts"
 import { PRERENDER_INPUTS_HEADER, isPrerender } from "../../shared/prerender.ts"
+import type { QueryRecord } from "../../shared/query.ts"
+import type { MaybePromise } from "../../shared/ready.ts"
+import type { RequestInput } from "../../shared/request-input.ts"
 import { stringify } from "../../shared/serialize.ts"
-import { primedReads } from "../refresh.ts"
-import { clearMemo } from "../../server/memo.ts"
 import { routeJson, type RouteInput, readRoute, type SourcedInput } from "../function-route.ts"
-import { isActionFailure } from "../../app/action.ts"
-import { exposedDecisions } from "../../server/authz/expose.ts"
 import {
   abortCalls,
   fileAnswer,
@@ -84,9 +84,10 @@ import {
   type HandlerCache,
   type ServerFunctionEntry,
 } from "../function.ts"
-import { BATCH_HEADER, CONTEXT_HEADER, MAX_BATCH, type Handler } from "../../app/server-function.ts"
-import { DiagnosticError } from "../../shared/diagnostic-link.ts"
-import { HAMUR_E2105 } from "../../shared/diagnostics/server/HAMUR_E2105.ts"
+import { primedReads } from "../refresh.ts"
+import { fromOtherBuild } from "../skew.ts"
+import { mergedVary, withHeaders } from "./response.ts"
+import { timed, sampledTrace } from "./tracing.ts"
 
 const DEFAULT_PRERENDER_CACHE: HandlerCache = { maxAge: 31536000 }
 /** The handler results that answer as `x-hamur-fn: value`. */
@@ -124,9 +125,6 @@ export interface ServerFunctionContext extends FunctionInstallers {
   leftOut: (raw: unknown, event: HamurEvent) => boolean
   report: (raw: unknown, event: HamurEvent, phase: ErrorPhase, options?: Parameters<ErrorReporter>[3]) => Promise<void>
   normalizeError: (raw: unknown) => HamurError
-  timed: <T>(event: HamurEvent, name: string, work: () => MaybePromise<T>) => MaybePromise<T>
-  sampledTrace: (event: HamurEvent) => TraceState | undefined
-  at: (event: HamurEvent, phase: ErrorPhase) => void
   answerable: (redirect: HamurRedirect, event: HamurEvent, url: URL, called?: boolean) => HamurRedirect
   redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
   skewOf: (event: HamurEvent, extra?: Record<string, string>) => Response
@@ -140,7 +138,7 @@ export function functionFailure(
   name: string | undefined,
 ) {
   const { hooks, shownErrors, leftOut, report } = context
-  return async (raw: unknown, handled: boolean): Promise<HamurError> => {
+  return async (raw: unknown, { handled }: { handled: boolean }): Promise<HamurError> => {
     if (typeof raw === "object" && raw !== null && shownErrors.has(raw) && isHamurError(raw)) return raw
     let shown: HamurError | undefined
     if (name !== undefined && !leftOut(raw, event)) {
@@ -171,7 +169,7 @@ export function failInProcess(
     event,
     fn.id,
     context.serverFunctions.get(fn.id)?.name ?? jsonRpcMethodName(fn),
-  )(raw, true)
+  )(raw, { handled: true })
 }
 
 /** The run of a handler with its `function` timing and span. */
@@ -181,7 +179,7 @@ export async function measuredRun<T>(
   label: string,
   work: () => MaybePromise<T>,
 ): Promise<T> {
-  const { serverTiming, timed, sampledTrace } = context
+  const { serverTiming } = context
   const timedWork = serverTiming ? () => timed(event, "function", work) : work
   const trace = sampledTrace(event)
   return trace ? inSpan(trace, `function ${label}`, { "hamur.function": label }, timedWork) : timedWork()
@@ -227,7 +225,7 @@ export function directAnswer(
   if (isStreamResult(value)) {
     const taint = taintCheck(event, dev)
     const answer = streamAnswer(event, value, {
-      fail: (raw) => failed(raw, false),
+      fail: (raw) => failed(raw, { handled: false }),
       encode: (item, root) => stringify(item, root, undefined, undefined, taint),
     })
     const headers = new Headers(init)
@@ -288,7 +286,7 @@ export function createRoute(context: ServerFunctionContext, route: LazyServerRou
     const { id, name, raw } = route.fn
     const failed = functionFailure(context, event, id, name)
     try {
-      context.at(event, "function")
+      eventStage(event).phase = "function"
       // A middleware can change context immediately after next(). Enter an already loaded handler first.
       const { timeout, answer } = loaded ?? (await load())
       if (timeout !== undefined) armDeadline(event, timeout)
@@ -301,7 +299,7 @@ export function createRoute(context: ServerFunctionContext, route: LazyServerRou
       )
     } catch (cause) {
       if (isDeadlineError(event, cause)) throw cause
-      const error = await failed(cause, true)
+      const error = await failed(cause, { handled: true })
       context.reportedErrors.set(error, cause)
       throw error
     }
@@ -373,7 +371,7 @@ function routeResponse(
   if (isStreamResult(value)) {
     const taint = taintCheck(event, dev)
     const answer = streamAnswer(event, value, {
-      fail: (thrown) => failed(thrown, false),
+      fail: (thrown) => failed(thrown, { handled: false }),
       encode: (item, root) => (root === "chunk" ? routeJson(item, label, taint) : JSON.stringify(item)),
     })
     const headers = new Headers(init)
@@ -412,12 +410,12 @@ export function functionReply(
 
 /** `<baseURL>_hamur/fn/<id>`; every answer carries `x-hamur-fn`, and an unknown id asked by a client of another build the 409. */
 export async function serverFunction(context: ServerFunctionContext, event: HamurEvent, id: string): Promise<Response> {
-  const { serverFunctions, buildId, dev, at, skewOf } = context
+  const { serverFunctions, buildId, dev, skewOf } = context
   const { request } = event
   const entry = serverFunctions.get(id)
   const failed = functionFailure(context, event, id, entry?.name)
   try {
-    at(event, "function")
+    eventStage(event).phase = "function"
     if (!entry) {
       if (fromOtherBuild(request, await buildId, dev)) return skewOf(event, { "x-hamur-fn": "reload" })
       throw createError({ status: 404 })
@@ -438,7 +436,7 @@ export async function serverFunction(context: ServerFunctionContext, event: Hamu
 
   /** A throw while writing the error itself (a tainted value in its data) answers the error made from that throw. */
   async function errorReply(raw: unknown, last = false): Promise<Response> {
-    const error = await failed(raw, true)
+    const error = await failed(raw, { handled: true })
     const { headers } = event.response
     try {
       return functionReply(context, event, "error", { error }, error.status, headers)
@@ -533,7 +531,7 @@ async function batchResults(
   const seen = new Map<unknown, Promise<HamurError>>()
   const failedOnce = (raw: unknown) => {
     let shown = seen.get(raw)
-    if (!shown) seen.set(raw, (shown = failed(raw, true)))
+    if (!shown) seen.set(raw, (shown = failed(raw, { handled: true })))
     return shown
   }
   return Promise.all(
@@ -797,7 +795,7 @@ export async function readsOf(
         return [[key, value]]
       } catch (raw) {
         if (!isRedirect(raw) && !isActionFailure(raw))
-          await functionFailure(context, event, fn.id, serverFunctions.get(fn.id)?.name)(raw, true)
+          await functionFailure(context, event, fn.id, serverFunctions.get(fn.id)?.name)(raw, { handled: true })
         return []
       }
     }),

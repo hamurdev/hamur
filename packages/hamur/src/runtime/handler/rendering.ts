@@ -31,10 +31,10 @@ import type { ErrorPageContext } from "./error-page.ts"
 import { maskRendered, report, type ErrorsContext } from "./errors.ts"
 import type { FormContext } from "./form.ts"
 import type { MatchContext } from "./match.ts"
-import { notesOf } from "./notes.ts"
 import type { HandlerValues } from "./options.ts"
 import { documentMode } from "./page-document.ts"
 import type { PageServices } from "./render.ts"
+import { requestState } from "./request-state.ts"
 import type { ServerFunctionContext } from "./server-function.ts"
 import type { SetupContext } from "./setup.ts"
 import { standaloneResponse, type StandaloneContext } from "./standalone.ts"
@@ -43,7 +43,7 @@ import type { TracingContext } from "./tracing.ts"
 import "../../app/head-noindex.ts"
 export interface RenderServices extends Pick<
   PageServices,
-  "answerable" | "pathField" | "originField" | "siteOf" | "rewriteOf" | "at" | "redirectResponse" | "noPage"
+  "answerable" | "pathField" | "originField" | "siteOf" | "rewriteOf" | "redirectResponse" | "noPage"
 > {
   configsOf(event: HamurEvent): HandlerValues["baseConfigs"]
   noteAbort(event: HamurEvent): void
@@ -125,7 +125,7 @@ export function createRendering(values: HandlerValues, services: RenderServices,
     })
     app.maskError = mask
     if (isDraftRequest(event)) startPreviewMode(app, true)
-    notesOf(event).app = app
+    requestState(event).app = app
     if (values.serverIslands.size) {
       const prerendered = isPrerender(inputOf(event))
       beginServerIslands(app, {

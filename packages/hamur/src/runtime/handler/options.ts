@@ -689,13 +689,13 @@ export function derivedOptions(options: HandlerOptions) {
   const fileCsp = csp && headerOnlyPolicy(csp)
   const reportingHeader = csp ? reportingEndpoints(csp) : []
   const originCheck = server.originCheck ?? { allow: [] }
-  const appConfigs: AppConfigs = {
+  const appConfigs = {
     ...config,
     runtimeApp: normalizeRuntimeApp({ baseURL, buildAssetsDir }),
     ...(pendingWhenIdle ? { pendingWhenIdle } : {}),
     ...(routeAnnouncer !== undefined ? { routeAnnouncer } : {}),
     ...(link !== undefined ? { link } : {}),
-  }
+  } satisfies AppConfigs
   const baseConfigs = { config, app: appConfigs }
   const rules = createRouteRules(routeRules, caseSensitive)
   const serverRoutes = builtServerRoutes.map((route) => ({ ...route, handler: memoImport(route.handler) }))

@@ -1,5 +1,5 @@
+import type { MaybePromise } from "../../shared/ready.ts"
 import { requestOf, type RequestInput } from "../../shared/request-input.ts"
-import { type AnswerStep, type MaybePromise, type PlanStep } from "./compose.ts"
 import type { Platform } from "./response.ts"
 
 /** What the steps of a platform share for one request. */
@@ -25,12 +25,33 @@ export class PlatformContext {
   }
 }
 
+/** Ends the request with a Response, or lets it go on with undefined. */
+export interface BeforeStep {
+  name: string
+  kind: "before"
+  run(ctx: PlatformContext): MaybePromise<Response | undefined>
+}
+
+/** Wraps what follows it. */
+export interface AroundStep {
+  name: string
+  kind: "around"
+  run(ctx: PlatformContext, next: () => Promise<Response | undefined>): MaybePromise<Response | undefined>
+}
+
+export type OpenStep = BeforeStep | AroundStep
+
+export interface AnswerStep {
+  name: string
+  run(ctx: PlatformContext, response: Response): MaybePromise<Response>
+}
+
 /** What a preset runs around every answer of its server; an in-process request and `renderPage` run none of it. */
 export interface PlatformSteps {
   /** Before the app sees the request; an answer of one is sent as it is. */
-  open?: readonly PlanStep<PlatformContext>[]
+  open?: readonly OpenStep[]
   /** On the finished answer, in order. */
-  finish?: readonly AnswerStep<PlatformContext>[]
+  finish?: readonly AnswerStep[]
 }
 
 type Answer = (request: RequestInput, platform: Platform) => MaybePromise<Response>

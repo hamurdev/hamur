@@ -1,30 +1,28 @@
-import type { AppContext } from "../../app/app.ts"
-import type { HamurError } from "../../app/error.ts"
 import type { ResolvedRoute } from "../../adapter/types.ts"
-import type { LayoutMap, LazyRoute, TableMatch } from "../../app/routes.ts"
-import { inputOf, type HamurEvent } from "../../server/event.ts"
-import type { DeferredValues } from "../deferred.ts"
-import type { Manifest } from "../../build/context.ts"
-import type { ServerComponentModule } from "../server-components.ts"
-import { createError } from "../../app/error.ts"
-import { sealResponse } from "../../app/response.ts"
+import type { AppContext } from "../../app/app.ts"
+import { type HamurError, createError } from "../../app/error.ts"
 import { readPlace } from "../../app/read-place.ts"
-import { slotInput, slotsWithReads } from "../../app/routes.ts"
+import { sealResponse } from "../../app/response.ts"
+import { type LayoutMap, type TableMatch, slotInput, slotsWithReads } from "../../app/routes.ts"
+import type { Manifest } from "../../build/context.ts"
 import { requestNonce } from "../../server/csp.ts"
+import { inputOf, type HamurEvent } from "../../server/event.ts"
 import { markStreamBody } from "../../server/telemetry/trace.ts"
 import { settledOf } from "../../shared/deferred.ts"
-import { escapeHtml } from "../../shared/escape.ts"
 import { HAMUR_E3069 } from "../../shared/diagnostics/client/HAMUR_E3069.ts"
 import { fill } from "../../shared/diagnostics/row.ts"
+import { escapeHtml } from "../../shared/escape.ts"
 import type { ReadPlace } from "../../shared/page-reads.ts"
 import { formatPath } from "../../shared/serialize.ts"
 import { shellKey, type Shell, type ShellHole, type ShellTable } from "../../shared/shells.ts"
 import { stripBase } from "../../shared/url.ts"
-import { settleWithin } from "../deferred.ts"
+import { type DeferredValues, settleWithin } from "../deferred.ts"
+import type { ServerComponentModule } from "../server-components.ts"
 import { sealedServerIslandProps, type ServerIslandTable } from "../server-islands.ts"
 import { serverIslandHole } from "../shells.ts"
-import { notesOf } from "./notes.ts"
 import { pickReads, type ReadOutcome, type ReadOwner, readOwners, type ReadRuns } from "./reads.ts"
+import type { LoadedPage } from "./render.ts"
+import { requestState } from "./request-state.ts"
 
 const encoder = new TextEncoder()
 
@@ -103,11 +101,8 @@ export function storedShell({ shells, baseURL, baseMoved }: ShellContext, url: U
 export function shellStep(
   context: ShellContext,
   event: HamurEvent,
-  url: URL,
   shell: Shell,
-  match: TableMatch,
-  chain: LazyRoute[],
-  route: ResolvedRoute,
+  { url, match, route }: Pick<LoadedPage, "url" | "match" | "route">,
   app: AppContext,
 ): Response {
   const { ignoredWrite, maskRendered, resolveScripts, streamTimeout } = context
@@ -119,7 +114,7 @@ export function shellStep(
     ...(event.response.statusText ? { statusText: event.response.statusText } : {}),
     headers,
   }
-  notesOf(event).sent = true
+  requestState(event).sent = true
   sealResponse(app, ignoredWrite(url))
   if (event.method === "HEAD") return new Response(null, init)
   const nonce = requestNonce(event)
@@ -135,7 +130,7 @@ export function shellStep(
   }
   const sources: Array<() => Promise<string | undefined>> = []
   if (readHoles.length) {
-    const valueOf = lazyValues(context, event, url, match, chain, route, readHoles)
+    const valueOf = lazyValues(context, event, url, match, route, readHoles)
     const size = Math.max(...readHoles.map((hole) => hole.id)) + 1
     const raws: Promise<unknown>[] = Array.from({ length: size }, () => Promise.resolve(undefined))
     const roots: string[] = Array.from({ length: size }, () => "payload.reads")
@@ -221,7 +216,6 @@ function lazyValues(
   event: HamurEvent,
   url: URL,
   match: TableMatch,
-  chain: LazyRoute[],
   route: ResolvedRoute,
   holes: DeferredHole[],
 ): (hole: DeferredHole) => Promise<unknown> {
@@ -253,7 +247,7 @@ function lazyValues(
   }
   // The shell shows the layout of the build, whatever layout the middleware of this request sets.
   const layout = holes.find(({ level }) => level.startsWith("layout:"))?.level.slice("layout:".length)
-  run(readOwners(chain, layout, layouts), match, () => undefined)
+  run(readOwners(match.chain, layout, layouts), match, () => undefined)
   for (const slot of slotsWithReads(match))
     run(readOwners(slot.match.chain, undefined, layouts), slot.match, () => slotInput(url, slot.match))
   return async ({ level, read }) => {

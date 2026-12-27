@@ -1,8 +1,8 @@
+import type { MaybePromise } from "../shared/ready.ts"
 import { requestOf } from "../shared/request-input.ts"
 import { previewHostSteps } from "../dev/hosts.ts"
 import type { RenderedPage, RenderPageOptions } from "../runtime/handler.ts"
-import type { AnswerStep, MaybePromise } from "../runtime/handler/compose.ts"
-import type { PlatformContext, PlatformSteps } from "../runtime/handler/platform-steps.ts"
+import type { AnswerStep, PlatformSteps } from "../runtime/handler/platform-steps.ts"
 import type { Platform } from "../runtime/handler/response.ts"
 import { useLogger } from "../server/event.ts"
 import { builtFrom } from "../server/handler.ts"
@@ -54,9 +54,8 @@ export interface EntryOptions extends ListenConfig {
 }
 
 /** An event stream may be quiet for longer than Bun's idle timeout, which closes the connection. */
-export const eventStreamTimeout: AnswerStep<PlatformContext> = {
+export const eventStreamTimeout: AnswerStep = {
   name: "event stream timeout",
-  segment: "finish",
   run({ native, platform }, response) {
     // An answer built from memory is sent whole, so it is never quiet.
     if (builtFrom(response) === undefined && response.headers.get("content-type")?.startsWith("text/event-stream"))

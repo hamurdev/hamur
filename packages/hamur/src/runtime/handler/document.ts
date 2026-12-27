@@ -57,12 +57,21 @@ export interface DocumentContext {
  */
 export function relay(
   source: ReadableStream<Uint8Array>,
-  start: string,
-  end: () => string,
-  done?: () => void,
-  rest?: () => Promise<string | undefined>,
-  handle?: { cancel?: (reason: unknown) => void },
-  shell?: () => string,
+  {
+    start,
+    end,
+    done,
+    rest,
+    handle,
+    shell,
+  }: {
+    start: string
+    end: () => string
+    done?: (() => void) | undefined
+    rest?: () => Promise<string | undefined>
+    handle?: { cancel?: (reason: unknown) => void }
+    shell?: (() => string) | undefined
+  },
 ): ReadableStream<Uint8Array> {
   const reader = source.getReader()
   let ahead: ReturnType<typeof reader.read> | undefined

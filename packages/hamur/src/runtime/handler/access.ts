@@ -42,15 +42,15 @@ export function accessStep(pass: Pass, below: string | undefined, asked: RuleReq
         return `route rule ${JSON.stringify(pattern)} ${key}`
       })
     for (const ip of ips) {
-      pass.answerErrorsAsApi = true
+      pass.errorFormat = "api"
       restrictByRule(event, ip)
-      pass.answerErrorsAsApi = false
+      pass.errorFormat = "page"
     }
     if (rule.cors && isCorsPreflight(event) && answersPreflight(pass)) return
     for (const auth of auths) {
-      pass.answerErrorsAsApi = true
+      pass.errorFormat = "api"
       await requireBasicAuth(event, auth)
-      pass.answerErrorsAsApi = false
+      pass.errorFormat = "page"
     }
   }
   // The access rules of a path apply whoever answers it.

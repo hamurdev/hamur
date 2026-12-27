@@ -57,7 +57,6 @@ import type { Logger } from "../../log/logger.ts"
 import { refuseReadPage } from "../../server/cache.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { preloadLinks, sendEarlyHints } from "../../server/early-hints.ts"
-import type { ErrorPhase } from "../../server/error-context.ts"
 import { inputOf, eventStage, type HamurEvent } from "../../server/event.ts"
 import { wireStatusText } from "../../server/handler.ts"
 import { taintCheck } from "../../server/taint.ts"
@@ -89,11 +88,11 @@ import { knownShell, chainSsr, type ChainSsr, type SsrMode } from "../ssr-mode.t
 import { routeAssets, islandRoute } from "./assets.ts"
 import type { DocumentContext } from "./document.ts"
 import { type PageReporting, type PageFailures, reportCaughtRender, pageErrorHooks } from "./errors.ts"
-import { notesOf } from "./notes.ts"
 import { documentMode, type PageDocumentServices, respond, pageDocument, buildShell } from "./page-document.ts"
 import { pagePayload, writePayloadState, type PageData, type PayloadFields, type PayloadState } from "./page-payload.ts"
 import { streamPage, inPlace, type PageStream } from "./page-stream.ts"
 import { type PageReadServices, readPage, type PageReads } from "./reads.ts"
+import { requestState } from "./request-state.ts"
 import { type ShellContext, type shellStep, storedShell } from "./shell.ts"
 import { fileOnlyAnswer, type PageFiles } from "./static.ts"
 import { sampledTrace, notFailedByRedirect } from "./tracing.ts"
@@ -133,10 +132,10 @@ export function loadPageLayers(
   { layouts, appRoot }: PageLayers,
   meta: ResolvedRoute["meta"],
   match: TableMatch,
-  at?: number,
+  dataOnlyAt?: number,
 ) {
   const { chain } = match
-  const pending = at === undefined ? undefined : chain[at]
+  const pending = dataOnlyAt === undefined ? undefined : chain[dataOnlyAt]
   return Promise.all([
     loadLayout(meta, layouts),
     loadAppRoot(appRootOf(appRoot, meta)),
@@ -177,7 +176,6 @@ interface PageModules extends PageWarnings, PageFiles {
 }
 
 interface PageMiddleware {
-  at: (event: HamurEvent, phase: ErrorPhase) => void
   answerable: (redirect: HamurRedirect, event: HamurEvent, url: URL) => HamurRedirect
   redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
   setupApp: (event: HamurEvent, head?: Head) => Promise<AppContext>
@@ -406,7 +404,7 @@ function storedPage(
   rule: RouteRule,
   { cached, formPost }: PageRequest,
 ) {
-  if (building || cached || formPost || notesOf(event).pageAsk || isPrerender(inputOf(event))) return
+  if (building || cached || formPost || requestState(event).pageRender || isPrerender(inputOf(event))) return
   if (rule.prerender !== "shell" || cachesAnswers(rule) || event.context.htmlLimitedBot === true) return
   if ((event.method !== "GET" && event.method !== "HEAD") || url.search !== "") return
   return shellContext && storedShell(shellContext, url)
@@ -444,7 +442,7 @@ async function startPage(
   if (building && app) limitSettled(app.asyncData, building, pageContext.streamTimeout)
   event.params = route.params
   if (stored && app && pageContext.shellContext)
-    return pageContext.shellContext.step(pageContext.shellContext, event, url, stored, match, chain, route, app)
+    return pageContext.shellContext.step(pageContext.shellContext, event, stored, page, app)
   const hints =
     pageContext.server.earlyHints &&
     !page.lost &&
@@ -468,7 +466,7 @@ async function startPage(
 async function pageMiddleware(pageContext: PageMiddleware, event: HamurEvent, page: LoadedPage, requestHead: Head) {
   const { url, route } = page
   const meta = route.meta
-  pageContext.at(event, "middleware")
+  eventStage(event).phase = "middleware"
   const trace = sampledTrace(event)
   const answerRedirect = (target: HamurRedirect) =>
     markMiddlewareRedirect(
@@ -740,7 +738,7 @@ async function finishBody(
 
   const { nonce, scriptHashes } = started
   const { dev, log, warnedSsr, report } = pageContext
-  const asked = notesOf(event).pageAsk
+  const asked = requestState(event).pageRender
   const caughtInRender = takeCaughtRenderError(app)
   if (caughtInRender) {
     if (asked) asked.error = { value: caughtInRender.error }
@@ -897,7 +895,7 @@ async function renderPage(
 function sentWhole(event: HamurEvent, rule: RouteRule, cached: boolean): boolean {
   return (
     cached ||
-    notesOf(event).pageAsk !== undefined ||
+    requestState(event).pageRender !== undefined ||
     inputOf(event).method === "HEAD" ||
     event.context.htmlLimitedBot === true ||
     rule.prerender === true ||

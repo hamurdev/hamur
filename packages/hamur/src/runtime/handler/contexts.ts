@@ -15,7 +15,6 @@ import { isCacheFork, refuseKeptRead } from "../../server/cache.ts"
 import { freezeRuntimeConfig, type ServerRuntimeConfig } from "../../server/config.ts"
 import { createForwardedCookies, type ForwardedCookies } from "../../server/cookie.ts"
 import { createCronEndpoint } from "../../server/cron-endpoint.ts"
-import type { ErrorPhase } from "../../server/error-context.ts"
 import {
   inputOf,
   eventSettings,
@@ -51,11 +50,11 @@ import type { ErrorPageContext } from "./error-page.ts"
 import { FALL_THROUGH, leftOut, normalizeError, report, type ErrorsContext } from "./errors.ts"
 import { createFinder } from "./find.ts"
 import { answersPage, findRoute, functionIdOf, routeOf, serverPrefixesOf, type MatchContext } from "./match.ts"
-import { notesOf } from "./notes.ts"
 import type { HandlerValues } from "./options.ts"
 import type { createPages, PageInstallers } from "./pages.ts"
 import type { PageRequest } from "./render.ts"
 import type { RenderServices, createRendering } from "./rendering.ts"
+import { requestState } from "./request-state.ts"
 import { withHeaders, type Platform, type ResponseContext } from "./response.ts"
 import type { ServerComponentContext, componentHandlers } from "./server-component.ts"
 import { failInProcess, type ServerFunctionContext, type FunctionInstallers } from "./server-function.ts"
@@ -63,7 +62,7 @@ import { createServing } from "./serving.ts"
 import { createServerLog, ready, setPayloadSite, setup, startPlugins, startSetup, type SetupContext } from "./setup.ts"
 import type { SocketsContext } from "./sockets.ts"
 import { fileNames, type StaticContext } from "./static.ts"
-import { sampledTrace, timed, type TracingContext } from "./tracing.ts"
+import type { TracingContext } from "./tracing.ts"
 
 const PAGE_STAGES: ReadonlySet<StageName> = /* @__PURE__ */ new Set(["pages", "notFound"])
 /** The 404s the handler makes for a path no page matches: an answer nothing threw, so `renderPage` gives no `error` for them. */
@@ -212,7 +211,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
   const originField = (event: HamurEvent) => (setupContext.publicOrigin ? { origin: getRequestURL(event).origin } : {})
 
   const runsStage = (name: StageName, event?: HamurEvent) => {
-    const held = event && notesOf(event).pageAsk ? PAGE_STAGES : values.appStages
+    const held = event && requestState(event).pageRender ? PAGE_STAGES : values.appStages
     return held === undefined || held.has(name)
   }
 
@@ -235,9 +234,9 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
   }
   /** One per request, shared by every `$fetch` of it. */
   function cookiesOf(event: HamurEvent): ForwardedCookies {
-    const notes = notesOf(event)
-    return (notes.cookies ??= createForwardedCookies(event, (url, method) => {
-      if (!notes.sent) return true
+    const state = requestState(event)
+    return (state.cookies ??= createForwardedCookies(event, (url, method) => {
+      if (!state.sent) return true
       if (dev) log.hamur.warn(diagnostic(HAMUR_W2009, { method, url }))
       return false
     }))
@@ -315,7 +314,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
 
   /** The 409 on the event's response headers; route rules do not replace its `no-store`. */
   function skewOf(event: HamurEvent, extra: Record<string, string> = {}): Response {
-    notesOf(event).ownCacheControl = true
+    requestState(event).ownCacheControl = true
     const headers = new Headers(event.response.headers)
     for (const [name, value] of Object.entries(extra)) headers.set(name, value)
     return skewAnswer(headers)
@@ -402,7 +401,7 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
   /** A route-rule cache renders on a fork of the event, so the mask and the key's source path come from the event it was made for. */
   const rewriteOf = (event: HamurEvent) => {
     const caller = isCacheFork(event) ? callerOf(event.request) : undefined
-    return notesOf(event).rewritten ?? (caller ? notesOf(caller).rewritten : undefined)
+    return requestState(event).rewritten ?? (caller ? requestState(caller).rewritten : undefined)
   }
 
   /**
@@ -417,8 +416,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     if (stored || isPrerender(request)) return { path: asked.replace(/\?.*$/s, "") }
     return { path: asked.includes("?") ? asked : `${asked}?` }
   }
-
-  const at = (event: HamurEvent, phase: ErrorPhase) => void (eventStage(event).phase = phase)
 
   const documentContext: DocumentContext = {
     dev,
@@ -478,9 +475,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     leftOut: (raw, event) => leftOut(errorsContext, raw, event),
     report: reportError,
     normalizeError: (raw) => normalizeError(errorsContext, raw),
-    timed,
-    sampledTrace,
-    at,
     answerable,
     redirectResponse,
     skewOf,
@@ -571,7 +565,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     pathField,
     originField,
     rewriteOf,
-    at,
     redirectResponse,
     noPage,
     matchContext,
@@ -608,7 +601,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     cacheContext,
     serverFunctionContext,
     errorsContext,
-    at,
     routing: {
       caseSensitive: values.caseSensitive,
       trailingSlash: values.trailingSlash,
