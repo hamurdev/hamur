@@ -1,4 +1,3 @@
-import { namePopup } from './popupName'
 import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
 import { getBackdropClipPath, shouldTouchOpenLockScroll } from './anchoredScrollLock'
 import { createAnimationsFinished } from './animations'
@@ -62,6 +61,11 @@ export interface PopoverRuntimeConfig {
    */
   announce?: ((options: Props) => boolean) | undefined
 }
+
+export const triggerPopupBindings = /* @__PURE__ */ new WeakMap<
+  Element,
+  (popup: HTMLElement | null, trigger: HTMLElement) => Cleanup
+>()
 
 const COMPOSITE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])
 
@@ -145,9 +149,9 @@ export function createPopoverRuntime(kernel: PopoverKernel, config: PopoverRunti
     () => [store.state.popupElement, store.state.activeTriggerElement],
     () => {
       const trigger = store.state.activeTriggerElement
-      return trigger?.getAttribute('role') === 'combobox' && trigger instanceof HTMLElement
-        ? namePopup(store.state.popupElement, trigger)
-        : undefined
+      if (trigger instanceof HTMLElement) {
+        return triggerPopupBindings.get(trigger)?.(store.state.popupElement, trigger)
+      }
     },
   )
   effects.add(

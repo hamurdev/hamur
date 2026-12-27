@@ -37,10 +37,7 @@ const ITEM = `${ROOT}-item`
 const api = (instance: AnyInstance) => instance.api as unknown as TreeSelectApi
 
 const popover = definePickerPopover(ROOT, 'tree-select', {
-  trigger(instance, own) {
-    const attrs = getTreeSelectTriggerAttrs(instance, { disabled: own.disabled })
-    return { ...attrs, 'aria-labelledby': own['aria-labelledby'] ?? attrs['aria-labelledby'] }
-  },
+  trigger: (instance, own) => getTreeSelectTriggerAttrs(instance, own),
   popup: (instance, own) => getTreeSelectPopupAttrs(instance, own),
   api: (instance) => ({
     openChange: api(instance).openChange as never,

@@ -1,45 +1,36 @@
-import { getAriaLabelledBy } from '@hamur/ui-core'
+const label = 'aria-label'
+const by = 'aria-labelledby'
 
-// A reference to a wrapping label would include its embedded controls and their current values.
 function labelText(node: Node): string {
-  if (node.nodeType === 3) return node.textContent ?? ''
-  if (node.nodeType !== 1) return ''
-  const element = node as Element
+  if (node.nodeType === 3) return node.nodeValue!
   if (
-    element.matches(
-      'button, input, select, textarea, [role="button"], [hidden], [aria-hidden="true"]',
-    )
+    node.nodeType !== 1 ||
+    (node as Element).matches('button,input,select,textarea,[role=button],[hidden],[aria-hidden=true]')
   )
     return ''
   return Array.from(node.childNodes, labelText).join(' ').trim()
 }
 
 export function namePopup(popup: HTMLElement | null, control: HTMLElement | null) {
-  if (!popup || !control) return undefined
-
+  if (!popup || !control || popup.matches('[aria-label],[aria-labelledby]')) return
   const wrapping = control.closest('label')
-  let release: (() => void) | undefined
+  let attr: string
+  let value: string | null
   const sync = () => {
-    release?.()
-    if (popup.hasAttribute('aria-label') || popup.hasAttribute('aria-labelledby')) return
-    const label = control.getAttribute('aria-label') || (wrapping && labelText(wrapping))
-    const labelledBy =
-      control.getAttribute('aria-labelledby') ||
-      (!label && !wrapping ? getAriaLabelledBy(control) : undefined)
-    const value = labelledBy || label
-    if (!value) return
-    const attr = labelledBy ? 'aria-labelledby' : 'aria-label'
-    popup.setAttribute(attr, value)
-    release = () => {
-      if (popup.getAttribute(attr) === value) popup.removeAttribute(attr)
-    }
+    if (attr && popup.getAttribute(attr) === value) popup.removeAttribute(attr)
+    if (popup.hasAttribute(label) || popup.hasAttribute(by)) return
+    const text = control.getAttribute(label) || (wrapping && labelText(wrapping))
+    const id = control.getAttribute(by) || (!text && !wrapping && (control as HTMLInputElement).labels?.[0]?.id)
+    attr = id ? by : label
+    value = id || text
+    if (value) popup.setAttribute(attr, value)
   }
   sync()
   const observer = new MutationObserver(sync)
-  observer.observe(control, { attributeFilter: ['aria-label', 'aria-labelledby'] })
+  observer.observe(control, { attributeFilter: [label, by] })
   if (wrapping) observer.observe(wrapping, { childList: true, subtree: true, characterData: true })
   return () => {
     observer.disconnect()
-    release?.()
+    if (popup.getAttribute(attr) === value) popup.removeAttribute(attr)
   }
 }

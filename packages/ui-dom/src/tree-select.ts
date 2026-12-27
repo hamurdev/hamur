@@ -1,3 +1,5 @@
+import { triggerPopupBindings } from './popups/popoverRuntime'
+import { namePopup } from './popups/popupName'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
@@ -263,13 +265,17 @@ export function treeSelectTriggerView(state: unknown, options: unknown): Trigger
  */
 export function getTreeSelectTriggerAttrs(
   instance: AnyInstance,
-  props: { disabled?: boolean | undefined },
+  props: { disabled?: boolean | undefined; 'aria-labelledby'?: string | undefined },
   view: readonly [unknown, unknown] = [instance.state, instance.options],
 ): Record<string, unknown> {
   const trigger = treeSelectTriggerView(view[0], view[1])
   const disabled = trigger.disabled || Boolean(props.disabled)
   return {
-    ...getTreeSelectTriggerAriaProps({ ...trigger, disabled }),
+    ...getTreeSelectTriggerAriaProps({
+      ...trigger,
+      disabled,
+      labelledBy: props['aria-labelledby'] ?? trigger.labelledBy,
+    }),
     'aria-describedby': trigger.describedBy,
     'aria-invalid': trigger.invalid && !disabled ? true : undefined,
     disabled,
@@ -463,7 +469,9 @@ const treeSelectApi = (context: Context<any, any>): Omit<TreeSelectApi, 'fieldSc
       if (!details.isCanceled && !open) touch(instance)
     },
     setTrigger(element) {
+      if (box.trigger) triggerPopupBindings.delete(box.trigger)
       box.trigger = element
+      if (element) triggerPopupBindings.set(element, namePopup)
     },
     triggerKeyDown(event, disabled) {
       const [state, opts] = viewOf(instance)
