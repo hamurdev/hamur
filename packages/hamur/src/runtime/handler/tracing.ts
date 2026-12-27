@@ -1,7 +1,7 @@
 import { type RequestInput } from "../../shared/request-input.ts"
 import type { MiddlewareRecord } from "../../app/middleware.ts"
 import type { HamurEvent, RuntimeInfo } from "../../server/event.ts"
-import { attempt, type MaybePromise } from "./compose.ts"
+import { type MaybePromise } from "../../shared/ready.ts"
 import type { Platform } from "./response.ts"
 import { isRedirect, isRewrite } from "../../app/redirect.ts"
 import { getRequestId } from "../../server/telemetry/request-id.ts"
@@ -28,20 +28,13 @@ export interface TracingContext {
   routeOf: (request: RequestInput) => string | undefined
 }
 
-export function timed<T>(event: HamurEvent, name: string, work: () => MaybePromise<T>): MaybePromise<T> {
+export async function timed<T>(event: HamurEvent, name: string, work: () => MaybePromise<T>): Promise<T> {
   const begin = performance.now()
-  const finish = () => addServerTiming(event, name, performance.now() - begin)
-  return attempt(
-    work,
-    (value) => {
-      finish()
-      return value
-    },
-    (error) => {
-      finish()
-      throw error
-    },
-  )
+  try {
+    return await work()
+  } finally {
+    addServerTiming(event, name, performance.now() - begin)
+  }
 }
 
 /** `total` last, after an answer's own `Server-Timing` value. */
@@ -142,8 +135,7 @@ export function endRequestSpan(
     if (ray) span.setAttribute("cloudflare.ray", ray)
   }
   if (response.status >= 500) span.setStatus("error")
-  let done!: () => void
-  const ended = new Promise<void>((resolve) => (done = resolve))
+  const { promise: ended, resolve: done } = Promise.withResolvers<void>()
   if (lifetime === "request")
     event.waitUntil(
       ended.then(() => new Promise((resolve) => setTimeout(resolve, 0))).then(() => tracer!.processor.flush()),
@@ -165,8 +157,5 @@ function pipedBody(response: Response, end: () => void): Response {
     end()
     return response
   }
-  return rebodied(
-    response,
-    relay(response.body, "", () => "", end),
-  )
+  return rebodied(response, relay(response.body, { start: "", end: () => "", done: end }))
 }

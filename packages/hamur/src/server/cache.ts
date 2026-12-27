@@ -25,7 +25,6 @@ import { matchesETag } from "../shared/static.ts"
 import { addPrerenderCheck, collectsChecks, isPrerender } from "../shared/prerender.ts"
 import { documentHeaders } from "../shared/document-headers.ts"
 import { stripBase } from "../shared/url.ts"
-import { ask } from "./answer-mask.ts"
 import { BUILTIN_CACHE_PROFILES, type CacheProfile } from "./cache-profile.ts"
 import {
   expireMemoryKey,
@@ -211,7 +210,6 @@ export function markCacheBypass(event: HamurEvent, option?: boolean | string): v
   const name = statusHeaderName(option)
   if (name === undefined) return
   bypassed.set(event, name)
-  ask(event, "bypass status")
 }
 
 export function withBypassStatus(response: Response, event: HamurEvent): Response {
@@ -355,28 +353,18 @@ type Produced = CachedResponse | LiveResponse
 
 const encoder = new TextEncoder()
 
-const hex = Array.from({ length: 256 }, (_, byte) => byte.toString(16).padStart(2, "0"))
-
-let shortDigest: ((bytes: Uint8Array) => string) | undefined
-
-export function setShortCacheDigest(digest: typeof shortDigest): void {
-  shortDigest = digest
-}
-
-export async function sha256(text: string): Promise<string> {
-  const bytes = encoder.encode(text)
-  // Bound synchronous work by encoded bytes, including for keys supplied by the request.
-  if (shortDigest && bytes.byteLength <= 1024) return shortDigest(bytes)
+async function digestHex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))
-  let result = ""
-  for (const byte of digest) result += hex[byte]
-  return result
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("")
 }
 
-/** `W/"<32 hex>"` (`"<32 hex>"` when `strong`), the first 16 bytes of SHA-256 of the body. */
+export function sha256(text: string): Promise<string> {
+  return digestHex(encoder.encode(text))
+}
+
 export async function bodyETag(body: Uint8Array, strong = false): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", body as BufferSource))
-  return `${strong ? "" : "W/"}"${Array.from(digest.subarray(0, 16), (byte) => byte.toString(16).padStart(2, "0")).join("")}"`
+  const digest = await digestHex(new Uint8Array(body))
+  return (strong ? "" : "W/") + '"' + digest.slice(0, 32) + '"'
 }
 
 /** The stored headers with an `etag` from the body and a `last-modified` from `time`, each unless the answer set one. */
@@ -733,7 +721,6 @@ function refuseCaches(event: HamurEvent, byRead: boolean): void {
   const { answer } = eventInternals(event)
   answer.noStore = true
   if (byRead) answer.readNoStore = true
-  ask(event, "cdn tags")
   documentHeaders(event.response.headers).set("cache-control", "private, no-store")
 }
 
@@ -757,7 +744,6 @@ export function keepUnstored(event: HamurEvent): void {
   const chain = [...runningFor(event), ...callerChain(event)]
   for (const at of chain) {
     eventInternals(at).answer.checked = true
-    ask(at, "cdn tags")
     for (const fill of fillsOn(at)) fill.checked = true
   }
   if (chain.some((at) => eventInternals(at).cacheFork === true || fillsOn(at).length > 0)) markNoStore(event)
@@ -2691,7 +2677,6 @@ export function cachedHandler<T>(
     const response = await cached(event, await hooks.invalidate([event]))
     if (!response) return uncached(event)
     answered.add(event)
-    ask(event, "cdn cache control")
     if (send) {
       const found = cacheSettings(options)
       sendControls.set(event, {

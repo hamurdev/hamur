@@ -4,14 +4,14 @@ import { implicitTags } from "../../server/cache-tag.ts"
 import { corsHeaders } from "../../server/cors.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { skipsCaches } from "../../server/draft.ts"
-import { eventInternals, eventStage, heldHeaders, writtenHeaders, type HamurEvent } from "../../server/event.ts"
-import { handlerAnswer, runHandler, withWrittenHeaders, type EventHandler } from "../../server/handler.ts"
+import { eventInternals, eventStage, type HamurEvent } from "../../server/event.ts"
+import { runHandler, withWrittenHeaders, type EventHandler } from "../../server/handler.ts"
 import { maintenanceAnswer } from "../../server/maintenance.ts"
-import { originCheck as checkOrigin } from "../../server/origin.ts"
+import { originCheck as checkOrigin, SAFE_METHODS } from "../../server/origin.ts"
 import { limitByRule } from "../../server/rate-limit.ts"
 import { loadHandler, type LazyServerRoute } from "../../server/routes.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
-import { spanResult } from "../../server/telemetry/trace.ts"
+import { inSpan } from "../../server/telemetry/trace.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2482 } from "../../shared/diagnostics/server/HAMUR_E2482.ts"
 import { fillEnvTarget } from "../../shared/env-ref.ts"
@@ -21,24 +21,19 @@ import {
   pageCache,
   keptInFunction,
   noteBypass,
-  collectsTags,
   withSeedTags,
   askedPath,
   routeName,
   routeCache,
   answersPerCaller,
 } from "./cache.ts"
-import { attempt, whenReady, NEXT_STAGE, type Answer, type MaybePromise } from "./compose.ts"
 import { responseHooks } from "./document.ts"
-import { defaultMiss, rendered } from "./errors.ts"
-import { MODES, type PlanFacts, type PlanRoute } from "./facts.ts"
+import { rendered } from "./errors.ts"
 import { pageRequest, type Found } from "./find.ts"
 import { functionIdOf } from "./match.ts"
-import { noteKeptByCdnAlone, noteProxied } from "./notes.ts"
-import type { PlanContext } from "./plan.ts"
+import type { Pass } from "./dispatch.ts"
 import { withHeaders, withStepHeaders, proxy } from "./response.ts"
 import { functionReply, routeHandler } from "./server-function.ts"
-import { staticStep } from "./static.ts"
 import { sampledTrace, timed } from "./tracing.ts"
 
 /** Fills a target's leading `{env:NAME}` from the value `app/env.ts` read at start, for the key whose rule set it. */
@@ -57,78 +52,50 @@ export const envTarget =
         }),
     )
 
-export const originStep = (ctx: PlanContext): undefined => {
-  origin(ctx)
-  return undefined
-}
-
-function origin(ctx: PlanContext): void {
-  if (ctx.originChecked) return
-  ctx.originChecked = true
-  const { originCheck } = ctx.context
+export function originStep(pass: Pass): void {
+  if (SAFE_METHODS.has(pass.input.method)) return
+  const { originCheck } = pass.context.routing
   if (originCheck) {
-    ctx.api = true
-    checkOrigin(ctx.event, ctx.rule, originCheck)
-    ctx.api = false
+    pass.errorFormat = "api"
+    checkOrigin(pass.event, pass.rule, originCheck)
+    pass.errorFormat = "page"
   }
 }
 
 // Before the origin check, which it is exempt from: it reads no cookie
-export function revalidated(ctx: PlanContext): MaybePromise<Answer> {
-  if (ctx.revalidateTried) return undefined
-  ctx.revalidateTried = true
-  const { event, below } = ctx
-  const { runsStage, revalidate, setupContext } = ctx.context
+export async function revalidated(pass: Pass): Promise<Response | undefined> {
+  const { event, below } = pass
+  const { runsStage, revalidate } = pass.context.routing
+  const { setupContext } = pass.context
   const answer = runsStage("serverRoutes", event)
     ? revalidate?.(event, below, setupContext.revalidateSecret)
     : undefined
   if (!answer) return undefined
-  ctx.api = true
-  ctx.state.ownCacheControl = true
+  pass.errorFormat = "api"
+  pass.state.ownCacheControl = true
   return answer
 }
 
-export const lookUpFile = (ctx: PlanContext): MaybePromise<Answer> =>
-  ctx.plan.route.file
-    ? staticStep(ctx.context.staticContext, ctx.input, ctx.event, ctx.url, ctx.rule, ctx.mode.target, ctx.guardsFile)
-    : undefined
-
-// A rewrite's target pass, the prerender and renderPage answer here
-export const forwards = ({ context, mode }: PlanContext) =>
-  context.fallbackPrefix !== undefined && mode === MODES.request.first
-
-export const concrete = (ctx: PlanContext): boolean =>
-  (ctx.concrete ??= ctx.context.runsStage("pages", ctx.event) && ctx.found.entry.concrete)
+export const forwards = ({ context, mode, rewrite }: Pass) =>
+  context.routing.fallbackPrefix !== undefined && mode === "request" && !rewrite
 
 /** A route-rule cache may answer without rendering, so the page's path is noted here for `http.route`. */
 function notePageRoute(event: HamurEvent, found: Found): void {
-  const { page } = found
-  if (page || !found.entry.malformed?.page) eventStage(event).route = page?.chain.at(-1)?.path
+  const page = found.matchPage()
+  if (page || !found.matchPath().malformed?.page) eventStage(event).route = page?.chain.at(-1)?.path
 }
 
-export async function pageAnswer(ctx: PlanContext): Promise<Response> {
-  const { event, rule, input: request, context } = ctx
-  const { pageAsk } = ctx.state
-  const { cacheContext, setupContext, errorsContext, documentContext, render } = context
+export async function pageAnswer(pass: Pass): Promise<Response> {
+  const { event, rule, input: request, context } = pass
+  const { pageRender } = pass.state
+  const { cacheContext, setupContext, errorsContext } = context
+  const { documentContext, render } = context.rendering
   // A nonce page is rendered for its own request and never kept, so it neither reads nor refreshes an entry.
   const kept = keptInFunction(cacheContext, event, rule)
-  const cached = requestNonce(event) || pageAsk ? undefined : pageCache(cacheContext, rule, request, kept)
-  if (!requestNonce(event) && !kept && !skipsCaches(event) && !pageAsk) noteKeptByCdnAlone(event)
+  const cached = requestNonce(event) || pageRender ? undefined : pageCache(cacheContext, rule, request, kept)
+  if (!requestNonce(event) && !kept && !skipsCaches(event) && !pageRender) pass.state.keptByCdnAlone = true
   if (!cached) noteBypass(cacheContext, event, rule, request)
-  if (cached && setupContext.metrics) notePageRoute(event, ctx.found)
-  if (
-    !cached &&
-    !ctx.found.asksApp &&
-    !ctx.found.page &&
-    !ctx.found.entry.malformed?.page &&
-    !context.rootNotFound &&
-    context.notFoundMode === "root" &&
-    !collectsTags(cacheContext, event) &&
-    !eventInternals(event).answer.keptByPlatform
-  ) {
-    const answer = defaultMiss(ctx)
-    if (answer) return answer
-  }
+  if (cached && setupContext.metrics) notePageRoute(event, pass.found)
   return await rendered(errorsContext, event, async () =>
     responseHooks(
       documentContext,
@@ -137,7 +104,7 @@ export async function pageAnswer(ctx: PlanContext): Promise<Response> {
         : withSeedTags(
             cacheContext,
             event,
-            () => render(event, rule, pageRequest(ctx.found)),
+            () => render(event, rule, pageRequest(pass.found)),
             () =>
               implicitTags(askedPath(cacheContext, event), {
                 route: routeName(cacheContext, event),
@@ -149,128 +116,65 @@ export async function pageAnswer(ctx: PlanContext): Promise<Response> {
   )
 }
 
-/** A file looked up for the access rules that no stage took. */
-export async function releaseFile({ lookedUp }: PlanContext): Promise<void> {
-  if (lookedUp && !lookedUp.taken) await lookedUp.file?.body?.cancel().catch(() => {})
-}
-
-type RouteAnswer = (event: HamurEvent, handler: EventHandler) => MaybePromise<Response>
-type HandlerStepAnswer = Response | typeof NEXT_STAGE
-
-/** One chain per plan. A request still chooses whether a cache applies and whether its trace is sampled. */
-export function composeHandler(
-  { setupContext, serverFunctionContext, cacheContext }: PlanFacts,
-  route: LazyServerRoute,
-  plan: PlanRoute,
-) {
+export async function runHandlerRoute(pass: Pass, route: LazyServerRoute): Promise<Response | undefined> {
+  const { context, event, input, rule } = pass
+  const { setupContext, serverFunctionContext, cacheContext } = context
+  event.params = pass.found.params
+  if (setupContext.metrics || route.fn.websocket) eventStage(event).route = route.path
   const handler = routeHandler(serverFunctionContext, route)
-  const { constant } = plan.rules
-  const cacheable = (plan.method === "GET" || plan.method === "HEAD") && (!constant || cachesAnswers(constant.rule))
-  const mark = setupContext.metrics || route.fn.websocket
-  // Our own handler always returns a Response and has no handler hooks. A cache may supply a different handler.
-  const direct: RouteAnswer = (event, chosen) =>
-    chosen === handler ? handler.handler(event) : handlerAnswer(chosen, event)
-  const answer: RouteAnswer = (event, chosen) =>
-    collectsTags(cacheContext, event)
-      ? withSeedTags(
-          cacheContext,
-          event,
-          () => direct(event, chosen),
-          () => implicitTags(askedPath(cacheContext, event), { layouts: true }),
-        )
-      : direct(event, chosen)
-  const measured: RouteAnswer = setupContext.serverTiming
-    ? (event, chosen) => timed(event, "handler", () => answer(event, chosen))
-    : answer
-  const run: RouteAnswer = setupContext.tracer
-    ? (event, chosen) => {
-        const trace = sampledTrace(event)
-        return trace
-          ? spanResult(trace, `handler ${route.path}`, { "http.route": route.path }, () => measured(event, chosen))
-          : measured(event, chosen)
-      }
-    : measured
-  const ended = (event: HamurEvent, chosen: EventHandler, response: Response): HandlerStepAnswer => {
-    if (eventInternals(event).passedOn) return NEXT_STAGE
-    if (chosen !== handler) return response
-    const { notes } = eventInternals(event)
-    const copied = notes?.copied
-    if (copied?.response === response && copied.headers === writtenHeaders(event)) return response
-    const held = heldHeaders(event)
-    if (held && notes?.made === response) {
-      // Work the handler left running wrote headers after the answer was made. They win over the app's defaults.
-      notes.prepared?.forEach((_, name) => name !== "content-type" && response.headers.delete(name))
-      notes.made = undefined
-    }
-    return withWrittenHeaders(response, held)
-  }
-  function answered(event: HamurEvent, chosen: EventHandler): MaybePromise<HandlerStepAnswer> {
-    const response = run(event, chosen)
-    return response instanceof Promise
-      ? response.then((late) => ended(event, chosen, late))
-      : ended(event, chosen, response)
-  }
-  return (ctx: PlanContext): MaybePromise<Response | typeof NEXT_STAGE> => {
-    const { event, input, rule } = ctx
-    event.params = ctx.found.params
-    if (mark) eventStage(event).route = route.path
-    if (!cacheable) return answered(event, handler)
+  let chosen: EventHandler = handler
+  if ((input.method === "GET" || input.method === "HEAD") && cachesAnswers(rule)) {
     const kept = keptInFunction(cacheContext, event, rule)
     const cached = routeCache(cacheContext, route, handler, rule, input, kept)
-    if (!kept && !skipsCaches(event)) noteKeptByCdnAlone(event)
-    if (cached === handler) {
-      if (!route.fn.websocket) noteBypass(cacheContext, event, rule, input)
-      return answered(event, handler)
-    }
-    return answersPerCaller(route).then((perCaller) => {
-      if (perCaller) noteBypass(cacheContext, event, rule, input)
-      return answered(event, perCaller ? handler : cached)
-    })
+    if (!kept && !skipsCaches(event)) pass.state.keptByCdnAlone = true
+    if (cached !== handler && !(await answersPerCaller(route))) chosen = cached
+    else if (!route.fn.websocket) noteBypass(cacheContext, event, rule, input)
   }
-}
 
-export function runServerMiddleware(
-  ctx: PlanContext,
-  { setupContext, serverMiddleware, redirectAnswer }: PlanFacts,
-): MaybePromise<Answer> {
-  const { event, entered, url } = ctx
+  const invoke = () => (chosen === handler ? handler.handler(event) : runHandler(chosen, event))
+  const answer = () =>
+    withSeedTags(cacheContext, event, invoke, () => implicitTags(askedPath(cacheContext, event), { layouts: true }))
+  const run = () => (setupContext.serverTiming ? timed(event, "handler", answer) : answer())
   const trace = sampledTrace(event)
-  const middlewareStart = setupContext.serverTiming ? performance.now() : 0
-  let index = 0
-  function failed(error: unknown) {
-    if (isRedirect(error)) return redirectAnswer(error, event, url)
-    throw error
-  }
-  function resume(response?: Response): MaybePromise<Answer> {
-    while (!response && index < serverMiddleware.length) {
-      const entry = serverMiddleware[index++]!
-      if (entered.has(entry)) continue
-      entered.add(entry)
-      const work = () =>
-        attempt(
-          () => whenReady(loadHandler(entry), (handler) => handlerAnswer(handler, event, "next")),
-          (answer) => answer,
-          failed,
-        )
-      const result = trace
-        ? spanResult(trace, `middleware ${entry.name}`, { "hamur.middleware": entry.name }, work)
-        : work()
-      if (result instanceof Promise) return result.then(resume)
-      response = result
-    }
-    if (setupContext.serverTiming) addServerTiming(event, "mw", performance.now() - middlewareStart)
-    return response
-  }
-  return resume()
+  const response = await (trace ? inSpan(trace, "handler " + route.path, { "http.route": route.path }, run) : run())
+  if (eventInternals(event).passedOn) return undefined
+  return chosen === handler ? withWrittenHeaders(response, event.response.headers) : response
 }
 
-export async function maintenanceStep(
-  ctx: PlanContext,
-  { shownErrors, matchContext, serverFunctionContext, baseURL }: PlanFacts,
-): Promise<Response | undefined> {
-  const { event, url, below } = ctx
+export async function runServerMiddleware({ event, enteredMiddleware, url, context }: Pass) {
+  const { setupContext } = context
+  const { serverMiddleware } = context.setupContext
+  const { redirectAnswer } = context.routing
+  const trace = sampledTrace(event)
+  const start = setupContext.serverTiming ? performance.now() : 0
+  let response: Response | undefined
+  for (const entry of serverMiddleware) {
+    if (enteredMiddleware.has(entry)) continue
+    enteredMiddleware.add(entry)
+    const invoke = async () => {
+      try {
+        return await runHandler(await loadHandler(entry), event, "next")
+      } catch (error) {
+        if (isRedirect(error)) return redirectAnswer(error, event, url)
+        throw error
+      }
+    }
+    response = await (trace
+      ? inSpan(trace, "middleware " + entry.name, { "hamur.middleware": entry.name }, invoke)
+      : invoke())
+    if (response) break
+  }
+  if (setupContext.serverTiming) addServerTiming(event, "mw", performance.now() - start)
+  return response
+}
+
+export async function maintenanceStep(pass: Pass): Promise<Response | undefined> {
+  const { shownErrors } = pass.context.errorsContext
+  const { matchContext, serverFunctionContext } = pass.context
+  const { baseURL } = pass.context.setupContext
+  const { event, url, below } = pass
   const answer = await maintenanceAnswer(event, below, baseURL)
-  if (answer) ctx.state.ownCacheControl = true
+  if (answer) pass.state.ownCacheControl = true
   if (answer instanceof Response) return answer
   if (answer) {
     shownErrors.add(answer)
@@ -279,46 +183,38 @@ export async function maintenanceStep(
         functionReply(serverFunctionContext, event, "error", { error: answer }, 503, event.response.headers),
         corsHeaders(event.response.headers),
       )
-    ctx.api = true
+    pass.errorFormat = "api"
     throw answer
   }
   return undefined
 }
 
-export async function limitRate(
-  ctx: PlanContext,
-  limit: Exclude<RouteRule["rateLimit"], false | undefined>,
-): Promise<undefined> {
-  ctx.api = true
+export async function limitRate(pass: Pass, limit: Exclude<RouteRule["rateLimit"], false | undefined>): Promise<void> {
+  pass.errorFormat = "api"
   await limitByRule(
-    ctx.event,
+    pass.event,
     limit,
-    ctx.matched.matches.findLast((entry) => entry.rule.rateLimit !== undefined)!.pattern,
+    pass.matched.matches.findLast((entry) => entry.rule.rateLimit !== undefined)?.pattern ?? pass.url.pathname,
   )
-  ctx.api = false
-  return undefined
+  pass.errorFormat = "page"
 }
 
-export async function ruleProxy(ctx: PlanContext): Promise<Response> {
-  const { rule, event, matched, url } = ctx
-  ctx.api = true
-  noteProxied(event)
+export async function ruleProxy(pass: Pass, target: NonNullable<RouteRule["proxy"]>): Promise<Response> {
+  const { rule, event, matched, url } = pass
+  pass.errorFormat = "api"
+  pass.state.proxied = true
   return withStepHeaders(
-    await proxy(event, ruleTarget(rule.proxy!, matched, "proxy", envTarget(matched, "proxy")), url, rule.bodyLimit),
+    await proxy(event, ruleTarget(target, matched, "proxy", envTarget(matched, "proxy")), url, rule.bodyLimit),
     event,
   )
 }
 
-export async function fallbackProxy(ctx: PlanContext, fallbackPrefix: string) {
-  const { event, url, rule } = ctx
-  ctx.api = true
-  noteProxied(event)
+export async function fallbackProxy(pass: Pass, fallbackPrefix: string) {
+  const { event, url, rule } = pass
+  pass.errorFormat = "api"
+  pass.state.proxied = true
   return withStepHeaders(
     await proxy(event, `${fallbackPrefix}${url.pathname}${url.search}`, url, rule.bodyLimit),
     event,
   )
-}
-
-export function earlyChecks(ctx: PlanContext): MaybePromise<Answer> {
-  return whenReady(ctx.mode.target ? undefined : revalidated(ctx), (endpoint) => endpoint ?? originStep(ctx))
 }

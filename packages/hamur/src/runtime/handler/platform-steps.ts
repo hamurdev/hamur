@@ -1,5 +1,5 @@
+import type { MaybePromise } from "../../shared/ready.ts"
 import { requestOf, type RequestInput } from "../../shared/request-input.ts"
-import { compose, composeAnswer, type AnswerStep, type MaybePromise, type PlanStep } from "./compose.ts"
 import type { Platform } from "./response.ts"
 
 /** What the steps of a platform share for one request. */
@@ -25,39 +25,64 @@ export class PlatformContext {
   }
 }
 
+/** Ends the request with a Response, or lets it go on with undefined. */
+export interface BeforeStep {
+  name: string
+  kind: "before"
+  run(ctx: PlatformContext): MaybePromise<Response | undefined>
+}
+
+/** Wraps what follows it. */
+export interface AroundStep {
+  name: string
+  kind: "around"
+  run(ctx: PlatformContext, next: () => Promise<Response | undefined>): MaybePromise<Response | undefined>
+}
+
+export type OpenStep = BeforeStep | AroundStep
+
+export interface AnswerStep {
+  name: string
+  run(ctx: PlatformContext, response: Response): MaybePromise<Response>
+}
+
 /** What a preset runs around every answer of its server; an in-process request and `renderPage` run none of it. */
 export interface PlatformSteps {
   /** Before the app sees the request; an answer of one is sent as it is. */
-  open?: readonly PlanStep<PlatformContext>[]
+  open?: readonly OpenStep[]
   /** On the finished answer, in order. */
-  finish?: readonly AnswerStep<PlatformContext>[]
+  finish?: readonly AnswerStep[]
 }
 
 type Answer = (request: RequestInput, platform: Platform) => MaybePromise<Response>
 
 /** `app` between the open and the finish steps of the platform. */
 export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: Answer) {
-  const opened = compose(open)
-  const finished = composeAnswer(finish)
-  // An answer of `fallthrough` is `undefined`, which no step reads.
-  const sent = (ctx: PlatformContext, response: Response): MaybePromise<Response> =>
-    response ? finished(ctx, response) : response
-  const answered = (ctx: PlatformContext): MaybePromise<Response> => {
-    const { input, native, platform } = ctx
-    const answer = app(
-      input,
-      input === native || platform.native ? platform : { ...platform, native: requestOf(native) },
-    )
-    return answer instanceof Promise ? answer.then((response) => sent(ctx, response)) : sent(ctx, answer)
+  function answer(request: RequestInput, platform?: Platform): Promise<Response>
+  async function answer(request: RequestInput, platform: Platform = {}): Promise<Response | undefined> {
+    const ctx = new PlatformContext(request, platform)
+    async function serve(): Promise<Response> {
+      const { input, native } = ctx
+      let response = await app(
+        input,
+        input === native || platform.native ? platform : { ...platform, native: requestOf(native) },
+      )
+      // A middleware host may have taken responsibility for answering.
+      if (!response) return response
+      for (const step of finish) response = await step.run(ctx, response)
+      return response
+    }
+    async function proceed(index: number): Promise<Response | undefined> {
+      while (index < open.length) {
+        const step = open[index++]
+        if (!step) continue
+        if (step.kind === "around") return step.run(ctx, () => proceed(index))
+        const result = await step.run(ctx)
+        if (result) return result
+      }
+      return serve()
+    }
+    return proceed(0)
   }
-  return (request: RequestInput, platform: Platform = {}): MaybePromise<Response> =>
-    opened(new PlatformContext(request, platform), answered) as MaybePromise<Response>
+  return answer
 }
-
-type InputFetch = (input: RequestInput, platform?: Platform) => Promise<Response>
-
-/** Only the app handler accepts a deferred input. A preset can also be given an ordinary Web fetch handler. */
-export const inputFetch = /* @__PURE__ */ new WeakMap<
-  (request: Request, platform?: Platform) => Promise<Response>,
-  InputFetch
->()

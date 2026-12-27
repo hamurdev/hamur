@@ -58,7 +58,7 @@ import { VERSION_FILE } from "./version-file.ts"
 import { redirectPageFile } from "./module-parts.ts"
 import { MANIFEST_FILE } from "../shared/manifest.ts"
 import { pinManifest, startOrigin } from "../runtime/public-path.ts"
-import { chunkClosure } from "../runtime/chunk-closure.ts"
+import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import { routeRoots } from "../runtime/handler/assets.ts"
 import { scrollRestoreScript, scrollRestoreText } from "../runtime/scroll-restore.ts"
 import { shellKey, type ShellTable } from "../shared/shells.ts"
@@ -550,7 +550,7 @@ function isFeedRoute({ path, method, fn }: ServerRouteRecord): boolean {
  */
 export function withoutPagePreloads(html: string, built: Manifest): string {
   const manifest = built.deploymentId ? pinManifest(built, built.deploymentId) : built
-  const shared = new Set(chunkClosure(manifest, routeRoots(manifest, []).roots))
+  const shared = new Set(chunkClosure(indexChunks(manifest), routeRoots(manifest, []).roots))
   const scripts = [
     ...(manifest.chunks?.urls ?? []),
     ...Object.values(manifest.pageScripts ?? {}).flatMap((found) => found.flatMap(({ url }) => url ?? [])),

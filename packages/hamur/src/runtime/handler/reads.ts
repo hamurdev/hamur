@@ -1,23 +1,40 @@
-import { readKeys } from "../../server/memo.ts"
-import { transport } from "../../shared/payload-types.ts"
-import { keepsImports } from "../../shared/memo-import.ts"
+import { runtimeConfigOf } from "../../app/app.ts"
 import { watchSlowRead } from "../../app/dev-warn.ts"
-import { createError } from "../../app/error.ts"
-import type { ReadContext, Reads } from "../../app/read.ts"
+import { createError, type HamurError } from "../../app/error.ts"
+import { readPlace } from "../../app/read-place.ts"
+import type { Reads } from "../../app/read.ts"
 import { isRedirect, isRewrite, type HamurRedirect, type HamurRewrite } from "../../app/redirect.ts"
-import type { LazyRoute, LayoutMap } from "../../app/routes.ts"
-import { endRun, startRun, withinPageRead } from "../../server/context.ts"
-import { eventInternals, type HamurEvent } from "../../server/event.ts"
+import {
+  boundaryCatch,
+  type RouteFailure,
+  slotInput,
+  type SlotPage,
+  slotsWithReads,
+  type LazyRoute,
+  type LayoutMap,
+} from "../../app/routes.ts"
+import type { Logger } from "../../log/logger.ts"
+import { markNoStore } from "../../server/cache.ts"
+import { endRun, startRun, withinPageRead, type RequestStore } from "../../server/context.ts"
+import { inputOf, eventInternals, type HamurEvent, eventStage } from "../../server/event.ts"
+import { readKeys } from "../../server/memo.ts"
 import { guardReadHeaders } from "../../server/read-headers.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
+import type { AsyncContext } from "../../server/telemetry/trace.ts"
+import { deferredEntries, heldPromise } from "../../shared/deferred.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E3084 } from "../../shared/diagnostics/client/HAMUR_E3084.ts"
 import { missingParam, bindReadInput, type ReadPlace, type ReadRecord } from "../../shared/page-reads.ts"
-import { slashPath } from "../../shared/slash-path.ts"
+import { transport } from "../../shared/payload-types.ts"
+import { isPrerender } from "../../shared/prerender.ts"
+import { requestOf } from "../../shared/request-input.ts"
 import { stringify } from "../../shared/serialize.ts"
-import type { Logger } from "../../log/logger.ts"
-import type { RequestStore } from "../../server/context.ts"
-import type { AsyncContext } from "../../server/telemetry/trace.ts"
+import { slashPath } from "../../shared/slash-path.ts"
+import { deferValues } from "../deferred.ts"
+import type { HandlerValues } from "./options.ts"
+import type { LoadedPage, StartedPage } from "./render.ts"
+import { requestState } from "./request-state.ts"
+import type { ShellContext } from "./shell.ts"
 import { guardLazyRead, guardStatic } from "./static-window.ts"
 import type { tracedRead } from "./tracing.ts"
 
@@ -30,7 +47,7 @@ export interface ReadsContext {
   /** Dev only: told of each read that ended. */
   devReads: ((run: ReadRun) => void) | undefined
   /** What a function of `app/` a page reads gets beside its input. */
-  readContext: (event: HamurEvent) => ReadContext
+  configsOf(event: HamurEvent): HandlerValues["baseConfigs"]
   tracedRead: typeof tracedRead
 }
 
@@ -44,7 +61,6 @@ export interface ReadOwner {
   /** What each read calls, by its name. */
   calls: Readonly<Record<string, () => Promise<unknown>>>
   names: string[]
-  bindings: Record<string, ReturnType<typeof bindReadInput>>
   /** The name of the layout, when it is one. */
   layout?: string
 }
@@ -71,7 +87,26 @@ export interface ReadRun {
 /** The runs of one request by what a read calls and its input, so equal reads of a page, its layout and its slots are one. */
 export type ReadRuns = Map<string, Promise<unknown>> | undefined
 
-type InProcess = ((input: unknown, init: { event: HamurEvent } | ReadContext) => unknown) & { label?: string }
+type InProcess = ((input: unknown, init: { event: HamurEvent } | ReturnType<typeof readContext>) => unknown) & {
+  label?: string
+}
+
+function readContext({ configsOf }: ReadsContext, event: HamurEvent) {
+  const app = requestState(event).app
+  let runtimeConfig
+  if (app) runtimeConfig = runtimeConfigOf(app)
+  else {
+    const config = configsOf(event).app
+    runtimeConfig = { public: config.public, app: config.runtimeApp }
+  }
+  const input = inputOf(event)
+  return {
+    runtimeConfig,
+    get signal() {
+      return requestOf(input).signal
+    },
+  }
+}
 
 function pageFileOf(route: LazyRoute): string {
   if (route.file === undefined) return route.name
@@ -93,41 +128,34 @@ const callsOf = (
   return calls
 }
 
-const prepared = new WeakMap<object, ReadOwner>()
-
-/** The layout, then the chain outermost first. Only the descriptors live as long as their build records. */
-export function readOwners(chain: LazyRoute[], layout: string | undefined, layouts: LayoutMap): ReadOwner[] {
-  const found: ReadOwner[] = []
-  const add = (
-    entry: LazyRoute | LayoutMap[string],
-    name: string,
-    component: () => Promise<unknown>,
-    layout?: string,
-  ) => {
+/** The chosen layout, then the pages above the first failure, outermost first. */
+export function readOwners(
+  chain: LazyRoute[],
+  layout: string | undefined,
+  layouts: LayoutMap,
+  failedAt?: number,
+): ReadOwner[] {
+  const owners: ReadOwner[] = []
+  function add(entry: LazyRoute | LayoutMap[string], name: string, component: () => Promise<unknown>, layout?: string) {
     if (!entry.reads) return
-    let owner = prepared.get(entry)
-    if (!owner || owner.name !== name) {
-      const calls = callsOf(entry.reads, entry.readHandlers, component)
-      const bindings: ReadOwner["bindings"] = Object.create(null)
-      const names = Object.keys(calls)
-      for (const key of names) bindings[key] = bindReadInput(entry.reads[key]!.i)
-      owner = {
+    const calls = callsOf(entry.reads, entry.readHandlers, component)
+    const names = Object.keys(calls)
+    if (names.length)
+      owners.push({
         name,
-        file: layout === undefined ? pageFileOf(entry as LazyRoute) : "layout " + JSON.stringify(layout),
+        file: typeof entry === "function" ? "layout " + JSON.stringify(layout) : pageFileOf(entry),
         reads: entry.reads,
         calls,
         names,
-        bindings,
         layout,
-      }
-      if (keepsImports()) prepared.set(entry, owner)
-    }
-    if (owner.names.length) found.push(owner)
+      })
   }
-  const shown = layout === undefined ? undefined : layouts[layout]
-  if (shown) add(shown, "layout:" + layout, shown, layout)
-  for (const route of chain) add(route, route.name, route.component)
-  return found
+  if (layout !== undefined) {
+    const load = layouts[layout]
+    if (load) add(load, "layout:" + layout, load, layout)
+  }
+  for (const route of chain.slice(0, failedAt)) add(route, route.name, route.component)
+  return owners
 }
 
 /** The owners with the reads `picks` names alone; one left with none gives an empty outcome. */
@@ -145,7 +173,7 @@ const holdingNames = (owners: ReadOwner[]): string[] =>
   owners.flatMap(({ names, reads }) => names.filter((name) => !reads[name]!.lazy))
 
 /** With `server.serverTiming`: how long one document waits for its reads, those of its slots too. */
-export function createReadClock() {
+function createReadClock() {
   let start: number | undefined
   let end = 0
   return {
@@ -201,7 +229,7 @@ export async function readsOf(
             path: place.path,
           })
     let owned = record.h !== undefined && !record.code && !transport.reducers.size
-    const input = owner.bindings[name]!(place, () => {
+    const input = bindReadInput(record.i)(place, () => {
       owned = false
     })
     const called = stringify(input, "input")
@@ -211,13 +239,14 @@ export async function readsOf(
     const memoized = () => record.h !== undefined && internals.memo?.get(record.h)?.has(called) === true
     const cache = watch && (pending || memoized()) ? "hit" : "miss"
     if (!pending) {
-      const init = record.h === undefined ? context.readContext(event) : { event }
+      const init = record.h === undefined ? readContext(context, event) : { event }
       pending = watchSlowRead(name, owner.name, place.path, () =>
         owner.calls[name]!().then((fn) => {
           if (owned) readKeys.set(init, { fn, input, key: called })
-          const call = () => (fn as InProcess)(input, init)
+          const handler = fn as InProcess
+          const call = () => handler(input, init)
           if (memoized()) return call()
-          return context.tracedRead(event, { name, owner: owner.name, handler: (fn as InProcess).label }, call)
+          return context.tracedRead(event, { name, owner: owner.name, handler: handler.label }, call)
         }),
       )
       runs?.set(key, pending)
@@ -277,4 +306,143 @@ export async function readsOf(
     outcomes.push(outcome ?? { name, type: "reads", data })
   }
   return outcomes
+}
+
+async function startReads(pageContext: PageReadServices, event: HamurEvent, page: LoadedPage, started: StartedPage) {
+  const { url, lost, match, full, serverRendered, caught, route, building } = page
+  const { layout } = started
+  const { chain } = match
+  const { readsOf, layouts, serverTiming } = pageContext
+  eventStage(event).phase = "read"
+  const loadedAt = Date.now()
+  const loading = serverRendered || full
+  let heldReads: Map<string, Record<string, unknown>> | undefined
+  // A shell's lazy reads are each request's own: at the build none runs, so nothing one writes is in the shell.
+  const readsNow = (all: ReadOwner[]): ReadOwner[] => {
+    if (!building || building.settlesReads) return all
+    const holding = pickReads(all, (_owner, _name, { lazy }) => !lazy)
+    all.forEach(({ name, calls }, index) => {
+      const held = Object.keys(calls).filter((read) => !Object.hasOwn(holding[index]?.calls ?? {}, read))
+      if (held.length)
+        (heldReads ??= new Map()).set(name, Object.fromEntries(held.map((read) => [read, heldPromise()])))
+    })
+    return holding
+  }
+  const readClock = serverTiming ? createReadClock() : undefined
+  const waitFor: typeof readsOf = readClock
+    ? (event, owners, ...rest) => readClock.wait(owners, () => readsOf(event, owners, ...rest))
+    : readsOf
+  const owners = loading ? readsNow(readOwners(chain, layout, layouts, caught?.failure?.index)) : []
+  const runs: ReadRuns = new Map()
+  const reading = owners.length
+    ? waitFor(event, owners, { ...readPlace(match, route), path: route.path, lost: lost !== undefined }, runs)
+    : undefined
+  const slotPages =
+    loading && match.slots
+      ? slotsWithReads(match, caught?.failure?.index).map((slot) => ({
+          slot,
+          slotOwners: readsNow(readOwners(slot.match.chain, undefined, layouts)),
+        }))
+      : []
+
+  const eachSlot = slotPages.map(async ({ slot, slotOwners }) => {
+    const input = await slotInput(url, slot.match)
+    const outcomes = slotOwners.length
+      ? await waitFor(event, slotOwners, { ...readPlace(slot.match, input), path: route.path }, runs)
+      : []
+    return { slot, outcomes }
+  })
+  const slots = Promise.all(eachSlot)
+  // The page can redirect before consuming a rejected slot.
+  void slots.catch(() => {})
+  const ran = await (reading ?? [])
+  const slotsEnded = await Promise.allSettled(eachSlot)
+  if (readClock) {
+    const ended = slotsEnded.flatMap((slot) => (slot.status === "fulfilled" ? slot.value.outcomes : []))
+    // The page a rewrite leads to is rendered on the same event, and its reads are those of the document.
+    if (![...ran, ...ended].some(({ type }) => type === "rewrite"))
+      readClock.add(event, [...owners, ...slotPages.flatMap((page) => page.slotOwners)])
+  }
+  return { ran, slots, heldReads, loadedAt }
+}
+
+export type PageReads = Exclude<Awaited<ReturnType<typeof readPage>>, Response>
+
+export async function readPage(
+  pageContext: PageReadServices,
+  event: HamurEvent,
+  page: LoadedPage,
+  started: StartedPage,
+) {
+  const { url, match, serverRendered, caught } = page
+  const { chain } = match
+  const { ran, slots, heldReads, loadedAt } = await startReads(pageContext, event, page, started)
+  const readData: Record<string, Record<string, unknown>> = {}
+  const { normalizeError, redirectResponse, answerable, streamTimeout, maskRendered } = pageContext
+  const keep = ({ name, data: values }: Extract<ReadOutcome, { type: "reads" }>) => {
+    readData[name] = { ...values, ...heldReads?.get(name) }
+  }
+  for (const outcome of ran) {
+    if (outcome.type === "redirect")
+      return redirectResponse(answerable(outcome.redirect, event, url), event.response.headers)
+    if (outcome.type === "rewrite") throw outcome.rewrite
+    if (outcome.type === "error") {
+      if (
+        caught?.take(
+          chain.findIndex((entry) => entry.name === outcome.name),
+          outcome.error,
+        )
+      )
+        break
+      throw outcome.error
+    }
+    keep(outcome)
+  }
+  const failedSlots: Array<{ slot: SlotPage; failure: RouteFailure }> = []
+  for (const { slot, outcomes: slotOutcomes } of await slots) {
+    if (caught?.failure && slot.owner >= caught.failure.index) continue
+    const slotCaught = boundaryCatch(slot.match.chain, normalizeError)
+    for (const outcome of slotOutcomes) {
+      if (outcome.type === "redirect")
+        return redirectResponse(answerable(outcome.redirect, event, url), event.response.headers)
+      if (outcome.type === "rewrite") throw outcome.rewrite
+      if (outcome.type === "error") {
+        const index = slot.match.chain.findIndex((entry) => entry.name === outcome.name)
+        // A file or a cached answer would keep the failure until the next build or fill.
+        if (!serverRendered || isPrerender(inputOf(event)) || !slotCaught.take(index, outcome.error))
+          throw outcome.error
+        markNoStore(event)
+        failedSlots.push({ slot, failure: { index, error: outcome.error } })
+        break
+      }
+      keep(outcome)
+    }
+  }
+  const readEntries = deferredEntries(readData)
+  const runningReads = readEntries.length ? new Set(readEntries.map(({ promise }) => promise)) : undefined
+  if (runningReads) {
+    for (const promise of runningReads) {
+      const done = () => void runningReads.delete(promise)
+      promise.then(done, done)
+    }
+  }
+  const deferred = readEntries.length
+    ? deferValues(
+        readData,
+        { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
+        readEntries,
+      )
+    : undefined
+  return { loadedAt, readData, failedSlots, deferred, runningReads, readEntries }
+}
+
+export interface PageReadServices {
+  readsOf: ShellContext["readsOf"]
+  layouts: LayoutMap
+  readonly serverTiming: boolean
+  normalizeError: (raw: unknown) => HamurError
+  redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
+  answerable: (redirect: HamurRedirect, event: HamurEvent, url: URL) => HamurRedirect
+  streamTimeout: number
+  maskRendered: ShellContext["maskRendered"]
 }

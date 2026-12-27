@@ -5,8 +5,7 @@ import { Readable, type Duplex } from "node:stream"
 import type { TLSSocket } from "node:tls"
 import type { CompressOptions } from "../config/types.ts"
 import { previewHostSteps } from "../dev/hosts.ts"
-import { deferred, requestOf, type DeferredRequest } from "../shared/request-input.ts"
-import { inputFetch, type PlatformSteps } from "../runtime/handler/platform-steps.ts"
+import type { PlatformSteps } from "../runtime/handler/platform-steps.ts"
 import { startSchedules, type ScheduledTask } from "../server/cron.ts"
 import { useLogger } from "../server/event.ts"
 import { heldBody, isReadyBody } from "../server/handler.ts"
@@ -63,87 +62,8 @@ export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyC
   } as RequestInit)
 }
 
-const headerName = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/
-
-/** `value` without the spaces and tabs around it, in one pass: an expression for the end is quadratic on a run of spaces inside a value. */
-function trimmed(value: string): string {
-  let start = 0
-  let end = value.length
-  while (start < end && (value.charCodeAt(start) === 32 || value.charCodeAt(start) === 9)) start++
-  while (end > start && (value.charCodeAt(end - 1) === 32 || value.charCodeAt(end - 1) === 9)) end--
-  return start === 0 && end === value.length ? value : value.slice(start, end)
-}
-
-class NodeInput implements DeferredRequest {
-  readonly [deferred] = true
-  readonly body = null
-  readonly url: string
-  readonly method: string
-  readonly #raw: string[]
-  #request?: Request
-  #controller?: AbortController
-
-  constructor(req: IncomingMessage, method: string) {
-    const url = new URL(targetOf(req))
-    this.url = url.href
-    this.method = method
-    const raw = req.rawHeaders.slice()
-    this.#raw = raw
-    if (url.username || url.password) this.materialize()
-    for (let i = 0; i < raw.length; i += 2) {
-      if (!headerName.test(raw[i]!) || /[\0\r\n\u0100-\uffff]/.test(raw[i + 1]!)) {
-        this.materialize()
-        break
-      }
-    }
-  }
-
-  get headers(): DeferredRequest["headers"] {
-    return this.#request?.headers ?? this
-  }
-
-  get(name: string): string | null {
-    if (this.#request) return this.#request.headers.get(name)
-    if (!headerName.test(name)) return this.materialize().headers.get(name)
-    const key = name.toLowerCase()
-    const raw = this.#raw
-    let value: string | null = null
-    for (let i = 0; i < raw.length; i += 2) {
-      if (raw[i]!.toLowerCase() !== key) continue
-      const part = trimmed(raw[i + 1]!)
-      value = value === null ? part : value + (key === "cookie" ? "; " : ", ") + part
-    }
-    // The Request constructor trims the joined value once more, except for individually copied Set-Cookie lines.
-    return value?.endsWith(" ") && key !== "set-cookie" ? value.slice(0, -1) : value
-  }
-
-  has(name: string): boolean {
-    return this.get(name) !== null
-  }
-
-  get signal(): AbortSignal {
-    return this.#request?.signal ?? (this.#controller ??= new AbortController()).signal
-  }
-
-  abort(): void {
-    ;(this.#controller ??= new AbortController()).abort()
-  }
-
-  current(): Request | undefined {
-    return this.#request
-  }
-
-  materialize(): Request {
-    return (this.#request ??= new Request(this.url, {
-      method: this.method,
-      headers: headersOf(this.#raw),
-      signal: this.signal,
-    }))
-  }
-}
-
 /** Bytes a request body may have; `onExceed` runs once, when the bytes read pass `limit`. */
-export interface BodyCap {
+interface BodyCap {
   limit: number
   onExceed: () => void
   /** Reads what is left of the body, once a request with one was made. */
@@ -346,9 +266,9 @@ export function nodeListener(
     }
     if (limit !== undefined && Number(req.headers["content-length"]) > limit)
       return payloadTooLarge(req, res, { limit, onExceed: () => {} })
-    let controller: AbortController | NodeInput | undefined
+    const controller = new AbortController()
     res.on("close", () => {
-      if (!res.writableFinished) controller?.abort()
+      if (!res.writableFinished) controller.abort()
     })
     const method = req.method ?? "GET"
     const bodyless = method === "GET" || method === "HEAD"
@@ -368,10 +288,7 @@ export function nodeListener(
     }
     let response: Response | undefined
     try {
-      const deferredFetch = bodyless && inputFetch.get(handler.fetch)
-      const input = deferredFetch ? new NodeInput(req, method) : undefined
-      controller = input ?? new AbortController()
-      const request = input ?? toRequest(req, controller.signal, cap)
+      const request = toRequest(req, controller.signal, cap)
       const afterSend = (end: () => void) =>
         res.writableFinished || res.destroyed ? end() : void res.once("finish", end).once("close", end)
       const earlyHints = (link: string[]) => {
@@ -384,7 +301,7 @@ export function nodeListener(
         earlyHints,
         ...(options.fallthrough ? { fallthrough: true } : {}),
       }
-      const pending = deferredFetch ? deferredFetch(request, platform) : handler.fetch(requestOf(request), platform)
+      const pending = handler.fetch(request, platform)
       response = await (overflow ? Promise.race([pending, overflow]) : pending)
     } catch (error) {
       useLogger().child({ name: "hamur" }).error(error)
@@ -395,8 +312,10 @@ export function nodeListener(
     }
     if (!response && !tooLarge && options.fallthrough) return options.fallthrough(req, res)
     if (!response) {
-      controller?.abort()
-      return payloadTooLarge(req, res, cap!)
+      controller.abort()
+      if (cap) return payloadTooLarge(req, res, cap)
+      res.destroy()
+      throw new TypeError("The request handler did not return a Response")
     }
     if (cap?.reader && !req.readableEnded) lingerAfter(req, res, cap, cap.reader)
     else if (limit === undefined && response.status === 413 && !req.readableEnded) {
@@ -448,7 +367,7 @@ export function nodeUpgradeListener(
 }
 
 /** The `node` config key: limits of the server this preset starts; unset values keep Node's defaults. */
-export interface NodeServerOptions {
+interface NodeServerOptions {
   /** Ms a request may take to arrive whole; 0 = no timeout. Default 300000. */
   requestTimeout?: number
   /** Ms the request headers may take to arrive. Default 66000, or `requestTimeout` when that is smaller and above 0. */
@@ -460,7 +379,7 @@ export interface NodeServerOptions {
 }
 
 /** What the node preset entry receives from the server entry. */
-export interface NodeEntryOptions extends ListenConfig {
+interface NodeEntryOptions extends ListenConfig {
   maxBodySize?: number
   /** `server.maxRequestBodySize`: 413 above it, before the handler (`Content-Length`) or while the body is read (chunked). */
   maxRequestBodySize?: number
@@ -515,7 +434,7 @@ function createNodeServer(listener: RequestListener, options: NodeServerOptions,
 }
 
 /** Prints the refusal of a Node older than the minimum and exits with 1, before anything listens. */
-export function refuseOldNode(version: string = process.versions.node): void {
+function refuseOldNode(version: string = process.versions.node): void {
   const refusal = nodeRefusal(version)
   if (!refusal) return
   process.stderr.write(`${refusal.message}\n`)

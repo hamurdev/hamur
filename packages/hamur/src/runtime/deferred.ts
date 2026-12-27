@@ -2,7 +2,7 @@ import { createError } from "../app/error.ts"
 import { deferredEntries, isHeld, markHeld, markSettled, settledOf, type Settled } from "../shared/deferred.ts"
 import { formatPath } from "../shared/stringify.ts"
 
-export const DEFERRED_TIMEOUT_MESSAGE = "Deferred value timed out"
+const DEFERRED_TIMEOUT_MESSAGE = "Deferred value timed out"
 
 /** Promises waited on by index, each settled and marked within the timeout. */
 export interface SettlingValues {
@@ -26,7 +26,7 @@ export interface DeferredValues extends SettlingValues {
   roots: readonly string[]
 }
 
-export interface DeferOptions {
+interface DeferOptions {
   /** `app.streamTimeout`: ms after which a value still pending is rejected with a 504. */
   timeout: number
   /** The rejection a value's own rejection becomes. */
@@ -72,66 +72,86 @@ export function settleWithin(
   raws: readonly Promise<unknown>[],
   { timeout, mask, signal }: DeferOptions,
 ): SettlingValues {
-  const timers = new Set<ReturnType<typeof setTimeout>>()
-  const { promise: stopped, resolve: halt } = Promise.withResolvers<undefined>()
-  let halted = false
-  const stop = () => {
-    if (halted) return
-    halted = true
-    for (const timer of timers) clearTimeout(timer)
-    timers.clear()
+  const ready: number[] = []
+  const cleanup: Array<() => void> = []
+  let remaining = raws.length
+  const done = Promise.withResolvers<void>()
+  let changed = Promise.withResolvers<void>()
+  let stopped = false
+
+  function stop() {
+    stopped = true
     signal.removeEventListener("abort", stop)
-    halt(undefined)
+    for (const cancel of cleanup) cancel()
+    cleanup.length = 0
+    ready.length = 0
+    done.resolve()
+    changed.resolve()
   }
-  const promises = raws.map((raw) => {
+
+  const promises = raws.map((raw, id) => {
     const { promise, resolve, reject } = Promise.withResolvers<unknown>()
     promise.catch(() => {})
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const settle = (settled: Settled) => {
-      if (halted || settledOf(promise)) return
-      if (timer !== undefined) {
-        clearTimeout(timer)
-        timers.delete(timer)
-      }
-      markSettled(promise, settled)
-      if (settled.status === "fulfilled") resolve(settled.value)
-      else reject(settled.reason)
+    const finish = (result: Settled) => {
+      if (settledOf(promise)) return
+      remaining--
+      clearTimeout(timer)
+      markSettled(promise, result)
+      if (result.status === "fulfilled") resolve(result.value)
+      else reject(result.reason)
+      ready.push(id)
+      changed.resolve()
+      changed = Promise.withResolvers<void>()
+      if (!remaining) done.resolve()
     }
-    timer = setTimeout(
-      () => settle({ status: "rejected", reason: createError({ status: 504, message: DEFERRED_TIMEOUT_MESSAGE }) }),
-      timeout,
+    const timer = setTimeout(() => {
+      // A timeout settles the client value. Keep reporting rejections until the request stops.
+      finish({ status: "rejected", reason: createError({ status: 504, message: DEFERRED_TIMEOUT_MESSAGE }) })
+    }, timeout)
+    const detach = observe(raw, (result) =>
+      finish(result.status === "fulfilled" ? result : { status: "rejected", reason: mask(result.reason) }),
     )
-    timers.add(timer)
-    raw.then(
-      (value) => settle({ status: "fulfilled", value }),
-      (error) => !halted && settle({ status: "rejected", reason: mask(error) }),
-    )
+    cleanup.push(() => {
+      clearTimeout(timer)
+      detach()
+    })
     return promise
   })
+  if (!remaining) done.resolve()
   if (signal.aborted) stop()
   else signal.addEventListener("abort", stop, { once: true })
 
-  const done = promises.map((promise, id) =>
-    promise.then(
-      () => id,
-      () => id,
-    ),
-  )
   return {
     promises,
-    all: async () => {
-      await Promise.race([Promise.allSettled(promises), stopped])
-    },
+    all: () => done.promise,
     unsettled: () => new Set(promises.flatMap((promise, id) => (settledOf(promise) ? [] : [id]))),
-    settling(pending) {
-      const left = new Set(pending)
+    settling(ids) {
+      const wanted = new Set(ids)
+      let cursor = 0
       return async () => {
-        if (!left.size || halted) return undefined
-        const id = await Promise.race([stopped, ...[...left].map((id) => done[id]!)])
-        if (id !== undefined) left.delete(id)
-        return id
+        while (!stopped && wanted.size) {
+          const id = ready[cursor]
+          if (id === undefined) {
+            if (!remaining) return
+            await changed.promise
+            continue
+          }
+          cursor++
+          if (wanted.delete(id)) return id
+        }
       }
     },
     stop,
+  }
+}
+
+// A promise supplied by the app can outlive both its timeout and the request.
+function observe(raw: Promise<unknown>, notify: ((result: Settled) => void) | undefined) {
+  raw.then(
+    (value) => notify?.({ status: "fulfilled", value }),
+    (reason) => notify?.({ status: "rejected", reason }),
+  )
+  return () => {
+    notify = undefined
   }
 }

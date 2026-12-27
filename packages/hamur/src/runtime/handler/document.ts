@@ -1,14 +1,14 @@
 import type { AppHooks } from "../../app/hooks.ts"
 import type { Manifest } from "../../build/context.ts"
 import type { ResolvedCsp } from "../../config/types.ts"
+import { hasHook, hookEach, type Hooks } from "../../hooks/index.ts"
 import type { Logger } from "../../log/logger.ts"
 import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
 import type { HamurEvent } from "../../server/event.ts"
 import type { ServerHooks } from "../../server/plugin.ts"
-import type { SiteConfig } from "../../shared/site.ts"
-import { hasHook, hookEach, type Hooks } from "../../hooks/index.ts"
 import { isStreamBody, markStreamBody } from "../../server/telemetry/trace.ts"
 import { hasNonce, markNonce } from "../../shared/prerender.ts"
+import type { SiteConfig } from "../../shared/site.ts"
 import type { RootElement, TeleportElement } from "../document.ts"
 
 const encoder = /* @__PURE__ */ new TextEncoder()
@@ -27,7 +27,7 @@ export interface DocumentContext {
   scripts: boolean
   rootId: string
   root: RootElement
-  rootOpening?: string
+  registrationHash?: Promise<string>
   teleport: TeleportElement
   manifest: Manifest
   importMap: string
@@ -57,12 +57,21 @@ export interface DocumentContext {
  */
 export function relay(
   source: ReadableStream<Uint8Array>,
-  start: string,
-  end: () => string,
-  done?: () => void,
-  rest?: () => Promise<string | undefined>,
-  handle?: { cancel?: (reason: unknown) => void },
-  shell?: () => string,
+  {
+    start,
+    end,
+    done,
+    rest,
+    handle,
+    shell,
+  }: {
+    start: string
+    end: () => string
+    done?: (() => void) | undefined
+    rest?: () => Promise<string | undefined>
+    handle?: { cancel?: (reason: unknown) => void }
+    shell?: (() => string) | undefined
+  },
 ): ReadableStream<Uint8Array> {
   const reader = source.getReader()
   let ahead: ReturnType<typeof reader.read> | undefined
@@ -145,7 +154,7 @@ function waits(read: Promise<unknown>): Promise<boolean> {
  * it was, unless the hook read or locked its body: then it is rethrown and the error page answers.
  */
 export async function responseHooks(
-  context: DocumentContext,
+  context: Pick<DocumentContext, "hooks" | "report" | "answerSources">,
   response: Response,
   event: HamurEvent,
 ): Promise<Response> {

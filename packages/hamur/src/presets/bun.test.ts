@@ -618,7 +618,7 @@ describe("the platform object of a server", () => {
       ...over,
     }) as unknown as Bun.Server<SocketBinding>
 
-  test("every request of a server gets the same methods, and an answer that is ready comes back without a promise", () => {
+  test("every request of a server gets the same methods and the handler response in call order", async () => {
     const seen: unknown[] = []
     const answer = new Response("ready")
     const { fetch } = bunServe(
@@ -626,7 +626,10 @@ describe("the platform object of a server", () => {
       { maxPayloadLength: 1024 },
     )
     const [first, second] = [stubServer(), stubServer()]
-    for (const server of [first, first, second]) expect(fetch(new Request("http://localhost/"), server)).toBe(answer)
+    for (const [index, server] of [first, first, second].entries()) {
+      expect(await fetch(new Request("http://localhost/"), server)).toBe(answer)
+      expect(seen).toHaveLength(index + 1)
+    }
     expect(seen[0]).toBe(seen[1])
     expect(seen[0]).not.toBe(seen[2])
     unpublishServer(first)

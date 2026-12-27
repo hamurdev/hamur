@@ -8,7 +8,10 @@ const hashes = new Map<string, Promise<string>>()
 /** The CSP hash of `text`, made once per text. */
 export function scrollRestoreHash(text: string): Promise<string> {
   let hash = hashes.get(text)
-  if (!hash) hashes.set(text, (hash = cspHash(text)))
+  if (hash) return hash
+  if (hashes.size >= 128) hashes.clear()
+  hash = cspHash(text)
+  hashes.set(text, hash)
   return hash
 }
 

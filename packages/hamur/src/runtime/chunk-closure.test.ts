@@ -1,14 +1,14 @@
 import { expect, test } from "bun:test"
-import { chunkClosure } from "./chunk-closure.ts"
+import { chunkClosure, indexChunks } from "./chunk-closure.ts"
 
-const manifest = {
+const manifest = indexChunks({
   entry: "/_hamur/entry.js",
   chunks: {
     urls: ["/_hamur/a.js", "/_hamur/b.js", "/_hamur/c.js", "/_hamur/d.js", "/_hamur/e.js"],
     keys: ["a", "b", "c", "d", "e"],
     imports: [[1, 2], [3], [3], [], [3, 0]],
   },
-}
+})
 
 test("a file's static imports come before it, dependencies first, each file once", () => {
   expect(chunkClosure(manifest, ["/_hamur/a.js"])).toEqual([
@@ -35,11 +35,14 @@ test("the entry is left out, and a URL the table lacks is kept where it is, once
 test("cycles and repeated edges preserve depth-first order across roots", () => {
   const chunks = { ...manifest.chunks, imports: [[1, 2, 1], [1, 0, 3], [3], [0], [2]] }
   const [a, b, c, d, e] = chunks.urls
-  expect(chunkClosure({ ...manifest, chunks }, [a!, "/extra", e!, b!])).toEqual([d, b, c, a, "/extra", e])
+  expect(chunkClosure(indexChunks({ ...manifest, chunks }), [a!, "/extra", e!, b!])).toEqual([d, b, c, a, "/extra", e])
 })
 
 test("without a table the URLs are returned as they are, without repeats", () => {
-  expect(chunkClosure({ entry: "/e.js" }, ["/a.js", "/b.js", "/a.js", "/e.js"])).toEqual(["/a.js", "/b.js"])
+  expect(chunkClosure(indexChunks({ entry: "/e.js" }), ["/a.js", "/b.js", "/a.js", "/e.js"])).toEqual([
+    "/a.js",
+    "/b.js",
+  ])
 })
 
 test("a chain longer than a call stack is walked", () => {
@@ -49,7 +52,7 @@ test("a chain longer than a call stack is walked", () => {
     entry: "",
     chunks: { urls, keys: urls.map(() => ""), imports: urls.map((_, at) => (at + 1 < size ? [at + 1] : [])) },
   }
-  const walked = chunkClosure(chain, [urls[0]!])
+  const walked = chunkClosure(indexChunks(chain), [urls[0]!])
   expect(walked).toHaveLength(size)
   expect(walked[0]).toBe(urls[size - 1]!)
   expect(walked.at(-1)).toBe(urls[0])

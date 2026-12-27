@@ -1,6 +1,6 @@
 import { afterEach, expect, jest, test } from "bun:test"
 import { settledOf } from "../shared/deferred.ts"
-import { deferValues } from "./deferred.ts"
+import { deferValues, settleWithin } from "./deferred.ts"
 
 afterEach(() => jest.useRealTimers())
 
@@ -126,4 +126,77 @@ test("unsettled lists the ids still pending; after stop a late rejection is neit
   await new Promise((resolve) => setTimeout(resolve, 0))
   expect(masked).toEqual([])
   expect(settledOf(data.page.later)).toBeUndefined()
+})
+
+test("a slow pull drains selected IDs in settlement order, including rejections", async () => {
+  const values = Array.from({ length: 5 }, () => Promise.withResolvers<number>())
+  const batch = settleWithin(
+    values.map((value) => value.promise),
+    options(),
+  )
+  const next = batch.settling([0, 1, 2, 3])
+  const first = next()
+  values[2]!.resolve(2)
+  expect(await first).toBe(2)
+  values[4]!.resolve(4)
+  values[3]!.reject(new Error("three"))
+  values[1]!.resolve(1)
+  values[0]!.resolve(0)
+  await batch.all()
+  expect([await next(), await next(), await next(), await next()]).toEqual([3, 1, 0, undefined])
+  expect(settledOf(batch.promises[3]!)).toEqual({ status: "rejected", reason: { masked: "three" } })
+  batch.stop()
+})
+
+test("one subscription per value even when many pulls pass a blocked value", async () => {
+  let subscriptions = 0
+  const values = Array.from({ length: 128 }, () => Promise.withResolvers<number>())
+  for (const { promise } of values) {
+    const then = promise.then.bind(promise)
+    promise.then = (...args) => {
+      subscriptions++
+      return then(...args)
+    }
+  }
+  const batch = settleWithin(
+    values.map((value) => value.promise),
+    options(),
+  )
+  const next = batch.settling([...values.keys()])
+  for (let i = values.length - 1; i > 0; i--) {
+    values[i]!.resolve(i)
+    expect(await next()).toBe(i)
+  }
+  const last = next()
+  batch.stop()
+  expect(await last).toBeUndefined()
+  expect(subscriptions).toBe(values.length)
+})
+
+test("a timeout reports a later rejection until stop and keeps the original 504", async () => {
+  jest.useFakeTimers()
+  const first = Promise.withResolvers<unknown>()
+  const second = Promise.withResolvers<unknown>()
+  const reported: unknown[] = []
+  const values = settleWithin([first.promise, second.promise], {
+    ...options(),
+    mask(error) {
+      reported.push(error)
+      return error
+    },
+  })
+  const next = values.settling([0, 1])
+  await advance(1000)
+  expect(await next()).toBe(0)
+  const cause = new Error("late rejection")
+  first.reject(cause)
+  await advance(0)
+  expect(reported).toEqual([cause])
+  expect(await next()).toBe(1)
+  expect(await next()).toBeUndefined()
+  await expect(values.promises[0]).rejects.toMatchObject({ status: 504 })
+  values.stop()
+  second.reject(new Error("after stop"))
+  await advance(0)
+  expect(reported).toEqual([cause])
 })

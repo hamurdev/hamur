@@ -38,7 +38,6 @@ const SHELL = "hamur-shell"
 const SHELL_OPEN = `<${SHELL}>`
 const SHELL_CLOSE = `</${SHELL}>`
 
-let renderer: typeof import("#renderer") | undefined
 let formReplaying: Promise<string | undefined> | undefined
 
 /** React's form-replaying runtime (`injectFormReplayingRuntime`) as the installed react-dom writes it, read from a render of a form with a function action until one succeeds. */
@@ -54,7 +53,7 @@ export async function render(ctx: RenderContext): Promise<RenderResult> {
   resetAnnouncerClaims(ctx.app)
   const app = ctx.app
   await setAdapterInstance(app, null)
-  const { renderToReadableStream } = (renderer ??= await import("#renderer"))
+  const { renderToReadableStream } = await import("#renderer")
   const bare = ctx.route?.meta?.scripts === false
   const registry = createRegistry()
   const store = app?.asyncData
@@ -301,7 +300,7 @@ export async function renderComponent(
   props: Record<string, unknown>,
   ctx: ComponentRenderContext,
 ): Promise<{ html: string }> {
-  const { renderToReadableStream } = (renderer ??= await import("#renderer"))
+  const { renderToReadableStream } = await import("#renderer")
   const stream = await renderToReadableStream(islandElement(component, props, ctx), {
     identifierPrefix: ctx.idPrefix,
     progressiveChunkSize: Infinity,

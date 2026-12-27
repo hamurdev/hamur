@@ -46,7 +46,7 @@ export interface DocumentHooks {
   "render:response": (response: Response, ctx: { event: HamurEvent }) => Response | void | Promise<Response | void>
 }
 
-export interface DocumentAssets {
+interface DocumentAssets {
   entry: string
   js: string[]
   /** The global CSS. */
@@ -68,8 +68,6 @@ const nonceAttr = (nonce: string | undefined) => (nonce ? ` nonce="${escapeHtml(
 
 /** The digests of the client manifest by URL and `app.crossOrigin`; absent, the tags carry neither attribute. */
 export interface Subresources {
-  /** Nonced links bypass these slots, one per URL in the build's chunk graph. */
-  preloads?: Map<string, string>
   integrity?: Record<string, string>
   crossOrigin?: CrossOrigin | false
   /** The text of the stylesheets written as `<style data-hamur-href>` instead of a link, by URL. */
@@ -94,11 +92,9 @@ const styleText = (css: string) => css.replace(/<\/(style)/gi, "<\\/$1")
 
 /** The `islandCss` a page links: none another list has, and none whose rules a stylesheet of the page holds. */
 const linkedIslandCss = ({ css, islandCss = [], routeCss = [], held = [] }: Omit<DocumentAssets, "entry" | "js">) => {
-  const page = [...css, ...routeCss]
-  return [...new Set(islandCss)].filter(
-    (url) =>
-      !page.includes(url) && !held.some((sheet) => sheet.css === url && sheet.by.some((by) => page.includes(by))),
-  )
+  const page = new Set([...css, ...routeCss])
+  const covered = new Set(held.filter((sheet) => sheet.by.some((by) => page.has(by))).map((sheet) => sheet.css))
+  return [...new Set(islandCss)].filter((url) => !page.has(url) && !covered.has(url))
 }
 
 /** The stylesheets of a document. */
@@ -120,11 +116,23 @@ export function assetTags(
   const once = (urls: string[]) => urls.filter((url) => url && !seen.has(url) && seen.add(url))
   const link = (rel: string, url: string, extra = "") =>
     `<link rel="${rel}" href="${escapeHtml(url)}"${attributes(rel, url, nonce, subresources)}${extra}>`
+
+  const components = new Set(componentCss)
+  const islands = new Set(islandCss)
+  const routes = new Set(routeCss)
+  const covered = new Map<string, string[]>()
+  for (const sheet of held) {
+    for (const url of new Set(sheet.by)) {
+      const list = covered.get(url) ?? []
+      list.push(sheet.css)
+      covered.set(url, list)
+    }
+  }
   const sheet = (url: string, mark = "") => {
-    const holds = held.flatMap((sheet) => (sheet.by.includes(url) ? sheet.css : []))
+    const holds = covered.get(url) ?? []
     // An island made in the browser looks here before it links its stylesheet.
     const own = holds.length ? `${mark} data-hamur-holds="${escapeHtml(holds.join(" "))}"` : mark
-    const kept = componentCss.includes(url) || (keepIslandCss && mark !== "" && islandCss.includes(url))
+    const kept = components.has(url) || (keepIslandCss && mark !== "" && islands.has(url))
     const extra = kept ? `${own} data-hamur-component` : own
     const text = subresources.inline?.[url]
     return text === undefined
@@ -135,22 +143,17 @@ export function assetTags(
     ...once(css).map((url) => sheet(url)),
     ...once(linkedIslandCss({ css, islandCss, routeCss, held })).map((url) => sheet(url)),
     ...once(routeCss.slice(0, layoutCss)).map((url) => sheet(url, " data-hamur-css")),
-    ...once(componentCss.filter((url) => !routeCss.includes(url))).map((url) => sheet(url)),
+    ...once(componentCss.filter((url) => !routes.has(url))).map((url) => sheet(url)),
     ...once(routeCss.slice(layoutCss)).map((url) => sheet(url, " data-hamur-css")),
   ]
 }
 
 /** The `modulepreload` links of `urls`. They go behind the page's content, since a server or proxy may send every file at one priority, whatever `fetchpriority` says. */
 export function modulePreloads(urls: readonly string[], nonce?: string, subresources: Subresources = {}): string {
-  const links = nonce ? undefined : subresources.preloads
   const tags: string[] = []
   for (const url of new Set(urls)) {
     if (!url) continue
-    let link = links?.get(url)
-    if (!link) {
-      link = `<link rel="modulepreload" href="${escapeHtml(url)}"${attributes("modulepreload", url, nonce, subresources)}${LOW_PRIORITY}>`
-      if (links?.has(url)) links.set(url, link)
-    }
+    const link = `<link rel="modulepreload" href="${escapeHtml(url)}"${attributes("modulepreload", url, nonce, subresources)}${LOW_PRIORITY}>`
     tags.push(link)
   }
   return tags.join("")
@@ -227,7 +230,7 @@ export function withImportMap(head: string[], ...tags: string[]): string[] {
   return out
 }
 
-export interface SpeculationSources {
+interface SpeculationSources {
   baseURL: string
   /** The client path list: its server routes, public files, `proxy`, `redirect` and `rewrite` patterns are never speculated. */
   paths: ClientPaths
@@ -529,8 +532,8 @@ export function documentStart(
   rootId: string,
   root: RootElement = DEFAULT_ROOT,
   template?: DocumentTemplate,
-  opening = rootOpen(rootId, root),
 ): string {
+  const opening = rootOpen(rootId, root)
   if (template) {
     const html = template.htmlAttrs === undefined ? "" : `<html${mergeAttributes(template.htmlAttrs, parts.htmlAttrs)}>`
     return `${template.start}${html}${template.beforeHead}${parts.head.join("")}${template.afterHead}<body${mergeAttributes(template.bodyAttrs, parts.bodyAttrs)}>${template.beforeBody}${parts.bodyPrepend.join("")}${opening}`

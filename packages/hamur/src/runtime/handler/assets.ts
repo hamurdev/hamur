@@ -1,8 +1,7 @@
-import type { ResolvedRoute } from "../../adapter/types.ts"
-import type { Manifest } from "../../build/context.ts"
-import { type LazyRoute, ROOT_NOT_FOUND_ID } from "../../app/routes.ts"
-import { chunkClosure, positionsOf } from "../chunk-closure.ts"
-import { chunkPrefix } from "../../shared/app-id.ts"
+import type { Payload, ResolvedRoute } from "../../adapter/types.ts"
+import type { AppContext } from "../../app/app.ts"
+import { renderedDocumentComponents } from "../../app/document-names.ts"
+import { preloadPageScripts } from "../../app/head.ts"
 import {
   CHUNK_GRAPH_CHUNK,
   ISLAND_APP_CHUNK,
@@ -12,11 +11,17 @@ import {
   WAITING_CHUNK,
 } from "../../app/island-keys.ts"
 import { renderedIslands } from "../../app/island.ts"
+import { pluginsRan, type RanPlugin } from "../../app/plugin.ts"
+import { slotEntryNames, type LazyRoute, ROOT_NOT_FOUND_ID } from "../../app/routes.ts"
 import { renderedServerIslands } from "../../app/server-island.ts"
-import type { AppContext } from "../../app/app.ts"
+import type { Manifest } from "../../build/context.ts"
+import type { HamurEvent } from "../../server/event.ts"
+import { chunkPrefix } from "../../shared/app-id.ts"
+import { addIslandKeys } from "../../shared/prerender.ts"
+import { chunkClosure, type IndexedManifest } from "../chunk-closure.ts"
 import type { WaitingChunks } from "../chunk-table.ts"
 import { assetTags, entryScript, modulePreloads, stylePreloads, importMapText, type Subresources } from "../document.ts"
-import { pluginsRan, type RanPlugin } from "../../app/plugin.ts"
+import type { PageView, RenderedPage } from "./render.ts"
 
 /**
  * The files a page's start imports: the app modules, the client plugins and the JS of each record its route chain, layout and slots
@@ -30,9 +35,8 @@ export function routeRoots(
   lost = false,
   slots: string[] = [],
 ): { roots: string[]; css: string[]; layoutCss: number } {
-  const shown = lost
-    ? [chain.length ? manifest.outletNotFound?.[chain.at(-1)!.name] : manifest.notFound?.[ROOT_NOT_FOUND_ID]]
-    : []
+  const leaf = chain.at(-1)
+  const shown = lost ? [leaf ? manifest.outletNotFound?.[leaf.name] : manifest.notFound?.[ROOT_NOT_FOUND_ID]] : []
   const around = [...(manifest.root ? [manifest.root] : []), ...(layout ? [manifest.layouts?.[layout]] : [])]
   const entries = [
     ...around,
@@ -58,7 +62,7 @@ export function routeRoots(
 }
 
 /** The assets of the components a page's documents took from files. */
-export interface DocumentComponentAssets {
+interface DocumentComponentAssets {
   js: string[]
   css: string[]
 }
@@ -92,37 +96,27 @@ interface RouteTags {
   islandEntry: string
 }
 
-interface PolicyAssets {
-  integrity: string[]
-  policies?: Map<string, string>
-}
-
-/** Owned by one layout and outlet in one handler. A render that adds files has no shared variants. */
-interface AssetVariants {
-  client?: RouteTags
-  bare?: RouteTags
-  islands?: RouteTags
-  sources?: Map<number, PolicyAssets>
-}
-
 export interface PolicySources {
   entry: string
   js: string[]
-  variants?: AssetVariants
 }
 
-/** A page's asset tags depend only on its route chain, layout and rendered islands unless they carry the request's nonce. */
 export function routeAssetTags(
   context: { manifest: Manifest; importMap: string; subresources: Subresources },
   selected: RouteAssets,
-  nonce: string | undefined,
-  bare: boolean,
-  islands?: ReturnType<typeof islandAssets>,
-  islandPage = false,
+
+  {
+    nonce,
+    bare,
+    islands,
+    islandPage,
+  }: {
+    nonce?: string | undefined
+    bare: boolean
+    islands?: ReturnType<typeof islandAssets> | undefined
+    islandPage?: boolean
+  },
 ): RouteTags {
-  const variants = nonce || islands ? undefined : selected.variants
-  const key = islandPage ? "islands" : bare ? "bare" : "client"
-  if (variants?.[key]) return variants[key]
   const { manifest, importMap, subresources } = context
   const assets = {
     ...selected,
@@ -131,7 +125,7 @@ export function routeAssetTags(
   }
   const modules = bare ? [] : [assets.entry, ...assets.js]
   if (islands) modules.push(islands.entry, ...islands.js)
-  const tags = {
+  return {
     styles: importMap ? stylePreloads(assets, nonce, subresources) : [],
     assets: assetTags(assets, nonce, subresources),
     modules,
@@ -140,51 +134,35 @@ export function routeAssetTags(
     islandEntry: islands?.entry ? entryScript(islands.entry, nonce, subresources) : "",
     register: entryScript(manifest.registerSW ?? "", nonce, subresources),
   }
-  if (variants) variants[key] = tags
-  return tags
 }
 
-export type RouteAssets = ReturnType<typeof collectAssets>
+type RouteAssets = ReturnType<typeof routeAssets>
 
-/** The two outlets of a fixed chain and layout. Slots and document components are selected by each render. */
-export function planAssets(manifest: Manifest, chain: LazyRoute[], layout: string | undefined, appId: string) {
-  let page: RouteAssets | undefined
-  let missing: RouteAssets | undefined
-  return (lost: boolean, slots: string[], components?: DocumentComponentAssets): RouteAssets => {
-    const base = slots.length
-      ? collectAssets(manifest, chain, layout, lost, slots, appId)
-      : lost
-        ? (missing ??= collectAssets(manifest, chain, layout, true, [], appId))
-        : (page ??= collectAssets(manifest, chain, layout, false, [], appId))
-    if (!components) return base
-    const js = components.js.length ? [...new Set([...base.js, ...chunkClosure(manifest, components.js)])] : base.js
-    return { ...base, variants: undefined, js, componentCss: components.css }
-  }
-}
-
-function collectAssets(
-  manifest: Manifest,
+export function routeAssets(
+  manifest: IndexedManifest,
   chain: LazyRoute[],
-  layout: string | undefined,
-  lost: boolean,
-  slots: string[],
-  appId: string,
+  {
+    layout,
+    lost,
+    slots,
+    components,
+  }: {
+    layout?: string | undefined
+    lost?: boolean
+    slots?: string[]
+    components?: DocumentComponentAssets | undefined
+  } = {},
 ) {
   const { roots, css, layoutCss } = routeRoots(manifest, chain, layout, lost, slots)
-  let table: Record<string, string> | undefined | null = null
+  const js = chunkClosure(manifest, roots)
   return {
-    variants: slots.length ? undefined : ({} as AssetVariants),
     entry: manifest.entry,
     roots,
-    chunks() {
-      if (table === null) table = chunkTable(manifest, roots, [], appId)
-      return table
-    },
-    js: chunkClosure(manifest, roots),
+    js: components?.js.length ? [...new Set([...js, ...chunkClosure(manifest, components.js)])] : js,
     css: manifest.css,
     routeCss: css,
     layoutCss,
-    componentCss: [] as string[],
+    componentCss: components?.css ?? [],
   }
 }
 
@@ -224,34 +202,38 @@ export function islandPageRender(app: AppContext): IslandPageRender | undefined 
 export function islandPluginsOf(islands: NonNullable<Manifest["islands"]>, page: IslandPageRender): string[] {
   const table = islands.plugins ?? []
   if (!table.length) return []
-  const unseen = page.only.some((library) => islands.appLibraries.includes(library))
-  const listed = new Set(
-    table
-      .filter(
-        ({ keys, links }) =>
-          !keys ||
-          keys.some((key) => page.keys.includes(key)) ||
-          (links && (page.linked || unseen)) ||
-          (page.serverIslands && (keys.length > 0 || links)),
-      )
-      .map(({ file }) => file),
-  )
-  const known = new Set(table.map(({ file }) => file))
-  const ran = page.ran ?? []
-  for (let added = true; added;) {
-    added = false
-    for (const plugin of ran) {
-      if (plugin.file === undefined || !listed.has(plugin.file)) continue
-      for (const other of ran)
-        if (
-          other.file !== undefined &&
-          !listed.has(other.file) &&
-          known.has(other.file) &&
-          plugin.dependsOn.includes(other.name)
-        ) {
-          listed.add(other.file)
-          added = true
-        }
+
+  const rendered = new Set(page.keys)
+  const libraries = new Set(islands.appLibraries)
+  const links = page.linked || page.only.some((library) => libraries.has(library))
+  const listed = new Set<string>()
+  const known = new Set<string>()
+  for (const { file, keys, links: needsLinks } of table) {
+    known.add(file)
+    if (
+      !keys ||
+      keys.some((key) => rendered.has(key)) ||
+      (needsLinks && links) ||
+      (page.serverIslands && (keys.length || needsLinks))
+    )
+      listed.add(file)
+  }
+  const files = new Map<string, Set<string>>()
+  const dependencies = new Map<string, Set<string>>()
+  for (const { file, name, dependsOn } of page.ran ?? []) {
+    if (file === undefined || !known.has(file)) continue
+    const named = files.get(name) ?? new Set<string>()
+    named.add(file)
+    files.set(name, named)
+    const names = dependencies.get(file) ?? new Set<string>()
+    for (const dependency of dependsOn) names.add(dependency)
+    dependencies.set(file, names)
+  }
+  // Set iteration visits files added by a dependency, once each, even in a cycle.
+  for (const file of listed) {
+    for (const name of dependencies.get(file) ?? []) {
+      for (const other of files.get(name) ?? []) listed.add(other)
+      files.delete(name)
     }
   }
   return table.filter(({ file }) => listed.has(file)).map(({ file }) => file)
@@ -259,14 +241,16 @@ export function islandPluginsOf(islands: NonNullable<Manifest["islands"]>, page:
 
 /** The `app.modulePayload` keys of the island plugins `plugins` names, which an island page's payload carries beside `authz`. */
 export function islandPayloadKeys(islands: NonNullable<Manifest["islands"]>, plugins: readonly string[]): string[] {
+  const selected = new Set(plugins)
   return [
-    ...new Set((islands.plugins ?? []).filter(({ file }) => plugins.includes(file)).flatMap(({ payload }) => payload)),
+    ...new Set((islands.plugins ?? []).filter(({ file }) => selected.has(file)).flatMap(({ payload }) => payload)),
   ]
 }
 
-/** The chunks of the island plugins `plugins` names, which the islands runtime imports at start. */
-export const islandPluginJs = (islands: NonNullable<Manifest["islands"]>, plugins: readonly string[]): string[] =>
-  (islands.plugins ?? []).filter(({ file }) => plugins.includes(file)).flatMap(({ js }) => js)
+export function islandPluginJs(islands: NonNullable<Manifest["islands"]>, plugins: readonly string[]): string[] {
+  const selected = new Set(plugins)
+  return (islands.plugins ?? []).filter(({ file }) => selected.has(file)).flatMap(({ js }) => js)
+}
 
 /**
  * The islands runtime, the chunks of the page's island plugins (`plugins`), and the chunks an island page rendered, by chunk
@@ -274,19 +258,19 @@ export const islandPluginJs = (islands: NonNullable<Manifest["islands"]>, plugin
  * island plugin, with what runs them (`island-plugins`), or beside an island that starts at load whose library reads it (`islands.appLibraries`).
  */
 export function islandAssets(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   islands: NonNullable<Manifest["islands"]>,
   keys: string[],
   lazy: string[],
   plugins: readonly string[] = [],
 ) {
   const chunks = keys.flatMap((key) => islands.chunks[key] ?? [])
-  const eagerKeys = keys.filter((key) => !lazy.includes(key))
+  const waiting = new Set(lazy)
+  const libraries = new Set(islands.appLibraries)
+  const eagerKeys = keys.filter((key) => !waiting.has(key))
   const readsApp =
     plugins.length > 0 ||
-    eagerKeys.some(
-      (key) => key.startsWith(LIBRARY_CHUNKS) && islands.appLibraries.includes(key.slice(LIBRARY_CHUNKS.length)),
-    )
+    eagerKeys.some((key) => key.startsWith(LIBRARY_CHUNKS) && libraries.has(key.slice(LIBRARY_CHUNKS.length)))
   const eager = [
     ...eagerKeys,
     ...(readsApp ? [ISLAND_APP_CHUNK] : []),
@@ -311,7 +295,7 @@ export function islandAssets(
  * its file; a specifier the import map names is left out. `undefined` when none is left.
  */
 export function chunkTable(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   urls: readonly string[],
   islandKeys: readonly string[],
   appId: string,
@@ -324,22 +308,13 @@ export function chunkTable(
     if (key && url && !Object.hasOwn(mapped, specifier)) table[specifier] ??= url
   }
   const { chunks } = manifest
-  const positions = chunks && positionsOf(chunks)
+  const positions = manifest.chunkPositions
   for (const url of urls) {
-    const at = positions?.get(url)
-    if (at !== undefined) add(chunks!.keys[at] ?? "", url)
+    const at = positions.get(url)
+    if (at !== undefined && chunks) add(chunks.keys[at] ?? "", url)
   }
   for (const key of islandKeys) add(key, manifest.islands?.chunks[key]?.js[0])
   return Object.keys(table).length ? table : undefined
-}
-
-const mappedURLs = new WeakMap<Manifest, ReadonlySet<string>>()
-
-/** The URLs the import map gives. */
-function mappedOf(manifest: Manifest): ReadonlySet<string> {
-  let urls = mappedURLs.get(manifest)
-  if (!urls) mappedURLs.set(manifest, (urls = new Set(Object.values(manifest.importMap ?? {}))))
-  return urls
 }
 
 /**
@@ -348,7 +323,7 @@ function mappedOf(manifest: Manifest): ReadonlySet<string> {
  * module that reads the chunk graph, when one of them has `import()`s. `undefined` when there is nothing to tell.
  */
 export function waitingOf(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   lazy: readonly string[],
   loaded: readonly string[],
   hydrated: boolean,
@@ -356,10 +331,10 @@ export function waitingOf(
 ): WaitingChunks | undefined {
   const { chunks, islands } = manifest
   if (!lazy.length || !chunks || !islands) return undefined
-  const positions = positionsOf(chunks)
+  const positions = manifest.chunkPositions
   const loading = new Set(chunks.loads)
   const held = new Set(loaded)
-  const mapped = mappedOf(manifest)
+  const mapped = new Set(Object.values(manifest.importMap ?? {}))
   const at = new Map<string, number>()
   const of: Record<string, number[]> = {}
   const loads: Record<string, string[]> = {}
@@ -370,20 +345,23 @@ export function waitingOf(
     const parts: string[] = []
     for (const url of chunkClosure(manifest, [file])) {
       const position = positions.get(url)
-      const name = position === undefined ? "" : chunks.keys[position]!
+      if (position === undefined) continue
+      const name = chunks.keys[position]
       if (!name || held.has(url)) continue
-      if (loading.has(position!)) parts.push(name)
+      if (loading.has(position)) parts.push(name)
       if (url === file) continue
       const named = mapped.has(url) ? name : url
-      if (!at.has(named)) at.set(named, at.size)
-      own.push(at.get(named)!)
+      const index = at.get(named) ?? at.size
+      at.set(named, index)
+      own.push(index)
     }
     if (own.length) of[key] = own
     if (parts.length) loads[key] = parts
   }
-  for (const key of lazy) add(key)
+  const waiting = new Set(lazy)
+  for (const key of waiting) add(key)
   if (!hydrated) {
-    if (islands.appLibraries.some((library) => lazy.includes(`${LIBRARY_CHUNKS}${library}`))) add(ISLAND_APP_CHUNK)
+    if (islands.appLibraries.some((library) => waiting.has(`${LIBRARY_CHUNKS}${library}`))) add(ISLAND_APP_CHUNK)
     if (Object.keys(loads).length) add(CHUNK_GRAPH_CHUNK)
   }
   const reads = Object.keys(loads).length > 0
@@ -411,7 +389,7 @@ export const tableIslandKeys = (
  * the page's own entry runs. With `waits`, on a page whose entry waits for an event, `entry` is the script that starts the islands.
  */
 export function foreignIslandAssets(
-  manifest: Manifest,
+  manifest: IndexedManifest,
   islands: NonNullable<Manifest["islands"]>,
   keys: string[],
   lazy: string[],
@@ -419,7 +397,8 @@ export function foreignIslandAssets(
 ) {
   const runtime = islands.chunks[FOREIGN_RUNTIME]
   const start = waits ? (islands.chunks[ISLANDS_START_CHUNK]?.js ?? []) : []
-  const eager = keys.filter((key) => !lazy.includes(key)).flatMap((key) => islands.chunks[key] ?? [])
+  const waiting = new Set(lazy)
+  const eager = keys.filter((key) => !waiting.has(key)).flatMap((key) => islands.chunks[key] ?? [])
   return {
     entry: start[0] ?? "",
     js: chunkClosure(manifest, [...start, ...(runtime?.js ?? []), ...eager.flatMap((chunk) => chunk.js)]),
@@ -448,31 +427,160 @@ export interface Registration {
   files: string[]
   /** The import map of those chunks alone, `""` when it imports none: the whole map a page with scripts has, for a page that ships only this script. */
   importMapSource: string
-  importMapHash?: Promise<string>
 }
 
-const registrations = new WeakMap<Manifest, Registration>()
-
 /** The registration script of the service worker, `undefined` when the build has none. */
-export function registrationOf(manifest: Manifest): Registration | undefined {
+export function registrationOf(manifest: IndexedManifest): Registration | undefined {
   const script = manifest.registerSW
   if (!script) return undefined
-  let found = registrations.get(manifest)
-  if (!found) {
-    const files = chunkClosure(manifest, [script])
-    const loaded = new Set(files)
-    const imports = Object.entries(manifest.importMap ?? {}).filter(([, url]) => loaded.has(url))
-    const integrity = files.flatMap((url) => {
-      const digest = manifest.integrity?.[url]
-      return digest ? [[url, digest] as const] : []
-    })
-    registrations.set(
-      manifest,
-      (found = {
-        files,
-        importMapSource: importMapText(Object.fromEntries(imports), Object.fromEntries(integrity)),
-      }),
+  const files = chunkClosure(manifest, [script])
+  const loaded = new Set(files)
+  const imports = Object.entries(manifest.importMap ?? {}).filter(([, url]) => loaded.has(url))
+  const integrity = files.flatMap((url) => {
+    const digest = manifest.integrity?.[url]
+    return digest ? [[url, digest] as const] : []
+  })
+
+  return { files, importMapSource: importMapText(Object.fromEntries(imports), Object.fromEntries(integrity)) }
+}
+
+export type PageAssets = ReturnType<typeof pageAssets>
+
+function pageIslands(
+  { manifest, dev, triggerText, appId }: AssetSettings,
+  event: HamurEvent,
+  { page, started }: PageView,
+  payload: Payload,
+  rendered: RenderedPage,
+) {
+  const { islandPage, serverRendered } = page
+  const { app } = started
+  const { bare, foreign } = rendered.mode
+  const { islandPlugins } = rendered
+  const islands = islandPage && app ? renderedIslands(app) : undefined
+  const foreignRendered = foreign && app ? renderedIslands(app) : undefined
+  const holdsIslands =
+    app && islands !== undefined && (islands.keys.length > 0 || renderedServerIslands(app).length > 0)
+  // `hamur dev` has no island chunks: its client entry starts the islands from the payload and imports their modules itself.
+  const shipped = !holdsIslands
+    ? undefined
+    : manifest.islands
+      ? islandAssets(manifest, manifest.islands, islands.keys, islands.lazy, islandPlugins)
+      : dev
+        ? { entry: "", js: [], css: [] }
+        : undefined
+  const islandChunks =
+    shipped && islands && manifest.islands
+      ? chunkTable(
+          manifest,
+          islandPluginJs(manifest.islands, islandPlugins ?? []),
+          tableIslandKeys(islands.keys, false, islandPlugins, islands.lazy),
+          appId,
+        )
+      : undefined
+  const unscripted = bare || (islandPage !== undefined && !shipped)
+
+  if (foreignRendered?.keys.length && !unscripted) {
+    const lazy = new Set(foreignRendered.lazy)
+    addIslandKeys(
+      event.request,
+      foreignRendered.keys.filter((key) => !lazy.has(key)),
     )
   }
-  return found
+  const triggered =
+    triggerText &&
+    serverRendered &&
+    !unscripted &&
+    islandPage === undefined &&
+    payload.dataOnly === undefined &&
+    app?.asyncData.redirected() === undefined
+      ? triggerText
+      : ""
+  const foreignAssets =
+    foreignRendered?.keys.length && manifest.islands
+      ? foreignIslandAssets(manifest, manifest.islands, foreignRendered.keys, foreignRendered.lazy, triggered !== "")
+      : undefined
+
+  return { islands, foreignRendered, shipped, islandChunks, unscripted, triggered, foreignAssets }
+}
+
+export function pageAssets(
+  pageContext: AssetSettings,
+  event: HamurEvent,
+  view: PageView,
+  payload: Payload,
+  rendered: RenderedPage,
+) {
+  const { page, started, errors } = view
+  const { match, islandPage, serverRendered } = page
+  const { app, requestHead } = started
+  const { outlet } = errors
+  const { bare } = rendered.mode
+  const { manifest, resumes, appId, subresources } = pageContext
+  const renderedHead = requestHead.render()
+  const resumed = resumes && serverRendered && payload.dataOnly === undefined
+  const documentHead = bare || islandPage || resumed ? renderedHead : preloadPageScripts(renderedHead)
+  const slotAssets = match.slots ? slotEntryNames(match) : []
+  const { islands, foreignRendered, shipped, islandChunks, unscripted, triggered, foreignAssets } = pageIslands(
+    pageContext,
+    event,
+    view,
+    payload,
+    rendered,
+  )
+  const documentNames = renderedDocumentComponents(app)
+  const components = documentNames.length
+    ? documentComponentAssets(manifest, documentNames, !resumed && !unscripted && islandPage === undefined)
+    : undefined
+
+  const selected = routeAssets(manifest, match.chain, {
+    layout: started.layout,
+    lost: outlet,
+    slots: slotAssets,
+    components,
+  })
+  const pageChunks =
+    unscripted || islandPage
+      ? undefined
+      : chunkTable(
+          manifest,
+          [...selected.roots, ...(components?.js ?? [])],
+          foreignRendered?.keys.length ? tableIslandKeys(foreignRendered.keys, true) : [],
+          appId,
+        )
+  const waiting = unscripted
+    ? undefined
+    : shipped && islands
+      ? waitingOf(manifest, islands.lazy, [shipped.entry, ...shipped.js], false, subresources.crossOrigin)
+      : foreignAssets && foreignRendered
+        ? waitingOf(
+            manifest,
+            foreignRendered.lazy,
+            [...foreignAssets.js, ...(triggered ? [] : selected.js)],
+            true,
+            subresources.crossOrigin,
+          )
+        : undefined
+  return {
+    documentHead,
+    islands,
+    foreignRendered,
+    shipped,
+    islandChunks,
+    unscripted,
+    triggered,
+    foreignAssets,
+    selected,
+    pageChunks,
+    waiting,
+  }
+}
+
+export interface AssetSettings {
+  manifest: IndexedManifest
+  dev: boolean
+  triggerText: string | undefined
+  appId: string
+  resumes: boolean
+  subresources: Subresources
 }

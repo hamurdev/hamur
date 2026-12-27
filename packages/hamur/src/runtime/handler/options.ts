@@ -26,6 +26,7 @@ import type { HamurEvent, RuntimeInfo, RequestIPOptions } from "../../server/eve
 import { getRequestURL } from "../../server/utils.ts"
 import { DEFAULT_APP_ID, graphSpecifier } from "../../shared/app-id.ts"
 import { getReroute } from "../../shared/reroute.ts"
+import { indexChunks } from "../chunk-closure.ts"
 import { stringEnv } from "../config.ts"
 import type { WebAppManifest } from "../../shared/manifest.ts"
 import { siteBase, type SiteBase } from "../../shared/site.ts"
@@ -473,7 +474,7 @@ export function handlerOptions({
   const startPrefix = dev ? undefined : startPublicPath(builtManifest, startEnv, baseURL, buildAssetsDir ?? "/_hamur/")
   const relocated = startPrefix ? relocateManifest(builtManifest, startPrefix) : builtManifest
   const deploymentId = dev ? undefined : builtManifest.deploymentId
-  const manifest = deploymentId ? pinManifest(relocated, deploymentId) : relocated
+  const manifest = indexChunks(deploymentId ? pinManifest(relocated, deploymentId) : relocated)
   /** Under a run-time base the build's HTML (prerendered pages, their payload files, shells and isr seeds) holds the old base, so pages render on demand. */
   const baseMoved = baseURL !== builtBaseURL
   const baseField = baseMoved ? { baseURL } : {}
@@ -654,10 +655,6 @@ export function derivedOptions(options: HandlerOptions) {
   const hrefOf = (event: HamurEvent): RenderContext["href"] =>
     getReroute()?.output ? createHref(routes, baseURL, trailingSlash, false, getRequestURL(event).origin) : sharedHref
   const subresources = {
-    preloads:
-      manifest.chunks && manifest.islands
-        ? new Map<string, string>(manifest.chunks.urls.map((url) => [url, ""]))
-        : undefined,
     ...(manifest.integrity ? { integrity: manifest.integrity } : {}),
     ...(manifest.inline ? { inline: manifest.inline } : {}),
     crossOrigin,
@@ -693,13 +690,13 @@ export function derivedOptions(options: HandlerOptions) {
   const fileCsp = csp && headerOnlyPolicy(csp)
   const reportingHeader = csp ? reportingEndpoints(csp) : []
   const originCheck = server.originCheck ?? { allow: [] }
-  const appConfigs: AppConfigs = {
+  const appConfigs = {
     ...config,
     runtimeApp: normalizeRuntimeApp({ baseURL, buildAssetsDir }),
     ...(pendingWhenIdle ? { pendingWhenIdle } : {}),
     ...(routeAnnouncer !== undefined ? { routeAnnouncer } : {}),
     ...(link !== undefined ? { link } : {}),
-  }
+  } satisfies AppConfigs
   const baseConfigs = { config, app: appConfigs }
   const rules = createRouteRules(routeRules, caseSensitive)
   const serverRoutes = builtServerRoutes.map((route) => ({ ...route, handler: memoImport(route.handler) }))

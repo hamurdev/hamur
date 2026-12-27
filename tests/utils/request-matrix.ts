@@ -3,7 +3,6 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { join } from "node:path"
 import { gunzipSync } from "node:zlib"
 import { createAppHandler, type AppHandlerOptions } from "../../packages/hamur/src/runtime/handler.ts"
-import { composeEverything } from "../../packages/hamur/src/runtime/handler/facts.ts"
 import type { RequestStore } from "../../packages/hamur/src/server/context.ts"
 import type { HamurServer } from "../../packages/hamur/src/server/plugin.ts"
 import { memoryDriver } from "../../packages/hamur/src/server/storage/drivers/memory.ts"
@@ -138,7 +137,7 @@ export function answerLines(
   const nonces = headers.flatMap(([name, value]) =>
     name.startsWith("content-security-policy") ? [...value.matchAll(/'nonce-([^']+)'/g)].map((match) => match[1]!) : [],
   )
-  const shown = (text: string) => nonces.reduce((given, nonce) => given.replaceAll(nonce, "<nonce>"), masked(text))
+  const shown = (text: string) => masked(nonces.reduce((given, nonce) => given.replaceAll(nonce, "<nonce>"), text))
   const secure = DEFAULT_SECURITY.every(([name, value]) =>
     headers.some(([given, sent]) => given === name && sent === value),
   )
@@ -178,8 +177,6 @@ async function settled(pending: Promise<unknown>[]): Promise<void> {
 type Handler = ReturnType<typeof createAppHandler>
 
 export interface AnswersOptions {
-  /** No plan leaves out a step. */
-  everything?: boolean
   /** The names of the table a build would have written of the app's public files. */
   listed?: string[]
   platformSteps?: AppHandlerOptions["platformSteps"]
@@ -192,14 +189,13 @@ export interface AnswersOptions {
 /** The app's answers by the title of each request, asked one after the other. A compressed body is read decoded, and its length left out: it holds what each run makes anew. */
 export async function answersOf(
   app: MatrixApp,
-  { everything = false, listed, platformSteps, headers: sent, around = (handler) => handler }: AnswersOptions = {},
+  { listed, platformSteps, headers: sent, around = (handler) => handler }: AnswersOptions = {},
 ): Promise<Map<string, Answer>> {
   let calls: string[] = []
   const note: Note = (call) => void calls.push(call)
   setSystemTime(new Date(START))
   for (const name of MOUNTS) mountStorage(name, watchedDriver(name, memoryDriver(), note))
   const { serverRoot = [], ...options } = app.options(note)
-  composeEverything(everything)
   try {
     const handler = createAppHandler({
       routes: [],
@@ -320,7 +316,6 @@ export async function answersOf(
     }
     return answers
   } finally {
-    composeEverything(false)
     await app.stop?.()
     for (const name of MOUNTS) await unmountStorage(name)
     setSystemTime()

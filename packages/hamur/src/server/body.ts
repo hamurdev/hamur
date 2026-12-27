@@ -1,4 +1,3 @@
-import { attempt, type MaybePromise } from "../shared/ready.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2426, HAMUR_E2409 } from "../shared/diagnostics/texts/server.ts"
 import { createError, isHamurError } from "../app/error.ts"
@@ -243,35 +242,27 @@ function fails(cause: unknown, event: HamurEvent | undefined): Error {
 }
 
 export async function validated(value: unknown, validate: Validate, event?: HamurEvent): Promise<unknown> {
-  return validateValue(value, validate, event)
-}
-
-export function validateValue(value: unknown, validate: Validate, event?: HamurEvent): MaybePromise<unknown> {
-  const failed = (cause: unknown): never => {
-    throw fails(cause, event)
-  }
   if (typeof validate === "function") {
-    return attempt(
-      () => validate(value),
-      (result) => {
-        if (result === false) throw createError({ status: 400, message: "Validation failed" })
-        return result === true || result === undefined ? value : result
-      },
-      failed,
-    )
+    let result
+    try {
+      result = await validate(value)
+    } catch (cause) {
+      throw fails(cause, event)
+    }
+    if (result === false) throw createError({ status: 400, message: "Validation failed" })
+    return result === true || result === undefined ? value : result
   }
-  const standard = (validate as StandardSchemaV1 | undefined)?.["~standard"]
+  const standard = validate?.["~standard"]
   if (!standard || typeof standard.validate !== "function")
     throw new DiagnosticError(HAMUR_E2409, { subject: "validate", or: " or a function" })
-  return attempt(
-    () => standard.validate(value),
-    (result) => {
-      if (result.issues)
-        throw createError({ status: 400, message: "Validation failed", data: { issues: result.issues } })
-      return result.value
-    },
-    failed,
-  )
+  let result
+  try {
+    result = await standard.validate(value)
+  } catch (cause) {
+    throw fails(cause, event)
+  }
+  if (result.issues) throw createError({ status: 400, message: "Validation failed", data: { issues: result.issues } })
+  return result.value
 }
 
 /** `validate` is a Standard Schema or a function; a function's throw becomes a 400 with its message, `false` a 400, `true` or `undefined` the value read. */

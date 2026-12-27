@@ -72,7 +72,6 @@ describe("a throw that reaches Bun.serve", () => {
         finish: [
           {
             name: "broken",
-            segment: "finish",
             run() {
               throw new RangeError("secret allocation failure")
             },

@@ -1,4 +1,3 @@
-import { ask } from "./answer-mask.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2394 } from "../shared/diagnostics/texts/server.ts"
 import { currentRequestContext, requestStore, type RequestStore } from "./context.ts"
@@ -45,7 +44,6 @@ function stateOf(event: HamurEvent): AfterState {
     finish,
   }
   states.set(event, state)
-  ask(event, "after work")
   if (eventInternals(event).cacheFork) followRequest(event, state)
   return state
 }
@@ -59,10 +57,10 @@ function workEvent(event: HamurEvent): HamurEvent {
 function callerState(fork: HamurEvent): AfterState | undefined {
   const caller = callerOf(inputOf(fork))
   if (!caller) return
-  const { masks, cacheFork } = eventInternals(caller)
-  if (!masks && !cacheFork) return
+  const { handedOver, cacheFork } = eventInternals(caller)
+  if (handedOver === undefined && !cacheFork) return
   const state = stateOf(caller)
-  return masks || state.held || state.ended ? state : undefined
+  return handedOver !== undefined || state.held || state.ended ? state : undefined
 }
 
 /** Ends the cache fork `fork` with the request it was made for, and not before the fill it runs has settled. */
@@ -139,7 +137,7 @@ async function drained(state: AfterState): Promise<void> {
 /** A background refresh already held by waitUntil needs only the signal, not another task on the after queue. */
 export function answerSent(event: HamurEvent): Promise<void> | undefined {
   // A standalone handler has no app finish step to signal the end of the response.
-  if (!eventInternals(event).masks) return
+  if (eventInternals(event).handedOver === undefined) return
   const state = stateOf(event)
   if (!state.ended) return (state.sent ??= Promise.withResolvers<void>()).promise
 }

@@ -12,10 +12,17 @@ export function backgroundWork(handler: AppHandler) {
 }
 
 export async function finish<T>(answer: Promise<T>, settle: () => Promise<void>): Promise<T> {
-  const result = await answer.catch(async (error) => {
-    await settle().catch(() => {})
+  let result: T
+  try {
+    result = await answer
+  } catch (error) {
+    try {
+      await settle()
+    } catch {
+      // The failed answer is the error the host must see.
+    }
     throw error
-  })
+  }
   await settle()
   return result
 }

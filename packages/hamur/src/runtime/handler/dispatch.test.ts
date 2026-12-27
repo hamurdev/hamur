@@ -1,6 +1,6 @@
 import { runInNewContext } from "node:vm"
-import { spanResult, type TraceState, type ReadonlySpan } from "../../server/telemetry/trace.ts"
-import { afterEach, beforeEach, describe, expect, test } from "bun:test"
+import { inSpan, type TraceState, type ReadonlySpan } from "../../server/telemetry/trace.ts"
+import { afterEach, describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { useEvent, type RequestStore } from "../../server/context.ts"
 import { $fetch, createFetch } from "../../server/fetch.ts"
@@ -15,23 +15,15 @@ import {
   notFound,
   pages,
   pipeline,
+  routeRules,
   serverRoutes,
   staticFiles,
   type Stage,
 } from "../../pipeline/index.ts"
-import { STAGE_NAMES, type PipelineFetch } from "../../pipeline/stages.ts"
+import { type PipelineFetch } from "../../pipeline/stages.ts"
 import { after, onDispose } from "../../server/after.ts"
-import {
-  ANSWER_ORDER,
-  ANSWER_PLACES,
-  ask,
-  noAnswerSteps,
-  SEGMENTS,
-  type AnswerStepName,
-} from "../../server/answer-mask.ts"
 import { assertBodySize, readBody } from "../../server/body.ts"
-import { configureAppKey } from "../../server/crypto/app-key.ts"
-import { createEvent, eventInternals, type HamurEvent } from "../../server/event.ts"
+import { eventInternals, type HamurEvent } from "../../server/event.ts"
 import { eventHandler } from "../../server/handler.ts"
 import { setCookie } from "../../server/cookie.ts"
 import { setHeader } from "../../server/utils.ts"
@@ -43,281 +35,154 @@ import { getRouteRules } from "../../server/route-rules.ts"
 import { setReroute } from "../../shared/reroute.ts"
 import type { ServerDefinition } from "../server-root.ts"
 import { createAppHandler } from "../handler.ts"
-import { shellStep } from "./shell.ts"
-import { submitForm } from "./form.ts"
-import { createPages } from "./pages.ts"
-import { componentHandlers } from "./server-component.ts"
-import { composeEndpoint, createRoute } from "./server-function.ts"
-import { buildContexts } from "./contexts.ts"
-import { derivedOptions, handlerOptions, type AppHandlerOptions } from "./options.ts"
-import { noteFile, noteKeptByCdnAlone, noteNegotiated, noteProxied, noteShell } from "./notes.ts"
-import { ANSWER_STEPS, answerHalves } from "./answer-steps.ts"
-import {
-  compose,
-  composeAnswer,
-  NEXT_STAGE,
-  run,
-  type Answer,
-  type AnswerStep,
-  type AroundStep,
-  type BeforeStep,
-  type MaybePromise,
-} from "./compose.ts"
-import { composeEverything, MODES, type Mode } from "./facts.ts"
-import { planOf, STEP_ROWS } from "./plan.ts"
+import type { AppHandlerOptions } from "./options.ts"
+import { markPrerender } from "../../shared/prerender.ts"
+import { throughPlatform, type AnswerStep, type BeforeStep, type AroundStep } from "./platform-steps.ts"
+import { requestState } from "./request-state.ts"
 
-interface Trail {
-  seen: string[]
+function opening(seen: string[], name: string, work: BeforeStep["run"]): BeforeStep {
+  return {
+    name,
+    kind: "before",
+    run(ctx) {
+      seen.push(name)
+      return work(ctx)
+    },
+  }
 }
 
-const trail = (): Trail => ({ seen: [] })
-
-const before = (name: string, answer: () => MaybePromise<Answer | typeof NEXT_STAGE>): BeforeStep<Trail> => ({
-  name,
-  kind: "before",
-  run: (ctx) => {
-    ctx.seen.push(name)
-    return answer()
-  },
-})
-
-const named = (name: string) => () => new Response(name)
-
-const textOf = async (answer: MaybePromise<Answer>) => (await answer)!.text()
-
-const runs = <T>(list: readonly T[], key: (item: T) => string) =>
-  list.map(key).filter((value, index, all) => value !== all[index - 1])
-
-const groupSteps = (group: string) => STEP_ROWS.filter((row) => row.group === group).map((row) => row.name)
-
-test("the request half has its groups in one fixed order, each in one place, the stages as the default pipeline orders them", () => {
-  expect(runs(STEP_ROWS, (row) => row.group)).toEqual([
-    "rules",
-    "open",
-    "tenant",
-    "draft",
-    "entry",
-    "request hook",
-    "access",
-    "early",
-    "pipeline",
-    ...STAGE_NAMES,
-  ])
-})
-
-test("the answer half runs settle, dress, hook and finish, each segment in one place", () => {
-  expect(runs(ANSWER_STEPS, (step) => step.segment)).toEqual(["settle", "dress", "hook", "finish"])
-})
-
-test("the revalidation endpoint is tried before the origin check it is exempt from", () => {
-  for (const group of ["routeRules", "serverRoutes"]) {
-    const names = groupSteps(group)
-    expect(names.indexOf("revalidation endpoint")).toBeGreaterThanOrEqual(0)
-    expect(names.indexOf("revalidation endpoint")).toBeLessThan(
-      names.findIndex((name) => name.endsWith("origin check")),
-    )
+test("revalidation refuses an unauthorized request before checking its origin", async () => {
+  for (const fetch of [defaultPipeline, pipeline(serverRoutes()), pipeline(middleware(), serverRoutes())]) {
+    const app = createAppHandler({
+      ...OPTIONS(),
+      ...root({ fetch }),
+      server: { revalidate: { token: crypto.randomUUID(), path: "/refresh" } },
+    })
+    const init = {
+      method: "POST",
+      headers: { origin: "https://other.invalid", "content-type": "text/plain", cookie: "a=b" },
+    }
+    const refused = await app.fetch(get("/refresh", init))
+    expect(refused.status).toBe(401)
+    expect(await refused.json()).toEqual({ error: "Unauthorized" })
+    expect((await app.fetch(get("/api/item", init))).status).toBe(403)
   }
 })
 
-test("a before step's Response ends the list, and the steps after it do not run", async () => {
-  const ctx = trail()
-  const plan = compose([before("a", () => undefined), before("b", named("b")), before("c", named("c"))])
-  expect(await textOf(plan(ctx, named("tail")))).toBe("b")
-  expect(ctx.seen).toEqual(["a", "b"])
+test("a platform response stops later steps and the app", async () => {
+  const seen: string[] = []
+  const answer = throughPlatform(
+    {
+      open: [
+        opening(seen, "a", () => undefined),
+        opening(seen, "b", () => new Response("b")),
+        opening(seen, "c", () => new Response("c")),
+      ],
+    },
+    () => new Response("tail"),
+  )
+  expect(await (await answer(get("/"))).text()).toBe("b")
+  expect(seen).toEqual(["a", "b"])
 })
 
-test("the tail answers when every step lets the request go on", async () => {
-  const ctx = trail()
-  const plan = compose([before("a", () => undefined), before("b", async () => undefined)])
-  expect(await textOf(plan(ctx, named("tail")))).toBe("tail")
-  expect(ctx.seen).toEqual(["a", "b"])
+test("only the continuation reaches the app, after each open step settles", async () => {
+  const seen: string[] = []
+  const gate = Promise.withResolvers<undefined>()
+  const answer = throughPlatform(
+    { open: [opening(seen, "a", () => gate.promise), opening(seen, "b", () => undefined)] },
+    () => {
+      seen.push("app")
+      return new Response("tail")
+    },
+  )
+  const pending = answer(get("/"))
+  expect(seen).toEqual(["a"])
+  gate.resolve(undefined)
+  expect(await (await pending).text()).toBe("tail")
+  expect(seen).toEqual(["a", "b", "app"])
 })
 
-test("the next stage mark skips the rest of the list and runs the tail", async () => {
-  const ctx = trail()
-  const plan = compose([before("a", async (): Promise<typeof NEXT_STAGE> => NEXT_STAGE), before("b", named("b"))])
-  expect(await textOf(plan(ctx, named("tail")))).toBe("tail")
-  expect(ctx.seen).toEqual(["a"])
-})
-
-test("a list of synchronous steps answers with a Response, not a promise", () => {
-  const plan = compose([before("a", () => undefined), before("b", named("b"))])
-  expect(plan(trail(), named("tail"))).toBeInstanceOf(Response)
-})
-
-test("an asynchronous step is awaited before the next one runs", async () => {
-  const ctx = trail()
-  const plan = compose([
-    before("a", () => new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 5))),
-    before("b", named("b")),
-  ])
-  const answer = plan(ctx, named("tail"))
-  expect(answer).toBeInstanceOf(Promise)
-  expect(ctx.seen).toEqual(["a"])
-  expect(await textOf(answer)).toBe("b")
-  expect(ctx.seen).toEqual(["a", "b"])
-})
-
-test("an around step wraps the steps after it and the tail, and calls next once", async () => {
-  const ctx = trail()
-  let calls = 0
-  const wrap: AroundStep<Trail> = {
+test("an around step may end the stage or wrap later steps and the app once", async () => {
+  const seen: string[] = []
+  const wrap: AroundStep = {
     name: "wrap",
     kind: "around",
     run: async (ctx, next) => {
-      ctx.seen.push("wrap in")
-      calls++
-      const inner = await textOf(next())
-      ctx.seen.push("wrap out")
-      return new Response(`wrapped ${inner}`)
+      if (ctx.request.method === "POST") return new Response("end")
+      seen.push("wrap in")
+      const inner = await next()
+      seen.push("wrap out")
+      return new Response("wrapped " + (await inner?.text()))
     },
   }
-  const plan = compose([before("a", () => undefined), wrap, before("b", () => undefined)])
-  expect(await textOf(plan(ctx, named("tail")))).toBe("wrapped tail")
-  expect(ctx.seen).toEqual(["a", "wrap in", "b", "wrap out"])
-  expect(calls).toBe(1)
+  const answer = throughPlatform(
+    { open: [opening(seen, "a", () => undefined), wrap, opening(seen, "b", async () => undefined)] },
+    () => {
+      seen.push("app")
+      return new Response("tail")
+    },
+  )
+  expect(await (await answer(get("/", { method: "POST" }))).text()).toBe("end")
+  expect(await (await answer(get("/"))).text()).toBe("wrapped tail")
+  expect(seen).toEqual(["a", "a", "wrap in", "b", "app", "wrap out"])
 })
 
-test("a synchronous throw reaches the one catch, and its answer is the plan's", () => {
+test("a wrapper catches throws and rejections exactly once and leaves success alone", async () => {
   const caught: unknown[] = []
-  const plan = compose([
-    before("a", () => {
-      throw new Error("sync")
-    }),
-  ])
-  const answer = run(plan, trail(), (_ctx, error) => {
-    caught.push(error)
-    return new Response("caught")
-  })
-  expect(answer).toBeInstanceOf(Response)
-  expect((caught[0] as Error).message).toBe("sync")
+  const answer = throughPlatform(
+    {
+      open: [
+        {
+          name: "wrap",
+          kind: "around",
+          run: async (_, next) => {
+            try {
+              return await next()
+            } catch (error) {
+              caught.push(error)
+              return new Response("caught")
+            }
+          },
+        },
+        {
+          name: "work",
+          kind: "before",
+          run: ({ request }) => {
+            const path = new URL(request.url).pathname
+            if (path === "/sync") throw new Error("sync")
+            if (path === "/async") return Promise.reject(new Error("async"))
+            return undefined
+          },
+        },
+      ],
+    },
+    () => new Response("ok"),
+  )
+  for (const path of ["/sync", "/async", "/ok"])
+    expect(await (await answer(get(path))).text()).toBe(path === "/ok" ? "ok" : "caught")
+  expect(caught).toEqual([new Error("sync"), new Error("async")])
 })
 
-test("a rejection reaches the one catch, also from inside an around step", async () => {
-  const caught: string[] = []
-  const catchAll = (_ctx: Trail, error: unknown) => {
-    caught.push((error as Error).message)
-    return new Response("caught")
-  }
-  const wrap: AroundStep<Trail> = { name: "wrap", kind: "around", run: (_ctx, next) => next() }
-  const rejected = compose([
-    before("a", async () => {
-      throw new Error("async")
-    }),
-  ])
-  const thrownInside = compose([
-    wrap,
-    before("b", async () => undefined),
-    before("c", () => {
-      throw new Error("inside")
-    }),
-  ])
-  expect(await textOf(run(rejected, trail(), catchAll))).toBe("caught")
-  expect(await textOf(run(thrownInside, trail(), catchAll))).toBe("caught")
-  expect(caught).toEqual(["async", "inside"])
-})
-
-test("the catch is not called when the plan answers", async () => {
-  let called = false
-  const plan = compose([before("a", async () => new Response("a"))])
-  const answer = run(plan, trail(), () => {
-    called = true
-    return undefined
-  })
-  expect(await textOf(answer)).toBe("a")
-  expect(called).toBe(false)
-})
-
-test("answer steps run in order, each on the response of the one before", async () => {
-  const header = (name: string, sync: boolean): AnswerStep<Trail> => ({
+test("finish steps see each preceding response in order and can keep it unchanged", async () => {
+  const seen: string[] = []
+  const header = (name: string): AnswerStep => ({
     name,
-    segment: "dress",
-    run: (ctx, response) => {
-      ctx.seen.push(name)
+    run: (_, response) => {
+      seen.push(name)
       const headers = new Headers(response.headers)
       headers.append("x-steps", name)
       const next = new Response(response.body, { status: response.status, headers })
-      return sync ? next : Promise.resolve(next)
+      return name === "b" ? Promise.resolve(next) : next
     },
   })
-  const ctx = trail()
-  const answer = composeAnswer([header("a", true), header("b", false), header("c", true)])
-  const response = await answer(ctx, new Response("body"))
-  expect(response.headers.get("x-steps")).toBe("a, b, c")
-  expect(ctx.seen).toEqual(["a", "b", "c"])
-  expect(await response.text()).toBe("body")
-})
-
-test("synchronous answer steps give a Response, not a promise", () => {
-  const same: AnswerStep<Trail> = { name: "same", segment: "finish", run: (_ctx, response) => response }
   const given = new Response("body")
-  expect(composeAnswer([same, same])(trail(), given)).toBe(given)
-})
-
-test("a stage that ends itself goes to its end, and one that lets the request go on reaches it too", async () => {
-  const ctx = trail()
-  const last = compose([before("last", named("last"))])
-  const ended = compose([before("a", () => NEXT_STAGE), before("b", named("b"))], last)
-  const through = compose([before("c", () => undefined)], last)
-  expect(await textOf(ended(ctx, named("tail")))).toBe("last")
-  expect(await textOf(through(ctx, named("tail")))).toBe("last")
-  expect(ctx.seen).toEqual(["a", "last", "c", "last"])
-})
-
-const NAMES: readonly AnswerStepName[] = SEGMENTS.flatMap((segment) => ANSWER_ORDER[segment])
-
-test("each answer step has its row, in the order its bit says", () => {
-  expect(ANSWER_STEPS.map(({ name }): string => name)).toEqual([...NAMES])
-})
-
-test("a step that asks for another runs it when it is of a later segment, and only then", async () => {
-  for (const asker of NAMES)
-    for (const wanted of NAMES) {
-      const event = createEvent(new Request("http://localhost/"))
-      const masks = noAnswerSteps()
-      eventInternals(event).masks = masks
-      ask(event, asker)
-      const ran: string[] = []
-      const halves = answerHalves<undefined>(
-        NAMES.map((name) => ({
-          name,
-          ...ANSWER_PLACES[name],
-          needed: () => false,
-          run: (_ctx, response) => {
-            ran.push(name)
-            if (name === asker) ask(event, wanted)
-            return response
-          },
-        })),
-      )
-      let answer = new Response(null)
-      for (const segment of SEGMENTS) answer = await halves.composed(segment, masks[segment])(undefined, answer)
-      const later = SEGMENTS.indexOf(ANSWER_PLACES[wanted].segment) > SEGMENTS.indexOf(ANSWER_PLACES[asker].segment)
-      expect([asker, wanted, ...ran]).toEqual([asker, wanted, asker, ...(later ? [wanted] : [])])
-    }
-})
-
-test("an answer half is composed once for a mask", () => {
-  const halves = answerHalves(ANSWER_STEPS)
-  expect(halves.composed("dress", 3)).toBe(halves.composed("dress", 3))
-  expect(halves.composed("dress", 1)).not.toBe(halves.composed("dress", 3))
-  expect(halves.kept.dress.size).toBe(2)
-})
-
-test("a note asks for the step that reads it", () => {
-  const writers: Array<[(event: HamurEvent) => void, AnswerStepName]> = [
-    [noteNegotiated, "negotiated vary"],
-    [noteKeptByCdnAlone, "cdn cache control"],
-    [noteFile, "file csp"],
-    [noteShell, "shell"],
-    [noteProxied, "network mark"],
-  ]
-  for (const [write, step] of writers) {
-    const event = createEvent(new Request("http://localhost/"))
-    const masks = (eventInternals(event).masks = noAnswerSteps())
-    write(event)
-    expect(NAMES.filter((name) => masks[ANSWER_PLACES[name].segment] & ANSWER_PLACES[name].bit)).toEqual([step])
-  }
+  const answer = throughPlatform({ finish: ["a", "b", "c"].map(header) }, () => given)
+  const response = await answer(get("/"))
+  expect(response.headers.get("x-steps")).toBe("a, b, c")
+  expect(seen).toEqual(["a", "b", "c"])
+  expect(await response.text()).toBe("body")
+  const same: AnswerStep = { name: "same", run: (_, value) => value }
+  expect(await throughPlatform({ finish: [same, same] }, () => response)(get("/"))).toBe(response)
 })
 
 const page = (name: string, path: string): LazyRoute => ({
@@ -349,58 +214,25 @@ const withPlugin = (plugin: (server: HamurServer) => unknown): Partial<AppHandle
 
 const get = (path: string, init?: RequestInit) => new Request(`http://localhost${path}`, init)
 
-/** A served app, with the plan of a path as its requests get it. */
-async function served(options: Partial<AppHandlerOptions> = {}) {
-  const app = { ...OPTIONS(), ...options }
-  const contexts = buildContexts(derivedOptions(handlerOptions(app)), {
-    createPages,
-    adapter: app.adapter,
-    shellStep,
-    submitForm,
-    composeEndpoint,
-    createRoute,
-    componentHandlers,
-  })
-  await (await contexts.fetch(get("/api/item"))).text()
-  const planAt = (path: string, method = "GET", mode: Mode = MODES.request.first) => {
-    const facts = contexts.serving.facts!
-    return planOf(facts, facts.matchContext.find(path, method), method, mode)
-  }
-  const answerNames = new Set<string>(ANSWER_STEPS.map(({ name }) => name))
-  return {
-    ...contexts,
-    planAt,
-    requestSteps: (...asked: Parameters<typeof planAt>) =>
-      planAt(...asked).steps.filter((name) => !answerNames.has(name)),
-  }
+function served(options: Partial<AppHandlerOptions> = {}) {
+  return createAppHandler({ ...OPTIONS(), ...options })
 }
-
-describe("a plan", () => {
-  const saved = process.env.HAMUR_KEY
-  const clear = () => configureAppKey(undefined, { dev: false, warn: () => {} })
-  beforeEach(() => {
-    delete process.env.HAMUR_KEY
-    clear()
-  })
-  afterEach(() => {
-    if (saved !== undefined) process.env.HAMUR_KEY = saved
-    clear()
-  })
-
-  test("of a plain GET handler in the default config has the handler and the steps that read a foreign answer's own headers", async () => {
-    const { planAt } = await served()
-    expect(planAt("/api/item").steps).toEqual(["handler route", "security headers", "nonce", "etag", "after work"])
+describe("dispatch", () => {
+  test("an app fetch may try another stage when a rewrite answers 404", async () => {
+    const fetch: PipelineFetch = async (request, ctx) => {
+      const miss = async () => new Response(null, { status: 404 })
+      const first = await routeRules()(request, ctx, miss)
+      if (first.status !== 404) return first
+      return serverRoutes()(request, ctx, miss)
+    }
+    const app = served({ ...root({ fetch }), routeRules: { "/api/item": { rewrite: "/missing" } } })
+    const answer = await app.fetch(get("/api/item"))
+    expect(answer.status).toBe(200)
+    expect(await answer.json()).toEqual({ item: 1 })
   })
 
-  test("asks for no answer step before a plain GET handler in the default config runs, but for a foreign answer", async () => {
-    const { planAt } = await served()
-    const { asked, foreign } = planAt("/api/item")
-    expect(asked).toEqual({ settle: 0, dress: 0, hook: 0, finish: 0 })
-    expect([foreign.settle, foreign.dress > 0, foreign.hook, foreign.finish > 0]).toEqual([0, true, 0, true])
-  })
-
-  test("rewrites, nested calls and error pages leave both masks of every plan untouched", async () => {
-    const { fetch, planAt } = await served({
+  test("rewrites, nested calls and error pages keep their headers separate", async () => {
+    const { fetch } = served({
       routeRules: {
         "/from": { rewrite: "/middle", headers: { "x-from": "1" } },
         "/middle": { rewrite: "/end" },
@@ -422,20 +254,13 @@ describe("a plan", () => {
           path: "/inner",
           handler: async () => ({
             default: eventHandler((event) => {
-              noteNegotiated(event)
+              requestState(event).negotiated = true
               return { ok: true }
             }),
           }),
         },
       ]),
     })
-    for (const path of ["/from", "/middle", "/end", "/inner", "/missing"]) {
-      for (const mode of [MODES.request.first, MODES.request.target]) {
-        const plan = planAt(path, "GET", mode)
-        Object.freeze(plan.asked)
-        Object.freeze(plan.foreign)
-      }
-    }
     const [rewritten, error, direct] = await Promise.all([
       fetch(get("/from")),
       fetch(get("/missing", { headers: { accept: "text/html" } })),
@@ -453,103 +278,108 @@ describe("a plan", () => {
       expect(answer.headers.get("x-content-type-options")).toBe("nosniff")
   })
 
-  test("has the stages its entry can reach", async () => {
-    const { requestSteps } = await served()
-    expect(requestSteps("/api/item", "POST")).toEqual(["origin check", "method not allowed"])
-    expect(requestSteps("/about")).toEqual(["page match", "page"])
-    expect(requestSteps("/docs/a")).toEqual(["page match", "page", "fall through", "not found"])
-    expect(requestSteps("/nope")).toEqual([
-      "server component",
-      "endpoints",
-      "server function",
-      "fall through",
-      "not found",
-    ])
+  test("routes, pages, catch-alls and misses reach their own answers", async () => {
+    const app = served()
+    const post = await app.fetch(get("/api/item", { method: "POST" }))
+    expect([post.status, post.headers.get("allow")]).toEqual([405, "GET, HEAD"])
+    for (const [path, name] of [
+      ["/about", "about"],
+      ["/docs/a", "docs"],
+    ] as const)
+      expect(await (await app.fetch(get(path))).text()).toContain("<p>" + name + "</p>")
+    expect((await app.fetch(get("/nope"))).status).toBe(404)
   })
 
-  test("has the steps of what the app configures, for the modes they exist in", async () => {
-    const { requestSteps } = await served({
-      routeRules: { "/api/**": { cors: true, rateLimit: { limit: 100, window: 60 } } },
+  test("rewrites and generation keep their entry gates and renderPage bypasses endpoints", async () => {
+    const app = served({
+      routeRules: {
+        "/start": { rewrite: "/api/item" },
+        "/api/**": { cors: true, rateLimit: { limit: 100, window: 60 } },
+      },
       openapi: { path: "/docs/openapi.json", serve: async () => new Response("{}") },
     })
-    expect(requestSteps("/api/item")).toEqual(["cors", "rate limit", "handler route"])
-    expect(requestSteps("/api/item", "GET", MODES.request.target)).toEqual(["body limit", "handler route"])
-    expect(requestSteps("/api/item", "GET", MODES.prerender.first)).toEqual([
-      "prerender entries",
-      "prerender not found",
-      "prerender error page",
-      "prerender redirect page",
-      "cors",
-      "handler route",
-    ])
-    expect(requestSteps("/api/item", "GET", MODES.renderPage.first)).toEqual(["fall through", "not found"])
-    expect(requestSteps("/docs/a")).toContain("endpoints")
-    expect(requestSteps("/about")).not.toContain("endpoints")
+    const ask = () => get("/api/item", { headers: { origin: "https://example.org" } })
+    for (const request of [ask(), get("/start"), markPrerender(ask())]) {
+      const response = await app.fetch(request)
+      expect(await response.json()).toEqual({ item: 1 })
+      expect(response.headers.has("access-control-allow-origin")).toBe(new URL(request.url).pathname !== "/start")
+    }
+    expect((await app.renderPage(ask())).status).toBe(404)
+    expect(await (await app.fetch(get("/docs/openapi.json"))).text()).toBe("{}")
+    expect(await (await app.fetch(get("/about"))).text()).toContain("<p>about</p>")
   })
 
-  test("has the stages of the app's pipeline in its order, with every step of each", async () => {
-    const { requestSteps } = await served(root({ fetch: pipeline(pages(), serverRoutes()) }))
-    expect(requestSteps("/api/item")).toEqual(["pages", "serverRoutes", "notFound"].flatMap(groupSteps))
-  })
-
-  test("keeps every step of a stage where the app's own code runs the stages", async () => {
+  test("reordered stages, custom stages and a hand-written fetch preserve fallthrough", async () => {
     const own: Stage = (_request, _ctx, next) => next()
     for (const fetch of [
+      pipeline(pages(), serverRoutes()),
       pipeline(own, serverRoutes(), pages(), notFound()),
       ((request, ctx) => defaultPipeline(request, ctx)) satisfies PipelineFetch,
     ]) {
-      const { requestSteps } = await served(root({ fetch }))
-      expect(requestSteps("/api/item")).toEqual(["pipeline", ...STAGE_NAMES.flatMap(groupSteps)])
+      const app = served(root({ fetch }))
+      expect(await (await app.fetch(get("/api/item"))).json()).toEqual({ item: 1 })
+      expect(await (await app.fetch(get("/about"))).text()).toContain("<p>about</p>")
+      expect((await app.fetch(get("/nope"))).status).toBe(404)
     }
   })
 
-  test("is one for an entry, a method and a mode, and one for every method the entry does not name", async () => {
-    const { planAt } = await served()
-    expect(planAt("/docs/b")).toBe(planAt("/docs/a"))
-    expect(planAt("/docs/a", "HEAD")).not.toBe(planAt("/docs/a"))
-    expect(planAt("/docs/a", "GET", MODES.request.target)).not.toBe(planAt("/docs/a"))
-    expect(planAt("/docs/a", "PURGE")).toBe(planAt("/docs/a", "ANYTHING"))
+  test("a dynamic page keeps its method, path and rewrite target separate on repeated requests", async () => {
+    const app = createAppHandler({ ...OPTIONS(), routeRules: { "/start": { rewrite: "/docs/a" } } })
+    for (const path of ["/docs/a", "/docs/b", "/start"]) {
+      const response = await app.fetch(get(path))
+      expect(response.status).toBe(200)
+      expect(await response.text()).toContain("<p>docs</p>")
+      expect((await app.fetch(get(path, { method: "HEAD" }))).body).toBeNull()
+    }
+    for (const method of ["PURGE", "ANYTHING"]) {
+      const response = await app.fetch(get("/unknown", { method }))
+      expect(response.status).toBe(404)
+    }
   })
 
-  test("matches the route rules at the request only where a request can tell them apart", async () => {
-    const { requestSteps } = await served({
+  test("a method rule also applies to its preflight and access follows the actual path", async () => {
+    const app = served({
       routeRules: {
         "/api/**": { rateLimit: { limit: 100, window: 60 } },
         "/docs/secret": { basicAuth: { username: "a", password: "b" } },
         "PUT /about": { cors: true },
       },
     })
-    expect(requestSteps("/api/item")).toEqual(["rate limit", "handler route"])
-    expect(requestSteps("/about")).toEqual(["page match", "page"])
-    expect(requestSteps("/about", "PUT")).toContain("cors")
-    expect(requestSteps("/about", "PURGE")).not.toContain("cors")
-    expect(requestSteps("/about", "OPTIONS").slice(0, 2)).toEqual(["rules", "cors"])
-    expect(requestSteps("/api/item", "OPTIONS")[0]).toBe("rules")
-    expect(requestSteps("/docs/a").slice(0, 2)).toEqual(["rules", "access rules"])
-    expect(requestSteps("/nope").slice(0, 3)).toEqual(["rules", "access rules", "rate limit"])
+    const send = (method: string, path = "/about") =>
+      app.fetch(get(path, { method, headers: { origin: "http://localhost", "access-control-request-method": "PUT" } }))
+    for (const method of ["GET", "PUT", "PURGE", "OPTIONS"])
+      expect((await send(method)).headers.has("access-control-allow-origin")).toBe(["PUT", "OPTIONS"].includes(method))
+    expect((await send("OPTIONS", "/api/item")).headers.has("access-control-allow-origin")).toBe(false)
+    for (const [path, status] of [
+      ["/api/item", 200],
+      ["/docs/a", 200],
+      ["/docs/secret", 401],
+      ["/nope", 404],
+    ] as const)
+      expect((await send("GET", path)).status).toBe(status)
   })
-
-  test("has every access rule where a file may answer, whose rule is another path's", async () => {
-    const { requestSteps } = await served({
+  test("an unlisted file is guarded even under its page alias", async () => {
+    const app = served({
       routeRules: { "/about.html": { basicAuth: { username: "a", password: "b" } } },
-      files: { read: async () => undefined },
+      files: {
+        read: async (path) => (path === "about.html" ? { open: () => "file", size: 4, mtimeMs: 0 } : undefined),
+      },
     })
-    expect(requestSteps("/about")).toEqual(["access rules", "public file", "page match", "page"])
+    expect((await app.fetch(get("/about"))).status).toBe(401)
   })
-
   test("has the file step and the access rules of other paths only where the build's table has a file, and looks nothing up elsewhere", async () => {
     const read: string[] = []
-    const { requestSteps, fetch } = await served({
+    const { fetch } = served({
       routeRules: { "/about.html": { basicAuth: { username: "a", password: "b" } } },
       files: { table: { "about.html": {} }, read: async (path) => void read.push(path) },
     })
-    expect(requestSteps("/about")).toEqual(["access rules", "public file", "page match", "page"])
-    expect(requestSteps("/%61bout").slice(0, 2)).toEqual(["access rules", "public file"])
-    expect(requestSteps("/api/item")).toEqual(["handler route"])
-    expect(requestSteps("/docs/a")).toEqual(["page match", "page", "fall through", "not found"])
+    await (await fetch(get("/api/item"))).text()
     await (await fetch(get("/docs/a"))).text()
     expect(read).toEqual([])
     await (await fetch(get("/about", { headers: { authorization: `Basic ${btoa("a:b")}` } }))).text()
+    expect(read).not.toEqual([])
+    read.length = 0
+    await (await fetch(get("/%61bout"))).text()
     expect(read).not.toEqual([])
   })
 
@@ -558,13 +388,17 @@ describe("a plan", () => {
     const files = { table: { "hello.txt": {} }, read: async (path: string) => void read.push(path) }
     setParamMatchers({ known: { file: "app/params/known.ts", match: () => true } })
     try {
-      const matched = await served({ files, routes: [{ ...page("item", "/items/:id"), matchers: { id: "known" } }] })
-      expect(matched.requestSteps("/items/1")).not.toContain("public file")
-      expect(matched.requestSteps("/hello.txt")).toContain("public file")
+      const matched = served({ files, routes: [{ ...page("item", "/items/:id"), matchers: { id: "known" } }] })
+
+      await (await matched.fetch(get("/items/1"))).text()
+      expect(read).toEqual([])
+      await (await matched.fetch(get("/hello.txt"))).text()
+      expect(read).not.toEqual([])
+      read.length = 0
     } finally {
       setParamMatchers({})
     }
-    const { fetch } = await served({
+    const { fetch } = served({
       files,
       ...root({ fetch: pipeline(staticFiles(), serverRoutes(), notFound()) }),
     })
@@ -572,14 +406,18 @@ describe("a plan", () => {
     expect(read).toEqual([])
   })
 
-  test("keeps the file step for every path with an ASSETS binding", async () => {
-    const { requestSteps } = await served({ assetsBinding: true })
-    expect(requestSteps("/api/item")).toEqual(["public file", "handler route"])
+  test("the assets binding gets first refusal even for a handler route", async () => {
+    const app = served({ assetsBinding: true })
+    const response = await app.fetch(get("/api/item"), { env: { ASSETS: { fetch: async () => new Response("file") } } })
+    expect(await response.text()).toBe("file")
   })
-
-  test("has the steps of the request list that may run for its paths", async () => {
-    const pass = defineMiddleware(({ next }) => next())
-    const { planAt, requestSteps } = await served(
+  test("only matching request middleware runs, once per matching request", async () => {
+    const calls: string[] = []
+    const pass = defineMiddleware(({ event, next }) => {
+      calls.push(event.url.pathname)
+      return next()
+    })
+    const app = served(
       root({
         middleware: [
           { route: "/api/**", handler: pass },
@@ -587,24 +425,22 @@ describe("a plan", () => {
         ],
       }),
     )
-    expect(requestSteps("/about")).not.toContain("request list")
-    const { list } = planAt("/api/item").route
-    expect([list.steps.map(({ route }) => route), list.always.size]).toEqual([["/api/**"], 1])
-    expect(planAt("/docs/b").route.list.steps.map(({ route }) => route)).toEqual(["/docs/a"])
-    expect(planAt("/docs/b").route.list.always.size).toBe(0)
+    for (const path of ["/about", "/api/item", "/docs/b", "/docs/a"]) await (await app.fetch(get(path))).text()
+    expect(calls).toEqual(["/api/item", "/docs/a"])
   })
-
-  test("gains a hook step with the first listener and loses it with the last", async () => {
-    const { planAt, serving } = await served()
-    const { hooks } = serving.facts!
-    const stop = hooks.hook("request", () => {})
-    expect(planAt("/api/item").steps).toContain("request hook")
-    const facts = serving.facts
-    hooks.hook("request", () => {})()
-    hooks.hook("error", () => {})()
-    expect(serving.facts).toBe(facts)
+  test("removing a second listener keeps the first until it too is removed", async () => {
+    const app = served()
+    let calls = 0
+    const ask = () => app.fetch(get("/api/item"))
+    await ask()
+    const stop = app.hooks.hook("request", () => void calls++)
+    await ask()
+    app.hooks.hook("request", () => void calls++)()
+    app.hooks.hook("error", () => {})()
+    await ask()
     stop()
-    expect(planAt("/api/item").steps).not.toContain("request hook")
+    await ask()
+    expect(calls).toBe(2)
   })
 })
 
@@ -1028,8 +864,6 @@ test("after a failed start every path but the health path answers its error", as
 })
 
 describe("the answer of a returned value", () => {
-  afterEach(() => composeEverything(false))
-
   const answering = (
     handle: (event: HamurEvent) => { item: number },
     options: Partial<AppHandlerOptions> = {},
@@ -1056,24 +890,6 @@ describe("the answer of a returned value", () => {
       ...options,
     })
 
-  /** How many `Response`s are made while `run` runs. */
-  const responses = async (run: () => Promise<unknown>) => {
-    const Original = globalThis.Response
-    let made = 0
-    globalThis.Response = new Proxy(Original, {
-      construct(target, args) {
-        made++
-        return new target(...(args as ConstructorParameters<typeof Response>))
-      },
-    })
-    try {
-      await run()
-    } finally {
-      globalThis.Response = Original
-    }
-    return made
-  }
-
   const headersOf = async (
     handler: ReturnType<typeof createAppHandler>,
     platform?: Parameters<typeof handler.fetch>[1],
@@ -1083,22 +899,19 @@ describe("the answer of a returned value", () => {
     return Object.fromEntries(answer.headers)
   }
 
-  test("is one Response with the headers every step gives it, when the handler set none", async () => {
+  test("has the headers every step gives it, when the handler set none", async () => {
     const handler = answering(() => ({ item: 1 }))
     const headers = await headersOf(handler)
     expect(headers["content-type"]).toBe("application/json; charset=utf-8")
     expect(headers["x-content-type-options"]).toBe("nosniff")
-    expect(await responses(() => handler.fetch(get("/api/value")))).toBe(1)
-    composeEverything(true)
+    expect(await headersOf(handler)).toEqual(headers)
     expect(await headersOf(answering(() => ({ item: 1 })))).toEqual(headers)
   })
 
-  test("only a raw JSON answer without event headers uses the app defaults", async () => {
+  test("raw JSON retains status and serialization writes independently on each request", async () => {
     let count = 0
-    let current!: HamurEvent
     const handler = answering(
       (event) => {
-        current = event
         event.response.status = 201
         event.response.statusText = "Stored"
         if (++count === 2) setHeader(event, "content-type", "application/vnd.item+json")
@@ -1115,7 +928,6 @@ describe("the answer of a returned value", () => {
     )
     for (const item of [1, 2, 3, 4]) {
       const answer = await handler.fetch(get("/api/value"))
-      expect(eventInternals(current).notes?.made).toBe(item === 1 || item === 4 ? answer : undefined)
       expect([answer.status, answer.statusText]).toEqual([201, "Stored"])
       expect(answer.headers.get("content-type")).toBe(
         item === 2 ? "application/vnd.item+json" : "application/json; charset=utf-8",
@@ -1429,7 +1241,7 @@ test("a guarded path under a param and a catch-all asks for its password in ever
   expect([await status("/users/1"), await status("/docs/a")]).toEqual([200, 200])
 })
 
-test("getRouteRules gives the rule a plan settled, the target's after a rewrite", async () => {
+test("getRouteRules gives the matching rule, the target's after a rewrite", async () => {
   const handler = createAppHandler({
     ...OPTIONS(),
     serverRoutes: rawRoutes(
@@ -1454,12 +1266,13 @@ test("getRouteRules gives the rule a plan settled, the target's after a rewrite"
   expect(await rewritten.json()).toEqual(ruled)
 })
 
-test("a route no access rule can reach has no step for one", async () => {
-  const { planAt } = await served({ routeRules: { "/office/**": { ipRestriction: { allow: ["10.0.0.0/8"] } } } })
-  const { steps } = planAt("/api/item")
-  expect(steps.filter((name) => name === "access rules" || name === "cdn tags")).toEqual([])
+test("an unrelated access rule leaves a route and its cache headers alone", async () => {
+  const response = await served({ routeRules: { "/office/**": { ipRestriction: { allow: ["10.0.0.0/8"] } } } }).fetch(
+    get("/api/item"),
+  )
+  expect(await response.json()).toEqual({ item: 1 })
+  expect(response.headers.has("cache-tag")).toBe(false)
 })
-
 test("a request hook added after the start runs from the next request", async () => {
   const handler = createAppHandler(OPTIONS())
   await handler.fetch(get("/api/item"))
@@ -1592,10 +1405,41 @@ test("two rewrites keep one event while a nested fetch gets its own request and 
   expect(response.headers.has("x-inner")).toBe(false)
 })
 
-test("the plan shared under an app matcher keeps each route's terminal and each call's params separate", async () => {
+test("middleware can answer before a matching page runs its parameter check", async () => {
+  const seen: string[] = []
+  setParamMatchers({
+    known: {
+      file: "app/params/known.ts",
+      match: () => {
+        seen.push("matcher")
+        return true
+      },
+    },
+  })
+  try {
+    const app = served({
+      routes: [{ ...page("item", "/items/:id"), matchers: { id: "known" } }],
+      ...root({
+        middleware: [
+          defineMiddleware(() => {
+            seen.push("middleware")
+            return new Response("short")
+          }),
+        ],
+      }),
+    })
+    app.hooks.hook("request", () => void seen.push("hook"))
+    expect(await (await app.fetch(get("/items/42"))).text()).toBe("short")
+    expect(seen).toEqual(["hook", "middleware"])
+  } finally {
+    setParamMatchers({})
+  }
+})
+
+test("an app matcher keeps each route's terminal and each call's params separate", async () => {
   setParamMatchers({ known: { file: "app/params/known.ts", match: () => true } })
   try {
-    const { fetch, planAt } = await served({
+    const { fetch } = served({
       routes: [{ ...page("item", "/items/:id"), matchers: { id: "known" } }],
       serverRoutes: rawRoutes(
         ["a", "b"].map((name) => ({
@@ -1606,7 +1450,6 @@ test("the plan shared under an app matcher keeps each route's terminal and each 
         })),
       ),
     })
-    expect(planAt("/api/a/1")).toBe(planAt("/api/b/2"))
     const answers = await Promise.all(
       ["a/1", "b/2", "a/3"].map(async (path) => (await fetch(get("/api/" + path))).json()),
     )
@@ -1862,16 +1705,22 @@ test("a step reads a thenable once and waits for promises of another realm", asy
       }
     },
   }
-  const ctx = trail()
-  const program = compose([
-    before("thenable", () => result as unknown as Promise<undefined>),
-    before("foreign", () => foreign),
-    before("ready", named("ok")),
-  ])
-  const answer = run(program, ctx, () => new Response("failed"))
-  expect(ctx.seen).toEqual(["thenable"])
-  expect(await textOf(answer)).toBe("ok")
-  expect(ctx.seen).toEqual(["thenable", "foreign", "ready"])
+
+  const seen: string[] = []
+  const program = throughPlatform(
+    {
+      open: [
+        opening(seen, "thenable", () => result as unknown as Promise<undefined>),
+        opening(seen, "foreign", () => foreign),
+        opening(seen, "ready", () => new Response("ok")),
+      ],
+    },
+    () => new Response("failed"),
+  )
+  const answer = program(get("/"))
+  expect(seen).toEqual(["thenable"])
+  expect(await (await answer).text()).toBe("ok")
+  expect(seen).toEqual(["thenable", "foreign", "ready"])
   expect(calls).toEqual(["get", "resolve"])
 })
 
@@ -1890,28 +1739,31 @@ test("a synchronous failure and a rejection reach one catch, including a throwin
       }) as unknown as Promise<undefined>,
   ]) {
     const seen: unknown[] = []
-    const answer = run(compose([before("first", work), before("later", named("bad"))]), trail(), (_, raw) => {
-      seen.push(raw)
+
+    const answer = throughPlatform({ open: [{ kind: "before", name: "first", run: work }] }, () => new Response("bad"))
+    const response = await answer(get("/")).catch((error) => {
+      seen.push(error)
       return new Response("caught")
     })
-    expect(await textOf(answer)).toBe("caught")
+    expect(await response.text()).toBe("caught")
     expect(seen).toEqual([error])
   }
 })
 
-test("synchronous spans end once, including empty work and a throw", () => {
+test("spans end once before the result or error reaches the caller", async () => {
   const spans: ReadonlySpan[] = []
   const trace = {
     tracer: { processor: { onEnd: (span: ReadonlySpan) => spans.push(span) } },
     span: { spanId: "parent" },
     traceId: "trace",
   } as unknown as TraceState
-  expect(spanResult(trace, "empty", undefined, () => undefined)).toBeUndefined()
-  expect(() =>
-    spanResult(trace, "failed", undefined, () => {
+  expect(await inSpan(trace, "empty", undefined, () => undefined)).toBeUndefined()
+  expect(spans.map((span) => span.name)).toEqual(["empty"])
+  await expect(
+    inSpan(trace, "failed", undefined, () => {
       throw new Error("failed")
     }),
-  ).toThrow("failed")
+  ).rejects.toThrow("failed")
   expect(spans.map((span) => [span.name, span.endTime >= span.startTime, span.status.code])).toEqual([
     ["empty", true, "unset"],
     ["failed", true, "error"],
@@ -1977,7 +1829,13 @@ test("a local request started in a hook or middleware restores both stores befor
       ),
     })
     await own.run("outer", () => handler.fetch(get("/api/item")))
-    expect(seen).toEqual(["start/true/outer", "inner/true/nested", "returned/true/outer", "resumed/true/outer"])
+    expect(seen.filter((call) => call.endsWith("/outer"))).toEqual([
+      "start/true/outer",
+      "returned/true/outer",
+      "resumed/true/outer",
+    ])
+    expect(seen.slice(1, -1)).toHaveLength(2)
+    expect(seen.slice(1, -1)).toContain("inner/true/nested")
     expect(own.getStore()).toBeUndefined()
   }
 })
@@ -2045,4 +1903,192 @@ test("routed middleware matches a rewrite against the target's decoded path", as
   const response = await handler.fetch(get("/docs/old", { headers: { accept: "text/html" } }))
   expect(response.status).toBe(200)
   expect(seen).toEqual(["number", "42"])
+})
+for (const path of ["/about?q=1", "/api/item", "/moved", "/_hamur/fn/0123456789abcdef"]) {
+  test(`one request and one handoff for ${path}`, async () => {
+    const calls: string[] = []
+    const fn = defineHandler({
+      handler: (input: string) => {
+        calls.push("function")
+        return input
+      },
+    })
+    const app = createAppHandler({
+      ...OPTIONS(),
+      ...root({
+        middleware: [
+          defineMiddleware(async ({ next }) => {
+            calls.push("enter")
+            const response = await next()
+            calls.push("leave")
+            return response
+          }),
+        ],
+      }),
+      routeRules: { "/moved": { rewrite: "/api/item" } },
+      serverFunctions: new Map([
+        ["0123456789abcdef", { name: "echo", label: "echo.ts#echo", method: "POST", load: async () => fn }],
+      ]),
+      adapter: {
+        render: async () => {
+          calls.push("page")
+          return { body: "<p>about</p>" }
+        },
+      },
+      platformSteps: {
+        finish: [
+          {
+            name: "host",
+            run: (_, answer) => {
+              calls.push("host")
+              return answer
+            },
+          },
+        ],
+      },
+    })
+    app.hooks.hook("request", (event) => {
+      calls.push("request")
+      setCookie(event, "a", "1")
+      setCookie(event, "b", "2")
+    })
+    app.hooks.hook("beforeResponse", (_, response) => {
+      calls.push("before")
+      response.headers.set("x-before", "yes")
+    })
+    const post = path.startsWith("/_hamur/")
+    const page = path.startsWith("/about")
+    for (let i = 0; i < 2; i++) {
+      calls.length = 0
+      const request = get(
+        path,
+        post
+          ? {
+              method: "POST",
+              headers: { "content-type": "application/json", origin: "http://localhost" },
+              body: '"hello"',
+            }
+          : undefined,
+      )
+      const answer = await app.answer(request)
+      expect(calls).toEqual([
+        "request",
+        "enter",
+        ...(page ? ["page"] : post ? ["function"] : []),
+        "leave",
+        "before",
+        "host",
+      ])
+      expect(answer.status).toBe(200)
+      expect(answer.headers.get("x-before")).toBe("yes")
+      expect(answer.headers.getSetCookie().map((line) => line.split(";")[0])).toEqual(["a=1", "b=2"])
+      const text = await answer.text()
+      if (page) expect(text).toContain("<p>about</p>")
+      else if (post) {
+        expect(answer.headers.get("x-hamur-fn")).toBe("value")
+        expect(text).toContain("hello")
+      } else expect(text).toBe('{"item":1}')
+    }
+  })
+}
+
+test("response hooks see the final defaults and can register work before handoff", async () => {
+  const handler = createAppHandler(OPTIONS())
+  const order: string[] = []
+  const done = Promise.withResolvers<void>()
+  handler.hooks.hook("beforeResponse", (event, answer) => {
+    order.push(answer.headers.get("x-content-type-options") ?? "missing")
+    getRequestId(event)
+    onDispose(event, () => {
+      order.push("dispose")
+    })
+    after(event, () => {
+      order.push("after")
+      done.resolve()
+    })
+  })
+  handler.hooks.hook("afterResponse", () => {
+    order.push("hook")
+  })
+  const answer = await handler.fetch(get("/api/item"))
+  expect(answer.headers.has("x-request-id")).toBe(true)
+  await done.promise
+  expect(order).toEqual(["nosniff", "hook", "dispose", "after"])
+})
+
+test("a host that takes over a miss controls disposal and skips response hooks", async () => {
+  const order: string[] = []
+  const app = createAppHandler({
+    ...OPTIONS(),
+    platformSteps: {
+      finish: [
+        {
+          name: "host",
+          run: (_, response) => {
+            order.push("finish")
+            return response
+          },
+        },
+      ],
+    },
+  })
+  app.hooks.hook("request", (event) => {
+    order.push("request")
+    onDispose(event, () => {
+      order.push("dispose")
+    })
+  })
+  app.hooks.hook("beforeResponse", () => {
+    order.push("before")
+  })
+  const callbacks: Array<() => void> = []
+  const response = await app.fetch(get("/outside"), { fallthrough: true, afterSend: (done) => callbacks.push(done) })
+  expect(response).toBeUndefined()
+  expect(order).toEqual(["request"])
+  expect(callbacks).toHaveLength(1)
+  for (const done of callbacks) {
+    done()
+    done()
+  }
+  expect(order).toEqual(["request", "dispose"])
+})
+
+test("concurrent first requests share plugin setup and get separate events", async () => {
+  const release = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<void>()
+  let starts = 0
+  const app = createAppHandler({
+    ...OPTIONS(),
+    ...withPlugin(async () => {
+      starts++
+      entered.resolve()
+      await release.promise
+    }),
+  })
+  const events = new Set<HamurEvent>()
+  app.hooks.hook("request", (event) => {
+    events.add(event)
+  })
+  const first = app.fetch(get("/api/item"))
+  const second = app.fetch(get("/api/item"))
+  await entered.promise
+  expect(events.size).toBe(0)
+  release.resolve()
+  for (const response of await Promise.all([first, second])) expect(await response.json()).toEqual({ item: 1 })
+  expect(starts).toBe(1)
+  expect(events.size).toBe(2)
+})
+
+test("an API miss never loads the optional error page", async () => {
+  let loads = 0
+  const app = served({
+    loadErrorPage: async () => {
+      loads++
+      throw new Error("unexpected page load")
+    },
+  })
+  const response = await app.fetch(get("/api/missing", { headers: { accept: "application/json" } }))
+  expect(response.status).toBe(404)
+  expect(response.headers.get("content-type")).toContain("application/json")
+  expect(loads).toBe(0)
 })

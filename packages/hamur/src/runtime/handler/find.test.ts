@@ -54,10 +54,8 @@ function finder({
   return createFinder({
     routes: PAGES,
     table: createRouteTable(PAGES, baseURL),
-    serverRoutes,
     serverRouter: createServerRouter(serverRoutes, baseURL),
     baseURL,
-    caseSensitive,
     trailingSlash,
     servesFile: (path) => path === `${baseURL}feed`,
   })
@@ -69,14 +67,14 @@ test("the renderer owns its captures and leaves app matchers to the rendering st
   pageRequest(found)!.page.params.test = "changed"
   expect(pageRequest(find("/feed", "GET"))!.page.params).toEqual({})
   const parts = ["a"]
-  const match = { ...found.page!, params: { parts } }
-  const own = pageRequest({ ...found, page: match })!.page
+  const match = { ...found.matchPage()!, params: { parts } }
+  const own = pageRequest({ ...found, matchPage: () => match })!.page
   expect(own.params.parts).toEqual(parts)
   expect(own.params.parts).not.toBe(parts)
   expect(
     pageRequest({
       ...found,
-      asksApp: true,
+      hasCustomMatchers: true,
       get page(): never {
         throw new Error("early match")
       },
@@ -87,7 +85,10 @@ test("the renderer owns its captures and leaves app matchers to the rendering st
 test("a path a public file may answer keeps its entry, at the first request and after", () => {
   const find = finder()
   for (const _ of ["resolved", "kept"]) {
-    expect([find("/feed", "GET").file, find("/feed", "GET").entry.route]).toEqual([true, "/feed"])
+    expect(find("/feed", "GET").file).toBe(true)
+    expect({ terminal: find("/feed", "GET").selectRoute() }).toMatchObject({
+      terminal: { kind: "handler", route: { path: "/feed" } },
+    })
     expect([find("/blog/a", "GET").file, find("/api/item", "GET").file]).toEqual([false, false])
   }
 })
@@ -126,36 +127,36 @@ describe("find", () => {
   test("a static page under a handler route of the same shape has the handler's entry, every time the same", () => {
     const find = finder()
     const first = find("/blog/new", "GET")
-    expect(first.entry.route).toBe("/blog/:slug")
-    expect(first.entry.page).toEqual(["/blog/new"])
-    expect(first.terminal).toMatchObject({ kind: "handler", negotiates: false })
+    expect(first.selectRoute()).toMatchObject({ kind: "handler", route: { path: "/blog/:slug" } })
+    expect(first.matchPath().page).toEqual(["/blog/new"])
+    expect(first.selectRoute()).toMatchObject({ kind: "handler", negotiates: false })
     expect(first.params).toEqual({ slug: "new" })
     first.params.slug = "changed"
     const again = find("/blog/new", "GET")
-    expect(again.entry).toBe(first.entry)
+    expect(again.matchPath()).toEqual(first.matchPath())
     expect(again.params).toEqual({ slug: "new" })
-    expect(find("/blog/new", "POST").terminal).toEqual({
+    expect(find("/blog/new", "POST").selectRoute()).toEqual({
       kind: "not allowed",
       allow: "GET, HEAD",
       allowWithOptions: "GET, HEAD, OPTIONS",
     })
-    expect(find("/blog/other", "GET").entry.page).toBeUndefined()
+    expect(find("/blog/other", "GET").matchPath().page).toBeUndefined()
   })
 
   test("a page and a handler of one shape negotiate on GET and HEAD only, and OPTIONS has its Allow", () => {
     const find = finder()
-    expect(find("/feed", "GET").terminal).toMatchObject({ kind: "handler", negotiates: true })
-    expect(find("/feed", "HEAD").terminal).toMatchObject({ kind: "handler", negotiates: true })
-    expect(find("/feed", "PUT").terminal).toMatchObject({ kind: "not allowed" })
-    expect(find("/feed", "OPTIONS").terminal).toEqual({ kind: "options", allow: "GET, HEAD, OPTIONS" })
+    expect(find("/feed", "GET").selectRoute()).toMatchObject({ kind: "handler", negotiates: true })
+    expect(find("/feed", "HEAD").selectRoute()).toMatchObject({ kind: "handler", negotiates: true })
+    expect(find("/feed", "PUT").selectRoute()).toMatchObject({ kind: "not allowed" })
+    expect(find("/feed", "OPTIONS").selectRoute()).toEqual({ kind: "options", allow: "GET, HEAD, OPTIONS" })
   })
 
-  test("a path nothing has is the one not-found entry, for every method", () => {
+  test("a path nothing has is a miss, for every method", () => {
     const find = finder()
     const missing = find("/nope", "GET")
-    expect(missing.terminal).toEqual({ kind: "none" })
-    expect(missing.entry.concrete).toBe(false)
-    expect(find("/other/missing", "DELETE").entry).toBe(missing.entry)
+    expect(missing.selectRoute()).toEqual({ kind: "none" })
+    expect(missing.matchPath().concrete).toBe(false)
+    expect(find("/other/missing", "DELETE").matchPath()).toEqual(missing.matchPath())
   })
 
   test("both routers see decoded segments and a canonical redirect keeps the raw param", () => {
@@ -164,36 +165,34 @@ describe("find", () => {
     const serverRoutes = rawRoutes([handled("post", "GET", "/BLOG/:name", () => ({}))])
     const find = createFinder({
       routes,
-      serverRoutes,
       table: createRouteTable(routes),
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
-      caseSensitive: false,
       trailingSlash: "ignore",
       servesFile: () => false,
     })
     const found = find("/BLOG/a%2Fb", "GET")
     expect(found.params).toEqual({ name: "a/b" })
-    expect(found.page?.params).toEqual({ slug: "a/b" })
-    expect(found.lowerCased).toBe("/blog/a%2Fb")
-    expect(find("/BLOG/%252F", "GET").page?.params).toEqual({ slug: "%2F" })
+    expect(found.matchPage()?.params).toEqual({ slug: "a/b" })
+    expect(found.findCanonicalPath()).toBe("/blog/a%2Fb")
+    expect(find("/BLOG/%252F", "GET").matchPage()?.params).toEqual({ slug: "%2F" })
   })
 
   test("a malformed escape is an entry that names each router that refused it", () => {
-    expect(finder()("/blog/%E0%A4%A", "GET").entry.malformed).toEqual({ routes: true, page: true })
+    expect(finder()("/blog/%E0%A4%A", "GET").matchPath().malformed).toEqual({ routes: true, page: true })
   })
 
   test("the canonical-path redirects come with the entry, without the query", () => {
-    expect(finder({ caseSensitive: false })("/FEED", "GET").lowerCased).toBe("/feed")
-    expect(finder({ trailingSlash: "redirect" })("/feed/", "GET").slashed).toBe("/feed")
-    expect(finder({ trailingSlash: "always" })("/feed", "GET").slashed).toBe("/feed/")
-    expect(finder()("/feed/", "GET").slashed).toBeUndefined()
+    expect(finder({ caseSensitive: false })("/FEED", "GET").findCanonicalPath()).toBe("/feed")
+    expect(finder({ trailingSlash: "redirect" })("/feed/", "GET").findSlashRedirect()).toBe("/feed")
+    expect(finder({ trailingSlash: "always" })("/feed", "GET").findSlashRedirect()).toBe("/feed/")
+    expect(finder()("/feed/", "GET").findSlashRedirect()).toBeUndefined()
   })
 
   test("paths are found below app.baseURL", () => {
     const find = finder({ baseURL: "/shop/" })
-    expect(find("/shop/feed", "GET").entry.route).toBe("/feed")
-    expect(find("/feed", "GET").terminal).toEqual({ kind: "none" })
+    expect(find("/shop/feed", "GET").selectRoute()).toMatchObject({ kind: "handler", route: { path: "/feed" } })
+    expect(find("/feed", "GET").selectRoute()).toEqual({ kind: "none" })
   })
 })
 
@@ -322,16 +321,14 @@ describe("the app's code runs where a stage asks for it", () => {
     const found = createFinder({
       routes,
       table: createRouteTable(routes),
-      serverRoutes,
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
-      caseSensitive: true,
       trailingSlash: "ignore",
       servesFile: () => false,
     })("/items/1", "GET")
-    expect(found.terminal).toEqual({ kind: "none" })
-    expect(() => found.entry).toThrow("the matcher broke")
-    expect(() => found.page).toThrow("the matcher broke")
+    expect(found.selectRoute()).toEqual({ kind: "none" })
+    expect(() => found.matchPath()).toThrow("the matcher broke")
+    expect(() => found.matchPage()).toThrow("the matcher broke")
   })
 
   test("a param matcher that throws is answered by the error hook and the error page", async () => {
@@ -366,16 +363,14 @@ describe("the app's code runs where a stage asks for it", () => {
     const find = createFinder({
       routes,
       table: createRouteTable(routes),
-      serverRoutes,
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
-      caseSensitive: true,
       trailingSlash: "ignore",
       servesFile: () => false,
     })
-    expect(find("/items/new", "GET").page?.params).toEqual({ id: "new" })
+    expect(find("/items/new", "GET").matchPage()?.params).toEqual({ id: "new" })
     open = false
-    expect(find("/items/new", "GET").page).toBeUndefined()
+    expect(find("/items/new", "GET").matchPage()).toBeUndefined()
   })
 
   test("the stages after reroute answer the path its input returned", async () => {

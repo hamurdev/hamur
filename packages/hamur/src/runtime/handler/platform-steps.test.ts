@@ -19,20 +19,19 @@ test("an open step may replace the request; the finish steps run in order and st
       open: [{ name: "replace", kind: "before", run: (ctx) => void (ctx.request = other) }],
       finish: ["first", "second"].map((name) => ({
         name,
-        segment: "finish",
         run: ({ native }, response) => (seen.push(name, native === asked), response),
       })),
     },
     (request, platform) => (seen.push(request === other, platform.native === asked), new Response("ok")),
   )
-  expect(answer(asked)).toBeInstanceOf(Response)
+  expect(await answer(asked)).toBeInstanceOf(Response)
   expect(seen).toEqual([true, true, "first", true, "second", true])
 })
 
-test("the platform object is handed on as it is while no step replaced the request", () => {
+test("the platform object is handed on as it is while no step replaced the request", async () => {
   const platform: Platform = { address: "203.0.113.7" }
   let given: Platform | undefined
-  void throughPlatform({}, (_request, passed) => ((given = passed), new Response("ok")))(get(), platform)
+  await throughPlatform({}, (_request, passed) => ((given = passed), new Response("ok")))(get(), platform)
   expect(given).toBe(platform)
 })
 
@@ -40,7 +39,7 @@ test("an answer of an open step is sent as it is, and no step reads the answer o
   let finished = 0
   const steps = (answer?: Response): PlatformSteps => ({
     open: [{ name: "answer", kind: "before", run: () => answer }],
-    finish: [{ name: "count", segment: "finish", run: (_ctx, response) => (finished++, response) }],
+    finish: [{ name: "count", run: (_ctx, response) => (finished++, response) }],
   })
   const own = new Response("own")
   expect(await throughPlatform(steps(own), () => new Response("app"))(get())).toBe(own)

@@ -30,7 +30,6 @@ import {
   lazyFunction,
   nameServerFunction,
   runServerFunction,
-  serverFunctionValue,
 } from "./function.ts"
 import { createAppHandler, type LazyRoute } from "./handler.ts"
 import type { RequestStore } from "../server/context.ts"
@@ -3184,14 +3183,14 @@ test("validation starts inside next and the handler follows its caller's finally
   expect(order).toEqual(["validate", "finally", "handler"])
 })
 
-test("a ready function returns its checked value immediately and a dropped next cannot leak a rejection", async () => {
+test("a loaded function returns its checked value and a dropped next cannot leak a rejection", async () => {
   const event = createEvent(new Request("http://localhost/"))
   const ready = defineHandler({ method: "GET", input: text, output: text, handler: (value) => value }) as Handler<
     unknown,
     unknown
   >
   await runServerFunction(ready, "ok", event)
-  expect(serverFunctionValue(ready, "ok", event)).toBe("ok")
+  expect(await runServerFunction(ready, "ok", event)).toBe("ok")
   for (const handler of [
     () => {
       throw new Error("sync")
@@ -3266,4 +3265,20 @@ test("concurrent direct and child calls report the registered name on their owni
   )
   expect(answers).toEqual(["Internal Server Error", "Internal Server Error"])
   expect(seen.sort()).toEqual(["inner/todo.inner/child/child", "inner/todo.inner/direct/direct"])
+})
+
+test("a queued next cannot enter the handler after a synchronous answer", async () => {
+  let runs = 0
+  const fn = defineHandler({
+    middleware: [
+      defineMiddleware(({ next }) => {
+        queueMicrotask(() => void next())
+        return "own"
+      }),
+    ],
+    handler: () => ++runs,
+  })
+  const { post } = app({ fn })
+  expect((await body(await post("fn", null))).value).toBe("own")
+  expect(runs).toBe(0)
 })

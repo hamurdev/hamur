@@ -1,18 +1,16 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test"
-import { bodyETag, defineCachedFunction, setShortCacheDigest, sha256 } from "../server/cache.ts"
+import { bodyETag, defineCachedFunction, sha256 } from "../server/cache.ts"
 import { unmountStorage } from "../server/storage/index.ts"
 import { platformSteps } from "./bun.ts"
 
 const base = "bun-cache-keys"
 
 afterEach(async () => {
-  setShortCacheDigest(undefined)
   setSystemTime()
   await unmountStorage(base)
 })
 
 test("short keys keep the portable digest and read entries written before preset startup", async () => {
-  setShortCacheDigest(undefined)
   const keys = ["", "abc", "\0", "a\0b", "é", "e\u0301", "🍞", "\ud800", "\udfff", "é".repeat(512)]
   const portable = await Promise.all(keys.map(sha256))
   let calls = 0
@@ -28,18 +26,16 @@ test("short keys keep the portable digest and read entries written before preset
   const stored = await before.resolveKeys(key)
   expect((await before(key)).calls).toBe(1)
   platformSteps({})
-  const digest = spyOn(crypto.subtle, "digest")
-  try {
-    expect(await Promise.all(keys.map(sha256))).toEqual(portable)
-    const after = read()
-    expect(await after.resolveKeys(key)).toEqual(stored)
-    expect((await after(key)).calls).toBe(1)
-    expect(digest).not.toHaveBeenCalled()
-    await bodyETag(new Uint8Array([1]))
-    expect(digest).toHaveBeenCalledTimes(1)
-  } finally {
-    digest.mockRestore()
-  }
+  expect(await Promise.all(keys.map(sha256))).toEqual(portable)
+  const after = read()
+  expect(await after.resolveKeys(key)).toEqual(stored)
+  expect((await after(key)).calls).toBe(1)
+  expect(await sha256("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+  expect(await sha256("🍞")).toBe("6e870a4f0cda2090624bf1bd86af3e43dd8bdb01a6768c32e1f830b03afef3ab")
+  expect(await sha256("é".repeat(512))).toBe("eb1dac068118a962d32331d185228c80c259c95630cefe7abae82a089d9ee68e")
+  const bytes = new Uint8Array([1])
+  expect(await bodyETag(bytes)).toBe('W/"4bf5122f344554c53bde2ebb8cd2b7e3"')
+  expect(await bodyETag(bytes, true)).toBe('"4bf5122f344554c53bde2ebb8cd2b7e3"')
 })
 
 test("a key over 1024 UTF-8 bytes waits for Web Crypto and observes expiry during hashing", async () => {

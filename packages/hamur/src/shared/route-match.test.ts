@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test"
-import { parsePattern } from "../router/index.ts"
-import { appliesWithin, assertRoutePattern, requestMatcher, type RoutedEntry } from "./route-match.ts"
+import { assertRoutePattern, requestMatcher, type RoutedEntry } from "./route-match.ts"
 
 const appliesToRequest = (entry: RoutedEntry, path: string, method: string, base: string, sensitive: boolean) =>
   requestMatcher(path, base, sensitive)(entry, method)
@@ -44,18 +43,19 @@ test("one entry matches exactly with caseSensitive, and in any case without", ()
     expect(appliesToRequest(entry, "/app/Admin/users", "GET", "/app/", caseSensitive)).toBe(!caseSensitive)
 })
 
-test("an entry applies to every request of a route, to none, or as the request tells", () => {
-  const scope = { method: "POST", shapes: [{ patterns: [parsePattern("/api/:id")], caseSensitive: true }] }
-  expect(appliesWithin({}, scope, true)).toBe(true)
-  expect(appliesWithin({ method: "GET" }, scope, true)).toBe(false)
-  expect(appliesWithin({ route: "/api/**" }, scope, true)).toBe(true)
-  expect(appliesWithin({ route: "/admin/**" }, scope, true)).toBe(false)
-  expect(appliesWithin({ route: "/api/admin" }, scope, true)).toBeUndefined()
-  expect(appliesWithin({ route: "/API/**" }, scope, true)).toBe(false)
-  expect(appliesWithin({ route: "/API/**" }, scope, false)).toBe(true)
-  expect(appliesWithin({ route: "/**" }, { method: "POST", shapes: [] }, true)).toBeUndefined()
+test("method and path filters select the request under either case setting", () => {
+  for (const id of ["admin", "42"]) {
+    const matches = requestMatcher("/api/" + id, "/", true)
+    expect(matches({}, "POST")).toBe(true)
+    expect(matches({ method: "GET" }, "POST")).toBe(false)
+    expect(matches({ route: "/api/**" }, "POST")).toBe(true)
+    expect(matches({ route: "/admin/**" }, "POST")).toBe(false)
+    expect(matches({ route: "/api/admin" }, "POST")).toBe(id === "admin")
+    expect(matches({ route: "/API/**" }, "POST")).toBe(false)
+    expect(requestMatcher("/api/" + id, "/", false)({ route: "/API/**" }, "POST")).toBe(true)
+    expect(matches({ route: "/**" }, "POST")).toBe(true)
+  }
 })
-
 test("one middleware pass checks the current method against the same decoded path", () => {
   const matches = requestMatcher("/app/Books/%34%32", "/app/", false)
   const entry = { method: "GET", route: "/books/:id([0-9]+)" }

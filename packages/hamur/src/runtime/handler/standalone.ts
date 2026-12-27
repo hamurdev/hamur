@@ -3,7 +3,6 @@ import { documentPolicy, documentTags, respond } from "./page-document.ts"
 import type { AdapterServerEntry, Payload, RenderContext, RenderTree } from "../../adapter/types.ts"
 import type { AppConfigs, AppContext } from "../../app/app.ts"
 import type { AppHooks } from "../../app/hooks.ts"
-import type { Manifest } from "../../build/context.ts"
 import type { Hooks } from "../../hooks/index.ts"
 import type { ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
 import { inputOf, type HamurEvent } from "../../server/event.ts"
@@ -21,7 +20,7 @@ import { HAMUR_E2106 } from "../../shared/diagnostics/server/HAMUR_E2106.ts"
 import { isDraftRequest } from "../../server/draft.ts"
 import { taintCheck } from "../../server/taint.ts"
 import { prerenderFields, type RedirectPageProps } from "../../shared/prerender.ts"
-import { chunkClosure } from "../chunk-closure.ts"
+import { chunkClosure, type IndexedManifest } from "../chunk-closure.ts"
 import { renderedDocumentComponents } from "../../app/document-names.ts"
 import {
   chunkTable,
@@ -38,7 +37,7 @@ import {
   tableIslandKeys,
   waitingOf,
 } from "./assets.ts"
-import { notesOf } from "./notes.ts"
+import { requestState } from "./request-state.ts"
 import { withCspMeta } from "../csp.ts"
 import {
   assetTags,
@@ -71,7 +70,7 @@ export interface StandaloneContext {
   dev: boolean
   appId: string
   env: Record<string, unknown> | undefined
-  manifest: Manifest
+  manifest: IndexedManifest
   redirectPage: unknown
   importMap: string
   subresources: Subresources
@@ -123,7 +122,7 @@ export async function renderIsolated(
   const route = errorRoute(url)
   route.meta.scripts = false
   const recorded = recordingHead(createHead())
-  const app = notesOf(event).app ?? (await setupApp(event, createHead()))
+  const app = requestState(event).app ?? (await setupApp(event, createHead()))
   app.head = recorded.head
   unsealResponse(app)
   const result = await adapter.render({
@@ -143,7 +142,7 @@ export async function renderIsolated(
   return { html, head: recorded.input() }
 }
 
-export interface StandalonePage {
+interface StandalonePage {
   tree: RenderTree
   /** The error the page shows: its title and site head. */
   error?: HamurError
@@ -221,13 +220,13 @@ export async function standaloneResponse(
     ...baseField,
     ...originField(event),
   }
-  const asked = notesOf(event).pageAsk
+  const asked = requestState(event).pageRender
   if (asked) asked.payload = payload
   const mode = documentMode(event, false)
   const nonce = requestNonce(event)
   const scriptHashes: string[] | undefined = mode === "hash" ? [] : undefined
   const requestHead = createRequestHead(siteOf(event), nonce, error, url)
-  const app = notesOf(event).app ?? (await setupApp(event, requestHead))
+  const app = requestState(event).app ?? (await setupApp(event, requestHead))
   app.head = requestHead
   if (error)
     await app.hooks
@@ -320,21 +319,18 @@ export async function standaloneResponse(
   const pageChunks = scripted ? chunkTable(manifest, roots, [], appId) : undefined
   const tapsText = unscripted ? undefined : context.heldTaps?.[island ? "islands" : "page"]
   if (tapsText && scriptHashes) scriptHashes.push(await scrollRestoreHash(tapsText))
-  const policy =
-    mode &&
-    (await documentPolicy(
-      documentContext,
-      event,
-      mode,
-      nonce,
-      documentHead,
-      scriptHashes ?? [],
-      unscripted,
-      url.pathname,
-      island ? (shipped ?? { entry: "", js: [] }) : assets,
-      !bare,
-    ))
+
   const registration = bare ? undefined : registrationOf(manifest)
+  const policy = await documentPolicy(documentContext, event, {
+    mode,
+    nonce,
+    head: documentHead,
+    adapterHashes: scriptHashes ?? [],
+    bare: unscripted,
+    path: url.pathname,
+    assets: island ? (shipped ?? { entry: "", js: [] }) : assets,
+    registration,
+  })
   const head = [
     ...withImportMap(
       documentTags(
@@ -413,21 +409,17 @@ export async function standaloneResponse(
     ...(nonce ? { nonce } : {}),
   }
   await hooks.callHook("render:html", parts)
-  notesOf(event).sent = true
+  requestState(event).sent = true
   const body =
     typeof result.body === "string" || !scriptHashes
       ? result
       : { ...result, body: await new Response(result.body).text() }
-  return await respond(
-    documentContext,
-    body,
-    parts,
-    page.status,
-    event.response.headers,
-    page.statusText,
-    undefined,
+  return respond(documentContext, body, parts, {
+    status: page.status,
+    headers: event.response.headers,
+    statusText: page.statusText,
     policy,
-  )
+  })
 }
 
 /** `app/redirect.<ext>` as the whole page of a redirect page, with `{ from, to, status }`. */

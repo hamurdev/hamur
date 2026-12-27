@@ -6,7 +6,6 @@ import { inputOf, eventInternals, type HamurEvent } from "../server/event.ts"
 import type { ValidationIssue } from "../server/handler.ts"
 import { routeParams } from "../server/routes.ts"
 import { readQuery, type QueryRecord } from "../shared/query.ts"
-import type { MaybePromise } from "../shared/ready.ts"
 import type { TaintCheck } from "../shared/stringify.ts"
 
 const JSON_TYPE = "application/json"
@@ -112,22 +111,6 @@ function refused(event: HamurEvent): never {
 
 const NO_BODY = new Set(["GET", "HEAD", "OPTIONS"])
 
-/** The bytes of a body, which must be `application/json`; `undefined` when nothing was sent. */
-export function sentBytes(event: HamurEvent): MaybePromise<Uint8Array | undefined> {
-  const { request } = event
-  const media = request.headers.get("content-type") ?? ""
-  const type = media === JSON_TYPE ? media : media.split(";")[0]!.trim().toLowerCase()
-  const length = request.headers.get("content-length")
-  if (length === "0") return undefined
-  // Reading `request.body` makes a stream on Bun, so it is read only where its absence would change the answer.
-  const { maxBodySize } = eventInternals(event)
-  if ((length === null || type !== JSON_TYPE || declaredAbove(length, maxBodySize)) && request.body === null)
-    return undefined
-  if (type && type !== JSON_TYPE) refused(event)
-  const bytes = bodyBytes(event, undefined, length)
-  return type ? bytes : bytes.then((sent) => (sent?.length ? refused(event) : undefined))
-}
-
 const utf8 = new TextDecoder()
 
 /** The body is `JSON.parse`d, never read with the wire codec. */
@@ -140,114 +123,83 @@ function parsed(bytes: Uint8Array): unknown {
 }
 
 /** The `in` of an issue, from the first key of its path. */
-export type InputSource = (key: string | number | undefined) => ValidationIssue["in"]
+type InputSource = (key: string | number | undefined) => ValidationIssue["in"]
 
 /** Where each key of a route's input came from. */
 export interface SourcedInput {
   readonly source: InputSource
 }
 
-const isEmpty = (record: Record<string, unknown>): boolean => Object.keys(record).length === 0
-
-/** Path, then query, then body, one object. A name in two sources must hold one value, so a value on the path cannot pass a check and write another row from the body. */
-export class RouteInput implements SourcedInput {
+export interface RouteInput extends SourcedInput {
   input: unknown
-  readonly #params: Record<string, string | string[]>
-  readonly #query: Record<string, unknown> | undefined
-  readonly #route: string
-  readonly #body: boolean
-  /** Neither the path nor the query gave a field. */
-  readonly #bare: boolean
+}
 
-  constructor(
-    event: HamurEvent,
-    params: Record<string, string | string[]>,
-    route: string,
-    body: boolean,
-    read?: QueryRecord,
-  ) {
-    const fields: Record<string, unknown> = {}
-    this.input = fields
-    this.#params = params
-    this.#query = queryOf(inputOf(event).url, read)
-    this.#route = route
-    this.#body = body
-    const placed = !isEmpty(params)
-    if (placed) this.#merge(fields, "path", params)
-    if (this.#query) this.#merge(fields, "query", this.#query)
-    this.#bare = !placed && this.#query === undefined
+/** Merge URL fields before opening the body. Raw handlers own the request stream. */
+export async function readRoute<T>(
+  event: HamurEvent,
+  params: Record<string, string | string[]>,
+  route: string,
+  options: { raw: boolean; queryRecord?: QueryRecord | undefined },
+  answer: (sent: RouteInput) => T | Promise<T>,
+): Promise<T> {
+  const query = queryOf(inputOf(event).url, options.queryRecord)
+  const body = !options.raw && !NO_BODY.has(inputOf(event).method)
+  const fields: Record<string, unknown> = {}
+  const fromURL = (key: string) =>
+    Object.hasOwn(params, key) ? "path" : query && Object.hasOwn(query, key) ? "query" : undefined
+  const source: InputSource = (key) => {
+    const name = String(key)
+    const sent = fromURL(name)
+    if (sent === "path" || routeParams(route).includes(name)) return "params"
+    return sent ?? (body ? "body" : "query")
   }
-
-  get source(): InputSource {
-    return (key) => {
-      const name = String(key)
-      const sent = this.#fromURL(name)
-      if (sent === "path" || routeParams(this.#route).includes(name)) return "params"
-      return sent ?? (this.#body ? "body" : "query")
-    }
-  }
-
-  /** Adds the JSON of a body; `undefined` or no bytes when nothing was sent. */
-  add(bytes: Uint8Array | undefined): void {
-    if (!bytes?.length) return
-    const body = parsed(bytes)
-    const fields = this.input as Record<string, unknown>
-    if (typeof body === "object" && body !== null && !Array.isArray(body)) {
-      // Middleware may have written to the params while the body was read.
-      if (this.#bare && isEmpty(this.#params)) this.input = body
-      else this.#merge(fields, "body", body as Record<string, unknown>)
-    } else if (isEmpty(fields)) this.input = body
-    else
-      throw createError({
-        status: 400,
-        message: "The body must be a JSON object: this route also takes input from its path or query",
-      })
-  }
-
-  #fromURL(name: string): "path" | "query" | undefined {
-    if (Object.hasOwn(this.#params, name)) return "path"
-    return this.#query && Object.hasOwn(this.#query, name) ? "query" : undefined
-  }
-
-  #merge(fields: Record<string, unknown>, origin: "path" | "query" | "body", values: Record<string, unknown>): void {
+  function merge(origin: "path" | "query" | "body", values: object) {
     for (const key of Object.keys(values)) {
-      const value = values[key]
-      const earlier = this.#fromURL(key)
-      if (earlier === undefined || earlier === origin) put(fields, key, value)
+      const value = Reflect.get(values, key)
+      const earlier = fromURL(key)
+      if (!earlier || earlier === origin) put(fields, key, value)
       else if (String(fields[key]) !== String(value))
         throw createError({
           status: 400,
-          message: `Input ${JSON.stringify(key)} differs between ${earlier} and ${origin}`,
+          message: "Input " + JSON.stringify(key) + " differs between " + earlier + " and " + origin,
         })
     }
   }
+  merge("path", params)
+  if (query) merge("query", query)
+  const sent = { input: fields, source }
+  if (!body) return answer(sent)
+  const { request } = event
+  const length = request.headers.get("content-length")
+  if (length === "0") return answer(sent)
+  const [media = ""] = (request.headers.get("content-type") ?? "").split(";")
+  const type = media.trim().toLowerCase()
+  // Inspecting a native request body can create its stream.
+  if (
+    (length === null || type !== JSON_TYPE || declaredAbove(length, eventInternals(event).maxBodySize)) &&
+    request.body === null
+  )
+    return answer(sent)
+  if (type && type !== JSON_TYPE) refused(event)
+  const bytes = await bodyBytes(event, undefined, length)
+  if (!bytes?.length) return answer(sent)
+  if (!type) refused(event)
+  const value = parsed(bytes)
+  if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+    merge("body", value)
+    return answer(sent)
+  }
+  if (Object.keys(fields).length)
+    throw createError({
+      status: 400,
+      message: "The body must be a JSON object: this route also takes input from its path or query",
+    })
+  return answer({ input: value, source })
 }
 
-/** Whether a route reads the body of `event`: `raw` leaves it unread on `event.request`. */
-export const takesBody = (event: HamurEvent, raw: boolean): boolean => !raw && !NO_BODY.has(inputOf(event).method)
-
-/** The input of one request to a route, and where each key of it came from. */
-export type RouteReader = (
-  event: HamurEvent,
-  params: Record<string, string | string[]>,
-) => MaybePromise<{ input: unknown; source: InputSource }>
-
-/**
- * Reads the input of the record's pattern `route`: path, query and body in one object. `raw` leaves the body unread on
- * `event.request`. A parameter missing from an optional segment is still the path's.
- */
-export function routeReader(route: string, raw: boolean): RouteReader {
-  return (event, params) => {
-    const body = takesBody(event, raw)
-    const sent = new RouteInput(event, params, route, body)
-    if (!body) return sent
-    const added = (bytes: Uint8Array | undefined): RouteInput => {
-      sent.add(bytes)
-      return sent
-    }
-    const bytes = sentBytes(event)
-    return bytes instanceof Promise ? bytes.then(added) : added(bytes)
-  }
+export function routeReader(route: string, raw: boolean) {
+  return (event: HamurEvent, params: Record<string, string | string[]>) =>
+    readRoute(event, params, route, { raw }, (sent) => sent)
 }
 
 function refusal(label: string, what: string, path: string): TypeError {
@@ -257,19 +209,9 @@ function refusal(label: string, what: string, path: string): TypeError {
 /** What `JSON.stringify` would lose or throw on, refused before it runs; the type check sees only the declared type. */
 export function checkJsonValue(value: unknown, root: string, label: string, taint?: TaintCheck): void {
   const keys: Array<string | number> = []
-  // Reuse a short stack across siblings. Bound the scan even for deeply nested answers.
-  const parents: object[] = []
-  let deep: Set<object> | undefined
-  // Siblings overwrite one slot. Only diagnostics need the active prefix as text.
-  let depth = 0
-  const path = () => {
-    let text = root
-    for (let i = 0; i < depth; i++) {
-      const key = keys[i]!
-      text += typeof key === "number" ? `[${key}]` : `.${key}`
-    }
-    return text
-  }
+
+  const parents = new Set<object>()
+  const path = () => root + keys.map((key) => (typeof key === "number" ? "[" + key + "]" : "." + key)).join("")
   const check = (item: unknown): void => {
     if (item === null || typeof item === "boolean") return
     if (typeof item === "string") return taint?.(item, path)
@@ -279,41 +221,35 @@ export function checkJsonValue(value: unknown, root: string, label: string, tain
     }
     if (typeof item !== "object") throw refusal(label, item === undefined ? "undefined" : `a ${typeof item}`, path())
     taint?.(item, path)
-    if (typeof (item as { toJSON?: unknown }).toJSON === "function") {
-      const json = (item as { toJSON(): unknown }).toJSON()
+    if (typeof Reflect.get(item, "toJSON") === "function") {
+      const json = Reflect.apply(Reflect.get(item, "toJSON"), item, [])
       if (json !== item && json !== undefined) check(json)
       return
     }
-    if (parents.includes(item) || deep?.has(item)) throw refusal(label, "a cycle", path())
+    if (parents.has(item)) throw refusal(label, "a cycle", path())
     const prototype = Object.getPrototypeOf(item)
     const array = Array.isArray(item)
     if (!array && prototype !== Object.prototype && prototype !== null)
       throw refusal(label, `an instance of ${prototype.constructor?.name ?? "a class"}`, path())
-    const shallow = parents.length < 16
-    if (shallow) parents.push(item)
-    else (deep ??= new Set()).add(item)
+
+    parents.add(item)
     if (array) {
       item.forEach((one, index) => {
-        if (one === null || typeof one === "boolean" || (typeof one === "number" && Number.isFinite(one))) return
-        keys[depth++] = index
-        if (typeof one === "string") taint?.(one, path)
-        else check(one)
-        depth--
+        keys.push(index)
+        check(one)
+        keys.pop()
       })
     } else {
       for (const key of Object.keys(item)) {
-        const one = (item as Record<string, unknown>)[key]
+        const one = Reflect.get(item, key)
         if (one === undefined) continue
         taint?.(key, path)
-        if (one === null || typeof one === "boolean" || (typeof one === "number" && Number.isFinite(one))) continue
-        keys[depth++] = key
-        if (typeof one === "string") taint?.(one, path)
-        else check(one)
-        depth--
+        keys.push(key)
+        check(one)
+        keys.pop()
       }
     }
-    if (shallow) parents.pop()
-    else deep!.delete(item)
+    parents.delete(item)
   }
   check(value)
 }

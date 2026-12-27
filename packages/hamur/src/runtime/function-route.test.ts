@@ -238,11 +238,9 @@ const sentTo = (url: string, body?: string, type = "application/json") =>
     }),
   )
 
-test("the input of a request without a body is read without a promise", () => {
+test("a bodyless route keeps repeated query values, own keys and parameter sources", async () => {
   const read = routeReader("/v1/x/:id", false)
-  const { input, source } = read(sentTo("/v1/x/7?tag=a&tag=b&__proto__=c#d?e=f"), { id: "7" }) as Awaited<
-    ReturnType<typeof read>
-  >
+  const { input, source } = await read(sentTo("/v1/x/7?tag=a&tag=b&__proto__=c#d?e=f"), { id: "7" })
   expect(input).toEqual(JSON.parse('{ "id": "7", "tag": ["a", "b"], "__proto__": "c" }'))
   expect(Object.getPrototypeOf(input)).toBe(Object.prototype)
   expect(["id", "tag", "other", "toString"].map(source)).toEqual(["params", "query", "query", "query"])
@@ -354,4 +352,42 @@ test("a custom array traversal still controls the values and indexes checked", (
     },
   })
   expect(() => checkJsonValue(rows, "out", "list")).toThrow("Infinity at out[8].x[1]")
+})
+
+test("a conflicting query is refused before pulling an invalid body", async () => {
+  let pulls = 0
+  const body = new ReadableStream(
+    {
+      pull(controller) {
+        pulls++
+        controller.enqueue(new TextEncoder().encode("{"))
+        controller.close()
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const event = createEvent(
+    new Request("http://localhost/x/7?id=8", { method: "POST", body, headers: { "content-type": "application/json" } }),
+  )
+  await expect(routeReader("/x/:id", false)(event, { id: "7" })).rejects.toMatchObject({
+    status: 400,
+    message: 'Input "id" differs between path and query',
+  })
+  expect(pulls).toBe(0)
+})
+test("a throwing output field is read once before serialization stops", () => {
+  let reads = 0
+  expect(() =>
+    checkJsonValue(
+      {
+        get x() {
+          reads++
+          throw new Error("field")
+        },
+      },
+      "output",
+      "route",
+    ),
+  ).toThrow("field")
+  expect(reads).toBe(1)
 })

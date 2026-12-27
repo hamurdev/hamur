@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url"
 import { createRouteRules, type RouteRuleTable } from "../shared/route-rules.ts"
 import { staticHeaders } from "../shared/static.ts"
 import type { Manifest } from "../build/context.ts"
-import { chunkClosure } from "../runtime/chunk-closure.ts"
+import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import type { PublicAssets } from "./public-assets.ts"
 import type { SocketBinding } from "../server/websocket.ts"
 import type { staticEncoder } from "./encode.ts"
@@ -43,9 +43,10 @@ export type StaticRoutes = Record<string, Partial<Record<Bun.Serve.HTTPMethod, R
  */
 export function sharedClientFiles(manifest: Manifest, assetsPath: string): string[] {
   const publicPath = manifest.publicPath ?? ""
+  const indexed = indexChunks(manifest)
   const urls = [manifest.entry]
   for (const group of [manifest.app, manifest.plugins, manifest.root])
-    if (group) urls.push(...chunkClosure(manifest, group.js), ...group.css)
+    if (group) urls.push(...chunkClosure(indexed, group.js), ...group.css)
   urls.push(...manifest.css)
   const files = new Set<string>()
   for (const url of urls)

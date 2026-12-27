@@ -600,7 +600,7 @@ const readsPath = (segments: RuleSegment[], { redirect, rewrite, proxy }: RouteR
   (redirect !== undefined || rewrite !== undefined || proxy !== undefined) &&
   segments.some((segment) => segment.kind !== "static")
 
-export function patternWithin(matcher: CompiledPattern, shapes: readonly PathShape[]): Certainty {
+function patternWithin(matcher: CompiledPattern, shapes: readonly PathShape[]): Certainty {
   const paths = shapes.map((shape) => certaintyFor(matcher, shape))
   if (paths.includes("never")) return "never"
   return paths.includes("always") ? "always" : "maybe"

@@ -1,12 +1,16 @@
-import { requestOf, type RequestInput } from "../../shared/request-input.ts"
+import type { RouteTable, TableMatch } from "../../app/routes.ts"
 import type { RouteRule } from "../../config/types.ts"
-import type { RouteTable } from "../../app/routes.ts"
 import { MalformedPathError } from "../../router/index.ts"
-import { runtimeInfo, type HamurEvent } from "../../server/event.ts"
 import { answerCors } from "../../server/cors.ts"
-import { corsPlan } from "../../shared/cors-plan.ts"
 import { skipsCaches } from "../../server/draft.ts"
+import { runtimeInfo, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
+import { requireFileAccess } from "../../server/file-access.ts"
+import { useRuntimeEnv } from "../../server/runtime-env.ts"
+import { corsPlan } from "../../shared/cors-plan.ts"
+import { DiagnosticError } from "../../shared/diagnostic-link.ts"
+import { HAMUR_E2122 } from "../../shared/diagnostics/server/HAMUR_E2122.ts"
 import { isFullPayload, isPrerender } from "../../shared/prerender.ts"
+import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import { decodeSegment } from "../../shared/route-rules.ts"
 import {
   contentType,
@@ -17,6 +21,7 @@ import {
   type StaticOptions,
 } from "../../shared/static.ts"
 import { locationHeaders, redirectedForm, redirectTarget, stripBase, type TrailingSlash } from "../../shared/url.ts"
+import type { Pass } from "./dispatch.ts"
 import { withCorsHeaders, withStepHeaders } from "./response.ts"
 
 const HTML = /^text\/html/i
@@ -51,9 +56,12 @@ export function fileNames({
   builtAssets,
 }: Omit<StaticContext, "table" | "baseMoved" | "forTenant" | "trailingSlash">): (path: string) => boolean {
   const readers = [files, guardedFiles].filter((reader) => reader !== undefined)
-  if (assetsBinding || readers.some(({ table }) => table === undefined)) return () => true
+  if (assetsBinding) return () => true
   const listedNames: string[] = []
-  for (const reader of readers) publicNames(reader.table!, listedNames)
+  for (const reader of readers) {
+    if (!reader.table) return () => true
+    publicNames(reader.table, listedNames)
+  }
   const names = new Set(listedNames)
   if (names.size === 0) return () => false
   const listed = (path: string, base: string) => {
@@ -64,21 +72,20 @@ export function fileNames({
     listed(path, baseURL) || (builtAssets !== undefined && path.startsWith(builtAssets) && listed(path, builtBaseURL))
 }
 
-/** The file that answers the request, with the headers of the rule's `cors`, whose own step runs after the files; in a target pass (`pass`) with those the first pass set. */
-export async function staticStep(
-  context: StaticContext,
-  request: RequestInput,
-  event: HamurEvent,
-  url: URL,
-  rule: RouteRule,
-  pass: boolean,
-  guarded = false,
-): Promise<Response | undefined> {
+export async function lookUpFile({
+  context: { staticContext: context },
+  input: request,
+  event,
+  url,
+  rule,
+  rewrite,
+  guardsFile,
+}: Pass): Promise<Response | undefined> {
   const answer =
-    (pass ? undefined : slashAnswer(context, request, event, url)) ??
-    (await fileAnswer(context, request, event, url, guarded))
+    (rewrite ? undefined : slashAnswer(context, request, event, url)) ??
+    (await fileAnswer(context, request, event, url, guardsFile))
   if (!answer) return undefined
-  if (pass) return withStepHeaders(answer, event)
+  if (rewrite) return withStepHeaders(answer, event)
   return withRuleCors(answer, event, rule)
 }
 
@@ -90,10 +97,12 @@ function slashAnswer(context: StaticContext, request: RequestInput, event: Hamur
   const { baseURL, trailingSlash, files, guardedFiles, baseMoved } = context
   const to = redirectedForm(url.pathname, baseURL, trailingSlash)
   if (to === undefined || (request.method !== "GET" && request.method !== "HEAD")) return undefined
-  const names = staticCandidates(stripBase(url.pathname, baseURL)!)
-  const found = [guardedFiles?.table, files?.table].flatMap((table) =>
-    names.flatMap((name) => (table && Object.hasOwn(table, name) ? table[name]! : [])),
-  )[0]
+  const below = stripBase(url.pathname, baseURL)
+  if (below === undefined) return undefined
+  const names = staticCandidates(below)
+  const found = [guardedFiles?.table, files?.table]
+    .flatMap((table) => names.map((name) => (table && Object.hasOwn(table, name) ? table[name] : undefined)))
+    .find((file) => file !== undefined)
   if (!found?.page || baseMoved || skipsCaches(event) || context.forTenant(event)) return undefined
   return new Response(null, { status: 308, headers: locationHeaders(redirectTarget(`${to}${url.search}`)) })
 }
@@ -184,6 +193,14 @@ function withoutHtmlSibling(url: URL, options: StaticOptions): StaticOptions {
   return { ...options, read: (name) => (name === sibling ? Promise.resolve(undefined) : options.read(name)) }
 }
 
+function isAssetBinding(value: unknown): value is { fetch(request: Request): Promise<Response> } {
+  return (
+    value !== null &&
+    (typeof value === "object" || typeof value === "function") &&
+    typeof Reflect.get(value, "fetch") === "function"
+  )
+}
+
 /** The static step on a Worker whose `assets.run_worker_first` sent the request here: the binding's answer, a miss left to the next step. */
 async function bindingAnswer(
   context: StaticContext,
@@ -195,8 +212,8 @@ async function bindingAnswer(
   const below = stripBase(url.pathname, context.baseURL)
   // 404.html is the platform's answer to a miss, not a page
   if (below === undefined || /^\/404\/?$/.test(below) || !staticCandidates(below).length) return undefined
-  const binding = runtimeInfo(event).env?.ASSETS as { fetch(request: Request): Promise<Response> } | undefined
-  if (typeof binding?.fetch !== "function") return undefined
+  const binding = runtimeInfo(event).env?.ASSETS
+  if (!isAssetBinding(binding)) return undefined
   const draft = skipsCaches(event) || context.forTenant(event)
   if (draft && PAYLOAD_FILE.test(url.pathname)) return undefined
   let asked = request
@@ -214,4 +231,46 @@ async function bindingAnswer(
     return undefined
   }
   return answer
+}
+
+export interface PageFiles {
+  files: Pick<StaticOptions, "read" | "assetsPath"> | undefined
+  guardedFiles: Pick<StaticOptions, "read" | "assetsPath"> | undefined
+  runtime: RuntimeInfo
+  baseURL: string
+}
+
+/** A file-only page whose URL reached the server: the file a request from outside gets for the page's canonical path, else a 500 that names the missing file. */
+export async function fileOnlyAnswer(
+  context: PageFiles,
+  event: HamurEvent,
+  url: URL,
+  page: TableMatch,
+): Promise<Response> {
+  const { baseURL, files, guardedFiles, runtime } = context
+  const asked = new URL(url)
+  asked.search = ""
+  if (page.canonical) asked.pathname = `${baseURL.replace(/\/+$/, "")}${page.canonical}`
+  const request = new Request(asked, {
+    method: event.method === "HEAD" ? "HEAD" : "GET",
+    headers: event.request.headers,
+  })
+  // the request met the rules of the path it wrote, not those of the canonical one
+  if (guardedFiles && page.canonical) await requireFileAccess(event, page.canonical)
+  let answer = guardedFiles ? await servePublic(request, { ...guardedFiles, baseURL, guarded: true }) : undefined
+  if (answer) return answer
+  if (files) answer = await servePublic(request, { ...files, baseURL })
+  else if (runtime.name === "cloudflare") {
+    // An in-process $fetch has no env of its own; the platform's env holds the binding.
+    const binding = runtimeInfo(event).env?.ASSETS ?? Reflect.get(useRuntimeEnv(), "ASSETS")
+    if (isAssetBinding(binding)) {
+      answer = await binding.fetch(request)
+      if (answer.status === 404) {
+        await answer.body?.cancel().catch(() => {})
+        answer = undefined
+      }
+    }
+  }
+  if (answer) return answer
+  throw new DiagnosticError(HAMUR_E2122, { path: asked.pathname })
 }

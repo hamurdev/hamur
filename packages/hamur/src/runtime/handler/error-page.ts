@@ -12,7 +12,7 @@ import { isPrerender } from "../../shared/prerender.ts"
 import { stripBase } from "../../shared/url.ts"
 import { cspPolicy } from "../csp.ts"
 import { errorDocument } from "../error-page.ts"
-import { notesOf } from "./notes.ts"
+import { requestState } from "./request-state.ts"
 
 /**
  * What the error page answer reads: the route table, the error page and its loader, the CSP of the built-in page and
@@ -100,7 +100,7 @@ export async function errorResponse(
     normalizeError,
     standaloneResponse,
   } = context
-  const asked = notesOf(event).pageAsk
+  const asked = requestState(event).pageRender
   if (asked) {
     asked.payload = undefined
     if (typeof raw !== "object" || raw === null || !unmatched.has(raw)) asked.error = { value: raw }
@@ -135,7 +135,7 @@ export async function errorResponse(
   return defaultErrorPage(context, event, props, error.status, wireStatusText(error), stack)
 }
 
-export function defaultErrorPage(
+function defaultErrorPage(
   context: ErrorPageContext,
   event: HamurEvent,
   props: ErrorPageProps,

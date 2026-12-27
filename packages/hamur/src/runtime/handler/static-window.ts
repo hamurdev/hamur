@@ -5,7 +5,7 @@ import { diagnostic, DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { fill } from "../../shared/diagnostics/row.ts"
 import { HAMUR_E2108 } from "../../shared/diagnostics/server/HAMUR_E2108.ts"
 import { addStaticRead, isPrerender } from "../../shared/prerender.ts"
-import { notesOf } from "./notes.ts"
+import { requestState } from "./request-state.ts"
 import type { ReadsContext } from "./reads.ts"
 
 export interface StaticWindow {
@@ -28,10 +28,10 @@ export interface StaticWindow {
  */
 function staticWindow(context: ReadsContext, event: HamurEvent): StaticWindow | undefined {
   const { dev, log, warnedStatic } = context
-  const notes = notesOf(event)
+  const request = requestState(event)
   const state = eventInternals(event)
   if (state.routeRule?.ensureStatic !== true || !(isPrerender(inputOf(event)) || dev)) return undefined
-  if (notes.staticWindow) return notes.staticWindow
+  if (request.staticWindow) return request.staticWindow
   const building = isPrerender(inputOf(event))
   const files = new Set<string>()
   const guard = (what: string, stack: string | undefined) => {
@@ -57,7 +57,7 @@ function staticWindow(context: ReadsContext, event: HamurEvent): StaticWindow | 
   window.unwatch = watchRequest(event.request, (what, stack) => {
     if (window.holding > 0 || pendingRead(context, window)) guard(what, stack)
   })
-  notes.staticWindow = window
+  request.staticWindow = window
   return window
 }
 
@@ -73,7 +73,7 @@ function settleStatic(event: HamurEvent, window: StaticWindow): void {
   if (state.staticGuard === window.guard || state.staticGuard === window.lazyGuard)
     state.staticGuard = lazy ? window.lazyGuard : window.before
   if (lazy) return
-  notesOf(event).staticWindow = undefined
+  requestState(event).staticWindow = undefined
   window.unwatch()
 }
 

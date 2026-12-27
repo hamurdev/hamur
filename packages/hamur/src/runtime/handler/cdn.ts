@@ -24,7 +24,7 @@ import { HAMUR_W2024 } from "../../shared/diagnostics/server/HAMUR_W2024.ts"
 import { CDN_CACHE_HEADERS } from "../../shared/shells.ts"
 import { isrSeconds } from "../../shared/route-rules.ts"
 import { cacheOptions, CDN_ISR } from "./cache.ts"
-import { notesOf } from "./notes.ts"
+import { requestState } from "./request-state.ts"
 
 /** What the CDN headers of an answer read; the step adds the routes whose tags it cut to `cutTagRoutes`. */
 export interface CdnContext {
@@ -49,7 +49,7 @@ function sentControl(event: HamurEvent, request: RequestInput) {
  */
 function keptFromCdn({ runtime }: CdnContext, event: HamurEvent): boolean {
   if (!answerWasChecked(event)) return false
-  if (notesOf(event).keptByCdnAlone || answeredByCache(event) || answerTags(event) !== undefined) return true
+  if (requestState(event).keptByCdnAlone || answeredByCache(event) || answerTags(event) !== undefined) return true
   const { routeRule } = eventInternals(event)
   return (
     CDN_ISR.has(runtime.name) &&
@@ -106,9 +106,9 @@ export function cdnCacheControl(
         false,
       ]),
     ])
-  const { pageAsk, keptByCdnAlone: cdnOnly } = notesOf(event)
+  const { pageRender, keptByCdnAlone: cdnOnly } = requestState(event)
   // a renderPage answer may hold the caller's context, so no shared cache may keep it
-  if (pageAsk || !cdnMayKeep(context, response, event)) return response
+  if (pageRender || !cdnMayKeep(context, response, event)) return response
   if (!cdnOnly && !answeredByCache(event)) return response
   if (request.method !== "GET" && request.method !== "HEAD") return response
   const options = cacheOptions(rule, request) ?? sentControl(event, request)

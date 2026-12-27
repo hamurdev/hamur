@@ -8,7 +8,7 @@ import { bodyETag, notModifiedResponse, validatorsMatch } from "../../server/cac
 import { corsHeaders } from "../../server/cors.ts"
 import { clearDeadline, deadlineBody, signalOwner } from "../../server/deadline.ts"
 import { isDraftRequest } from "../../server/draft.ts"
-import { eventInternals, writtenHeaders, type CreateEventOptions, type HamurEvent } from "../../server/event.ts"
+import { eventInternals, type CreateEventOptions, type HamurEvent } from "../../server/event.ts"
 import {
   acceptsHtml,
   isBufferedBody,
@@ -192,8 +192,7 @@ export const withStepHeaders = (response: Response, event: HamurEvent): Response
 
 /** What a request step set on the event after `next`, on the answer `next` gave. */
 export function withAddedHeaders(response: Response, event: HamurEvent, before: Headers | undefined): Response {
-  const headers = writtenHeaders(event)
-  if (!headers || headers === before) return response
+  const headers = event.response.headers
   let added: [string, string][] | undefined
   let cookies: string[] | undefined
   let previous: Set<string> | undefined
@@ -218,15 +217,10 @@ export function withAddedHeaders(response: Response, event: HamurEvent, before: 
 
 /** Each security header the answer does not already carry. */
 export function withSecurityHeaders(context: ResponseContext, response: Response): Response {
-  const { securityHeaders } = context
-  const headers = response.headers
-  let missing: [string, string][] | undefined
-  for (let i = 0; i < securityHeaders.length; i++) {
-    const field = securityHeaders[i]!
-    if (headers.has(field[0])) missing ??= securityHeaders.slice(0, i)
-    else missing?.push(field)
-  }
-  return withHeaders(response, missing ?? securityHeaders)
+  return withHeaders(
+    response,
+    context.securityHeaders.filter(([name]) => !response.headers.has(name)),
+  )
 }
 
 /** A nonce document stays `no-store` over a rule's `headers`, so no shared cache hands one nonce to everyone. */
@@ -321,7 +315,14 @@ export async function prettyJson(response: Response, request: Request): Promise<
  * Reports the end of the request to its after tasks and disposers: the client leaving (`signal`), node's `afterSend`,
  * the last chunk of a stream body, else a macrotask after the answer, whose body is sent as it is.
  */
-export function afterSent(event: HamurEvent, request: RequestInput, response: Response, platform: Platform): Response {
+export function afterSent(event: HamurEvent, request: RequestInput, response: Response, platform: Platform): Response
+export function afterSent(event: HamurEvent, request: RequestInput, response: undefined, platform: Platform): undefined
+export function afterSent(
+  event: HamurEvent,
+  request: RequestInput,
+  response: Response | undefined,
+  platform: Platform,
+): Response | undefined {
   const { signal } = request
   const abort = () => left()
   const finish = (reason?: unknown) => {
@@ -339,7 +340,7 @@ export function afterSent(event: HamurEvent, request: RequestInput, response: Re
     platform.afterSend(ended)
     return response
   }
-  if (isStreamBody(response) && response.body !== null && response.status !== 101)
+  if (response && isStreamBody(response) && response.body !== null && response.status !== 101)
     return rebodied(response, watchedBody(response.body, ended, left))
   setTimeout(ended, 0)
   return response

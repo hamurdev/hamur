@@ -21,7 +21,7 @@ import { isRefusedMethod, notImplemented } from "../../shared/refused-method.ts"
 import { invalidateRoutes } from "./cache.ts"
 import { closeHandler, inPlugin, ready, setup } from "./setup.ts"
 import { buildContexts, type HandlerInstallers } from "./contexts.ts"
-import { throughPlatform, inputFetch } from "./platform-steps.ts"
+import { throughPlatform } from "./platform-steps.ts"
 import type { Platform } from "./response.ts"
 import { derivedOptions, handlerOptions, type AppHandlerOptions } from "./options.ts"
 
@@ -70,11 +70,8 @@ export function createHandler(options: Omit<AppHandlerOptions, "adapter">, insta
     return ready(setupContext)
   }
 
-  const appRequest = async (input: RequestInput, platform?: Platform): Promise<Response> => answer(input, platform)
-  inputFetch.set(appRequest, appRequest)
   return {
-    fetch: appRequest,
-    /** `fetch` that gives an answer which is ready as it is, with no promise around it. */
+    fetch: async (request: RequestInput, platform?: Platform) => answer(request, platform),
     answer,
     hooks,
     ready: readyWith,

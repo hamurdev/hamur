@@ -24,6 +24,5 @@ export function bunSockets(options: Settings) {
 }
 
 export function bunServe(handler: { fetch: AnsweringHandler["answer"] }, options: Settings) {
-  const sockets = bunSockets(options)
-  return { ...serveRequests(handler, sockets), websocket: sockets.websocket }
+  return serveRequests(handler, bunSockets(options))
 }

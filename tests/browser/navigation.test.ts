@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test"
 import { join } from "node:path"
-import { chunkClosure } from "../../packages/hamur/src/runtime/chunk-closure.ts"
+import { chunkClosure, indexChunks } from "../../packages/hamur/src/runtime/chunk-closure.ts"
 import type { Manifest } from "../../packages/hamur/src/build/context.ts"
 import type { ChunkGraph } from "../../packages/hamur/src/runtime/preload.ts"
 import {
@@ -687,8 +687,9 @@ browserDescribe("stable client chunks through the import map", () => {
         target,
         async (page) => {
           await page.goto("/")
-          const dependencies = chunkClosure(manifest, manifest.routes["deps-a"]!.js).slice(0, -1)
-          const home = chunkClosure(manifest, manifest.routes.index!.js)
+          const indexed = indexChunks(manifest)
+          const dependencies = chunkClosure(indexed, manifest.routes["deps-a"]!.js).slice(0, -1)
+          const home = chunkClosure(indexed, manifest.routes.index!.js)
           const unloaded = dependencies.filter((url) => !home.includes(url))
           expect(unloaded.length).toBeGreaterThan(0)
           for (const url of unloaded) expect(await links(page)).not.toContain(url)

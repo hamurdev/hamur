@@ -75,7 +75,7 @@ export async function render(ctx: RenderContext): Promise<RenderResult> {
   const options = { ...(ctx.nonce ? { nonce: ctx.nonce } : {}), onError: onErrorOf(ctx.app) }
   const head = bare ? "" : generateHydrationScript(ctx.nonce ? { nonce: ctx.nonce } : {})
   const hydration = ctx.scriptHashes && head.match(/^<script>([\s\S]*?)<\/script>/)?.[1]
-  if (hydration) ctx.scriptHashes!.push(await cspHash(hydration))
+  if (hydration) ctx.scriptHashes?.push(await cspHash(hydration))
   try {
     return await renderInPasses<RenderResult>({
       app: ctx.app,
@@ -93,15 +93,13 @@ export async function render(ctx: RenderContext): Promise<RenderResult> {
               })
             : root()
         }
-        if (!ctx.stream) {
-          const pending: Promise<void>[] = []
-          const body = collectingIslands(pending, () => renderToString(app, options))
-          await islandsSettled(ctx.app, pending)
-          return { body, head, ...(Object.keys(teleports).length ? { teleports } : {}) }
-        }
         const pending: Promise<void>[] = []
-        const body = collectingIslands(pending, () => renderToStream(app, options).readable)
-        if (pending.length) await islandsSettled(ctx.app, pending)
+        const body = collectingIslands(pending, () =>
+          ctx.stream ? renderToStream(app, options).readable : renderToString(app, options),
+        )
+        await islandsSettled(ctx.app, pending)
+        // A stream may still add teleports after the shell leaves.
+        if (typeof body === "string" && !Object.keys(teleports).length) return { body, head }
         return { body, head, teleports }
       },
       drop: ({ body }) => void (typeof body === "string" ? undefined : body.cancel()),
@@ -131,7 +129,7 @@ export async function renderComponent(
     // A page of another library has no hydration script of Solid's, which the island hydrates with.
     const head = generateHydrationScript(ctx.nonce ? { nonce: ctx.nonce } : {})
     const hydration = ctx.scriptHashes && head.match(/^<script>([\s\S]*?)<\/script>/)?.[1]
-    if (hydration) ctx.scriptHashes!.push(await cspHash(hydration))
+    if (hydration) ctx.scriptHashes?.push(await cspHash(hydration))
     return { html, head }
   } catch (error) {
     throw redirectOf(error) ?? error

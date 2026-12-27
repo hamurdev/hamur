@@ -10,7 +10,6 @@ import {
   drainIfReady,
   eventHandler,
   errorJson,
-  handlerAnswer,
   heldBody,
   holdBody,
   isBufferedBody,
@@ -52,8 +51,7 @@ describe("createEvent", () => {
 })
 
 describe("toResponse: every row of the return table", () => {
-  test("prepared JSON headers stay off other bodies, empty answers and HEAD", () => {
-    const prepared = new Headers({ "x-prepared": "1" })
+  test("non-JSON bodies keep their own type and empty answers and HEAD have no body", () => {
     for (const value of [
       "text",
       null,
@@ -64,14 +62,14 @@ describe("toResponse: every row of the return table", () => {
       Symbol(),
       new ReadableStream(),
     ]) {
-      const route = { prepared, made: undefined }
-      expect(toResponse(value, event(), route).headers.has("x-prepared")).toBe(false)
-      expect(route.made).toBeUndefined()
+      const response = toResponse(value, event())
+      if (typeof value === "symbol") expect(response.body).toBeNull()
+      else expect(response.headers.get("content-type")).not.toBe("application/json; charset=utf-8")
     }
     const empty = event()
     empty.response.status = 204
     for (const e of [empty, event({ method: "HEAD" })]) {
-      expect(toResponse({}, e, { prepared }).headers.has("x-prepared")).toBe(false)
+      expect(toResponse({}, e).body).toBeNull()
     }
   })
 
@@ -310,21 +308,33 @@ describe("eventHandler", () => {
     await expect(runHandler(handler, event())).rejects.toMatchObject({ status: 418 })
   })
 
-  test("handlerAnswer gives a ready answer without a promise and waits for any hook that is not", async () => {
+  test("runHandler waits for the handler and invokes both hooks in order", async () => {
+    const order: string[] = []
     const waits = async () => {}
-    expect(
-      handlerAnswer(
-        eventHandler(() => "a"),
-        event(),
-      ),
-    ).toBeInstanceOf(Response)
+    const response = await runHandler(
+      eventHandler({
+        onRequest() {
+          order.push("request")
+        },
+        handler() {
+          order.push("handler")
+          return "a"
+        },
+        onBeforeResponse() {
+          order.push("response")
+        },
+      }),
+      event(),
+    )
+    expect(await response.text()).toBe("a")
+    expect(order).toEqual(["request", "handler", "response"])
     for (const handler of [
       eventHandler(async () => "a"),
       eventHandler({ onRequest: waits, handler: () => "a" }),
       eventHandler({ handler: () => "a", onBeforeResponse: waits }),
       eventHandler(() => ({ then: (done: (value: string) => void) => done("a") }) as unknown as Promise<string>),
     ]) {
-      const answer = handlerAnswer(handler, event())
+      const answer = runHandler(handler, event())
       expect(answer).toBeInstanceOf(Promise)
       expect(await (await answer).text()).toBe("a")
     }
@@ -668,8 +678,9 @@ describe("the ready-body mark", () => {
   })
 })
 
-test("a route that answers at once is answered without a promise once it has loaded", async () => {
-  const { answer } = createAppHandler({
+test("a loaded route still runs its handler before each response hook", async () => {
+  const calls: string[] = []
+  const { answer, hooks } = createAppHandler({
     routes: [],
     adapter: { render: async () => ({ body: "" }) },
     rootId: "r",
@@ -677,13 +688,23 @@ test("a route that answers at once is answered without a promise once it has loa
       {
         name: "now",
         path: "/now",
-        handler: async () => ({ default: defineHandler({ raw: true, handler: () => new Response("x") }) }),
+        handler: async () => ({
+          default: defineHandler({
+            raw: true,
+            handler: () => {
+              calls.push("handler")
+              return new Response("x")
+            },
+          }),
+        }),
       },
     ]),
   })
+  hooks.hook("beforeResponse", () => {
+    calls.push("before")
+  })
   const asked = () => answer(new Request("http://localhost/now"))
   expect(await (await asked()).text()).toBe("x")
-  const ready = asked()
-  expect(ready).toBeInstanceOf(Response)
-  expect(await (await ready).text()).toBe("x")
+  expect(await (await asked()).text()).toBe("x")
+  expect(calls).toEqual(["handler", "before", "handler", "before"])
 })

@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
-import { after, onDispose } from "./after.ts"
-import { ANSWER_ORDER, ANSWER_PLACES, ask, noAnswerSteps, SEGMENTS, type AnswerStepName } from "./answer-mask.ts"
+import { after, onDispose, answerSent, endRequest, holdAfterWork } from "./after.ts"
 import {
+  answeredByCache,
+  withBypassStatus,
   bypassCache,
   cachedHandler,
   cacheFork,
@@ -12,21 +13,20 @@ import {
   noStore,
   noteAccessRule,
 } from "./cache.ts"
-import { flushSignedCookies, setCookie } from "./cookie.ts"
+import { hasSignedCookies, flushSignedCookies, setCookie } from "./cookie.ts"
 import { configureAppKey } from "./crypto/app-key.ts"
 import { armDeadline, clearDeadline } from "./deadline.ts"
 import { DRAFT_COOKIE, draftValue, readDraftMode } from "./draft.ts"
 import { createEvent, eventInternals, type HamurEvent } from "./event.ts"
 import { runHandler } from "./handler.ts"
-import { adoptSessionHeaderUse, useSession } from "./session.ts"
+import { hasSessionWrites, sessionHeaderUse, adoptSessionHeaderUse, useSession } from "./session.ts"
 import { memoryDriver } from "./storage/drivers/memory.ts"
 import { mountStorage, unmountStorage } from "./storage/index.ts"
-import { getRequestId } from "./telemetry/request-id.ts"
+import { peekRequestId, getRequestId } from "./telemetry/request-id.ts"
 
 const password = "a-password-that-is-32-chars-long"
 const BUILD = { buildId: "0123456789abcdef", dev: false, path: "/" }
 const silent = { dev: false, warn: () => {} }
-const NAMES: readonly AnswerStepName[] = SEGMENTS.flatMap((segment) => ANSWER_ORDER[segment])
 
 beforeAll(() => {
   configureAppKey(btoa(String.fromCharCode(...new Uint8Array(32).fill(7))), silent)
@@ -39,13 +39,8 @@ afterAll(async () => {
 
 function served(headers: Record<string, string> = {}): HamurEvent {
   const event = createEvent(new Request("http://localhost/a", { headers }))
-  eventInternals(event).masks = noAnswerSteps()
+  eventInternals(event).handedOver = false
   return event
-}
-
-const askedOf = (event: HamurEvent) => {
-  const masks = eventInternals(event).masks!
-  return NAMES.filter((name) => masks[ANSWER_PLACES[name].segment] & ANSWER_PLACES[name].bit)
 }
 
 async function draftCookie(): Promise<string> {
@@ -56,26 +51,37 @@ async function draftCookie(): Promise<string> {
   return event.response.headers.getSetCookie()[0]!.split(";")[0]!
 }
 
-test("each step has a bit of its own in its segment", () => {
-  expect(new Set(NAMES).size).toBe(NAMES.length)
-  for (const segment of SEGMENTS) {
-    const bits = NAMES.filter((name) => ANSWER_PLACES[name].segment === segment).map((name) => ANSWER_PLACES[name].bit)
-    expect(bits).toEqual(ANSWER_ORDER[segment].map((_name, index) => 1 << index))
-  }
-})
-
-test("asking adds the step to its segment alone, and on an event the app handler did not make does nothing", () => {
-  const event = served()
-  ask(event, "nonce")
-  ask(event, "request id")
-  ask(event, "nonce")
-  expect(askedOf(event)).toEqual(["nonce", "request id"])
+test("only a handler event waits for the host to send the answer", async () => {
   const plain = createEvent(new Request("http://localhost/a"))
-  ask(plain, "nonce")
-  expect(eventInternals(plain).masks).toBeUndefined()
+  expect(answerSent(plain)).toBeUndefined()
+  const event = served()
+  const sent = answerSent(event)
+  expect(sent).toBeDefined()
+  expect(answerSent(event)).toBe(sent)
+  endRequest(event)
+  await sent
+  expect(answerSent(event)).toBeUndefined()
 })
 
-const WRITERS: Record<string, [(event: HamurEvent) => unknown, AnswerStepName[]]> = {
+function effects(event: HamurEvent) {
+  const state = eventInternals(event)
+  const { read, sent } = sessionHeaderUse(event)
+  const bypass = withBypassStatus(new Response(), event)
+  return Object.entries({
+    sessions: hasSignedCookies(event) || hasSessionWrites(event),
+    "session header use": read.length + sent.length > 0,
+    "bypass status": bypass.headers.get("x-hamur-cache") === "BYPASS",
+    "cdn cache control": answeredByCache(event),
+    "cdn tags": state.answer.noStore || state.answer.checked || state.draft?.enabled,
+    "request id": peekRequestId(event) !== undefined,
+    "deadline body": state.deadline !== undefined,
+    "after work": holdAfterWork(event, false),
+  })
+    .filter(([, active]) => active)
+    .map(([name]) => name)
+}
+
+const WRITERS: Record<string, [(event: HamurEvent) => unknown, string[]]> = {
   "setCookie with signed": [(event) => setCookie(event, "a", "1", { signed: true }), ["sessions"]],
   "a storage session": [(event) => useSession(event, { password, maxAge: 60, storage: "marks" }), ["sessions"]],
   "a header session": [(event) => useSession(event, { password, header: "x-session" }), ["session header use"]],
@@ -116,17 +122,18 @@ const WRITERS: Record<string, [(event: HamurEvent) => unknown, AnswerStepName[]]
 }
 
 for (const [name, [write, steps]] of Object.entries(WRITERS))
-  test(`${name} asks for ${steps.join(", ")}`, async () => {
+  test(`${name} affects only ${steps.join(", ")}`, async () => {
     const event = served()
     await write(event)
-    expect(askedOf(event)).toEqual(steps)
+    expect(effects(event)).toEqual(steps)
+    endRequest(event)
   })
 
-test("a draft request asks for the step that keeps its answer out of the CDN, and a request without the cookie does not", async () => {
+test("a verified draft cookie affects CDN eligibility only for its request", async () => {
   const draft = served({ cookie: await draftCookie() })
   expect((await readDraftMode(draft, BUILD)).enabled).toBe(true)
-  expect(askedOf(draft)).toEqual(["cdn tags"])
+  expect(effects(draft)).toEqual(["cdn tags"])
   const other = served()
   await readDraftMode(other, BUILD)
-  expect(askedOf(other)).toEqual([])
+  expect(effects(other)).toEqual([])
 })

@@ -3,8 +3,7 @@ import { createConsoleSink, createLogger, type Logger } from "../log/index.ts"
 import type { ErrorPhase, ErrorReporter, ErrorReportOptions } from "./error-context.ts"
 import { getRequestId } from "./telemetry/request-id.ts"
 import type { FunctionFailure } from "../runtime/function.ts"
-import type { RequestNotes } from "../runtime/handler/notes.ts"
-import type { AnswerMasks } from "./answer-mask.ts"
+import type { RequestState } from "../runtime/handler/request-state.ts"
 import { requestHeaders } from "./static-guard.ts"
 import type { CacheFill } from "./cache.ts"
 import type { Deadline } from "./deadline.ts"
@@ -109,7 +108,7 @@ export interface EventSettings {
 }
 
 /** What one request gives its event beside itself. */
-export interface EventCall {
+interface EventCall {
   params?: Record<string, string | string[]>
   runtime?: RuntimeInfo
   waitUntil?: (promise: Promise<unknown>) => void
@@ -131,7 +130,7 @@ export interface RequestIPOptions {
   trustedHops?: number
 }
 
-export interface EventInternals {
+interface EventInternals {
   /** The handler's own object, so a change for one event is a new object in its place. */
   settings: EventSettings
   /** The request as the platform gave it, which its `upgrade` and `disableTimeout` take. */
@@ -200,18 +199,14 @@ export interface EventInternals {
   client?: HamurEvent | null
   /** The tenants of the app whose handler serves the request, shared with its cache forks. */
   tenantResolver?: TenantResolver
-  /** The answer steps asked for so far, on an event the app handler made: what `ask` adds to. */
-  masks?: AnswerMasks
   /** What the app handler's steps leave for each other. */
-  notes?: RequestNotes
+  requestState?: RequestState
   /** Set by `hamur/test`: the value the read `name` of a page or a layout (`level`, its key in `payload.reads`) gives instead of its call. */
   givenRead?: (level: string, name: string) => { value: unknown } | undefined
   /** The answer is being made: a storage session is no longer written. */
   sessionsEnded?: boolean
-  /** The app handler gave its answer back: `after()` without earlier after work runs at once. */
+  /** Set only on handler events, false while serving and true once handed to the host. */
   handedOver?: boolean
-  /** A middleware calling next() can still have a synchronous finally to run. */
-  insideNext?: boolean
 }
 
 export interface AnswerMarks {
@@ -271,12 +266,6 @@ export function eventInternals(event: HamurEvent): EventInternals {
   return made
 }
 
-/** The headers set on `event.response`, or `undefined` when nothing read them yet; makes none. */
-export const writtenHeaders = (event: HamurEvent): Headers | undefined => EventResponse.written(event.response, false)
-
-/** Keep a live list across user code, detached from any earlier middleware snapshot. */
-export const heldHeaders = (event: HamurEvent): Headers | undefined => EventResponse.written(event.response, true)
-
 /** `event.context`, or `undefined` when nothing read it yet; makes none. */
 export const madeContext = (event: HamurEvent): HamurEvent["context"] | undefined => RequestEvent.madeContext(event)
 
@@ -335,75 +324,47 @@ export function captureError(event: HamurEvent, error: unknown, options: { tags?
 class EventResponse {
   status = 200
   statusText: string | undefined = undefined
-  #headers: Headers | undefined = undefined
-  #shared = false
-  #exposed = false
-
-  /** Writes detach from the last mark. Once a caller holds the native Headers it can write through any alias. */
-  static writable(response: HamurEvent["response"]): Headers {
-    if (!(#headers in response)) return response.headers
-    if (response.#shared) {
-      response.#shared = false
-      response.#headers = new Headers(response.#headers)
-    }
-    return (response.#headers ??= new Headers())
-  }
-
-  static mark({ response }: HamurEvent, retain: boolean): Headers | undefined {
-    if (#headers in response && !response.#exposed) {
-      if (retain || response.#headers) response.#shared = true
-      return response.#headers
-    }
-    return retain ? new Headers(response.headers) : undefined
-  }
-
-  static written(response: HamurEvent["response"], hold: boolean): Headers | undefined {
-    if (!(#headers in response)) return response.headers
-    return hold && response.#shared ? EventResponse.writable(response) : response.#headers
-  }
+  #headers = new Headers()
 
   get headers(): Headers {
-    this.#exposed = true
-    return EventResponse.writable(this)
+    return this.#headers
   }
 
   set headers(headers: Headers) {
-    this.#shared = false
-    this.#exposed = true
     this.#headers = headers
   }
 }
 
-/** For an immediate internal write only. Never hand this reference to user code. */
-export const writableHeaders = (event: HamurEvent): Headers => EventResponse.writable(event.response)
-
-/** The identity of the last write. For middleware, keep the old values even when app code holds the headers. */
-export const markHeaders = EventResponse.mark
-
 type WaitUntil = (promise: Promise<unknown>) => void
 
-/** Accessors on the prototype over private fields: a field nobody reads is never made, and every event has one shape. */
+/** Prototype properties keep request data out of spreads and enumeration. */
 class RequestEvent {
   #input: RequestInput
   method: string
   runtime: RuntimeInfo
   /** The request the event was made for, whatever `request` holds since. */
   #first: RequestInput
-  #wait: WaitUntil | undefined
   #internals: EventInternals
   #url: URL | undefined = undefined
-  #params: Record<string, string | string[]> | undefined
+  #params: Record<string, string | string[]>
   #context: HamurEvent["context"] | undefined = undefined
-  #response: HamurEvent["response"] | undefined = undefined
-  #waitUntil: WaitUntil | undefined = undefined
+  #response: HamurEvent["response"] = new EventResponse()
+  #waitUntil: WaitUntil
 
   constructor(request: RequestInput, settings: EventSettings, call: EventCall, answer: AnswerMarks) {
     this.#input = request
     this.method = request.method
     this.runtime = call.runtime ?? { name: "unknown" }
     this.#first = request
-    this.#wait = call.waitUntil
-    this.#params = call.params
+
+    const { waitUntil } = call
+    this.#waitUntil = (promise) => {
+      const guarded = Promise.resolve(promise).catch((error) =>
+        reportError(this.#event, error, "background", { handled: false }),
+      )
+      waitUntil?.call(this, guarded)
+    }
+    this.#params = call.params ?? {}
     this.#internals = {
       settings,
       native: call.native ?? request,
@@ -446,7 +407,7 @@ class RequestEvent {
   }
 
   get params(): Record<string, string | string[]> {
-    return (this.#params ??= {})
+    return this.#params
   }
 
   set params(params: Record<string, string | string[]>) {
@@ -465,7 +426,7 @@ class RequestEvent {
   }
 
   get response(): HamurEvent["response"] {
-    return (this.#response ??= new EventResponse())
+    return this.#response
   }
 
   set response(response: HamurEvent["response"]) {
@@ -475,12 +436,7 @@ class RequestEvent {
   }
 
   get waitUntil(): WaitUntil {
-    return (this.#waitUntil ??= (promise) => {
-      const guarded = Promise.resolve(promise).catch((error) =>
-        reportError(this.#event, error, "background", { handled: false }),
-      )
-      this.#wait?.(guarded)
-    })
+    return this.#waitUntil
   }
 
   set waitUntil(waitUntil: WaitUntil) {

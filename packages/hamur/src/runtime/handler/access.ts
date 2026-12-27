@@ -1,5 +1,5 @@
-import type { RouteRule } from "../../config/types.ts"
-import type { HamurEvent } from "../../server/event.ts"
+import type { Pass } from "./dispatch.ts"
+import { STAGE_NAMES } from "../../pipeline/stages.ts"
 import type { accessRuleOf, createAccessRules, RuleRequest } from "../../shared/route-rules.ts"
 import { isCorsPreflight } from "../../server/cors.ts"
 import { noteAccessRule } from "../../server/cache.ts"
@@ -15,54 +15,42 @@ export interface AccessContext {
   accessRule: (path: string) => ReturnType<ReturnType<typeof accessRuleOf>>
 }
 
-/** The access rules of a request. `check` sets `api` while a rule runs, so its refusal is answered as an API error. */
-export interface AccessCheck {
-  /** A file name stands for its route only when that file answers, so the rule is known once the file is looked up. */
-  fileDecides: boolean
-  /** A rule covers a file that answers the path, so the file's answer is `private`. */
-  guardsFile: boolean
-  check(served: boolean): Promise<void>
+function answersPreflight({ context, mode, rewrite }: Pass) {
+  if (rewrite || mode === "renderPage" || !context.routing.runsStage("routeRules")) return false
+  const stages = context.order ?? STAGE_NAMES
+  return stages.slice(0, stages.indexOf("routeRules")).every((name) => name === "staticFiles" || name === "middleware")
 }
 
-/** The access step: the rules that match `below`, checked against the file that answers or the route. */
-export function accessStep(
-  context: AccessContext,
-  request: Request,
-  event: HamurEvent,
-  rule: RouteRule,
-  below: string | undefined,
-  asked: RuleRequest,
-  /** Whether the cors step answers a preflight of this pass. */
-  answersPreflight: () => boolean,
-  setApi: (api: boolean) => void,
-): AccessCheck {
+export function accessStep(pass: Pass, below: string | undefined, asked: RuleRequest) {
+  const { event, rule } = pass
+  const context = pass.context.accessContext
   const { ipRestrictionRules, basicAuthRules } = context
   const restriction =
     below === undefined || ipRestrictionRules.empty ? undefined : ipRestrictionRules.match(below, asked)
   const guard = below === undefined || basicAuthRules.empty ? undefined : basicAuthRules.match(below, asked)
-  const check = async (served: boolean) => {
-    if (isPrerender(request)) return
+  const check = async (source: "file" | "route") => {
+    if (isPrerender(pass.input)) return
     const met = <T>(found: { files: T[]; route: T | false | undefined } | undefined): T[] =>
-      !found ? [] : served ? found.files : found.route ? [found.route] : []
+      !found ? [] : source === "file" ? found.files : found.route ? [found.route] : []
     const [ips, auths] = [met(restriction), met(guard)]
-    if (ips.length || auths.length)
+    if (below !== undefined && (ips.length || auths.length))
       noteAccessRule(event, () => {
-        const { pattern, key } = context.accessRule(below!) ?? {
-          pattern: below!,
+        const { pattern, key } = context.accessRule(below) ?? {
+          pattern: below,
           key: ips.length ? "ipRestriction" : "basicAuth",
         }
         return `route rule ${JSON.stringify(pattern)} ${key}`
       })
     for (const ip of ips) {
-      setApi(true)
+      pass.errorFormat = "api"
       restrictByRule(event, ip)
-      setApi(false)
+      pass.errorFormat = "page"
     }
-    if (rule.cors && isCorsPreflight(event) && answersPreflight()) return
+    if (rule.cors && isCorsPreflight(event) && answersPreflight(pass)) return
     for (const auth of auths) {
-      setApi(true)
+      pass.errorFormat = "api"
       await requireBasicAuth(event, auth)
-      setApi(false)
+      pass.errorFormat = "page"
     }
   }
   // The access rules of a path apply whoever answers it.

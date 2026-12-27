@@ -59,7 +59,7 @@ import { getRequestFingerprint } from "../server/fingerprint.ts"
 import { csrf } from "../server/csrf.ts"
 import { useSession } from "../server/session.ts"
 import { parse } from "../shared/serialize.ts"
-import { chunkClosure } from "./chunk-closure.ts"
+import { chunkClosure, indexChunks } from "./chunk-closure.ts"
 import { configureAppKey, createAppKey } from "../server/crypto/app-key.ts"
 import { renderServerIsland } from "../app/server-island.ts"
 import { markIsland, renderIsland } from "../app/island.ts"
@@ -5521,6 +5521,25 @@ describe("answer hooks", () => {
     await stopped()
   })
 
+  test("a failed page:finish cancels the unsent adapter body and stops deferred reads", async () => {
+    const { get, stopped } = leakProbe({
+      plugins: [
+        {
+          name: "finish",
+          load: async () => ({
+            default(app: AppContext) {
+              app.hooks.hook("page:finish", () => {
+                throw new Error("failed finish")
+              })
+            },
+          }),
+        },
+      ],
+    })
+    expect((await get()).status).toBe(500)
+    await stopped()
+  })
+
   test("an app:rendered hook that throws answers the error page; the adapter's stream is cancelled and the deferred timers stop", async () => {
     const failing = {
       name: "failing",
@@ -7400,6 +7419,7 @@ describe("preloads walked from manifest.chunks", () => {
     const fixture = await buildFixture("basic-react", { config: { server: { earlyHints: true } } })
     try {
       const manifest = (await Bun.file(join(fixture.root, ".output/server/manifest.json")).json()) as Manifest
+      const indexed = indexChunks(manifest)
       const graph = manifest.importMap!["#hamur-chunk/graph"]!
       expect(graph).toMatch(/^\/_hamur\/[0-9a-f]{16}\.json$/)
       expect(manifest.chunks!.urls.length).toBeGreaterThan(Object.keys(manifest.routes).length)
@@ -7415,7 +7435,7 @@ describe("preloads walked from manifest.chunks", () => {
           ...listedOf(manifest, manifest.routes[name]!.js),
         ]
         const expected = [...new Set([manifest.entry, ...listed])]
-        expect(expected).toEqual([manifest.entry, ...chunkClosure(manifest, roots)])
+        expect(expected).toEqual([manifest.entry, ...chunkClosure(indexed, roots)])
         expect(expected.length).toBeGreaterThan(2)
         const response = await fixture.fetch(path, { headers: { accept: "text/html" } })
         const html = await response.text()
@@ -7443,6 +7463,35 @@ describe("preloads walked from manifest.chunks", () => {
       await fixture.close()
     }
   }, 180_000)
+
+  test("renders reuse the chunk positions built at server startup", async () => {
+    let unusedReads = 0
+    const urls = ["/page.js", "/shared.js"]
+    Object.defineProperty(urls, 2, {
+      get() {
+        unusedReads++
+        return "/unused.js"
+      },
+    })
+    const handler = createAppHandler({
+      routes: [route("index", "/")],
+      rootId: "r",
+      buildId: "build",
+      adapter: { render: async () => ({ body: "page" }) },
+      manifest: {
+        entry: "/entry.js",
+        css: [],
+        routes: { index: { js: ["/page.js"], css: [] } },
+        chunks: { urls, keys: ["page", "shared", "unused"], imports: [[1], [], []] },
+      },
+    })
+    expect(unusedReads).toBe(1)
+    for (let i = 0; i < 2; i++) {
+      const response = await handler.fetch(new Request("http://localhost/", { headers: { accept: "text/html" } }))
+      expect(preloadsOf(await response.text())).toEqual(["/entry.js", "/shared.js", "/page.js"])
+    }
+    expect(unusedReads).toBe(1)
+  })
 
   test("a URL a build:manifest hook added to two records is preloaded once, with no imports", async () => {
     const handler = createAppHandler({
