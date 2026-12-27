@@ -363,3 +363,22 @@ directive @c(x: Int @c) on ARGUMENT_DEFINITION`,
     'b.graphql:3:12 Directive "@c" must not reference itself directly.',
   ])
 })
+
+test("GraphQL §2.1.8 reserves enum value names beginning with two underscores, including extensions", () => {
+  const result = build({
+    "base.graphql": "enum Shade { __DARK } type Query { shade: Shade }",
+    "more.graphql": "extend enum Shade { __LIGHT }",
+  })
+  expect(result.errors.map(formatSchemaError)).toEqual([
+    'base.graphql:1:14 Name "Shade.__DARK" must not begin with "__", which is reserved by GraphQL introspection.',
+    'more.graphql:1:21 Name "Shade.__LIGHT" must not begin with "__", which is reserved by GraphQL introspection.',
+  ])
+  expect(result.errors.map((error) => error.rule)).toEqual(["2.1.8", "2.1.8"])
+  expect(result.compact).toBeUndefined()
+  expect(result.schema).toBeUndefined()
+  expect(compactOf("enum Shade { _DARK LIGHT__BLUE } type Query { shade: Shade }").types[0]).toEqual({
+    k: "E",
+    n: "Shade",
+    v: [{ n: "_DARK" }, { n: "LIGHT__BLUE" }],
+  })
+})
