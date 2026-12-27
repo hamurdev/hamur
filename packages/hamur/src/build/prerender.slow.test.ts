@@ -2767,3 +2767,78 @@ test("the payload file of a fully hydrated page names the islands it rendered th
     await fixture.close()
   }
 })
+
+test("query renders precede the document hook and use the original payload after a body edit", async () => {
+  const calls: string[] = []
+  const state = globalThis as typeof globalThis & { __docRequests?: string[] }
+  state.__docRequests = calls
+  try {
+    const { root } = await app(
+      queryPages('[{component:"dialog",framework:"vue"},{component:"dialog",framework:"react"}]', {
+        "middleware record": `export default event => { if (event.url.pathname === "/docs/dialog") globalThis.__docRequests.push(event.url.search || "base") }`,
+      }),
+      `import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({framework:"fake", preset:"bun", prerender:{workers:1,concurrency:1}}))`,
+    )
+    const hamur = await createContext({ rootDir: root })
+    hamur.hooks.hook("prerender:page", (page) => {
+      calls.push(page.path)
+      page.body = "edited"
+    })
+    await build(hamur)
+    expect(calls).toEqual(["base", "?framework=vue", "?framework=react", "/docs/dialog"])
+    expect(await outFile(root, "public/docs/dialog/index.html").text()).toBe("edited")
+    expect((await fileData(root, "docs/dialog/_payload.json")).reads["docs-component"]).toEqual({
+      doc: { component: "dialog", framework: null },
+    })
+    expect((await fileData(root, "docs/dialog/_search/framework~3Dvue/_payload.json")).reads["docs-component"]).toEqual(
+      { doc: { component: "dialog", framework: "vue" } },
+    )
+  } finally {
+    delete state.__docRequests
+  }
+})
+
+test("a single crawl follows hook routes, server routes and document links in order", async () => {
+  const { root } = await app(
+    {
+      "app/pages/index.ts": `export default () => '<a href="/linked">follow</a>'`,
+      "app/pages/hooked.ts": "export default () => 'hooked'",
+      "app/pages/handed.ts": "export default () => 'handed'",
+      "app/pages/linked.ts": "export default () => 'linked'",
+      "middleware hand": `import {prerenderRoutes} from "hamur/server"; export default event => { if (event.url.pathname === "/") prerenderRoutes(event,"/handed","/hooked") }`,
+    },
+    `import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({framework:"fake", preset:"bun", prerender:{routes:["/"],crawl:true,workers:1,concurrency:1}}))`,
+  )
+  const hamur = await createContext({ rootDir: root })
+  const writes: string[] = []
+  hamur.hooks.hook("prerender:page", (page) => {
+    writes.push(page.path)
+    if (page.path === "/") page.prerenderRoutes("/hooked")
+  })
+  await build(hamur)
+  expect(writes).toEqual(["/", "/hooked", "/handed", "/linked"])
+})
+
+test("malformed payloads fail before the page hook only for a server page with queries", async () => {
+  for (const [preset, queries, expected] of [
+    ["bun", true, 0],
+    ["bun", false, 1],
+    ["static", true, 1],
+  ] as const) {
+    const { root } = await app(
+      queryPages(queries ? '[{component:"dialog",framework:"vue"}]' : '[{component:"dialog"}]', {
+        "plugin corrupt": `export default ({hooks}) => hooks.hook("render:html",parts=>{parts.bodyAppend=parts.bodyAppend.map(part=>part.replace('id="__hamur_payload">','id="__hamur_payload">!'))})`,
+      }),
+      configFor(preset),
+    )
+    const hamur = await createContext({ rootDir: root })
+    const written: string[] = []
+    hamur.hooks.hook("prerender:page", (page) => {
+      if (page.path === "/docs/dialog") written.push(page.path)
+    })
+    await expect(build(hamur)).rejects.toThrow("/docs/dialog:")
+    expect(written).toHaveLength(expected)
+  }
+})
