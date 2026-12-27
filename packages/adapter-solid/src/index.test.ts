@@ -200,12 +200,14 @@ describe("adapter", () => {
 describe("render", () => {
   test("returns a string when not streaming", async () => {
     const result = await render(context([{ id: "index", component: Page }]))
+    expect(Object.hasOwn(result, "teleports")).toBe(false)
     expect(typeof result.body).toBe("string")
     expect(await html([{ id: "index", component: Page }])).toBe("<h1>Hello</h1>")
   })
 
   test("returns a stream when streaming", async () => {
     const result = await render(context([{ id: "index", component: Page }], { stream: true }))
+    expect(result.teleports).toEqual({})
     expect(result.body).toBeInstanceOf(ReadableStream)
     expect(await html([{ id: "index", component: Page }], { stream: true })).toBe("<h1>Hello</h1>")
   })

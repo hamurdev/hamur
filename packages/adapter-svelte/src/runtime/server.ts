@@ -24,7 +24,7 @@ setLazyRenderer((component, props, context) => renderSvelte(component, { props, 
 export async function render(ctx: RenderContext): Promise<RenderResult> {
   await setAdapterInstance(ctx.app, null)
   const csp = ctx.scriptHashes ? { csp: { hash: true } } : ctx.nonce ? { csp: { nonce: ctx.nonce } } : {}
-  const { hashes, ...result } = await renderInPasses<RenderResult & { hashes: readonly string[] }>({
+  const { hashes, ...result } = await renderInPasses({
     app: ctx.app,
     head: ctx.head,
     async render(headOfPass) {
@@ -37,11 +37,11 @@ export async function render(ctx: RenderContext): Promise<RenderResult> {
         ...csp,
       })
       await islandsSettled(ctx.app, pending)
-      return { ...(head ? { body, head } : { body }), hashes: hashes.script }
+      return { body, ...(head ? { head } : {}), hashes: hashes.script }
     },
   })
   for (const hash of hashes) ctx.scriptHashes?.push(`'${hash}'`)
-  return ctx.stream ? { ...result, body: oneChunk(result.body as string) } : result
+  return ctx.stream ? { ...result, body: oneChunk(result.body) } : result
 }
 
 /** `component` as a root of its own, its ids prefixed with `ctx.idPrefix` as `hydrateIsland` prefixes them, with each island inside it rendered in place. */

@@ -101,7 +101,7 @@ function toStream(ctx: RenderContext): Promise<ReadableStream<Uint8Array>> {
     let answered = false
     let failed: { error: unknown } | undefined
     let held: string[] = []
-    let waited: unknown[] = []
+    let waited = new Set<unknown>()
     let caught = false
     const answer = () => {
       failed = settleCaught(ctx, caught)
@@ -126,11 +126,11 @@ function toStream(ctx: RenderContext): Promise<ReadableStream<Uint8Array>> {
           if (failed) return
           if (answered) return controller.enqueue(encoder.encode(chunk))
           held.push(chunk)
-          const running: unknown[] = [...runningData(ctx), ...waitingDocuments(ctx.app)]
-          if (waited.some((wait) => running.includes(wait))) return answer()
+          const running = [...runningData(ctx), ...waitingDocuments(ctx.app)]
+          if (running.some((wait) => waited.has(wait))) return answer()
           // Qwik renders a component again before its wait ends, so a write follows what the settled data or files led to.
-          waited = running
-          if (!waited.length) answer()
+          waited = new Set(running)
+          if (!waited.size) answer()
         },
       },
     }).then(
