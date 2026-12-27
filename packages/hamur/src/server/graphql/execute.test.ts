@@ -502,3 +502,47 @@ describe("resolvers that return what the schema cannot hold", () => {
     )
   })
 })
+
+test("alternating union members reuse plans and collect conditional fragments for each object", async () => {
+  const calls: string[] = []
+  const name = (value: { name: string }) => {
+    calls.push(value.name)
+    if (value.name === "bad") throw new Error("no name")
+    return value.name
+  }
+  const { run, plans } = await setup({
+    Query: {
+      user: () => null,
+      pet: () => null,
+      echo: () => null,
+      loop: () => null,
+      search: () => [
+        { __typename: "Cat", name: "one" },
+        { __typename: "Dog", name: "bad" },
+        { __typename: "Cat", name: "two" },
+      ],
+    },
+    Cat: { name },
+    Dog: { name },
+  })
+  const query = `query($show: Boolean!) { search { __typename ...Names ...Names } }
+    fragment Names on Pet { name @include(if: $show) }`
+  const first = await run(query, { show: true })
+  expect(first.data).toEqual({
+    search: [
+      { __typename: "Cat", name: "one" },
+      { __typename: "Dog", name: null },
+      { __typename: "Cat", name: "two" },
+    ],
+  })
+  expect(first.errors?.map((error) => error.path)).toEqual([["search", 1, "name"]])
+  expect(calls.splice(0)).toEqual(["one", "bad", "two"])
+  expect(plans.collections).toBe(6)
+  expect((await run(query, { show: false })).data).toEqual({
+    search: [{ __typename: "Cat" }, { __typename: "Dog" }, { __typename: "Cat" }],
+  })
+  expect(calls).toEqual([])
+  expect(plans.collections).toBe(9)
+  expect((await run(query, { show: true })).data).toEqual(first.data)
+  expect(plans.collections).toBe(12)
+})
