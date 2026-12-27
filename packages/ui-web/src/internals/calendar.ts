@@ -34,7 +34,7 @@ import { groupRoot, isRtl } from './field'
 import { listForm } from './list-form'
 import { valueAttribute } from './own-parts'
 import { ELEMENT_PREFIX } from './prefix'
-import { defineParts, instanceOf, moveBefore } from './primitive'
+import { defineParts, instanceOf } from './primitive'
 import type { DefineOptions, Elements, PartHooks } from './primitive'
 import { fallbackText } from './text'
 
@@ -119,10 +119,7 @@ function fill(parent: Element, count: number, at: (index: number) => Element) {
   const box = inner(parent)
   for (let index = 0; index < count; index += 1) {
     const child = at(index)
-    if (box.children[index] === child) continue
-    const before = box.children[index] ?? null
-    if (child.isConnected) moveBefore(box, child, before)
-    else box.insertBefore(child, before)
+    if (box.children[index] !== child) box.insertBefore(child, box.children[index] ?? null)
   }
   while (box.children.length > count) box.lastElementChild!.remove()
 }
@@ -227,8 +224,17 @@ export function calendarParts(root: string, rootHooks?: PartHooks, field = true)
       siblings.add(update)
       // Every grid of the calendar renders before the focus moves, which may be into another one.
       const updateAll = () => {
+        const doc = host.ownerDocument
+        const focused = doc.activeElement
         for (const each of updaters.get(instance)!) each()
         ;(instance.api as CalendarApi).controller.flushFocus()
+        if (
+          doc.activeElement === doc.body &&
+          focused?.matches('[role="gridcell"][tabindex="0"]') &&
+          rootOf(host)?.contains(focused)
+        ) {
+          ;(focused as HTMLElement).focus({ preventScroll: true })
+        }
       }
       updateAll()
       let first = true
