@@ -12,21 +12,9 @@ Object.assign(process.env, options.env)
 if (command === "build") {
   if (options.overrides?.use)
     options.overrides.use = await (await import("../kit/module.ts")).usesFromJson(options.overrides.use)
-  const { createContext } = await import("../build/context.ts")
-  const { build } = await import("../build/build.ts")
+  const { buildTestApp } = await import("./build-app.ts")
   try {
-    const hamur = await createContext({
-      rootDir: options.rootDir,
-      mode: options.mode,
-      dotenv: options.dotenv,
-      overrides: options.overrides,
-    })
-    try {
-      if (options.storage === "memory") (await import("./memory-storage.ts")).useMemoryStorage(hamur)
-      await build(hamur)
-    } finally {
-      await hamur.hooks.callHook("close")
-    }
+    await buildTestApp(options)
   } catch (error) {
     process.stderr.write(`${error instanceof Error ? (error.stack ?? error.message) : String(error)}\n`)
     process.exit(1)
