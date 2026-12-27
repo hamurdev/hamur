@@ -62,9 +62,9 @@ const CWD_PATHS = new Set(["--to", "--insights", "--from"])
 /** The values `--analyze` also takes as the next argument. */
 export const ANALYZE_MODES = ["text", "html", "json", "pdf"]
 
-/** The positionals before the root: `hamur db <command> [root]`, `hamur db new <name> [root]`, `hamur i18n extract [root]`, `hamur cms <command> [root]`, `hamur cms import <format> <file> [root]`, `hamur polar <command> [root]`, `hamur task list [root]`, `hamur task run <name> [root]`. */
+/** The positionals before the root: `hamur db <command> [root]`, `hamur db new <name> [root]`, `hamur i18n extract [root]`, `hamur cms <command> [root]`, `hamur cms import <format> <file> [root]`, `hamur polar <command> [root]`, `hamur task list [root]`, `hamur task run <name> [root]`, `hamur task retry <id> [root]`. */
 function leading(command: string, first: string | undefined): number {
-  if (command === "task") return first === "run" ? 2 : 1
+  if (command === "task") return first === "run" || first === "retry" ? 2 : 1
   if (command === "cms" && first === "import") return 3
   if (command === "i18n" || command === "cms" || command === "polar") return 1
   if (command !== "db") return 0

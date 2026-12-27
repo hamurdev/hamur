@@ -58,3 +58,9 @@ test("the files of --insights and --from are named from where the command was ty
     ".",
   ])
 })
+
+test("task retry keeps the run id even when it names a directory", async () => {
+  const seen = await child(["task", "retry", dir, app])
+  expect(seen.cwd).toBe(app)
+  expect(seen.argv).toEqual(["task", "retry", dir, "."])
+})
