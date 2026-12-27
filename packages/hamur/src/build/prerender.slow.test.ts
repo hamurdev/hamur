@@ -2842,3 +2842,21 @@ test("malformed payloads fail before the page hook only for a server page with q
     expect(written).toHaveLength(expected)
   }
 })
+
+test("an empty prerender queue still lets prerender:done check app paths", async () => {
+  const made = await app(
+    { "app/pages/about.ts": "export default () => 'about'", "public/logo.svg": "<svg/>" },
+    `import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({ framework: "fake", preset: "bun", prerender: { routes: ["/about"] } }));`,
+  )
+  const hamur = await createContext({ rootDir: made.root })
+  hamur.hooks.hook("prerender:routes", (routes) => routes.clear())
+  const answers: boolean[] = []
+  hamur.hooks.hook("prerender:done", async (pages, run) => {
+    expect(pages).toEqual([])
+    answers.push(await run.exists("/about"), await run.exists("/about", { pages: false }))
+    answers.push(await run.exists("/logo.svg"), await run.exists("/missing"))
+  })
+  await build(hamur)
+  expect(answers).toEqual([true, false, true, false])
+}, 60_000)
