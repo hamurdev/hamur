@@ -4187,3 +4187,16 @@ test("a failed value write wins over a simultaneous metadata read failure", asyn
   await expect(kv.setItem("a/b", 1)).rejects.toBe(write)
   expect(calls).toEqual(["a:b", "a:b$"])
 })
+
+test("a batch leaves metadata without fields intact while a single write refreshes its expiry", async () => {
+  const driver = memoryDriver()
+  const kv = createStorage(driver)
+  await kv.setItem("source", { expires: 10 })
+  const bytes = (await driver.getItem("source"))!
+  await driver.setItem("item$", bytes)
+  await kv.setItems([{ key: "item", value: 1 }])
+  expect(await driver.getItem("item$")).toEqual(bytes)
+  await kv.setItem("item", 2)
+  await kv.setItem("expected", { fields: undefined })
+  expect(await driver.getItem("item$")).toEqual(await driver.getItem("expected"))
+})
