@@ -32,7 +32,7 @@ import type {
   ShallowRef,
   VNode,
 } from 'vue'
-import { areArraysEqual } from '@hamur/ui-utils/areArraysEqual'
+import { isSelectedValueDirty } from '@hamur/ui-core/item-equality'
 import { createInstance } from '@hamur/ui-core/primitive/index'
 import type {
   AnyInstance,
@@ -253,7 +253,7 @@ export function useArrayValue(props: Props) {
     const value = props.value as unknown[] | undefined
     const previous = selection.value
     if (!value || isReactive(value)) selection.value = value
-    else if (!previous || isReactive(previous) || !areArraysEqual(value, previous)) {
+    else if (isReactive(previous) || isSelectedValueDirty(value, previous, Object.is)) {
       selection.value = value.slice()
     }
   }
