@@ -1,6 +1,5 @@
 import { readKeys } from "../../server/memo.ts"
 import { transport } from "../../shared/payload-types.ts"
-import { keepsImports } from "../../shared/memo-import.ts"
 import { watchSlowRead } from "../../app/dev-warn.ts"
 import { createError } from "../../app/error.ts"
 import type { ReadContext, Reads } from "../../app/read.ts"
@@ -44,7 +43,6 @@ export interface ReadOwner {
   /** What each read calls, by its name. */
   calls: Readonly<Record<string, () => Promise<unknown>>>
   names: string[]
-  bindings: Record<string, ReturnType<typeof bindReadInput>>
   /** The name of the layout, when it is one. */
   layout?: string
 }
@@ -93,41 +91,34 @@ const callsOf = (
   return calls
 }
 
-const prepared = new WeakMap<object, ReadOwner>()
-
-/** The layout, then the chain outermost first. Only the descriptors live as long as their build records. */
-export function readOwners(chain: LazyRoute[], layout: string | undefined, layouts: LayoutMap): ReadOwner[] {
-  const found: ReadOwner[] = []
-  const add = (
-    entry: LazyRoute | LayoutMap[string],
-    name: string,
-    component: () => Promise<unknown>,
-    layout?: string,
-  ) => {
+/** The chosen layout, then the pages above the first failure, outermost first. */
+export function readOwners(
+  chain: LazyRoute[],
+  layout: string | undefined,
+  layouts: LayoutMap,
+  failedAt?: number,
+): ReadOwner[] {
+  const owners: ReadOwner[] = []
+  function add(entry: LazyRoute | LayoutMap[string], name: string, component: () => Promise<unknown>, layout?: string) {
     if (!entry.reads) return
-    let owner = prepared.get(entry)
-    if (!owner || owner.name !== name) {
-      const calls = callsOf(entry.reads, entry.readHandlers, component)
-      const bindings: ReadOwner["bindings"] = Object.create(null)
-      const names = Object.keys(calls)
-      for (const key of names) bindings[key] = bindReadInput(entry.reads[key]!.i)
-      owner = {
+    const calls = callsOf(entry.reads, entry.readHandlers, component)
+    const names = Object.keys(calls)
+    if (names.length)
+      owners.push({
         name,
-        file: layout === undefined ? pageFileOf(entry as LazyRoute) : "layout " + JSON.stringify(layout),
+        file: typeof entry === "function" ? "layout " + JSON.stringify(layout) : pageFileOf(entry),
         reads: entry.reads,
         calls,
         names,
-        bindings,
         layout,
-      }
-      if (keepsImports()) prepared.set(entry, owner)
-    }
-    if (owner.names.length) found.push(owner)
+      })
   }
-  const shown = layout === undefined ? undefined : layouts[layout]
-  if (shown) add(shown, "layout:" + layout, shown, layout)
-  for (const route of chain) add(route, route.name, route.component)
-  return found
+  if (layout !== undefined) {
+    const load = layouts[layout]
+    if (load) add(load, "layout:" + layout, load, layout)
+  }
+  for (const route of chain.slice(0, failedAt)) add(route, route.name, route.component)
+  return owners
 }
 
 /** The owners with the reads `picks` names alone; one left with none gives an empty outcome. */
@@ -201,7 +192,7 @@ export async function readsOf(
             path: place.path,
           })
     let owned = record.h !== undefined && !record.code && !transport.reducers.size
-    const input = owner.bindings[name]!(place, () => {
+    const input = bindReadInput(record.i)(place, () => {
       owned = false
     })
     const called = stringify(input, "input")

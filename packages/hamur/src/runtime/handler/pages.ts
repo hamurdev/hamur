@@ -1,5 +1,6 @@
 import { hasHook, mayRunHook, watchHooks } from "../../hooks/index.ts"
-import { createPagePlans } from "./page-plan.ts"
+import { loadModules, type LazyRoute, type PageModule } from "../../app/routes.ts"
+import { keepsImports } from "../../shared/memo-import.ts"
 import { pageOptions } from "./page-options.ts"
 import type { AdapterServerEntry } from "../../adapter/types.ts"
 import type { RedirectPageProps } from "../../shared/prerender.ts"
@@ -21,6 +22,19 @@ import { notFailedByRedirect, sampledTrace, tracedMiddleware, tracedRead } from 
 import { callErrorHook, maskedValue, maskRendered, normalizeError, rendered, report } from "./errors.ts"
 import { notesOf } from "./notes.ts"
 import type { HandlerValues } from "./options.ts"
+
+/** Folder metadata must be read from its current exports on every request. */
+export function createPageLoader() {
+  const loaded = new WeakMap<LazyRoute[], PageModule[]>()
+  return async (chain: LazyRoute[]) => {
+    if (!keepsImports() || !chain.length || chain.some((entry) => entry.folderConfig?.length)) return loadModules(chain)
+    const known = loaded.get(chain)
+    if (known) return known
+    const modules = await loadModules(chain)
+    loaded.set(chain, modules)
+    return modules
+  }
+}
 
 export interface PageInstallers {
   adapter: AdapterServerEntry
@@ -176,7 +190,9 @@ export function createPages(
     crossOrigin,
     adapter,
     adapterName,
-    planFor: createPagePlans({ appRoot, layouts, notFoundHydrate, manifest, appId }),
+    loadPage: createPageLoader(),
+    layouts,
+    appRoot,
     rootNotFound,
     notFoundHydrate,
     keepalive,

@@ -1,6 +1,5 @@
 import type { DocumentContext } from "./document.ts"
 import { documentPolicy, documentTags, respond } from "./page-document.ts"
-import type { createPagePlans } from "./page-plan.ts"
 import type {
   AdapterServerEntry,
   Payload,
@@ -38,6 +37,17 @@ import {
   failureId,
   type FixedSource,
   type LazyRoute,
+  type AppRootLoader,
+  type LayoutMap,
+  type PageModule,
+  appRootOf,
+  layoutName,
+  loadAppRoot,
+  loadBoundaries,
+  loadLayout,
+  loadPending,
+  loadSlots,
+  loadTemplates,
   loadNotFound,
   metaHeads,
   type NotFoundLoader,
@@ -91,7 +101,7 @@ import { inputOf, eventStage, type HamurEvent, runtimeInfo, type RuntimeInfo } f
 import { servePublic, type StaticOptions } from "../../shared/static.ts"
 import { useRuntimeEnv } from "../../server/runtime-env.ts"
 import { withoutFormKey } from "../../app/form.ts"
-import { chainSsr, type ChainSsr, type SsrMode } from "../ssr-mode.ts"
+import { knownShell, chainSsr, type ChainSsr, type SsrMode } from "../ssr-mode.ts"
 import {
   addIslandKeys,
   isFullPayload,
@@ -105,7 +115,7 @@ import { scopedApp } from "../../shared/app-id.ts"
 import { scrollRestoreHash, scrollRestoreScript, scrollRestoreText } from "../scroll-restore.ts"
 import { FILE_ONLY } from "../../shared/file-only.ts"
 import { notesOf } from "./notes.ts"
-import { createReadClock, pickReads, type ReadOutcome, type ReadOwner, type ReadRuns } from "./reads.ts"
+import { readOwners, createReadClock, pickReads, type ReadOutcome, type ReadOwner, type ReadRuns } from "./reads.ts"
 import { inSettleOrder, type ShellContext, type shellStep, storedShell } from "./shell.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { createRouteContextValues } from "../../app/route-context.ts"
@@ -153,6 +163,7 @@ import {
   islandAssets,
   islandModules,
   islandPageRender,
+  planAssets,
   islandPayloadKeys,
   islandPluginJs,
   islandPluginsOf,
@@ -200,10 +211,36 @@ export type FormPost = {
   values: unknown
 }
 
-/**
- * What the render of a page reads: the app's options, the build's tables and the closure helpers it calls. It sets
- * `triggerHash` and `restoreText` once, fills `speculationHashes` and the warned sets.
- */
+export function hasForeignIslands(
+  manifest: Manifest,
+  chain: LazyRoute[],
+  layout: string | undefined,
+  outlet: "page" | "missing",
+) {
+  const missed = outlet === "missing"
+  const hosts = new Set(manifest.foreignIslands)
+  if (hosts.has("root") || hosts.has("layout:" + layout) || (missed && hosts.has(":not-found"))) return true
+  return chain.some(({ name }) => hosts.has(name) || (missed && hosts.has(name + ":not-found")))
+}
+
+export function loadPageLayers(
+  { layouts, appRoot }: Pick<PageRenderContext, "layouts" | "appRoot">,
+  meta: ResolvedRoute["meta"],
+  match: TableMatch,
+  at?: number,
+) {
+  const { chain } = match
+  const pending = at === undefined ? undefined : chain[at]
+  return Promise.all([
+    loadLayout(meta, layouts),
+    loadAppRoot(appRootOf(appRoot, meta)),
+    loadBoundaries(chain),
+    loadTemplates(chain),
+    loadSlots(match),
+    pending && loadPending(pending),
+  ])
+}
+
 export interface PageRenderContext {
   dev: boolean
   scripts: boolean
@@ -219,7 +256,9 @@ export interface PageRenderContext {
   crossOrigin: CrossOrigin | false
   adapter: AdapterServerEntry
   adapterName: string | undefined
-  planFor: ReturnType<typeof createPagePlans>
+  loadPage(chain: LazyRoute[]): Promise<PageModule[]>
+  layouts: LayoutMap
+  appRoot: AppRootLoader | undefined
   rootNotFound: NotFoundLoader | undefined
   notFoundHydrate: "full" | "islands" | undefined
   keepalive: KeepAliveOption | undefined
@@ -430,7 +469,7 @@ export async function pageResponse(
     baseField,
     originField,
     stream,
-    planFor,
+    layouts,
     keepalive,
     renderBase,
     hrefOf,
@@ -476,12 +515,15 @@ export async function pageResponse(
   if (!page && !lost) throw noPage()
   const match = page ?? lost!.match
   const { chain } = match
-  const plan = planFor(chain)
-  const { leaf, islandPage } = plan
+
+  const leaf = chain.at(-1)
+  const island = leaf ? leaf.islands === true : notFoundHydrate === "islands"
+  const file = leaf?.file ?? leaf?.name ?? ""
+  const islandPage = island ? { file: file.slice(file.lastIndexOf("/app/") + 1) } : undefined
   const full = isFullPayload(inputOf(event))
   const base = rule.ssr ?? (ssr || isFullRender(inputOf(event)))
-  const shell = islandPage || full ? undefined : plan.shell(base)
-  const modules = shell ?? (await plan.modules())
+  const shell = islandPage || full ? undefined : knownShell(base, chain)
+  const modules = shell ?? (await pageContext.loadPage(chain))
   if (metrics && leaf) eventStage(event).route = leaf.path
   if (dev) {
     for (const line of emptySlots(match)) {
@@ -568,8 +610,8 @@ export async function pageResponse(
     if (isRewrite(target)) throw target
     if (target) return answerRedirect(target)
   }
-  const selectedLayout = plan.layout(meta)
-  const layout = selectedLayout.name
+  const layout = layoutName(meta, layouts)
+  const assets = planAssets(manifest, chain, layout, appId)
   const template = documentTemplateOf(pageContext, meta.document)
   if (building && template && !/^\s*<\/body\s*>/i.test(template.end)) {
     building.refused = `${url.pathname} uses document "${String(meta.document)}", whose body marker is not followed by </body>; the holes of a shell stream after it, as children of <body>`
@@ -589,7 +631,7 @@ export async function pageResponse(
     !islandPage &&
     !isPrerender(inputOf(event)) &&
     event.method === "GET"
-      ? preloadLinks(selectedLayout.assets(false, slotEntryNames(match)), crossOrigin, manifest.inline)
+      ? preloadLinks(assets(false, slotEntryNames(match)), crossOrigin, manifest.inline)
       : []
   if (hints.length) sendEarlyHints(event, hints)
   const data: Record<string, unknown> = {}
@@ -613,7 +655,7 @@ export async function pageResponse(
   const waitFor: typeof readsOf = readClock
     ? (event, owners, ...rest) => readClock.wait(owners, () => readsOf(event, owners, ...rest))
     : readsOf
-  const owners = loading ? readsNow(selectedLayout.owners(caught?.failure?.index)) : []
+  const owners = loading ? readsNow(readOwners(chain, layout, layouts, caught?.failure?.index)) : []
   const runs: ReadRuns = match.slots || owners.length > 1 || (owners[0]?.names.length ?? 0) > 1 ? new Map() : undefined
   const reading = owners.length
     ? waitFor(event, owners, { ...readPlace(match, route), path: route.path, lost: lost !== undefined }, runs)
@@ -622,7 +664,7 @@ export async function pageResponse(
     loading && match.slots
       ? slotsWithReads(match, caught?.failure?.index).map((slot) => ({
           slot,
-          slotOwners: readsNow(planFor(slot.match.chain).layout().owners()),
+          slotOwners: readsNow(readOwners(slot.match.chain, undefined, layouts)),
         }))
       : []
   const eachSlot = slotPages.length
@@ -801,7 +843,8 @@ export async function pageResponse(
     // A shell's held values never settle, so its render streams and is read until the adapter waits on them.
     // A page holding a foreign island is sent whole, as its islands' heads, stylesheets and chunks are known only at the end.
     const missed = lost !== undefined || failure !== undefined
-    const foreign = serverRendered && plan.foreign(layout, missed)
+    const foreign =
+      serverRendered && !islandPage && hasForeignIslands(manifest, chain, layout, missed ? "missing" : "page")
     const streaming =
       building !== undefined ||
       (restorable === undefined && !scriptHashes && !bare && !islandPage && !foreign && (rule.stream ?? stream))
@@ -825,7 +868,12 @@ export async function pageResponse(
           log.hamur.warn(line)
         }
       }
-      const [layout, root, boundaries, templates, slots, placeholder] = await plan.load(meta, match, dataOnlyAt)
+      const [layout, root, boundaries, templates, slots, placeholder] = await loadPageLayers(
+        pageContext,
+        meta,
+        match,
+        dataOnlyAt,
+      )
       if (dataOnlyAt !== undefined) payload.dataOnly = chain[dataOnlyAt]!.name
       const tree = withOutlets(
         markKeepAlive(
@@ -1053,7 +1101,7 @@ export async function pageResponse(
     const components = documentNames.length
       ? documentComponentAssets(manifest, documentNames, !resumed && !unscripted && islandPage === undefined)
       : undefined
-    const selected = selectedLayout.assets(outlet, slotAssets, components)
+    const selected = assets(outlet, slotAssets, components)
     const pageChunks =
       unscripted || islandPage !== undefined
         ? undefined
