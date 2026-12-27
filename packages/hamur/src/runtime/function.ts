@@ -479,27 +479,24 @@ export function defineHandler(
     if (live) return memoized(event, state.meta?.id ?? call, key(), () => firstValue(input, event))
     if (state.meta && isPrerender(event.request))
       recordFunctionCall(state.meta.id, input, new URL(event.request.url).pathname)
-    if (options.method === "GET") return memoized(event, state.meta?.id ?? call, key(), () => invoke(input, event))
+    if (options.method === "GET") return memoized(event, state.meta?.id ?? call, key(), () => callLocally(input, event))
     clearMemo(event)
     try {
-      return await invoke(input, event)
+      return await callLocally(input, event)
     } finally {
       clearMemo(event)
     }
   }
-  const invoke = async (input: unknown, event: HamurEvent) => {
+  const callLocally = async (input: unknown, event: HamurEvent) => {
     try {
-      if (!options.batch)
-        return await sharedPrerenderRun(
-          event,
-          isPrerender(event.request) ? sharedKey(state, options.method, input) : undefined,
-          () => runServerFunction(call as never, input, event),
-          () => eventInternals(event).staticGuard,
-          () => currentRuns(event).some(({ checks }) => checks),
-        )
-      const [outcome] = await runBatchFunction(call as never, [input], event)
-      if ("error" in outcome!) throw outcome.error
-      return outcome!.value
+      if (options.batch) return await runSingleBatch(call as never, input, event)
+      return await sharedPrerenderRun(
+        event,
+        isPrerender(event.request) ? sharedKey(state, options.method, input) : undefined,
+        () => runServerFunction(call as never, input, event),
+        () => eventInternals(event).staticGuard,
+        () => currentRuns(event).some(({ checks }) => checks),
+      )
     } catch (raw) {
       throw await shownFailure(raw, event)
     }
@@ -920,12 +917,7 @@ export async function runServerFunction(
 ): Promise<unknown> {
   const state = definition(fn)
   const { options, meta } = state
-  if (options.batch) {
-    const [outcome] = await runBatchFunction(fn, [input], event, clientContext, values)
-    if (!outcome) throw new DiagnosticError(HAMUR_E2104, { handler: meta?.label ?? "(unnamed)", count: 0, inputs: 1 })
-    if ("error" in outcome) throw outcome.error
-    return outcome.value
-  }
+  if (options.batch) return runSingleBatch(fn, input, event, clientContext, values)
   // Once loaded, enter the first callback before the caller of next() can change context.
   const middleware = state.middleware ?? (await loadMiddleware(state))
   const controller = new AbortController()
@@ -1165,6 +1157,20 @@ function handlerContext(
   const signals = [requestSignal(event)]
   if (stream) signals.push(stream)
   return { event, signal: AbortSignal.any(signals), context, clientContext }
+}
+
+async function runSingleBatch(
+  fn: Handler<unknown, unknown>,
+  input: unknown,
+  event: HamurEvent,
+  clientContext?: Record<string, unknown>,
+  values?: Record<string, unknown>,
+): Promise<unknown> {
+  const [outcome] = await runBatchFunction(fn, [input], event, clientContext, values)
+  if (!outcome)
+    throw new DiagnosticError(HAMUR_E2104, { handler: definition(fn).meta?.label ?? "(unnamed)", count: 0, inputs: 1 })
+  if ("error" in outcome) throw outcome.error
+  return outcome.value
 }
 
 export type BatchOutcome = { value: unknown } | { error: unknown }
