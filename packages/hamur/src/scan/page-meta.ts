@@ -157,14 +157,18 @@ function entriesAt(code: string, at: number): Array<{ key: string; rest: string 
 
 /** `meta.parents` of a page file, which must be the literal `true`, `false` or the name of a parent; `undefined` when the page sets none. */
 export function parentsOf(file: string, source: string, shown: string): boolean | string | undefined {
-  for (const code of transpiledScripts(file, source, shown)) {
-    const entry = metaEntries(code).find((candidate) => candidate.key === "parents")
-    if (!entry) continue
-    const value = literalOf(entry.rest)
-    if (typeof value === "boolean" || typeof value === "string") return value
-    throw new ScanError("HAMUR_E1049", diagnostic("HAMUR_E1049", { shown }))
-  }
-  return undefined
+  return parentsFromEntries(transpiledScripts(file, source, shown).flatMap(metaEntries), shown)
+}
+
+export function parentsFromEntries(
+  entries: ReturnType<typeof metaEntries>,
+  shown: string,
+): boolean | string | undefined {
+  const entry = entries.find(({ key }) => key === "parents")
+  if (!entry) return undefined
+  const value = literalOf(entry.rest)
+  if (typeof value === "boolean" || typeof value === "string") return value
+  throw new ScanError("HAMUR_E1049", diagnostic("HAMUR_E1049", { shown }))
 }
 
 type Literal = string | number | boolean | null | Literal[] | { [key: string]: Literal }
@@ -383,88 +387,87 @@ const PATHLESS_KEYS = ["hydrate", "ssr", "dynamicParams"]
 
 /** `meta.path`, `meta.alias`, `meta.redirect`, `meta.rules`, `meta.serverOnly`, `meta.hydrate` and `meta.dynamicParams` of a page file as literals; a value of another form is a `ScanError`, one message per key. Of a `pathless` page only `PATHLESS_KEYS` count. */
 export function metaLiteralsOf(file: string, source: string, shown: string, pathless = false): MetaLiterals {
+  return literalsFromEntries(transpiledScripts(file, source, shown).flatMap(metaEntries), shown, pathless)
+}
+
+export function literalsFromEntries(
+  entries: ReturnType<typeof metaEntries>,
+  shown: string,
+  pathless = false,
+): MetaLiterals {
   const found: MetaLiterals = {}
   const seen = new Set<string>()
   let setsScripts = false
-  for (const code of transpiledScripts(file, source, shown)) {
-    for (const entry of metaEntries(code)) {
-      if (pathless && !PATHLESS_KEYS.includes(entry.key)) continue
-      if (entry.key === "scripts") setsScripts = true
-      if (entry.key === "ssr" && found.ssr === undefined) found.ssr = ssrLiteral(entry.rest)
-      if (seen.has(entry.key)) continue
-      const value = literalOf(entry.rest)
-      if (entry.key === "prerender")
-        throw new ScanError(
-          "HAMUR_E1051",
-          diagnostic("HAMUR_E1051", {
-            key: "prerender",
-            file: shown,
-            value: value === "shell" ? '"shell"' : "true",
-          }),
-        )
-      if (entry.key === "speculation")
-        throw new ScanError(
-          "HAMUR_E1051",
-          diagnostic("HAMUR_E1051", { key: "speculation", file: shown, value: "false" }),
-        )
-      if (entry.key === "ensureStatic")
-        throw new ScanError(
-          "HAMUR_E1051",
-          diagnostic("HAMUR_E1051", { key: "ensureStatic", file: shown, value: "true" }),
-        )
-      if (entry.key === "stream")
-        throw new ScanError(
-          "HAMUR_E1051",
-          diagnostic("HAMUR_E1051", { key: "stream", file: shown, value: value === false ? "false" : "true" }),
-        )
-      if (entry.key === "path") {
-        seen.add("path")
-        if (typeof value !== "string") throw new ScanError("HAMUR_E1052", diagnostic("HAMUR_E1052", { shown }))
-        found.path = value
-      } else if (entry.key === "alias") {
-        seen.add("alias")
-        if (typeof value === "string") found.alias = [value]
-        else if (Array.isArray(value) && value.every((item) => typeof item === "string"))
-          found.alias = value as string[]
-        else throw new ScanError("HAMUR_E1053", diagnostic("HAMUR_E1053", { shown }))
-      } else if (entry.key === "redirect") {
-        seen.add("redirect")
-        if (typeof value === "string") found.redirect = { to: value, status: 307 }
-        else if (
-          isObject(value) &&
-          typeof value.to === "string" &&
-          Object.keys(value).every((key) => key === "to" || key === "status") &&
-          (value.status === undefined || typeof value.status === "number")
-        ) {
-          const status = value.status ?? 307
-          if (!REDIRECT_STATUS.includes(status as number))
-            throw new ScanError("HAMUR_E1054", diagnostic("HAMUR_E1054", { shown, status }))
-          found.redirect = { to: value.to, status: status as 301 | 302 | 303 | 307 | 308 }
-        } else throw new ScanError("HAMUR_E1055", diagnostic("HAMUR_E1055", { shown }))
-      } else if (entry.key === "rules") {
-        seen.add("rules")
-        if (!isObject(value)) throw rulesError(entry.rest, shown)
-        for (const key of ["appLayout", "appMiddleware"]) {
-          if (key in value) throw new ScanError("HAMUR_E1056", diagnostic("HAMUR_E1056", { shown, key }))
-        }
-        found.rules = value as RouteRule
-      } else if (entry.key === "serverOnly") {
-        seen.add("serverOnly")
-        if (value !== true) throw new ScanError("HAMUR_E1057", diagnostic("HAMUR_E1057", { shown }))
-        found.serverOnly = true
-      } else if (entry.key === "hydrate") {
-        seen.add("hydrate")
-        if (value !== "full" && value !== "islands")
-          throw new ScanError("HAMUR_E1058", diagnostic("HAMUR_E1058", { shown }))
-        found.hydrate = value
-      } else if (entry.key === "dynamicParams") {
-        seen.add("dynamicParams")
-        if (typeof value !== "boolean") throw new ScanError("HAMUR_E1026", diagnostic("HAMUR_E1026", { shown }))
-        found.dynamicParams = value
-      } else if (entry.key === "title") {
-        seen.add("title")
-        if (typeof value === "string") found.title = value
+  for (const entry of entries) {
+    if (pathless && !PATHLESS_KEYS.includes(entry.key)) continue
+    if (entry.key === "scripts") setsScripts = true
+    if (entry.key === "ssr" && found.ssr === undefined) found.ssr = ssrLiteral(entry.rest)
+    if (seen.has(entry.key)) continue
+    const value = literalOf(entry.rest)
+    if (entry.key === "prerender")
+      throw new ScanError(
+        "HAMUR_E1051",
+        diagnostic("HAMUR_E1051", {
+          key: "prerender",
+          file: shown,
+          value: value === "shell" ? '"shell"' : "true",
+        }),
+      )
+    if (entry.key === "speculation")
+      throw new ScanError("HAMUR_E1051", diagnostic("HAMUR_E1051", { key: "speculation", file: shown, value: "false" }))
+    if (entry.key === "ensureStatic")
+      throw new ScanError("HAMUR_E1051", diagnostic("HAMUR_E1051", { key: "ensureStatic", file: shown, value: "true" }))
+    if (entry.key === "stream")
+      throw new ScanError(
+        "HAMUR_E1051",
+        diagnostic("HAMUR_E1051", { key: "stream", file: shown, value: value === false ? "false" : "true" }),
+      )
+    if (entry.key === "path") {
+      seen.add("path")
+      if (typeof value !== "string") throw new ScanError("HAMUR_E1052", diagnostic("HAMUR_E1052", { shown }))
+      found.path = value
+    } else if (entry.key === "alias") {
+      seen.add("alias")
+      if (typeof value === "string") found.alias = [value]
+      else if (Array.isArray(value) && value.every((item) => typeof item === "string")) found.alias = value as string[]
+      else throw new ScanError("HAMUR_E1053", diagnostic("HAMUR_E1053", { shown }))
+    } else if (entry.key === "redirect") {
+      seen.add("redirect")
+      if (typeof value === "string") found.redirect = { to: value, status: 307 }
+      else if (
+        isObject(value) &&
+        typeof value.to === "string" &&
+        Object.keys(value).every((key) => key === "to" || key === "status") &&
+        (value.status === undefined || typeof value.status === "number")
+      ) {
+        const status = value.status ?? 307
+        if (!REDIRECT_STATUS.includes(status as number))
+          throw new ScanError("HAMUR_E1054", diagnostic("HAMUR_E1054", { shown, status }))
+        found.redirect = { to: value.to, status: status as 301 | 302 | 303 | 307 | 308 }
+      } else throw new ScanError("HAMUR_E1055", diagnostic("HAMUR_E1055", { shown }))
+    } else if (entry.key === "rules") {
+      seen.add("rules")
+      if (!isObject(value)) throw rulesError(entry.rest, shown)
+      for (const key of ["appLayout", "appMiddleware"]) {
+        if (key in value) throw new ScanError("HAMUR_E1056", diagnostic("HAMUR_E1056", { shown, key }))
       }
+      found.rules = value as RouteRule
+    } else if (entry.key === "serverOnly") {
+      seen.add("serverOnly")
+      if (value !== true) throw new ScanError("HAMUR_E1057", diagnostic("HAMUR_E1057", { shown }))
+      found.serverOnly = true
+    } else if (entry.key === "hydrate") {
+      seen.add("hydrate")
+      if (value !== "full" && value !== "islands")
+        throw new ScanError("HAMUR_E1058", diagnostic("HAMUR_E1058", { shown }))
+      found.hydrate = value
+    } else if (entry.key === "dynamicParams") {
+      seen.add("dynamicParams")
+      if (typeof value !== "boolean") throw new ScanError("HAMUR_E1026", diagnostic("HAMUR_E1026", { shown }))
+      found.dynamicParams = value
+    } else if (entry.key === "title") {
+      seen.add("title")
+      if (typeof value === "string") found.title = value
     }
   }
   if (found.hydrate === "islands") {
@@ -533,8 +536,12 @@ const SERVER_PAGE_EXPORTS = ["default", "meta", "reads", "entries"]
  * of the page module is needed in the browser.
  */
 export function serverPageOf(file: string, source: string, shown: string): Record<string, unknown> {
+  return serverPageFromScripts(transpiledScripts(file, source, shown), shown)
+}
+
+export function serverPageFromScripts(scripts: string[], shown: string): Record<string, unknown> {
   let meta: Record<string, unknown> | undefined
-  for (const code of transpiledScripts(file, source, shown)) {
+  for (const code of scripts) {
     const extra = exportScanner.scan(code).exports.filter((name) => !SERVER_PAGE_EXPORTS.includes(name))
     if (extra.length) throw new ScanError("HAMUR_E1063", diagnostic("HAMUR_E1063", { shown, extra: extra.join(", ") }))
     const start = metaStart(code)
@@ -677,15 +684,14 @@ export async function metaLiteralsChanged(routes: RouteRecord[], files: string[]
       if (!record && !folders.has(file)) return false
       try {
         const source = await Bun.file(file).text()
+        const entries = transpiledScripts(file, source).flatMap(metaEntries)
         if (!record) {
-          const entry = transpiledScripts(file, source)
-            .flatMap(metaEntries)
-            .find(({ key }) => key === "ssr")
+          const entry = entries.find(({ key }) => key === "ssr")
           return !Bun.deepEquals(entry && ssrLiteral(entry.rest), folderSsr(file))
         }
-        const parents = parentsOf(file, source, file)
+        const parents = parentsFromEntries(entries, file)
         const now = {
-          ...metaLiteralsOf(file, source, file, record.pathless),
+          ...literalsFromEntries(entries, file, record.pathless),
           ...(parents === undefined || parents === true ? {} : { parents }),
         }
         return !Bun.deepEquals(now, readLiterals(record))

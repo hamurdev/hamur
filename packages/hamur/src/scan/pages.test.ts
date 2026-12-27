@@ -1261,6 +1261,21 @@ describe("meta.parents", () => {
       ...(route.parents === false ? { parents: false } : {}),
       children: names(route.children),
     }))
+  test("discovery reads path and parents from ordered component scripts and checks names first", async () => {
+    const routes = await scan({
+      "app/pages/a.tsx": "",
+      "app/pages/a/b.vue": `<script>export const meta = { path: "/alias" }</script>
+<script lang="ts">export const meta = { parents: false, path: "/ignored" } as const</script>`,
+    })
+    expect(routes.find((r) => r.name === "a-b")).toMatchObject({ path: "/alias", parents: false })
+    await expect(
+      scan({
+        "app/pages/a-b.tsx": "",
+        "app/pages/a/b.tsx": "export const meta = { parents: dynamic }",
+      }),
+    ).rejects.toThrow('Duplicate route name "a-b"')
+  })
+
   const OFF = "export const meta = { parents: false } satisfies object;\nexport default function P() { return <p />; }"
 
   test("a page with parents: false is placed among the roots with its own children and keeps its full path", async () => {
