@@ -5588,3 +5588,52 @@ test("completing a streamed fill keeps the answer seen at handoff", async () => 
   expect(answerTags(request)).toBe(tags)
   expect(answerLife(request)).toEqual([4, null, null])
 })
+
+test("a nested read can supply a tag version while cacheTag is creating its counters", async () => {
+  sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())
+  const index = memoryDriver()
+  const key = "tags:" + (await sha256("shared"))
+  const started = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const writes: string[] = []
+  mountStorage("cache:tags", {
+    ...index,
+    async increment(name, by, expires) {
+      writes.push(name)
+      const version = await index.increment!(name, by, expires)
+      if (name === key) {
+        started.resolve()
+        await resume.promise
+      }
+      return version
+    },
+  })
+  try {
+    const base = freshBase()
+    let calls = 0
+    const inner = defineCachedFunction(() => "inner", { base, maxAge: 60, tags: ["shared", "other"] })
+    const outer = cachedHandler(
+      async (e) => {
+        calls++
+        const tagging = cacheTag(e, "shared", "shared")
+        await started.promise
+        const result = await inner()
+        resume.resolve()
+        await tagging
+        return result
+      },
+      { base, maxAge: 60 },
+    )
+    const first = event()
+    expect(await (await runHandler(outer, first)).text()).toBe("inner")
+    expect(answerTags(first)).toEqual(["path:/x", "shared", "other"])
+    const other = "tags:" + (await sha256("other"))
+    const path = "tags:" + (await sha256("path:/x"))
+    expect(writes).toEqual([key, key + ":stale", other, other + ":stale", path, path + ":stale"])
+    expect(await (await runHandler(outer, event())).text()).toBe("inner")
+    expect(calls).toBe(1)
+  } finally {
+    resume.resolve()
+    await unmountStorage("cache:tags")
+  }
+})
