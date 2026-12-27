@@ -128,6 +128,43 @@ function countedBody(chunks: string[]) {
   return { body, counts }
 }
 
+test("a chunked upload over the limit cancels the handler response that arrives after the 413", async () => {
+  const late = Promise.withResolvers<Response>()
+  const { body, counts } = countedBody([])
+  const port = freePort()
+  const listener = nodeListener(
+    {
+      async fetch(request) {
+        await request.text().catch(() => {})
+        return late.promise
+      },
+    },
+    { maxRequestBodySize: 1 },
+  )
+  const server = listenNode(listener, { PORT: String(port), HOST: "127.0.0.1" })
+  try {
+    const status = await new Promise<number | undefined>((resolve, reject) => {
+      const post = send(
+        "http://127.0.0.1:" + port + "/",
+        { method: "POST", headers: { "transfer-encoding": "chunked" } },
+        (response) => {
+          response.resume()
+          resolve(response.statusCode)
+        },
+      )
+      post.on("error", reject)
+      post.end("ab")
+    })
+    expect(status).toBe(413)
+    late.resolve(new Response(body))
+    await Bun.sleep(0)
+    expect(counts).toEqual({ pull: 0, cancel: 1 })
+  } finally {
+    late.resolve(new Response())
+    server.close()
+  }
+})
+
 test("sendResponse to a destroyed res cancels the body once without reading or writing it", async () => {
   const res = new FakeResponse()
   res.destroy()
