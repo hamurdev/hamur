@@ -10,7 +10,6 @@ import {
   drainIfReady,
   eventHandler,
   errorJson,
-  handlerAnswer,
   heldBody,
   holdBody,
   isBufferedBody,
@@ -309,21 +308,33 @@ describe("eventHandler", () => {
     await expect(runHandler(handler, event())).rejects.toMatchObject({ status: 418 })
   })
 
-  test("handlerAnswer gives a ready answer without a promise and waits for any hook that is not", async () => {
+  test("runHandler waits for the handler and invokes both hooks in order", async () => {
+    const order: string[] = []
     const waits = async () => {}
-    expect(
-      handlerAnswer(
-        eventHandler(() => "a"),
-        event(),
-      ),
-    ).toBeInstanceOf(Response)
+    const response = await runHandler(
+      eventHandler({
+        onRequest() {
+          order.push("request")
+        },
+        handler() {
+          order.push("handler")
+          return "a"
+        },
+        onBeforeResponse() {
+          order.push("response")
+        },
+      }),
+      event(),
+    )
+    expect(await response.text()).toBe("a")
+    expect(order).toEqual(["request", "handler", "response"])
     for (const handler of [
       eventHandler(async () => "a"),
       eventHandler({ onRequest: waits, handler: () => "a" }),
       eventHandler({ handler: () => "a", onBeforeResponse: waits }),
       eventHandler(() => ({ then: (done: (value: string) => void) => done("a") }) as unknown as Promise<string>),
     ]) {
-      const answer = handlerAnswer(handler, event())
+      const answer = runHandler(handler, event())
       expect(answer).toBeInstanceOf(Promise)
       expect(await (await answer).text()).toBe("a")
     }

@@ -1,3 +1,4 @@
+import { once } from "../../server/in-flight.ts"
 import type { QueryRecord } from "../../shared/query.ts"
 import type { RequestInput } from "../../shared/request-input.ts"
 import type { ServerHooks } from "../../server/plugin.ts"
@@ -62,7 +63,7 @@ import { PRERENDER_INPUTS_HEADER, isPrerender } from "../../shared/prerender.ts"
 import { stringify } from "../../shared/serialize.ts"
 import { primedReads } from "../refresh.ts"
 import { clearMemo } from "../../server/memo.ts"
-import { routeJson, RouteInput, sentBytes, takesBody, type SourcedInput } from "../function-route.ts"
+import { routeJson, type RouteInput, readRoute, type SourcedInput } from "../function-route.ts"
 import { isActionFailure } from "../../app/action.ts"
 import { exposedDecisions } from "../../server/authz/expose.ts"
 import {
@@ -112,7 +113,6 @@ export interface ServerFunctionContext extends FunctionInstallers {
   dev: boolean
   buildId: Promise<string>
   readonly serverTiming: boolean
-  readonly tracing: boolean
   shownErrors: WeakSet<object>
   /** The errors a route's call already reported, each with what its handler threw, so the catch of the plan only answers them, with the handler's stack in dev. */
   reportedErrors: WeakMap<object, unknown>
@@ -291,7 +291,7 @@ function answerInTime({ timeout, answer }: FunctionTerminal, call: FunctionReque
   return withinDeadline(call.event, answer(call))
 }
 
-/** Shared by plans and cache fills. Only the loaded program survives the call, never its event. */
+/** Shared by requests and cache fills. Only the loaded program survives the call, never its event. */
 export function routeHandler(context: ServerFunctionContext, route: LazyServerRoute): EventHandler<Response> {
   const { routeHandlers } = context
   const known = routeHandlers.get(route)
@@ -302,123 +302,35 @@ export function routeHandler(context: ServerFunctionContext, route: LazyServerRo
 }
 
 export function createRoute(context: ServerFunctionContext, route: LazyServerRoute): EventHandler<Response> {
-  const record = new RouteRecord(context, route)
-  return eventHandler<Response>((event) => new RouteCall(record, event).start())
-}
-
-/** What a route's definition settles for all of its requests. */
-interface RouteProgram {
-  timeout: number | undefined
-  /** The answer once the input is whole. */
-  answer(call: RouteCall): MaybePromise<Response>
-}
-
-/** A `route` and its program: composed at the first request, which concurrent ones share, and again after a module that did not load. */
-class RouteRecord {
-  readonly context: ServerFunctionContext
-  readonly route: LazyServerRoute
-  program: RouteProgram | undefined = undefined
-  #loading: Promise<RouteProgram> | undefined = undefined
-
-  constructor(context: ServerFunctionContext, route: LazyServerRoute) {
-    this.context = context
-    this.route = route
-  }
-
-  load(): Promise<RouteProgram> {
-    return (this.#loading ??= composeRoute(this.context, this.route).then(
-      (program) => (this.program = program),
-      (error) => {
-        this.#loading = undefined
-        throw error
-      },
-    ))
-  }
-}
-
-/** One request to a route, from its input to its answer; a step that waits goes on with the same object. */
-class RouteCall implements FunctionRequest {
-  readonly event: HamurEvent
-  readonly request: RequestInput
-  sent: RouteInput | undefined = undefined
-  readonly #record: RouteRecord
-
-  constructor(record: RouteRecord, event: HamurEvent) {
-    this.event = event
-    this.request = inputOf(event)
-    this.#record = record
-  }
-
-  get failed(): ReturnType<typeof functionFailure> {
-    const { context, route } = this.#record
-    return functionFailure(context, this.event, route.fn.id, route.fn.name)
-  }
-
-  start(): MaybePromise<Response> {
-    const { context, program } = this.#record
+  let loaded: Awaited<ReturnType<typeof loadRoute>> | undefined
+  const load = once(async () => (loaded = await loadRoute(context, route)))
+  return eventHandler<Response>(async (event) => {
+    const request = inputOf(event)
+    const { id, name, raw } = route.fn
+    const failed = functionFailure(context, event, id, name)
     try {
-      context.at(this.event, "function")
-      if (program) return this.#run(program)
-    } catch (raw) {
-      return this.#refused(raw)
-    }
-    return this.#record.load().then(
-      (loaded) => this.#attempt(() => this.#run(loaded)),
-      (raw: unknown) => this.#refused(raw),
-    )
-  }
-
-  #run(program: RouteProgram): MaybePromise<Response> {
-    const { event } = this
-    const { route } = this.#record
-    if (program.timeout !== undefined) armDeadline(event, program.timeout)
-    const body = takesBody(event, route.fn.raw)
-    this.sent = new RouteInput(event, event.params ?? {}, route.path, body, this.#record.context.queryRecord)
-    const bytes = body ? sentBytes(event) : undefined
-    if (eventInternals(event).deadline)
-      return this.#guarded(
-        withinDeadline(
-          event,
-          bytes instanceof Promise ? bytes.then((late) => this.#answer(program, late)) : this.#answer(program, bytes),
+      context.at(event, "function")
+      // A middleware can change context immediately after next(). Enter an already loaded handler first.
+      const { timeout, answer } = loaded ?? (await load())
+      if (timeout !== undefined) armDeadline(event, timeout)
+      const call = { event, request, failed }
+      return await withinDeadline(
+        event,
+        readRoute(event, event.params ?? {}, route.path, { raw, queryRecord: context.queryRecord }, (sent) =>
+          answer(call, sent),
         ),
       )
-    // One reaction for the body: what follows it runs in the same turn while nothing else waits.
-    return bytes instanceof Promise
-      ? bytes.then(
-          (late) => this.#attempt(() => this.#guarded(this.#answer(program, late))),
-          (raw: unknown) => this.#refused(raw),
-        )
-      : this.#guarded(this.#answer(program, bytes))
-  }
-
-  #answer(program: RouteProgram, bytes: Uint8Array | undefined): MaybePromise<Response> {
-    this.sent!.add(bytes)
-    return program.answer(this)
-  }
-
-  /** Refuses what `work` throws; the promise it gives is already guarded, and refusing twice would lose what the handler threw. */
-  #attempt(work: () => MaybePromise<Response>): MaybePromise<Response> {
-    try {
-      return work()
-    } catch (raw) {
-      return this.#refused(raw)
+    } catch (cause) {
+      if (isDeadlineError(event, cause)) throw cause
+      const error = await failed(cause, true)
+      context.reportedErrors.set(error, cause)
+      throw error
     }
-  }
-
-  #guarded(answer: MaybePromise<Response>): MaybePromise<Response> {
-    return answer instanceof Promise ? answer.catch((raw: unknown) => this.#refused(raw)) : answer
-  }
-
-  async #refused(raw: unknown): Promise<never> {
-    if (isDeadlineError(this.event, raw)) throw raw
-    const error = await this.failed(raw, true)
-    this.#record.context.reportedErrors.set(error, raw)
-    throw error
-  }
+  })
 }
 
-async function composeRoute(context: ServerFunctionContext, route: LazyServerRoute): Promise<RouteProgram> {
-  const { dev, answerable, redirectResponse } = context
+async function loadRoute(context: ServerFunctionContext, route: LazyServerRoute) {
+  const { dev } = context
   const { id, name, raw, status: success = 200 } = route.fn
   const fn = (await route.handler()).default
   if (!isServerFunction(fn)) throw new DiagnosticError(HAMUR_E2105, { name: route.file ?? route.path })
@@ -426,87 +338,80 @@ async function composeRoute(context: ServerFunctionContext, route: LazyServerRou
   if (dev) checkHandlerRoute(route, options.input)
   const label = meta?.label ?? name
   const cache = options.method === "GET" && "cache" in options && options.cache ? options.cache : undefined
-  const invoke = (on: HamurEvent, sent: RouteInput) => callFunction(fn, false, sent.input, on, {}, undefined, sent)
-  const execute =
-    context.serverTiming || context.tracing
-      ? (on: HamurEvent, sent: RouteInput) => measuredRun(context, on, label, () => invoke(on, sent))
-      : invoke
   const statusOf = (current: number) => (current === 200 ? success : current)
   const encode = (value: unknown, on: HamurEvent) => routeJson(value, label, taintCheck(on, dev))
-  const answerOf = (call: FunctionRequest, value: unknown, status: number, init: Headers | undefined): Response => {
-    const { event, request, failed } = call
-    if (isRedirect(value)) return redirectResponse(answerable(value, event, new URL(request.url)), new Headers(init))
-    if (isActionFailure(value)) return answerOf(call, value.data, value.status, init)
-    // `init` also holds what a cache fill wrote, which the request's event does not.
-    if (value instanceof Response) return init ? withWrittenHeaders(value, init) : toResponse(value, event)
-    if (isHtmlString(value)) {
-      event.response.status = status
-      const answer = toResponse(value, event)
-      const type = init?.get("content-type")
-      if (type) answer.headers.set("content-type", type)
-      return withWrittenHeaders(answer, init)
-    }
-    if (value === null || value === undefined)
-      return new Response(null, { status: status === success ? 204 : status, headers: init })
-    if (isStreamResult(value)) {
-      const taint = taintCheck(event, dev)
-      const answer = streamAnswer(event, value, {
-        fail: (thrown) => failed(thrown, false),
-        encode: (item, root) => (root === "chunk" ? routeJson(item, label, taint) : JSON.stringify(item)),
-      })
-      const headers = new Headers(init)
-      for (const [header, field] of answer.headers) headers.set(header, field)
-      return markStreamBody(new Response(answer.body, { status, headers }))
-    }
-    if (value instanceof Blob) {
-      const answer = fileAnswer(value, status, new Headers(init))
-      answer.headers.delete("x-hamur-fn")
-      return answer
-    }
-    if (inputOf(event).method === "HEAD")
-      return markSerializedJson(new Response(null, { status, headers: answerHeaders(init, JSON_TYPE) }))
-    return jsonAnswer(encode(value, event), { status, headers: answerHeaders(init, JSON_TYPE) })
-  }
-  const ran = (call: FunctionRequest, value: unknown): Response => {
-    const { event } = call
-    if (!raw) return answerOf(call, value, statusOf(event.response.status), event.response.headers)
-    if (isRedirect(value) || isActionFailure(value)) return answerOf(call, value, 302, event.response.headers)
-    event.response.status = statusOf(event.response.status)
-    return toResponse(value, event)
-  }
-  const kept = async (
-    call: FunctionRequest,
-    input: unknown,
-    options: HandlerCache,
-    run: (on: HamurEvent) => MaybePromise<unknown>,
-  ): Promise<Response> => {
-    const { event } = call
-    const answer = await cachedFunction(
-      context,
-      event,
-      id,
-      { name },
-      fn,
-      input,
-      options,
-      run,
-      (value, status, init) => answerOf(call, value, status, init),
-      false,
-      { encode, status: statusOf },
-    )
-    if (answer) return answer
-    markCacheBypass(event, options.statusHeader)
-    return ran(call, await run(event))
-  }
+
   return {
     timeout: options.timeout,
-    answer(call) {
-      const sent = call.sent!
-      if (cache) return kept(call, sent.input, cache, (on) => execute(on, sent))
-      const value = execute(call.event, sent)
-      return value instanceof Promise ? value.then((late) => ran(call, late)) : ran(call, value)
+    async answer(call: FunctionRequest, sent: RouteInput) {
+      const { event } = call
+      const run = (on: HamurEvent) =>
+        measuredRun(context, on, label, () => callFunction(fn, false, sent.input, on, {}, undefined, sent))
+      const reply = (value: unknown, status: number, headers: Headers) =>
+        routeResponse(context, call, { label, success }, value, status, headers)
+      if (cache) {
+        const kept = await cachedFunction(context, event, id, { name }, fn, sent.input, cache, run, reply, false, {
+          encode,
+          status: statusOf,
+        })
+        if (kept) return kept
+        markCacheBypass(event, cache.statusHeader)
+      }
+      const value = await run(event)
+      const { status, headers } = event.response
+      if (!raw) return reply(value, statusOf(status), headers)
+      if (isRedirect(value) || isActionFailure(value)) return reply(value, 302, headers)
+      event.response.status = statusOf(status)
+      return toResponse(value, event)
     },
   }
+}
+
+function routeResponse(
+  context: ServerFunctionContext,
+  call: FunctionRequest,
+  route: { label: string; success: number },
+  value: unknown,
+  status: number,
+  init: Headers,
+): Response {
+  const { answerable, redirectResponse, dev } = context
+  const { label, success } = route
+  const { event, request, failed } = call
+  if (isRedirect(value)) return redirectResponse(answerable(value, event, new URL(request.url)), new Headers(init))
+  if (isActionFailure(value)) return routeResponse(context, call, route, value.data, value.status, init)
+  // `init` also holds what a cache fill wrote, which the request's event does not.
+  if (value instanceof Response) return withWrittenHeaders(value, init)
+  if (isHtmlString(value)) {
+    event.response.status = status
+    const answer = toResponse(value, event)
+    const type = init.get("content-type")
+    if (type) answer.headers.set("content-type", type)
+    return withWrittenHeaders(answer, init)
+  }
+  if (value === null || value === undefined)
+    return new Response(null, { status: status === success ? 204 : status, headers: init })
+  if (isStreamResult(value)) {
+    const taint = taintCheck(event, dev)
+    const answer = streamAnswer(event, value, {
+      fail: (thrown) => failed(thrown, false),
+      encode: (item, root) => (root === "chunk" ? routeJson(item, label, taint) : JSON.stringify(item)),
+    })
+    const headers = new Headers(init)
+    for (const [header, field] of answer.headers) headers.set(header, field)
+    return markStreamBody(new Response(answer.body, { status, headers }))
+  }
+  if (value instanceof Blob) {
+    const answer = fileAnswer(value, status, new Headers(init))
+    answer.headers.delete("x-hamur-fn")
+    return answer
+  }
+  if (inputOf(event).method === "HEAD")
+    return markSerializedJson(new Response(null, { status, headers: answerHeaders(init, JSON_TYPE) }))
+  return jsonAnswer(routeJson(value, label, taintCheck(event, dev)), {
+    status,
+    headers: answerHeaders(init, JSON_TYPE),
+  })
 }
 
 type FunctionReply = "value" | "redirect" | "error" | "batch" | "failure"

@@ -468,9 +468,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     get serverTiming() {
       return setupContext.serverTiming
     },
-    get tracing() {
-      return setupContext.tracer !== undefined
-    },
     shownErrors,
     reportedErrors,
     functionTerminals: new WeakMap(),

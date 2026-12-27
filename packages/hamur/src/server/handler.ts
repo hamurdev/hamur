@@ -4,7 +4,6 @@ import { HAMUR_E2433, HAMUR_E2434 } from "../shared/diagnostics/texts/server.ts"
 import { reasonPhrase, statusText, type HamurError } from "../app/error.ts"
 import type { HamurEvent } from "./event.ts"
 import { isHtmlString } from "./html.ts"
-import { whenReady, type MaybePromise } from "../shared/ready.ts"
 import { isStreamBody, markStreamBody } from "./telemetry/trace.ts"
 
 export type HandlerFunction<T = unknown> = (event: HamurEvent) => T | Promise<T>
@@ -298,32 +297,11 @@ export async function runHandler(
   event: HamurEvent,
   next?: "next",
 ): Promise<Response | undefined> {
-  return handlerAnswer(handler, event, next)
-}
-
-/** `runHandler` that gives an answer which is ready as it is, with no promise around it, and throws at once what a handler threw at once. */
-export function handlerAnswer(handler: EventHandler, event: HamurEvent): MaybePromise<Response>
-export function handlerAnswer(
-  handler: EventHandler,
-  event: HamurEvent,
-  next: "next" | undefined,
-): MaybePromise<Response | undefined>
-export function handlerAnswer(
-  handler: EventHandler,
-  event: HamurEvent,
-  next?: "next",
-): MaybePromise<Response | undefined> {
-  const answered = (value: unknown): MaybePromise<Response | undefined> => {
-    if (value === undefined && next) return undefined
-    const response = toResponse(value, event)
-    return handler.onBeforeResponse
-      ? whenReady(handler.onBeforeResponse(event, response), (replaced) => replaced ?? response)
-      : response
-  }
-  const handled = () => whenReady(handler.handler(event), answered)
-  return handler.onRequest
-    ? whenReady(handler.onRequest(event), (early) => (early === undefined ? handled() : answered(early)))
-    : handled()
+  const early = handler.onRequest ? await handler.onRequest(event) : undefined
+  const value = early === undefined ? await handler.handler(event) : early
+  if (value === undefined && next) return undefined
+  const response = toResponse(value, event)
+  return handler.onBeforeResponse ? ((await handler.onBeforeResponse(event, response)) ?? response) : response
 }
 
 function mediaRanges(accept: string): Array<{ range: string; quality: number }> {

@@ -5,7 +5,7 @@ import { corsHeaders } from "../../server/cors.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { skipsCaches } from "../../server/draft.ts"
 import { eventInternals, eventStage, type HamurEvent } from "../../server/event.ts"
-import { handlerAnswer, runHandler, withWrittenHeaders, type EventHandler } from "../../server/handler.ts"
+import { runHandler, withWrittenHeaders, type EventHandler } from "../../server/handler.ts"
 import { maintenanceAnswer } from "../../server/maintenance.ts"
 import { originCheck as checkOrigin, SAFE_METHODS } from "../../server/origin.ts"
 import { limitByRule } from "../../server/rate-limit.ts"
@@ -133,7 +133,7 @@ export async function runHandlerRoute(pass: Pass, route: LazyServerRoute): Promi
     else if (!route.fn.websocket) noteBypass(cacheContext, event, rule, input)
   }
 
-  const invoke = () => (chosen === handler ? handler.handler(event) : handlerAnswer(chosen, event))
+  const invoke = () => (chosen === handler ? handler.handler(event) : runHandler(chosen, event))
   const answer = () =>
     collectsTags(cacheContext, event)
       ? withSeedTags(cacheContext, event, invoke, () => implicitTags(askedPath(cacheContext, event), { layouts: true }))
@@ -157,7 +157,7 @@ export async function runServerMiddleware({ event, entered, url, context }: Pass
     entered.add(entry)
     const invoke = async () => {
       try {
-        return await handlerAnswer(await loadHandler(entry), event, "next")
+        return await runHandler(await loadHandler(entry), event, "next")
       } catch (error) {
         if (isRedirect(error)) return redirectAnswer(error, event, url)
         throw error
