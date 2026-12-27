@@ -135,21 +135,29 @@ interface Named {
   parentElement: { closest(selector: string): unknown } | null
 }
 
+function uniqueOutermost<T extends Named>(
+  elements: Iterable<T>,
+  attribute: string,
+  ancestors: string,
+  trusted: (element: T) => boolean,
+): Map<string, T> {
+  const candidates = new Map<string, T | undefined>()
+  for (const element of elements) {
+    const name = element.getAttribute(attribute)
+    if (name === null || element.parentElement?.closest(ancestors)) continue
+    candidates.set(name, candidates.has(name) ? undefined : element)
+  }
+  const selected = new Map<string, T>()
+  for (const [name, element] of candidates) if (element && trusted(element)) selected.set(name, element)
+  return selected
+}
+
 /**
  * The regions of a document by name: each outermost `hamur-partial` outside any island's element whose name no other such
  * partial has, and that `trusted` holds (the server wrote it); a name two elements claim is no region.
  */
 export function regionsOf<T extends Named>(partials: Iterable<T>, trusted: (element: T) => boolean): Map<string, T> {
-  const byName = new Map<string, T[]>()
-  for (const element of partials) {
-    const name = element.getAttribute("name")
-    if (name === null || element.parentElement?.closest(`${ISLAND_ELEMENT}, ${PARTIAL_ELEMENT}`)) continue
-    byName.set(name, [...(byName.get(name) ?? []), element])
-  }
-  const regions = new Map<string, T>()
-  for (const [name, elements] of byName)
-    if (elements.length === 1 && trusted(elements[0]!)) regions.set(name, elements[0]!)
-  return regions
+  return uniqueOutermost(partials, "name", `${ISLAND_ELEMENT}, ${PARTIAL_ELEMENT}`, trusted)
 }
 
 /** The names to replace alone when both documents have regions of exactly the same names, else `undefined`: the body is replaced. */
@@ -164,15 +172,7 @@ export function regionPlan(
 
 /** The islands kept by `persist` id: each outermost `hamur-island[persist]` whose id no other one has, and that `trusted` holds. */
 export function persistedOf<T extends Named>(islands: Iterable<T>, trusted: (element: T) => boolean): Map<string, T> {
-  const byId = new Map<string, T[]>()
-  for (const element of islands) {
-    const id = element.getAttribute("persist")
-    if (id === null || element.parentElement?.closest(`${ISLAND_ELEMENT}[persist]`)) continue
-    byId.set(id, [...(byId.get(id) ?? []), element])
-  }
-  const kept = new Map<string, T>()
-  for (const [id, elements] of byId) if (elements.length === 1 && trusted(elements[0]!)) kept.set(id, elements[0]!)
-  return kept
+  return uniqueOutermost(islands, "persist", `${ISLAND_ELEMENT}[persist]`, trusted)
 }
 
 const STYLESHEET = /(?:^|\s)stylesheet(?:\s|$)/i
