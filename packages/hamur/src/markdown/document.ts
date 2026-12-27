@@ -59,7 +59,7 @@ export function documentFields(
       typeof frontmatter.description === "string" ? frontmatter.description : firstP && textOf(firstP).trim(),
     excerpt,
     headings,
-    toc: options.toc === false ? [] : toc(headings, { depth: options.toc?.depth ?? TOC_DEFAULTS.depth }),
+    toc: contentsOf(headings, options),
     text,
     readingTime: Math.max(1, Math.ceil((text.match(WORD)?.length ?? 0) / (options.wordsPerMinute ?? WORDS_PER_MINUTE))),
   }
@@ -78,7 +78,13 @@ export function storedDocument(stored: MdRoot, options: ParseMarkdownOptions = {
   return { ast, ...fields }
 }
 
-export const searchDepthOf = ({ toc }: ParseMarkdownOptions): number =>
+type TocOptions = Pick<ParseMarkdownOptions, "toc">
+
+export function contentsOf(headings: MdHeading[], options: TocOptions) {
+  return options.toc === false ? [] : toc(headings, { depth: options.toc?.depth ?? TOC_DEFAULTS.depth })
+}
+
+export const searchDepthOf = ({ toc }: TocOptions): number =>
   (toc === false ? undefined : toc?.searchDepth) ?? TOC_DEFAULTS.searchDepth
 
 /** An `a` whose `href` is absolute `http(s)` with another origin than `siteUrl` (any, without it) gets `target` and `rel`. */
