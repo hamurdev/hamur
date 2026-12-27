@@ -2,9 +2,12 @@ import { Button } from '@base-ui/react/button'
 import { Cascader } from '@base-ui/react/cascader'
 import { Checkbox } from '@base-ui/react/checkbox'
 import { CheckboxGroup } from '@base-ui/react/checkbox-group'
+import { Clipboard } from '@base-ui/react/clipboard'
 import { Combobox } from '@base-ui/react/combobox'
 import { Editable } from '@base-ui/react/editable'
+import { EmojiPicker } from '@base-ui/react/emoji-picker'
 import { Field } from '@base-ui/react/field'
+import { FileUpload } from '@base-ui/react/file-upload'
 import { Form } from '@base-ui/react/form'
 import { InfiniteScroll } from '@base-ui/react/infinite-scroll'
 import { InlineCompletion } from '@base-ui/react/inline-completion'
@@ -34,9 +37,12 @@ lateContract('button', Button)
 lateContract('cascader', Cascader)
 lateContract('checkbox', Checkbox)
 lateContract('checkbox-group', CheckboxGroup)
+lateContract('clipboard', Clipboard)
 lateContract('combobox', Combobox)
 lateContract('editable', Editable)
+lateContract('emoji-picker', EmojiPicker)
 lateContract('field', Field)
+lateContract('file-upload', FileUpload)
 lateContract('form', Form)
 lateContract('infinite-scroll', InfiniteScroll)
 lateContract('inline-completion', InlineCompletion)

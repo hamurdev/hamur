@@ -3,6 +3,8 @@ import { fireEvent, screen, waitFor } from '@mui/internal-test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { LazyLocation, openPopup } from '../cascader/fixtures'
 import { Posts, clickTrigger, createSource, fail, sentinel } from '../infinite-scroll/fixtures'
+import { Basic as Copy, stubClipboard, statuses, trigger } from '../clipboard/fixtures'
+import { Picker, emojiFixture, cells } from '../emoji-picker/fixtures'
 import { Completion, edit, ghost, requests } from '../inline-completion/fixtures'
 import { Basic as Player, useFakeMedia, volumeInput } from '../media-player/fixtures'
 import { Prompt, input as prompt, key as press, typeText } from '../prompt-input/fixtures'
@@ -10,13 +12,15 @@ import { defaultKey } from '../../../../packages/ui-core/src/primitive/options'
 import { perform, settle } from '../neutral/timing'
 import { PhoneFixture, metadata } from '../phone-input/fixtures'
 import { Scene } from '../popconfirm/fixtures'
-import { Page, deferred, input, saveButton } from '../save-bar/fixtures'
+import { Page, deferred, input as saveInput, saveButton } from '../save-bar/fixtures'
 import { Files, toggle } from '../treegrid/fixtures'
+import { removedBranch } from './branch'
 import { control, instance, sample } from './change'
 
 const { render } = createRenderer()
 
 export function lateContract(id: string, P: any) {
+  if (id === 'tree' || id === 'tree-select') removedBranch(id, P)
   if(id==='media-player') describe(id,()=>{
     useFakeMedia()
     testLate(id,P)
@@ -30,11 +34,11 @@ function testLate(id:string,P:any) {
     const first = deferred<any>()
     const last = deferred<any>()
     const run = vi.fn().mockReturnValueOnce(first.promise).mockReturnValue(last.promise)
-    const remove = async (unmount:()=>void, pending: ReturnType<typeof deferred<any>>, signal?:AbortSignal)=>{
+    const remove = async (unmount:()=>void, pending: ReturnType<typeof deferred<any>>, signal?:AbortSignal,result:unknown=[])=>{
       await perform(unmount)
       const focus = document.activeElement
       if(signal) expect(signal.aborted).toBe(true)
-      await perform(()=>pending.resolve([]))
+      await perform(()=>pending.resolve(result))
       await settle()
       expect(error).not.toHaveBeenCalled()
       expect(document.activeElement===focus).toBe(true)
@@ -57,6 +61,39 @@ function testLate(id:string,P:any) {
       }
       await waitFor(()=>expect(run).toHaveBeenCalledOnce())
       await remove(unmount,first,run.mock.calls[0][1].signal)
+      return
+    }
+    if(id==='clipboard'){
+      const status=vi.fn()
+      const {user,unmount}=await render(<Copy rootProps={{onStatusChange:status}}/>)
+      const clipboard=stubClipboard({outcome:'pending'})
+      await user.click(trigger())
+      expect(statuses(status)).toEqual(['copying'])
+      await perform(unmount)
+      await clipboard.settle()
+      await settle()
+      expect(statuses(status)).toEqual(['copying'])
+      return
+    }
+    if(id==='file-upload'){
+      const actionsRef={current:null as any}
+      const {unmount}=await render(<P.Root actionsRef={actionsRef} validate={run} onValueChange={error} onFileReject={error}/>)
+      await perform(()=>actionsRef.current.add([new File(['test'],'a.txt')]))
+      expect(run).toHaveBeenCalledOnce()
+      await remove(unmount,first,undefined,null)
+      return
+    }
+    if(id==='emoji-picker'){
+      const {unmount,setProps}=await render(<Picker rootProps={{data:run}}/>)
+      await waitFor(()=>expect(run).toHaveBeenCalledOnce())
+      await setProps({rootProps:{data:emojiFixture}})
+      await waitFor(()=>expect(cells().length).toBeGreaterThan(0))
+      await perform(()=>first.reject(new Error('stale')))
+      expect(document.querySelector('[data-testid=error]:not([hidden])')).toBeNull()
+      expect(cells().length).toBeGreaterThan(0)
+      await setProps({rootProps:{data:run}})
+      await waitFor(()=>expect(run).toHaveBeenCalledTimes(2))
+      await remove(unmount,last,undefined,emojiFixture)
       return
     }
     if(id==='popconfirm'){
@@ -110,7 +147,7 @@ function testLate(id:string,P:any) {
     if(id==='save-bar'){
       const {unmount}=await render(<Page root={{saveAction:run}}/>)
       await settle()
-      await fireEvent.input(input('name'),{target:{value:'Grace'}})
+      await fireEvent.input(saveInput('name'),{target:{value:'Grace'}})
       await fireEvent.click(saveButton())
       await waitFor(()=>expect(run).toHaveBeenCalledOnce())
       await remove(unmount,first,run.mock.calls[0][1].signal)

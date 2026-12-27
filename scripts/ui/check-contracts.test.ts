@@ -16,7 +16,15 @@ const fresh: Surface = {
   parts: [
     {
       name: 'Column',
-      props: names('items', 'defaultValue', 'form', 'value', 'onValueChange', 'valueChangeAction', 'disabled'),
+      props: names(
+        'items',
+        'defaultValue',
+        'form',
+        'value',
+        'onValueChange',
+        'valueChangeAction',
+        'disabled',
+      ),
       dataAttributes: names('data-dragging'),
     },
     { name: 'Item', props: [], dataAttributes: [] },
