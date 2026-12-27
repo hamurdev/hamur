@@ -277,3 +277,10 @@ test("a prefix that is a plain string keeps the schema off", () => {
   }
   expect(typeof typed).toBe("function")
 })
+
+test("a nested view reports the original relative key for a reserved item", async () => {
+  const view = prefixStorage(prefixStorage(createStorage(memoryDriver()), "one"), "two")
+  await expect(view.getItems(["ok", "/a/b$/"])).rejects.toThrow(
+    'HAMUR_E2210 Storage key "/a/b$/" ends in "$", which marks metadata',
+  )
+})

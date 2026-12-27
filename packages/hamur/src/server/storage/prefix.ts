@@ -1,6 +1,6 @@
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
-import { HAMUR_E2210, HAMUR_E2211, HAMUR_E2212, HAMUR_E2213 } from "../../shared/diagnostics/texts/server.ts"
-import { normalizeKey } from "./keys.ts"
+import { HAMUR_E2211, HAMUR_E2212, HAMUR_E2213 } from "../../shared/diagnostics/texts/server.ts"
+import { itemKey, META, normalizeKey } from "./keys.ts"
 import { clearBelow, onClearBelow } from "./index.ts"
 import type { NormalBase, Under, Storage, StorageSchema } from "./index.ts"
 
@@ -13,13 +13,9 @@ export function prefixStorage<S extends StorageSchema>(storage: Storage, base: s
 export function prefixStorage(storage: Storage, base: string): Storage {
   const prefix = normalizeKey(base, true)
   if (!prefix) throw new DiagnosticError(HAMUR_E2212, { prefix: JSON.stringify(base) })
-  if (prefix.endsWith("$")) throw new DiagnosticError(HAMUR_E2213, { prefix: JSON.stringify(base) })
+  if (prefix.endsWith(META)) throw new DiagnosticError(HAMUR_E2213, { prefix: JSON.stringify(base) })
   const head = `${prefix}:`
-  const full = (key: string) => {
-    const relative = normalizeKey(key)
-    if (relative.endsWith("$")) throw new DiagnosticError(HAMUR_E2210, { key: JSON.stringify(key) })
-    return head + relative
-  }
+  const full = (key: string) => head + itemKey(key)
   const below = (key: string) => (key.startsWith(head) ? [key.slice(head.length)] : [])
 
   const clearIn = async (key: string) => {
@@ -40,7 +36,7 @@ export function prefixStorage(storage: Storage, base: string): Storage {
     },
     async clear(sub = "") {
       const rest = normalizeKey(sub, true)
-      if (rest.endsWith("$")) throw new DiagnosticError(HAMUR_E2211, { prefix: JSON.stringify(sub) })
+      if (rest.endsWith(META)) throw new DiagnosticError(HAMUR_E2211, { prefix: JSON.stringify(sub) })
       if (rest) return storage.clear(head + rest)
       await clearIn(prefix)
     },

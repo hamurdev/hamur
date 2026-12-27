@@ -3,6 +3,7 @@ import type { HamurRedirect } from "../app/redirect.ts"
 import type { IsError } from "../app/serialized.ts"
 import { bodyBytes, declaredAbove } from "../server/body.ts"
 import { eventInternals, type HamurEvent } from "../server/event.ts"
+import { mediaType } from "../server/media-type.ts"
 import type { ValidationIssue } from "../server/handler.ts"
 import { routeParams } from "../server/routes.ts"
 import { readQuery, type QueryRecord } from "../shared/query.ts"
@@ -172,8 +173,7 @@ export async function readRoute<T>(
   const { request } = event
   const length = request.headers.get("content-length")
   if (length === "0") return answer(sent)
-  const [media = ""] = (request.headers.get("content-type") ?? "").split(";")
-  const type = media.trim().toLowerCase()
+  const type = mediaType(request.headers.get("content-type"))
   // Inspecting a native request body can create its stream.
   if (
     (length === null || type !== JSON_TYPE || declaredAbove(length, eventInternals(event).maxBodySize)) &&

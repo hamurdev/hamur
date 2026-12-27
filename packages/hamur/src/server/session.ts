@@ -285,32 +285,53 @@ const RESERVED_HEADERS = new Set([
 const reservedHeader = (name: string): boolean =>
   RESERVED_HEADERS.has(name) || name.startsWith("content-") || name.startsWith("access-control-")
 
-const headerUse = new WeakMap<HamurEvent, { read: Set<string>; sent: Set<string> }>()
-const useOf = (event: HamurEvent) => {
-  let use = headerUse.get(event)
-  if (!use) {
-    headerUse.set(event, (use = { read: new Set(), sent: new Set() }))
+interface SessionRegistry {
+  byName: Map<string, Cached>
+  defaultName?: string
+  pending?: Promise<Session<any, any>>[]
+  read: Set<string>
+  sent: Set<string>
+  renewed: boolean
+  lastUse: Map<string, number>
+  keptAt: Map<string, number>
+}
+
+const registries = new WeakMap<HamurEvent, SessionRegistry>()
+
+function registryOf(event: HamurEvent): SessionRegistry {
+  let registry = registries.get(event)
+  if (!registry) {
+    registry = {
+      byName: new Map(),
+      read: new Set(),
+      sent: new Set(),
+      renewed: false,
+      lastUse: new Map(),
+      keptAt: new Map(),
+    }
+    registries.set(event, registry)
   }
-  return use
+  return registry
 }
 
 /** The header sessions this request read (its answer varies on them) and the session headers its answer carries (it is personal, never cached or shared). */
 export function sessionHeaderUse(event: HamurEvent): { read: string[]; sent: string[] } {
-  const use = headerUse.get(event)
+  const use = registries.get(event)
   return { read: use ? [...use.read] : [], sent: use ? [...use.sent] : [] }
 }
 
 /** A cache fork answers for `event`: what the fork read and sent counts for the request it answers. */
 export function adoptSessionHeaderUse(event: HamurEvent, fork: HamurEvent): void {
-  const use = headerUse.get(fork)
+  const use = registries.get(fork)
   if (!use) return
-  for (const name of use.read) useOf(event).read.add(name)
-  for (const name of use.sent) useOf(event).sent.add(name)
+  const target = registryOf(event)
+  for (const name of use.read) target.read.add(name)
+  for (const name of use.sent) target.sent.add(name)
 }
 
 function sendHeader(event: HamurEvent, sent: SessionHeader): void {
   applyHeader(event.response.headers, sent)
-  if (sent[0] !== "set-cookie") useOf(event).sent.add(sent[0])
+  if (sent[0] !== "set-cookie") registryOf(event).sent.add(sent[0])
 }
 
 /** Where a session's seal travels: the cookie `name`, or the `header` of the request and the response. `aad` binds a seal to that, so a cookie seal never opens as a header seal. */
@@ -396,28 +417,12 @@ const entryLock = keyedLock()
 
 const storedId = (): string => toBase64Url(crypto.getRandomValues(new Uint8Array(ID_BYTES)))
 
-const sessions = new WeakMap<HamurEvent, Map<string, Cached>>()
-const defaultNames = new WeakMap<HamurEvent, string>()
 const storedIds = new WeakMap<Session<any, any>, () => string | undefined>()
-const pendingWrites = new WeakMap<HamurEvent, Promise<Session<any, any>>[]>()
 const writers = new WeakMap<Session<any, any>, () => Promise<SessionHeader | undefined>>()
-/** Events of sockets that read their sessions again per frame; the answer that could write one is gone. */
-const renewed = new WeakSet<HamurEvent>()
 /** Cookie sessions the event wrote, which the request's own cookie no longer holds, each with what a frame does to it. */
 const rewritten = new WeakMap<Session<any, any>, () => Promise<void>>()
-/** When a frame last renewed the `ttl` of a stored session's entry, by the session's name. */
-const keptAt = new WeakMap<HamurEvent, Map<string, number>>()
-/** When a session of the event was last found live, by its name: a frame counts as use, and its seal is as old as the upgrade. */
-const lastUse = new WeakMap<HamurEvent, Map<string, number>>()
-
 function usedAt(event: HamurEvent, name: string, touchedAt: number): number {
-  return Math.max(touchedAt, lastUse.get(event)?.get(name) ?? 0)
-}
-
-function noteUse(event: HamurEvent, name: string, at: number): void {
-  let uses = lastUse.get(event)
-  if (!uses) lastUse.set(event, (uses = new Map()))
-  uses.set(name, at)
+  return Math.max(touchedAt, registryOf(event).lastUse.get(name) ?? 0)
 }
 
 /**
@@ -426,13 +431,13 @@ function noteUse(event: HamurEvent, name: string, at: number): void {
  * reading the request again would undo a logout.
  */
 export async function renewSessions(event: HamurEvent): Promise<void> {
-  renewed.add(event)
-  const byName = sessions.get(event)
-  for (const [name, cached] of byName ?? []) {
+  const registry = registryOf(event)
+  registry.renewed = true
+  for (const [name, cached] of registry.byName) {
     const session = await cached.session.catch(() => undefined)
     const use = session && rewritten.get(session)
     if (use) await use()
-    else byName!.delete(name)
+    else registry.byName.delete(name)
   }
 }
 
@@ -442,7 +447,7 @@ export function endSessions(event: HamurEvent): void {
 }
 
 /** Whether a storage session of the request waits for `flushSessions`. */
-export const hasSessionWrites = (event: HamurEvent): boolean => pendingWrites.has(event)
+export const hasSessionWrites = (event: HamurEvent): boolean => registries.get(event)?.pending !== undefined
 
 /**
  * The storage write of each storage session of the request, awaited by the app handler before it sends the answer; a
@@ -451,9 +456,10 @@ export const hasSessionWrites = (event: HamurEvent): boolean => pendingWrites.ha
  */
 export async function flushSessions(event: HamurEvent): Promise<SessionHeader[]> {
   endSessions(event)
-  const list = pendingWrites.get(event)
-  if (!list) return []
-  pendingWrites.delete(event)
+  const registry = registries.get(event)
+  if (!registry?.pending) return []
+  const list = registry.pending
+  delete registry.pending
   const loaded = await Promise.allSettled(list)
   const sent = (
     await Promise.all(loaded.flatMap((result) => (result.status === "fulfilled" ? [writers.get(result.value)!()] : [])))
@@ -535,14 +541,13 @@ export function useOwnedSession<
     (header === undefined && cookie.secure === true && (cookie.path ?? "/") === "/" && cookie.domain === undefined
       ? "__Host-hamur-session"
       : "hamur-session")
+  const registry = registryOf(event)
   if (options.name === undefined) {
-    const first = defaultNames.get(event)
+    const first = registry.defaultName
     if (first !== undefined && first !== name) throw new DiagnosticError(HAMUR_E2285, { cookie: first })
-    defaultNames.set(event, name)
+    registry.defaultName = name
   }
-  let byName = sessions.get(event)
-  if (!byName) sessions.set(event, (byName = new Map()))
-  const cached = byName.get(name)
+  const cached = registry.byName.get(name)
   if (cached) {
     if (
       cached.passwords.length !== list.length ||
@@ -557,20 +562,99 @@ export function useOwnedSession<
     }
     return cached.session as Promise<Session<T, F>>
   }
-  if (header !== undefined) useOf(event).read.add(header)
+  if (header !== undefined) registry.read.add(header)
   const session =
     storage === undefined
       ? load<T, F>(event, list, name, maxAge, idleTimeout, cookie, header, owns)
       : loadStored<T, F>(event, list, name, maxAge, idleTimeout, cookie, header, storage, owns)
-  byName.set(name, { passwords: list, maxAge, idleTimeout, header, cookie, storage, session })
-  if (storage !== undefined && !renewed.has(event)) {
-    let writes = pendingWrites.get(event)
-    if (!writes) {
-      pendingWrites.set(event, (writes = []))
-    }
-    writes.push(session)
-  }
+  registry.byName.set(name, { passwords: list, maxAge, idleTimeout, header, cookie, storage, session })
+  if (storage !== undefined && !registry.renewed) (registry.pending ??= []).push(session)
   return session
+}
+
+function createSession<T extends SessionData, F extends Flash>({
+  current,
+  rotated,
+  makeId,
+  write,
+  drop,
+  touch,
+  canWrite,
+}: {
+  current: () => Sealed
+  rotated: boolean
+  makeId: () => string
+  write: (next: Sealed) => Promise<Session<T, F>>
+  drop: () => Session<T, F>
+  touch?: (key: string) => void
+  canWrite?: () => boolean
+}) {
+  let queue: Promise<unknown> = Promise.resolve()
+  function serial<R>(task: () => Promise<R>): Promise<R> {
+    const run = queue.then(task)
+    queue = run.catch(() => {})
+    return run
+  }
+
+  function enqueue<R>(method: string, task: () => Promise<R>): Promise<R> {
+    if (canWrite && !canWrite()) return Promise.reject(new Error(`session.${method} after the response started`))
+    return serial(task)
+  }
+
+  const session: Session<T, F> = {
+    get id() {
+      return current().id
+    },
+    get data() {
+      return current().data as T
+    },
+    async update(patch) {
+      if (typeof patch !== "object" || patch === null || Array.isArray(patch))
+        throw new DiagnosticError(HAMUR_E2286, {})
+      const copy = merge({}, patch)
+      return enqueue("update", () => {
+        const state = current()
+        return write({ ...state, data: merge(state.data, copy) })
+      })
+    },
+    async regenerate(options) {
+      const replace = options?.data
+      if (replace !== undefined && (typeof replace !== "object" || replace === null || Array.isArray(replace)))
+        throw new DiagnosticError(HAMUR_E2287, {})
+      const copy = replace === undefined ? undefined : merge({}, replace)
+      return enqueue("regenerate", () => {
+        const state = current()
+        const now = Date.now()
+        return write({ id: makeId(), data: copy ?? state.data, flash: state.flash, createdAt: now, touchedAt: now })
+      })
+    },
+    clear() {
+      return enqueue("clear", async () => drop())
+    },
+    async flash(key, value) {
+      checkFlashKey("flash", key)
+      const copy = copyFlashValue(key, value)
+      await enqueue("flash", () => {
+        const state = current()
+        touch?.(key)
+        return write({ ...state, flash: withFlash(state.flash, key, copy) })
+      })
+    },
+    async consumeFlash(key) {
+      checkFlashKey("consumeFlash", key)
+      return enqueue("consumeFlash", async () => {
+        const state = current()
+        if (!hasFlash(state.flash, key)) return undefined
+        const value = state.flash[key]
+        touch?.(key)
+        await write({ ...state, flash: withoutFlash(state.flash, key) })
+        return value as F[typeof key]
+      })
+    },
+    rotated,
+  }
+
+  return { session, serial }
 }
 
 async function load<T extends SessionData, F extends Flash>(
@@ -592,65 +676,17 @@ async function load<T extends SessionData, F extends Flash>(
   const live =
     opened !== undefined &&
     !((secondsLeft(opened.createdAt, opened.touchedAt, maxAge, idleTimeout, loadedAt) ?? 1) <= 0)
-  if (live) noteUse(event, name, loadedAt)
+  if (live) registryOf(event).lastUse.set(name, loadedAt)
   let stored = live
   const rotated = live && found!.index > 0
   let state: Sealed = live ? opened : fresh()
-  let queue: Promise<unknown> | undefined
-  const serial = <R>(task: () => Promise<R>): Promise<R> => {
-    const run = (queue ?? Promise.resolve()).then(task)
-    queue = run.catch(() => {})
-    return run
-  }
-
-  const session: Session<T, F> = {
-    get id() {
-      return state.id
-    },
-    get data() {
-      return state.data as T
-    },
-    async update(patch) {
-      if (typeof patch !== "object" || patch === null || Array.isArray(patch))
-        throw new DiagnosticError(HAMUR_E2286, {})
-      const copy = merge({}, patch)
-      return serial(() => write({ ...state, data: merge(state.data, copy) }))
-    },
-    async regenerate(options) {
-      const replace = options?.data
-      if (replace !== undefined && (typeof replace !== "object" || replace === null || Array.isArray(replace)))
-        throw new DiagnosticError(HAMUR_E2287, {})
-      const copy = replace === undefined ? undefined : merge({}, replace)
-      return serial(() => {
-        const now = Date.now()
-        return write({
-          id: crypto.randomUUID(),
-          data: copy ?? state.data,
-          flash: state.flash,
-          createdAt: now,
-          touchedAt: now,
-        })
-      })
-    },
-    clear() {
-      return serial(async () => drop())
-    },
-    async flash(key, value) {
-      checkFlashKey("flash", key)
-      const copy = copyFlashValue(key, value)
-      await serial(() => write({ ...state, flash: withFlash(state.flash, key, copy) }))
-    },
-    async consumeFlash(key) {
-      checkFlashKey("consumeFlash", key)
-      return serial(async () => {
-        if (!hasFlash(state.flash, key)) return undefined
-        const value = state.flash[key]
-        await write({ ...state, flash: withoutFlash(state.flash, key) })
-        return value as F[typeof key]
-      })
-    },
+  const { session, serial } = createSession<T, F>({
+    current: () => state,
     rotated,
-  }
+    makeId: () => crypto.randomUUID(),
+    write,
+    drop,
+  })
 
   /** A refresh (`touching`) that would go over the size limit is skipped and logged once, so a read never fails for it. */
   async function write(next: Sealed, touching = false): Promise<Session<T, F>> {
@@ -724,7 +760,8 @@ async function loadStored<T extends SessionData, F extends Flash>(
   mount: string,
   owns: (data: T) => boolean,
 ): Promise<Session<T, F>> {
-  const readOnly = renewed.has(event)
+  const registry = registryOf(event)
+  const readOnly = registry.renewed
   const keyOf = (id: string) => `${name}:${id}`
   const locked = <R>(id: string, work: () => Promise<R>) => entryLock(`${mount}:${keyOf(id)}`, work)
   const way = transport(event, name, cookie, header)
@@ -742,10 +779,9 @@ async function loadStored<T extends SessionData, F extends Flash>(
   const entry = live ? await useStorage(mount).getItem(keyOf(opened.id)) : undefined
   const origin = live && isStoredEntry(entry) ? opened : undefined
   const owned = origin !== undefined && owns((entry as StoredEntry).data as T)
-  if (origin) noteUse(event, name, loadedAt)
+  if (origin) registry.lastUse.set(name, loadedAt)
   if (origin && owned && readOnly && maxAge === undefined) {
-    let kept = keptAt.get(event)
-    if (!kept) keptAt.set(event, (kept = new Map()))
+    const kept = registry.keptAt
     if (needsTouch(kept.get(name) ?? sealed!.touchedAt, idleTimeout, loadedAt)) {
       await locked(origin.id, async () => {
         const current = await useStorage(mount).getItem(keyOf(origin.id))
@@ -778,61 +814,15 @@ async function loadStored<T extends SessionData, F extends Flash>(
   let dirty = false
   let touched = false
   let line: SessionHeader | undefined = idled ? way.end() : undefined
-  let queue: Promise<unknown> = Promise.resolve()
-  const serial = <R>(method: string, task: () => Promise<R>): Promise<R> => {
-    if (readOnly || eventInternals(event).sessionsEnded)
-      return Promise.reject(new Error(`session.${method} after the response started`))
-    const run = queue.then(task)
-    queue = run.catch(() => {})
-    return run
-  }
-
-  const session: Session<T, F> = {
-    get id() {
-      return state.id
-    },
-    get data() {
-      return state.data as T
-    },
-    async update(patch) {
-      if (typeof patch !== "object" || patch === null || Array.isArray(patch))
-        throw new DiagnosticError(HAMUR_E2286, {})
-      const copy = merge({}, patch)
-      return serial("update", () => write({ ...state, data: merge(state.data, copy) }))
-    },
-    async regenerate(options) {
-      const replace = options?.data
-      if (replace !== undefined && (typeof replace !== "object" || replace === null || Array.isArray(replace)))
-        throw new DiagnosticError(HAMUR_E2287, {})
-      const copy = replace === undefined ? undefined : merge({}, replace)
-      return serial("regenerate", () => {
-        const now = Date.now()
-        return write({ id: storedId(), data: copy ?? state.data, flash: state.flash, createdAt: now, touchedAt: now })
-      })
-    },
-    clear() {
-      return serial("clear", async () => drop())
-    },
-    async flash(key, value) {
-      checkFlashKey("flash", key)
-      const copy = copyFlashValue(key, value)
-      await serial("flash", () => {
-        touch(key)
-        return write({ ...state, flash: withFlash(state.flash, key, copy) })
-      })
-    },
-    async consumeFlash(key) {
-      checkFlashKey("consumeFlash", key)
-      return serial("consumeFlash", async () => {
-        if (!hasFlash(state.flash, key)) return undefined
-        const value = state.flash[key]
-        touch(key)
-        await write({ ...state, flash: withoutFlash(state.flash, key) })
-        return value as F[typeof key]
-      })
-    },
+  const { session, serial } = createSession<T, F>({
+    current: () => state,
     rotated,
-  }
+    makeId: storedId,
+    write,
+    drop,
+    touch,
+    canWrite: () => !readOnly && !eventInternals(event).sessionsEnded,
+  })
 
   /** Seals `next` again with `touchedAt` now; false when the session has run out and was dropped. */
   async function issue(next: Sealed): Promise<boolean> {
@@ -913,14 +903,12 @@ async function loadStored<T extends SessionData, F extends Flash>(
     return line
   }
   storedIds.set(session, () => (stored ? state.id : undefined))
-  writers.set(session, () => {
-    const run = queue.then(() => {
+  writers.set(session, () =>
+    serial(() => {
       const writes = dirty || !stored || (touched && maxAge === undefined)
       return origin && writes ? locked(origin.id, persist) : persist()
-    })
-    queue = run.catch(() => {})
-    return run
-  })
+    }),
+  )
   if (origin && owned && needsTouch(origin.touchedAt, idleTimeout, loadedAt) && (await issue(state))) touched = true
   return session
 }

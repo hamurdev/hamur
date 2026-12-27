@@ -8,7 +8,18 @@ import { parseCookies } from "../shared/cookie.ts"
 import { createConsoleSink, createLogger } from "../log/index.ts"
 import { createEvent, setServerLogger } from "./event.ts"
 import { eventHandler } from "./handler.ts"
-import { flushSessions, renewSessions, seal, storedSessionId, unseal, useOwnedSession, useSession } from "./session.ts"
+import {
+  adoptSessionHeaderUse,
+  hasSessionWrites,
+  sessionHeaderUse,
+  flushSessions,
+  renewSessions,
+  seal,
+  storedSessionId,
+  unseal,
+  useOwnedSession,
+  useSession,
+} from "./session.ts"
 import {
   defaultStorage,
   mountStorage,
@@ -2528,3 +2539,114 @@ test("reading empty session data needs no id until it is read or written", async
     uuid.mockRestore()
   }
 })
+
+test("flush keeps registration order across a failed load and a slow first session", async () => {
+  const driver = memoryDriver()
+  const resume = Promise.withResolvers<void>()
+  let seeded = false
+  mountStorage(STORE, {
+    ...driver,
+    async getItem(key) {
+      if (seeded && key.startsWith("first:")) await resume.promise
+      if (seeded && key.startsWith("bad:")) throw new Error("failed read")
+      return driver.getItem(key)
+    },
+  })
+  const options = (name: string) => ({ ...storeOptions, name, header: "x-" + name })
+  const seed = event()
+  for (const name of ["first", "bad", "last"]) await (await useSession(seed, options(name))).update({ name })
+  const headers = new Headers(Object.fromEntries(await flushSessions(seed)))
+  seeded = true
+  const fork = createEvent(new Request("http://localhost", { headers }))
+  const first = useSession(fork, options("first"))
+  expect(useSession(fork, options("first"))).toBe(first)
+  await expect(useSession(fork, options("bad"))).rejects.toThrow("failed read")
+  await (await useSession(fork, options("last"))).update({ n: 1 })
+  resume.resolve()
+  await (await first).update({ n: 2 })
+  await renewSessions(fork)
+  expect(hasSessionWrites(fork)).toBe(true)
+  const flushing = flushSessions(fork)
+  expect(hasSessionWrites(fork)).toBe(false)
+  expect(await flushSessions(fork)).toEqual([])
+  expect((await flushing).map(([name]) => name)).toEqual(["x-first", "x-last"])
+  const parent = event()
+  adoptSessionHeaderUse(parent, fork)
+  expect(sessionHeaderUse(parent)).toEqual({ read: ["x-first", "x-bad", "x-last"], sent: ["x-first", "x-last"] })
+})
+
+test("one rejected session writer prevents all headers from being sent", async () => {
+  const driver = memoryDriver()
+  mountStorage(STORE, {
+    ...driver,
+    async setItem(key, value, expires) {
+      if (key.startsWith("bad:")) throw new Error("failed write")
+      return driver.setItem(key, value, expires)
+    },
+  })
+  const e = event()
+  for (const name of ["ok", "bad"])
+    await (await useSession(e, { ...storeOptions, name, header: "x-" + name })).update({ name })
+  await expect(flushSessions(e)).rejects.toThrow("failed write")
+  expect([...e.response.headers]).toEqual([])
+  expect(sessionHeaderUse(e).sent).toEqual([])
+  expect(await flushSessions(e)).toEqual([])
+})
+
+for (const stored of [false, true]) {
+  for (const header of [undefined, "x-session"]) {
+    test(`session queue recovers and snapshots arguments with ${stored ? "storage" : "inline data"} over ${header ?? "cookies"}`, async () => {
+      mountRecorded()
+      const e = event()
+      const session = await useSession(e, { ...(stored ? storeOptions : { password }), header })
+      const id = session.id
+      expect(storedSessionId(session)).toBeUndefined()
+      expect(Object.keys(session)).toEqual([
+        "id",
+        "data",
+        "update",
+        "regenerate",
+        "clear",
+        "flash",
+        "consumeFlash",
+        "rotated",
+      ])
+      const failure = new Error("cannot seal")
+      const encrypt = spyOn(crypto.subtle, "encrypt").mockRejectedValueOnce(failure)
+      try {
+        const data = { value: 1 }
+        const patch = { added: 2 }
+        const message = { text: "original" }
+        const failed = session.update({ failed: true })
+        const rotated = session.regenerate({ data })
+        const updated = session.update(patch)
+        const flashed = session.flash("notice", message)
+        const consumed = session.consumeFlash("notice")
+        data.value = patch.added = 3
+        message.text = "changed"
+        await expect(failed).rejects.toBe(failure)
+        expect(await rotated).toBe(session)
+        expect(await updated).toBe(session)
+        await flashed
+        expect(await consumed).toEqual({ text: "original" })
+        expect(session.data).toEqual({ value: 1, added: 2 })
+        expect(session.id).not.toBe(id)
+        expect(storedSessionId(session)).toBe(session.id)
+        const clearing = session.clear()
+        const flushed = flushSessions(e)
+        expect(await clearing).toBe(session)
+        expect(await flushed).toHaveLength(stored ? 1 : 0)
+        expect(storedSessionId(session)).toBeUndefined()
+        expect(session.data).toEqual({})
+        if (header) expect(e.response.headers.get(header)).toBe("")
+        else expect(sent(e)[0]).toContain("Max-Age=0")
+        if (stored) {
+          await expect(session.update(null as never)).rejects.toThrow(DiagnosticError)
+          await expect(session.clear()).rejects.toThrow("session.clear after the response started")
+        } else expect(await session.update({ late: true })).toBe(session)
+      } finally {
+        encrypt.mockRestore()
+      }
+    })
+  }
+}

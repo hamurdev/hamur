@@ -3276,3 +3276,55 @@ test("a queued next cannot enter the handler after a synchronous answer", async 
   expect((await body(await post("fn", null))).value).toBe("own")
   expect(runs).toBe(0)
 })
+
+test("a single batch input runs middleware once and presents failures only to the local caller", async () => {
+  const event = createEvent(new Request("http://localhost/x", { method: "POST" }))
+  const raw = new Error("failed batch")
+  const shown = createError({ status: 500, message: "presented" })
+  const reported: unknown[] = []
+  eventInternals(event).functionFailure = async (_, error) => {
+    reported.push(error)
+    return shown
+  }
+  const log: string[] = []
+  const fn = defineHandler({
+    batch: true,
+    input: text,
+    middleware: [
+      defineMiddleware({
+        server: ({ input, next }) => {
+          log.push("check")
+          return input === "skip" ? "short" : next()
+        },
+      }),
+    ],
+    handler: (inputs: string[]) => {
+      log.push("run")
+      if (inputs[0] === "throw") throw raw
+      return inputs[0] === "empty" ? [] : inputs
+    },
+    output: {
+      "~standard": {
+        version: 1,
+        vendor: "test",
+        validate: (value: unknown) => {
+          log.push("output")
+          return { value: String(value).toUpperCase() }
+        },
+      },
+    },
+  })
+  const endpoint = (input: unknown) => runServerFunction(fn as never, input, event)
+  const local = (input: unknown) => fn(input as never, { event })
+  for (const run of [endpoint, local]) {
+    expect(await run("skip")).toBe("short")
+    expect(await run("ok")).toBe("OK")
+    await expect(run("throw")).rejects.toBe(run === local ? shown : raw)
+    await expect(run("empty")).rejects.toThrow(run === local ? "presented" : "HAMUR_E2104")
+    await expect(run(42)).rejects.toMatchObject({ status: run === local ? 500 : 400 })
+    expect(log.splice(0)).toEqual(["check", "check", "run", "output", "check", "run", "check", "run", "check"])
+  }
+  expect(reported).toHaveLength(3)
+  expect(reported[0]).toBe(raw)
+  expect(reported[1]).toBeInstanceOf(DiagnosticError)
+})

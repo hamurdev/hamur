@@ -551,3 +551,13 @@ describe("createStorageHandler over files and SQL mounts", () => {
     }
   })
 })
+
+test("overwriting a remote item removes its expiry and retains its custom fields", async () => {
+  const { getMeta: _, ...plain } = memoryDriver()
+  const { url, mount } = serveMount(plain)
+  const kv = createStorage(httpDriver({ base: url }))
+  await kv.setItem("x", 1, { ttl: 60 })
+  await kv.setMeta("x", { owner: "ada" })
+  await kv.setItem("x", 2)
+  expect(await useStorage(mount).getMeta("x")).toEqual({ owner: "ada" })
+})
