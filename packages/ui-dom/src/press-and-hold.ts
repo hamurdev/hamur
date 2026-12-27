@@ -63,7 +63,7 @@ export class PressAndHoldController {
   private readonly intentionalTouchCheckTimeout = Timeout.create()
 
   private pointerId: number | undefined
-  private releaseListeners: AbortController | null = null
+  private unsubscribeRelease: () => void = () => {}
   private started = false
   private isPressed = false
   private movesAfterTouch = 0
@@ -86,7 +86,7 @@ export class PressAndHoldController {
 
   dispose() {
     this.stopAutoChange()
-    this.releaseListeners?.abort()
+    this.unsubscribeRelease()
   }
 
   /** Resets the press state while the control is disabled. */
@@ -149,23 +149,29 @@ export class PressAndHoldController {
 
     const pointer = (event.nativeEvent ?? event) as PointerEvent
     if (this.isPressed && pointer.pointerId !== this.pointerId) return
-    this.releaseListeners?.abort()
+    this.unsubscribeRelease()
     this.started = false
     this.pointerId = pointer.pointerId
     if (params.element) {
       const win = ownerWindow(params.element)
-      this.releaseListeners = new AbortController()
-      const options = { signal: this.releaseListeners.signal, capture: true }
       const finish = (up: PointerEvent) => {
-        if (up.pointerId !== this.pointerId) return
+        if (up.pointerId !== this.pointerId) {
+          if (up.type === 'pointerup') remove = listen()
+          return
+        }
         this.isPressed = false
         this.isTouchingButton = false
         this.dispose()
         // A repeat that stopped at a boundary still commits when its pointer lifts.
         if (this.started && up.type === 'pointerup') this.getParams().onStop?.(up)
       }
-      win.addEventListener('pointerup', finish, options)
-      win.addEventListener('pointercancel', finish, options)
+      const listen = () => addEventListener(win, 'pointerup', finish, { once: true })
+      let remove = listen()
+      const cancel = addEventListener(win, 'pointercancel', finish, true)
+      this.unsubscribeRelease = () => {
+        remove()
+        cancel()
+      }
     }
     this.pointerType = event.pointerType
     this.ignoreClick = false
@@ -204,6 +210,7 @@ export class PressAndHoldController {
     // started, so the delayed auto-change check won't start after a quick tap.
     if (isTouchLikePointerType(event.pointerType)) {
       this.isPressed = false
+      this.stopAutoChange()
     }
   }
 
