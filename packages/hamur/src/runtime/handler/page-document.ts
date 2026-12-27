@@ -11,7 +11,7 @@ import type { Logger } from "../../log/logger.ts"
 import { calledNoStore } from "../../server/cache.ts"
 import { createNonce, requestNonce } from "../../server/csp.ts"
 import { appendLinks } from "../../server/early-hints.ts"
-import { inputOf, type HamurEvent } from "../../server/event.ts"
+import type { HamurEvent } from "../../server/event.ts"
 import { drainIfReady, holdBody, markReadyBody } from "../../server/handler.ts"
 import { taintCheck } from "../../server/taint.ts"
 import { type TraceState, markStreamBody } from "../../server/telemetry/trace.ts"
@@ -127,7 +127,7 @@ export function documentMode(
   const { csp } = context
   if (!csp) return undefined
   if (requestNonce(event)) return "nonce"
-  const mode = csp.mode === "auto" ? (cached || isPrerender(inputOf(event)) ? "hash" : "nonce") : csp.mode
+  const mode = csp.mode === "auto" ? (cached || isPrerender(event.request) ? "hash" : "nonce") : csp.mode
   if (mode === "nonce") event.context.nonce = createNonce()
   return mode
 }
@@ -191,7 +191,7 @@ export async function documentPolicy(
   for (const hash of adapterHashes) hashes.push(hash)
   const styles = inlineStylesOf(head)
   const styleHashes = styles.length ? await Promise.all([...new Set(styles)].map(styleHash)) : []
-  if (isPrerender(inputOf(event)))
+  if (isPrerender(event.request))
     return csp.reportOnly
       ? { path }
       : { meta: cspMetaTag(cspPolicy(csp, { hashes, styleHashes, integrity }, true)), path }

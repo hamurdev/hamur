@@ -3,7 +3,7 @@ import type { AppContext } from "../../app/app.ts"
 import { documentsSettled } from "../../app/document-names.ts"
 import { renderDeferred } from "../../app/hydrate-on.ts"
 import { payloadTypesOf } from "../../app/payload.ts"
-import { inputOf, type HamurEvent } from "../../server/event.ts"
+import type { HamurEvent } from "../../server/event.ts"
 import { taintCheck } from "../../server/taint.ts"
 import { settledOf } from "../../shared/deferred.ts"
 import { stringify } from "../../shared/serialize.ts"
@@ -40,7 +40,7 @@ export async function streamPage(
   const swaps = held?.length
     ? settleWithin(
         held.map((part) => part.value),
-        { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
+        { timeout: streamTimeout, mask: maskRendered(event), signal: event.request.signal },
       )
     : undefined
   const halted = new AbortController()
@@ -57,7 +57,7 @@ export async function streamPage(
             swapScripts(pageContext, event, started, {
               held,
               swaps,
-              signal: AbortSignal.any([inputOf(event).signal, halted.signal]),
+              signal: AbortSignal.any([event.request.signal, halted.signal]),
             }),
           ]
         : []),
@@ -186,14 +186,14 @@ export async function inPlace(
   const { streamTimeout, maskRendered, appId } = context
   const waits = settleWithin(
     held.map((part) => part.value),
-    { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
+    { timeout: streamTimeout, mask: maskRendered(event), signal: event.request.signal },
   )
   try {
     await waits.all()
   } finally {
     waits.stop()
   }
-  const { signal } = inputOf(event)
+  const { signal } = event.request
   signal.throwIfAborted()
   let html = body
   for (const [index, part] of held.entries()) {

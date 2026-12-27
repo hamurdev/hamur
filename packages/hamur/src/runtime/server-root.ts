@@ -1,4 +1,3 @@
-import { nextPromise } from "./handler/compose.ts"
 import { isFunctionMiddleware, type FunctionMiddleware, type ServerStep } from "../app/server-function.ts"
 import { isRedirect, isRewrite } from "../app/redirect.ts"
 import { type HamurEvent } from "../server/event.ts"
@@ -9,6 +8,7 @@ import { HAMUR_E2112 } from "../shared/diagnostics/server/HAMUR_E2112.ts"
 import { HAMUR_E2113 } from "../shared/diagnostics/server/HAMUR_E2113.ts"
 import { HAMUR_E2114 } from "../shared/diagnostics/server/HAMUR_E2114.ts"
 import { HAMUR_E2103 } from "../shared/diagnostics/server/HAMUR_E2103.ts"
+import { quiet } from "../shared/ready.ts"
 import type { PipelineFetch } from "../pipeline/stages.ts"
 
 /** A request step that runs only under `route`. */
@@ -142,12 +142,6 @@ interface ErrorChainRun {
   mask(error: unknown): { status: number; message: string }
   /** Logs what a handler threw or wrongly returned, once, with phase `"hook"`. */
   fault(error: unknown): Promise<void>
-}
-
-/** A promise nobody may await: its rejection is read where it matters, never left unhandled. */
-function quiet<T>(promise: Promise<T>): Promise<T> {
-  promise.catch(() => {})
-  return promise
 }
 
 const refused = (message: string) => quiet(Promise.reject(new Error(message)))
@@ -344,15 +338,16 @@ export function runRequestList(
     let called: Promise<Response> | undefined
     let passed: Response | undefined
     let before: Headers | undefined
+    async function runNext() {
+      passed = await proceed(index, step)
+      before = new Headers(event.response.headers)
+      return passed
+    }
     const next = (more: { context?: Record<string, unknown> } = {}) => {
       if (started) throw new DiagnosticError(HAMUR_E2103, {})
       if (more.context) setContext(event, more.context)
       started = true
-      called = nextPromise(async () => {
-        passed = await proceed(index, step)
-        before = new Headers(event.response.headers)
-        return passed
-      })
+      called = quiet(runNext())
       return called
     }
     let value: unknown

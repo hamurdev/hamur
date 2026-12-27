@@ -16,7 +16,7 @@ import {
 import type { Logger } from "../../log/logger.ts"
 import { markNoStore } from "../../server/cache.ts"
 import { endRun, startRun, withinPageRead, type RequestStore } from "../../server/context.ts"
-import { inputOf, eventInternals, type HamurEvent, eventStage } from "../../server/event.ts"
+import { eventInternals, type HamurEvent, eventStage } from "../../server/event.ts"
 import { readKeys } from "../../server/memo.ts"
 import { guardReadHeaders } from "../../server/read-headers.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
@@ -27,7 +27,6 @@ import { HAMUR_E3084 } from "../../shared/diagnostics/client/HAMUR_E3084.ts"
 import { missingParam, bindReadInput, type ReadPlace, type ReadRecord } from "../../shared/page-reads.ts"
 import { transport } from "../../shared/payload-types.ts"
 import { isPrerender } from "../../shared/prerender.ts"
-import { requestOf } from "../../shared/request-input.ts"
 import { stringify } from "../../shared/serialize.ts"
 import { slashPath } from "../../shared/slash-path.ts"
 import { deferValues } from "../deferred.ts"
@@ -99,13 +98,7 @@ function readContext({ configsOf }: ReadsContext, event: HamurEvent) {
     const config = configsOf(event).app
     runtimeConfig = { public: config.public, app: config.runtimeApp }
   }
-  const input = inputOf(event)
-  return {
-    runtimeConfig,
-    get signal() {
-      return requestOf(input).signal
-    },
-  }
+  return { runtimeConfig, signal: event.request.signal }
 }
 
 function pageFileOf(route: LazyRoute): string {
@@ -409,8 +402,7 @@ export async function readPage(
       if (outcome.type === "error") {
         const index = slot.match.chain.findIndex((entry) => entry.name === outcome.name)
         // A file or a cached answer would keep the failure until the next build or fill.
-        if (!serverRendered || isPrerender(inputOf(event)) || !slotCaught.take(index, outcome.error))
-          throw outcome.error
+        if (!serverRendered || isPrerender(event.request) || !slotCaught.take(index, outcome.error)) throw outcome.error
         markNoStore(event)
         failedSlots.push({ slot, failure: { index, error: outcome.error } })
         break
@@ -429,7 +421,7 @@ export async function readPage(
   const deferred = readEntries.length
     ? deferValues(
         readData,
-        { timeout: streamTimeout, mask: maskRendered(event), signal: inputOf(event).signal },
+        { timeout: streamTimeout, mask: maskRendered(event), signal: event.request.signal },
         readEntries,
       )
     : undefined

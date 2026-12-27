@@ -53,7 +53,7 @@ export const envTarget =
     )
 
 export function originStep(pass: Pass): void {
-  if (SAFE_METHODS.has(pass.input.method)) return
+  if (SAFE_METHODS.has(pass.request.method)) return
   const { originCheck } = pass.context.routing
   if (originCheck) {
     pass.errorFormat = "api"
@@ -86,7 +86,7 @@ function notePageRoute(event: HamurEvent, found: Found): void {
 }
 
 export async function pageAnswer(pass: Pass): Promise<Response> {
-  const { event, rule, input: request, context } = pass
+  const { event, rule, request, context } = pass
   const { pageRender } = pass.state
   const { cacheContext, setupContext, errorsContext } = context
   const { documentContext, render } = context.rendering
@@ -117,18 +117,18 @@ export async function pageAnswer(pass: Pass): Promise<Response> {
 }
 
 export async function runHandlerRoute(pass: Pass, route: LazyServerRoute): Promise<Response | undefined> {
-  const { context, event, input, rule } = pass
+  const { context, event, request, rule } = pass
   const { setupContext, serverFunctionContext, cacheContext } = context
   event.params = pass.found.params
   if (setupContext.metrics || route.fn.websocket) eventStage(event).route = route.path
   const handler = routeHandler(serverFunctionContext, route)
   let chosen: EventHandler = handler
-  if ((input.method === "GET" || input.method === "HEAD") && cachesAnswers(rule)) {
+  if ((request.method === "GET" || request.method === "HEAD") && cachesAnswers(rule)) {
     const kept = keptInFunction(cacheContext, event, rule)
-    const cached = routeCache(cacheContext, route, handler, rule, input, kept)
+    const cached = routeCache(cacheContext, route, handler, rule, request, kept)
     if (!kept && !skipsCaches(event)) pass.state.keptByCdnAlone = true
     if (cached !== handler && !(await answersPerCaller(route))) chosen = cached
-    else if (!route.fn.websocket) noteBypass(cacheContext, event, rule, input)
+    else if (!route.fn.websocket) noteBypass(cacheContext, event, rule, request)
   }
 
   const invoke = () => (chosen === handler ? handler.handler(event) : runHandler(chosen, event))

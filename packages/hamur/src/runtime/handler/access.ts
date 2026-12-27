@@ -29,7 +29,7 @@ export function accessStep(pass: Pass, below: string | undefined, asked: RuleReq
     below === undefined || ipRestrictionRules.empty ? undefined : ipRestrictionRules.match(below, asked)
   const guard = below === undefined || basicAuthRules.empty ? undefined : basicAuthRules.match(below, asked)
   const check = async (source: "file" | "route") => {
-    if (isPrerender(pass.input)) return
+    if (isPrerender(pass.request)) return
     const met = <T>(found: { files: T[]; route: T | false | undefined } | undefined): T[] =>
       !found ? [] : source === "file" ? found.files : found.route ? [found.route] : []
     const [ips, auths] = [met(restriction), met(guard)]

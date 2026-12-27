@@ -1,4 +1,3 @@
-import type { RequestInput } from "../../shared/request-input.ts"
 import "../../server/app-side.ts"
 import { setRouteMatching } from "../../app/routes.ts"
 import { setDevWarnings } from "../../app/dev-warn.ts"
@@ -63,7 +62,7 @@ export function createHandler(options: Omit<AppHandlerOptions, "adapter">, insta
     hooks,
   })
   const served = throughPlatform(start.platformSteps, serving.answer)
-  const answer = (request: RequestInput, platform?: Platform) =>
+  const answer = (request: Request, platform?: Platform) =>
     isRefusedMethod(request.method) ? notImplemented() : served(request, platform)
   const readyWith = (env?: unknown): Promise<void> => {
     if (env !== undefined) setup(setupContext, env)
@@ -71,7 +70,7 @@ export function createHandler(options: Omit<AppHandlerOptions, "adapter">, insta
   }
 
   return {
-    fetch: async (request: RequestInput, platform?: Platform) => answer(request, platform),
+    fetch: async (request: Request, platform?: Platform) => answer(request, platform),
     answer,
     hooks,
     ready: readyWith,
