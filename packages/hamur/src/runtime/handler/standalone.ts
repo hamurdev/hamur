@@ -1,5 +1,5 @@
 import type { DocumentContext } from "./document.ts"
-import { documentPolicy, documentTags, respond } from "./page-document.ts"
+import { documentPolicy, documentTags, respond, runHtmlHooks } from "./page-document.ts"
 import type { AdapterServerEntry, Payload, RenderContext, RenderTree } from "../../adapter/types.ts"
 import type { AppConfigs, AppContext } from "../../app/app.ts"
 import type { AppHooks } from "../../app/hooks.ts"
@@ -408,7 +408,7 @@ export async function standaloneResponse(
           ],
     ...(nonce ? { nonce } : {}),
   }
-  await hooks.callHook("render:html", parts)
+  await runHtmlHooks(hooks, parts, result.body)
   requestState(event).sent = true
   const body =
     typeof result.body === "string" || !scriptHashes

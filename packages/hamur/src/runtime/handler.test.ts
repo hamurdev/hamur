@@ -697,6 +697,39 @@ function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
   })
 }
 
+for (const path of ["/", "/missing"]) {
+  test(`a failing render:html hook cancels the adapter stream for ${path}`, async () => {
+    const failure = new Error("html hook failed")
+    const cancellations: unknown[] = []
+    const handler = createAppHandler({
+      routes: [route("index", "/")],
+      rootId: "r",
+      stream: true,
+      errorPage: () => "error",
+      writeLine: () => {},
+      adapter: {
+        async render() {
+          return {
+            body: new ReadableStream<Uint8Array>({
+              cancel(reason) {
+                cancellations.push(reason)
+                throw new Error("cleanup failed")
+              },
+            }),
+          }
+        },
+      },
+    })
+    handler.hooks.hook("render:html", () => {
+      throw failure
+    })
+    const response = await handler.fetch(new Request("http://localhost" + path, { headers: { accept: "text/html" } }))
+    expect(response.status).toBe(path === "/" ? 500 : 404)
+    expect(await response.text()).not.toContain("html hook failed")
+    expect(cancellations).toEqual(path === "/" ? [failure, failure] : [failure])
+  })
+}
+
 test("a stream body is piped between the document start and end, and render:html sees the parts first", async () => {
   const seen: unknown[] = []
   const handler = createAppHandler({
