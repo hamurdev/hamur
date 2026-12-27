@@ -62,6 +62,19 @@ describe("refreshTransform", () => {
     expect(result.code).toContain("export { Card, Badge };")
   })
 
+  test("refresh keeps sibling exports from a component declaration", () => {
+    const source = `export const Card = () => <div />, count = 1, { label } = { label: "card" }
+export { value as other } from "./helper"
+`
+    const scan = new Bun.Transpiler({ loader: "tsx" })
+    for (const route of [false, true]) {
+      const result = transform(source, route)
+      expect(scan.scan(result.code).exports).toEqual(scan.scan(source).exports)
+      expect(result.accepted).toBe(route)
+      expect(result.code).toContain('Card = __hamurMod.component("Card", Card);')
+    }
+  })
+
   test("a component used by another component of the same module renders through its wrapper", () => {
     const source = `export function Card() { return <p />; }\nexport default function Home() { return <main><Card /></main>; }\n`
     const result = transform(source)
