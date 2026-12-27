@@ -3915,6 +3915,35 @@ describe("renderComponent", () => {
     idPrefix: "i0",
   })
 
+  test("removal while the adapter hook waits prevents a stale mount and later updates", async () => {
+    const { mountIsland, unmountIsland, updateIsland } = await import("./runtime/island.ts")
+    const el = { replaceChildren() {} } as unknown as Element
+    const ctx = { ...islandContext(), slots: {} }
+    const calls: string[] = []
+    const entered = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    ctx.app.hooks.hook("app:adapter", async (instance) => {
+      const app = instance as App
+      spyOn(app, "mount").mockImplementation(() => {
+        calls.push("mount")
+        throw new Error("unexpected mount")
+      })
+      spyOn(app, "unmount").mockImplementation(() => {
+        calls.push("unmount")
+      })
+      entered.resolve()
+      await release.promise
+      calls.push("ready")
+    })
+    const pending = mountIsland(el, {}, {}, ctx)
+    await entered.promise
+    unmountIsland(el)
+    release.resolve()
+    await pending
+    expect(updateIsland(el, {})).toBeUndefined()
+    expect(calls).toEqual(["unmount", "ready"])
+  })
+
   test("renders a component with its props as an app of its own, its ids under the island's uid", async () => {
     const Counter = {
       props: { start: { type: Number, required: true } },
