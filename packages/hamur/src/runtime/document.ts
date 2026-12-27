@@ -46,7 +46,7 @@ export interface DocumentHooks {
   "render:response": (response: Response, ctx: { event: HamurEvent }) => Response | void | Promise<Response | void>
 }
 
-export interface DocumentAssets {
+interface DocumentAssets {
   entry: string
   js: string[]
   /** The global CSS. */
@@ -230,7 +230,7 @@ export function withImportMap(head: string[], ...tags: string[]): string[] {
   return out
 }
 
-export interface SpeculationSources {
+interface SpeculationSources {
   baseURL: string
   /** The client path list: its server routes, public files, `proxy`, `redirect` and `rewrite` patterns are never speculated. */
   paths: ClientPaths

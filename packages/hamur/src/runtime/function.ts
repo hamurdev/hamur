@@ -309,7 +309,7 @@ type WithEvents<F, Ev> = [Ev] extends [StandardTypedV1]
   : F
 
 /** What the build tells a server function about itself. */
-export interface HandlerBuildMeta {
+interface HandlerBuildMeta {
   id: string
   /** `<file below its root's server/>#<export>` */
   label: string
@@ -680,7 +680,7 @@ function rpcBatchSize({ maxBatchSize }: JsonRpcOptions): number {
 }
 
 /** What an in-process call of a listed handler ended with: its value, or what it threw (`raw`), the masked error it rejected with (`shown`) and whether its `input` refused the value. */
-export type InProcessOutcome = { value: unknown } | { raw: unknown; shown: unknown; refusedInput: boolean }
+type InProcessOutcome = { value: unknown } | { raw: unknown; shown: unknown; refusedInput: boolean }
 
 /** What a handler threw in process, behind the masked error its call rejected with. */
 export const thrownBehind = (error: unknown): unknown =>
@@ -1416,7 +1416,7 @@ export function isStreamResult(value: unknown): value is ReadableStream<unknown>
   )
 }
 
-export interface StreamAnswerOptions {
+interface StreamAnswerOptions {
   /** The error the caller sees for a throw mid-stream; it reports the original. */
   fail(error: unknown): Promise<HamurError>
   /** The text of a chunk or the error event; the wire codec without it. */

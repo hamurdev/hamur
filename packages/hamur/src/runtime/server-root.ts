@@ -134,7 +134,7 @@ function chainOf<K extends "error" | "render">(
 export const errorChain = (roots: readonly ServerRootEntry[]) => chainOf(roots, "error")
 export const renderChain = (roots: readonly ServerRootEntry[]) => chainOf(roots, "render")
 
-export interface ErrorChainRun {
+interface ErrorChainRun {
   links: readonly AnswerLink<ErrorHandler>[]
   /** Hamur's own answer for an error; it never rejects. */
   last(error: unknown): Promise<Response>
@@ -203,7 +203,7 @@ export function runErrorChain(
   return from(0, raw)
 }
 
-export interface RenderChainRun {
+interface RenderChainRun {
   links: readonly AnswerLink<RenderHandler>[]
   /** Hamur's page answer. */
   last(): Promise<Response>

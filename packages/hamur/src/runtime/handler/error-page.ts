@@ -135,7 +135,7 @@ export async function errorResponse(
   return defaultErrorPage(context, event, props, error.status, wireStatusText(error), stack)
 }
 
-export function defaultErrorPage(
+function defaultErrorPage(
   context: ErrorPageContext,
   event: HamurEvent,
   props: ErrorPageProps,

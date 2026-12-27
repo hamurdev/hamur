@@ -147,18 +147,18 @@ export function loadPageLayers(
   ])
 }
 
-export interface PageWarnings {
+interface PageWarnings {
   dev: boolean
   log: { hamur: Pick<Logger, "warn"> }
   warnedSsr: Set<string>
 }
 
-export interface PageLayers {
+interface PageLayers {
   layouts: LayoutMap
   appRoot: AppRootLoader | undefined
 }
 
-export interface PageModules extends PageWarnings, PageFiles {
+interface PageModules extends PageWarnings, PageFiles {
   matchRoute: (url: URL) => TableMatch
   findRoute: (url: URL) => TableMatch | undefined
   loadPage(chain: LazyRoute[]): Promise<PageModule[]>
@@ -176,7 +176,7 @@ export interface PageModules extends PageWarnings, PageFiles {
   noPage: () => HamurError
 }
 
-export interface PageMiddleware {
+interface PageMiddleware {
   at: (event: HamurEvent, phase: ErrorPhase) => void
   answerable: (redirect: HamurRedirect, event: HamurEvent, url: URL) => HamurRedirect
   redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
@@ -184,7 +184,7 @@ export interface PageMiddleware {
   tracedMiddleware: (trace: TraceState | undefined) => MiddlewareRecord[]
 }
 
-export interface PageStart extends PageMiddleware {
+interface PageStart extends PageMiddleware {
   shellContext: (ShellContext & { step: typeof shellStep }) | undefined
   createRequestHead: (
     site: SiteConfig | undefined,
@@ -203,14 +203,14 @@ export interface PageStart extends PageMiddleware {
   documentContext: DocumentContext
 }
 
-export interface PageAdapter {
+interface PageAdapter {
   adapter: AdapterServerEntry
   adapterName: string | undefined
   answerable: (redirect: HamurRedirect, event: HamurEvent, url: URL) => HamurRedirect
   redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
 }
 
-export interface IslandRenderer {
+interface IslandRenderer {
   dev: boolean
   renderBase: string
   adapter: AdapterServerEntry
@@ -220,25 +220,24 @@ export interface IslandRenderer {
   checkSecrets: (event: HamurEvent, url: URL, text: string) => void
 }
 
-export interface TreeSettings extends PageWarnings, PageLayers {
+interface TreeSettings extends PageWarnings, PageLayers {
   keepalive: KeepAliveOption | undefined
 }
 
-export interface StreamSettings {
+interface StreamSettings {
   manifest: Manifest
   scripts: boolean
   stream: boolean
 }
 
-export interface PageFinish extends PageWarnings, PayloadState {
+interface PageFinish extends PageWarnings, PayloadState {
   ignoredWrite: (url: URL) => (message: string) => void
   redirectResponse: (redirect: { to: string; status: number }, headers: Headers) => Response
 }
 
-export interface BodyServices extends PageWarnings, PageStream, PageReporting {}
+interface BodyServices extends PageWarnings, PageStream, PageReporting {}
 
-export interface PageRenderer
-  extends TreeSettings, StreamSettings, PageAdapter, IslandRenderer, PageFinish, BodyServices {
+interface PageRenderer extends TreeSettings, StreamSettings, PageAdapter, IslandRenderer, PageFinish, BodyServices {
   readonly serverTiming: boolean
 }
 
@@ -504,7 +503,7 @@ async function pageMiddleware(pageContext: PageMiddleware, event: HamurEvent, pa
   return { trace, app, metaLayout }
 }
 
-export type PageErrors = Awaited<ReturnType<typeof pageErrors>>
+type PageErrors = Awaited<ReturnType<typeof pageErrors>>
 
 async function pageErrors(
   pageContext: PageFailures,

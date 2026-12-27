@@ -67,14 +67,13 @@ import type { LoadedPage, RenderedPage, PageView } from "./render.ts"
 import { ruleHeaders } from "./response.ts"
 import type { DocumentPolicy } from "./standalone.ts"
 
-export const HTML_HEADERS = { "content-type": "text/html; charset=utf-8" }
+const HTML_TYPE = "text/html; charset=utf-8"
 
 const NOINDEX_META = `<meta name="robots" content="${NOINDEX_VALUE}">`
 const ROBOTS_META = /^<meta\s(?=[^>]*\bname="robots")/i
 
 const encoder = /* @__PURE__ */ new TextEncoder()
 
-// Node reads a Response made from a Blob asynchronously part by part, which costs more than the copy.
 function joined(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(parts.reduce((total, part) => total + part.byteLength, 0))
   let offset = 0
@@ -243,7 +242,7 @@ export async function respond(
   const { status, statusText: text, tail, policy, template, scripts, transform } = options
   const { rootId, root, teleport, reportingHeader } = context
   const headers = new Headers(options.headers)
-  headers.set("content-type", HTML_HEADERS["content-type"])
+  headers.set("content-type", HTML_TYPE)
   if (parts.nonce) headers.set("cache-control", "no-store")
   if (policy?.header && !headers.has("content-security-policy") && !headers.has(policy.header[0])) {
     headers.set(policy.header[0], policy.header[1])
@@ -674,7 +673,7 @@ export async function buildShell(
     ],
   }
   const answer = new Headers(headers)
-  answer.set("content-type", HTML_HEADERS["content-type"])
+  answer.set("content-type", HTML_TYPE)
   return new Response(`${html}${end}`, { status, ...(statusText ? { statusText } : {}), headers: answer })
 }
 
@@ -723,7 +722,7 @@ async function streamHooks(
   }
   return stream
 }
-export interface PageScriptsContext extends AssetSettings {
+interface PageScriptsContext extends AssetSettings {
   speculation: Record<SpeculationKind, string> | undefined
   speculationHashes: Partial<Record<SpeculationKind, Promise<string>>>
   documentContext: DocumentContext
@@ -732,7 +731,7 @@ export interface PageScriptsContext extends AssetSettings {
   heldTaps: HeldTapsTexts | undefined
 }
 
-export interface PageTailContext extends PageReporting {
+interface PageTailContext extends PageReporting {
   cdnCacheHeader: string | undefined
   log: { hamur: Pick<Logger, "warn"> }
   warnedSsr: Set<string>

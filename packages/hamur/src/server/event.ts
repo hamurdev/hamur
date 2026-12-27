@@ -108,7 +108,7 @@ export interface EventSettings {
 }
 
 /** What one request gives its event beside itself. */
-export interface EventCall {
+interface EventCall {
   params?: Record<string, string | string[]>
   runtime?: RuntimeInfo
   waitUntil?: (promise: Promise<unknown>) => void
@@ -130,7 +130,7 @@ export interface RequestIPOptions {
   trustedHops?: number
 }
 
-export interface EventInternals {
+interface EventInternals {
   /** The handler's own object, so a change for one event is a new object in its place. */
   settings: EventSettings
   /** The request as the platform gave it, which its `upgrade` and `disableTimeout` take. */

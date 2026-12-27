@@ -62,7 +62,7 @@ export function routeRoots(
 }
 
 /** The assets of the components a page's documents took from files. */
-export interface DocumentComponentAssets {
+interface DocumentComponentAssets {
   js: string[]
   css: string[]
 }

@@ -115,7 +115,7 @@ export interface ServerFunctionContext extends FunctionInstallers {
   buildId: Promise<string>
   readonly serverTiming: boolean
   shownErrors: WeakSet<object>
-  /** The errors a route's call already reported, each with what its handler threw, so the catch of the plan only answers them, with the handler's stack in dev. */
+  /** The dispatcher needs the original cause in development but must not report it twice. */
   reportedErrors: WeakMap<object, unknown>
   functionTerminals: WeakMap<ServerFunctionEntry, Promise<FunctionTerminal>>
   routeHandlers: WeakMap<LazyServerRoute, EventHandler<Response>>
@@ -152,7 +152,7 @@ export function functionFailure(
         await report(hookError, event, "hook", { handled: false })
       }
     }
-    const error = shown ? withoutCause(shown) : shownError(context, raw)
+    const error = withoutCause(shown ?? context.normalizeError(raw))
     await report(raw, event, "function", { handled, masked: { status: error.status, message: error.message } })
     shownErrors.add(error)
     return error
@@ -555,7 +555,7 @@ async function batchResults(
 }
 
 /** A live handler's `timeout` bounds the time to its first value; the stream after it runs on, and its end aborts the call's `ctx.signal`. */
-export function untilFirstValue(
+function untilFirstValue(
   event: HamurEvent,
   source: ReadableStream<unknown> | AsyncIterable<unknown>,
 ): AsyncIterable<unknown> {
@@ -773,13 +773,8 @@ async function cachedFunction(
 const withoutCause = ({ status, statusText, message, data, fatal }: HamurError): HamurError =>
   createError({ status, statusText, message, data, fatal })
 
-/** What the caller of a server function sees for an error: the masked error without its cause. */
-export function shownError({ normalizeError }: ServerFunctionContext, raw: unknown): HamurError {
-  return withoutCause(normalizeError(raw))
-}
-
 /** An answer that carries primed reads is that caller's alone, whatever cache headers the handler set. */
-export function refreshedHeaders(init: Headers): Headers {
+function refreshedHeaders(init: Headers): Headers {
   const headers = new Headers(init)
   headers.set("cache-control", "private, no-store")
   return headers

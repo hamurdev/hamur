@@ -2,7 +2,7 @@ import { createError } from "../app/error.ts"
 import { deferredEntries, isHeld, markHeld, markSettled, settledOf, type Settled } from "../shared/deferred.ts"
 import { formatPath } from "../shared/stringify.ts"
 
-export const DEFERRED_TIMEOUT_MESSAGE = "Deferred value timed out"
+const DEFERRED_TIMEOUT_MESSAGE = "Deferred value timed out"
 
 /** Promises waited on by index, each settled and marked within the timeout. */
 export interface SettlingValues {
@@ -26,7 +26,7 @@ export interface DeferredValues extends SettlingValues {
   roots: readonly string[]
 }
 
-export interface DeferOptions {
+interface DeferOptions {
   /** `app.streamTimeout`: ms after which a value still pending is rejected with a 504. */
   timeout: number
   /** The rejection a value's own rejection becomes. */

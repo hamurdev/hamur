@@ -151,7 +151,7 @@ const holdingNames = (owners: ReadOwner[]): string[] =>
   owners.flatMap(({ names, reads }) => names.filter((name) => !reads[name]!.lazy))
 
 /** With `server.serverTiming`: how long one document waits for its reads, those of its slots too. */
-export function createReadClock() {
+function createReadClock() {
   let start: number | undefined
   let end = 0
   return {

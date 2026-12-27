@@ -63,7 +63,7 @@ export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyC
 }
 
 /** Bytes a request body may have; `onExceed` runs once, when the bytes read pass `limit`. */
-export interface BodyCap {
+interface BodyCap {
   limit: number
   onExceed: () => void
   /** Reads what is left of the body, once a request with one was made. */
@@ -366,7 +366,7 @@ export function nodeUpgradeListener(
 }
 
 /** The `node` config key: limits of the server this preset starts; unset values keep Node's defaults. */
-export interface NodeServerOptions {
+interface NodeServerOptions {
   /** Ms a request may take to arrive whole; 0 = no timeout. Default 300000. */
   requestTimeout?: number
   /** Ms the request headers may take to arrive. Default 66000, or `requestTimeout` when that is smaller and above 0. */
@@ -378,7 +378,7 @@ export interface NodeServerOptions {
 }
 
 /** What the node preset entry receives from the server entry. */
-export interface NodeEntryOptions extends ListenConfig {
+interface NodeEntryOptions extends ListenConfig {
   maxBodySize?: number
   /** `server.maxRequestBodySize`: 413 above it, before the handler (`Content-Length`) or while the body is read (chunked). */
   maxRequestBodySize?: number
@@ -433,7 +433,7 @@ function createNodeServer(listener: RequestListener, options: NodeServerOptions,
 }
 
 /** Prints the refusal of a Node older than the minimum and exits with 1, before anything listens. */
-export function refuseOldNode(version: string = process.versions.node): void {
+function refuseOldNode(version: string = process.versions.node): void {
   const refusal = nodeRefusal(version)
   if (!refusal) return
   process.stderr.write(`${refusal.message}\n`)

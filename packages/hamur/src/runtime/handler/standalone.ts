@@ -143,7 +143,7 @@ export async function renderIsolated(
   return { html, head: recorded.input() }
 }
 
-export interface StandalonePage {
+interface StandalonePage {
   tree: RenderTree
   /** The error the page shows: its title and site head. */
   error?: HamurError

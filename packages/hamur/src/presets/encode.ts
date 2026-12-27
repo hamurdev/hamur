@@ -81,7 +81,7 @@ export function compressSync(bytes: Uint8Array, coding: CompressCoding): Uint8Ar
   })
 }
 
-export type PackedCache = {
+type PackedCache = {
   /** The compressed form of `bytes` in `coding`, from the store when an equal body was compressed before. */
   get(bytes: Uint8Array, coding: CompressCoding): Uint8Array
   readonly size: number

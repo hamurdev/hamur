@@ -166,7 +166,7 @@ export function createServerLog(
   return log
 }
 
-export type ServerLog = ReturnType<typeof createServerLog>
+type ServerLog = ReturnType<typeof createServerLog>
 
 /**
  * What the server start reads, and what it sets once: the run-time config and site, the app key, the public origin,
@@ -299,7 +299,7 @@ function readOrigin(context: SetupContext, env?: unknown): void {
 }
 
 /** Resolved once; on cloudflare from the first request's env, on vercel and netlify from the process env. */
-export function resolveConfig(context: SetupContext, env?: unknown): ServerRuntimeConfig {
+function resolveConfig(context: SetupContext, env?: unknown): ServerRuntimeConfig {
   if (context.resolvedConfig) return context.resolvedConfig
   const { runtime, runtimeDefaults, config, appConfigs } = context
   const platform = runtime.name === "cloudflare" && typeof env === "object" && env !== null
@@ -451,10 +451,9 @@ export async function startPlugins(context: SetupContext): Promise<void> {
   }
 }
 
-export function ready(context: SetupContext): Promise<void> {
-  return context.startPlugins().then(() => {
-    if (context.startFailure) throw context.startFailure.error
-  })
+export async function ready(context: SetupContext): Promise<void> {
+  await context.startPlugins()
+  if (context.startFailure) throw context.startFailure.error
 }
 
 /** What a pipeline without `routeRules()` skips; cache, `swr`, `isr`, `ssr` and the other rules are still read by the stages that use them. */

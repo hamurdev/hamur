@@ -44,7 +44,7 @@ export interface Found {
 
 export type Finder = (path: string, method: string) => Found
 
-export interface FindContext {
+interface FindContext {
   routes: LazyRoute[]
   table: RouteTable
   serverRouter: ServerRouter

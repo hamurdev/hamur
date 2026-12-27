@@ -123,7 +123,7 @@ function parsed(bytes: Uint8Array): unknown {
 }
 
 /** The `in` of an issue, from the first key of its path. */
-export type InputSource = (key: string | number | undefined) => ValidationIssue["in"]
+type InputSource = (key: string | number | undefined) => ValidationIssue["in"]
 
 /** Where each key of a route's input came from. */
 export interface SourcedInput {
