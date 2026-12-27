@@ -13,13 +13,14 @@ export default defineConfig({
   root: 'apps/ui',
   tsconfig: new URL('../../apps/ui/tests/tsconfig.json', import.meta.url).pathname,
   optimizeDeps: { include: ['react/jsx-dev-runtime'] },
-  oxc: { target: 'es2022', decorator: { legacy: true } },
+  oxc: { exclude: [/angular\/HoldDemo\.ts/], target: 'es2022', decorator: { legacy: true } },
   plugins: [
     angular({
       jit: true,
+      fastCompile: true,
       workspaceRoot: new URL('../../apps/ui/', import.meta.url).pathname,
       tsconfig: new URL('../../apps/ui/tests/tsconfig.angular.json', import.meta.url).pathname,
-      transformFilter: (_code: string, id: string) => id.endsWith('/angular/HoldDemo.ts'),
+      transformFilter: (_code: string, id: string) => id.split('?')[0].endsWith('/angular/HoldDemo.ts'),
     }),
     vueSfc(),
     svelte(),
