@@ -22,7 +22,7 @@ import { useAppKey } from "./crypto/app-key.ts"
 import { toBase64Url } from "./crypto/base64url.ts"
 import { aesKey, openText, sealText } from "./crypto/seal.ts"
 import { ask } from "./answer-mask.ts"
-import { inputOf, eventInternals, useLogger, writableHeaders, type HamurEvent } from "./event.ts"
+import { inputOf, eventInternals, useLogger, type HamurEvent } from "./event.ts"
 import { keyedLock } from "./in-flight.ts"
 import { parse, stringify } from "../shared/serialize.ts"
 import { assertStaticRead, requestHeaders } from "./static-guard.ts"
@@ -311,7 +311,7 @@ export function adoptSessionHeaderUse(event: HamurEvent, fork: HamurEvent): void
 }
 
 function sendHeader(event: HamurEvent, sent: SessionHeader): void {
-  applyHeader(writableHeaders(event), sent)
+  applyHeader(event.response.headers, sent)
   if (sent[0] !== "set-cookie") useOf(event).sent.add(sent[0])
 }
 

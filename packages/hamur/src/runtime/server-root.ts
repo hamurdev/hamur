@@ -2,7 +2,7 @@ import { isStreamBody } from "../server/telemetry/trace.ts"
 import { attempt, pending, nextPromise, type MaybePromise } from "./handler/compose.ts"
 import { isFunctionMiddleware, type FunctionMiddleware, type ServerStep } from "../app/server-function.ts"
 import { isRedirect, isRewrite } from "../app/redirect.ts"
-import { eventInternals, markHeaders, type HamurEvent } from "../server/event.ts"
+import { eventInternals, type HamurEvent } from "../server/event.ts"
 import type { ServerPlugin } from "../server/plugin.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2089 } from "../shared/diagnostics/server/HAMUR_E2089.ts"
@@ -354,7 +354,7 @@ export function composeRequestList<C extends { event: HamurEvent; entered: Set<o
       started = true
       return (called = nextPromise(eventInternals(event), () =>
         Promise.resolve(from(ctx, rest, index, true)).then((response) => {
-          before = markHeaders(event, true)
+          before = new Headers(event.response.headers)
           return (passed = response)
         }),
       ))

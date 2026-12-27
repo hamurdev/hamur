@@ -54,7 +54,7 @@ import { withServerTiming, endRequestSpan } from "./tracing.ts"
 
 /**
  * Whether a plan asks for an answer step before the request runs: `false` where the step reads what only a request writes, whose
- * writer calls `ask`, and `"foreign"` for each answer but one made with the prepared headers, whose own have nothing the step looks for.
+ * writer calls `ask`, and "foreign" for every response.
  */
 export type Need = boolean | "foreign"
 
@@ -87,7 +87,6 @@ export function answerHalves<C>(rows: readonly AnswerRow<C>[]) {
   }
 }
 
-/** The steps asked for by now, the foreign ones too unless the answer is still the one made with the prepared headers. */
 function runSegment(
   segment: Segment,
   ctx: PlanContext,
@@ -95,8 +94,7 @@ function runSegment(
   next?: AnswerHalf<PlanContext>,
 ): MaybePromise<Response> {
   const masks = ctx.state
-  const { foreign, made } = masks
-  const mask = response === made ? masks[segment] : masks[segment] | foreign[segment]
+  const mask = masks[segment] | masks.foreign[segment]
   if (!mask) return next ? next(ctx, response) : response
   const answer = HALVES.composed(segment, mask)(ctx, response)
   return next ? goOn(ctx, answer, next) : answer
@@ -159,7 +157,6 @@ const answerStep = (name: AnswerStepName, needed: AnswerRow["needed"], run: Answ
 /** Its state is written while the request runs, by code that calls `ask`. */
 const asked = (): boolean => false
 const foreign = (): Need => "foreign"
-/** A route rule may set any header, also on an answer made with the prepared ones. */
 const foreignOrRuled = (facts: PlanFacts, route: PlanRoute): Need => setBy("headers")(facts, route) || "foreign"
 
 /** The answer half, in order: settle the answer, dress its headers, the `beforeResponse` hook, finish the request. */

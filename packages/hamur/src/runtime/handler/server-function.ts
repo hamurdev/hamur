@@ -8,7 +8,7 @@ import { createError, isHamurError, type HamurError } from "../../app/error.ts"
 import { isRedirect, answerFlags, type HamurRedirect } from "../../app/redirect.ts"
 import { withEvent } from "../../server/context.ts"
 import { taintCheck } from "../../server/taint.ts"
-import { inputOf, eventInternals, reportError, heldHeaders, markHeaders, type HamurEvent } from "../../server/event.ts"
+import { inputOf, eventInternals, reportError, type HamurEvent } from "../../server/event.ts"
 import { spanResult, markStreamBody, type TraceState } from "../../server/telemetry/trace.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
 import { ask } from "../../server/answer-mask.ts"
@@ -62,7 +62,6 @@ import { adoptSessionHeaderUse, withSessionHeaders, type SessionHeader } from ".
 import { PRERENDER_INPUTS_HEADER, isPrerender } from "../../shared/prerender.ts"
 import { stringify } from "../../shared/serialize.ts"
 import { primedReads } from "../refresh.ts"
-import { notesOf } from "./notes.ts"
 import { clearMemo } from "../../server/memo.ts"
 import { routeJson, RouteInput, sentBytes, takesBody, type SourcedInput } from "../function-route.ts"
 import { isActionFailure } from "../../app/action.ts"
@@ -468,18 +467,14 @@ async function composeRoute(context: ServerFunctionContext, route: LazyServerRou
     }
     if (inputOf(event).method === "HEAD")
       return markSerializedJson(new Response(null, { status, headers: answerHeaders(init, JSON_TYPE) }))
-    const notes = notesOf(event)
-    const answer = jsonAnswer(encode(value, event), event, status, init, notes)
-    if (init && init === markHeaders(event, false) && !init.has("vary"))
-      notes.copied = { response: answer, headers: init }
-    return answer
+    return jsonAnswer(encode(value, event), { status, headers: answerHeaders(init, JSON_TYPE) })
   }
   const ran = (call: FunctionRequest, value: unknown): Response => {
     const { event } = call
-    if (!raw) return answerOf(call, value, statusOf(event.response.status), heldHeaders(event))
-    if (isRedirect(value) || isActionFailure(value)) return answerOf(call, value, 302, heldHeaders(event))
+    if (!raw) return answerOf(call, value, statusOf(event.response.status), event.response.headers)
+    if (isRedirect(value) || isActionFailure(value)) return answerOf(call, value, 302, event.response.headers)
     event.response.status = statusOf(event.response.status)
-    return toResponse(value, event, notesOf(event))
+    return toResponse(value, event)
   }
   const kept = async (
     call: FunctionRequest,

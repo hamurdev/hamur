@@ -9,7 +9,6 @@ import type { ScopedRules } from "../../shared/route-rules.ts"
 import type { RequestStep } from "../server-root.ts"
 import type { PlanEntry, Terminal } from "./find.ts"
 import type { HandlerParts } from "./parts.ts"
-import { JSON_TYPE } from "./server-function.ts"
 
 /** Who runs a plan, and whether for a rewrite's target. */
 export interface Mode {
@@ -52,8 +51,6 @@ export interface PlanFacts extends HandlerParts {
   everything: boolean
   /** Keeps the plans of the paths whose entry is not known before their stages ask. */
   unknown: Pick<PlanEntry, "methods" | "plans">
-  /** The headers of a JSON answer whose request set none; absent where a security header is one an answer step reads or writes. */
-  prepared: Headers | undefined
   /** The facts as they are now, for the answer half of a request that began under earlier ones. */
   latest: () => PlanFacts
 }
@@ -78,25 +75,9 @@ export function composeEverything(on: boolean): void {
   everything = on
 }
 
-/** The security headers no answer step reads or writes, so they may be on an answer before the step that adds them. */
-const APART_HEADERS: ReadonlySet<string> = /* @__PURE__ */ new Set([
-  "x-content-type-options",
-  "referrer-policy",
-  "x-frame-options",
-  "strict-transport-security",
-  "permissions-policy",
-  "cross-origin-opener-policy",
-  "cross-origin-embedder-policy",
-])
-
-function preparedHeaders(securityHeaders: ReadonlyArray<[string, string]>): Headers | undefined {
-  if (!securityHeaders.every(([name]) => APART_HEADERS.has(name.toLowerCase()))) return undefined
-  return new Headers([["content-type", JSON_TYPE], ...securityHeaders])
-}
-
 /** The facts of a server whose setup and plugins are done; `build` is its build id. */
 export function makeFacts(context: HandlerParts, build: string, latest: () => PlanFacts): PlanFacts {
-  const { setupContext, hooks, server, dev, baseURL, appFetch, responseContext } = context
+  const { setupContext, hooks, server, dev, baseURL, appFetch } = context
   return {
     ...context,
     build,
@@ -115,7 +96,6 @@ export function makeFacts(context: HandlerParts, build: string, latest: () => Pl
     bodyLimit: server.maxBodySize ?? DEFAULT_MAX_BODY_SIZE,
     everything,
     unknown: { methods: new Map(), plans: undefined },
-    prepared: preparedHeaders(responseContext.securityHeaders),
     latest,
   }
 }

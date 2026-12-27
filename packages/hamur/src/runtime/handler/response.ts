@@ -8,7 +8,7 @@ import { bodyETag, notModifiedResponse, validatorsMatch } from "../../server/cac
 import { corsHeaders } from "../../server/cors.ts"
 import { clearDeadline, deadlineBody, signalOwner } from "../../server/deadline.ts"
 import { isDraftRequest } from "../../server/draft.ts"
-import { eventInternals, writtenHeaders, type CreateEventOptions, type HamurEvent } from "../../server/event.ts"
+import { eventInternals, type CreateEventOptions, type HamurEvent } from "../../server/event.ts"
 import {
   acceptsHtml,
   isBufferedBody,
@@ -192,8 +192,7 @@ export const withStepHeaders = (response: Response, event: HamurEvent): Response
 
 /** What a request step set on the event after `next`, on the answer `next` gave. */
 export function withAddedHeaders(response: Response, event: HamurEvent, before: Headers | undefined): Response {
-  const headers = writtenHeaders(event)
-  if (!headers || headers === before) return response
+  const headers = event.response.headers
   let added: [string, string][] | undefined
   let cookies: string[] | undefined
   let previous: Set<string> | undefined

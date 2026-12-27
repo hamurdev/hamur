@@ -17,16 +17,7 @@ import { defineHandler } from "../runtime/function.ts"
 import { createAppHandler } from "../runtime/handler.ts"
 import { bunServe } from "../presets/bun-sockets.ts"
 import { after } from "./after.ts"
-import {
-  createEvent,
-  eventSettings,
-  requestEvent,
-  inputOf,
-  eventInternals,
-  isEvent,
-  writtenHeaders,
-  type HamurEvent,
-} from "./event.ts"
+import { createEvent, eventSettings, requestEvent, inputOf, eventInternals, isEvent, type HamurEvent } from "./event.ts"
 import type { LazyServerRoute } from "./routes.ts"
 import { getRequestIP } from "./utils.ts"
 
@@ -56,47 +47,25 @@ const app = (
   })
 }
 
-/** How many of each global the work makes with `new`. */
-async function made(work: () => unknown): Promise<Record<string, number>> {
-  const scope = globalThis as unknown as Record<string, new (...args: unknown[]) => object>
-  const names = ["URL", "Headers", "AbortController"]
-  const real = names.map((name) => scope[name]!)
-  const counts: Record<string, number> = Object.fromEntries(names.map((name) => [name, 0]))
-  names.forEach((name, at) => {
-    scope[name] = new Proxy(real[at]!, {
-      construct(target, args) {
-        counts[name]!++
-        return Reflect.construct(target, args)
-      },
-    })
-  })
-  try {
-    await work()
-  } finally {
-    names.forEach((name, at) => (scope[name] = real[at]!))
-  }
-  return counts
-}
-
-test("an event makes no URL and no Headers before a field is read", async () => {
+test("URL and response headers are stable within an event and isolated across events", () => {
   const asked = request()
-  expect(await made(() => createEvent(asked))).toEqual({ URL: 0, Headers: 0, AbortController: 0 })
-  expect(
-    await made(() => {
-      const event = createEvent(asked)
-      expect([event.url === event.url, event.response.headers === event.response.headers]).toEqual([true, true])
-    }),
-  ).toEqual({ URL: 1, Headers: 1, AbortController: 0 })
+  const first = createEvent(asked)
+  const other = createEvent(asked)
+  first.response.headers.set("x-first", "yes")
+  first.url.search = "?first"
+  expect(first.response.headers.get("x-first")).toBe("yes")
+  expect(first.url.search).toBe("?first")
+  expect(other.url.href).toBe(asked.url)
+  expect(other.response.headers.has("x-first")).toBe(false)
 })
 
 for (const raw of [false, true])
-  test(`a GET whose ${raw ? "raw " : ""}handler reads no event field makes only the URL the match reads`, async () => {
+  test(`a GET with raw set to ${raw} answers JSON independently on each call`, async () => {
     const handler = app(() => ({ ok: true }), { raw })
-    await handler.fetch(request("/plain"))
-    const asked = request("/plain")
-    let response!: Response
-    const counts = await made(async () => (response = await handler.fetch(asked)))
-    expect(counts).toEqual({ URL: 1, Headers: 0, AbortController: 0 })
+    const first = await handler.fetch(request("/plain"))
+    first.headers.set("x-first", "yes")
+    const response = await handler.fetch(request("/plain"))
+    expect(response.headers.has("x-first")).toBe(false)
     expect(response.headers.get("content-type")).toStartWith("application/json")
     expect(await response.json()).toEqual({ ok: true })
   })
@@ -193,7 +162,7 @@ test("a plain object is an event with the default internals once they are asked 
   expect(eventInternals(event)).toMatchObject({ settings: { trustProxy: false }, maxBodySize: 1048576, answer: {} })
   expect(eventInternals(event)).toBe(eventInternals(event))
   expect([isEvent(event), isEvent(createEvent(request()))]).toEqual([true, true])
-  expect(writtenHeaders(event)).toBe(headers)
+  expect(event.response.headers).toBe(headers)
 })
 
 test("the prototype gives the native request and accepts a replacement", () => {

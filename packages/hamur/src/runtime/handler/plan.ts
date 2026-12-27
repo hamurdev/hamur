@@ -156,8 +156,7 @@ export interface RoutePlan {
   asked: Readonly<AnswerMasks>
   /** Those it asks for when the answer is foreign. */
   foreign: Readonly<AnswerMasks>
-  /** No app code reads a handler's answer before the answer half does, so it may be made with the prepared headers. */
-  prepares: boolean
+  canCatchMiss: boolean
   /** The stages after a handler that always answers, composed once such a handler passed a request on. */
   rest: Composed<PlanContext> | undefined
 }
@@ -249,7 +248,6 @@ export class PlanContext {
       mergeMasks(combined, this.plan.foreign)
       state.foreign = combined
     } else state.foreign = this.plan.foreign
-    if (!this.plan.prepares) state.prepared = undefined
     this.input = request
     this.url = url
     this.event = event
@@ -1212,7 +1210,7 @@ function composePlan(facts: PlanFacts, route: PlanRoute, mode: Mode): RoutePlan 
       : undefined,
     asked: masksOf((row) => needs.get(row) === true),
     foreign: masksOf((row) => needs.get(row) === "foreign"),
-    prepares: !apart && !rows.some(({ name }) => name === "request list"),
+    canCatchMiss: apart || rows.some(({ name }) => name === "request list"),
     rest: undefined,
   }
 }

@@ -39,12 +39,6 @@ export interface RequestNotes {
   staticWindow?: StaticWindow | undefined
   /** The error handlers run, so an error inside them does not enter them again. */
   inErrorHandlers?: boolean
-  /** The headers of a JSON answer whose request set none, the security headers among them; absent where app code may read the answer before those are added. */
-  prepared?: Headers | undefined
-  /** The answer made with `prepared`, which the steps that read an answer's own headers have nothing to find in. */
-  made?: Response
-  /** A route JSON answer that copied the event's still private headers. */
-  copied?: { response: Response; headers: Headers }
 }
 
 export const notesOf = (event: HamurEvent): RequestNotes => (eventInternals(event).notes ??= {})

@@ -271,12 +271,6 @@ export function eventInternals(event: HamurEvent): EventInternals {
   return made
 }
 
-/** The headers set on `event.response`, or `undefined` when nothing read them yet; makes none. */
-export const writtenHeaders = (event: HamurEvent): Headers | undefined => EventResponse.written(event.response, false)
-
-/** Keep a live list across user code, detached from any earlier middleware snapshot. */
-export const heldHeaders = (event: HamurEvent): Headers | undefined => EventResponse.written(event.response, true)
-
 /** `event.context`, or `undefined` when nothing read it yet; makes none. */
 export const madeContext = (event: HamurEvent): HamurEvent["context"] | undefined => RequestEvent.madeContext(event)
 
@@ -335,50 +329,16 @@ export function captureError(event: HamurEvent, error: unknown, options: { tags?
 class EventResponse {
   status = 200
   statusText: string | undefined = undefined
-  #headers: Headers | undefined = undefined
-  #shared = false
-  #exposed = false
-
-  /** Writes detach from the last mark. Once a caller holds the native Headers it can write through any alias. */
-  static writable(response: HamurEvent["response"]): Headers {
-    if (!(#headers in response)) return response.headers
-    if (response.#shared) {
-      response.#shared = false
-      response.#headers = new Headers(response.#headers)
-    }
-    return (response.#headers ??= new Headers())
-  }
-
-  static mark({ response }: HamurEvent, retain: boolean): Headers | undefined {
-    if (#headers in response && !response.#exposed) {
-      if (retain || response.#headers) response.#shared = true
-      return response.#headers
-    }
-    return retain ? new Headers(response.headers) : undefined
-  }
-
-  static written(response: HamurEvent["response"], hold: boolean): Headers | undefined {
-    if (!(#headers in response)) return response.headers
-    return hold && response.#shared ? EventResponse.writable(response) : response.#headers
-  }
+  #headers = new Headers()
 
   get headers(): Headers {
-    this.#exposed = true
-    return EventResponse.writable(this)
+    return this.#headers
   }
 
   set headers(headers: Headers) {
-    this.#shared = false
-    this.#exposed = true
     this.#headers = headers
   }
 }
-
-/** For an immediate internal write only. Never hand this reference to user code. */
-export const writableHeaders = (event: HamurEvent): Headers => EventResponse.writable(event.response)
-
-/** The identity of the last write. For middleware, keep the old values even when app code holds the headers. */
-export const markHeaders = EventResponse.mark
 
 type WaitUntil = (promise: Promise<unknown>) => void
 

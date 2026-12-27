@@ -4,7 +4,7 @@ import { implicitTags } from "../../server/cache-tag.ts"
 import { corsHeaders } from "../../server/cors.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { skipsCaches } from "../../server/draft.ts"
-import { eventInternals, eventStage, heldHeaders, writtenHeaders, type HamurEvent } from "../../server/event.ts"
+import { eventInternals, eventStage, type HamurEvent } from "../../server/event.ts"
 import { handlerAnswer, runHandler, withWrittenHeaders, type EventHandler } from "../../server/handler.ts"
 import { maintenanceAnswer } from "../../server/maintenance.ts"
 import { originCheck as checkOrigin } from "../../server/origin.ts"
@@ -193,16 +193,7 @@ export function composeHandler(
   const ended = (event: HamurEvent, chosen: EventHandler, response: Response): HandlerStepAnswer => {
     if (eventInternals(event).passedOn) return NEXT_STAGE
     if (chosen !== handler) return response
-    const { notes } = eventInternals(event)
-    const copied = notes?.copied
-    if (copied?.response === response && copied.headers === writtenHeaders(event)) return response
-    const held = heldHeaders(event)
-    if (held && notes?.made === response) {
-      // Work the handler left running wrote headers after the answer was made. They win over the app's defaults.
-      notes.prepared?.forEach((_, name) => name !== "content-type" && response.headers.delete(name))
-      notes.made = undefined
-    }
-    return withWrittenHeaders(response, held)
+    return withWrittenHeaders(response, event.response.headers)
   }
   function answered(event: HamurEvent, chosen: EventHandler): MaybePromise<HandlerStepAnswer> {
     const response = run(event, chosen)

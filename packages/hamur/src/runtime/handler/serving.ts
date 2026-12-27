@@ -147,7 +147,6 @@ function planned(
   counted?.begin()
   const state: AnswerState = {
     pageAsk,
-    prepared: facts.prepared,
     matched: NO_RULE,
     platform,
     trace,

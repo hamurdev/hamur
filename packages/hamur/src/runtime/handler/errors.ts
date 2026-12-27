@@ -85,7 +85,7 @@ export function defaultMiss(ctx: PlanContext): Response | undefined {
   const { context, plan, event, api } = ctx
   const { hooks, log, dev, errorLinks, renderLinks, errorPageContext } = context.errorsContext
   if (
-    !plan.prepares ||
+    plan.canCatchMiss ||
     ctx.mode.from !== "request" ||
     ctx.pass ||
     ctx.found.asksApp ||
