@@ -1,6 +1,6 @@
-import { Component, Directive, input, output, signal } from '@angular/core'
+import { Component, Directive, input, output } from '@angular/core'
 import { injectPart, providePrimitive } from '@hamur/ui-angular/primitive'
-import { hold } from '../../../../ui-examples/app/own/hold'
+import { hold } from './hold'
 
 @Directive({
   selector: '[hold]',
@@ -14,7 +14,7 @@ import { hold } from '../../../../ui-examples/app/own/hold'
   },
 })
 export class Hold {
-  disabled = signal(false)
+  disabled = input(false)
   duration = input(1200)
   confirm = output()
   part = injectPart(hold, 'root', this)

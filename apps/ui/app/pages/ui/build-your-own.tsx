@@ -5,6 +5,7 @@ import Vue from '#app/islands/vue/HoldDemo'
 import Svelte from '#app/islands/svelte/HoldDemo'
 import Solid from '#app/islands/solid/HoldDemo'
 import Angular from '#app/islands/angular/HoldDemo'
+import Controlled from '../../../../ui-examples/app/own/Controlled'
 import ReactDemo from '../../../../ui-examples/app/own/React'
 import { Case, CodeBlock, Section, Wall } from '../../components/parts'
 import { Article } from '../../components/Shell'
@@ -14,20 +15,19 @@ import '../../lib/own.css'
 const files = import.meta.glob<string>('../../../../ui-examples/app/own/*', {
   query: '?raw', import: 'default', eager: true,
 })
-const islands = import.meta.glob<string>(
-  ['#app/islands/svelte/HoldDemo.svelte', '#app/islands/angular/HoldDemo.ts'],
-  { query: '?raw', import: 'default', eager: true },
-)
+const islands = import.meta.glob<string>('#app/islands/*/HoldDemo.*', {
+  query: '?raw', import: 'default', eager: true,
+})
 function source(file: string) {
-  const path = file === 'Svelte.svelte' ? 'svelte/HoldDemo.svelte' :
-    file === 'Angular.ts' ? 'angular/HoldDemo.ts' : null
-  return (path ? islands['#app/islands/' + path] : files['../../../../ui-examples/app/own/' + file]).trim()
+  const [name, ext] = file.split('.')
+  const island = islands[`#app/islands/${name.toLowerCase()}/HoldDemo.${ext}`]
+  return (island ?? files['../../../../ui-examples/app/own/' + file]).trim()
 }
 const examples = [
   ['React', 'React.tsx', 16074],
-  ['Vue', 'Vue.ts', 20140],
+  ['Vue', 'Vue.vue', 20140],
   ['Svelte', 'Svelte.svelte', 14561],
-  ['Solid', 'Solid.ts', 18772],
+  ['Solid', 'Solid.tsx', 18772],
   ['Angular', 'Angular.ts', 65387],
   ['Web', 'Web.ts', 14650],
 ] as const
@@ -145,10 +145,17 @@ export default function BuildYourOwn() {
                 The timer stops when the component unmounts.
               </p>
               <p>
-                <strong>Controlled or uncontrolled.</strong> React passes <code>confirmed</code> and
-                <code> onConfirmedChange</code> to keep the result in the parent. Leave them out
-                as in Solid and the component keeps its own state until the next hold.
+                <strong>Controlled or uncontrolled.</strong> The examples above keep their own
+                state. Pass <code>confirmed</code> and <code>onConfirmedChange</code> to store the
+                result in a React parent instead.
               </p>
+              <p>
+                <strong>Event handlers.</strong> The React example supplies its own button through
+                <code> render</code>. Its pointer handler focuses the button. The shared handler
+                still starts the timer.
+              </p>
+              <div className="own-controlled"><Controlled /></div>
+              <CodeBlock name="Controlled.tsx" code={source('Controlled.tsx')} lang="tsx" />
               <p>
                 <strong>Styling.</strong> Watch <code>data-holding</code> appear when you press.
                 After the timer finishes, <code>data-confirmed</code> takes its place. The progress
@@ -159,11 +166,6 @@ export default function BuildYourOwn() {
                 <strong>Server rendering.</strong> Each of the five frameworks rendered the button
                 and progress part on the server. For web components, use <code>renderAttributes</code> from
                 <code> @hamur/ui-web/server</code> for each part in your HTML template.
-              </p>
-              <p>
-                <strong>Event handlers.</strong> The React example supplies its own button through
-                <code> render</code>. Its pointer handler focuses the button. The shared handler
-                still starts the timer.
               </p>
             </Section>
             <Section id="extend" title="Add a behavior">

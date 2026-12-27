@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import Example from '../../../../ui-examples/app/own/Vue'
+import { createParts } from '@hamur/ui-vue/primitive'
+import { hold, tags } from './hold'
+
+const Hold = createParts(hold, tags)
 </script>
 
 <template>
-  <Example />
+  <Hold.Root>Delete<Hold.Progress /></Hold.Root>
 </template>

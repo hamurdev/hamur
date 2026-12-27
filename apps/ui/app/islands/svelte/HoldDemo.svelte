@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { Part, usePart } from '@hamur/ui-svelte/primitive'
-  import { hold } from '../../../../ui-examples/app/own/hold'
+  import { Part, usePart, type RootProps } from '@hamur/ui-svelte/primitive'
+  import { hold } from './hold'
 
-  const props: { duration?: number; disabled?: boolean; onConfirm?: () => void } = $props()
+  const props: RootProps<typeof hold> = $props()
   const id = $props.id()
   usePart(hold, null, () => props, id)
   const root = usePart(hold, 'root', () => ({ children: label }))

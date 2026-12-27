@@ -22,3 +22,10 @@ button:has(> [data-progress]) {
     transition: transform var(--hold-time) linear;
   }
 }
+[data-confirmed] > [role='status'] {
+  position: absolute;
+  inset: 0 0 5px;
+  display: grid;
+  place-items: center;
+  background: inherit;
+}

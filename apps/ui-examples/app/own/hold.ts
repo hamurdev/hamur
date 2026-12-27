@@ -26,12 +26,15 @@ export const hold = definePrimitive({
         const { duration, disabled } = ctx.options
         if (disabled || stop || !Number.isFinite(duration) || duration <= 0) return
         if (el instanceof HTMLElement) el.style.setProperty('--hold-time', `${duration}ms`)
+        const status = el.querySelector('[role=status]')
+        if (status) status.textContent = ''
         ctx.change('confirmed', false, { reason: 'start' })
         ctx.set('holding', true)
         stop = ctx.timeout(() => {
           cancel()
           if (ctx.options.disabled) return
           ctx.change('confirmed', true, { reason: 'finish' })
+          if (status) status.textContent = 'Confirmed'
           ctx.options.onConfirm?.()
         }, duration)
       },
@@ -40,11 +43,15 @@ export const hold = definePrimitive({
   slots: (slot) => ({
     root: slot({
       bind(el, { api }) {
+        const status = el.ownerDocument.createElement('span')
+        status.setAttribute('role', 'status')
+        el.append(status)
         const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') api.cancel() }
         const win = el.ownerDocument.defaultView!
         win.addEventListener('keydown', escape)
         win.addEventListener('blur', api.cancel)
         return () => {
+          status.remove()
           win.removeEventListener('keydown', escape)
           win.removeEventListener('blur', api.cancel)
         }
