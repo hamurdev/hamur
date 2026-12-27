@@ -22,14 +22,14 @@ import { editor, inputSelector } from './editor'
 
 const { render } = createRenderer()
 
-function field(id: string, P: any) {
-  const props = { name: 'choice' }
+export function field(id: string, P: any, options?: Record<string, any>) {
+  const props = options ?? { name: 'choice' }
   switch (id) {
     case 'wheel-picker':
-      return <Picker hour={{ form: 'owner' }} minute={null} />
+      return <Picker hour={{ form: 'owner', ...options }} minute={null} />
     case 'search-field':
       return (
-        <P.Root defaultValue="apple">
+        <P.Root defaultValue="apple" {...options}>
           <P.Input form="owner" name="choice" />
         </P.Root>
       )
@@ -38,11 +38,11 @@ function field(id: string, P: any) {
     case 'availability-grid':
       return <Schedule rootProps={props} />
     case 'image-cropper':
-      return <Cropper rootProps={{ ...props, defaultValue: INITIAL }} />
+      return <Cropper rootProps={{ defaultValue: INITIAL, ...props }} />
     case 'week-picker':
       return <Week rootProps={props} />
     case 'signature-pad':
-      return <Pad rootProps={{ ...props, defaultValue: [LINE], format: 'json' }} />
+      return <Pad rootProps={{ defaultValue: [LINE], format: 'json', ...props }} />
     case 'voice-recorder':
       return <Recorder rootProps={props} />
     case 'sortable-list':
@@ -121,7 +121,7 @@ function field(id: string, P: any) {
   }
 }
 
-function editValue(id: string, initial: any): unknown {
+export function editValue(id: string, initial: any): unknown {
   if (id.includes('range')) {
     const value = editValue(id === 'range-calendar' ? 'calendar' : id.replace('-range', ''), null)
     return { start: value, end: value }
