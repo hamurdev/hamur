@@ -525,6 +525,15 @@ function parseClause(text: string): ImportBinding[] | undefined {
   return bindings
 }
 
+const typeClause = (text: string) => /^\s*type(?=[\s{*])/.test(text) && !/^\s*type\s+from\b/.test(text)
+
+/** Value imports already include their bindings. Extracted TypeScript also needs the names from type imports. */
+export function typeBindings(clause: string): ImportBinding[] {
+  const text = mask(clause.replace(/^\s*type\s+/, ""), { jsx: false })
+  if (typeClause(text)) return []
+  return (parseClause(text) ?? []).map((binding) => ({ ...binding, typeOnly: true }))
+}
+
 /** The top-level static imports of a module, from the masked code and the source it came from. */
 export function parseImports(source: string, masked: string): ImportStatement[] {
   const found: ImportStatement[] = []
@@ -554,7 +563,7 @@ export function parseImports(source: string, masked: string): ImportStatement[] 
     const clauseStart = start + 6
     const clauseEnd = clauseStart + from.index
     const text = before.slice(0, from.index)
-    const typeOnly = /^\s*type(?=[\s{*])/.test(text) && !/^\s*type\s+from\b/.test(text)
+    const typeOnly = typeClause(text)
     if (typeOnly) {
       found.push({
         start,

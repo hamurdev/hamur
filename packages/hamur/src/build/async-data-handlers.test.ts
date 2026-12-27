@@ -247,3 +247,16 @@ describe("extractAsyncDataHandlers", () => {
     )
   })
 })
+
+test("two extracted handlers keep only their own aliased type imports", () => {
+  const code = [
+    'import { useAsyncData } from "@hamur/adapter-html";',
+    'import type { Row as Item, /* comment */ User } from "./types.ts";',
+    'useAsyncData("one", (a: Item) => Promise.resolve(a));',
+    'useAsyncData("two", (b: User) => Promise.resolve(b));',
+  ].join("\n")
+  expect(extractAsyncDataHandlers(code, OPTIONS)!.chunks.map((c) => c.source)).toEqual([
+    'import type { Row as Item } from "../../app/pages/types.ts";\nexport default (a: Item) => Promise.resolve(a);\n',
+    'import type { User } from "../../app/pages/types.ts";\nexport default (b: User) => Promise.resolve(b);\n',
+  ])
+})
