@@ -17,7 +17,7 @@ import { detached } from "../presets/detached.ts"
 import { validated } from "./body.ts"
 import { currentRequestContext, requestStore, type RequestStore } from "./context.ts"
 import { eventInternals, runtimeInfo, useLogger } from "./event.ts"
-import { perOwner } from "./in-flight.ts"
+import { joinFlight, perOwner } from "./in-flight.ts"
 import type { ServerHooks } from "./plugin.ts"
 import type { StandardSchemaV1 } from "./standard-schema.ts"
 import { activeTrace, startSpan, type AsyncContext, type SpanAttributes } from "./telemetry/trace.ts"
@@ -376,20 +376,16 @@ function begin(name: string, payload: unknown, options: TaskRunOptions, pending?
   const store = context?.getStore()
   const chain = store?.taskKeys ?? []
   const key = context && !enqueued && copy.key !== undefined && !chain.includes(copy.key) ? copy.key : undefined
-  const joinable = key === undefined ? undefined : pendingOf()
-  const joined = key === undefined ? undefined : joinable?.get(key)
-  if (joined) return joined
-  const waitUntil = platformWaitUntil(store) ?? options.waitUntil
-  const record = pending ?? (onRun ? newRecord(crypto.randomUUID(), name, options, copy.text, "running") : undefined)
-  const run = () =>
-    execute(entry, copy.payload, options, waitUntil, copy.key === undefined ? chain : [...chain, copy.key])
-  const started = Promise.resolve().then(() => (record ? recorded(record, run) : run()))
-  if (key === undefined || !joinable) return started
-  const shared = started.finally(() => {
-    if (joinable.get(key) === shared) joinable.delete(key)
-  })
-  joinable.set(key, shared)
-  return shared
+  const start = () => {
+    const waitUntil = platformWaitUntil(store) ?? options.waitUntil
+    const record = pending ?? (onRun ? newRecord(crypto.randomUUID(), name, options, copy.text, "running") : undefined)
+    const run = () =>
+      execute(entry, copy.payload, options, waitUntil, copy.key === undefined ? chain : [...chain, copy.key])
+    return Promise.resolve().then(() => (record ? recorded(record, run) : run()))
+  }
+  if (key === undefined) return start()
+  const pendingRuns = pendingOf()
+  return pendingRuns ? joinFlight(pendingRuns, key, start) : start()
 }
 
 /** Runs a task and resolves to what its `run` returned. */

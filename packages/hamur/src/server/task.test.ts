@@ -7,8 +7,9 @@ import { defineHandler, nameServerFunction } from "../runtime/function.ts"
 import { createAppHandler, type AppHandlerOptions } from "../runtime/handler.ts"
 import { setEnvValues } from "../runtime/env.ts"
 import { rawRoutes, rootPlugins } from "../../../../tests/utils/route.ts"
-import { useEvent, type RequestStore } from "./context.ts"
-import type { HamurEvent } from "./event.ts"
+import { useEvent, withEvent, type RequestStore } from "./context.ts"
+import { createEvent, type HamurEvent } from "./event.ts"
+import { setRequestScopedFlights } from "./in-flight.ts"
 import type { StandardSchemaV1 } from "./standard-schema.ts"
 import {
   attemptQueued,
@@ -1413,4 +1414,29 @@ test("a task started by a task hands its work to the platform's waitUntil", asyn
   waited.length = 0
   await (await handler.fetch(new Request("http://localhost/r"), { waitUntil })).text()
   expect(await Promise.all(waited)).toContain("inner")
+})
+
+test("request-scoped tasks announce one start per owner and one per call outside a request", async () => {
+  const runs = watched()
+  let calls = 0
+  app([entry("owned", defineTask({ run: () => ++calls }))])
+  setRequestScopedFlights(true)
+  try {
+    const run = () => runTask("owned")
+    const pair = () => withEvent(createEvent(new Request("http://localhost/")), () => [run(), run()] as const)
+    const a = pair()
+    const b = pair()
+    expect(a[0]).toBe(a[1])
+    expect(b[0]).toBe(b[1])
+    expect(a[0]).not.toBe(b[0])
+    const outside = [run(), run()]
+    expect(outside[0]).not.toBe(outside[1])
+    expect(runs).toEqual([])
+    await Promise.all([...a, ...b, ...outside])
+    expect(calls).toBe(4)
+    expect(runs.filter((record) => record.status === "running")).toHaveLength(4)
+    expect(byId(runs).size).toBe(4)
+  } finally {
+    setRequestScopedFlights(false)
+  }
 })
