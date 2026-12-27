@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 
 // Every module is imported with no `window`, `document` or `navigator`, as on a server.
@@ -7,6 +8,13 @@ describe('dom modules import in Node without a DOM', () => {
   it('has no DOM globals', () => {
     expect(typeof window).toBe('undefined')
     expect(typeof document).toBe('undefined')
+  })
+
+  it('keeps framework client boundaries out of shared DOM modules', () => {
+    const boundaries = Object.keys(modules).filter((path) =>
+      /^\s*['"]use client['"]/.test(readFileSync(new URL(path, import.meta.url), 'utf8')),
+    )
+    expect(boundaries).toEqual([])
   })
 
   it('finds the modules', () => {
