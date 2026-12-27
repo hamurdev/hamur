@@ -54,7 +54,8 @@ import { authorizeHandler, checkAuthorizeKey, type HandlerAuthorize } from "../s
 import { isPrerender, recordFunctionCall, sharedPrerenderRun } from "../shared/prerender.ts"
 import { BOUNDED_INPUT_TYPES, decodeSendContext } from "./function-input.ts"
 import { functionInputHash } from "../shared/function-hash.ts"
-import { pending, quiet } from "../shared/ready.ts"
+import { type NextCall, watchNext } from "./middleware-result.ts"
+import { pending } from "../shared/ready.ts"
 import { parse } from "../shared/parse.ts"
 import { stringify } from "../shared/stringify.ts"
 import { cacheHooks, keyAllow } from "../server/cache-key.ts"
@@ -1075,7 +1076,7 @@ async function runMiddleware(
   context: Record<string, unknown>,
   rest: (more: Record<string, unknown>) => Promise<unknown>,
 ): Promise<unknown> {
-  let called: Promise<unknown> | undefined
+  let called: NextCall<unknown> | undefined
   let started = false
   let ended = false
   let expired: Deadline | undefined
@@ -1085,11 +1086,12 @@ async function runMiddleware(
     if (call.deadline?.passed) {
       started = true
       expired = call.deadline
-      return (called = refuseLate(call.event, "next() was called", DEADLINE_PASSED))
+      return refuseLate(call.event, "next() was called", DEADLINE_PASSED)
     }
     const given = more.context ? { ...context, ...more.context } : context
     started = true
-    return (called = quiet(rest(given)))
+    called = watchNext(rest(given))
+    return called.promise
   }
   let value
   try {
@@ -1097,12 +1099,18 @@ async function runMiddleware(
     // Close a synchronous return before a queued next() can start work after hand-off.
     const wait = pending(returned)
     value = wait ? await wait : returned
+  } catch (error) {
+    called?.noteAnswer(call.event, { reason: error })
+    throw error
   } finally {
     ended = true
   }
   if (expired) throw expired.error
-  if (value !== undefined) return value
-  if (called) return called
+  if (value !== undefined) {
+    called?.noteAnswer(call.event, { value })
+    return value
+  }
+  if (called) return called.promise
   // Implicit fallthrough follows the enclosing next() caller's finally.
   await Promise.resolve()
   return rest(context)
