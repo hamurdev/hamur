@@ -400,3 +400,39 @@ test("a failed test build sees memory storage and closes before restoring the en
     await app.cleanup()
   }
 })
+
+test("the test build returns the resolved app metadata before closing", async () => {
+  const app = await createApp({})
+  const { buildTestApp } = await import("./build-app.ts")
+  const events: string[] = []
+  try {
+    const result = await buildTestApp(
+      {
+        rootDir: app.root,
+        overrides: {
+          preset: "bun",
+          app: { baseURL: "/cart", rootId: "cart", buildAssetsDir: "assets" },
+          hooks: {
+            close() {
+              events.push("close")
+            },
+          },
+        },
+        storage: "memory",
+      },
+      async (preset) => {
+        events.push(preset)
+      },
+    )
+    expect(events).toEqual(["bun", "close"])
+    expect(result).toMatchObject({
+      preset: "bun",
+      baseURL: "/cart/",
+      rootId: "cart",
+      assetsDir: "/assets/",
+      mounts: ["data"],
+    })
+  } finally {
+    await app.cleanup()
+  }
+})

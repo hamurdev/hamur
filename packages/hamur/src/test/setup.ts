@@ -442,7 +442,7 @@ export function beginTestApp(options: ResolvedSetup): PendingTestApp {
       )
       const removeIfClosed = () => (closed ? rm(tempDir, { recursive: true, force: true }).catch(() => {}) : undefined)
       background.push(built.then(removeIfClosed, removeIfClosed))
-      ;({ preset, baseURL, assetsDir, mounts, rootId } = (await before(built, deadline, late("the test build")))!)
+      ;({ preset, baseURL, assetsDir, mounts, rootId } = await before(built, deadline, late("the test build")))
       open()
       // A child gets the test env, dotenv files included, as its own environment, and the parent's is put back.
       childEnv = { ...process.env }

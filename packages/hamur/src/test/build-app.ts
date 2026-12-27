@@ -9,7 +9,6 @@ export async function buildTestApp(options: RunnerOptions, checkPreset?: (preset
     if (checkPreset) await checkPreset(hamur.options.preset)
     if (options.storage === "memory") (await import("./memory-storage.ts")).useMemoryStorage(hamur)
     await build(hamur)
-    if (!checkPreset) return
     const { preset, app, storage } = hamur.options
     return {
       preset,
