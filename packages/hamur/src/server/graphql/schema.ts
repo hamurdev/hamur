@@ -1222,7 +1222,17 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
       report("3.9", info.file, info.node.name, `Enum type "${info.name}" must define one or more values.`)
     }
     checkUniqueMembers(info.values, "3.9", (name) => `Enum value "${info.name}.${name}" can only be defined once.`)
-    for (const value of info.values) checkDirectives(located(value.file, value.node.directives), "ENUM_VALUE")
+    for (const { file, node } of info.values) {
+      if (node.name.value.startsWith("__")) {
+        report(
+          "2.1.8",
+          file,
+          node.name,
+          `Name "${info.name}.${node.name.value}" must not begin with "__", which is reserved by GraphQL introspection.`,
+        )
+      }
+      checkDirectives(located(file, node.directives), "ENUM_VALUE")
+    }
     checkDirectives(info.directives, "ENUM")
   }
 
