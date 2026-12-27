@@ -268,6 +268,17 @@ describe('<Treegrid />', () => {
       expect(row('src')).toHaveFocus()
     })
 
+    it('follows changes to the nearest direction while focused', async () => {
+      const { user, container } = await render(<Files />)
+      await focus(row('src'))
+      container.dir = 'rtl'
+      await user.keyboard('{ArrowLeft}')
+      expect(row('src')).toHaveAttribute('aria-expanded', 'true')
+      container.dir = 'ltr'
+      await user.keyboard('{ArrowLeft}')
+      expect(row('src')).toHaveAttribute('aria-expanded', 'false')
+    })
+
     it('swaps Right and Left in right-to-left', async () => {
       const { user } = await render(
         <DirectionProvider direction="rtl">

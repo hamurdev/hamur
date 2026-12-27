@@ -1,3 +1,4 @@
+import { elementDirection } from '@hamur/ui-utils/elementDirection'
 import { composingKey } from './popups/event'
 import {
   compareItemEquality,
@@ -578,7 +579,7 @@ export class ListboxEngine {
       return
     }
 
-    const move = getMove(key, params)
+    const move = getMove(event, params)
     if (move != null && event.shiftKey && !event.altKey && ranges) {
       event.preventDefault()
       event.stopPropagation()
@@ -615,7 +616,7 @@ export class ListboxEngine {
     from: number,
     native: KeyboardEvent,
   ) {
-    const move = getMove(event.key, this.getParams())
+    const move = getMove(event, this.getParams())
     if (move != null) {
       if (!event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
         event.preventDefault()
@@ -957,9 +958,10 @@ export function createListboxEngine(getParams: () => ListboxEngineParams) {
 
 /** The move a key makes with the orientation and direction; `null` for any other key. */
 function getMove(
-  key: string,
+  event: ListboxKeyboardEvent,
   params: Pick<ListboxEngineParams, 'orientation' | 'direction'>,
 ): ListboxMove | null {
+  const { key } = event
   if (key === 'Home') {
     return 'first'
   }
@@ -975,7 +977,7 @@ function getMove(
   if (params.orientation === 'vertical') {
     return key === 'ArrowDown' ? 'next' : key === 'ArrowUp' ? 'previous' : null
   }
-  const rtl = params.direction === 'rtl'
+  const rtl = elementDirection(event.target, params.direction) === 'rtl'
   if (key === 'ArrowRight') {
     return rtl ? 'previous' : 'next'
   }

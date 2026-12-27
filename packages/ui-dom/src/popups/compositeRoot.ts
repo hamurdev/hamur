@@ -1,5 +1,6 @@
 import { composingKey } from './event'
 import { getComputedStyle, isHTMLElement } from '@floating-ui/utils/dom'
+import { elementDirection } from '@hamur/ui-utils/elementDirection'
 import { isElementDisabled } from '@hamur/ui-utils/isElementDisabled'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { ownerDocument } from '@hamur/ui-utils/owner'
@@ -492,7 +493,7 @@ export class CompositeRootController {
       return
     }
 
-    const isRtl = direction === 'rtl'
+    const isRtl = elementDirection(target, direction) === 'rtl'
     const horizontalForwardKey = isRtl ? ARROW_LEFT : ARROW_RIGHT
     const horizontalBackwardKey = isRtl ? ARROW_RIGHT : ARROW_LEFT
     const forwardKey = orientation === 'vertical' ? ARROW_DOWN : horizontalForwardKey

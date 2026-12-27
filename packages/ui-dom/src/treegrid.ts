@@ -1,3 +1,4 @@
+import { elementDirection } from '@hamur/ui-utils/elementDirection'
 import { RegistrationOrder, sectionOf } from './document-order'
 import {
   REASONS,
@@ -1555,7 +1556,7 @@ export class TreegridController {
           cell,
           target,
           controls: this.getControls(cell),
-          direction: params.direction,
+          direction: elementDirection(event.target, params.direction),
           focusCell: () => this.focusElement(cell),
           moveVertical: (down) =>
             this.applyMove(down ? 'down' : 'up', entry, cell, toNativeEvent(event)),
@@ -1742,7 +1743,7 @@ export class TreegridController {
       key: event.key,
       code: event.code,
       modifiers: event,
-      direction: params.direction,
+      direction: elementDirection(event.target, params.direction),
     })
     if (move == null) {
       return false

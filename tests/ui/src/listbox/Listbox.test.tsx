@@ -692,6 +692,17 @@ describe('<Listbox />', () => {
       expect(getOption('Date')).toHaveFocus()
     })
 
+    it('follows changes to the nearest direction while focused', async () => {
+      const { user, container } = await render(<Fruits rootProps={{ orientation: 'horizontal' }} />)
+      await user.tab()
+      container.dir = 'rtl'
+      await user.keyboard('{ArrowLeft}')
+      expect(getOption('Banana')).toHaveFocus()
+      container.dir = 'ltr'
+      await user.keyboard('{ArrowLeft}')
+      expect(getOption('Apple')).toHaveFocus()
+    })
+
     it('swaps the horizontal arrow keys in a right-to-left direction', async () => {
       const { user } = await render(
         <DirectionProvider direction="rtl">

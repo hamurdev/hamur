@@ -1035,6 +1035,17 @@ describe('<GridList />', () => {
       expect(grid()).not.toHaveAttribute('aria-orientation')
     })
 
+    it('follows changes to the nearest direction while focused', async () => {
+      const { user, container } = await render(<Files rootProps={{ orientation: 'horizontal' }} />)
+      await user.tab()
+      container.dir = 'rtl'
+      await user.keyboard('{ArrowLeft}')
+      expect(row('notes')).toHaveFocus()
+      container.dir = 'ltr'
+      await user.keyboard('{ArrowLeft}')
+      expect(row('report')).toHaveFocus()
+    })
+
     it('swaps Right and Left in a right-to-left horizontal list', async () => {
       const { user } = await render(
         <DirectionProvider direction="rtl">
