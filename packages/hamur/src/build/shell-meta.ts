@@ -6,7 +6,7 @@ import { createRouter, expandOptional, parsePattern } from "../router/index.ts"
 import type { SsrMode } from "../runtime/ssr-mode.ts"
 import {
   mergeShellLiterals,
-  pageRules,
+  pageRulePatterns,
   shellLiteralsOf,
   ssrOf,
   unreadShellKeys,
@@ -67,15 +67,14 @@ const patternsOf = (route: RouteRecord): string[] => [route.path, ...(route.alia
 
 /** Whether `meta.rules: { ssr: true }` on the page would turn rendering on: a rule on the same or a narrower pattern wins over it. */
 function ownRuleHolds(hamur: HamurContext, route: RouteRecord): boolean {
-  const { redirect: _, ...record } = route
-  let own: ReturnType<typeof pageRules>
+  let own: string[]
   try {
-    own = pageRules([{ ...record, rules: { ssr: true }, children: [] }])
+    own = pageRulePatterns(route, route.file)
   } catch {
     return false
   }
   const table = { ...hamur.routeRules }
-  for (const pattern of Object.keys(own)) {
+  for (const pattern of own) {
     const known = table[pattern]
     const config = hamur.options.routeRules[pattern]
     const replaces = route.rules?.ssr !== undefined && !Array.isArray(config) && config?.ssr === undefined
