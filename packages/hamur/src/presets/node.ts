@@ -314,7 +314,8 @@ export function nodeListener(
     if (!response) {
       controller.abort()
       if (cap) return payloadTooLarge(req, res, cap)
-      return
+      res.destroy()
+      throw new TypeError("The request handler did not return a Response")
     }
     if (cap?.reader && !req.readableEnded) lingerAfter(req, res, cap, cap.reader)
     else if (limit === undefined && response.status === 413 && !req.readableEnded) {

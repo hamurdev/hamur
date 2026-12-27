@@ -14,6 +14,41 @@ import { listenNode, nodeListener, nodeUpgradeListener, sendResponse } from "./n
 import { nodeWebSockets } from "./node-ws.ts"
 import { rawRoutes, rootPlugins } from "../../../../tests/utils/route.ts"
 
+test("a missing response without fallthrough aborts the request and rejects the listener", async () => {
+  let signal: AbortSignal | undefined
+  let destroyed = false
+  const listener = nodeListener({
+    // @ts-expect-error A JavaScript handler can forget to return its Response.
+    async fetch(request: Request) {
+      signal = request.signal
+    },
+  })
+  const finished = Promise.withResolvers<unknown>()
+  const port = freePort()
+  const server = listenNode(
+    async (req, res) => {
+      try {
+        await listener(req, res)
+        finished.resolve(undefined)
+      } catch (error) {
+        destroyed = res.destroyed
+        finished.resolve(error)
+      } finally {
+        if (!res.destroyed) res.end()
+      }
+    },
+    { PORT: String(port), HOST: "127.0.0.1" },
+  )
+  try {
+    await fetch("http://127.0.0.1:" + port + "/").catch(() => {})
+    expect(await finished.promise).toBeInstanceOf(TypeError)
+    expect(signal?.aborted).toBe(true)
+    expect(destroyed).toBe(true)
+  } finally {
+    server.close()
+  }
+})
+
 test("listenNode keeps connections alive past common load balancer idle timeouts", async () => {
   const server = listenNode((_req, res) => res.end("ok"), { PORT: String(freePort()), HOST: "127.0.0.1" })
   try {

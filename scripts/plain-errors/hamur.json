@@ -351,6 +351,12 @@
       "reason": "fault"
     }
   ],
+  "packages/hamur/src/presets/node.ts": [
+    {
+      "message": "The request handler did not return a Response",
+      "reason": "fault"
+    }
+  ],
   "packages/hamur/src/presets/vercel.ts": [
     {
       "message": "`Vercel Queues answered message ${target.messageId} without a receipt handle`",
