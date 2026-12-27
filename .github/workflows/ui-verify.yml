@@ -304,8 +304,9 @@ jobs:
       - run: bun scripts/ui/docs/shapes.ts --check
       - run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
       - run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
-      - run: bunx vitest run --config scripts/ui/vitest.own.config.mts
-      - run: VITEST_ENV=chromium bunx vitest run --config scripts/ui/vitest.own.config.mts
+      - run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
+      - run: NODE_OPTIONS=--import=./scripts/ui/lib/typescript6.mjs bunx vitest run --config scripts/ui/vitest.own.config.mts
+      - run: VITEST_ENV=chromium NODE_OPTIONS=--import=./scripts/ui/lib/typescript6.mjs bunx vitest run --config scripts/ui/vitest.own.config.mts
       - run: bun scripts/ui/docs/hold-check.ts
       - run: bun scripts/ui/docs/wait-check.ts
 

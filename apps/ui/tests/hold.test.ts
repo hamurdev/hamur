@@ -2,7 +2,7 @@ import '@angular/compiler'
 import { createInstance } from '@hamur/ui-core/primitive/index'
 import { hold } from '../../ui-examples/app/own/hold'
 import { busyHold } from '../../ui-examples/app/own/extend'
-import { getDebugNode } from '@angular/core'
+import { Component, getDebugNode } from '@angular/core'
 import { bootstrapApplication } from '@angular/platform-browser'
 import { render } from '@solidjs/web'
 import { createElement } from 'react'
@@ -10,12 +10,19 @@ import { createRoot } from 'react-dom/client'
 import { createApp } from 'vue'
 import { mount, unmount } from 'svelte'
 import { expect, test, vi } from 'vitest'
-import Angular, { Hold } from '../app/islands/angular/HoldDemo'
+import Angular, { Hold, Progress } from '../app/islands/angular/HoldDemo'
 import React from '../../ui-examples/app/own/React'
-import Solid from '../../ui-examples/app/own/Solid'
+import Solid from '../app/islands/solid/HoldDemo'
 import Svelte from '../app/islands/svelte/HoldDemo.svelte'
-import Vue from '../../ui-examples/app/own/Vue'
+import Vue from '../app/islands/vue/HoldDemo.vue'
 import web from '../../ui-examples/app/own/Web'
+
+@Component({
+  selector: 'hold-demo',
+  imports: [Hold, Progress],
+  template: '<button hold [disabled]="true">Delete<span progress></span></button>',
+})
+class DisabledHold {}
 
 type Mount = (host: HTMLElement, props: { disabled: boolean; onConfirm: () => void }) =>
   Promise<() => unknown> | (() => unknown)
@@ -40,13 +47,10 @@ const mounts: Record<string, Mount> = {
   },
   async Angular(host, props) {
     host.innerHTML = '<hold-demo></hold-demo>'
-    const app = await bootstrapApplication(Angular)
+    const app = await bootstrapApplication(props.disabled ? DisabledHold : Angular)
     const directive = getDebugNode(host.querySelector('button')!)!.injector.get(Hold)
     directive.confirm.subscribe(props.onConfirm)
-    if (props.disabled) {
-      directive.disabled.set(true)
-      app.tick()
-    }
+    expect(directive.disabled()).toBe(props.disabled)
     return () => app.destroy()
   },
   Web(host, props) {
@@ -83,11 +87,13 @@ for (const [name, attach] of Object.entries(mounts)) {
         pointer('pointerdown', kind)
         await holding(true)
         expect(button().hasAttribute('data-confirmed')).toBe(false)
+        expect(button().querySelector('[role=status]')?.textContent).toBe('')
         pointer(kind === 'mouse' ? 'pointerup' : 'pointercancel', kind)
         await holding(false)
         pointer('pointerdown', kind)
         await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1), { timeout: 2000 })
         await vi.waitFor(() => expect(button().hasAttribute('data-confirmed')).toBe(true))
+        expect(button().querySelector('[role=status]')?.textContent).toBe('Confirmed')
         pointer('pointerup', kind)
         onConfirm.mockClear()
       }
@@ -95,6 +101,7 @@ for (const [name, attach] of Object.entries(mounts)) {
         key('keydown', k)
         await holding(true)
         expect(button().hasAttribute('data-confirmed')).toBe(false)
+        expect(button().querySelector('[role=status]')?.textContent).toBe('')
         key(k === 'Enter' ? 'keydown' : 'keyup', k === 'Enter' ? 'Escape' : k)
         await holding(false)
         key('keydown', k)
@@ -105,6 +112,7 @@ for (const [name, attach] of Object.entries(mounts)) {
       pointer('pointerdown')
       await holding(true)
       await cleanup()
+      cleanup = () => {}
       host.replaceChildren()
       cleanup = await attach(host, { disabled: true, onConfirm })
       await vi.waitFor(() => expect(button()?.disabled).toBe(true))

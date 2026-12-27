@@ -1,0 +1,4 @@
+{
+  "extends": "../../../packages/ui-angular/tsconfig.json",
+  "include": ["../app/islands/angular/HoldDemo.ts"]
+}

@@ -12,5 +12,5 @@
     "noEmit": true
   },
   "include": ["hold.test.ts", "../../ui-examples/app/own/*", "../app/islands/svelte/HoldDemo.svelte", "../app/islands/angular/HoldDemo.ts"],
-  "exclude": ["../../ui-examples/app/own/Solid.ts"]
+  "exclude": ["../app/islands/solid/HoldDemo.tsx"]
 }
