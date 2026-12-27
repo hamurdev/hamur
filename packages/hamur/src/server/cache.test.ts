@@ -4,6 +4,12 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { createError, isHamurError } from "../app/error.ts"
 import {
   answeredByCache,
+  answeredNotModified,
+  answerLife,
+  answerRescued,
+  answerSendControl,
+  markCacheBypass,
+  withBypassStatus,
   answerTags,
   bypassCache,
   cacheFork,
@@ -39,6 +45,7 @@ import { memoryDriver } from "./storage/drivers/memory.ts"
 import { nullDriver } from "./storage/drivers/null.ts"
 import { mountStorage, unmountStorage, useStorage } from "./storage/index.ts"
 import { linkRequest } from "./telemetry/request-id.ts"
+import { isStreamBody, markStreamBody } from "./telemetry/trace.ts"
 import { fakeWorkerd } from "../../../../tests/utils/workerd-requests.ts"
 import { createLogger } from "../log/index.ts"
 import { markPrerender } from "../shared/prerender.ts"
@@ -5438,4 +5445,291 @@ test("cacheLife and the tags option refuse what they cannot use with their codes
   expect(() => defineCachedFunction(async () => 1, { maxAge: 1, tags: "x" as never })).toThrow(
     diagnostic("HAMUR_E2398", "Cache option tags must be an array of tags or a function that returns one"),
   )
+})
+
+test("a cached function runs hooks in call order and transforms each answer after storage", async () => {
+  at(0)
+  const log: string[] = []
+  const note = <T>(name: string, value: T): T => {
+    log.push(name)
+    return value
+  }
+  let calls = 0
+  const read = defineCachedFunction(() => note("produce", ++calls), {
+    base: freshBase(),
+    maxAge: 1,
+    swr: false,
+    shouldBypassCache: () => note("bypass", false),
+    getKey: () => note("key", "x"),
+    shouldInvalidateCache: () => note("invalidate", false),
+    tags: () => note("tags", []),
+    getMaxAge: () => note("life", 1),
+    serialize: (value) => note("serialize", String(value)),
+    deserialize: (value) => note("deserialize", Number(value)),
+    validate: () => note("validate", true),
+    transform: ({ value }, { status }) => note(status, value * 10),
+  })
+  const start = ["bypass", "key", "invalidate", "tags"]
+  const miss = ["produce", "life", "serialize", "miss"]
+  expect(await read()).toBe(10)
+  expect(log.splice(0)).toEqual([...start, ...miss])
+  expect(await read()).toBe(10)
+  expect(log.splice(0)).toEqual([...start, "deserialize", "validate", "hit"])
+  at(1)
+  expect(await read()).toBe(20)
+  expect(log).toEqual([...start, ...miss])
+})
+
+test("a buffered stream keeps every byte at the entry limit and replays the prefix on overflow", async () => {
+  for (const bytes of [[], [0, 255, 1], [0, 255, 1, 2, 3]]) {
+    let calls = 0
+    const handler = cachedHandler(
+      () => {
+        calls++
+        return markStreamBody(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+                controller.close()
+              },
+            }),
+            { headers: { "x-body": "stream" } },
+          ),
+        )
+      },
+      { base: freshBase(), maxAge: 60, maxEntrySize: 3 },
+    )
+    for (let i = 0; i < 2; i++) {
+      const response = await runHandler(handler, event())
+      expect(response.headers.get("x-body")).toBe("stream")
+      if (bytes.length > 3) expect(isStreamBody(response)).toBe(true)
+      expect([...new Uint8Array(await response.arrayBuffer())]).toEqual(bytes)
+    }
+    expect(calls).toBe(bytes.length > 3 ? 2 : 1)
+  }
+})
+
+test("replacing a conditional answer clears only its cache ownership and tags, local to the event", async () => {
+  const request = event("/x", { headers: { "if-none-match": '"one"' } })
+  const other = event()
+  eventInternals(other).answer = eventInternals(request).answer
+  markCacheBypass(request, "x-status")
+  const facts = (e: HamurEvent) => ({
+    cached: answeredByCache(e),
+    tags: answerTags(e),
+    life: answerLife(e),
+    maxAge: answerSendControl(e)?.maxAge,
+    rescued: answerRescued(e),
+    conditional: answeredNotModified(e),
+    status: withBypassStatus(new Response(), e).headers.get("x-status"),
+  })
+  const empty = facts(other)
+  expect(empty.status).toBeNull()
+  const handler = cachedHandler(
+    eventHandler({
+      handler(e) {
+        cacheLife(e, { maxAge: 2 })
+        return new Response("one", { headers: { etag: '"one"' } })
+      },
+      onBeforeResponse(e, response) {
+        expect(response.status).toBe(304)
+        expect(facts(e)).toEqual({
+          cached: true,
+          tags: ["path:/x"],
+          life: [2, null, null],
+          maxAge: 10,
+          rescued: false,
+          conditional: true,
+          status: "BYPASS",
+        })
+        return new Response("replacement")
+      },
+    }),
+    { base: freshBase(), maxAge: 10, sendCacheControl: true },
+  )
+  expect(await (await runHandler(handler, request)).text()).toBe("replacement")
+  expect(facts(request)).toEqual({
+    cached: false,
+    tags: undefined,
+    life: [2, null, null],
+    maxAge: 10,
+    rescued: false,
+    conditional: true,
+    status: "BYPASS",
+  })
+  expect(facts(other)).toEqual(empty)
+})
+
+test("completing a streamed fill keeps the answer seen at handoff", async () => {
+  const waits: Promise<unknown>[] = []
+  const request = event("/stream", { waits })
+  let end!: () => void
+  const handler = cachedHandler(
+    (e) => {
+      cacheLife(e, { maxAge: 4 })
+      return new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            end = () => controller.close()
+          },
+        }),
+      )
+    },
+    { base: freshBase(), maxAge: 10, streamFill: true },
+  )
+  const response = await runHandler(handler, request)
+  const tags = answerTags(request)
+  expect(tags).toEqual(["path:/stream"])
+  expect(answerLife(request)).toEqual([4, null, null])
+  end()
+  await response.text()
+  await Promise.all(waits)
+  expect(answerTags(request)).toBe(tags)
+  expect(answerLife(request)).toEqual([4, null, null])
+})
+
+test("a nested read can supply a tag version while cacheTag is creating its counters", async () => {
+  sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())
+  const index = memoryDriver()
+  const key = "tags:" + (await sha256("shared"))
+  const started = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const writes: string[] = []
+  mountStorage("cache:tags", {
+    ...index,
+    async increment(name, by, expires) {
+      writes.push(name)
+      const version = await index.increment!(name, by, expires)
+      if (name === key) {
+        started.resolve()
+        await resume.promise
+      }
+      return version
+    },
+  })
+  try {
+    const base = freshBase()
+    let calls = 0
+    const inner = defineCachedFunction(() => "inner", { base, maxAge: 60, tags: ["shared", "other"] })
+    const outer = cachedHandler(
+      async (e) => {
+        calls++
+        const tagging = cacheTag(e, "shared", "shared")
+        await started.promise
+        const result = await inner()
+        resume.resolve()
+        await tagging
+        return result
+      },
+      { base, maxAge: 60 },
+    )
+    const first = event()
+    expect(await (await runHandler(outer, first)).text()).toBe("inner")
+    expect(answerTags(first)).toEqual(["path:/x", "shared", "other"])
+    const other = "tags:" + (await sha256("other"))
+    const path = "tags:" + (await sha256("path:/x"))
+    expect(writes).toEqual([key, key + ":stale", other, other + ":stale", path, path + ":stale"])
+    expect(await (await runHandler(outer, event())).text()).toBe("inner")
+    expect(calls).toBe(1)
+  } finally {
+    resume.resolve()
+    await unmountStorage("cache:tags")
+  }
+})
+
+test("GET and HEAD store the empty variant digest after their own key", async () => {
+  const base = freshBase()
+  const handler = cachedHandler(
+    function article() {
+      return "body"
+    },
+    {
+      base,
+      maxAge: 60,
+      integrity: "v1",
+      getKey: () => "article",
+    },
+  )
+  const id = "handlers:article:" + (await sha256("v1")).slice(0, 16)
+  const prefixes = [id + ":" + (await sha256("article")), id + ":" + (await sha256("HEAD:article"))]
+  expect(await handler.resolveKeys("http://localhost/x")).toEqual(prefixes)
+  for (const method of ["GET", "HEAD"]) await runHandler(handler, event("/x", { method }))
+  const variant = await sha256("")
+  expect((await useStorage(base).getKeys()).sort()).toEqual(prefixes.map((prefix) => prefix + ":" + variant).sort())
+})
+
+test("tag counter batches keep first occurrence order on a fill and a hit", async () => {
+  const index = memoryDriver()
+  const batches: string[][] = []
+  mountStorage("cache:tags", {
+    ...index,
+    getItems(keys) {
+      batches.push([...keys])
+      return Promise.all(keys.map((key) => index.getItem(key)))
+    },
+  })
+  try {
+    let calls = 0
+    const read = defineCachedFunction(() => ++calls, {
+      base: freshBase(),
+      maxAge: 60,
+      tags: ["zeta", "alpha", "zeta"],
+    })
+    expect(await read()).toBe(1)
+    expect(await read()).toBe(1)
+    const z = "tags:" + (await sha256("zeta"))
+    const a = "tags:" + (await sha256("alpha"))
+    const keys = [z, z + ":stale", a, a + ":stale"]
+    expect(batches).toEqual([keys, keys])
+  } finally {
+    await unmountStorage("cache:tags")
+  }
+})
+
+test("a fill publishes to both tiers before transforming its answer, even when invalidated during a write", async () => {
+  const started = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const base = freshBase()
+  const slow = `cache-test-${++mounts}`
+  const driver = memoryDriver()
+  const log: string[] = []
+  mountStorage(slow, {
+    ...driver,
+    async setItem(key, bytes, expires) {
+      started.resolve()
+      await resume.promise
+      await driver.setItem(key, bytes, expires)
+      log.push("written")
+    },
+    async removeItem(key) {
+      log.push("remove")
+      return driver.removeItem(key)
+    },
+  })
+  const read = defineCachedFunction(() => 42, {
+    base: [base, slow],
+    maxAge: 60,
+    serialize(value) {
+      log.push("serialize")
+      return String(value)
+    },
+    transform({ value }) {
+      log.push("transform")
+      return value
+    },
+  })
+  const pending = read()
+  await started.promise
+  const invalidate = read.invalidate()
+  const [key] = await read.resolveKeys()
+  expect(await useStorage(base).getItem(key!)).toMatchObject({ value: "42" })
+  expect(log).toEqual(["serialize"])
+  resume.resolve()
+  expect(await pending).toBe(42)
+  await invalidate
+  expect(log.indexOf("written")).toBeLessThan(log.indexOf("transform"))
+  expect(log.indexOf("written")).toBeLessThan(log.indexOf("remove"))
+  expect(await useStorage(base).getKeys()).toEqual([])
+  expect(await useStorage(slow).getKeys()).toEqual([])
 })

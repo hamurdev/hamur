@@ -203,17 +203,36 @@ export function withCacheStatus(response: Response, name: string | undefined, st
   }
 }
 
-const bypassed = new WeakMap<HamurEvent, string>()
+interface CacheAnswer {
+  bypassHeader?: string
+  notModified?: boolean
+  cached?: boolean
+  control?: CacheSettings & { maxAge: number; varies?: string[] }
+  life?: CacheLife | undefined
+  rescued?: boolean
+  tags?: string[]
+}
+
+const answers = new WeakMap<HamurEvent, CacheAnswer>()
+
+function cacheAnswer(event: HamurEvent): CacheAnswer {
+  let answer = answers.get(event)
+  if (!answer) {
+    answer = {}
+    answers.set(event, answer)
+  }
+  return answer
+}
 
 /** A `GET`/`HEAD` request a cache would have taken and skipped, so `withBypassStatus` adds the header to its answer. */
 export function markCacheBypass(event: HamurEvent, option?: boolean | string): void {
   const name = statusHeaderName(option)
   if (name === undefined) return
-  bypassed.set(event, name)
+  cacheAnswer(event).bypassHeader = name
 }
 
 export function withBypassStatus(response: Response, event: HamurEvent): Response {
-  return withCacheStatus(response, bypassed.get(event), "BYPASS")
+  return withCacheStatus(response, answers.get(event)?.bypassHeader, "BYPASS")
 }
 
 function profileOf(name: string): CacheProfile {
@@ -395,7 +414,6 @@ export function validatorsMatch(request: Pick<Headers, "get">, answer: Headers):
 }
 
 const NOT_MODIFIED_HEADERS = ["etag", "last-modified", "cache-control", "expires", "vary", "content-location"]
-const notModifiedEvents = new WeakSet<HamurEvent>()
 
 /** The `304` of an answer whose validators matched: the headers RFC 9110 §15.4.5 asks for and no body. */
 export function notModifiedResponse(answer: Headers, event: HamurEvent): Response {
@@ -404,13 +422,13 @@ export function notModifiedResponse(answer: Headers, event: HamurEvent): Respons
     const value = answer.get(name)
     if (value !== null) headers.set(name, value)
   }
-  notModifiedEvents.add(event)
+  cacheAnswer(event).notModified = true
   return new Response(null, { status: 304, headers })
 }
 
 /** True when `notModifiedResponse` answered this event. */
 export function answeredNotModified(event: HamurEvent): boolean {
-  return notModifiedEvents.has(event)
+  return answers.get(event)?.notModified === true
 }
 
 function seconds(value: unknown, name: string, positive: boolean): number {
@@ -521,15 +539,14 @@ const tagIndex = () => useStorage(providerMount("cache:tags"))
 const tagKeys = new Map<string, string>()
 const MAX_TAG_KEYS = 1024
 
-async function tagKey(tag: string): Promise<string> {
-  let key = tagKeys.get(tag)
-  if (!key) {
-    key = `tags:${await sha256(tag)}`
-    tagKeys.set(tag, key)
-    if (tagKeys.size > MAX_TAG_KEYS) tagKeys.delete(tagKeys.keys().next().value!)
-  }
+async function digestTag(tag: string): Promise<string> {
+  const key = `tags:${await sha256(tag)}`
+  tagKeys.set(tag, key)
+  if (tagKeys.size > MAX_TAG_KEYS) tagKeys.delete(tagKeys.keys().next().value!)
   return key
 }
+
+const tagKey = (tag: string) => tagKeys.get(tag) ?? digestTag(tag)
 
 const counterKey = async (tag: string, stale: boolean) => `${await tagKey(tag)}${stale ? ":stale" : ""}`
 
@@ -556,18 +573,9 @@ export async function recordPathInvalidation(path: string, remote: boolean): Pro
 
 async function tagVersions(tags: string[]): Promise<TagVersions[]> {
   if (!tags.length) return []
-  const keys: string[] = []
-  let pending: Promise<void>[] | undefined
-  const add = (i: number, key: string) => {
-    keys[2 * i] = key
-    keys[2 * i + 1] = `${key}:stale`
-  }
-  tags.forEach((tag, i) => {
-    const key = tagKeys.get(tag)
-    if (key) add(i, key)
-    else (pending ??= []).push(tagKey(tag).then((key) => add(i, key)))
-  })
-  if (pending) await Promise.all(pending)
+  const parts = tags.map(tagKey)
+  const names = parts.every((key) => typeof key === "string") ? parts : await Promise.all(parts)
+  const keys = names.flatMap((key) => [key, `${key}:stale`])
   const base = providerMount("cache:tags")
   const local = memoryValues(base, keys)
   const items = local ? undefined : await useStorage(base).getItems(keys)
@@ -590,14 +598,21 @@ function revalidatedDuring(fill: CacheFill, read = Infinity): boolean {
   return false
 }
 
+function createFill(tags: string[]): CacheFill {
+  return { tags: new Map(tags.map((tag) => [tag, undefined])), start: sequence }
+}
+
+function addTag(fill: CacheFill, tag: string, versions?: TagVersions): void {
+  const current = fill.tags.get(tag)
+  if (!current) fill.tags.set(tag, versions)
+  else if (versions) fill.tags.set(tag, merge(current, versions))
+}
+
 /** Reads the versions of the fill's tags that have none yet, merged with any a nested read gave meanwhile. */
 async function settle(fill: CacheFill): Promise<void> {
   const missing = [...fill.tags].filter(([, versions]) => !versions).map(([tag]) => tag)
   const versions = await tagVersions(missing)
-  missing.forEach((tag, i) => {
-    const current = fill.tags.get(tag)
-    fill.tags.set(tag, current ? merge(current, versions[i]!) : versions[i])
-  })
+  missing.forEach((tag, i) => addTag(fill, tag, versions[i]))
 }
 
 const creating = inFlight<number>()
@@ -628,7 +643,7 @@ async function withCounters(tag: string, versions: TagVersions): Promise<TagVers
 }
 
 async function createCounters(fill: CacheFill): Promise<void> {
-  // Recheck each missing counter immediately before creating it, in tag order even when some keys are warm.
+  // Recheck each missing counter immediately before creating it, in tag order.
   for (const [tag, versions] of [...fill.tags]) {
     if (!versions?.includes(ABSENT)) continue
     const made = await withCounters(tag, versions)
@@ -641,10 +656,7 @@ async function readTags(fill: CacheFill, tags: string[]): Promise<void> {
   const read = await tagVersions(tags)
   const made: TagVersions[] = []
   for (const [i, tag] of tags.entries()) made.push(await withCounters(tag, read[i]!))
-  tags.forEach((tag, i) => {
-    const current = fill.tags.get(tag)
-    fill.tags.set(tag, current ? merge(current, made[i]!) : made[i])
-  })
+  tags.forEach((tag, i) => addTag(fill, tag, made[i]))
 }
 
 /** The versions to store, `undefined` when one is unread, absent or in conflict. */
@@ -662,12 +674,7 @@ function join(fill: CacheFill | undefined, answered: Answered<unknown>): void {
   if (!fill) return
   if (answered.unstorable) fill.unstorable = true
   if (answered.noStore) fill.noStore = true
-  for (const [tag, versions] of answered.tags) {
-    const current = fill.tags.get(tag)
-    if (!versions) {
-      if (!fill.tags.has(tag)) fill.tags.set(tag, undefined)
-    } else fill.tags.set(tag, current ? merge(current, versions) : versions)
-  }
+  for (const [tag, versions] of answered.tags) addTag(fill, tag, versions)
 }
 
 /** The innermost fill a cached read joins: the event in context, else the in-process callers it was made for. */
@@ -889,7 +896,7 @@ export function cacheTag(event: HamurEvent, ...tags: string[]): Promise<void> {
     return Promise.resolve()
   }
   const added = [...new Set(tags)].filter((tag) => !fill.tags.has(tag))
-  for (const tag of added) fill.tags.set(tag, undefined)
+  for (const tag of added) addTag(fill, tag)
   if (fill.tagsOnly || fill.ended) return Promise.resolve()
   if (added.length) (fill.reads ??= []).push(readTags(fill, added))
   return Promise.all(fill.reads ?? []).then(
@@ -1071,11 +1078,7 @@ const isStrings = (value: unknown): value is string[] =>
 
 const pendingKeys = perOwner(() => new MemoryCacheIndex())
 
-// Every unvaried handler has the same empty last part. Retain its digest, never request inputs or a pending promise.
-let emptyDigest: string | undefined
-const partDigest = (part: string) =>
-  part === "" ? (emptyDigest ?? sha256(part).then((digest) => (emptyDigest = digest))) : sha256(part)
-const storedKey = async (id: string, parts: string[]) => [id, ...(await Promise.all(parts.map(partDigest)))].join(":")
+const storedKey = async (id: string, parts: string[]) => [id, ...(await Promise.all(parts.map(sha256)))].join(":")
 
 /**
  * Runs an invalidation another instance sent on this instance's `memory` mounts only, and sends nothing back. A call it does
@@ -1578,10 +1581,7 @@ export function createCache<T>(
       if (!found || !valid(found.value) || !Number.isFinite(found.mtime) || skipsCaches(event)) return undefined
       if ((await storage.increment(marker)) !== 1) return undefined
       const names = [...new Set([...known, ...(found.tags ?? []).filter((tag) => typeof tag === "string")])]
-      const fill: CacheFill = {
-        tags: new Map<string, TagVersions | undefined>(names.map((tag) => [tag, undefined])),
-        start: sequence,
-      }
+      const fill = createFill(names)
       await settle(fill)
       await createCounters(fill)
       const tags = storedVersions(fill)
@@ -1644,25 +1644,35 @@ export function createCache<T>(
     }
   }
 
+  interface Lookup {
+    parts: string[]
+    produce: Produce<T>
+    waitUntil: (promise: Promise<unknown>) => void
+    fail: Fail
+    store: (value: T) => boolean
+    discard: (value: T) => void
+    hit: ((stale: boolean) => void) | undefined
+    known: string[]
+    seed: Seed<T> | undefined
+    event: HamurEvent | undefined
+    lifetime: ReturnType<typeof fetchLifetime> | undefined
+  }
+
+  interface Refresh {
+    s: Settled
+    key: string
+    flight: string
+    runs: Map<string, Run> | undefined
+    evict: boolean
+    waited?: boolean
+    alone?: boolean
+  }
+
   function refresh(
-    s: Settled,
-    key: string,
-    flight: string,
-    produce: Produce<T>,
-    store: (value: T) => boolean,
-    evict: boolean,
-    fail: Fail,
-    discard: (value: T) => void,
-    known: string[],
-    runs: Map<string, Run> | undefined,
-    event: HamurEvent | undefined,
-    waited = false,
-    alone = false,
+    { produce, store, fail, discard, known, event }: Lookup,
+    { s, key, flight, runs, evict, waited = false, alone = false }: Refresh,
   ): Promise<Answered<T> | typeof SKIPPED> {
-    const fill: CacheFill = {
-      tags: new Map<string, TagVersions | undefined>(known.map((tag) => [tag, undefined])),
-      start: sequence,
-    }
+    const fill = createFill(known)
     // A different definition can refresh this key while this fill is still running.
     // Keep its generation alive even on a cold miss, before a stored entry owns it.
     const pending = pendingKeys()
@@ -1678,46 +1688,86 @@ export function createCache<T>(
       fill.skipped = true
       return true
     }
-    const work = async (): Promise<Answered<T> | typeof SKIPPED> => {
-      const versioned = (): Promise<boolean> =>
-        settle(fill).then(
-          () => true,
-          (error) => (fail(error), false),
-        )
-      const created = (): Promise<boolean> =>
-        createCounters(fill).then(
-          () => true,
-          (error) => (fail(error), false),
-        )
-      const tagged = (): Promise<boolean> =>
-        Promise.all(fill.reads ?? []).then(
-          () => true,
-          (error) => (fail(error), false),
-        )
-      let value: T
-      let before: boolean
-      let unstorable = false
-      let written: Entry<T> | undefined
-      const settleWrites = async () => {
-        await lateWritesSettled()
-        if (started !== memoryGeneration && expiredSince(key, started) && (await memoryTiers()).length)
-          run.detached = true
-      }
-      const removed = async (): Promise<void> => {
-        const change = beginChange((other) => other === key)
-        run.writing = Promise.all(tiers().map((base) => useStorage(base).removeItem(key).catch(fail))).finally(() =>
-          endChange(change),
-        )
-        await run.writing
-      }
-      /** The end of a fill `leaveCache` ran in: nothing is stored, and the entry it was to replace answers no one else. */
-      const dropped = async (): Promise<typeof SKIPPED> => {
-        await settleWrites()
-        if (evict && !run.detached) await removed()
-        return SKIPPED
-      }
+    async function tagsSucceeded(operation: Promise<unknown>): Promise<boolean> {
       try {
-        before = await versioned()
+        await operation
+        return true
+      } catch (error) {
+        fail(error)
+        return false
+      }
+    }
+
+    // A back-fill must land first, or it could put the older copy back over this fill.
+    async function settleWrites() {
+      await lateWritesSettled()
+      if (started !== memoryGeneration && expiredSince(key, started) && (await memoryTiers()).length)
+        run.detached = true
+    }
+
+    function changeTiers(change: (base: string) => Promise<unknown>) {
+      const current = beginChange((other) => other === key)
+      run.writing = Promise.all(tiers().map((base) => change(base).catch(fail))).finally(() => endChange(current))
+      return run.writing
+    }
+
+    const removeEntry = (base: string) => useStorage(base).removeItem(key)
+
+    /** `leaveCache` drops the entry even when the producer threw or the request bypassed the cache. */
+    async function dropped(): Promise<typeof SKIPPED> {
+      await settleWrites()
+      if (evict && !run.detached) await changeTiers(removeEntry)
+      return SKIPPED
+    }
+
+    function answer(value: T, { entry, unstorable }: Pick<Answered<T>, "entry" | "unstorable"> = {}): Answered<T> {
+      return {
+        value,
+        entry: entry ?? { value, mtime: Date.now(), ...(fill.life ? { life: fill.life } : {}) },
+        tags: [...fill.tags],
+        ...(unstorable || fill.noStore ? { unstorable: true as const } : {}),
+        ...(fill.noStore ? { noStore: true as const } : {}),
+        ...(fill.life ? { life: fill.life } : {}),
+      }
+    }
+
+    async function publish(value: T, initialVersionsRead: boolean): Promise<Answered<T>> {
+      const tags =
+        initialVersionsRead &&
+        !fill.unstorable &&
+        (await tagsSucceeded(Promise.all(fill.reads ?? []))) &&
+        (await tagsSucceeded(settle(fill))) &&
+        (await tagsSucceeded(createCounters(fill))) &&
+        !revalidatedDuring(fill)
+          ? storedVersions(fill)
+          : undefined
+      await settleWrites()
+      if (skipped() || !tags || run.detached) return answer(value, { unstorable: true })
+
+      const mtime = Date.now()
+      const makeEntry = (life: CacheLife | undefined): Entry<T> => ({
+        value,
+        mtime,
+        ...(tags.length ? { tags } : {}),
+        ...(life ? { life } : {}),
+      })
+      const life = lifeOf(fill, makeEntry(fill.life), fail)
+      if (life) fill.life = life
+      const entry = makeEntry(life)
+      const stored = stash(value, fail)
+      // `getMaxAge` and `serialize` are the app's code, which may have called `bypassCache`.
+      if (skipped() || !stored) return answer(value, { entry, unstorable: true })
+
+      const ttl = lifeTtl(s, life)
+      await changeTiers((base) => write(base, key, { ...entry, value: stored.value }, ttl, stored.serialized))
+      return answer(value, { entry })
+    }
+
+    async function work(): Promise<Answered<T> | typeof SKIPPED> {
+      let value: T
+      let initialVersionsRead: boolean
+      try {
+        initialVersionsRead = await tagsSucceeded(settle(fill))
         if (skipped()) return SKIPPED
         // the caller already has its 504
         deadline?.signal.throwIfAborted()
@@ -1737,54 +1787,15 @@ export function createCache<T>(
         discard(value)
         return { value, tags: [...fill.tags] }
       }
-      if (skipped()) unstorable = true
-      else if (!fill.noStore && store(value)) {
-        const tags =
-          before &&
-          !fill.unstorable &&
-          (await tagged()) &&
-          (await versioned()) &&
-          (await created()) &&
-          !revalidatedDuring(fill)
-            ? storedVersions(fill)
-            : undefined
-        // a back-fill of the entry this fill replaces must land first, or it would put the older copy back over the new one
+      if (skipped()) return answer(value, { unstorable: true })
+      if (!fill.noStore && store(value)) return publish(value, initialVersionsRead)
+      if (evict) {
         await settleWrites()
-        if (!skipped() && tags && !run.detached) {
-          const mtime = Date.now()
-          const life = lifeOf(
-            fill,
-            { value, mtime, ...(tags.length ? { tags } : {}), ...(fill.life ? { life: fill.life } : {}) },
-            fail,
-          )
-          if (life) fill.life = life
-          written = { value, mtime, ...(tags.length ? { tags } : {}), ...(life ? { life } : {}) }
-          const stored = stash(value, fail)
-          // `getMaxAge` and `serialize` are the app's code, which may have called `bypassCache`
-          if (!skipped() && stored) {
-            const ttl = lifeTtl(s, life)
-            const change = beginChange((other) => other === key)
-            run.writing = Promise.all(
-              tiers().map((base) =>
-                write(base, key, { ...written!, value: stored.value }, ttl, stored.serialized).catch(fail),
-              ),
-            ).finally(() => endChange(change))
-            await run.writing
-          } else unstorable = true
-        } else unstorable = true
-      } else if (evict) {
-        await settleWrites()
-        if (!skipped() && !run.detached) await removed()
+        if (!skipped() && !run.detached) await changeTiers(removeEntry)
       }
-      return {
-        value,
-        entry: written ?? { value, mtime: Date.now(), ...(fill.life ? { life: fill.life } : {}) },
-        tags: [...fill.tags],
-        ...(unstorable || fill.noStore ? { unstorable: true as const } : {}),
-        ...(fill.noStore ? { noStore: true as const } : {}),
-        ...(fill.life ? { life: fill.life } : {}),
-      }
+      return answer(value)
     }
+
     const launch = () => {
       // Only a revalidation during the actual fill can make its result obsolete.
       fill.start = sequence
@@ -1841,20 +1852,8 @@ export function createCache<T>(
     return run.call
   }
 
-  async function lookup(
-    parts: string[],
-    produce: Produce<T>,
-    waitUntil: (promise: Promise<unknown>) => void,
-    fail: Fail,
-    store: (value: T) => boolean,
-    discard: (value: T) => void,
-    span: RecordingSpan | undefined,
-    hit: ((stale: boolean) => void) | undefined,
-    known: string[],
-    seed: Seed<T> | undefined,
-    event: HamurEvent | undefined,
-    lifetime: ReturnType<typeof fetchLifetime> | undefined,
-  ): Promise<Answered<T> | typeof SKIPPED> {
+  async function lookup(input: Lookup, span?: RecordingSpan): Promise<Answered<T> | typeof SKIPPED> {
+    const { parts, waitUntil, fail, discard, hit, known, seed, event, lifetime } = input
     const requested = sequence
     const s = settings(lifetime)
     const key = await storageKey(parts)
@@ -1917,8 +1916,7 @@ export function createCache<T>(
         served()
         // a refresh that ran when this entry was read and has ended since already stored or dropped the entry, unless it was detached
         if (runs?.has(flight) || ((!running || running.detached) && !backingOff(flight))) {
-          const call =
-            joinable()?.call ?? refresh(s, key, flight, produce, store, true, fail, discard, known, runs, event)
+          const call = joinable()?.call ?? refresh(input, { s, key, flight, runs, evict: true })
           waitUntil(
             call.then((filled) => void (filled !== SKIPPED && discard(filled.value))).catch(reportOnce(call, fail)),
           )
@@ -1946,7 +1944,7 @@ export function createCache<T>(
     }
     span?.setAttributes({ "hamur.cache.hit": false, "hamur.cache.stale": false, "hamur.cache.status": "MISS" })
     const fillOwn = (alone: boolean) =>
-      refresh(s, key, flight, produce, store, entry !== undefined, fail, discard, known, runs, event, true, alone)
+      refresh(input, { s, key, flight, runs, evict: entry !== undefined, waited: true, alone })
     let joined = joinable()
     let call = joined?.call ?? fillOwn(false)
     // What a checked or skipped fill gave, its error too, is the answer of the caller that ran it
@@ -1959,7 +1957,7 @@ export function createCache<T>(
       }
       if (revalidatedDuring(joined.fill, requested)) {
         watcher.end()
-        return lookup(parts, produce, waitUntil, fail, store, discard, span, hit, known, seed, event, lifetime)
+        return lookup(input, span)
       }
       const { checked, skipped, left } = joined.fill
       if (left) {
@@ -2014,11 +2012,10 @@ export function createCache<T>(
   ): Promise<T | typeof SKIPPED> {
     const outer = outerFill()
     const trace = activeTrace()
+    const input = { parts, produce, waitUntil, fail, store, discard, hit, known, seed, event, lifetime }
     const answered = !trace?.span
-      ? await lookup(parts, produce, waitUntil, fail, store, discard, undefined, hit, known, seed, event, lifetime)
-      : await inSpan(trace, `cache ${name}`, { "hamur.cache.name": name }, (span) =>
-          lookup(parts, produce, waitUntil, fail, store, discard, span, hit, known, seed, event, lifetime),
-        )
+      ? await lookup(input)
+      : await inSpan(trace, `cache ${name}`, { "hamur.cache.name": name }, (span) => lookup(input, span))
     if (answered === SKIPPED || (!answered.own && skipsCaches(event))) return SKIPPED
     join(outer, answered)
     onAnswer?.(
@@ -2322,40 +2319,28 @@ export function isCacheFork(event: HamurEvent): boolean {
 
 const isLive = (value: Produced): value is LiveResponse => "live" in value
 
-/** The body's bytes; at the fill's deadline the body is cancelled, so a stream that never closes is not left open. */
-export async function bodyBytes(response: Response, signal?: AbortSignal): Promise<Uint8Array> {
-  if (!signal || !response.body) return new Uint8Array(await response.arrayBuffer())
-  const reader = response.body.getReader()
-  const cancel = () => void reader.cancel(signal.reason).catch(() => {})
-  if (signal.aborted) cancel()
-  else signal.addEventListener("abort", cancel, { once: true })
-  const chunks: Uint8Array[] = []
-  try {
-    for (let read = await reader.read(); !read.done; read = await reader.read()) chunks.push(read.value)
-  } finally {
-    signal.removeEventListener("abort", cancel)
-  }
-  const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0))
+function joinChunks(chunks: Uint8Array[], size: number): Uint8Array {
+  const bytes = new Uint8Array(size)
   let offset = 0
-  for (const chunk of chunks) bytes.set(chunk, (offset += chunk.byteLength) - chunk.byteLength)
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
   return bytes
 }
 
-/** A `content-length` that is a plain non-negative integer, else `undefined`. */
-export function declaredLength(response: Response): number | undefined {
+export function exceedsEntryLimit(response: Response, limit: number | undefined): boolean {
   const text = response.headers.get("content-length")?.trim()
-  return text !== undefined && /^\d+$/.test(text) ? Number(text) : undefined
+  return text !== undefined && /^\d+$/.test(text) && limit !== undefined && Number(text) > limit
 }
 
-/**
- * The body's bytes, or, once more than `limit` bytes are read, the response again with the bytes read so far followed by the rest of
- * the stream; the fill's deadline cancels the read as in `bodyBytes`.
- */
-export async function cappedBody(
+/** On overflow, replay the prefix and let the caller take over the rest of the stream. */
+export async function readCacheBody(
   response: Response,
-  limit: number,
+  limit: number | undefined,
   signal?: AbortSignal,
 ): Promise<Uint8Array | Response> {
+  if (limit === undefined && (!signal || !response.body)) return new Uint8Array(await response.arrayBuffer())
   if (!response.body) return new Uint8Array()
   const reader = response.body.getReader()
   const cancel = () => void reader.cancel(signal?.reason).catch(() => {})
@@ -2367,8 +2352,7 @@ export async function cappedBody(
     for (let read = await reader.read(); !read.done; read = await reader.read()) {
       chunks.push(read.value)
       size += read.value.byteLength
-      if (size > limit) {
-        signal?.removeEventListener("abort", cancel)
+      if (limit !== undefined && size > limit) {
         const rest = new ReadableStream<Uint8Array>({
           start(controller) {
             for (const chunk of chunks) controller.enqueue(chunk)
@@ -2387,10 +2371,7 @@ export async function cappedBody(
   } finally {
     signal?.removeEventListener("abort", cancel)
   }
-  const bytes = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) bytes.set(chunk, (offset += chunk.byteLength) - chunk.byteLength)
-  return bytes
+  return joinChunks(chunks, size)
 }
 
 /** The cap on one entry's body: `set`, else `server.cache.defaults.maxEntrySize`, else half the smallest `memory` tier's `maxBytes`. */
@@ -2463,12 +2444,7 @@ function teeFill(
         }
       }
       if (open) controller.close()
-      if (chunks) {
-        const bytes = new Uint8Array(size)
-        let offset = 0
-        for (const chunk of chunks) bytes.set(chunk, (offset += chunk.byteLength) - chunk.byteLength)
-        settle(bytes)
-      }
+      if (chunks) settle(joinChunks(chunks, size))
     } catch (error) {
       stop()
       if (open) controller.error(error)
@@ -2485,44 +2461,34 @@ type HandOver = (response: Response, fill: CacheFill | undefined) => void
 /** A `HEAD` answer has no body, so it is kept under its own key and never served to a `GET`. */
 const methodKey = (key: string, method: string) => (method === "HEAD" ? `HEAD:${key}` : key)
 
-const answered = new WeakSet<HamurEvent>()
-const sendControls = new WeakMap<HamurEvent, CacheSettings & { maxAge: number; varies?: string[] }>()
-
 /** The settings of the `sendCacheControl` handler that answered this event, `undefined` when none did. */
-export function answerSendControl(
-  event: HamurEvent,
-): (CacheSettings & { maxAge: number; varies?: string[] }) | undefined {
-  return sendControls.get(event)
+export function answerSendControl(event: HamurEvent): CacheAnswer["control"] {
+  return answers.get(event)?.control
 }
-const lives = new WeakMap<HamurEvent, CacheLife>()
-
-const rescuedEvents = new WeakSet<HamurEvent>()
 
 /** True when `staleIfError` answered this event with an entry past its stale window, which is sent with no fresh lifetime. */
 export function answerRescued(event: HamurEvent): boolean {
-  return rescuedEvents.has(event)
+  return answers.get(event)?.rescued === true
 }
 
 /** The lifetime `cacheLife` set for the entry that answered this event, `undefined` when none did. */
 export function answerLife(event: HamurEvent): CacheLife | undefined {
-  return lives.get(event)
+  return answers.get(event)?.life
 }
-
-const answerTagLists = new WeakMap<HamurEvent, string[]>()
 
 /** The tags of the entry that answered this event, `undefined` when no cache entry did. */
 export function answerTags(event: HamurEvent): string[] | undefined {
-  return answerTagLists.get(event)
+  return answers.get(event)?.tags
 }
 
 /** Called when a cache entry or a fresh fill answers `event`, with that entry's tags. */
 export function setAnswerTags(event: HamurEvent, tags: string[]): void {
-  answerTagLists.set(event, tags)
+  cacheAnswer(event).tags = tags
 }
 
 /** True when a cached handler's own `GET`/`HEAD` path answered this event, so the answer ran on a cache fork. */
 export function answeredByCache(event: HamurEvent): boolean {
-  return answered.has(event)
+  return answers.get(event)?.cached === true
 }
 
 /** The request's pathname below `app.baseURL`. */
@@ -2622,9 +2588,8 @@ export function cachedHandler<T>(
       return live
     }
     const limit = await entryLimit(cache.tiers(), options.maxEntrySize, "defineCachedHandler")
-    const declared = declaredLength(response)
     let read: Uint8Array | Response
-    if (limit !== undefined && declared !== undefined && declared > limit) read = response
+    if (exceedsEntryLimit(response, limit)) read = response
     else if (handOver && response.body && !isBufferedBody(response) && (signal?.aborted || fill?.left)) {
       void response.body.cancel(signal?.reason).catch(() => {})
       read = new Response(null)
@@ -2635,7 +2600,7 @@ export function cachedHandler<T>(
       handOver(isStreamBody(response) ? markStreamBody(streamed) : streamed, fill)
       // the owner already has the stream, so the waiters' live answer is only a marker that they run the handler themselves
       read = (await stored) ?? new Response(null)
-    } else read = limit === undefined ? await bodyBytes(response, signal) : await cappedBody(response, limit, signal)
+    } else read = await readCacheBody(response, limit, signal)
     if (read instanceof Response) {
       const live: LiveResponse = { live: read }
       owners.set(live, event)
@@ -2680,16 +2645,17 @@ export function cachedHandler<T>(
       return uncached(event)
     const response = await cached(event, await hooks.invalidate([event]))
     if (!response) return uncached(event)
-    answered.add(event)
+    const answer = cacheAnswer(event)
+    answer.cached = true
     if (send) {
       const found = cacheSettings(options)
-      sendControls.set(event, {
+      answer.control = {
         ...found,
         maxAge: found.maxAge ?? 1,
         ...(options.varies?.length || allow?.cookies
           ? { varies: [...(options.varies ?? []), ...(allow?.cookies ? ["Cookie"] : [])] }
           : {}),
-      })
+      }
     }
     return response
   }
@@ -2729,10 +2695,9 @@ export function cachedHandler<T>(
       tags,
       (life, found, answeredStatus, _entry, rescued) => {
         if (handed) return
-        if (life) lives.set(event, life)
-        else lives.delete(event)
-        if (rescued) rescuedEvents.add(event)
-        else rescuedEvents.delete(event)
+        const result = cacheAnswer(event)
+        result.life = life
+        result.rescued = rescued
         entryTags = found
         status = answeredStatus
       },
@@ -2764,9 +2729,9 @@ export function cachedHandler<T>(
         handed = true
         // the rest of the body and the write go on after the answer; a fill error then reaches only the requests that waited for it
         event.waitUntil(filled.catch(() => {}))
-        if (first.fill?.life) lives.set(event, first.fill.life)
-        else lives.delete(event)
-        setAnswerTags(event, first.fill ? [...first.fill.tags.keys()] : [])
+        const result = cacheAnswer(event)
+        result.life = first.fill?.life
+        result.tags = first.fill ? [...first.fill.tags.keys()] : []
         return answer(first.response, "MISS")
       }
       value = first.found
@@ -2833,8 +2798,11 @@ export function cachedHandler<T>(
     (async (event, response) => {
       const replaced = await after(event, response)
       if (replaced !== undefined) {
-        answered.delete(event)
-        answerTagLists.delete(event)
+        const result = answers.get(event)
+        if (result) {
+          result.cached = false
+          delete result.tags
+        }
       }
       return replaced
     })
