@@ -29,7 +29,7 @@ import { envExample, envNamesDts, envVarsDts } from "./env.ts"
 import { jsxOf, mask } from "./source-scan.ts"
 import { readTransportFiles } from "./transport.ts"
 import { isEnvRef } from "../shared/env-ref.ts"
-import { entryParents, paramsOf } from "./entries.ts"
+import { entryParents, ownEntryParams } from "./entries.ts"
 import { entryQueryNames } from "./page-reads.ts"
 import { layerName } from "../config/layers.ts"
 import { publicDirs } from "./layers.ts"
@@ -243,14 +243,6 @@ function searchDts(hamur: HamurContext): string {
   ].join("\n")
 }
 
-/** The params of `path` an entry gives itself: none its parent route's `entries` already gave. */
-function ownParams(path: string, parent: string | undefined): string[] {
-  const inherited = new Set(parent === undefined ? [] : paramsOf(parent).map((info) => info.name))
-  return paramsOf(path)
-    .map((info) => info.name)
-    .filter((name) => !inherited.has(name))
-}
-
 /**
  * `.hamur/types/entries.ts`: per page file that exports `entries` a line that checks each entry of its list, or of what its handler gives, against the
  * params of its route, and a second one that fails on a key that is neither a param nor a `searchParam()` of its reads, which an optional key alone
@@ -264,7 +256,9 @@ function entriesTs(hamur: HamurContext): string {
     .filter(([route]) => !route.pathless && included(route.file) && SCRIPT_FILE.test(route.file))
     .flatMap(([route, above], index) => {
       const type = `Entries<${q(route.name)}${above ? `, ${q(above.name)}` : ""}>`
-      const keys = [...new Set([...ownParams(route.path, above?.path), ...entryQueryNames(hamur, route)])]
+      const keys = [
+        ...new Set([...ownEntryParams(route, above).map(({ name }) => name), ...entryQueryNames(hamur, route)]),
+      ]
       return [
         `import { entries as entries${index} } from ${q(typeImportPath(dir, route.file))};`,
         `(null as unknown as EntryOf<typeof entries${index}>) satisfies EntryOf<${type}>;`,

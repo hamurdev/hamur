@@ -40,6 +40,7 @@ import {
   distinctParams,
   entryParents,
   fixedParamsOf,
+  ownEntryParams,
   paramsOf,
   readEntries,
   type Entry,
@@ -624,8 +625,7 @@ async function entrySeeds(
     const known = resolved.get(route)
     if (known) return known
     const above = parents.get(route)
-    const inherited = new Set(above ? paramsOf(above.path).map((info) => info.name) : [])
-    const own = paramsOf(route.path).filter((info) => !inherited.has(info.name))
+    const own = ownEntryParams(route, above)
     const sets: Entry[] = above ? [] : await ask(route, undefined, own)
     if (above) {
       for (const parent of distinctParams(await setsOf(above))) {
