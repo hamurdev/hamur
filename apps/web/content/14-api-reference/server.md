@@ -125,6 +125,8 @@ interface FunctionMiddleware<In = {}, Out = {}> {
 
 In a handler's call `input` is the input as sent and `context` the context so far. In the `middleware` list of `defineServer`, `input` is `undefined` and `context` is `event.context`, so `next({ context })` sets keys on `event.context`; code after `await next()` sees the answer and can set `event.response.headers`, and a returned `Response` replaces it. An entry may be `{ route, handler }` to run under one path. A request step has no `client` part: `defineServer` refuses one in `middleware` (`middleware[0] has a client part, which a request list never runs; list it in handlerMiddleware`).
 
+When request or handler middleware replaces the result of `next()`, Hamur skips caching and sends `Cache-Control: private, no-store` if `next()` was still pending or the final answer carries `Set-Cookie`. A `Response` using the original body counts as returning the result.
+
 The client build drops each `server` part, and the imports only it used. A middleware with a `client` part is declared where the client may import it, importing `defineMiddleware` from `hamur/app`: a file that holds only imports and `export const <name> = defineMiddleware(…)`. A middleware declared in the handler's own file fails the build.
 
 @include samples/forms/server/guards/auth.ts

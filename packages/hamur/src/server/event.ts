@@ -231,6 +231,8 @@ export interface AnswerMarks {
 
 /** `route`: the matched server route pattern or page path, noted only while metrics are on. */
 export interface EventStage {
+  /** Shared with cache fills. Replacing a pending next() takes precedence over any later replacement. */
+  replacedNext?: "pending" | "settled"
   phase?: ErrorPhase
   route?: string
 }

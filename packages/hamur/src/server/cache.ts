@@ -2225,6 +2225,7 @@ export function cacheable(
   fork: HamurEvent,
 ): boolean {
   if (status < 200 || status > 299 || status === 206) return false
+  if (eventStage(fork).replacedNext === "pending") return false
   if (headers.has("set-cookie") || sessionHeaderUse(fork).sent.length) return false
   if (/^\s*text\/event-stream/i.test(headers.get("content-type") ?? "")) return false
   const vary = (headers.get("vary") ?? "")

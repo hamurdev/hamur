@@ -148,6 +148,7 @@ Return a `Response` to end the request early:
 - Returning nothing continues.
 - Returning a value ends the request with it.
 - `await next()` runs the rest and returns its response, so code after it sees the answer and can set `event.response.headers`; a returned `Response` replaces the answer.
+- If middleware chooses a different answer while `next()` is pending, or the replacement sets a cookie, Hamur sends `Cache-Control: private, no-store` without CDN cache headers or cache tags. Returning the result or a `Response` that uses its body keeps the usual cache rules.
 - `next({ context })` merges values into `event.context`.
 - A throw is the request's error, and a thrown `redirect()` redirects.
 - An entry `{ route: "/admin/**", handler }` runs only under that path; the pattern is a route rule's (`*` one segment, a last `**` zero or more segments), below `app.baseURL`, and `/admin/**` also matches `/admin`. Under `app.caseSensitive: false` it matches in any case.
