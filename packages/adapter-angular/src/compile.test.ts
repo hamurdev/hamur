@@ -109,6 +109,51 @@ test("a fixture page compiles ahead of time and its server module exports a clas
   expect(mod.default.ɵcmp).toBeDefined()
 }, 60_000)
 
+const EXTERNAL_PAGE = `import { Component } from "@angular/core"
+@Component({ templateUrl: "./home.html" })
+export default class Home {}`
+
+test("a second build reads an edited external template even when the TypeScript is unchanged", async () => {
+  const root = await app({ "app/pages/index.ts": EXTERNAL_PAGE, "app/pages/home.html": "<p>before</p>" })
+  const build = () => emitted(compileStep(context(root)), join(root, "app/pages/index.ts"))
+  expect(await build()).toContain("before")
+  await writeFile(join(root, "app/pages/home.html"), "<p>after edit</p>")
+  expect(await build()).toContain("after edit")
+}, 60_000)
+
+test.each(["invalid", "missing"])(
+  "a second build retries after fixing an external template that was %s",
+  async (problem) => {
+    const root = await app({ "app/pages/index.ts": EXTERNAL_PAGE })
+    const file = join(root, "app/pages/home.html")
+    if (problem === "invalid") await writeFile(file, '<div [foo]="1"></div>')
+    await expect(angularProgram(context(root))).rejects.toThrow(problem === "invalid" ? "NG8002" : "NG2008")
+    await writeFile(file, "<p>fixed</p>")
+    expect(await emitted(compileStep(context(root)), join(root, "app/pages/index.ts"))).toContain("fixed")
+  },
+  60_000,
+)
+
+test("a second build reads an edited external style dependency", async () => {
+  const root = await app({
+    "app/pages/index.ts": `import { Component } from "@angular/core"
+@Component({ template:"<p>Home</p>", styleUrl: "./home.scss" })
+export default class Home {}`,
+    "app/pages/home.scss": '@use "colors";',
+    "app/pages/_colors.scss": "red",
+  })
+  const colors = join(root, "app/pages/_colors.scss")
+  const ctx = context(root)
+  ctx.preprocessStyle = async () => ({
+    code: "p { color: " + (await Bun.file(colors).text()) + "; }",
+    dependencies: [colors],
+  })
+  const build = () => emitted(compileStep(ctx), join(root, "app/pages/index.ts"))
+  expect(await build()).toContain("color: red")
+  await writeFile(colors, "blue")
+  expect(await build()).toContain("color: blue")
+}, 60_000)
+
 test("a template error fails with its NG code, file and line, uncolored", async () => {
   const root = await app({
     "app/pages/bad.ts": `import { Component } from "@angular/core"

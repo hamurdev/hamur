@@ -483,9 +483,10 @@ async function emitProgram(
   check?: (program: ts.Program) => Problem[],
   sources: readonly string[] = [],
   diagnose = true,
+  onResource?: HostOptions["onResource"],
 ): Promise<Map<string, AngularEmit>> {
   const files = new Map<string, AngularEmit>()
-  const host = compilerHost(ng, options, { rootDir, preprocessStyle, files })
+  const host = compilerHost(ng, options, { rootDir, preprocessStyle, files, onResource })
   resolveAsOwn(ng.ts, host, options, sources)
   if (parsed) reuseSourceFiles(host, parsed, parsedStampOf)
   const program = new ng.cli.NgtscProgram(roots, options, host)
@@ -644,11 +645,18 @@ async function emitPackages(
   }
 }
 
-const programs = new Map<string, { stamp: string; files: Promise<Map<string, AngularEmit>> }>()
+const programs = new Map<
+  string,
+  {
+    stamp: string
+    resources: Map<string, string>
+    files: Promise<Map<string, AngularEmit>>
+  }
+>()
 
 /**
  * The app's program, shared by the client and server builds of one `hamur build`: the client and server steps
- * find the same roots unchanged and take the same emit; a later build in the process whose roots changed compiles again.
+ * share the emit while both the TypeScript roots and the external resources they read stay unchanged.
  */
 export function angularProgram(ctx: AdapterBuildContext): Promise<Map<string, AngularEmit>> {
   const roots = rootNames(ctx)
@@ -660,7 +668,8 @@ export function angularProgram(ctx: AdapterBuildContext): Promise<Map<string, An
     .join("\n")
   const key = `${ctx.rootDir}\0${ctx.buildDir}\0${ctx.dev}`
   const hit = programs.get(key)
-  if (hit?.stamp === stamp) return hit.files
+  if (hit?.stamp === stamp && [...hit.resources].every(([file, stored]) => stampOf(file) === stored)) return hit.files
+  const resources = new Map<string, string>()
   const emits = emitScope(ctx)
   const files = loadAngular(ctx.rootDir).then(async (ng) => {
     const options = compilerOptions(ng.ts, ctx)
@@ -682,13 +691,18 @@ export function angularProgram(ctx: AdapterBuildContext): Promise<Map<string, An
       parsed,
       (program) => defaultExportErrors(ng.ts, program, ctx.rootDir, roots),
       linked.map(({ prefix }) => prefix),
+      true,
+      (file) => resources.set(file, stampOf(file)),
     )
     // At 5,698 parsed files, collecting the finished app program before package emit freed 2.9 GiB in 0.7 s.
     if (parsed && parsed.size >= 5_000) Bun.gc(true)
     await emitPackages(ng, ctx, options, emitted, parsed, linked)
     return emitted
   })
-  programs.set(key, { stamp, files })
+  programs.set(key, { stamp, resources, files })
+  files.catch(() => {
+    if (programs.get(key)?.files === files) programs.delete(key)
+  })
   return files
 }
 
