@@ -1440,3 +1440,28 @@ test("request-scoped tasks announce one start per owner and one per call outside
     setRequestScopedFlights(false)
   }
 })
+
+test("the first pending notification can cancel an in-process enqueue", async () => {
+  jest.useFakeTimers()
+  const events: string[] = []
+  const runs: TaskRunRecord[] = []
+  watchEnqueued((busy) => events.push(busy ? "busy" : "idle"))
+  watchTaskRuns((run) => {
+    runs.push(run)
+    events.push(run.status)
+    if (run.status === "pending") events.push(String(cancelTaskRun(run.id)))
+  })
+  try {
+    app([entry("mail", defineTask({ run: () => void events.push("sent") }))], { runtime: { name: "bun" } })
+    await enqueue("mail", undefined, { delay: 1 })
+    jest.advanceTimersByTime(1000)
+    await flush()
+    expect(events).toEqual(["pending", "cancelled", "true", "busy", "idle"])
+    expect(runs[1]!.id).toBe(runs[0]!.id)
+    expect(runs[1]!.startsAt).toBeUndefined()
+    expect(cancelTaskRun(runs[0]!.id)).toBe(false)
+  } finally {
+    jest.useRealTimers()
+    watchEnqueued(() => {})
+  }
+})
