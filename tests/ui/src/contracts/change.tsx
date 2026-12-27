@@ -334,9 +334,10 @@ function testChange(id: string, P: any, cancel: boolean) {
       'inline-completion',
       'password-input',
     ].includes(id)
-    const target = native && !['password-input', 'inline-completion', 'mention-input'].includes(id)
-      ? null
-      : instance(id)
+    const target =
+      native && !['password-input', 'inline-completion', 'mention-input'].includes(id)
+        ? null
+        : instance(id)
     const descriptor = target?.primitive.options[key]
 
     const read = () => {
