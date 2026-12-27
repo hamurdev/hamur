@@ -2592,3 +2592,61 @@ test("one rejected session writer prevents all headers from being sent", async (
   expect(sessionHeaderUse(e).sent).toEqual([])
   expect(await flushSessions(e)).toEqual([])
 })
+
+for (const stored of [false, true]) {
+  for (const header of [undefined, "x-session"]) {
+    test(`session queue recovers and snapshots arguments with ${stored ? "storage" : "inline data"} over ${header ?? "cookies"}`, async () => {
+      mountRecorded()
+      const e = event()
+      const session = await useSession(e, { ...(stored ? storeOptions : { password }), header })
+      const id = session.id
+      expect(storedSessionId(session)).toBeUndefined()
+      expect(Object.keys(session)).toEqual([
+        "id",
+        "data",
+        "update",
+        "regenerate",
+        "clear",
+        "flash",
+        "consumeFlash",
+        "rotated",
+      ])
+      const failure = new Error("cannot seal")
+      const encrypt = spyOn(crypto.subtle, "encrypt").mockRejectedValueOnce(failure)
+      try {
+        const data = { value: 1 }
+        const patch = { added: 2 }
+        const message = { text: "original" }
+        const failed = session.update({ failed: true })
+        const rotated = session.regenerate({ data })
+        const updated = session.update(patch)
+        const flashed = session.flash("notice", message)
+        const consumed = session.consumeFlash("notice")
+        data.value = patch.added = 3
+        message.text = "changed"
+        await expect(failed).rejects.toBe(failure)
+        expect(await rotated).toBe(session)
+        expect(await updated).toBe(session)
+        await flashed
+        expect(await consumed).toEqual({ text: "original" })
+        expect(session.data).toEqual({ value: 1, added: 2 })
+        expect(session.id).not.toBe(id)
+        expect(storedSessionId(session)).toBe(session.id)
+        const clearing = session.clear()
+        const flushed = flushSessions(e)
+        expect(await clearing).toBe(session)
+        expect(await flushed).toHaveLength(stored ? 1 : 0)
+        expect(storedSessionId(session)).toBeUndefined()
+        expect(session.data).toEqual({})
+        if (header) expect(e.response.headers.get(header)).toBe("")
+        else expect(sent(e)[0]).toContain("Max-Age=0")
+        if (stored) {
+          await expect(session.update(null as never)).rejects.toThrow(DiagnosticError)
+          await expect(session.clear()).rejects.toThrow("session.clear after the response started")
+        } else expect(await session.update({ late: true })).toBe(session)
+      } finally {
+        encrypt.mockRestore()
+      }
+    })
+  }
+}
