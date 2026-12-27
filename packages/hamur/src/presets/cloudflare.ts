@@ -862,15 +862,21 @@ const hamurLog = () => useLogger().child({ name: "hamur" })
 export default function serve(handler: WorkersHandler, options: CloudflareEntryOptions = {}) {
   setCdnPurge(options.cdnPurge && cloudflarePurge(options.cdnPurge))
   setRequestScopedFlights(true)
-  function emit<K extends PlatformHook>(
+  function ready(env: unknown) {
+    isolateEnv = env
+    return handler.ready(env)
+  }
+
+  function emit<K extends Exclude<PlatformHook, "cloudflare:email">>(
     name: K,
     argument: HookArgument<K>,
     ctx: ExecutionContext,
-    failBatch = false,
   ): void {
     const called = (handler.hooks.callHook as (name: K, argument: HookArgument<K>) => Promise<void>)(name, argument)
     ctx.waitUntil(
-      (failBatch ? called : called.catch((error) => hamurLog().error(error))).finally(() => handler.flush?.()),
+      (name === "cloudflare:queue" ? called : called.catch((error) => hamurLog().error(error))).finally(() =>
+        handler.flush?.(),
+      ),
     )
   }
 
@@ -909,8 +915,7 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
       env: unknown,
       ctx: ExecutionContext,
     ): Promise<void> {
-      isolateEnv = env
-      await handler.ready(env)
+      await ready(env)
       const waitUntil = (promise: Promise<unknown>) => ctx.waitUntil(promise)
       for (const entry of options.scheduledTasks ?? []) {
         if (entry.schedule === controller.cron)
@@ -920,28 +925,26 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
     },
 
     async queue(batch: HookArgument<"cloudflare:queue">["batch"], env: unknown, ctx: ExecutionContext): Promise<void> {
-      isolateEnv = env
-      await handler.ready(env)
+      await ready(env)
       if (batch.queue !== options.taskQueue?.name) {
         if (!hasHook(handler.hooks, "cloudflare:queue"))
           throw new DiagnosticError(HAMUR_E2157, { queue: JSON.stringify(batch.queue) })
-        emit("cloudflare:queue", { batch, env, context: ctx }, ctx, true)
-        return
+      } else {
+        const waitUntil = (promise: Promise<unknown>) => ctx.waitUntil(promise)
+        await Promise.all(
+          batch.messages.map(async (message) => {
+            const run = taskMessage(message.body)
+            if (!run) {
+              hamurLog().error(invalidTaskMessage(batch.queue, message.id))
+              message.retry()
+              return
+            }
+            if (await settleTask(run.task, run.payload, { trigger: "queue", waitUntil })) message.ack()
+            else message.retry()
+          }),
+        )
       }
-      const waitUntil = (promise: Promise<unknown>) => ctx.waitUntil(promise)
-      await Promise.all(
-        batch.messages.map(async (message) => {
-          const run = taskMessage(message.body)
-          if (!run) {
-            hamurLog().error(invalidTaskMessage(batch.queue, message.id))
-            message.retry()
-            return
-          }
-          if (await settleTask(run.task, run.payload, { trigger: "queue", waitUntil })) message.ack()
-          else message.retry()
-        }),
-      )
-      emit("cloudflare:queue", { batch, env, context: ctx }, ctx, true)
+      emit("cloudflare:queue", { batch, env, context: ctx }, ctx)
     },
 
     async email(
@@ -949,8 +952,7 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
       env: unknown,
       ctx: ExecutionContext,
     ): Promise<void> {
-      isolateEnv = env
-      await handler.ready(env)
+      await ready(env)
       if (!hasHook(handler.hooks, "cloudflare:email")) {
         message.setReject("No email handler")
         return
@@ -963,8 +965,7 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
     },
 
     async tail(events: HookArgument<"cloudflare:tail">["events"], env: unknown, ctx: ExecutionContext): Promise<void> {
-      isolateEnv = env
-      await handler.ready(env)
+      await ready(env)
       emit("cloudflare:tail", { events, env, context: ctx }, ctx)
     },
   }

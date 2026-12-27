@@ -1370,6 +1370,44 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
     ).rejects.toThrow("forward refused")
   })
 
+  test("scheduled and tail wait for readiness, log hook failures and flush before background work ends", async () => {
+    for (const name of ["scheduled", "tail"]) {
+      const gate = Promise.withResolvers<void>()
+      const events: string[] = []
+      const { ctx, waited } = context()
+      const host = serve({
+        ready: () => gate.promise,
+        hooks: {
+          async callHook(hook: string) {
+            events.push(hook)
+            throw new Error("listener")
+          },
+        },
+        async flush() {
+          events.push("flush")
+        },
+      } as unknown as WorkersHandler)
+      const error = spyOn(console, "error").mockImplementation(() => {
+        events.push("log")
+      })
+      try {
+        const pending =
+          name === "tail"
+            ? host.tail([], {}, ctx)
+            : host.scheduled({ cron: "* * * * *", scheduledTime: 0, noRetry() {} }, {}, ctx)
+        expect(waited).toHaveLength(0)
+        expect(events).toEqual([])
+        gate.resolve()
+        await pending
+        expect(waited).toHaveLength(1)
+        await Promise.all(waited)
+        expect(events).toEqual(["cloudflare:" + name, "log", "flush"])
+      } finally {
+        error.mockRestore()
+      }
+    }
+  })
+
   test("tail reaches its hook, and the hook's promise is what ctx.waitUntil holds", async () => {
     seen().hooks.length = 0
     const { ctx, settled } = context()
