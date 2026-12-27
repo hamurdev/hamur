@@ -1,3 +1,4 @@
+import { mainRecords, recordsWithSlots } from "../scan/route-records.ts"
 import { mkdir, readdir, rm } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, relative, sep } from "node:path"
 import { kitState, type KitState, type TypeContext } from "../kit/context.ts"
@@ -90,21 +91,8 @@ export function literalType(value: unknown, indent = ""): string {
   }
 }
 
-function flatten(routes: RouteRecord[]): RouteRecord[] {
-  return routes.flatMap((route) => [route, ...flatten(route.children)])
-}
-
-/** With the pages and intercepting routes of each slot, which have `reads` and a `search` but no URL of their own to link to. */
-function withSlots(routes: RouteRecord[]): RouteRecord[] {
-  return routes.flatMap((route) => [
-    route,
-    ...withSlots(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...withSlots(slot.routes), ...withSlots(slot.intercepts)]),
-  ])
-}
-
 async function routesDts(hamur: HamurContext): Promise<string> {
-  const lines = flatten(hamur.routes)
+  const lines = mainRecords(hamur.routes)
     .filter((route) => !route.pathless)
     .map((route) => `    ${q(route.name)}: ${paramsType(route.path)};`)
   return [
@@ -132,7 +120,7 @@ function metaNamesDts(hamur: HamurContext): string[] {
  */
 async function routePathsDts(hamur: HamurContext): Promise<string[]> {
   const union = (patterns: string[]) => patterns.map((pattern) => `\`${pattern}\``).join(" | ")
-  const pages = flatten(hamur.routes)
+  const pages = mainRecords(hamur.routes)
     .filter((route) => !route.pathless)
     .map(
       (route) =>
@@ -219,7 +207,8 @@ function searchChains(routes: RouteRecord[], above: string[] = []): Array<[name:
 function searchDts(hamur: HamurContext): string {
   const dir = join(hamur.options.buildDir, "types")
   const included = inAppProgram(hamur)
-  const lines = withSlots(hamur.routes).map((route) => {
+  const records = recordsWithSlots(hamur.routes)
+  const lines = records.map((route) => {
     if (!included(route.file) || isMarkdownPage(route.file) || isMdxPage(route.file))
       return `    ${q(route.name)}: Record<string, string | string[]>;`
     const mod = `typeof import(${q(typeImportPath(dir, route.file))})`
@@ -231,7 +220,7 @@ function searchDts(hamur: HamurContext): string {
       .map((file) => `SchemaInput<typeof import(${q(typeImportPath(dir, file))})>`)
     return `    ${q(name)}: ${schemas.length ? `SearchInput<${schemas.join(" & ")}>` : "Record<string, unknown>"};`
   })
-  const keys = withSlots(hamur.routes).flatMap((route) => {
+  const keys = records.flatMap((route) => {
     if (!route.entries) return []
     const names = entryQueryNames(hamur, route)
     return [`    ${q(route.name)}: ${names.length ? names.map((key) => q(key)).join(" | ") : "never"};`]
@@ -1645,7 +1634,7 @@ export async function typegen(hamur: HamurContext): Promise<void> {
     { filename: "fetch-routes.d.ts", getContents: fetchRoutesDts },
     { filename: "config.d.ts", getContents: configDts },
     { filename: "search.d.ts", getContents: searchDts },
-    ...(flatten(hamur.routes).some((route) => route.entries)
+    ...(mainRecords(hamur.routes).some((route) => route.entries)
       ? [{ filename: "entries.ts", getContents: entriesTs }]
       : []),
     { filename: "errors.d.ts", getContents: () => undefined },

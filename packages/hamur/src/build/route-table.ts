@@ -1,3 +1,4 @@
+import { recordsWithSlots } from "../scan/route-records.ts"
 import { rm } from "node:fs/promises"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -14,13 +15,6 @@ import { diagnostic } from "../shared/diagnostics/index.ts"
 export const routeTableFile = (options: ResolvedConfig): string => join(options.srcDir, "routes.ts")
 
 let reads = 0
-
-const recordsOf = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [
-    route,
-    ...recordsOf(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...recordsOf(slot.routes), ...recordsOf(slot.intercepts)]),
-  ])
 
 const isRecord = (value: unknown): value is RouteRecord => {
   const record = value as RouteRecord
@@ -78,13 +72,13 @@ export async function applyRouteTable(options: ResolvedConfig, scanned: RouteRec
   }
   if (typeof mod.default !== "function")
     throw new ScanError("HAMUR_E1131", diagnostic("HAMUR_E1131", { shown, got: show(mod.default) }))
-  const known = new Set(recordsOf(scanned))
+  const known = new Set(recordsWithSlots(scanned))
   const returned: unknown = await (mod.default as (routes: RouteRecord[]) => unknown)(scanned)
   if (!Array.isArray(returned))
     throw new ScanError("HAMUR_E1132", diagnostic("HAMUR_E1132", { shown, got: show(returned) }))
   checkShape(returned, shown)
   const routes = rootRoutes(returned)
-  const fresh = new Set(recordsOf(routes).filter((record) => !known.has(record)))
+  const fresh = new Set(recordsWithSlots(routes).filter((record) => !known.has(record)))
   for (const record of fresh) {
     if (!isAbsolute(record.file)) record.file = resolve(options.srcDir, record.file)
     if (!(await Bun.file(record.file).exists()))

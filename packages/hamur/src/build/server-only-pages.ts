@@ -1,3 +1,4 @@
+import { recordsWithSlots } from "../scan/route-records.ts"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, isAbsolute, join, relative } from "node:path"
 import { serverPageName } from "../app/server-component.ts"
@@ -32,18 +33,11 @@ export function writeGenerated(path: string, given: string): string {
   return path
 }
 
-const records = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [
-    route,
-    ...records(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...records(slot.routes), ...records(slot.intercepts)]),
-  ])
-
 const styles = new WeakMap<HamurContext, ReadonlyMap<string, readonly string[]>>()
 
 /** The pages whose client module stands for the page file: each one the client build leaves out and each server-only page. */
 export const generatedPages = (hamur: HamurContext): RouteRecord[] =>
-  records(hamur.routes).filter((route) => leavesClient(hamur, route) || wrapsServerPage(hamur, route))
+  recordsWithSlots(hamur.routes).filter((route) => leavesClient(hamur, route) || wrapsServerPage(hamur, route))
 
 /** Keeps the stylesheets of each page file for `pageComponentFile`; returns the pages whose list is another than before. */
 export function setPageStyles(hamur: HamurContext, lists: ReadonlyMap<string, readonly string[]>): RouteRecord[] {
@@ -146,7 +140,7 @@ const prepared = new WeakMap<HamurContext, Map<string, MdxMarkdownPage>>()
 /** Compiles each server-only MDX page, so `pageComponentFile` can write its `markdownPage` into the browser's module. */
 export async function prepareServerOnlyPages(hamur: HamurContext): Promise<void> {
   const pages = new Map<string, MdxMarkdownPage>()
-  for (const route of records(hamur.routes))
+  for (const route of recordsWithSlots(hamur.routes))
     if (wrapsServerPage(hamur, route) && isMdxPage(route.file))
       pages.set(route.file, await mdxMarkdownPage(hamur, route.file))
   prepared.set(hamur, pages)
@@ -155,7 +149,7 @@ export async function prepareServerOnlyPages(hamur: HamurContext): Promise<void>
 /** The files of the pages built as server-only pages. */
 export function serverPageFiles(hamur: HamurContext): Set<string> {
   return new Set(
-    records(hamur.routes)
+    recordsWithSlots(hamur.routes)
       .filter((route) => wrapsServerPage(hamur, route))
       .map((route) => route.file),
   )
@@ -165,7 +159,7 @@ export function serverPageFiles(hamur: HamurContext): Set<string> {
 export async function refreshServerOnlyPages(hamur: HamurContext, files: string[]): Promise<void> {
   const pages = prepared.get(hamur)
   if (!pages) return
-  for (const route of records(hamur.routes)) {
+  for (const route of recordsWithSlots(hamur.routes)) {
     if (!files.includes(route.file) || !wrapsServerPage(hamur, route) || !isMdxPage(route.file)) continue
     try {
       pages.set(route.file, await mdxMarkdownPage(hamur, route.file))
@@ -184,7 +178,7 @@ export function checkServerOnlyPages(
   rootDir: string,
 ): void {
   if (adapter.serverComponent || framework === "html") return
-  const page = records(routes).find((route) => route.serverOnly && !route.islands)
+  const page = recordsWithSlots(routes).find((route) => route.serverOnly && !route.islands)
   if (page)
     throw new ScanError(
       "HAMUR_E1126",
@@ -239,7 +233,7 @@ export function pageComponentFile(hamur: HamurContext, route: RouteRecord, targe
 /** A server-only page whose route rules turn its server render off fails the build, as its markup would never exist. */
 export function checkServerOnlyRules(hamur: HamurContext): void {
   const rules = createRouteRules(hamur.routeRules, hamur.options.app.caseSensitive)
-  for (const route of records(hamur.routes)) {
+  for (const route of recordsWithSlots(hamur.routes)) {
     if (!route.serverOnly) continue
     const shown = slashPath(relative(hamur.options.rootDir, route.file))
     if (hamur.options.ssr !== true)

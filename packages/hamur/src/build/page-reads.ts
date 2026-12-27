@@ -1,3 +1,4 @@
+import { mainRecords, recordsWithSlots } from "../scan/route-records.ts"
 import { relative } from "node:path"
 import { answeredByChild, createRouteTable } from "../app/routes.ts"
 import { shownPath } from "../config/errors.ts"
@@ -86,18 +87,12 @@ export function readHandlersOf(owner: RouteRecord | Layout): Array<[string, Hand
 const slotRecords = (route: RouteRecord): RouteRecord[] =>
   Object.values(route.slots ?? {}).flatMap((slot) => [...slot.routes, ...slot.intercepts])
 
-const withSlots = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [route, ...withSlots(route.children), ...withSlots(slotRecords(route))])
-
 /** The chain of each record, below that of the page for the records of a slot. */
 const everyChain = (routes: RouteRecord[], above: RouteRecord[] = []): RouteRecord[][] =>
   routes.flatMap((route) => {
     const chain = [...above, route]
     return [chain, ...everyChain(route.children, chain), ...everyChain(slotRecords(route), chain)]
   })
-
-const withChildren = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [route, ...withChildren(route.children)])
 
 const folderFiles = (route: RouteRecord): string[] => [...(route.folderConfig ?? []), route.file]
 
@@ -268,8 +263,8 @@ function hasMiddleware(scan: ReadsScan, file: string, waits = false): boolean {
 function markFacts(scan: ReadsScan, routes: RouteRecord[], inherited: boolean, everywhere: boolean): void {
   for (const route of routes) {
     const slots = slotRecords(route)
-    const here = inherited || route.reads !== undefined || withSlots(slots).some(({ reads }) => reads)
-    if (here || withSlots(route.children).some(({ reads }) => reads)) {
+    const here = inherited || route.reads !== undefined || recordsWithSlots(slots).some(({ reads }) => reads)
+    if (here || recordsWithSlots(route.children).some(({ reads }) => reads)) {
       const facts = folderFiles(route).flatMap((file) => scan.files.get(file)?.facts ?? [])
       const waits: ReadWait[] = WAITS.filter(
         (wait) => (everywhere && wait === "middleware") || facts.some((one) => one.waits.includes(wait)),
@@ -434,7 +429,7 @@ function checkLayoutParams(hamur: HamurContext, scan: ReadsScan): void {
 export async function readPageReads(hamur: HamurContext): Promise<void> {
   // A scan that fails leaves none, so the next edit scans again.
   scans.delete(hamur)
-  const records = withSlots(hamur.routes)
+  const records = recordsWithSlots(hamur.routes)
   clearEntries(records)
   for (const owner of [...records, ...hamur.layouts]) {
     delete owner.reads
@@ -492,7 +487,7 @@ export async function readPageReads(hamur: HamurContext): Promise<void> {
   }
   await resolveEntries(hamur, {
     records,
-    pages: new Set(withChildren(hamur.routes)),
+    pages: new Set(mainRecords(hamur.routes)),
     entries: (file) => files.get(file)?.entries,
     handlerOf: (file, from) => table && doorExportOf(table, file, from),
     listingOf: async (handler) =>
@@ -571,7 +566,7 @@ export const middlewareFiles = (hamur: HamurContext): string[] => [
 
 /** Dev: the reads and the `entries` as the route table holds them, which an edit of a door may change with no edit of a page. */
 export const resolvedReads = (hamur: HamurContext): string => {
-  const records = withSlots(hamur.routes)
+  const records = recordsWithSlots(hamur.routes)
   return JSON.stringify([
     ...[...records, ...hamur.layouts].flatMap(({ name, reads }) => (reads ? [[name, reads]] : [])),
     ...records.flatMap((route) => (entriesOf(route) ? [[route.name, entriesOf(route)]] : [])),
@@ -684,7 +679,7 @@ export function checkStaticReads(hamur: HamurContext, preset: string, prerendere
     }
   }
   check(hamur.routes, (chain) => layoutOf(hamur, scan, chain))
-  for (const { slots } of withSlots(hamur.routes))
+  for (const { slots } of recordsWithSlots(hamur.routes))
     for (const { routes, intercepts } of Object.values(slots ?? {}))
       for (const list of [routes, intercepts]) check(list, () => undefined)
 }

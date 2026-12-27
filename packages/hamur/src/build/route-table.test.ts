@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
+import { markdownPageFiles } from "../scan/markdown-pages.ts"
+import type { RouteRecord } from "../scan/types.ts"
+import { flatten } from "./prerender.ts"
 import { utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
@@ -177,4 +180,34 @@ test("a rescan reads an edited app/routes.ts", async () => {
   await utimes(file, later, later)
   await rescanSources(hamur)
   expect(hamur.routes.map((route) => route.path)).toEqual(["/", "/b"])
+})
+
+test("discovery includes nested slots and intercepts in Markdown file order and only main records in prerender order", () => {
+  const page = (name: string, children: RouteRecord[] = []): RouteRecord => ({
+    name,
+    path: "/" + name,
+    file: name + ".md",
+    children,
+  })
+  const index = page("index")
+  const group = page("group", [index])
+  group.pathless = true
+  const side = page("side")
+  side.slots = { nested: { routes: [page("nested")], intercepts: [] } }
+  group.slots = {
+    sidebar: { routes: [side], intercepts: [page("modal")] },
+    footer: { routes: [page("footer")], intercepts: [] },
+  }
+  const routes = [group, page("other")]
+  expect([...markdownPageFiles(routes)]).toEqual([
+    "group.md",
+    "index.md",
+    "side.md",
+    "nested.md",
+    "modal.md",
+    "footer.md",
+    "other.md",
+  ])
+  expect(flatten(routes).map((r) => r.name)).toEqual(["group", "index", "other"])
+  expect(flatten(routes)[1]).toBe(index)
 })

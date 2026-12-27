@@ -1,3 +1,4 @@
+import { recordsWithSlots } from "../scan/route-records.ts"
 import { createHash } from "node:crypto"
 import { readFile, stat } from "node:fs/promises"
 import { isAbsolute, join, relative } from "node:path"
@@ -57,15 +58,6 @@ export interface ManifestOptions {
   reference?: (input: string) => string | undefined
   /** Called with each key of `foreignIslands` and the libraries of the island references its chunks reach. */
   onForeign?: (key: string, libraries: string[]) => void
-}
-
-/** Every record, with the pages and intercepting routes of each slot. */
-function flatten(routes: RouteRecord[]): RouteRecord[] {
-  return routes.flatMap((route) => [
-    route,
-    ...flatten(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => [...flatten(slot.routes), ...flatten(slot.intercepts)]),
-  ])
 }
 
 export function createManifest({
@@ -129,7 +121,7 @@ export function createManifest({
     ...styles,
   }
 
-  for (const route of flatten(routes)) {
+  for (const route of recordsWithSlots(routes)) {
     const chunk = byEntry.get(realPath(pageFile(route)))
     if (!chunk) throw new Error(`The client build produced no chunk for route "${route.name}" (${route.file}).`)
     manifest.routes[route.name] = assets(chunk)
@@ -239,7 +231,7 @@ export function createManifest({
   }
   if (reference) {
     const components = [
-      ...flatten(routes).flatMap((route) => [
+      ...recordsWithSlots(routes).flatMap((route) => [
         pageFile(route),
         route.template,
         route.error,

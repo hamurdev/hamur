@@ -1,3 +1,4 @@
+import { mainRecords, recordsWithSlots } from "./route-records.ts"
 import { relative } from "node:path"
 import type { RouteRecord } from "./types.ts"
 import type { RouteRule } from "../shared/route-rules.ts"
@@ -609,7 +610,7 @@ export function scannedLiterals(
   scanned: RouteRecord[],
 ): ReadonlyMap<string, MetaLiterals & { parents?: false | string }> {
   const literals = new Map<string, MetaLiterals & { parents?: false | string }>()
-  for (const record of withSlots(scanned)) if (read.has(record)) literals.set(record.file, read.get(record)!)
+  for (const record of recordsWithSlots(scanned)) if (read.has(record)) literals.set(record.file, read.get(record)!)
   return literals
 }
 
@@ -663,19 +664,9 @@ export function setFolderSsr(file: string, entries: Array<{ key: string; rest: s
   else folderSsrs.delete(file)
 }
 
-const recordsOf = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [route, ...recordsOf(route.children)])
-
-const withSlots = (routes: RouteRecord[]): RouteRecord[] =>
-  routes.flatMap((route) => [
-    route,
-    ...withSlots(route.children),
-    ...Object.values(route.slots ?? {}).flatMap((slot) => withSlots([...slot.routes, ...slot.intercepts])),
-  ])
-
 /** Dev: whether one of the saved `files` is a scanned page whose literal meta keys (`parents`, `path`, `alias`, `redirect`, `rules`, `serverOnly`, `hydrate`, `ssr`, `dynamicParams`) now differ from the scan, or no longer read as literals, or a folder config whose `ssr` does. */
 export async function metaLiteralsChanged(routes: RouteRecord[], files: string[]): Promise<boolean> {
-  const all = withSlots(routes)
+  const all = recordsWithSlots(routes)
   const records = new Map(all.map((route) => [route.file, route]))
   const folders = new Set(all.flatMap((route) => route.folderConfig ?? []))
   const changed = await Promise.all(
@@ -718,7 +709,7 @@ function rulePattern(pattern: string, shown: string, key: string): string {
 /** Each page's `meta.redirect` and `meta.rules` as a route rule under the page's path and aliases; a rule of the config or a module on the same pattern wins. */
 export function pageRules(routes: RouteRecord[], rootDir?: string): Record<string, RouteRule> {
   const rules: Record<string, RouteRule> = {}
-  for (const route of recordsOf(routes)) {
+  for (const route of mainRecords(routes)) {
     if (!route.redirect && !route.rules) continue
     const shown = slashPath(rootDir ? relative(rootDir, route.file) : route.file)
     const key = route.redirect ? "meta.redirect" : "meta.rules"
