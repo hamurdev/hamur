@@ -1,6 +1,6 @@
 import { DiagnosticError, diagnostic } from "../../shared/diagnostics/index.ts"
 import { buildLogger } from "../../log/index.ts"
-import { DEFAULT_APP_ID, defaultRootId, historyField } from "../../shared/app-id.ts"
+import { APP_ID_PATTERN, DEFAULT_APP_ID, defaultRootId, historyField } from "../../shared/app-id.ts"
 import { activeApp, activeServed, underBase } from "../app.ts"
 import { onInterrupt } from "../processes.ts"
 import { launchChrome, openCdpPage, type Chrome } from "./cdp.ts"
@@ -56,7 +56,17 @@ const ABSOLUTE = /^[a-z][a-z\d+.-]*:/i
 const CONSOLE_TYPES = new Set(["log", "info", "warn", "error", "debug"])
 const RENAMED: Record<string, string> = { warning: "warn", assert: "error", verbose: "debug" }
 const PROBLEMS = new Set(["error", "warn", "exception"])
-const READY = `(() => ({ state: document.readyState, key: Boolean(history.state && history.state.${historyField("Key", DEFAULT_APP_ID)}), module: Boolean(document.querySelector('script[type="module"]')) }))()`
+const READY = `(() => {
+  const payloads = document.querySelectorAll('script[type="application/json"][id^="__"][id$="_payload"]')
+  const id = payloads.length === 1 ? payloads[0].id.slice("__".length, -"_payload".length) : ""
+  const field = ${APP_ID_PATTERN}.test(id) ? id + "Key" : "${historyField("Key", DEFAULT_APP_ID)}"
+  return {
+    state: document.readyState,
+    field,
+    key: Boolean(history.state?.[field]),
+    module: Boolean(document.querySelector('script[type="module"]')),
+  }
+})()`
 // webkit has no DevTools events: the page records its console calls and uncaught errors, and each step of the test page collects them.
 const RECORDER = `(() => {
   let queue = window.__hamurTestConsole;
@@ -318,11 +328,13 @@ export function wrap(
   }
 
   const settle = async (label: string) => {
-    const seen: { state?: string } = {}
+    let state = "loading"
+    let field = historyField("Key", DEFAULT_APP_ID)
     const done = await poll(async () => {
-      const ready = await read<{ state: string; key: boolean; module: boolean }>(READY)
-      seen.state = ready.state
-      if (ready.state !== "complete" || (!ready.key && ready.module)) return undefined
+      const ready = await read<{ state: string; field: string; key: boolean; module: boolean }>(READY)
+      state = ready.state
+      field = ready.field
+      if (state !== "complete" || (ready.module && !ready.key)) return undefined
       await read(FRAMES)
       return true
     }, WAIT)
@@ -331,7 +343,7 @@ export function wrap(
         "HAMUR_E1335",
         diagnostic("HAMUR_E1335", {
           subject: label,
-          problem: `did not hydrate within ${WAIT} ms (readyState ${JSON.stringify(seen.state ?? "loading")}, history.state has no hamurKey)`,
+          problem: `did not hydrate within ${WAIT} ms (readyState ${JSON.stringify(state)}, history.state has no ${field})`,
         }),
       )
   }

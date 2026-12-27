@@ -265,7 +265,7 @@ interface TestPage {
 }
 ```
 
-`goto` (and `back`, `forward`, `reload`) waits for the load event of the page, then, with `wait: "hydration"`, until the client stamped `history.state` before it hydrated, then two animation frames; a page without a module script is ready at its load event. It waits 10 s at most. A path from the root goes below the test app's `app.baseURL`; on a page opened at an absolute URL it is resolved against that URL.
+`goto` (and `back`, `forward`, `reload`) waits for the load event of the page, then, with `wait: "hydration"`, until the client stamped `history.state` before it hydrated, then two animation frames; a page without a module script is ready at its load event. It waits 10 s at most. On a page with one Hamur payload, the wait uses the app's history key, for example `shopKey` with `appId: "shop"`. Otherwise it checks `hamurKey`. A path from the root goes below the test app's `app.baseURL`; on a page opened at an absolute URL it is resolved against that URL.
 
 - `click` and `waitFor` wait for the selector (10 s by default); `click` sends real mouse events at the element's centre.
 - `type` clicks the element, then inserts `text` as a paste does: no `keydown` fires. Test key handling with `press`, which takes a single character or `Enter`, `Tab`, `Space`, `Backspace`, `Delete`, `Escape`, the arrows, `Home`, `End`, `PageUp` and `PageDown`.
