@@ -34,7 +34,7 @@ export function popup(id: string, P: any, props: Record<string, unknown>) {
     )
   const extra =
     id === 'tour'
-      ? { steps: [{ id: 'one' }] }
+      ? { steps: [{ id: 'one' }, { id: 'two' }] }
       : id === 'lightbox'
         ? { items: ITEMS }
         : id === 'cascader'

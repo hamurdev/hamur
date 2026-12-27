@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor } from '@mui/internal-test-utils'
 import { expect, it, vi } from 'vitest'
 import { message, Thread } from '../message-thread/fixtures'
 import { perform, settle } from '../neutral/timing'
+import { Shell } from '../sidebar/fixtures'
 import { TransferFixture } from '../transfer-list/fixtures'
 import reasons from '../../../../scripts/ui/reports/contract-reasons.json'
 import { createChangeEventDetails } from '../../../../packages/ui-core/src/events'
@@ -13,6 +14,7 @@ const { render } = createRenderer()
 export function cancelContract(id: string, P: any) {
   changeContract(id, P, true)
   if (id === 'message-thread') branches()
+  if (id === 'sidebar') sections()
   if (id === 'transfer-list' || id === 'menu') query(id, P)
   if (id !== 'menu') return
   it('menu keeps focus inside a submenu that refused keyboard dismissal', async () => {
@@ -126,6 +128,41 @@ function query(id: 'transfer-list' | 'menu', P: any) {
       expect(onValueChange.mock.calls[0]?.[1].reason).toBe(reason)
       expect(input().value, reason).toBe('re')
       if (reason !== 'popup-close') expect(input()).toHaveFocus()
+    }
+  })
+}
+
+function sections() {
+  it('sidebar keeps its group and menu item open state on canceled changes', async () => {
+    const onOpenChange = vi.fn((_, details) => details.cancel())
+    const props = { onOpenChange }
+    await render(
+      <form>
+        <Shell groupProps={props} itemProps={props} submenuItemProps={props} />
+      </form>,
+    )
+    const form = document.querySelector('form')!
+    const trigger = screen.getByTestId('group-trigger')
+    await perform(() => trigger.focus())
+    for (const [part, name] of [
+      ['Group', 'sidebar-group'],
+      ['MenuItem', 'sidebar-menu-item'],
+    ] as const) {
+      const target = instance(name)
+      const before = target.state.open
+      const data = Array.from(new FormData(form))
+      for (const reason of reasons.sidebar[`${part}.onOpenChange`]) {
+        onOpenChange.mockClear()
+        await perform(() =>
+          target.api['~change']('open', !before, { reason, event: new Event('change') }),
+        )
+        await settle()
+        expect(onOpenChange).toHaveBeenCalledOnce()
+        expect(onOpenChange.mock.calls[0][1].reason).toBe(reason)
+        expect(target.state.open).toBe(before)
+        expect(Array.from(new FormData(form))).toEqual(data)
+        expect(trigger).toHaveFocus()
+      }
     }
   })
 }

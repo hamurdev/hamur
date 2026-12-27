@@ -1,5 +1,6 @@
 import { expect, vi, onTestFinished } from 'vitest'
 import { createChangeEventDetails } from '../../../../packages/ui-core/src/events'
+import { realm } from '../../../../packages/ui-core/src/primitive/env'
 import { changeKey } from '../../../../packages/ui-core/src/primitive/options'
 import { MentionInputController } from '../../../../packages/ui-dom/src/mention-input'
 import { TokenFieldController } from '../../../../packages/ui-dom/src/token-field'
@@ -47,14 +48,38 @@ export function additionalChanges(callbacks: Record<string, string[]>, primary: 
       for (const { key, reasons, veto } of changes) {
         checking = key
         const option = target.primitive.options[key]
-        const popup = key === 'open' && (target.options.popover ?? target.api.store)
+        const api = target.api
+        const color = key === 'open' && target.primitive.name === 'color-picker'
+        const popup =
+          key === 'open' &&
+          (color
+            ? ([...realm.kept].find((i) => i.primitive.name === 'popover')?.api as any)
+            : (target.options.popover ?? api.store))
         const period = key === 'visibleMonth' ? 'Month' : key === 'visibleYear' ? 'Year' : null
-        const setPage = period && target.api['setVisible' + period]
-        if (!option?.controlled && !popup?.setOpen && !setPage) continue
-        const current = () =>
-          period
-            ? target.state['page' + period]
-            : (target.state[key] ?? (popup ? Boolean(target.options.open) : undefined))
+        const method = 'setVisible' + period
+        const panel =
+          target.primitive.name === 'floating-panel' && ['position', 'size', 'stage'].includes(key)
+        const tour = key === 'step' && api.controller?.requestStep
+        const drawer = key === 'drawerOpen' && api.setDrawerOpen
+        const calendar = period && target.state.box?.[method]
+        if (
+          !option?.controlled &&
+          !popup?.setOpen &&
+          !(period && api[method]) &&
+          !calendar &&
+          !panel &&
+          !tour &&
+          !drawer
+        )
+          continue
+        const current = () => {
+          if (period) return target.state['page' + period]
+          if (panel) return api.controller.getSnapshot()[key]
+          if (tour) return api.controller.getParams().requestedStepId
+          if (drawer) return target.state.drawerOpenState
+          if (color) return popup.store.state.open
+          return target.state[key] ?? (popup ? Boolean(target.options.open) : undefined)
+        }
         const before = current()
         const data = submitted()
         const focus = document.activeElement
@@ -73,12 +98,18 @@ export function additionalChanges(callbacks: Record<string, string[]>, primary: 
           veto.mockClear()
           await perform(() => {
             if (option?.controlled) target.api['~change'](key, next, { reason, event })
-            else if (setPage)
-              setPage(
-                period === 'Month' ? '2028-04' : '2028',
-                createChangeEventDetails(reason as never, event),
-              )
-            else popup.setOpen(!before, createChangeEventDetails(reason as never, event))
+            else if (period) {
+              const page = period === 'Month' ? '2028-04' : '2028'
+              if (calendar) calendar(page, reason, event)
+              else api[method](page, createChangeEventDetails(reason as never, event))
+            } else if (drawer) drawer(!before, createChangeEventDetails(reason as never, event))
+            else if (tour) api.controller.requestStep('two', reason, event)
+            else if (panel) {
+              if (key === 'position') api.controller.reportPosition({ x: 7, y: 21 }, reason, event)
+              else if (key === 'size')
+                api.controller.reportSize({ width: 540, height: 390 }, reason, event)
+              else api.controller.setStage('minimized', reason, event)
+            } else popup.setOpen(!before, createChangeEventDetails(reason as never, event))
           })
           await settle()
           expect(veto, key + ' ' + reason).toHaveBeenCalledOnce()

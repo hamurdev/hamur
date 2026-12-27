@@ -249,6 +249,12 @@ export function control(id: string, P: any, props: Record<string, any>) {
       )
     case 'animated-image':
       return <P.Root {...props} />
+    case 'color-picker':
+      return (
+        <P.Root name="choice" {...props}>
+          <P.Trigger>Open</P.Trigger>
+        </P.Root>
+      )
     case 'emoji-picker':
       return editor(id, P, props)
     case 'wheel-picker':
