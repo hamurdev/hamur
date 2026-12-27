@@ -1,3 +1,5 @@
+import { triggerPopupBindings } from './popups/popoverRuntime'
+import { namePopup } from './popups/popupName'
 import {
   REASONS,
   canCascaderItemOpen,
@@ -1835,6 +1837,7 @@ const cascaderApi = (context: Context<any, any>): Omit<CascaderApi, 'fieldScope'
   }
   const controller = cascaderControllerOf(state(), options())
   context.own(() => {
+    cascaderApis.delete(instance)
     controller.syncForm(null)
     controller.dispose()
     box.nameCheck?.dispose()
@@ -1870,7 +1873,9 @@ const cascaderApi = (context: Context<any, any>): Omit<CascaderApi, 'fieldScope'
       if (state().inputValue !== '') setInputValue('', details.event, REASONS.inputClear)
     },
     setTrigger(element) {
+      if (box.trigger) triggerPopupBindings.delete(box.trigger)
       box.trigger = element
+      if (element) triggerPopupBindings.set(element, namePopup)
     },
     triggerKeyDown(event, disabled) {
       const fallback = getCascaderTriggerOpenKey(event.key)

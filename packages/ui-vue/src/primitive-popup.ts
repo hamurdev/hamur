@@ -19,6 +19,7 @@ import {
   Fragment,
   Teleport,
   defineComponent,
+  getCurrentInstance,
   h,
   inject,
   nextTick,
@@ -51,6 +52,8 @@ import {
   createBareParts,
   detachedInstance,
   injectInstance,
+  modelChange,
+  useCached,
   styleObject,
   useBarePart,
   useOption,
@@ -194,6 +197,8 @@ export interface Tracker {
 }
 const tracks = new WeakMap<object, Tracker>()
 
+const CachedKey: InjectionKey<Ref<boolean>> = Symbol('PopupCached')
+
 export function popupRoot(
   primitive: Primitive,
   root?: RootExtra,
@@ -206,6 +211,8 @@ export function popupRoot(
   return {
     props: {},
     before(props, attrs) {
+      const cached = useCached()
+      provide(CachedKey, cached)
       let tree = useFloatingTree()
       if (inTree && !tree) provideFloatingTree((tree = new FloatingTreeStore()))
       const direction = useDirection()
@@ -226,28 +233,11 @@ export function popupRoot(
           return direction.value === 'rtl'
         },
       }
-      // Vue's `emit` runs an `Once` listener (`@open-change.once`) the first time only.
-      const emitted = new Set<string>()
-      const once = (name: string, args: unknown[]) => {
-        if (attrs[name] && !emitted.has(name)) {
-          emitted.add(name)
-          callAll(attrs[name], args)
-        }
-      }
+      const emit = getCurrentInstance()!.emit
       const extra = {
         renderer,
-        onOpenChange(open: boolean, details: { isCanceled?: boolean }) {
-          callAll(props.onOpenChange, [open, details])
-          once('onOpenChangeOnce', [open, details])
-          if (!details?.isCanceled) {
-            callAll(attrs['onUpdate:open'], [open])
-            once('onUpdate:openOnce', [open])
-          }
-        },
-        onOpenChangeComplete(open: boolean) {
-          callAll(props.onOpenChangeComplete, [open])
-          once('onOpenChangeCompleteOnce', [open])
-        },
+        onOpenChange: modelChange(props, attrs, 'open'),
+        onOpenChangeComplete: (open: boolean) => emit('openChangeComplete', open),
       }
       const own = root?.(props, attrs, renderer)
       return () => {
@@ -256,7 +246,7 @@ export function popupRoot(
           ...extra,
           ...(typeof own === 'function' ? own() : own),
           open: flag(props.open),
-          ...(modal && { modal: flag(props.modal) }),
+          ...(modal && { modal: cached.value ? false : flag(props.modal) }),
         }
       }
     },
@@ -311,6 +301,7 @@ export function createPortalPart(
       const parent = inject(PortalNodeKey, null)
       const node = shallowRef<HTMLElement | null>(null)
       const target = shallowRef<Element | null>(null)
+      const cached = inject(CachedKey, useCached, true)
       provide(PortalNodeKey, node)
       provide(
         PortalKeepMountedKey,
@@ -435,9 +426,11 @@ export function createPortalPart(
       return () => {
         const element = part({ ...props }, { id, ...attrs }, children(slots.default as Children))
         const api = runtime(instance)
-        const shown = guardsOn.value && node.value && element && api
+        const shown = !cached.value && guardsOn.value && node.value && element && api
         return h(Fragment, [
-          target.value && element ? h(Teleport, { to: target.value }, [element]) : null,
+          target.value && element
+            ? h(Teleport, { to: target.value, disabled: cached.value }, [element])
+            : null,
           shown ? guard('before', api) : null,
           shown
             ? h('span', {

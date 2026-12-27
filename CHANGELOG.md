@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.8.3 (2026-12-27)
+
+The server now answers each request with plain functions that run in order. Your app receives the same requests and its callbacks run in the same order. Nothing in the public API is removed.
+
+- **Page streams.** If a `render:html` hook throws, Hamur cancels the unused stream, including on an error page.
+- **Node uploads.** When an upload exceeds the body limit, the server sends 413 and cancels any response body the handler returns later.
+- **Development warnings.** Each warning history keeps up to 256 entries. A warning can appear again once it falls out of the history.
+- **Middleware.** When middleware replaces the result of `next()`, Hamur sends `Cache-Control: private, no-store` if `next()` was still running or the answer sets a cookie.
+
+**Upgrading:** run `hamur upgrade`, then `hamur build`.
+
+- **Move the packages together.** The 0.8.3 adapters need `hamur` 0.8.3. `hamur upgrade` updates both.
+- **Check middleware responses you expect to cache.** Returning the result of `next()` or reusing its body keeps the usual cache rules.
+- **Streamed pages.** If several deferred values are ready together, Hamur sends them in the order they settled.
+
+### 🐞 Bug Fixes
+
+- **hamur**:
+  - Keep middleware replacements private when next is pending or the answer sets a cookie - by [@productdevbook](https://github.com/productdevbook) in [#1410](https://github.com/productdevbook/hamur/pull/1410) ([4532e99](https://github.com/productdevbook/hamur/commit/4532e99cff6edd1ad8c8c6afdb8db05fa7d206c5))
+  - Bound development warning histories for dynamic paths - by [@productdevbook](https://github.com/productdevbook) in [#1407](https://github.com/productdevbook/hamur/pull/1407) ([a184b43](https://github.com/productdevbook/hamur/commit/a184b4319f128ddb27de725feb7dcaa53c0adf91))
+  - Cancel late Node response bodies after upload overflow - by [@productdevbook](https://github.com/productdevbook) in [#1406](https://github.com/productdevbook/hamur/pull/1406) ([44469ef](https://github.com/productdevbook/hamur/commit/44469efbc0e0225a06bd8156eab40332d67ab73e))
+  - Cancel abandoned adapter streams when HTML hooks throw - by [@productdevbook](https://github.com/productdevbook) in [#1405](https://github.com/productdevbook/hamur/pull/1405) ([2b18b68](https://github.com/productdevbook/hamur/commit/2b18b68dd9efb7cb572cbeb639fd3caf10f51f9c))
+
+### 💅 Refactors
+
+- **hamur**:
+  - Use Web Requests throughout the server - by [@productdevbook](https://github.com/productdevbook) in [#1408](https://github.com/productdevbook/hamur/pull/1408) ([be69d66](https://github.com/productdevbook/hamur/commit/be69d661b030a4576e1e8a18dfad5c90e8f4b170))
+  - Answer requests with plain functions in order - by [@productdevbook](https://github.com/productdevbook) in [#1402](https://github.com/productdevbook/hamur/pull/1402) ([5c178f9](https://github.com/productdevbook/hamur/commit/5c178f94d1bb8f1c7425b3431b4f1554962a6da6))
+
+### 📖 Documentation
+
+- Add today's benchmark run ([10e9532](https://github.com/productdevbook/hamur/commit/10e9532db7784860f0fcbb28dcac4e0ac8039492))
+
+The UI libraries have their own release notes: [UI v0.9.0](https://github.com/productdevbook/hamur/releases/tag/ui-v0.9.0).
+
+##### [View changes on GitHub](https://github.com/productdevbook/hamur/compare/v0.8.2...v0.8.3)
+
 ## 0.8.2 (2026-12-26)
 
 This release answers requests with less work, and fixes many bugs in navigation, islands, forms and data. Nothing in the public API is removed.

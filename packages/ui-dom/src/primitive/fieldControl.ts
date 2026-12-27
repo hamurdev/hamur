@@ -202,7 +202,8 @@ export class NativeControl {
     }
     const { field, form } = scope
     field.setDirty(value !== (field.validityData.initialValue ?? ''))
-    field.setFilled(value !== '')
+    if (!written) input.value = String(instance.state.value ?? input.defaultValue)
+    field.setFilled(input.value !== '')
     if (!event.defaultPrevented && written) {
       form.clearErrors(field.name ?? name)
       field.validation.change(value)

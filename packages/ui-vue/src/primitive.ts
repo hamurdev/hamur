@@ -9,10 +9,12 @@ import {
   getCurrentInstance,
   h,
   inject,
+  isReactive,
   isRef,
   normalizeClass,
   normalizeStyle,
   onActivated,
+  onBeforeUpdate,
   onDeactivated,
   onMounted,
   onScopeDispose,
@@ -30,6 +32,7 @@ import type {
   ShallowRef,
   VNode,
 } from 'vue'
+import { isSelectedValueDirty } from '@hamur/ui-core/item-equality'
 import { createInstance } from '@hamur/ui-core/primitive/index'
 import type {
   AnyInstance,
@@ -244,26 +247,40 @@ export const callAll = (handler: unknown, args: unknown[]) => {
   for (const fn of ([] as Function[]).concat(handler as never)) fn?.(...args)
 }
 
-/**
- * The `onKeyChange` option of a model Vue spells `v-model:key` that the primitive does not flag as
- * controlled: calls the app's `onKeyChange`, then `onUpdate:key` after a change nobody canceled.
- */
-export function modelChange(props: Props, attrs: Props, key: string) {
-  const name = `on${capitalize(key)}Change`
-  const emitted = new Set<string>()
-  const once = (listener: string, args: unknown[]) => {
-    if (attrs[listener] && !emitted.has(listener)) {
-      emitted.add(listener)
-      callAll(attrs[listener], args)
+export function useArrayValue(props: Props) {
+  const selection = shallowRef<unknown[]>()
+  const sync = () => {
+    const value = props.value as unknown[] | undefined
+    const previous = selection.value
+    if (!value || isReactive(value)) selection.value = value
+    else if (isReactive(previous) || isSelectedValueDirty(value, previous, Object.is)) {
+      selection.value = value.slice()
     }
   }
+  watch(() => props.value, sync, { immediate: true, flush: 'sync' })
+  onBeforeUpdate(sync)
+  return () => ({ value: selection.value })
+}
+
+export function useCached() {
+  const cached = shallowRef(false)
+  onDeactivated(() => (cached.value = true))
+  onActivated(() => (cached.value = false))
+  return cached
+}
+
+/** Vue applies model modifiers when emitting an uncanceled update. */
+export function modelChange(props: Props, attrs: Props, key: string) {
+  const name = `on${capitalize(key)}Change`
+  const emit = getCurrentInstance()!.emit
+  let called = false
   return (value: unknown, details: { isCanceled?: boolean } | undefined) => {
     callAll(props[name], [value, details])
-    once(`${name}Once`, [value, details])
-    if (!details?.isCanceled) {
-      callAll(attrs[`onUpdate:${key}`], [value])
-      once(`onUpdate:${key}Once`, [value])
+    if (!called && attrs[`${name}Once`]) {
+      called = true
+      callAll(attrs[`${name}Once`], [value, details])
     }
+    if (!details?.isCanceled) emit(`update:${key}`, value)
   }
 }
 
@@ -271,6 +288,7 @@ export function modelChange(props: Props, attrs: Props, key: string) {
 export function withoutModels(attrs: Props, keys: readonly string[]) {
   const rest = { ...attrs }
   for (const key of keys) {
+    delete rest[`${key}Modifiers`]
     delete rest[`onUpdate:${key}`]
     delete rest[`onUpdate:${key}Once`]
     delete rest[`on${capitalize(key)}ChangeOnce`]
@@ -1046,24 +1064,8 @@ function rootOf(
     setup(props: Props, { attrs, slots, expose }) {
       // `v-model:key` is `onUpdate:key`, called with the change the `onKeyChange` prop saw first.
       const changes: Props = {}
-      const emitted = new Set<string>()
-      // Vue's `emit` runs an `Once` listener (`@checked-change.once`) the first time only.
-      const once = (name: string, args: unknown[]) => {
-        if (attrs[name] && !emitted.has(name)) {
-          emitted.add(name)
-          callAll(attrs[name], args)
-        }
-      }
       for (const key of controlled) {
-        const handler = `on${capitalize(key)}Change`
-        changes[handler] = (value: unknown, details: { isCanceled?: boolean } | undefined) => {
-          callAll(props[handler], [value, details])
-          once(`${handler}Once`, [value, details])
-          if (!details?.isCanceled) {
-            callAll(attrs[`onUpdate:${key}`], [value])
-            once(`onUpdate:${key}Once`, [value])
-          }
-        }
+        changes[`on${capitalize(key)}Change`] = modelChange(props, attrs, key)
       }
       const extra = capability?.before?.(props, attrs, changes)
       const deferred = capability?.deferred
@@ -1114,15 +1116,7 @@ function rootOf(
         instance.update(read()),
       )
       return () => {
-        let rest = attrs
-        if (controlled.length) {
-          rest = { ...attrs }
-          for (const key of controlled) {
-            delete rest[`onUpdate:${key}`]
-            delete rest[`onUpdate:${key}Once`]
-            delete rest[`on${capitalize(key)}ChangeOnce`]
-          }
-        }
+        let rest = controlled.length ? withoutModels(attrs, controlled) : attrs
         if (control) rest = control.attrs(rest)
         const content = control?.wrap
           ? control.wrap(slots.default as Children)

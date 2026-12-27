@@ -202,7 +202,7 @@ export default function UiInstallation() {
               </Section>
               <UiPager
                 prev={{ href: '/ui', label: 'Introduction' }}
-                next={{ href: '/ui/theming', label: 'Theming' }}
+                next={{ href: '/ui/build-your-own', label: 'Build your own' }}
               />
             </Article>
           </Tabs.Root>

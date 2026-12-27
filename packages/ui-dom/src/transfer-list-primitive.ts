@@ -613,9 +613,14 @@ export const transferListPrimitive = /* @__PURE__ */ definePrimitive({
       on: {
         input(event, part) {
           const props = part.props as FilterProps
-          const query = (event.target as HTMLInputElement).value
+          const input = event.target as HTMLInputElement
           const handle = (part.state as TransferListView).box.filters[sideOf(props)]
-          handle?.setQuery(query, createChangeEventDetails(REASONS.inputChange, event))
+          const details = createChangeEventDetails(REASONS.inputChange, event)
+          handle?.setQuery(input.value, details)
+          if (handle && details.isCanceled) {
+            input.value = handle.query()
+            return
+          }
           apiOf(part).controller.onQueryChange(sideOf(props))
         },
         keydown(event, part) {

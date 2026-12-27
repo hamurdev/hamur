@@ -62,6 +62,11 @@ export interface PopoverRuntimeConfig {
   announce?: ((options: Props) => boolean) | undefined
 }
 
+export const triggerPopupBindings = /* @__PURE__ */ new WeakMap<
+  Element,
+  (popup: HTMLElement | null, trigger: HTMLElement) => Cleanup
+>()
+
 const COMPOSITE_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'])
 
 /** A framework-free popover store: the state and selectors of `popoverStore`. */
@@ -441,6 +446,15 @@ export function createPopoverRuntime(kernel: PopoverKernel, config: PopoverRunti
           'focusManagerModal',
           isPopoverFocusManagerModal(store.state.modal, local.closeParts > 0),
         )
+      },
+    )
+    add(
+      () => [store.state.activeTriggerElement],
+      () => {
+        const trigger = store.state.activeTriggerElement
+        if (trigger instanceof HTMLElement) {
+          return triggerPopupBindings.get(trigger)?.(element, trigger)
+        }
       },
     )
     cleanups.push(

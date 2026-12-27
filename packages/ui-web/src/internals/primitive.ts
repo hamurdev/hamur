@@ -315,7 +315,7 @@ export function moveBefore(parent: Element, element: Element, before: Node | nul
 /** The parts that name their root by its id (`for`) before it connects. */
 const waiting = new Map<string, Set<PartElement>>()
 /** While a property write runs `on<Key>Change`, no event is dispatched: as `input.checked = true`. */
-let silent = false
+export let silent = false
 let sequence = 0
 
 /** What each element evaluation calls: exported for the renderer's tests, which count renders. */

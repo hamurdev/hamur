@@ -23,6 +23,7 @@ export function injectCheckboxRoot(owner: Owner): PartHooks {
   const root = injectRoot(checkboxPrimitive)
   const group = inject(tokenOf(checkboxGroupPrimitive), { optional: true })
   const item = inject(FieldItem, { optional: true })
+  const itemDisabled = () => Boolean(item?.isDisabled())
   const optimistic = injectOptimistic(root, owner, 'checked')
   const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
   const groupDisabled =
@@ -38,20 +39,18 @@ export function injectCheckboxRoot(owner: Owner): PartHooks {
   })
   // The first effect of the root, so every later one sees the group.
   effect(() => {
-    const disabled = Boolean(item?.isDisabled())
-    untracked(() =>
-      (instanceOf(root).api as CheckboxApi).setParent(
-        group ? instanceOf(group) : undefined,
-        disabled,
-      ),
-    )
+    const disabled = itemDisabled()
+    untracked(() => {
+      const api = instanceOf(root).api as CheckboxApi
+      api.setParent(group ? instanceOf(group) : undefined, disabled)
+    })
   })
   return {
     root,
     options: () => ({
       ...optimistic(),
       id: owner.id() || undefined,
-      disabled: owner.disabled() || Boolean(item?.isDisabled()) || Boolean(groupDisabled?.().value),
+      disabled: owner.disabled() || itemDisabled() || Boolean(groupDisabled?.().value),
     }),
   }
 }

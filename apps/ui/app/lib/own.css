@@ -1,0 +1,93 @@
+@import '../../../ui-examples/app/own/hold.css';
+
+.own-page .u-wall[data-compact] h1 {
+  font-size: clamp(32px, 3.15vw, 58px);
+  text-wrap: balance;
+  line-height: 1.06;
+}
+.own-demos {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 18px 12px;
+  padding: 22px;
+}
+.own-demos [role='group'] {
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 82px;
+}
+:is(.own-demos, .own-controlled) button {
+  display: block;
+  width: 100%;
+  margin-top: 9px;
+  height: 50px;
+  border-radius: 10px;
+  background: #ffe0db;
+  color: #801d13;
+  box-shadow: 0 4px #c99087;
+  font: inherit;
+  cursor: pointer;
+}
+:is(.own-demos, .own-controlled) button[data-holding] {
+  background: #ffb8aa;
+  box-shadow: none;
+  translate: 0 3px;
+}
+:is(.own-demos, .own-controlled) button[data-confirmed] {
+  color: #124a32;
+  background: #b7efce;
+  box-shadow: 0 4px #71ac8a;
+}
+.own-controlled {
+  max-width: 180px;
+  margin-bottom: 20px;
+}
+.own-tabs {
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+.own-page [role='tabpanel'] > * + * {
+  margin-top: 16px;
+}
+.own-page table {
+  width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.own-page :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.own-page :is(th, td):last-child {
+  text-align: right;
+}
+@media (max-width: 1130px) {
+  .own-demos {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 600px) {
+  .own-demos {
+    grid-template-columns: 1fr 1fr;
+    padding: 16px;
+  }
+}
+.own-page .u-code pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+:is(.own-demos, .own-controlled) button {
+  border: 0;
+}
+@media (max-width: 480px) {
+  .own-tabs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .own-page .u-code pre {
+    padding: 14px;
+    font-size: 13px;
+  }
+}

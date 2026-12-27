@@ -8,6 +8,7 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 describe('the picker primitives in the DOM', () => {
   let k: Awaited<ReturnType<typeof loadKernel>>
   let dom: {
+    layer: typeof import('../../src/picker-primitive')
     date: typeof import('../../src/date-picker')
     range: typeof import('../../src/date-range-picker')
     month: typeof import('../../src/month-picker')
@@ -17,6 +18,7 @@ describe('the picker primitives in the DOM', () => {
   beforeAll(async () => {
     k = await loadKernel()
     dom = {
+      layer: await import('../../src/picker-primitive'),
       date: await import('../../src/date-picker'),
       range: await import('../../src/date-range-picker'),
       month: await import('../../src/month-picker'),
@@ -104,7 +106,7 @@ describe('the picker primitives in the DOM', () => {
     }
     const details = () => ({ reason: 'trigger-press', cancel: vi.fn() })
 
-    it("shows the value's month before it calls the author's handler", () => {
+    it('keeps the controlled month while asking to open and then requesting the value month', () => {
       const calls: string[] = []
       const { instance } = create(dom.date.datePickerPrimitive, {
         open: false,
@@ -114,9 +116,14 @@ describe('the picker primitives in the DOM', () => {
       })
       const api = instance.api as Api
       expect(calls).toEqual([])
-      const kept = api.openChange(true, details(), (open) => calls.push(`author ${open}`))
+      const month = () => dom.layer.getPickerCalendarProps(instance, false).visibleMonth
+      const kept = api.openChange(true, details(), (open) => {
+        expect(month()).toBe('2026-11')
+        calls.push(`author ${open}`)
+      })
       expect(kept).toBe(true)
-      expect(calls).toEqual(['page 2026-03', 'author true'])
+      expect(calls).toEqual(['author true', 'page 2026-03'])
+      expect(month()).toBe('2026-11')
     })
 
     it('calls no author handler for a request it cancels, and the handler for one it keeps', () => {

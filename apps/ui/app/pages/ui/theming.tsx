@@ -219,7 +219,7 @@ export default function UiTheming() {
               <CodeBlock code={ADD_TOKEN} lang="css" name="app.css" />
             </Section>
             <UiPager
-              prev={{ href: '/ui/installation', label: 'Installation' }}
+              prev={{ href: '/ui/build-your-own', label: 'Build your own' }}
               next={{ href: '/ui/dark-mode', label: 'Dark mode' }}
             />
           </Article>

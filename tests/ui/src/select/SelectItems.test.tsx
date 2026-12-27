@@ -32,3 +32,25 @@ it('clears a selection when a refreshed slot holds a different option', async ()
   await screen.findByRole('option', { name: 'Paris', selected: false })
   await waitFor(() => expect(trigger).toHaveTextContent('Choose'))
 })
+
+it('names the open listbox from the select label', async () => {
+  const { user } = await render(
+    <Select.Root>
+      <Select.Label>City</Select.Label>
+      <Select.Trigger>
+        <Select.Value placeholder="Choose" />
+      </Select.Trigger>
+      <Select.Portal>
+        <Select.Positioner alignItemWithTrigger={false}>
+          <Select.Popup>
+            <Select.List>
+              <Select.Item value="Oslo">Oslo</Select.Item>
+            </Select.List>
+          </Select.Popup>
+        </Select.Positioner>
+      </Select.Portal>
+    </Select.Root>,
+  )
+  await user.click(screen.getByRole('combobox'))
+  expect(await screen.findByRole('listbox')).toHaveAccessibleName('City')
+})

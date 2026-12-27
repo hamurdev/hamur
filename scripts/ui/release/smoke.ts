@@ -244,6 +244,12 @@ for (const fw of frameworks.filter((f) => selected.includes(f.id))) {
   )
   try {
     sh('npm', ['install', '--no-audit', '--no-fund', '--ignore-scripts'], app)
+    if (fw.id === 'angular') {
+      sh(join(app, 'node_modules/.bin/tsc'), [
+        '--ignoreConfig', '--noEmit', '--strict', '--module', 'preserve', '--target', 'es2022',
+        'node_modules/@hamur/ui-core/calendar.d.ts',
+      ], app)
+    }
     if (fw.id === 'web') await checkElements(app)
     sh(join(app, 'node_modules/.bin/vite'), ['build'], app)
     const built = readFileSync(join(app, 'out/index.js'), 'utf8')

@@ -444,7 +444,7 @@ function createAngleSliderRuntime(context: {
       if (!disabled()) thumbOffset = getAngleSliderThumbOffset(event, control, value())
     },
     inputChange(event) {
-      if (input) changeInput(input.valueAsNumber, REASONS.inputChange, event)
+      if (input && !disabled()) changeInput(input.valueAsNumber, REASONS.inputChange, event)
     },
     inputFocus(event) {
       const wasRestoring = restoring
@@ -463,6 +463,7 @@ function createAngleSliderRuntime(context: {
       if (field?.validationMode === 'onBlur') field.validation.commit(value())
     },
     inputKeyDown(event, part) {
+      if (disabled()) return
       if (event.defaultPrevented || !SLIDER_KEYS.has(event.key)) return
       if (SLIDER_COMPOSITE_KEYS.has(event.key)) event.stopPropagation()
       const next = getAngleSliderKeyDownValue({

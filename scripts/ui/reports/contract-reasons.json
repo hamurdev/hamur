@@ -1,0 +1,2000 @@
+{
+  "accordion": {
+    "Item.onOpenChange": [
+      "none",
+      "trigger-press"
+    ],
+    "Root.onValueChange": [
+      "none",
+      "trigger-press"
+    ]
+  },
+  "alert-dialog": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "alphabet-index": {
+    "Root.onValueChange": [
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "scroll",
+      "scrub"
+    ]
+  },
+  "angle-slider": {
+    "Root.onValueChange": [
+      "drag",
+      "input-change",
+      "keyboard",
+      "none",
+      "track-press"
+    ]
+  },
+  "animated-image": {
+    "Root.onPlayingChange": [
+      "imperative-action",
+      "initial",
+      "reduced-motion",
+      "trigger-press"
+    ]
+  },
+  "announcement-banner": {
+    "Root.onDismissedChange": [
+      "close-press",
+      "imperative-action",
+      "storage"
+    ]
+  },
+  "autocomplete": {
+    "Root.onValueChange": [
+      "cancel-open",
+      "chip-remove-press",
+      "clear-press",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-clear",
+      "input-press",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onOpenChange": [
+      "cancel-open",
+      "chip-remove-press",
+      "clear-press",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-clear",
+      "input-press",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "availability-grid": {
+    "Root.onValueChange": [
+      "form-reset",
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "calendar": {
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ],
+    "Root.onViewChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onVisibleMonthChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ]
+  },
+  "calendar-heatmap": {
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "camera-capture": {
+    "Root.onDeviceIdChange": [
+      "input-change"
+    ]
+  },
+  "carousel": {
+    "Root.onValueChange": [
+      "autoplay",
+      "drag",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "missing",
+      "next-press",
+      "none",
+      "previous-press",
+      "scroll"
+    ],
+    "Root.onPlayingChange": [
+      "autoplay",
+      "autoplay-press",
+      "drag",
+      "focus-in",
+      "imperative-action",
+      "initial",
+      "item-press",
+      "keyboard",
+      "next-press",
+      "previous-press",
+      "scroll"
+    ]
+  },
+  "cascader": {
+    "Root.onValueChange": [
+      "clear-press",
+      "form-reset",
+      "item-press"
+    ],
+    "Root.onInputValueChange": [
+      "input-change",
+      "input-clear"
+    ],
+    "Root.onOpenChange": [
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "checkbox": {
+    "Root.onCheckedChange": [
+      "none"
+    ]
+  },
+  "checkbox-group": {
+    "CheckboxGroup.onValueChange": [
+      "none"
+    ]
+  },
+  "citation": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "link-press",
+      "missing",
+      "none",
+      "outside-press",
+      "trigger-hover",
+      "trigger-press"
+    ]
+  },
+  "collapsible": {
+    "Root.onOpenChange": [
+      "none",
+      "trigger-press"
+    ]
+  },
+  "color-picker": {
+    "Root.onValueChange": [
+      "drag",
+      "eye-dropper",
+      "input-blur",
+      "input-clear",
+      "input-paste",
+      "item-press",
+      "keyboard",
+      "none",
+      "track-press"
+    ],
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "color-swatch-picker": {
+    "Root.onValueChange": [
+      "item-press",
+      "keyboard",
+      "none"
+    ]
+  },
+  "combobox": {
+    "Root.onValueChange": [
+      "cancel-open",
+      "chip-remove-press",
+      "clear-press",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-clear",
+      "input-press",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onInputValueChange": [
+      "cancel-open",
+      "chip-remove-press",
+      "clear-press",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-clear",
+      "input-press",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onOpenChange": [
+      "cancel-open",
+      "chip-remove-press",
+      "clear-press",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-clear",
+      "input-press",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "composite": {
+    "Root.onHighlightedIndexChange": [
+      "focus-in",
+      "keyboard",
+      "none"
+    ]
+  },
+  "context-menu": {
+    "Root.onOpenChange": [
+      "cancel-open",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "sibling-open",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ]
+  },
+  "currency-input": {
+    "Root.onValueChange": [
+      "form-reset",
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "none"
+    ]
+  },
+  "data-table": {
+    "Root.onSortChange": [
+      "trigger-press"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "date-field": {
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "paste",
+      "step",
+      "type"
+    ],
+    "Root.onIncompleteChange": [
+      "blur",
+      "clear",
+      "paste",
+      "step",
+      "type"
+    ]
+  },
+  "date-picker": {
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "item-press",
+      "keyboard",
+      "paste",
+      "pointer",
+      "step",
+      "type"
+    ],
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onVisibleMonthChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onViewChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ]
+  },
+  "date-range-picker": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onVisibleMonthChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onViewChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "item-press",
+      "keyboard",
+      "paste",
+      "pointer",
+      "step",
+      "type"
+    ]
+  },
+  "date-time-field": {
+    "Root.onIncompleteChange": [
+      "blur",
+      "clear",
+      "paste",
+      "step",
+      "type"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "paste",
+      "step",
+      "type"
+    ]
+  },
+  "dialog": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "drawer": {
+    "Root.onOpenChange": [
+      "close-press",
+      "close-watcher",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "swipe",
+      "trigger-press"
+    ],
+    "Root.onSnapPointChange": [
+      "close-press",
+      "close-watcher",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "swipe",
+      "trigger-press"
+    ]
+  },
+  "drill-down-menu": {
+    "Root.onPathChange": [
+      "close-press",
+      "escape-key",
+      "keyboard",
+      "trigger-press"
+    ]
+  },
+  "duration-field": {
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "none",
+      "paste",
+      "step",
+      "type"
+    ]
+  },
+  "editable": {
+    "Root.onValueChange": [
+      "form-reset",
+      "imperative-action",
+      "input-blur",
+      "keyboard",
+      "submit-press"
+    ],
+    "Root.onInputValueChange": [
+      "input-change",
+      "none"
+    ],
+    "Root.onEditingChange": [
+      "cancel-press",
+      "disabled",
+      "escape-key",
+      "form-reset",
+      "imperative-action",
+      "input-blur",
+      "keyboard",
+      "submit-press",
+      "trigger-focus",
+      "trigger-press"
+    ]
+  },
+  "emoji-picker": {
+    "Root.onSkinToneChange": [
+      "item-press",
+      "keyboard",
+      "none"
+    ],
+    "Root.onSearchChange": [
+      "clear-press",
+      "escape-key",
+      "input-change"
+    ],
+    "Root.onValueChange": [
+      "item-press",
+      "keyboard"
+    ]
+  },
+  "field": {
+    "Control.onValueChange": [
+      "none"
+    ]
+  },
+  "file-upload": {
+    "Root.onValueChange": [
+      "clear-press",
+      "drop",
+      "imperative-action",
+      "input-change",
+      "input-paste",
+      "item-remove-press",
+      "none"
+    ]
+  },
+  "floating-panel": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "imperative-action",
+      "none",
+      "trigger-press"
+    ],
+    "Root.onPositionChange": [
+      "container-resize",
+      "drag",
+      "escape-key",
+      "keyboard",
+      "none",
+      "window-resize"
+    ],
+    "Root.onSizeChange": [
+      "container-resize",
+      "drag",
+      "escape-key",
+      "keyboard",
+      "none",
+      "window-resize"
+    ],
+    "Root.onStageChange": [
+      "close-press",
+      "escape-key",
+      "imperative-action",
+      "maximize-press",
+      "minimize-press",
+      "none",
+      "pointer",
+      "trigger-press"
+    ]
+  },
+  "focus-trap": {
+    "FocusTrap.onActiveChange": [
+      "escape-key"
+    ]
+  },
+  "grid-list": {
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "image-compare": {
+    "Root.onValueChange": [
+      "drag",
+      "input-change",
+      "keyboard",
+      "none",
+      "pointer",
+      "track-press"
+    ]
+  },
+  "image-cropper": {
+    "Root.onValueChange": [
+      "container-resize",
+      "drag",
+      "escape-key",
+      "form-reset",
+      "image-change",
+      "imperative-action",
+      "initial",
+      "keyboard",
+      "none",
+      "pinch",
+      "track-press",
+      "transform-change",
+      "wheel"
+    ],
+    "Root.onZoomChange": [
+      "container-resize",
+      "drag",
+      "escape-key",
+      "form-reset",
+      "image-change",
+      "imperative-action",
+      "initial",
+      "keyboard",
+      "none",
+      "pinch",
+      "track-press",
+      "transform-change",
+      "wheel"
+    ],
+    "Root.onRotationChange": [
+      "container-resize",
+      "drag",
+      "escape-key",
+      "form-reset",
+      "image-change",
+      "imperative-action",
+      "initial",
+      "keyboard",
+      "none",
+      "pinch",
+      "track-press",
+      "transform-change",
+      "wheel"
+    ],
+    "Root.onFlipChange": [
+      "container-resize",
+      "drag",
+      "escape-key",
+      "form-reset",
+      "image-change",
+      "imperative-action",
+      "initial",
+      "keyboard",
+      "none",
+      "pinch",
+      "track-press",
+      "transform-change",
+      "wheel"
+    ]
+  },
+  "inline-completion": {
+    "Root.onSuggestionChange": [
+      "accept-press",
+      "escape-key",
+      "focus-out",
+      "form-reset",
+      "form-submit",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "none"
+    ],
+    "Input.onValueChange": [
+      "none"
+    ]
+  },
+  "input": {
+    "Input.onValueChange": [
+      "none"
+    ]
+  },
+  "json-tree-view": {
+    "Root.onExpandedChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ]
+  },
+  "lightbox": {
+    "Root.onOpenChange": [
+      "close-press",
+      "close-watcher",
+      "escape-key",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "swipe",
+      "trigger-press"
+    ],
+    "Root.onValueChange": [
+      "autoplay",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "missing",
+      "next-press",
+      "none",
+      "previous-press",
+      "swipe",
+      "trigger-press",
+      "wheel"
+    ],
+    "Root.onZoomChange": [
+      "imperative-action",
+      "keyboard",
+      "none",
+      "pinch",
+      "pointer",
+      "trigger-press",
+      "wheel"
+    ],
+    "Root.onPlayingChange": [
+      "autoplay",
+      "autoplay-press",
+      "close-press",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "missing",
+      "next-press",
+      "none",
+      "pinch",
+      "pointer",
+      "previous-press",
+      "reduced-motion",
+      "swipe",
+      "trigger-press",
+      "wheel"
+    ]
+  },
+  "list-detail": {
+    "Root.onValueChange": [
+      "close-press",
+      "item-press"
+    ],
+    "Root.onStackedChange": [
+      "container-resize",
+      "none"
+    ]
+  },
+  "listbox": {
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "log": {
+    "Root.onFollowingChange": [
+      "imperative-action",
+      "scroll",
+      "trigger-press"
+    ]
+  },
+  "marquee": {
+    "Root.onPlayingChange": [
+      "complete",
+      "focus-in",
+      "imperative-action",
+      "initial",
+      "reduced-motion",
+      "trigger-press"
+    ]
+  },
+  "masked-input": {
+    "Root.onValueChange": [
+      "form-reset",
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "none"
+    ]
+  },
+  "media-player": {
+    "Root.onVolumeChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onMutedChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onPlaybackRateChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onTextTrackChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onTextTracksChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onPlayingChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onCurrentTimeChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onFullscreenChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onPictureInPictureChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Root.onDurationChange": [
+      "drag",
+      "imperative-action",
+      "input-change",
+      "keyboard",
+      "media",
+      "none",
+      "track-press",
+      "trigger-press"
+    ],
+    "Seek.onValueChange": [
+      "drag",
+      "input-change",
+      "keyboard",
+      "none",
+      "track-press"
+    ],
+    "Volume.onValueChange": [
+      "drag",
+      "input-change",
+      "keyboard",
+      "none",
+      "track-press"
+    ]
+  },
+  "mention-input": {
+    "Root.onValueChange": [
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "item-press",
+      "none",
+      "outside-press"
+    ],
+    "Root.onQueryChange": [
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "item-press",
+      "none",
+      "outside-press"
+    ],
+    "Root.onOpenChange": [
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "item-press",
+      "none",
+      "outside-press"
+    ]
+  },
+  "menu": {
+    "CheckboxItem.onCheckedChange": [
+      "cancel-open",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "sibling-open",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ],
+    "FilterProvider.onValueChange": [
+      "clear-press",
+      "input-change",
+      "input-clear",
+      "popup-close"
+    ],
+    "RadioGroup.onValueChange": [
+      "cancel-open",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "sibling-open",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ],
+    "Root.onOpenChange": [
+      "cancel-open",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "sibling-open",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ],
+    "SubmenuRoot.onOpenChange": [
+      "cancel-open",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "sibling-open",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ]
+  },
+  "message-thread": {
+    "Root.onFollowingChange": [
+      "imperative-action",
+      "initial",
+      "scroll",
+      "trigger-press"
+    ],
+    "Branches.onBranchChange": [
+      "next-press",
+      "previous-press"
+    ]
+  },
+  "month-calendar": {
+    "Root.onViewChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onVisibleYearChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "month-field": {
+    "Root.onIncompleteChange": [
+      "blur",
+      "clear",
+      "paste",
+      "step",
+      "type"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "none",
+      "paste",
+      "step",
+      "type"
+    ]
+  },
+  "month-picker": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onVisibleYearChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onViewChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "item-press",
+      "keyboard",
+      "none",
+      "paste",
+      "pointer",
+      "step",
+      "type"
+    ]
+  },
+  "month-range-calendar": {
+    "Root.onViewChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onVisibleYearChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "month-range-picker": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onVisibleYearChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onViewChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "item-press",
+      "keyboard",
+      "none",
+      "paste",
+      "pointer",
+      "step",
+      "type"
+    ]
+  },
+  "navigation-menu": {
+    "Root.onValueChange": [
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "link-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-hover",
+      "trigger-press"
+    ]
+  },
+  "number-field": {
+    "Root.onValueChange": [
+      "decrement-press",
+      "increment-press",
+      "input-blur",
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "keyboard",
+      "none",
+      "scrub",
+      "wheel"
+    ]
+  },
+  "otp-field": {
+    "Root.onValueChange": [
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "keyboard"
+    ]
+  },
+  "pagination": {
+    "Root.onValueChange": [
+      "first-press",
+      "item-press",
+      "last-press",
+      "next-press",
+      "page-size-change",
+      "previous-press"
+    ],
+    "Root.onPageSizeChange": [
+      "page-size-change"
+    ]
+  },
+  "password-input": {
+    "Input.onValueChange": [
+      "none"
+    ],
+    "Root.onVisibleChange": [
+      "form-reset",
+      "form-submit",
+      "page-restore",
+      "trigger-press"
+    ]
+  },
+  "payment-card": {
+    "Number.onValueChange": [
+      "form-reset",
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "none"
+    ],
+    "Expiry.onValueChange": [
+      "form-reset",
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "none"
+    ],
+    "Cvc.onValueChange": [
+      "form-reset",
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "none"
+    ]
+  },
+  "phone-input": {
+    "Root.onValueChange": [
+      "form-reset",
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "item-press",
+      "none"
+    ],
+    "Root.onCountryChange": [
+      "form-reset",
+      "input-change",
+      "input-paste",
+      "item-press",
+      "none"
+    ]
+  },
+  "popconfirm": {
+    "Root.onOpenChange": [
+      "cancel-press",
+      "confirm-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "popover": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ]
+  },
+  "preview-card": {
+    "Root.onOpenChange": [
+      "escape-key",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ]
+  },
+  "prompt-input": {
+    "Input.onValueChange": [
+      "none"
+    ]
+  },
+  "radio-group": {
+    "RadioGroup.onValueChange": [
+      "none"
+    ]
+  },
+  "range-calendar": {
+    "Root.onViewChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onVisibleMonthChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "rating": {
+    "Root.onValueChange": [
+      "clear-press",
+      "item-press",
+      "keyboard",
+      "none"
+    ],
+    "Root.onPreviewValueChange": [
+      "none",
+      "pointer"
+    ]
+  },
+  "reasoning-disclosure": {
+    "Root.onOpenChange": [
+      "none",
+      "run-end",
+      "run-start",
+      "trigger-press"
+    ]
+  },
+  "repeater": {
+    "Root.onValueChange": [
+      "drag",
+      "imperative-action",
+      "item-remove-press",
+      "keyboard",
+      "none",
+      "pointer",
+      "trigger-press",
+      "undo-press"
+    ]
+  },
+  "scheduler": {
+    "Root.onViewChange": [
+      "imperative-action"
+    ],
+    "Root.onDateChange": [
+      "imperative-action",
+      "keyboard",
+      "next-press",
+      "previous-press",
+      "today-press"
+    ],
+    "Root.onEventChange": [
+      "drag",
+      "imperative-action",
+      "keyboard",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "drag",
+      "imperative-action",
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "search-field": {
+    "Root.onValueChange": [
+      "clear-press",
+      "escape-key",
+      "form-reset",
+      "none"
+    ]
+  },
+  "search-highlight": {
+    "Root.onQueryChange": [
+      "clear-press",
+      "escape-key",
+      "form-reset",
+      "none"
+    ],
+    "Root.onIndexChange": [
+      "content",
+      "imperative-action",
+      "keyboard",
+      "next-press",
+      "previous-press",
+      "query"
+    ]
+  },
+  "segment-group": {
+    "Root.onValueChange": [
+      "none"
+    ]
+  },
+  "select": {
+    "Root.onValueChange": [
+      "cancel-open",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press",
+      "window-resize"
+    ],
+    "Root.onOpenChange": [
+      "cancel-open",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press",
+      "window-resize"
+    ]
+  },
+  "sidebar": {
+    "Group.onOpenChange": [
+      "none",
+      "trigger-press"
+    ],
+    "MenuItem.onOpenChange": [
+      "none",
+      "trigger-press"
+    ],
+    "Root.onOpenChange": [
+      "close-press",
+      "drag",
+      "imperative-action",
+      "keyboard",
+      "trigger-press"
+    ],
+    "Root.onDrawerOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "keyboard",
+      "link-press",
+      "outside-press",
+      "swipe",
+      "trigger-press",
+      "window-resize"
+    ],
+    "Root.onWidthChange": [
+      "drag",
+      "imperative-action",
+      "keyboard"
+    ]
+  },
+  "signature-pad": {
+    "Root.onValueChange": [
+      "clear-press",
+      "draw",
+      "form-reset",
+      "imperative-action",
+      "keyboard",
+      "redo-press",
+      "undo-press"
+    ]
+  },
+  "slider": {
+    "Root.onValueChange": [
+      "drag",
+      "input-change",
+      "keyboard",
+      "none",
+      "track-press"
+    ]
+  },
+  "sortable-list": {
+    "Root.onValueChange": [
+      "drag",
+      "imperative-action",
+      "keyboard",
+      "none",
+      "pointer",
+      "trigger-press"
+    ]
+  },
+  "splitter": {
+    "Root.onValueChange": [
+      "container-resize",
+      "drag",
+      "imperative-action",
+      "initial",
+      "keyboard",
+      "missing",
+      "pointer"
+    ]
+  },
+  "spotlight": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onValueChange": [
+      "cancel-open",
+      "chip-remove-press",
+      "clear-press",
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-clear",
+      "input-press",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "stepper": {
+    "Root.onValueChange": [
+      "disabled",
+      "imperative-action",
+      "initial",
+      "missing",
+      "next-press",
+      "none",
+      "previous-press",
+      "trigger-press"
+    ]
+  },
+  "stories": {
+    "Root.onValueChange": [
+      "autoplay",
+      "imperative-action",
+      "keyboard",
+      "next-press",
+      "previous-press"
+    ],
+    "Root.onPlayingChange": [
+      "autoplay",
+      "autoplay-press",
+      "focus-in",
+      "imperative-action",
+      "initial"
+    ],
+    "Root.onMutedChange": [
+      "autoplay",
+      "trigger-press"
+    ]
+  },
+  "swipe-actions": {
+    "Root.onOpenSideChange": [
+      "escape-key",
+      "focus-in",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "outside-press",
+      "swipe",
+      "trigger-press"
+    ]
+  },
+  "switch": {
+    "Root.onCheckedChange": [
+      "none"
+    ]
+  },
+  "table-of-contents": {
+    "Root.onValueChange": [
+      "hash-change",
+      "initial",
+      "link-press",
+      "scroll"
+    ]
+  },
+  "tabs": {
+    "Root.onValueChange": [
+      "disabled",
+      "initial",
+      "missing",
+      "none"
+    ]
+  },
+  "tag-group": {
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "tags-input": {
+    "Root.onValueChange": [
+      "chip-remove-press",
+      "clear-press",
+      "drop",
+      "imperative-action",
+      "input-blur",
+      "input-change",
+      "input-paste",
+      "keyboard",
+      "none"
+    ],
+    "Root.onInputValueChange": [
+      "input-change",
+      "input-clear",
+      "input-paste",
+      "none"
+    ]
+  },
+  "textarea-autosize": {
+    "TextareaAutosize.onValueChange": [
+      "none"
+    ]
+  },
+  "time-field": {
+    "Root.onIncompleteChange": [
+      "blur",
+      "clear",
+      "paste",
+      "step",
+      "type"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "paste",
+      "step",
+      "type"
+    ]
+  },
+  "time-picker": {
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "item-press",
+      "keyboard",
+      "paste",
+      "pointer",
+      "step",
+      "type"
+    ],
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "time-range-picker": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "item-press",
+      "keyboard",
+      "paste",
+      "pointer",
+      "step",
+      "type"
+    ]
+  },
+  "timer": {
+    "Root.onValueChange": [
+      "complete",
+      "imperative-action",
+      "trigger-press"
+    ]
+  },
+  "toggle": {
+    "Toggle.onPressedChange": [
+      "none"
+    ]
+  },
+  "toggle-group": {
+    "ToggleGroup.onValueChange": [
+      "none"
+    ]
+  },
+  "token-field": {
+    "Root.onValueChange": [
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-paste",
+      "item-press",
+      "none",
+      "outside-press"
+    ],
+    "Root.onQueryChange": [
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-paste",
+      "item-press",
+      "none",
+      "outside-press"
+    ],
+    "Root.onOpenChange": [
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "input-change",
+      "input-paste",
+      "item-press",
+      "none",
+      "outside-press"
+    ]
+  },
+  "tooltip": {
+    "Root.onOpenChange": [
+      "disabled",
+      "escape-key",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ]
+  },
+  "tour": {
+    "Root.onOpenChange": [
+      "close-press",
+      "complete",
+      "escape-key",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "skip-press",
+      "target-missing",
+      "trigger-press"
+    ],
+    "Root.onStepChange": [
+      "imperative-action",
+      "keyboard",
+      "next-press",
+      "none",
+      "previous-press",
+      "target-missing",
+      "trigger-press"
+    ]
+  },
+  "transfer-list": {
+    "Filter.onValueChange": [
+      "input-change",
+      "input-clear",
+      "none"
+    ],
+    "List.onSelectionChange": [
+      "keyboard",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "drop",
+      "imperative-action",
+      "keyboard",
+      "none",
+      "pointer",
+      "trigger-press"
+    ]
+  },
+  "tree": {
+    "Root.onValueChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onExpandedChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ]
+  },
+  "tree-select": {
+    "Root.onValueChange": [
+      "clear-press",
+      "item-press",
+      "none"
+    ],
+    "Root.onExpandedChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "list-navigation",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onInputValueChange": [
+      "input-change",
+      "input-clear"
+    ]
+  },
+  "treegrid": {
+    "Root.onExpandedChange": [
+      "keyboard",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ],
+    "Root.onSortChange": [
+      "trigger-press"
+    ]
+  },
+  "truncated-text": {
+    "Root.onTruncatedChange": [
+      "container-resize",
+      "initial",
+      "none"
+    ],
+    "Root.onOpenChange": [
+      "disabled",
+      "escape-key",
+      "imperative-action",
+      "none",
+      "outside-press",
+      "trigger-focus",
+      "trigger-hover",
+      "trigger-press"
+    ]
+  },
+  "voice-recorder": {
+    "Root.onValueChange": [
+      "cancel-press",
+      "device-ended",
+      "disabled",
+      "escape-key",
+      "form-reset",
+      "imperative-action",
+      "limit",
+      "none",
+      "release",
+      "swipe",
+      "trigger-press"
+    ],
+    "Root.onStatusChange": [
+      "cancel-press",
+      "device-ended",
+      "disabled",
+      "escape-key",
+      "form-reset",
+      "imperative-action",
+      "limit",
+      "none",
+      "release",
+      "swipe",
+      "trigger-press"
+    ]
+  },
+  "week-calendar": {
+    "Root.onVisibleMonthChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "week-picker": {
+    "Root.onVisibleMonthChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ],
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ]
+  },
+  "wheel-picker": {
+    "Column.onValueChange": [
+      "drag",
+      "item-press",
+      "keyboard",
+      "none",
+      "scroll"
+    ]
+  },
+  "year-calendar": {
+    "Root.onVisibleYearChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "year-field": {
+    "Root.onIncompleteChange": [
+      "blur",
+      "clear",
+      "paste",
+      "step",
+      "type"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "none",
+      "paste",
+      "step",
+      "type"
+    ]
+  },
+  "year-picker": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onVisibleYearChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "item-press",
+      "keyboard",
+      "none",
+      "paste",
+      "pointer",
+      "step",
+      "type"
+    ]
+  },
+  "year-range-calendar": {
+    "Root.onVisibleYearChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "keyboard",
+      "pointer"
+    ]
+  },
+  "year-range-picker": {
+    "Root.onOpenChange": [
+      "close-press",
+      "escape-key",
+      "focus-out",
+      "imperative-action",
+      "item-press",
+      "keyboard",
+      "none",
+      "outside-press",
+      "trigger-press"
+    ],
+    "Root.onVisibleYearChange": [
+      "keyboard",
+      "none",
+      "pointer"
+    ],
+    "Root.onValueChange": [
+      "blur",
+      "clear",
+      "item-press",
+      "keyboard",
+      "none",
+      "paste",
+      "pointer",
+      "step",
+      "type"
+    ]
+  },
+  "zoomable-view": {
+    "Root.onZoomChange": [
+      "image-change",
+      "imperative-action",
+      "keyboard",
+      "pinch",
+      "pointer",
+      "trigger-press",
+      "wheel"
+    ]
+  }
+}

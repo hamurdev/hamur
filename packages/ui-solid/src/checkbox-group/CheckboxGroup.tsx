@@ -1,4 +1,4 @@
-import { createComponent, createEffect, createRenderEffect, untrack } from 'solid-js'
+import { createComponent, createEffect, createMemo, createRenderEffect, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import { checkboxGroupPrimitive, checkboxGroupTags } from '@hamur/ui-core/checkbox-group'
 import type {
@@ -17,45 +17,36 @@ import type { RootCapability } from '../internals/primitive'
 
 const groupField: RootCapability = (instance, options, props) => {
   const field = useFieldContext()
-  const form = useFormContext()
   const labelable = useLabelableContext()
   const id = useBaseUiId(() => props.id)
   const value = useSelect(instance, (state) => state.value)
   const link = new CheckboxGroupFieldLink(instance)
   const input = {
     field,
-    form,
+    form: useFormContext(),
     labelable,
     scope: labelable.registerControlId,
     get id() {
       return id()
     },
   }
-  const describedBy = () => labelable.getDescriptionProps({})['aria-describedby']
+  const labels = () => [labelable.labelId, labelable.getDescriptionProps({})['aria-describedby']]
   const write = () => untrack(() => link.write(input))
   write()
-  createRenderEffect(
-    () => [fieldStateOf(field, id(), undefined), labelable.labelId, describedBy()] as const,
-    write,
-    { defer: true },
-  )
+  createRenderEffect(() => [fieldStateOf(field, id(), undefined), ...labels()], write, {
+    defer: true,
+  })
   createEffect(
-    () =>
-      [
-        id(),
-        value(),
-        options.disabled,
-        field.name,
-        field.disabled,
-        labelable.labelId,
-        describedBy(),
-      ] as const,
+    () => [id(), value(), options.disabled, field.name, field.disabled, ...labels()],
     () => untrack(() => link.sync(input)),
   )
   return { props }
 }
 
-export const parts = createParts(checkboxGroupPrimitive, checkboxGroupTags, groupField)
+export const parts = createParts(checkboxGroupPrimitive, checkboxGroupTags, groupField, (props) => {
+  const value = createMemo(() => props.value?.slice())
+  return () => ({ value: value() })
+})
 
 /**
  * Provides a shared state to a series of checkboxes.

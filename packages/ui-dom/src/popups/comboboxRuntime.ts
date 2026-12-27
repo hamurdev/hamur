@@ -1,3 +1,4 @@
+import { namePopup } from './popupName'
 import { composingKey } from './event'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { ownerWindow } from '@hamur/ui-utils/owner'
@@ -326,6 +327,14 @@ const sameList = (previous: unknown, next: readonly unknown[]) =>
   previous.every((entry, index) => Object.is(entry, next[index]))
     ? previous
     : next
+
+const embedded = 'button,input,select,textarea,[role=button],[hidden],[aria-hidden=true]'
+
+function labelText(node: Node): string {
+  if (node.nodeType === 3) return node.nodeValue!
+  if (node.nodeType !== 1 || (node as Element).matches(embedded)) return ''
+  return Array.from(node.childNodes, labelText).join(' ').trim()
+}
 
 export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntimeHost) {
   const options = () => kernel.options
@@ -838,6 +847,19 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   const inputDisabled = () => aria().disabled || inputDisabledProp
 
   base.addRootEffects(false)
+  const listControl = () => anchorOf(store.state) ?? store.state.inputElement
+  effects.add(
+    () => [store.state.listElement, listControl()],
+    () => namePopup(store.state.listElement, listControl(), labelText),
+  )
+
+  effects.add(
+    () => [store.state.popupElement, store.state.inputInsidePopup, store.state.triggerElement],
+    () =>
+      store.state.inputInsidePopup
+        ? namePopup(store.state.popupElement, store.state.triggerElement)
+        : undefined,
+  )
 
   // The anchor: the input, its group, or the trigger when the input is inside the popup.
   effects.add(
@@ -1361,7 +1383,8 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       () => {
         if (!dismissible()) return undefined
         const button = createDismissButton(element)
-        element.before(button)
+        const anchor = element.closest('label') ?? element
+        anchor.before(button)
         local.startDismiss = button
         return () => {
           button.remove()
@@ -1910,7 +1933,11 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
             : false,
         returnFocus: () => (store.state.inputInsidePopup ? true : false),
         ignoreInitialFocus: () => !store.state.inputInsidePopup,
-        getInsideElements: () => [local.startDismiss, local.endDismiss],
+        getInsideElements: () => [
+          local.startDismiss,
+          local.endDismiss,
+          ...Array.from(store.state.inputElement?.labels ?? []),
+        ],
         marker: () => local.backdrop,
       }),
     )

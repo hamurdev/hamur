@@ -155,6 +155,14 @@ export class WeekCalendarController {
   flushFocus() {
     const start = this.pendingFocus
     if (!start) {
+      const model = this.model()
+      if (
+        model.focusedWeek &&
+        model.tabStop &&
+        getWeekRowState(model, model.focusedWeek).disabled
+      ) {
+        this.findRow(model.tabStop)?.focus()
+      }
       return
     }
     this.pendingFocus = null
