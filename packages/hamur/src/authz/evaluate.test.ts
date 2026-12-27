@@ -582,3 +582,30 @@ test("multi-range and signed decimal decisions survive another policy's overflow
   })
   errs('ip("::1").isInRange()', "isInRange takes at least 1 argument, found 0")
 })
+
+test("policies share ancestor reads within a decision and propagate entity store failures", () => {
+  const policies = entries(`
+    @id("a") permit (principal in Group::"all", action, resource) when { context.groups.contains(Group::"staff") };
+    @id("b") forbid (principal, action, resource) when { principal in Group::"staff" };`)
+  const request = { ...REQUEST, context: record({ groups: new CedarSet([uid("Group", "staff")]) }) }
+  const reads: string[] = []
+  const entities = {
+    get(ref: EntityRef) {
+      reads.push(ref.id)
+      return store.get(ref)
+    },
+  }
+  for (let i = 0; i < 2; i++) {
+    reads.length = 0
+    expect(evaluate(request, policies, entities)).toEqual({ decision: "deny", determining: ["b"], errors: [] })
+    expect(reads).toEqual(["alice", "staff", "all"])
+  }
+  const failure = new Error("store unavailable")
+  expect(() =>
+    evaluate(request, policies, {
+      get() {
+        throw failure
+      },
+    }),
+  ).toThrow(failure)
+})

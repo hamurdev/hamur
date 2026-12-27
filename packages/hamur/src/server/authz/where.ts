@@ -1,8 +1,8 @@
-import { evaluate, type EntityStore, type PolicyEntry } from "../../authz/evaluate.ts"
-import type { Expr, Policy } from "../../authz/parse.ts"
+import { evaluate, evaluateExpression, type EntityStore } from "../../authz/evaluate.ts"
+import type { Policy } from "../../authz/parse.ts"
 import { NoSqlForm, residual, type Condition, type Facts, type Known } from "../../authz/residual.ts"
 import { show, type ResolvedEntityType } from "../../authz/validate.ts"
-import { CedarSet, uidKey, type CedarRecord, type EntityRef, type Value } from "../../authz/values.ts"
+import { CedarEvaluationError, uidKey, type CedarRecord, type EntityRef } from "../../authz/values.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2309, HAMUR_E2310 } from "../../shared/diagnostics/texts/server.ts"
 import { HAMUR_E1264 } from "../../shared/diagnostics/texts/build.ts"
@@ -14,46 +14,6 @@ import { requestEntities } from "./entities.ts"
 import { linkedPolicies } from "./links.ts"
 import { checkIdentifier, SqlWriter, tableOf, type TableSource } from "./table.ts"
 
-const LOC = { file: "", line: 0, column: 0 }
-/** No entity type has an empty name, so no policy reads this one. */
-const PROBE = { type: "", id: "" }
-
-/** The engine answers decisions only: a policy that asks this set for a value hands the value over. */
-class Probe extends CedarSet {
-  value: Value | undefined
-
-  override has(value: Value): boolean {
-    this.value = value
-    return true
-  }
-}
-
-function probe(expr: Expr): Policy {
-  return {
-    kind: "policy",
-    effect: "permit",
-    annotations: [],
-    principal: { kind: "any", loc: LOC },
-    action: { kind: "any", loc: LOC },
-    resource: { kind: "any", loc: LOC },
-    conditions: [
-      {
-        kind: "when",
-        loc: LOC,
-        body: {
-          kind: "method",
-          name: "contains",
-          target: { kind: "get", target: { kind: "entity", ...PROBE, loc: LOC }, attr: "value", loc: LOC },
-          args: [expr],
-          loc: LOC,
-        },
-      },
-    ],
-    template: false,
-    loc: LOC,
-  }
-}
-
 function factsOf(
   request: { principal: EntityRef; action: EntityRef; context: CedarRecord },
   entities: EntityStore,
@@ -61,20 +21,20 @@ function factsOf(
   table: TableSource,
   types: AuthzSet["entityTypes"],
 ): Facts {
-  const run = (policy: Policy, store: EntityStore) => {
-    const entries: PolicyEntry[] = [{ id: "", policy }]
-    return evaluate({ ...request, resource: { type: resource.name, id: "" } }, entries, store)
-  }
+  const input = { ...request, resource: { type: resource.name, id: "" } }
   return {
     resource,
-    scope: (policy) =>
-      run({ ...policy, effect: "permit", resource: { kind: "any", loc: LOC }, conditions: [] }, entities).decision ===
-      "allow",
+    scope(policy) {
+      const head: Policy = { ...policy, effect: "permit", resource: { kind: "any", loc: policy.loc }, conditions: [] }
+      return evaluate(input, [{ id: "", policy: head }], entities).decision === "allow"
+    },
     known(expr): Known {
-      const found = new Probe()
-      const entity = { uid: PROBE, attrs: new Map([["value", found]]), parents: [] }
-      const { errors } = run(probe(expr), { get: (uid) => (uid.type === "" ? entity : entities.get(uid)) })
-      return errors.length ? { kind: "error" } : { kind: "known", value: found.value! }
+      try {
+        return { kind: "known", value: evaluateExpression(input, expr, entities) }
+      } catch (error) {
+        if (!(error instanceof CedarEvaluationError)) throw error
+        return { kind: "error" }
+      }
     },
     lineage(uid) {
       const found = new Map([[uidKey(uid), uid]])
