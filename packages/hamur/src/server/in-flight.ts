@@ -46,16 +46,21 @@ export function perOwner<T>(make: () => T): () => T | undefined {
 /** One promise per key while it runs, which later calls of the same owner join; without an owner every call starts its own. */
 export function inFlight<T>(): (key: string, start: () => Promise<T>) => Promise<T> {
   const runsOf = perOwner(() => new Map<string, Promise<T>>())
-  return (key, start) => {
-    const runs = runsOf()
-    const running = runs?.get(key)
-    if (running) return running
-    const made: Promise<T> = start().finally(() => {
-      if (runs?.get(key) === made) runs.delete(key)
-    })
-    runs?.set(key, made)
-    return made
-  }
+  return (key, start) => joinFlight(runsOf(), key, start)
+}
+
+export function joinFlight<T>(
+  runs: Map<string, Promise<T>> | undefined,
+  key: string,
+  start: () => Promise<T>,
+): Promise<T> {
+  const running = runs?.get(key)
+  if (running) return running
+  const made: Promise<T> = start().finally(() => {
+    if (runs?.get(key) === made) runs.delete(key)
+  })
+  runs?.set(key, made)
+  return made
 }
 
 /** ms a holder keeps a lock on Workers before a waiter takes it as held by a request that ended. */
