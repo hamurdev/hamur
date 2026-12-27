@@ -119,7 +119,8 @@ export function createShallow(host: NavigatorHost): Shallow {
         })())
       if (view) features.viewTransitions!.startViewTransition(document, paintOnce, view.types, direction!)
       await paintOnce()
-      if (closing && !stale() && !state.destroyed) host.settleStyles(id, [], true)
+      if (stale()) return
+      if (closing && !state.destroyed) host.settleStyles(id, [], true)
     } catch (error) {
       const deliberate = error === state.shownDuringUpdate
       state.shownDuringUpdate = undefined
