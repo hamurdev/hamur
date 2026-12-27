@@ -1446,6 +1446,19 @@ describe('<Listbox />', () => {
 describe('character typeahead', () => {
   const { render } = createRenderer()
 
+  it('prefers the typed accent to an earlier base-letter match', async () => {
+    const { user } = await render(
+      <Listbox.Root aria-label="Letters">
+        <Listbox.Item value="a">Aa</Listbox.Item>
+        <Listbox.Item value="b">Ba</Listbox.Item>
+        <Listbox.Item value="c">Bą</Listbox.Item>
+      </Listbox.Root>,
+    )
+    await user.tab()
+    await user.keyboard('bą')
+    expect(getOption('Bą')).toHaveFocus()
+  })
+
   for (const [label, key] of [
     ['Évora', 'e'],
     ['😀 City', '😀'],

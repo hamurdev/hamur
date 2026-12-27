@@ -61,7 +61,9 @@ export class Typeahead {
     const { open, listRef, elementsRef, activeIndex, selectedIndex, disabledIndices, resetMs } =
       this.getParams()
     const { onMatch, onTyping, matches } = this.getParams()
-    const match = matches ?? getFilter({ ignorePunctuation: false }).startsWith
+    const match =
+      matches ?? getFilter({ ignorePunctuation: false, sensitivity: 'accent' }).startsWith
+    const fallback = matches ? undefined : getFilter({ ignorePunctuation: false }).startsWith
 
     function getElement(index: number) {
       return elementsRef?.current[index]
@@ -87,15 +89,18 @@ export class Typeahead {
 
       const normalizedStartIndex = ((startIndex % list.length) + list.length) % list.length
 
+      let candidate = -1
       for (let offset = 0; offset < list.length; offset += 1) {
         const index = (normalizedStartIndex + offset) % list.length
         const text = list[index]
-        if (!text || !match(text, string) || !isItemAvailable(index)) {
-          continue
+        if (!text) continue
+        if (match(text, string)) {
+          if (isItemAvailable(index)) return index
+        } else if (candidate === -1 && fallback?.(text, string) && isItemAvailable(index)) {
+          candidate = index
         }
-        return index
       }
-      return -1
+      return candidate
     }
 
     const listContent = listRef.current
