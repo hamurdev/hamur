@@ -7,7 +7,7 @@ export const sliderClassName =
   'data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full'
 
 export const sliderControlClassName =
-  'relative flex w-full touch-none items-center select-none data-disabled:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-40 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col'
+  'relative flex w-full [touch-action:pan-y_pinch-zoom] items-center data-[orientation=vertical]:[touch-action:pan-x_pinch-zoom] select-none data-disabled:opacity-50 data-[orientation=vertical]:h-full data-[orientation=vertical]:min-h-40 data-[orientation=vertical]:w-auto data-[orientation=vertical]:flex-col'
 
 export const sliderTrackClassName =
   'relative grow overflow-hidden rounded-full bg-muted select-none forced-colors:outline-1 data-[orientation=horizontal]:h-1.5 data-[orientation=horizontal]:w-full data-[orientation=vertical]:h-full data-[orientation=vertical]:w-1.5'
