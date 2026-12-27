@@ -15,6 +15,8 @@ import {
 } from "../scan/page-reads.ts"
 import { SCRIPT_FILE, ScanError } from "../scan/pages.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
+import { middlewareParts } from "./call-sites.ts"
+import { closing, mask } from "./source-scan.ts"
 import { pathFile } from "./door.ts"
 import { mapImport } from "./imports.ts"
 
@@ -42,7 +44,7 @@ export interface PluginMiddleware {
   waits: boolean
 }
 
-/** Reads which middleware say `readsWait: false` in one state of the files. A value the text does not settle counts as one that waits. */
+/** Reads which route middleware say `readsWait: false` and which handler middleware have no client part. A value the text does not settle counts as one that waits. */
 export interface MiddlewareReader {
   /** The value of a `meta.middleware` of `page`, at `at` of its transpiled `code`. */
   meta(page: PageInput, code: string, at: number): boolean
@@ -229,7 +231,7 @@ export function createMiddlewareReader(shown: (file: string) => string): Middlew
     return { free: waits.at(-1) === false, end: code[end!] === "," ? skip(code, end! + 1) : end! }
   }
 
-  /** Whether the whole expression at `start` is a middleware with `readsWait: false`. */
+  /** Whether the whole expression at `start` is middleware a read can start without. */
   function value(file: string, code: string, start: number): boolean {
     const at = skip(code, start)
     const end = expressionEnd(code, at)
@@ -238,7 +240,16 @@ export function createMiddlewareReader(shown: (file: string) => string): Middlew
     const open = skip(code, name.end)
     if (open >= end) return named(file, name.value)
     const from = moduleOf(file).imports.get(name.value)
-    if (code[open] !== "(" || from?.imported !== DEFINE || mapImport(from.specifier, file) !== "hamur/app") return false
+    if (code[open] !== "(" || !from) return false
+    const source = mapImport(from.specifier, file)
+    if (from.imported === "defineMiddleware" && (source === "hamur/app" || source === "hamur/server")) {
+      const call = mask(code.slice(open, end), { jsx: false }).trimEnd()
+      const close = closing(call, 0)
+      if (close !== call.length - 1) return false
+      const parts = middlewareParts(call, { open: 0, close })
+      return typeof parts !== "string" && !parts.client
+    }
+    if (from.imported !== DEFINE || source !== "hamur/app") return false
     if (code.startsWith("...", skip(code, open + 1))) return false
     const first = expressionEnd(code, open + 1)
     const second = code[first] === "," ? skip(code, first + 1) : first

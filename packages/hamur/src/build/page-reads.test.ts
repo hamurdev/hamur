@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
+import { read } from "../app/read.ts"
+import { createPageReads, type EarlyRuns } from "../app/reads.ts"
+import { stringify } from "../shared/serialize.ts"
+import { clientStubModule, doorFiles } from "./functions.ts"
 import { devRouteTable, routesText } from "../dev/routes.ts"
 import { createContext, rescanSources, type HamurContext } from "./context.ts"
 import { checkStaticReads, layoutReadsOf, pageReadsChanged, readPageReads, resolvedReads } from "./page-reads.ts"
@@ -72,6 +76,86 @@ async function failure(files: Record<string, string>, config = ""): Promise<stri
   }
   throw new Error("the scan did not fail")
 }
+
+describe("the first page read of a door handler", () => {
+  test("adding a client part to shared middleware changes when the read starts", async () => {
+    const { app, hamur } = await context({
+      "app/pages/index.ts": page("post: read(getPost)"),
+      "server/index.ts": `import { defineServer } from "hamur/server";
+import { audit } from "./audit.ts";
+export default defineServer({ handlerMiddleware: [audit] });
+${SERVER["server/index.ts"]}`,
+      "server/audit.ts": `import { defineMiddleware } from "hamur/server";
+export const audit = defineMiddleware({ async server({ next }) { return next() } });`,
+    })
+    expect(recordOf(hamur, "index").reads!.post).not.toHaveProperty("code")
+    await app.write("server/audit.ts", SERVER["server/sign.ts"].replace("sign", "audit"))
+    expect(await pageReadsChanged(hamur, [join(app.root, "server/audit.ts")])).toBe(true)
+    await rescanSources(hamur)
+    expect(recordOf(hamur, "index").reads!.post).toHaveProperty("code", true)
+  })
+
+  for (const kind of ["client", "server", "none"]) {
+    test(`matches an ordinary call with handlerMiddleware: ${kind}`, async () => {
+      const { app, hamur } = await context({
+        "app/pages/index.ts": page("post: read(getPost)"),
+        "server/index.ts": `import { defineServer } from "hamur/server";
+import { trace } from "./trace.ts";
+export default defineServer({ handlerMiddleware: [${kind === "none" ? "" : "trace"}] });
+${SERVER["server/index.ts"]}`,
+        "server/calls.ts": "export const calls = []",
+        "server/trace.ts": `import { defineMiddleware } from "hamur/app";
+import { calls } from "./calls.ts";
+export const trace = defineMiddleware({
+  server: ({ next }) => next(),
+  ${kind === "client" ? 'client: ({ next }) => { calls.push("trace"); return next({ headers: { "x-trace": "page" } }) }' : ""}
+});`,
+      })
+      const posts = doorFiles(hamur).find(({ file }) => file === join(app.root, "server/posts.ts"))!
+      await app.write("server/stub.ts", clientStubModule(posts, "/"))
+      const { getPost } = await import(join(app.root, "server/stub.ts"))
+      const { calls } = await import(join(app.root, "server/calls.ts"))
+      const { name, path, reads } = recordOf(hamur, "index")
+      let loaded = false
+      const component = async () => {
+        loaded = true
+        return { default: "page", reads: { post: read(getPost) } }
+      }
+      const target = {
+        chain: [{ name, path, reads: reads!, component, children: [] }],
+        layouts: {},
+        place: { path, params: {}, search: {} },
+        waits: () => false,
+      }
+      const url = new URL("http://localhost/")
+      const engine = createPageReads({ routes: [], baseURL: "/", origin: url.origin })
+      const early: EarlyRuns = new Map()
+      const { signal } = new AbortController()
+      const requests: { url: string; headers: Record<string, string> }[] = []
+      const original = globalThis.fetch
+      globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+        requests.push({ url: String(input), headers: Object.fromEntries(new Headers(init?.headers)) })
+        return new Response(stringify({ value: 1 }), { headers: { "x-hamur-fn": "value" } })
+      }) as unknown as typeof fetch
+      try {
+        engine.early([target], early, signal)
+        await engine.open({ ...target, url, shown: url, signal, early })!.join()
+        const first = calls.splice(0)
+        await getPost()
+        expect(requests).toHaveLength(2)
+        expect(requests[0]).toEqual(requests[1]!)
+        if (kind === "client") expect(requests[0]!.headers["x-trace"]).toBe("page")
+        else expect(requests[0]!.headers["x-trace"]).toBeUndefined()
+        expect(first).toEqual(kind === "client" ? ["trace"] : [])
+        expect(calls).toEqual(first)
+        expect(early.size).toBe(kind === "client" ? 0 : 1)
+        expect(loaded).toBe(kind === "client")
+      } finally {
+        globalThis.fetch = original
+      }
+    })
+  }
+})
 
 describe("the route table", () => {
   test("holds the reads of a page as plain data, and on the server the import of each handler", async () => {
