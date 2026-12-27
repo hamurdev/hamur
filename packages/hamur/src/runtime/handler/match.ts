@@ -86,7 +86,7 @@ export function answersPage(context: MatchContext, request: RequestInput, url: U
   if (path === undefined || path.startsWith("/_hamur/")) return false
   try {
     const found = context.find(url.pathname, request.method)
-    return found.terminal.kind !== "malformed" && !answeringRoute(found, request)
+    return found.selectRoute().kind !== "malformed" && !answeringRoute(found, request)
   } catch {
     return false
   }

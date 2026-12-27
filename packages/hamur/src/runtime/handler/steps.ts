@@ -54,26 +54,26 @@ export const envTarget =
         }),
     )
 
-export function originStep(ctx: Pass): void {
-  if (SAFE_METHODS.has(ctx.input.method)) return
-  const { originCheck } = ctx.context
+export function originStep(pass: Pass): void {
+  if (SAFE_METHODS.has(pass.input.method)) return
+  const { originCheck } = pass.context
   if (originCheck) {
-    ctx.api = true
-    checkOrigin(ctx.event, ctx.rule, originCheck)
-    ctx.api = false
+    pass.answerErrorsAsApi = true
+    checkOrigin(pass.event, pass.rule, originCheck)
+    pass.answerErrorsAsApi = false
   }
 }
 
 // Before the origin check, which it is exempt from: it reads no cookie
-export async function revalidated(ctx: Pass): Promise<Response | undefined> {
-  const { event, below } = ctx
-  const { runsStage, revalidate, setupContext } = ctx.context
+export async function revalidated(pass: Pass): Promise<Response | undefined> {
+  const { event, below } = pass
+  const { runsStage, revalidate, setupContext } = pass.context
   const answer = runsStage("serverRoutes", event)
     ? revalidate?.(event, below, setupContext.revalidateSecret)
     : undefined
   if (!answer) return undefined
-  ctx.api = true
-  ctx.state.ownCacheControl = true
+  pass.answerErrorsAsApi = true
+  pass.state.ownCacheControl = true
   return answer
 }
 
@@ -82,20 +82,20 @@ export const forwards = ({ context, mode, rewrite }: Pass) =>
 
 /** A route-rule cache may answer without rendering, so the page's path is noted here for `http.route`. */
 function notePageRoute(event: HamurEvent, found: Found): void {
-  const { page } = found
-  if (page || !found.entry.malformed?.page) eventStage(event).route = page?.chain.at(-1)?.path
+  const page = found.matchPage()
+  if (page || !found.matchPath().malformed?.page) eventStage(event).route = page?.chain.at(-1)?.path
 }
 
-export async function pageAnswer(ctx: Pass): Promise<Response> {
-  const { event, rule, input: request, context } = ctx
-  const { pageAsk } = ctx.state
+export async function pageAnswer(pass: Pass): Promise<Response> {
+  const { event, rule, input: request, context } = pass
+  const { pageAsk } = pass.state
   const { cacheContext, setupContext, errorsContext, documentContext, render } = context
   // A nonce page is rendered for its own request and never kept, so it neither reads nor refreshes an entry.
   const kept = keptInFunction(cacheContext, event, rule)
   const cached = requestNonce(event) || pageAsk ? undefined : pageCache(cacheContext, rule, request, kept)
   if (!requestNonce(event) && !kept && !skipsCaches(event) && !pageAsk) noteKeptByCdnAlone(event)
   if (!cached) noteBypass(cacheContext, event, rule, request)
-  if (cached && setupContext.metrics) notePageRoute(event, ctx.found)
+  if (cached && setupContext.metrics) notePageRoute(event, pass.found)
   return await rendered(errorsContext, event, async () =>
     responseHooks(
       documentContext,
@@ -104,7 +104,7 @@ export async function pageAnswer(ctx: Pass): Promise<Response> {
         : withSeedTags(
             cacheContext,
             event,
-            () => render(event, rule, pageRequest(ctx.found)),
+            () => render(event, rule, pageRequest(pass.found)),
             () =>
               implicitTags(askedPath(cacheContext, event), {
                 route: routeName(cacheContext, event),
@@ -116,10 +116,10 @@ export async function pageAnswer(ctx: Pass): Promise<Response> {
   )
 }
 
-export async function runHandlerRoute(ctx: Pass, route: LazyServerRoute): Promise<Response | undefined> {
-  const { context, event, input, rule } = ctx
+export async function runHandlerRoute(pass: Pass, route: LazyServerRoute): Promise<Response | undefined> {
+  const { context, event, input, rule } = pass
   const { setupContext, serverFunctionContext, cacheContext } = context
-  event.params = ctx.found.params
+  event.params = pass.found.params
   if (setupContext.metrics || route.fn.websocket) eventStage(event).route = route.path
   const handler = routeHandler(serverFunctionContext, route)
   let chosen: EventHandler = handler
@@ -168,11 +168,11 @@ export async function runServerMiddleware({ event, entered, url, context }: Pass
   return response
 }
 
-export async function maintenanceStep(ctx: Pass): Promise<Response | undefined> {
-  const { shownErrors, matchContext, serverFunctionContext, baseURL } = ctx.context
-  const { event, url, below } = ctx
+export async function maintenanceStep(pass: Pass): Promise<Response | undefined> {
+  const { shownErrors, matchContext, serverFunctionContext, baseURL } = pass.context
+  const { event, url, below } = pass
   const answer = await maintenanceAnswer(event, below, baseURL)
-  if (answer) ctx.state.ownCacheControl = true
+  if (answer) pass.state.ownCacheControl = true
   if (answer instanceof Response) return answer
   if (answer) {
     shownErrors.add(answer)
@@ -181,25 +181,25 @@ export async function maintenanceStep(ctx: Pass): Promise<Response | undefined> 
         functionReply(serverFunctionContext, event, "error", { error: answer }, 503, event.response.headers),
         corsHeaders(event.response.headers),
       )
-    ctx.api = true
+    pass.answerErrorsAsApi = true
     throw answer
   }
   return undefined
 }
 
-export async function limitRate(ctx: Pass, limit: Exclude<RouteRule["rateLimit"], false | undefined>): Promise<void> {
-  ctx.api = true
+export async function limitRate(pass: Pass, limit: Exclude<RouteRule["rateLimit"], false | undefined>): Promise<void> {
+  pass.answerErrorsAsApi = true
   await limitByRule(
-    ctx.event,
+    pass.event,
     limit,
-    ctx.matched.matches.findLast((entry) => entry.rule.rateLimit !== undefined)?.pattern ?? ctx.url.pathname,
+    pass.matched.matches.findLast((entry) => entry.rule.rateLimit !== undefined)?.pattern ?? pass.url.pathname,
   )
-  ctx.api = false
+  pass.answerErrorsAsApi = false
 }
 
-export async function ruleProxy(ctx: Pass, target: NonNullable<RouteRule["proxy"]>): Promise<Response> {
-  const { rule, event, matched, url } = ctx
-  ctx.api = true
+export async function ruleProxy(pass: Pass, target: NonNullable<RouteRule["proxy"]>): Promise<Response> {
+  const { rule, event, matched, url } = pass
+  pass.answerErrorsAsApi = true
   noteProxied(event)
   return withStepHeaders(
     await proxy(event, ruleTarget(target, matched, "proxy", envTarget(matched, "proxy")), url, rule.bodyLimit),
@@ -207,9 +207,9 @@ export async function ruleProxy(ctx: Pass, target: NonNullable<RouteRule["proxy"
   )
 }
 
-export async function fallbackProxy(ctx: Pass, fallbackPrefix: string) {
-  const { event, url, rule } = ctx
-  ctx.api = true
+export async function fallbackProxy(pass: Pass, fallbackPrefix: string) {
+  const { event, url, rule } = pass
+  pass.answerErrorsAsApi = true
   noteProxied(event)
   return withStepHeaders(
     await proxy(event, `${fallbackPrefix}${url.pathname}${url.search}`, url, rule.bodyLimit),

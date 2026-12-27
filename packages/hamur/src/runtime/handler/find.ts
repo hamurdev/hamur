@@ -31,26 +31,15 @@ interface PathMatch {
   negotiates: boolean
 }
 
-/**
- * The entry of a path and what the path adds to it. Where a page has a param matcher, each read of a page fact matches the
- * path there and then, so the app's matcher runs, and throws, at the stage that asks.
- */
 export interface Found {
-  /** Reading a page fact runs the app's matcher. */
   asksApp: boolean
-  entry: PathMatch
-  /** The entry's terminal for the request's method. */
-  terminal: Terminal
-  /** The params of the handler pattern. */
   params: Record<string, string | string[]>
-  /** The page match of the path. */
-  page: TableMatch | undefined
-  /** The page path with its static text lower-cased, `app.baseURL` included, where the request has a capital there. */
-  lowerCased: string | undefined
-  /** The page path with or without its trailing slash, as `app.trailingSlash` asks. */
-  slashed: string | undefined
-  /** A public file may answer the path, before what else has it. */
   file: boolean
+  matchPath(): PathMatch
+  selectRoute(): Terminal
+  matchPage(): TableMatch | undefined
+  findCanonicalPath(): string | undefined
+  findSlashRedirect(): string | undefined
 }
 
 export type Finder = (path: string, method: string) => Found
@@ -64,8 +53,6 @@ export interface FindContext {
   /** Whether a public file may answer a path. */
   servesFile: (path: string) => boolean
 }
-
-type PathFacts = Omit<Found, "terminal" | "asksApp">
 
 interface Matched<T> {
   value: T | undefined
@@ -114,8 +101,10 @@ const refused = <T>(match: () => T | undefined): Matched<T> => {
 
 /** Slotted pages and pages with user matchers must match at render time. */
 export function pageRequest(found: Found) {
-  if (found.asksApp || !found.page || found.page.slots) return undefined
-  return { page: { ...found.page, params: structuredClone(found.page.params) } }
+  if (found.asksApp) return undefined
+  const page = found.matchPage()
+  if (!page || page.slots) return undefined
+  return { page: { ...page, params: structuredClone(page.params) } }
 }
 
 export function createFinder({ routes, table, serverRouter, baseURL, trailingSlash, servesFile }: FindContext): Finder {
@@ -151,61 +140,36 @@ export function createFinder({ routes, table, serverRouter, baseURL, trailingSla
     return slashed !== undefined && pageAt(slashed).value ? slashed : undefined
   }
 
-  const resolve = (path: string): PathFacts => {
-    const shared = {}
-    const routed = routeAt(path, shared)
-    const paged = pageAt(path, shared)
-    return {
-      entry: entryOf(routed, paged),
-      params: routed.value?.params ?? {},
-      page: paged.value,
-      lowerCased: lowerCasedOf(paged.value),
-      slashed: slashedOf(path),
-      file: servesFile(path),
-    }
-  }
-
-  const matchedWhenRead = (path: string, method: string): Found => {
-    const shared = {}
-    const routed = routeAt(path, shared)
-    const own = terminalOf(entryOf(routed, { value: undefined, malformed: false }), method)
-    const asksPage = own.kind === "handler" ? reads(method) : own.kind === "options" || own.kind === "not allowed"
-    return {
-      asksApp: true,
-      params: routed.value?.params ?? {},
-      file: servesFile(path),
-      get terminal() {
-        return asksPage ? terminalOf(entryOf(routed, pageAt(path, shared)), method) : own
-      },
-      get entry() {
-        return entryOf(routed, pageAt(path, shared))
-      },
-      get page() {
-        return pageAt(path, shared).value
-      },
-      get lowerCased() {
-        return lowerCasedOf(pageAt(path, shared).value)
-      },
-      get slashed() {
-        return slashedOf(path)
-      },
-    }
-  }
-
   return (path, method) => {
-    if (asksApp) return matchedWhenRead(path, method)
-    const facts = resolve(path)
-    return { ...facts, asksApp: false, terminal: terminalOf(facts.entry, method) }
+    const shared = {}
+    const routed = routeAt(path, shared)
+    // A user matcher must run at the stage that needs its result, where its errors can be handled.
+    const known = asksApp ? undefined : pageAt(path, shared)
+    const page = () => known ?? pageAt(path, shared)
+    const matchPath = () => entryOf(routed, page())
+    const own = terminalOf(entryOf(routed, { value: undefined, malformed: false }), method)
+    const needsPage = own.kind === "handler" ? reads(method) : own.kind === "options" || own.kind === "not allowed"
+    return {
+      asksApp,
+      params: routed.value?.params ?? {},
+      file: servesFile(path),
+      matchPath,
+      selectRoute: () => (needsPage ? terminalOf(matchPath(), method) : own),
+      matchPage: () => page().value,
+      findCanonicalPath: () => lowerCasedOf(page().value),
+      findSlashRedirect: () => slashedOf(path),
+    }
   }
 }
 
 /** The handler route that answers the request: the path has one for its method, and no page of its shape takes a request that accepts HTML. */
-export function answeringRoute({ terminal }: Found, request: RequestInput): LazyServerRoute | undefined {
+export function answeringRoute(found: Found, request: RequestInput): LazyServerRoute | undefined {
+  const terminal = found.selectRoute()
   return terminal.kind === "handler" && !(terminal.negotiates && acceptsHtml(request)) ? terminal.route : undefined
 }
 
 /** The handler pattern or the page route path that answers a request, for the request log, spans, CDN tags and error hooks. */
 export function foundRoute(found: Found, request: RequestInput): string | undefined {
-  if (found.terminal.kind === "malformed") return undefined
-  return answeringRoute(found, request)?.path ?? found.page?.chain.at(-1)?.path
+  if (found.selectRoute().kind === "malformed") return undefined
+  return answeringRoute(found, request)?.path ?? found.matchPage()?.chain.at(-1)?.path
 }

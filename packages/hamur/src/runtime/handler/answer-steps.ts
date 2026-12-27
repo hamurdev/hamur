@@ -83,8 +83,8 @@ function policyHeaders({ context, state, event, url }: Pass, response: Response)
   return response
 }
 
-async function applyHeaders(ctx: Pass, response: Response): Promise<Response> {
-  const { context, event, input, state, url } = ctx
+async function applyHeaders(pass: Pass, response: Response): Promise<Response> {
+  const { context, event, input, state, url } = pass
   state.sent = true
   state.answered = true
   const rule = state.targetRule ?? state.matched.rule
@@ -92,9 +92,9 @@ async function applyHeaders(ctx: Pass, response: Response): Promise<Response> {
     response = cdnCacheControl(context.cdnContext, response, event, input, rule)
   }
   response = withBypassStatus(response, event)
-  if (!context.dev && runsCode(ctx.below)) response = withHeaders(response, [[BUILD_HEADER, context.build]])
+  if (!context.dev && runsCode(pass.below)) response = withHeaders(response, [[BUILD_HEADER, context.build]])
   if (state.negotiated) response = withHeaders(response, [["vary", varyAccept(response.headers.get("vary"))]])
-  response = policyHeaders(ctx, response)
+  response = policyHeaders(pass, response)
   response = withSessionHeaderUse(response, event)
   if (hasNonce(response)) response = withNoStore(context.responseContext, response, rule, url.pathname)
   if (state.shell && !state.file) response = keptByNone(response, context)
@@ -106,7 +106,7 @@ async function applyHeaders(ctx: Pass, response: Response): Promise<Response> {
     callerOf(input)
   ) {
     if (cdnMayKeep(context.cdnContext, response, event)) {
-      if (context.cdnTagHeader) response = withCdnTags(context.cdnContext, response, event, requestOf(ctx.input))
+      if (context.cdnTagHeader) response = withCdnTags(context.cdnContext, response, event, requestOf(pass.input))
     } else {
       state.keptByNone = true
       response = keptByNone(response, context)
@@ -157,10 +157,10 @@ function recordRequest({ context, event, input, url, state }: Pass, response: Re
   return response
 }
 
-function finish(ctx: Pass, answer: Response): Response {
-  const { context, event, input, state } = ctx
+function finish(pass: Pass, answer: Response): Response {
+  const { context, event, input, state } = pass
   state.storable = () => isStorable(context.cdnContext, answer)
-  let response = recordRequest(ctx, answer)
+  let response = recordRequest(pass, answer)
   // Register work with the host now, but let the hook run only after handoff.
   if (state.platform.waitUntil || mayRunHook(context.hooks, "afterResponse")) {
     const sent = response
@@ -178,9 +178,9 @@ function finish(ctx: Pass, answer: Response): Response {
   return response
 }
 
-export async function finishResponse(ctx: Pass, response: Response): Promise<Response> {
-  response = await settle(ctx, response)
-  response = await applyHeaders(ctx, response)
-  response = await beforeResponse(ctx, response)
-  return finish(ctx, response)
+export async function finishResponse(pass: Pass, response: Response): Promise<Response> {
+  response = await settle(pass, response)
+  response = await applyHeaders(pass, response)
+  response = await beforeResponse(pass, response)
+  return finish(pass, response)
 }

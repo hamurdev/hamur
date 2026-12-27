@@ -21,15 +21,15 @@ function answersPreflight({ context, mode, rewrite }: Pass) {
   return stages.slice(0, stages.indexOf("routeRules")).every((name) => name === "staticFiles" || name === "middleware")
 }
 
-export function accessStep(ctx: Pass, below: string | undefined, asked: RuleRequest) {
-  const { event, rule } = ctx
-  const context = ctx.context.accessContext
+export function accessStep(pass: Pass, below: string | undefined, asked: RuleRequest) {
+  const { event, rule } = pass
+  const context = pass.context.accessContext
   const { ipRestrictionRules, basicAuthRules } = context
   const restriction =
     below === undefined || ipRestrictionRules.empty ? undefined : ipRestrictionRules.match(below, asked)
   const guard = below === undefined || basicAuthRules.empty ? undefined : basicAuthRules.match(below, asked)
   const check = async (source: "file" | "route") => {
-    if (isPrerender(ctx.input)) return
+    if (isPrerender(pass.input)) return
     const met = <T>(found: { files: T[]; route: T | false | undefined } | undefined): T[] =>
       !found ? [] : source === "file" ? found.files : found.route ? [found.route] : []
     const [ips, auths] = [met(restriction), met(guard)]
@@ -42,15 +42,15 @@ export function accessStep(ctx: Pass, below: string | undefined, asked: RuleRequ
         return `route rule ${JSON.stringify(pattern)} ${key}`
       })
     for (const ip of ips) {
-      ctx.api = true
+      pass.answerErrorsAsApi = true
       restrictByRule(event, ip)
-      ctx.api = false
+      pass.answerErrorsAsApi = false
     }
-    if (rule.cors && isCorsPreflight(event) && answersPreflight(ctx)) return
+    if (rule.cors && isCorsPreflight(event) && answersPreflight(pass)) return
     for (const auth of auths) {
-      ctx.api = true
+      pass.answerErrorsAsApi = true
       await requireBasicAuth(event, auth)
-      ctx.api = false
+      pass.answerErrorsAsApi = false
     }
   }
   // The access rules of a path apply whoever answers it.
