@@ -46,6 +46,7 @@ import { isTimeout } from "../shared/rule-values.ts"
 import { eventInternals, reportError, type HamurEvent } from "../server/event.ts"
 import { inIdentity, isPerCaller, keepIdentity } from "../server/identity.ts"
 import { transport } from "../shared/payload-types.ts"
+import { mediaType } from "../server/media-type.ts"
 import { clearMemo, memoized, readKeys } from "../server/memo.ts"
 import { readMultipart } from "../server/multipart.ts"
 import type { StandardSchemaV1, StandardTypedV1 } from "../server/standard-schema.ts"
@@ -1315,8 +1316,6 @@ function filesOf(form: FormData, dropped: readonly string[]): unknown[] {
   return files
 }
 
-const mediaType = (request: Request) => (request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase()
-
 /** The body types of a form post. */
 export const FORM_TYPES = ["application/x-www-form-urlencoded", "multipart/form-data"]
 
@@ -1325,7 +1324,7 @@ const CALL_TYPES = ["application/json", "multipart/form-data"]
 
 /** A POST without one of `types` answers 415 with `accept-post`. */
 export function assertBodyType(event: HamurEvent, types: string[]): void {
-  if (types.includes(mediaType(event.request))) return
+  if (types.includes(mediaType(event.request.headers.get("content-type")))) return
   event.response.headers.set("accept-post", types.join(", "))
   throw createError({ status: 415 })
 }
@@ -1358,7 +1357,7 @@ export async function readFunctionInput(
     return text === null ? undefined : decoded(() => parse(text, undefined, BOUNDED_INPUT_TYPES))
   }
   assertBodyType(event, CALL_TYPES)
-  if (mediaType(request) === "application/json") {
+  if (mediaType(request.headers.get("content-type")) === "application/json") {
     const raw = await readBodyBytes(event, { maxBodySize })
     return raw ? decoded(() => parse(new TextDecoder().decode(raw), undefined, BOUNDED_INPUT_TYPES)) : undefined
   }

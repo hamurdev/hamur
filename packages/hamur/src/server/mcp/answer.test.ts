@@ -71,3 +71,26 @@ test("a string result accompanies the output schema only for modern clients", as
     expect(result.structuredContent).toBe(modern ? "hello" : undefined)
   }
 })
+
+test("MCP checks the method and JSON media type before reading a body", async () => {
+  for (const method of ["PUT", "POST"]) {
+    const request = new Request("https://example.test/mcp", {
+      method,
+      headers: { "content-type": "application/problem+json" },
+      body: "{}",
+    })
+    const response = await answerMcpRequest(server, {
+      request,
+      body: () => request.text(),
+      refuse: (status, headers) => new Response(null, { status, headers }),
+      report: async (error) => {
+        throw error
+      },
+    })
+    expect(response.status).toBe(method === "PUT" ? 405 : 415)
+    expect([...response.headers]).toEqual(
+      method === "PUT" ? [["allow", "POST"]] : [["accept-post", "application/json"]],
+    )
+    expect(request.bodyUsed).toBe(false)
+  }
+})

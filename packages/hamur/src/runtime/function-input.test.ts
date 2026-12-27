@@ -1,3 +1,5 @@
+import { createEvent } from "../server/event.ts"
+import { readFunctionInput } from "./function.ts"
 import { expect, test } from "bun:test"
 import { markSettled } from "../shared/deferred.ts"
 import { MAX_INPUT_DEPTH, MAX_INPUT_REPEATS, parse, stringify } from "../shared/serialize.ts"
@@ -68,4 +70,20 @@ test("decodeSendContext reads an object within the bounds and refuses a cycle or
   expect(
     decodeSendContext(encode(`{"a":${"[".repeat(MAX_INPUT_DEPTH)}0${"]".repeat(MAX_INPUT_DEPTH)}}`)),
   ).toBeUndefined()
+})
+
+test("a function POST accepts parameterized JSON but refuses a JSON suffix before reading", async () => {
+  const post = (type: string) =>
+    createEvent(
+      new Request("http://localhost", {
+        method: "POST",
+        headers: { "content-type": type },
+        body: stringify("value"),
+      }),
+    )
+  expect(await readFunctionInput(post("Application/JSON ; charset=UTF-8"), 100)).toBe("value")
+  const other = post("application/problem+json")
+  await expect(readFunctionInput(other, 100)).rejects.toMatchObject({ status: 415 })
+  expect(other.response.headers.get("accept-post")).toBe("application/json, multipart/form-data")
+  expect(other.request.bodyUsed).toBe(false)
 })

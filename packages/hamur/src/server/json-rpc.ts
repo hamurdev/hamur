@@ -3,6 +3,7 @@ import { createError, isHamurError, statusText } from "../app/error.ts"
 import type { Handler } from "../app/server-function.ts"
 import { checkJsonValue } from "../runtime/function-route.ts"
 import { readBodyBytes } from "./body.ts"
+import { mediaType } from "./media-type.ts"
 import { withEvent } from "./context.ts"
 import { eventInternals, reportError, type HamurEvent } from "./event.ts"
 import type { StandardSchemaV1 } from "./standard-schema.ts"
@@ -191,7 +192,7 @@ export async function answerJsonRpc(event: HamurEvent, endpoint: JsonRpcEndpoint
     event.response.headers.set("allow", "POST")
     throw createError({ status: 405 })
   }
-  if ((request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase() !== JSON_TYPE) {
+  if (mediaType(request.headers.get("content-type")) !== JSON_TYPE) {
     event.response.headers.set("accept-post", JSON_TYPE)
     throw createError({ status: 415 })
   }

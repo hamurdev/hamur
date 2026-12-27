@@ -1,3 +1,4 @@
+import { answerJsonRpc, jsonRpcEndpoint } from "./json-rpc.ts"
 import { socketHandlers } from "./socket-peers.ts"
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
@@ -755,4 +756,23 @@ describe("the socket of the cloudflare object and the hook queue", () => {
     expect(seen).toHaveLength(MAX_QUEUED_MESSAGES)
     expect(seen).not.toContain("over")
   })
+})
+
+test("JSON-RPC refuses a JSON suffix before consuming the body", async () => {
+  const endpoint = jsonRpcEndpoint(new Map(), 1, async () => {
+    throw new Error("unexpected call")
+  })
+  const post = (type: string) =>
+    createEvent(
+      new Request("http://localhost", {
+        method: "POST",
+        headers: { "content-type": type },
+        body: "{}",
+      }),
+    )
+  const other = post("application/problem+json")
+  await expect(answerJsonRpc(other, endpoint)).rejects.toMatchObject({ status: 415 })
+  expect(other.response.headers.get("accept-post")).toBe("application/json")
+  expect(other.request.bodyUsed).toBe(false)
+  expect((await answerJsonRpc(post("Application/JSON ; charset=utf-8"), endpoint)).status).toBe(200)
 })

@@ -391,3 +391,14 @@ test("a throwing output field is read once before serialization stops", () => {
   ).toThrow("field")
   expect(reads).toBe(1)
 })
+
+test("a raw route leaves the body unread and a JSON route checks its media type", async () => {
+  const raw = sentTo("/x", "42", "application/problem+json")
+  await routeReader("/x", true)(raw, {})
+  expect(raw.request.bodyUsed).toBe(false)
+  const read = routeReader("/x", false)
+  expect((await read(sentTo("/x", "42", "Application/JSON ; charset=UTF-8"), {})).input).toBe(42)
+  await expect(read(raw, {})).rejects.toMatchObject({ status: 415 })
+  expect(raw.request.bodyUsed).toBe(false)
+  expect((await read(sentTo("/x", "", ""), {})).input).toEqual({})
+})

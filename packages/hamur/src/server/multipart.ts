@@ -3,6 +3,7 @@ import { HAMUR_E2438 } from "../shared/diagnostics/texts/server.ts"
 import type { FileUpload, FormDataOptions } from "../app/action.ts"
 import { createError } from "../app/error.ts"
 import { alreadyRead, declaresMore, readFormData, requestBody, tooLarge, untilComplete } from "./body.ts"
+import { mediaType } from "./media-type.ts"
 import { eventInternals, type HamurEvent } from "./event.ts"
 
 const MAX_HEADER_BYTES = 16 * 1024
@@ -499,16 +500,13 @@ export function multipartOf(event: HamurEvent): MultipartForm {
   return state.form
 }
 
-const mediaType = (event: HamurEvent) =>
-  (event.request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase()
-
 /**
  * A `multipart/form-data` body through Hamur's streaming parser, with `maxBodySize`, `maxFileSize`, `maxFiles`
  * and `onFile`; an `x-www-form-urlencoded` body read whole under `maxBodySize`; other types fail with 415. Parsed once
  * per event: a later call returns the same form, and still answers 413 when the body read is above its `maxBodySize`.
  */
 export async function readMultipart(event: HamurEvent, options: FormDataOptions = {}): Promise<FormData> {
-  const type = mediaType(event)
+  const type = mediaType(event.request.headers.get("content-type"))
   if (type !== "multipart/form-data") return readFormData(event, options)
   const form = multipartOf(event)
   const state = forms.get(event)!

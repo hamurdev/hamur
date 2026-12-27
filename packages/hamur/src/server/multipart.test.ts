@@ -519,3 +519,8 @@ describe("readMultipart", () => {
     expect(await entries(await readMultipart(event))).toEqual(EXPECTED)
   })
 })
+
+test("normalizing the multipart type preserves the mixed case boundary", async () => {
+  const form = await read(body([{ name: "field", value: "kept" }]), {}, `MultiPart/Form-Data; boundary=${B}`)
+  expect(form.get("field")).toBe("kept")
+})
