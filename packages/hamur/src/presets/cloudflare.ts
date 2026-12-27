@@ -870,14 +870,12 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
   function emit<K extends Exclude<PlatformHook, "cloudflare:email">>(
     name: K,
     argument: HookArgument<K>,
-    ctx: ExecutionContext,
+    onFailure: "log" | "propagate",
   ): void {
+    const { context } = argument
     const called = (handler.hooks.callHook as (name: K, argument: HookArgument<K>) => Promise<void>)(name, argument)
-    ctx.waitUntil(
-      (name === "cloudflare:queue" ? called : called.catch((error) => hamurLog().error(error))).finally(() =>
-        handler.flush?.(),
-      ),
-    )
+    const result = onFailure === "propagate" ? called : called.catch((error) => hamurLog().error(error))
+    context.waitUntil(result.finally(() => handler.flush?.()))
   }
 
   const websocket = options.websocket ?? "durable"
@@ -921,7 +919,7 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
         if (entry.schedule === controller.cron)
           await runScheduled(entry.cron, entry.tasks, controller.scheduledTime, waitUntil)
       }
-      emit("cloudflare:scheduled", { controller, env, context: ctx }, ctx)
+      emit("cloudflare:scheduled", { controller, env, context: ctx }, "log")
     },
 
     async queue(batch: HookArgument<"cloudflare:queue">["batch"], env: unknown, ctx: ExecutionContext): Promise<void> {
@@ -944,7 +942,7 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
           }),
         )
       }
-      emit("cloudflare:queue", { batch, env, context: ctx }, ctx)
+      emit("cloudflare:queue", { batch, env, context: ctx }, "propagate")
     },
 
     async email(
@@ -966,7 +964,7 @@ export default function serve(handler: WorkersHandler, options: CloudflareEntryO
 
     async tail(events: HookArgument<"cloudflare:tail">["events"], env: unknown, ctx: ExecutionContext): Promise<void> {
       await ready(env)
-      emit("cloudflare:tail", { events, env, context: ctx }, ctx)
+      emit("cloudflare:tail", { events, env, context: ctx }, "log")
     },
   }
 }
