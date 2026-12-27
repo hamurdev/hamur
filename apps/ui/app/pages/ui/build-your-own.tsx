@@ -24,12 +24,12 @@ function source(file: string) {
   return (island ?? files['../../../../ui-examples/app/own/' + file]).trim()
 }
 const examples = [
-  ['React', 'React.tsx', 16074],
-  ['Vue', 'Vue.vue', 20140],
-  ['Svelte', 'Svelte.svelte', 14561],
-  ['Solid', 'Solid.tsx', 18772],
-  ['Angular', 'Angular.ts', 65387],
-  ['Web', 'Web.ts', 14650],
+  ['React', 'React.tsx', 16089],
+  ['Vue', 'Vue.vue', 20311],
+  ['Svelte', 'Svelte.svelte', 14653],
+  ['Solid', 'Solid.tsx', 18853],
+  ['Angular', 'Angular.ts', 65452],
+  ['Web', 'Web.ts', 14719],
 ] as const
 const toc = [
   { id: 'shared', label: 'Shared behavior' },
