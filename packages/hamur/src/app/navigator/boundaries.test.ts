@@ -523,6 +523,21 @@ describe("route boundaries", () => {
         expect(redirected.paints.map((paint) => paint.ids)).toEqual([["login"]])
       }))
 
+    test("the page redirect wins over an earlier slot redirect with one history write", async () => {
+      const { paints, navigator } = slotSetup(
+        teamRead(() => permanentRedirect("/")),
+        pageRead(async () => {
+          await Bun.sleep(5)
+          return permanentRedirect("/login")
+        }),
+      )
+      const length = history.length
+      await navigator.navigate("/dash/a")
+      expect(paints.map((paint) => paint.ids)).toEqual([["login"]])
+      expect(location.href).toBe("http://localhost/login")
+      expect(history.length).toBe(length + 1)
+    })
+
     const pending = async () => ({ default: "TeamPending" })
     const held = () => {
       let settle!: { resolve: (value: unknown) => void; reject: (error: unknown) => void }
