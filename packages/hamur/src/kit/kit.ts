@@ -149,6 +149,13 @@ export function getLayerDirectories(): LayerDirectories[] {
 export type PageInput = Omit<RouteRecord, "children"> & { children?: PageInput[] }
 
 function toRecord({ children = [], ...page }: PageInput): RouteRecord {
+  if (page.slots)
+    page.slots = Object.fromEntries(
+      Object.entries(page.slots).map(([name, slot]) => [
+        name,
+        { ...slot, routes: slot.routes.map(toRecord), intercepts: slot.intercepts.map(toRecord) },
+      ]),
+    )
   return { ...page, children: children.map(toRecord) }
 }
 
@@ -157,7 +164,7 @@ export function addPage(page: PageInput): void {
   const record = toRecord(page)
   const running = extending("pages:extend")
   if (running) (running.args[0] as RouteRecord[]).push(record)
-  else hooks.hook("pages:extend", (routes) => void routes.push(record))
+  else hooks.hook("pages:extend", (routes) => void routes.push(toRecord(record)))
 }
 
 export function extendPages(fn: (routes: RouteRecord[]) => void | Promise<void>): void {

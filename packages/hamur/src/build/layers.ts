@@ -7,6 +7,7 @@ import { scanDocuments } from "../scan/documents.ts"
 import { scanLayouts } from "../scan/layouts.ts"
 import { checkRouteTable, scanPages, scanRootNotFound, ScanError } from "../scan/pages.ts"
 import { markdownName, scanComponents, type ComponentEntry } from "../scan/components.ts"
+import type { SsrLiteral } from "../scan/page-meta.ts"
 import { scanParams } from "../scan/params.ts"
 import { scanPlugins } from "../scan/plugins.ts"
 import { scanTools } from "../scan/tools.ts"
@@ -160,6 +161,7 @@ export const pagesLabel = (options: ResolvedConfig): string =>
 
 export async function scanLayeredPages(options: ResolvedConfig, extensions: string[]) {
   const sources = sourceDirs(options)
+  const folders = new Map<string, SsrLiteral>()
   const paramsDirs = sources.map(({ srcDir }) => join(srcDir, "params"))
   const matchers = await scanParams({ paramsDirs, rootDir: options.rootDir })
   const lists = await Promise.all(
@@ -171,6 +173,7 @@ export async function scanLayeredPages(options: ResolvedConfig, extensions: stri
             extensions,
             rootDir: options.rootDir,
             matchers,
+            folders,
             ignore: ignoreOf(options),
             markdown: true,
           }),
@@ -186,7 +189,7 @@ export async function scanLayeredPages(options: ResolvedConfig, extensions: stri
     (route) =>
       `${route.path}${route.matchers ? `\0${JSON.stringify(route.matchers)}` : ""}${route.pathless ? `\0${route.name}` : ""}`,
   )
-  return { params: matchers.entries, scanned }
+  return { params: matchers.entries, scanned, folders }
 }
 
 /** The `pages/_not-found.<ext>` of the app, else of the first layer that has one. */
