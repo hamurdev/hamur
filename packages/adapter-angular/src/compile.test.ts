@@ -171,6 +171,10 @@ export class Stub {
   expect(typeof linked).toBe("string")
   expect(linked as string).toContain("ɵɵdefineComponent")
   expect(linked as string).not.toContain("ɵɵngDeclareComponent")
+  expect(await step.transform(declared, { id: stub, loader: "js", target: "client", dev: false })).toBe(linked)
+  expect(
+    await linkStep(context(FIXTURE)).transform(declared, { id: stub, loader: "js", target: "server", dev: false }),
+  ).toBe(linked)
   const edited = declared.replace(">stub<", ">next<")
   expect(edited.length).toBe(declared.length)
   const relinked = await linkStep(context(FIXTURE)).transform(edited, {
