@@ -439,6 +439,7 @@ function setupNavigator({
   const afterNavigateHooks: Array<Registered<AfterNavigateHook>> = []
   const waiters = new Set<() => void>()
   const attemptsPart = createAttempts({
+    releasePop: () => releasePop(),
     app,
     dom,
     appId,
@@ -499,47 +500,56 @@ function setupNavigator({
   state.loadedPage = state.rendered
   /** The entries a shallow update painted, with the `loadedPage` they show. */
   const shallowEntries = new Map<string, string>()
-  const { writeEntry, withEntry, pageURL, writeShallow, showEntryState, watchHistory, scrollRestoration } =
-    createHistory({
-      app,
-      entries,
-      baseURL,
-      scoped,
-      browser,
-      dom,
-      discovery,
-      cleanups,
-      first,
-      moved,
-      loadType,
-      rewrittenEntries,
-      shallowEntries,
-      linkMarks,
-      state,
-      uncovered: () => pageReads()?.uncovered(),
-      closeStyles: (id) => settleStyles(id, [], true),
-      get scrolls() {
-        return scrolls
-      },
-      get scrollSlot() {
-        return scrollSlot
-      },
-      get saveScroll() {
-        return saveScroll
-      },
-      get scrollFor() {
-        return scrollFor
-      },
-      appLocation,
-      pageOf,
-      checkedTarget,
-      matchPath,
-      onScreen,
-      go,
-      shallow,
-      cancelPending,
-      repaint,
-    })
+  const {
+    writeEntry,
+    withEntry,
+    pageURL,
+    writeShallow,
+    showEntryState,
+    watchHistory,
+    scrollRestoration,
+    controlPop,
+    releasePop,
+  } = createHistory({
+    app,
+    entries,
+    baseURL,
+    scoped,
+    browser,
+    dom,
+    discovery,
+    cleanups,
+    first,
+    moved,
+    loadType,
+    rewrittenEntries,
+    shallowEntries,
+    linkMarks,
+    state,
+    uncovered: () => pageReads()?.uncovered(),
+    closeStyles: (id) => settleStyles(id, [], true),
+    get scrolls() {
+      return scrolls
+    },
+    get scrollSlot() {
+      return scrollSlot
+    },
+    get saveScroll() {
+      return saveScroll
+    },
+    get scrollFor() {
+      return scrollFor
+    },
+    appLocation,
+    pageOf,
+    checkedTarget,
+    matchPath,
+    onScreen,
+    go,
+    shallow,
+    cancelPending,
+    repaint,
+  })
   state.currentRoute = initialRoute && withEntry(initialRoute)
   let markReady: () => void = () => {}
   const ready = new Promise<void>((resolve) => (markReady = resolve))
@@ -1068,6 +1078,7 @@ function setupNavigator({
     onScreen,
     shallow,
     writeEntry,
+    controlPop,
     go,
     navigationError,
     loadDocument,
@@ -1605,24 +1616,19 @@ function setupNavigator({
   async function startNavigation(
     to: string | RouteLocation,
     options: NavigateOptions,
-    type: NavigationType,
+    type: NavigationType | "replace",
   ): Promise<NavigationFailure | undefined> {
     checkedState(options.state)
     checkedViewTransition(options.viewTransition)
     const target = isQueryLocation(to) ? await queryHref(to) : href(to, options.relative)
     if (target === undefined) return { type: "superseded" }
-    return go(checkedTarget(outputHref(target), options.external), { ...masked(options), type }, false)
+    const override = type === "replace" ? { replace: true } : { type }
+    return go(checkedTarget(outputHref(target), options.external), { ...masked(options), ...override }, false)
   }
   const navigator: Navigator = {
     navigate: (to, options = {}) => startNavigation(to, options, "goto"),
     push: (to, options) => navigator.navigate(to, options),
-    replace: async (to, options = {}) => {
-      checkedState(options.state)
-      checkedViewTransition(options.viewTransition)
-      const target = isQueryLocation(to) ? await queryHref(to) : href(to, options.relative)
-      if (target === undefined) return { type: "superseded" }
-      return go(checkedTarget(outputHref(target), options.external), { ...masked(options), replace: true }, false)
-    },
+    replace: (to, options = {}) => startNavigation(to, options, "replace"),
     back: () => (browser && !scoped ? history.back() : entries.go(-1)),
     forward: () => (browser && !scoped ? history.forward() : entries.go(1)),
     go: (delta) => entries.go(delta),

@@ -230,6 +230,30 @@ describe("the router API", () => {
     expect(navigator.get()).toEqual({ state: "idle", pending: false })
   })
 
+  test("replace validates options before reading a query and skips a query overtaken by a visit", async () => {
+    const { navigator, updates } = routerSetup()
+    let queries = 0
+    const target = {
+      query: {
+        get tab() {
+          queries++
+          return "late"
+        },
+      },
+    }
+    await expect(navigator.replace(target, { state: { fn() {} } })).rejects.toThrow("HAMUR_E3042")
+    await expect(navigator.replace(target, { viewTransition: { types: [""] } })).rejects.toThrow("HAMUR_E3043")
+    expect(queries).toBe(0)
+    const pending = navigator.replace(target)
+    await navigator.navigate("/plain")
+    expect(await pending).toEqual({ type: "superseded" })
+    expect(updates).toEqual(["/plain"])
+    await navigator.replace("/users/1", { mask: "/login" })
+    expect(entry().hamurIndex).toBe(1)
+    expect(location.href).toBe("http://localhost/login")
+    expect(navigator.currentRoute.path).toBe("/users/1")
+  })
+
   test("navigate, push and replace resolve to undefined after a commit and after the error page", async () => {
     const { navigator } = routerSetup({ errorPage: "E", respond: () => new Response("", { status: 500 }) })
     expect(await navigator.navigate("/plain")).toBeUndefined()
@@ -296,6 +320,31 @@ describe("the router API", () => {
     expect(await navigator.navigate("/users/5?x=1", { shallow: true })).toEqual({ type: "cancelled" })
     remove()
   })
+
+  test.each([true, false])(
+    "a shallow redirect completes both attempts with the destination (allowed %s)",
+    async (allowed) => {
+      const { navigator } = routerSetup()
+      await navigator.navigate("/users/1")
+      const completed: Promise<void>[] = []
+      const after: unknown[] = []
+      navigator.onBeforeNavigate(({ complete }) => void completed.push(complete))
+      navigator.afterEach((to, from, failure) => void after.push([to.path, from.path, failure?.type]))
+      navigator.routeGuard("update", "users-id", () => "/plain")
+      navigator.beforeEach(() => allowed)
+      const result = await navigator.replace("/users/1?q=a", { shallow: true })
+      const failure = allowed ? undefined : { type: "cancelled" as const }
+      expect(result).toEqual(failure)
+      expect(completed).toHaveLength(2)
+      for (const promise of completed) {
+        if (allowed) await expect(promise).resolves.toBeUndefined()
+        else await expect(promise).rejects.toEqual(failure)
+      }
+      expect(after).toEqual([["/plain", "/users/1", failure?.type]])
+      expect(location.href).toBe(allowed ? "http://localhost/plain" : "http://localhost/users/1")
+      expect(entry().hamurIndex).toBe(1)
+    },
+  )
 
   test("a guard that cancels a pop restores the URL with history.go", async () => {
     const { navigator, updates } = routerSetup()

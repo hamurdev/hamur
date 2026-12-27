@@ -35,11 +35,6 @@ export interface NavigatorState {
   /** The key of the entry the page on screen was committed at; `pushState` entries point to it. */
   screenKey: string
   entryType: EntryType
-  restoring: number | undefined
-  /** Resolves once the popstate of a `restoring` history.go landed (or another popstate came first). */
-  restoreLanded: (() => void) | undefined
-  /** A pop the blockers let go after it was undone, and the index it lands on. */
-  replaying: { index: number; landed: () => void; released?: true } | undefined
   rendered: string
   /** The path and query the data on screen was loaded for: a shallow update moves `rendered` and leaves this. */
   loadedPage: string
@@ -111,9 +106,6 @@ export function createNavigatorState(
     at: 0,
     screenKey: "",
     entryType: "initial",
-    restoring: undefined,
-    restoreLanded: undefined,
-    replaying: undefined,
     rendered: "",
     loadedPage: "",
     currentRoute: undefined,

@@ -70,6 +70,42 @@ test("the navigator runs under memoryHistory with no window, document or locatio
   }
 })
 
+test("a blocked back keeps both memory entries and replays the original key on approval", async () => {
+  const history = memoryHistory("/start")
+  const moves: unknown[] = []
+  history.listen((state) => moves.push(state))
+  const navigator = createNavigator({
+    routes: [page("start", "/start"), page("about", "/about")],
+    baseURL: "/",
+    adapter: { update() {} },
+    root: {} as Element,
+    payload: { route: "start", data: {}, state: {}, config: {}, serverRendered: true },
+    app: app(),
+    history,
+  })
+  try {
+    const start = history.state
+    await navigator.navigate("/about")
+    const about = history.state
+    let deny = true
+    navigator.block(async () => deny)
+    const outcomes: string[] = []
+    navigator.afterEach((_, __, failure) => void outcomes.push(failure?.type ?? "commit"))
+    navigator.back()
+    await until(() => outcomes.length === 1 && moves.length === 2)
+    expect(history.state).toEqual(about)
+    deny = false
+    navigator.back()
+    await until(() => outcomes.length === 2)
+    expect(outcomes).toEqual(["cancelled", "commit"])
+    expect(moves).toEqual([start, about, start, about, start])
+    expect(history.state).toEqual(start)
+    expect(navigator.currentRoute.name).toBe("start")
+  } finally {
+    navigator.destroy()
+  }
+})
+
 test("two go(-1) in one turn of a memory history report each entry they reach", async () => {
   const history = memoryHistory("/")
   history.push("/a", { n: 1 })
