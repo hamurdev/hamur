@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createSlowWatch, instantMessage, outletMessage, slowMessage } from "./dev-warnings.ts"
+import { createSlowWatch, instantMessage, outletMessage, rememberWarning, slowMessage } from "./dev-warnings.ts"
 
 test("the slow message names the kind, the call, the time in seconds and the path", () => {
   expect(slowMessage("read", "post of blog-slug", 4000, "/blog/x")).toBe(
@@ -42,4 +42,15 @@ test("a call that settles in time, throws or returns at once leaves no timer to 
   expect(slow("plugin", "sync", undefined, () => 3)).toBe(3)
   await Bun.sleep(100)
   expect(warnings).toEqual([])
+})
+
+test("each warning history keeps its last 256 distinct keys", () => {
+  const history = new Set<string>()
+  for (let i = 0; i < 1000; i++) expect(rememberWarning(history, String(i))).toBe(true)
+  expect(history.size).toBe(256)
+  expect(rememberWarning(history, "744")).toBe(false)
+  expect(rememberWarning(history, "743")).toBe(true)
+  expect(history.size).toBe(256)
+  expect(history.has("744")).toBe(false)
+  expect(history.has("999")).toBe(true)
 })

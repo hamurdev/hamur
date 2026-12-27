@@ -17,6 +17,7 @@ import { taintCheck } from "../../server/taint.ts"
 import { type TraceState, markStreamBody } from "../../server/telemetry/trace.ts"
 import { formatTraceparent } from "../../server/telemetry/traceparent.ts"
 import { cspHash } from "../../shared/csp.ts"
+import { rememberWarning } from "../../shared/dev-warnings.ts"
 import { diagnostic } from "../../shared/diagnostic-link.ts"
 import { HAMUR_W1238 } from "../../shared/diagnostics/build/HAMUR_W1238.ts"
 import { HAMUR_W2022 } from "../../shared/diagnostics/server/HAMUR_W2022.ts"
@@ -205,7 +206,7 @@ export async function documentPolicy(
   }
 }
 
-/** `hamur dev`: one warning per path for an inline script of a hash document that Hamur and the adapter did not write. */
+/** `hamur dev`: one warning per recently seen path for an inline script of a hash document that Hamur and the adapter did not write. */
 async function warnUnrecorded(
   context: Pick<DocumentContext, "log" | "scannedPaths">,
   html: string,
@@ -214,7 +215,7 @@ async function warnUnrecorded(
   const { scannedPaths, log } = context
   if (!policy.recorded || scannedPaths.has(policy.path)) return
   if (!(await hasUnrecordedScript(html, policy.recorded))) return
-  scannedPaths.add(policy.path)
+  if (!rememberWarning(scannedPaths, policy.path)) return
   log.hamur.warn(diagnostic(HAMUR_W2022, { path: policy.path }))
 }
 
@@ -567,8 +568,7 @@ function pageTail(
     if (renderedTree) {
       for (const { parent, child } of missingOutlets(renderedTree, route)) {
         const line = diagnostic(HAMUR_W1238, { parent, child })
-        if (warnedSsr.has(line)) continue
-        warnedSsr.add(line)
+        if (!rememberWarning(warnedSsr, line)) continue
         log.hamur.warn(line)
       }
     }

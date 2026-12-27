@@ -3,6 +3,20 @@ import { HAMUR_W1238 } from "./diagnostics/build/HAMUR_W1238.ts"
 import { HAMUR_W1240 } from "./diagnostics/build/HAMUR_W1240.ts"
 import { fill } from "./diagnostics/row.ts"
 
+// A dynamic route can supply a different warning key on every request.
+const WARNING_LIMIT = 256
+
+/** Returns true the first time a warning enters this history, including after eviction. */
+export function rememberWarning(history: Set<string>, key: string): boolean {
+  if (history.has(key)) return false
+  if (history.size >= WARNING_LIMIT) {
+    const oldest = history.values().next()
+    if (!oldest.done) history.delete(oldest.value)
+  }
+  history.add(key)
+  return true
+}
+
 /** A navigation to a page with `meta.instant` that waits longer than this, with nothing to show, warns. */
 export const INSTANT_BLOCK_MS = 200
 

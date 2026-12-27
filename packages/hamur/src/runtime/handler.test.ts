@@ -687,6 +687,35 @@ const route = (name: string, path: string): LazyRoute => ({
   component: async () => ({ default: name }),
 })
 
+test("development slot warnings remember recent paths and release the oldest", async () => {
+  const warnings: string[] = []
+  const handler = createAppHandler({
+    routes: [{ ...route("item", "/item/:id"), slots: { aside: { routes: [] } } }],
+    rootId: "r",
+    dev: true,
+    adapter: { render: async () => ({ body: "page" }) },
+    writeLine: (_level, line) => {
+      if (line.includes("HAMUR_W2014")) warnings.push(line)
+    },
+  })
+  async function visit(id: number) {
+    const response = await handler.fetch(
+      new Request("http://localhost/item/" + id, { headers: { accept: "text/html" } }),
+    )
+    expect(response.status).toBe(200)
+    await response.text()
+  }
+  await visit(0)
+  await visit(0)
+  expect(warnings).toHaveLength(1)
+  for (let id = 1; id <= 256; id++) await visit(id)
+  await visit(256)
+  expect(warnings).toHaveLength(257)
+  await visit(0)
+  expect(warnings).toHaveLength(258)
+  expect(warnings.at(-1)).toContain("/item/0")
+})
+
 function streamOf(chunks: string[]): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()
   return new ReadableStream({

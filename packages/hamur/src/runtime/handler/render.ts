@@ -64,6 +64,7 @@ import type { ServerMetrics } from "../../server/telemetry/metrics.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
 import { inSpan, type TraceState } from "../../server/telemetry/trace.ts"
 import type { CrossOrigin } from "../../shared/csp.ts"
+import { rememberWarning } from "../../shared/dev-warnings.ts"
 import { diagnostic, DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2106 } from "../../shared/diagnostics/server/HAMUR_E2106.ts"
 import { HAMUR_W2016 } from "../../shared/diagnostics/server/HAMUR_W2016.ts"
@@ -346,8 +347,7 @@ async function resolvePage(
   if (pageContext.metrics && leaf) eventStage(event).route = leaf.path
   if (pageContext.dev) {
     for (const line of emptySlots(match)) {
-      if (pageContext.warnedSlots.has(line)) continue
-      pageContext.warnedSlots.add(line)
+      if (!rememberWarning(pageContext.warnedSlots, line)) continue
       pageContext.log.hamur.warn(line)
     }
   }
@@ -361,8 +361,7 @@ async function resolvePage(
   const chosen: ChainSsr = islandPage ? { mode: true, warnings: [] } : chainSsr(base, modules, resolved)
   if (pageContext.dev) {
     for (const line of chosen.warnings) {
-      if (pageContext.warnedSsr.has(line)) continue
-      pageContext.warnedSsr.add(line)
+      if (!rememberWarning(pageContext.warnedSsr, line)) continue
       pageContext.log.hamur.warn(diagnostic("HAMUR_W2015", line))
     }
   }
@@ -618,10 +617,7 @@ async function pageTree(
       name: pageNameOf(modules[cut]!) ?? chain[cut]!.name,
       path: url.pathname,
     })
-    if (!warnedSsr.has(line)) {
-      warnedSsr.add(line)
-      log.hamur.warn(line)
-    }
+    if (rememberWarning(warnedSsr, line)) log.hamur.warn(line)
   }
   const [layout, root, boundaries, templates, slots, placeholder] = await loadPageLayers(
     pageContext,
@@ -768,8 +764,7 @@ async function finishBody(
     for (const message of repeatedPartialNames(result.body).map((name) =>
       diagnostic("HAMUR_W2017", repeatedPartialWarning(name)),
     )) {
-      if (warnedSsr.has(message)) continue
-      warnedSsr.add(message)
+      if (!rememberWarning(warnedSsr, message)) continue
       log.hamur.warn(message)
     }
   }
