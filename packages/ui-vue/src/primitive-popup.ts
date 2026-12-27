@@ -196,6 +196,17 @@ export interface Tracker {
 }
 const tracks = new WeakMap<object, Tracker>()
 
+function useCached() {
+  const cached = shallowRef(false)
+  onDeactivated(() => {
+    cached.value = true
+  })
+  onActivated(() => {
+    cached.value = false
+  })
+  return cached
+}
+
 export function popupRoot(
   primitive: Primitive,
   root?: RootExtra,
@@ -208,6 +219,7 @@ export function popupRoot(
   return {
     props: {},
     before(props, attrs) {
+      const cached = modal ? useCached() : undefined
       let tree = useFloatingTree()
       if (inTree && !tree) provideFloatingTree((tree = new FloatingTreeStore()))
       const direction = useDirection()
@@ -258,7 +270,7 @@ export function popupRoot(
           ...extra,
           ...(typeof own === 'function' ? own() : own),
           open: flag(props.open),
-          ...(modal && { modal: flag(props.modal) }),
+          ...(modal && { modal: cached?.value ? false : flag(props.modal) }),
         }
       }
     },
@@ -313,13 +325,7 @@ export function createPortalPart(
       const parent = inject(PortalNodeKey, null)
       const node = shallowRef<HTMLElement | null>(null)
       const target = shallowRef<Element | null>(null)
-      const cached = shallowRef(false)
-      onDeactivated(() => {
-        cached.value = true
-      })
-      onActivated(() => {
-        cached.value = false
-      })
+      const cached = useCached()
       provide(PortalNodeKey, node)
       provide(
         PortalKeepMountedKey,
