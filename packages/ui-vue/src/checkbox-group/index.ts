@@ -1,8 +1,7 @@
-import { isReactive, onBeforeUpdate, shallowRef, watch } from 'vue'
 import { checkboxGroupPrimitive, checkboxGroupTags } from '@hamur/ui-core/checkbox-group'
 import type { FieldRootState } from '@hamur/ui-core'
 import { CheckboxGroupFieldLink } from '@hamur/ui-dom/checkbox-group'
-import { createBareParts } from '../primitive'
+import { createBareParts, useArrayValue } from '../primitive'
 import { groupControl } from '../primitive-form'
 
 export { useCheckboxGroupContext } from './context'
@@ -15,25 +14,7 @@ export interface CheckboxGroupState extends FieldRootState {
 
 const parts = createBareParts(checkboxGroupPrimitive, checkboxGroupTags, {
   ...groupControl(CheckboxGroupFieldLink),
-  before(props) {
-    const selection = shallowRef<string[]>()
-    const sync = () => {
-      const value = props.value as string[] | undefined
-      const previous = selection.value
-      if (!value || isReactive(value)) selection.value = value
-      else if (
-        !previous ||
-        isReactive(previous) ||
-        previous.length !== value.length ||
-        value.some((name, index) => name !== previous[index])
-      ) {
-        selection.value = value.slice()
-      }
-    }
-    watch(() => props.value, sync, { immediate: true, flush: 'sync' })
-    onBeforeUpdate(sync)
-    return () => ({ value: selection.value })
-  },
+  before: useArrayValue,
 })
 
 /**

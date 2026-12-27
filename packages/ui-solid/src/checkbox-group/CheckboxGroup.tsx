@@ -17,39 +17,27 @@ import type { RootCapability } from '../internals/primitive'
 
 const groupField: RootCapability = (instance, options, props) => {
   const field = useFieldContext()
-  const form = useFormContext()
   const labelable = useLabelableContext()
   const id = useBaseUiId(() => props.id)
   const value = useSelect(instance, (state) => state.value)
   const link = new CheckboxGroupFieldLink(instance)
   const input = {
     field,
-    form,
+    form: useFormContext(),
     labelable,
     scope: labelable.registerControlId,
     get id() {
       return id()
     },
   }
-  const describedBy = () => labelable.getDescriptionProps({})['aria-describedby']
+  const labels = () => [labelable.labelId, labelable.getDescriptionProps({})['aria-describedby']]
   const write = () => untrack(() => link.write(input))
   write()
-  createRenderEffect(
-    () => [fieldStateOf(field, id(), undefined), labelable.labelId, describedBy()] as const,
-    write,
-    { defer: true },
-  )
+  createRenderEffect(() => [fieldStateOf(field, id(), undefined), ...labels()], write, {
+    defer: true,
+  })
   createEffect(
-    () =>
-      [
-        id(),
-        value(),
-        options.disabled,
-        field.name,
-        field.disabled,
-        labelable.labelId,
-        describedBy(),
-      ] as const,
+    () => [id(), value(), options.disabled, field.name, field.disabled, ...labels()],
     () => untrack(() => link.sync(input)),
   )
   return { props }

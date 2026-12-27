@@ -9,10 +9,12 @@ import {
   getCurrentInstance,
   h,
   inject,
+  isReactive,
   isRef,
   normalizeClass,
   normalizeStyle,
   onActivated,
+  onBeforeUpdate,
   onDeactivated,
   onMounted,
   onScopeDispose,
@@ -30,6 +32,7 @@ import type {
   ShallowRef,
   VNode,
 } from 'vue'
+import { areArraysEqual } from '@hamur/ui-utils/areArraysEqual'
 import { createInstance } from '@hamur/ui-core/primitive/index'
 import type {
   AnyInstance,
@@ -242,6 +245,28 @@ function domListener(name: string) {
 
 export const callAll = (handler: unknown, args: unknown[]) => {
   for (const fn of ([] as Function[]).concat(handler as never)) fn?.(...args)
+}
+
+export function useArrayValue(props: Props) {
+  const selection = shallowRef<unknown[]>()
+  const sync = () => {
+    const value = props.value as unknown[] | undefined
+    const previous = selection.value
+    if (!value || isReactive(value)) selection.value = value
+    else if (!previous || isReactive(previous) || !areArraysEqual(value, previous)) {
+      selection.value = value.slice()
+    }
+  }
+  watch(() => props.value, sync, { immediate: true, flush: 'sync' })
+  onBeforeUpdate(sync)
+  return () => ({ value: selection.value })
+}
+
+export function useCached() {
+  const cached = shallowRef(false)
+  onDeactivated(() => (cached.value = true))
+  onActivated(() => (cached.value = false))
+  return cached
 }
 
 /** Vue applies model modifiers when emitting an uncanceled update. */
