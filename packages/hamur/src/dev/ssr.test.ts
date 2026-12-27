@@ -1,4 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
+import { existsSync } from "node:fs"
+import { writeDevBunfig } from "./bunfig.ts"
+import type { DevSocketData } from "./ssr.ts"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import type { RenderContext } from "../adapter/types.ts"
@@ -184,3 +187,55 @@ test("a fully hydrated page renders an island of a library folder with the manif
   expect(answer.status).toBe(200)
   expect(await answer.text()).toContain("<main><b>Vue 1</b></main>")
 })
+
+test("a retired worker drains both kinds of cancellation before its last socket closes", async () => {
+  const app = await createApp({
+    "app/pages/index.ts": 'export default () => "home"',
+    "server/index.ts": 'export { socket, pending, stream } from "./routes.ts"',
+    "server/routes.ts": `import { defineHandler } from "hamur/server"
+export const socket = defineHandler({ route: "/socket", websocket: { message() {} } })
+export const pending = defineHandler({ route: "/pending", raw: true, method: "GET", handler: () => new Promise(() => {}) })
+export const stream = defineHandler({ route: "/stream", raw: true, method: "GET", handler: () => new Response(new ReadableStream({
+  start(controller) { controller.enqueue(new Uint8Array([42])) }
+})) })`,
+  })
+  apps.push(app)
+  const hamur = await createContext({ rootDir: app.root, dev: true })
+  const dir = join(app.root, ".hamur/dev")
+  await writeDevBunfig(app.root, dir)
+  const workers = createSsrWorkers(hamur, dir)
+  try {
+    expect(await workers.rebuild()).toBe(true)
+    let data!: DevSocketData
+    await workers.fetch(new Request("http://localhost/socket", { headers: { upgrade: "websocket" } }), "", (socket) => {
+      data = socket
+      return true
+    })
+    const socket = { data, send() {}, close() {} }
+    workers.websocket.open(socket)
+    const { generation } = data
+    const abort = new AbortController()
+    const pending = workers.fetch(new Request("http://localhost/pending", { signal: abort.signal }), "")
+    const response = await workers.fetch(new Request("http://localhost/stream"), "")
+    const reader = response!.body!.getReader()
+    expect((await reader.read()).value).toEqual(new Uint8Array([42]))
+    expect(await workers.rebuild()).toBe(true)
+    expect(generation.retired).toBe(true)
+    expect(generation.pending.size).toBe(1)
+    abort.abort()
+    expect((await pending)?.status).toBe(499)
+    expect(generation.pending.size).toBe(0)
+    expect(generation.bodies.size).toBe(1)
+    await reader.cancel()
+    expect(generation.bodies.size).toBe(0)
+    expect(generation.ended).toBeUndefined()
+    workers.websocket.close(socket, 1000, "")
+    expect(generation.ended).toBeDefined()
+    await generation.ended
+    expect(generation.exited).toBe(true)
+    expect(existsSync(generation.outdir)).toBe(false)
+  } finally {
+    await workers.close()
+    await hamur.hooks.callHook("close")
+  }
+}, 30000)

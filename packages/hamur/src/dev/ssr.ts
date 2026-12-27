@@ -521,6 +521,15 @@ export function createSsrWorkers(
     !generation.starting &&
     !generation.enqueued
 
+  function endIfIdle(generation: Generation): void {
+    if (generation.retired && idle(generation)) void end(generation)
+  }
+
+  function cancelResponse(generation: Generation, id: number): void {
+    if (!generation.exited) generation.process.send({ cancelResponse: id } satisfies RunnerMessage)
+    endIfIdle(generation)
+  }
+
   function end(generation: Generation): Promise<void> {
     generation.retired = true
     return dispose(generation)
@@ -702,7 +711,7 @@ export function createSsrWorkers(
           if (data.failed === undefined) body.controller.close()
           else body.controller.error(new Error(data.failed))
           body.pulled?.()
-          if (generation.retired && idle(generation)) void end(generation)
+          endIfIdle(generation)
           return
         }
         if ("log" in data) {
@@ -749,12 +758,12 @@ export function createSsrWorkers(
         if ("retired" in data) return generation.stopped?.()
         if ("enqueued" in data) {
           generation.enqueued = data.enqueued
-          if (generation.retired && idle(generation)) void end(generation)
+          endIfIdle(generation)
           return
         }
         if ("startDone" in data) {
           generation.starting = false
-          if (generation.retired && idle(generation)) void end(generation)
+          endIfIdle(generation)
           return
         }
         if ("failed" in data) return fail(Object.assign(new Error(data.failed.message), { stack: data.failed.stack }))
@@ -769,7 +778,7 @@ export function createSsrWorkers(
         generation.answered = true
         generation.pending.delete(data.id)
         resolveResponse(data, data.body === undefined ? followingBody(generation, data.id) : data.body)
-        if (generation.retired && idle(generation)) void end(generation)
+        endIfIdle(generation)
       }
     })
     const ready = started.then(
@@ -841,8 +850,7 @@ export function createSsrWorkers(
     if (!body) return
     generation.bodies.delete(id)
     body.pulled?.()
-    if (!generation.exited) generation.process.send({ cancelResponse: id } satisfies RunnerMessage)
-    if (generation.retired && idle(generation)) void end(generation)
+    cancelResponse(generation, id)
   }
 
   /** Marks `generation` retired and resolves once its schedules stopped (its `{ retired: true }`) or it exited. */
@@ -1011,8 +1019,7 @@ export function createSsrWorkers(
       const answered = await new Promise<[WorkerResponse, BodyInit | null] | undefined>((done) => {
         const leave = () => {
           if (!generation.pending.delete(id)) return
-          if (!generation.exited) generation.process.send({ cancelResponse: id } satisfies RunnerMessage)
-          if (generation.retired && idle(generation)) void end(generation)
+          cancelResponse(generation, id)
           done(undefined)
         }
         generation.pending.set(id, (...args) => {
@@ -1056,7 +1063,7 @@ export function createSsrWorkers(
         const { generation, socket } = ws.data
         if (!generation.sockets.delete(socket)) return
         post(generation, { socket, event: "close", code, reason })
-        if (generation.retired && idle(generation)) void end(generation)
+        endIfIdle(generation)
       },
     },
     async close() {
