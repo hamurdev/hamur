@@ -2321,40 +2321,28 @@ export function isCacheFork(event: HamurEvent): boolean {
 
 const isLive = (value: Produced): value is LiveResponse => "live" in value
 
-/** The body's bytes; at the fill's deadline the body is cancelled, so a stream that never closes is not left open. */
-export async function bodyBytes(response: Response, signal?: AbortSignal): Promise<Uint8Array> {
-  if (!signal || !response.body) return new Uint8Array(await response.arrayBuffer())
-  const reader = response.body.getReader()
-  const cancel = () => void reader.cancel(signal.reason).catch(() => {})
-  if (signal.aborted) cancel()
-  else signal.addEventListener("abort", cancel, { once: true })
-  const chunks: Uint8Array[] = []
-  try {
-    for (let read = await reader.read(); !read.done; read = await reader.read()) chunks.push(read.value)
-  } finally {
-    signal.removeEventListener("abort", cancel)
-  }
-  const bytes = new Uint8Array(chunks.reduce((size, chunk) => size + chunk.byteLength, 0))
+function joinChunks(chunks: Uint8Array[], size: number): Uint8Array {
+  const bytes = new Uint8Array(size)
   let offset = 0
-  for (const chunk of chunks) bytes.set(chunk, (offset += chunk.byteLength) - chunk.byteLength)
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
   return bytes
 }
 
-/** A `content-length` that is a plain non-negative integer, else `undefined`. */
-export function declaredLength(response: Response): number | undefined {
+export function exceedsEntryLimit(response: Response, limit: number | undefined): boolean {
   const text = response.headers.get("content-length")?.trim()
-  return text !== undefined && /^\d+$/.test(text) ? Number(text) : undefined
+  return text !== undefined && /^\d+$/.test(text) && limit !== undefined && Number(text) > limit
 }
 
-/**
- * The body's bytes, or, once more than `limit` bytes are read, the response again with the bytes read so far followed by the rest of
- * the stream; the fill's deadline cancels the read as in `bodyBytes`.
- */
-export async function cappedBody(
+/** On overflow, replay the prefix and let the caller take over the rest of the stream. */
+export async function readCacheBody(
   response: Response,
-  limit: number,
+  limit: number | undefined,
   signal?: AbortSignal,
 ): Promise<Uint8Array | Response> {
+  if (limit === undefined && (!signal || !response.body)) return new Uint8Array(await response.arrayBuffer())
   if (!response.body) return new Uint8Array()
   const reader = response.body.getReader()
   const cancel = () => void reader.cancel(signal?.reason).catch(() => {})
@@ -2366,8 +2354,7 @@ export async function cappedBody(
     for (let read = await reader.read(); !read.done; read = await reader.read()) {
       chunks.push(read.value)
       size += read.value.byteLength
-      if (size > limit) {
-        signal?.removeEventListener("abort", cancel)
+      if (limit !== undefined && size > limit) {
         const rest = new ReadableStream<Uint8Array>({
           start(controller) {
             for (const chunk of chunks) controller.enqueue(chunk)
@@ -2386,10 +2373,7 @@ export async function cappedBody(
   } finally {
     signal?.removeEventListener("abort", cancel)
   }
-  const bytes = new Uint8Array(size)
-  let offset = 0
-  for (const chunk of chunks) bytes.set(chunk, (offset += chunk.byteLength) - chunk.byteLength)
-  return bytes
+  return joinChunks(chunks, size)
 }
 
 /** The cap on one entry's body: `set`, else `server.cache.defaults.maxEntrySize`, else half the smallest `memory` tier's `maxBytes`. */
@@ -2462,12 +2446,7 @@ function teeFill(
         }
       }
       if (open) controller.close()
-      if (chunks) {
-        const bytes = new Uint8Array(size)
-        let offset = 0
-        for (const chunk of chunks) bytes.set(chunk, (offset += chunk.byteLength) - chunk.byteLength)
-        settle(bytes)
-      }
+      if (chunks) settle(joinChunks(chunks, size))
     } catch (error) {
       stop()
       if (open) controller.error(error)
@@ -2621,9 +2600,8 @@ export function cachedHandler<T>(
       return live
     }
     const limit = await entryLimit(cache.tiers(), options.maxEntrySize, "defineCachedHandler")
-    const declared = declaredLength(response)
     let read: Uint8Array | Response
-    if (limit !== undefined && declared !== undefined && declared > limit) read = response
+    if (exceedsEntryLimit(response, limit)) read = response
     else if (handOver && response.body && !isBufferedBody(response) && (signal?.aborted || fill?.left)) {
       void response.body.cancel(signal?.reason).catch(() => {})
       read = new Response(null)
@@ -2634,7 +2612,7 @@ export function cachedHandler<T>(
       handOver(isStreamBody(response) ? markStreamBody(streamed) : streamed, fill)
       // the owner already has the stream, so the waiters' live answer is only a marker that they run the handler themselves
       read = (await stored) ?? new Response(null)
-    } else read = limit === undefined ? await bodyBytes(response, signal) : await cappedBody(response, limit, signal)
+    } else read = await readCacheBody(response, limit, signal)
     if (read instanceof Response) {
       const live: LiveResponse = { live: read }
       owners.set(live, event)

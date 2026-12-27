@@ -1,14 +1,13 @@
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2405, HAMUR_E2406 } from "../shared/diagnostics/texts/server.ts"
 import {
-  bodyBytes,
   cacheFork,
-  cappedBody,
   createCache,
-  declaredLength,
   entryLimit,
+  exceedsEntryLimit,
   fetchLifetime,
   isCachedResponse,
+  readCacheBody,
   SKIPPED,
   type CachedResponse,
 } from "./cache.ts"
@@ -47,9 +46,8 @@ function storable(value: Filled): boolean {
 /** The answer's bytes, or the answer itself, live, once its body passes the entry cap of the `cache:functions` provider. */
 async function filled(response: Response, signal: AbortSignal | undefined, tiers: string[]): Promise<Filled> {
   const limit = await entryLimit(tiers, undefined, OWNER)
-  const declared = declaredLength(response)
-  if (limit !== undefined && declared !== undefined && declared > limit) return response
-  const read = limit === undefined ? await bodyBytes(response, signal) : await cappedBody(response, limit, signal)
+  if (exceedsEntryLimit(response, limit)) return response
+  const read = await readCacheBody(response, limit, signal)
   if (read instanceof Response) return read
   return { status: response.status, statusText: response.statusText, headers: [...response.headers], body: read }
 }
