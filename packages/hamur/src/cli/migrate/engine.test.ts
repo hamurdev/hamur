@@ -694,3 +694,54 @@ test("migration keeps insertions at deletion boundaries and upgrade reports the 
     )
   }
 })
+
+test("generated files reserve their names before text moves and assets", async () => {
+  const dir = await tree({
+    "src/a.ts": "a",
+    "src/b.ts": "b",
+    "src/c.ts": "c",
+    "src/d.ts": "d",
+    "src/e.ts": "e",
+    "src/logo.png": "logo",
+    "src/icon.png": "icon",
+  })
+  const source: MigrationSource = {
+    ...next,
+    dirs: ["src"],
+    place: undefined,
+    assets: { extensions: [".png"], to: (path) => (path.endsWith("logo.png") ? "new.ts" : "src/a.ts") },
+    rows: [
+      ...[
+        ["src/a.ts", "new.ts"],
+        ["src/b.ts", "src/a.ts"],
+        ["src/c.ts", "made.ts"],
+      ].map(
+        ([glob, to]) =>
+          ({
+            match: { kind: "file", glob: glob! },
+            hamur: to!,
+            status: "same",
+            rewrite: { kind: "move", to: to! },
+          }) as const,
+      ),
+      {
+        match: { kind: "file", glob: "src/*.ts" },
+        hamur: "made.ts",
+        status: "same",
+        rewrite: { kind: "transform", name: "make" },
+      },
+    ],
+    transforms: { make: () => ({ edits: [], left: [], files: [{ path: "made.ts", text: "same" }] }) },
+  }
+  const { changes, migration } = await planApp(dir, source)
+  expect(changes.map(({ path, to, after }) => [path, to, after])).toEqual([
+    ["made.ts", "made.ts", "same"],
+    ["src/a.ts", "new.ts", "a"],
+    ["src/b.ts", "src/a.ts", "b"],
+  ])
+  expect(migration.uses.find((use) => use.path === "src/c.ts")?.note).toBe("made.ts already exists; move it by hand")
+  expect(migration.notRead).toEqual([
+    { path: "src/icon.png", reason: "src/a.ts exists; move src/icon.png by hand or remove src/a.ts" },
+    { path: "src/logo.png", reason: "new.ts exists; move src/logo.png by hand or remove new.ts" },
+  ])
+})

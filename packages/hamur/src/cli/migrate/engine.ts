@@ -278,10 +278,9 @@ export async function collect(
   dir: string,
   source: Pick<MigrationSource, "config" | "dirs" | "skip" | "extensions" | "assets">,
   whole = false,
-): Promise<{ files: string[]; notRead: Migration["notRead"]; config?: string; assets: Map<string, string> }> {
+): Promise<{ files: string[]; notRead: Migration["notRead"]; config?: string }> {
   const files: string[] = []
   const notRead: Migration["notRead"] = []
-  const assets = new Map<string, string>()
   const skip = new Set(source.skip)
   const extensions = new Set([...EXTENSIONS, ...(source.extensions ?? [])])
   const seen = new Set<string>()
@@ -305,7 +304,6 @@ export async function collect(
     ) {
       const to = source.assets.to(path)
       if (to !== undefined) {
-        assets.set(path, to)
         notRead.push({ path, reason: `an asset; \`--write\` moves it to ${to}`, to })
       }
     }
@@ -319,7 +317,7 @@ export async function collect(
   }
   await visit("package.json", true)
   for (const entry of source.dirs) await visit(entry, true)
-  return { files, notRead, config, assets }
+  return { files, notRead, config }
 }
 
 const transpilers = new Map<string, Bun.Transpiler>()
@@ -1691,9 +1689,58 @@ async function readAliases(dir: string): Promise<NonNullable<SourceFile["aliases
   return []
 }
 
+interface FilePlan {
+  file?: SourceFile
+  found: Found[]
+  results: Map<string, FixResult>
+}
+
+async function exists(dir: string, path: string): Promise<boolean> {
+  return (await lstat(join(dir, path)).catch(() => undefined)) !== undefined
+}
+
+async function planMoves(
+  dir: string,
+  read: Map<string, FilePlan>,
+  texts: ReadonlyMap<string, string>,
+  created: Map<string, string>,
+  notRead: Migration["notRead"],
+) {
+  const targets = new Set(created.keys())
+  const moves = new Map<string, string>()
+  const assets = new Map<string, string>()
+  const left = new Map<Found, string>()
+  const occupied = async (to: string) => texts.has(to) || (await exists(dir, to))
+
+  for (const [path, { found }] of read) {
+    let to = path
+    for (const entry of found) {
+      if (entry.fix?.kind !== "move") continue
+      const target = entry.fix.to
+      if (targets.has(target) || (!moves.has(target) && (await occupied(target))))
+        left.set(entry, `${target} already exists; move it by hand`)
+      else to = target
+    }
+    targets.add(to)
+    if (to !== path) moves.set(path, to)
+  }
+  for (const entry of notRead) {
+    const { path, to } = entry
+    if (to === undefined) continue
+    if (targets.has(to) || (await occupied(to))) {
+      entry.reason = `${to} exists; move ${path} by hand or remove ${to}`
+      delete entry.to
+      continue
+    }
+    targets.add(to)
+    assets.set(path, to)
+  }
+  return { moves, assets, left }
+}
+
 export async function planApp(dir: string, own: MigrationSource): Promise<Plan> {
   const source = { ...own, rows: [...own.rows, ...moduleRows(own)] }
-  const { files, notRead, config: ownConfig, assets } = await collect(dir, source, source.dirs.includes(""))
+  const { files, notRead, config: ownConfig } = await collect(dir, source, source.dirs.includes(""))
   const config = ownConfig ?? source.configCall?.files.find((name) => files.includes(name))
   const texts = new Map<string, string>()
   for (const path of files) texts.set(path, await readFile(join(dir, path), "utf8"))
@@ -1713,7 +1760,7 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
   }
   const aliases = source.aliases ? await readAliases(dir) : undefined
   const leave = (source.leave ?? []).map((glob) => new Bun.Glob(glob))
-  const read = new Map<string, { file?: SourceFile; found: Found[]; results: Map<string, FixResult> }>()
+  const read = new Map<string, FilePlan>()
   for (const [path, text] of texts) {
     let found = fileUses(path, context)
     if (path === "package.json") {
@@ -1775,40 +1822,36 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
     }
   const door: Array<{ name: string; path: string }> = []
   const steps: string[] = []
-  const created: Array<{ path: string; text: string }> = []
-  const doorBlocked = !read.has(DOOR) && (await lstat(join(dir, DOOR)).catch(() => undefined)) !== undefined
+  const created = new Map<string, string>()
+  const doorBlocked = !read.has(DOOR) && (await exists(dir, DOOR))
+
+  async function conflict(result: FixResult, exported: typeof door): Promise<string | undefined> {
+    for (const { path, text } of result.files ?? []) {
+      if (texts.has(path) || (created.has(path) && created.get(path) !== text) || (await exists(dir, path)))
+        return `${path} already exists; move it by hand`
+    }
+    if (result.middleware && (doorBlocked || read.has(DOOR)))
+      return `${DOOR} exists; list the middleware in \`middleware\` of its \`defineServer\` by hand`
+    if (exported.length && doorBlocked)
+      return `${DOOR} is not read; export ${exported.map((entry) => entry.name).join(", ")} from it by hand`
+    const clash = exported.find((entry) => door.some((other) => other.name === entry.name))
+    if (clash) return `${clash.name} is exported by another route; rename it by hand`
+  }
+
   for (const [path, { results }] of read) {
     for (const [name, result] of results) {
       const exported = [
         ...(result.door ?? []).map((each) => ({ name: each, path })),
         ...(result.files ?? []).flatMap((file) => (file.door ?? []).map((each) => ({ name: each, path: file.path }))),
       ]
-      let taken: string | undefined
-      for (const file of result.files ?? []) {
-        if (
-          texts.has(file.path) ||
-          created.some((other) => other.path === file.path && other.text !== file.text) ||
-          (await lstat(join(dir, file.path)).catch(() => undefined)) !== undefined
-        ) {
-          taken = file.path
-          break
-        }
+      const reason = await conflict(result, exported)
+      if (reason) {
+        leaveAll(path, name, reason)
+        continue
       }
-      const clash = exported.find((entry) => door.some((other) => other.name === entry.name))
-      const reason = taken
-        ? `${taken} already exists; move it by hand`
-        : result.middleware && (doorBlocked || read.has(DOOR))
-          ? `${DOOR} exists; list the middleware in \`middleware\` of its \`defineServer\` by hand`
-          : exported.length && doorBlocked
-            ? `${DOOR} is not read; export ${exported.map((entry) => entry.name).join(", ")} from it by hand`
-            : clash && `${clash.name} is exported by another route; rename it by hand`
-      if (reason) leaveAll(path, name, reason)
-      else {
-        door.push(...exported)
-        if (result.middleware) steps.push(path)
-        for (const file of result.files ?? [])
-          if (!created.some((other) => other.path === file.path)) created.push({ path: file.path, text: file.text })
-      }
+      door.push(...exported)
+      if (result.middleware) steps.push(path)
+      for (const file of result.files ?? []) if (!created.has(file.path)) created.set(file.path, file.text)
     }
   }
   leaveUnmet()
@@ -1817,35 +1860,11 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
       [...results.values()].flatMap(({ page }) => (page ? [[page.path, page.write] as const] : [])),
     ),
   )
-  const left = new Map<Found, string>()
+  const { moves, assets, left } = await planMoves(dir, read, texts, created, notRead)
+  const moved = new Map([...moves, ...assets])
+  const names = movedNames(moved)
+  const aliased = source.alias && { alias: source.alias, moved }
   const changes: Change[] = []
-  const targets = new Set<string>(created.map((file) => file.path))
-  const moves = new Map<string, string>()
-  for (const [path, { found }] of read) {
-    let to = path
-    for (const entry of found) {
-      if (entry.fix?.kind !== "move") continue
-      const taken =
-        targets.has(entry.fix.to) ||
-        (!moves.has(entry.fix.to) &&
-          (texts.has(entry.fix.to) || (await lstat(join(dir, entry.fix.to)).catch(() => undefined)) !== undefined))
-      if (taken) left.set(entry, `${entry.fix.to} already exists; move it by hand`)
-      else to = entry.fix.to
-    }
-    targets.add(to)
-    if (to !== path) moves.set(path, to)
-  }
-  for (const [path, to] of assets) {
-    const taken = targets.has(to) || texts.has(to) || (await lstat(join(dir, to)).catch(() => undefined)) !== undefined
-    if (taken) {
-      assets.delete(path)
-      const entry = notRead.find((each) => each.path === path)!
-      entry.reason = `${to} exists; move ${path} by hand or remove ${to}`
-      delete entry.to
-    } else targets.add(to)
-  }
-  const names = movedNames(new Map([...moves, ...assets]))
-  const aliased = source.alias && { alias: source.alias, moved: new Map([...moves, ...assets]) }
   const places = new Map<string, { path: string; line: (at: number) => number }>()
   for (const [path, { file, found, results }] of read) {
     const before = texts.get(path)!
@@ -1862,20 +1881,16 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
       const text =
         path === config && /(?:^|\/)hamur\.config\.[cm]?[jt]s$/.test(to) ? configFunction(shown, jsxOf(to)) : shown
       const line = lineAt(edited)
-      const moved = lineMap(edited, shown)
-      places.set(path, { path: to, line: (at) => (at === 0 ? 1 : moved(line(shifted(at, edits)))) })
+      const shownLine = lineMap(edited, shown)
+      places.set(path, { path: to, line: (at) => (at === 0 ? 1 : shownLine(line(shifted(at, edits)))) })
       after = moves.size ? withRelativeImports(text, path, to, names, aliased) : text
     }
     if (path === DOOR && door.length) after = `${after}${after.endsWith("\n") || !after ? "" : "\n"}${doorLines(door)}`
     if (to !== path || after !== before) changes.push({ path, to, before, after })
   }
   for (const [path, to] of assets) changes.push({ path, to, after: "", binary: true })
-  for (const file of created)
-    changes.push({
-      path: file.path,
-      to: file.path,
-      after: withRelativeImports(file.text, file.path, file.path, names, aliased),
-    })
+  for (const [path, text] of created)
+    changes.push({ path, to: path, after: withRelativeImports(text, path, path, names, aliased) })
   const manifest = texts.get("package.json")
   const folders = ["app", "shared"].filter((folder) =>
     changes.some((change) => new RegExp(`["']#${folder}/`).test(change.after)),
