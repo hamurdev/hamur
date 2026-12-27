@@ -224,3 +224,29 @@ describe('<DateTimeField />', () => {
     expect(onValueChange.mock.calls[0][1].reason).toBe('clear')
   })
 })
+
+describe('localized date and time paste', () => {
+  const { render } = createRenderer()
+
+  for (const locale of ['ar-EG', 'fa-IR', 'hi-IN', 'th-TH', 'ja-JP', 'tr-TR', 'de-DE']) {
+    for (const hourCycle of [12, 24]) {
+      it(`reads the displayed ${hourCycle} hour value in ${locale}`, async () => {
+        const formatter = new Intl.DateTimeFormat(locale, {
+          calendar: 'gregory',
+          year: 'numeric',
+          month: '2-digit',
+          day: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: hourCycle === 12 ? 'h12' : 'h23',
+          timeZone: 'UTC',
+        })
+        const text = formatter.format(new Date('2026-11-07T14:30:00Z'))
+        await render(<DateTime rootProps={{ locale, hourCycle, name: 'departure' }} />)
+        await focus('day')
+        await pasteText(seg('day'), text)
+        expect(hidden(), text).toHaveValue('2026-11-07T14:30')
+      })
+    }
+  }
+})
