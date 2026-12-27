@@ -48,15 +48,16 @@ for (const [locale, item, query] of [
   ['en-US', '👩🏽‍💻', '👩🏽‍💻'],
 ]) {
   it(`finds ${item} with ${query} in ${locale}`, async () => {
+    const option = (value: string) => (
+      <Combobox.Item key={value} value={value}>
+        {value}
+      </Combobox.Item>
+    )
     const { user } = await render(
       <Combobox.Root items={[item, 'Oslo']} locale={locale} inline>
         <Combobox.Input aria-label="Search" />
         <Combobox.List>
-          {(value: string) => (
-            <Combobox.Item key={value} value={value}>
-              {value}
-            </Combobox.Item>
-          )}
+          {customElements.get('hamur-combobox') ? [item, 'Oslo'].map(option) : option}
         </Combobox.List>
       </Combobox.Root>,
     )

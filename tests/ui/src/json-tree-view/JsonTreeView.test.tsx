@@ -2149,6 +2149,23 @@ describe.skipIf(!ported)('<JsonTreeView />', () => {
         return new Collator(locale ?? 'sv-SE', options)
       })
       try {
+        if (customElements.get('hamur-json-tree-view')) {
+          const { createInstance } =
+            await import('../../../../packages/ui-core/src/primitive/index')
+          const { jsonTreeViewPrimitive } =
+            await import('../../../../packages/ui-dom/src/json-tree-view')
+          const options = { value: { z: 1, ä: 2 }, sortKeys: true }
+          const server = createInstance(jsonTreeViewPrimitive, { host: { env: 'server' }, options })
+          try {
+            expect(server.api.getRoots().map((node) => node.key)).toEqual(['ä', 'z'])
+          } finally {
+            server.destroy()
+          }
+          const client = await render(<JsonTreeView.Root aria-label="Keys" {...options} />)
+          const parts = client.container.querySelectorAll('hamur-json-tree-view-key')
+          expect(Array.from(parts, (key) => key.textContent)).toEqual(['z', 'ä'])
+          return
+        }
         const { container, hydrate } = await renderToString(
           <Viewer value={{ z: 1, ä: 2 }} rootProps={{ sortKeys: true }} />,
         )

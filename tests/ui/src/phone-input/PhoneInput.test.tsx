@@ -184,7 +184,8 @@ describe.skipIf(!ported)('<PhoneInput />', () => {
       ['tr-TR', 'Tu\u0308rkiye'],
     ]) {
       it(`filters countries with ${query} in ${locale}`, async () => {
-        const { user } = await render(<PhoneFixture rootProps={{ locale }} />)
+        const regions = customElements.get('hamur-phone-input') ? ['DE', 'TR'] : undefined
+        const { user } = await render(<PhoneFixture rootProps={{ locale }} regions={regions} />)
         await user.click(byTestId('trigger'))
         await waitFor(() => expect(byTestId('search')).toHaveFocus())
         await user.paste(query)

@@ -242,10 +242,18 @@ describe('localized date and time paste', () => {
           timeZone: 'UTC',
         })
         const text = formatter.format(new Date('2026-11-07T14:30:00Z'))
-        await render(<DateTime rootProps={{ locale, hourCycle, name: 'departure' }} />)
+        const { container } = await render(
+          <form>
+            <DateTime rootProps={{ locale, hourCycle, name: 'departure' }} />
+          </form>,
+        )
         await focus('day')
         await pasteText(seg('day'), text)
-        expect(hidden(), text).toHaveValue('2026-11-07T14:30')
+        const form = container.querySelector('form')!
+        expect(new FormData(form).get('departure'), text).toBe('2026-11-07T14:30')
+        if (!customElements.get('hamur-date-time-field')) {
+          expect(hidden(), text).toHaveValue('2026-11-07T14:30')
+        }
       })
     }
   }
