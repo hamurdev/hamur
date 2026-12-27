@@ -193,15 +193,16 @@ describe('Vue Dialog markup parity with upstream', () => {
   })
 })
 
+const locked = () =>
+  [document.body, document.documentElement].some(
+    (element) => getComputedStyle(element).overflowY === 'hidden',
+  )
+
 it('takes the open dialog off the page while cached by KeepAlive', async () => {
   const active = shallowRef(true)
   const page = { render: () => parts({ defaultOpen: true }) }
   mount(() => h(KeepAlive, null, () => (active.value ? h(page) : null)))
   const original = await screen.findByTestId('popup')
-  const locked = () =>
-    [document.body, document.documentElement].some(
-      (element) => getComputedStyle(element).overflowY === 'hidden',
-    )
   await waitFor(() => expect(locked()).toBe(true))
   active.value = false
   await nextTick()
