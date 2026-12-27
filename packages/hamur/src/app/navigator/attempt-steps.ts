@@ -12,7 +12,7 @@ const DEFAULT_PENDING_MIN_MS = 500
 const validMs = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0
 
 /** What the `onNavigate` hooks and the pending state of a navigation read of `createNavigator`'s closure: the navigator state, which they read and write. */
-export interface AttemptStepsContext extends Pick<BaseFunctions, "logClient" | "loadPending" | "ownParams"> {
+export interface AttemptStepsContext extends Pick<BaseFunctions, "logClient" | "loadPending" | "pageParamNames"> {
   readonly features: ClientFeatures
   readonly navigation: NavigatorOptions["navigation"]
   readonly navigateHooks: ReadonlyArray<{ fn: NavigateHook }>
@@ -32,7 +32,7 @@ export function createAttemptSteps(context: AttemptStepsContext) {
     dispatchNavigation,
     logClient,
     loadPending,
-    ownParams,
+    pageParamNames,
     state,
   } = context
 
@@ -60,7 +60,7 @@ export function createAttemptSteps(context: AttemptStepsContext) {
     const at = match.chain.findIndex(
       (record, index) =>
         record.name !== screen.names[index] ||
-        ownParams(record).some((name) => value(match.params, name) !== value(screen.params, name)),
+        pageParamNames(record.path).some((name) => value(match.params, name) !== value(screen.params, name)),
     )
     const record = match.chain[at]
     if (!record?.pending) return undefined

@@ -1,12 +1,5 @@
-import {
-  APP_ROOT_ID,
-  type KeptUnit,
-  type RenderEntry,
-  type RenderTree,
-  type ResolvedRoute,
-  type RouteMatch,
-} from "../adapter/types.ts"
-import { parsePagePath } from "../router/index.ts"
+import { APP_ROOT_ID, type KeptUnit, type RenderEntry, type RenderTree, type ResolvedRoute } from "../adapter/types.ts"
+import { pageParamNames } from "../router/pattern.ts"
 
 /** Config `app.keepalive`; `true` is `{ max: 10 }`. */
 export type KeepAliveOption = boolean | { max?: number }
@@ -26,29 +19,12 @@ export function keepsAlive(meta: { keepalive?: unknown }, option: KeepAliveOptio
 export const isFrame = (entry: RenderEntry) => entry.id === APP_ROOT_ID || entry.id.startsWith("layout:")
 const isPage = (entry: RenderEntry) => !isFrame(entry) && !entry.pending && !entry.caught
 
-const paramNames = new WeakMap<RouteMatch, string[]>()
-
-function namesOf(match: RouteMatch): string[] {
-  let names = paramNames.get(match)
-  if (!names) {
-    names = parsePagePath(match.path).flatMap((segment) =>
-      segment.kind === "static"
-        ? []
-        : segment.kind === "mixed"
-          ? segment.parts.flatMap((part) => (typeof part === "string" ? [] : [part.param]))
-          : [segment.name],
-    )
-    paramNames.set(match, names)
-  }
-  return names
-}
-
 /** The keep-alive key of a page entry: its id and the params of its pattern, or its id and `meta.key`. */
 export function keepAliveKey(entry: RenderEntry, route: ResolvedRoute): string {
   if (!isPage(entry)) return entry.id
   if (entry.key !== undefined) return `${entry.id}#${entry.key}`
   const match = route.matched.find((item) => item.name === entry.id)
-  const names = match ? namesOf(match) : []
+  const names = match ? pageParamNames(match.path) : []
   return names.length ? `${entry.id}:${JSON.stringify(names.map((name) => route.params[name] ?? null))}` : entry.id
 }
 

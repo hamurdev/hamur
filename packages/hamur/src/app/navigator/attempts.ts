@@ -15,7 +15,7 @@ import type {
   NavigationType,
 } from "../navigation.ts"
 import type { EntryState } from "./history.ts"
-import { ownParams } from "./payload.ts"
+import { pageParamNames } from "../../router/pattern.ts"
 import type { createPrefetch } from "./prefetch.ts"
 import type { Attempt, HookChain, NavigationState, NavigatorOptions, Outcome } from "./types.ts"
 import type { AfterEachHook, RouterErrorHandler } from "../router-api.ts"
@@ -56,7 +56,7 @@ export const stayChanged = (
   next: Pick<HookChain, "route" | "search">,
 ) =>
   previous.search !== next.search ||
-  ownParams(record).some(
+  pageParamNames(record.path).some(
     (name) => JSON.stringify(previous.route.params[name]) !== JSON.stringify(next.route.params[name]),
   )
 
