@@ -6,6 +6,7 @@ import type { HamurLinkProps, RouteLocation } from "hamur/app"
 import { withoutBase } from "hamur/app"
 import type {
   LinkDefaults,
+  ResolvedLinkDefaults,
   LinkSlot,
   Navigation,
   UseLinkOptions,
@@ -147,12 +148,33 @@ function linkParts(props: LinkProps) {
         )
       : { active: false, exact: false },
   )
-  return { base, target, href, state }
+  const attributes = (d: ResolvedLinkDefaults, attrs: Pick<LinkProps, "rel" | "target">, current: () => boolean) =>
+    linkAttributes({
+      href: href(),
+      external: props.external,
+      ...linkPrefetchProps(props, d),
+      replace: props.replace,
+      viewTransition: props.viewTransition,
+      pendingClass: props.pendingClass ?? d.pendingClass,
+      trim: !!props.query || isQueryLocation(props.to),
+      mask: props.mask === undefined ? undefined : base ? base().href(props.mask) : detachedHref(props.mask),
+      unmaskOnReload: props.unmaskOnReload,
+      ariaCurrent: current() ? (props.ariaCurrentValue ?? "page") : undefined,
+      rel: attrs.rel,
+      target: attrs.target,
+      noRel: props.noRel,
+      prefetchedClass: props.prefetchedClass ?? d.prefetchedClass,
+      scroll: props.scroll,
+      keepFocus: props.keepFocus,
+      prefetchDelay: props.prefetchDelay ?? d.prefetchDelay,
+      externalRelAttribute: d.externalRelAttribute,
+    })
+  return { base, target, href, state, attributes }
 }
 
 function AnchorLink(own: { link: LinkProps; defaults: LinkDefaults }): JSX.Element {
   const props = own.link
-  const { base, href, state } = linkParts(props)
+  const { base, href, state, attributes } = linkParts(props)
   const app = base ? untrack(base).app : undefined
   const kept = resolveLinkTarget(app, "/", props, undefined, true).props
   const owned = Object.keys(props).filter((name) => !(name in kept))
@@ -197,27 +219,7 @@ function AnchorLink(own: { link: LinkProps; defaults: LinkDefaults }): JSX.Eleme
         .join(" ") || undefined
     )
   }
-  const written = () =>
-    linkAttributes({
-      href: href(),
-      external: props.external,
-      ...linkPrefetchProps(props, d),
-      replace: props.replace,
-      viewTransition: props.viewTransition,
-      pendingClass: props.pendingClass ?? d.pendingClass,
-      trim: !!props.query || isQueryLocation(props.to),
-      mask: props.mask === undefined ? undefined : base ? base().href(props.mask) : detachedHref(props.mask),
-      unmaskOnReload: props.unmaskOnReload,
-      ariaCurrent: rest["aria-current"] === undefined && state().exact ? (props.ariaCurrentValue ?? "page") : undefined,
-      rel: rest.rel,
-      target: rest.target,
-      noRel: props.noRel,
-      prefetchedClass: props.prefetchedClass ?? d.prefetchedClass,
-      scroll: props.scroll,
-      keepFocus: props.keepFocus,
-      prefetchDelay: props.prefetchDelay ?? d.prefetchDelay,
-      externalRelAttribute: d.externalRelAttribute,
-    })
+  const written = () => attributes(d, rest, () => rest["aria-current"] === undefined && state().exact)
   let anchor: HTMLAnchorElement | undefined
   createEffect(
     () => [props.state, props.onBeforeNavigate] as const,
@@ -260,7 +262,7 @@ function AnchorLink(own: { link: LinkProps; defaults: LinkDefaults }): JSX.Eleme
 }
 
 function linkSlotOf(props: LinkProps, defaults: LinkDefaults): Accessor<LinkSlot> {
-  const { base, target, href, state } = linkParts(props)
+  const { base, target, href, state, attributes } = linkParts(props)
   const d = linkDefaultsOf(base ? untrack(base).app : undefined, defaults)
   const router = base ? useRouter() : null
   const navigation = base ? navigationSignal(true) : undefined
@@ -269,26 +271,7 @@ function linkSlotOf(props: LinkProps, defaults: LinkDefaults): Accessor<LinkSlot
     return createLinkSlot({
       href: href(),
       to: target(),
-      attrs: linkAttributes({
-        href: href(),
-        external: props.external,
-        ...linkPrefetchProps(props, d),
-        replace: props.replace,
-        viewTransition: props.viewTransition,
-        pendingClass: props.pendingClass ?? d.pendingClass,
-        trim: !!props.query || isQueryLocation(props.to),
-        mask: props.mask === undefined ? undefined : base ? base().href(props.mask) : detachedHref(props.mask),
-        unmaskOnReload: props.unmaskOnReload,
-        ariaCurrent: exact ? (props.ariaCurrentValue ?? "page") : undefined,
-        rel: props.rel,
-        target: props.target,
-        noRel: props.noRel,
-        prefetchedClass: props.prefetchedClass ?? d.prefetchedClass,
-        scroll: props.scroll,
-        keepFocus: props.keepFocus,
-        prefetchDelay: props.prefetchDelay ?? d.prefetchDelay,
-        externalRelAttribute: d.externalRelAttribute,
-      }),
+      attrs: attributes(d, props, () => exact),
       active,
       exact,
       pending: !!navigation && linkPending(href(), navigation(), base?.().baseURL),
