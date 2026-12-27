@@ -37,6 +37,14 @@ it('shows which refreshed result Enter will choose', async () => {
   expect(input).toHaveValue('Paris')
 })
 
+function renderOption(value: string) {
+  return (
+    <Combobox.Item key={value} value={value}>
+      {value}
+    </Combobox.Item>
+  )
+}
+
 for (const [locale, item, query] of [
   ['de-DE', 'Hauptstraße', 'STRASSE'],
   ['de-DE', 'StraSSe', 'straße'],
@@ -48,16 +56,11 @@ for (const [locale, item, query] of [
   ['en-US', '👩🏽‍💻', '👩🏽‍💻'],
 ]) {
   it(`finds ${item} with ${query} in ${locale}`, async () => {
-    const option = (value: string) => (
-      <Combobox.Item key={value} value={value}>
-        {value}
-      </Combobox.Item>
-    )
     const { user } = await render(
       <Combobox.Root items={[item, 'Oslo']} locale={locale} inline>
         <Combobox.Input aria-label="Search" />
         <Combobox.List>
-          {customElements.get('hamur-combobox') ? [item, 'Oslo'].map(option) : option}
+          {customElements.get('hamur-combobox') ? [item, 'Oslo'].map(renderOption) : renderOption}
         </Combobox.List>
       </Combobox.Root>,
     )
