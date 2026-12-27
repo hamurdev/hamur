@@ -1090,16 +1090,36 @@ async function startApp(
       for (const line of unreadLines(unread)) logClient("warn", `[hamur] ${line}; its read runs in the browser`)
     }
     const { signal } = new AbortController()
+    const readRequest = (chain: LazyRoute[], layout: string | undefined, slots: SlotPage[]) => ({
+      chain,
+      layout,
+      layouts,
+      params: route.params,
+      search: route.search,
+      match,
+      slots,
+      url,
+      shown: shownURL,
+      signal,
+      routes: named,
+      baseURL,
+      runtimeConfig: () => runtimeConfigOf(app),
+    })
+
+    function stays(result: DataResult): result is Extract<DataResult, { type: "data" | "error" }> {
+      if (result.type === "data" || result.type === "error") return true
+      if (result.type === "redirect") replaceDocument(assertNotSelf({ to: appTarget(result.to, true) }, url).to)
+      else if (result.type === "rewrite") refuseRewrite(result.to)
+      else reloadApp()
+      return false
+    }
+
     const failedSlots: Array<{ slot: SlotPage; route: string | undefined; error: unknown }> = []
-    /** False when the page was left for a redirect or a reload; a slot whose owner is at or after a caught failure is not shown, so its result is dropped. */
     const slotReads = (loaded: Array<{ slot: SlotPage; result: DataResult }>): boolean => {
       for (const { slot, result } of loaded) {
         if (caught.failure && slot.owner >= caught.failure.index) continue
+        if (!stays(result)) return false
         if (result.type === "error") failedSlots.push({ slot, route: result.route, error: result.error })
-        if (result.type === "redirect") replaceDocument(assertNotSelf({ to: appTarget(result.to, true) }, url).to)
-        if (result.type === "rewrite") refuseRewrite(result.to)
-        if (result.type === "reload") reloadApp()
-        if (result.type !== "data" && result.type !== "error") return false
         if (result.reads) payload.reads = { ...(payload.reads as Record<string, unknown> | undefined), ...result.reads }
       }
       return true
@@ -1108,28 +1128,13 @@ async function startApp(
       const asked = await (
         await readsOf(features)
       )?.readUnread({
-        chain: match.chain.slice(0, shownTo),
-        layout: layoutName(route.meta, layouts),
-        layouts,
-        params: route.params,
-        search: route.search,
-        match,
-        slots: slotsWithReads(match, shownTo),
-        url,
-        shown: shownURL,
-        signal,
-        routes: named,
-        baseURL,
-        runtimeConfig: () => runtimeConfigOf(app),
+        ...readRequest(match.chain.slice(0, shownTo), layoutName(route.meta, layouts), slotsWithReads(match, shownTo)),
         reads: payload.reads as ReadValues,
         levels: new Set(unread.map(({ level }) => level)),
       })
       if (asked) {
         const { result } = asked
-        if (result.type === "redirect")
-          return replaceDocument(assertNotSelf({ to: appTarget(result.to, true) }, url).to)
-        if (result.type === "rewrite") return refuseRewrite(result.to)
-        if (result.type === "reload") return void reloadApp()
+        if (!stays(result)) return
         if (result.type === "error") throw result.error
         payload.reads = { ...(payload.reads as ReadValues), ...result.reads }
         if (!slotReads(asked.slots)) return
@@ -1168,20 +1173,8 @@ async function startApp(
         const changed = middlewareChanged()
         if (changed) earlyReads.abort()
         const started = await reads.startReads({
-          chain: shownChain,
-          layout,
-          layouts,
-          params: route.params,
-          search: route.search,
-          match,
+          ...readRequest(shownChain, layout, readingSlots),
           lost: lost !== undefined,
-          slots: readingSlots,
-          url,
-          shown: shownURL,
-          signal,
-          routes: named,
-          baseURL,
-          runtimeConfig: () => runtimeConfigOf(app),
           payloadFile: () =>
             fetchPayload(payloadURL(baseURL, match.path), signal, undefined, readPart).then(withEveryPart),
           slotInput: (slot) => slotInput(url, slot.match),
@@ -1191,10 +1184,7 @@ async function startApp(
         let { result } = started
         valuesAt = started.drops ?? valuesAt
         if (!isPrerenderedData()) payload.loadedAt = started.loadedAt
-        if (result.type === "redirect")
-          return replaceDocument(assertNotSelf({ to: appTarget(result.to, true) }, url).to)
-        if (result.type === "rewrite") return refuseRewrite(result.to)
-        if (result.type === "reload") return void reloadApp()
+        if (!stays(result)) return
         if (result.type === "error") {
           const failed = result
           if (
