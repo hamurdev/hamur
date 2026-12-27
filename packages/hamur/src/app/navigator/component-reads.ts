@@ -4,7 +4,7 @@ import { asyncDataKey, type PageValue, type PageValues } from "../async-data.ts"
 import { isPrerenderedData } from "../data.ts"
 import { decided } from "../deciding.ts"
 import { readPlace } from "../read-place.ts"
-import type { NavigatorHost } from "./host.ts"
+import type { NavigatorHost } from "./index.ts"
 import type { NavigatorReads, NavigatorReadsContext } from "./reads.ts"
 
 /** What the call of a component gave for the key of a read on screen. */

@@ -1,5 +1,5 @@
 import { hashId } from "../scroll.ts"
-import type { Payload, ResolvedRoute } from "../../adapter/types.ts"
+import type { ClientContext, Payload, RenderTree, ResolvedRoute } from "../../adapter/types.ts"
 import {
   cacheDrops,
   fetchData,
@@ -131,7 +131,6 @@ import type { PageHookInfo } from "../hooks.ts"
 import { isViewTransitionCall } from "../view-transition-option.ts"
 import { featureOf, FEATURE_CHUNKS, readsOf, slotsOf, type ClientFeatures } from "../features.ts"
 import { trustedHTML } from "../trusted.ts"
-import type { NavigatorHost } from "./host.ts"
 import type { AskedRefresh, Refresh } from "./refresh.ts"
 import type { Shallow } from "./shallow.ts"
 import type { ShowIntercept } from "./intercept.ts"
@@ -145,7 +144,8 @@ import { createRouteGuards } from "./route-guards.ts"
 import { createBlockers } from "./blockers.ts"
 import { createUnload } from "./unload.ts"
 import type { Run } from "./navigate.ts"
-import { createPayload, ownParams } from "./payload.ts"
+import { createPayload } from "./payload.ts"
+import { pageParamNames } from "../../router/pattern.ts"
 import { EMPTY_PAYLOAD } from "./payload-list.ts"
 import { createErrors } from "./errors.ts"
 import { createClicks } from "./clicks.ts"
@@ -166,7 +166,6 @@ import {
 } from "../navigation.ts"
 import { publicPathOf } from "../../shared/public-url.ts"
 import { createAttempts, register, runRouteHooks, stayChanged, type Registered } from "./attempts.ts"
-import type { EngineHost } from "./engine.ts"
 import { createNavigatorState, pagePayload } from "./state.ts"
 import type {
   Attempt,
@@ -275,7 +274,14 @@ export function rootHTMLWriter(root: Element): (html: string) => void {
   }
 }
 
-export function createNavigator({
+export function createNavigator(options: NavigatorOptions): Navigator {
+  return setupNavigator(options).navigator
+}
+
+/** Lazy features receive the navigator's functions through the host so they need no runtime imports from the entry. */
+export type NavigatorHost = Readonly<ReturnType<typeof setupNavigator>["host"]>
+
+function setupNavigator({
   routes: entryRoutes,
   fixedParams,
   discovery,
@@ -322,7 +328,7 @@ export function createNavigator({
   appId = bundleAppId(),
   start,
   popped = false,
-}: NavigatorOptions): Navigator {
+}: NavigatorOptions) {
   const scoped = scopedApp(appId)
   const browser = given === undefined
   const hashed = isHashHistory(given)
@@ -749,6 +755,22 @@ export function createNavigator({
     entries.go(0)
   }
 
+  function updateContext(url: URL, route: ResolvedRoute, tree: RenderTree, payload: Payload): ClientContext {
+    return {
+      url,
+      route,
+      tree,
+      payload,
+      head: app.head,
+      app,
+      navigator,
+      baseURL: contextBase,
+      href: contextHref,
+      root,
+      setRootHTML,
+    }
+  }
+
   /**
    * An adapter may render inside `update`. `showError` there would paint the error page and then let the page that called it paint over it,
    * so it throws instead, as on the server, and the caller of `update` shows the error page once the render is aborted.
@@ -809,15 +831,9 @@ export function createNavigator({
     app,
     table,
     payload,
-    root,
-    setRootHTML,
-    contextBase,
-    contextHref,
+    updateContext,
     loadErrorPage,
     initialError,
-    get navigator() {
-      return navigator
-    },
     state,
     appPathname,
     syncHead,
@@ -989,11 +1005,11 @@ export function createNavigator({
       : undefined
   }
 
-  const host: EngineHost = {
+  const host = {
     app,
     adapter,
     root,
-    setRootHTML,
+    updateContext,
     payload,
     baseURL,
     state,
@@ -1003,9 +1019,6 @@ export function createNavigator({
     middleware,
     layouts,
     appRoot,
-    get navigator() {
-      return navigator
-    },
     entries,
     named,
     origin,
@@ -1013,13 +1026,10 @@ export function createNavigator({
     browser,
     dom,
     hasReroute,
-    contextBase,
-    contextHref,
     focusMode,
     rewrittenEntries,
     guards,
     deciding,
-    matchPage,
     heldPayloads,
     routeAnnouncer,
     blocked,
@@ -1156,7 +1166,6 @@ export function createNavigator({
     setRouteHeads,
     hasRedirectRule,
     ruleRewrite,
-    nativeReason,
     noteBlocked,
     hashId,
     createError,
@@ -1174,8 +1183,6 @@ export function createNavigator({
     slotKey,
     slotFailure,
     ownsDocument,
-    fetchServerPage: (...args) => features.serverHTML?.fetchServerPage(...args) ?? Promise.resolve(undefined),
-    setServerPageHTML: (...args) => features.serverHTML?.setServerPageHTML(...args),
     leavingFrom,
     settled,
     untilSettled,
@@ -1199,7 +1206,7 @@ export function createNavigator({
     navigateHooks,
     dispatchNavigation,
     loadPending,
-    ownParams,
+    pageParamNames,
     pageTransition,
     layoutTransition,
     devWarn,
@@ -1317,28 +1324,31 @@ export function createNavigator({
       : parts.prefetch(...args)
   }
 
-  function repaint(...args: Parameters<NavigatorHost["repaint"]>): Promise<boolean> {
+  function repaint(
+    stale: () => boolean,
+    next: Payload,
+    committed?: () => void,
+    meta?: ResolvedRoute["meta"],
+  ): Promise<boolean> {
     const parts = engineOf()
     return parts instanceof Promise
-      ? parts.then((loaded) => loaded.repaint.repaint(...args))
-      : parts.repaint.repaint(...args)
+      ? parts.then((loaded) => loaded.repaint(stale, next, committed, meta))
+      : parts.repaint(stale, next, committed, meta)
   }
 
   function pageFailed(raw: unknown): void {
     const parts = engineOf()
     if (parts instanceof Promise)
       void parts.then(
-        (loaded) => loaded.repaint.pageFailed(raw),
+        (loaded) => loaded.pageFailed(raw),
         (error) => logClient("error", error),
       )
-    else parts.repaint.pageFailed(raw)
+    else parts.pageFailed(raw)
   }
 
   function resumeShown(record?: Attempt): Promise<void> {
     const parts = engineOf()
-    return parts instanceof Promise
-      ? parts.then((loaded) => loaded.repaint.resumeShown(record))
-      : parts.repaint.resumeShown(record)
+    return parts instanceof Promise ? parts.then((loaded) => loaded.resumeShown(record)) : parts.resumeShown(record)
   }
 
   function pageHook(name: "page:start" | "page:finish", route: ResolvedRoute, info: PageHookInfo): void {
@@ -1737,5 +1747,5 @@ export function createNavigator({
       }),
     )
   }
-  return navigator
+  return { navigator, host }
 }

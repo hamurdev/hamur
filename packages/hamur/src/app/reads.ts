@@ -450,8 +450,6 @@ export function createPageReads({
   /** Whether `run` was sent before the last drop of the cache, a refresh of its key or a read of it that was refused. */
   const isBefore = (run: Run) =>
     run.drops !== epoch() || isPassed(run) || run.sent < (refused.get(run.key) ?? Number.NEGATIVE_INFINITY)
-  /** The entries that hold a value of the build. */
-  const files = new WeakSet<ReadCacheEntry>()
 
   if (import.meta.dev !== false) {
     const stateOf = (held: Held, staleTime: number) => {
@@ -729,7 +727,7 @@ export function createPageReads({
     sent: entry.loadedAt,
     drops: epoch(),
     entry,
-    ...(files.has(entry) ? { file: true as const } : {}),
+    ...(entry.file ? { file: entry.file } : {}),
   })
 
   /** No page takes a value of the keys `test` names any more; the screen shows it still. */
@@ -1022,7 +1020,7 @@ export function createPageReads({
         const { key, name } = each
         const own = refresh === false ? shownNow?.get(name)?.held : undefined
         const latest = reuse && refresh !== true ? cache.get(key) : undefined
-        const entry = latest && !files.has(latest) ? latest : undefined
+        const entry = latest && !latest.file ? latest : undefined
         const held =
           refresh === true || !reuse
             ? undefined
@@ -1124,10 +1122,9 @@ export function createPageReads({
   /** The cache takes the value of `held`, unless it is of before the last drop. */
   function store(held: Held): void {
     if (held.entry || held.drops !== epoch() || isPending(held) || held.later?.ended === "failed") return
-    const entry = cache.set(held.key, held.data, held.sent, held.status)
+    const entry = cache.set(held.key, held.data, held.sent, held.status, held.file)
     if (!entry) return
     held.entry = entry
-    if (held.file) files.add(entry)
   }
 
   function showEntries(): void {

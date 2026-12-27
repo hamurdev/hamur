@@ -3,7 +3,7 @@ import type { ResolvedRoute } from "../../adapter/types.ts"
 import { HAMUR_E2109 } from "../../shared/diagnostics/server/HAMUR_E2109.ts"
 import type { DataResult } from "../data.ts"
 import type { Head } from "../head.ts"
-import type { NavigateState } from "./navigate-state.ts"
+import type { EngineContext } from "./engine.ts"
 import type { EntryState } from "./history.ts"
 import type { HookChain, Attempt, GoOptions, PopControl } from "./index.ts"
 import type { PageReads } from "../reads.ts"
@@ -39,12 +39,12 @@ function unrewritten(options: GoOptions): GoOptions {
   return kept
 }
 
-export function createNavigate(context: NavigateState) {
+export function createNavigate(context: EngineContext) {
   const {
     app,
     adapter,
     root,
-    setRootHTML,
+    updateContext,
     payload,
     baseURL,
     fixedParams,
@@ -60,8 +60,6 @@ export function createNavigate(context: NavigateState) {
     browser,
     dom,
     hasReroute,
-    contextBase,
-    contextHref,
     focusMode,
     rewrittenEntries,
     guards,
@@ -219,8 +217,7 @@ export function createNavigate(context: NavigateState) {
     metaHeads,
     ownsDocument,
     renderTree,
-    fetchServerPage,
-    setServerPageHTML,
+    features,
     leavingFrom,
     state,
   } = context
@@ -915,7 +912,8 @@ export function createNavigate(context: NavigateState) {
 
     const serverPage = match.chain.at(-1)!.serverOnly && !caught.failure ? match.chain.at(-1)! : undefined
     const pageDocument =
-      serverPage && fetchServerPage(url.href.split("#")[0]!, serverPage.name, current.signal, fetcher)
+      serverPage &&
+      features.serverHTML?.fetchServerPage(url.href.split("#")[0]!, serverPage.name, current.signal, fetcher)
     pageDocument?.catch(() => {})
     if (state.seedingSlots) {
       await state.seedingSlots
@@ -1221,7 +1219,7 @@ export function createNavigate(context: NavigateState) {
           dropStyles(id, await cssLoad)
           return fullLoad()
         }
-        setServerPageHTML(app, serverPage.name, markup)
+        features.serverHTML?.setServerPageHTML(app, serverPage.name, markup)
       }
       const minimum = holdPending(route.meta.pendingMinMs, current.signal)
       if (!minimum) holdDecided = true
@@ -1294,25 +1292,18 @@ export function createNavigate(context: NavigateState) {
     const plan = view || options.uaTransition ? undefined : transitionFor(route, from)
     abortSwap()
     let before: Leaving[] | undefined
-    const paint: Parameters<typeof adapter.update>[0] = {
+    const paint = updateContext(
       url,
       route,
-      tree: outlets(
+      outlets(
         renderTree(match, modules, layout, rootComponent, boundaries, templates, route),
         match,
         slots,
         route,
         state.shownPayload,
       ),
-      payload: state.shownPayload,
-      head: app.head,
-      app,
-      navigator: context.navigator,
-      baseURL: contextBase,
-      href: contextHref,
-      root,
-      setRootHTML,
-    }
+      state.shownPayload,
+    )
     // After `outlets`, which puts the reads of a slot the page keeps in the payload.
     void app.hooks
       ?.callHook("page:data", {

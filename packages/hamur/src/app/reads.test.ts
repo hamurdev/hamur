@@ -1194,3 +1194,23 @@ test("after a drop only recent server answers can use the browser cache again", 
   expect(await visit(100)).toBe(false)
   expect(await visit(0)).toBe(true)
 })
+
+test("restoring a built value keeps a newer personal answer available for the same key", async () => {
+  const { engine, calls, called, request, reuse, at } = setup()
+  const file = { ...NONE, reads: { page: { post: "built" } } }
+  const built = engine.open(request("1", { reuse, file }))!
+  await built.join(file)
+  engine.show([built], file.reads, "a", 1000)
+  at(10)
+  const personal = engine.open(request("1", { reuse }))!
+  ;(await called(1)).answer("personal")
+  const { reads } = (await personal.join(NONE)) as { reads: unknown }
+  engine.show([personal], reads, "b", 1000)
+  engine.show([], {}, "c", 1000)
+  const back = engine.open(request("1", { reuse: { ...reuse, historyKey: "a" } }))!
+  expect(await back.join(NONE)).toMatchObject({ reads: file.reads })
+  engine.show([back], file.reads, "a", 1000)
+  const next = engine.open(request("1", { reuse }))!
+  expect(await next.join(NONE)).toMatchObject({ reads: { page: { post: "personal" } } })
+  expect(calls).toHaveLength(1)
+})

@@ -1,7 +1,6 @@
 import type { RouteValue } from "../adapter/api.ts"
 import type { ResolvedRoute, RouteMatch } from "../adapter/types.ts"
 import { locationHref, matchHref, routesOfHref, type RouteLocation } from "./location.ts"
-import { customSearchCodec } from "./search-codec.ts"
 import type { Navigation } from "./navigation.ts"
 import type { AppContext } from "./app.ts"
 import { prefetchAttribute, type PrefetchOn, type PrefetchProps, type PrefetchResult } from "./prefetch.ts"
@@ -44,21 +43,9 @@ function routeQuery(query: LinkRoute["query"]): string {
   return sortedQuery(params)
 }
 
-// A matched literal has the same canonical path for all links on the page. A custom codec can
-// write a query even for an empty input, and a parameter can change while the match lives.
-const literals = new WeakMap<RouteMatch, { pattern: string; path: string }>()
-
 function filledPath(match: RouteMatch, params: LinkRoute["params"]): string | undefined {
-  const { path } = match
-  const literal = !path.includes(":") && !customSearchCodec()
-  if (literal) {
-    const held = literals.get(match)
-    if (held?.pattern === path) return held.path
-  }
   try {
-    const filled = normalise(matchHref(match, params))
-    if (literal) literals.set(match, { pattern: path, path: filled })
-    return filled
+    return normalise(matchHref(match, params))
   } catch {
     return undefined
   }

@@ -629,3 +629,12 @@ test("links reuse only a match's pattern as the route changes", () => {
   expect(linkState("/new/a", current).exact).toBe(true)
   expect(resolveRelative("./edit", current, "route")).toBe("/new/a/edit")
 })
+
+test("links to an aliased parent keep encoded slashes inside a parameter", () => {
+  const parent = record("shop", "/shop/:id")
+  const current = route("/alias", [parent, record("item", "/shop/:id/item")], { id: "a/b" })
+  expect(linkState("/shop/a%2Fb", current)).toEqual({ active: true, exact: false })
+  expect(linkState("/shop/a/b", current).active).toBe(false)
+  delete current.params.id
+  expect(linkState("/shop/a%2Fb", current).active).toBe(false)
+})

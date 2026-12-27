@@ -1,28 +1,15 @@
+import type { NavigatorHost } from "./index.ts"
 import type { ResolvedRoute } from "../../adapter/types.ts"
-import type { ClientFeatures } from "../features.ts"
-import type { Navigation, NavigateHook } from "../navigation.ts"
+import type { Navigation } from "../navigation.ts"
 import type { TableMatch } from "../routes.ts"
-import type { BaseFunctions } from "./host.ts"
-import type { NavigatorState } from "./state.ts"
-import type { NavigationState, NavigatorOptions, PendingGate, PendingStart } from "./types.ts"
+import type { PendingGate, PendingStart } from "./types.ts"
 
 const DEFAULT_PENDING_MS = 1000
 const DEFAULT_PENDING_MIN_MS = 500
 
 const validMs = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0
 
-/** What the `onNavigate` hooks and the pending state of a navigation read of `createNavigator`'s closure: the navigator state, which they read and write. */
-export interface AttemptStepsContext extends Pick<BaseFunctions, "logClient" | "loadPending" | "ownParams"> {
-  readonly features: ClientFeatures
-  readonly navigation: NavigatorOptions["navigation"]
-  readonly navigateHooks: ReadonlyArray<{ fn: NavigateHook }>
-  readonly state: NavigatorState
-  noop(): void
-  setState(next: Omit<NavigationState, "pending"> & { pending?: boolean }): void
-  dispatchNavigation(name: "hamur:navigate", nav: Navigation): boolean
-}
-
-export function createAttemptSteps(context: AttemptStepsContext) {
+export function createAttemptSteps(context: NavigatorHost) {
   const {
     features,
     navigation,
@@ -32,7 +19,7 @@ export function createAttemptSteps(context: AttemptStepsContext) {
     dispatchNavigation,
     logClient,
     loadPending,
-    ownParams,
+    pageParamNames,
     state,
   } = context
 
@@ -60,7 +47,7 @@ export function createAttemptSteps(context: AttemptStepsContext) {
     const at = match.chain.findIndex(
       (record, index) =>
         record.name !== screen.names[index] ||
-        ownParams(record).some((name) => value(match.params, name) !== value(screen.params, name)),
+        pageParamNames(record.path).some((name) => value(match.params, name) !== value(screen.params, name)),
     )
     const record = match.chain[at]
     if (!record?.pending) return undefined

@@ -1,5 +1,4 @@
 import type { ResolvedRoute } from "../../adapter/types.ts"
-import { parsePagePath } from "../../router/index.ts"
 import { searchNames } from "../../shared/page-reads.ts"
 import { narrowSearch } from "../../shared/payload-key.ts"
 import { peekChunk } from "../chunk.ts"
@@ -21,24 +20,6 @@ import { createHeldPayloads } from "../prefetch.ts"
 import { isPreviewMode } from "../preview.ts"
 import { whenAppReady } from "../ready.ts"
 import { metaOf, type LayoutMap, type LazyRoute, type PageModule, type TableMatch } from "../routes.ts"
-
-const ownParamNames = /* @__PURE__ */ new WeakMap<LazyRoute, string[]>()
-
-/** The params a route's own path pattern uses (`/dash/:id` uses `id`, `/dash` none). */
-export function ownParams(record: LazyRoute): string[] {
-  let names = ownParamNames.get(record)
-  if (!names) {
-    names = parsePagePath(record.path).flatMap((segment) =>
-      segment.kind === "static"
-        ? []
-        : segment.kind === "mixed"
-          ? segment.parts.flatMap((part) => (typeof part === "string" ? [] : [part.param]))
-          : [segment.name],
-    )
-    ownParamNames.set(record, names)
-  }
-  return names
-}
 
 /** Where a navigation takes a page's data from: its payload file's URL, or `EMPTY_PAYLOAD` for a key the payload list names empty. */
 export type PayloadSource = string | DataResult

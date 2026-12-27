@@ -1,7 +1,7 @@
 import type { ResolvedRoute } from "../../adapter/types.ts"
 import type { Head } from "../head.ts"
 import type { Covering, LoadedSlot, PageModule, ResolvedLayout, TableMatch } from "../routes.ts"
-import type { Attempt, NavigatorHost } from "./host.ts"
+import type { Attempt, NavigatorHost } from "./index.ts"
 
 /** New query and hash for the page on screen, through the adapter's `update`, without middleware, reads, hooks, requests or scroll. */
 export type Shallow = (
@@ -22,10 +22,7 @@ export function createShallow(host: NavigatorHost): Shallow {
     features,
     layouts,
     appRoot,
-    root,
-    setRootHTML,
-    contextBase,
-    contextHref,
+    updateContext,
     shallowEntries,
     loadDocument,
     logClient,
@@ -117,22 +114,7 @@ export function createShallow(host: NavigatorHost): Shallow {
       let painting: Promise<void> | undefined
       const paintOnce = () =>
         (painting ??= (async () => {
-          const painted = runUpdate(
-            {
-              url,
-              route,
-              tree,
-              payload: state.shownPayload,
-              head: app.head,
-              app,
-              navigator: host.navigator,
-              baseURL: contextBase,
-              href: contextHref,
-              root,
-              setRootHTML,
-            },
-            false,
-          )
+          const painted = runUpdate(updateContext(url, route, tree, state.shownPayload), false)
           if (painted) await painted
         })())
       if (view) features.viewTransitions!.startViewTransition(document, paintOnce, view.types, direction!)

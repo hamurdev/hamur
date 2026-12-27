@@ -1,30 +1,10 @@
+import type { NavigatorHost } from "./index.ts"
 import type { ResolvedRoute } from "../../adapter/types.ts"
 import { HAMUR_W3002 } from "../../shared/diagnostics/client/HAMUR_W3002.ts"
-import type { ClientFeatures } from "../features.ts"
 import type { Leaving, SwapTargets } from "../swap-targets.ts"
 import type { PageTransition, Swap, TransitionLevel } from "../transition.ts"
-import type { BaseFunctions } from "./host.ts"
-import type { NavigatorState } from "./state.ts"
-import type { NavigatorOptions } from "./types.ts"
 
-/** What the page and layout swap of a navigation reads of `createNavigator`'s closure: `errorPageRendered` and `swapping` on the navigator state. */
-export interface SwapStepsContext extends Pick<
-  BaseFunctions,
-  "diagnostic" | "HAMUR_W3001" | "targetsFromList" | "targetsFromRecords" | "SWAP_BASE"
-> {
-  readonly adapter: NavigatorOptions["adapter"]
-  readonly root: Element
-  readonly dom: boolean
-  readonly features: ClientFeatures
-  readonly pageTransition: false | PageTransition
-  readonly layoutTransition: false | PageTransition
-  readonly state: NavigatorState
-  devWarn(key: string, message: string): void
-  reducedMotion(): boolean
-  swapLevel(to: ResolvedRoute, from: ResolvedRoute): TransitionLevel | undefined
-}
-
-export function createSwapSteps(context: SwapStepsContext) {
+export function createSwapSteps(context: NavigatorHost) {
   const {
     adapter,
     root,

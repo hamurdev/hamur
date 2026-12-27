@@ -4,8 +4,7 @@ import { isReporting, logRenderFailure, markShown } from "../client-error.ts"
 import { logClient } from "../client-log.ts"
 import { toPageError, type ErrorPageProps, type ErrorStore, type HamurError } from "../error.ts"
 import type { Head, HeadInput } from "../head.ts"
-import type { createHref } from "../location.ts"
-import type { GoOptions, HookChain, Navigator, NavigatorOptions } from "./index.ts"
+import type { GoOptions, HookChain, NavigatorHost, NavigatorOptions } from "./index.ts"
 import { errorRoute, errorTree, matchedRouteName, type PageModule, type RouteTable } from "../routes.ts"
 import type { NavigatorState } from "./state.ts"
 
@@ -14,14 +13,10 @@ export interface ErrorsState {
   readonly app: NavigatorOptions["app"]
   readonly table: RouteTable
   readonly payload: Payload
-  readonly root: NavigatorOptions["root"]
-  readonly setRootHTML: (html: string) => void
-  readonly contextBase: string
-  readonly contextHref: ReturnType<typeof createHref>
+  readonly updateContext: NavigatorHost["updateContext"]
   readonly loadErrorPage: NavigatorOptions["loadErrorPage"]
   readonly initialError: NavigatorOptions["error"]
 
-  readonly navigator: Navigator
   readonly state: NavigatorState
 
   appPathname(url: URL): string
@@ -48,10 +43,7 @@ export function createErrors(context: ErrorsState) {
     app,
     table,
     payload,
-    root,
-    setRootHTML,
-    contextBase,
-    contextHref,
+    updateContext,
     loadErrorPage,
     appPathname,
     syncHead,
@@ -95,31 +87,19 @@ export function createErrors(context: ErrorsState) {
     state.interception = undefined
     state.currentRoute = withEntry(errorRoute(url))
     const painted = runUpdate(
-      {
-        url,
-        route: state.currentRoute,
-        tree: errorTree(state.errorPage, error, props, errorStore.clear),
-        payload: {
-          ...payload,
-          handlerState: undefined,
-          route: "error",
-          data: {},
-          reads: undefined,
-          error: props,
-          serverRendered: false,
-          status: undefined,
-          prerendered: undefined,
-          boundary: undefined,
-          slotErrors: undefined,
-        },
-        head: app.head,
-        app,
-        navigator: context.navigator,
-        baseURL: contextBase,
-        href: contextHref,
-        root,
-        setRootHTML,
-      },
+      updateContext(url, state.currentRoute, errorTree(state.errorPage, error, props, errorStore.clear), {
+        ...payload,
+        handlerState: undefined,
+        route: "error",
+        data: {},
+        reads: undefined,
+        error: props,
+        serverRendered: false,
+        status: undefined,
+        prerendered: undefined,
+        boundary: undefined,
+        slotErrors: undefined,
+      }),
       true,
     )
     const { renders } = state

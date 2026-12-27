@@ -4,7 +4,7 @@ import type { LazyRead } from "../reads.ts"
 import type { GivenRead } from "./component-reads.ts"
 import type { HamurRedirect, HamurRewrite } from "../redirect.ts"
 import type { PageModule } from "../routes.ts"
-import type { NavigatorHost } from "./host.ts"
+import type { NavigatorHost } from "./index.ts"
 import type { NavigatorReads, RefreshedReads, ReadsRefresh } from "./reads.ts"
 
 /** A `refresh()` call that waited for this code. */

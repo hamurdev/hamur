@@ -1002,3 +1002,31 @@ describe("an appId app on a page outside its base", () => {
     expect(location.href).toBe("http://localhost/b/plain")
   })
 })
+
+test("full and shallow updates get fresh contexts with the current head and the same navigator", async () => {
+  const app = testApp()
+  const contexts: import("../../adapter/types.ts").ClientContext[] = []
+  const write = () => {}
+  const { navigator } = setup(async () => routesAnswer({}), {
+    app,
+    setRootHTML: write,
+    adapter: { update: (context) => void contexts.push(context) },
+  })
+  const first = app.head
+  await navigator.navigate("/plain")
+  app.head = testApp().head
+  await navigator.navigate("/plain?q=2", { shallow: true })
+  expect(contexts).toHaveLength(2)
+  expect(contexts[0]).not.toBe(contexts[1]!)
+  expect(contexts[0]!.head).toBe(first)
+  expect(contexts[1]!.head).toBe(app.head)
+  expect(contexts.map((context) => context.route.fullPath)).toEqual(["/plain", "/plain?q=2"])
+  for (const context of contexts) {
+    expect(context.navigator).toBe(navigator)
+    expect(context.app).toBe(app)
+    expect(context.root).toBe(root)
+    expect(context.setRootHTML).toBe(write)
+    expect(context.baseURL).toBe("/")
+    expect(context.href("/plain")).toBe("/plain")
+  }
+})

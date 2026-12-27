@@ -23,11 +23,11 @@ export interface History {
 export const animatedByBrowser = (event: PopStateEvent) =>
   (event as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition === true
 
-const hashHistories = new WeakSet<History>()
+const historyBases = new WeakMap<History, (baseURL: string) => void>()
 
 /** `app.history: "hash"`: the history of `start`, whose `Link`s point at `#/<path>`. */
 export const isHashHistory = (history: History | undefined): boolean =>
-  history !== undefined && hashHistories.has(history)
+  history !== undefined && historyBases.has(history)
 
 /** `app.history: "hash"`: the app path lives in `location.hash` (`#/about`), the document stays the one `index.html`. */
 export function hashHistory(baseURL: string): History {
@@ -53,12 +53,9 @@ export function hashHistory(baseURL: string): History {
       return () => removeEventListener("popstate", onPop)
     },
   }
-  hashHistories.add(made)
   historyBases.set(made, rebase)
   return made
 }
-
-const historyBases = new WeakMap<History, (baseURL: string) => void>()
 
 /** The base a hash history works under, once the payload names the one the server started with. */
 export function setHistoryBase(history: History, baseURL: string): void {

@@ -1,6 +1,5 @@
 import * as slots from "./navigator/slots.ts"
 import { loadChunk } from "./chunk.ts"
-import type { KeepAliveOption } from "./keepalive-key.ts"
 import type { OfflineRetry } from "./offline-retry.ts"
 import { isEnabled, isObject, isViewTransitionOption } from "./view-transition-option.ts"
 
@@ -137,7 +136,4 @@ export function asksViewTransition(app: unknown, meta: unknown, call: unknown): 
   return call !== undefined || !isViewTransitionOption(meta) || Boolean(enabledOf(meta) ?? enabledOf(app))
 }
 
-/** Whether a page of `meta` keeps its units: `meta.keepalive`, unset the app's. */
-export function asksKeepAlive(meta: { keepalive?: unknown }, option: KeepAliveOption | undefined): boolean {
-  return typeof meta.keepalive === "boolean" ? meta.keepalive : option !== undefined && option !== false
-}
+export { keepsAlive as asksKeepAlive } from "./keepalive-key.ts"

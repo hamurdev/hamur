@@ -150,6 +150,16 @@ function parseSegment(pattern: string, text: string, escapes: boolean): Segment 
   return { kind: "mixed", parts }
 }
 
+function segmentNames(segment: Segment): string[] {
+  if (segment.kind === "static") return []
+  if (segment.kind === "mixed") return segment.parts.flatMap((part) => (typeof part === "string" ? [] : [part.param]))
+  return [segment.name]
+}
+
+export function pageParamNames(path: string): string[] {
+  return parsePagePath(path).flatMap(segmentNames)
+}
+
 export function parsePattern(pattern: string, { escapes = true }: PatternOptions = {}): Segment[] {
   if (!pattern.startsWith("/")) throw new InvalidPatternError(pattern, 'must start with "/"')
   const segments = splitPath(pattern).map((text) => {
@@ -158,13 +168,7 @@ export function parsePattern(pattern: string, { escapes = true }: PatternOptions
   })
   const names = new Set<string>()
   segments.forEach((segment, index) => {
-    const own =
-      segment.kind === "static"
-        ? []
-        : segment.kind === "mixed"
-          ? segment.parts.flatMap((p) => (typeof p === "string" ? [] : [p.param]))
-          : [segment.name]
-    for (const name of own) {
+    for (const name of segmentNames(segment)) {
       if (names.has(name)) throw new InvalidPatternError(pattern, `duplicate param "${name}"`)
       names.add(name)
     }

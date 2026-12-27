@@ -223,3 +223,16 @@ test("destroy releases only the current navigator's global targets", async () =>
   expect(() => setPageLayout(false)).toThrow()
   expect(() => navigateTo("/plain")).toThrow()
 })
+
+test("prefetch before the first navigation shares the engine and keeps the current page until navigation", () =>
+  counted(async (loads) => {
+    const { navigator, updates } = setup(async () => routesAnswer({}), LAZY)
+    await navigator.prefetch("/plain")
+    expect(updates).toHaveLength(0)
+    expect(navigator.currentRoute.path).toBe("/")
+    await navigator.navigate("/plain")
+    await navigator.navigate("/plain?tab=2", { shallow: true })
+    expect(loads()).toBe(1)
+    expect(updates.map(({ route }) => route)).toEqual(["plain", "plain"])
+    expect(navigator.currentRoute.fullPath).toBe("/plain?tab=2")
+  }))

@@ -42,3 +42,11 @@ test("an optional parameter named toString is copied only when supplied", () => 
   const params = { toString: "books" }
   expect(matchesOf({ matched, params })[0]!.params).toEqual(params)
 })
+
+test("matches take supplied parameters in pattern order across mixed and optional segments", () => {
+  const matched = [{ name: "item", path: "/:lang?/shop/:kind-:id/**:rest", meta: {} }]
+  const params = { rest: ["red", "small"], id: "42", extra: "unused", kind: "shirt" }
+  const [item] = matchesOf({ matched, params })
+  expect(Object.keys(item!.params)).toEqual(["kind", "id", "rest"])
+  expect(item!.params.rest).toBe(params.rest)
+})

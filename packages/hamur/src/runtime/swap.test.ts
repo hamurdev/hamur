@@ -750,3 +750,20 @@ test("kept stylesheets take the order of the next page, moving only those that a
   expect(head.map(({ name }) => name)).toEqual(["a", "c", "b"])
   expect(moved).toEqual(["a"])
 })
+
+test("only unique swap candidates reach the predicate, in document order", () => {
+  for (const [select, tag, attribute] of [
+    [regionsOf, "hamur-partial", "name"],
+    [persistedOf, "hamur-island", "persist"],
+  ] as const) {
+    const elements = ["one", "repeat", "", "repeat", "last", "repeat"].map((id) => fake(tag, { [attribute]: id }))
+    const checked: string[] = []
+    const selected = select(elements, (element) => {
+      const id = element.getAttribute(attribute)!
+      checked.push(id)
+      return id !== ""
+    })
+    expect(checked).toEqual(["one", "", "last"])
+    expect([...selected.keys()]).toEqual(["one", "last"])
+  }
+})
