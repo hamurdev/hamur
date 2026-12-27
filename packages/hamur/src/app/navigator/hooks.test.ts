@@ -114,6 +114,36 @@ describe("route hooks", () => {
     expect(calls).toEqual(["enter a-id /a/1", "stay a-id /a/1?x=1"])
   })
 
+  test("a shallow update that finishes late leaves the newer page's hooks in place", async () => {
+    const calls: string[] = []
+    const started = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    const nav = makeNavigator({
+      root,
+      routes: [page("index", "/"), hookedPage("a", "/a", calls), hookedPage("b", "/b", calls)],
+      baseURL: "/",
+      payload: { route: "index", data: {} },
+      adapter: {
+        update({ route }) {
+          if (route.fullPath === "/a?q=2") {
+            started.resolve()
+            return finish.promise
+          }
+        },
+      },
+    })
+    await nav.navigate("/a?q=1")
+    const late = nav.navigate("/a?q=2", { shallow: true })
+    await started.promise
+    await nav.navigate("/b")
+    calls.length = 0
+    finish.resolve()
+    await late
+    expect(calls).toEqual([])
+    await nav.navigate("/")
+    expect(calls).toEqual(["leave b /b"])
+  })
+
   test("a hook that throws is logged and the navigation still commits", async () => {
     history.replaceState(null, "", "/b")
     const logged: unknown[] = []
