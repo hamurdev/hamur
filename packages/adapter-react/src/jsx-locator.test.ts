@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test"
 import adapter from "./adapter.ts"
-import { locateJsx } from "./jsx-locator.ts"
+import { locateJsx } from "hamur/adapter/internal"
 import { appModuleId } from "./plugin.ts"
 
 const FILE = "app/pages/index.tsx"
 const count = (source: string) => source.split("data-hamur-src").length - 1
 
 describe("locateJsx (the source locator)", () => {
+  test("repeated scans keep the file and CRLF coordinates of each source", () => {
+    const source = "export function Card<T>() {\r\n  return <article />\r\n}"
+    for (const file of [FILE, "app/Card.tsx", FILE]) {
+      expect(locateJsx(source, file)).toBe(source.replace("<article", '<article data-hamur-src="' + file + ':2:10"'))
+    }
+  })
+
   test("a page's returned root gets its file, line and column, 1-based, and nothing else changes", () => {
     const source = `export default function Page() {\n  return (\n    <main>\n      <h1>Home</h1>\n    </main>\n  );\n}\n`
     expect(locateJsx(source, FILE)).toBe(source.replace("<main>", `<main data-hamur-src="${FILE}:3:5">`))

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { solidPlugin } from "./plugin.ts"
-import { locateJsx } from "./jsx-locator.ts"
+import { locateJsx } from "hamur/adapter/internal"
 
 const FILE = "app/pages/index.tsx"
 const count = (source: string) => source.split("data-hamur-src").length - 1
