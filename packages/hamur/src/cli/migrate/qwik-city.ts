@@ -11,26 +11,22 @@ import {
 import { isPlainObject } from "../../shared/merge.ts"
 import { suggest } from "../../shared/suggest.ts"
 import { exportsOf, sourceFile, specifierQuotes } from "./engine.ts"
+import { capital, code, exported, importedFrom, imports } from "./rows.ts"
 import {
-  capital,
-  code,
   CONTINUES_AFTER,
   CONTINUES_BEFORE,
   declarationAt,
-  exported,
-  importedFrom,
-  imports,
   namesOf,
   namesUseData,
   topLevel,
   used,
   withoutImports,
-} from "./next.ts"
+} from "./source.ts"
 import { HANDLER_ADDRESS } from "./load-body.ts"
 import { MENU_READER } from "./qwik-menu.ts"
 import { pageRead } from "./page-read.ts"
 import { attributesAt, qwikLinkHref, visible } from "./renames.ts"
-import { ENDPOINT_METHODS, lift, routeOf } from "./sveltekit.ts"
+import { ENDPOINT_METHODS, lift, routeOf } from "./endpoint.ts"
 import type { FixResult, MigrationRow, MigrationSource, SourceFile } from "./types.ts"
 import { diagnostic } from "../../shared/diagnostics/index.ts"
 

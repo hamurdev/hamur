@@ -1,24 +1,10 @@
-import { posix } from "node:path"
-import { applyEdits, closing, members, parseImports, type Edit } from "../../build/source-scan.ts"
 import { exportsOf, sourceFile } from "./engine.ts"
-import {
-  capital,
-  code,
-  configKeys,
-  declarationAt,
-  exported,
-  importedFrom,
-  imports,
-  namesOf,
-  topLevel,
-  typeDeclaration,
-  used,
-  withoutImports,
-  type Declaration,
-} from "./next.ts"
+import { declarationAt } from "./source.ts"
+import { GROUP, lift, rawEndpoint, routeOf } from "./endpoint.ts"
+import { capital, code, convention, configKeys, exported, importedFrom, imports } from "./rows.ts"
 import { browserReason, HANDLER_ADDRESS, HANDLER_ON_SERVER } from "./load-body.ts"
 import { pageRead } from "./page-read.ts"
-import type { FixResult, MigrationRow, MigrationSource, SourceFile, Status } from "./types.ts"
+import type { FixResult, MigrationRow, MigrationSource, SourceFile } from "./types.ts"
 
 const SVELTE = "@hamur/adapter-svelte"
 const APP = "hamur/app"
@@ -26,32 +12,6 @@ const SERVER = "hamur/server"
 const SPECIFIERS =
   /^(?:@sveltejs\/[^/]+|\$app\/[^/]+|\$app\/env\/(?:private|public)|@sveltejs\/kit\/(?:env|params|vite)|#lib(?:\/.*)?|\.\/\$types(?:\.js)?|\$env\/[^/]+\/[^/]+|\$lib(?:\/.*)?|\$service-worker)$/
 const OWNED = /^(?:@sveltejs\/kit|\$app|\$env|\$lib|\$service-worker)(?:\/|$)|\/\$types$/
-export const ENDPOINT_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
-/** The modules of SvelteKit 3 that Hamur has under another name, with the same exports. */
-const RENAMED: Record<string, string> = {
-  "$app/env/private": "#hamur/env/private",
-  "$app/env/public": "#hamur/env/public",
-}
-const GROUP = /^\(.*\)$/
-
-/** A file convention of `src/routes/`: the first row whose glob matches a file is its row. */
-export function convention(
-  glob: string,
-  hamur: string,
-  note: string,
-  options: { to?: string; status?: Status; transform?: string } = {},
-): MigrationRow {
-  const { to, status = "manual", transform } = options
-  const row: MigrationRow = {
-    match: { kind: "file", glob },
-    hamur: status === "none" ? "–" : code(hamur),
-    status,
-    note,
-  }
-  if (to !== undefined) row.rewrite = { kind: "move", to }
-  else if (transform !== undefined) row.rewrite = { kind: "transform", name: transform }
-  return row
-}
 
 /** The glob at the root of `src/routes/` and below it, so a file in a folder and a file at the root both match. */
 const routes = (
@@ -63,108 +23,6 @@ const routes = (
   convention(`src/routes/${name}`, hamur, note, options),
   convention(`src/routes/**/${name}`, hamur, note, options),
 ]
-
-/** The field of the event a function reads that Hamur's handler does not give it, or `undefined` when it reads only `allowed`. */
-function otherField(masked: string, declaration: Declaration, allowed: string[]): string | undefined {
-  const { params, body } = declaration
-  const inside = masked.slice(params.open + 1, params.close)
-  const start = inside.search(/\S/)
-  if (start === -1) return undefined
-  const first = params.open + 1 + start
-  if (masked[first] === "{") {
-    for (const member of members(masked, first, closing(masked, first))) {
-      const text = masked.slice(member.start, member.end).trim()
-      const key = /^[A-Za-z_$][\w$]*/.exec(text)?.[0]
-      if (key === undefined || !allowed.includes(key)) return key ?? text
-    }
-    return undefined
-  }
-  const name = /^[A-Za-z_$][\w$]*/.exec(masked.slice(first))?.[0]
-  if (name === undefined) return "its parameter"
-  const text = masked.slice(body.open, body.close)
-  for (const use of text.matchAll(new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}(?![\\w$])`, "g"))) {
-    const field = /^\.([A-Za-z_$][\w$]*)/.exec(text.slice(use.index + name.length))?.[1]
-    if (field === undefined || !allowed.includes(field)) return field ?? name
-  }
-  return undefined
-}
-
-export interface Lifted {
-  /** The exported function as a declaration of the new module. */
-  text: string
-  /** The import statements it needs, written for the new module, and then the type declarations of the file it uses. */
-  copied: string[]
-}
-
-/** The exported function `name` of `file`, written for the module at `to`, or the reason it cannot be moved. */
-export function lift(
-  file: SourceFile,
-  name: string,
-  allowed: string[],
-  to: string,
-  owned: RegExp = OWNED,
-): Lifted | string {
-  const { source, masked, path } = file
-  const at = exportsOf(masked).find((entry) => entry.name === name)!.at
-  const declaration = declarationAt(masked, at, name)
-  if (!declaration) return "is not a function written in place; move it to a handler by hand"
-  const read = otherField(masked, declaration, allowed)
-  if (read !== undefined) return `reads \`${read}\` of the event; read the request from \`event\` in a handler by hand`
-  const statements = parseImports(source, masked)
-  const outside = withoutImports(masked, statements)
-  let text = masked.slice(at, declaration.end)
-  for (const edit of declaration.edits)
-    text = text.slice(0, edit.start - at) + " ".repeat(edit.end - edit.start) + text.slice(edit.end - at)
-  const declared = [...topLevel(outside)].filter((other) => other !== name)
-  const types = new Map<string, { start: number; end: number }>()
-  let reads = text
-  for (let more = true; more;) {
-    more = false
-    for (const other of declared) {
-      if (types.has(other) || !used(reads, other)) continue
-      const range = typeDeclaration(outside, other)
-      if (!range) return `uses \`${other}\`, declared in the file; move it to a handler by hand`
-      types.set(other, range)
-      reads += `\n${masked.slice(range.start, range.end)}`
-      more = true
-    }
-  }
-  const edits: Edit[] = [...declaration.edits]
-  const copied: string[] = []
-  for (const statement of statements) {
-    const names = namesOf(source, statement).filter((local) => used(reads, local))
-    if (!names.length) continue
-    if (
-      statement.specifier === "@sveltejs/kit" &&
-      names.length === 1 &&
-      names[0] === "json" &&
-      statement.bindings.some((binding) => binding.local === "json" && binding.imported === "json")
-    ) {
-      const uses = [...text.matchAll(/(?<![\w$.])json(?![\w$])/g)]
-      const calls = uses.filter((use) => /^\s*\(/.test(text.slice(use.index + 4)))
-      if (uses.length !== calls.length) return "uses `json` other than as a call; move it to a handler by hand"
-      for (const call of calls) edits.push({ start: at + call.index, end: at + call.index + 4, text: "Response.json" })
-      continue
-    }
-    const renamed = RENAMED[statement.specifier]
-    if (renamed === undefined && owned.test(statement.specifier))
-      return `uses \`${names[0]}\` of \`${statement.specifier}\`; move it to a handler by hand`
-    const written = source.slice(statement.start, statement.end)
-    let specifier = renamed ?? statement.specifier
-    if (specifier.startsWith(".")) {
-      specifier = posix.relative(posix.dirname(to), posix.join(posix.dirname(path), specifier))
-      if (!specifier.startsWith(".")) specifier = `./${specifier}`
-    }
-    const quote = /\bfrom\s*["']/.exec(masked.slice(statement.start, statement.end))!
-    const quoted = quote.index + quote[0].length
-    copied.push(written.slice(0, quoted) + specifier + written.slice(quoted + statement.specifier.length))
-  }
-  const shifted = edits.map((edit) => ({ start: edit.start - at, end: edit.end - at, text: edit.text }))
-  const declarations = [...types.values()]
-    .sort((a, b) => a.start - b.start)
-    .map((range) => `\n${source.slice(range.start, range.end)}`)
-  return { text: applyEdits(source.slice(at, declaration.end), shifted), copied: [...copied, ...declarations] }
-}
 
 /** Why the `load` of `+page.ts`, which ran in the browser too, cannot run on the server alone. */
 function universalReason(source: string, masked: string): string | undefined {
@@ -195,7 +53,7 @@ function pageLoad(file: SourceFile): FixResult {
     .map(capital)
     .join("")}`
   const serverPath = `server/pages/${page}.ts`
-  const lifted = lift(file, "load", ["params"], serverPath)
+  const lifted = lift(file, "load", ["params"], serverPath, OWNED)
   if (typeof lifted === "string") return leave(lifted.startsWith("is ") ? `\`load\` ${lifted}` : lifted)
   const { at } = exportsOf(file.masked).find((entry) => entry.name === "load")!
   const declaration = declarationAt(file.masked, at, "load")!
@@ -226,27 +84,6 @@ function pageLoad(file: SourceFile): FixResult {
   }
 }
 
-/** The route of a folder of `src/routes/` with its words for a handler name, or why Hamur cannot write it. */
-export function routeOf(folder: string): { route: string[]; words: string[] } | string {
-  const route: string[] = []
-  const words: string[] = []
-  for (const segment of folder ? folder.split("/") : []) {
-    if (GROUP.test(segment)) continue
-    const rest = /^\[\.\.\.([A-Za-z_$][\w$]*)\]$/.exec(segment)
-    if (rest) {
-      route.push(`**:${rest[1]}`)
-      words.push(rest[1]!)
-      continue
-    }
-    const written = segment.replace(/\[([A-Za-z_$][\w$]*)\]/g, ":$1")
-    if (/[[\]=]/.test(segment) && !/^:[A-Za-z_$][\w$]*$/.test(written))
-      return "the folder name is not a route Hamur can write; write `defineHandler({ route, raw: true })` by hand"
-    route.push(written)
-    words.push(...segment.split(/[^A-Za-z0-9]+/).filter(Boolean))
-  }
-  return { route, words }
-}
-
 const ENDPOINT_FILE = /^src\/routes\/(?:(.+)\/)?\+server\.[cm]?[jt]s$/
 
 /** Each exported method of `+server.ts` becomes a raw handler with its `route`, in `server/routes/`, exported from `server/index.ts`. */
@@ -261,24 +98,7 @@ function endpoint(file: SourceFile): FixResult {
   const { route, words } = read
   const names = exportsOf(file.masked).map((entry) => entry.name)
   if (names.includes("fallback")) return leave('exports `fallback`; write a handler with `method: "*"` by hand')
-  const methods = ENDPOINT_METHODS.filter((method) => names.includes(method))
-  if (!methods.length) return leave("exports none of `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, `HEAD` and `OPTIONS`")
-  const serverPath = `server/routes/${folder || "index"}.ts`
-  const copied = new Set<string>()
-  const parts: string[] = []
-  const door: string[] = []
-  for (const method of methods) {
-    const lifted = lift(file, method, ["params", "url", "request"], serverPath)
-    if (typeof lifted === "string") return leave(`\`${method}\` ${lifted}`)
-    for (const line of lifted.copied) copied.add(line)
-    const name = `${method.toLowerCase()}${words.map(capital).join("") || "Index"}`
-    door.push(name)
-    parts.push(
-      `${lifted.text}\n\nexport const ${name} = defineHandler({\n  route: ${JSON.stringify(`/${route.join("/")}`)},\n  method: "${method}",\n  raw: true,\n  handler: (_, { event }) => ${method}({ params: event.params, url: event.url, request: event.request }),\n});\n`,
-    )
-  }
-  const text = `${[`import { defineHandler } from "${SERVER}";`, ...copied].join("\n")}\n\n${parts.join("\n")}`
-  return { edits: [], left: [], files: [{ path: serverPath, text, door }] }
+  return rawEndpoint(file, { names, route, words, serverPath: `server/routes/${folder || "index"}.ts`, owned: OWNED })
 }
 
 const PAGE_DATA = "`data` of `$props()` is read with `useData(reads)`, as `data.value.<name>`"

@@ -4,7 +4,6 @@ import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import {
   checkPlan,
-  componentName,
   planApp,
   planDiff,
   planFixes,
@@ -15,7 +14,11 @@ import {
   type Migration,
 } from "./engine.ts"
 import { next } from "./next.ts"
+import { astro } from "./astro.ts"
+import { sveltekit } from "./sveltekit.ts"
+import { qwikCity } from "./qwik-city.ts"
 import type { MigrationSource } from "./types.ts"
+import { componentName } from "./nuxt-imports.ts"
 import { nuxt } from "./nuxt.ts"
 
 const made: string[] = []
@@ -648,4 +651,228 @@ describe("delete and binary move", () => {
       { path: "assets/a.png", reason: "public/a.png exists; move assets/a.png by hand or remove public/a.png" },
     ])
   })
+})
+
+test("top-level declarations in either Vue script shadow globals, nested ones do not", async () => {
+  const dir = await tree({
+    "app/pages/index.vue": [
+      '<script lang="ts">',
+      'const open = "{" // }',
+      "function* useState() {}",
+      "interface useHead {}",
+      "function nested() { const useFetch = 1 }",
+      "</script>",
+      '<script setup lang="ts">',
+      'useState(); useHead(); useFetch("/api")',
+      "</script>",
+    ].join("\n"),
+  })
+  const { migration, changes } = await planApp(dir, nuxt)
+  expect(rows(migration)).toEqual(["app/pages/index.vue:5,8 useFetch manual yes"])
+  expect(changes[0]?.after).toContain('import { useFetch } from "@hamur/adapter-vue";')
+})
+
+test("migration keeps insertions at deletion boundaries and upgrade reports the first overlap", async () => {
+  const dir = await tree({ "src/a.ts": "a\nbcd\ne" })
+  const fix = () => ({
+    edits: [
+      { start: 5, end: 5, text: "R" },
+      { start: 2, end: 5, text: "" },
+      { start: 3, end: 3, text: "inside" },
+      { start: 2, end: 2, text: "L" },
+      { start: 3, end: 5, text: "covered" },
+    ],
+    left: [],
+  })
+  const source = { ...next, dirs: ["src"], rows: [], renames: { fix } }
+  expect((await planApp(dir, source)).changes[0]?.after).toBe("a\nLR\ne")
+  await expect(planFixes(dir, ["src"], [], { fix })).rejects.toThrow(
+    "edits overlap at src/a.ts:2; this is a bug in the deprecations table",
+  )
+  const deletion = { start: 2, end: 5, text: "" }
+  for (const other of [deletion, { start: 4, end: 6, text: "x" }]) {
+    const conflict = () => ({ edits: [other, deletion], left: [] })
+    await expect(planApp(dir, { ...source, renames: { conflict } })).rejects.toThrow(
+      "edits overlap at src/a.ts:2; this is a bug in the next table",
+    )
+  }
+})
+
+test("generated files reserve their names before text moves and assets", async () => {
+  const dir = await tree({
+    "src/a.ts": "a",
+    "src/b.ts": "b",
+    "src/c.ts": "c",
+    "src/d.ts": "d",
+    "src/e.ts": "e",
+    "src/logo.png": "logo",
+    "src/icon.png": "icon",
+  })
+  const source: MigrationSource = {
+    ...next,
+    dirs: ["src"],
+    place: undefined,
+    assets: { extensions: [".png"], to: (path) => (path.endsWith("logo.png") ? "new.ts" : "src/a.ts") },
+    rows: [
+      ...[
+        ["src/a.ts", "new.ts"],
+        ["src/b.ts", "src/a.ts"],
+        ["src/c.ts", "made.ts"],
+      ].map(
+        ([glob, to]) =>
+          ({
+            match: { kind: "file", glob: glob! },
+            hamur: to!,
+            status: "same",
+            rewrite: { kind: "move", to: to! },
+          }) as const,
+      ),
+      {
+        match: { kind: "file", glob: "src/*.ts" },
+        hamur: "made.ts",
+        status: "same",
+        rewrite: { kind: "transform", name: "make" },
+      },
+    ],
+    transforms: { make: () => ({ edits: [], left: [], files: [{ path: "made.ts", text: "same" }] }) },
+  }
+  const { changes, migration } = await planApp(dir, source)
+  expect(changes.map(({ path, to, after }) => [path, to, after])).toEqual([
+    ["made.ts", "made.ts", "same"],
+    ["src/a.ts", "new.ts", "a"],
+    ["src/b.ts", "src/a.ts", "b"],
+  ])
+  expect(migration.uses.find((use) => use.path === "src/c.ts")?.note).toBe("made.ts already exists; move it by hand")
+  expect(migration.notRead).toEqual([
+    { path: "src/icon.png", reason: "src/a.ts exists; move src/icon.png by hand or remove src/a.ts" },
+    { path: "src/logo.png", reason: "new.ts exists; move src/logo.png by hand or remove new.ts" },
+  ])
+})
+
+test("a later file conflict leaves a dependent rewrite after the trial page edit", async () => {
+  const dir = await tree({
+    "src/handler.ts": "load()\nload()\nshow()\n",
+    "src/page.ts": "page()\n",
+    "src/skip.ts": "load()\n",
+    "taken.ts": "existing",
+  })
+  const calls: string[] = []
+  const source: MigrationSource = {
+    ...next,
+    dirs: ["src"],
+    leave: ["src/skip.ts"],
+    rows: ["load", "show"].map((name) => ({
+      match: { kind: "global", name },
+      status: "same",
+      hamur: name,
+      rewrite: { kind: "transform", name },
+    })),
+    renames: {
+      record: (file) => {
+        calls.push(file.path)
+        return { edits: [], left: [] }
+      },
+    },
+    transforms: {
+      load: () => {
+        calls.push("load")
+        return { edits: [], left: [], files: [{ path: "taken.ts", text: "new" }] }
+      },
+      show: () => ({
+        edits: [{ start: 0, end: 0, text: "added\n" }],
+        left: [],
+        after: { transform: "load", reason: "needs load" },
+        page: {
+          path: "src/page.ts",
+          write: (text) => {
+            calls.push(text)
+            return "render()\n" + text
+          },
+        },
+      }),
+    },
+  }
+  const { changes, migration } = await planApp(dir, source)
+  expect(calls).toEqual(["src/handler.ts", "load", "src/page.ts", "page()\n"])
+  expect(changes).toEqual([])
+  expect(migration.uses.map(({ path, lines, note, now }) => [path, lines, note, now?.lines])).toEqual([
+    ["src/handler.ts", [1, 2], "taken.ts already exists; move it by hand", [1, 2]],
+    ["src/handler.ts", [3], "needs load", [3]],
+    ["src/skip.ts", [1], undefined, [1]],
+  ])
+})
+
+test("a conflicting config key keeps its own reason beside a successful rewrite", async () => {
+  const dir = await tree({ "next.config.js": "export default {\n  old: 1,\n  taken: 2,\n  another: 3,\n}\n" })
+  const { migration, changes } = await planApp(dir, {
+    ...next,
+    rows: [
+      { match: { kind: "config", key: "old" }, status: "same", hamur: "taken", rewrite: { kind: "key", to: "taken" } },
+      {
+        match: { kind: "config", key: "another" },
+        status: "same",
+        hamur: "newKey",
+        rewrite: { kind: "key", to: "newKey" },
+      },
+    ],
+  })
+  expect(changes[0]?.after).toBe("export default {\n  old: 1,\n  taken: 2,\n  newKey: 3,\n}\n")
+  expect(migration.uses.find((use) => use.source === "old")).toMatchObject({
+    note: "taken already exists; move it by hand",
+    rewrite: false,
+    lines: [2],
+    now: { path: "next.config.js", lines: [2] },
+  })
+})
+
+test("only Nuxt discovers local utilities and Pinia stores as auto-imports", async () => {
+  const dir = await tree({
+    "app/utils/a.ts": "export const localValue = 1",
+    "app/utils/b.ts": "export const localValue = 2",
+    "app/stores/shop.ts": "export const useShop = () => 1",
+    "app/view.ts": "localValue + useShop()",
+    "package.json": '{"dependencies":{"@pinia/nuxt":"latest"}}',
+  })
+  for (const source of [nuxt, next, sveltekit, astro, qwikCity]) {
+    const { uses } = await readApp(dir, { ...source, dirs: ["app"] })
+    const imports = uses.filter((use) => use.path === "app/view.ts" && ["localValue", "useShop"].includes(use.source))
+    expect(
+      imports.map((use) => use.hamur),
+      source.id,
+    ).toEqual(source === nuxt ? ["`localValue` (`#app/utils/a.ts`)", "`useShop` (`#app/stores/shop.ts`)"] : [])
+  }
+  await writeFile(join(dir, "package.json"), "{}")
+  expect((await readApp(dir, nuxt)).uses.some((use) => use.source === "useShop")).toBe(false)
+})
+
+test("a bad script stops the plan at its path and later checks still parse every loader", async () => {
+  const dir = await tree({})
+  const scripts = ["js", "tsx", "jsx", "ts"].map((ext) => ({
+    path: "a." + ext,
+    to: "a." + ext,
+    after: ext.endsWith("x") ? "export default <div/>" : "export const ok = true",
+  }))
+  const bad = { path: "bad.ts", to: "bad.ts", after: "export const =" }
+  await expect(checkPlan(dir, dir, { changes: [...scripts, bad, { ...bad, to: "later.ts" }] })).rejects.toThrow(
+    "bad.ts",
+  )
+  await checkPlan(dir, dir, { changes: scripts })
+})
+
+test("Nuxt scans valid exports after a failed scan and across mixed loaders", async () => {
+  const dir = await tree({
+    "app/utils/a.ts": "export const broken =",
+    "app/utils/b.ts": "export const fromTs: number = 1",
+    "app/utils/c.jsx": "export const fromJsx = <div />",
+    "app/utils/d.js": "export const fromJs = 2",
+    "app/utils/e.tsx": "export const fromTsx = <div />",
+    "app/view.ts": "console.log(broken, fromTs, fromJsx, fromJs, fromTsx)",
+  })
+  const { uses } = await readApp(dir, nuxt)
+  expect(uses.filter((use) => use.path === "app/view.ts").map((use) => use.source)).toEqual([
+    "fromJs",
+    "fromJsx",
+    "fromTs",
+    "fromTsx",
+  ])
 })

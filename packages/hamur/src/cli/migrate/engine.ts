@@ -36,12 +36,14 @@ import { configFunction } from "../config-edit.ts"
 import type { FixResult, Match, MigrationRow, MigrationSource, SourceFile, Status } from "./types.ts"
 import { diagnostic } from "../../shared/diagnostics/index.ts"
 import { LeftError } from "./load-file.ts"
+import { topLevel } from "./source.ts"
+import { importedFrom } from "./rows.ts"
+import { NO_AUTO_IMPORT, nuxtImports, type AutoImport } from "./nuxt-imports.ts"
 import { moduleRows } from "./modules.ts"
 
 export const REPORT = "hamur-migration.md"
 
 const EXTENSIONS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"])
-const NO_AUTO_IMPORT = "used without an import; Hamur has no auto-imports"
 const REMOVED_ALIAS = 'the ~ and @ aliases were removed; add "#app/*": "./app/*" to package.json imports'
 const UNKNOWN = "not in the migration table"
 const NOT_LITERAL = "value is not a literal; move it by hand"
@@ -113,6 +115,7 @@ interface Holder {
 }
 
 type Found = { item: Item; at: number; fix?: Fix }
+type ConfigEdit = Found & { fix: Extract<Fix, { kind: "key" | "remove" }> }
 
 function sourceOf(match: Match): string {
   switch (match.kind) {
@@ -149,8 +152,8 @@ const item = (source: string, hamur: string, status: Status, note: string | unde
 const itemOf = (row: MigrationRow, note = row.note, rewrite = row.rewrite !== undefined): Item =>
   item(sourceOf(row.match), row.hamur, row.status, note, rewrite)
 const unknown = (source: string, note = UNKNOWN): Item => item(source, "–", "none", note, false)
-const own = (source: string, name: string, from: string): Item =>
-  item(source, `\`${name}\` (\`${from}\`)`, "manual", NO_AUTO_IMPORT, true)
+const autoImport = (source: string, name: string, from: string): Item =>
+  item(source, importedFrom(name, from), "manual", NO_AUTO_IMPORT, true)
 
 const blank = (text: string): string => text.replace(/[^\r\n]/g, " ")
 
@@ -277,10 +280,9 @@ export async function collect(
   dir: string,
   source: Pick<MigrationSource, "config" | "dirs" | "skip" | "extensions" | "assets">,
   whole = false,
-): Promise<{ files: string[]; notRead: Migration["notRead"]; config?: string; assets: Map<string, string> }> {
+): Promise<{ files: string[]; notRead: Migration["notRead"]; config?: string }> {
   const files: string[] = []
   const notRead: Migration["notRead"] = []
-  const assets = new Map<string, string>()
   const skip = new Set(source.skip)
   const extensions = new Set([...EXTENSIONS, ...(source.extensions ?? [])])
   const seen = new Set<string>()
@@ -304,7 +306,6 @@ export async function collect(
     ) {
       const to = source.assets.to(path)
       if (to !== undefined) {
-        assets.set(path, to)
         notRead.push({ path, reason: `an asset; \`--write\` moves it to ${to}`, to })
       }
     }
@@ -318,38 +319,7 @@ export async function collect(
   }
   await visit("package.json", true)
   for (const entry of source.dirs) await visit(entry, true)
-  return { files, notRead, config, assets }
-}
-
-const transpilers = new Map<string, Bun.Transpiler>()
-function transpiler(loader: "js" | "jsx" | "ts" | "tsx"): Bun.Transpiler {
-  let found = transpilers.get(loader)
-  if (!found) transpilers.set(loader, (found = new Bun.Transpiler({ loader })))
-  return found
-}
-
-const OWN_EXPORTS = /^(?:app\/)?(composables|utils|stores)\/([^/]+)\.([cm]?[jt]sx?)$/
-const OWN_SERVER_EXPORTS = /^server\/utils\/.+\.([cm]?[jt]sx?)$/
-const OWN_SHARED_EXPORTS = /^shared\/(?:utils|types)\/[^/]+\.([cm]?[jt]sx?)$/
-const EXPORTED_TYPE =
-  /(?<![\w$.])export\s+(?:interface|type)\s+([A-Za-z_$][\w$]*)\s*[<{=]|(?<![\w$.])export\s+interface\s+([A-Za-z_$][\w$]*)\s+extends\b/g
-/** The package whose module imports the exports of `stores/` for the app. */
-const STORES = "@pinia/nuxt"
-const OWN_COMPONENT = /^(?:app\/)?components\/(.+)\.vue$/
-const pascal = (text: string): string =>
-  text
-    .split(/[-_.]/)
-    .filter(Boolean)
-    .map((word) => word[0]!.toUpperCase() + word.slice(1))
-    .join("")
-
-/** Nuxt's name for `components/<path>.vue`: its folders and file in PascalCase, a folder dropped when the file name starts with it. */
-export function componentName(path: string): string {
-  const parts = path.split("/").map(pascal)
-  const file = parts.pop()!
-  if (file === "Index" && parts.length) return parts.join("")
-  if (parts.length && file.startsWith(parts[parts.length - 1]!)) parts.pop()
-  return parts.join("") + file
+  return { files, notRead, config }
 }
 
 const kebab = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, "$1-$2").toLowerCase()
@@ -363,8 +333,6 @@ interface Entry {
   transform?: string
   call?: boolean
   type?: true
-  /** A file of the app that each file imports by a relative path. */
-  file?: string
 }
 
 function entryOf(row: MigrationRow, name: string): Entry {
@@ -376,97 +344,12 @@ function entryOf(row: MigrationRow, name: string): Entry {
   return { item: itemOf(row), call }
 }
 
-/** The names a script exports, and its exported types; none when it does not parse. */
-function exportedBy(text: string, ext: string): { names: string[]; types: string[] } {
-  try {
-    const names = transpiler(SCRIPT_LOADERS[ext]!).scan(text).exports
-    const types = [...mask(text, { jsx: ext.endsWith("x") }).matchAll(EXPORTED_TYPE)].map(
-      (found) => found[1] ?? found[2]!,
-    )
-    return { names, types: types.filter((name) => !names.includes(name)) }
-  } catch {
-    return { names: [], types: [] }
-  }
-}
-
-interface OwnNames {
-  exports: Map<string, Entry>
-  /** The exports of `server/utils/`. */
-  serverExports: Map<string, Entry>
-  /** The exports of `shared/utils/` and `shared/types/`, for both sides. */
-  sharedExports: Map<string, Entry>
-  components: Map<string, Entry>
-}
-
-/** What Nuxt imports for the app from its own `composables/`, `utils/`, `stores/`, `components/`, `server/utils/` and `shared/` (each is a manual row). */
-function ownNames(texts: Map<string, string>, dependencies: ReadonlySet<string>): OwnNames {
-  const exports = new Map<string, Entry>()
-  const serverExports = new Map<string, Entry>()
-  const sharedExports = new Map<string, Entry>()
-  const components = new Map<string, Entry>()
-  for (const [path, text] of texts) {
-    const server = OWN_SERVER_EXPORTS.exec(path)
-    const shared = OWN_SHARED_EXPORTS.exec(path)
-    if (server || shared) {
-      const into = server ? serverExports : sharedExports
-      const { names, types } = exportedBy(text, (server ?? shared)![1]!)
-      const from = server ? path : `#${path}`
-      for (const name of [...names, ...types])
-        if (name !== "default" && !into.has(name))
-          into.set(name, {
-            item: own(name, name, from),
-            to: name,
-            from,
-            ...(types.includes(name) ? { type: true as const } : {}),
-            ...(server ? { file: path } : {}),
-          })
-      continue
-    }
-    const exported = OWN_EXPORTS.exec(path)
-    if (exported && (exported[1] !== "stores" || dependencies.has(STORES))) {
-      const [, dir, base, ext] = exported
-      const { names } = exportedBy(text, ext!)
-      for (const name of names) {
-        const local = name === "default" ? pascal(base!).replace(/^./, (first) => first.toLowerCase()) : name
-        const from = `#app/${dir}/${base}.${ext}`
-        if (!exports.has(local))
-          exports.set(local, { item: own(local, local, from), to: local, from, default: name === "default" })
-      }
-    }
-    const component = OWN_COMPONENT.exec(path)
-    if (component) {
-      const name = componentName(component[1]!)
-      const from = `#app/components/${component[1]}.vue`
-      if (!components.has(name))
-        components.set(name, { item: own(`<${name}>`, name, from), to: name, from, default: true })
-    }
-  }
-  return { exports, serverExports, sharedExports, components }
-}
-
-const DECLARATION =
-  /(?<![\w$.])(?:function\s*\*?\s*|(?:class|interface|type|enum)\s+|(?:const|let|var)\s+)([A-Za-z_$][\w$]*)/g
-
-/** The names a range of masked code declares outside every brace. */
-function declared(masked: string): Set<string> {
-  const depth: number[] = []
-  let level = 0
-  for (let i = 0; i < masked.length; i++) {
-    if (masked[i] === "}") level--
-    depth.push(level)
-    if (masked[i] === "{") level++
-  }
-  const names = new Set<string>()
-  for (const found of masked.matchAll(DECLARATION)) if (depth[found.index] === 0) names.add(found[1]!)
-  return names
-}
-
 interface Context {
   source: MigrationSource
   config?: string
   /** The call in `config` that takes the config, when it is not the default export. */
   configCall?: string
-  own: OwnNames
+  autoImports?: ReturnType<typeof nuxtImports>
   globs: Array<[Bun.Glob, MigrationRow]>
   paths: Set<string>
   texts: ReadonlyMap<string, string>
@@ -602,15 +485,6 @@ const fixOf = (entry: Entry, name: string, range: number): Fix | undefined =>
         }
       : undefined
 
-/** The entry for the file `path`: an entry of `server/utils/` is imported by its path from there, and is no import in its own file. */
-function entryIn(path: string, entry: Entry): Entry | undefined {
-  if (entry.file === undefined) return entry.from === `#${path}` ? undefined : entry
-  if (entry.file === path) return undefined
-  const to = posix.relative(posix.dirname(path), entry.file)
-  const from = to.startsWith(".") ? to : `./${to}`
-  return { ...entry, from, item: own(entry.to!, entry.to!, from) }
-}
-
 function codeUses(file: SourceFile, context: Context): Found[] {
   const { rows, specifiers } = context.source
   const found: Found[] = []
@@ -619,7 +493,7 @@ function codeUses(file: SourceFile, context: Context): Found[] {
   const statements: Array<[number, number]> = []
   const imports = importsOf(file)
   file.code.forEach((range, index) => {
-    for (const name of declared(file.masked.slice(range.start, range.end))) locals.add(name)
+    for (const name of topLevel(file.masked.slice(range.start, range.end))) locals.add(name)
     for (const statement of imports[index]!) {
       const at = statement.start
       statements.push([at, statement.end])
@@ -721,25 +595,32 @@ function codeUses(file: SourceFile, context: Context): Found[] {
     }
   })
   const outsideImports = (at: number) => !statements.some(([start, end]) => at >= start && at < end)
+  const { autoImports } = context
   const globals = new Map<string, Entry>()
   for (const row of rows) {
     if (row.match.kind !== "global" || (row.match.side && row.match.side !== side) || globals.has(row.match.name))
       continue
-    if (
-      row.when &&
-      (context.own.exports.has(row.match.name) || !row.when.some((name) => context.dependencies.has(name)))
-    )
+    if (row.when && (autoImports?.app.has(row.match.name) || !row.when.some((name) => context.dependencies.has(name))))
       continue
     globals.set(row.match.name, entryOf(row, row.match.name))
   }
-  for (const names of [
-    ...(side === "app" ? [context.own.exports] : side === "server" ? [context.own.serverExports] : []),
-    context.own.sharedExports,
-  ])
+  function addImports(names: Map<string, AutoImport>, relative = false) {
     for (const [name, entry] of names) {
-      const here = entryIn(file.path, entry)
-      if (here && !globals.has(name)) globals.set(name, here)
+      if (globals.has(name)) continue
+      let { from } = entry
+      if (relative) {
+        if (from === file.path) continue
+        const path = posix.relative(posix.dirname(file.path), from)
+        from = path.startsWith(".") ? path : `./${path}`
+      } else if (from === `#${file.path}`) continue
+      globals.set(name, { ...entry, from, to: name, item: autoImport(name, name, from) })
     }
+  }
+  if (autoImports) {
+    if (side === "app") addImports(autoImports.app)
+    if (side === "server") addImports(autoImports.server, true)
+    addImports(autoImports.shared)
+  }
   const calls = rows.filter((row) => row.match.kind === "call")
   const exportRows = new Map(
     rows.flatMap((row): Array<[string, MigrationRow]> => (row.match.kind === "export" ? [[row.match.name, row]] : [])),
@@ -788,7 +669,10 @@ function codeUses(file: SourceFile, context: Context): Found[] {
   if (file.template.length) {
     const tags = new Map<string, Entry>()
     for (const row of rows) if (row.match.kind === "element") tags.set(row.match.name, entryOf(row, row.match.name))
-    if (side === "app") for (const [name, entry] of context.own.components) if (!tags.has(name)) tags.set(name, entry)
+    if (side === "app" && autoImports)
+      for (const [name, from] of autoImports.components)
+        if (!tags.has(name))
+          tags.set(name, { to: name, from, default: true, item: autoImport(`<${name}>`, name, from) })
     for (const range of file.template) {
       const masked = file.masked.slice(range.start, range.end)
       for (const [name, entry] of tags) {
@@ -1248,11 +1132,7 @@ const keyOf = (masked: string, source: string, member: Span): string | undefined
 }
 
 /** Config keys moved within the literal; a parent object left empty goes with them. */
-function keyEdits(
-  file: SourceFile,
-  found: Array<Found & { fix: Extract<Fix, { kind: "key" | "remove" }> }>,
-  left: Map<Found, string>,
-): Edit[] {
+function keyEdits(file: SourceFile, found: ConfigEdit[], left: Map<Found, string>): Edit[] {
   const { source, masked } = file
   const root = configLiteral(masked) as { open: number }
   const rootClose = closing(masked, root.open)
@@ -1387,13 +1267,9 @@ function typeEdits(file: SourceFile, statement: ImportStatement, fixes: Array<Ex
 const SETUP = /\bsetup\b/
 
 /** Every edit of one file: transforms, renames, imports and config keys, checked for overlap. */
-function fileEdits(
-  file: SourceFile,
-  found: Found[],
-  results: Map<string, FixResult>,
-  context: Context,
-  left: Map<Found, string>,
-): Edit[] {
+function fileEdits(file: SourceFile, plan: FilePlan, context: Context) {
+  const { found, results } = plan
+  const left = new Map(plan.left)
   const { source, masked } = file
   const edits: Edit[] = []
   for (const [name, result] of results) {
@@ -1427,7 +1303,6 @@ function fileEdits(
   }
   const closed = new Set<string>()
   const types = new Map<number, Array<Extract<Fix, { kind: "type" }>>>()
-  const keys: Array<Found & { fix: Extract<Fix, { kind: "key" | "remove" }> }> = []
   for (const entry of found) {
     const { fix } = entry
     if (!fix) continue
@@ -1480,7 +1355,7 @@ function fileEdits(
     else if (fix.kind === "module") {
       edits.push({ ...fix.entry, text: `${fix.local}()` })
       need(0, fix.from, fix.local, fix.local, true)
-    } else if (fix.kind === "key" || fix.kind === "remove") keys.push({ ...entry, fix })
+    }
   }
   for (const [at, fixes] of types)
     edits.push(
@@ -1490,15 +1365,8 @@ function fileEdits(
         fixes,
       ),
     )
-  if (keys.length) {
-    const keyLeft = new Map<Found, string>()
-    edits.push(...keyEdits(file, keys, keyLeft))
-    for (const [copy, reason] of keyLeft)
-      left.set(
-        found.find((entry) => entry.at === copy.at && entry.fix === copy.fix)!,
-        reason,
-      )
-  }
+  const keys = found.filter((entry): entry is ConfigEdit => entry.fix?.kind === "key" || entry.fix?.kind === "remove")
+  if (keys.length) edits.push(...keyEdits(file, keys, left))
   for (const [range, byFrom] of needs) {
     if (range >= 0) {
       edits.push(...importEdits(source, file.code[range]!.start, imports[range]!, leaving, byFrom))
@@ -1513,33 +1381,32 @@ function fileEdits(
     if (statements.some((statement) => leaving.has(statement.start)))
       edits.push(...importEdits(source, file.code[range]!.start, statements, leaving, new Map()))
   }
+  return { edits: checkedEdits(file, outsideDeletions(edits), context.source.id), left }
+}
+
+function outsideDeletions(edits: Edit[]): Edit[] {
+  const deletions = edits.filter((edit) => !edit.text && edit.start < edit.end)
+  return edits.filter(
+    (edit) =>
+      !deletions.some((span) => {
+        if (edit.start === edit.end) return span.start < edit.start && edit.end < span.end
+        if (edit.start === span.start && edit.end === span.end) return false
+        return span.start <= edit.start && edit.end <= span.end
+      }),
+  )
+}
+
+function checkedEdits(file: SourceFile, edits: Edit[], from: string): Edit[] {
   edits.sort((a, b) => a.start - b.start || a.end - b.end)
-  const deleted = edits.filter((edit) => edit.text === "" && edit.end > edit.start)
-  if (deleted.length)
-    edits.splice(
-      0,
-      edits.length,
-      ...edits.filter(
-        (edit) =>
-          !deleted.some(
-            (span) =>
-              span !== edit &&
-              edit.start >= span.start &&
-              edit.end <= span.end &&
-              (edit.end > edit.start
-                ? edit.start > span.start || edit.end < span.end
-                : edit.start > span.start && edit.end < span.end),
-          ),
-      ),
-    )
   for (let i = 1; i < edits.length; i++) {
-    if (edits[i]!.start < edits[i - 1]!.end)
+    const current = edits[i]!
+    if (current.start < edits[i - 1]!.end)
       throw new CliError(
         "HAMUR_E0208",
         diagnostic("HAMUR_E0208", {
           file: file.path,
-          line: lineAt(source)(edits[i]!.start),
-          from: context.source.id,
+          line: lineAt(file.source)(current.start),
+          from,
         }),
       )
   }
@@ -1660,7 +1527,7 @@ function scriptsOf(path: string, text: string): Array<{ code: string; loader: "j
 function parseError(path: string, text: string): string | undefined {
   for (const { code, loader } of scriptsOf(path, text)) {
     try {
-      transpiler(loader).transformSync(code)
+      new Bun.Transpiler({ loader }).transformSync(code)
     } catch (error) {
       return error instanceof Error ? error.message : String(error)
     }
@@ -1681,7 +1548,6 @@ function lineMap(before: string, after: string): (line: number) => number {
   return (line) => Math.min(found[line - 1] ?? line, lines.length)
 }
 
-/** Reads the app in `dir` as text, without running it, and computes every edit `--write` would make. */
 /** `compilerOptions.paths` of the app's `tsconfig.json`, or its `jsconfig.json`: the entries that map `prefix*` to one folder `dir/*`, inside `dir`. */
 async function readAliases(dir: string): Promise<NonNullable<SourceFile["aliases"]>> {
   for (const name of ["tsconfig.json", "jsconfig.json"]) {
@@ -1708,34 +1574,24 @@ async function readAliases(dir: string): Promise<NonNullable<SourceFile["aliases
   return []
 }
 
-export async function planApp(dir: string, own: MigrationSource): Promise<Plan> {
-  const source = { ...own, rows: [...own.rows, ...moduleRows(own)] }
-  const { files, notRead, config: ownConfig, assets } = await collect(dir, source, source.dirs.includes(""))
-  const config = ownConfig ?? source.configCall?.files.find((name) => files.includes(name))
-  const texts = new Map<string, string>()
-  for (const path of files) texts.set(path, await readFile(join(dir, path), "utf8"))
-  const dependencies = dependencyNames(texts.get("package.json"))
-  const autoImports = source.rows.some((row) => row.match.kind === "global" && !row.match.name.includes("."))
-  const context: Context = {
-    source,
-    config,
-    configCall: ownConfig === undefined ? source.configCall?.name : undefined,
-    own: ownNames(autoImports ? texts : new Map(), dependencies),
-    paths: new Set(files),
-    texts,
-    dependencies,
-    globs: source.rows.flatMap((row): Array<[Bun.Glob, MigrationRow]> =>
-      row.match.kind === "file" ? [[new Bun.Glob(row.match.glob), row]] : [],
-    ),
-  }
-  const aliases = source.aliases ? await readAliases(dir) : undefined
+interface FilePlan {
+  file?: SourceFile
+  found: Found[]
+  results: Map<string, FixResult>
+  left: Map<Found, string>
+  place?: { path: string; line: (at: number) => number }
+}
+
+function scanFiles(context: Context, aliases: SourceFile["aliases"], notRead: Migration["notRead"]) {
+  const { source, texts, config } = context
   const leave = (source.leave ?? []).map((glob) => new Bun.Glob(glob))
-  const read = new Map<string, { file?: SourceFile; found: Found[]; results: Map<string, FixResult> }>()
+  const read = new Map<string, FilePlan>()
   for (const [path, text] of texts) {
-    let found = fileUses(path, context)
+    const found = fileUses(path, context)
+    const plan: FilePlan = { found, results: new Map(), left: new Map() }
     if (path === "package.json") {
       found.push(...dependencyUses(text, context))
-      read.set(path, { found, results: new Map() })
+      read.set(path, plan)
       continue
     }
     const file = sourceFile(path, text, aliases)
@@ -1745,165 +1601,142 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
     }
     found.push(...codeUses(file, context))
     if (path === config) found.push(...configUses(file, context))
-    if (leave.some((glob) => glob.match(path)))
-      found = found.map((entry) => ({ item: { ...entry.item, rewrite: false }, at: entry.at }))
-    const results = new Map<string, FixResult>()
-    if (!leave.some((glob) => glob.match(path)))
-      for (const [name, rename] of Object.entries(source.renames ?? {})) results.set(`${RENAME}${name}`, rename(file))
+    plan.file = file
+    read.set(path, plan)
+    if (leave.some((glob) => glob.match(path))) {
+      plan.found = found.map(({ item, at }) => ({ item: { ...item, rewrite: false }, at }))
+      continue
+    }
+    const { results } = plan
+    for (const [name, rename] of Object.entries(source.renames ?? {})) results.set(`${RENAME}${name}`, rename(file))
     for (const entry of found) {
       const name = transformOf(entry.fix)
       if (name === undefined || results.has(name)) continue
       const transform = source.transforms?.[name]
       if (transform) results.set(name, transform(file, texts))
     }
-    found = found.map((entry) => placed(entry, results))
-    read.set(path, { file, found, results })
+    plan.found = found.map((entry) => placed(entry, results))
   }
-  const leaveAll = (path: string, name: string, reason: string) => {
-    const { found, results } = read.get(path)!
-    const at = found.filter((entry) => transformOf(entry.fix) === name).map((entry) => entry.at)
-    results.set(name, { edits: [], left: at.map((each) => ({ at: each, reason })) })
-  }
-  const leaveUnmet = () => {
-    for (const [path, { results }] of read)
-      for (const [name, { after }] of results)
-        if (after && results.get(after.transform)?.left.length !== 0) leaveAll(path, name, after.reason)
-  }
-  leaveUnmet()
-  for (const [path, { results }] of read)
-    for (const [name, { page }] of results) {
+  return read
+}
+
+function refuse({ found, results }: FilePlan, name: string, reason: string) {
+  const left = found.filter((entry) => transformOf(entry.fix) === name).map(({ at }) => ({ at, reason }))
+  results.set(name, { edits: [], left })
+}
+
+function checkDependencies(read: Map<string, FilePlan>) {
+  for (const plan of read.values())
+    for (const [name, { after }] of plan.results)
+      if (after && plan.results.get(after.transform)?.left.length !== 0) refuse(plan, name, after.reason)
+}
+
+function checkPages(read: Map<string, FilePlan>, context: Context) {
+  for (const plan of read.values())
+    for (const [name, { page }] of plan.results) {
       if (!page) continue
       const target = read.get(page.path)
       if (!target?.file) {
-        leaveAll(
-          path,
+        refuse(
+          plan,
           name,
           `its page \`${page.path}\` is not read; write the handler and the \`reads\` of the page by hand`,
         )
         continue
       }
       try {
-        const edits = fileEdits(target.file, target.found, target.results, context, new Map())
-        page.write(applyEdits(texts.get(page.path)!, edits))
+        const { edits } = fileEdits(target.file, target, context)
+        page.write(applyEdits(context.texts.get(page.path)!, edits))
       } catch (error) {
         if (!(error instanceof LeftError)) throw error
-        leaveAll(path, name, error.message)
+        refuse(plan, name, error.message)
       }
     }
+}
+
+async function reserveGenerated(dir: string, read: Map<string, FilePlan>, texts: ReadonlyMap<string, string>) {
   const door: Array<{ name: string; path: string }> = []
   const steps: string[] = []
-  const created: Array<{ path: string; text: string }> = []
-  const doorBlocked = !read.has(DOOR) && (await lstat(join(dir, DOOR)).catch(() => undefined)) !== undefined
-  for (const [path, { results }] of read) {
-    for (const [name, result] of results) {
+  const created = new Map<string, string>()
+  const doorBlocked = !read.has(DOOR) && (await exists(dir, DOOR))
+
+  async function conflict(result: FixResult, exported: typeof door): Promise<string | undefined> {
+    for (const { path, text } of result.files ?? []) {
+      if (texts.has(path) || (created.has(path) && created.get(path) !== text) || (await exists(dir, path)))
+        return `${path} already exists; move it by hand`
+    }
+    if (result.middleware && (doorBlocked || read.has(DOOR)))
+      return `${DOOR} exists; list the middleware in \`middleware\` of its \`defineServer\` by hand`
+    if (exported.length && doorBlocked)
+      return `${DOOR} is not read; export ${exported.map((entry) => entry.name).join(", ")} from it by hand`
+    const clash = exported.find((entry) => door.some((other) => other.name === entry.name))
+    if (clash) return `${clash.name} is exported by another route; rename it by hand`
+  }
+
+  for (const [path, plan] of read) {
+    for (const [name, result] of plan.results) {
       const exported = [
         ...(result.door ?? []).map((each) => ({ name: each, path })),
         ...(result.files ?? []).flatMap((file) => (file.door ?? []).map((each) => ({ name: each, path: file.path }))),
       ]
-      let taken: string | undefined
-      for (const file of result.files ?? []) {
-        if (
-          texts.has(file.path) ||
-          created.some((other) => other.path === file.path && other.text !== file.text) ||
-          (await lstat(join(dir, file.path)).catch(() => undefined)) !== undefined
-        ) {
-          taken = file.path
-          break
-        }
+      const reason = await conflict(result, exported)
+      if (reason) {
+        refuse(plan, name, reason)
+        continue
       }
-      const clash = exported.find((entry) => door.some((other) => other.name === entry.name))
-      const reason = taken
-        ? `${taken} already exists; move it by hand`
-        : result.middleware && (doorBlocked || read.has(DOOR))
-          ? `${DOOR} exists; list the middleware in \`middleware\` of its \`defineServer\` by hand`
-          : exported.length && doorBlocked
-            ? `${DOOR} is not read; export ${exported.map((entry) => entry.name).join(", ")} from it by hand`
-            : clash && `${clash.name} is exported by another route; rename it by hand`
-      if (reason) leaveAll(path, name, reason)
-      else {
-        door.push(...exported)
-        if (result.middleware) steps.push(path)
-        for (const file of result.files ?? [])
-          if (!created.some((other) => other.path === file.path)) created.push({ path: file.path, text: file.text })
-      }
+      door.push(...exported)
+      if (result.middleware) steps.push(path)
+      for (const file of result.files ?? []) if (!created.has(file.path)) created.set(file.path, file.text)
     }
   }
-  leaveUnmet()
-  const pages = new Map(
-    [...read.values()].flatMap(({ results }) =>
-      [...results.values()].flatMap(({ page }) => (page ? [[page.path, page.write] as const] : [])),
-    ),
-  )
-  const left = new Map<Found, string>()
-  const changes: Change[] = []
-  const targets = new Set<string>(created.map((file) => file.path))
+  return { door, steps, created }
+}
+
+async function exists(dir: string, path: string): Promise<boolean> {
+  return (await lstat(join(dir, path)).catch(() => undefined)) !== undefined
+}
+
+async function planMoves(
+  dir: string,
+  read: Map<string, FilePlan>,
+  texts: ReadonlyMap<string, string>,
+  created: Map<string, string>,
+  notRead: Migration["notRead"],
+) {
+  const targets = new Set(created.keys())
   const moves = new Map<string, string>()
-  for (const [path, { found }] of read) {
+  const assets = new Map<string, string>()
+  const occupied = async (to: string) => texts.has(to) || (await exists(dir, to))
+
+  for (const [path, { found, left }] of read) {
     let to = path
     for (const entry of found) {
       if (entry.fix?.kind !== "move") continue
-      const taken =
-        targets.has(entry.fix.to) ||
-        (!moves.has(entry.fix.to) &&
-          (texts.has(entry.fix.to) || (await lstat(join(dir, entry.fix.to)).catch(() => undefined)) !== undefined))
-      if (taken) left.set(entry, `${entry.fix.to} already exists; move it by hand`)
-      else to = entry.fix.to
+      const target = entry.fix.to
+      if (targets.has(target) || (!moves.has(target) && (await occupied(target))))
+        left.set(entry, `${target} already exists; move it by hand`)
+      else to = target
     }
     targets.add(to)
     if (to !== path) moves.set(path, to)
   }
-  for (const [path, to] of assets) {
-    const taken = targets.has(to) || texts.has(to) || (await lstat(join(dir, to)).catch(() => undefined)) !== undefined
-    if (taken) {
-      assets.delete(path)
-      const entry = notRead.find((each) => each.path === path)!
+  for (const entry of notRead) {
+    const { path, to } = entry
+    if (to === undefined) continue
+    if (targets.has(to) || (await occupied(to))) {
       entry.reason = `${to} exists; move ${path} by hand or remove ${to}`
       delete entry.to
-    } else targets.add(to)
-  }
-  const names = movedNames(new Map([...moves, ...assets]))
-  const aliased = source.alias && { alias: source.alias, moved: new Map([...moves, ...assets]) }
-  const places = new Map<string, { path: string; line: (at: number) => number }>()
-  for (const [path, { file, found, results }] of read) {
-    const before = texts.get(path)!
-    if (found.some((entry) => entry.fix?.kind === "delete-file")) {
-      changes.push({ path, to: path, before, after: "", remove: true })
       continue
     }
-    const to = moves.get(path) ?? path
-    let after = before
-    if (file) {
-      const edits = fileEdits(file, found, results, context, left)
-      const edited = applyEdits(before, edits)
-      const shown = pages.get(path)?.(edited) ?? edited
-      const text =
-        path === config && /(?:^|\/)hamur\.config\.[cm]?[jt]s$/.test(to) ? configFunction(shown, jsxOf(to)) : shown
-      const line = lineAt(edited)
-      const moved = lineMap(edited, shown)
-      places.set(path, { path: to, line: (at) => (at === 0 ? 1 : moved(line(shifted(at, edits)))) })
-      after = moves.size ? withRelativeImports(text, path, to, names, aliased) : text
-    }
-    if (path === DOOR && door.length) after = `${after}${after.endsWith("\n") || !after ? "" : "\n"}${doorLines(door)}`
-    if (to !== path || after !== before) changes.push({ path, to, before, after })
+    targets.add(to)
+    assets.set(path, to)
   }
-  for (const [path, to] of assets) changes.push({ path, to, after: "", binary: true })
-  for (const file of created)
-    changes.push({
-      path: file.path,
-      to: file.path,
-      after: withRelativeImports(file.text, file.path, file.path, names, aliased),
-    })
-  const manifest = texts.get("package.json")
-  const folders = ["app", "shared"].filter((folder) =>
-    changes.some((change) => new RegExp(`["']#${folder}/`).test(change.after)),
-  )
-  const imported = manifest === undefined ? undefined : withImports(manifest, folders)
-  if (imported !== undefined)
-    changes.push({ path: "package.json", to: "package.json", before: manifest, after: imported })
-  if ((door.length || steps.length) && !texts.has(DOOR))
-    changes.push({ path: DOOR, to: DOOR, after: doorText(door, steps) })
+  return { moves, assets }
+}
+
+function reportUses(read: Map<string, FilePlan>, texts: ReadonlyMap<string, string>): Use[] {
   const grouped = new Map<string, Use>()
-  for (const [path, { found, results }] of read) {
+  for (const [path, { found, results, left, place }] of read) {
     const line = lineAt(texts.get(path)!)
     for (const entry of found) {
       const reason = left.get(entry)
@@ -1920,7 +1753,6 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
       if (!use) grouped.set(key, (use = { path, lines: [], ...shown }))
       const number = line(entry.at)
       if (!use.lines.includes(number)) use.lines.push(number)
-      const place = places.get(path)
       if (shown.rewrite || !place) continue
       use.now ??= { path: place.path, lines: [] }
       const after = place.line(entry.at)
@@ -1930,6 +1762,80 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
   const uses = [...grouped.values()]
   for (const { lines, now } of uses) for (const list of [lines, now?.lines]) list?.sort((a, b) => a - b)
   uses.sort((a, b) => order(a.path, b.path) || a.lines[0]! - b.lines[0]! || order(a.source, b.source))
+  return uses
+}
+
+export async function planApp(dir: string, own: MigrationSource): Promise<Plan> {
+  const source = { ...own, rows: [...own.rows, ...moduleRows(own)] }
+  const { files, notRead, config: ownConfig } = await collect(dir, source, source.dirs.includes(""))
+  const config = ownConfig ?? source.configCall?.files.find((name) => files.includes(name))
+  const texts = new Map<string, string>()
+  for (const path of files) texts.set(path, await readFile(join(dir, path), "utf8"))
+  const dependencies = dependencyNames(texts.get("package.json"))
+  const context: Context = {
+    source,
+    config,
+    configCall: ownConfig === undefined ? source.configCall?.name : undefined,
+    autoImports: source.id === "nuxt" ? nuxtImports(texts, dependencies) : undefined,
+    paths: new Set(files),
+    texts,
+    dependencies,
+    globs: source.rows.flatMap((row): Array<[Bun.Glob, MigrationRow]> =>
+      row.match.kind === "file" ? [[new Bun.Glob(row.match.glob), row]] : [],
+    ),
+  }
+  const aliases = source.aliases ? await readAliases(dir) : undefined
+  const read = scanFiles(context, aliases, notRead)
+  checkDependencies(read)
+  checkPages(read, context)
+  const { door, steps, created } = await reserveGenerated(dir, read, texts)
+  checkDependencies(read)
+  const pages = new Map<string, (source: string) => string>()
+  for (const { results } of read.values())
+    for (const { page } of results.values()) if (page) pages.set(page.path, page.write)
+
+  const { moves, assets } = await planMoves(dir, read, texts, created, notRead)
+  const moved = new Map([...moves, ...assets])
+  const names = movedNames(moved)
+  const aliased = source.alias && { alias: source.alias, moved }
+  const changes: Change[] = []
+  for (const [path, plan] of read) {
+    const { file, found } = plan
+    const before = texts.get(path)!
+    if (found.some((entry) => entry.fix?.kind === "delete-file")) {
+      changes.push({ path, to: path, before, after: "", remove: true })
+      continue
+    }
+    const to = moves.get(path) ?? path
+    let after = before
+    if (file) {
+      const { edits, left } = fileEdits(file, plan, context)
+      plan.left = left
+      const edited = applyEdits(before, edits)
+      const shown = pages.get(path)?.(edited) ?? edited
+      const text =
+        path === config && /(?:^|\/)hamur\.config\.[cm]?[jt]s$/.test(to) ? configFunction(shown, jsxOf(to)) : shown
+      const line = lineAt(edited)
+      const shownLine = lineMap(edited, shown)
+      plan.place = { path: to, line: (at) => (at === 0 ? 1 : shownLine(line(shifted(at, edits)))) }
+      after = moves.size ? withRelativeImports(text, path, to, names, aliased) : text
+    }
+    if (path === DOOR && door.length) after = `${after}${after.endsWith("\n") || !after ? "" : "\n"}${doorLines(door)}`
+    if (to !== path || after !== before) changes.push({ path, to, before, after })
+  }
+  for (const [path, to] of assets) changes.push({ path, to, after: "", binary: true })
+  for (const [path, text] of created)
+    changes.push({ path, to: path, after: withRelativeImports(text, path, path, names, aliased) })
+  const manifest = texts.get("package.json")
+  const folders = ["app", "shared"].filter((folder) =>
+    changes.some((change) => new RegExp(`["']#${folder}/`).test(change.after)),
+  )
+  const imported = manifest === undefined ? undefined : withImports(manifest, folders)
+  if (imported !== undefined)
+    changes.push({ path: "package.json", to: "package.json", before: manifest, after: imported })
+  if ((door.length || steps.length) && !texts.has(DOOR))
+    changes.push({ path: DOOR, to: DOOR, after: doorText(door, steps) })
+  const uses = reportUses(read, texts)
   changes.sort((a, b) => order(a.path, b.path))
   return { migration: { files: files.length, uses, notRead }, changes }
 }
@@ -2200,15 +2106,7 @@ export async function planFixes(
       }
       for (const { at, reason } of result.left) plan.left.push({ path, line: line(at), id, reason })
     }
-    edits.sort((a, b) => a.start - b.start || a.end - b.end)
-    for (let i = 1; i < edits.length; i++) {
-      if (edits[i]!.start < edits[i - 1]!.end)
-        throw new CliError(
-          "HAMUR_E0208",
-          diagnostic("HAMUR_E0208", { file: path, line: line(edits[i]!.start), from: "deprecations" }),
-        )
-    }
-    const after = applyEdits(before, edits)
+    const after = applyEdits(before, checkedEdits(file, edits, "deprecations"))
     if (after !== before) plan.changes.push({ path, to: path, before, after })
   }
   plan.fixed = ids.map((id) => ({ id, ...uses.get(id)! })).filter((entry) => entry.uses > 0)
