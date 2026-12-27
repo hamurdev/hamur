@@ -77,12 +77,21 @@ export function sharedPastRule({ cdnCacheHeader }: CdnContext, { headers }: Resp
   return shares || (!headers.has("cache-control") && Date.parse(headers.get("expires") ?? "") > Date.now())
 }
 
+export function privateReplacement(event: HamurEvent, response: Response): boolean {
+  const { replacedNext } = eventInternals(event).answer
+  return replacedNext === "pending" || (replacedNext === "settled" && response.headers.has("set-cookie"))
+}
+
 /** Whether a cache outside the app may keep the answer. Asked before the headers of a platform's cache are set, and once more before the answer goes out. */
-export const cdnMayKeep = (context: CdnContext, response: Response, event: HamurEvent): boolean =>
-  !isDraftRequest(event) &&
-  !calledNoStore(event) &&
-  !keptFromCdn(context, event) &&
-  !sharedPastRule(context, response, event)
+export function cdnMayKeep(context: CdnContext, response: Response, event: HamurEvent): boolean {
+  return (
+    !privateReplacement(event, response) &&
+    !isDraftRequest(event) &&
+    !calledNoStore(event) &&
+    !keptFromCdn(context, event) &&
+    !sharedPastRule(context, response, event)
+  )
+}
 
 /**
  * `Cache-Control: public, s-maxage=…` for a cached 2xx answer that sets no cookie and has no `cache-control` of its own; `private` where

@@ -195,6 +195,52 @@ describe('<Slider.Root /> range variables', () => {
     expect(root()).not.toHaveAttribute('data-dragging')
   })
 
+  async function pannableTrack() {
+    const onValueChange = vi.fn()
+    const onValueCommitted = vi.fn()
+    await render(<RangeSlider rootProps={{ defaultValue: 75, onValueChange, onValueCommitted }} />)
+    const track = control()
+    if (isJSDOM) {
+      vi.spyOn(track, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20))
+    }
+    track.style.touchAction = 'pan-y pinch-zoom'
+    const box = track.getBoundingClientRect()
+    const touch = { ...pointerAt(box.left + box.width / 2), pointerType: 'touch', pointerId: 7 }
+    return { track, touch, onValueChange, onValueCommitted }
+  }
+
+  it('leaves a cross-axis touch scroll on the track to the page', async () => {
+    const { track, touch, onValueChange, onValueCommitted } = await pannableTrack()
+    await fireEvent.pointerDown(track, touch)
+    await fireEvent.pointerMove(track, { ...touch, clientY: -30 })
+    await fireEvent.pointerCancel(track, touch)
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(onValueCommitted).not.toHaveBeenCalled()
+    expect(track).not.toHaveAttribute('data-dragging')
+  })
+
+  it('ignores a pinch and accepts the next touch tap once', async () => {
+    const { track, touch, onValueChange, onValueCommitted } = await pannableTrack()
+    await fireEvent.pointerDown(track, touch)
+    await fireEvent.pointerDown(track, { ...touch, pointerId: 8, isPrimary: false })
+    await fireEvent.pointerMove(track, { ...touch, clientX: touch.clientX - 20 })
+    await fireEvent.pointerCancel(track, touch)
+    expect(onValueChange).not.toHaveBeenCalled()
+    await fireEvent.pointerDown(track, touch)
+    await fireEvent.pointerUp(track, { ...touch, buttons: 0 })
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    expect(onValueCommitted).toHaveBeenCalledTimes(1)
+  })
+
+  it('drags along the track while leaving touch scrolling available', async () => {
+    const { track, touch, onValueChange, onValueCommitted } = await pannableTrack()
+    await fireEvent.pointerDown(track, touch)
+    await fireEvent.pointerMove(track, { ...touch, clientX: touch.clientX - 20 })
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    await fireEvent.pointerUp(track, { ...touch, buttons: 0 })
+    expect(onValueCommitted).toHaveBeenCalledTimes(1)
+  })
+
   it('ends a pointer drag when the control loses capture', async () => {
     await render(<RangeSlider rootProps={{ defaultValue: [20, 60] }} />)
     if (isJSDOM) {

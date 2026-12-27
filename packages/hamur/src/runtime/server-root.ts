@@ -10,6 +10,7 @@ import { HAMUR_E2114 } from "../shared/diagnostics/server/HAMUR_E2114.ts"
 import { HAMUR_E2103 } from "../shared/diagnostics/server/HAMUR_E2103.ts"
 import { quiet } from "../shared/ready.ts"
 import type { PipelineFetch } from "../pipeline/stages.ts"
+import { type NextCall, watchNext } from "./middleware-result.ts"
 
 /** A request step that runs only under `route`. */
 export interface RoutedMiddleware {
@@ -335,7 +336,7 @@ export function runRequestList(
     index: number,
   ): Promise<Response> {
     let started = false
-    let called: Promise<Response> | undefined
+    let called: NextCall<Response> | undefined
     let passed: Response | undefined
     let before: Headers | undefined
     async function runNext() {
@@ -347,15 +348,17 @@ export function runRequestList(
       if (started) throw new DiagnosticError(HAMUR_E2103, {})
       if (more.context) setContext(event, more.context)
       started = true
-      called = quiet(runNext())
-      return called
+      called = watchNext(runNext())
+      return called.promise
     }
     let value: unknown
     try {
       value = await run(step, () => server({ event, input: undefined, context: event.context, next }))
+      if (value !== undefined) called?.noteAnswer(event, { value })
     } catch (error) {
+      called?.noteAnswer(event, { reason: error })
       if (!isRedirect(error) && !isRewrite(error)) {
-        discard(called, undefined)
+        discard(called?.promise, undefined)
         throw error
       }
       value = error
@@ -366,10 +369,10 @@ export function runRequestList(
         kept = await answer(value)
         return kept
       } finally {
-        discard(called, kept)
+        discard(called?.promise, kept)
       }
     }
-    if (called) return after(await called, event, before)
+    if (called) return after(await called.promise, event, before)
     return proceed(index)
   }
   return proceed(0)
