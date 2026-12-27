@@ -1,5 +1,5 @@
 import { requestOf, type RequestInput } from "../../shared/request-input.ts"
-import { compose, composeAnswer, type AnswerStep, type MaybePromise, type PlanStep } from "./compose.ts"
+import { type AnswerStep, type MaybePromise, type PlanStep } from "./compose.ts"
 import type { Platform } from "./response.ts"
 
 /** What the steps of a platform share for one request. */
@@ -37,21 +37,33 @@ type Answer = (request: RequestInput, platform: Platform) => MaybePromise<Respon
 
 /** `app` between the open and the finish steps of the platform. */
 export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: Answer) {
-  const opened = compose(open)
-  const finished = composeAnswer(finish)
-  // An answer of `fallthrough` is `undefined`, which no step reads.
-  const sent = (ctx: PlatformContext, response: Response): MaybePromise<Response> =>
-    response ? finished(ctx, response) : response
-  const answered = (ctx: PlatformContext): MaybePromise<Response> => {
-    const { input, native, platform } = ctx
-    const answer = app(
-      input,
-      input === native || platform.native ? platform : { ...platform, native: requestOf(native) },
-    )
-    return answer instanceof Promise ? answer.then((response) => sent(ctx, response)) : sent(ctx, answer)
+  function answer(request: RequestInput, platform?: Platform): Promise<Response>
+  async function answer(request: RequestInput, platform: Platform = {}): Promise<Response | undefined> {
+    const ctx = new PlatformContext(request, platform)
+    async function serve(): Promise<Response> {
+      const { input, native } = ctx
+      let response = await app(
+        input,
+        input === native || platform.native ? platform : { ...platform, native: requestOf(native) },
+      )
+      // A middleware host may have taken responsibility for answering.
+      if (!response) return response
+      for (const step of finish) response = await step.run(ctx, response)
+      return response
+    }
+    async function proceed(index: number): Promise<Response | undefined> {
+      while (index < open.length) {
+        const step = open[index++]
+        if (!step) continue
+        if (step.kind === "around") return step.run(ctx, () => proceed(index))
+        const result = await step.run(ctx)
+        if (result) return result
+      }
+      return serve()
+    }
+    return proceed(0)
   }
-  return (request: RequestInput, platform: Platform = {}): MaybePromise<Response> =>
-    opened(new PlatformContext(request, platform), answered) as MaybePromise<Response>
+  return answer
 }
 
 type InputFetch = (input: RequestInput, platform?: Platform) => Promise<Response>

@@ -7,7 +7,7 @@ import { skipsCaches } from "../../server/draft.ts"
 import { eventInternals, eventStage, type HamurEvent } from "../../server/event.ts"
 import { handlerAnswer, runHandler, withWrittenHeaders, type EventHandler } from "../../server/handler.ts"
 import { maintenanceAnswer } from "../../server/maintenance.ts"
-import { originCheck as checkOrigin } from "../../server/origin.ts"
+import { originCheck as checkOrigin, SAFE_METHODS } from "../../server/origin.ts"
 import { limitByRule } from "../../server/rate-limit.ts"
 import { loadHandler, type LazyServerRoute } from "../../server/routes.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
@@ -28,17 +28,14 @@ import {
   routeCache,
   answersPerCaller,
 } from "./cache.ts"
-import { attempt, whenReady, NEXT_STAGE, type Answer, type MaybePromise } from "./compose.ts"
 import { responseHooks } from "./document.ts"
-import { defaultMiss, rendered } from "./errors.ts"
-import { MODES, type PlanFacts } from "./facts.ts"
+import { rendered } from "./errors.ts"
 import { pageRequest, type Found } from "./find.ts"
 import { functionIdOf } from "./match.ts"
 import { noteKeptByCdnAlone, noteProxied } from "./notes.ts"
-import type { PlanContext } from "./plan.ts"
+import type { Pass } from "./dispatch.ts"
 import { withHeaders, withStepHeaders, proxy } from "./response.ts"
 import { functionReply, routeHandler } from "./server-function.ts"
-import { staticStep } from "./static.ts"
 import { sampledTrace, timed } from "./tracing.ts"
 
 /** Fills a target's leading `{env:NAME}` from the value `app/env.ts` read at start, for the key whose rule set it. */
@@ -57,14 +54,8 @@ export const envTarget =
         }),
     )
 
-export const originStep = (ctx: PlanContext): undefined => {
-  origin(ctx)
-  return undefined
-}
-
-function origin(ctx: PlanContext): void {
-  if (ctx.originChecked) return
-  ctx.originChecked = true
+export function originStep(ctx: Pass): void {
+  if (SAFE_METHODS.has(ctx.input.method)) return
   const { originCheck } = ctx.context
   if (originCheck) {
     ctx.api = true
@@ -74,9 +65,7 @@ function origin(ctx: PlanContext): void {
 }
 
 // Before the origin check, which it is exempt from: it reads no cookie
-export function revalidated(ctx: PlanContext): MaybePromise<Answer> {
-  if (ctx.revalidateTried) return undefined
-  ctx.revalidateTried = true
+export async function revalidated(ctx: Pass): Promise<Response | undefined> {
   const { event, below } = ctx
   const { runsStage, revalidate, setupContext } = ctx.context
   const answer = runsStage("serverRoutes", event)
@@ -88,17 +77,8 @@ export function revalidated(ctx: PlanContext): MaybePromise<Answer> {
   return answer
 }
 
-export const lookUpFile = (ctx: PlanContext): MaybePromise<Answer> =>
-  ctx.plan.route.file
-    ? staticStep(ctx.context.staticContext, ctx.input, ctx.event, ctx.url, ctx.rule, ctx.mode.target, ctx.guardsFile)
-    : undefined
-
-// A rewrite's target pass, the prerender and renderPage answer here
-export const forwards = ({ context, mode }: PlanContext) =>
-  context.fallbackPrefix !== undefined && mode === MODES.request.first
-
-export const concrete = (ctx: PlanContext): boolean =>
-  (ctx.concrete ??= ctx.context.runsStage("pages", ctx.event) && ctx.found.entry.concrete)
+export const forwards = ({ context, mode, rewrite }: Pass) =>
+  context.fallbackPrefix !== undefined && mode === "request" && !rewrite
 
 /** A route-rule cache may answer without rendering, so the page's path is noted here for `http.route`. */
 function notePageRoute(event: HamurEvent, found: Found): void {
@@ -106,7 +86,7 @@ function notePageRoute(event: HamurEvent, found: Found): void {
   if (page || !found.entry.malformed?.page) eventStage(event).route = page?.chain.at(-1)?.path
 }
 
-export async function pageAnswer(ctx: PlanContext): Promise<Response> {
+export async function pageAnswer(ctx: Pass): Promise<Response> {
   const { event, rule, input: request, context } = ctx
   const { pageAsk } = ctx.state
   const { cacheContext, setupContext, errorsContext, documentContext, render } = context
@@ -116,19 +96,6 @@ export async function pageAnswer(ctx: PlanContext): Promise<Response> {
   if (!requestNonce(event) && !kept && !skipsCaches(event) && !pageAsk) noteKeptByCdnAlone(event)
   if (!cached) noteBypass(cacheContext, event, rule, request)
   if (cached && setupContext.metrics) notePageRoute(event, ctx.found)
-  if (
-    !cached &&
-    !ctx.found.asksApp &&
-    !ctx.found.page &&
-    !ctx.found.entry.malformed?.page &&
-    !context.rootNotFound &&
-    context.notFoundMode === "root" &&
-    !collectsTags(cacheContext, event) &&
-    !eventInternals(event).answer.keptByPlatform
-  ) {
-    const answer = defaultMiss(ctx)
-    if (answer) return answer
-  }
   return await rendered(errorsContext, event, async () =>
     responseHooks(
       documentContext,
@@ -149,12 +116,7 @@ export async function pageAnswer(ctx: PlanContext): Promise<Response> {
   )
 }
 
-/** A file looked up for the access rules that no stage took. */
-export async function releaseFile({ lookedUp }: PlanContext): Promise<void> {
-  if (lookedUp && !lookedUp.taken) await lookedUp.file?.body?.cancel().catch(() => {})
-}
-
-export async function runHandlerRoute(ctx: PlanContext, route: LazyServerRoute): Promise<Response | typeof NEXT_STAGE> {
+export async function runHandlerRoute(ctx: Pass, route: LazyServerRoute): Promise<Response | undefined> {
   const { context, event, input, rule } = ctx
   const { setupContext, serverFunctionContext, cacheContext } = context
   event.params = ctx.found.params
@@ -177,49 +139,37 @@ export async function runHandlerRoute(ctx: PlanContext, route: LazyServerRoute):
   const run = () => (setupContext.serverTiming ? timed(event, "handler", answer) : answer())
   const trace = sampledTrace(event)
   const response = await (trace ? spanResult(trace, "handler " + route.path, { "http.route": route.path }, run) : run())
-  if (eventInternals(event).passedOn) return NEXT_STAGE
+  if (eventInternals(event).passedOn) return undefined
   return chosen === handler ? withWrittenHeaders(response, event.response.headers) : response
 }
 
-export function runServerMiddleware(
-  ctx: PlanContext,
-  { setupContext, serverMiddleware, redirectAnswer }: PlanFacts,
-): MaybePromise<Answer> {
-  const { event, entered, url } = ctx
+export async function runServerMiddleware({ event, entered, url, context }: Pass) {
+  const { setupContext, serverMiddleware, redirectAnswer } = context
   const trace = sampledTrace(event)
-  const middlewareStart = setupContext.serverTiming ? performance.now() : 0
-  let index = 0
-  function failed(error: unknown) {
-    if (isRedirect(error)) return redirectAnswer(error, event, url)
-    throw error
-  }
-  function resume(response?: Response): MaybePromise<Answer> {
-    while (!response && index < serverMiddleware.length) {
-      const entry = serverMiddleware[index++]!
-      if (entered.has(entry)) continue
-      entered.add(entry)
-      const work = () =>
-        attempt(
-          () => whenReady(loadHandler(entry), (handler) => handlerAnswer(handler, event, "next")),
-          (answer) => answer,
-          failed,
-        )
-      const result = trace
-        ? spanResult(trace, `middleware ${entry.name}`, { "hamur.middleware": entry.name }, work)
-        : work()
-      if (result instanceof Promise) return result.then(resume)
-      response = result
+  const start = setupContext.serverTiming ? performance.now() : 0
+  let response: Response | undefined
+  for (const entry of serverMiddleware) {
+    if (entered.has(entry)) continue
+    entered.add(entry)
+    const invoke = async () => {
+      try {
+        return await handlerAnswer(await loadHandler(entry), event, "next")
+      } catch (error) {
+        if (isRedirect(error)) return redirectAnswer(error, event, url)
+        throw error
+      }
     }
-    if (setupContext.serverTiming) addServerTiming(event, "mw", performance.now() - middlewareStart)
-    return response
+    response = await (trace
+      ? spanResult(trace, "middleware " + entry.name, { "hamur.middleware": entry.name }, invoke)
+      : invoke())
+    if (response) break
   }
-  return resume()
+  if (setupContext.serverTiming) addServerTiming(event, "mw", performance.now() - start)
+  return response
 }
 
-export async function maintenanceStep(
-  ctx: PlanContext,
-  { shownErrors, matchContext, serverFunctionContext, baseURL }: PlanFacts,
-): Promise<Response | undefined> {
+export async function maintenanceStep(ctx: Pass): Promise<Response | undefined> {
+  const { shownErrors, matchContext, serverFunctionContext, baseURL } = ctx.context
   const { event, url, below } = ctx
   const answer = await maintenanceAnswer(event, below, baseURL)
   if (answer) ctx.state.ownCacheControl = true
@@ -237,31 +187,27 @@ export async function maintenanceStep(
   return undefined
 }
 
-export async function limitRate(
-  ctx: PlanContext,
-  limit: Exclude<RouteRule["rateLimit"], false | undefined>,
-): Promise<undefined> {
+export async function limitRate(ctx: Pass, limit: Exclude<RouteRule["rateLimit"], false | undefined>): Promise<void> {
   ctx.api = true
   await limitByRule(
     ctx.event,
     limit,
-    ctx.matched.matches.findLast((entry) => entry.rule.rateLimit !== undefined)!.pattern,
+    ctx.matched.matches.findLast((entry) => entry.rule.rateLimit !== undefined)?.pattern ?? ctx.url.pathname,
   )
   ctx.api = false
-  return undefined
 }
 
-export async function ruleProxy(ctx: PlanContext): Promise<Response> {
+export async function ruleProxy(ctx: Pass, target: NonNullable<RouteRule["proxy"]>): Promise<Response> {
   const { rule, event, matched, url } = ctx
   ctx.api = true
   noteProxied(event)
   return withStepHeaders(
-    await proxy(event, ruleTarget(rule.proxy!, matched, "proxy", envTarget(matched, "proxy")), url, rule.bodyLimit),
+    await proxy(event, ruleTarget(target, matched, "proxy", envTarget(matched, "proxy")), url, rule.bodyLimit),
     event,
   )
 }
 
-export async function fallbackProxy(ctx: PlanContext, fallbackPrefix: string) {
+export async function fallbackProxy(ctx: Pass, fallbackPrefix: string) {
   const { event, url, rule } = ctx
   ctx.api = true
   noteProxied(event)
@@ -269,8 +215,4 @@ export async function fallbackProxy(ctx: PlanContext, fallbackPrefix: string) {
     await proxy(event, `${fallbackPrefix}${url.pathname}${url.search}`, url, rule.bodyLimit),
     event,
   )
-}
-
-export function earlyChecks(ctx: PlanContext): MaybePromise<Answer> {
-  return whenReady(ctx.mode.target ? undefined : revalidated(ctx), (endpoint) => endpoint ?? originStep(ctx))
 }

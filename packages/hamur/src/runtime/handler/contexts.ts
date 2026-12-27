@@ -463,7 +463,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
       table,
       serverRouter,
       baseURL,
-      caseSensitive,
       trailingSlash,
       servesFile: fileNames(staticContext),
     }),

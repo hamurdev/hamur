@@ -1,5 +1,4 @@
-import { isStreamBody } from "../server/telemetry/trace.ts"
-import { attempt, pending, nextPromise, type MaybePromise } from "./handler/compose.ts"
+import { nextPromise } from "./handler/compose.ts"
 import { isFunctionMiddleware, type FunctionMiddleware, type ServerStep } from "../app/server-function.ts"
 import { isRedirect, isRewrite } from "../app/redirect.ts"
 import { eventInternals, type HamurEvent } from "../server/event.ts"
@@ -306,44 +305,41 @@ function setContext(event: HamurEvent, context: Record<string, unknown>): void {
       })
 }
 
-interface RequestList<C> {
-  steps: readonly RequestStep[]
-  always: ReadonlySet<RequestStep>
-  applies(ctx: C, step: RequestStep): boolean
-  answer(ctx: C, value: unknown): Response | Promise<Response>
-  after(response: Response, event: HamurEvent, before: Headers | undefined): Response
-  run(ctx: C, step: RequestStep, work: () => unknown): unknown
-}
-
-type Rest = () => MaybePromise<Response>
-
-/** The steps that match, each around the rest, in the order written. Only a rewrite can revisit an entered step. */
-export function composeRequestList<C extends { event: HamurEvent; entered: Set<object> }>({
-  steps,
-  always,
-  applies,
-  answer,
-  after,
-  run,
-}: RequestList<C>) {
-  const links = steps.map((step) => ({ step, test: !always.has(step) }))
-
-  function from(ctx: C, rest: Rest, index: number, nested = false): MaybePromise<Response> {
-    const { entered } = ctx
-    while (index < links.length) {
-      const { step, test } = links[index++]!
-      if (!step.server || entered.has(step) || (test && !applies(ctx, step))) continue
+/** A rewrite can reach this list again. A step runs once across all passes. */
+export function runRequestList(
+  event: HamurEvent,
+  entered: Set<object>,
+  steps: readonly RequestStep[],
+  nextStage: () => Promise<Response>,
+  {
+    applies,
+    answer,
+    after,
+    run,
+  }: {
+    applies(step: RequestStep): boolean
+    answer(value: unknown): Response | Promise<Response>
+    after(response: Response, event: HamurEvent, before: Headers | undefined): Response
+    run(step: RequestStep, work: () => unknown): unknown
+  },
+): Promise<Response> {
+  async function proceed(index: number, caller?: RequestStep): Promise<Response> {
+    while (index < steps.length) {
+      const step = steps[index++]
+      if (!step?.server || entered.has(step) || !applies(step)) continue
       entered.add(step)
-      // A caller returning next() runs its finally before the next request middleware starts.
-      if (nested) return Promise.resolve().then(() => invoke(ctx, rest, index, step) ?? from(ctx, rest, index))
-      const result = invoke(ctx, rest, index, step)
-      if (result !== undefined) return result
+      // Returning next() runs the caller's finally before another middleware starts.
+      if (caller) await Promise.resolve()
+      return invoke(step, step.server, index)
     }
-    return rest()
+    return nextStage()
   }
 
-  function invoke(ctx: C, rest: Rest, index: number, step: RequestStep): MaybePromise<Response> | undefined {
-    const { event } = ctx
+  async function invoke(
+    step: RequestStep,
+    server: NonNullable<RequestStep["server"]>,
+    index: number,
+  ): Promise<Response> {
     let started = false
     let called: Promise<Response> | undefined
     let passed: Response | undefined
@@ -352,50 +348,34 @@ export function composeRequestList<C extends { event: HamurEvent; entered: Set<o
       if (started) throw new DiagnosticError(HAMUR_E2103, {})
       if (more.context) setContext(event, more.context)
       started = true
-      return (called = nextPromise(eventInternals(event), () =>
-        Promise.resolve(from(ctx, rest, index, true)).then((response) => {
-          before = new Headers(event.response.headers)
-          return (passed = response)
-        }),
-      ))
-    }
-    function abandoned(error: unknown): never {
-      discard(called, undefined)
-      throw error
-    }
-    function instead(value: unknown): MaybePromise<Response> {
-      return attempt(
-        () => answer(ctx, value),
-        (kept) => {
-          discard(called, kept)
-          return kept
-        },
-        abandoned,
-      )
-    }
-    const work = () => step.server!({ event, input: undefined, context: event.context, next })
-    function failed(error: unknown) {
-      if (isRedirect(error) || isRewrite(error)) return instead(error)
-      return abandoned(error)
-    }
-    function completed(value: unknown) {
-      if (value !== undefined && value !== passed) return instead(value)
-      // A stream can already be reporting its first pull. Let that hook finish before the outer middleware resumes.
-      if (passed && !isStreamBody(passed)) return after(passed, event, before)
-      if (called) return called.then((response) => after(response, event, before))
-      return from(ctx, rest, index)
+      called = nextPromise(eventInternals(event), async () => {
+        passed = await proceed(index, step)
+        before = new Headers(event.response.headers)
+        return passed
+      })
+      return called
     }
     let value: unknown
     try {
-      value = run(ctx, step, work)
-      if (value === undefined && !called) return undefined
-      const wait = pending(value)
-      if (wait) return wait.then(completed, failed)
+      value = await run(step, () => server({ event, input: undefined, context: event.context, next }))
     } catch (error) {
-      return failed(error)
+      if (!isRedirect(error) && !isRewrite(error)) {
+        discard(called, undefined)
+        throw error
+      }
+      value = error
     }
-    return completed(value)
+    if (value !== undefined && value !== passed) {
+      let kept: Response | undefined
+      try {
+        kept = await answer(value)
+        return kept
+      } finally {
+        discard(called, kept)
+      }
+    }
+    if (called) return after(await called, event, before)
+    return proceed(index)
   }
-
-  return (ctx: C, rest: Rest) => from(ctx, rest, 0)
+  return proceed(0)
 }

@@ -1,7 +1,7 @@
 import { type RequestInput } from "../../shared/request-input.ts"
 import type { MiddlewareRecord } from "../../app/middleware.ts"
 import type { HamurEvent, RuntimeInfo } from "../../server/event.ts"
-import { attempt, type MaybePromise } from "./compose.ts"
+import { attempt, type MaybePromise } from "../../shared/ready.ts"
 import type { Platform } from "./response.ts"
 import { isRedirect, isRewrite } from "../../app/redirect.ts"
 import { getRequestId } from "../../server/telemetry/request-id.ts"

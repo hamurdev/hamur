@@ -1,12 +1,4 @@
-import {
-  compilePattern,
-  matchesPattern,
-  pathSegments,
-  patternWithin,
-  splitRuleKey,
-  type CompiledPattern,
-  type RuleScope,
-} from "./route-rules.ts"
+import { compilePattern, matchesPattern, pathSegments, splitRuleKey } from "./route-rules.ts"
 import { stripBase } from "./url.ts"
 
 export interface RoutedEntry {
@@ -25,18 +17,8 @@ export function assertRoutePattern(route: string): void {
   middlewarePattern(route, true)
 }
 
-const exact = new WeakMap<RoutedEntry, CompiledPattern | false>()
-const folded = new WeakMap<RoutedEntry, CompiledPattern | false>()
-
 const methodApplies = (entry: RoutedEntry, method: string): boolean =>
   entry.method === undefined || entry.method === method || (entry.method === "GET" && method === "HEAD")
-
-function patternOf(entry: RoutedEntry, route: string, caseSensitive: boolean) {
-  const compiled = caseSensitive ? exact : folded
-  let pattern = compiled.get(entry)
-  if (pattern === undefined) compiled.set(entry, (pattern = middlewarePattern(route, caseSensitive)))
-  return pattern
-}
 
 /** A rewrite starts a new pass. Within the pass only the method can change between entries. */
 export function requestMatcher(pathname: string, baseURL: string, caseSensitive: boolean) {
@@ -49,21 +31,7 @@ export function requestMatcher(pathname: string, baseURL: string, caseSensitive:
       if (path === undefined) return false
       decoded = pathSegments(path).decoded
     }
-    const pattern = patternOf(entry, entry.route, caseSensitive)
+    const pattern = middlewarePattern(entry.route, caseSensitive)
     return pattern !== false && matchesPattern(pattern, decoded)
   }
-}
-
-/** Whether an entry applies throughout a scope, or undefined if the path decides. */
-export function appliesWithin(
-  entry: RoutedEntry,
-  { method, shapes }: RuleScope,
-  caseSensitive: boolean,
-): boolean | undefined {
-  if (!methodApplies(entry, method)) return false
-  if (entry.route === undefined) return true
-  const pattern = patternOf(entry, entry.route, caseSensitive)
-  if (!pattern) return false
-  const result = patternWithin(pattern, shapes)
-  return result === "maybe" ? undefined : result === "always"
 }

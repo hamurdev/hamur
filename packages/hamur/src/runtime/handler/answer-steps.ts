@@ -16,9 +16,9 @@ import { CDN_CACHE_HEADERS } from "../../shared/shells.ts"
 import { cdnCacheControl, cdnMayKeep, isStorable, sharedPastRule, withCdnTags } from "./cdn.ts"
 import { NOINDEX_VALUE } from "./document.ts"
 import { withSessionsWritten, report } from "./errors.ts"
-import type { PlanFacts } from "./facts.ts"
+import type { Server } from "./facts.ts"
 import { runsCode, functionLabelOf, routeOf } from "./match.ts"
-import type { PlanContext } from "./plan.ts"
+import type { Pass } from "./dispatch.ts"
 import {
   withoutBodyForHead,
   prettyJson,
@@ -35,7 +35,7 @@ import {
 } from "./response.ts"
 import { withServerTiming, endRequestSpan } from "./tracing.ts"
 
-const keptByNone = (response: Response, { cdnCacheHeader, cdnTagHeader }: PlanFacts) =>
+const keptByNone = (response: Response, { cdnCacheHeader, cdnTagHeader }: Server) =>
   withHeaders(response, [
     ["cache-control", "private, no-store"],
     ...[
@@ -48,7 +48,7 @@ const keptByNone = (response: Response, { cdnCacheHeader, cdnTagHeader }: PlanFa
     ].map((name): [string, false] => [name, false]),
   ])
 
-async function settle({ context, event, input }: PlanContext, response: Response): Promise<Response> {
+async function settle({ context, event, input }: Pass, response: Response): Promise<Response> {
   endSessions(event)
   response = await withSessionsWritten(context.errorsContext, response, input, event)
   if (!SAFE_METHODS.has(input.method)) response = await withPrincipal(event, response)
@@ -56,7 +56,7 @@ async function settle({ context, event, input }: PlanContext, response: Response
   return context.dev ? prettyJson(response, requestOf(input)) : response
 }
 
-function policyHeaders({ context, state, event, url }: PlanContext, response: Response): Response {
+function policyHeaders({ context, state, event, url }: Pass, response: Response): Response {
   const { mcpMetadata, baseURL, fileCsp, cspHeader, reportingHeader } = context
   response = withSecurityHeaders(context.responseContext, response)
   if (mcpMetadata && response.status === 401 && !response.headers.has("www-authenticate")) {
@@ -83,7 +83,7 @@ function policyHeaders({ context, state, event, url }: PlanContext, response: Re
   return response
 }
 
-async function applyHeaders(ctx: PlanContext, response: Response): Promise<Response> {
+async function applyHeaders(ctx: Pass, response: Response): Promise<Response> {
   const { context, event, input, state, url } = ctx
   state.sent = true
   state.answered = true
@@ -106,7 +106,7 @@ async function applyHeaders(ctx: PlanContext, response: Response): Promise<Respo
     callerOf(input)
   ) {
     if (cdnMayKeep(context.cdnContext, response, event)) {
-      if (context.cdnTagHeader) response = withCdnTags(context.cdnContext, response, event, ctx.request)
+      if (context.cdnTagHeader) response = withCdnTags(context.cdnContext, response, event, requestOf(ctx.input))
     } else {
       state.keptByNone = true
       response = keptByNone(response, context)
@@ -115,7 +115,7 @@ async function applyHeaders(ctx: PlanContext, response: Response): Promise<Respo
   return withETag(context.responseContext, response, event, input)
 }
 
-async function beforeResponse({ context, event, state }: PlanContext, response: Response): Promise<Response> {
+async function beforeResponse({ context, event, state }: Pass, response: Response): Promise<Response> {
   if (!mayRunHook(context.hooks, "beforeResponse")) return response
   try {
     await context.hooks.callHook("beforeResponse", event, response)
@@ -130,7 +130,7 @@ async function beforeResponse({ context, event, state }: PlanContext, response: 
   return privateAnswer ? keptByNone(response, context) : response
 }
 
-function recordRequest({ context, event, input, url, state }: PlanContext, response: Response): Response {
+function recordRequest({ context, event, input, url, state }: Pass, response: Response): Response {
   const { log, devFetchLog, matchContext, setupContext, lifetime } = context
   const { requestLog } = log
   const { counted, start, trace, platform } = state
@@ -157,7 +157,7 @@ function recordRequest({ context, event, input, url, state }: PlanContext, respo
   return response
 }
 
-function finish(ctx: PlanContext, answer: Response): Response {
+function finish(ctx: Pass, answer: Response): Response {
   const { context, event, input, state } = ctx
   state.storable = () => isStorable(context.cdnContext, answer)
   let response = recordRequest(ctx, answer)
@@ -178,7 +178,7 @@ function finish(ctx: PlanContext, answer: Response): Response {
   return response
 }
 
-export async function finishResponse(ctx: PlanContext, response: Response): Promise<Response> {
+export async function finishResponse(ctx: Pass, response: Response): Promise<Response> {
   response = await settle(ctx, response)
   response = await applyHeaders(ctx, response)
   response = await beforeResponse(ctx, response)

@@ -1,5 +1,4 @@
 import { requestOf, type RequestInput } from "../../shared/request-input.ts"
-import { watchHooks } from "../../hooks/index.ts"
 import { holdAfterWork } from "../../server/after.ts"
 import { currentRequestContext, type RequestStore } from "../../server/context.ts"
 import { eventInternals, requestEvent, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
@@ -15,12 +14,11 @@ import type { PageAsk } from "./notes.ts"
 import type { RenderedPage, RenderPageOptions } from "./options.ts"
 import type { HandlerParts } from "./parts.ts"
 import { finishResponse } from "./answer-steps.ts"
-import { makeFacts, MODES, type Mode, type PlanFacts } from "./facts.ts"
-import { NO_RULE, PlanContext, runPass, type AnswerState } from "./plan.ts"
+import { startedServer, type Mode, type Server } from "./facts.ts"
+import { NO_RULE, createPass, type Pass, runPass, type AnswerState } from "./dispatch.ts"
 import { afterSent, type Platform } from "./response.ts"
 import { ready, setup } from "./setup.ts"
 
-/** A request as it came, with the mode its plan is for. */
 interface Call {
   request: RequestInput
   url: URL
@@ -34,13 +32,10 @@ export interface Serving {
   answer(request: RequestInput, platform: Platform): Promise<Response>
   /** The `pages()` stage alone for a `GET` of `request`, its HTML read whole and the payload object the render built. */
   renderPage(request: Request, options?: RenderPageOptions): Promise<RenderedPage>
-  /** `undefined` until the start is done. */
-  readonly facts: PlanFacts | undefined
 }
 
-/** A request the prerender marked runs its plans, and so does one marked for the 404 page alone. */
 const modeOf = (request: RequestInput): Mode =>
-  isPrerender(request) || isMarkedNotFound(request) ? MODES.prerender.first : MODES.request.first
+  isPrerender(request) || isMarkedNotFound(request) ? "prerender" : "request"
 
 const callOf = (request: RequestInput, platform: Platform, mode: Mode, pageAsk?: PageAsk): Call => ({
   request,
@@ -51,12 +46,12 @@ const callOf = (request: RequestInput, platform: Platform, mode: Mode, pageAsk?:
 })
 
 export function createServing(parts: HandlerParts): Serving {
-  const { setupContext, hooks } = parts
-  let facts: PlanFacts | undefined
+  const { setupContext } = parts
+  let server: Server | undefined
 
   async function serve(call: Call): Promise<Response> {
     // A worker can supply its first environment after the plugins have started.
-    if (!facts || !setupContext.originRead || setupContext.log.pending) {
+    if (!server || !setupContext.originRead || setupContext.log.pending) {
       setup(setupContext, call.platform.env)
       const health = healthOf(parts, call)
       if (health) {
@@ -67,65 +62,58 @@ export function createServing(parts: HandlerParts): Serving {
       if (metrics) return metrics
       // A startup failure still needs the request's rule headers and error hooks.
       await ready(setupContext).catch(() => {})
-      facts = makeFacts(parts, await parts.buildId)
+      server = startedServer(parts, await parts.buildId)
     }
-    return healthOf(parts, call) ?? scraped(parts, call) ?? reported(facts, call) ?? inContext(facts, call)
+    return healthOf(parts, call) ?? scraped(parts, call) ?? reported(server, call) ?? inContext(server, call)
   }
 
-  watchHooks(hooks, (name) => {
-    if (facts && name === "request") facts = makeFacts(parts, facts.build)
-  })
   return {
     answer: (request, platform) => serve(callOf(request, platform, modeOf(request))),
     renderPage: (request, options = {}) => renderedPage(serve, request, options),
-    get facts() {
-      return facts
-    },
   }
 }
 
 function healthOf({ healthPath, setupContext }: HandlerParts, { request, url, mode }: Call): Response | undefined {
-  if (healthPath === undefined || mode.from !== "request" || url.pathname !== healthPath) return undefined
+  if (healthPath === undefined || mode !== "request" || url.pathname !== healthPath) return undefined
   return healthResponse(request.method, isDraining() ? "draining" : setupContext.pluginsDone ? "ok" : "starting")
 }
 
 const scraped = ({ setupContext: { metrics } }: HandlerParts, { request, mode }: Call): Response | undefined =>
-  metrics?.matches(request.url) && mode.from !== "renderPage" ? metrics.scrape(requestOf(request)) : undefined
+  metrics?.matches(request.url) && mode !== "renderPage" ? metrics.scrape(requestOf(request)) : undefined
 
 function reported(
-  { setupContext: { reports }, startError, runsStage }: PlanFacts,
+  { setupContext: { reports }, startError, runsStage }: Server,
   { request, platform, mode }: Call,
 ): Promise<Response> | undefined {
-  return reports?.matches(request.url) && mode.from === "request" && !startError && runsStage("serverRoutes")
+  return reports?.matches(request.url) && mode === "request" && !startError && runsStage("serverRoutes")
     ? reports.handle(requestOf(request), platform.env)
     : undefined
 }
 
-/** Runs the plan inside the request context; without one of its own, inside another handler's, which then says why there is none. */
-function inContext(facts: PlanFacts, call: Call): Promise<Response> {
-  const { tracer, requestContext, noContext } = facts.setupContext
+function inContext(server: Server, call: Call): Promise<Response> {
+  const { tracer, requestContext, noContext } = server.setupContext
   const { request, mode } = call
   const trace =
-    tracer && mode.from !== "prerender" && !(facts.dev && isWarmup(requestOf(request)))
+    tracer && mode !== "prerender" && !(server.dev && isWarmup(requestOf(request)))
       ? startTrace(tracer, request)
       : undefined
   if (requestContext) {
     const store = (trace ? { trace } : {}) as RequestStore
-    return requestContext.run(store, () => dispatch(facts, call, trace, store))
+    return requestContext.run(store, () => dispatch(server, call, trace, store))
   }
   const shared = currentRequestContext()
   return shared
-    ? shared.run({ reason: noContext } as RequestStore, () => dispatch(facts, call, trace, undefined))
-    : dispatch(facts, call, trace, undefined)
+    ? shared.run({ reason: noContext } as RequestStore, () => dispatch(server, call, trace, undefined))
+    : dispatch(server, call, trace, undefined)
 }
 
 async function dispatch(
-  facts: PlanFacts,
+  server: Server,
   call: Call,
   trace: TraceState | undefined,
   store: RequestStore | undefined,
 ): Promise<Response> {
-  const { setupContext, log, matchContext, dev } = facts
+  const { setupContext, log, dev } = server
   const { request, url, platform, mode, pageAsk } = call
   const warmup = dev && isWarmup(requestOf(request))
   const counted = warmup ? undefined : setupContext.metrics
@@ -140,10 +128,9 @@ async function dispatch(
     counted,
     start,
   }
-  const event = eventOf(facts, call, state)
+  const event = eventOf(server, call, state)
   if (store) store.event = event
-  const found = matchContext.find(url.pathname, request.method)
-  const ctx = new PlanContext(facts, mode, request, url, event, state, found)
+  const ctx = createPass(server, mode, request, url, event, state)
   let routed: Response
   try {
     routed = await runPass(ctx)
@@ -154,14 +141,14 @@ async function dispatch(
   return finishResponse(ctx, routed)
 }
 
-function eventOf(facts: PlanFacts, { request, platform, mode, pageAsk }: Call, state: AnswerState): HamurEvent {
+function eventOf(server: Server, { request, platform, mode, pageAsk }: Call, state: AnswerState): HamurEvent {
   const { trace } = state
-  const { setupContext, settings, matchContext, serverFunctionContext } = facts
+  const { setupContext, settings, matchContext, serverFunctionContext } = server
   const event = requestEvent(
     request,
     settings(),
     {
-      runtime: platformRuntime(facts, platform),
+      runtime: platformRuntime(server, platform),
       upgrade: platform.upgrade,
       waitUntil: platform.waitUntil,
       address: platform.address,
@@ -178,7 +165,7 @@ function eventOf(facts: PlanFacts, { request, platform, mode, pageAsk }: Call, s
   if (platform.disableTimeout) internals.disableTimeout = platform.disableTimeout
   if (platform.earlyHints) internals.earlyHints = platform.earlyHints
   if (setupContext.tenants) internals.tenantResolver = setupContext.tenants
-  if (mode.from !== "prerender") internals.draftBuild = facts.draftBuild
+  if (mode !== "prerender") internals.draftBuild = server.draftBuild
   internals.actionCall = () => actionCallOf(matchContext, request)
   internals.client = clientOf(request)
   internals.functionFailure = serverFunctionContext.failInProcess
@@ -187,7 +174,7 @@ function eventOf(facts: PlanFacts, { request, platform, mode, pageAsk }: Call, s
 }
 
 /** The answer `undefined` of a request nothing matched under `fallthrough`; every other throw goes on. The request ends when the host has sent its own answer. */
-function passed({ state, event, input }: PlanContext, error: unknown): Response {
+function passed({ state, event, input }: Pass, error: unknown): Response {
   if (error !== FALL_THROUGH) throw error
   state.counted?.cancel()
   state.trace?.span?.end()
@@ -197,7 +184,7 @@ function passed({ state, event, input }: PlanContext, error: unknown): Response 
   return undefined as unknown as Response
 }
 
-function platformRuntime({ runtime }: PlanFacts, platform: Platform): RuntimeInfo {
+function platformRuntime({ runtime }: Server, platform: Platform): RuntimeInfo {
   if (platform.env === undefined) return runtime
   return {
     ...runtime,
@@ -219,7 +206,7 @@ async function renderedPage(
   if (isFullRender(request)) markFullRender(asked)
   const ask: PageAsk = options.context ? { context: options.context } : {}
   const platform = options.address === undefined ? {} : { address: options.address }
-  const response = await answer(callOf(asked, platform, MODES.renderPage.first, ask))
+  const response = await answer(callOf(asked, platform, "renderPage", ask))
   const location = response.headers.get("location")
   if (response.status >= 300 && response.status < 400 && location !== null) {
     await response.body?.cancel().catch(() => {})

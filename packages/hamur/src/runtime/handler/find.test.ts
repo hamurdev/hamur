@@ -56,7 +56,6 @@ function finder({
     table: createRouteTable(PAGES, baseURL),
     serverRouter: createServerRouter(serverRoutes, baseURL),
     baseURL,
-    caseSensitive,
     trailingSlash,
     servesFile: (path) => path === `${baseURL}feed`,
   })
@@ -86,7 +85,7 @@ test("the renderer owns its captures and leaves app matchers to the rendering st
 test("a path a public file may answer keeps its entry, at the first request and after", () => {
   const find = finder()
   for (const _ of ["resolved", "kept"]) {
-    expect([find("/feed", "GET").file, find("/feed", "GET").entry.route]).toEqual([true, "/feed"])
+    expect(find("/feed", "GET")).toMatchObject({ file: true, terminal: { kind: "handler", route: { path: "/feed" } } })
     expect([find("/blog/a", "GET").file, find("/api/item", "GET").file]).toEqual([false, false])
   }
 })
@@ -125,7 +124,7 @@ describe("find", () => {
   test("a static page under a handler route of the same shape has the handler's entry, every time the same", () => {
     const find = finder()
     const first = find("/blog/new", "GET")
-    expect(first.entry.route).toBe("/blog/:slug")
+    expect(first.terminal).toMatchObject({ kind: "handler", route: { path: "/blog/:slug" } })
     expect(first.entry.page).toEqual(["/blog/new"])
     expect(first.terminal).toMatchObject({ kind: "handler", negotiates: false })
     expect(first.params).toEqual({ slug: "new" })
@@ -166,7 +165,6 @@ describe("find", () => {
       table: createRouteTable(routes),
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
-      caseSensitive: false,
       trailingSlash: "ignore",
       servesFile: () => false,
     })
@@ -190,7 +188,7 @@ describe("find", () => {
 
   test("paths are found below app.baseURL", () => {
     const find = finder({ baseURL: "/shop/" })
-    expect(find("/shop/feed", "GET").entry.route).toBe("/feed")
+    expect(find("/shop/feed", "GET").terminal).toMatchObject({ kind: "handler", route: { path: "/feed" } })
     expect(find("/feed", "GET").terminal).toEqual({ kind: "none" })
   })
 })
@@ -322,7 +320,6 @@ describe("the app's code runs where a stage asks for it", () => {
       table: createRouteTable(routes),
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
-      caseSensitive: true,
       trailingSlash: "ignore",
       servesFile: () => false,
     })("/items/1", "GET")
@@ -365,7 +362,6 @@ describe("the app's code runs where a stage asks for it", () => {
       table: createRouteTable(routes),
       serverRouter: createServerRouter(serverRoutes),
       baseURL: "/",
-      caseSensitive: true,
       trailingSlash: "ignore",
       servesFile: () => false,
     })

@@ -53,7 +53,7 @@ import {
 } from "../../server/handler.ts"
 import { armDeadline, clearDeadline, isDeadlineError, withinDeadline } from "../../server/deadline.ts"
 import { cacheSite, cdnMixesHosts } from "../../server/utils.ts"
-import type { MaybePromise } from "./compose.ts"
+import type { MaybePromise } from "../../shared/ready.ts"
 import { mergedVary, withHeaders } from "./response.ts"
 import { fromOtherBuild } from "../skew.ts"
 import { checkHandlerRoute, type LazyServerRoute } from "../../server/routes.ts"

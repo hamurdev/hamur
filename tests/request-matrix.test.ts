@@ -42,11 +42,17 @@ for (const app of APPS.filter((app) => app.name.startsWith("guarded-cdn"))) {
   })
 }
 
-describe("a step a plan leaves out would have changed no answer", () => {
+describe("the answer entry point gives the same recorded responses and callbacks", () => {
   for (const app of APPS)
     test(
       app.name,
-      async () => checkRecord(`request-matrix/${app.name}`, await answersOf(app, { everything: true })),
+      async () =>
+        checkRecord(
+          `request-matrix/${app.name}`,
+          await answersOf(app, {
+            around: (handler) => ({ fetch: async (request, platform) => handler.answer(request, platform) }),
+          }),
+        ),
       60_000,
     )
 })

@@ -1,3 +1,4 @@
+import type { Pass } from "./dispatch.ts"
 import { requestOf, type RequestInput } from "../../shared/request-input.ts"
 import type { RouteRule } from "../../config/types.ts"
 import type { RouteTable } from "../../app/routes.ts"
@@ -51,9 +52,12 @@ export function fileNames({
   builtAssets,
 }: Omit<StaticContext, "table" | "baseMoved" | "forTenant" | "trailingSlash">): (path: string) => boolean {
   const readers = [files, guardedFiles].filter((reader) => reader !== undefined)
-  if (assetsBinding || readers.some(({ table }) => table === undefined)) return () => true
+  if (assetsBinding) return () => true
   const listedNames: string[] = []
-  for (const reader of readers) publicNames(reader.table!, listedNames)
+  for (const reader of readers) {
+    if (!reader.table) return () => true
+    publicNames(reader.table, listedNames)
+  }
   const names = new Set(listedNames)
   if (names.size === 0) return () => false
   const listed = (path: string, base: string) => {
@@ -64,21 +68,20 @@ export function fileNames({
     listed(path, baseURL) || (builtAssets !== undefined && path.startsWith(builtAssets) && listed(path, builtBaseURL))
 }
 
-/** The file that answers the request, with the headers of the rule's `cors`, whose own step runs after the files; in a target pass (`pass`) with those the first pass set. */
-export async function staticStep(
-  context: StaticContext,
-  request: RequestInput,
-  event: HamurEvent,
-  url: URL,
-  rule: RouteRule,
-  pass: boolean,
-  guarded = false,
-): Promise<Response | undefined> {
+export async function lookUpFile({
+  context: { staticContext: context },
+  input: request,
+  event,
+  url,
+  rule,
+  rewrite,
+  guardsFile,
+}: Pass): Promise<Response | undefined> {
   const answer =
-    (pass ? undefined : slashAnswer(context, request, event, url)) ??
-    (await fileAnswer(context, request, event, url, guarded))
+    (rewrite ? undefined : slashAnswer(context, request, event, url)) ??
+    (await fileAnswer(context, request, event, url, guardsFile))
   if (!answer) return undefined
-  if (pass) return withStepHeaders(answer, event)
+  if (rewrite) return withStepHeaders(answer, event)
   return withRuleCors(answer, event, rule)
 }
 
@@ -90,10 +93,12 @@ function slashAnswer(context: StaticContext, request: RequestInput, event: Hamur
   const { baseURL, trailingSlash, files, guardedFiles, baseMoved } = context
   const to = redirectedForm(url.pathname, baseURL, trailingSlash)
   if (to === undefined || (request.method !== "GET" && request.method !== "HEAD")) return undefined
-  const names = staticCandidates(stripBase(url.pathname, baseURL)!)
-  const found = [guardedFiles?.table, files?.table].flatMap((table) =>
-    names.flatMap((name) => (table && Object.hasOwn(table, name) ? table[name]! : [])),
-  )[0]
+  const below = stripBase(url.pathname, baseURL)
+  if (below === undefined) return undefined
+  const names = staticCandidates(below)
+  const found = [guardedFiles?.table, files?.table]
+    .flatMap((table) => names.map((name) => (table && Object.hasOwn(table, name) ? table[name] : undefined)))
+    .find((file) => file !== undefined)
   if (!found?.page || baseMoved || skipsCaches(event) || context.forTenant(event)) return undefined
   return new Response(null, { status: 308, headers: locationHeaders(redirectTarget(`${to}${url.search}`)) })
 }

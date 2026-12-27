@@ -6,7 +6,7 @@ import { memoryDriver } from "../server/storage/drivers/memory.ts"
 import { mountStorage, unmountStorage, type StorageDriver } from "../server/storage/index.ts"
 import type { LogRecord } from "../log/index.ts"
 import { eventHandler } from "../server/handler.ts"
-import type { HamurEvent } from "../server/event.ts"
+import { createEvent, type HamurEvent } from "../server/event.ts"
 import type { HamurServer } from "../server/plugin.ts"
 import { rawRoutes } from "../../../../tests/utils/route.ts"
 import { createAppHandler, type LazyRoute } from "./handler.ts"
@@ -19,7 +19,7 @@ import {
   renderChain,
   runErrorChain,
   runRenderChain,
-  composeRequestList,
+  runRequestList,
   type ErrorHandler,
   type RenderHandler,
   type ServerRootEntry,
@@ -454,7 +454,7 @@ test("when Hamur's own answer fails inside the chain the client gets a plain mas
 })
 
 test("the answer of next() a middleware drops has its body cancelled, and a wrapped one is kept", async () => {
-  type Next = () => Promise<Response>
+  type Next = () => Promise<unknown>
   const steps: Record<string, (next: Next) => Promise<unknown>> = {
     replace: async (next) => (await next(), new Response("other")),
     redirect: async (next) => {
@@ -465,24 +465,27 @@ test("the answer of next() a middleware drops has its body cancelled, and a wrap
       await next()
       throw new Gone()
     },
-    wrap: async (next) => new Response((await next()).body),
+    wrap: async (next) => {
+      const response = await next()
+      if (!(response instanceof Response)) throw new Error("expected a response")
+      return new Response(response.body)
+    },
   }
   for (const [name, work] of Object.entries(steps)) {
     let cancelled = false
-    const run = composeRequestList({
-      always: new Set(),
-      steps: [{ name, server: (({ next }: { next: Next }) => work(next)) as never }],
-      applies: () => true,
-      answer: (_ctx, value) => (value instanceof Response ? value : new Response("answered")),
-      after: (response) => response,
-      run: async (_ctx, _step, work) => work(),
-    })
-    const event = { context: {}, response: { headers: new Headers() } } as unknown as HamurEvent
-    await Promise.resolve(
-      run(
-        { event, entered: new Set() },
-        async () => new Response(new ReadableStream({ cancel: () => void (cancelled = true) })),
-      ),
+
+    const event = createEvent(new Request("http://localhost/"))
+    await runRequestList(
+      event,
+      new Set(),
+      [{ name, server: ({ next }) => work(next) }],
+      async () => new Response(new ReadableStream({ cancel: () => void (cancelled = true) })),
+      {
+        applies: () => true,
+        answer: (value) => (value instanceof Response ? value : new Response("answered")),
+        after: (response) => response,
+        run: async (_step, work) => work(),
+      },
     ).catch(() => {})
     await Bun.sleep(0)
     expect([name, cancelled]).toEqual([name, name !== "wrap"])

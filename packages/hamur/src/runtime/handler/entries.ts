@@ -1,27 +1,14 @@
 import type { LazyRoute } from "../../app/routes.ts"
-import { entriesAsk, type EntriesAsk } from "../../shared/prerender.ts"
+import { type EntriesAsk } from "../../shared/prerender.ts"
 import { stringify } from "../../shared/serialize.ts"
 import { thrownBehind } from "../function.ts"
-import type { PlanFacts } from "./facts.ts"
-import type { PlanContext } from "./plan.ts"
-
-export interface EntriesContext {
+interface EntriesContext {
   dev: boolean
   routes: LazyRoute[]
 }
 
-export function buildEntriesContext({ dev, routes }: PlanFacts): EntriesContext {
-  return { dev, routes }
-}
-
-export async function entriesStep(context: EntriesContext, { request }: PlanContext): Promise<Response | undefined> {
-  const entriesAsked = entriesAsk(request)
-  if (entriesAsked) return await entriesAnswer(context, entriesAsked)
-  return undefined
-}
-
 /** The build asks a page's handler for its `entries`; the answer is `{ entries }` or `{ threw }` in the payload format. */
-async function entriesAnswer({ dev, routes }: EntriesContext, ask: EntriesAsk): Promise<Response> {
+export async function entriesAnswer({ dev, routes }: EntriesContext, ask: EntriesAsk): Promise<Response> {
   const find = (list: LazyRoute[]): LazyRoute | undefined => {
     for (const route of list) {
       const found = route.name === ask.route ? route : find(route.children)

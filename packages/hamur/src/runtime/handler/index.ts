@@ -74,7 +74,6 @@ export function createHandler(options: Omit<AppHandlerOptions, "adapter">, insta
   inputFetch.set(appRequest, appRequest)
   return {
     fetch: appRequest,
-    /** `fetch` that gives an answer which is ready as it is, with no promise around it. */
     answer,
     hooks,
     ready: readyWith,

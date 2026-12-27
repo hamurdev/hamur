@@ -1,6 +1,6 @@
 import { type RequestInput } from "../../shared/request-input.ts"
 import { pagePatterns, type LazyRoute, type RouteTable, type TableMatch } from "../../app/routes.ts"
-import { expandOptional, MalformedPathError, parsePattern, type RequestPath } from "../../router/index.ts"
+import { expandOptional, MalformedPathError, type RequestPath } from "../../router/index.ts"
 import { acceptsHtml } from "../../server/handler.ts"
 import {
   routeForMethod,
@@ -9,7 +9,6 @@ import {
   type ServerPathMatch,
   type ServerRouter,
 } from "../../server/routes.ts"
-import type { PathShape } from "../../shared/route-rules.ts"
 import { redirectedForm, type TrailingSlash } from "../../shared/url.ts"
 
 const ANY = "*"
@@ -21,13 +20,9 @@ export type Terminal =
   | { kind: "malformed" }
   | { kind: "none" }
 
-export interface PlanEntry {
-  /** The pattern of the handler routes at the path. */
-  route: string | undefined
+interface PathMatch {
   /** The patterns of the page the path renders, as `pagePatterns` gives them. */
   page: readonly string[] | undefined
-  /** What the route rules know of its paths, the handler pattern's and the page's; none for a path without either. */
-  shapes: readonly PathShape[]
   /** A page that is not a catch-all matches, handlers of a catch-all page's shape take no `GET`, or the page router refused the path: a page answers whatever the request accepts. */
   concrete: boolean
   /** The routers that refused the path's escapes; each answers 400 at the stage that asks it. */
@@ -43,7 +38,7 @@ export interface PlanEntry {
 export interface Found {
   /** Reading a page fact runs the app's matcher. */
   asksApp: boolean
-  entry: PlanEntry
+  entry: PathMatch
   /** The entry's terminal for the request's method. */
   terminal: Terminal
   /** The params of the handler pattern. */
@@ -65,7 +60,6 @@ export interface FindContext {
   table: RouteTable
   serverRouter: ServerRouter
   baseURL: string
-  caseSensitive: boolean
   trailingSlash: TrailingSlash
   /** Whether a public file may answer a path. */
   servesFile: (path: string) => boolean
@@ -81,7 +75,7 @@ interface Matched<T> {
 const NONE: Terminal = { kind: "none" }
 const MALFORMED: Terminal = { kind: "malformed" }
 
-function terminalOf(entry: PlanEntry, method: string): Terminal {
+function terminalOf(entry: PathMatch, method: string): Terminal {
   if (entry.malformed?.routes) return MALFORMED
   const { methods, negotiates, concrete } = entry
   if (!methods) return NONE
@@ -124,18 +118,10 @@ export function pageRequest(found: Found) {
   return { page: { ...found.page, params: structuredClone(found.page.params) } }
 }
 
-export function createFinder({
-  routes,
-  table,
-  serverRouter,
-  baseURL,
-  caseSensitive,
-  trailingSlash,
-  servesFile,
-}: FindContext): Finder {
+export function createFinder({ routes, table, serverRouter, baseURL, trailingSlash, servesFile }: FindContext): Finder {
   const base = baseURL.replace(/\/+$/, "")
   const asksApp = hasMatchers(routes)
-  const entryOf = (routed: Matched<ServerPathMatch>, paged: Matched<TableMatch>): PlanEntry => {
+  const entryOf = (routed: Matched<ServerPathMatch>, paged: Matched<TableMatch>): PathMatch => {
     const route = routed.value?.path
     const own = paged.value && pagePatterns(paged.value)
     const malformed =
@@ -146,14 +132,9 @@ export function createFinder({
       own.flatMap(expandOptional).some((pattern) => sameShape(pattern, route))
     const methods = routed.value?.methods
     const left = negotiates && !methods?.has("GET") && !methods?.has(ANY)
-    const concrete = left || malformed?.page === true || (own !== undefined && !own[0]!.includes("**"))
+    const concrete = left || malformed?.page === true || (own?.[0] !== undefined && !own[0].includes("**"))
     return {
-      route,
       page: own,
-      shapes: [
-        ...(route === undefined ? [] : [{ patterns: [parsePattern(route, { escapes: false })], caseSensitive: true }]),
-        ...(own ? [{ patterns: expandOptional(own[0]!).map((path) => parsePattern(path)), caseSensitive }] : []),
-      ],
       concrete,
       malformed,
       methods,

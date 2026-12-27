@@ -25,14 +25,14 @@ test("an open step may replace the request; the finish steps run in order and st
     },
     (request, platform) => (seen.push(request === other, platform.native === asked), new Response("ok")),
   )
-  expect(answer(asked)).toBeInstanceOf(Response)
+  expect(await answer(asked)).toBeInstanceOf(Response)
   expect(seen).toEqual([true, true, "first", true, "second", true])
 })
 
-test("the platform object is handed on as it is while no step replaced the request", () => {
+test("the platform object is handed on as it is while no step replaced the request", async () => {
   const platform: Platform = { address: "203.0.113.7" }
   let given: Platform | undefined
-  void throughPlatform({}, (_request, passed) => ((given = passed), new Response("ok")))(get(), platform)
+  await throughPlatform({}, (_request, passed) => ((given = passed), new Response("ok")))(get(), platform)
   expect(given).toBe(platform)
 })
 

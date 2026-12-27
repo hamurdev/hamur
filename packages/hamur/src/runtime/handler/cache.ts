@@ -27,7 +27,7 @@ import { stripBase } from "../../shared/url.ts"
 import { cacheTagsOf, isPrerender } from "../../shared/prerender.ts"
 import { isServerFunction, runsPerCaller } from "../function.ts"
 import type { AccessContext } from "./access.ts"
-import type { MaybePromise } from "./compose.ts"
+import type { MaybePromise } from "../../shared/ready.ts"
 import { notesOf } from "./notes.ts"
 import { routeHandler, type ServerFunctionContext } from "./server-function.ts"
 
