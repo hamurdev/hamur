@@ -1025,9 +1025,9 @@
     "to": 23825
   },
   "vue/checkbox-group": {
-    "decision": "210",
-    "from": 17306,
-    "to": 17495
+    "decision": "819",
+    "from": 17298,
+    "to": 17521
   },
   "vue/clipboard": {
     "decision": "183",
@@ -2495,9 +2495,9 @@
     "to": 29942
   },
   "solid/radio-group": {
-    "decision": "210",
-    "from": 23211,
-    "to": 24508
+    "decision": "819",
+    "from": 24397,
+    "to": 24646
   },
   "solid/range-calendar": {
     "decision": "183",

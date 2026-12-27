@@ -13,7 +13,7 @@ import {
 } from '../../styles/table.ts'
 import { cn } from '../../styles/utils.ts'
 import { DataTable, DataTableBody, DataTableCell, DataTableRow } from '../../vue/data-table'
-import { payments } from '../data-table-fixture.ts'
+import { pageLabels, paginationText, payments } from '../data-table-fixture.ts'
 import { unmountAll } from './mount.ts'
 import { render, slot } from './parts.ts'
 import Payments from './sfc/DataTablePayments.vue'
@@ -177,6 +177,11 @@ describe('DataTable', () => {
     expect(page()).toBe('Page 3 of 3')
     expect(next.getAttribute('aria-disabled')).toBe('true')
     expect(document.activeElement).toBe(next)
+  })
+
+  it('uses the pagination labels for the page size and hidden button text', async () => {
+    await render(() => h(Payments, { labels: pageLabels }))
+    expect(paginationText(pagination())).toEqual(Object.values(pageLabels))
   })
 
   it('changes the page size from the native "Rows per page" select', async () => {

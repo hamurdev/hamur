@@ -375,7 +375,7 @@ function DataTablePagination({
       <div className={dataTablePaginationControlsClassName}>
         {pageSizeOptions ? (
           <label className={dataTablePaginationPageSizeClassName}>
-            <span className={dataTablePaginationPageSizeLabelClassName}>Rows per page</span>
+            <span className={dataTablePaginationPageSizeLabelClassName}>{labels?.pageSize ?? 'Rows per page'}</span>
             <Pagination.PageSize
               options={pageSizeOptions}
               className={dataTablePaginationPageSizeSelectClassName}
@@ -393,7 +393,7 @@ function DataTablePagination({
               />
             }
           >
-            <span className="sr-only">Go to first page</span>
+            <span className="sr-only">{labels?.first ?? dataTablePaginationLabels.first}</span>
             <ChevronsLeftIcon />
           </Pagination.First>
           <Pagination.Previous
@@ -405,7 +405,7 @@ function DataTablePagination({
               />
             }
           >
-            <span className="sr-only">Go to previous page</span>
+            <span className="sr-only">{labels?.previous ?? dataTablePaginationLabels.previous}</span>
             <ChevronLeftIcon />
           </Pagination.Previous>
           <Pagination.Next
@@ -417,7 +417,7 @@ function DataTablePagination({
               />
             }
           >
-            <span className="sr-only">Go to next page</span>
+            <span className="sr-only">{labels?.next ?? dataTablePaginationLabels.next}</span>
             <ChevronRightIcon />
           </Pagination.Next>
           <Pagination.Last
@@ -429,7 +429,7 @@ function DataTablePagination({
               />
             }
           >
-            <span className="sr-only">Go to last page</span>
+            <span className="sr-only">{labels?.last ?? dataTablePaginationLabels.last}</span>
             <ChevronsRightIcon />
           </Pagination.Last>
         </div>

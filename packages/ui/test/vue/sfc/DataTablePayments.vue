@@ -22,7 +22,7 @@ import {
 } from '../../../vue/data-table'
 import { columns, payments, view } from '../../data-table-fixture.ts'
 
-const props = withDefaults(defineProps<{ pageSize?: number }>(), { pageSize: 10 })
+const props = withDefaults(defineProps<{ pageSize?: number; labels?: Record<string, string> }>(), { pageSize: 10 })
 
 const query = ref('')
 const sort = ref<DataTableSort>(null)
@@ -96,6 +96,7 @@ function changePageSize(size: number) {
     <DataTablePagination
       :item-count="view(query, sort, page, pageSize).filtered.length"
       :page-size="pageSize"
+      :labels="props.labels"
       :page-size-options="[2, 10]"
       :value="page"
       @value-change="(next: number) => (page = next)"

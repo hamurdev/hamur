@@ -598,7 +598,12 @@ export class ListboxEngine {
       return
     }
 
-    if (key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (
+      (key.length === 1 || /\P{ASCII}/u.test(key)) &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
       this.runTypeahead(event, view, from)
     }
   }
@@ -625,7 +630,12 @@ export class ListboxEngine {
       }
       return
     }
-    if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (
+      (event.key.length === 1 || /\P{ASCII}/u.test(event.key)) &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey
+    ) {
       this.runTypeahead(event, view, from)
     }
   }

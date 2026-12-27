@@ -1239,10 +1239,10 @@ export function parsePastedValue(config: FieldConfig, text: string): FieldParts 
     parts = { ...parts, [type]: value }
   }
   if (config.types.includes('dayPeriod')) {
-    const letters = trimmed.replace(/[\d\s.,:/-]/g, '').toLocaleLowerCase(config.locale)
-    const index = config.periods.findIndex((period) =>
-      period.toLocaleLowerCase(config.locale).replace(/[.\s]/g, '').startsWith(letters),
-    )
+    const periodLetters = (text: string) =>
+      text.replace(/[\d\s\p{P}\p{Bidi_Control}]/gu, '').toLocaleLowerCase(config.locale)
+    const letters = periodLetters(trimmed)
+    const index = config.periods.findIndex((period) => periodLetters(period).startsWith(letters))
     const fallback = letters.startsWith('a') ? 0 : letters.startsWith('p') ? 1 : -1
     const resolved = letters ? (index >= 0 ? index : fallback) : -1
     if (resolved < 0) {

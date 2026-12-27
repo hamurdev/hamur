@@ -30,7 +30,7 @@ import {
   tableRowClassName,
 } from '../../styles/table.ts'
 import { cn } from '../../styles/utils.ts'
-import { columns, payments, view } from '../data-table-fixture.ts'
+import { columns, pageLabels, paginationText, payments, view } from '../data-table-fixture.ts'
 import { slot } from './parts.tsx'
 import { cleanup, interact, render } from './render.tsx'
 
@@ -269,6 +269,11 @@ describe('DataTable', () => {
     expect(page()).toBe('Page 3 of 3')
     expect(next.getAttribute('aria-disabled')).toBe('true')
     expect(document.activeElement).toBe(next)
+  })
+
+  it('uses the pagination labels for the page size and hidden button text', async () => {
+    await render(<DataTablePagination itemCount={5} pageSizeOptions={[2, 10]} labels={pageLabels} />)
+    expect(paginationText(pagination())).toEqual(Object.values(pageLabels))
   })
 
   it('changes the page size from the native "Rows per page" select', async () => {

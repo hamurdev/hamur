@@ -380,7 +380,7 @@ function DataTablePagination(
       <div class={dataTablePaginationControlsClassName}>
         <Show when={props.pageSizeOptions}>
           <label class={dataTablePaginationPageSizeClassName}>
-            <span class={dataTablePaginationPageSizeLabelClassName}>Rows per page</span>
+            <span class={dataTablePaginationPageSizeLabelClassName}>{props.labels?.pageSize ?? 'Rows per page'}</span>
             <Pagination.PageSize
               options={props.pageSizeOptions}
               class={dataTablePaginationPageSizeSelectClassName}
@@ -393,28 +393,28 @@ function DataTablePagination(
             render={(buttonProps) => <Button variant="outline" size="icon" {...buttonProps} />}
             class={dataTablePaginationEdgeButtonClassName}
           >
-            <span class="sr-only">Go to first page</span>
+            <span class="sr-only">{props.labels?.first ?? dataTablePaginationLabels.first}</span>
             <ChevronsLeftIcon />
           </Pagination.First>
           <Pagination.Previous
             render={(buttonProps) => <Button variant="outline" size="icon" {...buttonProps} />}
             class={dataTablePaginationButtonClassName}
           >
-            <span class="sr-only">Go to previous page</span>
+            <span class="sr-only">{props.labels?.previous ?? dataTablePaginationLabels.previous}</span>
             <ChevronLeftIcon />
           </Pagination.Previous>
           <Pagination.Next
             render={(buttonProps) => <Button variant="outline" size="icon" {...buttonProps} />}
             class={dataTablePaginationButtonClassName}
           >
-            <span class="sr-only">Go to next page</span>
+            <span class="sr-only">{props.labels?.next ?? dataTablePaginationLabels.next}</span>
             <ChevronRightIcon />
           </Pagination.Next>
           <Pagination.Last
             render={(buttonProps) => <Button variant="outline" size="icon" {...buttonProps} />}
             class={dataTablePaginationEdgeButtonClassName}
           >
-            <span class="sr-only">Go to last page</span>
+            <span class="sr-only">{props.labels?.last ?? dataTablePaginationLabels.last}</span>
             <ChevronsRightIcon />
           </Pagination.Last>
         </div>

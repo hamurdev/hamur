@@ -24,6 +24,17 @@ export interface FixtureProps {
   field?: boolean
   outsideCode?: boolean
   errors?: boolean
+  regions?: string[] | undefined
+}
+
+function renderCountry(region: string) {
+  return (
+    <PhoneInput.Item key={region} value={region} data-testid={`item-${region}`}>
+      <PhoneInput.Flag />
+      {region}
+      <PhoneInput.CallingCode />
+    </PhoneInput.Item>
+  )
 }
 
 export function PhoneFixture(props: FixtureProps) {
@@ -44,13 +55,7 @@ export function PhoneFixture(props: FixtureProps) {
             <PhoneInput.Search data-testid="search" aria-label="Search countries" />
             <PhoneInput.Empty data-testid="empty">No country found</PhoneInput.Empty>
             <PhoneInput.List data-testid="list">
-              {(region: string) => (
-                <PhoneInput.Item key={region} value={region} data-testid={`item-${region}`}>
-                  <PhoneInput.Flag />
-                  {region}
-                  <PhoneInput.CallingCode />
-                </PhoneInput.Item>
-              )}
+              {props.regions ? props.regions.map(renderCountry) : renderCountry}
             </PhoneInput.List>
           </PhoneInput.Popup>
         </PhoneInput.Positioner>

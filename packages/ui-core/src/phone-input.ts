@@ -756,12 +756,12 @@ export function matchPhoneInputCountry(
   locale?: Intl.LocalesArgument,
   getCountryName?: PhoneInputCountryNameGetter,
 ) {
-  const text = query.trim()
+  const text = query.trim().normalize()
   if (text === '') {
     return true
   }
   const code = metadata[region]?.callingCode
-  const digits = text.replace(/^\+/, '')
+  const digits = toAsciiDigits(text).replace(/^\+/, '')
   if (code && /^\d+$/.test(digits) && code.startsWith(digits)) {
     return true
   }
@@ -769,7 +769,8 @@ export function matchPhoneInputCountry(
     return true
   }
   const collator = collatorFor(locale, { sensitivity: 'base' })
-  const contains = (name: string) => {
+  const contains = (label: string) => {
+    const name = label.normalize()
     for (let index = 0; index + text.length <= name.length; index += 1) {
       if (collator.compare(name.slice(index, index + text.length), text) === 0) {
         return true

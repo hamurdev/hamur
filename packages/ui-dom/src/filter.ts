@@ -45,13 +45,31 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
 
   const collator = new Intl.Collator(locale, collatorOptions)
 
+  const expandSharpS = collator.compare('ß', 'ss') === 0
+  const normalize = (text: string) => {
+    if (!/\P{ASCII}/u.test(text)) return text
+    const value = text.normalize()
+    return expandSharpS ? value.replace(/[ßẞ]/g, 'ss') : value
+  }
+
+  let lastQuery = ''
+  let normalizedQuery = ''
+  const normalizeQuery = (query: string) => {
+    if (query !== lastQuery) {
+      normalizedQuery = normalize(query)
+      lastQuery = query
+    }
+    return normalizedQuery
+  }
+
   const filter: Filter = {
     contains<Item>(item: Item, query: string, itemToString?: (item: Item) => string) {
       if (!query) {
         return true
       }
 
-      const itemString = stringifyAsLabel(item, itemToString)
+      const itemString = normalize(stringifyAsLabel(item, itemToString))
+      query = normalizeQuery(query)
 
       for (let i = 0; i <= itemString.length - query.length; i += 1) {
         if (collator.compare(itemString.slice(i, i + query.length), query) === 0) {
@@ -66,7 +84,8 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
         return true
       }
 
-      const itemString = stringifyAsLabel(item, itemToString)
+      const itemString = normalize(stringifyAsLabel(item, itemToString))
+      query = normalizeQuery(query)
 
       return collator.compare(itemString.slice(0, query.length), query) === 0
     },
@@ -75,7 +94,8 @@ export function getFilter(options: GetFilterParameters = {}): Filter {
         return true
       }
 
-      const itemString = stringifyAsLabel(item, itemToString)
+      const itemString = normalize(stringifyAsLabel(item, itemToString))
+      query = normalizeQuery(query)
       const queryLength = query.length
 
       return (

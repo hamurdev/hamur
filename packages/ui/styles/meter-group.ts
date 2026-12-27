@@ -9,7 +9,7 @@ export const meterGroupClassName = 'flex flex-wrap gap-3'
 
 export const meterGroupLabelClassName = 'text-sm font-medium'
 
-export const meterGroupValueClassName = 'ml-auto text-sm text-muted-foreground tabular-nums'
+export const meterGroupValueClassName = 'ms-auto text-sm text-muted-foreground tabular-nums'
 
 export const meterGroupTrackClassName =
   'relative flex h-1.5 w-full items-center overflow-x-hidden rounded-full bg-muted'

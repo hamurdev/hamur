@@ -36,3 +36,17 @@ export function view(query: string, sort: PaymentSort, page: number, pageSize: n
     )
   return { filtered, rows: filtered.slice((page - 1) * pageSize, page * pageSize) }
 }
+
+export const pageLabels = {
+  pageSize: 'Zeilen pro Seite',
+  first: 'Erste Seite',
+  previous: 'Vorherige Seite',
+  next: 'Nächste Seite',
+  last: 'Letzte Seite',
+}
+
+export function paginationText(element: Element) {
+  return [...element.querySelectorAll('label span, button span.sr-only')].map((part) =>
+    part.textContent?.trim(),
+  )
+}

@@ -184,6 +184,22 @@ describe.skipIf(!ported)('<PhoneInput />', () => {
       })
     })
 
+    for (const [locale, query] of [
+      ['ar-EG', '+٩٠'],
+      ['hi-IN', '+९०'],
+      ['tr-TR', 'Tu\u0308rkiye'],
+    ]) {
+      it(`filters countries with ${query} in ${locale}`, async () => {
+        const regions = customElements.get('hamur-phone-input') ? ['DE', 'TR'] : undefined
+        const { user } = await render(<PhoneFixture rootProps={{ locale }} regions={regions} />)
+        await user.click(byTestId('trigger'))
+        await waitFor(() => expect(byTestId('search')).toHaveFocus())
+        await user.paste(query)
+        await waitFor(() => expect(screen.queryByTestId('item-DE')).toBeNull())
+        expect(byTestId('item-TR')).toBeVisible()
+      })
+    }
+
     it('filters the regions by name', async () => {
       const { user } = await render(<PhoneFixture />)
       await user.click(byTestId('trigger'))

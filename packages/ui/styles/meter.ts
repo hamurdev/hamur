@@ -11,4 +11,4 @@ export const meterIndicatorClassName = 'h-full bg-primary transition-all forced-
 
 export const meterLabelClassName = 'text-sm font-medium'
 
-export const meterValueClassName = 'ml-auto text-sm text-muted-foreground tabular-nums'
+export const meterValueClassName = 'ms-auto text-sm text-muted-foreground tabular-nums'

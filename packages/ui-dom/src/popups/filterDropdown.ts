@@ -1,8 +1,8 @@
 import { NOOP } from '@hamur/ui-utils/empty'
 import { platform } from '@hamur/ui-utils/platform'
-import { stringifyLocale } from '@hamur/ui-utils/stringifyLocale'
 import { createChangeEventDetails, REASONS, Store } from '@hamur/ui-core'
 import type { ChangeEventDetails } from '@hamur/ui-core'
+import { getFilter } from '../filter'
 import type { RefLike } from './types'
 
 /**
@@ -74,36 +74,8 @@ export const DETACHED_FILTER_OWNER = {
 
 // Filter
 
-const filterCache = new Map<string, FilterDropdownFilter>()
-
-/**
- * The default item filter: the item contains the query, ignoring case, accents and punctuation.
- * Port of `getFilter({ locale }).contains` for strings.
- */
 export function getContainsFilter(locale?: Intl.LocalesArgument): FilterDropdownFilter {
-  const cacheKey = stringifyLocale(locale)
-  const cached = filterCache.get(cacheKey)
-  if (cached) {
-    return cached
-  }
-  const collator = new Intl.Collator(locale, {
-    usage: 'search',
-    sensitivity: 'base',
-    ignorePunctuation: true,
-  })
-  const filter: FilterDropdownFilter = (text, query) => {
-    if (!query) {
-      return true
-    }
-    for (let i = 0; i <= text.length - query.length; i += 1) {
-      if (collator.compare(text.slice(i, i + query.length), query) === 0) {
-        return true
-      }
-    }
-    return false
-  }
-  filterCache.set(cacheKey, filter)
-  return filter
+  return getFilter({ locale }).contains
 }
 
 // Focus owner

@@ -10,4 +10,4 @@ export const progressIndicatorClassName = 'h-full bg-primary transition-all forc
 
 export const progressLabelClassName = 'text-sm font-medium'
 
-export const progressValueClassName = 'ml-auto text-sm text-muted-foreground tabular-nums'
+export const progressValueClassName = 'ms-auto text-sm text-muted-foreground tabular-nums'

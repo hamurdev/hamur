@@ -1,4 +1,4 @@
-import { Component, Directive, computed, input, output } from '@angular/core'
+import { Component, Directive, computed, inject, input, output } from '@angular/core'
 import {
   DataTableBody as DataTableBodyPrimitive,
   DataTableCaption as DataTableCaptionPrimitive,
@@ -516,7 +516,7 @@ class DataTableSelectAllCheckbox {
     <div [class]="controlsClassName">
       @if (pageSizeOptions(); as options) {
         <label [class]="pageSizeClassName">
-          <span [class]="pageSizeLabelClassName">Rows per page</span>
+          <span [class]="pageSizeLabelClassName">{{ pagination.labels()?.pageSize ?? 'Rows per page' }}</span>
           <select
             hamurPaginationPageSize
             [options]="options"
@@ -533,7 +533,7 @@ class DataTableSelectAllCheckbox {
           [size]="'icon'"
           [class]="edgeButtonClassName"
         >
-          <span [class]="labelClassName">Go to first page</span>
+          <span [class]="labelClassName">{{ pagination.labels()?.first ?? 'Go to first page' }}</span>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"
@@ -555,7 +555,7 @@ class DataTableSelectAllCheckbox {
           [size]="'icon'"
           [class]="buttonClassName"
         >
-          <span [class]="labelClassName">Go to previous page</span>
+          <span [class]="labelClassName">{{ pagination.labels()?.previous ?? 'Go to previous page' }}</span>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"
@@ -576,7 +576,7 @@ class DataTableSelectAllCheckbox {
           [size]="'icon'"
           [class]="buttonClassName"
         >
-          <span [class]="labelClassName">Go to next page</span>
+          <span [class]="labelClassName">{{ pagination.labels()?.next ?? 'Go to next page' }}</span>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"
@@ -597,7 +597,7 @@ class DataTableSelectAllCheckbox {
           [size]="'icon'"
           [class]="edgeButtonClassName"
         >
-          <span [class]="labelClassName">Go to last page</span>
+          <span [class]="labelClassName">{{ pagination.labels()?.last ?? 'Go to last page' }}</span>
           <svg
             xmlns="http://www.w3.org/2000/svg"
             viewBox="0 0 24 24"
@@ -617,6 +617,7 @@ class DataTableSelectAllCheckbox {
   `,
 })
 class DataTablePagination {
+  protected readonly pagination = inject(PaginationRootPrimitive)
   readonly pageSizeOptions = input<readonly number[] | undefined>(undefined)
   readonly userClass = input<ClassValue>('', { alias: 'class' })
 

@@ -23,8 +23,17 @@ export interface TypeaheadParams {
   matches?: ((label: string, typed: string) => boolean) | undefined
 }
 
-const startsWith = (label: string, typed: string) =>
-  label.toLowerCase().startsWith(typed.toLowerCase())
+let segmenter: Intl.Segmenter | undefined
+let accent: Intl.Collator | undefined
+let base: Intl.Collator | undefined
+
+function isCharacter(key: string) {
+  if (key.length === 1) return true
+  if (!/\P{ASCII}/u.test(key)) return false
+  if (!Intl.Segmenter) return [...key].length === 1
+  segmenter ??= new Intl.Segmenter()
+  return segmenter.segment(key).containing(0)?.segment === key
+}
 
 /** Matches items as the user types, often used in tandem with list navigation. */
 export class Typeahead {
@@ -52,7 +61,7 @@ export class Typeahead {
   onKeyDown = (event: any) => {
     const { open, listRef, elementsRef, activeIndex, selectedIndex, disabledIndices, resetMs } =
       this.getParams()
-    const { onMatch, onTyping, matches = startsWith } = this.getParams()
+    const { onMatch, onTyping, matches } = this.getParams()
 
     function getElement(index: number) {
       return elementsRef?.current[index]
@@ -78,15 +87,26 @@ export class Typeahead {
 
       const normalizedStartIndex = ((startIndex % list.length) + list.length) % list.length
 
+      const query = string.normalize()
+      let candidate = -1
       for (let offset = 0; offset < list.length; offset += 1) {
         const index = (normalizedStartIndex + offset) % list.length
         const text = list[index]
-        if (!text || !matches(text, string) || !isItemAvailable(index)) {
+        if (!text) continue
+        if (matches) {
+          if (matches(text, string) && isItemAvailable(index)) return index
           continue
         }
-        return index
+        const prefix = text.normalize().slice(0, query.length)
+        accent ??= new Intl.Collator(undefined, { usage: 'search', sensitivity: 'accent' })
+        if (!accent.compare(prefix, query)) {
+          if (isItemAvailable(index)) return index
+        } else if (candidate === -1) {
+          base ??= new Intl.Collator(undefined, { usage: 'search', sensitivity: 'base' })
+          if (!base.compare(prefix, query) && isItemAvailable(index)) candidate = index
+        }
       }
-      return -1
+      return candidate
     }
 
     const listContent = listRef.current
@@ -106,7 +126,7 @@ export class Typeahead {
     if (
       listContent == null ||
       // Character key.
-      event.key.length !== 1 ||
+      !isCharacter(event.key) ||
       // Modifier key.
       event.ctrlKey ||
       event.metaKey ||

@@ -1,3 +1,5 @@
+import { toAsciiDigits } from './dateField'
+
 interface OTPValidationConfig {
   slotPattern: string
   getRootPattern: (length: number) => string
@@ -54,7 +56,9 @@ export function normalizeOTPValueWithDetails(
   validationType: OTPValidationType,
   normalizeValue?: ((value: string) => string) | undefined,
 ): readonly [value: string, didRejectCharacters: boolean] {
-  const strippedValue = stripOTPWhitespace(value)
+  const text = stripOTPWhitespace(value)
+  const strippedValue =
+    validationType === 'numeric' ? text.replace(/(?!\d)\p{Nd}/gu, toAsciiDigits) : text
   const validation = getOTPValidationConfig(validationType)
   let normalizedValue = applyOTPValidation(strippedValue, validation)
   let didRejectCharacters = strippedValue.length > normalizedValue.length
