@@ -17,6 +17,7 @@ import {
   type EarlyRuns,
   type LazyRead,
   type PageReads,
+  type ReadsRequest,
 } from "../reads.ts"
 import { readPlace } from "../read-place.ts"
 import { renderTree, type LazyRoute, type PageModule, type SlotErrors, type TableMatch } from "../routes.ts"
@@ -181,6 +182,10 @@ export interface PageReadsRequest {
   early?: EarlyReads | undefined
 }
 
+function placeOf(match: TableMatch, route: PageReadsRequest["route"]) {
+  return { ...readPlace(match, route), path: match.path }
+}
+
 const noop = () => {}
 
 export type NavigatorReads = ReturnType<typeof createNavigatorReads>
@@ -245,9 +250,9 @@ export function createNavigatorReads(context: NavigatorReadsContext) {
       hydrated && file && url.search ? { built: await searchAt(url, "", part, loadModules) } : {}
     const slots = await Promise.all(
       slotsWithReads(match).map(async (slot) => {
-        const { chain, path } = slot.match
+        const { chain } = slot.match
         try {
-          const place = { ...readPlace(slot.match, await slotInput(url, slot.match)), path }
+          const place = placeOf(slot.match, await slotInput(url, slot.match))
           return [{ chain, layouts, place, ...(await builtFor(slot.match)) }]
         } catch {
           return []
@@ -257,7 +262,7 @@ export function createNavigatorReads(context: NavigatorReadsContext) {
     if (keepsAlive(route.meta, keepalive)) await chain.loading
     const old = state.drops > 0
     const page = { chain: match.chain, layout: layoutOf(route), layouts, ...(await builtFor(match)) }
-    const place = { ...readPlace(match, route), path: match.path }
+    const place = placeOf(match, route)
     reads.show(
       [
         reads.served({ ...page, place }, payload.reads, {
@@ -284,8 +289,21 @@ export function createNavigatorReads(context: NavigatorReadsContext) {
     return (taking = takeServed().finally(() => (taking = undefined)))
   }
 
-  const askOf = (page: PageModule, currentUrl: URL, nextUrl: URL, defaultShouldRefresh: boolean) =>
-    askPage(page, { currentUrl, nextUrl, defaultShouldRefresh })
+  function reuseFor(
+    modules: PageModule[],
+    nextUrl: URL,
+    times: PageReadsRequest["times"],
+    historyKey?: string,
+  ): NonNullable<ReadsRequest["reuse"]> {
+    return {
+      screen: !state.errorPageRendered,
+      historyKey,
+      ...times,
+      modules,
+      ask: (page, same) =>
+        askPage(page, { currentUrl: new URL(state.rendered, base), nextUrl, defaultShouldRefresh: !same }),
+    }
+  }
 
   function newEarly(signals: AbortSignal[]): EarlyReads & { signal: AbortSignal } {
     const controller = new AbortController()
@@ -421,7 +439,7 @@ export function createNavigatorReads(context: NavigatorReadsContext) {
           chain: part.chain,
           layout,
           layouts,
-          place: { ...readPlace(part, input), path: part.path },
+          place: placeOf(part, input),
           url,
           shown: url,
           signal: mine.signal,
@@ -429,13 +447,7 @@ export function createNavigatorReads(context: NavigatorReadsContext) {
           covered,
           early,
           ahead: true,
-          reuse: {
-            screen: !state.errorPageRendered,
-            staleTime,
-            background: false,
-            modules: pages,
-            ask: (page, same) => askOf(page, new URL(state.rendered, base), url, !same),
-          },
+          reuse: reuseFor(pages, url, { staleTime, background: false }),
         })
         for (const { key, run } of opened?.wanted ?? []) if (run) mine.runs.set(key, run)
         return opened
@@ -564,7 +576,7 @@ export function createNavigatorReads(context: NavigatorReadsContext) {
               chain: match.chain,
               layout,
               layouts,
-              place: { ...readPlace(match, route!), path: match.path },
+              place: placeOf(match, route!),
               url,
               fresh: true,
               covers: (level) => level === `layout:${layout}`,
@@ -700,7 +712,7 @@ export function createNavigatorReads(context: NavigatorReadsContext) {
         chain,
         layout,
         layouts,
-        place: { ...readPlace(match, route), path: match.path },
+        place: placeOf(match, route),
         url,
         shown,
         signal,
@@ -709,17 +721,7 @@ export function createNavigatorReads(context: NavigatorReadsContext) {
         covered,
         fresh,
         early: new Map([...(reuse && takesPrefetched(chain) ? prefetched() : []), ...sent]),
-        ...(reuse
-          ? {
-              reuse: {
-                screen: !state.errorPageRendered,
-                historyKey,
-                ...times,
-                modules,
-                ask: (page: PageModule, same: boolean) => askOf(page, new URL(state.rendered, base), url, !same),
-              },
-            }
-          : {}),
+        ...(reuse ? { reuse: reuseFor(modules, url, times, historyKey) } : {}),
       })
     },
     /** `groups` are on screen with the page `payload` shows; `page`: what a navigation opened, not an intercepting page. */

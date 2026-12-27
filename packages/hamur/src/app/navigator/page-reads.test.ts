@@ -19,7 +19,13 @@ import { statusNote } from "../reads.ts"
 import { serverFunctionStub } from "../server-function-call.ts"
 import { defineMiddleware } from "../server-function.ts"
 import { startReads } from "../start-reads.ts"
-import { createRouteTable, slotsWithReads, type LayoutLoader, type LazyRoute } from "../routes.ts"
+import {
+  createRouteTable,
+  slotsWithReads,
+  type LayoutLoader,
+  type LazyRoute,
+  type ShouldRefreshArgs,
+} from "../routes.ts"
 import { defineHandler, nameServerFunction } from "../../runtime/function.ts"
 import { createAppHandler } from "../../runtime/handler.ts"
 import type { Navigator, NavigatorOptions } from "./index.ts"
@@ -461,6 +467,26 @@ describe("what a navigation sends", () => {
     answers.post = () => "newer"
     await navigator.navigate("/posts/2")
     expect((given()[1] as { post: string }).post).toBe("newer")
+  })
+
+  test("prefetch and navigation ask about the page on screen and the inputs that will change", async () => {
+    const asked: unknown[] = []
+    const { navigator } = site({
+      module: {
+        shouldRefresh({ currentUrl, nextUrl, defaultShouldRefresh }: ShouldRefreshArgs) {
+          asked.push([currentUrl.pathname, nextUrl.pathname + nextUrl.search, defaultShouldRefresh])
+          return defaultShouldRefresh
+        },
+      },
+    })
+    await navigator.prefetch("/posts/2")
+    await navigator.navigate("/posts/2")
+    await navigator.navigate("/posts/2?tab=a")
+    expect(asked).toEqual([
+      ["/posts/1", "/posts/2", true],
+      ["/posts/1", "/posts/2", true],
+      ["/posts/2", "/posts/2?tab=a", false],
+    ])
   })
 
   test("shouldRefresh decides for every read of the page and for no other level", async () => {

@@ -2108,6 +2108,37 @@ describe("server entries", () => {
     expect(doc.title).toBe("Post")
   })
 
+  test("a second fixed render skips head rules and repeats no warnings", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "hamur-head-rules-"))
+    const warn = console.warn
+    const warnings: unknown[] = []
+    try {
+      await Bun.build({
+        entrypoints: [join(import.meta.dir, "head.ts")],
+        outdir: dir,
+        target: "bun",
+        define: { "import.meta.dev": "true" },
+      })
+      const dev = (await import(join(dir, "head.js"))) as typeof import("./head.ts")
+      console.warn = (line: unknown) => void warnings.push(line)
+      let calls = 0
+      dev.addHeadRule((tags) => {
+        calls++
+        return tags
+      })
+      const head = dev.createHead()
+      head.push(dev.fixedHead({ meta: [{ property: "og:image:width", content: "42" }] }))
+      expect(head.render().head).toEqual([])
+      expect(head.render().head).toEqual([])
+      expect(calls).toBe(1)
+      expect(warnings).toHaveLength(1)
+      expect(warnings[0]).toContain("HAMUR_W3005")
+    } finally {
+      console.warn = warn
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test("the render cache of a fixed head keeps the server mark apart", () => {
     const input = fixedHead({ meta: [{ name: "x", content: "y" }] })
     const plain = createHead()
@@ -2189,6 +2220,33 @@ describe("page scripts", () => {
     ])
     expect([out.bodyOpen, out.bodyClose]).toEqual([[], []])
     expect(scriptDigestsOf(out)).toEqual(["'sha384-dA=='"])
+  })
+
+  test("fixed renders keep the script metadata and give each caller its own ordered tags", () => {
+    const head = createHead()
+    head.push(
+      fixedHead({
+        script: [
+          toggle,
+          { innerHTML: "a()", tagPosition: "bodyOpen" },
+          { innerHTML: "b()", tagPosition: "bodyOpen" },
+          { innerHTML: "c()", tagPosition: "bodyClose" },
+        ],
+      }),
+    )
+    for (let i = 0; i < 3; i++) {
+      const out = head.render()
+      expect(out.head).toEqual([
+        '<script type="module" src="/_hamur/toggle.js" data-hamur-script="" integrity="sha384-dA==" crossorigin="anonymous" data-hamur-head></script>',
+      ])
+      expect(out.bodyOpen).toEqual(["<script data-hamur-head>a()</script>", "<script data-hamur-head>b()</script>"])
+      expect(out.bodyClose).toEqual(["<script data-hamur-head>c()</script>"])
+      expect(inlineScriptsOf(out)).toEqual(["a()", "b()", "c()"])
+      expect(scriptDigestsOf(out)).toEqual(["'sha384-dA=='"])
+      expect(preloadPageScripts(out).head[0]).toStartWith('<link rel="modulepreload"')
+      out.bodyOpen.pop()
+      out.bodyClose.push("changed")
+    }
   })
 
   test("preloadPageScripts writes each as a modulepreload in its place and leaves every other tag", () => {

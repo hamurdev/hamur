@@ -997,51 +997,56 @@ export function createPageReads({
       const entry = cache.get(key, historyKey)
       return entry?.historyKeys.has(historyKey) ? heldOf(entry) : undefined
     }
-    const wanted = levels.flatMap((level) => {
-      const list = Object.entries(level.reads).map(([name, record]): Wanted => {
-        const each = wantedOf(level, name, record, place)
-        return {
-          ...each,
-          ...(request.ahead ? { ahead: true as const } : {}),
-          ...(request.fresh ? { fresh: true as const } : {}),
+
+    function select(each: Wanted, shownNow: Map<string, Shown> | undefined, refresh: boolean | undefined) {
+      const { key, name } = each
+      if (each.failure) {
+        if (!each.lazy) return
+        const later = settledLater({ status: "rejected", reason: each.failure.error })
+        each.held = { key, data: undefined, sent: now(), drops: epoch(), later }
+        delete each.failure
+        return
+      }
+
+      let held: Held | undefined
+      let old: ReadCacheEntry | undefined
+      if (reuse && refresh !== true) {
+        const own = refresh === false ? shownNow?.get(name)?.held : undefined
+        const latest = cache.get(key)
+        held = own && usable(own) && stands(own, each.lazy) ? own : kept(each)
+        if (latest && !latest.file) {
+          if (!held && now() - latest.loadedAt < reuse.staleTime) held = heldOf(latest)
+          if (reuse.background) old = latest
         }
+      }
+
+      const ahead = request.early?.get(key)
+      const newer = old && ahead && ahead.sent >= old.loadedAt && joins(each, ahead) ? ahead : undefined
+      const built = held && !held.file ? undefined : fromFile(each, request)
+      if (built) {
+        each.held = built
+        each.built = true
+      } else if (held) {
+        each.held = held
+        if (isPending(held)) share(each, signal)
+      } else if (old && !newer?.given) {
+        each.held = { ...heldOf(old), old: true }
+        if (newer) each.renewal = { run: newer, release: readRun(newer, request.renews ?? signal) }
+      } else if (each.lazy && !request.ahead) defer(each, signal, request.early)
+      else take(each, signal, request.early)
+    }
+
+    const wanted = levels.flatMap((level) => {
+      const list = Object.entries(level.reads).map(([name, record]) => {
+        const each = wantedOf(level, name, record, place)
+        if (request.ahead) each.ahead = true
+        if (request.fresh) each.fresh = true
+        return each
       })
       const shownNow = onScreen.get(level.id)
       const same = !!reuse && list.every(kept)
       const refresh = level.page && (shownNow || same) ? reuse?.ask?.(level.page, same) : undefined
-      for (const each of list) {
-        if (each.failure) {
-          if (!each.lazy) continue
-          const later = settledLater({ status: "rejected", reason: each.failure.error })
-          each.held = { key: each.key, data: undefined, sent: now(), drops: epoch(), later }
-          delete each.failure
-          continue
-        }
-        const { key, name } = each
-        const own = refresh === false ? shownNow?.get(name)?.held : undefined
-        const latest = reuse && refresh !== true ? cache.get(key) : undefined
-        const entry = latest && !latest.file ? latest : undefined
-        const held =
-          refresh === true || !reuse
-            ? undefined
-            : own && usable(own) && stands(own, each.lazy)
-              ? own
-              : (kept(each) ?? (entry && now() - entry.loadedAt < reuse.staleTime ? heldOf(entry) : undefined))
-        const old = entry && reuse!.background ? entry : undefined
-        const ahead = request.early?.get(key)
-        const newer = old && ahead && ahead.sent >= old.loadedAt && joins(each, ahead) ? ahead : undefined
-        const built = held && !held.file ? undefined : fromFile(each, request)
-        if (built) {
-          each.held = built
-          each.built = true
-        } else if (held) {
-          each.held = held
-          if (isPending(held)) share(each, signal)
-        } else if (old && !newer?.given) {
-          each.held = { ...heldOf(old), old: true }
-          if (newer) each.renewal = { run: newer, release: readRun(newer, request.renews ?? signal) }
-        } else (each.lazy && !request.ahead ? defer : take)(each, signal, request.early)
-      }
+      for (const each of list) select(each, shownNow, refresh)
       return list
     })
     return start(chain, wanted, signal, shown, { ahead: request.ahead === true })
