@@ -2774,9 +2774,9 @@ const ITEM_FLAGS = [
 ] as const
 
 // Part.evaluate resolves a fresh props object for each pass through the attributes and state.
-function rowRender<Props extends object>(rowOf: (props: Props) => TreeItemRow | undefined) {
-  const renders = new WeakMap<Props, { info: TreeItemInfo; state: ReturnType<typeof rowState> }>()
-  return (state: TreeView, options: TreeOptions, props: Props) => {
+function rowRender<P extends object>(rowOf: (props: P) => TreeItemRow | undefined) {
+  const renders = new WeakMap<P, { info: TreeItemInfo; state: ReturnType<typeof rowState> }>()
+  return (state: TreeView, options: TreeOptions, props: P) => {
     let render = renders.get(props)
     if (!render) {
       const row = rowOf(props)
