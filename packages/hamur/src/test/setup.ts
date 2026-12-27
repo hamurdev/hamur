@@ -360,6 +360,20 @@ export function beginTestApp(options: ResolvedSetup): PendingTestApp {
     }
   }
 
+  const launch = async (command: "dev" | "build") => {
+    const input = JSON.stringify({
+      rootDir: options.rootDir,
+      ...(command === "dev" ? { port: options.port ?? (await pickPort()), host: "127.0.0.1" } : {}),
+      mode: options.mode,
+      dotenv,
+      testDotenv: options.dotenv !== false,
+      env: options.env,
+      overrides: await jsonOverrides(),
+      storage: options.storage,
+    })
+    return spawnChild([CHILD, command], options.rootDir, { ...process.env, ...options.env }, input)
+  }
+
   const run = async (): Promise<StartedTestApp> => {
     if (options.server === "dev") {
       const { loadConfig } = await import("../config/load.ts")
@@ -368,18 +382,7 @@ export function beginTestApp(options: ResolvedSetup): PendingTestApp {
       const { baseURL, rootId } = (
         await loadConfig({ rootDir: options.rootDir, dev: true, dotenv, mode: options.mode, overrides }).finally(reset)
       ).app
-      const input = JSON.stringify({
-        rootDir: options.rootDir,
-        port: options.port ?? (await pickPort()),
-        host: "127.0.0.1",
-        mode: options.mode,
-        dotenv,
-        testDotenv: options.dotenv !== false,
-        env: options.env,
-        overrides: await jsonOverrides(),
-        storage: options.storage,
-      })
-      const child = spawnChild([CHILD, "dev"], options.rootDir, { ...process.env, ...options.env }, input)
+      const child = await launch("dev")
       const origin = await waitForAnswer(
         child,
         "hamur dev",
@@ -397,16 +400,7 @@ export function beginTestApp(options: ResolvedSetup): PendingTestApp {
     let mounts: string[] | undefined
     let rootId: string | undefined
     if (options.runner === "vitest") {
-      const input = JSON.stringify({
-        rootDir: options.rootDir,
-        mode: options.mode,
-        dotenv,
-        testDotenv: options.dotenv !== false,
-        env: options.env,
-        overrides: await jsonOverrides(),
-        storage: options.storage,
-      })
-      const child = spawnChild([CHILD, "build"], options.rootDir, { ...process.env, ...options.env }, input)
+      const child = await launch("build")
       if ((await before(child.exited, deadline, late("the test build"))) !== 0)
         throw new DiagnosticError(
           "HAMUR_E1339",
@@ -439,27 +433,13 @@ export function beginTestApp(options: ResolvedSetup): PendingTestApp {
       if (closed) putBackEnv()
       open()
       restoreEnv = setEnv(options.env)
-      const { createContext } = await import("../build/context.ts")
-      const { build } = await import("../build/build.ts")
+      const { buildTestApp } = await import("./build-app.ts")
       resetDotenv = (await import("../config/dotenv.ts")).resetDotenv
       open()
-      const built = (async () => {
-        const hamur = await createContext({ rootDir: options.rootDir, mode: options.mode, dotenv, overrides })
-        try {
-          await checkPreset(hamur.options.preset, options.server)
-          if (options.storage === "memory") (await import("./memory-storage.ts")).useMemoryStorage(hamur)
-          await build(hamur)
-          return {
-            preset: hamur.options.preset,
-            baseURL: hamur.options.app.baseURL,
-            assetsDir: hamur.options.app.buildAssetsDir,
-            mounts: Object.keys(hamur.options.storage),
-            rootId: hamur.options.app.rootId,
-          }
-        } finally {
-          await hamur.hooks.callHook("close")
-        }
-      })()
+      const built = buildTestApp(
+        { rootDir: options.rootDir, mode: options.mode, dotenv, overrides, storage: options.storage },
+        (preset) => checkPreset(preset, options.server),
+      )
       const removeIfClosed = () => (closed ? rm(tempDir, { recursive: true, force: true }).catch(() => {}) : undefined)
       background.push(built.then(removeIfClosed, removeIfClosed))
       ;({ preset, baseURL, assetsDir, mounts, rootId } = await before(built, deadline, late("the test build")))

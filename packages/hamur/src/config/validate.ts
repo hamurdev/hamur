@@ -33,7 +33,16 @@ import {
   type RuleEntry,
 } from "../shared/route-rules.ts"
 import { THEME_NAMES } from "../markdown/highlight/themes.ts"
-import { checkBoolean, HEADER_NAME, isInteger, isObject, isRemovedSecret, show, unknownKeys } from "./checks.ts"
+import {
+  checkBoolean,
+  HEADER_NAME,
+  isInteger,
+  isObject,
+  isRemovedSecret,
+  show,
+  unknownKeys,
+  valueAt,
+} from "./checks.ts"
 import {
   APP_CONFIG,
   AUDIT_CONFIG,
@@ -219,10 +228,8 @@ function removedSecretProblems(config: HamurConfig): string[] {
 }
 
 function removedEnvProblems(config: HamurConfig): string[] {
-  const at = (path: string): unknown =>
-    path.split(".").reduce<unknown>((value, key) => (isObject(value) ? value[key] : undefined), config)
   return [
-    ...REMOVED_ENV_KEYS.filter(({ path }) => at(path) !== undefined).map(({ message }) => message),
+    ...REMOVED_ENV_KEYS.filter(({ path }) => valueAt(config, path) !== undefined).map(({ message }) => message),
     ...removedSecretProblems(config),
   ]
 }
@@ -379,26 +386,24 @@ function highlightProblems(value: unknown, problems: string[]): void {
 
 /** Type and enum problems of the merged config, one line each. Defaults are valid, so a line always names a user value. */
 export function validateConfig(config: HamurConfig): string[] {
+  const root = config as Record<string, unknown>
   const problems: string[] = [
     ...removedImportKeyProblems(config),
-    ...((config as Record<string, unknown>).appConfig !== undefined ? [REMOVED_APP_CONFIG] : []),
-    ...((config as Record<string, unknown>).alias !== undefined ? [REMOVED_ALIAS] : []),
-    ...REMOVED_LISTS.filter(({ key }) => (config as Record<string, unknown>)[key] !== undefined).map(
-      ({ message }) => message,
-    ),
+    ...(root.appConfig !== undefined ? [REMOVED_APP_CONFIG] : []),
+    ...(root.alias !== undefined ? [REMOVED_ALIAS] : []),
+    ...REMOVED_LISTS.filter(({ key }) => root[key] !== undefined).map(({ message }) => message),
     ...((config.build as Record<string, unknown> | undefined)?.keyedComposables !== undefined
       ? [REMOVED_KEYED_COMPOSABLES]
       : []),
     ...removedEnvProblems(config),
     ...siteProblems(config),
   ]
-  const at = (path: string): unknown =>
-    path.split(".").reduce<unknown>((value, key) => (isObject(value) ? value[key] : undefined), config)
+  const at = (path: string) => valueAt(config, path)
 
-  topLevelProblems("agentRules", config as Record<string, unknown>, problems)
-  topLevelProblems("ssr", config as Record<string, unknown>, problems)
-  sectionProblems("build", BUILD_CONFIG, config.build, config as Record<string, unknown>, problems)
-  sectionProblems("server", SERVER_CONFIG, config.server, config as Record<string, unknown>, problems)
+  topLevelProblems("agentRules", root, problems)
+  topLevelProblems("ssr", root, problems)
+  sectionProblems("build", BUILD_CONFIG, config.build, root, problems)
+  sectionProblems("server", SERVER_CONFIG, config.server, root, problems)
   // the schema reaches the client entry, so the checks that need a src/server module stay here
   const pubsub = at("server.pubsub")
   if (
@@ -412,8 +417,8 @@ export function validateConfig(config: HamurConfig): string[] {
   const dir = at("dir")
   if (dir !== undefined && !isObject(dir))
     problems.push(`dir must be an object { pages?, layouts?, middleware? } (got ${show(dir)})`)
-  else closedSectionProblems("dir", DIR_CONFIG, dir, config as Record<string, unknown>, problems)
-  topLevelProblems("cacheDir", config as Record<string, unknown>, problems)
+  else closedSectionProblems("dir", DIR_CONFIG, dir, root, problems)
+  topLevelProblems("cacheDir", root, problems)
 
   for (const key of ["storage", "devStorage"]) {
     const mounts = at(key)
@@ -435,50 +440,32 @@ export function validateConfig(config: HamurConfig): string[] {
   }
   problems.push(...mountShapeProblems({ storage: at("storage"), devStorage: at("devStorage") }))
 
-  topLevelProblems("logLevel", config as Record<string, unknown>, problems)
+  topLevelProblems("logLevel", root, problems)
   const debug = at("debug")
-  if (isObject(debug)) closedSectionProblems("debug", DEBUG_CONFIG, debug, config as Record<string, unknown>, problems)
+  if (isObject(debug)) closedSectionProblems("debug", DEBUG_CONFIG, debug, root, problems)
   else if (debug !== undefined && typeof debug !== "boolean")
     problems.push(`debug must be a boolean or { hooks?, templates?, modules? } (got ${show(debug)})`)
-  sectionProblems("devServer", DEV_SERVER_CONFIG, config.devServer, config as Record<string, unknown>, problems)
+  sectionProblems("devServer", DEV_SERVER_CONFIG, config.devServer, root, problems)
   const tasks = at("tasks")
   if (tasks !== undefined && !isObject(tasks))
     problems.push(`tasks must be an object { http?, runOnStart?, queue? } (got ${show(tasks)})`)
-  else closedSectionProblems("tasks", TASKS_CONFIG, tasks, config as Record<string, unknown>, problems)
+  else closedSectionProblems("tasks", TASKS_CONFIG, tasks, root, problems)
 
   const node = at("node")
   if (node !== undefined && !isObject(node)) problems.push(`node must be an object (got ${show(node)})`)
   const cloudflare = at("cloudflare")
   if (cloudflare !== undefined && !isObject(cloudflare))
     problems.push(`cloudflare must be an object (got ${show(cloudflare)})`)
-  sectionProblems("cloudflare", CLOUDFLARE_CONFIG, config.cloudflare, config as Record<string, unknown>, problems)
+  sectionProblems("cloudflare", CLOUDFLARE_CONFIG, config.cloudflare, root, problems)
   const cloudflarePages = at("cloudflarePages")
   if (cloudflarePages !== undefined && !isObject(cloudflarePages))
     problems.push(`cloudflarePages must be an object (got ${show(cloudflarePages)})`)
-  sectionProblems(
-    "cloudflarePages",
-    CLOUDFLARE_PAGES_CONFIG,
-    config.cloudflarePages,
-    config as Record<string, unknown>,
-    problems,
-  )
-  closedSectionProblems(
-    "bunCompile",
-    BUN_COMPILE_CONFIG,
-    config.bunCompile,
-    config as Record<string, unknown>,
-    problems,
-  )
-  closedSectionProblems("awsLambda", AWS_LAMBDA_CONFIG, config.awsLambda, config as Record<string, unknown>, problems)
-  closedSectionProblems(
-    "gitlabPages",
-    GITLAB_PAGES_CONFIG,
-    config.gitlabPages,
-    config as Record<string, unknown>,
-    problems,
-  )
-  closedSectionProblems("firebase", FIREBASE_CONFIG, config.firebase, config as Record<string, unknown>, problems)
-  sectionProblems("node", NODE_CONFIG, config.node, config as Record<string, unknown>, problems)
+  sectionProblems("cloudflarePages", CLOUDFLARE_PAGES_CONFIG, config.cloudflarePages, root, problems)
+  closedSectionProblems("bunCompile", BUN_COMPILE_CONFIG, config.bunCompile, root, problems)
+  closedSectionProblems("awsLambda", AWS_LAMBDA_CONFIG, config.awsLambda, root, problems)
+  closedSectionProblems("gitlabPages", GITLAB_PAGES_CONFIG, config.gitlabPages, root, problems)
+  closedSectionProblems("firebase", FIREBASE_CONFIG, config.firebase, root, problems)
+  sectionProblems("node", NODE_CONFIG, config.node, root, problems)
   const requestTimeout = at("node.requestTimeout")
   const headersTimeout = at("node.headersTimeout")
   if (isInteger(requestTimeout) && isInteger(headersTimeout) && requestTimeout > 0 && headersTimeout > requestTimeout) {
@@ -487,42 +474,30 @@ export function validateConfig(config: HamurConfig): string[] {
     )
   }
 
-  sectionProblems("app", APP_CONFIG, config.app, config as Record<string, unknown>, problems)
+  sectionProblems("app", APP_CONFIG, config.app, root, problems)
   if (at("app.history") === "hash" && at("ssr") !== false) problems.push('app.history "hash" needs ssr: false')
   problems.push(...hydrateProblems({ app: { hydrate: at("app.hydrate") }, islands: at("islands"), ssr: at("ssr") }))
 
-  sectionProblems("prerender", PRERENDER_CONFIG, config.prerender, config as Record<string, unknown>, problems)
+  sectionProblems("prerender", PRERENDER_CONFIG, config.prerender, root, problems)
 
   const experimental = at("experimental")
   if (experimental !== undefined && !isObject(experimental))
     problems.push(`experimental must be an object (got ${show(experimental)})`)
-  sectionProblems("experimental", EXPERIMENTAL_CONFIG, config.experimental, config as Record<string, unknown>, problems)
+  sectionProblems("experimental", EXPERIMENTAL_CONFIG, config.experimental, root, problems)
   const future = at("future")
   if (future !== undefined && !isObject(future)) problems.push(`future must be an object (got ${show(future)})`)
-  sectionProblems("future", FUTURE_CONFIG, future, config as Record<string, unknown>, problems)
+  sectionProblems("future", FUTURE_CONFIG, future, root, problems)
 
-  topLevelProblems("appId", config as Record<string, unknown>, problems)
-  topLevelProblems("islands", config as Record<string, unknown>, problems)
+  topLevelProblems("appId", root, problems)
+  topLevelProblems("islands", root, problems)
 
-  closedSectionProblems("react", REACT_CONFIG, config.react, config as Record<string, unknown>, problems)
-  closedSectionProblems("typescript", TYPESCRIPT_CONFIG, config.typescript, config as Record<string, unknown>, problems)
+  closedSectionProblems("react", REACT_CONFIG, config.react, root, problems)
+  closedSectionProblems("typescript", TYPESCRIPT_CONFIG, config.typescript, root, problems)
 
   markdownProblems(at("markdown"), config, problems)
-  closedSectionProblems(
-    "serviceWorker",
-    SERVICE_WORKER_CONFIG,
-    config.serviceWorker,
-    config as Record<string, unknown>,
-    problems,
-  )
-  closedSectionProblems(
-    "skewProtection",
-    SKEW_PROTECTION_CONFIG,
-    config.skewProtection,
-    config as Record<string, unknown>,
-    problems,
-  )
-  closedSectionProblems("audit", AUDIT_CONFIG, config.audit, config as Record<string, unknown>, problems)
+  closedSectionProblems("serviceWorker", SERVICE_WORKER_CONFIG, config.serviceWorker, root, problems)
+  closedSectionProblems("skewProtection", SKEW_PROTECTION_CONFIG, config.skewProtection, root, problems)
+  closedSectionProblems("audit", AUDIT_CONFIG, config.audit, root, problems)
 
   const cache = at("server.cache")
   const profiles =
@@ -539,10 +514,10 @@ export function validateConfig(config: HamurConfig): string[] {
         pagesFolderOf(at("srcDir"), at("dir.pages")),
       ),
     )
-  topLevelProblems("ignore", config as Record<string, unknown>, problems)
-  topLevelProblems("ignorePrefix", config as Record<string, unknown>, problems)
-  topLevelProblems("publicAssets", config as Record<string, unknown>, problems)
-  topLevelProblems("redirects", config as Record<string, unknown>, problems)
+  topLevelProblems("ignore", root, problems)
+  topLevelProblems("ignorePrefix", root, problems)
+  topLevelProblems("publicAssets", root, problems)
+  topLevelProblems("redirects", root, problems)
   return problems
 }
 
@@ -688,17 +663,18 @@ export function routeRuleProblems(
       problems.push(problem)
       continue
     }
+    const at = `routeRules[${JSON.stringify(key)}]`
     if (Array.isArray(value)) {
       value.forEach((entry, index) =>
-        problems.push(...ruleEntryProblems(key, index, entry, maxRequestBodySize, profiles, pagesFolder)),
+        problems.push(...ruleEntryProblems(key, `${at}[${index}]`, entry, maxRequestBodySize, profiles, pagesFolder)),
       )
       continue
     }
     if (!isObject(value)) {
-      problems.push(`routeRules[${JSON.stringify(key)}] must be an object (got ${show(value)})`)
+      problems.push(`${at} must be an object (got ${show(value)})`)
       continue
     }
-    problems.push(...ruleProblems(key, value, maxRequestBodySize, [], profiles, pagesFolder))
+    problems.push(...ruleProblems(key, at, value, maxRequestBodySize, [], profiles, pagesFolder))
   }
   if (!problems.length && caseSensitive === false)
     for (const [key, value] of Object.entries(rules))
@@ -750,13 +726,12 @@ export function isrTenantProblems(rules: RouteRuleTable, preset: string, tenants
 /** One entry of a rule list; the rule checks name it `routeRules["/"][0]`. */
 function ruleEntryProblems(
   key: string,
-  index: number,
+  at: string,
   entry: unknown,
   maxRequestBodySize: unknown,
   profiles: readonly string[],
   pagesFolder: string,
 ): string[] {
-  const at = `routeRules[${JSON.stringify(key)}][${index}]`
   if (!isObject(entry)) return [`${at} must be a rule object`]
   const { when, ...rule } = entry
   const problems: string[] = []
@@ -775,12 +750,7 @@ function ruleEntryProblems(
         )
     }
   }
-  const plain = `routeRules[${JSON.stringify(key)}]`
-  problems.push(
-    ...ruleProblems(key, rule, maxRequestBodySize, captureNames(when), profiles, pagesFolder).map((line) =>
-      line.startsWith(plain) ? `${at}${line.slice(plain.length)}` : line,
-    ),
-  )
+  problems.push(...ruleProblems(key, at, rule, maxRequestBodySize, captureNames(when), profiles, pagesFolder))
   return problems
 }
 
@@ -843,15 +813,15 @@ function conditionProblems(at: string, condition: unknown): string[] {
 
 function ruleProblems(
   pattern: string,
+  at: string,
   rule: Record<string, unknown>,
   maxRequestBodySize: unknown,
-  captures: string[] = [],
-  profiles: readonly string[] = Object.keys(BUILTIN_CACHE_PROFILES),
-  pagesFolder = "app/pages",
+  captures: string[],
+  profiles: readonly string[],
+  pagesFolder: string,
 ): string[] {
-  const at = `routeRules[${JSON.stringify(pattern)}]`
   const problems: string[] = []
-  const scope = { pattern, rule, captures, profiles, maxRequestBodySize }
+  const scope = { pattern, at, rule, captures, profiles, maxRequestBodySize }
   for (const name of Object.keys(ROUTE_RULE_KEYS) as Array<keyof typeof ROUTE_RULE_KEYS>) {
     const value = rule[name]
     if (value === undefined) continue
@@ -1006,8 +976,6 @@ export function moveExperimentalKeys(
   if (!isObject(group)) return []
   const rest = { ...group }
   const warnings: string[] = []
-  const valueAt = (source: unknown, path: string): unknown =>
-    path.split(".").reduce<unknown>((value, key) => (isObject(value) ? value[key] : undefined), source)
   for (const [key, to] of Object.entries(moved)) {
     if (rest[key] === undefined) continue
     if (valueAt(given, to) === undefined) {
@@ -1034,8 +1002,7 @@ export function moveExperimentalKeys(
 /** Lines that do not stop a load: a key that was removed, an unknown experimental key. */
 export function configWarnings(config: HamurConfig): string[] {
   const warnings: string[] = []
-  const at = (path: string): unknown =>
-    path.split(".").reduce<unknown>((value, key) => (isObject(value) ? value[key] : undefined), config)
+  const at = (path: string) => valueAt(config, path)
   for (const { path, message } of REMOVED_KEYS)
     if (at(path) !== undefined) warnings.push(diagnostic("HAMUR_W0190", message))
   for (const [name, known, listKnown] of [

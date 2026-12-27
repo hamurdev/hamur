@@ -2656,3 +2656,30 @@ test("moveExperimentalKeys moves a graduated key unless the new key is given, dr
   expect(kept as unknown).toEqual({ experimental: {}, islands: false })
   expect(moveExperimentalKeys({} as never, {} as never)).toEqual([])
 })
+
+test("rule lists keep indexed paths, raw patterns and profile errors in order", () => {
+  expect(
+    validateConfig({
+      server: { maxRequestBodySize: 1024, cache: { profiles: { blog: { maxAge: 0 } } } },
+      routeRules: {
+        '/x"y': [
+          { when: 1, swr: "blog", isr: true, bodyLimit: 1025 },
+          { cache: "missing", isr: true, cors: { maxAge: -1 } },
+        ],
+        "/plain": { isr: true, swr: true },
+      },
+    } as never),
+  ).toEqual([
+    "server.cache.profiles.blog.maxAge must be a positive number of seconds (got 0)",
+    'routeRules["/x\\"y"][0].when must set has or missing',
+    'routeRules["/x\\"y"][0] sets isr under when; a conditional entry takes redirect, rewrite, proxy, headers, noindex, swr, cache and ssr',
+    'routeRules["/x\\"y"][0] sets bodyLimit under when; a conditional entry takes redirect, rewrite, proxy, headers, noindex, swr, cache and ssr',
+    'routeRules["/x\\"y"][0] sets isr and swr; isr already caches these paths',
+    'Route rule "/x\\"y" bodyLimit 1025 is above server.maxRequestBodySize 1024; the platform refuses the body first',
+    'routeRules["/x\\"y"][1] sets cors in an entry list, where an entry applies only when no earlier one does; set cors on a method-less key whose value is a rule, not a list',
+    'routeRules["/x\\"y"][1].cache: unknown profile "missing"',
+    'routeRules["/x\\"y"][1] sets isr and cache; isr already caches these paths',
+    'routeRules["/x\\"y"][1].cors: maxAge must be a non-negative integer of seconds',
+    'routeRules["/plain"] sets isr and swr; isr already caches these paths',
+  ])
+})

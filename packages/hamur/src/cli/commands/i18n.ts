@@ -1,9 +1,8 @@
-import { createContext } from "../../build/context.ts"
+import { runModuleCommand } from "../module-command.ts"
 import { CliError, defineCommand } from "../types.ts"
 import { diagnostic } from "../../shared/diagnostics/index.ts"
 
 const SUBCOMMANDS = ["extract"]
-const NEEDS = () => diagnostic("HAMUR_E0102", { command: "i18n", package: "@hamur/i18n" })
 
 type RunI18nCommand = (
   args: { command: string; check?: boolean; prune?: boolean; out(line: string): void },
@@ -26,27 +25,22 @@ export const i18n = defineCommand({
         "HAMUR_E0073",
         diagnostic("HAMUR_E0073", { group: "i18n", sub: command ? ` ${command}` : "", commands: "extract" }),
       )
-    const hamur = await createContext({
-      rootDir: rest[0] ?? ".",
-      dev: true,
-      mode: values.mode,
-      debug,
-      ...config,
-    })
-    try {
-      let entry: string
-      try {
-        entry = Bun.resolveSync("@hamur/i18n/cli", hamur.options.rootDir)
-      } catch {
-        throw new CliError("HAMUR_E0102", NEEDS())
-      }
-      const { runI18nCommand } = (await import(entry)) as { runI18nCommand: RunI18nCommand }
-      return await runI18nCommand(
-        { command, check: values.check === true, prune: values.prune === true, out: out.line },
-        hamur,
-      )
-    } finally {
-      await hamur.hooks.callHook("close")
-    }
+    return runModuleCommand(
+      "i18n",
+      {
+        rootDir: rest[0] ?? ".",
+        dev: true,
+        mode: values.mode,
+        debug,
+        ...config,
+      },
+      async (entry, hamur) => {
+        const { runI18nCommand } = (await import(entry)) as { runI18nCommand: RunI18nCommand }
+        return runI18nCommand(
+          { command, check: values.check === true, prune: values.prune === true, out: out.line },
+          hamur,
+        )
+      },
+    )
   },
 })
