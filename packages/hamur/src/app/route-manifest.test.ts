@@ -261,3 +261,20 @@ test("a manifest record keeps its readParams", () => {
   ])
   expect(table.match("/fr/team/7")!.chain.at(-1)!.readParams).toEqual({ locale: "fr" })
 })
+
+test("segments finishing out of order publish their own routes without losing an earlier merge", async () => {
+  const blog = Promise.withResolvers<Response>()
+  globalThis.fetch = (async (input: string) =>
+    input.endsWith("/blog.json") ? blog.promise : Response.json([record("docs", "/docs")])) as unknown as typeof fetch
+  const discovery = await createRouteDiscovery([], discoveryOptions)
+  const pending = discovery.read("/blog")
+  await discovery.read("/docs")
+  expect(discovery.unread("/docs")).toBe(false)
+  expect(discovery.unread("/blog")).toBe(true)
+  expect(discovery.read("/blog/post")).toBe(pending!)
+  const before = discovery.routes
+  blog.resolve(Response.json([record("blog", "/blog")]))
+  await pending
+  expect(discovery.routes.map(({ name }) => name)).toEqual(["docs", "blog"])
+  expect(discovery.routes[0]).toBe(before[0]!)
+})
