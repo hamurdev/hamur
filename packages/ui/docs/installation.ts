@@ -403,12 +403,13 @@ const NUXT_STEPS: Step[] = [
   },
   {
     kind: 'write',
-    text: "Load the stylesheet and the Tailwind CSS plugin in nuxt.config.ts (Nuxt's @/ alias is its app folder):",
+    text: 'Load the stylesheet and the Tailwind CSS plugin in nuxt.config.ts. Exclude the UI index files from auto-imports so Nuxt registers each component once:',
     path: 'nuxt.config.ts',
     content: `import tailwindcss from '@tailwindcss/vite'
 
 export default defineNuxtConfig({
   compatibilityDate: '2025-07-15',
+  components: [{ path: '~/components', ignore: ['**/ui/**/index.ts'] }],
   css: ['~/assets/css/main.css'],
   vite: { plugins: [tailwindcss()] },
 })

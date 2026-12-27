@@ -22,14 +22,14 @@ export const llms = defineHandler({
     const text = [
       `# ${NAME}`,
       '',
-      '> Unstyled, accessible components for React, Vue, Svelte, Solid and Angular. The behavior is ' +
-        'written once outside any framework, and each framework gets a thin adapter that renders the ' +
-        'parts.',
+      '> Unstyled, accessible components for React, Vue, Svelte, Solid, Angular and Web Components. ' +
+        'For plain HTML, install @hamur/ui-web and import each component to register its elements.',
       '',
       '## Guides',
       '',
       `- [Docs home](${ORIGIN}/docs): the install command of each framework, and where to go from there`,
-      `- [Build your own](${ORIGIN}/ui/build-your-own): Write one component for six renderers.`,
+      `- [Styled components](${ORIGIN}/ui/installation): set up an app and install a theme and components`,
+      `- [Build your own](${ORIGIN}/ui/build-your-own): write one component for six renderers`,
       ...HANDBOOK.map((page) => `- [${page.label}](${ORIGIN}/handbook/${page.slug}): ${page.text}`),
       '',
       '## Integrations',
