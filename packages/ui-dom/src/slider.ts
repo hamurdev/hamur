@@ -1412,6 +1412,7 @@ function createSliderRuntime(context: {
       pressedThumbCenterOffsetRef.current = (vertical() ? event.clientY : event.clientX) - midpoint
     },
     inputChange(event, part) {
+      if (isThumbDisabled(state, options, part.props)) return
       changeInput(
         (part.el as HTMLInputElement).valueAsNumber,
         thumbIndexOf(part.props),
@@ -1451,6 +1452,7 @@ function createSliderRuntime(context: {
       }
     },
     inputKeyDown(event, part) {
+      if (isThumbDisabled(state, options, part.props)) return
       if (event.defaultPrevented || !SLIDER_KEYS.has(event.key)) return
       if (SLIDER_COMPOSITE_KEYS.has(event.key)) event.stopPropagation()
       const index = thumbIndexOf(part.props)
