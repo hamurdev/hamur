@@ -1430,6 +1430,8 @@ export function definePicker(name: string, unit: CalendarUnit, range: boolean) {
             details.cancel()
             return false
           }
+          notify?.(open, details)
+          if (details.isCanceled) return false
           if (open) {
             if (details.reason !== REASONS.keyboard) {
               box.origin = { from: 'trigger', segment: null }
@@ -1443,7 +1445,6 @@ export function definePicker(name: string, unit: CalendarUnit, range: boolean) {
               details.event,
             )
           }
-          notify?.(open, details)
           return true
         },
         openChangeComplete(open, notify) {
