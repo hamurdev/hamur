@@ -2155,7 +2155,10 @@ describe.skipIf(!ported)('<JsonTreeView />', () => {
         const keys = () =>
           Array.from(container.querySelectorAll('[data-testid^="key-"]'), (key) => key.textContent)
         expect(keys()).toEqual(['ä', 'z'])
-        await hydrate()
+        await act(async () => {
+          await hydrate()
+        })
+        await settle()
         expect(keys()).toEqual(['z', 'ä'])
       } finally {
         spy.mockRestore()
