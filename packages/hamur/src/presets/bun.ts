@@ -17,6 +17,7 @@ import {
   type EntryExports,
   type ListenConfig,
   type Protocols,
+  type TlsMaterial,
 } from "./listen.ts"
 import type { staticRoutes } from "./static-routes.ts"
 import { socketListener, type BunSockets } from "./socket-listener.ts"
@@ -103,13 +104,7 @@ export function serveBun(handler: AnsweringHandler, options: EntryOptions, main:
     const routes = options.routes?.(served.fetch) ?? {}
     let server: Bun.Server<SocketBinding>
     try {
-      server = bind({
-        ...(unix ? { ...rest, unix } : config),
-        ...(Object.keys(routes).length ? { routes } : {}),
-        ...(tls ? { tls } : {}),
-        ...protocolOptions(protocols),
-        development: false,
-      } as Bun.Serve.Options<SocketBinding>)
+      server = bind(unix ? { ...rest, unix } : config, routes, tls, protocols)
     } catch (error) {
       useLogger()
         .child({ name: "hamur" })
@@ -155,16 +150,17 @@ export function entryExports(
       const protocols = resolveProtocols(env, options, { tls, unix: undefined })
       const hostname = host ?? (env.HOST || undefined)
       const routes = options.routes?.(served.fetch) ?? {}
-      const server = bind({
-        port: port ?? (Number(env.PORT) || 3000),
-        ...(hostname ? { hostname } : {}),
-        ...(options.maxRequestBodySize !== undefined ? { maxRequestBodySize: options.maxRequestBodySize } : {}),
-        ...served,
-        ...(Object.keys(routes).length ? { routes } : {}),
-        ...(tls ? { tls } : {}),
-        ...protocolOptions(protocols),
-        development: false,
-      } as Bun.Serve.Options<SocketBinding>)
+      const server = bind(
+        {
+          port: port ?? (Number(env.PORT) || 3000),
+          ...(hostname ? { hostname } : {}),
+          ...(options.maxRequestBodySize !== undefined ? { maxRequestBodySize: options.maxRequestBodySize } : {}),
+          ...served,
+        },
+        routes,
+        tls,
+        protocols,
+      )
       return {
         url: listenUrl(tls !== undefined, hostname, server.port!),
         async close() {
@@ -190,19 +186,31 @@ function failStart(error: unknown): never {
   process.exit(1)
 }
 
-/** `Bun.serve` gets `http2` and `http3` only when on, so Bun's own defaults apply otherwise; `http1` is never passed. */
-function protocolOptions({ http2, http3 }: Protocols): { http2?: true; http3?: true } {
-  return { ...(http2 ? { http2: true } : {}), ...(http3 ? { http3: true } : {}) }
-}
+type Listener = ReturnType<typeof servedBy> & { maxRequestBodySize?: number } & (
+    { port: number; hostname?: string } | { unix: string }
+  )
 
 /** `Bun.serve` on a port of its own: Bun sets `SO_REUSEPORT` in production, which lets a second server take a port that is in use. */
-function bind(options: Bun.Serve.Options<SocketBinding>): Bun.Server<SocketBinding> {
+function bind(
+  options: Listener,
+  routes: ReturnType<typeof staticRoutes>,
+  tls: TlsMaterial | undefined,
+  { http2, http3 }: Protocols,
+): Bun.Server<SocketBinding> {
   try {
-    return Bun.serve({ ...options, reusePort: false } as Bun.Serve.Options<SocketBinding>)
+    return Bun.serve({
+      ...options,
+      ...(Object.keys(routes).length ? { routes } : {}),
+      ...(tls ? { tls } : {}),
+      ...(http2 ? { http2 } : {}),
+      ...(http3 ? { http3 } : {}),
+      development: false,
+      reusePort: false,
+    } as Bun.Serve.Options<SocketBinding>)
   } catch (error) {
-    if (options.port === undefined || (error as { code?: unknown } | undefined)?.code !== "EADDRINUSE") throw error
+    if ("unix" in options || (error as { code?: unknown } | undefined)?.code !== "EADDRINUSE") throw error
     throw new PortInUseError(
-      options.http3 && String((error as Error).message).includes("UDP port")
+      http3 && String((error as Error).message).includes("UDP port")
         ? `UDP port ${options.port} is in use, and HTTP/3 needs it; free it, pick another with PORT, or turn HTTP/3 off`
         : `Port ${options.port} is in use; pick another with PORT`,
     )
