@@ -7,7 +7,7 @@
 }
 .own-demos {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 18px 12px;
   padding: 22px;
 }
@@ -43,20 +43,11 @@
   content: '✓ ';
 }
 .own-tabs {
-  display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  margin-bottom: 16px;
 }
-.own-tabs button {
-  font: inherit;
-  padding: 8px 12px;
-  border-radius: 9px;
-  color: inherit;
-  cursor: pointer;
-}
-.own-tabs [aria-pressed='true'] {
-  color: var(--case-fg);
-  background: var(--case);
+.own-page [role='tabpanel'] > * + * {
+  margin-top: 16px;
 }
 .own-page table {
   width: 100%;
@@ -69,6 +60,11 @@
 }
 .own-page :is(th, td):last-child {
   text-align: right;
+}
+@media (max-width: 1130px) {
+  .own-demos {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 @media (max-width: 600px) {
   .own-demos {

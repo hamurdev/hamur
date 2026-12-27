@@ -2,7 +2,7 @@
   import { Part, usePart } from '@hamur/ui-svelte/primitive'
   import { hold } from '../../../../ui-examples/app/own/hold'
 
-  const props: { disabled?: boolean; onConfirm?: () => void } = $props()
+  const props: { duration?: number; disabled?: boolean; onConfirm?: () => void } = $props()
   const id = $props.id()
   usePart(hold, null, () => props, id)
   const root = usePart(hold, 'root', () => ({ children: label }))

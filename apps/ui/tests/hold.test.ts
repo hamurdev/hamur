@@ -1,4 +1,7 @@
 import '@angular/compiler'
+import { createInstance } from '@hamur/ui-core/primitive/index'
+import { hold } from '../../ui-examples/app/own/hold'
+import { busyHold } from '../../ui-examples/app/own/extend'
 import { getDebugNode } from '@angular/core'
 import { bootstrapApplication } from '@angular/platform-browser'
 import { render } from '@solidjs/web'
@@ -71,19 +74,27 @@ for (const [name, attach] of Object.entries(mounts)) {
     try {
       await vi.waitFor(() => expect(button()?.getAttribute('aria-description')).toContain('Space'))
       expect(button().querySelector('[data-progress]')).toBeTruthy()
+      key('keydown', 'Enter')
+      await holding(true)
+      key('keyup', 'Enter')
+      await wait(1300)
+      expect(onConfirm).not.toHaveBeenCalled()
       for (const kind of ['mouse', 'touch']) {
         pointer('pointerdown', kind)
         await holding(true)
+        expect(button().hasAttribute('data-confirmed')).toBe(false)
         pointer(kind === 'mouse' ? 'pointerup' : 'pointercancel', kind)
         await holding(false)
         pointer('pointerdown', kind)
         await vi.waitFor(() => expect(onConfirm).toHaveBeenCalledTimes(1), { timeout: 2000 })
+        await vi.waitFor(() => expect(button().hasAttribute('data-confirmed')).toBe(true))
         pointer('pointerup', kind)
         onConfirm.mockClear()
       }
       for (const k of ['Enter', ' ']) {
         key('keydown', k)
         await holding(true)
+        expect(button().hasAttribute('data-confirmed')).toBe(false)
         key(k === 'Enter' ? 'keydown' : 'keyup', k === 'Enter' ? 'Escape' : k)
         await holding(false)
         key('keydown', k)
@@ -107,3 +118,18 @@ for (const [name, attach] of Object.entries(mounts)) {
     }
   }, 15000)
 }
+
+test('the busy behavior follows a hold without changing the base button', () => {
+  const instance = createInstance(busyHold, { host: { env: 'browser' } })
+  try {
+    const root = instance.part('root')
+    expect(root.evaluate().attrs['aria-busy']).toBe('false')
+    instance.api.start(document.createElement('button'))
+    expect(root.evaluate().attrs['aria-busy']).toBe('true')
+    instance.api.cancel()
+    expect(root.evaluate().attrs['aria-busy']).toBe('false')
+    expect(hold.slots.root.names).not.toContain('aria-busy')
+  } finally {
+    instance.destroy()
+  }
+})

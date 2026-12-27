@@ -4,7 +4,7 @@ import { hold, tags } from './hold'
 
 const Hold = createParts(hold, tags)
 
-export default function Example(props: { disabled?: boolean; onConfirm?: () => void }) {
+export default function Example(props: { duration?: number; disabled?: boolean; onConfirm?: () => void }) {
   const [confirmed, setConfirmed] = useState(false)
   return (
     <Hold.Root

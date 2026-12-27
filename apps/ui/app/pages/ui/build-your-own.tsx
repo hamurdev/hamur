@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Tabs } from '@hamur/ui-react/tabs'
 import { Island, useHead } from '@hamur/adapter-react'
 import Vue from '#app/islands/vue/HoldDemo'
 import Svelte from '#app/islands/svelte/HoldDemo'
@@ -65,7 +66,7 @@ function Demo() {
     <Case join className="own-demos">
       {examples.map(([label], i) => (
         <div role="group" aria-label={label} key={label}>
-          <div>{label}</div>
+          <div>{label === 'Web' ? 'Web component' : label}</div>
           {demos[i]}
         </div>
       ))}
@@ -84,7 +85,7 @@ export default function BuildYourOwn() {
           <Wall
             compact
             crumb={UI_CRUMB}
-            title="Write one component. Use it in six frameworks."
+            title="Write a component once. Use it in six frameworks."
             lead="Hold Delete for 1.2 seconds. Try a mouse, touch, Enter or Space. Release early or press Escape to cancel. Nothing gets deleted here."
           >
             <Demo />
@@ -94,7 +95,7 @@ export default function BuildYourOwn() {
               <p>
                 Start with a button and a progress bar. One TypeScript file decides when to
                 confirm. Each framework puts the two parts on screen. You can use this without
-                installing any ready-made component.
+                importing a ready-made component.
               </p>
               <p>
                 Install <code>@hamur/ui-core</code> and the renderer for your app.
@@ -103,18 +104,35 @@ export default function BuildYourOwn() {
               <CodeBlock name="hold.ts" code={source('hold.ts')} lang="typescript" />
             </Section>
             <Section id="bind" title="Bind the parts">
-              <div className="own-tabs" role="group" aria-label="Example code">
-                {examples.map(([name], index) => (
-                  <button key={name} type="button" aria-pressed={selected === index}
-                    onClick={() => select(index)}>{name}</button>
-                ))}
-              </div>
-              <CodeBlock lang="text" code={`npm install @hamur/ui-core @hamur/ui-${library.toLowerCase()}`} />
-              <CodeBlock name={file} lang={file.endsWith('.ts') ? 'typescript' : file.split('.')[1]} code={source(file)} />
-              <p>
-                {library === 'Web' ? 'Append example() to a container. The custom element wraps a native button.' :
-                  'Mount Example in your app.'} Connect <code>onConfirm</code> to the action in your app.
-              </p>
+              <Tabs.Root value={selected} onValueChange={(value) => select(Number(value))}>
+                <Tabs.List className="u-tabs own-tabs" aria-label="Framework">
+                  {examples.map(([name], index) => (
+                    <Tabs.Tab key={name} value={index} className="u-tab">{name}</Tabs.Tab>
+                  ))}
+                </Tabs.List>
+                <Tabs.Panel value={selected}>
+                  <CodeBlock
+                    lang="text"
+                    code={`npm install @hamur/ui-core @hamur/ui-${library.toLowerCase()}`}
+                  />
+                  <CodeBlock
+                    name={file}
+                    lang={file.endsWith('.ts') ? 'typescript' : file.split('.')[1]}
+                    code={source(file)}
+                  />
+                  <p>
+                    {library === 'Web' ? (
+                      <>Append <code>example()</code> to a container. Set <code>onConfirm</code> on the returned element.</>
+                    ) : library === 'Angular' ? (
+                      <>Use the directives in your template. Listen for <code>(confirm)</code> on the button.</>
+                    ) : library === 'Vue' ? (
+                      <>Mount the component and listen for <code>@confirm</code>.</>
+                    ) : (
+                      <>Pass the action to the component as <code>onConfirm</code>.</>
+                    )}
+                  </p>
+                </Tabs.Panel>
+              </Tabs.Root>
             </Section>
             <Section id="included" title="What you get">
               <p>
@@ -123,9 +141,9 @@ export default function BuildYourOwn() {
                 The timer stops when the component unmounts.
               </p>
               <p>
-                <strong>Two ways to store state.</strong> React passes <code>confirmed</code> and
+                <strong>Controlled or uncontrolled.</strong> React passes <code>confirmed</code> and
                 <code> onConfirmedChange</code> to keep the result in the parent. Leave them out
-                as in Solid and the component keeps it until the next hold.
+                as in Solid and the component keeps its own state until the next hold.
               </p>
               <p>
                 <strong>Styling.</strong> Watch <code>data-holding</code> appear when you press.
@@ -155,7 +173,12 @@ export default function BuildYourOwn() {
               <p>
                 For one framework, a normal component is often simpler. The bindings still differ.
                 Angular needs explicit host attributes. Web components use the attribute as an
-                initial value. The agent bridge has no entry for a custom button.
+                initial value. The <a href="/ui/agents">agent bridge</a> has no entry for a custom button.
+              </p>
+              <p>
+                We checked the examples against 0.9.0 with <code>skipLibCheck</code>. If you check
+                dependency declarations too, that release reports a type error in
+                <code> calendar.d.ts</code>.
               </p>
               <p>
                 A timed hold can be hard to sustain. For a real delete action, offer a second way
@@ -164,7 +187,7 @@ export default function BuildYourOwn() {
             </Section>
             <Section id="size" title="Download size">
               <p>
-                One shared file and one binding per build, including the kernel and renderer.
+                Each build includes the shared file, the kernel and one renderer with its binding.
                 We bundled version 0.9.0 with esbuild 0.28.2, minified for production and measured
                 gzip bytes. These numbers exclude framework runtimes and CSS.
               </p>
