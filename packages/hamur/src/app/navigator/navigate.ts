@@ -1054,7 +1054,7 @@ export function createNavigate(context: EngineContext) {
       }
       return follow(next, result)
     }
-    const outdated = () => mainReads?.outdated() || shownRuns.some((run) => !waits.has(run) && run.reads?.outdated())
+    const outdated = () => mainReads?.outdated() || shownRuns.some((run) => run.reads?.outdated())
     const rounds = reading?.readRounds(outdated)
     for (;;) {
       if (failedBefore) caught.failure = failedBefore
@@ -1129,13 +1129,13 @@ export function createNavigate(context: EngineContext) {
       const slotData: Array<{ slot: SlotPage; result: DataResult }> = []
       try {
         const blocking: Promise<DataResult>[] = []
-        const pending: SlotRun[] = []
+        const pendingSlots: SlotRun[] = []
         for (const run of shownRuns) {
-          if (run.pending && !caught.failure) pending.push(run)
+          if (run.pending && !caught.failure) pendingSlots.push(run)
           else blocking.push(run.result)
         }
         await Promise.all(blocking)
-        for (const run of pending) {
+        for (const run of pendingSlots) {
           if (run.ended) continue
           const component = await run.pending
           if (component !== undefined && !run.ended) waits.set(run, { at: run.at, component })
