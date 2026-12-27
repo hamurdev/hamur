@@ -10,6 +10,7 @@ import type { UiSearchEntry } from './ui-code.ts'
 const GUIDES: UiSearchEntry[] = [
   ['Introduction', '/ui'],
   ['Installation', '/ui/installation'],
+  ['Build your own', '/ui/build-your-own'],
   ['Theming', '/ui/theming'],
   ['Dark mode', '/ui/dark-mode'],
   ['Agents', '/ui/agents'],

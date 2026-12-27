@@ -1,0 +1,78 @@
+@import '../../../ui-examples/app/own/hold.css';
+
+.own-page .u-wall[data-compact] h1 {
+  font-size: clamp(32px, 3.15vw, 58px);
+  text-wrap: balance;
+  line-height: 1.06;
+}
+.own-demos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(126px, 100%), 1fr));
+  gap: 18px 12px;
+  padding: 22px;
+}
+.own-demos [role='group'] {
+  text-align: center;
+  font-size: 15px;
+  font-weight: 600;
+  min-height: 82px;
+}
+.own-demos button {
+  display: block;
+  width: 100%;
+  margin-top: 9px;
+  height: 50px;
+  border-radius: 10px;
+  background: #ffe0db;
+  color: #801d13;
+  box-shadow: 0 4px #c99087;
+  font: inherit;
+  cursor: pointer;
+}
+.own-demos button[data-holding] {
+  background: #ffb8aa;
+  box-shadow: none;
+  translate: 0 3px;
+}
+.own-demos button[data-confirmed] {
+  color: #124a32;
+  background: #b7efce;
+  box-shadow: 0 4px #71ac8a;
+}
+.own-demos button[data-confirmed]::before {
+  content: '✓ ';
+}
+.own-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.own-tabs button {
+  font: inherit;
+  padding: 8px 12px;
+  border-radius: 9px;
+  color: inherit;
+  cursor: pointer;
+}
+.own-tabs [aria-pressed='true'] {
+  color: var(--case-fg);
+  background: var(--case);
+}
+.own-page table {
+  width: 100%;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.own-page :is(th, td) {
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.own-page :is(th, td):last-child {
+  text-align: right;
+}
+@media (max-width: 600px) {
+  .own-demos {
+    grid-template-columns: 1fr 1fr;
+    padding: 16px;
+  }
+}

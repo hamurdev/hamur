@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Part, usePart } from '@hamur/ui-svelte/primitive'
-  import { hold } from './hold'
+  import { hold } from '../../../../ui-examples/app/own/hold'
 
   const props: { disabled?: boolean; onConfirm?: () => void } = $props()
   const id = $props.id()
