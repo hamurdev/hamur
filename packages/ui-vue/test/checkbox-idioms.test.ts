@@ -1,4 +1,13 @@
-import { createApp, createSSRApp, defineComponent, h, nextTick, ref } from 'vue'
+import {
+  createApp,
+  createSSRApp,
+  defineComponent,
+  h,
+  nextTick,
+  ref,
+  shallowRef,
+  triggerRef,
+} from 'vue'
 import type { VNode } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -462,4 +471,18 @@ describe('CheckboxGroup: the idioms of the CheckboxGroup before the primitive', 
     await nextTick()
     expect(byId(container, 'fuji')!.id).not.toBe('')
   })
+})
+
+it('refreshes a group rendered after triggering a shallow selection', async () => {
+  const selected = shallowRef<string[]>([])
+  const container = mount(() => apples({ value: selected.value }))
+  selected.value.push('gala')
+  triggerRef(selected)
+  await nextTick()
+  expect(byId(container, 'gala')!.getAttribute('aria-checked')).toBe('true')
+  selected.value[0] = 'fuji'
+  triggerRef(selected)
+  await nextTick()
+  expect(byId(container, 'gala')!.getAttribute('aria-checked')).toBe('false')
+  expect(byId(container, 'fuji')!.getAttribute('aria-checked')).toBe('true')
 })
