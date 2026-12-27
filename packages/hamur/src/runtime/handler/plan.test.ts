@@ -2046,3 +2046,91 @@ test("routed middleware matches a rewrite against the target's decoded path", as
   expect(response.status).toBe(200)
   expect(seen).toEqual(["number", "42"])
 })
+for (const path of ["/about?q=1", "/api/item", "/moved", "/_hamur/fn/0123456789abcdef"]) {
+  test(`one request and one handoff for ${path}`, async () => {
+    const calls: string[] = []
+    const fn = defineHandler({
+      handler: (input: string) => {
+        calls.push("function")
+        return input
+      },
+    })
+    const app = createAppHandler({
+      ...OPTIONS(),
+      ...root({
+        middleware: [
+          defineMiddleware(async ({ next }) => {
+            calls.push("enter")
+            const response = await next()
+            calls.push("leave")
+            return response
+          }),
+        ],
+      }),
+      routeRules: { "/moved": { rewrite: "/api/item" } },
+      serverFunctions: new Map([
+        ["0123456789abcdef", { name: "echo", label: "echo.ts#echo", method: "POST", load: async () => fn }],
+      ]),
+      adapter: {
+        render: async () => {
+          calls.push("page")
+          return { body: "<p>about</p>" }
+        },
+      },
+      platformSteps: {
+        finish: [
+          {
+            name: "host",
+            segment: "finish",
+            run: (_, answer) => {
+              calls.push("host")
+              return answer
+            },
+          },
+        ],
+      },
+    })
+    app.hooks.hook("request", (event) => {
+      calls.push("request")
+      setCookie(event, "a", "1")
+      setCookie(event, "b", "2")
+    })
+    app.hooks.hook("beforeResponse", (_, response) => {
+      calls.push("before")
+      response.headers.set("x-before", "yes")
+    })
+    const post = path.startsWith("/_hamur/")
+    const page = path.startsWith("/about")
+    for (let i = 0; i < 2; i++) {
+      calls.length = 0
+      const request = get(
+        path,
+        post
+          ? {
+              method: "POST",
+              headers: { "content-type": "application/json", origin: "http://localhost" },
+              body: '"hello"',
+            }
+          : undefined,
+      )
+      const answer = await app.answer(request)
+      expect(calls).toEqual([
+        "request",
+        "enter",
+        ...(page ? ["page"] : post ? ["function"] : []),
+        "leave",
+        "before",
+        "host",
+      ])
+      expect(answer.status).toBe(200)
+      expect(answer.headers.get("x-before")).toBe("yes")
+      expect(answer.headers.getSetCookie().map((line) => line.split(";")[0])).toEqual(["a=1", "b=2"])
+      const text = await answer.text()
+      if (page) expect(text).toContain("<p>about</p>")
+      else if (post) {
+        expect(answer.headers.get("x-hamur-fn")).toBe("value")
+        expect(text).toContain("hello")
+      } else expect(text).toBe('{"item":1}')
+    }
+  })
+}
