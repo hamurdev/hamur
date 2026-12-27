@@ -1644,20 +1644,33 @@ export function createCache<T>(
     }
   }
 
+  interface Lookup {
+    parts: string[]
+    produce: Produce<T>
+    waitUntil: (promise: Promise<unknown>) => void
+    fail: Fail
+    store: (value: T) => boolean
+    discard: (value: T) => void
+    hit: ((stale: boolean) => void) | undefined
+    known: string[]
+    seed: Seed<T> | undefined
+    event: HamurEvent | undefined
+    lifetime: ReturnType<typeof fetchLifetime> | undefined
+  }
+
+  interface Refresh {
+    s: Settled
+    key: string
+    flight: string
+    runs: Map<string, Run> | undefined
+    evict: boolean
+    waited?: boolean
+    alone?: boolean
+  }
+
   function refresh(
-    s: Settled,
-    key: string,
-    flight: string,
-    produce: Produce<T>,
-    store: (value: T) => boolean,
-    evict: boolean,
-    fail: Fail,
-    discard: (value: T) => void,
-    known: string[],
-    runs: Map<string, Run> | undefined,
-    event: HamurEvent | undefined,
-    waited = false,
-    alone = false,
+    { produce, store, fail, discard, known, event }: Lookup,
+    { s, key, flight, runs, evict, waited = false, alone = false }: Refresh,
   ): Promise<Answered<T> | typeof SKIPPED> {
     const fill: CacheFill = {
       tags: new Map<string, TagVersions | undefined>(known.map((tag) => [tag, undefined])),
@@ -1841,20 +1854,8 @@ export function createCache<T>(
     return run.call
   }
 
-  async function lookup(
-    parts: string[],
-    produce: Produce<T>,
-    waitUntil: (promise: Promise<unknown>) => void,
-    fail: Fail,
-    store: (value: T) => boolean,
-    discard: (value: T) => void,
-    span: RecordingSpan | undefined,
-    hit: ((stale: boolean) => void) | undefined,
-    known: string[],
-    seed: Seed<T> | undefined,
-    event: HamurEvent | undefined,
-    lifetime: ReturnType<typeof fetchLifetime> | undefined,
-  ): Promise<Answered<T> | typeof SKIPPED> {
+  async function lookup(input: Lookup, span?: RecordingSpan): Promise<Answered<T> | typeof SKIPPED> {
+    const { parts, waitUntil, fail, discard, hit, known, seed, event, lifetime } = input
     const requested = sequence
     const s = settings(lifetime)
     const key = await storageKey(parts)
@@ -1917,8 +1918,7 @@ export function createCache<T>(
         served()
         // a refresh that ran when this entry was read and has ended since already stored or dropped the entry, unless it was detached
         if (runs?.has(flight) || ((!running || running.detached) && !backingOff(flight))) {
-          const call =
-            joinable()?.call ?? refresh(s, key, flight, produce, store, true, fail, discard, known, runs, event)
+          const call = joinable()?.call ?? refresh(input, { s, key, flight, runs, evict: true })
           waitUntil(
             call.then((filled) => void (filled !== SKIPPED && discard(filled.value))).catch(reportOnce(call, fail)),
           )
@@ -1946,7 +1946,7 @@ export function createCache<T>(
     }
     span?.setAttributes({ "hamur.cache.hit": false, "hamur.cache.stale": false, "hamur.cache.status": "MISS" })
     const fillOwn = (alone: boolean) =>
-      refresh(s, key, flight, produce, store, entry !== undefined, fail, discard, known, runs, event, true, alone)
+      refresh(input, { s, key, flight, runs, evict: entry !== undefined, waited: true, alone })
     let joined = joinable()
     let call = joined?.call ?? fillOwn(false)
     // What a checked or skipped fill gave, its error too, is the answer of the caller that ran it
@@ -1959,7 +1959,7 @@ export function createCache<T>(
       }
       if (revalidatedDuring(joined.fill, requested)) {
         watcher.end()
-        return lookup(parts, produce, waitUntil, fail, store, discard, span, hit, known, seed, event, lifetime)
+        return lookup(input, span)
       }
       const { checked, skipped, left } = joined.fill
       if (left) {
@@ -2014,11 +2014,10 @@ export function createCache<T>(
   ): Promise<T | typeof SKIPPED> {
     const outer = outerFill()
     const trace = activeTrace()
+    const input = { parts, produce, waitUntil, fail, store, discard, hit, known, seed, event, lifetime }
     const answered = !trace?.span
-      ? await lookup(parts, produce, waitUntil, fail, store, discard, undefined, hit, known, seed, event, lifetime)
-      : await inSpan(trace, `cache ${name}`, { "hamur.cache.name": name }, (span) =>
-          lookup(parts, produce, waitUntil, fail, store, discard, span, hit, known, seed, event, lifetime),
-        )
+      ? await lookup(input)
+      : await inSpan(trace, `cache ${name}`, { "hamur.cache.name": name }, (span) => lookup(input, span))
     if (answered === SKIPPED || (!answered.own && skipsCaches(event))) return SKIPPED
     join(outer, answered)
     onAnswer?.(

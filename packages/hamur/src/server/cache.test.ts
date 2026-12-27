@@ -5439,3 +5439,36 @@ test("cacheLife and the tags option refuse what they cannot use with their codes
     diagnostic("HAMUR_E2398", "Cache option tags must be an array of tags or a function that returns one"),
   )
 })
+
+test("a cached function runs hooks in call order and transforms each answer after storage", async () => {
+  at(0)
+  const log: string[] = []
+  const note = <T>(name: string, value: T): T => {
+    log.push(name)
+    return value
+  }
+  let calls = 0
+  const read = defineCachedFunction(() => note("produce", ++calls), {
+    base: freshBase(),
+    maxAge: 1,
+    swr: false,
+    shouldBypassCache: () => note("bypass", false),
+    getKey: () => note("key", "x"),
+    shouldInvalidateCache: () => note("invalidate", false),
+    tags: () => note("tags", []),
+    getMaxAge: () => note("life", 1),
+    serialize: (value) => note("serialize", String(value)),
+    deserialize: (value) => note("deserialize", Number(value)),
+    validate: () => note("validate", true),
+    transform: ({ value }, { status }) => note(status, value * 10),
+  })
+  const start = ["bypass", "key", "invalidate", "tags"]
+  const miss = ["produce", "life", "serialize", "miss"]
+  expect(await read()).toBe(10)
+  expect(log.splice(0)).toEqual([...start, ...miss])
+  expect(await read()).toBe(10)
+  expect(log.splice(0)).toEqual([...start, "deserialize", "validate", "hit"])
+  at(1)
+  expect(await read()).toBe(20)
+  expect(log).toEqual([...start, ...miss])
+})
