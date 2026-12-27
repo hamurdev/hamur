@@ -211,7 +211,7 @@ async function withoutHmrRuntime(root: string, library: string, patches: Patch[]
 /** Swaps the root's `@hamur/adapter-svelte` link for a copy without the dev code: `hotTransform` never runs and `Nest.svelte` skips the stable-identity lookup. */
 const withoutSvelteHmrRuntime = (root: string) =>
   withoutHmrRuntime(root, "svelte", [
-    ["src/plugin.ts", /const appModule = hmr && target === "client" \? [^\n]*/, "const appModule = () => undefined"],
+    ["src/plugin.ts", /const hotClient = hmr && target === "client"/, "const hotClient = false"],
     [
       "src/Nest.svelte",
       /\(\(import\.meta\.hot[\s\S]*?: undefined\) \?\? entry\?\.component\) as SvelteComponent<any>/,
