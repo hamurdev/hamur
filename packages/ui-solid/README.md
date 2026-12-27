@@ -1,6 +1,6 @@
 # @hamur/ui-solid
 
-Solid 2 adapter of the framework-agnostic `@hamur/ui-core` and `@hamur/ui-dom`. Function components in `.tsx` files. Solid 2 only (pinned to `solid-js` and `@solidjs/web` 2.0.5); Solid 1.x is not supported. Switch is ported (BN-199) with the adapter internals (`src/internals`); the smoke tests answered the open questions of the design ([`docs/design/02-adapters.md`](../../docs/design/02-adapters.md), "As built (BN-195)" and "(BN-199)"). Field, Fieldset and Form (BN-200, BN-475), Separator, Button, Input, Toggle, Avatar, Progress, Meter, Collapsible, Checkbox, CheckboxGroup, DirectionProvider, CSPProvider, `useRender` and `useMediaQuery` (BN-210 to BN-221) are ported.
+Solid 2 adapter of the framework-agnostic `@hamur/ui-core` and `@hamur/ui-dom`. Function components in `.tsx` files. Solid 2 only (pinned to `solid-js` and `@solidjs/web` 2.0.4); Solid 1.x is not supported. Switch is ported (BN-199) with the adapter internals (`src/internals`); the smoke tests answered the open questions of the design ([`docs/design/02-adapters.md`](../../docs/design/02-adapters.md), "As built (BN-195)" and "(BN-199)"). Field, Fieldset and Form (BN-200, BN-475), Separator, Button, Input, Toggle, Avatar, Progress, Meter, Collapsible, Checkbox, CheckboxGroup, DirectionProvider, CSPProvider, `useRender` and `useMediaQuery` (BN-210 to BN-221) are ported.
 
 This package is a port of [Base UI](https://github.com/mui/base-ui) and is not affiliated with or
 endorsed by MUI. Base UI is MIT licensed, Copyright (c) 2019 Material-UI SAS; this package keeps
@@ -9,10 +9,10 @@ that notice and adds its own in [`LICENSE`](./LICENSE).
 ## Install
 
 ```sh
-npm install @hamur/ui-solid solid-js@2.0.5 @solidjs/web@2.0.5
+npm install @hamur/ui-solid solid-js@2.0.4 @solidjs/web@2.0.4
 ```
 
-It needs `solid-js` and `@solidjs/web` at the same release, Node 22.12 or later, and a Solid compiler in the app (`@solidjs/vite-plugin` 3.0.0-next.56 with Vite 8 or 9).
+It needs `solid-js` and `@solidjs/web` at the same release, Node 22.12 or later, and a Solid compiler in the app (`@solidjs/vite-plugin` 3.0.1 with Vite 8 or 9).
 
 The package ships its sources with the JSX preserved under the `solid` export condition, so the app's Solid compiler builds them for the client, the server or hydration.
 
