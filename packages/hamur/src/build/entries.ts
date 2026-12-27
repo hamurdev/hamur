@@ -35,6 +35,11 @@ export function paramsOf(path: string): ParamInfo[] {
   })
 }
 
+export function ownEntryParams(route: RouteRecord, parent: RouteRecord | undefined): ParamInfo[] {
+  const inherited = new Set(parent ? paramsOf(parent.path).map(({ name }) => name) : [])
+  return paramsOf(route.path).filter(({ name }) => !inherited.has(name))
+}
+
 /** For each page route with `entries`, the nearest route above it that has `entries` too. */
 export function entryParents(
   routes: RouteRecord[],

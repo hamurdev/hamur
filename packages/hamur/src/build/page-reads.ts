@@ -2,7 +2,8 @@ import { mainRecords, recordsWithSlots } from "../scan/route-records.ts"
 import { relative } from "node:path"
 import { answeredByChild, createRouteTable } from "../app/routes.ts"
 import { shownPath } from "../config/errors.ts"
-import { expandOptional, parsePagePath } from "../router/pattern.ts"
+import { paramsOf } from "./entries.ts"
+import { expandOptional } from "../router/pattern.ts"
 import {
   objectMembers,
   pageReadsOf,
@@ -136,34 +137,24 @@ async function readFacts(hamur: HamurContext, file: string, reader: MiddlewareRe
   return readFactsOf(file, await source.text(), shownOf(hamur, file), declared)
 }
 
-/** The params of a page path as `param()` writes them. */
-const pathParams = (path: string): string[] =>
-  parsePagePath(path).flatMap((segment) => {
-    if (segment.kind === "static") return []
-    if (segment.kind === "param") return [segment.name]
-    if (segment.kind === "optional") return [`${segment.name}?`]
-    if (segment.kind === "catchAll") return [`...${segment.name}`]
-    if (segment.kind === "optionalCatchAll") return [`...${segment.name}?`]
-    return segment.parts.flatMap((part) =>
-      typeof part === "string" ? [] : [part.optional ? `${part.param}?` : part.param],
-    )
-  })
-
 const bareName = (name: string) => name.replace(/^\.\.\.|\?$/g, "")
 
 /** The `readParams` of the records of `chain`, without those whose name the path of the last one has. */
-export function readParamsOf(chain: RouteRecord[]): Record<string, string> {
-  const names = pathParams(chain.at(-1)!.path).map(bareName)
+export function readParamsOf(chain: RouteRecord[], params = paramsOf(chain.at(-1)!.path)): Record<string, string> {
+  const names = params.map(({ name }) => name)
   return Object.fromEntries(
     chain.flatMap(({ readParams }) => Object.entries(readParams ?? {})).filter(([name]) => !names.includes(name)),
   )
 }
 
 /** The params of the page at the end of `chain` as `param()` writes them, those its records set last. */
-const paramNames = (chain: RouteRecord[]): string[] => [
-  ...pathParams(chain.at(-1)!.path),
-  ...Object.keys(readParamsOf(chain)),
-]
+function paramNames(chain: RouteRecord[]): string[] {
+  const params = paramsOf(chain.at(-1)!.path)
+  return [
+    ...params.map(({ name, array, optional }) => `${array ? "..." : ""}${name}${optional ? "?" : ""}`),
+    ...Object.keys(readParamsOf(chain, params)),
+  ]
+}
 
 function checkParams(reads: ScannedReads, chain: RouteRecord[]): void {
   const { path } = chain.at(-1)!
