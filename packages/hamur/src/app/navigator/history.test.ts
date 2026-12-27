@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { navigatorReady, type Navigator, type NavigatorOptions } from "./index.ts"
+import { hashHistory, isHashHistory, memoryHistory, setHistoryBase } from "../history.ts"
 import { createActionRunner } from "../action-runner.ts"
 import type { Handler } from "../server-function.ts"
 import {
@@ -449,4 +450,16 @@ describe("back and forward between two queries of one page", () => {
     expect(JSON.stringify(updates.at(-1))).toContain('"page":"2"')
     expect(runs).toEqual(["1", "2"])
   })
+})
+
+test("only hash histories follow a new document base", () => {
+  const hash = hashHistory("/")
+  const memory = memoryHistory("/plain")
+  setHistoryBase(hash, "/site/")
+  setHistoryBase(memory, "/site/")
+  expect(isHashHistory(hash)).toBe(true)
+  expect(isHashHistory(memory)).toBe(false)
+  expect(new URL(memory.location).pathname).toBe("/plain")
+  hash.push(new URL("/site/plain", location.href).href, null)
+  expect(new URL(location.href).hash).toBe("#/plain")
 })

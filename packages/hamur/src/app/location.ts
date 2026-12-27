@@ -283,17 +283,6 @@ export function locationHref(routes: NamedRoute[], to: RouteLocation, baseURL = 
 
 type PathParams = Record<string, string | string[] | null | undefined>
 type Pattern = Pick<NamedRoute, "name" | "path">
-const patterns = new WeakMap<Pattern, { path: string; segments: ReturnType<typeof parsePagePath> }>()
-
-// All links in a render check the same matches. Only the pattern is shared, never the filled params.
-function segmentsOf(route: Pattern) {
-  const { path } = route
-  const known = patterns.get(route)
-  if (known?.path === path) return known.segments
-  const segments = parsePagePath(path.startsWith("/") ? path : `/${path}`)
-  patterns.set(route, { path, segments })
-  return segments
-}
 
 export function matchHref(match: Pattern, params: PathParams): string {
   const query = customSearchCodec()?.stringify({})
@@ -304,7 +293,8 @@ function namedPath(route: Pattern, params: PathParams, baseURL: string): string 
   const literal = (text: string) => text.replace(/[%?#]/g, encodeURIComponent)
   const text = (value: string | string[]) => encodeURIComponent(Array.isArray(value) ? value.join("/") : value)
   const missing = (name: string) => new Error(`Route "${route.name}" needs the param "${name}"`)
-  const segments = segmentsOf(route).flatMap((segment) => {
+  const pattern = route.path
+  const segments = parsePagePath(pattern.startsWith("/") ? pattern : `/${pattern}`).flatMap((segment) => {
     switch (segment.kind) {
       case "static":
         return [literal(segment.text)]
