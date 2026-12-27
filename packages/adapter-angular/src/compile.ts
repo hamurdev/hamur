@@ -801,17 +801,22 @@ export class AngularDevProgram {
     this.emits = emitScope(ctx)
   }
 
+  private rebuildIfNeeded(source?: { path: string; text: string | undefined }): Promise<void> {
+    const next = this.queue.then(async () => {
+      const modified = this.modifiedResources()
+      if (modified.length || (source && (!this.built || this.stale(source.path, source.text)))) {
+        await this.build(modified)
+      }
+    })
+    this.queue = next.catch(() => {})
+    return next
+  }
+
   /** The emit of `path` (a real path) after any build its load calls for; throws the program's errors for that file. */
   async load(path: string): Promise<AngularEmit | undefined> {
     const text = existsSync(path) ? readFileSync(path, "utf8") : undefined
     if (!this.emits(path, text ?? "")) return undefined
-    const next = this.queue.then(async () => {
-      const modified = this.modifiedResources()
-      if (this.built && modified.length === 0 && !this.stale(path, text)) return
-      await this.build(modified)
-    })
-    this.queue = next.catch(() => {})
-    await next
+    await this.rebuildIfNeeded({ path, text })
     if (this.failure) throw this.failure
     if (!this.texts.has(path)) return undefined
     const problems = await this.problemsOf(path)
@@ -867,12 +872,7 @@ export class AngularDevProgram {
     const path = real(file)
     const resources = [...this.resources.keys()].filter((resource) => real(resource) === path)
     if (!resources.length) return { updates: [], reload: [] }
-    const next = this.queue.then(async () => {
-      const modified = this.modifiedResources()
-      if (modified.length) await this.build(modified)
-    })
-    this.queue = next.catch(() => {})
-    await next
+    await this.rebuildIfNeeded()
     const components = this.dependentsOf(path)
     const program = this.program
     const failing: string[] = []
