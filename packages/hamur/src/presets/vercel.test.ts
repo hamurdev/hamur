@@ -1220,6 +1220,22 @@ export default async (event) => { const { path, url } = await event.request.json
     expect(at(blog.src)).toBeLessThan(srcs.lastIndexOf("^/.*$"))
   })
 
+  test("the generated ISR destination and environment restore the original raw query", async () => {
+    const { environment } = await Bun.file(join(out, "functions/__hamur-isr.func/.vc-config.json")).json()
+    const route = config.routes.find(({ dest }) => dest?.startsWith("/api/where-isr?"))!
+    const path = route.dest.replace("$__isr_route", encodeURIComponent("/api/where"))
+    const saved = process.env.HAMUR_VERCEL_ISR
+    try {
+      process.env.HAMUR_VERCEL_ISR = environment.HAMUR_VERCEL_ISR
+      const query = "x=a+b&x=%2F&empty="
+      const response = await entry.fetch(new Request("http://x" + path + "&" + query))
+      expect(await response.json()).toEqual({ path: "/api/where", search: "?" + query })
+    } finally {
+      if (saved === undefined) delete process.env.HAMUR_VERCEL_ISR
+      else process.env.HAMUR_VERCEL_ISR = saved
+    }
+  })
+
   test("the function restores the path from __isr_route, the query or the x-now-route-matches header, and drops the parameter", async () => {
     const where = async (path: string, headers: Record<string, string> = {}) =>
       inIsrFunction(async () => (await realFetch(`${origin}${path}`, { headers })).json())
@@ -1249,6 +1265,15 @@ export default async (event) => { const { path, url } = await event.request.json
     heads.length = 0
     await revalidate({ path: "/blog/hello" })
     expect(heads).toEqual([{ url: `https://${HOST}/blog/hello`, method: "HEAD", token: TOKEN }])
+    heads.length = 0
+    process.env.HAMUR_ISR_BYPASS_TOKEN = "runtime-override"
+    try {
+      await revalidate({ path: "/news" })
+      expect(heads).toEqual([{ url: `https://${HOST}/news`, method: "HEAD", token: "runtime-override" }])
+    } finally {
+      if (saved.HAMUR_ISR_BYPASS_TOKEN === undefined) delete process.env.HAMUR_ISR_BYPASS_TOKEN
+      else process.env.HAMUR_ISR_BYPASS_TOKEN = saved.HAMUR_ISR_BYPASS_TOKEN
+    }
     heads.length = 0
     await revalidate({ url: "https://example.com/news" })
     expect(heads).toEqual([{ url: `https://${HOST}/news`, method: "HEAD", token: TOKEN }])

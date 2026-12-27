@@ -19,6 +19,7 @@ import { parse } from "../shared/serialize.ts"
 import { stripBase } from "../shared/url.ts"
 import type { AppHandler } from "./bun.ts"
 import { postPurge, purgeSecret } from "./cdn-purge.ts"
+import { ISR_FUNCTION_ENV, ISR_ROUTE_PARAM } from "./vercel-isr-fields.ts"
 import { nodeListener } from "./node.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2163 } from "../shared/diagnostics/server/HAMUR_E2163.ts"
@@ -311,8 +312,6 @@ export function vercelPurge({ projectId, teamId, token }: NonNullable<CdnPurgeCo
   }
 }
 
-const ISR_ROUTE_PARAM = "__isr_route"
-
 function underIsr(path: string | undefined): path is string {
   if (path === undefined) return false
   try {
@@ -388,6 +387,8 @@ export function isrRequest(request: Request, baseURL: string): Request | Respons
   return markPlatformKept(new Request(url, request))
 }
 
+const draftToken = (fallback: string) => env().HAMUR_ISR_BYPASS_TOKEN || fallback
+
 /** `revalidatePath` of a concrete path and `invalidateRouteCache` under an `isr` rule send `HEAD` with `x-prerender-revalidate` to the deployment's own host. */
 export function isrRevalidator({
   bypassToken,
@@ -399,7 +400,7 @@ export function isrRevalidator({
     const host = env().VERCEL_URL
     if (!host) throw new DiagnosticError(HAMUR_E2165, {})
     const url = `https://${host}${baseURL.replace(/\/+$/, "")}${path}`
-    const headers = new Headers({ "x-prerender-revalidate": env().HAMUR_ISR_BYPASS_TOKEN || bypassToken })
+    const headers = new Headers({ "x-prerender-revalidate": draftToken(bypassToken) })
     const bypass = env().VERCEL_AUTOMATION_BYPASS_SECRET
     if (bypass) headers.set("x-vercel-protection-bypass", bypass)
     const response = await fetch(url, { method: "HEAD", headers })
@@ -433,13 +434,13 @@ export function vercelHandler(handler: AppHandler, options: VercelEntryOptions =
   const { isr, cdnPurge } = options
   setCdnPurge(cdnPurge && vercelPurge(cdnPurge), () => (cdnPurge ? "ready" : "no-credentials"))
   if (isr) setIsrRevalidator(isrRevalidator(isr))
-  setDraftBypass(isr && (() => env().HAMUR_ISR_BYPASS_TOKEN || isr.bypassToken))
+  setDraftBypass(isr && (() => draftToken(isr.bypassToken)))
   const topic = options.taskQueue?.name
   if (topic) setQueueSender((message, delay) => publish(topic, message, delay))
   return {
     ...handler,
     fetch: async (request, platform) => {
-      const asked = isr && env().HAMUR_VERCEL_ISR === "1" ? isrRequest(request, isr.baseURL) : request
+      const asked = isr && env()[ISR_FUNCTION_ENV] === "1" ? isrRequest(request, isr.baseURL) : request
       return asked instanceof Response ? asked : handler.fetch(asked, { waitUntil: waitUntilOf(), ...platform })
     },
   }

@@ -19,14 +19,9 @@ import {
 import { isrAccess } from "./isr-access.ts"
 import { isrSeedDir } from "./isr-seeds.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
-
-/** The query parameter, and the named group of the route's `src`, that carries the request path to a prerender function. */
-export const ISR_ROUTE_PARAM = "__isr_route"
+import { ISR_FUNCTION_ENV, ISR_ROUTE_PARAM } from "./vercel-isr-fields.ts"
 
 const VERCEL_ISR_FUNCTION = "__hamur-isr"
-
-/** Set to `1` in the environment of the prerender functions alone. */
-const ISR_FUNCTION_ENV = "HAMUR_VERCEL_ISR"
 
 const tokens = new WeakMap<HamurContext, string>()
 
