@@ -40,3 +40,22 @@ export function exported(
     return row
   })
 }
+
+/** A file convention: the first row whose glob matches a file is its row. */
+export function convention(
+  glob: string,
+  hamur: string,
+  note: string,
+  options: { to?: string; status?: Status; transform?: string } = {},
+): MigrationRow {
+  const { to, status = "manual", transform } = options
+  const row: MigrationRow = {
+    match: { kind: "file", glob },
+    hamur: status === "none" ? "–" : code(hamur),
+    status,
+    note,
+  }
+  if (to !== undefined) row.rewrite = { kind: "move", to }
+  else if (transform !== undefined) row.rewrite = { kind: "transform", name: transform }
+  return row
+}

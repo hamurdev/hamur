@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { astro } from "./astro.ts"
+import { sveltekit } from "./sveltekit.ts"
 import { planApp } from "./engine.ts"
 import type { MigrationRow } from "./types.ts"
 
@@ -312,4 +313,22 @@ test("an endpoint that is not a function written in place names its method once"
   expect(migration.uses.find((use) => use.source === "src/pages/*.ts")?.note).toBe(
     "`GET` is not a function written in place; move it to a handler by hand",
   )
+})
+
+test("an unsupported second method leaves the entire endpoint in place for both conventions", async () => {
+  for (const [source, path] of [
+    [astro, "src/pages/posts/[id].ts"],
+    [sveltekit, "src/routes/posts/[id]/+server.ts"],
+  ] as const) {
+    const dir = await tree({
+      [path]:
+        "export function POST({ cookies }) { return cookies }\nexport function GET({ params }) { return Response.json(params) }\n",
+    })
+    const { changes, migration } = await planApp(dir, source)
+    expect(changes.filter(({ path }) => path.startsWith("server/"))).toEqual([])
+    expect(migration.uses.find((use) => use.path === path && use.source.includes("/"))).toMatchObject({
+      rewrite: false,
+      note: "`POST` reads `cookies` of the event; read the request from `event` in a handler by hand",
+    })
+  }
 })

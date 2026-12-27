@@ -26,7 +26,7 @@ import { HANDLER_ADDRESS } from "./load-body.ts"
 import { MENU_READER } from "./qwik-menu.ts"
 import { pageRead } from "./page-read.ts"
 import { attributesAt, qwikLinkHref, visible } from "./renames.ts"
-import { ENDPOINT_METHODS, lift, routeOf } from "./sveltekit.ts"
+import { ENDPOINT_METHODS, lift, routeOf } from "./endpoint.ts"
 import type { FixResult, MigrationRow, MigrationSource, SourceFile } from "./types.ts"
 import { diagnostic } from "../../shared/diagnostics/index.ts"
 
