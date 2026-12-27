@@ -48,6 +48,33 @@ test("a failed answer still flushes and keeps its error if flushing fails", asyn
   expect(flushed).toBe(true)
 })
 
+test("a failed body read drains work started during conversion and keeps its error", async () => {
+  const events: string[] = []
+  const failure = new Error("body")
+  const { handler } = stormkit({
+    async fetch(_, platform) {
+      return new Response(
+        new ReadableStream(
+          {
+            pull() {
+              events.push("read")
+              platform!.waitUntil!(Bun.sleep(0).then(() => events.push("work")))
+              throw failure
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+      )
+    },
+    async flush() {
+      events.push("flush")
+      throw new Error("flush")
+    },
+  })
+  await expect(handler({}, {}, () => events.push("callback"))).rejects.toBe(failure)
+  expect(events).toEqual(["read", "work", "flush"])
+})
+
 function incoming() {
   return Object.assign(Readable.from([Buffer.from("ab")]), {
     method: "POST",
