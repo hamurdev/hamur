@@ -173,3 +173,20 @@ export default defineConfig(() => ({framework:"fake", use:[base()], dir:{pages:[
   await made.write("layers/base/app/params/id.ts", "export const x = 1")
   await expect(scan()).rejects.toThrow(diagnostic("HAMUR_E1111", { file: "layers/base/app/params/id.ts" }))
 })
+
+test("a missing matcher in a layer names the app params folder even when that folder is absent", async () => {
+  const made = await app(
+    {
+      "layers/base/hamur.config.ts": "import { defineConfig } from 'hamur'; export default defineConfig(() => ({}))",
+      "layers/base/app/pages/[n=number].ts": "export default () => 'page'",
+    },
+    'import base from "./layers/base/hamur.config.ts"; import { defineConfig } from "hamur"; export default defineConfig(() => ({framework:"fake",use:[base()]}))',
+  )
+  await expect(createContext({ rootDir: made.root })).rejects.toThrow(
+    diagnostic("HAMUR_E1041", {
+      matcher: "number",
+      file: "layers/base/app/pages/[n=number].ts",
+      expected: "app/params/number.ts",
+    }),
+  )
+})
