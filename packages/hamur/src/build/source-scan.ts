@@ -666,3 +666,31 @@ export function bodyOf(source: string, name: string, from: number): { start: num
   }
   return undefined
 }
+
+export function literalKeys(source: string, pattern: RegExp): string[] {
+  const keys: string[] = []
+  for (const start of source.matchAll(pattern)) {
+    let depth = 1
+    let expectKey = true
+    for (let i = start.index + start[0].length; i < source.length && depth > 0; i++) {
+      const char = source[i]!
+      if (char === '"' || char === "'" || char === "`") {
+        const open = i
+        for (i++; i < source.length && source[i] !== char; i++) if (source[i] === "\\") i++
+        if (depth === 1 && expectKey && char !== "`") keys.push(source.slice(open + 1, i))
+        expectKey = false
+      } else if ("{[(".includes(char)) {
+        depth++
+        expectKey = false
+      } else if ("}])".includes(char)) depth--
+      else if (depth === 1 && char === ",") expectKey = true
+      else if (depth === 1 && expectKey && /[\w$]/.test(char)) {
+        const word = /^[\w$]+/.exec(source.slice(i))![0]
+        keys.push(word)
+        i += word.length - 1
+        expectKey = false
+      }
+    }
+  }
+  return keys
+}

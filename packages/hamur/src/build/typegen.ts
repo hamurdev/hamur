@@ -23,17 +23,18 @@ import type { RouteRecord } from "../scan/types.ts"
 import type { HamurContext, TsConfigFile } from "./context.ts"
 import { ASSET_EXTENSIONS } from "./assets.ts"
 import { clientPaths, pagePatterns, scanPublicFiles } from "./client-paths.ts"
-import { doorFiles, doorOf, doorRoots, doorTable, isFile, type DoorRoot } from "./functions.ts"
+import { doorFiles, doorRoots, doorTable, isFile, type DoorRoot } from "./functions.ts"
 import { realPath, typeImportPath } from "./paths.ts"
 import { envExample, envNamesDts, envVarsDts } from "./env.ts"
-import { jsxOf, mask } from "./source-scan.ts"
+import { jsxOf, literalKeys, mask } from "./source-scan.ts"
 import { readTransportFiles } from "./transport.ts"
+export { transportKeys } from "./transport.ts"
 import { isEnvRef } from "../shared/env-ref.ts"
 import { entryParents, ownEntryParams } from "./entries.ts"
 import { entryQueryNames } from "./page-reads.ts"
 import { layerName } from "../config/layers.ts"
 import { publicDirs } from "./layers.ts"
-import { paramsType, writePageTypes } from "./typegen-pages.ts"
+import { inAppProgram, paramsType, writePageTypes } from "./typegen-pages.ts"
 import { cloudflareTypes } from "./typegen-cloudflare.ts"
 import { authzDts } from "./authz.ts"
 import { SERVICE_WORKER_DECLARATION } from "./service-worker-types.ts"
@@ -182,15 +183,6 @@ function rulePatterns(pattern: string): string[] {
   if (!head) return [`/${segments.join("/")}`]
   const prefix = head.map((segment) => `/${segment}`).join("")
   return [prefix || "/", `${prefix}/\${string}`]
-}
-
-/** A page of a root with its own door type-checks in that root's program; a `typeof import` here would check it under the app's `#server`. */
-export function inAppProgram(hamur: HamurContext): (file: string) => boolean {
-  const roots = doorRoots(hamur)
-  return (file) => {
-    const root = doorOf(roots, file)
-    return root.kind === "app" || !isFile(root.door)
-  }
 }
 
 /** Each route a location may name, with the files of its page and the pages above it. */
@@ -1005,48 +997,19 @@ const APP_CONTEXT_KEYS = new Set([
 
 /** The top-level keys of every `provide: { … }` object literal in a plugin's source; a computed or spread entry is not seen. */
 export function providedKeys(source: string, jsx = false): string[] {
-  return literalKeys(mask(source, { jsx, keepStrings: true }), /\bprovide\s*:\s*\{/g)
+  return providesIn(mask(source, { jsx, keepStrings: true }))
 }
 
-/** The keys of the `export const transport = { … }` literal of an `app/transport.ts`. */
-export function transportKeys(source: string): string[] {
-  return literalKeys(
-    mask(source, { jsx: false, keepStrings: true }),
-    /\bexport\s+const\s+transport\s*(?::[^=]*)?=\s*\{/g,
-  )
-}
-
-function literalKeys(source: string, pattern: RegExp): string[] {
-  const keys: string[] = []
-  for (const start of source.matchAll(pattern)) {
-    let depth = 1
-    let expectKey = true
-    for (let i = start.index + start[0].length; i < source.length && depth > 0; i++) {
-      const char = source[i]!
-      if (char === '"' || char === "'" || char === "`") {
-        const open = i
-        for (i++; i < source.length && source[i] !== char; i++) if (source[i] === "\\") i++
-        if (depth === 1 && expectKey && char !== "`") keys.push(source.slice(open + 1, i))
-        expectKey = false
-      } else if ("{[(".includes(char)) {
-        depth++
-        expectKey = false
-      } else if ("}])".includes(char)) depth--
-      else if (depth === 1 && char === ",") expectKey = true
-      else if (depth === 1 && expectKey && /[\w$]/.test(char)) {
-        const word = /^[\w$]+/.exec(source.slice(i))![0]
-        keys.push(word)
-        i += word.length - 1
-        expectKey = false
-      }
-    }
-  }
-  return keys
+function providesIn(source: string) {
+  return literalKeys(source, /\bprovide\s*:\s*\{/g)
 }
 
 /** The `name` string literal of the plugin object a file exports, `undefined` for a function plugin or a computed name. */
 export function declaredPluginName(code: string, jsx = false): string | undefined {
-  const source = mask(code, { jsx, keepStrings: true })
+  return pluginNameIn(mask(code, { jsx, keepStrings: true }))
+}
+
+function pluginNameIn(source: string): string | undefined {
   const start = /\bexport\s+default\s+(?:definePlugin\s*(?:<[^()]*>)?\s*\(\s*)?\{/.exec(source)
   if (!start) return undefined
   let depth = 1
@@ -1075,10 +1038,13 @@ async function pluginsDts(hamur: HamurContext): Promise<string> {
   for (const { src } of hamur.plugins) {
     const file = Bun.file(src)
     const readable = isAbsolute(src) && (await file.exists())
-    const text = readable ? await file.text() : ""
-    names.add(declaredPluginName(text, jsxOf(src)) ?? pluginName(src))
-    if (!readable) continue
-    for (const key of providedKeys(text, jsxOf(src))) {
+    if (!readable) {
+      names.add(pluginName(src))
+      continue
+    }
+    const source = mask(await file.text(), { jsx: jsxOf(src), keepStrings: true })
+    names.add(pluginNameIn(source) ?? pluginName(src))
+    for (const key of providesIn(source)) {
       if (APP_CONTEXT_KEYS.has(key))
         throw new DiagnosticError("HAMUR_E3053", diagnostic("HAMUR_E3053", { name: pluginName(src), key }))
     }

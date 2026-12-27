@@ -8,7 +8,7 @@ import type { RouteRecord } from "../scan/types.ts"
 import { matchAppRule, split, type AppRule } from "../shared/route-rules.ts"
 import type { HamurContext } from "./context.ts"
 import { scriptBlocks } from "./source-scan.ts"
-import { inAppProgram } from "./typegen.ts"
+import { doorOf, doorRoots, isFile } from "./functions.ts"
 import { typeImportPath } from "./paths.ts"
 import { isMarkdownPage, isMdxPage, pageSourceOf } from "../scan/markdown-pages.ts"
 
@@ -19,6 +19,15 @@ const ERRORS_EXPORT = /\bexport\s+(?:type|interface)\s+Errors\b|\bexport\s+(?:ty
 const UNKNOWN = Symbol("unknown layout")
 
 type LayoutValue = string | false | typeof UNKNOWN
+
+/** A page of a root with its own door type-checks in that root's program; a `typeof import` here would check it under the app's `#server`. */
+export function inAppProgram(hamur: HamurContext): (file: string) => boolean {
+  const roots = doorRoots(hamur)
+  return (file) => {
+    const root = doorOf(roots, file)
+    return root.kind === "app" || !isFile(root.door)
+  }
+}
 
 /** `file` relative to `root` with `/` separators; `undefined` when `file` is not inside `root`. */
 function inside(root: string, file: string): string | undefined {
@@ -197,7 +206,7 @@ export function ruleLayouts(
   return [...found]
 }
 
-function routeTypes(chain: RouteRecord[], code: string, included: (file: string) => boolean): string {
+function routeTypes(chain: RouteRecord[], hasErrors: boolean, included: (file: string) => boolean): string {
   const page = chain.at(-1)!
   const types = join(dirname(page.file), "+types")
   const from = (file: string) => `import(${q(relative(types, file).replace(/\\/g, "/"))})`
@@ -214,7 +223,7 @@ function routeTypes(chain: RouteRecord[], code: string, included: (file: string)
     "export declare namespace Route {",
     `  type Name = ${q(page.name)};`,
     `  type Params = ${paramsType(page.path)};`,
-    `  type Errors = ${ERRORS_EXPORT.test(code) ? `${from(page.file)}.Errors` : "{}"};`,
+    `  type Errors = ${hasErrors ? `${from(page.file)}.Errors` : "{}"};`,
     `  type Matches = readonly [${matches.join(", ")}];`,
     "}",
     "",
@@ -241,28 +250,25 @@ function markdownSource(file: string, source: string): string {
 export async function writePageTypes(hamur: HamurContext): Promise<void> {
   const dir = join(hamur.options.buildDir, "types")
   const targets = new Map<string, string>()
-  const codes = new Map<string, Promise<string | undefined>>()
+  const errors = new Map<string, boolean | undefined>()
   const included = inAppProgram(hamur)
-  const codeOf = (file: string) => {
-    let code = codes.get(file)
-    if (!code)
-      codes.set(
-        file,
-        (code = Bun.file(file)
-          .text()
-          .then(
-            (source) => pageCode(file, markdownSource(file, source)),
-            () => undefined,
-          )),
-      )
-    return code
-  }
   const visit = async (routes: RouteRecord[], ancestors: RouteRecord[]) => {
     for (const route of routes) {
       const chain = [...ancestors, route]
       const path = typesPath(hamur, route.file)
-      const code = await codeOf(route.file)
-      if (path !== undefined && code !== undefined) targets.set(join(dir, path), routeTypes(chain, code, included))
+      const { file } = route
+      if (!errors.has(file)) {
+        const source = await Bun.file(file)
+          .text()
+          .catch(() => undefined)
+        errors.set(
+          file,
+          source === undefined ? undefined : ERRORS_EXPORT.test(pageCode(file, markdownSource(file, source))),
+        )
+      }
+      const hasErrors = errors.get(file)
+      if (path !== undefined && hasErrors !== undefined)
+        targets.set(join(dir, path), routeTypes(chain, hasErrors, included))
       await visit(route.children, chain)
       for (const slot of Object.values(route.slots ?? {}))
         for (const list of [slot.routes, slot.intercepts]) await visit(list, [])
@@ -271,8 +277,7 @@ export async function writePageTypes(hamur: HamurContext): Promise<void> {
   await visit(hamur.routes, [])
   const declared: string[] = []
   for (const route of mainRecords(hamur.routes)) {
-    const code = await codeOf(route.file)
-    if (code !== undefined && ERRORS_EXPORT.test(code) && included(route.file))
+    if (errors.get(route.file) && included(route.file))
       declared.push(`    ${q(route.name)}: import(${q(typeImportPath(dir, route.file))}).Errors;`)
   }
   targets.set(

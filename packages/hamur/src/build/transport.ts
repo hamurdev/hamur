@@ -2,7 +2,15 @@ import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import { join, relative, sep } from "node:path"
 import type { HamurContext } from "./context.ts"
 import { sourceDirs } from "./layers.ts"
-import { transportKeys } from "./typegen.ts"
+import { literalKeys, mask } from "./source-scan.ts"
+
+/** The keys of the `export const transport = { … }` literal of an `app/transport.ts`. */
+export function transportKeys(source: string): string[] {
+  return literalKeys(
+    mask(source, { jsx: false, keepStrings: true }),
+    /\bexport\s+const\s+transport\s*(?::[^=]*)?=\s*\{/g,
+  )
+}
 
 export const TRANSPORT_FILES = ["transport.ts", "transport.js", "transport.mjs"]
 const TRANSPORT = join(import.meta.dir, "../shared/transport.ts")
