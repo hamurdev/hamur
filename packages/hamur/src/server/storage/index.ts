@@ -1,5 +1,4 @@
 import {
-  HAMUR_E2210,
   HAMUR_E2211,
   HAMUR_E2214,
   HAMUR_E2215,
@@ -23,7 +22,7 @@ import {
 import { ambientPayloadTypes, parse, stringify, transport } from "../../shared/serialize.ts"
 import { memoryDriver, memoryStore, type MemoryResponse } from "./drivers/memory.ts"
 import { readFilesAsValues } from "./files.ts"
-import { normalizeKey, underPrefix } from "./keys.ts"
+import { itemKey, META, normalizeKey, underPrefix } from "./keys.ts"
 import { activeTrace, inSpan } from "../telemetry/trace.ts"
 import { useLogger } from "../event.ts"
 import { keyedLock } from "../in-flight.ts"
@@ -213,15 +212,6 @@ function traced<T>(mount: string | undefined, operation: string, work: () => Pro
     { "hamur.storage.mount": mount!, "hamur.storage.operation": operation },
     work,
   )
-}
-
-const META = "$"
-
-/** A key of an item: normalized, and refused when its last segment ends in `$`, which marks metadata. */
-function itemKey(key: string): string {
-  const normalized = normalizeKey(key)
-  if (normalized.endsWith(META)) throw new DiagnosticError(HAMUR_E2210, { key: JSON.stringify(key) })
-  return normalized
 }
 
 const kind = (value: unknown): string => {
@@ -482,13 +472,24 @@ async function recordOf(driver: StorageDriver, key: string): Promise<MetaRecord 
   return bytes === undefined ? undefined : (parse(decoder.decode(bytes)) as MetaRecord)
 }
 
+const recordBytes = (key: string, record: MetaRecord) => encoder.encode(stringify(record, key + META))
+
 const putRecord = (driver: StorageDriver, key: string, record: MetaRecord) =>
-  driver.setItem(key + META, encoder.encode(stringify(record, key + META)), record.expires)
+  driver.setItem(key + META, recordBytes(key, record), record.expires)
+
+function nextRecord(
+  driver: StorageDriver,
+  previous: MetaRecord | undefined,
+  expires: number | undefined,
+): MetaRecord | undefined {
+  if (previous) return { fields: previous.fields, ...withExpiry(expires) }
+  if (!driver.getMeta && expires !== undefined) return { fields: {}, expires }
+}
 
 export async function keepExpiry(driver: StorageDriver, key: string, expires: number | undefined): Promise<void> {
   const record = await recordOf(driver, key)
-  if (record) await putRecord(driver, key, { fields: record.fields, ...withExpiry(expires) })
-  else if (!driver.getMeta && expires !== undefined) await putRecord(driver, key, { fields: {}, expires })
+  const next = nextRecord(driver, record, expires)
+  if (next) await putRecord(driver, key, next)
 }
 
 export async function recordedExpiry(driver: StorageDriver, key: string): Promise<number | undefined> {
@@ -516,8 +517,8 @@ export const isReadOnlyError = (error: unknown): error is TypeError =>
 /** Update the metadata expiry alongside the value, including on drivers without native metadata. */
 async function writeWithMeta(driver: StorageDriver, key: string, written: Promise<void>, expires: number | undefined) {
   const [, record] = await together(written, recordOf(driver, key))
-  if (record) await putRecord(driver, key, { fields: record.fields, ...withExpiry(expires) })
-  else if (!driver.getMeta && expires !== undefined) await putRecord(driver, key, { fields: {}, expires })
+  const next = nextRecord(driver, record, expires)
+  if (next) await putRecord(driver, key, next)
 }
 
 /** `mount` names the storage in its tracing spans; without it the storage makes none. */
@@ -557,16 +558,13 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
             work,
           )()
 
-  const readRecord = (key: string) => recordOf(driver, key)
-  const writeRecord = (key: string, record: MetaRecord) => putRecord(driver, key, record)
-
   /** The live item's expiry, `null` when the item is missing; a driver without `getMeta` keeps it in `<key>$`. */
   async function expiryOf(key: string): Promise<number | undefined | null> {
     if (driver.getMeta) {
       const meta = await driver.getMeta(key)
       return meta === undefined ? null : meta.expires
     }
-    const [found, record] = await Promise.all([driver.hasItem(key), readRecord(key)])
+    const [found, record] = await Promise.all([driver.hasItem(key), recordOf(driver, key)])
     return found ? record?.expires : null
   }
 
@@ -582,18 +580,13 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
     const batch: Array<{ key: string; value: Uint8Array | undefined; expires?: number }> = [...writes]
     writes.forEach(({ key, expires }, i) => {
       const bytes = records[i]
-      const fields =
-        bytes === undefined
-          ? !driver.getMeta && expires !== undefined
-            ? {}
-            : undefined
-          : (parse(decoder.decode(bytes)) as MetaRecord).fields
-      if (fields)
-        batch.push({
-          key: key + META,
-          value: encoder.encode(stringify({ fields, ...withExpiry(expires) }, key + META)),
-          expires,
-        })
+      let record: MetaRecord | undefined
+      if (bytes !== undefined) {
+        record = parse(decoder.decode(bytes)) as MetaRecord
+        if (!record.fields) return
+      }
+      const next = nextRecord(driver, record, expires)
+      if (next) batch.push({ key: key + META, value: recordBytes(key, next), expires })
     })
     for (const key of removals) batch.push({ key, value: undefined }, { key: key + META, value: undefined })
     if (batch.length) await putMany(batch)
@@ -714,7 +707,7 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
           driver.getMeta
             ? driver.getMeta(normalized)
             : driver.hasItem(normalized).then((found) => (found ? {} : undefined)),
-          readRecord(normalized),
+          recordOf(driver, normalized),
         ])
         if (native === undefined) return {}
         return { ...record?.fields, ...(driver.getMeta ? {} : withExpiry(record?.expires)), ...native }
@@ -726,14 +719,14 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
           throw new DiagnosticError(HAMUR_E2218, { got: kind(meta) })
         const expires = await expiryOf(normalized)
         if (expires === null) throw new DiagnosticError(HAMUR_E2219, { label, key: JSON.stringify(key) })
-        await writeRecord(normalized, { fields: meta, ...withExpiry(expires) })
+        await putRecord(driver, normalized, { fields: meta, ...withExpiry(expires) })
         announce(driver, "update", normalized)
       }),
     removeMeta: (key) =>
       traced(mount, "removeMeta", async () => {
         const normalized = itemKey(key)
-        const record = driver.getMeta ? undefined : await readRecord(normalized)
-        if (record?.expires !== undefined) await writeRecord(normalized, { fields: {}, expires: record.expires })
+        const record = driver.getMeta ? undefined : await recordOf(driver, normalized)
+        if (record?.expires !== undefined) await putRecord(driver, normalized, { fields: {}, expires: record.expires })
         else await driver.removeItem(normalized + META)
         announce(driver, "update", normalized)
       }),

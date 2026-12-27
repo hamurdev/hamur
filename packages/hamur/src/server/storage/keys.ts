@@ -37,6 +37,15 @@ export function normalizeKey(key: string, allowEmpty = false): string {
   return normalized
 }
 
+export const META = "$"
+
+/** A key of an item: normalized, and refused when its last segment ends in `$`, which marks metadata. */
+export function itemKey(key: string): string {
+  const normalized = normalizeKey(key)
+  if (normalized.endsWith(META)) throw new DiagnosticError(HAMUR_E2210, { key: JSON.stringify(key) })
+  return normalized
+}
+
 /** True when `key` is `prefix` or below it; a prefix ending in `:` (`clear` of a view) matches only keys below it, never the key named like it. */
 export function underPrefix(key: string, prefix: string): boolean {
   if (prefix.endsWith(":")) return key.startsWith(prefix)
