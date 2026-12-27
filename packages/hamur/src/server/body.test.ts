@@ -355,3 +355,15 @@ test("body.ts and hamur/server export no readRawBody; readBodyBytes is the one n
   for (const module of [await import("./body.ts"), await import("./index.ts")])
     expect("readRawBody" in module).toBe(false)
 })
+
+test("readBody recognizes mixed case JSON suffixes but leaves an untyped body as text", async () => {
+  const read = (contentType?: string) => {
+    const headers = new Headers()
+    if (contentType) headers.set("content-type", contentType)
+    return readBody(
+      createEvent(new Request("http://localhost", { method: "POST", headers, body: new TextEncoder().encode("42") })),
+    )
+  }
+  expect(await read("Application/Problem+JSON ; charset=UTF-8")).toBe(42)
+  expect(await read()).toBe("42")
+})

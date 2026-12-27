@@ -4,6 +4,7 @@ import { createError, isHamurError } from "../app/error.ts"
 import { formToObject } from "../app/form.ts"
 import { toRecord } from "../shared/entries.ts"
 import { eventInternals, type HamurEvent } from "./event.ts"
+import { mediaType } from "./media-type.ts"
 import type { StandardSchemaV1 } from "./standard-schema.ts"
 
 export interface BodyOptions {
@@ -180,10 +181,6 @@ export function bodyBytes(
   return (state.rawBody = collect(event, limit, length))
 }
 
-function mediaType(event: HamurEvent): string {
-  return (event.request.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase()
-}
-
 const isForm = (type: string) => type === "multipart/form-data" || type === "application/x-www-form-urlencoded"
 
 async function parseForm(event: HamurEvent, raw: Uint8Array | undefined): Promise<FormData> {
@@ -197,7 +194,7 @@ async function parseForm(event: HamurEvent, raw: Uint8Array | undefined): Promis
 
 /** The body as `FormData` for `multipart/form-data` and `x-www-form-urlencoded`; other types fail with 415. */
 export async function readFormData(event: HamurEvent, options: BodyOptions = {}): Promise<FormData> {
-  if (!isForm(mediaType(event)))
+  if (!isForm(mediaType(event.request.headers.get("content-type"))))
     throw createError({ status: 415, message: "Expected multipart/form-data or application/x-www-form-urlencoded" })
   return parseForm(event, await readBodyBytes(event, options))
 }
@@ -209,7 +206,7 @@ export async function readFormData(event: HamurEvent, options: BodyOptions = {})
 export async function readBody<T = unknown>(event: HamurEvent, options: BodyOptions = {}): Promise<T | undefined> {
   const raw = await readBodyBytes(event, options)
   if (!raw) return undefined
-  const type = mediaType(event)
+  const type = mediaType(event.request.headers.get("content-type"))
   if (isForm(type)) return toRecord(await parseForm(event, raw)) as T
   const text = new TextDecoder().decode(raw)
   if (type === "application/json" || type.endsWith("+json")) {
