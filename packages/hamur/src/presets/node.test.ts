@@ -4,7 +4,8 @@ import { createContext } from "../build/context.ts"
 import { expect, test } from "bun:test"
 import { EventEmitter } from "node:events"
 import { connect, type AddressInfo } from "node:net"
-import { createServer, request as send, type ServerResponse } from "node:http"
+import { createServer, request as send, type IncomingMessage, type ServerResponse } from "node:http"
+import { Readable } from "node:stream"
 import { createApp, serveOutput, freePort } from "../../../../tests/utils/app.ts"
 import { createAppHandler } from "../runtime/handler.ts"
 import { eventHandler, holdBody, markBufferedBody, markReadyBody } from "../server/handler.ts"
@@ -128,34 +129,135 @@ function countedBody(chunks: string[]) {
   return { body, counts }
 }
 
+function upload() {
+  const req = Object.assign(new Readable({ read() {} }), {
+    method: "POST",
+    headers: {},
+    rawHeaders: [],
+    socket: {},
+  }) as unknown as IncomingMessage
+  return { req, res: new FakeResponse() }
+}
+
+test("a capped upload can fall through at the byte limit, but overflow wins over a missing answer", async () => {
+  for (const extra of [false, true]) {
+    const { req, res } = upload()
+    const events: string[] = []
+    const first = Promise.withResolvers<void>()
+    const read = Promise.withResolvers<unknown>()
+    const listener = nodeListener(
+      {
+        // @ts-expect-error A middleware miss returns no Response.
+        async fetch(request: Request) {
+          request.signal.addEventListener("abort", () => events.push("abort"))
+          const reader = request.body!.getReader()
+          const chunk = await reader.read()
+          events.push(new TextDecoder().decode(chunk.value))
+          first.resolve()
+          read.resolve(reader.read().catch((error) => error))
+          await read.promise
+        },
+      },
+      { maxRequestBodySize: 2, fallthrough: () => events.push("next") },
+    )
+    res.end = () => {
+      events.push(String(res.statusCode))
+    }
+    const done = listener(req, res as unknown as ServerResponse)
+    req.push(Buffer.from("é"))
+    await first.promise
+    if (extra) req.push(Buffer.from("x"))
+    req.push(null)
+    await done
+    if (extra) {
+      expect(await read.promise).toEqual(new RangeError("Request body too large"))
+      expect(events).toEqual(["é", "abort", "413"])
+    } else {
+      expect(await read.promise).toMatchObject({ done: true })
+      expect(events).toEqual(["é", "next"])
+    }
+  }
+})
+
+test("an early answer to a capped upload survives a later read error and a disconnect cancels its stream", async () => {
+  const { req, res } = upload()
+  const { body, counts } = countedBody(["answer"])
+  const sent = Promise.withResolvers<void>()
+  const read = Promise.withResolvers<unknown>()
+  const events: string[] = []
+  res.write = (chunk) => {
+    events.push(new TextDecoder().decode(chunk))
+    sent.resolve()
+    return true
+  }
+  const listener = nodeListener(
+    {
+      async fetch(request) {
+        request.signal.addEventListener("abort", () => events.push("abort"))
+        read.resolve(request.text().catch((error) => error))
+        return new Response(body)
+      },
+    },
+    { maxRequestBodySize: 1 },
+  )
+  const done = listener(req, res as unknown as ServerResponse)
+  await sent.promise
+  req.push(Buffer.from("ab"))
+  req.push(null)
+  expect(await read.promise).toEqual(new RangeError("Request body too large"))
+  expect(res.statusCode).toBe(200)
+  expect(events).toEqual(["answer"])
+  res.destroy()
+  await done
+  expect(events).toEqual(["answer", "abort"])
+  expect(counts.cancel).toBe(1)
+})
+
 test("a chunked upload over the limit cancels the handler response that arrives after the 413", async () => {
+  const events: string[] = []
+  const finished = Promise.withResolvers<void>()
   const late = Promise.withResolvers<Response>()
   const { body, counts } = countedBody([])
   const port = freePort()
   const listener = nodeListener(
     {
       async fetch(request) {
+        request.signal.addEventListener("abort", () => events.push("abort"))
         await request.text().catch(() => {})
         return late.promise
       },
     },
     { maxRequestBodySize: 1 },
   )
-  const server = listenNode(listener, { PORT: String(port), HOST: "127.0.0.1" })
+  const server = listenNode(
+    (req, res) => {
+      res.once("finish", () => {
+        events.push("finish")
+        finished.resolve()
+      })
+      return listener(req, res)
+    },
+    { PORT: String(port), HOST: "127.0.0.1" },
+  )
   try {
-    const status = await new Promise<number | undefined>((resolve, reject) => {
+    const response = await new Promise<IncomingMessage>((resolve, reject) => {
       const post = send(
         "http://127.0.0.1:" + port + "/",
         { method: "POST", headers: { "transfer-encoding": "chunked" } },
         (response) => {
           response.resume()
-          resolve(response.statusCode)
+          resolve(response)
         },
       )
       post.on("error", reject)
       post.end("ab")
     })
-    expect(status).toBe(413)
+    expect(response.statusCode).toBe(413)
+    expect(response.headers.connection).toBe("close")
+    expect(response.headers["content-type"]).toBe("text/plain; charset=utf-8")
+    await finished.promise
+    expect(events).toEqual(["abort", "finish"])
+    expect(counts.cancel).toBe(0)
     late.resolve(new Response(body))
     await Bun.sleep(0)
     expect(counts).toEqual({ pull: 0, cancel: 1 })

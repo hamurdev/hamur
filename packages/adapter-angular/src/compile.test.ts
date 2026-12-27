@@ -227,9 +227,12 @@ test("a client component file that default-exports no @Component class is HAMUR_
 
 test("a source package is compiled with the options of its own tsconfig.json and the app with its own", async () => {
   const root = await appWithPackage()
-  const step = compileStep(context(root))
+  const ctx = context(root)
+  const step = compileStep(ctx)
   const page = await emitted(step, join(root, "app/pages/index.ts"))
-  const fields = await emitted(step, join(root, "../fields/src/Fields.ts"))
+  const file = join(root, "../fields/src/Fields.ts")
+  const fields = await emitted(step, file)
+  expect(await emitted(compileStep({ ...ctx, target: "client" }), file)).toBe(fields)
   expect(page).toMatch(FIELD("note"))
   expect(fields).toContain("ɵɵdefineComponent")
   expect(fields).not.toMatch(FIELD("text"))
