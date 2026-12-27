@@ -24,3 +24,14 @@ it('shows keyboard focus in forced colors when shadows are suppressed', async ()
     expect(style.outlineColor).not.toBe(style.backgroundColor)
   }
 })
+
+it('retains the outline when a preview reverts its site focus styles', async () => {
+  await render(
+    <div className="preview">
+      <style>{'.preview :focus-visible { outline: revert-layer; outline-offset: revert-layer }'}</style>
+      <Button>Save</Button>
+    </div>,
+  )
+  await userEvent.tab()
+  expect(getComputedStyle(document.activeElement!).outlineStyle).not.toBe('none')
+})

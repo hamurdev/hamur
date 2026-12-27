@@ -665,7 +665,10 @@ describe('theme-neutral', () => {
       '@media (forced-colors: active)',
     ])
     expect(theme.css!['@media (forced-colors: active)']).toEqual({
-      '[data-slot]:focus-visible': { outline: '2px solid Highlight', 'outline-offset': '2px' },
+      '[data-slot]:focus-visible': {
+        outline: '2px solid Highlight !important',
+        'outline-offset': '2px !important',
+      },
     })
     expect(theme.dependencies).toEqual(['tw-animate-css'])
   })
