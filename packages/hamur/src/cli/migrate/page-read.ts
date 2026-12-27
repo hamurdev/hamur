@@ -4,7 +4,7 @@ import { exportsOf, sourceFile } from "./engine.ts"
 import { readName } from "./load-body.ts"
 import { LeftError } from "./load-file.ts"
 import { editPage, QUOTE } from "./load-page.ts"
-import type { Declaration } from "./next.ts"
+import type { Declaration } from "./source.ts"
 import { spelled } from "./reads.ts"
 import type { FixResult } from "./types.ts"
 
