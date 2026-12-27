@@ -114,6 +114,7 @@ interface Holder {
 }
 
 type Found = { item: Item; at: number; fix?: Fix }
+type ConfigEdit = Found & { fix: Extract<Fix, { kind: "key" | "remove" }> }
 
 function sourceOf(match: Match): string {
   switch (match.kind) {
@@ -1230,11 +1231,7 @@ const keyOf = (masked: string, source: string, member: Span): string | undefined
 }
 
 /** Config keys moved within the literal; a parent object left empty goes with them. */
-function keyEdits(
-  file: SourceFile,
-  found: Array<Found & { fix: Extract<Fix, { kind: "key" | "remove" }> }>,
-  left: Map<Found, string>,
-): Edit[] {
+function keyEdits(file: SourceFile, found: ConfigEdit[], left: Map<Found, string>): Edit[] {
   const { source, masked } = file
   const root = configLiteral(masked) as { open: number }
   const rootClose = closing(masked, root.open)
@@ -1369,13 +1366,9 @@ function typeEdits(file: SourceFile, statement: ImportStatement, fixes: Array<Ex
 const SETUP = /\bsetup\b/
 
 /** Every edit of one file: transforms, renames, imports and config keys, checked for overlap. */
-function fileEdits(
-  file: SourceFile,
-  found: Found[],
-  results: Map<string, FixResult>,
-  context: Context,
-  left: Map<Found, string>,
-): Edit[] {
+function fileEdits(file: SourceFile, plan: FilePlan, context: Context) {
+  const { found, results } = plan
+  const left = new Map(plan.left)
   const { source, masked } = file
   const edits: Edit[] = []
   for (const [name, result] of results) {
@@ -1409,7 +1402,6 @@ function fileEdits(
   }
   const closed = new Set<string>()
   const types = new Map<number, Array<Extract<Fix, { kind: "type" }>>>()
-  const keys: Array<Found & { fix: Extract<Fix, { kind: "key" | "remove" }> }> = []
   for (const entry of found) {
     const { fix } = entry
     if (!fix) continue
@@ -1462,7 +1454,7 @@ function fileEdits(
     else if (fix.kind === "module") {
       edits.push({ ...fix.entry, text: `${fix.local}()` })
       need(0, fix.from, fix.local, fix.local, true)
-    } else if (fix.kind === "key" || fix.kind === "remove") keys.push({ ...entry, fix })
+    }
   }
   for (const [at, fixes] of types)
     edits.push(
@@ -1472,15 +1464,8 @@ function fileEdits(
         fixes,
       ),
     )
-  if (keys.length) {
-    const keyLeft = new Map<Found, string>()
-    edits.push(...keyEdits(file, keys, keyLeft))
-    for (const [copy, reason] of keyLeft)
-      left.set(
-        found.find((entry) => entry.at === copy.at && entry.fix === copy.fix)!,
-        reason,
-      )
-  }
+  const keys = found.filter((entry): entry is ConfigEdit => entry.fix?.kind === "key" || entry.fix?.kind === "remove")
+  if (keys.length) edits.push(...keyEdits(file, keys, left))
   for (const [range, byFrom] of needs) {
     if (range >= 0) {
       edits.push(...importEdits(source, file.code[range]!.start, imports[range]!, leaving, byFrom))
@@ -1495,7 +1480,7 @@ function fileEdits(
     if (statements.some((statement) => leaving.has(statement.start)))
       edits.push(...importEdits(source, file.code[range]!.start, statements, leaving, new Map()))
   }
-  return checkedEdits(file, outsideDeletions(edits), context.source.id)
+  return { edits: checkedEdits(file, outsideDeletions(edits), context.source.id), left }
 }
 
 function outsideDeletions(edits: Edit[]): Edit[] {
@@ -1662,7 +1647,6 @@ function lineMap(before: string, after: string): (line: number) => number {
   return (line) => Math.min(found[line - 1] ?? line, lines.length)
 }
 
-/** Reads the app in `dir` as text, without running it, and computes every edit `--write` would make. */
 /** `compilerOptions.paths` of the app's `tsconfig.json`, or its `jsconfig.json`: the entries that map `prefix*` to one folder `dir/*`, inside `dir`. */
 async function readAliases(dir: string): Promise<NonNullable<SourceFile["aliases"]>> {
   for (const name of ["tsconfig.json", "jsconfig.json"]) {
@@ -1693,6 +1677,118 @@ interface FilePlan {
   file?: SourceFile
   found: Found[]
   results: Map<string, FixResult>
+  left: Map<Found, string>
+  place?: { path: string; line: (at: number) => number }
+}
+
+function scanFiles(context: Context, aliases: SourceFile["aliases"], notRead: Migration["notRead"]) {
+  const { source, texts, config } = context
+  const leave = (source.leave ?? []).map((glob) => new Bun.Glob(glob))
+  const read = new Map<string, FilePlan>()
+  for (const [path, text] of texts) {
+    const found = fileUses(path, context)
+    const plan: FilePlan = { found, results: new Map(), left: new Map() }
+    if (path === "package.json") {
+      found.push(...dependencyUses(text, context))
+      read.set(path, plan)
+      continue
+    }
+    const file = sourceFile(path, text, aliases)
+    if (!file.code.every((range) => balanced(file.masked.slice(range.start, range.end)))) {
+      notRead.push({ path, reason: UNREADABLE })
+      continue
+    }
+    found.push(...codeUses(file, context))
+    if (path === config) found.push(...configUses(file, context))
+    plan.file = file
+    read.set(path, plan)
+    if (leave.some((glob) => glob.match(path))) {
+      plan.found = found.map(({ item, at }) => ({ item: { ...item, rewrite: false }, at }))
+      continue
+    }
+    const { results } = plan
+    for (const [name, rename] of Object.entries(source.renames ?? {})) results.set(`${RENAME}${name}`, rename(file))
+    for (const entry of found) {
+      const name = transformOf(entry.fix)
+      if (name === undefined || results.has(name)) continue
+      const transform = source.transforms?.[name]
+      if (transform) results.set(name, transform(file, texts))
+    }
+    plan.found = found.map((entry) => placed(entry, results))
+  }
+  return read
+}
+
+function refuse({ found, results }: FilePlan, name: string, reason: string) {
+  const left = found.filter((entry) => transformOf(entry.fix) === name).map(({ at }) => ({ at, reason }))
+  results.set(name, { edits: [], left })
+}
+
+function checkDependencies(read: Map<string, FilePlan>) {
+  for (const plan of read.values())
+    for (const [name, { after }] of plan.results)
+      if (after && plan.results.get(after.transform)?.left.length !== 0) refuse(plan, name, after.reason)
+}
+
+function checkPages(read: Map<string, FilePlan>, context: Context) {
+  for (const plan of read.values())
+    for (const [name, { page }] of plan.results) {
+      if (!page) continue
+      const target = read.get(page.path)
+      if (!target?.file) {
+        refuse(
+          plan,
+          name,
+          `its page \`${page.path}\` is not read; write the handler and the \`reads\` of the page by hand`,
+        )
+        continue
+      }
+      try {
+        const { edits } = fileEdits(target.file, target, context)
+        page.write(applyEdits(context.texts.get(page.path)!, edits))
+      } catch (error) {
+        if (!(error instanceof LeftError)) throw error
+        refuse(plan, name, error.message)
+      }
+    }
+}
+
+async function reserveGenerated(dir: string, read: Map<string, FilePlan>, texts: ReadonlyMap<string, string>) {
+  const door: Array<{ name: string; path: string }> = []
+  const steps: string[] = []
+  const created = new Map<string, string>()
+  const doorBlocked = !read.has(DOOR) && (await exists(dir, DOOR))
+
+  async function conflict(result: FixResult, exported: typeof door): Promise<string | undefined> {
+    for (const { path, text } of result.files ?? []) {
+      if (texts.has(path) || (created.has(path) && created.get(path) !== text) || (await exists(dir, path)))
+        return `${path} already exists; move it by hand`
+    }
+    if (result.middleware && (doorBlocked || read.has(DOOR)))
+      return `${DOOR} exists; list the middleware in \`middleware\` of its \`defineServer\` by hand`
+    if (exported.length && doorBlocked)
+      return `${DOOR} is not read; export ${exported.map((entry) => entry.name).join(", ")} from it by hand`
+    const clash = exported.find((entry) => door.some((other) => other.name === entry.name))
+    if (clash) return `${clash.name} is exported by another route; rename it by hand`
+  }
+
+  for (const [path, plan] of read) {
+    for (const [name, result] of plan.results) {
+      const exported = [
+        ...(result.door ?? []).map((each) => ({ name: each, path })),
+        ...(result.files ?? []).flatMap((file) => (file.door ?? []).map((each) => ({ name: each, path: file.path }))),
+      ]
+      const reason = await conflict(result, exported)
+      if (reason) {
+        refuse(plan, name, reason)
+        continue
+      }
+      door.push(...exported)
+      if (result.middleware) steps.push(path)
+      for (const file of result.files ?? []) if (!created.has(file.path)) created.set(file.path, file.text)
+    }
+  }
+  return { door, steps, created }
 }
 
 async function exists(dir: string, path: string): Promise<boolean> {
@@ -1709,10 +1805,9 @@ async function planMoves(
   const targets = new Set(created.keys())
   const moves = new Map<string, string>()
   const assets = new Map<string, string>()
-  const left = new Map<Found, string>()
   const occupied = async (to: string) => texts.has(to) || (await exists(dir, to))
 
-  for (const [path, { found }] of read) {
+  for (const [path, { found, left }] of read) {
     let to = path
     for (const entry of found) {
       if (entry.fix?.kind !== "move") continue
@@ -1735,7 +1830,38 @@ async function planMoves(
     targets.add(to)
     assets.set(path, to)
   }
-  return { moves, assets, left }
+  return { moves, assets }
+}
+
+function reportUses(read: Map<string, FilePlan>, texts: ReadonlyMap<string, string>): Use[] {
+  const grouped = new Map<string, Use>()
+  for (const [path, { found, results, left, place }] of read) {
+    const line = lineAt(texts.get(path)!)
+    for (const entry of found) {
+      const reason = left.get(entry)
+      const name = transformOf(entry.fix)
+      const said = name === undefined ? undefined : results.get(name)?.note
+      const shown =
+        reason !== undefined
+          ? { ...entry.item, note: reason, rewrite: false }
+          : said === undefined
+            ? entry.item
+            : { ...entry.item, note: entry.item.note === undefined ? said : `${entry.item.note}; ${said}` }
+      const key = `${path}\0${JSON.stringify(shown)}`
+      let use = grouped.get(key)
+      if (!use) grouped.set(key, (use = { path, lines: [], ...shown }))
+      const number = line(entry.at)
+      if (!use.lines.includes(number)) use.lines.push(number)
+      if (shown.rewrite || !place) continue
+      use.now ??= { path: place.path, lines: [] }
+      const after = place.line(entry.at)
+      if (!use.now.lines.includes(after)) use.now.lines.push(after)
+    }
+  }
+  const uses = [...grouped.values()]
+  for (const { lines, now } of uses) for (const list of [lines, now?.lines]) list?.sort((a, b) => a - b)
+  uses.sort((a, b) => order(a.path, b.path) || a.lines[0]! - b.lines[0]! || order(a.source, b.source))
+  return uses
 }
 
 export async function planApp(dir: string, own: MigrationSource): Promise<Plan> {
@@ -1759,114 +1885,22 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
     ),
   }
   const aliases = source.aliases ? await readAliases(dir) : undefined
-  const leave = (source.leave ?? []).map((glob) => new Bun.Glob(glob))
-  const read = new Map<string, FilePlan>()
-  for (const [path, text] of texts) {
-    let found = fileUses(path, context)
-    if (path === "package.json") {
-      found.push(...dependencyUses(text, context))
-      read.set(path, { found, results: new Map() })
-      continue
-    }
-    const file = sourceFile(path, text, aliases)
-    if (!file.code.every((range) => balanced(file.masked.slice(range.start, range.end)))) {
-      notRead.push({ path, reason: UNREADABLE })
-      continue
-    }
-    found.push(...codeUses(file, context))
-    if (path === config) found.push(...configUses(file, context))
-    if (leave.some((glob) => glob.match(path)))
-      found = found.map((entry) => ({ item: { ...entry.item, rewrite: false }, at: entry.at }))
-    const results = new Map<string, FixResult>()
-    if (!leave.some((glob) => glob.match(path)))
-      for (const [name, rename] of Object.entries(source.renames ?? {})) results.set(`${RENAME}${name}`, rename(file))
-    for (const entry of found) {
-      const name = transformOf(entry.fix)
-      if (name === undefined || results.has(name)) continue
-      const transform = source.transforms?.[name]
-      if (transform) results.set(name, transform(file, texts))
-    }
-    found = found.map((entry) => placed(entry, results))
-    read.set(path, { file, found, results })
-  }
-  const leaveAll = (path: string, name: string, reason: string) => {
-    const { found, results } = read.get(path)!
-    const at = found.filter((entry) => transformOf(entry.fix) === name).map((entry) => entry.at)
-    results.set(name, { edits: [], left: at.map((each) => ({ at: each, reason })) })
-  }
-  const leaveUnmet = () => {
-    for (const [path, { results }] of read)
-      for (const [name, { after }] of results)
-        if (after && results.get(after.transform)?.left.length !== 0) leaveAll(path, name, after.reason)
-  }
-  leaveUnmet()
-  for (const [path, { results }] of read)
-    for (const [name, { page }] of results) {
-      if (!page) continue
-      const target = read.get(page.path)
-      if (!target?.file) {
-        leaveAll(
-          path,
-          name,
-          `its page \`${page.path}\` is not read; write the handler and the \`reads\` of the page by hand`,
-        )
-        continue
-      }
-      try {
-        const edits = fileEdits(target.file, target.found, target.results, context, new Map())
-        page.write(applyEdits(texts.get(page.path)!, edits))
-      } catch (error) {
-        if (!(error instanceof LeftError)) throw error
-        leaveAll(path, name, error.message)
-      }
-    }
-  const door: Array<{ name: string; path: string }> = []
-  const steps: string[] = []
-  const created = new Map<string, string>()
-  const doorBlocked = !read.has(DOOR) && (await exists(dir, DOOR))
+  const read = scanFiles(context, aliases, notRead)
+  checkDependencies(read)
+  checkPages(read, context)
+  const { door, steps, created } = await reserveGenerated(dir, read, texts)
+  checkDependencies(read)
+  const pages = new Map<string, (source: string) => string>()
+  for (const { results } of read.values())
+    for (const { page } of results.values()) if (page) pages.set(page.path, page.write)
 
-  async function conflict(result: FixResult, exported: typeof door): Promise<string | undefined> {
-    for (const { path, text } of result.files ?? []) {
-      if (texts.has(path) || (created.has(path) && created.get(path) !== text) || (await exists(dir, path)))
-        return `${path} already exists; move it by hand`
-    }
-    if (result.middleware && (doorBlocked || read.has(DOOR)))
-      return `${DOOR} exists; list the middleware in \`middleware\` of its \`defineServer\` by hand`
-    if (exported.length && doorBlocked)
-      return `${DOOR} is not read; export ${exported.map((entry) => entry.name).join(", ")} from it by hand`
-    const clash = exported.find((entry) => door.some((other) => other.name === entry.name))
-    if (clash) return `${clash.name} is exported by another route; rename it by hand`
-  }
-
-  for (const [path, { results }] of read) {
-    for (const [name, result] of results) {
-      const exported = [
-        ...(result.door ?? []).map((each) => ({ name: each, path })),
-        ...(result.files ?? []).flatMap((file) => (file.door ?? []).map((each) => ({ name: each, path: file.path }))),
-      ]
-      const reason = await conflict(result, exported)
-      if (reason) {
-        leaveAll(path, name, reason)
-        continue
-      }
-      door.push(...exported)
-      if (result.middleware) steps.push(path)
-      for (const file of result.files ?? []) if (!created.has(file.path)) created.set(file.path, file.text)
-    }
-  }
-  leaveUnmet()
-  const pages = new Map(
-    [...read.values()].flatMap(({ results }) =>
-      [...results.values()].flatMap(({ page }) => (page ? [[page.path, page.write] as const] : [])),
-    ),
-  )
-  const { moves, assets, left } = await planMoves(dir, read, texts, created, notRead)
+  const { moves, assets } = await planMoves(dir, read, texts, created, notRead)
   const moved = new Map([...moves, ...assets])
   const names = movedNames(moved)
   const aliased = source.alias && { alias: source.alias, moved }
   const changes: Change[] = []
-  const places = new Map<string, { path: string; line: (at: number) => number }>()
-  for (const [path, { file, found, results }] of read) {
+  for (const [path, plan] of read) {
+    const { file, found } = plan
     const before = texts.get(path)!
     if (found.some((entry) => entry.fix?.kind === "delete-file")) {
       changes.push({ path, to: path, before, after: "", remove: true })
@@ -1875,14 +1909,15 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
     const to = moves.get(path) ?? path
     let after = before
     if (file) {
-      const edits = fileEdits(file, found, results, context, left)
+      const { edits, left } = fileEdits(file, plan, context)
+      plan.left = left
       const edited = applyEdits(before, edits)
       const shown = pages.get(path)?.(edited) ?? edited
       const text =
         path === config && /(?:^|\/)hamur\.config\.[cm]?[jt]s$/.test(to) ? configFunction(shown, jsxOf(to)) : shown
       const line = lineAt(edited)
       const shownLine = lineMap(edited, shown)
-      places.set(path, { path: to, line: (at) => (at === 0 ? 1 : shownLine(line(shifted(at, edits)))) })
+      plan.place = { path: to, line: (at) => (at === 0 ? 1 : shownLine(line(shifted(at, edits)))) }
       after = moves.size ? withRelativeImports(text, path, to, names, aliased) : text
     }
     if (path === DOOR && door.length) after = `${after}${after.endsWith("\n") || !after ? "" : "\n"}${doorLines(door)}`
@@ -1900,34 +1935,7 @@ export async function planApp(dir: string, own: MigrationSource): Promise<Plan> 
     changes.push({ path: "package.json", to: "package.json", before: manifest, after: imported })
   if ((door.length || steps.length) && !texts.has(DOOR))
     changes.push({ path: DOOR, to: DOOR, after: doorText(door, steps) })
-  const grouped = new Map<string, Use>()
-  for (const [path, { found, results }] of read) {
-    const line = lineAt(texts.get(path)!)
-    for (const entry of found) {
-      const reason = left.get(entry)
-      const name = transformOf(entry.fix)
-      const said = name === undefined ? undefined : results.get(name)?.note
-      const shown =
-        reason !== undefined
-          ? { ...entry.item, note: reason, rewrite: false }
-          : said === undefined
-            ? entry.item
-            : { ...entry.item, note: entry.item.note === undefined ? said : `${entry.item.note}; ${said}` }
-      const key = `${path}\0${JSON.stringify(shown)}`
-      let use = grouped.get(key)
-      if (!use) grouped.set(key, (use = { path, lines: [], ...shown }))
-      const number = line(entry.at)
-      if (!use.lines.includes(number)) use.lines.push(number)
-      const place = places.get(path)
-      if (shown.rewrite || !place) continue
-      use.now ??= { path: place.path, lines: [] }
-      const after = place.line(entry.at)
-      if (!use.now.lines.includes(after)) use.now.lines.push(after)
-    }
-  }
-  const uses = [...grouped.values()]
-  for (const { lines, now } of uses) for (const list of [lines, now?.lines]) list?.sort((a, b) => a - b)
-  uses.sort((a, b) => order(a.path, b.path) || a.lines[0]! - b.lines[0]! || order(a.source, b.source))
+  const uses = reportUses(read, texts)
   changes.sort((a, b) => order(a.path, b.path))
   return { migration: { files: files.length, uses, notRead }, changes }
 }
