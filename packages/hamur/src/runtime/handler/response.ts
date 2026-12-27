@@ -315,7 +315,14 @@ export async function prettyJson(response: Response, request: Request): Promise<
  * Reports the end of the request to its after tasks and disposers: the client leaving (`signal`), node's `afterSend`,
  * the last chunk of a stream body, else a macrotask after the answer, whose body is sent as it is.
  */
-export function afterSent(event: HamurEvent, request: RequestInput, response: Response, platform: Platform): Response {
+export function afterSent(event: HamurEvent, request: RequestInput, response: Response, platform: Platform): Response
+export function afterSent(event: HamurEvent, request: RequestInput, response: undefined, platform: Platform): undefined
+export function afterSent(
+  event: HamurEvent,
+  request: RequestInput,
+  response: Response | undefined,
+  platform: Platform,
+): Response | undefined {
   const { signal } = request
   const abort = () => left()
   const finish = (reason?: unknown) => {
@@ -333,7 +340,7 @@ export function afterSent(event: HamurEvent, request: RequestInput, response: Re
     platform.afterSend(ended)
     return response
   }
-  if (isStreamBody(response) && response.body !== null && response.status !== 101)
+  if (response && isStreamBody(response) && response.body !== null && response.status !== 101)
     return rebodied(response, watchedBody(response.body, ended, left))
   setTimeout(ended, 0)
   return response

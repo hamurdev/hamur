@@ -2047,3 +2047,67 @@ test("response hooks see the final defaults and can register work before handoff
   await done.promise
   expect(order).toEqual(["nosniff", "hook", "dispose", "after"])
 })
+
+test("a host that takes over a miss controls disposal and skips response hooks", async () => {
+  const order: string[] = []
+  const app = createAppHandler({
+    ...OPTIONS(),
+    platformSteps: {
+      finish: [
+        {
+          name: "host",
+          segment: "finish",
+          run: (_, response) => {
+            order.push("finish")
+            return response
+          },
+        },
+      ],
+    },
+  })
+  app.hooks.hook("request", (event) => {
+    order.push("request")
+    onDispose(event, () => {
+      order.push("dispose")
+    })
+  })
+  app.hooks.hook("beforeResponse", () => {
+    order.push("before")
+  })
+  const callbacks: Array<() => void> = []
+  const response = await app.fetch(get("/outside"), { fallthrough: true, afterSend: (done) => callbacks.push(done) })
+  expect(response).toBeUndefined()
+  expect(order).toEqual(["request"])
+  expect(callbacks).toHaveLength(1)
+  for (const done of callbacks) {
+    done()
+    done()
+  }
+  expect(order).toEqual(["request", "dispose"])
+})
+
+test("concurrent first requests share plugin setup and get separate events", async () => {
+  const release = Promise.withResolvers<void>()
+  const entered = Promise.withResolvers<void>()
+  let starts = 0
+  const app = createAppHandler({
+    ...OPTIONS(),
+    ...withPlugin(async () => {
+      starts++
+      entered.resolve()
+      await release.promise
+    }),
+  })
+  const events = new Set<HamurEvent>()
+  app.hooks.hook("request", (event) => {
+    events.add(event)
+  })
+  const first = app.fetch(get("/api/item"))
+  const second = app.fetch(get("/api/item"))
+  await entered.promise
+  expect(events.size).toBe(0)
+  release.resolve()
+  for (const response of await Promise.all([first, second])) expect(await response.json()).toEqual({ item: 1 })
+  expect(starts).toBe(1)
+  expect(events.size).toBe(2)
+})

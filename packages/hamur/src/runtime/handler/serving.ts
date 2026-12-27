@@ -15,7 +15,6 @@ import type { PageAsk } from "./notes.ts"
 import type { RenderedPage, RenderPageOptions } from "./options.ts"
 import type { HandlerParts } from "./parts.ts"
 import { finishResponse } from "./answer-steps.ts"
-import type { MaybePromise } from "./compose.ts"
 import { makeFacts, MODES, type Mode, type PlanFacts } from "./facts.ts"
 import { NO_RULE, PlanContext, runPass, type AnswerState } from "./plan.ts"
 import { afterSent, type Platform } from "./response.ts"
@@ -32,7 +31,7 @@ interface Call {
 
 export interface Serving {
   /** With `fallthrough` the answer is `undefined` where nothing matched; the type stays `Response` so no other caller changes. */
-  answer(request: RequestInput, platform: Platform): MaybePromise<Response>
+  answer(request: RequestInput, platform: Platform): Promise<Response>
   /** The `pages()` stage alone for a `GET` of `request`, its HTML read whole and the payload object the render built. */
   renderPage(request: Request, options?: RenderPageOptions): Promise<RenderedPage>
   /** `undefined` until the start is done. */
@@ -51,42 +50,34 @@ const callOf = (request: RequestInput, platform: Platform, mode: Mode, pageAsk?:
   pageAsk,
 })
 
-/** The handler: `answerCall` is replaced when the start is done, so a request then waits for nothing. */
 export function createServing(parts: HandlerParts): Serving {
   const { setupContext, hooks } = parts
   let facts: PlanFacts | undefined
-  let build = ""
-  let answerCall: (call: Call) => MaybePromise<Response> = starting
 
-  /** The env a request brings may still set what the start could not read: until then each request makes the facts again. */
-  async function starting(call: Call): Promise<Response> {
-    setup(setupContext, call.platform.env)
-    const health = healthOf(parts, call)
-    if (health) {
-      void ready(setupContext).catch(() => {})
-      return health
+  async function serve(call: Call): Promise<Response> {
+    // A worker can supply its first environment after the plugins have started.
+    if (!facts || !setupContext.originRead || setupContext.log.pending) {
+      setup(setupContext, call.platform.env)
+      const health = healthOf(parts, call)
+      if (health) {
+        void ready(setupContext).catch(() => {})
+        return health
+      }
+      const metrics = scraped(parts, call)
+      if (metrics) return metrics
+      // A startup failure still needs the request's rule headers and error hooks.
+      await ready(setupContext).catch(() => {})
+      facts = makeFacts(parts, await parts.buildId)
     }
-    const metrics = scraped(parts, call)
-    if (metrics) return metrics
-    await ready(setupContext).catch(() => {})
-    if (answerCall === starting) {
-      build = await parts.buildId
-      facts = makeFacts(parts, build)
-      if (setupContext.originRead && !setupContext.log.pending) answerCall = started
-    }
-    return started(call)
-  }
-
-  function started(call: Call): MaybePromise<Response> {
-    return healthOf(parts, call) ?? scraped(parts, call) ?? reported(facts!, call) ?? inContext(facts!, call)
+    return healthOf(parts, call) ?? scraped(parts, call) ?? reported(facts, call) ?? inContext(facts, call)
   }
 
   watchHooks(hooks, (name) => {
-    if (facts && name in facts.hooked) facts = makeFacts(parts, build)
+    if (facts && name === "request") facts = makeFacts(parts, facts.build)
   })
   return {
-    answer: (request, platform) => answerCall(callOf(request, platform, modeOf(request))),
-    renderPage: (request, options = {}) => renderedPage((call) => answerCall(call), request, options),
+    answer: (request, platform) => serve(callOf(request, platform, modeOf(request))),
+    renderPage: (request, options = {}) => renderedPage(serve, request, options),
     get facts() {
       return facts
     },
@@ -111,7 +102,7 @@ function reported(
 }
 
 /** Runs the plan inside the request context; without one of its own, inside another handler's, which then says why there is none. */
-function inContext(facts: PlanFacts, call: Call): MaybePromise<Response> {
+function inContext(facts: PlanFacts, call: Call): Promise<Response> {
   const { tracer, requestContext, noContext } = facts.setupContext
   const { request, mode } = call
   const trace =
@@ -120,15 +111,15 @@ function inContext(facts: PlanFacts, call: Call): MaybePromise<Response> {
       : undefined
   if (requestContext) {
     const store = (trace ? { trace } : {}) as RequestStore
-    return requestContext.run(store, () => planned(facts, call, trace, store))
+    return requestContext.run(store, () => dispatch(facts, call, trace, store))
   }
   const shared = currentRequestContext()
   return shared
-    ? shared.run({ reason: noContext } as RequestStore, () => planned(facts, call, trace, undefined))
-    : planned(facts, call, trace, undefined)
+    ? shared.run({ reason: noContext } as RequestStore, () => dispatch(facts, call, trace, undefined))
+    : dispatch(facts, call, trace, undefined)
 }
 
-async function planned(
+async function dispatch(
   facts: PlanFacts,
   call: Call,
   trace: TraceState | undefined,
@@ -151,10 +142,6 @@ async function planned(
   }
   const event = eventOf(facts, call, state)
   if (store) store.event = event
-  const internals = eventInternals(event)
-  internals.notes = state
-  internals.handedOver = false
-  internals.stage = state
   const found = matchContext.find(url.pathname, request.method)
   const ctx = new PlanContext(facts, mode, request, url, event, state, found)
   let routed: Response
@@ -184,6 +171,9 @@ function eventOf(facts: PlanFacts, { request, platform, mode, pageAsk }: Call, s
   )
   if (pageAsk) Object.assign(event.context, pageAsk.context)
   const internals = eventInternals(event)
+  internals.notes = state
+  internals.handedOver = false
+  internals.stage = state
   if (trace) internals.trace = trace
   if (platform.disableTimeout) internals.disableTimeout = platform.disableTimeout
   if (platform.earlyHints) internals.earlyHints = platform.earlyHints
@@ -202,8 +192,9 @@ function passed({ state, event, input }: PlanContext, error: unknown): Response 
   state.counted?.cancel()
   state.trace?.span?.end()
   eventInternals(event).handedOver = true
-  const response = undefined as unknown as Response
-  return holdAfterWork(event, false) ? afterSent(event, input, response, state.platform) : response
+  if (holdAfterWork(event, false)) afterSent(event, input, undefined, state.platform)
+  // The middleware host accepts a missing response. The published handler type is shared by all hosts.
+  return undefined as unknown as Response
 }
 
 function platformRuntime({ runtime }: PlanFacts, platform: Platform): RuntimeInfo {
@@ -217,7 +208,7 @@ function platformRuntime({ runtime }: PlanFacts, platform: Platform): RuntimeInf
 }
 
 async function renderedPage(
-  answer: (call: Call) => MaybePromise<Response>,
+  answer: (call: Call) => Promise<Response>,
   request: Request,
   options: RenderPageOptions,
 ): Promise<RenderedPage> {

@@ -294,27 +294,22 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
   }
   startSetup(setupContext)
   const pageReads = Object.values(layouts).some(({ reads }) => reads) || hasReads(routes)
-  let made: EventSettings | undefined
-  /** What the events of this handler share, made at the first one; anew where a later `env` of cloudflare gave the public origin. */
-  const settings = (): EventSettings => {
-    if (!made || made.origin !== setupContext.publicOrigin)
-      made = eventSettings({
-        telemetry,
-        trustProxy: server.trustProxy,
-        requestIP: server.requestIP,
-        allowedHosts: server.allowedHosts,
-        origin: setupContext.publicOrigin,
-        maxBodySize: server.maxBodySize,
-        originAllow: originCheck ? originCheck.allow : undefined,
-        runtimeConfig: setupContext.resolvedConfig,
-        baseURL,
-        globalCss: globalCss ?? (() => manifest.css),
-        htmlLimitedBots: htmlLimitedBots || undefined,
-        cdnCacheHeader,
-        pageReads,
-      })
-    return made
-  }
+  const settings = (): EventSettings =>
+    eventSettings({
+      telemetry,
+      trustProxy: server.trustProxy,
+      requestIP: server.requestIP,
+      allowedHosts: server.allowedHosts,
+      origin: setupContext.publicOrigin,
+      maxBodySize: server.maxBodySize,
+      originAllow: originCheck ? originCheck.allow : undefined,
+      runtimeConfig: setupContext.resolvedConfig,
+      baseURL,
+      globalCss: globalCss ?? (() => manifest.css),
+      htmlLimitedBots: htmlLimitedBots || undefined,
+      cdnCacheHeader,
+      pageReads,
+    })
   /** The request's site, its tenant or the base. */
   const siteOf = (event: HamurEvent): SiteConfig | undefined =>
     setupContext.resolvedSite && (requestTenant(event, setupContext.resolvedConfig) ?? setupContext.resolvedSite)
