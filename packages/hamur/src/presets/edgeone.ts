@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http"
 import { isRefusedMethod, notImplemented } from "../shared/refused-method.ts"
 import type { AppHandler } from "./bun.ts"
 import { finish, platformCalls } from "./lambda-shared.ts"
-import { HOST_HEADER, toRequest } from "./node.ts"
+import { HOST_HEADER, requestBodyCap, toRequest } from "./node.ts"
 
 const first = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.split(",")[0]?.trim()
 
@@ -46,20 +46,15 @@ export default function serve(handler: AppHandler, options: { maxRequestBodySize
   const limit = options.maxRequestBodySize
   return {
     handler: async (req: IncomingMessage): Promise<Response> => {
-      if (isRefusedMethod(req.method ?? "GET")) return notImplemented()
+      const method = req.method ?? "GET"
+      if (isRefusedMethod(method)) return notImplemented()
       if (limit !== undefined && Number(req.headers["content-length"]) > limit) return tooLarge()
       const controller = new AbortController()
-      let exceeded!: () => void
-      const overflow = new Promise<undefined>((resolve) => (exceeded = () => resolve(undefined)))
-      const request = toRequest(
-        req,
-        controller.signal,
-        limit === undefined ? undefined : { limit, onExceed: exceeded },
-        publicOrigin(req),
-      )
+      const cap = requestBodyCap(method, limit)
+      const request = toRequest(req, controller.signal, cap, publicOrigin(req))
       const call = platformCalls(handler, request, undefined)
       try {
-        let response = await Promise.race([call.response, overflow])
+        let response = await (cap ? Promise.race([call.response, cap.overflow]) : call.response)
         if (!response) {
           controller.abort()
           response = tooLarge()

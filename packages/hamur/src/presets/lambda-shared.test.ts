@@ -84,16 +84,61 @@ function incoming() {
   }) as unknown as IncomingMessage
 }
 
-test("EdgeOne sends the size error before work finishes and flushes before the stream ends", async () => {
-  const work = Promise.withResolvers<void>()
-  let flushed = false
+test("EdgeOne accepts the exact byte limit and keeps a handler rejection before overflow", async () => {
+  const failure = new Error("handler")
+  const events: string[] = []
   const { handler } = edgeone(
     {
-      async fetch(request, platform) {
-        platform!.waitUntil!(work.promise)
+      async fetch(request) {
+        request.signal.addEventListener("abort", () => events.push("abort"))
+        if (request.headers.has("fail")) throw failure
         return new Response(await request.text())
       },
       async flush() {
+        events.push("flush")
+      },
+    },
+    { maxRequestBodySize: 2 },
+  )
+  const exact = await handler(incoming())
+  expect(exact.status).toBe(200)
+  expect(await exact.text()).toBe("ab")
+  const req = incoming()
+  req.rawHeaders.push("fail", "yes")
+  await expect(handler(req)).rejects.toBe(failure)
+  expect(events).toEqual(["flush", "flush"])
+})
+
+test("EdgeOne checks declared length even for a request without a body", async () => {
+  const { handler } = edgeone(
+    {
+      async fetch() {
+        throw new Error("unexpected handler")
+      },
+    },
+    { maxRequestBodySize: 1 },
+  )
+  const req = incoming()
+  req.method = "HEAD"
+  req.headers["content-length"] = "2"
+  const response = await handler(req)
+  expect(response.status).toBe(413)
+  expect(response.headers.get("connection")).toBe("close")
+})
+
+test("EdgeOne sends the size error before work finishes and flushes before the stream ends", async () => {
+  const work = Promise.withResolvers<void>()
+  let flushed = false
+  const events: string[] = []
+  const { handler } = edgeone(
+    {
+      async fetch(request, platform) {
+        request.signal.addEventListener("abort", () => events.push("abort"))
+        platform!.waitUntil!(work.promise.then(() => events.push("work")))
+        return new Response(await request.text())
+      },
+      async flush() {
+        events.push("flush")
         flushed = true
       },
     },
@@ -101,12 +146,15 @@ test("EdgeOne sends the size error before work finishes and flushes before the s
   )
   const response = await handler(incoming())
   expect(response.status).toBe(413)
+  expect(events).toEqual(["abort"])
+  expect(response.headers.get("connection")).toBe("close")
   const reader = response.body!.getReader()
   expect(new TextDecoder().decode((await reader.read()).value)).toBe("Payload Too Large")
   expect(flushed).toBe(false)
   work.resolve()
   expect((await reader.read()).done).toBe(true)
   expect(flushed).toBe(true)
+  expect(events).toEqual(["abort", "work", "flush"])
 })
 
 test("EdgeOne flushes even when cancelling the response rejects", async () => {
