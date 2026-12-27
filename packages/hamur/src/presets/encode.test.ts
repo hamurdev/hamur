@@ -45,7 +45,7 @@ test("q-values rank nothing, they only accept or refuse; * covers the codings no
   expect(acceptedCodings("br;q=0.5, *;q=0.1").quality("gzip")).toBe(0.1)
 })
 
-test("each request is answered in the coding its own Accept-Encoding asks for, past the number of values kept", async () => {
+test("each request is answered in the coding its own Accept-Encoding asks for, including long and repeated headers", async () => {
   const app = served(() => html())
   for (let round = 0; round < 2; round++)
     for (let i = 0; i < 100; i++) {

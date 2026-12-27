@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import type { IncomingMessage } from "node:http"
 import { Readable } from "node:stream"
 import edgeone from "./edgeone.ts"
-import { platformCalls } from "./lambda-shared.ts"
+import { finish, platformCalls } from "./lambda-shared.ts"
 import stormkit from "./stormkit.ts"
 
 test("settle drains work registered during a wait before flushing", async () => {
@@ -102,4 +102,36 @@ test("EdgeOne flushes even when cancelling the response rejects", async () => {
   const response = await handler(incoming())
   await expect(response.body!.cancel()).rejects.toBe(failure)
   expect(flushed).toBe(true)
+})
+
+test("a synchronous host failure still drains once, even if flushing fails", async () => {
+  const failure = new Error("host")
+  let calls = 0
+  const { response, settle } = platformCalls(
+    {
+      fetch() {
+        throw failure
+      },
+      async flush() {
+        calls++
+        throw new Error("flush")
+      },
+    },
+    new Request("https://example.org"),
+    undefined,
+  )
+  await expect(finish(response, settle)).rejects.toBe(failure)
+  await expect(settle()).rejects.toThrow("flush")
+  expect(calls).toBe(1)
+})
+test("a successful answer exposes a flush failure once", async () => {
+  const failure = new Error("flush")
+  let calls = 0
+  await expect(
+    finish(Promise.resolve("ok"), async () => {
+      calls++
+      throw failure
+    }),
+  ).rejects.toBe(failure)
+  expect(calls).toBe(1)
 })

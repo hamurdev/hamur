@@ -6,7 +6,7 @@ import * as zlib from "node:zlib"
 import type { Transform } from "node:stream"
 import type { CompressCoding, CompressOptions } from "../config/types.ts"
 import { builtFrom, heldBody, holdBody, isBufferedBody, isReadyBody } from "../server/handler.ts"
-import type { AnswerStep, MaybePromise, PlanStep } from "../runtime/handler/compose.ts"
+import type { AnswerStep, PlanStep } from "../runtime/handler/compose.ts"
 import type { PlatformContext } from "../runtime/handler/platform-steps.ts"
 import type { AppHandler } from "./bun.ts"
 
@@ -129,10 +129,6 @@ export function packedCache(
   }
 }
 
-/** The `Accept-Encoding` values whose coding a negotiator keeps, and the longest it keeps. */
-const NEGOTIATED_MAX = 64
-const NEGOTIATED_HEADER_MAX = 256
-
 const packed = packedCache({ entries: 512, bytes: 16 * 1024 * 1024 })
 
 function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCoding): ReadableStream<Uint8Array> {
@@ -173,20 +169,9 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
 }
 
 /** The coding a request's answer may be compressed in: the first of `encodings` it accepts, none for a range or a method but `GET` and `HEAD`. */
-function negotiator(encodings: readonly CompressCoding[]): (request: RequestInput) => CompressCoding | undefined {
-  const chosen = new Map<string, CompressCoding | undefined>()
-  const codingFor = (header: string | null): CompressCoding | undefined => {
-    if (header === null || header.length > NEGOTIATED_HEADER_MAX) return negotiate(header, encodings)
-    if (chosen.has(header)) return chosen.get(header)
-    const coding = negotiate(header, encodings)
-    if (chosen.size >= NEGOTIATED_MAX) chosen.delete(chosen.keys().next().value!)
-    chosen.set(header, coding)
-    return coding
-  }
-  return ({ method, headers }) =>
-    (method === "GET" || method === "HEAD") && !headers.has("range")
-      ? codingFor(headers.get("accept-encoding"))
-      : undefined
+function codingOf({ method, headers }: RequestInput, { encodings }: CompressOptions) {
+  if ((method !== "GET" && method !== "HEAD") || headers.has("range")) return
+  return negotiate(headers.get("accept-encoding"), encodings)
 }
 
 /** `request` with the handler's own ETag beside each tag of a compressed form in `if-none-match`; the same object when it has none. */
@@ -201,10 +186,9 @@ function withOwnETags(request: Request, coding: CompressCoding): Request {
 
 /** `compressionSteps` around one `fetch`, for the files the bun preset holds in memory. */
 export function compressing(handler: Pick<AppHandler, "fetch">, options: CompressOptions): { fetch: Fetch } {
-  const codingOf = negotiator(options.encodings)
   return {
     async fetch(request, platform) {
-      const coding = codingOf(request)
+      const coding = codingOf(request, options)
       if (coding === undefined) return handler.fetch(request, platform)
       const response = await handler.fetch(withOwnETags(request, coding), platform)
       return encodeResponse(request, response, coding, options)
@@ -225,7 +209,6 @@ export function compressionSteps(
   open: PlanStep<PlatformContext>[]
   finish: AnswerStep<PlatformContext>[]
 } {
-  const codingOf = negotiator(options.encodings)
   return {
     open: [
       {
@@ -233,7 +216,7 @@ export function compressionSteps(
         kind: "before",
         run(ctx) {
           if (!ctx.input.headers.has("if-none-match")) return undefined
-          const coding = codingOf(ctx.input)
+          const coding = codingOf(ctx.input, options)
           if (coding !== undefined) ctx.input = withOwnETags(requestOf(ctx.input), coding)
           return undefined
         },
@@ -244,44 +227,33 @@ export function compressionSteps(
         name: "compression",
         segment: "finish",
         run({ native }, response) {
-          if (!declareLength && isShort(response, options.threshold) && native.method !== "HEAD") return response
-          const coding = codingOf(native)
-          return coding === undefined ? response : encodeResponse(native, response, coding, options, declareLength)
+          const coding = codingOf(native, options)
+          return coding === undefined ? response : encodeResponse(native, response, coding, options, { declareLength })
         },
       },
     ],
   }
 }
 
-function encodeResponse(
+async function encodeResponse(
   request: RequestInput,
   response: Response,
   coding: CompressCoding,
   options: CompressOptions,
-  declareLength = false,
-): MaybePromise<Response> {
+  { declareLength = false }: { declareLength?: boolean } = {},
+): Promise<Response> {
   if (NO_BODY.has(response.status))
     return response.status === 304 ? suffixedNotModified(request, response, coding) : response
   if (request.method === "HEAD") return headOfCompressed(response, coding, options)
   const built = builtFrom(response)
-  const short = built !== undefined && isBelow(built, options.threshold)
-  if (short && !declareLength) return response
-  if (response.body === null || !mayCompress(response.headers)) return response
-  if (!short) return compressed(response, response.body, coding, options)
-  if (!response.headers.has("content-length")) response.headers.set("content-length", String(Buffer.byteLength(built)))
-  return response
-}
-
-/** Whether `response` was built from a body too small to compress, which reading none of its headers tells. */
-function isShort(response: Response, threshold: number): boolean {
-  const built = builtFrom(response)
-  return built !== undefined && isBelow(built, threshold)
-}
-
-/** Whether `body` has fewer than `threshold` bytes; UTF-8 takes one to three bytes for each unit of a string. */
-function isBelow(body: string | Uint8Array, threshold: number): boolean {
-  if (typeof body !== "string") return body.byteLength < threshold
-  return body.length * 3 < threshold || (body.length < threshold && Buffer.byteLength(body) < threshold)
+  const length = built === undefined ? undefined : Buffer.byteLength(built)
+  if (length !== undefined && length < options.threshold) {
+    if (declareLength && response.body && mayCompress(response.headers) && !response.headers.has("content-length"))
+      response.headers.set("content-length", String(length))
+    return response
+  }
+  if (!response.body || !mayCompress(response.headers)) return response
+  return compressed(response, response.body, coding, options)
 }
 
 function mayCompress(headers: Headers): boolean {
