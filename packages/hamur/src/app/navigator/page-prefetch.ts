@@ -1,64 +1,11 @@
-import type { ClientPaths } from "../client-paths.ts"
+import type { EngineContext } from "./engine.ts"
 import type { DataResult } from "../data.ts"
-import type { ClientFeatures } from "../features.ts"
-import type { createPreloads } from "./preloads.ts"
-import type { BaseFunctions, NavigatorHost } from "./host.ts"
-import type { NavigateState } from "./navigate-state.ts"
-import type { NavigatorState } from "./state.ts"
-import type { NavigatorOptions } from "./types.ts"
-import type { HeldPayloads, PrefetchOptions, PrefetchResult } from "../prefetch.ts"
-import type { LayoutMap, LazyRoute, PageModule, TableMatch } from "../routes.ts"
+import type { PrefetchOptions, PrefetchResult } from "../prefetch.ts"
 
 /** How many payload files visible and render prefetches read for one page shown. */
 export const VISIBLE_DATA_LIMIT = 32
 
-/** What a page prefetch reads of `createNavigator`'s closure: the navigator state, which takes `visibleFiles` back. */
-export interface PagePrefetchContext extends Pick<
-  BaseFunctions,
-  | "loadChunk"
-  | "hasRedirectRule"
-  | "isPrerenderedData"
-  | "toPageError"
-  | "withBase"
-  | "rewriteQuery"
-  | "rewriteTarget"
-  | "stripBase"
-  | "layoutName"
-  | "toResolvedRoute"
-> {
-  readonly origin: string
-  readonly features: ClientFeatures
-  readonly baseURL: string
-  readonly hasReroute: boolean
-  readonly paths: ClientPaths
-  readonly fixedParams: NavigatorOptions["fixedParams"]
-  readonly layouts: LayoutMap
-  readonly cssURL: NavigatorOptions["cssURL"]
-  readonly heldPayloads: HeldPayloads
-
-  readonly state: NavigatorState
-
-  noop(): void
-  appLocation(): string
-  rerouteOf(url: URL): string | undefined | Promise<string | undefined>
-  discover(pathname: string): Promise<void> | undefined
-  matchPath(pathname: string): TableMatch | undefined
-  loadModules(chain: LazyRoute[], retry?: boolean): Promise<PageModule[]>
-  readonly readPayloadList: NavigateState["readPayloadList"]
-  readonly payloadSource: NavigateState["payloadSource"]
-  readonly staticSource: NavigateState["staticSource"]
-  readonly readFile: NavigateState["readFile"]
-  readonly pageReads: NavigatorHost["pageReads"]
-  readonly interceptOf: NavigateState["interceptOf"]
-  readonly targetCss: NavigateState["targetCss"]
-  readonly preloadRender: NavigateState["preloadRender"]
-  readonly preloadIslands: NavigateState["preloadIslands"]
-  readonly prefetchDocument: ReturnType<typeof createPreloads>["prefetchDocument"]
-  readonly announcePrefetch: ReturnType<typeof createPreloads>["announcePrefetch"]
-  readonly prefetchStyles: ReturnType<typeof createPreloads>["prefetchStyles"]
-}
-
-export function createPagePrefetch(parent: PagePrefetchContext) {
+export function createPagePrefetch(parent: EngineContext) {
   const {
     origin,
     baseURL,

@@ -1,34 +1,12 @@
-import type { DataResult, PartReader } from "../data.ts"
-import type { ClientFeatures } from "../features.ts"
-import type { HeldPayloads } from "../prefetch.ts"
+import type { NavigatorHost } from "./index.ts"
+import type { DataResult } from "../data.ts"
 import type { LazyRoute, TableMatch } from "../routes.ts"
-import type { BaseFunctions } from "./host.ts"
-import type { createPayload, PayloadSource } from "./payload.ts"
-import type { NavigatorOptions } from "./types.ts"
-
-type PayloadPart = ReturnType<typeof createPayload>
+import type { PayloadSource } from "./payload.ts"
 
 /** A payload file's `fetch` rejected with a `TypeError`; its URL is always valid, so it is the network. */
 const networkFailure = (error: unknown) => error instanceof TypeError
 
-/** What reading a payload file for a navigation or a page prefetch reads of `createNavigator`'s closure. */
-export interface DataRequestContext extends Pick<
-  BaseFunctions,
-  "isPrerenderedData" | "fetchData" | "fetchPayload" | "payloadURL" | "isEmptyPayload" | "EMPTY_PAYLOAD"
-> {
-  readonly baseURL: string
-  readonly fetcher: NavigatorOptions["fetch"]
-  readonly offlineRetry: boolean
-  readonly features: ClientFeatures
-  readonly heldPayloads: HeldPayloads
-  readonly readPart: PartReader
-  readonly withList: PayloadPart["withList"]
-  readonly needsNoFile: PayloadPart["needsNoFile"]
-  readonly payloadQuery: PayloadPart["payloadQuery"]
-  readonly middlewareApplies: PayloadPart["middlewareApplies"]
-}
-
-export function createDataRequest(context: DataRequestContext) {
+export function createDataRequest(context: NavigatorHost) {
   const {
     baseURL,
     fetcher,

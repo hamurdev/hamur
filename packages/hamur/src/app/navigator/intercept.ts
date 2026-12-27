@@ -5,7 +5,8 @@ import type { PageReads } from "../reads.ts"
 import type { EarlyReads, NavigatorReads } from "./reads.ts"
 import { pagePayload } from "./state.ts"
 import { slotTree, type ShownFailure } from "../routes.ts"
-import type { Attempt, EntryState, GoOptions, Intercepted, NavigatorHost } from "./host.ts"
+import type { EntryState } from "./history.ts"
+import type { Attempt, GoOptions, Intercepted, NavigatorHost } from "./index.ts"
 
 export * as slots from "./slots.ts"
 

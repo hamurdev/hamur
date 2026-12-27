@@ -1,45 +1,33 @@
-import { createAttemptSteps, type AttemptStepsContext } from "./attempt-steps.ts"
-import { createBoundary, type BoundaryContext } from "./boundary.ts"
-import { createDataRequest, type DataRequestContext } from "./data-request.ts"
-import type { NavigatorHost } from "./host.ts"
+import { createAttemptSteps } from "./attempt-steps.ts"
+import { createBoundary } from "./boundary.ts"
+import { createDataRequest } from "./data-request.ts"
+import type { NavigatorHost } from "./index.ts"
 import { createNavigate } from "./navigate.ts"
-import type { NavigateState } from "./navigate-state.ts"
-import { createPagePrefetch, type PagePrefetchContext } from "./page-prefetch.ts"
-import { createPreloads, type PreloadsContext } from "./preloads.ts"
-import { createRepaint, type RepaintContext } from "./repaint.ts"
-import { createSwapSteps, type SwapStepsContext } from "./swap-steps.ts"
+import { createPagePrefetch } from "./page-prefetch.ts"
+import { createPreloads } from "./preloads.ts"
+import { createRepaint } from "./repaint.ts"
+import { createSwapSteps } from "./swap-steps.ts"
 
-/** The parts of the navigator only a navigation, a page prefetch or a repaint runs, which the engine builds. */
-export type EngineParts = ReturnType<typeof createPreloads> &
-  ReturnType<typeof createAttemptSteps> &
-  ReturnType<typeof createSwapSteps> &
-  ReturnType<typeof createBoundary> &
-  ReturnType<typeof createDataRequest>
+export type EngineContext = ReturnType<typeof engineContext>
 
-/** What `createNavigator` hands the engine: its closure through `host`, and the functions of the base modules. */
-export type EngineHost = NavigatorHost &
-  Omit<NavigateState & RepaintContext & PagePrefetchContext, keyof EngineParts> &
-  PreloadsContext &
-  AttemptStepsContext &
-  SwapStepsContext &
-  BoundaryContext &
-  DataRequestContext
-
-/** The navigation, the repaint and the page prefetch, over `host` and the parts built here. */
-export function createEngine(host: EngineHost) {
+function engineContext(host: NavigatorHost) {
   const swap = createSwapSteps(host)
-  const context: EngineHost & EngineParts = Object.assign(
-    Object.create(host) as EngineHost,
-    createPreloads(host),
-    createAttemptSteps(host),
-    swap,
-    createBoundary(host),
-    createDataRequest(host),
-  )
   return {
-    stopWatching: swap.stopWatching,
+    ...host,
+    ...createPreloads(host),
+    ...createAttemptSteps(host),
+    ...swap,
+    ...createBoundary(host),
+    ...createDataRequest(host),
+  }
+}
+
+export function createEngine(host: NavigatorHost) {
+  const context = engineContext(host)
+  return {
+    stopWatching: context.stopWatching,
     navigate: createNavigate(context),
-    repaint: createRepaint(context),
+    ...createRepaint(host),
     prefetch: createPagePrefetch(context).prefetch,
   }
 }
