@@ -34,7 +34,7 @@ import { groupRoot, isRtl } from './field'
 import { listForm } from './list-form'
 import { valueAttribute } from './own-parts'
 import { ELEMENT_PREFIX } from './prefix'
-import { defineParts, instanceOf } from './primitive'
+import { defineParts, instanceOf, moveBefore } from './primitive'
 import type { DefineOptions, Elements, PartHooks } from './primitive'
 import { fallbackText } from './text'
 
@@ -119,7 +119,10 @@ function fill(parent: Element, count: number, at: (index: number) => Element) {
   const box = inner(parent)
   for (let index = 0; index < count; index += 1) {
     const child = at(index)
-    if (box.children[index] !== child) box.insertBefore(child, box.children[index] ?? null)
+    if (box.children[index] === child) continue
+    const before = box.children[index] ?? null
+    if (child.isConnected) moveBefore(box, child, before)
+    else box.insertBefore(child, before)
   }
   while (box.children.length > count) box.lastElementChild!.remove()
 }
