@@ -1,15 +1,14 @@
 import type { BunPlugin } from "bun"
 import { compileStyleAsync, parse, type SFCStyleBlock } from "vue/compiler-sfc"
 import { readFile } from "node:fs/promises"
-import { realpathSync } from "node:fs"
-import { dirname, extname, join, posix, resolve, win32 } from "node:path"
+import { dirname, extname, join, resolve } from "node:path"
 import { styleMark, type AdapterBuildContext, type AdapterTransform } from "hamur/adapter"
-import { DiagnosticError, importPath, slashPath } from "hamur/kit"
+import { DiagnosticError, importPath } from "hamur/kit"
 import { HAMUR_E4101 } from "./diagnostics/HAMUR_E4101.ts"
 import { HAMUR_E4102 } from "./diagnostics/HAMUR_E4102.ts"
 import { HAMUR_E4103 } from "./diagnostics/HAMUR_E4103.ts"
 import { compileComponent, scopeIdOf, STYLE_NAMESPACE } from "./compile.ts"
-import { createCompiler, devServerComponents, ServerComponents } from "hamur/adapter/internal"
+import { appModuleId, createCompiler, devServerComponents, ServerComponents } from "hamur/adapter/internal"
 
 export { devOnlyTags, dropDevOnlyChildren, locateRootElement } from "./compile.ts"
 
@@ -142,30 +141,6 @@ const moduleIdOf = (path: string, index: number) => Bun.hash(`${path}?${index}`)
 
 const SESSION = Date.now().toString(36)
 let compiles = 0
-
-const WINDOWS = /^[A-Za-z]:[\\/]/
-const NODE_MODULES = /[\\/]node_modules[\\/]/
-
-/** The module's path relative to `rootDir` when it is an app source (not under `node_modules` or the build dir, nor on another Windows drive). */
-export function appModuleId(rootDir: string, buildDir: string): (path: string) => string | undefined {
-  const at = WINDOWS.test(rootDir) ? win32 : posix
-  let real = rootDir
-  try {
-    real = realpathSync(rootDir)
-  } catch {}
-  const roots = [...new Set([rootDir, real])]
-  const build = slashPath(at.relative(rootDir, buildDir))
-  const inBuild = (id: string) =>
-    build !== "" && !build.startsWith("..") && (id === build || id.startsWith(`${build}/`))
-  return (path) => {
-    if (NODE_MODULES.test(path)) return undefined
-    for (const root of roots) {
-      const id = slashPath(at.relative(root, path))
-      if (!id.startsWith("..") && !at.isAbsolute(id)) return inBuild(id) ? undefined : id
-    }
-    return undefined
-  }
-}
 
 /** `__VUE_PROD_DEVTOOLS__` is true in `hamur dev` and false in a build. */
 const featureFlags = (dev: boolean) => ({
