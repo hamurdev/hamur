@@ -1,3 +1,4 @@
+import { subexpressions } from "./expressions.ts"
 import type { LikePart } from "./lexer.ts"
 import type { Expr, HeadScope, Policy, ScopeTarget } from "./parse.ts"
 import type { CedarType, ResolvedEntityType } from "./validate.ts"
@@ -74,10 +75,12 @@ function not(operand: Condition): Condition {
   return typeof operand.value === "boolean" ? fixed(!operand.value) : operand
 }
 
-function readsResource(node: unknown): boolean {
-  if (typeof node !== "object" || node === null) return false
-  const { kind, name } = node as { kind?: unknown; name?: unknown }
-  return (kind === "var" && name === "resource") || Object.values(node).some(readsResource)
+function readsResource(expr: Expr | undefined): boolean {
+  if (!expr) return false
+  for (const part of subexpressions(expr)) {
+    if (part.kind === "var" && part.name === "resource") return true
+  }
+  return false
 }
 
 function shown(expr: Expr): string {
