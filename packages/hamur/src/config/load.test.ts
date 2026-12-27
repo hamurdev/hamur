@@ -2492,3 +2492,10 @@ describe("--config, --set, logLevel, debug and the rc file", () => {
     }
   })
 })
+
+test("a non-object devServer fails config validation before host normalization", async () => {
+  const rootDir = await app({
+    "hamur.config.js": `import { defineConfig } from ${USE}\nexport default defineConfig(() => ({ framework: "react", devServer: false }));`,
+  })
+  await expect(loadConfig({ rootDir })).rejects.toThrow("devServer must be an object (got false)")
+})
