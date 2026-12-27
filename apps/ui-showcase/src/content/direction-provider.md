@@ -2,7 +2,9 @@
 
 ## Intro
 
-Enables right-to-left behavior for the Base UI components inside it. Set `direction` to `"rtl"`; read it in your own components with `useDirection`.
+On a page with `dir="rtl"`, also wrap the app in `DirectionProvider` with `direction="rtl"`. The browser uses `dir` for layout and text. Components use the provider for keyboard and pointer behavior.
+
+For a left-to-right section, set `dir="ltr"` on its container and nest a provider with `direction="ltr"`. Read the nearest provider's direction in your own components with `useDirection`.
 
 ## Pattern
 
