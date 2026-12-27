@@ -1,6 +1,7 @@
 import { requestStore } from "../../server/context.ts"
 import { eventInternals, inputOf, type HamurEvent } from "../../server/event.ts"
 import { staticReadValues, watchRequest } from "../../server/static-guard.ts"
+import { rememberWarning } from "../../shared/dev-warnings.ts"
 import { diagnostic, DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { fill } from "../../shared/diagnostics/row.ts"
 import { HAMUR_E2108 } from "../../shared/diagnostics/server/HAMUR_E2108.ts"
@@ -41,8 +42,7 @@ function staticWindow(context: ReadsContext, event: HamurEvent): StaticWindow | 
       addStaticRead(event.request, message)
       throw new DiagnosticError(HAMUR_E2108, values)
     }
-    if (warnedStatic.has(message)) return
-    warnedStatic.add(message)
+    if (!rememberWarning(warnedStatic, message)) return
     log.hamur.warn(diagnostic("HAMUR_W2021", message))
   }
   const window: StaticWindow = {

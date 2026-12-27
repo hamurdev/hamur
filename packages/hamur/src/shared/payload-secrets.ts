@@ -1,3 +1,4 @@
+import { rememberWarning } from "./dev-warnings.ts"
 import { diagnostic } from "./diagnostic-link.ts"
 import { HAMUR_W2011 } from "./diagnostics/server/HAMUR_W2011.ts"
 
@@ -39,7 +40,7 @@ function privateValues(config: Record<string, unknown>) {
 
 /**
  * In dev, `check(path, text, config)` reports through `warn` each private runtime config value that the serialized payload
- * `text` contains, once per page and key. A caller that is not in dev never calls it, so a build and a production server pay nothing.
+ * `text` contains, once per recent page and key. A caller that is not in dev never calls it, so a build and a production server pay nothing.
  */
 export function createPayloadSecretCheck(
   warn: (message: string) => void,
@@ -48,8 +49,8 @@ export function createPayloadSecretCheck(
   return (path, text, config) => {
     for (const { key, value, escaped } of privateValues(config)) {
       const id = `${path}\0${key}`
-      if (reported.has(id) || !(text.includes(value) || text.includes(escaped))) continue
-      reported.add(id)
+      if (!text.includes(value) && !text.includes(escaped)) continue
+      if (!rememberWarning(reported, id)) continue
       warn(diagnostic(HAMUR_W2011, { path, key }))
     }
   }
