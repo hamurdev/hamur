@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { mkdir, mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { readFactsOf } from "../scan/page-reads.ts"
+import { pageInput, readFactsFrom } from "../scan/page-reads.ts"
 import { createMiddlewareReader } from "./middleware-reads.ts"
 
 const HEAD = 'import { addRouteMiddleware, defineRouteMiddleware } from "hamur/app";\n'
@@ -38,7 +38,8 @@ async function waits(meta: string, more = ""): Promise<boolean> {
   const source = `${HEAD}${more}\nexport const meta = { ${meta} };\n`
   await Bun.write(file, source)
   const reader = readerOf()
-  const facts = readFactsOf(file, source, "app/pages/index.ts", (code, at) => reader.meta(file, code, at))
+  const page = pageInput(file, source, "app/pages/index.ts")
+  const facts = readFactsFrom(page, (code, at) => reader.meta(page, code, at))
   expect(facts.middleware).toBe(true)
   return facts.waits.includes("middleware")
 }
