@@ -1688,9 +1688,8 @@ export function createCache<T>(
 
     function changeTiers(change: (base: string) => Promise<unknown>) {
       const current = beginChange({ kind: "fill", match: (other) => other === key })
-      run.writing = Promise.all(tiers().map((base) => change(base).catch(fail))).finally(() =>
-        runningChanges.delete(current),
-      )
+      const writes = tiers().map(async (base) => change(base))
+      run.writing = Promise.all(writes.map((write) => write.catch(fail))).finally(() => runningChanges.delete(current))
       return run.writing
     }
 
