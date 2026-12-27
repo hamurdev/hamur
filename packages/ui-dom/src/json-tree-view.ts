@@ -145,7 +145,8 @@ export class JsonTreeViewController {
 
   private getCache(): NodesCache {
     const params = this.getParams()
-    const key = [params.value, params.sortKeys, params.rangeThreshold, params.locale, params.labels]
+    const sortLocale = params.sortKeys === true ? params.locale : undefined
+    const key = [params.value, params.sortKeys, params.rangeThreshold, sortLocale, params.labels]
     if (this.cache && key.every((entry, index) => Object.is(entry, this.cache!.key[index]))) {
       return this.cache
     }
@@ -623,7 +624,7 @@ const jsonTreeViewState = (options: JsonTreeViewOptions) => {
   box.adapt = (view, given: JsonTreeViewOptions) => {
     if (view.mounted && links.locale) {
       links.locale = undefined
-      adapted = undefined
+      if (given.sortKeys === true) adapted = undefined
     }
     const { value, sortKeys, rangeThreshold, labels, virtualized, loopFocus, direction, query } =
       given
