@@ -15,7 +15,7 @@ import { getRouteRules } from "../server/route-rules.ts"
 import { setQueueSender, settleTask, type QueueMessage } from "../server/task.ts"
 import { isrSeconds } from "../shared/route-rules.ts"
 import { requireNode } from "../shared/runtimes.ts"
-import { parse } from "../shared/serialize.ts"
+import { invalidTaskMessage, taskMessage } from "./task-message.ts"
 import { stripBase } from "../shared/url.ts"
 import type { AppHandler } from "./bun.ts"
 import { postPurge, purgeSecret } from "./cdn-purge.ts"
@@ -227,11 +227,9 @@ function keepLease(target: Delivery, leased: Leased, headers: Headers): () => vo
   }
 }
 
-function taskMessage(body: string): { task: string; payload: unknown } | undefined {
+function parseTask(body: string) {
   try {
-    const { task, payload } = JSON.parse(body) as Record<string, unknown>
-    if (typeof task !== "string" || typeof payload !== "string") return undefined
-    return { task, payload: parse(payload) }
+    return taskMessage(JSON.parse(body))
   } catch {
     return undefined
   }
@@ -254,11 +252,9 @@ async function consume(request: Request): Promise<Response> {
       ? { receiptHandle: target.receiptHandle, body: target.body }
       : await receive(target, headers)
   if (!leased) return answer(200, { status: "skipped" })
-  const run = taskMessage(leased.body)
+  const run = parseTask(leased.body)
   if (!run) {
-    hamurLog().error(
-      `queue ${JSON.stringify(target.topic)} message ${target.messageId} is not a task message { task, payload }`,
-    )
+    hamurLog().error(invalidTaskMessage(target.topic, target.messageId))
     return answer(500, { error: "Failed to process queue message" })
   }
   const stop = keepLease(target, leased, headers)

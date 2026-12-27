@@ -1293,6 +1293,34 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
     expect(seen().hooks).toEqual([["queue", "jobs", ["m1", "m2", "m3"]]])
   })
 
+  test("a queue retries malformed objects and string envelopes without running a task", async () => {
+    const bodies = [null, { task: "echo" }, { task: "echo", payload: "{" }, '{"task":"echo","payload":"{}"}']
+    const messages = bodies.map((body, i) => message(String(i), body))
+    seen().runs.length = 0
+    const { ctx, settled } = context()
+    const errors = spyOn(console, "error").mockImplementation(() => {})
+    try {
+      await worker.queue(
+        batch(
+          "jobs",
+          messages.map(({ value }) => value),
+        ),
+        {},
+        ctx,
+      )
+      await settled()
+      expect(seen().runs).toEqual([])
+      for (const { value, calls } of messages) {
+        expect(calls).toEqual(["retry"])
+        expect(errors.mock.calls.flat()).toContainEqual(
+          expect.objectContaining({ msg: `queue "jobs" message ${value.id} is not a task message { task, payload }` }),
+        )
+      }
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
   test("queue(fakeBatch, env, ctx) of another queue runs no task and reaches the plugin's cloudflare:queue hook", async () => {
     seen().runs.length = 0
     seen().hooks.length = 0
