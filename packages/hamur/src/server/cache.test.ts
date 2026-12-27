@@ -39,6 +39,7 @@ import { memoryDriver } from "./storage/drivers/memory.ts"
 import { nullDriver } from "./storage/drivers/null.ts"
 import { mountStorage, unmountStorage, useStorage } from "./storage/index.ts"
 import { linkRequest } from "./telemetry/request-id.ts"
+import { isStreamBody, markStreamBody } from "./telemetry/trace.ts"
 import { fakeWorkerd } from "../../../../tests/utils/workerd-requests.ts"
 import { createLogger } from "../log/index.ts"
 import { markPrerender } from "../shared/prerender.ts"
@@ -5471,4 +5472,34 @@ test("a cached function runs hooks in call order and transforms each answer afte
   at(1)
   expect(await read()).toBe(20)
   expect(log).toEqual([...start, ...miss])
+})
+
+test("a buffered stream keeps every byte at the entry limit and replays the prefix on overflow", async () => {
+  for (const bytes of [[], [0, 255, 1], [0, 255, 1, 2, 3]]) {
+    let calls = 0
+    const handler = cachedHandler(
+      () => {
+        calls++
+        return markStreamBody(
+          new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                for (const byte of bytes) controller.enqueue(Uint8Array.of(byte))
+                controller.close()
+              },
+            }),
+            { headers: { "x-body": "stream" } },
+          ),
+        )
+      },
+      { base: freshBase(), maxAge: 60, maxEntrySize: 3 },
+    )
+    for (let i = 0; i < 2; i++) {
+      const response = await runHandler(handler, event())
+      expect(response.headers.get("x-body")).toBe("stream")
+      if (bytes.length > 3) expect(isStreamBody(response)).toBe(true)
+      expect([...new Uint8Array(await response.arrayBuffer())]).toEqual(bytes)
+    }
+    expect(calls).toBe(bytes.length > 3 ? 2 : 1)
+  }
 })
