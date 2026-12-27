@@ -1233,18 +1233,31 @@ async function prerenderRoutes(
   const payloadDocuments = new Map<string, string>()
   let reused = 0
 
+  function registerPayload(path: string, query: string, name: string, htmlName?: string) {
+    payloadFiles.set(payloadKey(path, query), name)
+    if (htmlName !== undefined) payloadDocuments.set(name, htmlName)
+  }
+
+  // A server preset can need the payload before the page hook to decide whether to render queries.
+  // Otherwise a malformed payload must still fail at the write, after the hook.
+  function payloadSource(html: string, islandKeys: readonly string[], query = "") {
+    const text = payloadText(html, options.appId)
+    let parsed: PagePayload | undefined
+    const read =
+      text === undefined ? undefined : () => (parsed ??= parse(text, undefined, KEEP_PAYLOAD_TYPES) as PagePayload)
+    return { html, islandKeys, query, read }
+  }
+
+  type PayloadSource = ReturnType<typeof payloadSource>
+
   async function writePayloadFile(
     path: string,
-    html: string,
-    islandKeys: readonly string[],
+    { html, islandKeys, query, read }: PayloadSource,
     files: string[],
     htmlName?: string,
-    query = "",
-    full?: string,
   ): Promise<void> {
-    const asked = query ? `${path}?${query}` : path
-    const text = payloadText(html, options.appId)
-    if (text === undefined) {
+    const asked = payloadKey(path, query)
+    if (!read) {
       if (!everything || !loadsEntry(html, hamur.manifest)) return
       throw new DiagnosticError("HAMUR_E1415", diagnostic("HAMUR_E1415", { id: payloadId(options.appId) }))
     }
@@ -1258,7 +1271,7 @@ async function prerenderRoutes(
       serverRendered,
       status,
       documentComponents = [],
-    } = parse(text, undefined, KEEP_PAYLOAD_TYPES) as PagePayload
+    } = read()
     // the browser runs this page's reads on a direct visit too
     if (!everything && serverRendered === false) return
     let reads = served
@@ -1266,7 +1279,7 @@ async function prerenderRoutes(
     const records = chain.map(({ name }) => routeByName.get(name)!)
     const readsHere = records.some(hasReads) || layoutReadsOf(hamur, records)
     if (serverRendered === false && readsHere) {
-      let fullText = full
+      let fullText = query ? html : undefined
       if (fullText === undefined) {
         const answer = await server.ask({ path: asked, accept: "text/html", fullPayload: true })
         if (REDIRECT_STATUS.has(answer.status)) return
@@ -1304,9 +1317,9 @@ async function prerenderRoutes(
         `the payload file of ${asked} is not written`,
       )
     ) {
-      files.push(nameOf(name))
-      payloadFiles.set(payloadKey(path, query), nameOf(name))
-      if (htmlName !== undefined) payloadDocuments.set(nameOf(name), htmlName)
+      const output = nameOf(name)
+      files.push(output)
+      registerPayload(path, query, output, htmlName)
     }
   }
 
@@ -1315,13 +1328,10 @@ async function prerenderRoutes(
    * render (`ask` holds its flags); asked before the page's document is written, since the server answers a path whose document is on
    * disk with that file, whatever its query. A query those checks refuse, or that redirects, writes no file.
    */
-  async function renderQueries(
-    path: string,
-    ask: Omit<PrerenderAsk, "path">,
-  ): Promise<Array<{ query: string; text: string; islandKeys: string[] }>> {
-    const rendered: Array<{ query: string; text: string; islandKeys: string[] }> = []
+  async function renderQueries(path: string, ask: Omit<PrerenderAsk, "path">): Promise<PayloadSource[]> {
+    const rendered: PayloadSource[] = []
     for (const query of entered.queries.get(path) ?? []) {
-      const asked = `${path}?${query}`
+      const asked = payloadKey(path, query)
       const response = await withoutServerIslands({ ...ask, path: asked, fullPayload: true }, asked)
       if (!response || refusedData(asked, response) || refusedNonce(asked, response)) continue
       if (response.middlewareRedirect || REDIRECT_STATUS.has(response.status)) continue
@@ -1330,16 +1340,9 @@ async function prerenderRoutes(
         continue
       }
       if (new Headers(response.headers).getSetCookie().length) cookiePages.add(asked)
-      rendered.push({ query, text: answerText(response), islandKeys: response.islandKeys })
+      rendered.push(payloadSource(answerText(response), response.islandKeys, query))
     }
     return rendered
-  }
-
-  /** Whether `writePayloadFile` writes a file for a page whose document is `html`, read before anything else is asked for it. */
-  function writesPayloadFile(html: string): boolean {
-    const text = payloadText(html, options.appId)
-    if (text === undefined) return false
-    return everything || (parse(text, undefined, KEEP_PAYLOAD_TYPES) as PagePayload).serverRendered !== false
   }
 
   /** Refuses an answer whose data no stored file may hold: a call to a function with authorize, or a request read under ensureStatic. */
@@ -1423,27 +1426,29 @@ async function prerenderRoutes(
     `Prerender stopped at ${path} (--debug-prerender)\n${await mapStack(stack, serverOutDir(hamur), options.rootDir)}`
 
   async function fetchRoute(path: string): Promise<void> {
-    const shellRule = rules.match(path).rule.prerender === "shell"
+    const { rule, matches } = rules.match(path)
+    const shellRule = rule.prerender === "shell"
     if (shellRule && !everything && options.server.csp) {
       failures.push(
         `${path}: prerender: "shell" cannot be used with server.csp; the holes are inline scripts written per request, which the shell's policy cannot allow`,
       )
       return
     }
-    const matchedRules = rules.match(path)
-    for (const { pattern, rule } of matchedRules.matches) if (rule.ensureStatic === true) guarded.add(pattern)
-    const collectsTags =
-      !everything && isrSeconds(matchedRules.rule) !== undefined && ISR_STORED_PRESETS.has(preset.name)
-    const onDemand = !everything && isrSeconds(matchedRules.rule) !== undefined
+    for (const match of matches) if (match.rule.ensureStatic === true) guarded.add(match.pattern)
+    const onDemand = !everything && isrSeconds(rule) !== undefined
+    const collectsTags = onDemand && ISR_STORED_PRESETS.has(preset.name)
+    const ask = {
+      accept: "text/html",
+      ...(fullRender.has(path) ? { fullRender: true } : {}),
+      ...(rule.ensureStatic === true ? { staticReads: true } : {}),
+    }
     const response = await withoutServerIslands(
       {
+        ...ask,
         path,
-        accept: "text/html",
         routes: true,
         ...(onDemand ? {} : { bodyDir }),
-        ...(fullRender.has(path) ? { fullRender: true } : {}),
         ...(shellRule ? { shell: true, settlesReads: everything } : {}),
-        ...(matchedRules.rule.ensureStatic === true ? { staticReads: true } : {}),
         ...(collectsTags ? { cacheTags: true } : {}),
       },
       path,
@@ -1451,7 +1456,6 @@ async function prerenderRoutes(
     if (!response) return
     const building = response.shell
     if (refusedData(path, response)) return
-    const seedTags = collectsTags ? response.cacheTags : undefined
     const handed = response.routes
     if (building?.refused) {
       failures.push(`${path}: ${building.refused}`)
@@ -1469,7 +1473,7 @@ async function prerenderRoutes(
       await follow(location, path)
       return
     }
-    if (response.status < 200 || response.status > 299) {
+    if (!isOk(response)) {
       failStatus(path, response.status)
       return
     }
@@ -1481,56 +1485,52 @@ async function prerenderRoutes(
     const links = isHtml ? pageLinks(html) : []
     const file = isHtml ? pageFile(path) : path
     let htmlName: string | undefined
-    const writesPayload = !checkOnly && isHtml && file !== path && !building && !onDemand
+    // A shell or ISR page has no fixed payload. A file like /v1.2 has no directory for one.
+    const payload =
+      !checkOnly && isHtml && file !== path && !building && !onDemand
+        ? payloadSource(html, response.islandKeys)
+        : undefined
     const queryRenders =
-      writesPayload && entered.queries.has(path) && writesPayloadFile(html)
-        ? await renderQueries(path, {
-            accept: "text/html",
-            ...(fullRender.has(path) ? { fullRender: true } : {}),
-            ...(matchedRules.rule.ensureStatic === true ? { staticReads: true } : {}),
-          })
+      payload?.read && entered.queries.has(path) && (everything || payload.read().serverRendered !== false)
+        ? await renderQueries(path, ask)
         : []
     if (building?.shell && !everything) {
       shells[shellKey(path)] = building.shell
       recordHtml(path, html)
     } else if (onDemand) {
-      isrPaths.push(canonical(trimSlash(path)))
-      if (seedTags) await writeSeed(canonical(trimSlash(path)), response.status, headers, body, seedTags)
+      const seed = canonical(trimSlash(path))
+      isrPaths.push(seed)
+      if (collectsTags) await writeSeed(seed, response.status, headers, body, response.cacheTags)
       if (isHtml) recordHtml(path, html)
-    } else {
-      if (
-        await writePage(
-          { path, status: response.status, headers: new Headers(headers), body, links, prerenderRoutes: () => {} },
-          file,
-          undefined,
-          response.file,
-        )
-      ) {
-        written.push(path)
-        if (isHtml) {
-          htmlName = nameOf(file)
-          htmlWritten = true
-          recordHtml(path, html)
-        }
-        const cacheKey = keys.get(path)
-        if (storing && cacheKey !== undefined)
-          stored.set(path, {
-            cacheKey,
-            status: response.status,
-            html: isHtml,
-            files: [nameOf(file)],
-            links: crawl && isHtml ? links : [],
-            ...(handed.length ? { handed } : {}),
-          })
+    } else if (
+      await writePage(
+        { path, status: response.status, headers: new Headers(headers), body, links, prerenderRoutes: () => {} },
+        file,
+        undefined,
+        response.file,
+      )
+    ) {
+      written.push(path)
+      if (isHtml) {
+        htmlName = nameOf(file)
+        htmlWritten = true
+        recordHtml(path, html)
       }
+      const cacheKey = keys.get(path)
+      if (storing && cacheKey !== undefined)
+        stored.set(path, {
+          cacheKey,
+          status: response.status,
+          html: isHtml,
+          files: [nameOf(file)],
+          links: crawl && isHtml ? links : [],
+          ...(handed.length ? { handed } : {}),
+        })
     }
-    // A page written as a file of its own name (`/v1.2`) has no directory for `_payload.json`, a shell's holes are filled by its own document, and an `isr` page changes after the build.
-    if (writesPayload) {
+    if (payload) {
       const files = stored.get(path)?.files ?? []
-      await writePayloadFile(path, html, response.islandKeys, files, htmlName)
-      if (payloadFiles.has(path))
-        for (const { query, text, islandKeys } of queryRenders)
-          await writePayloadFile(path, text, islandKeys, files, undefined, query, text)
+      await writePayloadFile(path, payload, files, htmlName)
+      if (payloadFiles.has(path)) for (const rendered of queryRenders) await writePayloadFile(path, rendered, files)
     }
     for (const handedPath of handed) await follow(handedPath, path, true)
     if (!crawl || !isHtml) return
@@ -1604,15 +1604,14 @@ async function prerenderRoutes(
     for (const [index, name] of rest.entries()) {
       if (!(await write(name, read(index + 1), `the payload file of ${path} is not written`))) continue
       if (name === own) {
-        payloadFiles.set(path, name)
-        if (htmlName !== undefined) payloadDocuments.set(name, htmlName)
+        registerPayload(path, "", name, htmlName)
         continue
       }
       const query =
         name.startsWith(queryDir) && name.endsWith("/_payload.json")
           ? folderQuery(name.slice(queryDir.length, -"/_payload.json".length))
           : undefined
-      if (query !== undefined) payloadFiles.set(payloadKey(path, query), name)
+      if (query !== undefined) registerPayload(path, query, name)
     }
     for (const handedPath of page.handed ?? []) await follow(handedPath, path, true)
     await followLinks(page.links, path)
