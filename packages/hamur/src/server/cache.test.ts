@@ -4024,7 +4024,7 @@ describe("multi-tier bases and integrity", () => {
     expect(seeds).toBe(1)
   })
 
-  test("a finished change is released once every read that could compare against it has ended, while a later read stays open", async () => {
+  test("a finished removal leaves the running changes even while an earlier read stays open", async () => {
     const mem = `cache-mem-${++mounts}`
     mountStorage(mem, memoryDriver())
     const inner = memoryDriver()
@@ -4078,7 +4078,7 @@ describe("multi-tier bases and integrity", () => {
       const a = read("a")
       await pausedA.reached
       await cache.remove(["c"])
-      expect(cache.trackedChanges()).toBe(1)
+      expect(cache.trackedChanges()).toBe(0)
       const pausedB = pause()
       const b = read("b")
       await pausedB.reached

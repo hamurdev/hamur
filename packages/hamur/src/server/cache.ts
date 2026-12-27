@@ -1257,63 +1257,48 @@ export function createCache<T>(
     retryAt.delete(key)
     return false
   }
-  /** The keys an `expire` is rewriting: a fill that starts meanwhile stores nothing, so it cannot be overwritten by the older expired copy. */
-  const expiring = new LiveSet<(key: string) => boolean>()
-  /** Removes and clears, numbered as they start, so an `expire` that read an entry before one of them never writes it back. */
-  type Removal = { generation: number; match: (key: string) => boolean; done: boolean }
-  const removals = new LiveSet<Removal>()
-  let generation = 0
+
   /** Writes of an entry read earlier (`expire`, a back-fill), which a remove waits for so it is never undone by one; per owner, as `runsOf`. */
   const lateWritesOf = perOwner(() => new Set<Promise<unknown>>())
   const lateWritesSettled = () => Promise.allSettled(lateWritesOf() ?? [])
-  /** Every write, remove and expire, numbered as it starts, kept while a back-fill may still compare against it. */
-  type Change = { sequence: number; match: (key: string) => boolean; done: boolean }
-  const changes = new LiveSet<Change>()
-  let changed = 0
-  /** The reads that may still write back, each with the last change it saw and the changes running when it read. */
-  type Watcher = { seen: number; open: Change[] }
+
+  type Change =
+    { kind: "remove" | "expire" | "fill"; match: (key: string) => boolean } | { kind: "peer"; since: number }
+  type Watcher = { key: string; rewrite: boolean; moved: boolean; peerSince?: number }
+  const runningChanges = new LiveSet<Change>()
   const watchers = new LiveSet<Watcher>()
 
-  function beginChange(match: (key: string) => boolean): Change {
-    const change: Change = { sequence: ++changed, match, done: false }
-    changes.add(change)
+  function observe(read: Watcher, change: Change): void {
+    if (read.rewrite && change.kind !== "remove") return
+    if (change.kind === "peer") {
+      // Peer stamps and the subscription gap can change before the read decides.
+      // Recoveries run in order, so the first generation covers every later one.
+      read.peerSince ??= change.since
+    } else if (change.match(read.key)) read.moved = true
+  }
+
+  function beginChange(change: Change): Change {
+    runningChanges.add(change)
+    for (const read of watchers) observe(read, change)
     return change
   }
 
-  /** Drops each finished change no open read can still compare against: begun before every open read saw, and running at none of their reads. */
-  function release(): void {
-    let oldest = Infinity
-    const held = new Set<Change>()
-    for (const watcher of watchers) {
-      oldest = Math.min(oldest, watcher.seen)
-      for (const change of watcher.open) held.add(change)
-    }
-    for (const change of changes)
-      if (change.done && change.sequence <= oldest && !held.has(change)) changes.delete(change)
+  function expiring(key: string): boolean {
+    for (const change of runningChanges) if (change.kind === "expire" && change.match(key)) return true
+    return false
   }
 
-  function endChange(change: Change): void {
-    change.done = true
-    release()
-  }
-
-  /** Taken before a read whose entry may be written back or served on error: `moved()` is true when a change of the key began since or was running then. */
-  function watch(key: string, track: boolean) {
-    // A remote expiration must reach a read that may backfill an empty memory
-    // tier or rescue a failed fill, even while no local entry exists.
-    const pending = track ? pendingKeys() : undefined
+  function watch(key: string, mode: "local" | "memory" | "rewrite") {
+    // A peer expiry must also reach a read that may populate an empty memory tier.
+    const pending = mode === "memory" ? pendingKeys() : undefined
     pending?.add(key)
-    const watcher: Watcher = { seen: changed, open: [...changes].filter((change) => !change.done) }
-    watchers.add(watcher)
+    const read: Watcher = { key, rewrite: mode === "rewrite", moved: false }
+    for (const change of runningChanges) observe(read, change)
+    watchers.add(read)
     return {
-      moved: () =>
-        [...changes].some(
-          (change) => change.match(key) && (change.sequence > watcher.seen || watcher.open.includes(change)),
-        ),
+      moved: () => read.moved || (read.peerSince !== undefined && expiredSince(key, read.peerSince)),
       end: () => {
-        if (!watchers.delete(watcher)) return
-        pending?.drop(key)
-        release()
+        if (watchers.delete(read)) pending?.drop(key)
       },
     }
   }
@@ -1339,17 +1324,13 @@ export function createCache<T>(
   }
 
   async function removing(match: (key: string) => boolean, work: () => Promise<void>): Promise<void> {
-    const removal: Removal = { generation: ++generation, match, done: false }
-    removals.add(removal)
-    const change = beginChange(match)
+    const change = beginChange({ kind: "remove", match })
     try {
       await lateWritesSettled()
       await detach(match)
       await work()
     } finally {
-      endChange(change)
-      removal.done = true
-      if (!expiring.size) removals.delete(removal)
+      runningChanges.delete(change)
     }
   }
   const getMaxAge: ((entry: Entry<T>) => unknown) | undefined = options.getMaxAge
@@ -1383,12 +1364,12 @@ export function createCache<T>(
     if (memory.length) {
       const previous = observed
       const affected = (key: string) => expiredSince(key, previous)
-      const change = beginChange(affected)
+      const change = beginChange({ kind: "peer", since: previous })
       try {
         await lateWritesSettled()
         await detach(affected)
       } finally {
-        endChange(change)
+        runningChanges.delete(change)
       }
     }
     local = memory.length ? new WeakSet(memory.map((base) => useStorage(base))) : undefined
@@ -1489,7 +1470,7 @@ export function createCache<T>(
       const left = ttl === undefined ? undefined : ttl - (Date.now() - found.entry.mtime) / 1000
       let pending
       while ((pending = recovery(key))) await pending
-      // no await between this check and the writes, so a change that began after the read always wins
+      // Within one owner, register the writes before a removal can run after this check.
       if ((left !== undefined && left <= 0) || watcher.moved()) return
       await lateWrite(
         Promise.all(
@@ -1572,7 +1553,7 @@ export function createCache<T>(
     const pending = seeding()
     if (pending?.has(key)) return undefined
     pending?.add(key)
-    const watcher = watch(key, true)
+    const watcher = watch(key, "memory")
     try {
       const storage = useStorage(tiers().at(-1)!)
       const marker = `seeded:${key}`
@@ -1678,7 +1659,7 @@ export function createCache<T>(
     const pending = pendingKeys()
     pending?.add(key)
     const started = observed
-    const run = { key, runs, fill, detached: [...expiring].some((match) => match(key)) } as Run
+    const run = { key, runs, fill, detached: expiring(key) } as Run
     const { maxResolveTime } = s
     const deadline = maxResolveTime === undefined ? undefined : new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -1706,8 +1687,10 @@ export function createCache<T>(
     }
 
     function changeTiers(change: (base: string) => Promise<unknown>) {
-      const current = beginChange((other) => other === key)
-      run.writing = Promise.all(tiers().map((base) => change(base).catch(fail))).finally(() => endChange(current))
+      const current = beginChange({ kind: "fill", match: (other) => other === key })
+      run.writing = Promise.all(tiers().map((base) => change(base).catch(fail))).finally(() =>
+        runningChanges.delete(current),
+      )
       return run.writing
     }
 
@@ -1870,7 +1853,7 @@ export function createCache<T>(
       return undefined
     }
     let found: Found | undefined
-    const watcher = watch(key, (fixed?.length ?? 0) > 1 || s.staleIfError !== undefined)
+    const watcher = watch(key, (fixed?.length ?? 0) > 1 || s.staleIfError !== undefined ? "memory" : "local")
     try {
       found = await read(key, fail)
     } finally {
@@ -2046,41 +2029,36 @@ export function createCache<T>(
   async function expire(parts: string[], prefix: boolean): Promise<void> {
     const s = settings()
     const { key, match } = await named(parts, prefix)
-    expiring.add(match)
-    const change = beginChange(match)
+    const change = beginChange({ kind: "expire", match })
     try {
       await lateWritesSettled()
       await detach(match)
       await everyTier(async (storage, base) => {
         const keys = prefix ? await storage.getKeys(key) : [key]
-        await Promise.all(
-          keys.map(async (item) => {
-            const seen = generation
-            const open = [...removals].filter((removal) => !removal.done)
-            const record = canUseRecords() ? memoryResponse(base, item, storage) : undefined
-            const entry = record ?? (await storage.getItem(item))
-            if (typeof entry !== "object" || entry === null || !Object.hasOwn(entry, "value")) return
-            const { life } = entry as Entry<unknown>
-            const ttl = lifeTtl(s, storedLife(life) ? life : undefined)
-            // no await between this check and the write, so a removal that began after the read always wins
-            if (
-              [...removals].some(
-                (removal) => removal.match(item) && (removal.generation > seen || open.includes(removal)),
-              )
-            )
-              return
-            const lifetime = ttl === undefined ? undefined : { ttl }
-            const writing = record && writeMemoryResponse(base, item, { ...record, expired: true }, lifetime)
-            await lateWrite(writing ?? storage.setItem(item, { ...entry, expired: true }, lifetime))
-          }),
-        )
+        await Promise.all(keys.map((item) => expireItem(storage, base, item)))
       })
     } finally {
-      endChange(change)
-      expiring.delete(match)
-      if (!expiring.size) for (const removal of removals) if (removal.done) removals.delete(removal)
+      runningChanges.delete(change)
     }
     await broadcast("expire", [await cacheId(), parts, prefix], async () => (await memoryTiers()).length > 0)
+
+    async function expireItem(storage: ReturnType<typeof useStorage>, base: string, item: string) {
+      const watcher = watch(item, "rewrite")
+      try {
+        const record = canUseRecords() ? memoryResponse(base, item, storage) : undefined
+        const entry = record ?? (await storage.getItem(item))
+        if (typeof entry !== "object" || entry === null || !Object.hasOwn(entry, "value")) return
+        const { life } = entry as Entry<unknown>
+        const ttl = lifeTtl(s, storedLife(life) ? life : undefined)
+        // Within one owner, a removal starting after this check must see the registered write.
+        if (watcher.moved()) return
+        const lifetime = ttl === undefined ? undefined : { ttl }
+        const writing = record && writeMemoryResponse(base, item, { ...record, expired: true }, lifetime)
+        await lateWrite(writing ?? storage.setItem(item, { ...entry, expired: true }, lifetime))
+      } finally {
+        watcher.end()
+      }
+    }
   }
 
   return {
@@ -2091,8 +2069,7 @@ export function createCache<T>(
     key: storageKey,
     expire,
     memoryTiers,
-    /** How many changes a back-fill may still compare against; read by tests. */
-    trackedChanges: () => changes.size,
+    trackedChanges: () => runningChanges.size,
     /** How many keys the pause after a failed refresh holds; read by tests. */
     pausedKeys: () => retryAt.size,
     remove: async (parts: string[]) => {
