@@ -532,16 +532,13 @@ async function startDev(
     .rebuild()
     .then((ready) => ready && log(`Server built in ${Math.round(performance.now() - started)} ms`), report)
 
-  let seen = 0
-  let handled = 0
-  const waiting: { upTo: number; done: () => void }[] = []
-  /** The file of each counted save not handled yet. */
-  const unhandled: { at: number; file: string }[] = []
-  /** Waits for the saves seen so far, not for the ones after: a file saved again and again would hold the caller forever. */
-  const settled = () => {
-    const upTo = seen
-    return handled >= upTo ? undefined : new Promise<void>((done) => waiting.push({ upTo, done }))
-  }
+  type SaveBatch = { files: string[]; done: PromiseWithResolvers<void> }
+  const pending: SaveBatch[] = []
+  let collecting: SaveBatch | undefined
+
+  // A request can arrive before debounce. Later batches must not extend its wait.
+  const settled = () => pending.at(-1)?.done.promise
+
   const modules = new Set(moduleFiles(hamur.options.modules))
   const watchedFiles = new Set([
     ...devHandlerFiles(hamur),
@@ -570,7 +567,7 @@ async function startDev(
    * left to the graph: the page that renders it imports it.
    */
   function spared(path: string): boolean {
-    const files = unhandled.map(({ file }) => file)
+    const files = pending.flatMap((batch) => batch.files)
     if (
       !files.length ||
       files.some(
@@ -1498,7 +1495,8 @@ async function startDev(
       const loads = poll === false ? expectLoads(files, ssr.unitsReady()) : undefined
       // A server rebuild runs its plugins on this thread, where Bun's dev bundler runs its own: an open page's update goes first, for up to CLIENT_FIRST_MS.
       const client = loads && virtual.clientPages() > 0 ? Promise.race([loads, Bun.sleep(CLIENT_FIRST_MS)]) : undefined
-      const upTo = seen
+      const batch = collecting
+      collecting = undefined
       queue = queue
         .then(() => client)
         .then(() => handle(files))
@@ -1508,18 +1506,20 @@ async function startDev(
         .then(reloadErrorPages)
         .catch(report)
         .finally(() => {
-          handled = upTo
-          unhandled.splice(0, unhandled.filter(({ at }) => at <= handled).length)
-          for (const wait of waiting.filter((wait) => wait.upTo <= handled)) {
-            waiting.splice(waiting.indexOf(wait), 1)
-            wait.done()
-          }
+          if (!batch) return
+          pending.shift()
+          batch.done.resolve()
         })
     },
     (file) => {
       guard.changed(file)
       importCaseChanged(hamur, file)
-      if (feedsServer(file) || named.counts(file)) unhandled.push({ at: ++seen, file })
+      if (!feedsServer(file) && !named.counts(file)) return
+      if (!collecting) {
+        collecting = { files: [], done: Promise.withResolvers<void>() }
+        pending.push(collecting)
+      }
+      collecting.files.push(file)
     },
     ignored,
     poll === false ? undefined : poll,

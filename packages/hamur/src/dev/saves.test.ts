@@ -15,6 +15,7 @@ async function withRunner(
     notice(file: string): void
     dispatch(...files: string[]): void
     settled(): Promise<boolean>
+    reloadCount(): number
     effects: string[]
   }) => Promise<void>,
 ) {
@@ -59,6 +60,7 @@ async function withRunner(
       notice: (file) => notice!(path(file)),
       dispatch: (...batch) => dispatch(batch.map(path)),
       settled: () => current("client.js"),
+      reloadCount: (client.mock.results[0]!.value as virtual.DevVirtual).reloadCount,
       effects,
     })
   } finally {
@@ -93,5 +95,70 @@ test("adding a page wins over a document edit and HMR off adds no extra reload",
     dispatch(...batch)
     await settled()
     expect(effects).toEqual([...batch, "Files added or removed", "reload"])
+  })
+}, 30000)
+
+test("the client waits for the saves noticed before it connected, even before debounce", async () => {
+  await withRunner(async ({ parts, notice, dispatch, settled, effects, reloadCount }) => {
+    const first = "app/documents/note.txt"
+    const second = "app/icon.svg"
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const next = Promise.withResolvers<void>()
+    const finish = Promise.withResolvers<void>()
+    parts.hamur.hooks.hook("dev:change", async ({ relative }) => {
+      if (relative === first) {
+        started.resolve()
+        await release.promise
+      }
+      if (relative === second) {
+        next.resolve()
+        await finish.promise
+      }
+    })
+    const done: string[] = []
+    notice(first)
+    const a = settled().then(() => done.push("first"))
+    notice(first)
+    dispatch(first)
+    try {
+      await started.promise
+      expect(done).toEqual([])
+      dispatch("notes.md")
+      notice(second)
+      dispatch(second)
+      const b = settled().then(() => done.push("second"))
+      release.resolve()
+      await next.promise
+      await a
+      expect(done).toEqual(["first"])
+      expect(effects).toEqual([first, "Document changed", "reload", "notes.md", "reload", second])
+      finish.resolve()
+      await b
+      expect(done).toEqual(["first", "second"])
+      expect(effects.slice(-2)).toEqual([second, "Icon or image files changed"])
+      expect(reloadCount()).toBe(3)
+    } finally {
+      release.resolve()
+      finish.resolve()
+    }
+  })
+}, 30000)
+
+test("a failed rescan releases its waiters and the next save still runs", async () => {
+  await withRunner(async ({ notice, dispatch, settled, effects, reloadCount }) => {
+    const update = spyOn(watch.FileSet.prototype, "update").mockRejectedValueOnce(new Error("rescan failed"))
+    try {
+      for (const file of ["app/documents/note.txt", "app/icon.svg"]) {
+        notice(file)
+        dispatch(file)
+        await settled()
+      }
+      expect(update).toHaveBeenCalledTimes(1)
+      expect(effects).toEqual(["app/documents/note.txt", "app/icon.svg", "Icon or image files changed"])
+      expect(reloadCount()).toBe(1)
+    } finally {
+      update.mockRestore()
+    }
   })
 }, 30000)
