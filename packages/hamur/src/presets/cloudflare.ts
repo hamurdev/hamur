@@ -351,7 +351,7 @@ const workerSocket = (socket: WorkersSocket, binding: SocketBinding): PlatformSo
 function tooBig(message: string | ArrayBuffer, limit: number | undefined): boolean {
   if (limit === undefined) return false
   if (typeof message !== "string") return message.byteLength > limit
-  return message.length * 3 > limit && new TextEncoder().encode(message).byteLength > limit
+  return utf8.encode(message).byteLength > limit
 }
 
 function closeQuietly(socket: WorkersSocket, code?: number, reason?: string): void {
