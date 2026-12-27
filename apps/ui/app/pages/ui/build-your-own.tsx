@@ -14,12 +14,15 @@ import '../../lib/own.css'
 const files = import.meta.glob<string>('../../../../ui-examples/app/own/*', {
   query: '?raw', import: 'default', eager: true,
 })
-const svelte = import.meta.glob<string>('#app/islands/svelte/HoldDemo.svelte', {
-  query: '?raw', import: 'default', eager: true,
-})
-const source = (file: string) => file === 'Svelte.svelte'
-  ? Object.values(svelte)[0].trim()
-  : files['../../../../ui-examples/app/own/' + file].trim()
+const islands = import.meta.glob<string>(
+  ['#app/islands/svelte/HoldDemo.svelte', '#app/islands/angular/HoldDemo.ts'],
+  { query: '?raw', import: 'default', eager: true },
+)
+function source(file: string) {
+  const path = file === 'Svelte.svelte' ? 'svelte/HoldDemo.svelte' :
+    file === 'Angular.ts' ? 'angular/HoldDemo.ts' : null
+  return (path ? islands['#app/islands/' + path] : files['../../../../ui-examples/app/own/' + file]).trim()
+}
 const examples = [
   ['React', 'React.tsx', 16074],
   ['Vue', 'Vue.ts', 20140],
@@ -86,7 +89,7 @@ export default function BuildYourOwn() {
             compact
             crumb={UI_CRUMB}
             title="Write a component once. Use it in six frameworks."
-            lead="Hold Delete for 1.2 seconds. Try a mouse, touch, Enter or Space. Release early or press Escape to cancel. Nothing gets deleted here."
+            lead="Hold Delete for 1.2 seconds with a mouse, touch, Enter or Space. Release or press Escape to cancel. This is a demo."
           >
             <Demo />
           </Wall>
@@ -112,6 +115,7 @@ export default function BuildYourOwn() {
                 </Tabs.List>
                 <Tabs.Panel value={selected}>
                   <CodeBlock
+                    name="Install"
                     lang="text"
                     code={`npm install @hamur/ui-core @hamur/ui-${library.toLowerCase()}`}
                   />

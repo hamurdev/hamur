@@ -72,3 +72,21 @@
     padding: 16px;
   }
 }
+.own-page .u-code pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.own-demos button {
+  border: 0;
+}
+@media (max-width: 480px) {
+  .own-tabs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .own-page .u-code pre {
+    padding: 14px;
+    font-size: 13px;
+  }
+}
