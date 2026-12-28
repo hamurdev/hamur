@@ -49,7 +49,7 @@ async function makeIcons(
 ): Promise<{ manifest: WebAppManifestIcon[]; apple?: string }> {
   const { rootDir } = hamur.options
   const apple = icons.apple && !hasAppleIcon(hamur)
-  const largest = Math.max(...icons.sizes, apple ? APPLE_SIZE : 0)
+  const largest = Math.max(...icons.sizes)
   const manifest: WebAppManifestIcon[] = []
   const entry = (size: number, url: string, purpose: string): WebAppManifestIcon => ({
     src: url,
@@ -59,7 +59,7 @@ async function makeIcons(
   })
 
   const file = resolve(rootDir, icons.source)
-  const bytes = await readSource("source", icons.source, file, largest)
+  const bytes = await readSource("source", icons.source, file, apple ? Math.max(largest, APPLE_SIZE) : largest)
   addWatchFile(file)
   for (const { size, url } of await emitSizes("pwa-icon", file, bytes, icons.sizes))
     manifest.push(entry(size, url, "any"))
