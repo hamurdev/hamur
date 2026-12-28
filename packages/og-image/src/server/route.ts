@@ -4,7 +4,15 @@ import { withFonts, type OgFontData } from "../fonts.ts"
 import { isPng, type RasterJob } from "../raster/job.ts"
 import { svgImage } from "../raster/svg.ts"
 import type { OgHtml, OgTemplateContext } from "../template.ts"
-import { decodeParams, IMAGE_PREFIX, imageVersion, MAX_URL_LENGTH, parseImageFile, signedText } from "../url.ts"
+import {
+  decodeParams,
+  IMAGE_PREFIX,
+  imageVersion,
+  MAX_URL_LENGTH,
+  pagePathOf,
+  parseImageFile,
+  signedText,
+} from "../url.ts"
 import { verifySignature } from "./sign.ts"
 
 /** What the route calls: a `.ts` template, or a component rendered by the adapter, which is asynchronous. */
@@ -55,9 +63,6 @@ export async function runTemplate(
     )
   }
 }
-
-/** The path of the page an image belongs to, from its `<page>`. */
-export const pagePathOf = (page: string): string => `/${page === "index" ? "" : page}`
 
 /** `cacheControl` is `immutable` for an image its URL names, `no-store` for an SVG in place of a PNG and in `hamur dev`. */
 function imageAnswer(bytes: Uint8Array, head: boolean, cacheControl: string, origin: string): Response {
