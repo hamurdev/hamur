@@ -22,6 +22,7 @@ import {
   coerceLiteral,
   containsVariable,
   defaultInput,
+  firstByName,
   InputError,
   literalToJSON,
   serializeBuiltinScalar,
@@ -51,7 +52,7 @@ export interface FieldInfo {
   /** The named type inside `returnType`'s list and non-null wrappers. */
   readonly named: NamedType | undefined
   readonly resolver: FieldResolver | undefined
-  readonly argumentNodes: ReadonlyArray<ArgumentNode>
+  readonly argumentNodes: ReadonlyMap<string, ArgumentNode>
   readonly dynamicArguments: boolean
   staticArguments?: Record<string, unknown>
 }
@@ -213,12 +214,12 @@ export function coerceArguments(run: Run, info: FieldInfo): Record<string, unkno
 function coerceArgumentValues(
   types: InputTypes,
   def: FieldDef,
-  nodes: ReadonlyArray<ArgumentNode>,
+  byName: ReadonlyMap<string, ArgumentNode>,
   variables: Variables | undefined,
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const arg of def.args.values()) {
-    const node = nodes.find((candidate) => candidate.name.value === arg.name)
+    const node = byName.get(arg.name)
     let value: unknown
     let present = false
     if (node) {
@@ -263,7 +264,7 @@ function fieldInfo(run: Run, parentType: ObjectType, node: FieldNode): FieldInfo
       returnTypeName: "String",
       named: undefined,
       resolver: undefined,
-      argumentNodes: [],
+      argumentNodes: new Map(),
       dynamicArguments: false,
     }
   } else {
@@ -282,7 +283,7 @@ function fieldInfo(run: Run, parentType: ObjectType, node: FieldNode): FieldInfo
       returnTypeName: typeRefToString(def.type),
       named: run.schema.getType(leaf.name),
       resolver: run.resolvers.fields.get(coordinate),
-      argumentNodes: node.arguments,
+      argumentNodes: firstByName(node.arguments),
       dynamicArguments,
     }
   }

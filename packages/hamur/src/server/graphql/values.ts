@@ -1,7 +1,23 @@
-import type { ConstValueNode, TypeNode, ValueNode, VariableDefinitionNode } from "./ast.ts"
+import type {
+  ArgumentNode,
+  ObjectFieldNode,
+  ConstValueNode,
+  TypeNode,
+  ValueNode,
+  VariableDefinitionNode,
+} from "./ast.ts"
 import { InputError, literalToJSON } from "./literal.ts"
 
 export { InputError, literalToJSON }
+
+export function firstByName<T extends ArgumentNode | ObjectFieldNode>(nodes: ReadonlyArray<T>): Map<string, T> {
+  const values = new Map<string, T>()
+  for (const node of nodes) {
+    const name = node.name.value
+    if (!values.has(name)) values.set(name, node)
+  }
+  return values
+}
 
 export type TypeRef =
   | { readonly kind: "named"; readonly name: string }
