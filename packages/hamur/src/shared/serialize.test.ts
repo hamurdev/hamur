@@ -842,3 +842,22 @@ test("sparse arrays, references and script text keep their wire spelling", () =>
   list.push(child, child)
   expect(stringify(list)).toBe('[["$u"],{"text":"\\u003c\\u2028\\u2029"},["$R",1]]')
 })
+
+for (const nested of [true, false]) {
+  test("revival reaches the " + (nested ? "nested" : "direct") + " rejection reason", async () => {
+    const types = { ...createPayloadTypes(), defer: true }
+    const tag = ["$P", "Tag", "x"]
+    const promise = parse(
+      JSON.stringify(["$Q", 0, 1, nested ? { data: tag } : tag]),
+      undefined,
+      types,
+    ) as Promise<unknown>
+    const before = settledOf(promise)
+    types.revivers.set("Tag", (data: string) => ({ tag: data }))
+    reviveDeferred(promise, types)
+    const reason = await promise.catch((error) => error)
+    expect(reason).toEqual(nested ? { data: { tag: "x" } } : { tag: "x" })
+    expect(settledOf(promise)).toEqual({ status: "rejected", reason })
+    if (nested && before?.status === "rejected") expect(reason).toBe(before.reason)
+  })
+}

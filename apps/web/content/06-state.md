@@ -54,4 +54,4 @@ An app plugin can own a value that is not in `useState`. `useHydration` sends it
 
 @include samples/api/app-hydration.ts
 
-The server calls the first function and the browser the second, before the page renders. A hydrated custom error or redirect page also receives these plugin values and the async entries its components use. See [`useHydration`](/api-reference/app#usehydration).
+The server calls the first function and the browser the second, before the page renders. Each registered string key is stored as its own entry. A shared custom value has the same identity in the setter and page state, including in deferred results and errors. A hydrated custom error or redirect page also receives these plugin values and the async entries its components use. See [`useHydration`](/api-reference/app#usehydration).
