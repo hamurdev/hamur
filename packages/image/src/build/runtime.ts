@@ -76,12 +76,7 @@ export function setupRuntime(options: ImageBuildOptions, hamur: HamurContext): v
   const runtime: ImageRuntimeOptions = {
     baseURL,
     provider: options.provider,
-    providers: Object.fromEntries(
-      Object.entries(options.providers).map(([name, { file, options: own, modifiers }]) => [
-        name,
-        { ...(file === undefined ? {} : { file }), options: own, ...(modifiers === undefined ? {} : { modifiers }) },
-      ]),
-    ),
+    providers: options.providers,
     presets: options.presets,
     screens: options.screens,
     densities: options.densities,

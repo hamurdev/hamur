@@ -1,3 +1,5 @@
+import { MAX_SIZE } from "../runtime/source.ts"
+
 export type OutputExtension = "jpg" | "png" | "webp"
 
 export interface ImageRequest {
@@ -27,7 +29,6 @@ const KEYS = ["fit", "flip", "flop", "h", "q", "rot", "v", "w"] as const
 type Key = (typeof KEYS)[number]
 const FITS = ["fill", "inside", "outside"]
 const EXTENSIONS: readonly string[] = ["jpg", "png", "webp"]
-const MAX_SIZE = 16384
 const INTEGER = /^[1-9]\d*$/
 const HEX8 = /^[0-9a-f]{8}$/
 const ENCODED_SEPARATOR = /%(?:2f|5c)/i
