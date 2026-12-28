@@ -1,3 +1,4 @@
+import { splitStatements } from "../statements.ts"
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test"
 import { DiagnosticError, diagnostic } from "hamur/server/internal"
 import { mkdtemp, rm } from "node:fs/promises"
@@ -9,7 +10,7 @@ import openBunSqlite from "../connectors/bun-sqlite.ts"
 import type { Database, Dialect } from "../types.ts"
 import type { Connector } from "./connector.ts"
 import { createDatabase } from "./database.ts"
-import { checksumOf, migrate, migrationStatus, mysqlStatements, type Migration } from "./migrate.ts"
+import { checksumOf, migrate, migrationStatus, type Migration } from "./migrate.ts"
 
 const dir = await mkdtemp(join(tmpdir(), "hamur-migrate-"))
 afterAll(() => rm(dir, { recursive: true, force: true }))
@@ -279,13 +280,15 @@ test("checksums ignore a UTF-8 BOM and CRLF", async () => {
 
 test("mysql statements split at ; outside quotes, backticks and comments, comments dropped", () => {
   expect(
-    mysqlStatements(
+    splitStatements(
+      "mysql",
       "-- head; note\ncreate table `a;b` (v text default 'x;''y');\n# hash; note\ninsert into t values (\"q;\\\"r\"); /* c; */ select 1;\n\n-- tail",
     ),
   ).toEqual(["create table `a;b` (v text default 'x;''y')", 'insert into t values ("q;\\"r")', "select 1"])
-  expect(mysqlStatements("-- only a comment\n")).toEqual([])
+  expect(splitStatements("mysql", "-- only a comment\n")).toEqual([])
   expect(
-    mysqlStatements(
+    splitStatements(
+      "mysql",
       "/*!40101 SET NAMES utf8mb4 */;\ncreate table p (id int) /*!50100 PARTITION BY HASH (id) */;\nselect /*+ MAX_EXECUTION_TIME(1000) */ 1;",
     ),
   ).toEqual([

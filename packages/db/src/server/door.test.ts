@@ -241,3 +241,78 @@ test("the door's plugin applies the migrations before the server answers, and cl
     diagnostic({ code: "HAMUR_E5537", message: 'Database "default" is closed' }, {}),
   )
 })
+
+test("the SQL box returns the first execution error", async () => {
+  const { capped } = await import("./devtools.ts")
+  let calls = 0
+  const db = {
+    dialect: "postgres",
+    sql: async () => {
+      if (++calls === 1) throw new Error("transport")
+      return []
+    },
+  } as unknown as Parameters<typeof capped>[0]
+  await expect(capped(db, "select 1")).rejects.toThrow("transport")
+  expect(calls).toBe(1)
+})
+
+test("the SQL box counts statements in the connection dialect", async () => {
+  const { oneStatement } = await import("./devtools.ts")
+  for (const [dialect, sql] of [
+    ["postgres", "select $$tea;milk$$ as label"],
+    ["postgres", "select $tag1$tea;milk$tag1$"],
+    ["postgres", "select 1 /* nested /* ; */ ; */ + 1"],
+    ["sqlite", "select 1 as [a;b]"],
+    ["mysql", "select 'a;b' as `x;y`"],
+  ] as const) {
+    expect(oneStatement(sql + "; -- done", dialect)).toEqual(sql.replace("/* nested /* ; */ ; */", " "))
+    expect(oneStatement(sql + "; select 2", dialect)).toEqual({
+      error: "The SQL box runs one statement at a time (got 2)",
+    })
+  }
+})
+
+test("statements requiring the top level run as typed", async () => {
+  const { capped } = await import("./devtools.ts")
+  const seen: string[] = []
+  const sqls = [
+    "with x as (select 1) insert into t select * from x",
+    "with changed as (delete from t returning *) select * from changed",
+    "select 1 into temporary t",
+  ]
+  const db = {
+    dialect: "postgres",
+    sql: async (strings: TemplateStringsArray) => {
+      seen.push(strings[0]!)
+      return []
+    },
+  } as unknown as Parameters<typeof capped>[0]
+  for (const sql of sqls) await capped(db, sql)
+  expect(seen).toEqual(sqls)
+})
+
+test("MySQL caps a join and runs the original only for duplicate result columns", async () => {
+  const { capped } = await import("./devtools.ts")
+  const seen: string[] = []
+  let errno = 0
+  const db = {
+    dialect: "mysql",
+    sql: async ([text]: TemplateStringsArray) => {
+      seen.push(text!)
+      if (errno && text!.endsWith("limit 501")) throw Object.assign(new Error("refused"), { errno })
+      return []
+    },
+  } as unknown as Parameters<typeof capped>[0]
+  const read = "select a.id, b.title from a join b on a.id=b.id"
+  const duplicate = "select a.id,b.id from a join b on a.id=b.id"
+  await capped(db, read)
+  errno = 1060
+  await capped(db, duplicate)
+  errno = 1062
+  await expect(capped(db, read)).rejects.toThrow("refused")
+  expect(seen).toEqual(
+    [read, duplicate, undefined, read].map((text) =>
+      text ? `select * from (${text}) as hamur_devtools_query limit 501` : duplicate,
+    ),
+  )
+})
