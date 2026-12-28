@@ -83,3 +83,6 @@ export function cspNonce(
 ): string | undefined {
   return (root.querySelectorAll('meta[property="csp-nonce"]')[0] as { nonce?: string } | undefined)?.nonce || undefined
 }
+
+/** Line endings after HTML input stream preprocessing. */
+export const parsedText = (text: string) => text.replace(/\r\n?/g, "\n")

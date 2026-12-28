@@ -1,6 +1,6 @@
 import { CSP_REPORT_GROUP } from "../config/defaults.ts"
 import type { ResolvedCsp } from "../config/types.ts"
-import { cspHash, isExecutedScriptType } from "../shared/csp.ts"
+import { parsedText, cspHash, isExecutedScriptType } from "../shared/csp.ts"
 import { escapeHtml } from "../shared/escape.ts"
 import { leadingTags } from "./document.ts"
 
@@ -105,7 +105,7 @@ export function inlineScripts(html: string): string[] {
       if (key === "src") external = true
       else if (key === "type") type = double ?? single ?? bare ?? ""
     }
-    if (!external && isExecutedScriptType(type)) texts.push(text)
+    if (!external && isExecutedScriptType(type)) texts.push(parsedText(text))
   }
   return texts
 }
