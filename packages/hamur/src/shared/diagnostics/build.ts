@@ -3363,4 +3363,11 @@ export const DIAGNOSTICS = {
       "Two files in `src/lib` or `src/runtime` map to one output file, or two library entries have the same export key.",
     fix: "Rename one of the files so the output paths and export keys are distinct.",
   },
+  HAMUR_E1511: {
+    title: "An environment field has ambiguous visibility",
+    message:
+      "{name} has a spread or computed field that can change visibility. Write public and static directly and list the other fields by name.",
+    cause: "Hamur reads visibility from the source of `app/env.ts` without running it.",
+    fix: "Write a literal public flag after the other fields for a private entry, or list the fields individually.",
+  },
 } as const satisfies Record<string, DiagnosticRow>

@@ -13713,6 +13713,12 @@ declare module "hamur/kit" {
       readonly cause: "Two files in `src/lib` or `src/runtime` map to one output file, or two library entries have the same export key."
       readonly fix: "Rename one of the files so the output paths and export keys are distinct."
     }
+    readonly HAMUR_E1511: {
+      readonly title: "An environment field has ambiguous visibility"
+      readonly message: "{name} has a spread or computed field that can change visibility. Write public and static directly and list the other fields by name."
+      readonly cause: "Hamur reads visibility from the source of `app/env.ts` without running it."
+      readonly fix: "Write a literal public flag after the other fields for a private entry, or list the fields individually."
+    }
   } & {
     readonly HAMUR_W3001: {
       readonly title: "A page's transition meta is not a value Hamur reads"
@@ -26782,6 +26788,12 @@ declare module "hamur/adapter" {
       readonly message: "{first} and {second} both produce {output}"
       readonly cause: "Two files in `src/lib` or `src/runtime` map to one output file, or two library entries have the same export key."
       readonly fix: "Rename one of the files so the output paths and export keys are distinct."
+    }
+    readonly HAMUR_E1511: {
+      readonly title: "An environment field has ambiguous visibility"
+      readonly message: "{name} has a spread or computed field that can change visibility. Write public and static directly and list the other fields by name."
+      readonly cause: "Hamur reads visibility from the source of `app/env.ts` without running it."
+      readonly fix: "Write a literal public flag after the other fields for a private entry, or list the fields individually."
     }
   } & {
     readonly HAMUR_W3001: {

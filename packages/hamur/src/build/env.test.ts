@@ -11,6 +11,7 @@ import { redis } from "../storage/index.ts"
 import {
   envDefines,
   envExample,
+  envVarsDts,
   envNamesDts,
   envRefErrors,
   loadEnv,
@@ -332,4 +333,29 @@ test("typegen overwrites a hand-edited .hamur/.env.example, writes no value of t
     else process.env.API_KEY = previous
     await app.cleanup()
   }
+})
+
+for (const field of ["...{ schema: value }", '["description"]: "x"', "...required, public: false"])
+  test("private declaration with " + field, () => expect(entries(`{KEY:{${field}}}`)[0]?.public).toBe(false))
+test("ambiguous fields explain how to declare visibility", () => {
+  expect(() => entries('{KEY:{...required, description:"x"}}')).toThrow(/write.*directly/i)
+})
+for (const field of ["...flags", '["public"]: false'])
+  test(`env flags require literal fields for ${field}`, () => {
+    expect(() => entries(`{ KEY: {public:true, ${field}} }`)).toThrow("HAMUR_E1511")
+  })
+test("task credentials accept private entries", () => {
+  expect(envRefErrors({ tasks: { http: { token: env("KEY") } } }, entries("{KEY:{}}"))).toEqual([])
+})
+for (const field of ["public:true", "public:true, static:true"])
+  test(`task credentials require private entries for ${field}`, () => {
+    expect(envRefErrors({ tasks: { http: { token: env("KEY") } } }, entries(`{KEY:{${field}}}`)).join("")).toContain(
+      "tasks.http.token",
+    )
+  })
+test("keyword env names are exported through local declarations", () => {
+  const declarations = entries("{class:{public:true}}")
+  const text = envVarsDts({ options: { buildDir: "/app/.hamur" }, env: { declarations } } as HamurContext)
+  expect(text).toContain(" as class }")
+  expect(text).not.toContain("const class:")
 })

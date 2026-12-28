@@ -1,3 +1,4 @@
+import { isReserved } from "../shared/reserved.ts"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { join } from "node:path"
@@ -79,6 +80,26 @@ function stringLiteral(text: string): string | undefined {
   }
 }
 
+/** Fields the declaration reader can skip without missing a visibility flag. */
+function otherField(source: string, masked: string, part: { start: number; end: number }): boolean {
+  const text = masked.slice(part.start, part.end)
+  const start = part.start + text.search(/\S/)
+  if (/^\s*\.\.\.\s*\{/.test(text)) {
+    const open = masked.indexOf("{", start)
+    const end = closing(masked, open)
+    return (
+      end !== -1 &&
+      !masked.slice(end + 1, part.end).trim() &&
+      members(masked, open, end).every((field) => otherField(source, masked, field))
+    )
+  }
+  const name =
+    masked[start] === "["
+      ? stringLiteral(source.slice(start + 1, closing(masked, start)).trim())
+      : (memberKey(source, masked, part)?.name ?? /^\s*([\w$]+)\s*(?:\(|$)/.exec(text)?.[1])
+  return name !== undefined && name !== "public" && name !== "static"
+}
+
 function flag(code: string, key: string, name: string, shown: string): boolean {
   if (code !== "true" && code !== "false")
     throw new ConfigError("HAMUR_E1135", diagnostic("HAMUR_E1135", { key, name }), { at: shown })
@@ -120,15 +141,23 @@ export function readEnvDeclarations(source: string, file: string, shown: string)
     const entryOpen = key.value + brace
     const entryClose = brace === -1 || value[brace] !== "{" ? -1 : closing(masked, entryOpen)
     if (entryClose === -1 || masked.slice(entryClose + 1, part.end).trim() !== "")
-      throw new ConfigError("HAMUR_E1137", diagnostic("HAMUR_E1137", { name }), { at: shown })
-    const declaration: EnvDeclaration = { name, public: false, static: false, file }
+      throw new ConfigError("HAMUR_E1137", diagnostic("HAMUR_E1137", { name }), {
+        at: shown,
+      })
+    const declaration: Pick<EnvDeclaration, "description" | "default" | "schema"> = {}
+    const flags = { public: false, static: false }
+    let ambiguous = false
     for (const field of members(masked, entryOpen, entryClose)) {
       const fieldKey = memberKey(source, masked, field)
-      if (!fieldKey) continue
+      if (!fieldKey) {
+        if (!otherField(source, masked, field)) ambiguous = true
+        continue
+      }
       const code = masked.slice(fieldKey.value, field.end).trim()
-      if (fieldKey.name === "public" || fieldKey.name === "static")
-        declaration[fieldKey.name] = flag(code, fieldKey.name, name, shown)
-      else if (fieldKey.name === "description") {
+      if (fieldKey.name === "public" || fieldKey.name === "static") {
+        flags[fieldKey.name] = flag(code, fieldKey.name, name, shown)
+        if (fieldKey.name === "public" && !flags.public) ambiguous = false
+      } else if (fieldKey.name === "description") {
         const start = fieldKey.value + masked.slice(fieldKey.value, field.end).search(/\S/)
         const description = stringLiteral(source.slice(start, start + code.length))
         if (description !== undefined) declaration.description = description
@@ -141,12 +170,16 @@ export function readEnvDeclarations(source: string, file: string, shown: string)
         declaration.schema = source.slice(start, start + code.length).replace(/\s+/g, " ")
       }
     }
-    if (declaration.static && !declaration.public) {
+    if (ambiguous) throw new ConfigError("HAMUR_E1511", diagnostic("HAMUR_E1511", { name }), { at: shown })
+    if (flags.static && !flags.public) {
       throw new ConfigError("HAMUR_E1142", diagnostic("HAMUR_E1142", { name }), { at: shown })
     }
-    if (declaration.static && BUILT_IN_KEYS.has(name))
+    if (flags.static && BUILT_IN_KEYS.has(name))
       throw new ConfigError("HAMUR_E1143", diagnostic("HAMUR_E1143", { name }), { at: shown })
-    declarations.push(declaration)
+    const visibility: { public: false; static: false } | { public: true; static: boolean } = flags.public
+      ? { public: true, static: flags.static }
+      : { public: false, static: false }
+    declarations.push({ name, ...visibility, file, ...declaration })
   }
   return declarations
 }
@@ -262,6 +295,10 @@ export function envRefErrors(options: object, declarations: readonly EnvDeclarat
         )
       else if (!declaration)
         errors.push(diagnostic("HAMUR_E1244", { path, name: q(name), reason: "app/env.ts does not declare" }))
+      else if (path === "tasks.http.token" && declaration.public)
+        errors.push(
+          diagnostic("HAMUR_E1244", { path, name: q(name), reason: "is public; use a private entry in app/env.ts" }),
+        )
       else if (keys[0] !== "runtimeConfig" || (keys.length > 1 && keys[1] !== "public")) continue
       else if (!declaration.public)
         errors.push(
@@ -352,8 +389,10 @@ export function reactOptions(options: Pick<ResolvedConfig, "dev" | "react">): {
   }
 }
 
+const runtimePublic = ({ public: visible, static: fixed }: EnvDeclaration) => visible && !fixed
+
 export const publicNames = (env: EnvState | undefined) =>
-  (env?.declarations ?? []).filter((declaration) => declaration.public && !declaration.static).map(({ name }) => name)
+  (env?.declarations ?? []).filter(runtimePublic).map(({ name }) => name)
 
 export function exportLines(names: readonly string[], value: (name: string) => string): string[] {
   const lines = names.map((name, index) => `const env${index} = ${value(name)};`)
@@ -500,9 +539,11 @@ export function envVarsDts(hamur: HamurContext): string {
     `import("hamur").EnvOutput<typeof import(${q(typeImportPath(dir, file))})["default"][${q(name)}]>`
   const module = (specifier: string, list: EnvDeclaration[]) => [
     `declare module ${q(specifier)} {`,
-    ...list.flatMap((declaration) => [
+    ...list.flatMap((declaration, index) => [
       ...jsdoc(declaration.description, "  "),
-      `  export const ${declaration.name}: ${type(declaration)};`,
+      ...(isReserved(declaration.name)
+        ? [`  const $env${index}: ${type(declaration)};`, `  export { $env${index} as ${declaration.name} };`]
+        : [`  export const ${declaration.name}: ${type(declaration)};`]),
     ]),
     "}",
   ]
@@ -511,10 +552,7 @@ export function envVarsDts(hamur: HamurContext): string {
     // A static member's type against Bun's `[key: string]: string | undefined` is TS2411 here, also with `skipLibCheck: false`.
     "// @ts-nocheck",
     ...module(ENV_PRIVATE, declarations),
-    ...module(
-      ENV_PUBLIC,
-      declarations.filter((declaration) => declaration.public && !declaration.static),
-    ),
+    ...module(ENV_PUBLIC, declarations.filter(runtimePublic)),
     "interface ImportMetaEnv {",
     ...statics.flatMap((declaration) => [
       ...jsdoc(declaration.description, "  "),
