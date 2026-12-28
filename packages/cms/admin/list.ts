@@ -103,16 +103,19 @@ export function listPage(ctx: ListContext): ListPage {
   ])
   const notice = el(doc, "p", { class: "cms-notice", role: "status" })
   const more = button(doc, "Load more", () => {
-    if (more.native.getAttribute("aria-disabled") !== "true") void load(cursor)
+    if (cursor !== null && more.native.getAttribute("aria-disabled") !== "true") void load(cursor)
   })
   more.element.hidden = true
   let lines: Line[] = []
+  let applied = new URLSearchParams()
   let cursor: string | null = null
 
   const setChecked = (box: HTMLElement, value: boolean) => {
     ;(box as HTMLElement & { checked?: boolean }).checked = value
     box.toggleAttribute("data-checked", value)
   }
+
+  const syncHeader = () => setChecked(all, lines.length > 0 && lines.every((line) => line.selected))
 
   const lineOf = (row: AdminRow): Line => {
     const box = el(doc, "hamur-checkbox", { "aria-label": `Select ${row.title}` }, [
@@ -146,7 +149,10 @@ export function listPage(ctx: ListContext): ListPage {
       message,
     ]) as HTMLTableRowElement
     const line: Line = { row, selected: false, element, box, message }
-    box.addEventListener("checkedchange", (event) => void (line.selected = checkedOf(event)))
+    box.addEventListener("checkedchange", (event) => {
+      line.selected = checkedOf(event)
+      syncHeader()
+    })
     return line
   }
 
@@ -156,6 +162,7 @@ export function listPage(ctx: ListContext): ListPage {
       line.selected = value
       setChecked(line.box, value)
     }
+    syncHeader()
   })
 
   const query = () => {
@@ -170,7 +177,7 @@ export function listPage(ctx: ListContext): ListPage {
     const own = ++loads
     // A disabled button would lose the focus.
     more.native.setAttribute("aria-disabled", "true")
-    const params = query()
+    const params = after === null ? query() : new URLSearchParams(applied)
     if (after !== null) params.set("cursor", after)
     const answer = await api.get<CursorPage<AdminRow>>(path, params)
     if (own !== loads) return
@@ -179,10 +186,12 @@ export function listPage(ctx: ListContext): ListPage {
       notice.textContent = answer.message
       return
     }
+    if (after === null) applied = params
     const added = answer.data.items.map(lineOf)
     lines = after === null ? added : [...lines, ...added]
     if (after === null) body.replaceChildren(...added.map((line) => line.element))
     else body.append(...added.map((line) => line.element))
+    syncHeader()
     cursor = answer.data.nextCursor
     more.element.hidden = cursor === null
     notice.textContent = lines.length ? "" : "No entries match."
@@ -218,6 +227,7 @@ export function listPage(ctx: ListContext): ListPage {
       line.message.textContent = DONE[action]
       line.selected = false
       setChecked(line.box, false)
+      syncHeader()
     }
   }
 
