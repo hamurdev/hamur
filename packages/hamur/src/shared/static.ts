@@ -1,3 +1,4 @@
+import { tryDecodeSegment } from "../router/pattern.ts"
 import { parseAcceptHeader } from "./accept.ts"
 import { stripBase } from "./url.ts"
 
@@ -92,13 +93,8 @@ export function isPublicPath(path: string): boolean {
 export function safeRelativePath(path: string): string | undefined {
   const segments: string[] = []
   for (const raw of path.split("/")) {
-    let segment: string
-    try {
-      segment = decodeURIComponent(raw)
-    } catch {
-      return undefined
-    }
-    if (segment === "" || segment === "." || segment === "..") return undefined
+    const segment = tryDecodeSegment(raw)
+    if (segment === undefined || segment === "" || segment === "." || segment === "..") return undefined
     if (/[\\/\0]/.test(segment) || /^[a-zA-Z]:/.test(segment)) return undefined
     segments.push(segment)
   }

@@ -1,4 +1,4 @@
-import { splitPath, type Segment } from "../router/index.ts"
+import { pathSegments, tryDecodeSegment, type Segment } from "../router/pattern.ts"
 import { mayMeet, sameText } from "../router/fold.ts"
 import { createError } from "../app/error.ts"
 import type { ConfigInput, ROUTE_RULE_KEYS } from "../config/schema.ts"
@@ -196,23 +196,7 @@ function compare(a: number[], b: number[]): number {
   return 0
 }
 
-export function decodeSegment(segment: string): string {
-  if (!segment.includes("%")) return segment
-  try {
-    return decodeURIComponent(segment)
-  } catch {
-    return segment
-  }
-}
-
-/**
- * A request path as the page router segments it (`splitPath`): one leading and one trailing `/` dropped, empty segments kept, so
- * `/admin//help` is `["admin", "", "help"]`; `decoded` holds each segment percent-decoded.
- */
-export function pathSegments(path: string): { raw: string[]; decoded: string[] } {
-  const raw = splitPath(path)
-  return { raw, decoded: raw.map(decodeSegment) }
-}
+export { decodeSegment, pathSegments } from "../router/pattern.ts"
 
 /** The pattern for `matchRule`; throws a `DiagnosticError` with the pattern's problem. */
 export function compilePattern(pattern: string, caseSensitive: boolean): CompiledPattern {
@@ -882,12 +866,8 @@ function safeRest(rest: string, upstream = false): boolean {
   const segments = rest.split("/")
   return segments.every((segment, at) => {
     if (segment === "") return at === segments.length - 1
-    let decoded: string
-    try {
-      decoded = decodeURIComponent(segment)
-    } catch {
-      return false
-    }
+    const decoded = tryDecodeSegment(segment)
+    if (decoded === undefined) return false
     return decoded !== "." && decoded !== ".." && !decoded.includes("\\") && !(upstream && decoded.includes("/"))
   })
 }
