@@ -22,6 +22,12 @@
   server/index.mjs                     export { handler }
 ```
 
+### Request headers
+
+The handler skips undefined headers and keeps empty strings, including those in a list. This event asks for an uncompressed response with an empty `Accept-Encoding` field.
+
+@include samples/stormkit-event.json
+
 ### Config keys
 
 This preset has no key of its own.
