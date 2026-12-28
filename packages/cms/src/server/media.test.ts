@@ -419,6 +419,24 @@ function suite(name: string, dialect: Dialect, open: () => Connector | Promise<C
       const photo = jpeg(PLACE)
       const stored = async (file: AdminMedia) => new Uint8Array(await (await get(file.url)).arrayBuffer())
       const file = await upload(photo, { type: "audio/mpeg", name: "a.jpg" })
+      const ready = async (version: number) => {
+        const row = await db.first<{
+          key: string
+          bytes: number
+          version: number
+          reserved_bytes: number
+          status: string
+        }>`select * from cms_media where tenant_id='a' and id=${file.id}`
+        expect([row!.status, Number(row!.version), Number(row!.bytes), Number(row!.reserved_bytes)]).toEqual([
+          "ready",
+          version,
+          jpeg().length,
+          0,
+        ])
+        expect(await blobs()).toEqual([row!.key])
+        return row!.key
+      }
+      const first = await ready(1)
       expect(file).toMatchObject({ type: "image/jpeg", bytes: jpeg().length, width: 8, height: 4 })
       expect(await stored(file)).toEqual(jpeg())
       expect([await held(), (await blobs()).length]).toEqual([jpeg().length, 1])
@@ -427,6 +445,7 @@ function suite(name: string, dialect: Dialect, open: () => Connector | Promise<C
       const replaced = await api(`/${file.id}/replace`, { json: { upload: made.body.id, version: 1 } })
       expect(replaced.body).toMatchObject({ version: 2, bytes: jpeg().length })
       expect(await stored(replaced.body)).toEqual(jpeg())
+      expect(await ready(2)).not.toBe(first)
       expect([await held(), (await blobs()).length, await rows()]).toEqual([jpeg().length, 1, 1])
     })
 
