@@ -1,3 +1,4 @@
+import { HAMUR_E5590 } from "../diagnostics/HAMUR_E5590.ts"
 import { createLock } from "./lock.ts"
 import { DiagnosticError } from "hamur/server/internal"
 import { HAMUR_E5537 } from "../diagnostics/HAMUR_E5537.ts"
@@ -60,11 +61,6 @@ interface TransactionState {
   failed?: { error: unknown }
 }
 
-interface Store {
-  core: Core
-  active: boolean
-}
-
 interface AsyncStorage<T> {
   getStore(): T | undefined
   run<R>(store: T, fn: () => R): R
@@ -82,7 +78,6 @@ function asyncStorage<T>(): AsyncStorage<T> | undefined {
   return Storage ? new Storage<T>() : undefined
 }
 
-const transactions = asyncStorage<Store>()
 const queries = new WeakMap<object, QueryInfo>()
 
 const answered = <T>(work: Promise<T>, refused: Refused | undefined): Promise<T> =>
@@ -120,6 +115,7 @@ class SqlQuery<R> implements Query<R> {
  * process, so every statement and transaction runs under one lock.
  */
 export function createDatabase(name: string, dialect: Dialect, open: () => Connector | Promise<Connector>): Database {
+  const transactions = asyncStorage<TransactionState | undefined>()
   const core: Core = { name, dialect }
   const lock = dialect === "sqlite" ? createLock() : undefined
   const serial = <T>(session: Connector, fn: () => Promise<T>): Promise<T> =>
@@ -151,10 +147,7 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
       { kind: "client", attributes: { "db.system.name": SYSTEM[dialect], "db.query.text": text } },
     )
 
-  const inside = (): boolean => {
-    const store = transactions?.getStore()
-    return store?.active === true && store.core === core
-  }
+  const inside = () => transactions?.getStore()?.ended === false
 
   const misuse = (method: string): void => {
     if (inside()) throw new DiagnosticError(HAMUR_E5536, { method })
@@ -270,10 +263,11 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
     if (lock && !(await connection()).concurrent) {
       throw new DiagnosticError(HAMUR_E5575, { name })
     }
-    return transactions!.run({ core, active: false }, fn)
+    return transactions!.run(undefined, fn)
   }
 
   const reserve: Reserve = async (fn) => {
+    if (inside()) throw new DiagnosticError(HAMUR_E5590, {})
     const session = await connection()
     return serial(session, () => {
       if (closed) throw new DiagnosticError(HAMUR_E5537, { name })
@@ -300,11 +294,10 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
     async transaction(fn) {
       if (inside()) throw new DiagnosticError(HAMUR_E5576, {})
       return transaction(async (session) => {
-        const own: Store = { core, active: true }
         const state: TransactionState = { ended: false }
         try {
           const result = await (transactions
-            ? transactions.run(own, () => fn(scoped(session, state)))
+            ? transactions.run(state, () => fn(scoped(session, state)))
             : fn(scoped(session, state)))
           if (holdsQuery(result)) throw new DiagnosticError(HAMUR_E5577, {})
           if (state.failed) {
@@ -318,7 +311,6 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
           }
           return result
         } finally {
-          own.active = false
           state.ended = true
         }
       })
