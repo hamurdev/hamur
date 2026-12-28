@@ -92,7 +92,7 @@ import type { DocumentContext } from "./document.ts"
 import { type PageReporting, type PageFailures, reportCaughtRender, pageErrorHooks } from "./errors.ts"
 import { documentMode, type PageDocumentServices, respond, pageDocument, buildShell } from "./page-document.ts"
 import { pagePayload, writePayloadState, type PageData, type PayloadFields, type PayloadState } from "./page-payload.ts"
-import { streamPage, inPlace, type PageStream } from "./page-stream.ts"
+import { streamPage, wholeResult, type PageStream } from "./page-stream.ts"
 import { type PageReadServices, readPage, type PageReads } from "./reads.ts"
 import { requestState } from "./request-state.ts"
 import { type ShellContext, type shellStep, storedShell } from "./shell.ts"
@@ -748,17 +748,11 @@ async function finishBody(
       masked: { status: event.response.status, message: "rendered on the client" },
     })
   const whole = !renderContext.stream || sentWhole(event, rule, request.cached ?? false)
-  if ((whole || building) && typeof result.body !== "string")
-    result = { ...result, body: await new Response(result.body).text() }
   if (building && result.deferred) {
-    const kept = { ...result }
-    delete kept.deferred
-    result = kept
+    const { deferred, ...shell } = result
+    result = shell
   }
-  if (whole && typeof result.body === "string" && result.deferred?.length) {
-    const { deferred: held, ...rest } = result
-    result = { ...rest, body: await inPlace(pageContext, event, app, result.body, held) }
-  }
+  if (whole || building) result = await wholeResult(pageContext, event, app, result)
   if (!bare) result = await placePrehydrate(result, app, nonce, scriptHashes)
   if (dev && islandPage && typeof result.body === "string") {
     for (const message of repeatedPartialNames(result.body).map((name) =>

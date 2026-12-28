@@ -176,13 +176,14 @@ async function renderPart(
 }
 
 /** The parts of an answer sent whole, each value awaited within `app.streamTimeout` and rendered in place of its placeholder. */
-export async function inPlace(
+export async function wholeResult(
   context: PageStream,
   event: HamurEvent,
   app: AppContext | undefined,
-  body: string,
-  held: NonNullable<RenderResult["deferred"]>,
-): Promise<string> {
+  { body, deferred: held, ...rest }: RenderResult,
+) {
+  let html = typeof body === "string" ? body : await new Response(body).text()
+  if (!held?.length) return { ...rest, body: html }
   const { streamTimeout, maskRendered, appId } = context
   const waits = settleWithin(
     held.map((part) => part.value),
@@ -195,11 +196,10 @@ export async function inPlace(
   }
   const { signal } = event.request
   signal.throwIfAborted()
-  let html = body
   for (const [index, part] of held.entries()) {
     const value = await renderPart(context, event, app, part, waits.promises[index]!, signal)
     signal.throwIfAborted()
     if (value !== undefined) html = replaceDeferred(html, part.id, value, appId)
   }
-  return html
+  return { ...rest, body: html }
 }
