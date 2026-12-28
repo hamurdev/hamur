@@ -621,28 +621,103 @@ describe("the deploy smoke tests", () => {
     }
   })
 
+  const runGate = async (
+    gate: Step,
+    green: string[],
+    event = "push",
+    branch = "main",
+    sha = "abc",
+    status = "success",
+    ref = "tag",
+  ) => {
+    const dir = await mkdtemp(join(tmpdir(), "hamur-workflow-"))
+    try {
+      await writeFile(
+        join(dir, "gh"),
+        `#!/usr/bin/env bash
+match=1
+case " ${green.join(" ")} " in *" $4 "*) ;; *) match=0 ;; esac
+shift 4
+while (( $# )); do
+ case "$1" in
+  --commit) [[ "$2" = "$SHA" ]] || match=0 ;;
+  --branch) [[ "$2" = "$BRANCH" ]] || match=0 ;;
+  --event) [[ "$2" = "$EVENT" ]] || match=0 ;;
+  --status) [[ "$2" = "$STATUS" ]] || match=0 ;;
+  --json) field=$2 ;;
+ esac
+ shift 2
+done
+if [[ "$field" = event ]]; then
+ if [[ $match = 1 ]]; then echo "$EVENT"; fi
+else
+ echo "$match"
+fi
+`,
+      )
+      await chmod(join(dir, "gh"), 0o755)
+      const proc = Bun.spawn(["bash", "-e", "-c", gate.run!], {
+        env: {
+          ...process.env,
+          GITHUB_SHA: "abc",
+          GITHUB_REF_TYPE: ref,
+          EVENT: event,
+          BRANCH: branch,
+          SHA: sha,
+          STATUS: status,
+          PATH: `${dir}${delimiter}${process.env.PATH}`,
+        },
+        stdout: "pipe",
+      })
+      const [log, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
+      return { log, code }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  }
+
+  for (const [file, check] of [
+    ["release.yml", "check.yml"],
+    ["ui-release.yml", "ui-verify.yml"],
+  ] as const)
+    test(`${file} requires a successful ${check} push on main for the tagged commit`, async () => {
+      const { workflow } = workflows.find((item) => item.file === file)!
+      const step = workflow.jobs.build!.steps.find((item) => item.run?.includes("--workflow " + check))!
+      expect(workflow.on).toHaveProperty("workflow_dispatch")
+      expect(workflow.jobs.publish!.needs).toBe("build")
+      if (file === "ui-release.yml") {
+        expect(step.if).toBe("github.ref_type == 'tag'")
+        expect(workflow.jobs.publish!.if).toBe("github.ref_type == 'tag' && vars.HAMUR_PUBLISH == 'true'")
+      } else {
+        expect(step.if).toBeUndefined()
+        expect((await runGate(step, [check], "workflow_dispatch", "feature", "abc", "success", "branch")).code).toBe(0)
+        expect((await runGate(step, [], "push", "feature", "abc", "success", "branch")).code).toBe(1)
+      }
+      expect((await runGate(step, [check])).code).toBe(0)
+      for (const [event, branch, sha, status] of [
+        ["push", "feature"],
+        ["pull_request", "main"],
+        ["workflow_dispatch", "main"],
+        ["schedule", "main"],
+        ["push", "main", "other"],
+        ["push", "main", "abc", "failure"],
+      ])
+        expect((await runGate(step, [check], event, branch, sha, status)).code).toBe(1)
+    })
+
   test("must all be green on the commit of a tag before it is released", async () => {
     expect(gate.if).toBe("github.ref_type == 'tag'")
-    const run = async (green: string[]) => {
-      const dir = await mkdtemp(join(tmpdir(), "hamur-workflow-"))
-      try {
-        await writeFile(
-          join(dir, "gh"),
-          `#!/usr/bin/env bash\ncase " ${green.join(" ")} " in *" $4 "*) echo 1 ;; *) echo 0 ;; esac\n`,
-        )
-        await chmod(join(dir, "gh"), 0o755)
-        const proc = Bun.spawn(["bash", "-e", "-c", gate.run!], {
-          env: { ...process.env, GITHUB_SHA: "abc", PATH: `${dir}${delimiter}${process.env.PATH}` },
-          stdout: "pipe",
-        })
-        const [log, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
-        return { log, code }
-      } finally {
-        await rm(dir, { recursive: true, force: true })
-      }
+    expect(await runGate(gate, deploys)).toEqual({ log: "", code: 0 })
+    for (const event of ["schedule", "workflow_dispatch"]) expect((await runGate(gate, deploys, event)).code).toBe(0)
+    for (const [event, branch, sha, status] of [
+      ["pull_request", "main"],
+      ["workflow_dispatch", "feature"],
+      ["push", "main", "other"],
+      ["push", "main", "abc", "failure"],
+    ]) {
+      expect((await runGate(gate, deploys, event, branch, sha, status)).code).toBe(1)
     }
-    expect(await run(deploys)).toEqual({ log: "", code: 0 })
-    const { log, code } = await run(["cloudflare-smoke.yml"])
+    const { log, code } = await runGate(gate, ["cloudflare-smoke.yml"])
     expect(code).toBe(1)
     expect(log).toContain("not passed on abc: netlify-smoke.yml vercel.yml;")
   })
