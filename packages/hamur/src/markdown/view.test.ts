@@ -164,3 +164,37 @@ test("a template outside a component is its content, and only a kebab-case name 
   expect(markdownView(["Callout", { title: "t" }, "a"], { components })).toEqual(["a"])
   warn.mockRestore()
 })
+
+test("stored names resolve through the same element and attribute vocabulary", () => {
+  for (const tag of [
+    "HaMuR-Card",
+    "HAMUR-SLOT",
+    "hamur-card",
+    "app-card x",
+    "app-card/",
+    "app-card\n",
+    "app-card>",
+    "app-card\0",
+    "svg:card",
+  ]) {
+    expect(markdownView([tag, {}, ["b", {}, "body"]])).toEqual(markdownView(["b", {}, "body"]))
+  }
+  const attrs = {
+    "data-HAMUR-edit": "x",
+    "data-hamur-swap": "x",
+    "x y": "z",
+    "a=": "x",
+    onload: "x",
+    ".value": "x",
+    "a\n": "x",
+    style: "x",
+    "xlink:href": "/x",
+    "data-chart": "yes",
+  }
+  const [view] = markdownView(["app-card", attrs])
+  expect(view).toMatchObject({ component: "app-card", attrs: { "xlink:href": "/x", "data-chart": "yes" } })
+  expect(Object.keys((view as { attrs: object }).attrs)).toEqual(["xlink:href", "data-chart"])
+  expect(markdownView(["p", attrs])).toEqual([
+    { tag: "p", children: [], attrs: { "xlink:href": "/x", "data-chart": "yes" } },
+  ])
+})

@@ -17,3 +17,5 @@ export const document = await parseMarkdown(source, { file: "install.md" })
 
 export const html = renderMarkdownAst(document.ast)
 export const { title, readingTime, toc } = document
+
+export const note = renderMarkdownAst(["hamur-slot", {}, ["p", { "data-hamur-edit": "body" }, "Hello"]]) // <p>Hello</p>
