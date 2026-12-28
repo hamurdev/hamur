@@ -39,7 +39,8 @@ import { ownDatabase } from "../../../../tests/utils/own-database.ts"
 import { writeFolder } from "../../tests/markdown-folder.ts"
 import { MIGRATIONS_DIR } from "../build/migrations.ts"
 import { setupOpenAPI } from "../build/openapi.ts"
-import { answerAdminApi, answerRefusal } from "./admin/api.ts"
+import { answerRefusal } from "./admin/write.ts"
+import { answerAdminApi } from "./admin/api.ts"
 import type { AdminDeps } from "./admin/types.ts"
 import { createCollection, createCollectionReader } from "./collections.ts"
 import { asksDrafts, createEntriesApi, type EntriesApiOptions } from "./entries-api.ts"
@@ -559,6 +560,23 @@ function suite(
           expect(await read(call("/api/_cms/posts/pic?drafts=1", { headers: await as("cy") }))).toMatchObject([
             200,
             { entry: { body } },
+          ])
+        })
+
+        test("entry writes take only content fields and leave publication to its action", async () => {
+          const fields = { status: "published", version: 42, tenant_id: "other", hidden: true }
+          expect(await write("cy", "POST", "posts", { ...fields, id: "entry", data: { title: "One" } })).toEqual([
+            201,
+            { id: "entry", version: 1 },
+          ])
+          expect(await write("cy", "PATCH", "posts/entry", { ...fields, version: 1, data: { title: "Two" } })).toEqual([
+            200,
+            { version: 2 },
+          ])
+          expect((await read(call("/api/_cms/posts/entry")))[0]).toBe(404)
+          expect(await write("bob", "POST", "posts/entry/publish", { version: 2 })).toEqual([
+            200,
+            { version: 3, status: "published" },
           ])
         })
 
