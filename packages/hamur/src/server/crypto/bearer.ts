@@ -5,6 +5,13 @@ import type { HamurEvent } from "../event.ts"
 import { assertStaticRead, requestHeaders } from "../static-guard.ts"
 import { readSecret, type Secret } from "../storage/secrets.ts"
 import { digestEqual } from "./digest-equal.ts"
+import { timingSafeEqual } from "./timing-safe-equal.ts"
+
+/** Configured HTTP endpoints accept one non-whitespace token, including characters outside b64token. */
+export function matchesBearer(request: Request, token: string | undefined): boolean {
+  const match = /^Bearer +(\S+) *$/i.exec(request.headers.get("authorization") ?? "")
+  return token !== undefined && match !== null && timingSafeEqual(match[1]!, token)
+}
 
 export type BearerTokenOptions =
   { token: Secret | Secret[] } | { verify(token: string, event: HamurEvent): boolean | Promise<boolean> }

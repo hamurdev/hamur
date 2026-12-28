@@ -1,7 +1,7 @@
 import { createError } from "../app/error.ts"
 import type { Logger } from "../log/index.ts"
 import type { ScheduledTask } from "./cron.ts"
-import { timingSafeEqual } from "./crypto/timing-safe-equal.ts"
+import { matchesBearer } from "./crypto/bearer.ts"
 import type { HamurEvent } from "./event.ts"
 import { errorJson } from "./handler.ts"
 import { runScheduled } from "./task.ts"
@@ -34,8 +34,7 @@ export function createCronEndpoint(
       }
       throw createError({ status: 404 })
     }
-    const match = /^Bearer +(\S+) *$/i.exec(request.headers.get("authorization") ?? "")
-    if (match === null || !timingSafeEqual(match[1]!, secret))
+    if (!matchesBearer(request, secret))
       return errorJson(createError({ status: 401 }), new Headers({ "www-authenticate": "Bearer" }))
     const entries = options.schedules.filter((entry) => entry.schedule === expr)
     if (!entries.length) throw createError({ status: 404 })

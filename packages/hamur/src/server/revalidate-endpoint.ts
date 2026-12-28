@@ -4,7 +4,7 @@ import { createError, isHamurError } from "../app/error.ts"
 import { readBodyBytes } from "./body.ts"
 import { revalidatePath, revalidateTag, revalidationTag } from "./cache.ts"
 import { checkCacheTag } from "./cache-tag.ts"
-import { timingSafeEqual } from "./crypto/timing-safe-equal.ts"
+import { matchesBearer } from "./crypto/bearer.ts"
 import { reportError, type HamurEvent } from "./event.ts"
 import { errorJson } from "./handler.ts"
 import { isPlainObject, readSecret, type Secret } from "./storage/secrets.ts"
@@ -94,9 +94,7 @@ function revalidation(raw: Uint8Array | undefined): Revalidation | undefined {
 async function answer(event: HamurEvent, token: string | undefined): Promise<Response> {
   const { request } = event
   if (request.method !== "POST") return failed(405, undefined, { allow: "POST" })
-  const match = /^Bearer +(\S+) *$/i.exec(request.headers.get("authorization") ?? "")
-  if (token === undefined || match === null || !timingSafeEqual(match[1]!, token))
-    return json({ error: "Unauthorized" }, 401, { "www-authenticate": "Bearer" })
+  if (!matchesBearer(request, token)) return json({ error: "Unauthorized" }, 401, { "www-authenticate": "Bearer" })
   let raw: Uint8Array | undefined
   try {
     raw = await readBodyBytes(event)

@@ -1,4 +1,5 @@
 import { createError } from "../app/error.ts"
+import { mediaType } from "./media-type.ts"
 import { readBody } from "./body.ts"
 import { useAppKey } from "./crypto/app-key.ts"
 import { derivedKey } from "./crypto/master-key.ts"
@@ -128,7 +129,7 @@ export async function verifyCsrfToken(secret: string, token: string, maxAge = CS
 async function submittedToken(event: HamurEvent, maxBodySize: number | undefined): Promise<string | undefined> {
   const header = event.request.headers.get(CSRF_HEADER)
   if (header !== null) return header
-  const type = event.request.headers.get("content-type")?.split(";")[0]!.trim().toLowerCase()
+  const type = mediaType(event.request.headers.get("content-type"))
   if (type !== "application/x-www-form-urlencoded" && type !== "multipart/form-data") return undefined
   const body = await readBody<Record<string, unknown>>(event, { maxBodySize })
   const value = body && Object.hasOwn(body, CSRF_FIELD) ? body[CSRF_FIELD] : undefined

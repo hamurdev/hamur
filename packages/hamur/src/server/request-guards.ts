@@ -2,6 +2,7 @@ import { createError } from "../app/error.ts"
 import { parseAcceptHeader, type AcceptEntry } from "../shared/accept.ts"
 import { safeRelativePath } from "../shared/static.ts"
 import type { HandlerMethod } from "../runtime/function.ts"
+import { mediaType } from "./media-type.ts"
 import type { HamurEvent } from "./event.ts"
 import { assertStaticRead, requestHeaders } from "./static-guard.ts"
 import { getRequestURL, sendRedirect } from "./utils.ts"
@@ -75,8 +76,11 @@ export function assertMethod(
 
 /** Throws 415 unless the request's media type, without parameters and case, is one of `types`. */
 export function requireContentType(event: HamurEvent, types: string[]): void {
-  const given = event.request.headers.get("content-type")?.split(";")[0]!.trim().toLowerCase()
-  if (given !== undefined && types.some((type) => type.toLowerCase() === given)) return
+  const header = event.request.headers.get("content-type")
+  if (header !== null) {
+    const given = mediaType(header)
+    if (types.some((type) => type.toLowerCase() === given)) return
+  }
   throw createError({ status: 415, message: `Content-Type must be one of ${types.join(", ")}` })
 }
 
