@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test"
 import { join } from "node:path"
+import { swapped } from "../../../tests/utils/deferred-dom.ts"
 import { documentComponents, documentFiles } from "hamur/adapter/documents"
 import { currentState } from "./context.ts"
 import { Await, defineLazyHydrationComponent, ErrorBoundary, onPrehydrate, read, useData } from "./index.ts"
 import { render } from "./runtime/server.ts"
-import { FakeElement, parseHTML } from "../../../tests/utils/fake-dom.ts"
 import { readHandler } from "../../../tests/utils/server-reads.ts"
 
 type Handler = (options: Record<string, unknown>) => {
@@ -59,34 +59,6 @@ async function chunksOf(response: Response): Promise<string[]> {
   return chunks
 }
 
-/** The app root of `html` in a fake document, with each template in its own `<template>` and each swap script run in order. */
-function swapped(html: string, rootId: string): FakeElement {
-  const body = new FakeElement("body")
-  parseHTML(html.match(new RegExp(`<div id="${rootId}">[\\s\\S]*?</div>(?=<script)`))![0], body)
-  const doc = {
-    querySelector: (selector: string) =>
-      body
-        .descendants()
-        .find(
-          (node) =>
-            node.localName === "template" &&
-            `template[data-hamur-defer="${node.getAttribute("data-hamur-defer")}"]` === selector,
-        ) ?? null,
-    getElementById: (id: string) => body.descendants().find((node) => node.id === id) ?? null,
-  }
-  const self: Record<string, unknown> = {}
-  for (const [, id, content, script] of html.matchAll(
-    /<template data-hamur-defer="(hamur-d\d+)">([\s\S]*?)<\/template><script[^>]*>([\s\S]*?)<\/script>/g,
-  )) {
-    const template = new FakeElement("template")
-    template.setAttribute("data-hamur-defer", id!)
-    template.innerHTML = content!
-    body.appendChild(template)
-    new Function("self", "document", script!)(self, doc)
-  }
-  return body
-}
-
 test("a streamed html page sends each fallback in <hamur-defer> first, then each value in a template with one nonce swap script; the swap leaves the value once", async () => {
   const handler = createAppHandler({
     routes: [pageRoute(Reviews, REVIEWS)],
@@ -120,9 +92,7 @@ test("a streamed html page sends each fallback in <hamur-defer> first, then each
 
   const body = swapped(html, "app")
   expect(body.textContent).toBe("readydone")
-  expect(
-    body.descendants().filter((node) => node.localName === "hamur-defer" || node.localName === "template"),
-  ).toEqual([])
+  expect(body.ownerDocument.querySelector("hamur-defer, template")).toBeNull()
 })
 
 for (const mode of ["stream", "prerender"]) {
@@ -321,7 +291,7 @@ test("the placeholder id is reserved, so an app element with id d0 is left alone
   expect(html).toContain('<hamur-defer id="hamur-d0"><p>Loading own</p></hamur-defer>')
   const body = swapped(html, "app")
   expect(body.textContent).toBe("appown")
-  expect(body.descendants().find((node) => node.id === "d0")?.textContent).toBe("app")
+  expect(body.querySelector("#d0")?.textContent).toBe("app")
 })
 
 test("the html render stays a string: a page with nothing deferred keeps content-length and render:html sees its body; a deferred page's body is a string too", async () => {

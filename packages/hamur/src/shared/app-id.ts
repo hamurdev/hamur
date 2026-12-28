@@ -14,6 +14,9 @@ export const appGlobal = (name: string, appId = bundleAppId()): string => `__${a
 
 export const payloadId = (appId = bundleAppId()): string => appGlobal("_payload", appId)
 
+/** Only framework ids built from the validated app id enter this selector. */
+export const jsonScript = (id: string) => 'script[type="application/json"]#' + id
+
 export const modulesId = (appId = bundleAppId()): string => appGlobal("_modules", appId)
 
 export const envTagId = (appId = bundleAppId()): string => appGlobal("_env", appId)

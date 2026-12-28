@@ -60,7 +60,7 @@ import {
   devEventNameProblem,
   type DevChannelTarget,
 } from "../shared/dev-channel.ts"
-import { appGlobal, chunkPrefix, payloadId, scopedApp } from "../shared/app-id.ts"
+import { jsonScript, appGlobal, chunkPrefix, payloadId, scopedApp } from "../shared/app-id.ts"
 
 const RUNTIME_CLIENT = join(import.meta.dir, "../runtime/client.ts")
 const RUNTIME_OVERLAY = join(import.meta.dir, "../runtime/overlay.ts")
@@ -168,7 +168,7 @@ export function createDevVirtual(
   const NAVIGATOR_KEY = appGlobal("DevNavigator", appId)
   const RELOADING_KEY = appGlobal("DevReloading", appId)
   const CHANNEL_KEY = appGlobal("DevChannel", appId)
-  const PAYLOAD_ID = payloadId(appId)
+  const PAYLOAD_SCRIPT = jsonScript(payloadId(appId))
   const written = new Map<string, string>()
   let reloads = 0
   let refreshes = 0
@@ -326,7 +326,7 @@ export function createDevVirtual(
       `} else {`,
       `  state.started = true;`,
       `  installOverlay(${q(openInEditorEndpoint(hamur.options.app.baseURL))});`,
-      `  const bare = !document.getElementById(${q(PAYLOAD_ID)});`,
+      `  const bare = !document.querySelector(${q(PAYLOAD_SCRIPT)});`,
       ...indicatorLines(),
       ...socketLines(false),
       ...(hamur.options.devServer.ssrLogs ? [`  void printSsrLogs();`] : []),
@@ -441,7 +441,7 @@ export function createDevVirtual(
       `  state.started = true;`,
       `  setChunkErrors(app.chunkErrors);`,
       `  installOverlay(${q(openInEditorEndpoint(hamur.options.app.baseURL))});`,
-      `  const payloadText = document.getElementById(${q(PAYLOAD_ID)})?.textContent;`,
+      `  const payloadText = document.querySelector(${q(PAYLOAD_SCRIPT)})?.textContent;`,
       ...islandPageLines(),
       `  const bare = payloadText === undefined || islandPage;`,
       ...islandLoaderLines(),

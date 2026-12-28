@@ -2,7 +2,7 @@ import { devReads } from "../app/dev-reads.ts"
 import type { DevtoolsCurrentRoute, DevtoolsPage, DevtoolsPayload, DevtoolsRead } from "../app/devtools.ts"
 import { settledOf } from "../shared/deferred.ts"
 import { stringify } from "../shared/stringify.ts"
-import { appGlobal, payloadId } from "../shared/app-id.ts"
+import { jsonScript, appGlobal, payloadId } from "../shared/app-id.ts"
 import { hydrationReports, onHydration, setHydrationRoute } from "./hydration.ts"
 import { badge, onBadge, setBadgeRoute, setToolbarPresent } from "./indicator.ts"
 import { marks, onMark } from "./timing.ts"
@@ -14,7 +14,7 @@ export const DEVTOOLS_HOOK = appGlobal("_devtools")
 const encoder = new TextEncoder()
 
 function documentPayloadBytes(): number {
-  return encoder.encode(document.getElementById(payloadId())?.textContent ?? "").length
+  return encoder.encode(document.querySelector(jsonScript(payloadId()))?.textContent ?? "").length
 }
 
 /** Sets `window.__hamur_devtools` and returns `adapter` with `hydrate`, `mount` and `update` reporting each context to it. */

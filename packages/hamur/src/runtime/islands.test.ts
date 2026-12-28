@@ -1,3 +1,4 @@
+import { renderMarkdownAst } from "../markdown/render.ts"
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -1284,9 +1285,11 @@ function islandDocument(payload: Record<string, unknown>): void {
   const doc = globalThis.document as unknown as Record<string, unknown>
   doc.getElementById = () => ({ textContent: stringify(payload, "payload") })
   doc.querySelector = (selector: string) =>
-    selector === 'script[type="importmap"]'
-      ? { textContent: JSON.stringify({ imports: { "#hamur-chunk/graph": "/_hamur/g.json" } }) }
-      : {}
+    selector === 'script[type="application/json"]#__hamur_payload'
+      ? { textContent: stringify(payload, "payload") }
+      : selector === 'script[type="importmap"]'
+        ? { textContent: JSON.stringify({ imports: { "#hamur-chunk/graph": "/_hamur/g.json" } }) }
+        : {}
 }
 
 const realFetch = globalThis.fetch
@@ -1557,6 +1560,8 @@ test("a swap takes page scripts from the CDN's or the app's own directory of bui
 test("an island page's client plugins run once on the islands' app, with the payload's module data, before any island hydrates", () =>
   onIslandPage(async ({ make, settle }) => {
     islandDocument({ islands: true, modules: { greeting: "hej" }, plugins: ["greeting.ts"] })
+    const stored = renderMarkdownAst(["p", { id: "__hamur_payload" }, "{}"])
+    if (stored.includes("id=")) Object.assign(document, { getElementById: () => ({ textContent: "{}" }) })
     const order: string[] = []
     const greetings: unknown[] = []
     let release!: () => void

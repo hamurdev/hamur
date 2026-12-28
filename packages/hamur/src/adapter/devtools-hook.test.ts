@@ -18,7 +18,10 @@ afterEach(() => {
 function fakeDocument(payloadText: string): void {
   Object.defineProperty(globalThis, "document", {
     configurable: true,
-    value: { getElementById: (id: string) => (id === "__hamur_payload" ? { textContent: payloadText } : null) },
+    value: {
+      querySelector: (id: string) =>
+        id === 'script[type="application/json"]#__hamur_payload' ? { textContent: payloadText } : null,
+    },
   })
 }
 
@@ -165,7 +168,7 @@ test("head() lists the elements of document.head with their attributes and non-e
   Object.defineProperty(globalThis, "document", {
     configurable: true,
     value: {
-      getElementById: () => null,
+      querySelector: () => null,
       head: {
         children: [
           child("title", [], "Home"),

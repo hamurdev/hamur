@@ -1,3 +1,4 @@
+import { renderMarkdownAst } from "../markdown/render.ts"
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import type { AdapterClientEntry, Payload } from "../adapter/types.ts"
 import { dropCachedData, setBuildId, setPrerenderedData } from "../app/data.ts"
@@ -75,7 +76,10 @@ function install(payload: object | string, hasChildren = true, modules?: object)
             : id === "__hamur_loader"
               ? null
               : { hasChildNodes: () => hasChildren, querySelectorAll: () => [] },
-      querySelector: () => null,
+      querySelector: (selector: string) =>
+        selector.startsWith('script[type="application/json"]#')
+          ? document.getElementById(selector.split("#")[1]!)
+          : null,
       querySelectorAll: () => [],
       addEventListener() {},
       removeEventListener() {},
@@ -749,7 +753,7 @@ test("config app.head stays in the client head manager: title template and serve
   const base = document as unknown as Record<string, unknown>
   Object.assign(doc, {
     getElementById: base.getElementById,
-    querySelector: () => null,
+    querySelector: base.querySelector,
     addEventListener() {},
     removeEventListener() {},
   })
@@ -1781,7 +1785,6 @@ function clickable() {
       removeAttribute() {},
       remove() {},
     }),
-    querySelector: () => null,
     querySelectorAll: () => [],
     getElementsByName: () => [],
     activeElement: null,
@@ -2973,4 +2976,28 @@ test("a boundary still on screen after destroy can safely retry", async () => {
   navigator.destroy()
   await retry()
   expect(requests).toEqual([])
+})
+
+test("startup reads the JSON script after a stored paragraph", async () => {
+  const stored = renderMarkdownAst(["p", { id: "__hamur_payload" }, "{}"])
+  const find = document.getElementById
+  const original = document.querySelector.bind(document)
+  document.getElementById = (id) =>
+    id === "__hamur_payload" && stored.includes("id=") ? ({ textContent: "{}" } as HTMLElement) : find(id)
+  Object.assign(document, {
+    querySelector: (selector: string) =>
+      selector === 'script[type="application/json"]#__hamur_payload' ? find("__hamur_payload") : original(selector),
+  })
+  let count: unknown
+  await start({
+    routes,
+    rootId: "__hamur",
+    plugins: [
+      record("read", (app) => {
+        count = app.state.get("count")
+      }),
+    ],
+    adapter: { hydrate() {}, mount() {}, update() {} },
+  })
+  expect(count).toBe(2)
 })
