@@ -2,7 +2,7 @@ import "#hamur/chunk-graph"
 import type { AppContext } from "../app/app.ts"
 import { getClientApp } from "../app/client-app.ts"
 import { connectIslands } from "../app/island.ts"
-import { appGlobal, payloadId } from "../shared/app-id.ts"
+import { jsonScript, appGlobal, payloadId } from "../shared/app-id.ts"
 import { setChunkTable, type WaitingChunks } from "./chunk-table.ts"
 import type { StartFunction } from "./start-trigger.ts"
 
@@ -11,7 +11,7 @@ import type { StartFunction } from "./start-trigger.ts"
  * defines the island element, so each island's directive runs from the load on. The first island to hydrate starts the client
  * entry with `__<appId>_start()`, as islands share the page's app.
  */
-const { chunks, waiting } = JSON.parse(document.getElementById(payloadId())?.textContent ?? "{}") as {
+const { chunks, waiting } = JSON.parse(document.querySelector(jsonScript(payloadId()))?.textContent ?? "{}") as {
   chunks?: Record<string, string>
   waiting?: WaitingChunks
 }

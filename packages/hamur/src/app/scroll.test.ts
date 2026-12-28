@@ -375,7 +375,7 @@ describe("the inline scroll script", () => {
   const g = globalThis as unknown as {
     scrollX: number
     scrollY: number
-    document: { getElementById(id: string): unknown }
+    document: { getElementById(id: string): unknown; querySelector(selector: string): unknown }
   }
   const original = performance.getEntriesByType
   let rendered: boolean
@@ -433,8 +433,9 @@ describe("the inline scroll script", () => {
       globalThis.addEventListener = ((type: string, run: () => void) => {
         listeners[type] = run
       }) as typeof globalThis.addEventListener
-      g.document.getElementById = (id: string) =>
-        id === "docs-root" ? { hasChildNodes: () => true } : id === "__hamur_payload" && defaultApp ? {} : null
+      g.document.getElementById = (id) => (id === "docs-root" ? { hasChildNodes: () => true } : null)
+      g.document.querySelector = (selector) =>
+        selector === 'script[type="application/json"]#__hamur_payload' && defaultApp ? {} : null
       history.scrollRestoration = "auto"
       history.replaceState({ hamurKey: "k", docsKey: "d" }, "")
       sessionStorage.setItem("docs:scroll", JSON.stringify([["d", { x: 0, y: 200 }]]))

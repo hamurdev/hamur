@@ -82,7 +82,6 @@ const ADAPTERS: Record<string, string[]> = {
     "IslandRoot.svelte",
     "Slotted.svelte",
     "contexts.ts",
-    "effect.svelte.ts",
     "hydrating.ts",
     "island-source.ts",
     "runtime/island.ts",

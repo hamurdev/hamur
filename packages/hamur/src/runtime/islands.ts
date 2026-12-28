@@ -23,7 +23,7 @@ import type { AuthzDecisions } from "../shared/authz.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E3077 } from "../shared/diagnostics/client/HAMUR_E3077.ts"
 import { parse } from "../shared/parse.ts"
-import { appGlobal, chunkPrefix, payloadId } from "../shared/app-id.ts"
+import { jsonScript, appGlobal, chunkPrefix, payloadId } from "../shared/app-id.ts"
 import { setChunkTable, tableURL, type WaitingChunks } from "./chunk-table.ts"
 
 export interface IslandsOptions {
@@ -407,7 +407,7 @@ export function startIslands(
   const globals = globalThis as Record<string, unknown>
   if (graph) globals[appGlobal("_import")] ??= loadIslandChunk
   const loadIslandApp = () => load(ISLAND_APP_SPECIFIER) as Promise<unknown> as Promise<IslandAppModule>
-  let text: string | null | undefined = document.getElementById(payloadId())?.textContent
+  let text: string | null | undefined = document.querySelector(jsonScript(payloadId()))?.textContent
   let payload = adoptIslandChunks(text)
   let sentCalls: number | undefined
   const sentBase = (payload as { baseURL?: unknown }).baseURL

@@ -98,10 +98,11 @@ test("documentEnv reads only the __hamur_env tag, with types the payload seriali
     __hamur_payload: '["$P", "Unknown"',
   }
   ;(globalThis as { document?: unknown }).document = {
-    getElementById: (id: string) => (id in tags ? { textContent: tags[id] } : null),
+    querySelector: (id: string) =>
+      id === 'script[type="application/json"]#__hamur_env' ? { textContent: tags.__hamur_env } : null,
   }
   expect(documentEnv()).toEqual({ GA_ID: "G-1", SINCE: at })
-  ;(globalThis as { document?: unknown }).document = { getElementById: () => null }
+  ;(globalThis as { document?: unknown }).document = { querySelector: () => null }
   expect(documentEnv()).toEqual({})
 })
 

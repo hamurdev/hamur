@@ -1,3 +1,4 @@
+import { appGlobal, DEFAULT_APP_ID, islandElement } from "../shared/app-id.ts"
 import { logClient } from "../app/client-log.ts"
 import { blockedScheme } from "../shared/url.ts"
 import { childrenOf as itemsOf, type MdElement, type MdNode, type MdProps, type MdRoot } from "./ast.ts"
@@ -99,9 +100,19 @@ const childrenOf = (node: MdElement): MdNode[] => itemsOf(node).filter(isMarkdow
 function viewOf(node: MdNode, options: MarkdownViewOptions): MdView[] {
   if (typeof node === "string") return [node]
   const [tag, given] = node
-  if (tag.toLowerCase().startsWith("hamur-")) return childrenOf(node).flatMap((child) => viewOf(child, options))
+  const lower = tag.toLowerCase()
+  if (lower.startsWith("hamur-") || lower === islandElement())
+    return childrenOf(node).flatMap((child) => viewOf(child, options))
   const props = Object.fromEntries(
-    Object.entries(given).filter(([name]) => !name.toLowerCase().startsWith("data-hamur-")),
+    Object.entries(given).filter(([name, value]) => {
+      const key = name.toLowerCase()
+      if (key.startsWith("data-hamur-")) return false
+      if (key !== "id" && key !== "name") return true
+      return (
+        typeof value !== "string" ||
+        (!value.startsWith(appGlobal("")) && !value.startsWith(appGlobal("", DEFAULT_APP_ID)))
+      )
+    }),
   )
   const html = options.html === true
   const view = (child: MdNode) => viewOf(child, options)

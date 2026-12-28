@@ -1,3 +1,5 @@
+import { swapped } from "../../../../tests/utils/deferred-dom.ts"
+import { renderMarkdownAst } from "../markdown/render.ts"
 import { expect, test } from "bun:test"
 import { createHead } from "../app/head.ts"
 import { parseDocumentTemplate } from "../shared/document-template.ts"
@@ -663,4 +665,11 @@ test("generated scripts preserve body bytes and place nonce before render keys",
   expect(payloadScript({ ok: "é" }, nonce)).toBe(
     '<script type="application/json" id="__hamur_payload" nonce="a&quot;b">' + text + "</script>",
   )
+})
+
+test("a deferred part replaces its own placeholder after a stored paragraph", () => {
+  const stored = renderMarkdownAst(["p", { id: "hamur-d4" }, "first"])
+  const html = `<main id="app">${stored}<hamur-defer id="hamur-d4">waiting</hamur-defer></main>`
+  const root = swapped(html + swapScript(4, "done", undefined, true), "app")
+  expect(root.innerHTML).toBe('<p id="hamur-d4">first</p>done')
 })

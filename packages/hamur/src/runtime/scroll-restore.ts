@@ -1,6 +1,14 @@
 import { cspHash } from "../shared/csp.ts"
 import { jsonForScript } from "../shared/escape.ts"
-import { DEFAULT_APP_ID, earlyScrollGlobal, historyField, payloadId, scopedApp, sessionKey } from "../shared/app-id.ts"
+import {
+  jsonScript,
+  DEFAULT_APP_ID,
+  earlyScrollGlobal,
+  historyField,
+  payloadId,
+  scopedApp,
+  sessionKey,
+} from "../shared/app-id.ts"
 import { spaLoaderId } from "../shared/spa-loader.ts"
 
 const hashes = new Map<string, Promise<string>>()
@@ -19,7 +27,7 @@ export function scrollRestoreHash(text: string): Promise<string> {
 const BORROW_MODE =
   'if(history.scrollRestoration==="auto"){' +
   'history.scrollRestoration="manual";' +
-  `const g=()=>{if(!document.getElementById(${JSON.stringify(payloadId(DEFAULT_APP_ID))}))history.scrollRestoration="auto"};` +
+  `const g=()=>{if(!document.querySelector(${JSON.stringify(jsonScript(payloadId(DEFAULT_APP_ID)))}))history.scrollRestoration="auto"};` +
   'addEventListener("load",()=>setTimeout(g),{once:true});' +
   'addEventListener("pagehide",g,{once:true})}'
 

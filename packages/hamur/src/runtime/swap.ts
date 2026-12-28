@@ -27,7 +27,7 @@ import { startViewTransition, viewTransitionSupported } from "../app/view-transi
 import { resolveViewTransition, type ViewTransitionHandle } from "../app/view-transition-option.ts"
 import { cspNonce } from "../shared/csp.ts"
 import { parse } from "../shared/parse.ts"
-import { appGlobal, payloadId } from "../shared/app-id.ts"
+import { jsonScript, appGlobal, payloadId } from "../shared/app-id.ts"
 import { movedAway } from "../shared/moved-away.ts"
 import { serverMarked, type SwapHost, type SwapKind } from "./islands.ts"
 import { createHeldDocuments, watchSwapLinks } from "./swap-prefetch.ts"
@@ -471,7 +471,7 @@ export default function startSwaps(host: SwapHost): void {
     const region = document.getElementById(ROUTE_ANNOUNCER_ID)
     const own = region?.parentNode === document.body ? region : undefined
     for (const element of serverMarked(next)) marked.add(element)
-    host.adopt(next.getElementById(payloadId())?.textContent, sent, action)
+    host.adopt(next.querySelector(jsonScript(payloadId()))?.textContent, sent, action)
     oldParts.forEach((old, i) => old.parentNode!.insertBefore(newParts[i]!, old))
     for (const [old, marker] of moves) {
       move(old, marker)
@@ -739,7 +739,7 @@ export function sameBuild(current: Document, next: Document, assets: string | un
   if (pageScripts.length && !(assets && pageScripts.every((script) => isBuilt(script, assets)))) return false
   const map = importMapOf(next)
   if (map !== undefined && map !== importMapOf(current)) return false
-  const text = next.getElementById(payloadId())?.textContent
+  const text = next.querySelector(jsonScript(payloadId()))?.textContent
   if (!text) return map === undefined && !executesScript<Element>(next, pageScripts)
   try {
     return (parse(text) as { islands?: unknown }).islands === true
