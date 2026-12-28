@@ -1,4 +1,4 @@
-import { assetAttributes, cspNonce, isExecutedScriptType, linkTakesNonce, type AssetAttributes } from "../shared/csp.ts"
+import { assetAttributes, cspNonce, parsedText, isExecutedScriptType, linkTakesNonce, type AssetAttributes } from "../shared/csp.ts"
 import {
   trustedAttribute,
   trustedScript,
@@ -182,6 +182,14 @@ function validName(name: string): boolean {
   return false
 }
 
+function attributes(attrs: Record<string, unknown>) {
+  const entries: [string, string | true][] = []
+  for (const [name, value] of Object.entries(attrs)) {
+    if (!absent(value) && validName(name)) entries.push([name, value === true ? true : String(value)])
+  }
+  return entries
+}
+
 function attrText(
   attrs: Record<string, unknown> | undefined,
   owned?: string[],
@@ -189,31 +197,13 @@ function attrText(
 ): string {
   if (!attrs) return ""
   const out: string[] = []
-  for (const [name, value] of Object.entries(attrs)) {
-    if (
-      value === undefined ||
-      value === null ||
-      value === false ||
-      (owned && name.toLowerCase() === HEAD_ATTRS_MARK) ||
-      !validName(name)
-    )
-      continue
-    out.push(value === true ? name : `${name}="${escapeHtml(String(value))}"`)
+  for (const [name, value] of attributes(attrs)) {
+    if (owned && name.toLowerCase() === HEAD_ATTRS_MARK) continue
+    out.push(value === true ? name : `${name}="${escapeHtml(value)}"`)
     if (!serverOnly?.has(name)) owned?.push(name.toLowerCase())
   }
   if (owned?.length) out.push(`${HEAD_ATTRS_MARK}="${escapeHtml([...new Set(owned)].sort().join(","))}"`)
   return out.join(" ")
-}
-
-/** `attrText({ ...attrs, [HEAD_MARK]: mark })` for attrs without the mark, with no copy. */
-function tagAttrText(attrs: Record<string, unknown>, mark: string): string {
-  let out = ""
-  for (const name of Object.keys(attrs)) {
-    const value = attrs[name]
-    if (value === undefined || value === null || value === false || !validName(name)) continue
-    out += value === true ? `${name} ` : `${name}="${escapeHtml(String(value))}" `
-  }
-  return `${out}${mark}`
 }
 
 function metaKey(attrs: Attrs): string | undefined {
@@ -636,29 +626,18 @@ function tagText(t: HeadTag): string {
 }
 
 function serialize(t: HeadTag): string {
-  const attrs =
-    HEAD_MARK in t.attrs
-      ? attrText({ ...t.attrs, [HEAD_MARK]: t.server ? "s" : true })
-      : tagAttrText(t.attrs, t.server ? `${HEAD_MARK}="s"` : HEAD_MARK)
+  const attrs = attrText({ ...t.attrs, [HEAD_MARK]: t.server ? "s" : true })
   if (t.tag === "meta" || t.tag === "link" || t.tag === "base") return `<${t.tag} ${attrs}>`
   return `<${t.tag} ${attrs}>${tagText(t)}</${t.tag}>`
 }
 
-/** `nonce` is left out: a browser hides it once parsed, so the server's script still matches its entry. */
-function signatureOf(tag: string, attrs: Array<[string, string]>, text: string): string {
+/** Compare the names and line endings the HTML parser exposes. Browsers hide the nonce. */
+function signatureOf(tag: string, attrs: Array<[string, string | true]>, text: string): string {
   const sorted = attrs
+    .map(([name, value]) => [name.toLowerCase(), value === true ? "" : parsedText(value)] as const)
     .filter(([name]) => name !== HEAD_MARK && name !== "nonce")
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
-  return `${tag.toLowerCase()}|${JSON.stringify(sorted)}|${text}`
-}
-
-function tagSignature(t: HeadTag): string {
-  const attrs: Array<[string, string]> = []
-  for (const [name, value] of Object.entries(t.attrs)) {
-    if (value === undefined || value === null || value === false) continue
-    attrs.push([name, value === true ? "" : String(value)])
-  }
-  return signatureOf(t.tag, attrs, tagText(t))
+  return tag.toLowerCase() + "|" + JSON.stringify(sorted) + "|" + parsedText(text)
 }
 
 function elementSignature(el: HeadElement): string {
@@ -838,15 +817,15 @@ export function scriptDigestsOf(render: HeadRender): readonly string[] {
   return [...digests]
 }
 
-/** The text of each executed inline `script` entry `render()` wrote, as written, for the hash policy. */
+/** The text of each executed inline `script` entry `render()` wrote, as parsed, for the hash policy. */
 export function inlineScriptsOf(render: HeadRender): readonly string[] {
   return executedScripts(written.get(render)?.tags ?? [])
 }
 
-/** The text of each inline `style` entry `render()` wrote, as written, for the hash policy. */
+/** The text of each inline `style` entry `render()` wrote, as parsed, for the hash policy. */
 export function inlineStylesOf(render: HeadRender): readonly string[] {
   const styles: string[] = []
-  for (const tag of written.get(render)?.tags ?? []) if (tag.tag === "style") styles.push(tagText(tag))
+  for (const tag of written.get(render)?.tags ?? []) if (tag.tag === "style") styles.push(parsedText(tagText(tag)))
   return styles
 }
 
@@ -855,7 +834,7 @@ function executedScripts(tags: HeadTag[]): string[] {
   for (const t of tags) {
     if (t.tag !== "script" || !absent(t.attrs.src)) continue
     const type = t.attrs.type
-    if (isExecutedScriptType(absent(type) ? undefined : String(type))) texts.push(tagText(t))
+    if (isExecutedScriptType(absent(type) ? undefined : String(type))) texts.push(parsedText(tagText(t)))
   }
   return texts
 }
@@ -1089,7 +1068,9 @@ export function createHead({
         if (where === "body" && !body) continue
         for (const found of list) {
           const tag = withSubresource(found, subresource)
-          const signature = tagSignature(tag)
+          const attrs = attributes(tag.attrs)
+          const text = tagText(tag)
+          const signature = signatureOf(tag.tag, attrs, text)
           const reuse = existing[where].get(signature)?.shift()
           const root = tag.tag === "meta" ? structuredRoot(String(tag.attrs.property ?? tag.attrs.name)) : undefined
           if (reuse) {
@@ -1101,14 +1082,11 @@ export function createHead({
             continue
           }
           const el = document.createElement(tag.tag)
-          for (const [name, value] of Object.entries(tag.attrs)) {
-            if (value === undefined || value === null || value === false || !validName(name)) continue
-            el.setAttribute(name, trustedAttribute(tag.tag, name, value === true ? "" : String(value)))
-          }
+          for (const [name, value] of attrs)
+            el.setAttribute(name, trustedAttribute(tag.tag, name, value === true ? "" : value))
           el.setAttribute(HEAD_MARK, "")
           const nonceValue = nonceOf(tag)
           if (nonceValue) el.nonce = nonceValue
-          const text = tagText(tag)
           if (text) el.textContent = tag.tag === "script" ? trustedScript(text) : text
           if (where === "head") {
             document.head.append(el)
