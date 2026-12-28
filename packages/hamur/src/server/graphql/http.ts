@@ -203,7 +203,15 @@ function queryCompiler(options: CreateGraphQLOptions): CompileQuery | undefined 
   const introspection = config.introspection && options.introspection !== undefined
 
   const compile = (schema: GraphQLSchema, query: string): Entry => {
-    const entry: Entry = { errors: [], plans: createPlanStore(), limits: new Map(), costs: new Map() }
+    let errors: ErrorLike[] | undefined
+    const entry: Entry = {
+      get errors() {
+        return (errors ??= validate(schema, entry.document!, { suggestions: config.suggestions, introspection }))
+      },
+      plans: createPlanStore(),
+      limits: new Map(),
+      costs: new Map(),
+    }
     try {
       entry.document = parse(query, config.limits.tokens === false ? {} : { maxTokens: config.limits.tokens })
     } catch (error) {
@@ -213,12 +221,9 @@ function queryCompiler(options: CreateGraphQLOptions): CompileQuery | undefined 
       entry.parseErrors = [new GraphQLError(error.message, { extensions: { code: "GRAPHQL_PARSE_FAILED" }, locations })]
       return entry
     }
-    entry.errors = validate(schema, entry.document, { suggestions: config.suggestions, introspection })
-    if (entry.errors.length === 0) {
-      for (const definition of entry.document.definitions) {
-        if (definition.kind === "OperationDefinition")
-          entry.limits.set(definition, checkStaticLimits(entry.document, definition, config.limits))
-      }
+    for (const definition of entry.document.definitions) {
+      if (definition.kind === "OperationDefinition")
+        entry.limits.set(definition, checkStaticLimits(entry.document, definition, config.limits))
     }
     return entry
   }
@@ -316,10 +321,11 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
     const entry = entryFor(rt, params)
     if ("status" in entry) return fail(event, media, entry)
     if (entry.parseErrors) return fail(event, media, { status: 400, errors: entry.parseErrors })
-    if (entry.errors.length > 0) return fail(event, media, { status: 422, errors: entry.errors })
     const document = entry.document!
     const operation = pickOperation(document, params.operationName)
     if ("status" in operation) return fail(event, media, operation)
+    const limits = entry.limits.get(operation) ?? []
+    if (!limits.length && entry.errors.length > 0) return fail(event, media, { status: 422, errors: entry.errors })
     if (event.method === "GET" && operation.operation === "mutation") {
       return httpError(event, 405, "A mutation cannot be sent with GET", "POST")
     }
@@ -327,7 +333,6 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
     if (subscription && !stream) return httpError(event, 406, "A subscription needs accept: text/event-stream")
     if (!subscription && media === STREAM) return httpError(event, 406, NOT_ACCEPTABLE)
 
-    const limits = entry.limits.get(operation) ?? []
     if (limits.length > 0) return fail(event, media, { status: 422, errors: limits })
 
     const coerced = coerceVariableValues(
