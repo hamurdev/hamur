@@ -642,11 +642,17 @@ test("an export holds the rows of both databases", async () => {
     [db, "own-row"],
   ] as const)
     await from.run`insert into cms_audit (tenant_id, id, at, action) values ('moving', ${id}, ${NOW}, 'update')`
+  await shared.run`insert into cms_usage (tenant_id,metric,value) values ('moving','members',7)`
+  await db.run`insert into cms_usage (tenant_id,metric,value) values ('moving','media_bytes',9)`
   await runExport({ db, store, log }, { tenant: "moving", name: "2026-12-18T10-00-00-000Z.tar.gz" })
   const [path] = await Array.fromAsync(new Bun.Glob("objects/**/*.data").scan({ cwd: join(dir, "blobs") }))
   const archive = new TextDecoder().decode(Bun.gunzipSync(await Bun.file(join(dir, "blobs", path!)).bytes()))
   for (const part of ['"isolation":"database"', '"user_id":"ada"', "Own title", "shared-row", "own-row"])
     expect(archive).toContain(part)
+  const sharedUsage = archive.indexOf('"metric":"members"')
+  expect(sharedUsage).toBeGreaterThan(0)
+  expect(archive.indexOf('"metric":"media_bytes"')).toBeGreaterThan(sharedUsage)
+  expect(archive.indexOf("own-row")).toBeGreaterThan(archive.indexOf("shared-row"))
 })
 
 test("a site past its days of grace goes with its database, and one whose file is damaged goes without it", async () => {
