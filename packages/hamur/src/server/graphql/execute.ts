@@ -88,14 +88,20 @@ export function createPlanStore(): PlanStore {
   return { operations: new Map(), fieldInfos: new WeakMap(), groups: new WeakMap(), collections: 0 }
 }
 
-export interface ExecuteArgs {
+declare const admission: unique symbol
+export type AdmittedOperation = OperationDefinitionNode & { readonly [admission]: never }
+
+export interface Admitted {
   schema: GraphQLSchema
   resolvers: LoadedResolvers
   document: DocumentNode
-  operation: OperationDefinitionNode
+  operation: AdmittedOperation
   plans: PlanStore
   /** Coerced variable values (6.1.2). */
   variables: Variables
+}
+
+export interface ExecuteArgs extends Admitted {
   context: ResolverContext
   signal?: AbortSignal
   /** The source event of a subscription (6.2.3.2 ExecuteSubscriptionEvent); the root value is `undefined` otherwise. */

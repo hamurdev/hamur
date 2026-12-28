@@ -1,0 +1,3 @@
+{
+  "errors": [{ "message": "Internal server error", "extensions": { "code": "INTERNAL_SERVER_ERROR" } }]
+}
