@@ -1,3 +1,4 @@
+import { isReserved } from "../shared/reserved.ts"
 import { readName } from "./migrate/load-body.ts"
 
 export type Library = "react" | "preact" | "solid" | "vue" | "svelte" | "html" | "angular" | "qwik"
@@ -46,61 +47,6 @@ export function camelName(segment: string): string {
     .join("")
   return /^[A-Za-z]/.test(joined) ? joined : ""
 }
-
-const RESERVED = new Set([
-  "break",
-  "case",
-  "catch",
-  "class",
-  "const",
-  "continue",
-  "debugger",
-  "default",
-  "delete",
-  "do",
-  "else",
-  "enum",
-  "export",
-  "extends",
-  "false",
-  "finally",
-  "for",
-  "function",
-  "if",
-  "import",
-  "in",
-  "instanceof",
-  "new",
-  "null",
-  "return",
-  "super",
-  "switch",
-  "this",
-  "throw",
-  "true",
-  "try",
-  "typeof",
-  "var",
-  "void",
-  "while",
-  "with",
-  "yield",
-  "let",
-  "static",
-  "await",
-  "async",
-  "of",
-  "implements",
-  "interface",
-  "package",
-  "private",
-  "protected",
-  "public",
-  "eval",
-  "arguments",
-])
-
-export const isReserved = (name: string): boolean => RESERVED.has(name)
 
 /** The handler a new page shows. */
 export interface PageRead {
