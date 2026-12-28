@@ -1,4 +1,4 @@
-export {}
+import { createVercelProvider } from "../packages/image/src/providers/vercel-url.ts"
 
 const base = process.argv[2]?.replace(/\/+$/, "")
 if (!base) {
@@ -228,5 +228,34 @@ await check("ISR /news: x-vercel-cache is MISS then HIT, or STALE", async () => 
     throw new Error(`first ${firstCache}, later requests never HIT or STALE (last ${secondCache})`)
   console.log(`     x-vercel-cache ${firstCache} then ${secondCache}`)
 })
+
+// Call the provider directly so even sources Hamur would leave untransformed reach Vercel.
+const optimizer = createVercelProvider([64])
+const emoji = "/images/icons/emoji/unicode/1f680.png"
+// Vercel documents a URL outside remotePatterns as HTTP 400 (INVALID_IMAGE_OPTIMIZE_REQUEST).
+for (const [source, status] of [
+  [`https://github.githubassets.com${emoji}`, 200],
+  ["https://avatars.githubusercontent.com/u/9919?s=64", 200],
+  [`https://extra.github.githubassets.com${emoji}`, 400],
+  ["https://avatars.githubusercontentxcom/u/9919?s=64", 400],
+  ["https://github.githubassets.com/favicons/favicon.png", 400],
+  ["/smoke.png", 200],
+] as const) {
+  await check(`image optimizer answers ${status} for ${source}`, async () => {
+    const path = optimizer.getImage(source, { modifiers: { width: 64 }, options: {}, baseURL: "/" })
+    const response = await get(path)
+    try {
+      expectEqual(response.status, status, "status")
+      if (status === 200) {
+        const type = response.headers.get("content-type") ?? ""
+        expectEqual(type.startsWith("image/"), true, "image content-type")
+      }
+    } catch (error) {
+      explain(response, await response.text())
+      throw error
+    }
+    await response.body?.cancel()
+  })
+}
 
 process.exit(failed ? 1 : 0)
