@@ -7,6 +7,8 @@ export const ARCHIVE = { file: "export.json", format: 1 } as const
 /** A table of the CMS whose rows are a site's by `tenant_id`, which its primary key starts with. */
 export interface SiteTable {
   name: string
+  /** In an isolated site, rows stay in its own database unless they live in the shared one or in both. */
+  placement?: "shared" | "split"
   /** The rest of the primary key; none for a table of one row a site. */
   key: readonly string[]
   json?: readonly string[]
@@ -43,9 +45,9 @@ export const MEDIA: SiteTable = { name: "cms_media", key: ["id"] }
 
 /** Every table with a `tenant_id`: what an export reads and a purge deletes. A migration that adds one adds it here. */
 export const SITE_TABLES: readonly SiteTable[] = [
-  { name: "cms_domains", key: ["host"], secrets: ["verify_token"] },
-  { name: "cms_memberships", key: ["user_id"] },
-  { name: "cms_invites", key: ["token_hash"], secrets: ["token_hash"] },
+  { name: "cms_domains", placement: "shared", key: ["host"], secrets: ["verify_token"] },
+  { name: "cms_memberships", placement: "shared", key: ["user_id"] },
+  { name: "cms_invites", placement: "shared", key: ["token_hash"], secrets: ["token_hash"] },
   { name: "cms_collections", key: ["name"], json: ["schema"] },
   ENTRIES,
   { name: "cms_revisions", key: ["collection", "entry_id", "version"], json: ["entry"], large: true },
@@ -67,8 +69,8 @@ export const SITE_TABLES: readonly SiteTable[] = [
   { name: "cms_redirect_sets", key: [] },
   { name: "cms_search_asks", key: ["collection"] },
   { name: "cms_retries", key: ["id"] },
-  { name: "cms_audit", key: ["id"], json: ["detail"] },
-  { name: "cms_usage", key: ["metric"] },
+  { name: "cms_audit", placement: "split", key: ["id"], json: ["detail"] },
+  { name: "cms_usage", placement: "split", key: ["metric"] },
   { name: "cms_submissions", key: ["id"], json: ["data"] },
   { name: "cms_comments", key: ["id"], json: ["body"], secrets: ["sender"] },
   { name: "cms_comment_authors", key: ["user_id"] },
