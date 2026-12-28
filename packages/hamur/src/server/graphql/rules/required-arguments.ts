@@ -1,6 +1,6 @@
 import type { ArgumentNode, Location } from "../ast.ts"
 import type { InputValueDef } from "../schema.ts"
-import { typeRefToString } from "../values.ts"
+import { firstByName, typeRefToString } from "../values.ts"
 import type { ValidationContext } from "../validation-context.ts"
 
 export const section = "5.4.3"
@@ -12,9 +12,10 @@ export function check(context: ValidationContext): void {
     provided: ReadonlyArray<ArgumentNode>,
     at: { readonly loc: Location },
   ) => {
+    const byName = firstByName(provided)
     for (const definition of definitions.values()) {
       if (definition.type.kind !== "nonNull" || definition.hasDefault) continue
-      const argument = provided.find((candidate) => candidate.name.value === definition.name)
+      const argument = byName.get(definition.name)
       const shown = typeRefToString(definition.type)
       if (!argument) {
         context.report(
