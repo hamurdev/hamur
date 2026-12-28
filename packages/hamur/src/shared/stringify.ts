@@ -1,3 +1,4 @@
+import { jsonForScript } from "./escape.ts"
 import { settledOf } from "./deferred.ts"
 import { DiagnosticError } from "./diagnostic-link.ts"
 import { HAMUR_E2481 } from "./diagnostics/server/HAMUR_E2481.ts"
@@ -62,58 +63,12 @@ export function stringify(
   deferred?: DeferredWrite,
 ): string {
   if (value === undefined) return UNDEFINED_TEXT
-  const tree =
-    !parts && !taint && !deferred && !transport.reducers.size && !types?.reducers.size && isPlainTree(value)
-      ? value
-      : encodeTree(value, root, parts, types, taint, deferred)
-  return jsonText(tree)
+  return jsonForScript(encodeTree(value, root, parts, types, taint, deferred))
 }
 
 /** A delayed write must use the built-in codec even if a transport was installed since. */
 export function stringifyBuiltIn(value: unknown): string {
-  return jsonText(encodeTree(value, "data", undefined, undefined, undefined, undefined, []))
-}
-
-function jsonText(tree: unknown): string {
-  const text = JSON.stringify(tree)
-  if (!text.includes("<") && !text.includes("\u2028") && !text.includes("\u2029")) return text
-  return text.replace(/[<\u2028\u2029]/g, (char) => ESCAPED[char]!)
-}
-
-/** True when `encodeTree` would return `value` itself: JSON-only data in which no object appears twice. */
-function isPlainTree(value: unknown): boolean {
-  const seen = new Set<object>()
-  const walk = (v: unknown): boolean => {
-    switch (typeof v) {
-      case "string":
-      case "boolean":
-        return true
-      case "number":
-        return Number.isFinite(v) && (v !== 0 || 1 / v > 0)
-      case "object":
-        break
-      default:
-        return false
-    }
-    if (v === null) return true
-    const obj = v as Record<string, unknown>
-    if (seen.has(obj) || obj.toJSON !== undefined) return false
-    seen.add(obj)
-    if (Array.isArray(obj)) {
-      const first = obj[0]
-      if (typeof first === "string" && first.startsWith("$")) return false
-      for (let i = 0; i < obj.length; i++) if (!walk(obj[i])) return false
-      return true
-    }
-    if (ArrayBuffer.isView(obj)) return false
-    const proto = Object.getPrototypeOf(obj)
-    if (proto !== Object.prototype && proto !== null) return false
-    if (Object.getOwnPropertySymbols(obj).length) return false
-    const keys = Object.keys(obj)
-    for (let i = 0; i < keys.length; i++) if (!walk(obj[keys[i]!])) return false
-    return true
-  }
-  return walk(value)
+  return jsonForScript(encodeTree(value, "data", undefined, undefined, undefined, undefined, []))
 }
 
 function encodeTree(
@@ -200,19 +155,15 @@ function encodeTree(
     }
 
     if (Array.isArray(obj)) {
-      let out: unknown[] | undefined = typeof obj[0] === "string" && obj[0].startsWith("$") ? ["$A"] : undefined
+      const out: unknown[] = []
       for (let i = 0; i < obj.length; i++) {
-        path[depth++] = i
         const item = obj[i]
-        const encoded = encode(item)
+        if (i === 0 && typeof item === "string" && item.startsWith("$")) out.push("$A")
+        path[depth++] = i
+        out.push(encode(item))
         depth--
-        if (out) out.push(encoded)
-        else if (encoded !== item) {
-          out = obj.slice(0, i)
-          out.push(encoded)
-        }
       }
-      return out ?? obj
+      return out
     }
     const proto = Object.getPrototypeOf(obj)
     if ((proto === Object.prototype || proto === null) && !ArrayBuffer.isView(obj))
@@ -295,39 +246,14 @@ function encodeTree(
   }
 
   const record = (obj: Record<string, unknown>): unknown => {
-    let out: Record<string, unknown> | undefined
-    const keys = Object.keys(obj)
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i]!
+    const out: Record<string, unknown> = {}
+    for (const key of Object.keys(obj)) {
       taint?.(key, where)
-      const item = obj[key]
-      if (typeof item === "string") {
-        if (taint) {
-          path[depth++] = key
-          taint(item, where)
-          depth--
-        }
-        if (out) put(out, key, item)
-        continue
-      }
-      if (
-        item === null ||
-        typeof item === "boolean" ||
-        (typeof item === "number" && Number.isFinite(item) && !Object.is(item, -0))
-      ) {
-        if (out) put(out, key, item)
-        continue
-      }
       path[depth++] = key
-      const encoded = encode(item)
+      put(out, key, encode(obj[key]))
       depth--
-      if (!out && encoded !== item) {
-        out = {}
-        for (let j = 0; j < i; j++) put(out, keys[j]!, obj[keys[j]!])
-      }
-      if (out) put(out, key, encoded)
     }
-    return out ?? obj
+    return out
   }
 
   const reduced = (id: number, name: string, data: unknown): unknown[] => {
@@ -341,5 +267,3 @@ function encodeTree(
 
   return encode(value)
 }
-
-const ESCAPED: Record<string, string> = { "<": "\\u003c", "\u2028": "\\u2028", "\u2029": "\\u2029" }

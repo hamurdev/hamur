@@ -155,6 +155,7 @@ test("stack is dropped outside dev and kept when import.meta.dev is true", async
   const source = await Bun.file(`${import.meta.dir}/stringify.ts`).text()
   await Bun.write(`${dir}/stringify.ts`, source.replaceAll("(import.meta as { dev?: boolean }).dev", "true"))
   for (const name of [
+    "escape.ts",
     "deferred.ts",
     "diagnostic-link.ts",
     "diagnostics/row.ts",
@@ -813,6 +814,31 @@ test("a checked mixed graph visits keys before getters and numbers references be
     "name value root.a.name",
     "b root",
     "c root",
-    "get",
   ])
+})
+
+test("the codec samples each record field and array index once", () => {
+  for (const taint of [undefined, () => {}]) {
+    let fields = 0,
+      items = 0
+    const list = Object.defineProperty([], 0, { get: () => (++items === 1 ? "$first" : "later") })
+    const record = {
+      get key() {
+        return ++fields
+      },
+      list,
+      missing: undefined,
+    }
+    expect(stringify(record, "data", undefined, undefined, taint)).toBe(
+      '{"key":1,"list":["$A","$first"],"missing":["$u"]}',
+    )
+    expect([fields, items]).toEqual([1, 1])
+  }
+})
+
+test("sparse arrays, references and script text keep their wire spelling", () => {
+  const child = { text: "<\u2028\u2029" }
+  const list = new Array(1)
+  list.push(child, child)
+  expect(stringify(list)).toBe('[["$u"],{"text":"\\u003c\\u2028\\u2029"},["$R",1]]')
 })
