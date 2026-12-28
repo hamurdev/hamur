@@ -1,5 +1,5 @@
 import { afterAll, expect, spyOn, test } from "bun:test"
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createBlobStore } from "../runtime/store.ts"
@@ -79,7 +79,7 @@ test("a published replacement succeeds and the next put retries old object clean
   expect(await Bun.file(old).exists()).toBe(false)
 })
 
-test("a delete that could not remove the object file is done by the next one", async () => {
+test("delete retires metadata even if the next put must retry byte cleanup", async () => {
   const base = await tempDir()
   const blob = fsStore(base)
   await blob.put("a.txt", "hi")
@@ -87,12 +87,37 @@ test("a delete that could not remove the object file is done by the next one", a
   const object = join(base, "objects", name!)
   await rm(object)
   await mkdir(join(object, "held"), { recursive: true })
-  await expect(blob.delete("a.txt")).rejects.toThrow()
+  await blob.delete("a.txt")
+  expect(await blob.head("a.txt")).toBeUndefined()
+  expect((await blob.list()).blobs).toEqual([])
+  await blob.delete("a.txt")
   await rm(object, { recursive: true })
   await Bun.write(object, "hi")
-  await blob.delete("a.txt")
-  expect([await readdir(join(base, "objects")), await readdir(join(base, "meta"))]).toEqual([[], []])
+  await blob.put("other", "next")
+  expect(await Bun.file(object).exists()).toBe(false)
 })
+
+for (const operation of ["delete", "replace"])
+  test(`a new file driver retries the retired version after ${operation}`, async () => {
+    const base = await tempDir()
+    const blob = fsStore(base)
+    await blob.put("item", "old")
+    const [name] = await readdir(join(base, "objects"))
+    const old = join(base, "objects", name!)
+    await rm(old)
+    await mkdir(old)
+    if (operation === "delete") await blob.delete("item")
+    else await blob.put("item", "new")
+    await rm(old, { recursive: true })
+    await Bun.write(old, "old")
+    const writing = join(base, "objects", "writing.data")
+    await Bun.write(writing, "pending")
+    const next = fsStore(base)
+    await next.list()
+    expect(await Bun.file(old).exists()).toBe(false)
+    expect(await Bun.file(writing).text()).toBe("pending")
+    expect(await (await next.get("item"))?.text()).toBe(operation === "delete" ? undefined : "new")
+  })
 
 test("a failed metadata rename removes both staged files and keeps the previous object", async () => {
   const base = await tempDir()
@@ -157,4 +182,33 @@ test("presign is not available on fs", async () => {
   await expect(fsStore(await tempDir()).presign("a.txt", { method: "GET" })).rejects.toThrow(
     new Error("presign is not available on the fs driver; use serve(event, pathname), or the s3 driver"),
   )
+})
+
+test.skipIf(process.getuid?.() === 0 || process.platform === "win32")(
+  "failed metadata removal leaves the published bytes readable",
+  async () => {
+    const base = await tempDir()
+    const blob = fsStore(base)
+    const stored = await blob.put("held", "before")
+    const dir = join(base, "meta")
+    await chmod(dir, 0o555)
+    try {
+      await expect(blob.delete("held")).rejects.toThrow()
+    } finally {
+      await chmod(dir, 0o755)
+    }
+    expect(await blob.head("held")).toEqual(stored)
+    expect((await blob.list()).blobs).toHaveLength(1)
+    expect(await (await blob.serve({ request: new Request("http://x/") } as never, "held")).text()).toBe("before")
+  },
+)
+
+test("delete and replacement leave open readers alone", async () => {
+  const blob = fsStore(await tempDir())
+  const before = "a".repeat(300 * 1024)
+  await blob.put("item", before)
+  const response = await blob.serve({ request: new Request("http://x/") } as never, "item")
+  await Promise.all([blob.delete("item"), blob.put("item", "after")])
+  expect(await response.text()).toBe(before)
+  expect(await (await blob.get("item"))?.text()).toBe("after")
 })

@@ -9,7 +9,10 @@ export const report = defineHandler({
     const stored = await blob.put("reports/2026/summary.txt", "All good", { customMetadata: { author: "ada" } })
     const head = await blob.head(stored.pathname)
     const page = await blob.list({ prefix: "reports/", folded: true, limit: 100 })
-    await blob.delete("reports/2025/old.txt")
-    return { size: head?.size, folders: page.folders, count: page.blobs.length }
+    const old = "reports/2025/old.txt"
+    await blob.delete(old)
+    // The metadata determines visibility while the file store retries pending byte removals.
+    const removed = (await blob.head(old)) === undefined
+    return { removed, size: head?.size, folders: page.folders, count: page.blobs.length }
   },
 })
