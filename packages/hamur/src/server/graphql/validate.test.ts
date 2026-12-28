@@ -102,3 +102,37 @@ describe("validate", () => {
     })
   })
 })
+
+test("non-repeatable directives report all occurrences in first-use order at each location", () => {
+  const errors = validate(
+    schema,
+    parse(
+      `{ posts { title @skip(if:true) @include(if:true) @include(if:false) @skip(if:false) @skip(if:true) title @skip(if:true) } }`,
+    ),
+  )
+  expect(errors.map((error) => [error.message, error.locations.length])).toEqual([
+    ['The directive "@skip" can only be used once at this location.', 3],
+    ['The directive "@include" can only be used once at this location.', 2],
+  ])
+})
+
+test("directive name visits grow with the number of directives", () => {
+  function visits(n: number) {
+    const document = parse(`{ posts ${"@skip(if:true) ".repeat(n)} { title } }`)
+    const operation = document.definitions[0]!
+    if (operation.kind !== "OperationDefinition") throw new Error("Expected an operation")
+    let count = 0
+    for (const directive of operation.selectionSet.selections[0]!.directives) {
+      const name = directive.name
+      Object.defineProperty(directive, "name", {
+        get() {
+          count++
+          return name
+        },
+      })
+    }
+    expect(validate(schema, document)[0]?.locations).toHaveLength(n)
+    return count
+  }
+  expect(visits(64)).toBeLessThanOrEqual(2 * visits(32))
+})
