@@ -154,14 +154,13 @@ class TreeLogger implements Logger {
     const root = this.#root
     if (!root.sinks.length || !this.enabled(level)) return
     const record: LogRecord = { time: Date.now(), level, msg: "", bindings: this.#bindings }
-    let fields: unknown
+    let fields: unknown = third
     if (typeof first === "string") {
       record.msg = first
-      fields = second
+      fields ??= second
     } else {
       record.msg = typeof second === "string" ? second : messageOf(first)
       record.err = root.redactor.error(first)
-      fields = third
     }
     if (fields !== null && typeof fields === "object") record.fields = root.redactor.fields(fields as LogFields)
     emit(root, record)
