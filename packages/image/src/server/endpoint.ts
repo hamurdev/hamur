@@ -1,5 +1,5 @@
 import type { HamurEvent } from "hamur/server"
-import { encodeWebp, readImageMeta } from "hamur/server/internal"
+import { disableIdleTimeout, encodeWebp, readImageMeta } from "hamur/server/internal"
 import { compileDomain, matchesDomain } from "../domains.ts"
 import type { ImageBlobStore, ImageEndpointOptions, ImageRuntimeOptions, ImageSources } from "../types.ts"
 import {
@@ -28,7 +28,7 @@ export type ImageTransform = (
 
 export interface ImageCache {
   getItemRaw(key: string): Promise<Uint8Array | undefined>
-  setItemRaw(key: string, value: Uint8Array): Promise<void>
+  setItemRaw(key: string, value: Uint8Array, options: { ttl: number }): Promise<void>
 }
 
 export interface EndpointEnvironment {
@@ -44,7 +44,7 @@ export interface EndpointEnvironment {
   blob?: ImageBlobStore
   /** The stores of modules, each for the `src` below its own prefix. */
   stores?: ReadonlyArray<{ prefix: string; store: () => ImageBlobStore }>
-  cache(): ImageCache
+  cache(): ImageCache | Promise<ImageCache>
   transform?: ImageTransform
   /** Told once when a result cannot be written to the cache; the answer is sent anyway. */
   warn?: (message: string) => void
@@ -52,8 +52,8 @@ export interface EndpointEnvironment {
   lookup?: RemoteEnvironment["lookup"]
   /** Default `fetch`; called with the checked address in the URL. */
   fetch?: RemoteEnvironment["fetch"]
-  /** Milliseconds a remote fetch may take; default 10 000. */
-  remoteTimeout?: number
+  /** Milliseconds a remote fetch or blob read may take; default 10 000. */
+  sourceTimeout?: number
   /** Milliseconds one address of several may take to answer; default 2 500. */
   remoteConnectTimeout?: number
 }
@@ -66,7 +66,9 @@ const IMMUTABLE = "public, max-age=31536000, immutable"
 const PRIVATE = "private, no-store"
 /** A copy the browser asks for again each time, so another account of the same browser never gets it: the `304` comes after `allow`. */
 const ASKED = "private, no-cache"
-const REMOTE_TIMEOUT = 10_000
+const TRANSFORMS = Math.min(4, Math.max(2, navigator.hardwareConcurrency))
+const WAITING = 512
+const SOURCE_TIMEOUT = 10_000
 const REMOTE_CONNECT_TIMEOUT = 2_500
 /** How long a remote URL's source ETag is trusted without asking upstream, as long as the default `image.endpoint.maxAge` lets a browser keep it. */
 const REMOTE_FRESH = 3_600_000
@@ -184,28 +186,45 @@ const answerText = (refusal: ImageRefusal, head: boolean): Response =>
     headers: { "content-type": "text/plain; charset=utf-8", "x-content-type-options": "nosniff" },
   })
 
-/** Where a request's source is, before any transform. */
-interface Identity {
-  /** The source ETag of the cache key. */
-  tag: string
+/** Access has been checked. Reading the source waits until a worker can also transform it. */
+interface Source {
+  id: string
+  external: boolean
+  /** A known tag can answer a conditional request or a cache hit before reading the source. */
+  tag: string | undefined
   width?: number
   pinned: boolean
-  shown: string
-  /** The `cache-control` of a source read under a store's `allow` that did not answer `public`: no shared cache may keep the answer. */
   gated?: string | undefined
+  read(): Promise<Fetched | ImageRefusal>
 }
 
-interface Source extends Identity {
-  load(): Promise<Uint8Array | ImageRefusal | undefined>
+interface Variant {
+  key: string
+  output?: Uint8Array | ImageRefusal
 }
-
-/** A remembered tag suffices for a cache hit. Only the source we read can supply a new variant. */
-type Found = Source | (Identity & { reread(): Promise<Source | ImageRefusal> })
 
 interface Fetched {
   bytes: Uint8Array
-  /** The strong `etag`, else `#` and the SHA-256 of the bytes. */
   tag: string
+}
+
+function places(free: number) {
+  const waiting: Array<() => void> = []
+  return {
+    get full() {
+      return free === 0 && waiting.length >= WAITING
+    },
+    take() {
+      if (free === 0) return new Promise<void>((resume) => waiting.push(resume))
+      free--
+      return Promise.resolve()
+    },
+    release() {
+      const next = waiting.shift()
+      if (next) next()
+      else free++
+    },
+  }
 }
 
 /** Throws the refusal of the access rule on the public file at `path`; true when a rule covers it. */
@@ -225,8 +244,10 @@ export function createImageEndpoint(
   const kept = `private, max-age=${maxAge}`
   const matchers = options.domains.map(compileDomain)
   const aliases = Object.values(options.alias).map((target) => new URL(target).href)
-  const running = new Map<string, Promise<Uint8Array | ImageRefusal>>()
+  const running = new Map<string, { condition: string | null; result: Promise<Variant | ImageRefusal> }>()
   const fetching = new Map<string, Promise<Fetched | ImageRefusal>>()
+  const reads = places(8)
+  const transforms = places(TRANSFORMS)
   let cacheWarned = false
   function cacheFailed(error: unknown) {
     if (cacheWarned) return
@@ -241,12 +262,13 @@ export function createImageEndpoint(
     url.username === "" &&
     url.password === "" &&
     (matchers.some((matcher) => matchesDomain(matcher, url)) || aliases.some((target) => belowAlias(url.href, target)))
+  const timeout = env.sourceTimeout ?? SOURCE_TIMEOUT
   const remote: RemoteEnvironment = {
     allowed,
     lookup: env.lookup ?? (async (hostname) => (await Bun.dns.lookup(hostname)).map((entry) => entry.address)),
     fetch: env.fetch ?? ((url, init) => fetch(url, init)),
     maxBytes: endpoint.maxBytes,
-    timeout: env.remoteTimeout ?? REMOTE_TIMEOUT,
+    timeout,
     connectTimeout: env.remoteConnectTimeout ?? REMOTE_CONNECT_TIMEOUT,
   }
   const encoder = new TextEncoder()
@@ -256,7 +278,7 @@ export function createImageEndpoint(
   async function knownTag(index: string, fresh: number): Promise<string | undefined> {
     if (endpoint.dev) return undefined
     try {
-      const raw = await env.cache().getItemRaw(index)
+      const raw = await (await env.cache()).getItemRaw(index)
       if (!raw) return undefined
       const { tag, at } = JSON.parse(new TextDecoder().decode(raw)) as { tag: unknown; at: unknown }
       return typeof tag === "string" && typeof at === "number" && Date.now() - at < fresh ? tag : undefined
@@ -275,9 +297,11 @@ export function createImageEndpoint(
         const tag = got.etag ?? `#${await sha256(owned(got.bytes))}`
         if (!endpoint.dev) {
           try {
-            await env
-              .cache()
-              .setItemRaw(await indexKey(url.href), encoder.encode(JSON.stringify({ tag, at: Date.now() })))
+            await (
+              await env.cache()
+            ).setItemRaw(await indexKey(url.href), encoder.encode(JSON.stringify({ tag, at: Date.now() })), {
+              ttl: REMOTE_FRESH / 1000,
+            })
           } catch {}
         }
         return { bytes: got.bytes, tag }
@@ -290,7 +314,7 @@ export function createImageEndpoint(
   async function findRemote(
     source: NonNullable<ImageRequest["remote"]>,
     search: string,
-  ): Promise<Found | ImageRefusal> {
+  ): Promise<Source | ImageRefusal> {
     let url: URL
     try {
       url = new URL(`${source.protocol}//${source.host}${source.path}${search}`)
@@ -299,12 +323,17 @@ export function createImageEndpoint(
     }
     if (!allowed(url)) return refuse(403, `remote host ${url.hostname} is not in image.domains`)
     const known = await knownTag(await indexKey(url.href), REMOTE_FRESH)
-    const identity = (tag: string) => ({ tag: `remote:${url.href}\n${tag}`, pinned: false, shown: url.href })
-    const reread = async (): Promise<Source | ImageRefusal> => {
-      const got = await obtain(url)
-      return isRefusal(got) ? got : { ...identity(got.tag), load: async () => got.bytes }
+    const id = `remote:${url.href}`
+    return {
+      id,
+      external: true,
+      tag: known === undefined ? undefined : `${id}\n${known}`,
+      pinned: false,
+      async read() {
+        const got = await obtain(url)
+        return isRefusal(got) ? got : { tag: `${id}\n${got.tag}`, bytes: got.bytes }
+      },
     }
-    return known === undefined ? reread() : { ...identity(known), reread }
   }
 
   const blobIndexKey = async (key: string) => `image-blob:${(await sha256(encoder.encode(key))).slice(0, 16)}`
@@ -319,22 +348,36 @@ export function createImageEndpoint(
     index: string
     /** `pathname`, and the prefix of a module's store, whose blobs may be others. */
     name: string
-    gated?: string | undefined
   }
 
   /** The tag is the hash of the bytes read, so a put between two reads can never file new bytes under an old tag. */
-  async function readBlob({ store, key, pathname, index, name, gated }: BlobSource): Promise<Source | ImageRefusal> {
-    const file = await store.get(pathname)
-    if (file === undefined) return blobNotFound(key)
-    if (file.size > endpoint.maxBytes) return refuse(413, "blob source is larger than image.maxBytes")
-    const bytes = new Uint8Array(await file.arrayBuffer())
+  async function readBlob({ store, key, pathname, index, name }: BlobSource): Promise<Fetched | ImageRefusal> {
+    const deadline = Promise.withResolvers<ImageRefusal>()
+    const timer = setTimeout(
+      () => deadline.resolve(refuse(504, `blob read timed out after ${timeout / 1000} s`)),
+      timeout,
+    )
+    let bytes: Uint8Array<ArrayBuffer>
+    try {
+      const file = await Promise.race([store.get(pathname), deadline.promise])
+      if (isRefusal(file)) return file
+      if (file === undefined) return blobNotFound(key)
+      if (file.size > endpoint.maxBytes) return refuse(413, "blob source is larger than image.maxBytes")
+      const body = await Promise.race([file.arrayBuffer(), deadline.promise])
+      if (isRefusal(body)) return body
+      bytes = new Uint8Array(body)
+    } finally {
+      clearTimeout(timer)
+    }
     const tag = `blob:${name}\n#${await sha256(bytes)}`
     if (!endpoint.dev) {
       try {
-        await env.cache().setItemRaw(index, encoder.encode(JSON.stringify({ tag, at: Date.now() })))
+        await (
+          await env.cache()
+        ).setItemRaw(index, encoder.encode(JSON.stringify({ tag, at: Date.now() })), { ttl: BLOB_FRESH / 1000 })
       } catch {}
     }
-    return { tag, pinned: false, shown: key, load: async () => bytes, gated }
+    return { tag, bytes }
   }
 
   async function findBlob(
@@ -342,7 +385,7 @@ export function createImageEndpoint(
     key: string,
     event: HamurEvent | undefined,
     prefix?: string,
-  ): Promise<Found | ImageRefusal> {
+  ): Promise<Source | ImageRefusal> {
     if (encoder.encode(key).length > MAX_BLOB_KEY_BYTES)
       return refuse(400, `blob key is longer than ${MAX_BLOB_KEY_BYTES} bytes`)
     if (store === undefined || key.split("/").some((segment) => segment.startsWith("."))) return blobNotFound(key)
@@ -358,13 +401,12 @@ export function createImageEndpoint(
       } else pathname = answer.pathname
     }
     const name = prefix === undefined ? pathname : `${prefix}\n${pathname}`
-    const source: BlobSource = { store, key, pathname, name, index: await blobIndexKey(name), gated }
-    const known = await knownTag(source.index, BLOB_FRESH)
-    if (known === undefined) return readBlob(source)
-    return { tag: known, pinned: false, shown: key, reread: () => readBlob(source), gated }
+    const source = { store, key, pathname, name, index: await blobIndexKey(name) }
+    const tag = await knownTag(source.index, BLOB_FRESH)
+    return { id: `blob:${name}`, external: true, tag, pinned: false, gated, read: () => readBlob(source) }
   }
 
-  async function findLocal(parsed: ImageRequest, event: HamurEvent | undefined): Promise<Found | ImageRefusal> {
+  async function findLocal(parsed: ImageRequest, event: HamurEvent | undefined): Promise<Source | ImageRefusal> {
     const path = parsed.path!
     const shown = `/${path}`
     const notFound = refuse(404, `source ${JSON.stringify(shown)} not found`)
@@ -382,31 +424,49 @@ export function createImageEndpoint(
     const asset = assetsDir !== "" && path.startsWith(assetsDir)
     if (asset ? !/\.(?:jpe?g|png|webp)$/i.test(path) : !SOURCE_FILE.test(path)) return notFound
     const pinned = parsed.v !== undefined || asset
-    const read = () => (asset ? env.readAsset(path) : env.readSource(path))
-    if (endpoint.dev || asset) {
-      const bytes = await read()
-      if (!bytes) return notFound
-      return { tag: endpoint.dev ? await sha256(owned(bytes)) : shown, pinned, shown, load: async () => bytes }
+    let tag: string | undefined
+    let width: number | undefined
+    if (!endpoint.dev && !asset) {
+      const entry = Object.hasOwn(sources, shown) ? sources[shown] : undefined
+      if (entry === undefined) return notFound
+      if (parsed.v !== undefined && parsed.v !== entry[3])
+        return refuse(404, `source ${JSON.stringify(shown)} has no version v_${parsed.v}`)
+      tag = `${shown}@${entry[3]}`
+      width = entry[0]
     }
-    const entry = Object.hasOwn(sources, shown) ? sources[shown] : undefined
-    if (entry === undefined) return notFound
-    if (parsed.v !== undefined && parsed.v !== entry[3])
-      return refuse(404, `source ${JSON.stringify(shown)} has no version v_${parsed.v}`)
-    let bytes: Uint8Array | undefined
-    return { tag: `${shown}@${entry[3]}`, width: entry[0], pinned, shown, load: async () => (bytes ??= await read()) }
+    return {
+      id: shown,
+      external: false,
+      tag,
+      pinned,
+      ...(width === undefined ? {} : { width }),
+      async read() {
+        const bytes = await (asset ? env.readAsset(path) : env.readSource(path))
+        if (!bytes) return notFound
+        return { tag: tag ?? (endpoint.dev ? await sha256(owned(bytes)) : shown), bytes }
+      },
+    }
+  }
+
+  const variantKey = async (tag: string, request: ImageRequest) =>
+    `image:${(await sha256(encoder.encode(`${tag}\n${request.modifiers}\n${request.extension}`))).slice(0, 16)}`
+
+  async function cached(key: string) {
+    try {
+      return await (await env.cache()).getItemRaw(key)
+    } catch (error) {
+      cacheFailed(error)
+      return undefined
+    }
   }
 
   async function produce(
     key: string,
     request: ImageRequest,
-    found: Source,
+    bytes: Uint8Array,
+    size: SourceSize,
     guarded: boolean,
   ): Promise<Uint8Array | ImageRefusal> {
-    const bytes = await found.load()
-    if (!bytes) return refuse(404, `source ${JSON.stringify(found.shown)} not found`)
-    if (isRefusal(bytes)) return bytes
-    const size = checkSource(bytes, endpoint.maxPixels)
-    if (isRefusal(size)) return size
     let output: Uint8Array
     try {
       output = await transform(owned(bytes), request, size, endpoint.maxPixels)
@@ -415,77 +475,83 @@ export function createImageEndpoint(
     }
     if (guarded) return output
     try {
-      await env.cache().setItemRaw(key, output)
+      await (await env.cache()).setItemRaw(key, output, { ttl: 86400 })
     } catch (error) {
       cacheFailed(error)
     }
     return output
   }
 
-  async function answerFound(
-    parsed: ImageRequest,
-    found: Found,
-    incoming: Request,
-    head: boolean,
+  async function variant(
+    source: Source,
+    request: ImageRequest,
     guarded: boolean,
-  ): Promise<Response> {
-    const again = async (reread: () => Promise<Source | ImageRefusal>) => {
-      const fresh = await reread()
-      return isRefusal(fresh) ? answerText(fresh, head) : answerFound(parsed, fresh, incoming, head, guarded)
-    }
-    if (parsed.w !== undefined && !options.widths.includes(parsed.w)) {
-      if ("reread" in found) return again(found.reread)
-      let width = found.width
-      if (width === undefined) {
-        const loaded = await found.load()
-        if (!loaded) return answerText(refuse(404, `source ${JSON.stringify(found.shown)} not found`), head)
-        if (isRefusal(loaded)) return answerText(loaded, head)
-        const size = checkSource(loaded, endpoint.maxPixels)
-        if (isRefusal(size)) return answerText(size, head)
-        width = size.width
-      }
-      if (parsed.w !== width)
-        return answerText(
-          refuse(400, `width ${parsed.w} is not an allowed size (image.widths, or the source's own width)`),
-          head,
-        )
+    condition: string | null,
+    event?: HamurEvent,
+  ): Promise<Variant | ImageRefusal> {
+    const ownWidth = request.w !== undefined && !options.widths.includes(request.w)
+    const wrongWidth = () =>
+      refuse(400, `width ${request.w} is not an allowed size (image.widths, or the source's own width)`)
+    if (ownWidth && source.width !== undefined && request.w !== source.width) return wrongWidth()
+
+    let known: string | undefined
+    if (source.tag !== undefined && (!ownWidth || source.width !== undefined)) {
+      known = await variantKey(source.tag, request)
+      if (matchesTag(condition, `"${known}"`)) return { key: known }
+      const output = guarded ? undefined : await cached(known)
+      if (output) return { key: known, output }
     }
 
-    const key = `image:${(await sha256(new TextEncoder().encode(`${found.tag}\n${parsed.modifiers}\n${parsed.extension}`))).slice(0, 16)}`
-    const etag = `"${key}"`
-    const headers = {
-      "content-type": TYPES[parsed.extension],
-      etag,
-      "cache-control": guarded
-        ? PRIVATE
-        : endpoint.dev
-          ? "no-cache"
-          : found.pinned
-            ? IMMUTABLE
-            : (found.gated ?? shared),
-      "x-content-type-options": "nosniff",
+    const id = JSON.stringify([source.id, request.path, request.modifiers, request.extension, guarded])
+    if (event) disableIdleTimeout(event)
+    const joined = running.get(id)
+    if (joined) {
+      // Only skip encoding when every waiter can use the same conditional reply.
+      if (joined.condition !== condition) joined.condition = null
+      return joined.result
     }
-    if (matchesTag(incoming.headers.get("if-none-match"), etag)) return new Response(null, { status: 304, headers })
+    let held = source.external ? reads : transforms
+    if (held.full) return refuse(503, "transform queue is full")
 
-    let output: Uint8Array | ImageRefusal | undefined
-    if (!guarded) {
+    const job = { condition, result: held.take().then(run) }
+    running.set(id, job)
+    return job.result
+
+    async function run(): Promise<Variant | ImageRefusal> {
       try {
-        output = await env.cache().getItemRaw(key)
-      } catch (error) {
-        cacheFailed(error)
+        if (known && !guarded) {
+          const output = await cached(known)
+          if (output) return { key: known, output }
+        }
+        const loaded = await source.read()
+        if (isRefusal(loaded)) return loaded
+        const { tag, bytes } = loaded
+        let size: SourceSize | undefined
+        if (ownWidth && source.width === undefined) {
+          const checked = checkSource(bytes, endpoint.maxPixels)
+          if (isRefusal(checked)) return checked
+          if (checked.width !== request.w) return wrongWidth()
+          size = checked
+        }
+        const key = known && tag === source.tag ? known : await variantKey(tag, request)
+        if (matchesTag(job.condition, `"${key}"`)) return { key }
+        if (!guarded && key !== known) {
+          const output = await cached(key)
+          if (output) return { key, output }
+        }
+        const checked = size ?? checkSource(bytes, endpoint.maxPixels)
+        if (isRefusal(checked)) return checked
+        if (held === reads) {
+          await transforms.take()
+          reads.release()
+          held = transforms
+        }
+        return { key, output: await produce(key, request, bytes, checked, guarded) }
+      } finally {
+        running.delete(id)
+        held.release()
       }
     }
-    if (!output) {
-      if ("reread" in found) return again(found.reread)
-      let work = running.get(key)
-      if (work === undefined) {
-        work = produce(key, parsed, found, guarded).finally(() => running.delete(key))
-        running.set(key, work)
-      }
-      output = await work
-    }
-    if (isRefusal(output)) return answerText(output, head)
-    return new Response(head ? null : owned(output), { status: 200, headers })
   }
 
   return async (incoming, access, event) => {
@@ -499,8 +565,28 @@ export function createImageEndpoint(
       parsed.path !== undefined &&
       access !== undefined &&
       (await access(`/${parsed.path.split("/").map(encodeURIComponent).join("/")}`))
-    const found = parsed.remote === undefined ? await findLocal(parsed, event) : await findRemote(parsed.remote, search)
-    if (isRefusal(found)) return answerText(found, head)
-    return answerFound(parsed, found, incoming, head, guarded)
+    const source =
+      parsed.remote === undefined ? await findLocal(parsed, event) : await findRemote(parsed.remote, search)
+    if (isRefusal(source)) return answerText(source, head)
+    const condition = incoming.headers.get("if-none-match")
+    const result = await variant(source, parsed, guarded, condition, event)
+    if (isRefusal(result)) return answerText(result, head)
+    const etag = `"${result.key}"`
+    const headers = {
+      "content-type": TYPES[parsed.extension],
+      etag,
+      "cache-control": guarded
+        ? PRIVATE
+        : endpoint.dev
+          ? "no-cache"
+          : source.pinned
+            ? IMMUTABLE
+            : (source.gated ?? shared),
+      "x-content-type-options": "nosniff",
+    }
+    if (matchesTag(condition, etag)) return new Response(null, { status: 304, headers })
+    const output = result.output!
+    if (isRefusal(output)) return answerText(output, head)
+    return new Response(head ? null : owned(output), { status: 200, headers })
   }
 }

@@ -5,7 +5,7 @@ import { readBodyBytes } from "./body.ts"
 import { envValue } from "../runtime/env.ts"
 import type { EnvRef } from "../shared/env-ref.ts"
 import { matchesBearer } from "./crypto/bearer.ts"
-import { eventInternals, type HamurEvent } from "./event.ts"
+import { disableIdleTimeout, type HamurEvent } from "./event.ts"
 import { errorJson } from "./handler.ts"
 import { jsonHolds, listTasks, runTaskWith } from "./task.ts"
 
@@ -72,8 +72,7 @@ export function createTaskEndpoint(options: TaskEndpointOptions, log: () => Logg
   }
 
   async function run(event: HamurEvent, name: string): Promise<Response> {
-    const { disableTimeout, native } = eventInternals(event)
-    disableTimeout?.(native)
+    disableIdleTimeout(event)
     const result = await runTaskWith(name, await readPayload(event), { trigger: "http" })
     if (dev) {
       let text: string

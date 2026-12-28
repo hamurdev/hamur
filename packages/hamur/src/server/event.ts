@@ -266,6 +266,12 @@ export function eventInternals(event: HamurEvent): EventInternals {
   return made
 }
 
+/** Keep a long response open on platforms with an idle timeout. */
+export function disableIdleTimeout(event: HamurEvent): void {
+  const { disableTimeout, native } = eventInternals(event)
+  disableTimeout?.(native)
+}
+
 /** `event.context`, or `undefined` when nothing read it yet; makes none. */
 export const madeContext = (event: HamurEvent): HamurEvent["context"] | undefined => RequestEvent.madeContext(event)
 

@@ -286,7 +286,7 @@ describe("remote sources", () => {
   })
 
   test("a slow upstream answers 504, a non-2xx one 502, an SVG 400", async () => {
-    const slow = endpointOf(["images.example.com"], {}, { remoteTimeout: 100 })
+    const slow = endpointOf(["images.example.com"], {}, { sourceTimeout: 100 })
     expect(await answer(await slow(remote("https://images.example.com/slow.png")))).toEqual([
       504,
       "image: remote source timed out after 0.1 s",
