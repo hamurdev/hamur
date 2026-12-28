@@ -1,4 +1,6 @@
 import type { DocumentContext } from "./document.ts"
+import { serverCalls } from "../../app/async-data.ts"
+import { writeDocumentState, type PayloadState } from "./page-payload.ts"
 import { wholeResult, type PageStream } from "./page-stream.ts"
 import { documentPolicy, documentTags, respond, runHtmlHooks } from "./page-document.ts"
 import type { AdapterServerEntry, Payload, RenderContext, RenderTree } from "../../adapter/types.ts"
@@ -21,11 +23,9 @@ import { HAMUR_E2106 } from "../../shared/diagnostics/server/HAMUR_E2106.ts"
 import { isDraftRequest } from "../../server/draft.ts"
 import { taintCheck } from "../../server/taint.ts"
 import { prerenderFields, type RedirectPageProps } from "../../shared/prerender.ts"
-import { chunkClosure, type IndexedManifest } from "../chunk-closure.ts"
-import { renderedDocumentComponents } from "../../app/document-names.ts"
+import { chunkClosure } from "../chunk-closure.ts"
 import {
   chunkTable,
-  clientDocumentComponents,
   documentComponentAssets,
   islandAssets,
   islandModules,
@@ -63,13 +63,10 @@ export type DocumentPolicy = { header?: [string, string]; meta?: string; recorde
  * What a page of one component rendered outside the page tree reads: a server-only component or a server island, the
  * error page and `app/redirect.<ext>`. It sets the payload of a `renderPage` request and marks the event sent.
  */
-export interface StandaloneContext extends PageStream {
+export interface StandaloneContext extends PageStream, PayloadState {
   scripts: boolean
   heldTaps: HeldTapsTexts | undefined
-  /** `Adapter.resumes` of a `hamur build`: the document's page scripts start by themselves, as nothing hydrates. */
-  resumes: boolean
   env: Record<string, unknown> | undefined
-  manifest: IndexedManifest
   redirectPage: unknown
   importMap: string
   subresources: Subresources
@@ -103,9 +100,7 @@ export interface StandaloneContext extends PageStream {
   documentContext: DocumentContext
   minifyBody: (html: string) => string
   payloadTag: (event: HamurEvent, url: URL, payload: unknown, nonce: string | undefined, app?: AppContext) => string
-  lateSignedCookie: (url: URL) => (name: string) => void
   ignoredWrite: (url: URL) => (message: string) => void
-  writeDecisions: (app: AppContext, event: HamurEvent) => void
 }
 
 /** The HTML and head of a server-only component or a server island rendered alone. */
@@ -192,9 +187,7 @@ export async function standaloneResponse(
     documentContext,
     minifyBody,
     payloadTag,
-    lateSignedCookie,
     ignoredWrite,
-    writeDecisions,
   } = context
   const { error } = page
   const bare = !scripts || page.bare === true
@@ -203,9 +196,10 @@ export async function standaloneResponse(
   const route = errorRoute(url)
   if (bare) route.meta.scripts = false
   if (island) route.meta.hydrate = "islands"
+  const data: Record<string, unknown> = {}
   const payload: Payload = {
     route: route.name,
-    data: {},
+    data,
     state: {},
     config: configsOf(event).config,
     serverRendered: true,
@@ -254,6 +248,7 @@ export async function standaloneResponse(
       ...(dev ? { checkText: (text: string) => checkSecrets(event, url, text) } : {}),
     })
   }
+  if (scripted) serverCalls.get(app.asyncData)?.standalone()
   const output = await adapter.render({
     url,
     route,
@@ -270,15 +265,17 @@ export async function standaloneResponse(
   const rendered = output.deferred?.length ? await wholeResult(context, event, app, output) : output
   const result = bare ? rendered : await placePrehydrate(rendered, app, nonce, scriptHashes)
   sealResponse(app, ignoredWrite(url))
-  if (!bare) payload.state = app.state.dump()
-  const documentNames = renderedDocumentComponents(app)
-  const clientNames = context.resumes ? [] : clientDocumentComponents(manifest, documentNames)
-  if (clientNames.length) payload.documentComponents = clientNames
+  if (scripted) await app.asyncData.settled()
+  const { documents: documentNames, clientNames } = writeDocumentState(
+    context,
+    event,
+    url,
+    app,
+    payload,
+    scripted ? data : undefined,
+    bare ? "bare" : "standalone",
+  )
   const components = documentComponentAssets(manifest, documentNames, scripted && !context.resumes)
-  const signedCookies = app.cookies?.signedValues?.(lateSignedCookie(url)) ?? {}
-  if (Object.keys(signedCookies).length) payload.signedCookies = signedCookies
-  writeDecisions(app, event)
-  if (Object.keys(app.modulePayload).length) payload.modules = app.modulePayload
   const islandRender = island && manifest.islands ? islandPageRender(app) : undefined
   const islandPlugins = islandRender ? islandPluginsOf(manifest.islands!, islandRender) : undefined
   await app.hooks.callHook("app:rendered", {

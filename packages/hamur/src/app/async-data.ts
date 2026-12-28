@@ -237,7 +237,7 @@ export function createAsyncData({
   const unpurged = new Set<string>()
   const primed = new Set<string>()
   const retained = new Map<string, number>()
-  const callers = new Map<string, { inside: boolean; outside: boolean }>()
+  const callers: Callers = new Map()
 
   const contextOf = ({ signal }: AbortController) => ({ signal, runtimeConfig: store.runtimeConfig?.() }) as ReadContext
 
@@ -522,13 +522,20 @@ export function createAsyncData({
   const defers = (options: AsyncDataOptions<any, any>) =>
     (ssr || store.hydrating) && options.server === false && options.immediate !== false
 
+  function pending() {
+    return [...slots].flatMap(([key, { entry }]) =>
+      import.meta.server !== false && !called(callers, key) ? [] : (entry.promise ?? []),
+    )
+  }
+
   const store: AsyncData = {
     hydrating: initial !== undefined,
     has: (key) => slots.has(key),
     keys: () => [...slots.keys()],
     get: (key) => slots.get(key)?.entry as never,
     isLazy: (key) => slots.get(key)?.options.lazy === true,
-    hasDeferred: () => deferred.size > 0,
+    hasDeferred: () =>
+      import.meta.server === false ? deferred.size > 0 : [...deferred].some((key) => called(callers, key)),
     endHydration() {
       store.hydrating = false
       primed.clear()
@@ -560,6 +567,7 @@ export function createAsyncData({
       if (!shown) adopt(key, slot, value)
     },
     fetch(key, handler, options = {}) {
+      if (import.meta.server !== false && !called(callers, key)) callers.delete(key)
       let slot = slots.get(key)
       let takes = false
       if ("cached" in options) {
@@ -707,13 +715,8 @@ export function createAsyncData({
       }
     },
     async settled() {
-      for (;;) {
-        const pending: Promise<unknown>[] = []
-        for (const { entry } of slots.values())
-          if (entry.status === "pending" && entry.promise) pending.push(entry.promise)
-        if (!pending.length) return
-        await Promise.all(pending)
-      }
+      let promises
+      while ((promises = pending()).length) await Promise.all(promises)
     },
     restore(entries) {
       store.hydrating = true
@@ -765,6 +768,7 @@ export function createAsyncData({
       const out: Record<string, AsyncDataSaved> = {}
       for (const [key, { entry, live }] of slots) {
         const seen = callers.get(key)
+        if (import.meta.server !== false && !called(callers, key)) continue
         if (seen?.inside && !seen.outside) continue
         if (entry.status === "success")
           Object.defineProperty(out, key, {
@@ -791,6 +795,14 @@ export function createAsyncData({
       return out
     },
   }
+  if (import.meta.server !== false)
+    serverCalls.set(store, {
+      pending,
+      standalone() {
+        callers.clear()
+        for (const key of slots.keys()) callers.set(key, null)
+      },
+    })
   return store
 }
 
@@ -819,4 +831,12 @@ export function clearAsyncData(
   input?: unknown,
 ): void {
   app.asyncData.clear(typeof target === "function" ? asyncDataKeys(app.asyncData, target, input) : target)
+}
+
+/** A standalone render retains existing slots. Null marks a slot it has yet to request. */
+type Callers = Map<string, { inside: boolean; outside: boolean } | null>
+export const serverCalls = /* @__PURE__ */ new WeakMap<AsyncData, { standalone(): void; pending(): Promise<void>[] }>()
+
+function called(callers: Callers, key: string) {
+  return callers.get(key) !== null
 }

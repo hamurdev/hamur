@@ -1,3 +1,4 @@
+import { useHydration } from "../app/hydration.ts"
 import { expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import type { AppContext } from "../app/app.ts"
@@ -421,3 +422,81 @@ test("the check sees a newly tainted eight-unit string as both a key and a value
     "private: props.id must not reach the client",
   )
 })
+
+for (const mode of ["hydrated", "bare", "tainted"]) {
+  test("the " + mode + " error page snapshots its own async calls and plugin values", async () => {
+    let calls = 0
+    const order: string[] = []
+    const handler = createAppHandler({
+      routes: [{ name: "index", path: "/", children: [], component: async () => ({ default: "index" }) }],
+      adapter: {
+        render: async ({ app }: { app: AppContext }) => {
+          const load = async () => {
+            calls++
+            return "shared"
+          }
+          if (!calls) {
+            useHydration(
+              app,
+              "theme",
+              () => {
+                order.push("get")
+                return "night"
+              },
+              () => {},
+            )
+            app.hooks.hook("app:rendered", () => {
+              order.push("rendered")
+            })
+            await app.asyncData.fetch("other", async () => "prior").promise
+            app.asyncData.fetch("unused", async () => "unused", { server: false })
+            await app.asyncData.fetch("same", load).promise
+            throw new Error("failed page")
+          }
+          app.asyncData.fetch("same", load)
+          app.asyncData.fetch("support", async () => {
+            await new Promise((resolve) => setTimeout(resolve, 2))
+            if (mode === "tainted") taint("support-token", "session token")
+            return mode === "tainted" ? "support-token" : "open"
+          })
+          app.asyncData.fetch("failure", async () => {
+            throw new Error("private message")
+          })
+          return { body: "<p>custom</p>" }
+        },
+      } as never,
+      scripts: mode !== "bare",
+      errorPage: () => "custom",
+      rootId: "r",
+      asyncContext,
+      server: { logLevel: "silent" },
+    })
+    const html = await (await handler.fetch(page())).text()
+    expect(calls).toBe(1)
+    expect(html).not.toContain("private message")
+    if (mode === "tainted") {
+      expect(html).not.toContain("support-token")
+      expect(html).not.toContain("<p>custom</p>")
+      return
+    }
+    expect(html).toContain("<p>custom</p>")
+    if (mode === "bare") {
+      expect(order).toEqual(["rendered"])
+      return
+    }
+    expect(order).toEqual(["get", "rendered"])
+    const payload = payloadOf(html)
+    expect(payload).toMatchObject({
+      hydration: { theme: "night" },
+      data: {
+        $async: {
+          same: { data: "shared" },
+          support: { data: "open" },
+          failure: { error: { message: "Internal Server Error" } },
+        },
+      },
+    })
+    expect(html).not.toContain("prior")
+    expect(html).not.toContain("$deferred")
+  })
+}
