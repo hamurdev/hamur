@@ -162,3 +162,28 @@ describe("cost", () => {
     expect(aliasCount(document, operation)).toBe(0)
   })
 })
+
+test("operations share one visit to a fragment and count each spread", () => {
+  const document = parse(`
+    query A { post { ...F } }
+    query B { post { ...F ...F } }
+    fragment F on Post { a: author { name } }
+  `)
+  const fragment = document.definitions[2]!
+  if (fragment.kind !== "FragmentDefinition") throw new Error("Expected a fragment")
+  const selections = fragment.selectionSet.selections
+  let visits = 0
+  Object.defineProperty(fragment.selectionSet, "selections", {
+    get() {
+      visits++
+      return selections
+    },
+  })
+  const operations = document.definitions.filter((node) => node.kind === "OperationDefinition")
+  const errors = operations.map((operation) => checkStaticLimits(document, operation, { depth: 2, aliases: 1 }))
+  expect(errors.map((list) => list.map((error) => error.extensions.code))).toEqual([
+    ["DEPTH_LIMIT"],
+    ["DEPTH_LIMIT", "ALIAS_LIMIT"],
+  ])
+  expect(visits).toBe(1)
+})
