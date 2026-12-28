@@ -947,9 +947,13 @@ when { resource.id == "closed" || resource.id == "three" || principal.role == "c
           expect(await asked("posts/closed?drafts=1", bob)).toEqual(FORBIDDEN)
           const importer = { headers: await token("bob", ["cms:import"]) }
           expect(await read(call("/admin/api/c/posts/closed", importer))).toEqual(FORBIDDEN)
-          expect((await call("/admin/api/c/posts/a", importer)).status).toBe(200)
+          const [status, admin] = await read(call("/admin/api/c/posts/a", importer))
+          expect(status).toBe(200)
+          expect(admin).toMatchObject({ version: 1, entry: { id: "a" } })
+          expect(await asked("posts/a?drafts=1", bob)).toMatchObject([200, { version: 1, entry: { id: "a" } }])
           const ids = async (path: string, headers: Headers_) =>
             ((await asked(path, headers))[1] as Array<{ entry: { id: string } }>).map(({ entry }) => entry.id)
+          expect(await ids("posts?drafts=1&order=id", bob)).toEqual(["a", "z"])
           expect(await ids("posts?drafts=1&order=id&skip=1&limit=1", bob)).toEqual(["z"])
           expect(await ids("docs?drafts=1", bob)).toEqual(["one", "two"])
           expect(await asked("docs/three?drafts=1", bob)).toEqual(FORBIDDEN)

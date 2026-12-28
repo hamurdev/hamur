@@ -1,7 +1,7 @@
 import type { Database } from "@hamur/db"
 import { isHamurError, createError, useDraftMode, type HamurEvent } from "hamur/server"
 import { slashForm } from "hamur/server/internal"
-import { changed, entryState, entryVersion, TRANSLATIONS_NEED } from "../publish.ts"
+import { entryState, TRANSLATIONS_NEED } from "../publish.ts"
 import {
   collectionInput,
   createCollection,
@@ -29,7 +29,7 @@ import {
 } from "./access.ts"
 import { checkExtensions, checkTheme, fieldTypes } from "./extensions.ts"
 import { urlPath } from "../paths.ts"
-import { draftsReader, hidesDrafts, readableDrafts } from "../drafts.ts"
+import { allowDraft, draftsReader, hidesDrafts, readableDrafts } from "../drafts.ts"
 import { checkFeeds } from "../feeds.ts"
 import {
   addDomain,
@@ -205,9 +205,7 @@ async function readableEntry(
 ): Promise<StoredEntry | undefined> {
   const entry = await readEntry(db, tenant, collection, id, await filesOf(deps, collection))
   if (!entry) return undefined
-  await allow(event, tenant, "Cms::readDrafts", { collection, id })
-  const now = await entryVersion(db, tenant, collection, id)
-  if (now !== entry.version) throw changed(entry.version, now)
+  await allowDraft(event, db, tenant, collection, id, entry.version)
   return entry
 }
 
