@@ -3,6 +3,7 @@ import {
   dataProblem,
   documentProblem,
   elementsOf,
+  ENTRY_NAMES,
   isRoot,
   outgrows,
   richTextProblem,
@@ -10,6 +11,7 @@ import {
   VALUE_DEPTH_MAX,
   VALUES_MAX,
 } from "../body.ts"
+import { INTERNAL } from "./entry-fields.ts"
 import { assertEntryFits } from "./entry-size.ts"
 
 export type JsonSchema = Record<string, unknown>
@@ -45,25 +47,6 @@ const KEYWORDS: Readonly<Record<string, readonly string[]>> = {
 const ANY = ["type", "enum", "title", "description", "default", "examples", "x-hamur-cms"]
 const COUNTS = new Set(["minLength", "maxLength", "minItems", "maxItems"])
 
-/** What an entry holds beside its data: a field of one of these names could not be read or queried. */
-const TAKEN = new Set([
-  "id",
-  "collection",
-  "path",
-  "locale",
-  "body",
-  "status",
-  "published_at",
-  "unpublish_at",
-  "hidden",
-  "version",
-  "write_id",
-  "tenant_id",
-  "trashed_at",
-  "announced_version",
-  "review",
-  "translation_of",
-])
 /** The fields of a page the build or a read makes from the entry itself, which its data cannot set. */
 const PAGE_TAKEN = ["stem", "extension", "excerpt", "headings", "toc", "readingTime", "navigationDirs"]
 const PROTOTYPE = new Set(["__proto__", "constructor", "prototype"])
@@ -73,10 +56,11 @@ const shown = (value: unknown): string => JSON.stringify(value) ?? String(value)
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-function nameProblem(at: string, name: string, root: boolean): string | undefined {
+function nameProblem(at: string, name: string, root: boolean, existing: boolean): string | undefined {
   if (name === "" || name.length > NAME_MAX || /[.[\]$\x00-\x1f\x7f]/.test(name) || PROTOTYPE.has(name))
     return `${at} has a field ${shown(name)}; a field is 1 to ${NAME_MAX} characters without ".", "[", "]" or "$"`
-  if (root && TAKEN.has(name)) return `${at} has a field ${shown(name)}, which every entry has; choose another name`
+  if (root && (ENTRY_NAMES.includes(name) || INTERNAL.has(name)) && !(name === "content_at" && existing))
+    return `${at} has a field ${shown(name)}, which every entry has; choose another name`
   return undefined
 }
 
@@ -167,7 +151,7 @@ function problemAt(
   const fields = isRecord(stored.properties) ? stored.properties : {}
   for (const [name, field] of Object.entries(properties)) {
     const problem =
-      nameProblem(at, name, depth === 0) ??
+      nameProblem(at, name, depth === 0, Object.hasOwn(fields, name)) ??
       problemAt(
         field,
         `${at}.properties.${name}`,

@@ -9,6 +9,7 @@ export const importPost = defineHandler({
   handler: async (_, { event }) => {
     const posts = cmsEntry(event, "posts")
     // Omit optional fields to leave them unset when the editor opens the entry.
+    // Keep an imported content timestamp under a field such as sourceDate. The CMS owns content_at.
     const { id, version } = await posts.create({ path: "/imported", data: { title: "Imported" } })
     return posts.publish(id, { version })
   },
