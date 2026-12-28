@@ -305,3 +305,11 @@ test("srcset keeps descriptor-free URLs and separates descriptors outside parent
     '<img srcset="/a, /b, /c f(1,2), /d" />',
   )
 })
+
+test("stored headings keep ordinary ids and leave the app namespace to the document", () => {
+  expect(renderMarkdownAst(["h2", { id: "intro" }, "Start"])).toContain('id="intro"')
+  expect(renderMarkdownAst(["template", {}, "body"])).toBe("body")
+  expect(renderMarkdownAst(["script", {}, "body"])).toBe("body")
+  expect(renderMarkdownAst(["p", { id: "__hamur_loader" }, "body"])).toBe("<p>body</p>")
+  expect(renderMarkdownAst(["img", { name: "__hamur_import" }])).toBe("<img />")
+})

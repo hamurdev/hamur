@@ -23,7 +23,8 @@ function page(imports: Record<string, string>, payload: () => string): string[] 
     value: {
       querySelectorAll: (selector: string) =>
         selector === 'script[type="importmap"]' ? [{ textContent: JSON.stringify({ imports }) }] : [],
-      getElementById: (id: string) => (id === "__early_payload" ? { textContent: payload() } : null),
+      querySelector: (id: string) =>
+        id === 'script[type="application/json"]#__early_payload' ? { textContent: payload() } : null,
     },
   })
   const fetched: string[] = []
@@ -53,7 +54,7 @@ test("a specifier the payload's chunk table names is imported by its URL without
     const url = (name: string) => pathToFileURL(join(dir, `${name}.js`)).href
     const fetched = page({}, () => JSON.stringify({ route: {}, chunks: { "#e-chunk/page": url("page") } }))
     const graph = pathToFileURL(join(dir, "graph.json")).href
-    earlyImport(NAME, graph, "#e-chunk/", "__early_payload")
+    earlyImport(NAME, graph, "#e-chunk/", 'script[type="application/json"]#__early_payload')
     expect((await importer()("#e-chunk/page")).default).toBe("page")
     expect(fetched).toEqual([])
     expect((await importer()("#e-chunk/late")).default).toBe("late")
@@ -67,7 +68,7 @@ test("the table is read again when the payload script changes, and a payload wit
     let payload = JSON.stringify({ chunks: { "#e-chunk/page": url("page") } })
     const fetched = page({}, () => payload)
     const graph = pathToFileURL(join(dir, "graph.json")).href
-    earlyImport(NAME, graph, "#e-chunk/", "__early_payload")
+    earlyImport(NAME, graph, "#e-chunk/", 'script[type="application/json"]#__early_payload')
     expect((await importer()("#e-chunk/page")).default).toBe("page")
     payload = JSON.stringify({ chunks: { "#e-chunk/page": url("next") } })
     expect((await importer()("#e-chunk/page")).default).toBe("next")
@@ -88,7 +89,7 @@ test("a part that failed is read again at each import() that needs it, the entry
       fetched.push(url.slice(folder.length)),
       new Response("", { status: 503 })
     )) as unknown as typeof fetch
-    earlyImport(NAME, `${folder}entry.json`, "#e-chunk/", "__early_payload")
+    earlyImport(NAME, `${folder}entry.json`, "#e-chunk/", 'script[type="application/json"]#__early_payload')
     for (const from of ["page", undefined])
       for (let call = 0; call < 3; call++)
         expect(await importer()("#e-chunk/late", from).catch((error: Error) => error.message)).toEndWith("load: 503")
@@ -99,7 +100,7 @@ test("of a graph in parts it reads the part of the chunk the import() is in, els
   withChunks(async (dir) => {
     const fetched = page({}, () => "{}")
     const folder = pathToFileURL(join(dir, "chunks/0123456789abcdef/")).href
-    earlyImport(NAME, `${folder}entry.json`, "#e-chunk/", "__early_payload")
+    earlyImport(NAME, `${folder}entry.json`, "#e-chunk/", 'script[type="application/json"]#__early_payload')
     expect((await importer()("#e-chunk/late", "page")).default).toBe("late")
     expect((await importer()("#e-chunk/late")).default).toBe("late")
     expect(fetched).toEqual([`${folder}page.json`, `${folder}entry.json`])

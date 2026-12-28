@@ -1,9 +1,9 @@
 import { app, serviceWorker } from "#hamur/config"
 import { registerServiceWorker, unregisterServiceWorker } from "../app/service-worker.ts"
-import { payloadId } from "../shared/app-id.ts"
+import { jsonScript, payloadId } from "../shared/app-id.ts"
 
 function sentBaseURL(): unknown {
-  const text = document.getElementById(payloadId())?.textContent
+  const text = document.querySelector(jsonScript(payloadId()))?.textContent
   if (!text) return undefined
   try {
     return (JSON.parse(text) as { baseURL?: unknown }).baseURL

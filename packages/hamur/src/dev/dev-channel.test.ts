@@ -220,7 +220,7 @@ test("the client entry of app.scripts: false runs with nothing but what it impor
   const run = new Function(...imported, "document", "location", "WebSocket", "addEventListener", "globalThis", body)
   run(
     ...imported.map(() => () => ({ flush() {}, status() {} })),
-    { getElementById: () => null },
+    { querySelector: () => null },
     { protocol: "http:", host: "localhost" },
     Socket,
     () => {},

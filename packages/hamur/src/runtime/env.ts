@@ -2,7 +2,7 @@ import type { EnvEntry } from "../config/env.ts"
 import type { StandardSchemaV1 } from "../server/standard-schema.ts"
 import { parse } from "../shared/parse.ts"
 import { stringify } from "../shared/stringify.ts"
-import { envTagId } from "../shared/app-id.ts"
+import { jsonScript, envTagId } from "../shared/app-id.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2004 } from "../shared/diagnostics/server/HAMUR_E2004.ts"
 
@@ -120,6 +120,6 @@ export function checkPublicEnv(values: Record<string, unknown>, names: readonly 
 
 /** The public values the server wrote into the document; read once, when `#hamur/env/public` loads in the browser. */
 export function documentEnv(): Record<string, unknown> {
-  const text = globalThis.document?.getElementById(envTagId())?.textContent
+  const text = globalThis.document?.querySelector(jsonScript(envTagId()))?.textContent
   return text ? ((parse(text) as Record<string, unknown> | undefined) ?? {}) : {}
 }
