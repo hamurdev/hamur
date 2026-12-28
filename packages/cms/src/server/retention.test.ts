@@ -14,16 +14,8 @@ import type { Database, Dialect } from "../../../db/src/types.ts"
 import { memoryDriver } from "../../../hamur/src/server/storage/drivers/memory.ts"
 import { mountStorage, unmountStorage, useStorage } from "../../../hamur/src/server/storage/index.ts"
 import { MIGRATIONS_DIR } from "../build/migrations.ts"
-import {
-  announceEntry,
-  createEntry,
-  deleteEntry,
-  dropEdit,
-  readJson,
-  trashEntry,
-  updateEntry,
-  type Writer,
-} from "./publish.ts"
+import { announceEntry, createEntry, deleteEntry, dropEdit, trashEntry, updateEntry, type Writer } from "./publish.ts"
+import { readJson } from "./sql.ts"
 import { purgeRevisions } from "./retention.ts"
 import type { EntryWebhook } from "./webhooks.ts"
 

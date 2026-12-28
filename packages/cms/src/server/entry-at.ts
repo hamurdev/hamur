@@ -2,7 +2,7 @@ import type { Database } from "@hamur/db"
 import { live } from "./live.ts"
 import type { Pages } from "./locales.ts"
 import { fileEntryAt, type MixedFiles, type StoredPlace } from "./mixed-files.ts"
-import { statement } from "./publish.ts"
+import { statement } from "./sql.ts"
 
 /**
  * The live entry whose page is at one of `paths`, the forms of one path a visitor asks for. A page in a locale with a domain of its own is

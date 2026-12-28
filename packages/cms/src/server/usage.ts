@@ -4,7 +4,7 @@ import { BASE_TENANT } from "hamur/server/internal"
 import type { CmsUsageEvent } from "../events.ts"
 import type { CmsPlan } from "../types.ts"
 import { unlocked } from "./admin/domains.ts"
-import { statement, type Bind } from "./publish.ts"
+import { statement, type Bind } from "./sql.ts"
 import { sharedOf } from "./shared.ts"
 
 /** What each plan of `cms.plans` limits, by its name. */

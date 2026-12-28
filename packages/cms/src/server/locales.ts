@@ -1,7 +1,7 @@
 import type { HamurEvent } from "hamur/server"
 import { below } from "./request.ts"
 import { decodedPath, urlPath, withoutSlash } from "./paths.ts"
-import { statement, type Bind, type Dialect } from "./publish.ts"
+import { statement, type Bind, type Dialect } from "./sql.ts"
 
 /** The locales of `@hamur/i18n`, of an app that has the module. */
 export interface SiteLocales {

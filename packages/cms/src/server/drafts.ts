@@ -1,7 +1,7 @@
 import type { Database } from "@hamur/db"
 import { authorizedWhere, type HamurEvent, type SqlFragment } from "hamur/server"
 import { scopesOf } from "./admin/access.ts"
-import { statement } from "./publish.ts"
+import { statement } from "./sql.ts"
 
 /**
  * Writes the condition on `cms_entries` of the rows of `tenant`, the request's site, in some collections that the request's user may do

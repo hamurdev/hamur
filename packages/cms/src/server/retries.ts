@@ -1,5 +1,5 @@
 import type { Database } from "@hamur/db"
-import { bindAs, statement, type Bind } from "./publish.ts"
+import { bindAs, statement, type Bind } from "./sql.ts"
 
 const MINUTE = 60_000
 const WAIT_MAX = 60

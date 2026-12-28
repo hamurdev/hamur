@@ -3,7 +3,7 @@ import type { Database, Query } from "@hamur/db"
 import { createError, type HamurEvent } from "hamur/server"
 import { hasDomains } from "./admin/domains.ts"
 import type { AdminDeps } from "./admin/types.ts"
-import { statement } from "./publish.ts"
+import { statement } from "./sql.ts"
 import { UNOWNED } from "./request.ts"
 import { sharedOf, siteDatabase } from "./shared.ts"
 

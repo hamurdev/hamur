@@ -12,7 +12,7 @@ import { isCacheFork } from "hamur/server/internal"
 import type { Database } from "@hamur/db"
 import type { CmsMenuItem } from "../types.ts"
 import { menusTag } from "./cache-tags.ts"
-import { bindAs, bindJson, readJson, statement, type Bind, type Dialect } from "./publish.ts"
+import { bindAs, bindJson, readJson, statement, type Bind, type Dialect } from "./sql.ts"
 import type { AskRebuild } from "./rebuild.ts"
 
 /** The ids one query of entries names, below the 100 values a D1 statement binds. */
