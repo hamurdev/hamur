@@ -185,18 +185,22 @@ const answerText = (refusal: ImageRefusal, head: boolean): Response =>
   })
 
 /** Where a request's source is, before any transform. */
-interface Found {
+interface Identity {
   /** The source ETag of the cache key. */
   tag: string
   width?: number
   pinned: boolean
   shown: string
-  load(): Promise<Uint8Array | ImageRefusal | undefined>
-  /** Set when `tag` was remembered rather than read: what a cache miss or a width check reads instead. */
-  reread?: () => Promise<Found | ImageRefusal>
   /** The `cache-control` of a source read under a store's `allow` that did not answer `public`: no shared cache may keep the answer. */
   gated?: string | undefined
 }
+
+interface Source extends Identity {
+  load(): Promise<Uint8Array | ImageRefusal | undefined>
+}
+
+/** A remembered tag suffices for a cache hit. Only the source we read can supply a new variant. */
+type Found = Source | (Identity & { reread(): Promise<Source | ImageRefusal> })
 
 interface Fetched {
   bytes: Uint8Array
@@ -295,16 +299,12 @@ export function createImageEndpoint(
     }
     if (!allowed(url)) return refuse(403, `remote host ${url.hostname} is not in image.domains`)
     const known = await knownTag(await indexKey(url.href), REMOTE_FRESH)
-    if (known !== undefined) {
-      const load = async () => {
-        const got = await obtain(url)
-        return isRefusal(got) ? got : got.bytes
-      }
-      return { tag: `${url.href}\n${known}`, pinned: false, shown: url.href, load }
+    const identity = (tag: string) => ({ tag: `remote:${url.href}\n${tag}`, pinned: false, shown: url.href })
+    const reread = async (): Promise<Source | ImageRefusal> => {
+      const got = await obtain(url)
+      return isRefusal(got) ? got : { ...identity(got.tag), load: async () => got.bytes }
     }
-    const got = await obtain(url)
-    if (isRefusal(got)) return got
-    return { tag: `${url.href}\n${got.tag}`, pinned: false, shown: url.href, load: async () => got.bytes }
+    return known === undefined ? reread() : { ...identity(known), reread }
   }
 
   const blobIndexKey = async (key: string) => `image-blob:${(await sha256(encoder.encode(key))).slice(0, 16)}`
@@ -323,7 +323,7 @@ export function createImageEndpoint(
   }
 
   /** The tag is the hash of the bytes read, so a put between two reads can never file new bytes under an old tag. */
-  async function readBlob({ store, key, pathname, index, name, gated }: BlobSource): Promise<Found | ImageRefusal> {
+  async function readBlob({ store, key, pathname, index, name, gated }: BlobSource): Promise<Source | ImageRefusal> {
     const file = await store.get(pathname)
     if (file === undefined) return blobNotFound(key)
     if (file.size > endpoint.maxBytes) return refuse(413, "blob source is larger than image.maxBytes")
@@ -361,13 +361,7 @@ export function createImageEndpoint(
     const source: BlobSource = { store, key, pathname, name, index: await blobIndexKey(name), gated }
     const known = await knownTag(source.index, BLOB_FRESH)
     if (known === undefined) return readBlob(source)
-    let fresh: Promise<Found | ImageRefusal> | undefined
-    const reread = () => (fresh ??= readBlob(source))
-    const load = async () => {
-      const found = await reread()
-      return isRefusal(found) ? found : found.load()
-    }
-    return { tag: known, pinned: false, shown: key, load, reread, gated }
+    return { tag: known, pinned: false, shown: key, reread: () => readBlob(source), gated }
   }
 
   async function findLocal(parsed: ImageRequest, event: HamurEvent | undefined): Promise<Found | ImageRefusal> {
@@ -405,7 +399,7 @@ export function createImageEndpoint(
   async function produce(
     key: string,
     request: ImageRequest,
-    found: Found,
+    found: Source,
     guarded: boolean,
   ): Promise<Uint8Array | ImageRefusal> {
     const bytes = await found.load()
@@ -435,12 +429,12 @@ export function createImageEndpoint(
     head: boolean,
     guarded: boolean,
   ): Promise<Response> {
-    const again = async (reread: NonNullable<Found["reread"]>) => {
+    const again = async (reread: () => Promise<Source | ImageRefusal>) => {
       const fresh = await reread()
       return isRefusal(fresh) ? answerText(fresh, head) : answerFound(parsed, fresh, incoming, head, guarded)
     }
     if (parsed.w !== undefined && !options.widths.includes(parsed.w)) {
-      if (found.width === undefined && found.reread) return again(found.reread)
+      if ("reread" in found) return again(found.reread)
       let width = found.width
       if (width === undefined) {
         const loaded = await found.load()
@@ -481,8 +475,8 @@ export function createImageEndpoint(
         cacheFailed(error)
       }
     }
-    if (!output && found.reread) return again(found.reread)
     if (!output) {
+      if ("reread" in found) return again(found.reread)
       let work = running.get(key)
       if (work === undefined) {
         work = produce(key, parsed, found, guarded).finally(() => running.delete(key))
