@@ -8,7 +8,7 @@ import {
   HAMUR_E2357,
   HAMUR_E2358,
 } from "../shared/diagnostics/texts/server.ts"
-import { eventInternals, reportError, type HamurEvent } from "./event.ts"
+import { disableIdleTimeout, reportError, type HamurEvent } from "./event.ts"
 import { markStreamBody } from "./telemetry/trace.ts"
 
 const isDev = (import.meta as { dev?: boolean }).dev === true
@@ -451,8 +451,7 @@ export function createStream(
       controller.close()
     }
   }
-  const { disableTimeout, native } = eventInternals(event)
-  disableTimeout?.(native)
+  disableIdleTimeout(event)
   void Promise.resolve()
     .then(() => write(writer))
     .then(
