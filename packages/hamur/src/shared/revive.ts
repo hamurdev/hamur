@@ -17,10 +17,13 @@ export function reviveDeferred(
     if (memo.has(value)) return memo.get(value)
     const data = reviveDeferred(value.data, types, memo, seen)
     const reviver = types.revivers.get(value.name)
-    if (!reviver) types.onMissing?.(value.name)
+    if (!reviver) {
+      types.onMissing?.(value.name)
+      return data
+    }
     let out: unknown
     try {
-      out = reviver ? reviver(data) : data
+      out = reviver(data)
     } catch (error) {
       throw new TypeError(`payload type "${value.name}" could not revive its data: ${messageOf(error)}`, {
         cause: error,
@@ -33,9 +36,14 @@ export function reviveDeferred(
   seen.add(value)
   if (value instanceof Promise) {
     const settled = settledOf(value)
-    if (settled?.status !== "fulfilled") return value
-    const revived = reviveDeferred(settled.value, types, memo, seen)
-    markSettled(value, { status: "fulfilled", value: revived })
+    if (!settled) return value
+    const revived = reviveDeferred(settled.status === "fulfilled" ? settled.value : settled.reason, types, memo, seen)
+    markSettled(
+      value,
+      settled.status === "fulfilled"
+        ? { status: "fulfilled", value: revived }
+        : { status: "rejected", reason: revived },
+    )
     unrevived.get(value)?.(revived)
     unrevived.delete(value)
     return value

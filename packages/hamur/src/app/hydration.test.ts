@@ -3,7 +3,8 @@ import { createAppHandler, type LazyRoute } from "../runtime/handler.ts"
 import { parse, setAmbientPayloadTypes } from "../shared/serialize.ts"
 import { createAppContext, type AppContext } from "./app.ts"
 import { dumpHydration, receiveHydration, useHydration } from "./hydration.ts"
-import { definePayloadReducer, definePayloadReviver } from "./payload.ts"
+import { reviveDeferred } from "../shared/revive.ts"
+import { payloadTypesOf, definePayloadReducer, definePayloadReviver } from "./payload.ts"
 import type { AppPluginRecord } from "./plugin.ts"
 import { createState } from "./state.ts"
 import { diagnostic } from "../shared/diagnostic-link.ts"
@@ -219,4 +220,38 @@ test("a plugin's reducer writes a custom type into payload.hydration", async () 
     await handler.fetch(new Request("http://localhost/", { headers: { accept: "text/html" } })),
   )
   expect(text).toContain('["$P","Money",{"c":9}]')
+})
+
+test("every registered string key is an own hydration entry", () => {
+  const app = context()
+  useHydration(
+    app,
+    "__proto__",
+    () => "theme",
+    () => {},
+  )
+  const values = dumpHydration(app)!
+  expect(Object.keys(values)).toEqual(["__proto__"])
+  expect(values["__proto__"]).toBe("theme")
+})
+
+test("a later plugin revives a shared placeholder once after an early hydration read", () => {
+  const app = context()
+  const selected = parse(JSON.stringify(["$P", "Tag", 5]), undefined, {
+    reducers: new Map(),
+    revivers: new Map(),
+    defer: true,
+  })
+  const memo = receiveHydration(app, { selected })
+  useHydration(
+    app,
+    "selected",
+    () => 0,
+    (v) => expect(v).toBe(5),
+  )
+  definePayloadReviver(app, "Tag", (id: number) => ({ id }))
+  const state = [selected, selected]
+  reviveDeferred(state, payloadTypesOf(app), memo)
+  expect(state[0]).toEqual({ id: 5 })
+  expect(state[1]).toBe(state[0])
 })

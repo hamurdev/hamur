@@ -21,17 +21,17 @@ function hydrationOf(app: AppContext): Hydration {
 }
 
 /** The client entry hands the payload's `hydration` field to the app context before its plugins run. */
-export function receiveHydration(app: AppContext, values: unknown): void {
-  hydrationOf(app).received = typeof values === "object" && values !== null ? (values as Record<string, unknown>) : {}
+export function receiveHydration(app: AppContext, values: unknown) {
+  const hydration = hydrationOf(app)
+  hydration.received = typeof values === "object" && values !== null ? (values as Record<string, unknown>) : {}
+  return hydration.memo
 }
 
 /** The values the server stores in `payload.hydration` after the render, or `undefined` when no plugin registered a key. */
 export function dumpHydration(app: AppContext): Record<string, unknown> | undefined {
   const hydration = hydrations.get(app)
   if (!hydration?.getters.size) return undefined
-  const out: Record<string, unknown> = {}
-  for (const [key, get] of hydration.getters) out[key] = get()
-  return out
+  return Object.fromEntries([...hydration.getters].map(([key, get]) => [key, get()]))
 }
 
 /**
