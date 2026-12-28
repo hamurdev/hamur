@@ -1,5 +1,5 @@
-import { parseAcceptHeader } from "../shared/accept.ts"
-import { answerFile, type StaticFile } from "../shared/static.ts"
+import { acceptedCodings } from "../shared/accept.ts"
+import { answerFile, entityTags, matchesETag, type StaticFile } from "../shared/static.ts"
 import { hash } from "node:crypto"
 import { constants, createBrotliCompress, createDeflate, createGzip } from "node:zlib"
 import * as zlib from "node:zlib"
@@ -28,12 +28,6 @@ function encoder(coding: CompressCoding): Encoder {
   return createBrotliCompress({ params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }) as Encoder
 }
 
-/** RFC 9110 §12.5.3: the quality of each coding the header lists; a coding it does not list has `*`'s quality, else 0. */
-export function acceptedCodings(header: string | null): { quality(coding: string): number } {
-  const listed = new Map(parseAcceptHeader(header, "last").map(({ range, q }) => [range, q]))
-  return { quality: (coding) => listed.get(coding) ?? listed.get("*") ?? 0 }
-}
-
 /** The first of `encodings` the header accepts, or `undefined` for the identity form. */
 export function negotiate(header: string | null, encodings: readonly CompressCoding[]): CompressCoding | undefined {
   if (header === null) return undefined
@@ -56,9 +50,10 @@ function suffixETag(headers: Headers, coding: string): void {
 
 /** A strong ETag the client got for a compressed form is the handler's own with `-<coding>` removed. */
 function strippedETags(header: string, coding: string): string[] {
-  return [...header.matchAll(new RegExp(`(W/)?"([^"]*)-${coding}"`, "g"))].map(
-    (match) => `${match[1] ?? ""}"${match[2]}"`,
-  )
+  const suffix = `-${coding}"`
+  const stripped: string[] = []
+  for (const tag of entityTags(header)) if (tag.endsWith(suffix)) stripped.push(`${tag.slice(0, -suffix.length)}"`)
+  return stripped
 }
 
 export function compressSync(bytes: Uint8Array, coding: CompressCoding): Uint8Array {
@@ -318,8 +313,8 @@ function suffixedNotModified(request: Request, response: Response, coding: Compr
     etag === null ||
     sent === null ||
     etag.startsWith("W/") ||
-    sent.includes(etag) ||
-    !sent.includes(`${etag.slice(0, -1)}-${coding}"`)
+    matchesETag(sent, etag) ||
+    !matchesETag(sent, `${etag.slice(0, -1)}-${coding}"`)
   )
     return response
   const headers = new Headers(response.headers)
@@ -333,9 +328,7 @@ const revalidates = (request: Request) =>
 
 export function staticEncoder(compress: CompressOptions) {
   return (bytes: Uint8Array<ArrayBuffer>, headers: Headers, file: StaticFile) => {
-    const compressed = bytes.length >= compress.threshold && COMPRESSIBLE.test(headers.get("content-type") ?? "")
-    if (!compressed) return undefined
-    const etag = headers.get("etag")!
+    if (bytes.length < compress.threshold || !mayCompress(headers)) return undefined
     const slow = compressing({ fetch: (request) => answerFile(request, file, { body: file, headers }) }, compress)
     const variants = new Map<CompressCoding, { body: Uint8Array; headers: Headers }>()
     return (request: Request) => {
@@ -348,11 +341,8 @@ export function staticEncoder(compress: CompressOptions) {
       if (!variant) {
         const body = compressSync(bytes, coding)
         const sent = new Headers(headers)
-        sent.set("vary", "Accept-Encoding")
-        sent.set("content-encoding", coding)
+        markCoded(sent, coding)
         sent.set("content-length", String(body.byteLength))
-        sent.delete("accept-ranges")
-        sent.set("etag", `${etag.slice(0, -1)}-${coding}"`)
         variants.set(coding, (variant = { body, headers: sent }))
       }
       return new Response(variant.body as BodyInit, { headers: variant.headers })

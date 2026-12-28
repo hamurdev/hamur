@@ -1,5 +1,5 @@
 import { tryDecodeSegment } from "../router/pattern.ts"
-import { parseAcceptHeader } from "./accept.ts"
+import { acceptedCodings } from "./accept.ts"
 import { stripBase } from "./url.ts"
 
 export interface StaticFile {
@@ -168,10 +168,17 @@ export function etagOf(file: Pick<StaticFile, "size" | "mtimeMs" | "etag">): str
 
 const opaque = (tag: string) => tag.replace(/^W\//, "")
 
+/** A comma separates validators only outside the quoted opaque tag. */
+export function* entityTags(header: string) {
+  for (const match of header.matchAll(/(?:^|,)[ \t]*((?:W\/)?"[^"]*")[ \t]*(?=,|$)/g)) yield match[1]!
+}
+
 export function matchesETag(ifNoneMatch: string | null, etag: string): boolean {
   if (!ifNoneMatch) return false
-  if (ifNoneMatch.trim() === "*") return true
-  return ifNoneMatch.split(",").some((tag) => opaque(tag.trim()) === opaque(etag))
+  if (ifNoneMatch === etag || ifNoneMatch.trim() === "*") return true
+  const expected = opaque(etag)
+  for (const tag of entityTags(ifNoneMatch)) if (opaque(tag) === expected) return true
+  return false
 }
 
 /** Build assets are immutable, `public/` files revalidate with an ETag; a `guarded` file is `private` either way. */
@@ -348,10 +355,6 @@ const ENCODINGS: Array<[string, string]> = [
 
 /** The precompressed variants a request accepts, preferred first: `br`, then `zstd`, then `gzip`; `q=0` refuses one. */
 export function acceptedEncodings(header: string | null): Array<[string, string]> {
-  const accepted = new Set(
-    parseAcceptHeader(header)
-      .filter((entry) => entry.q > 0)
-      .map((entry) => entry.range),
-  )
-  return ENCODINGS.filter(([name]) => accepted.has(name))
+  const accepted = acceptedCodings(header)
+  return ENCODINGS.filter(([name]) => accepted.quality(name) > 0)
 }

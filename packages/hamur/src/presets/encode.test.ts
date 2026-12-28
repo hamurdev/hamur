@@ -2,7 +2,8 @@ import { expect, spyOn, test } from "bun:test"
 import * as zlib from "node:zlib"
 import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib"
 import { throughPlatform } from "../runtime/handler/platform-steps.ts"
-import { acceptedCodings, compressionSteps, negotiate, packedCache, SYNC_COMPRESS_LIMIT } from "./encode.ts"
+import { acceptedCodings } from "../shared/accept.ts"
+import { compressionSteps, negotiate, packedCache, SYNC_COMPRESS_LIMIT } from "./encode.ts"
 import { holdBody, markBufferedBody, markReadyBody } from "../server/handler.ts"
 import type { CompressCoding } from "../config/types.ts"
 
@@ -461,4 +462,10 @@ test("replacing a HEAD response for compression cancels the original stream with
     expect(response.body).toBeNull()
     expect([pulls, cancelled]).toEqual([0, 1])
   }
+})
+
+test("a separator between validators cannot match a comma inside a compressed ETag", async () => {
+  const app = served(() => new Response(null, { status: 304, headers: { etag: '","' } }))
+  const response = await app.get({ "accept-encoding": "gzip", "if-none-match": '"other",",-gzip"' })
+  expect(response.headers.get("etag")).toBe('",-gzip"')
 })
