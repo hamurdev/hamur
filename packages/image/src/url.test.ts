@@ -412,3 +412,19 @@ test("every refusal of the url carries its code", () => {
     "HAMUR_E6020",
   ])
 })
+
+test("an alias keeps the exact target and its children, including a key used as a prefix", () => {
+  const b = build({ alias: { "/photo": "https://cdn.example/a.jpg", "/cdn": "https://cdn.example/a/" } })
+  expect(url(b, "/photo")).toBe("/_hamur/image/_/_https/cdn.example/a.jpg.webp")
+  expect(url(b, "/cdnb/x.jpg")).toBe("/_hamur/image/_/_https/cdn.example/a/b/x.jpg.webp")
+})
+
+test.each(["/cdnb/x.jpg", "/cdn/../ab/x.jpg", "/cdn/%2e%2e/ab/x.jpg"])(
+  "an alias leaves %s untransformed when it resolves to a sibling",
+  (src) => {
+    const b = build({ alias: { "/cdn": "https://cdn.example/a" } })
+    expect(url(b, src)).toBe(src)
+    expect(b.api.getSizes(src, { width: 64 })).toEqual({ src, width: 64 })
+    expect(b.warnings).toEqual([`[image] local image "${src}": outside alias target; served untransformed`])
+  },
+)

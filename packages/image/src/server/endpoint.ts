@@ -1,6 +1,6 @@
 import type { HamurEvent } from "hamur/server"
 import { disableIdleTimeout, encodeWebp, readImageMeta } from "hamur/server/internal"
-import { compileDomain, matchesDomain } from "../domains.ts"
+import { belowAlias, compileDomain, matchesDomain } from "../domains.ts"
 import type { ImageBlobStore, ImageEndpointOptions, ImageRuntimeOptions, ImageSources } from "../types.ts"
 import {
   isRefusal,
@@ -256,8 +256,6 @@ export function createImageEndpoint(
       `[image] a transformed image could not be cached; each request transforms again: ${error instanceof Error ? error.message : String(error)}`,
     )
   }
-  const belowAlias = (href: string, target: string): boolean =>
-    href === target || href.startsWith(target.endsWith("/") ? target : `${target}/`)
   const allowed = (url: URL): boolean =>
     url.username === "" &&
     url.password === "" &&
