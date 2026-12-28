@@ -57,6 +57,7 @@ export function createMediaFiles({ db, store, tenant, urls, baseURL, presigns }:
       if (presigns)
         return store().presign(key, { method: "PUT", contentType: type, contentLength: bytes, expiresIn: UPLOAD_TTL })
       return signURL(`${baseURL.replace(/\/+$/, "")}${MEDIA_ROUTE}${id}`, {
+        tenant: upload.tenant,
         ttl: UPLOAD_TTL,
         purpose: purposeOf(upload),
       })

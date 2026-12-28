@@ -1,3 +1,4 @@
+import { BASE_TENANT } from "hamur/server/internal"
 import { createError, verifySignedURL, type HamurEvent } from "hamur/server"
 import {
   askExportOnce,
@@ -70,7 +71,9 @@ export async function deletedSites(deps: AdminDeps, user: string): Promise<Delet
         id,
         name,
         removesAt: removalOf(deleted_at, tenancy.graceDays),
-        ...(archive === undefined ? {} : { exportURL: await exportLink(apiOf(deps), { tenant: id, name: archive }) }),
+        ...(archive === undefined
+          ? {}
+          : { exportURL: await exportLink(apiOf(deps), { tenant: id, name: archive }, BASE_TENANT) }),
       }
     }),
   )

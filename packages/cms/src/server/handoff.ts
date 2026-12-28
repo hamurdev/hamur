@@ -35,8 +35,8 @@ export async function handoffURL(event: HamurEvent, tenant: string, admin: strin
   const { user } = await requireUserSession(event)
   const site = tenant === BASE_TENANT ? undefined : await siteOfTenant(tenant)
   if (!site?.url) throw createError({ status: 404 })
-  const data = { tenant, user, from: ownRequestURL(event).host }
-  const token = await createAuthToken(event, { purpose: HANDOFF, data, ttl: TTL })
+  const data = { user, from: ownRequestURL(event).host }
+  const token = await createAuthToken(event, { purpose: HANDOFF, tenant, data, ttl: TTL })
   return `${new URL(site.url).origin}${admin}/handoff?token=${encodeURIComponent(token)}`
 }
 
@@ -53,12 +53,11 @@ export async function answerHandoff(event: HamurEvent, admin: string): Promise<R
     if (isHamurError(error) && error.status === 400) throw used()
     throw error
   }
-  const { tenant, user, from } = (typeof data === "object" && data !== null ? data : {}) as {
-    tenant?: unknown
+  const { user, from } = (typeof data === "object" && data !== null ? data : {}) as {
     user?: unknown
     from?: unknown
   }
-  if (tenant !== useSiteConfig(event).tenant || typeof user !== "object" || user === null) throw used()
+  if (typeof user !== "object" || user === null) throw used()
   if (!openedFrom(event.request.headers.get("referer"), from))
     throw createError({
       status: 403,

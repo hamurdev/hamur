@@ -9561,6 +9561,7 @@ declare module "hamur/server" {
     options?: {
       ttl?: number
       purpose?: string
+      tenant?: string
     },
   ): Promise<string>
   export function siteOfTenant(id: string): Promise<SiteConfig | undefined>
@@ -19006,6 +19007,18 @@ declare module "hamur/kit" {
       readonly message: 'metrics: "{skipped}" is left out of the Prometheus endpoint, because "{kept}" is already written there as {name}'
       readonly cause: "Two instruments of `useMetrics()` have names that come out the same in the Prometheus format, such as `orders.created` and `orders_created`, so only the first is written."
       readonly fix: "Rename one of the two instruments."
+    }
+    readonly HAMUR_E2493: {
+      readonly title: "A link needs a tenant without a request context"
+      readonly message: "No request context for this link. Pass tenant: useSiteConfig(event).tenant with an event, or tenant: tenantId with the saved destination ID"
+      readonly cause: "In an app with tenants, `signURL` or `createAuthToken` needs a destination when there is no event or request context."
+      readonly fix: "Pass `tenant: useSiteConfig(event).tenant` in a handler without async storage or with `server.asyncContext: false`. In a job or socket hook, pass `tenant: tenantId` using the ID saved when scheduling the job or opening the socket."
+    }
+    readonly HAMUR_E2494: {
+      readonly title: "A link needs a valid tenant ID"
+      readonly message: "The destination tenant ID must match {pattern}"
+      readonly cause: "The tenant passed to `signURL` or `createAuthToken` is not a tenant ID."
+      readonly fix: "Pass the configured ID, such as `a-com` for the host `a.com`, or `base` for the base site."
     }
   }
   const DIR_CONFIG: {
@@ -32076,6 +32089,18 @@ declare module "hamur/adapter" {
       readonly message: 'metrics: "{skipped}" is left out of the Prometheus endpoint, because "{kept}" is already written there as {name}'
       readonly cause: "Two instruments of `useMetrics()` have names that come out the same in the Prometheus format, such as `orders.created` and `orders_created`, so only the first is written."
       readonly fix: "Rename one of the two instruments."
+    }
+    readonly HAMUR_E2493: {
+      readonly title: "A link needs a tenant without a request context"
+      readonly message: "No request context for this link. Pass tenant: useSiteConfig(event).tenant with an event, or tenant: tenantId with the saved destination ID"
+      readonly cause: "In an app with tenants, `signURL` or `createAuthToken` needs a destination when there is no event or request context."
+      readonly fix: "Pass `tenant: useSiteConfig(event).tenant` in a handler without async storage or with `server.asyncContext: false`. In a job or socket hook, pass `tenant: tenantId` using the ID saved when scheduling the job or opening the socket."
+    }
+    readonly HAMUR_E2494: {
+      readonly title: "A link needs a valid tenant ID"
+      readonly message: "The destination tenant ID must match {pattern}"
+      readonly cause: "The tenant passed to `signURL` or `createAuthToken` is not a tenant ID."
+      readonly fix: "Pass the configured ID, such as `a-com` for the host `a.com`, or `base` for the base site."
     }
   }
   const DIR_CONFIG: {

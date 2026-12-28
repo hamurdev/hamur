@@ -28,6 +28,7 @@ export { replaceFile } from "./storage/replace-file.ts"
 export { listedRequestHost, ownRequestURL, publicOrigin, tenantKey } from "./utils.ts"
 export {
   configuredHost,
+  credentialTenant,
   forgetTenantHosts,
   listedTenantId,
   servesTenants,

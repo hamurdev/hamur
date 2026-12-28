@@ -1,7 +1,17 @@
 import { createError } from "../app/error.ts"
-import { BASE_TENANT, normalTenant, tenantHost, tenantSite, type SiteConfig, type SiteTenant } from "../shared/site.ts"
+import { DiagnosticError } from "../shared/diagnostic-link.ts"
+import { HAMUR_E2493, HAMUR_E2494 } from "../shared/diagnostics/texts/server.ts"
+import {
+  BASE_TENANT,
+  TENANT_ID,
+  normalTenant,
+  tenantHost,
+  tenantSite,
+  type SiteConfig,
+  type SiteTenant,
+} from "../shared/site.ts"
 import { tenantEntryProblems } from "../shared/tenant-check.ts"
-import { tenantRequestHost } from "./config.ts"
+import { tenantRequestHost, useSiteConfig } from "./config.ts"
 import { requestStore } from "./context.ts"
 import { eventInternals, type HamurEvent } from "./event.ts"
 import { ownRequestURL, unlistedForwardedHost } from "./utils.ts"
@@ -328,6 +338,17 @@ export function setTenantResolver(resolver: TenantResolver | undefined): void {
 /** Whether the app serves tenants: `site.tenants` lists one or a tenant source is added. */
 export function servesTenants(): boolean {
   return current?.active === true
+}
+
+/** The tenant to bind to a credential. Only apps serving tenants include it in their stored or signed representation. */
+export function credentialTenant(event = requestStore()?.event, destination?: string): string | undefined {
+  if (destination !== undefined && (typeof destination !== "string" || !TENANT_ID.test(destination)))
+    throw new DiagnosticError(HAMUR_E2494, { pattern: String(TENANT_ID) })
+  const resolver = event ? (eventInternals(event).tenantResolver ?? current) : current
+  if (!resolver?.active) return undefined
+  if (destination !== undefined) return destination
+  if (!event) throw new DiagnosticError(HAMUR_E2493, {})
+  return useSiteConfig(event).tenant
 }
 
 /** A tenant's site outside a request: the `site.tenants` entry of `id`, else the tenant source's `byId` answer or, for a source without `byId`, its answer for the primary host of an id this instance has served; `undefined` for any other id. Rejects when `byId` fails. */

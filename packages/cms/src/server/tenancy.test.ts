@@ -1100,6 +1100,22 @@ describe("the write API per tenant", () => {
 })
 
 describe("the handoff", () => {
+  test("a token issued outside a request names its destination", async () => {
+    await tenant("c", [{ host: "c.com", primary: true }])
+    const { get } = serve()
+    await get("http://example.com/")
+    await expect(createAuthToken(undefined, { purpose: HANDOFF, data: {} })).rejects.toThrow("HAMUR_E2493")
+    const token = await createAuthToken(undefined, {
+      purpose: HANDOFF,
+      tenant: "c",
+      data: { user: { id: "u1" }, from: "example.com" },
+    })
+    const opened = await get("http://c.com/admin/handoff?token=" + encodeURIComponent(token), {
+      headers: { referer: REFERER },
+    })
+    expect(opened.status).toBe(303)
+  })
+
   test("the base host's link signs the user in on the tenant's host once, with a token of 60 seconds", async () => {
     await tenant("c", [{ host: "c.com", primary: true }])
     const { get } = serve()
@@ -1134,9 +1150,11 @@ describe("the handoff", () => {
           .url,
       ).search
     const json = { headers: { accept: "application/json" } }
-    const other = await get(`http://d.com/admin/handoff${await linkTo("c")}`, json)
+    const destination = await linkTo("c")
+    const other = await get(`http://d.com/admin/handoff${destination}`, json)
     expect(other.status).toBe(400)
     expect(await other.json()).toMatchObject({ message: USED })
+    expect((await get(`http://c.com/admin/handoff${destination}`, { headers: { referer: REFERER } })).status).toBe(303)
     const none = await get("http://c.com/admin/handoff", json)
     expect(none.status).toBe(400)
     expect(await none.json()).toMatchObject({ message: USED })
@@ -1260,7 +1278,7 @@ describe("the handoff", () => {
     await tenant("c", [{ host: "c.com", primary: true }])
     const { get } = serve()
     await get("http://example.com/")
-    const event = { request: new Request("http://example.com/") } as HamurEvent
+    const event = createEvent(new Request("http://example.com/"))
     const token = await createAuthToken(event, { purpose: "magic-link", data: { tenant: "c", user: { id: "u1" } } })
     expect(HANDOFF).toBe("cms-handoff")
     const answer = await get(`http://c.com/admin/handoff?token=${encodeURIComponent(token)}`, {

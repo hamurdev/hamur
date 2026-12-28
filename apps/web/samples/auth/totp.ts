@@ -7,16 +7,28 @@ import {
   setUserSession,
   verifyTotp,
 } from "@hamur/auth/server"
-import { createError, defineHandler, defineMiddleware, rateLimit, seal, unseal } from "hamur/server"
+import {
+  createError,
+  defineHandler,
+  defineMiddleware,
+  rateLimit,
+  seal,
+  unseal,
+  useSiteConfig,
+  type HamurEvent,
+} from "hamur/server"
 import { findUserById, spendRecoveryHash, updateUser, type UserRecord } from "./users.ts"
 
 const SECRET = "totp-secret"
-const TICKET = "totp-ticket"
+const ticketPurpose = (event: HamurEvent) => `totp-ticket:${useSiteConfig(event).tenant}`
 
-export const totpTicket = (userId: string): Promise<string> => seal({ userId }, { purpose: TICKET, ttl: 300 })
+export const totpTicket = (event: HamurEvent, userId: string): Promise<string> =>
+  seal({ userId }, { purpose: ticketPurpose(event), ttl: 300 })
 
-const ticketUser = async (ticket: unknown): Promise<string | undefined> =>
-  typeof ticket === "string" ? (await unseal<{ userId: string }>(ticket, { purpose: TICKET }))?.userId : undefined
+const ticketUser = async (event: HamurEvent, ticket: unknown): Promise<string | undefined> =>
+  typeof ticket === "string"
+    ? (await unseal<{ userId: string }>(ticket, { purpose: ticketPurpose(event) }))?.userId
+    : undefined
 
 const bySession = defineMiddleware({
   server: rateLimit({
@@ -30,7 +42,8 @@ const byTicket = defineMiddleware({
   server: rateLimit({
     limit: 5,
     window: 300,
-    key: async ({ input }) => (await ticketUser((input as { ticket?: unknown } | undefined)?.ticket)) ?? "no-ticket",
+    key: async ({ event, input }) =>
+      (await ticketUser(event, (input as { ticket?: unknown } | undefined)?.ticket)) ?? "no-ticket",
   }),
 })
 
@@ -75,7 +88,7 @@ export const secondFactor = defineHandler({
   method: "POST",
   middleware: [byIp, byTicket],
   async handler({ ticket, code }: { ticket: string; code: string }, { event }) {
-    const user = await findUserById((await ticketUser(ticket)) ?? "")
+    const user = await findUserById((await ticketUser(event, ticket)) ?? "")
     const secret = user?.totpSecret ? await unseal<string>(user.totpSecret, { purpose: SECRET }) : undefined
     if (!user || !secret) throw createError({ status: 401, message: "Sign in again" })
     if (!(await verifyTotp(event, secret, code)) && !(await spendRecoveryCode(user, code)))

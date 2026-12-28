@@ -27,7 +27,7 @@ export const signInWithLink = defineHandler({
     const link = await consumeAuthToken<{ email: string; data: string; next?: string }>(event, token, "magic-link")
     const user = await findUserById(link.data)
     if (!user || user.email !== link.email) throw expired()
-    if (user.totpSecret) return { next: link.next ?? "/", ticket: await totpTicket(user.id) }
+    if (user.totpSecret) return { next: link.next ?? "/", ticket: await totpTicket(event, user.id) }
     await setUserSession(event, { user: { id: user.id, name: user.name, role: user.role }, loggedInAt: Date.now() })
     return { next: link.next ?? "/" }
   },

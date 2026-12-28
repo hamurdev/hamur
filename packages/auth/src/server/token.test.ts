@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, mock, setSystemTime, test } from "bun:test"
+import { afterEach, beforeAll, describe, expect, mock, setSystemTime, spyOn, test } from "bun:test"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -80,6 +80,21 @@ describe("createAuthToken and consumeAuthToken", () => {
     setSystemTime()
   })
 
+  test("without tenants the sealed bytes contain just the id, ttl and data", async () => {
+    setSystemTime(new Date("2026-01-01"))
+    const id = "12345678-1234-1234-1234-123456789012"
+    const uuid = spyOn(crypto, "randomUUID").mockReturnValue(id)
+    const random = spyOn(crypto, "getRandomValues").mockImplementation(<T extends ArrayBufferView>(value: T) => value)
+    try {
+      const data = { userId: "1" }
+      const expected = await sealFor({ id, ttl: 900, data }, { purpose: "hamur-auth-token:login", ttl: 900 })
+      expect(await createAuthToken(event("/"), { purpose: "login", data })).toBe(expected)
+      expect(await consumeAuthToken(event("/"), expected, "login")).toEqual(data)
+    } finally {
+      uuid.mockRestore()
+      random.mockRestore()
+    }
+  })
   test("a token consumes once and the second call fails", async () => {
     const token = await createAuthToken(event("/"), {
       purpose: "verify-email",

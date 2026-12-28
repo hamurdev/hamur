@@ -129,6 +129,7 @@ declare module "@hamur/auth/server" {
     purpose: string
     data: unknown
     ttl?: number
+    tenant?: string
   }
   export interface AuthentikConfig {
     domain?: string
@@ -340,7 +341,7 @@ declare module "@hamur/auth/server" {
     id: string
     token: string
   }>
-  export function createAuthToken(event: HamurEvent, options: AuthTokenOptions): Promise<string>
+  export function createAuthToken(event: HamurEvent | undefined, options: AuthTokenOptions): Promise<string>
   export function createRecoveryCodes(count?: number): Promise<{
     codes: string[]
     hashes: string[]

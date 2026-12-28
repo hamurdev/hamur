@@ -3190,4 +3190,18 @@ export const DIAGNOSTICS = {
       "Two instruments of `useMetrics()` have names that come out the same in the Prometheus format, such as `orders.created` and `orders_created`, so only the first is written.",
     fix: "Rename one of the two instruments.",
   },
+  HAMUR_E2493: {
+    title: "A link needs a tenant without a request context",
+    message:
+      "No request context for this link. Pass tenant: useSiteConfig(event).tenant with an event, or tenant: tenantId with the saved destination ID",
+    cause:
+      "In an app with tenants, `signURL` or `createAuthToken` needs a destination when there is no event or request context.",
+    fix: "Pass `tenant: useSiteConfig(event).tenant` in a handler without async storage or with `server.asyncContext: false`. In a job or socket hook, pass `tenant: tenantId` using the ID saved when scheduling the job or opening the socket.",
+  },
+  HAMUR_E2494: {
+    title: "A link needs a valid tenant ID",
+    message: "The destination tenant ID must match {pattern}",
+    cause: "The tenant passed to `signURL` or `createAuthToken` is not a tenant ID.",
+    fix: "Pass the configured ID, such as `a-com` for the host `a.com`, or `base` for the base site.",
+  },
 } as const satisfies Record<string, DiagnosticRow>

@@ -109,8 +109,12 @@ export const exportName = (at: Date): string => `${at.toISOString().replace(/[:.
 export const isExportName = (name: string): boolean => NAME.test(name)
 
 /** The link to an archive below `api`, the URL path of the admin's API. */
-export const exportLink = (api: string, { tenant, name }: ExportRun): Promise<string> =>
-  signURL(`${api}/exports/${part(tenant)}/${name}`, { ttl: LIFETIME, purpose: exportPurpose(tenant) })
+export const exportLink = (api: string, { tenant, name }: ExportRun, destination = tenant): Promise<string> =>
+  signURL(`${api}/exports/${part(tenant)}/${name}`, {
+    tenant: destination,
+    ttl: LIFETIME,
+    purpose: exportPurpose(tenant),
+  })
 
 async function* rowsOf(
   { db, signal }: Pick<ExportContext, "db" | "signal">,

@@ -206,9 +206,17 @@ export const login = defineHandler({
 ### `createAuthToken`, `consumeAuthToken`, `AuthTokenOptions`
 
 ```ts
-function createAuthToken(event: HamurEvent, options: { purpose: string; data: unknown; ttl?: number }): Promise<string>
+interface AuthTokenOptions {
+  purpose: string
+  data: unknown
+  ttl?: number
+  tenant?: string
+}
+function createAuthToken(event: HamurEvent | undefined, options: AuthTokenOptions): Promise<string>
 function consumeAuthToken<T = unknown>(event: HamurEvent, token: string, purpose: string): Promise<T>
 ```
+
+In an app with tenants, a token opens only on its destination site, which `consumeAuthToken` checks before spending it. Pass the event to `createAuthToken`, or pass `undefined` with `tenant: tenantId` in a job or socket hook. Without an event or request context, omitting the tenant throws `HAMUR_E2493`. A supplied ID must match `/^[a-z0-9][a-z0-9-]{0,62}$/` or the call throws `HAMUR_E2494`.
 
 Tokens for email verification and magic links. `createAuthToken` seals `data` (with the app key, so it cannot be read or changed) for one `purpose` (1 to 111 visible ASCII characters) and `ttl` seconds (a positive integer, default 900); the token is base64url with dots, safe in a URL. `consumeAuthToken` returns `data` once, and spends the token before it returns, so call it only when the request is ready to finish (on the POST, not the GET a link opens): a token that is malformed, changed, expired, already used or made for another purpose throws the same 400 `Token expired or already used`, so the answer tells nothing more. A `verify-email` token does not open as `magic-link`. A bad `purpose` or `ttl` is a `TypeError`.
 
@@ -230,7 +238,8 @@ export const sendLink = defineHandler({
         purpose: "magic-link",
         data: { userId: user.id, next: isAppPath(next) ? next : "/" },
       })
-      await mailer.send(user.email, `https://app.example/auth/link?token=${encodeURIComponent(token)}`)
+      const origin = useSiteConfig(event).url ?? "https://app.example"
+      await mailer.send(user.email, `${origin}/auth/link?token=${encodeURIComponent(token)}`)
     }
     return { sent: true } // the same answer whether or not the address has an account
   },

@@ -4,6 +4,7 @@ import { HAMUR_E2270, HAMUR_E2292 } from "../shared/diagnostics/texts/server.ts"
 import { useAppKey } from "./crypto/app-key.ts"
 import { fromBase64Url, toBase64Url } from "./crypto/base64url.ts"
 import { derivedKey } from "./crypto/master-key.ts"
+import { credentialTenant } from "./tenant-source.ts"
 import type { HamurEvent } from "./event.ts"
 
 const DEFAULT_TTL = 3600
@@ -36,16 +37,20 @@ function macKey(secret: string, purpose: string): Promise<CryptoKey> {
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 /** The path and the query sorted by key (then by value, so repeated keys are canonical too), without `signature`. */
-function signedText(pathname: string, query: URLSearchParams): Uint8Array<ArrayBuffer> {
+function signedText(pathname: string, query: URLSearchParams, tenant: string | undefined): Uint8Array<ArrayBuffer> {
   const pairs = [...query].filter(([key]) => key !== "signature")
   pairs.sort(([ak, av], [bk, bv]) => byCodeUnit(ak, bk) || byCodeUnit(av, bv))
-  return encoder.encode(`${pathname}?${new URLSearchParams(pairs).toString()}`)
+  const text = `${pathname}?${new URLSearchParams(pairs).toString()}`
+  return encoder.encode(tenant === undefined ? text : JSON.stringify([tenant, text]))
 }
 
 const MAX_EXPIRES = 999_999_999_999_999
 const EXPIRES_PATTERN = /^[0-9]{1,15}$/
 
-export async function signURL(path: string, options: { ttl?: number; purpose?: string } = {}): Promise<string> {
+export async function signURL(
+  path: string,
+  options: { ttl?: number; purpose?: string; tenant?: string } = {},
+): Promise<string> {
   const url = typeof path === "string" && path.startsWith("/") ? new URL(path, ORIGIN) : undefined
   if (url?.origin !== ORIGIN) throw new DiagnosticError(HAMUR_E2292, { path: String(path) })
   const ttl = options.ttl ?? DEFAULT_TTL
@@ -54,14 +59,15 @@ export async function signURL(path: string, options: { ttl?: number; purpose?: s
     throw new DiagnosticError(HAMUR_E2270, { name: "signURL" })
   url.searchParams.delete("signature")
   url.searchParams.set("expires", String(expires))
+  const tenant = credentialTenant(undefined, options.tenant)
   const key = await macKey(useAppKey()[0]!, options.purpose ?? "")
-  const mac = await crypto.subtle.sign("HMAC", key, signedText(url.pathname, url.searchParams))
+  const mac = await crypto.subtle.sign("HMAC", key, signedText(url.pathname, url.searchParams, tenant))
   url.searchParams.append("signature", toBase64Url(new Uint8Array(mac)))
   return `${url.pathname}${url.search}${url.hash}`
 }
 
 export async function verifySignedURL(event: HamurEvent, options: { purpose?: string } = {}): Promise<void> {
-  if (!(await validSignature(event.url, options.purpose ?? "")))
+  if (!(await validSignature(event, options.purpose ?? "")))
     throw createError({ status: 403, message: "Invalid or expired link" })
 }
 
@@ -75,10 +81,11 @@ export function signatureOf(url: URL): Uint8Array<ArrayBuffer> | undefined {
   return mac?.length === MAC_BYTES && toBase64Url(mac) === signatures[0] ? mac : undefined
 }
 
-async function validSignature(url: URL, purpose: string): Promise<boolean> {
+async function validSignature(event: HamurEvent, purpose: string): Promise<boolean> {
+  const { url } = event
   const mac = signatureOf(url)
   if (!mac) return false
-  const data = signedText(url.pathname, url.searchParams)
+  const data = signedText(url.pathname, url.searchParams, credentialTenant(event))
   for (const secret of useAppKey())
     if (await crypto.subtle.verify("HMAC", await macKey(secret, purpose), mac, data)) return true
   return false

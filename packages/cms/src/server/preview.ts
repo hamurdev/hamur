@@ -22,7 +22,7 @@ export function previewLink(path: string, entry: PreviewEntry): Promise<string> 
   const [pathname, search] = path.split(/\?(.*)/s) as [string, string?]
   const query = new URLSearchParams(search)
   query.set(PARAMETER, `${entry.collection}/${entry.id}`)
-  return signURL(`${pathname}?${query}`, { ttl: LIFETIME, purpose: previewPurpose(entry) })
+  return signURL(`${pathname}?${query}`, { tenant: entry.tenant, ttl: LIFETIME, purpose: previewPurpose(entry) })
 }
 
 /** The entry the preview link of `event`, or of a request that called it in process, opens; none on a cache fork, whose answer is for every visitor. */

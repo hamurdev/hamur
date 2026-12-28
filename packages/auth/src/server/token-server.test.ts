@@ -16,9 +16,27 @@ const SESSION_ENV = `import { defineEnv } from "hamur";\nexport default defineEn
 
 const FILES: Record<string, string> = {
   "app/pages/index.ts": `export default () => "home";`,
-  "server/index.ts": `import { defineServer } from "hamur/server";\nexport { issue, verify } from "./tokens.ts";\nexport default defineServer({});\n`,
+  "server/index.ts": `import { defineServer } from "hamur/server";\nexport { issue, verify, links, signed } from "./tokens.ts";\nexport default defineServer({});\n`,
   "server/tokens.ts": `import { consumeAuthToken, createAuthToken } from "@hamur/auth/server";
-import { defineHandler } from "hamur/server";
+import { defineHandler, signURL, verifySignedURL, useSiteConfig } from "hamur/server";
+export const links = defineHandler({
+  route: "/links", method: "POST", raw: true,
+  async handler(_, { event }) {
+    const target = event.url.searchParams.has("toB") ? { tenant: "b" } : {}
+    const userId = "1"
+    return {
+      token: await createAuthToken(event, { purpose: "verify-email", data: { userId }, ...target }),
+      path: await signURL("/signed?id=" + userId, target),
+    }
+  },
+})
+export const signed = defineHandler({
+  route: "/signed", method: "GET", raw: true,
+  async handler(_, { event }) {
+    await verifySignedURL(event)
+    return { tenant: useSiteConfig(event).tenant, userId: event.url.searchParams.get("id") }
+  },
+})
 export const issue = defineHandler({ route: "/token/issue", method: "POST", raw: true, handler: async (input, { event }) => ({ token: await createAuthToken(event, { purpose: "verify-email", data: { userId: "u1", email: "ada@example.com" } }) }) });
 export const verify = defineHandler({ route: "/token/verify", method: "POST", raw: true, handler: async (input, { event }) => consumeAuthToken(event, new URL(event.request.url).searchParams.get("token") ?? "", "verify-email") });
 `,
@@ -75,6 +93,55 @@ describe("single-use tokens in a built node server with the fs session mount", (
     await app?.cleanup()
   })
 
+  describe("links for user 1 on each site", () => {
+    let sites: FakeApp
+    let multi: ServedOutput
+    beforeAll(async () => {
+      sites = await builtApp(
+        `preset:"node",site:{url:"https://base.test",tenants:[{id:"a",hosts:["a.test","alias.test"],url:"https://a.test"},{id:"b",hosts:["b.test"],url:"https://b.test"}]}`,
+      )
+      multi = await serveOutput(sites.root, "node", { HAMUR_KEY: KEY })
+    }, TIMEOUT)
+    afterAll(async () => {
+      await multi?.stop()
+      await sites?.cleanup()
+    })
+    const request = (host: string, path: string, origin = multi.origin) =>
+      fetch(origin + path, {
+        method: path.startsWith("/signed") ? "GET" : "POST",
+        headers: { host, accept: "application/json" },
+      })
+    const links = async (host: string, path = "/links", origin = multi.origin) =>
+      (await (await request(host, path, origin)).json()) as { token: string; path: string }
+    const verify = (host: string, token: string) => request(host, "/token/verify?token=" + encodeURIComponent(token))
+    test("a token is spent only by the tenant it names", async () => {
+      const { token } = await links("a.test")
+      const other = await verify("b.test", token)
+      expect(other.status).toBe(400)
+      expect(await other.json()).toMatchObject({ message: "Token expired or already used" })
+      expect(await (await verify("a.test", token)).json()).toEqual({ userId: "1" })
+      expect((await verify("a.test", token)).status).toBe(400)
+    })
+    test("a signed URL opens on both hosts of its tenant", async () => {
+      const { path } = await links("a.test")
+      expect(await (await request("alias.test", path)).json()).toEqual({ tenant: "a", userId: "1" })
+      const other = await request("b.test", path)
+      expect(other.status).toBe(403)
+      expect(await other.json()).toMatchObject({ message: "Invalid or expired link" })
+    })
+    test("the issuer can name a different destination tenant", async () => {
+      const { token, path } = await links("base.test", "/links?toB")
+      expect(await (await verify("b.test", token)).json()).toEqual({ userId: "1" })
+      expect(await (await request("b.test", path)).json()).toEqual({ tenant: "b", userId: "1" })
+      expect((await request("base.test", path)).status).toBe(403)
+    })
+    test("a tenant app requires a tenant even on its base site", async () => {
+      const { token, path } = await links("base.test", "/links", server.origin)
+      const signed = await request("base.test", path)
+      const auth = await verify("base.test", token)
+      expect([signed.status, auth.status]).toEqual([403, 400])
+    })
+  })
   const post = (path: string) => fetch(`${server.origin}${path}`, { method: "POST" })
 
   test("the start logs the one-process warning once, as a JSON line", () => {

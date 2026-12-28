@@ -22,8 +22,13 @@ import { createEvent, eventInternals } from "../../../hamur/src/server/event.ts"
 import { runHandler } from "../../../hamur/src/server/handler.ts"
 import { memoryDriver } from "../../../hamur/src/server/storage/drivers/memory.ts"
 import { mountStorage, unmountStorage, useStorage } from "../../../hamur/src/server/storage/index.ts"
-import type { SiteConfig } from "../../../hamur/src/shared/site.ts"
-import type { HamurEvent } from "hamur/server"
+import {
+  createTenantResolver,
+  resolveRequestTenant,
+  setTenantResolver,
+} from "../../../hamur/src/server/tenant-source.ts"
+import { resolveSite, siteBase, type SiteConfig } from "../../../hamur/src/shared/site.ts"
+import { useSiteConfig, type HamurEvent } from "hamur/server"
 import { MIGRATIONS_DIR } from "../build/migrations.ts"
 import { answerAdminApi } from "./admin/api.ts"
 import type { AdminDeps } from "./admin/types.ts"
@@ -55,7 +60,7 @@ const deps: AdminDeps = {
   appCollections: [],
   db: () => db,
   user: async (event) => event.request.headers.get("x-user") ?? undefined,
-  tenant: (event) => event.request.headers.get("x-tenant") ?? "a",
+  tenant: (event) => useSiteConfig(event).tenant,
   site: () => ({ name: "Example" }),
   login: "/login",
   announce: async () => {},
@@ -77,11 +82,22 @@ const usePolicies = (files: Record<string, string> = {}) =>
     files,
   )
 
+const resolver = createTenantResolver({
+  site: resolveSite(siteBase({ url: "https://example.com" }, "production"), {}, "bun"),
+  tenants: new Map(),
+  source: { lookup: async (host) => ({ id: host.split(".")[0]!, hosts: [host], url: "https://" + host }) },
+  baseHosts: () => ["example.com"],
+  warn() {},
+  error() {},
+})
+
 beforeAll(async () => {
+  setTenantResolver(resolver)
   configureAppKey(btoa("k".repeat(32)), silent)
   await usePolicies()
 })
 afterAll(() => {
+  setTenantResolver(undefined)
   configureAppKey(undefined, silent)
   setAuthz(undefined)
 })
@@ -94,19 +110,24 @@ interface Init {
   using?: AdminDeps
 }
 
-function eventOf(path: string, { user = "a-admin", tenant = "a", method = "GET", json = {} }: Init): HamurEvent {
-  const headers = new Headers({ "x-tenant": tenant, "x-user": user, "sec-fetch-site": "same-origin" })
+async function eventOf(
+  path: string,
+  { user = "a-admin", tenant = "a", method = "GET", json = {} }: Init,
+): Promise<HamurEvent> {
+  const headers = new Headers({ "x-user": user, "sec-fetch-site": "same-origin" })
   if (method !== "GET") headers.set("content-type", "application/json")
-  return createEvent(
-    new Request(`https://example.com${path}`, {
+  const event = createEvent(
+    new Request(`https://${tenant === "base" ? "" : tenant + "."}example.com${path}`, {
       method,
       headers,
       ...(method === "GET" ? {} : { body: JSON.stringify(json) }),
     }),
   )
+  await resolveRequestTenant(resolver, event)
+  return event
 }
 
-const ask = (path: string, init: Init = {}) => answerAdminApi(eventOf(path, init), init.using ?? deps)
+const ask = async (path: string, init: Init = {}) => answerAdminApi(await eventOf(path, init), init.using ?? deps)
 
 async function call(path: string, init: Init = {}): Promise<[number, any]> {
   const response = await ask(`/admin/api/${path}`, init)
@@ -728,12 +749,15 @@ when { resource.id == "hello" && principal.role == "admin" };`,
         expect(await blobs("a/exports/")).toEqual([`a/exports/${name}`])
       })
 
-      test("a link opens for 24 hours, as it was signed and on the host of its site or the base host alone", async () => {
+      test("a link opens for 24 hours on its own site", async () => {
         setSystemTime(NOW)
         const { url } = await exported()
         const atBase = await ask(url, { tenant: "base" })
-        expect(atBase.status).toBe(200)
-        await atBase.body!.cancel()
+        await atBase.body?.cancel()
+        expect(atBase.status).toBe(403)
+        const own = await ask(url)
+        expect(own.status).toBe(200)
+        await own.body!.cancel()
         expect((await ask(url, { tenant: "b", user: "b-admin" })).status).toBe(404)
         expect((await ask(url.replace("/exports/a/", "/exports/b/"), { tenant: "b" })).status).toBe(403)
         expect((await ask(url.split("?")[0]!)).status).toBe(403)
@@ -766,7 +790,7 @@ when { resource.id == "hello" && principal.role == "admin" };`,
 
       test("an access token exports with the scope cms:export alone, whatever its user may", async () => {
         const byToken = async (method: string, scopes: string[], user = "a-admin"): Promise<[number, any]> => {
-          const event = eventOf("/admin/api/exports", { method, user })
+          const event = await eventOf("/admin/api/exports", { method, user })
           Object.assign(event.context, { accessToken: { id: "t", scopes } })
           const response = await answerAdminApi(event, deps)
           return [response.status, await response.json()]

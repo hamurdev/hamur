@@ -1393,6 +1393,17 @@ export const HAMUR_E2486 = {
     "bypassCache() ran on {path} after its cache was looked up; call it in the tenant source's gate, a request hook or a request step",
 } as const
 
+export const HAMUR_E2493 = {
+  code: "HAMUR_E2493",
+  message:
+    "No request context for this link. Pass tenant: useSiteConfig(event).tenant with an event, or tenant: tenantId with the saved destination ID",
+} as const
+
+export const HAMUR_E2494 = {
+  code: "HAMUR_E2494",
+  message: "The destination tenant ID must match {pattern}",
+} as const
+
 export const HAMUR_W2005 = {
   code: "HAMUR_W2005",
   message: "{place}: origin {pattern} with credentials also matches http: origins; start it with ^https:",

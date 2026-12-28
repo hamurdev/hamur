@@ -1,7 +1,7 @@
 /// <reference path="../env.d.ts" />
 import { singleUse } from "#hamur/auth/single-use"
 import { createError, useStorage, type HamurEvent } from "hamur/server"
-import { sealFor, storageMountDriver, unsealFor, DiagnosticError } from "hamur/server/internal"
+import { credentialTenant, sealFor, storageMountDriver, unsealFor, DiagnosticError } from "hamur/server/internal"
 import { singleUseProblem } from "../single-use.ts"
 import { HAMUR_E5110 } from "../diagnostics/HAMUR_E5110.ts"
 
@@ -17,9 +17,12 @@ export interface AuthTokenOptions {
   data: unknown
   /** Seconds the token stays valid, a positive integer; default 900 (15 minutes). */
   ttl?: number
+  /** Destination tenant ID. Defaults to the request’s tenant. */
+  tenant?: string
 }
 
 interface Sealed {
+  tenant?: string
   id: string
   ttl: number
   data: unknown
@@ -62,7 +65,7 @@ async function checkSingleUse(): Promise<void> {
 }
 
 /** A sealed token for one `purpose` that `consumeAuthToken` opens once, within `ttl` seconds; mail it yourself. */
-export async function createAuthToken(event: HamurEvent, options: AuthTokenOptions): Promise<string> {
+export async function createAuthToken(event: HamurEvent | undefined, options: AuthTokenOptions): Promise<string> {
   const purpose = sealPurpose(options?.purpose, "createAuthToken")
   const ttl = options.ttl ?? DEFAULT_TTL
   if (!Number.isSafeInteger(ttl) || ttl <= 0)
@@ -71,7 +74,9 @@ export async function createAuthToken(event: HamurEvent, options: AuthTokenOptio
       expected: "a positive integer of seconds",
       shown: shown(ttl),
     })
+  const tenant = credentialTenant(event, options.tenant)
   const value: Sealed = { id: crypto.randomUUID(), ttl, data: options.data }
+  if (tenant !== undefined) value.tenant = tenant
   return sealFor(value, { purpose, ttl })
 }
 
@@ -84,7 +89,7 @@ export async function consumeAuthToken<T = unknown>(event: HamurEvent, token: st
   const sealedFor = sealPurpose(purpose, "consumeAuthToken")
   await checkSingleUse()
   const sealed = typeof token === "string" ? await unsealFor(token, { purpose: sealedFor }) : undefined
-  if (!isSealed(sealed)) throw spent()
+  if (!isSealed(sealed) || sealed.tenant !== credentialTenant(event)) throw spent()
   if ((await useStorage("session").increment(`auth-token:${sealed.id}`, 1, { ttl: sealed.ttl })) !== 1) throw spent()
   return sealed.data as T
 }

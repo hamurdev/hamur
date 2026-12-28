@@ -32,7 +32,7 @@ export const login = defineHandler({
     const valid = await verifyPassword(hash, password)
     if (!user?.passwordHash || !valid) throw createError({ status: 401, message: "Wrong email or password" })
     if (needsRehash(hash)) await savePasswordHash(user.id, hash, await hashPassword(password))
-    if (user.totpSecret) return { ok: false, ticket: await totpTicket(user.id) }
+    if (user.totpSecret) return { ok: false, ticket: await totpTicket(event, user.id) }
     await setUserSession(event, { user: { id: user.id, name: user.name, role: user.role }, loggedInAt: Date.now() })
     return { ok: true }
   },

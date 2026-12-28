@@ -5,6 +5,7 @@ export function previewOfPost(tenant: string, id: string, path: string): Promise
   const url = new URL(path, "http://localhost")
   url.searchParams.set("cms-preview", entry)
   return signURL(`${url.pathname}${url.search}`, {
+    tenant,
     ttl: 86_400,
     purpose: `cms-preview:${tenant}:${entry}`,
   })

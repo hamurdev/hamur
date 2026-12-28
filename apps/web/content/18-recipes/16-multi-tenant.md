@@ -22,6 +22,8 @@ Links between tenant pages use `external`. The pages sit at `/tenants/[tenant]/â
 
 @include samples/recipes/multi-tenant-cache-config.ts
 
+`createAuthToken` and `signURL` bind links to the tenant ID, so pass a trusted destination `tenant` for another site or a background job and reissue links made before this update in apps with tenants.
+
 [Draft mode](/api-reference/server#usedraftmode-draftmode-draftmodeoptions) holds for the tenant of the request that turned it on, so an editor of `acme.test` sees no draft of `globex.test`.
 
 5. Run it. Send the host you want to test with `curl`, since both names point at the one server:

@@ -1642,9 +1642,11 @@ The string is `2.<salt>.<iv>.<ciphertext>` in base64url, AES-GCM-256 under a key
 Signs an app path so a link mailed or handed out can be checked when it comes back: an unsubscribe or confirm link that changes state must not be forged, edited or replayed forever.
 
 ```ts
-function signURL(path: string, options?: { ttl?: number; purpose?: string }): Promise<string>
+function signURL(path: string, options?: { ttl?: number; purpose?: string; tenant?: string }): Promise<string>
 function verifySignedURL(event: HamurEvent, options?: { purpose?: string }): Promise<void>
 ```
+
+In an app with tenants, `signURL` uses the request context’s tenant unless you pass a destination `tenant` ID. Without request context, pass `tenant: useSiteConfig(event).tenant` in a handler (`server.asyncContext: false` or a runtime without async storage). In a job or socket hook, pass `tenant: tenantId` using the ID saved with the job or at socket upgrade. An omitted destination without context throws `HAMUR_E2493`. An explicit ID must match `/^[a-z0-9][a-z0-9-]{0,62}$/` or the call throws `HAMUR_E2494`.
 
 `signURL` returns the path with `expires=<unix seconds>&signature=<base64url HMAC-SHA-256>` appended to its query. `ttl` is a positive integer of seconds, default 3600. The key is derived from the app key `HAMUR_KEY` and `purpose`, so a link signed for one purpose does not verify for another. The signature covers the path and the whole query sorted by key, so a changed or added parameter fails and the order of the parameters does not matter. A path that is not an app path throws `HAMUR_E2292 signURL takes an app path that starts with "/" (got "https://x")`. The path is the one the request will carry, `baseURL` included.
 

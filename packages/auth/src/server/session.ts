@@ -1,14 +1,7 @@
 /// <reference path="../env.d.ts" />
 import { session as configured } from "#hamur/auth/options"
-import {
-  createError,
-  isSocketEvent,
-  useSiteConfig,
-  type Session,
-  type SessionOptions,
-  type HamurEvent,
-} from "hamur/server"
-import { BASE_TENANT, readSecret, servesTenants, useOwnedSession, DiagnosticError } from "hamur/server/internal"
+import { createError, isSocketEvent, type Session, type SessionOptions, type HamurEvent } from "hamur/server"
+import { BASE_TENANT, readSecret, credentialTenant, useOwnedSession, DiagnosticError } from "hamur/server/internal"
 import { HAMUR_E5118 } from "../diagnostics/HAMUR_E5118.ts"
 import { HAMUR_E5119 } from "../diagnostics/HAMUR_E5119.ts"
 import type { User, UserSessionData } from "../index.ts"
@@ -59,16 +52,13 @@ const visible = (data: Record<string, unknown>): Data => {
   return rest as Data
 }
 
-/** The tenant a session written now holds, in an app with tenants. */
-const tenantOf = (event: HamurEvent): string | undefined => (servesTenants() ? useSiteConfig(event).tenant : undefined)
-
 /**
  * True for a session that was made for another site: it never counts here, and the request is a signed-out one. One without a
  * tenant is the base site's. A read leaves its cookie, which under a parent `domain` is the other site's too, and does not renew
  * it; a write replaces it.
  */
 function isForeign(event: HamurEvent, session: Pick<Session<Data>, "data">): boolean {
-  const tenant = tenantOf(event)
+  const tenant = credentialTenant(event)
   const data = session.data as Record<string, unknown>
   return tenant !== undefined && Object.keys(data).length > 0 && (data[TENANT] ?? BASE_TENANT) !== tenant
 }
@@ -114,7 +104,7 @@ function write(
   session: Session<Data>,
   next: (data: Record<string, unknown>) => Record<string, unknown>,
 ): Promise<UserSessionData> {
-  const tenant = tenantOf(event)
+  const tenant = credentialTenant(event)
   return serial(session, async () => {
     if (isForeign(event, session)) await session.clear()
     const before = session.data as Record<string, unknown>

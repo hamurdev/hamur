@@ -1823,7 +1823,7 @@ for (const [runtime, isolation] of RUNTIMES) {
         const links = [jsonOf(made).url as string, jsonOf(again).url as string]
         for (const link of links) expect(new URL(link).origin).toBe("https://" + FRESH)
         expect((await open(S.host, links[0]!)).status).toBe(400)
-        expect((await open(FRESH, links[0]!)).status).toBe(400)
+        expect((await open(FRESH, links[0]!)).status).toBe(303)
         const opened = await open(FRESH, links[1]!)
         expect(opened.status).toBe(303)
         expect((await open(FRESH, links[1]!)).status).toBe(400)

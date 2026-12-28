@@ -1,13 +1,11 @@
 import { consumeAuthToken, createAuthToken, setUserSession } from "@hamur/auth/server"
-import { defineHandler, getQuery, getRequestURL, readFormData } from "hamur/server"
+import { defineHandler, getQuery, getRequestURL, readFormData, useSiteConfig } from "hamur/server"
 import { sendMail } from "./mailer.ts"
 import { totpTicket } from "./totp.ts"
 import { findUserByEmail, listUserRecords } from "./users.ts"
 
 const isAppPath = (path: unknown): path is string =>
   typeof path === "string" && /^\/(?![/\\])/.test(path) && !/[\x00-\x1f\x7f]/.test(path)
-
-const ORIGIN = "https://app.example"
 
 const TOKEN = /^[\w.-]{1,4096}$/
 
@@ -21,7 +19,8 @@ export const sendLink = defineHandler({
         purpose: "magic-link",
         data: { userId: user.id, next: isAppPath(next) ? next : "/" },
       })
-      await sendMail(user.email, "Your sign-in link", `Sign in: ${ORIGIN}/auth/link?token=${encodeURIComponent(token)}`)
+      const origin = useSiteConfig(event).url ?? "https://app.example"
+      await sendMail(user.email, "Your sign-in link", `Sign in: ${origin}/auth/link?token=${encodeURIComponent(token)}`)
     }
     return { sent: true }
   },
@@ -56,7 +55,7 @@ export const consumeLink = defineHandler({
     const { userId, next } = await consumeAuthToken<{ userId: string; next: string }>(event, token, "magic-link")
     const user = (await listUserRecords()).find((record) => record.id === userId)
     if (!user) return new Response("Unknown user", { status: 400 })
-    if (user.totpSecret) return Response.json({ ticket: await totpTicket(user.id) })
+    if (user.totpSecret) return Response.json({ ticket: await totpTicket(event, user.id) })
     await setUserSession(event, { user: { id: user.id, name: user.name, role: user.role }, loggedInAt: Date.now() })
     return Response.redirect(new URL(next, getRequestURL(event)), 303)
   },
