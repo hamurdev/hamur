@@ -237,9 +237,12 @@ function socketEntry(hamur: HamurContext, entry: string): { option: string; line
 }
 
 /** The vercel handler answers `<baseURL>_hamur/cron` for these schedules. */
+export function cronSchedules(hamur: HamurContext) {
+  return hamur.options.preset === "vercel" ? scheduledTaskTable(hamur) : []
+}
+
 function cronEndpointOption(hamur: HamurContext): string[] {
-  if (hamur.options.preset !== "vercel") return []
-  const table = scheduledTaskTable(hamur)
+  const table = cronSchedules(hamur)
   return table.length ? [`cronEndpoint: ${q({ schedules: table })}`] : []
 }
 
@@ -342,6 +345,7 @@ export function serverEntryOptions(hamur: HamurContext, components = true): { im
     ],
     options: [
       ...(components ? ["serverComponents", "serverIslands"] : []),
+      ...cronEndpointOption(hamur),
       ...islandDirectivesOption(hamur),
       `server: ${q({ ...server, csp: server.csp && withTrustedTypes(server.csp, hamur.adapter.trustedTypesPolicies, hamur.options.dev) })}`,
       ...(speculationRules ? [`speculationRules: ${q(speculationRules)}`] : []),
@@ -612,7 +616,6 @@ export function serverEntrySource(hamur: HamurContext, edge: boolean): string {
       "tasks",
       ...taskEndpointOption(hamur),
       ...taskQueueOption(hamur),
-      ...cronEndpointOption(hamur),
       ...graphql.option,
       ...logSink.options,
       ...entry.options,
