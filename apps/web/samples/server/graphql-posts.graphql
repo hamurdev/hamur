@@ -1,11 +1,15 @@
 """
 A blog post.
 """
-type Post {
+type Post implements Authored {
   id: ID!
   title: String!
   author: User!
   publishedAt: DateTime
+}
+
+interface Authored {
+  author: User!
 }
 
 type User {

@@ -5,7 +5,7 @@ import type {
   OperationDefinitionNode,
   SelectionSetNode,
 } from "./ast.ts"
-import type { GraphQLSchema } from "./schema.ts"
+import type { FieldDef, GraphQLSchema, InterfaceType } from "./schema.ts"
 import { namedTypeOf } from "./values.ts"
 import { ValidationError } from "./validation-context.ts"
 
@@ -157,6 +157,21 @@ export function operationCost(
   const memo = new Map<SelectionSetNode, Map<string, number>>()
   const active = new Set<SelectionSetNode>()
 
+  const interfaceCosts = new Map<FieldDef, number>()
+  function interfaceCost(parent: InterfaceType, field: FieldDef, own: number, fallback: number): number {
+    const known = interfaceCosts.get(field)
+    if (known !== undefined) return known
+    let highest = own
+    for (const object of schema.possibleTypes(parent)) {
+      const implementation = object.fields.get(field.name)
+      if (!implementation) continue
+      const price = costs[`${object.name}.${field.name}`] ?? costs[namedTypeOf(implementation.type)] ?? fallback
+      highest = Math.max(highest, price)
+    }
+    interfaceCosts.set(field, highest)
+    return highest
+  }
+
   const listFactor = (field: FieldNode): number => {
     const name = LIST_ARGUMENTS.find((candidate) =>
       field.arguments.some((argument) => argument.name.value === candidate),
@@ -191,7 +206,9 @@ export function operationCost(
         const returnedType = schema.getType(returned)
         const composite =
           returnedType?.kind === "object" || returnedType?.kind === "interface" || returnedType?.kind === "union"
-        const own = costs[`${typeName}.${selection.name.value}`] ?? costs[returned] ?? (composite ? 1 : 0)
+        const fallback = composite ? 1 : 0
+        const base = costs[`${typeName}.${def.name}`] ?? costs[returned] ?? fallback
+        const own = parent?.kind === "interface" ? interfaceCost(parent, def, base, fallback) : base
         let children = 0
         if (selection.selectionSet && composite) {
           const unwrapped = def.type.kind === "nonNull" ? def.type.of : def.type
