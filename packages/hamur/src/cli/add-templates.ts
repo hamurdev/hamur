@@ -415,7 +415,7 @@ export function errorSource(library: Library): string {
         "  const error = useError()",
         "  return `<main>",
         "  <h1>${error?.status}</h1>",
-        "  <p>${error?.message}</p>",
+        '  <p>${(error?.message ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</p>',
         '  ${Link({ to: "/", children: "Back home" })}',
         "</main>`",
         "}",
