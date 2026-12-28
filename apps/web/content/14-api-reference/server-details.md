@@ -132,7 +132,7 @@ Return a `Response` to end the request early:
 - A request that matches no public file, no handler route and no page is forwarded with its method, path, query and streamed body: `/legacy/x?a=1` goes to `https://old.example.com/legacy/x?a=1`, below any path the URL has. It is forwarded as a `proxy` route rule forwards: `host` and the hop-by-hop headers are dropped, a redirect is passed on rather than followed, and an unreachable server is a 502.
 - A catch-all page (`[...slug]`, `[[...slug]]`) does not count as a match, so the old server wins over it; a concrete page such as `/about` renders here.
 - A path with a handler route for another method answers 405, and a handler that throws a 404 answers it: neither is forwarded.
-- The request's `cookie` and `authorization` headers go along, the session cookie included, as with a `proxy` rule, so point `fallbackProxy` only at an origin you trust.
+- Like a [proxy rule](/deploy#proxy), `fallbackProxy` forwards cookies, including the session cookie. It forwards `authorization` unless its value matches a credential a `basicAuth` route rule accepted on this request or a caller. Choose an origin you trust.
 - A rewrite's target, and a browser request that a handler route hands to a page of the same shape, render here.
 - With the [`node-middleware`](/deploy) preset and `middleware({ fallthrough: true })`, the proxy is tried before `next()`.
 - The prerender never forwards.
