@@ -206,3 +206,15 @@ test("only a page wrapper carries data-hamur-page, and a page name is never fetc
   })
   expect(fetched).toBe(0)
 })
+
+test("server component props send the snapshot accepted by the reader", () => {
+  let reads = 0
+  expect(
+    serverComponentProps("Highlight", {
+      get code() {
+        return ++reads
+      },
+    }),
+  ).toBe('{"code":1}')
+  expect(reads).toBe(1)
+})

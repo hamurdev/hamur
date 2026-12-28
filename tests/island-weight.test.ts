@@ -68,7 +68,7 @@ const LIBRARIES: Record<string, Library> = {
 const ADAPTERS: Record<string, string[]> = {
   react: ["contexts.ts", "hooks/held-app.ts", "island-element.ts", "root.ts", "runtime/island.ts"],
   preact: ["contexts.ts", "island-element.ts", "root-boundary.ts", "root.ts", "runtime/island.ts"],
-  solid: ["contexts.ts", "island-state.ts", "runtime/island.ts", "runtime/trusted.ts"],
+  solid: ["contexts.ts", "hooks/held-app.ts", "island-state.ts", "runtime/island.ts", "runtime/trusted.ts"],
   vue: [
     "hooks/held-app.ts",
     "island-root.ts",
@@ -83,7 +83,6 @@ const ADAPTERS: Record<string, string[]> = {
     "Slotted.svelte",
     "contexts.ts",
     "effect.svelte.ts",
-    "hooks/held-app.ts",
     "hydrating.ts",
     "island-source.ts",
     "runtime/island.ts",
@@ -193,7 +192,10 @@ describe.each(Object.entries(LIBRARIES))("an island page of one %s island", (lib
     expect(modules.filter((name) => name.startsWith(own)).map((name) => name.slice(own.length))).toEqual(
       ADAPTERS[library]!,
     )
-    const shared = library === "vue" ? ["adapter/instance.ts", ...CORE].toSorted() : CORE
+    const shared = [...CORE]
+    if (library === "vue") shared.push("adapter/instance.ts")
+    if (library !== "preact") shared.push("shared/json-for-script.ts")
+    shared.sort()
     expect(modules.filter((name) => !name.startsWith(own))).toEqual(shared)
   })
 
