@@ -330,7 +330,8 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
       return httpError(event, 405, "A mutation cannot be sent with GET", "POST")
     }
     const subscription = operation.operation === "subscription"
-    if (subscription && !stream) return httpError(event, 406, "A subscription needs accept: text/event-stream")
+    if (subscription && rt.schema.roots.subscription && !stream)
+      return httpError(event, 406, "A subscription needs accept: text/event-stream")
     if (!subscription && media === STREAM) return httpError(event, 406, NOT_ACCEPTABLE)
 
     if (limits.length > 0) return fail(event, media, { status: 422, errors: limits })
