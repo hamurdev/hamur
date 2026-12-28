@@ -417,10 +417,13 @@ async function startDev(
   )
   const webWorkers = createDevWorkers(hamur, clientPlugins)
   const serviceWorker = createDevServiceWorker(hamur, clientPlugins)
-  const serverFirst = [assets.serverQuery, assets.serverWasm, assets.plugin]
+  const serverFirst = [assets.serverQuery, assets.serverWasm, assets.serverPlugin]
   const pageStyles = createDevPageStyles(
     hamur,
-    (_, entrypoints, styles) => ({ ...ssrBuildConfig(hamur, devDir, serverFirst, assets.url, styles), entrypoints }),
+    (_, entrypoints, styles) => ({
+      ...ssrBuildConfig(hamur, devDir, serverFirst, assets.serverUrl, styles),
+      entrypoints,
+    }),
     report,
   )
   await pageStyles.refresh()
@@ -462,7 +465,7 @@ async function startDev(
     serverFirst,
     writeLog,
     () => buildWarnings,
-    assets.url,
+    assets.serverUrl,
     publicPatches.snapshot,
     {
       inspector: options.inspect,

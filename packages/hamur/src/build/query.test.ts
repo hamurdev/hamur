@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import { build as buildOutput } from "./build.ts"
 import { buildClient } from "./client.ts"
-import { addQueryImporter, limitSubBuilds, queryDependents, queryInputs, stableBundle } from "./query.ts"
+import { addQueryImporter, limitSubBuilds, queryPlugin, queryDependents, queryInputs, stableBundle } from "./query.ts"
 import { createContext } from "./context.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
@@ -291,3 +291,124 @@ test("?inline of a .css file adds no CSS to the chunk's cssBundle, the route's c
   for (const route of Object.values(manifest.routes)) expect(route.css).toEqual([])
   expect(output.outputs.filter((file) => file.path.endsWith(".css"))).toEqual([])
 })
+
+test("browser assets may use app data", async () => {
+  const { hamur } = await queryApp('export default () => new URL("../a.svg", import.meta.url).href')
+  await buildClient(hamur)
+})
+
+for (const [kind, expression, target] of [
+  ["literal", 'new URL("../../server/item.json", import.meta.url)', "item.json"],
+  ["template", "new URL(`../../server/${name}.json`, import.meta.url)", "item.json"],
+  ["worker", 'new Worker(new URL("../../server/job.ts", import.meta.url))', "job.ts"],
+  ["shared worker", 'new SharedWorker(new URL("../../server/job.ts", import.meta.url))', "job.ts"],
+  ["url", 'import("../badge.ts?url")', "label.server.ts"],
+  ["inline", 'import("../badge.ts?inline")', "label.server.ts"],
+] as const)
+  test("browser assets report server files in a " + kind, async () => {
+    const { app, hamur } = await queryApp(`export default (name) => ${expression}`)
+    await app.write("server/item.json", '"test-label"')
+    await app.write("server/job.ts", 'postMessage("test-label")')
+    await app.write("app/badge.ts", 'import label from "./label.server.ts"; document.title = label')
+    await app.write("app/label.server.ts", 'export default "test-label"')
+    const message = await buildClient(hamur).then(
+      () => "",
+      (error: Error) => error.message,
+    )
+    expect(message).toContain(target)
+    expect(message).toContain("app/pages/index.ts")
+    expect(message).toContain(
+      kind === "literal" || kind === "template"
+        ? "new URL"
+        : kind === "worker"
+          ? "Worker"
+          : kind === "shared worker"
+            ? "SharedWorker"
+            : "?" + kind,
+    )
+    expect(await texts(join(app.root, ".output/public"), /./).catch(() => "")).not.toContain("test-label")
+  })
+
+test("browser assets respect a virtual module denial", async () => {
+  const { hamur } = await queryApp(
+    'import label from "#hamur/demo"; export default () => label',
+    `import {defineConfig} from ${DEFINE_CONFIG}; export default defineConfig(() => ({framework:"fake",build:{importProtection:{client:{deny:["#hamur/demo"]}}}}))`,
+  )
+  hamur.vfs.set("#hamur/demo", () => 'export default "label"')
+  await expect(buildClient(hamur)).rejects.toThrow("importProtection.client.deny")
+})
+
+for (const linked of [true, false])
+  test("browser assets use a package's server folder, linked " + linked, async () => {
+    const { app, hamur } = await queryApp('import url from "paint/server/a.server.ts?url"; export default () => url')
+    const dir = linked ? "packages/paint" : "node_modules/paint"
+    await app.write(dir + "/package.json", '{"name":"paint","type":"module"}')
+    await app.write(dir + "/server/a.server.ts", 'document.title="paint"')
+    if (linked) await symlink(join(app.root, dir), join(app.root, "node_modules/paint"))
+    await buildClient(hamur)
+  })
+for (const [folder, name] of [
+  ["app/server", "a.css"],
+  ["shared/server", "a.png"],
+  ["app/server", "a.woff2"],
+] as const)
+  test("browser assets explain a server folder for " + name, async () => {
+    const { app, hamur } = await queryApp(
+      `export default () => new URL("../../${folder}/${name}", import.meta.url).href`,
+    )
+    await app.write(folder + "/" + name, "label")
+    await expect(buildClient(hamur)).rejects.toThrow(new RegExp(name + ".*move", "i"))
+  })
+
+for (const name of ["badge.svg", "badge.ts"])
+  test("a server component requests a URL for " + name, async () => {
+    const { app, hamur } = await queryApp('export default () => ""')
+    await app.write("app/server/" + name, name.endsWith(".ts") ? "document.title='label'" : "<svg/>")
+    await app.write("app/card.server.ts", `import url from "./server/${name}?url"; export default url`)
+    const result = await Bun.build({
+      entrypoints: [join(app.root, "app/card.server.ts")],
+      plugins: [queryPlugin(hamur, async () => "/badge.svg", "server")],
+      throw: false,
+    })
+    expect(result.logs.map((log) => log.message).join(" ")).toMatch(/card\.server\.ts.*badge\.(ts|svg).*\?url.*move/i)
+  })
+
+for (const query of ["url", "inline"]) {
+  test("a dependency can load a Node built-in dynamically with ?" + query, async () => {
+    const { app, hamur } = await queryApp(`import code from "engine/worker.mjs?${query}"; export default () => code`)
+    await app.write("node_modules/engine/package.json", '{"name":"engine","type":"module"}')
+    await app.write(
+      "node_modules/engine/worker.mjs",
+      'if(globalThis.isNode) await import("node:fs");export const value = 1',
+    )
+    await buildClient(hamur)
+  })
+  test("a server import keeps the entry private only for ?" + query, async () => {
+    const { app, hamur } = await queryApp('export default () => ""')
+    await app.write("server/widget.ts", `import code from "./embed.ts?${query}";export default code`)
+    await app.write("server/embed.ts", 'document.title="widget"')
+    const result = await Bun.build({
+      entrypoints: [join(app.root, "server/widget.ts")],
+      plugins: [queryPlugin(hamur, async () => "/embed.js", "server")],
+      throw: false,
+    })
+    if (query === "inline") expect(result.success).toBe(true)
+    else expect(result.logs.map((l) => l.message).join(" ")).toMatch(/widget\.ts.*embed\.ts.*\?url/)
+  })
+}
+for (const form of ["", "?inline", "?url"])
+  for (const css of ["url", "@import"])
+    test("stylesheet names the browser input for " + css + form, async () => {
+      const { app, hamur } = await queryApp(
+        form
+          ? `import style from "../theme.css${form}";export default () => style`
+          : 'import "../theme.css";export default () => ""',
+      )
+      await app.write("server/x.svg", "<svg></svg>")
+      await app.write("server/x.css", ".label{color:red}")
+      await app.write(
+        "app/theme.css",
+        css === "url" ? '.label{background:url("../server/x.svg")}' : '@import "../server/x.css";',
+      )
+      await expect(buildClient(hamur)).rejects.toThrow(/theme\.css.*server.*x\./)
+    })
