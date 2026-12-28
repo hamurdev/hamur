@@ -215,3 +215,9 @@ test.each(["1e0", "+1", "-0.5", "0x1", "1.001", "1.00000000000000001", "1=extra"
 test("accepts uses the first weight of a range", () => {
   expect(accepts(event({ accept: "text/plain;q=1;q=0" }), "type", ["text/plain"])).toBe("text/plain")
 })
+
+test("a missing content type differs from an empty field and parameters do not affect its base", () => {
+  expect(() => requireContentType(event({}), [""])).toThrow("Content-Type must be one of ")
+  requireContentType(event({ "content-type": "" }), [""])
+  requireContentType(event({ "content-type": "Application/JSON ; charset=UTF-8; charset=UTF-8" }), ["application/json"])
+})

@@ -4,7 +4,7 @@ import { stringify } from "../shared/serialize.ts"
 import { readBodyBytes } from "./body.ts"
 import { envValue } from "../runtime/env.ts"
 import type { EnvRef } from "../shared/env-ref.ts"
-import { timingSafeEqual } from "./crypto/timing-safe-equal.ts"
+import { matchesBearer } from "./crypto/bearer.ts"
 import { eventInternals, type HamurEvent } from "./event.ts"
 import { errorJson } from "./handler.ts"
 import { jsonHolds, listTasks, runTaskWith } from "./task.ts"
@@ -67,8 +67,7 @@ export function createTaskEndpoint(options: TaskEndpointOptions, log: () => Logg
       warned = true
       return errorJson(createError({ status: 503, message: "Task endpoint is not configured" }))
     }
-    const match = /^Bearer +(\S+) *$/i.exec(event.request.headers.get("authorization") ?? "")
-    if (match !== null && timingSafeEqual(match[1]!, token)) return undefined
+    if (matchesBearer(event.request, token)) return undefined
     return errorJson(createError({ status: 401 }), new Headers({ "www-authenticate": "Bearer" }))
   }
 

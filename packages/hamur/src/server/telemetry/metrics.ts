@@ -1,3 +1,4 @@
+import { telemetryEndpoint } from "./endpoint.ts"
 import {
   HAMUR_E2418,
   HAMUR_E2419,
@@ -6,7 +7,7 @@ import {
   HAMUR_W2492,
 } from "../../shared/diagnostics/texts/server.ts"
 import type { Logger } from "../../log/index.ts"
-import { timingSafeEqual } from "../crypto/timing-safe-equal.ts"
+import { matchesBearer } from "../crypto/bearer.ts"
 import { createOtlpMetricExporter } from "./otlp-metrics.ts"
 import { isSelfTimed, type OtlpOptions } from "./otlp.ts"
 import { renderPrometheus } from "./prometheus.ts"
@@ -436,12 +437,6 @@ export interface ServerMetricsContext {
   delta?: boolean
 }
 
-const pathOf = (url: string): number => url.indexOf("/", url.indexOf("//") + 2)
-
-function joinBase(baseURL: string, path: string): string {
-  return `${baseURL.replace(/\/+$/, "")}${path.startsWith("/") ? path : `/${path}`}`
-}
-
 /** The registry with the two request instruments, the Prometheus endpoint and the exporters of one server. */
 export function createServerMetrics(
   setting: MetricsSetting,
@@ -457,7 +452,7 @@ export function createServerMetrics(
   const activeRequests = registry.register(new ActiveRequests())
   active = registry
 
-  const path = prometheus ? joinBase(baseURL, prometheus.path) : undefined
+  const { path, matches } = telemetryEndpoint(baseURL, prometheus?.path)
   const envToken = env.HAMUR_METRICS_TOKEN?.trim() || undefined
   const token = prometheus ? (prometheus.token === undefined ? envToken : prometheus.token) : undefined
   if (prometheus && token === undefined) {
@@ -535,25 +530,12 @@ export function createServerMetrics(
     return new Response(null, { status, headers })
   }
 
-  function authorized(request: Request): boolean {
-    if (token === false) return true
-    const header = request.headers.get("authorization") ?? ""
-    const match = /^Bearer +(\S+) *$/i.exec(header)
-    return match !== null && timingSafeEqual(match[1]!, token!)
-  }
-
   return {
-    matches(url) {
-      if (path === undefined) return false
-      const at = pathOf(url)
-      if (at === -1 || !url.startsWith(path, at)) return false
-      const next = url.charCodeAt(at + path.length)
-      return Number.isNaN(next) || next === 63 || next === 35
-    },
+    matches,
     scrape(request) {
       if (request.method !== "GET" && request.method !== "HEAD") return unauthorized(405)
       if (token === undefined) return unauthorized(404)
-      if (!authorized(request)) return unauthorized(401)
+      if (token !== false && !matchesBearer(request, token)) return unauthorized(401)
       const headers = { "content-type": PROMETHEUS_TYPE, "cache-control": "no-store" }
       return new Response(request.method === "HEAD" ? null : renderPrometheus(registry.snapshot(), warnLeftOut), {
         headers,

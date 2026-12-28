@@ -395,3 +395,10 @@ describe("csrf(event) bound to a session", () => {
     )
   })
 })
+
+test("a form token is read with mixed case and repeated content type parameters", async () => {
+  const token = await generateCsrfToken(SECRET)
+  const sent = event("POST", { cookie: token, form: "_csrf=" + token })
+  sent.request.headers.set("content-type", "Application/X-Www-Form-Urlencoded ; charset=utf-8; charset=utf-8")
+  expect(await csrf(sent, { secret: SECRET })).toBe(token)
+})
