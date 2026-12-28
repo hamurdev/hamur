@@ -60,6 +60,7 @@ describe("depth", () => {
   test("a depth over the limit is one error with DEPTH_LIMIT, false turns the check off", () => {
     const { document, operation } = operationOf("{ post { author { name } } }")
     const errors = checkStaticLimits(document, operation, { depth: 2, aliases: false })
+    expect(errors[0]?.rule).toBe("Operation limits")
     expect(errors.map((error) => [error.extensions.code, error.message])).toEqual([
       ["DEPTH_LIMIT", "Operation depth of 3 exceeds the limit of 2."],
     ])

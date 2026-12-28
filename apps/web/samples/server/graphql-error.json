@@ -1,8 +1,13 @@
 {
   "errors": [
     {
-      "message": "Cannot query field \"titel\" on type \"Post\".",
-      "locations": [{ "line": 1, "column": 12 }],
+      "message": "The directive \"@skip\" can only be used once at this location.",
+      "locations": [
+        { "line": 3, "column": 5 },
+        { "line": 4, "column": 5 },
+        { "line": 5, "column": 5 },
+        { "line": 6, "column": 5 }
+      ],
       "extensions": { "code": "GRAPHQL_VALIDATION_FAILED" }
     }
   ]

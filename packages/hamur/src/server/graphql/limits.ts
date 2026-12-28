@@ -16,7 +16,7 @@ export interface Limits {
   listSize: number
 }
 
-const SECTION = "12.10"
+const SECTION = "Operation limits"
 const MAX_INTROSPECTION_LIST_DEPTH = 3
 const INTROSPECTION_LISTS = new Set([
   "types",
