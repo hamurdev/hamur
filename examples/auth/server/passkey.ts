@@ -1,18 +1,25 @@
 import { getUserSession, setUserSession, webAuthnAuthenticate, webAuthnRegister } from "@hamur/auth/server"
-import { createError, defineHandler } from "hamur/server"
-import { findByHandle, findByName, findCredential, save, saveCredential } from "./users.ts"
+import { createError, defineHandler, type HamurEvent } from "hamur/server"
+import { findByHandle, findById, findByName, findCredential, save, saveCredential } from "./users.ts"
+
+const handles = new WeakMap<HamurEvent, string>()
 
 export const passkeyRegister = defineHandler({
   route: "/auth/passkey/register",
   method: "POST",
   raw: true,
   handler: webAuthnRegister({
-    async validateUser(user, event) {
-      const existing = await findByName(user.userName)
-      if (existing && (await getUserSession(event)).user?.name !== existing.name)
+    async validateUser({ userName }, event) {
+      const { user } = await getUserSession(event)
+      if (user) {
+        const account = await findById(user.id)
+        if (!account) throw createError({ status: 401, message: "Account removed" })
+        handles.set(event, account.handle)
+      } else if (await findByName(userName)) {
         throw createError({ status: 401, message: "Sign in to add a passkey" })
+      }
     },
-    getUserHandle: async (_event, userName) => (await findByName(userName))?.handle,
+    getUserHandle: async (event) => handles.get(event),
     async onSuccess(event, { credential, user }) {
       await saveCredential(credential)
       const existing = await findByHandle(user.userHandle)

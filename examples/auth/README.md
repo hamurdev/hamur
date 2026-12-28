@@ -10,7 +10,7 @@ A sign-in on React (`@hamur/adapter-react`) with `@hamur/auth`: registration, a 
 | `/login`                                                  | `guest` route middleware; a password form that posts to `POST /auth/login`, and a GitHub link                                                                                                         |
 | `/register`                                               | `guest` route middleware; a form that posts to `POST /auth/register`                                                                                                                                  |
 | `/account`                                                | needs a session: the `/account/**` request step of `server/index.ts` sends a logged-out visitor to `/login?redirect=%2Faccount`, and the `auth` route middleware does the same on a client navigation |
-| `/passkey`                                                | `useWebAuthn`: sign in with a passkey, or add one when signed in                                                                                                                                      |
+| `/passkey`                                                | `useWebAuthn`: sign in with a passkey, add one to your account or create an account                                                                                                                   |
 | `POST /auth/login`                                        | `login`: `{ email, password }`, at most 5 attempts a minute per address and email; verifies with `verifyPassword`, hashes again when `needsRehash` says so                                            |
 | `POST /auth/register`                                     | `register`: `{ name, email, password }`, under the same attempt limit; hashes the password with `hashPassword`, answers 409 when the email or name is taken, and signs the new account in             |
 | `DELETE /_hamur/auth/session`                             | served by the module: logs out; the layout's button calls it through `clear()`                                                                                                                        |
@@ -19,6 +19,8 @@ A sign-in on React (`@hamur/adapter-react`) with `@hamur/auth`: registration, a 
 | `GET /api/profile`                                        | `profile`: the data, behind `requireUser` on the handler itself                                                                                                                                       |
 
 Sessions live on the `session` storage mount (`auth.session.storage` in `hamur.config.ts`), so the cookie holds only an id and logging out ends the session on the server too: the old cookie no longer opens anything. A form post from another site to any of these routes gets a 403 from the origin check.
+
+When you add a passkey, the server looks up your account by the user id in your session. The browser supplies a label, which can match another account's display name. If you are signed out, registration creates an account and requires an unused name.
 
 The demo account is `ada@example.com` with the password `analytical-engine`; it and the other accounts live in memory (`server/users.ts`), which stands in for your database.
 
