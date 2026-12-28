@@ -1,6 +1,6 @@
 import { afterEach, expect, spyOn, test } from "bun:test"
 import { mkdtempSync, rmSync } from "node:fs"
-import { mkdir, symlink } from "node:fs/promises"
+import { link, mkdir, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -2288,3 +2288,83 @@ for (const [dir, oldName, newName] of [
     expect(await file(newName).text()).toBe("interface Banner {}")
   })
 }
+
+for (const kind of [
+  "ordinary",
+  "app",
+  "server",
+  "hook",
+  "reference",
+  "windows",
+  "conflict",
+  "restored",
+  "parent",
+  "server directory",
+  "link",
+  "nested",
+])
+  test(`template destinations are checked as a batch for ${kind}`, async () => {
+    const app = await createApp({ "app/pages/index.ts": 'export default () => "ok"' })
+    apps.push(app)
+    const dir = join(app.root, ".hamur")
+    const note = join(app.root, "note.ts")
+    await Bun.write(note, "mine")
+    if (kind === "server directory") await mkdir(join(dir, "types-templates/file.d.ts"), { recursive: true })
+    if (kind === "restored") {
+      await mkdir(join(dir, "nested"), { recursive: true })
+      await link(note, join(dir, "nested/file.ts"))
+    }
+    if (kind === "parent") await Bun.write(join(dir, "nested"), "mine")
+    if (kind === "link") {
+      await mkdir(dir, { recursive: true })
+      await symlink(app.root, join(dir, "nested"))
+    }
+    const context = createContext({
+      rootDir: app.root,
+      overrides: {
+        use: [
+          kit.defineModule({
+            meta: { name: "names" },
+            setup() {
+              const write = (filename: string) => ({ filename, write: true, getContents: () => "export {};" })
+              kit.addTemplate(write("first.ts"))
+              if (kind === "conflict") kit.addTemplate(write("nested"))
+              if (kind === "hook")
+                kit.useHamur().hooks.hook("templates:extend", (templates) => {
+                  templates.push(write("../note.ts"))
+                })
+              else if (kind === "server directory") kit.addTypeTemplate(write("file.d.ts"), { context: ["server"] })
+              else if (kind === "app" || kind === "server" || kind === "reference")
+                kit.addTypeTemplate(write(kind === "reference" ? 'a".d.ts' : "../../note.ts"), {
+                  context: [kind === "server" ? "server" : "app"],
+                })
+              else
+                kit.addTemplate(
+                  write(
+                    kind === "ordinary"
+                      ? "../note.ts"
+                      : kind === "windows"
+                        ? "..\\note.ts"
+                        : kind === "link"
+                          ? "nested/note.ts"
+                          : "nested/file.ts",
+                  ),
+                )
+            },
+          })(),
+        ],
+      },
+    })
+    if (kind === "nested" || kind === "restored") {
+      const hamur = await context
+      await rescanSources(hamur)
+      expect(await Bun.file(join(dir, "nested/file.ts")).text()).toBe("export {};")
+      expect(await Bun.file(note).text()).toBe("mine")
+      return
+    }
+    await expect(context).rejects.toThrow(
+      ["conflict", "parent", "link", "server directory"].includes(kind) ? ".hamur" : /HAMUR_E(1444|1279)/,
+    )
+    expect(await Bun.file(note).text()).toBe("mine")
+    expect(await Bun.file(join(dir, "first.ts")).exists()).toBe(false)
+  })
