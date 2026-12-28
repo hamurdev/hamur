@@ -3,6 +3,17 @@ export interface SourceLocation {
   column: number
 }
 
+const MAX_ERROR_LOCATIONS = 4
+
+export function errorLocations(nodes: Iterable<{ readonly loc: SourceLocation }>): SourceLocation[] {
+  const locations: SourceLocation[] = []
+  for (const { loc } of nodes) {
+    locations.push({ line: loc.line, column: loc.column })
+    if (locations.length === MAX_ERROR_LOCATIONS) break
+  }
+  return locations
+}
+
 export interface GraphQLErrorOptions {
   extensions?: Record<string, unknown>
   cause?: unknown

@@ -22,12 +22,11 @@ export function check(context: ValidationContext): void {
         const next = context.fragment(name)
         if (next) detect(next)
       } else {
-        const cycle = path.slice(index)
-        const via = cycle.slice(0, -1).map((node) => `"${node.name.value}"`)
+        const via = path.slice(index, -1).map((node) => `"${node.name.value}"`)
         context.report(
           section,
           `Cannot spread fragment "${name}" within itself${via.length > 0 ? ` via ${via.join(", ")}` : ""}.`,
-          cycle,
+          path.values().drop(index),
         )
       }
       path.pop()

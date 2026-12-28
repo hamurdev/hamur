@@ -529,3 +529,26 @@ describe("resolvers", () => {
     )
   })
 })
+
+test("subscriptions sharing a fragment report the first four extra fields per operation", async () => {
+  const { serve, request } = setup()
+  const operations = Array.from({ length: 99 }, (_, i) => `subscription A${i + 1} { ...F }`).join("\n")
+  async function answer(count: number) {
+    const query = `${operations}\nfragment F on Subscription { tick\n${"broken\n".repeat(count)}}`
+    const response = await serve(request({ query, operationName: "A1" }))
+    expect(response.status).toBe(422)
+    return response.text()
+  }
+
+  const four = await answer(4)
+  const { errors } = JSON.parse(four)
+  expect(errors).toHaveLength(99)
+  expect(errors[0]).toEqual({
+    message: 'Subscription "A1" must select only one top level field.',
+    locations: [101, 102, 103, 104].map((line) => ({ line, column: 1 })),
+    extensions: { code: "GRAPHQL_VALIDATION_FAILED" },
+  })
+  const many = await answer(4300)
+  expect(many.length).toBe(four.length)
+  expect(many).toBe(four)
+})
