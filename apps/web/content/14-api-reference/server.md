@@ -2564,16 +2564,23 @@ const url = await presignS3(credentials, {
 
 Files under `server/assets/**` of the app and its layers (the app's file winning by path) are the read-only mount `useStorage("assets:server")`; a module adds `assets:<name>` with `addServerAssets` (`hamur/kit`). Keys are paths with `/` turned into `:`: `server/assets/data/a.json` is `data:a.json`. `getItemRaw` gives the bytes, `getItem` parses a `.json` file and gives other text files as text, and every write throws `TypeError: assets:icons is read-only`. A `storage` mount whose name starts with `assets:` fails at load.
 
-`readAsset(url)` reads an imported asset URL as a `Response`: from disk on `bun`, `node` and in the `static` prerender, through the assets binding on `cloudflare`, and with a `fetch` of the URL against the request's origin (`useEvent()`) on `vercel` and `netlify`. A `data:` URI is decoded. A missing file answers 404. A URL that is neither a path nor a `data:` URI throws `readAsset(url): "<url>" is not an asset URL`.
+`readAsset(url)` returns a `Response` for an imported asset or a public file. Include `app.baseURL` in a public path. Bun, Node and static prerendering read from disk. Cloudflare uses the `ASSETS` binding. Vercel uses `VERCEL_URL` and Netlify uses `DEPLOY_URL`. Other servers without a reader use the request origin. The path and query stay on the selected host. Fetches follow redirects.
+
+A `data:` URI is decoded. A missing file answers 404. A URL that is neither a path nor a `data:` URI throws `readAsset(url): "<url>" is not an asset URL`.
 
 ```ts
 function readAsset(url: string): Promise<Response>
 ```
 
 ```ts
-import fontUrl from "./fonts/mono.woff2"
+import { defineHandler, readAsset } from "hamur/server"
 
-export const font = defineHandler({ route: "/font", handler: () => readAsset(fontUrl) })
+export const license = defineHandler({
+  route: "/license",
+  method: "GET",
+  raw: true,
+  handler: () => readAsset("/fonts/license.txt"),
+})
 ```
 
 ### `defineCachedFunction`, `CachedFunctionOptions`, `CacheOptions`, `CacheEntry`

@@ -33,7 +33,7 @@ export async function readAsset(url: string): Promise<Response> {
   if (url.startsWith("data:")) return decodeDataUrl(url)
   if (!url.startsWith("/") || url.startsWith("//"))
     throw new DiagnosticError(HAMUR_E2424, { problem: `${JSON.stringify(url)} is not an asset URL` })
-  const { pathname, search } = new URL(url, "http://asset.invalid")
+  const { pathname, search } = new URL("http://asset.invalid" + url)
   if (reader) {
     const below = stripBase(pathname, reader.baseURL)
     const path = below === undefined ? undefined : resolveStaticPath(below)
@@ -42,8 +42,10 @@ export async function readAsset(url: string): Promise<Response> {
   const event = useEvent()
   const binding = (runtimeInfo(event).env as { ASSETS?: { fetch(request: Request): Promise<Response> } } | undefined)
     ?.ASSETS
-  if (binding) return binding.fetch(new Request(new URL(`${pathname}${search}`, event.url.origin)))
-  return fetch(new URL(`${pathname}${search}`, trustedOrigin(event.runtime.name, event.url.origin)))
+  const target = new URL(binding ? event.url.origin : trustedOrigin(event.runtime.name, event.url.origin))
+  target.pathname = pathname
+  target.search = search
+  return binding ? binding.fetch(new Request(target)) : fetch(target)
 }
 
 /** The Host header is the client's, so vercel and netlify use the deployment's own host; `hamur dev` has no other and checks hosts itself. */

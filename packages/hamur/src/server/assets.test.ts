@@ -44,3 +44,61 @@ test("readAsset on vercel and netlify needs the address of the deployment", asyn
     }
   }
 })
+
+const paths = [
+  ["/logo.svg?x=1#top", "/logo.svg?x=1"],
+  ["/a/../logo", "/logo"],
+  ["/a//b?x=//host", "/a//b?x=//host"],
+  ["/%2Fhost/%5Cfile", "/%2Fhost/%5Cfile"],
+  ["/a/..//host/x", "//host/x"],
+  ["/.//host/x?q=1", "//host/x?q=1"],
+  ["/a/%2e%2E//host/x", "//host/x"],
+  ["/\\host/x", "//host/x"],
+  ["/a/..\\\\host/x", "//host/x"],
+  ["/.//user@host/x", "//user@host/x"],
+  ["/.//host:8080/x", "//host:8080/x"],
+] as const
+
+test.each(["vercel", "netlify", "netlify-edge", "custom", "cloudflare"])(
+  "readAsset keeps the address selected for %s",
+  async (name) => {
+    sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())
+    const saved = { VERCEL_URL: process.env.VERCEL_URL, DEPLOY_URL: process.env.DEPLOY_URL }
+    const real = globalThis.fetch
+    const netlify = Object.getOwnPropertyDescriptor(globalThis, "Netlify")
+    const send = async (input: Request | URL | string, init?: RequestInit) => {
+      const request = new Request(input, init)
+      expect(request.redirect).toBe("follow")
+      return new Response(request.url)
+    }
+    try {
+      process.env.VERCEL_URL = "app.vercel.test"
+      process.env.DEPLOY_URL = "https://app.netlify.test"
+      Object.defineProperty(globalThis, "Netlify", {
+        configurable: true,
+        value: { env: { get: (key: string) => (key === "DEPLOY_URL" ? "https://edge.netlify.test" : undefined) } },
+      })
+      globalThis.fetch = send as typeof fetch
+      const env = name === "cloudflare" ? { ASSETS: { fetch: send } } : undefined
+      const event = createEvent(new Request("https://incoming.test/"), { runtime: { name, env } })
+      const origin =
+        new Map([
+          ["vercel", "https://app.vercel.test"],
+          ["netlify", "https://app.netlify.test"],
+          ["netlify-edge", "https://edge.netlify.test"],
+        ]).get(name) ?? "https://incoming.test"
+      const answers = await withEvent(event, () =>
+        Promise.all(paths.map(async ([path]) => (await readAsset(path)).text())),
+      )
+      expect(answers).toEqual(paths.map(([, path]) => origin + path))
+    } finally {
+      globalThis.fetch = real
+      if (netlify) Object.defineProperty(globalThis, "Netlify", netlify)
+      else Reflect.deleteProperty(globalThis, "Netlify")
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) delete process.env[key]
+        else process.env[key] = value
+      }
+    }
+  },
+)

@@ -92,3 +92,9 @@ test("an abort mid-warmup stops the rest without a debug line or a rejection", a
   expect(sent.map((entry) => entry.path)).toEqual(["/_hamur/shell", "/_bun/client/index-00aa11.js"])
   expect(lines).toEqual([])
 })
+
+test("warmup paths stay on the dev server", async () => {
+  const { sent, options } = recorder(() => new Response("ok"), { paths: ["/\\host/x?q=1"] })
+  await warmup(options)
+  expect(sent.at(-1)?.path).toBe("//host/x?q=1")
+})

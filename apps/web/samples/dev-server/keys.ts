@@ -7,7 +7,7 @@ export default defineConfig(() => ({
     host: "0.0.0.0",
     open: "/docs",
     allowedHosts: [".ngrok.app"],
-    warmup: ["/", "/pricing"],
+    warmup: ["/", "/pricing?plan=team"],
     watch: { poll: 300 },
     tasks: true,
     handlers: [{ route: "/__mock/", handler: "./dev/mock.ts" }],
