@@ -1,4 +1,4 @@
-import { answerFile } from "../shared/static.ts"
+import { answerFile, type StaticFile } from "../shared/static.ts"
 import { hash } from "node:crypto"
 import { constants, createBrotliCompress, createDeflate, createGzip } from "node:zlib"
 import * as zlib from "node:zlib"
@@ -340,16 +340,11 @@ const revalidates = (request: Request) =>
   request.headers.has("if-none-match") || request.headers.has("if-modified-since")
 
 export function staticEncoder(compress: CompressOptions) {
-  return (bytes: Uint8Array<ArrayBuffer>, headers: Headers, etag: string) => {
+  return (bytes: Uint8Array<ArrayBuffer>, headers: Headers, file: StaticFile) => {
     const compressed = bytes.length >= compress.threshold && COMPRESSIBLE.test(headers.get("content-type") ?? "")
     if (!compressed) return undefined
-    const slow = compressing(
-      {
-        fetch: (request) =>
-          answerFile(request, { size: bytes.length, mtimeMs: 0, open: () => bytes }, new Headers(headers)),
-      },
-      compress,
-    )
+    const etag = headers.get("etag")!
+    const slow = compressing({ fetch: (request) => answerFile(request, file, { body: file, headers }) }, compress)
     const variants = new Map<CompressCoding, { body: Uint8Array; headers: Headers }>()
     return (request: Request) => {
       const coding =

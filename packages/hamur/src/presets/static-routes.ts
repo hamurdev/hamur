@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { createRouteRules, type RouteRuleTable } from "../shared/route-rules.ts"
-import { staticHeaders } from "../shared/static.ts"
+import { embeddedFile, staticHeaders } from "../shared/static.ts"
 import type { Manifest } from "../build/context.ts"
 import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import type { PublicAssets } from "./public-assets.ts"
@@ -99,11 +99,8 @@ export function staticRoutes(
       continue
     }
     if (bytes.length !== asset.size) continue
-    const headers = staticHeaders(
-      path,
-      { size: asset.size, mtimeMs: 0, etag: asset.etag, open: () => "" },
-      option.assetsPath,
-    )
+    const file = embeddedFile(path, { size: asset.size, mtimeMs: 0, etag: asset.etag }, () => new Blob([bytes]))
+    const headers = staticHeaders(path, file, option.assetsPath)
     // a static route answers a Range request with the whole file; audio and video are fetched by range
     if (/^(audio|video)\//.test(headers.get("content-type") ?? "")) continue
     total += asset.size
@@ -111,7 +108,7 @@ export function staticRoutes(
     headers.set("content-length", String(asset.size))
     for (const [name, value] of Object.entries(option.securityHeaders)) if (!headers.has(name)) headers.set(name, value)
     const response = new Response(bytes, { headers })
-    const answer = encode?.(bytes, headers, asset.etag) ?? response
+    const answer = encode?.(bytes, headers, file) ?? response
     const methods: Partial<Record<Bun.Serve.HTTPMethod, Response | Fallback>> = { GET: answer, HEAD: answer }
     for (const method of METHODS) methods[method] = fallback
     routes[`${prefix}${path}`] = methods
