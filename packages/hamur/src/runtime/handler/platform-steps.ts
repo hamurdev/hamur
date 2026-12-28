@@ -1,4 +1,4 @@
-import type { MaybePromise } from "../../shared/ready.ts"
+import { quiet, type MaybePromise } from "../../shared/ready.ts"
 import type { Platform } from "./response.ts"
 
 /** What the steps of a platform share for one request. */
@@ -17,7 +17,7 @@ export interface BeforeStep {
   run(ctx: PlatformContext): MaybePromise<Response | undefined>
 }
 
-/** Wraps what follows it. */
+/** Wraps what follows it. Repeated calls to next share one answer for this request. */
 export interface AroundStep {
   name: string
   kind: "around"
@@ -43,6 +43,8 @@ type Answer = (request: Request, platform: Platform) => MaybePromise<Response>
 
 /** `app` between the open and the finish steps of the platform. */
 export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: Answer) {
+  if (!open.length && !finish.length) return async (request: Request, platform: Platform = {}) => app(request, platform)
+
   function answer(request: Request, platform?: Platform): Promise<Response>
   async function answer(request: Request, platform: Platform = {}): Promise<Response | undefined> {
     const native = platform.native ?? request
@@ -59,9 +61,22 @@ export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: 
       while (index < open.length) {
         const step = open[index++]
         if (!step) continue
-        if (step.kind === "around") return step.run(ctx, () => proceed(index))
-        const result = await step.run(ctx)
-        if (result) return result
+        if (step.kind === "around") {
+          let pending: Promise<Response | undefined> | undefined
+          return step.run(ctx, () => {
+            if (pending) return pending
+            // Publish the promise before entering the next step, which can re-enter this wrapper.
+            const gate = Promise.withResolvers<Response | undefined>()
+            pending = quiet(gate.promise)
+            gate.resolve(proceed(index))
+            return pending
+          })
+        }
+        const result = step.run(ctx)
+        if (result) {
+          const response = await result
+          if (response) return response
+        }
       }
       return serve()
     }

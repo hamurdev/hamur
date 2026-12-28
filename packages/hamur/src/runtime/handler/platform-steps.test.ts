@@ -104,3 +104,103 @@ test("TRACE and CONNECT are answered 501 before a platform step, a hook, a rule 
   expect((await handler.fetch(new Request("http://localhost/any", { method: "PUT" }))).status).toBe(200)
   expect(seen).toEqual(["step", "hook"])
 })
+
+test("repeated next calls share one dispatch per request, including while the first call is pending", async () => {
+  let runs = 0
+  let finishes = 0
+  const answer = throughPlatform(
+    {
+      open: [
+        {
+          name: "wrap",
+          kind: "around",
+          async run(_, next) {
+            const first = next()
+            const second = next()
+            const result = await first
+            expect(await second).toBe(result)
+            expect(await next()).toBe(result)
+            return result
+          },
+        },
+      ],
+      finish: [
+        {
+          name: "finish",
+          run(_, response) {
+            finishes++
+            return response
+          },
+        },
+      ],
+    },
+    async () => new Response(String(++runs)),
+  )
+  const [a, b] = await Promise.all([answer(get()), answer(get())])
+  expect(a).not.toBe(b)
+  expect([runs, finishes]).toEqual([2, 2])
+})
+
+test("repeating next after a rejection does not retry the handler", async () => {
+  let runs = 0
+  const failure = new Error("failed")
+  const answer = throughPlatform(
+    {
+      open: [
+        {
+          name: "wrap",
+          kind: "around",
+          async run(_, next) {
+            expect(await next().catch((error) => error)).toBe(failure)
+            return next()
+          },
+        },
+      ],
+    },
+    () => {
+      runs++
+      throw failure
+    },
+  )
+  expect(await answer(get()).catch((error) => error)).toBe(failure)
+  expect(runs).toBe(1)
+})
+
+test("the first next call is shared even if a later step calls back into its wrapper synchronously", async () => {
+  let repeat!: () => Promise<Response | undefined>
+  let nested: Promise<Response | undefined> | undefined
+  let runs = 0
+  const answer = throughPlatform(
+    {
+      open: [
+        {
+          name: "wrap",
+          kind: "around",
+          run(_, next) {
+            repeat = next
+            const first = next()
+            expect(nested).toBe(first)
+            return first
+          },
+        },
+      ],
+    },
+    () => {
+      if (++runs === 1) nested = repeat()
+      return new Response("ok")
+    },
+  )
+  expect(await (await answer(get())).text()).toBe("ok")
+  expect(runs).toBe(1)
+})
+
+test("without platform steps a sync throw still rejects and default platform objects are request-local", async () => {
+  const calls = new Set<Platform>()
+  const failure = new Error("failed")
+  const answer = throughPlatform({}, (_, platform) => {
+    calls.add(platform)
+    throw failure
+  })
+  for (let i = 0; i < 2; i++) expect(await answer(get()).catch((error) => error)).toBe(failure)
+  expect(calls.size).toBe(2)
+})
