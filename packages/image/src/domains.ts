@@ -16,14 +16,16 @@ function escaped(text: string): string {
 }
 
 /** The regular expression source of a lower-case host pattern: `*.` one label, `**.` one label or more. */
-export function hostSource(host: string): string {
-  if (host.startsWith("**.")) return `(?:[^.]+\\.)+${escaped(host.slice(3))}`
-  if (host.startsWith("*.")) return `[^.]+\\.${escaped(host.slice(2))}`
+const WILDCARD = "[^./?#@:\\\\]+"
+
+function hostSource(host: string): string {
+  if (host.startsWith("**.")) return `(?:${WILDCARD}\\.)+${escaped(host.slice(3))}`
+  if (host.startsWith("*.")) return `${WILDCARD}\\.${escaped(host.slice(2))}`
   return escaped(host)
 }
 
 /** The regular expression source of a path pattern: `*` one segment, `**` anything. */
-export function pathSource(path: string): string {
+function pathSource(path: string): string {
   return path
     .split("**")
     .map((part) => part.split("*").map(escaped).join("[^/]*"))
@@ -81,4 +83,15 @@ export function matchesDomain(matcher: DomainMatcher, url: URL): boolean {
     matcher.host.test(url.hostname) &&
     (matcher.path === undefined || matcher.path.test(url.pathname))
   )
+}
+
+export interface RemotePattern {
+  protocol: "http" | "https"
+  hostname: string
+  port: string
+  pathname: string
+}
+
+export function remoteSource({ protocol, hostname, port, pathname }: RemotePattern): string {
+  return `^${protocol}://${hostSource(hostname)}${port === "" ? "" : `:${port}`}${pathSource(pathname)}(?:\\?.*)?$`
 }
