@@ -8,6 +8,9 @@ import { isObject } from "./state.ts"
 
 export type QuantityProblem = { reason: "quantity"; least: number; most: number | null }
 
+export const quantityOf = (row: Record<string, unknown>) =>
+  typeof row.seats === "number" ? row.seats : typeof row.units === "number" ? row.units : null
+
 export function counted(shop: Shop, caller: string, product: ProductName, quantity: number) {
   if (!Number.isSafeInteger(quantity) || quantity < 1)
     throw new DiagnosticError(HAMUR_E7201, {
