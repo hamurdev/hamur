@@ -85,6 +85,7 @@ export { sendLink as sendCustomLink } from "./magic-link.ts";
 export { requestReset, resetPassword } from "./password-reset.ts";
 export { requestSignInLink, signInWithLink } from "./sign-in-link.ts";
 export { requestSignInCode, signInWithCode } from "./sign-in-code.ts";
+export { requestLinkAndCode } from "./link-and-code.ts";
 import { defineServer } from "hamur/server";
 import reject from "./reject.ts";
 export default defineServer({ plugins: [reject] });
@@ -113,6 +114,7 @@ export default definePlugin(({ hooks }) => {
   });
 });`,
       "server/code-limits.ts": await sample("code-limits.ts"),
+      "server/link-and-code.ts": await sample("link-and-code.ts"),
       "server/sign-in-code.ts": await sample("sign-in-code.ts"),
       "server/password-reset.ts": await sample("password-reset.ts"),
     })
@@ -223,6 +225,27 @@ export default definePlugin(({ hooks }) => {
     expect(address).toContainEqual([429, "20"])
   })
 
+  for (const first of ["link", "code"]) {
+    test(`one mail lets the user sign in once each way, starting with the ${first}`, async () => {
+      const email = "Kim@Example.com"
+      await post("/user", { id: "kim", email, name: "Kim", role: "member", handle: "k" })
+      const { id } = (await (await post("/auth/sign-in", { email: email.toLowerCase() })).json()) as { id: string }
+      const mail = await nextMail()
+      const token = linkOf(mail).searchParams.get("token")!
+      const code = /asked for it: (\d{6})/.exec(mail.html)![1]!
+      expect(mail.subject).not.toContain(code)
+      expect(mail.html).not.toContain(id)
+      const link = () => post("/auth/sign-in-link/consume", { token })
+      const digits = () => post("/auth/sign-in-code/consume", { id, code })
+      for (const signIn of first === "link" ? [link, digits] : [digits, link]) {
+        const response = await signIn()
+        expect(await response.json()).toEqual({ next: "/account" })
+        expect(response.headers.has("set-cookie")).toBe(true)
+        expect((await signIn()).status).toBe(400)
+      }
+    })
+  }
+
   test("login and registration use the normalized address even if the store ignores accents and width", async () => {
     const password = "a long password"
     const register = (email: string) => post("/auth/register", { email, password })
@@ -266,7 +289,13 @@ export default definePlugin(({ hooks }) => {
     })
   }
 
-  for (const route of ["/auth/sign-in-link", "/auth/reset/send", "/auth/link/send", "/auth/sign-in-code"]) {
+  for (const route of [
+    "/auth/sign-in-link",
+    "/auth/reset/send",
+    "/auth/link/send",
+    "/auth/sign-in-code",
+    "/auth/sign-in",
+  ]) {
     test(`${route} requires a text address of at most 254 characters`, async () => {
       for (const body of [null, {}, { email: { toString: 1 } }, { email: "x".repeat(255) }]) {
         const response = await post(route, body, "192.0.2.81")
@@ -287,7 +316,7 @@ export default definePlugin(({ hooks }) => {
   const digitsOf = async (id: string) =>
     (await unsealFor<{ code: string }>(id, { purpose: "hamur-auth-code:magic-link", password: KEY }))!.code
 
-  for (const route of ["/auth/sign-in-code"]) {
+  for (const route of ["/auth/sign-in-code", "/auth/sign-in"]) {
     test(`${route} checks the address before mailing and signing in, even on a store that folds accents and width`, async () => {
       const email = "Kay@example.com"
       await post("/user", { id: "kay", email: " " + email + " ", name: "Kay", role: "member", handle: "kay" })
