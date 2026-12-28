@@ -1,7 +1,7 @@
 import { createError } from "../app/error.ts"
 import { BASE_TENANT, normalTenant, tenantHost, tenantSite, type SiteConfig, type SiteTenant } from "../shared/site.ts"
 import { tenantEntryProblems } from "../shared/tenant-check.ts"
-import { tenantRequestHost } from "./config.ts"
+import { tenantRequestHost, useSiteConfig } from "./config.ts"
 import { requestStore } from "./context.ts"
 import { eventInternals, type HamurEvent } from "./event.ts"
 import { ownRequestURL, unlistedForwardedHost } from "./utils.ts"
@@ -328,6 +328,12 @@ export function setTenantResolver(resolver: TenantResolver | undefined): void {
 /** Whether the app serves tenants: `site.tenants` lists one or a tenant source is added. */
 export function servesTenants(): boolean {
   return current?.active === true
+}
+
+/** The site a credential belongs to, including the base site in an app with tenants. */
+export function credentialTenant(event: HamurEvent): string | undefined {
+  const resolver = eventInternals(event).tenantResolver ?? current
+  return resolver?.active ? useSiteConfig(event).tenant : undefined
 }
 
 /** A tenant's site outside a request: the `site.tenants` entry of `id`, else the tenant source's `byId` answer or, for a source without `byId`, its answer for the primary host of an id this instance has served; `undefined` for any other id. Rejects when `byId` fails. */

@@ -282,3 +282,15 @@ test("the scan skips test files, declaration files, node_modules and dot folders
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test("checking the token mount does not skip the first check for TOTP", async () => {
+  const { verifyTotp } = await import("./totp.ts")
+  mountStorage("session", memoryDriver())
+  const token = await createAuthToken(event("/"), { purpose: "login", data: 1 })
+  expect(await consumeAuthToken(event("/"), token, "login")).toBe(1)
+  await unmountStorage("session")
+  expect(typeError(await failure(verifyTotp(event("/"), "JBSWY3DPEHPK3PXP", "")))).toEqual([
+    "HAMUR_E5122",
+    "@hamur/auth: verifyTotp needs the session storage mount for single-use TOTP codes; set storage.session",
+  ])
+})
