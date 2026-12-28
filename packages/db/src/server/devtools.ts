@@ -38,7 +38,8 @@ function notLiteral(request: Request, name: string): Response | undefined {
 }
 
 const TABLES: Record<Dialect, string> = {
-  sqlite: "select name from sqlite_master where type in ('table', 'view') and name not like 'sqlite_%' order by name",
+  sqlite:
+    "select name from sqlite_master where type in ('table', 'view') and lower(substr(name, 1, 7)) <> 'sqlite_' order by name",
   postgres:
     "select table_name as name from information_schema.tables where table_schema = current_schema() order by table_name",
   mysql: "select table_name as name from information_schema.tables where table_schema = database() order by table_name",
