@@ -356,7 +356,11 @@ Internal: an app never imports it, and any release may change it. The view of th
 | `POST …/api/db/query` `{ sql, connection? }`                    | `{ columns, rows, truncated, ms }`; more than one statement is 400 `The SQL box runs one statement at a time (got 2)`, a database error 400 with its message |
 | `GET …/api/db/migrations?connection=<c>`                        | `[{ id, name, state, appliedAt? }]`                                                                                                                          |
 
-`connection` defaults to `default`; an unknown one is 404 `No database "<c>": set db.connections.<c> in hamur.config.ts`. A build has none of these routes. The SQL box caps ordinary reads at 501 rows to detect truncation. If MySQL rejects the wrapper before execution because result column names repeat (1060), the box runs the statement as typed. Other errors are reported immediately. It uses the connection’s quoting rules, so this PostgreSQL query is one statement.
+`connection` defaults to `default`; an unknown one is 404 `No database "<c>": set db.connections.<c> in hamur.config.ts`. A build has none of these routes. SQLite lists user tables and views such as `sqliteBooks` and omits the internal `sqlite_` prefix. For example, the tables route can return the following result.
+
+@include samples/data/database-tables.json
+
+The SQL box caps ordinary reads at 501 rows to detect truncation. If MySQL rejects the wrapper before execution because result column names repeat (1060), the box runs the statement as typed. Other errors are reported immediately. It uses the connection’s quoting rules, so this PostgreSQL query is one statement.
 
 @include samples/data/database-devtools.sql
 
