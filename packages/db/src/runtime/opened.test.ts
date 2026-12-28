@@ -447,3 +447,21 @@ test("bun-sql opens with the url read from env and the searchPath, its dialect f
   )
   await databases.close()
 })
+
+test("only an accepted close releases the database name", async () => {
+  const { databases } = setup()
+  const options = { connector: "bun-sqlite", path: ":memory:" } as const
+  const first = databases.open("tenant", options)
+  await first.transaction(async () => {
+    await expect(first.close()).rejects.toThrow("close it after the transaction ends")
+  })
+  expect(databases.find("tenant")).toBe(first)
+  expect(databases.open("tenant", options)).toBe(first)
+  const closing = first.close()
+  const next = databases.open("tenant", options)
+  expect(next).not.toBe(first)
+  await closing
+  await first.close()
+  expect(databases.find("tenant")).toBe(next)
+  await databases.close()
+})
