@@ -32,9 +32,16 @@ export function fnv1a(text: string): string {
   return (hash >>> 0).toString(16).padStart(8, "0")
 }
 
-/** `<page>`: the path below `app.baseURL` without its slashes, `index` for `/`. */
+// A leading slash is outside the ordinary page keys. Keep the existing root key and its URLs.
+const INDEX_PAGE = "/index"
+
 export function pageOf(path: string): string {
-  return path.replace(/^\/+|\/+$/g, "") || "index"
+  const page = path.replace(/^\/+|\/+$/g, "")
+  return page === "index" ? INDEX_PAGE : page || "index"
+}
+
+export function pagePathOf(page: string): string {
+  return page === "index" ? "/" : page === INDEX_PAGE ? INDEX_PAGE : "/" + page
 }
 
 /** `<v>`: changes whenever the image would, since files below `_hamur/` are served immutable. */
@@ -67,6 +74,7 @@ export function decodeParams(text: string): ImageParams | undefined {
 
 /** The file name below `_hamur/og/`, each page segment URL-encoded. */
 export function imageFile(page: string, v: string, ext: ImageExt): string {
+  if (page === INDEX_PAGE) return `index.${v}.page.${ext}`
   return `${page.split("/").map(encodeURIComponent).join("/")}.${v}.${ext}`
 }
 
@@ -89,7 +97,7 @@ export function signedText(page: string, v: string, ext: ImageExt, p: string): s
   return `${page}.${v}.${ext}?p=${p}`
 }
 
-const FILE = /^(.+)\.([0-9a-f]{8})\.(png|svg|html)$/
+const FILE = /^(.+)\.([0-9a-f]{8})(\.page)?\.(png|svg|html)$/
 
 /** `<page>.<v>.<ext>` of the path below `_hamur/og/`, or `undefined` for a path that is not one. */
 export function parseImageFile(path: string): { page: string; v: string; ext: ImageExt } | undefined {
@@ -103,5 +111,6 @@ export function parseImageFile(path: string): { page: string; v: string; ext: Im
   }
   if (segments.some((segment) => segment === "" || segment === "." || segment === ".." || segment.includes("/")))
     return undefined
-  return { page: segments.join("/"), v: match[2]!, ext: match[3] as ImageExt }
+  if (match[3] && match[1] !== "index") return undefined
+  return { page: match[3] ? INDEX_PAGE : segments.join("/"), v: match[2]!, ext: match[4] as ImageExt }
 }
