@@ -1,4 +1,11 @@
-import { assetAttributes, cspNonce, parsedText, isExecutedScriptType, linkTakesNonce, type AssetAttributes } from "../shared/csp.ts"
+import {
+  assetAttributes,
+  cspNonce,
+  parsedText,
+  isExecutedScriptType,
+  linkTakesNonce,
+  type AssetAttributes,
+} from "../shared/csp.ts"
 import {
   trustedAttribute,
   trustedScript,
@@ -854,7 +861,46 @@ interface Applied {
 interface AppliedState {
   head: Applied[]
   body: Applied[]
+  opening?: number
   serverHeld: Array<[string, HeadElement]>
+}
+
+/** Keep a longest ordered subsequence. Each tail is the earliest old position ending a run of that length. */
+function place(
+  previous: Applied[],
+  next: Applied[],
+  insert: (el: HeadElement) => void,
+  side: "before" | "after" = "before",
+) {
+  const positions = new Map(previous.map(({ el }, i) => [el, i]))
+  const tails: HeadElement[] = []
+  const prior = new Map<HeadElement, HeadElement | undefined>()
+  for (const { el } of next) {
+    const index = positions.get(el)
+    if (index === undefined) continue
+    let lo = 0,
+      hi = tails.length
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1
+      if (positions.get(tails[mid]!)! < index) lo = mid + 1
+      else hi = mid
+    }
+    prior.set(el, tails[lo - 1])
+    tails[lo] = el
+  }
+  type Anchor = HeadElement & { before?(el: HeadElement): void; after?(el: HeadElement): void }
+  const anchors: Anchor[] = []
+  for (let el = tails.at(-1); el; el = prior.get(el)) anchors.push(el)
+  for (const { el } of next) {
+    const anchor = anchors.at(-1)
+    if (anchor === el) anchors.pop()
+    else if (anchor?.[side]) anchor[side](el)
+    else {
+      // Minimal document implementations may only support appending.
+      anchors.length = 0
+      insert(el)
+    }
+  }
 }
 
 const rescans = new WeakMap<Head, () => void>()
@@ -1029,12 +1075,9 @@ export function createHead({
       }
       const connected = (el: HeadElement) => el.isConnected !== false
       const existing = { head: new Map<string, HeadElement[]>(), body: new Map<string, HeadElement[]>() }
-      const known = {
-        head: state.head.filter(({ el }) => connected(el)),
-        body: state.body.filter(({ el }) => connected(el)),
-      }
       for (const where of ["head", "body"] as const) {
-        for (const { signature, el } of known[where]) {
+        for (const { signature, el } of state[where]) {
+          if (!connected(el)) continue
           const list = existing[where].get(signature)
           if (list) list.push(el)
           else existing[where].set(signature, [el])
@@ -1055,32 +1098,14 @@ export function createHead({
       }
       const nonceOf = (tag: HeadTag) =>
         takesNonce(tag) && (documentNonce ??= cspNonce(document.head)) ? documentNonce : undefined
-      const reused = new Set<HeadElement>()
-      const placed: Applied[] = []
-      const created = { bodyOpen: [] as Applied[], bodyClose: [] as Applied[] }
-      // A structured property belongs to the root tag before it, so what follows a new one of its root is moved after it.
-      const renewed = new Set<string>()
-      for (const [where, list] of [
-        ["head", [...before, ...after]],
-        ["body", bodyOpen],
-        ["body", bodyClose],
-      ] as const) {
-        if (where === "body" && !body) continue
-        for (const found of list) {
+      const match = (where: "head" | "body", list: HeadTag[]): Applied[] =>
+        list.map((found) => {
           const tag = withSubresource(found, subresource)
           const attrs = attributes(tag.attrs)
           const text = tagText(tag)
           const signature = signatureOf(tag.tag, attrs, text)
           const reuse = existing[where].get(signature)?.shift()
-          const root = tag.tag === "meta" ? structuredRoot(String(tag.attrs.property ?? tag.attrs.name)) : undefined
-          if (reuse) {
-            reused.add(reuse)
-            if (where === "head") {
-              placed.push({ signature, el: reuse })
-              if (root !== undefined && renewed.has(root)) document.head.append(reuse)
-            }
-            continue
-          }
+          if (reuse) return { signature, el: reuse }
           const el = document.createElement(tag.tag)
           for (const [name, value] of attrs)
             el.setAttribute(name, trustedAttribute(tag.tag, name, value === true ? "" : value))
@@ -1088,25 +1113,19 @@ export function createHead({
           const nonceValue = nonceOf(tag)
           if (nonceValue) el.nonce = nonceValue
           if (text) el.textContent = tag.tag === "script" ? trustedScript(text) : text
-          if (where === "head") {
-            document.head.append(el)
-            placed.push({ signature, el })
-            if (root !== undefined) renewed.add(root)
-          } else if (tag.position === "bodyOpen") created.bodyOpen.push({ signature, el })
-          else {
-            body!.append(el)
-            created.bodyClose.push({ signature, el })
-          }
-        }
+          return { signature, el }
+        })
+      const head = match("head", [...before, ...after])
+      const opening = body ? match("body", bodyOpen) : []
+      const closing = body ? match("body", bodyClose) : []
+      place(state.head, head, (el) => document.head.append(el))
+      if (body) {
+        const split = state.opening ?? opening.length
+        place(state.body.slice(split), closing, (el) => body.append(el))
+        place(state.body.slice(0, split).reverse(), [...opening].reverse(), (el) => body.prepend(el), "after")
       }
-      for (let i = created.bodyOpen.length - 1; i >= 0; i--) body!.prepend(created.bodyOpen[i]!.el)
       for (const stale of [...existing.head.values(), ...existing.body.values()]) for (const el of stale) el.remove()
-      const kept = (list: Applied[]) => list.filter(({ el }) => reused.has(el))
-      last = {
-        head: placed,
-        body: [...created.bodyOpen, ...kept(known.body), ...created.bodyClose],
-        serverHeld,
-      }
+      last = { head, body: [...opening, ...closing], opening: opening.length, serverHeld }
 
       const safe = new Set(all.flatMap((entry) => entry.hydrationSafe ?? []).map((name) => name.toLowerCase()))
       syncAttrs("html", document.documentElement, resolveAttrs(all, "htmlAttrs") ?? {}, safe)
