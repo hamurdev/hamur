@@ -1,3 +1,5 @@
+import { defaultSearchCodec } from "../app/search-codec.ts"
+import { getQuery } from "../server/utils.ts"
 import { expect, test } from "bun:test"
 import { redirect } from "../app/redirect.ts"
 import type { NotSerializable } from "../app/serialized.ts"
@@ -401,4 +403,35 @@ test("a raw route leaves the body unread and a JSON route checks its media type"
   await expect(read(raw, {})).rejects.toMatchObject({ status: 415 })
   expect(raw.request.bodyUsed).toBe(false)
   expect((await read(sentTo("/x", "", ""), {})).input).toEqual({})
+})
+
+test("route input, getQuery and page search return the same fresh own fields", async () => {
+  const read = routeReader("/items", false)
+  const codec = defaultSearchCodec()
+  for (const search of [
+    "",
+    "?",
+    "??k=v",
+    "?&&flag&=a&b=c=d&flag=&=b&flag&&",
+    "?0=x&2=y&1=z",
+    "?__proto__=a&constructor=b&__proto__=c&toString",
+    "?q=a+b&%71=%2B&bad=%FF%&%00=☃",
+    "?" + "a=1&".repeat(256),
+    "?" + "a=1&".repeat(256) + "a",
+  ]) {
+    const event = sentTo("/items" + search + "#fragment?ignored")
+    const expected = getQuery(event)
+    for (const fields of [
+      async () => (await read(event, {})).input as Record<string, unknown>,
+      async () => codec.parse(search),
+    ]) {
+      const actual = await fields()
+      expect(Object.getPrototypeOf(actual)).toBe(Object.prototype)
+      expect(Reflect.ownKeys(actual)).toEqual(Reflect.ownKeys(expected))
+      expect(Object.getOwnPropertyDescriptors(actual)).toEqual(Object.getOwnPropertyDescriptors(expected))
+      if (Array.isArray(actual.a)) actual.a.push("changed")
+      actual.q = "changed"
+      expect(await fields()).toEqual(expected)
+    }
+  }
 })

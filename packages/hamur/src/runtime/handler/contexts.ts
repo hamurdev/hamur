@@ -457,7 +457,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     composeEndpoint: installers.composeEndpoint,
     createRoute: installers.createRoute,
     failInProcess: (event, raw, fn) => failInProcess(serverFunctionContext, event, raw, fn),
-    queryRecord: installers.queryRecord,
     serverFunctions: values.serverFunctions,
     hooks,
     dev,
