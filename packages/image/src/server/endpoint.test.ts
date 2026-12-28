@@ -1,3 +1,4 @@
+import { createEvent, eventInternals, type HamurEvent } from "../../../hamur/src/server/event.ts"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
@@ -6,6 +7,7 @@ import { join } from "node:path"
 import { deflateSync } from "node:zlib"
 import { readImageMeta } from "hamur/kit"
 import { buildFixture, type Fixture } from "../../../../tests/utils/app.ts"
+import { slotCache } from "./cache.ts"
 import image from "../index.ts"
 import type { ImageEndpointOptions, ImageSources } from "../types.ts"
 import {
@@ -60,6 +62,7 @@ function png(width: number, height: number, idat?: Uint8Array): Uint8Array<Array
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"></svg>'
 const PHOTO = png(1000, 500)
+const workers = Math.min(4, Math.max(2, navigator.hardwareConcurrency))
 const V = createHash("sha256").update(PHOTO).digest("hex").slice(0, 8)
 
 const bytesOf = async (response: Response) => new Uint8Array(await response.arrayBuffer())
@@ -95,7 +98,8 @@ describe("the endpoint, in process", () => {
       transform: counted,
       ...extra,
     })
-    return (path: string, init?: RequestInit) => answer(new Request(`http://localhost${path}`, init))
+    return (path: string, init?: RequestInit, event?: HamurEvent) =>
+      answer(new Request(`http://localhost${path}`, init), undefined, event)
   }
 
   beforeAll(async () => {
@@ -113,6 +117,442 @@ describe("the endpoint, in process", () => {
   })
 
   afterAll(() => rm(dir, { recursive: true, force: true }))
+
+  test("a computed height and quality keep their response and conditional hit", async () => {
+    const get = endpointOf({}, { transform: async () => new Uint8Array([9]) })
+    const path = "/_hamur/image/fit_inside,h_137,q_43,w_320/a.png.webp"
+    const response = await get(path)
+    expect([response.status, ...(await response.bytes())]).toEqual([200, 9])
+    expect((await get(path, { headers: { "if-none-match": response.headers.get("etag")! } })).status).toBe(304)
+  })
+
+  test("equal requests share one transform", async () => {
+    let count = 0
+    const get = endpointOf(
+      { dev: false },
+      {
+        sources: { "/a.png": [1000, 500, "png", "12345678"] },
+        readSource: async () => PHOTO,
+        cache: () => ({ getItemRaw: async () => undefined, setItemRaw: async () => {} }),
+        transform: async () => {
+          count++
+          await Bun.sleep(5)
+          return new Uint8Array([9])
+        },
+      },
+    )
+    const answers = await Promise.all(Array.from({ length: 8 }, () => get("/_hamur/image/w_320/a.png.webp")))
+    expect(answers.map((answer) => answer.status)).toEqual(Array(8).fill(200))
+    expect(count).toBe(1)
+  })
+
+  test("a failed source leaves room for both next reads", async () => {
+    const gate = Promise.withResolvers<void>()
+    const both = Promise.withResolvers<void>()
+    let reads = 0
+    const get = endpointOf(
+      {},
+      {
+        cache: () => ({ getItemRaw: async () => undefined, setItemRaw: async () => {} }),
+        readSource: async (path) => {
+          if (path === "missing.png") throw new Error("offline")
+          if (++reads === 2) both.resolve()
+          await gate.promise
+          return PHOTO
+        },
+        transform: async () => new Uint8Array([1]),
+      },
+    )
+    const ask = (name: string) => get(`/_hamur/image/w_320/${name}.png.webp`)
+    await expect(ask("missing")).rejects.toThrow("offline")
+    const next = [ask("one"), ask("two")]
+    await both.promise
+    gate.resolve()
+    expect((await Promise.all(next)).map((answer) => answer.status)).toEqual([200, 200])
+  })
+
+  test("seven slow remote reads leave room for a different host and a local file", async () => {
+    const slow = Promise.withResolvers<string[]>()
+    const started = Promise.withResolvers<void>()
+    let waiting = 0
+    const get = endpointOf(
+      {},
+      {
+        lookup: async (host) => {
+          if (host !== "images.example.com") return ["93.184.216.34"]
+          if (++waiting === 7) started.resolve()
+          return slow.promise
+        },
+        fetch: async () => new Response(PHOTO),
+        readSource: async () => PHOTO,
+        cache: () => ({ getItemRaw: async () => undefined, setItemRaw: async () => {} }),
+        transform: async () => new Uint8Array([9]),
+      },
+    )
+    const pending = Array.from({ length: 7 }, (_, i) =>
+      get(`/_hamur/image/w_320/_https/images.example.com/${i}.png.webp`),
+    )
+    try {
+      await started.promise
+      const other = await Promise.all(
+        ["a.png", "_https/cms.example.com/uploads/b.png"].map((path) => get(`/_hamur/image/w_320/${path}.webp`)),
+      )
+      expect(other.map((answer) => answer.status)).toEqual([200, 200])
+    } finally {
+      slow.resolve([])
+    }
+    await Promise.all(pending)
+  }, 3000)
+
+  test("eight stalled blob reads time out and the next read takes a released place", async () => {
+    const full = Promise.withResolvers<void>()
+    let calls = 0
+    const get = endpointOf(
+      { blobPrefix: "/blob/" },
+      {
+        sourceTimeout: 100,
+        blob: {
+          get: async () => {
+            if (++calls === 8) full.resolve()
+            return calls <= 8 ? new Promise<Blob>(() => {}) : new Blob([PHOTO])
+          },
+        },
+        cache: () => ({ getItemRaw: async () => undefined, setItemRaw: async () => {} }),
+        transform: async () => new Uint8Array([9]),
+      },
+    )
+    const pending = Array.from({ length: 9 }, (_, i) => get(`/_hamur/image/w_320/blob/${i}.png.webp`))
+    await full.promise
+    expect(calls).toBe(8)
+    expect((await get("/_hamur/image/w_320/a.png.webp")).status).toBe(200)
+    const answers = await Promise.all(pending)
+    expect(answers.map((answer) => answer.status)).toEqual([...Array(8).fill(504), 200])
+    expect(await answers[0]!.text()).toBe("image: blob read timed out after 0.1 s")
+  }, 3000)
+
+  test("a cache miss that finishes after an equal write reuses the saved bytes", async () => {
+    let count = 0
+    const first = Promise.withResolvers<void>(),
+      complete = Promise.withResolvers<void>()
+    let saved: Uint8Array | undefined
+    let reads = 0
+    const get = endpointOf(
+      { dev: false },
+      {
+        sources: { "/a.png": [1000, 500, "png", "12345678"] },
+        readSource: async () => PHOTO,
+        cache: () => ({
+          getItemRaw: async () => {
+            if (++reads === 1) {
+              first.resolve()
+              await complete.promise
+              return undefined
+            }
+            return saved
+          },
+          setItemRaw: async (_, bytes) => {
+            saved = bytes
+          },
+        }),
+        transform: async () => new Uint8Array([++count]),
+      },
+    )
+    const ask = () => get("/_hamur/image/w_320/a.png.webp")
+    const pending = ask()
+    await first.promise
+    expect((await ask()).status).toBe(200)
+    complete.resolve()
+    expect([...(await (await pending).bytes()), count]).toEqual([1, 1])
+  })
+
+  test("a queued image and its joiner outlast the Bun request idle timeout", async () => {
+    const gate = Promise.withResolvers<void>()
+    const get = endpointOf(
+      {},
+      {
+        readSource: async (path) => {
+          if (path !== "wait.png") await gate.promise
+          return PHOTO
+        },
+        cache: () => ({ getItemRaw: async () => undefined, setItemRaw: async () => {} }),
+        transform: async () => new Uint8Array([9]),
+      },
+    )
+    const busy = Array.from({ length: workers }, (_, i) => get(`/_hamur/image/w_320/${i}.png.webp`))
+    const path = "/_hamur/image/w_320/wait.png.webp"
+    let extended = 0
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 1,
+      fetch(request, server) {
+        const event = createEvent(request)
+        eventInternals(event).disableTimeout = (native) => {
+          extended++
+          server.timeout(native, 0)
+        }
+        return get(path, undefined, event)
+      },
+    })
+    // real clock: Bun applies the idle timeout to the native request.
+    const timer = setTimeout(() => gate.resolve(), 5500)
+    try {
+      const replies = await Promise.all([fetch(server.url), fetch(server.url)])
+      expect(replies.map((r) => r.status)).toEqual([200, 200])
+      expect(extended).toBe(2)
+    } finally {
+      clearTimeout(timer)
+      gate.resolve()
+      await Promise.all(busy)
+      await server.stop(true)
+    }
+  }, 15000)
+
+  test("60 new variants finish with one source per transform worker", async () => {
+    let active = 0,
+      peak = 0,
+      count = 0
+    const get = endpointOf(
+      {},
+      {
+        cache: () => ({ getItemRaw: async () => undefined, setItemRaw: async () => {} }),
+        readSource: async () => {
+          peak = Math.max(peak, ++active)
+          return PHOTO
+        },
+        transform: async () => {
+          count++
+          await Bun.sleep(1)
+          active--
+          return new Uint8Array([9])
+        },
+      },
+    )
+    const answers = await Promise.all(
+      Array.from({ length: 60 }, (_, i) => get(`/_hamur/image/q_${i + 1},w_320/a.png.webp`)),
+    )
+    expect(answers.map((answer) => answer.status)).toEqual(Array(60).fill(200))
+    expect([peak, count]).toEqual([workers, 60])
+  })
+
+  test("200 warm replies and conditional hits finish while all transform workers wait", async () => {
+    const gate = Promise.withResolvers<void>()
+    const busy = Promise.withResolvers<void>()
+    let started = 0
+    const items = new Map<string, Uint8Array>()
+    const get = endpointOf(
+      { dev: false },
+      {
+        sources: { "/a.png": [1000, 500, "png", "12345678"] },
+        readSource: async () => PHOTO,
+        cache: () => ({
+          getItemRaw: async (key) => {
+            await Bun.sleep(5)
+            return items.get(key)
+          },
+          setItemRaw: async (key, value) => void items.set(key, value),
+        }),
+        transform: async (_, request) => {
+          if (request.q !== 1) {
+            if (++started === workers) busy.resolve()
+            await gate.promise
+          }
+          return new Uint8Array([9])
+        },
+      },
+    )
+    const ask = (q: number, init?: RequestInit) => get(`/_hamur/image/q_${q},w_320/a.png.webp`, init)
+    const etag = (await ask(1)).headers.get("etag")!
+    const pending = Array.from({ length: workers }, (_, i) => ask(i + 2))
+    await busy.promise
+    try {
+      const warm = Array.from({ length: 200 }, () => ask(1))
+      const conditional = await ask(1, { headers: { "if-none-match": etag } })
+      const answers = await Promise.all(warm)
+      expect(answers.map((answer) => answer.status)).toEqual(Array(200).fill(200))
+      expect(conditional.status).toBe(304)
+    } finally {
+      gate.resolve()
+    }
+    await Promise.all(pending)
+  })
+
+  test("eight external reads can wait for transforms while warm variants need no worker", async () => {
+    const gate = Promise.withResolvers<void>()
+    const busy = Promise.withResolvers<void>()
+    const full = Promise.withResolvers<void>()
+    let reads = 0,
+      slow = 0
+    const items = new Map<string, Uint8Array>()
+    const get = endpointOf(
+      { dev: false, blobPrefix: "/blob/" },
+      {
+        cache: () => ({
+          getItemRaw: async (key) => items.get(key),
+          setItemRaw: async (key, value) => void items.set(key, value),
+        }),
+        lookup: async () => ["93.184.216.34"],
+        fetch: async () => {
+          if (++reads === 2 + workers + 8) full.resolve()
+          return new Response(PHOTO)
+        },
+        blob: {
+          get: async () => {
+            if (++reads === 2 + workers + 8) full.resolve()
+            return new Blob([PHOTO])
+          },
+        },
+        transform: async (_, request) => {
+          if (request.q !== 1) {
+            if (++slow === workers) busy.resolve()
+            await gate.promise
+          }
+          return new Uint8Array([9])
+        },
+      },
+    )
+    const pair = (q: number) =>
+      Promise.all(
+        ["_https/images.example.com", "blob"].map((path) => get(`/_hamur/image/q_${q},w_320/${path}/photo.png.webp`)),
+      )
+    expect((await pair(1)).map((answer) => answer.status)).toEqual([200, 200])
+    const pending = Array.from({ length: workers + 10 }, (_, i) =>
+      get(`/_hamur/image/q_${i + 2},w_320/${i % 2 ? "blob" : "_https/images.example.com"}/${i}.png.webp`),
+    )
+    try {
+      await busy.promise
+      await full.promise
+      expect((await pair(1)).map((answer) => answer.status)).toEqual([200, 200])
+      expect(reads).toBe(2 + workers + 8)
+    } finally {
+      gate.resolve()
+    }
+    expect((await Promise.all(pending)).map((answer) => answer.status)).toEqual(Array(pending.length).fill(200))
+    expect(reads).toBe(2 + pending.length)
+  })
+
+  test("a conditional caller and a regular caller share a live read with their own replies", async () => {
+    let reads = 0,
+      encodes = 0
+    const get = endpointOf(
+      {},
+      {
+        cache: () => ({ getItemRaw: async () => undefined, setItemRaw: async () => {} }),
+        readSource: async () => {
+          reads++
+          return PHOTO
+        },
+        transform: async () => {
+          encodes++
+          return new Uint8Array([9])
+        },
+      },
+    )
+    const path = "/_hamur/image/w_320/a.png.webp"
+    const etag = (await get(path)).headers.get("etag")!
+    const [conditional, regular] = await Promise.all([get(path, { headers: { "if-none-match": etag } }), get(path)])
+    expect([conditional.status, regular.status, ...(await regular.bytes())]).toEqual([304, 200, 9])
+    expect([reads, encodes]).toEqual([2, 2])
+  })
+
+  test("512 local jobs wait in order and equal work joins even at capacity", async () => {
+    const gate = Promise.withResolvers<void>()
+    const started: string[] = []
+    const get = endpointOf(
+      {},
+      {
+        readSource: async (path) => {
+          started.push(path)
+          await gate.promise
+          return undefined
+        },
+      },
+    )
+    const ask = (i: number, init?: RequestInit) => get(`/_hamur/image/w_320/${i}.png.webp`, init)
+    const limit = 512 + workers
+    const pending = Array.from({ length: limit }, (_, i) => ask(i))
+    const joined = ask(limit - 1)
+    try {
+      const answer = await ask(limit)
+      expect([answer.status, await answer.text()]).toEqual([503, "image: transform queue is full"])
+      const head = await ask(limit + 1, { method: "HEAD" })
+      expect([head.status, head.body]).toEqual([503, null])
+      expect(started).toEqual(Array.from({ length: workers }, (_, i) => i + ".png"))
+    } finally {
+      gate.resolve()
+    }
+    const answers = await Promise.all([...pending, joined])
+    expect(answers.map((answer) => answer.status)).toEqual(Array(limit + 1).fill(404))
+    expect(started).toEqual(Array.from({ length: limit }, (_, i) => i + ".png"))
+    expect((await ask(limit + 2)).status).toBe(404)
+  })
+
+  test("a truncated or foreign cache record is a miss", async () => {
+    let record: Uint8Array | undefined
+    const cache = slotCache({
+      getItemRaw: async () => record,
+      setItemRaw: async (_, value) => {
+        record = value
+      },
+    })
+    const key = "image:0100000000000000"
+    await cache.setItemRaw(key, new Uint8Array([3, 5]), { ttl: 86400 })
+    const saved = record!
+    for (const broken of [saved.slice(0, -1), saved.slice(0, 2), new Uint8Array(saved.length)]) {
+      record = broken
+      expect(await cache.getItemRaw(key)).toBeUndefined()
+    }
+  })
+
+  test("large photos and keys with the same first byte have their own slots", async () => {
+    const items = new Map<string, Uint8Array>()
+    const cache = slotCache({
+      getItemRaw: async (key) => items.get(key),
+      setItemRaw: async (key, value) => void items.set(key, value),
+    })
+    const a = "image:ab00000000000000",
+      b = "image:abff000000000000"
+    await cache.setItemRaw(a, new Uint8Array(4 * 1024 * 1024), { ttl: 86400 })
+    await cache.setItemRaw(b, new Uint8Array([9]), { ttl: 86400 })
+    expect((await cache.getItemRaw(a))?.length).toBe(4 * 1024 * 1024)
+    expect(await cache.getItemRaw(b)).toEqual(new Uint8Array([9]))
+  })
+
+  test("a cache slot returns only its own variant and has a byte limit", async () => {
+    const items = new Map<string, Uint8Array>()
+    const cache = slotCache({
+      getItemRaw: async (key: string) => items.get(key),
+      setItemRaw: async (key: string, value: Uint8Array, _options: { ttl: number }) => void items.set(key, value),
+    })
+    const a = "image:0100000000000000",
+      b = "image:0100000000000001"
+    const ttl = { ttl: 86400 }
+    await cache.setItemRaw(a, new Uint8Array([5]), ttl)
+    await cache.setItemRaw(b, new Uint8Array([6]), ttl)
+    expect(items.size).toBe(1)
+    expect(await cache.getItemRaw(a)).toBeUndefined()
+    expect(await cache.getItemRaw(b)).toEqual(new Uint8Array([6]))
+    await cache.setItemRaw("image:0200000000000000", new Uint8Array(4194305), ttl)
+    expect(items.size).toBe(1)
+  })
+
+  test("the variant lifetime is one day", async () => {
+    const saved: unknown[] = []
+    const get = endpointOf(
+      {},
+      {
+        cache: () => ({
+          getItemRaw: async () => undefined,
+          setItemRaw: async (...args) => {
+            saved.push(args[2])
+          },
+        }),
+        transform: async () => new Uint8Array([1]),
+      },
+    )
+    await get("/_hamur/image/q_28,w_320/a.png.webp")
+    expect(saved).toEqual([{ ttl: 86400 }])
+  })
 
   test("a PNG is resized to 320 wide and encoded as WebP, then served from the cache by the full key", async () => {
     const get = endpointOf()

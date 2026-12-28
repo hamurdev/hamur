@@ -15,9 +15,9 @@ function escaped(text: string): string {
   return text.replace(/[.+?^${}()|[\]\\]/g, "\\$&")
 }
 
-/** The regular expression source of a lower-case host pattern: `*.` one label, `**.` one label or more. */
 const WILDCARD = "[^./?#@:\\\\]+"
 
+/** The regular expression source of a lower-case host pattern: `*.` one label, `**.` one label or more. */
 function hostSource(host: string): string {
   if (host.startsWith("**.")) return `(?:${WILDCARD}\\.)+${escaped(host.slice(3))}`
   if (host.startsWith("*.")) return `${WILDCARD}\\.${escaped(host.slice(2))}`

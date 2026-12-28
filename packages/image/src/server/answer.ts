@@ -3,7 +3,8 @@ import endpoint, { stores, useBlob } from "#hamur/image/endpoint"
 import options from "#hamur/image/options"
 import sources from "#hamur/image/sources"
 import { readAsset, useLogger, useStorage, type HamurEvent } from "hamur/server"
-import { requireFileAccess } from "hamur/server/internal"
+import { requireFileAccess, storageMountDriver } from "hamur/server/internal"
+import { slotCache } from "./cache.ts"
 import { createImageEndpoint, readFromDirs } from "./endpoint.ts"
 
 const bytesOf = async (response: Response): Promise<Uint8Array | undefined> =>
@@ -23,7 +24,10 @@ const answer = createImageEndpoint({
   readAsset: readPublic,
   ...(useBlob === undefined ? {} : { blob: useBlob() }),
   stores,
-  cache: () => useStorage("cache"),
+  async cache() {
+    const storage = useStorage("cache")
+    return (await storageMountDriver("cache"))?.evicts ? storage : slotCache(storage)
+  },
   warn: (message) => useLogger().warn(message),
 })
 

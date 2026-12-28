@@ -1,3 +1,4 @@
+export { disableIdleTimeout } from "./event.ts"
 export { reasonPhrase } from "../app/error.ts"
 export { appAnswers } from "./app-answers.ts"
 export { sealFor, unsealFor } from "./crypto/seal.ts"
