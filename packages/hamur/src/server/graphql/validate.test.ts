@@ -256,3 +256,19 @@ test("suggestions score only names within the length threshold", () => {
   expect(suggestionList("abcde", [candidate("a"), near, candidate("abcdefghi")])).toEqual([near])
   expect(scored).toBe(1)
 })
+
+test("nested object fields merge in either order and list order matters", () => {
+  const local = buildSchema([
+    {
+      file: "s.graphql",
+      document: parse(
+        "input Pair { x: Int y: Int } input Options { pairs: [Pair] flag: Boolean } type Query { f(o:Options): Int }",
+      ),
+    },
+  ]).schema!
+  const check = (pairs: string) =>
+    validate(local, parse(`{ f(o:{flag:true pairs:[{x:1 y:2},{x:3}]}) f(o:{pairs:[${pairs}] flag:true}) }`))
+  expect(check("{x:3},{y:2 x:1}")[0]?.message).toContain("differing arguments")
+  expect(check("{y:2 x:4},{x:3}")[0]?.message).toContain("differing arguments")
+  expect(check("{y:2 x:1},{x:3}")).toEqual([])
+})

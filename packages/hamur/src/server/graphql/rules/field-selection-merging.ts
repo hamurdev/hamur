@@ -121,7 +121,7 @@ export function check(context: ValidationContext): void {
       } else {
         const entry = entries.get(node)!
         const name = responseName(node)
-        const args = node.arguments.map((arg) => `${arg.name.value}:${printValue(arg.value)}`).sort()
+        const args = node.arguments.map((arg) => `${arg.name.value}:${printValue(arg.value, true)}`).sort()
         const path = { ...entry, parent, args: JSON.stringify(args) }
         const group = into.names.get(name) ?? new Map<NamedType | undefined, Group>()
         into.names.set(name, group)
