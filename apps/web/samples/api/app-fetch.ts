@@ -5,7 +5,7 @@ const options: FetchOptions = { query: { page: 2 }, retry: 1, timeout: 4000 }
 
 export async function loadPosts() {
   try {
-    return await $fetch<Array<{ title: string }>>("/api/posts", options)
+    return await $fetch<Array<{ title: string }>>("/api/posts?tag=web", options)
   } catch (error) {
     if (error instanceof FetchError) return { status: error.status, url: error.url }
     throw error

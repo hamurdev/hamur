@@ -287,7 +287,7 @@ function withQuery(url: string, query: Record<string, unknown> | undefined): str
   const path = hash === -1 ? url : url.slice(0, hash)
   const fragment = hash === -1 ? "" : url.slice(hash)
   const mark = path.indexOf("?")
-  const params = new URLSearchParams(mark === -1 ? "" : path.slice(mark + 1))
+  const params = new URLSearchParams(mark === -1 ? "" : path.slice(mark))
   for (const name of Object.keys(query)) {
     const value = query[name]
     if (value === undefined) continue

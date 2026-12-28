@@ -121,3 +121,13 @@ describe("$fetch.stream loads its reader at the first next()", () => {
     expect(await failure(derived.stream("/events")[Symbol.asyncIterator]().next())).toBe(failed)
   })
 })
+
+test("outbound query options replace only the requested name and keep the fragment", async () => {
+  let target = ""
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    target = input instanceof Request ? input.url : String(input)
+    return Response.json(null)
+  }) as unknown as typeof fetch
+  await createFetchLoop()("https://example.com/??tag=a&tag=b#top", { query: { tag: ["c", "d"] } })
+  expect(target).toBe("https://example.com/?%3Ftag=a&tag=c&tag=d#top")
+})
