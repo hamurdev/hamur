@@ -26,6 +26,7 @@ import {
 import { clusterSize, drainOnMessage, isHamurWorker, runPrimary } from "./node-cluster.ts"
 import { failStart } from "./node-start.ts"
 import { compressionSteps } from "./encode.ts"
+import { writeNodeBody } from "./node-body.ts"
 import { nodeWebSockets } from "./node-ws.ts"
 
 export const HOST_HEADER = /^(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/
@@ -183,18 +184,6 @@ function payloadTooLarge(req: IncomingMessage, res: ServerResponse, cap?: BodyCa
   res.end("Payload Too Large")
 }
 
-function writable(res: ServerResponse): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      res.off("drain", done)
-      res.off("close", done)
-      resolve()
-    }
-    res.on("drain", done)
-    res.on("close", done)
-  })
-}
-
 /** Writes a Web `Response` to a `node:http` response, streaming the body with backpressure. */
 export async function sendResponse(res: ServerResponse, response: Response): Promise<void> {
   res.statusCode = response.status
@@ -229,45 +218,8 @@ export async function sendResponse(res: ServerResponse, response: Response): Pro
     res.setHeader("content-length", bytes.byteLength)
     return void res.end(bytes)
   }
-  const reader = response.body.getReader()
-  let settled = false
-  const cancel = () => {
-    if (settled) return
-    settled = true
-    void reader.cancel().catch(() => {})
-  }
-  const fail = (error: unknown) => {
-    if (res.destroyed) return
-    useLogger().child({ name: "hamur" }).error(error)
-    cancel()
-    res.destroy()
-  }
-  let watching = false
-  res.on("close", cancel)
-  try {
-    while (!res.destroyed) {
-      const { done, value } = await reader.read()
-      if (done) {
-        settled = true
-        break
-      }
-      if (!res.write(value) && !res.destroyed) {
-        // A producer can fail while the client is stalled. No read is pending
-        // then, and the socket may never emit drain. Observe closed only once.
-        if (!watching) {
-          watching = true
-          void reader.closed.catch(fail)
-        }
-        await writable(res)
-      }
-    }
-    cancel()
-    if (!res.destroyed) res.end()
-  } catch (error) {
-    fail(error)
-  } finally {
-    res.off("close", cancel)
-  }
+  await writeNodeBody(res, response.body)
+  if (!res.destroyed) res.end()
 }
 
 /** Logs why `response` could not be sent, then answers 500, or closes the connection when its headers are out. */
@@ -380,12 +332,13 @@ export function nodeUpgradeListener(
         headers: { "content-type": "text/plain; charset=utf-8" },
       })
     }
-    stream.off("close", abort)
     try {
       await pending.finish(response)
     } catch (error) {
       useLogger().child({ name: "hamur" }).error(error)
       stream.destroy()
+    } finally {
+      stream.off("close", abort)
     }
   }
 }
