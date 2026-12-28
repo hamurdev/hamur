@@ -452,3 +452,10 @@ test("a new top-level content_at field is reserved for publishing", () => {
     'schema has a field "content_at", which every entry has; choose another name',
   )
 })
+test("safe integers must be exact multiples even at large magnitudes", async () => {
+  const field = { type: "integer", multipleOf: 2 }
+  for (const sign of [-1, 1]) {
+    expect(await issuesOf(field, sign * 6000000000000000)).toEqual([])
+    expect(await issuesOf(field, sign * 6000000000000001)).toEqual(["field: Must be a multiple of 2"])
+  }
+})
