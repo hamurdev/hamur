@@ -1,0 +1,8 @@
+mutation Rename($id: ID!, $title: String!) {
+  renamePost(input: { id: $id, title: $title }) {
+    id
+  }
+  renamePost(input: { title: $title, id: $id }) {
+    title
+  }
+}
