@@ -7,6 +7,7 @@ import {
   fixedHead,
   holdApply,
   inlineScriptsOf,
+  inlineStylesOf,
   sanitizeHead,
   scriptDigestsOf,
   seoMetaToHead,
@@ -2810,4 +2811,29 @@ test("a tag getter can change the title before the head resolves it", () => {
     },
   })
   expect(head.render().head).toContain("<title>after</title>")
+})
+
+test("apply adopts a parsed script by HTML names and line endings", () => {
+  const doc = fakeDocument()
+  const el = fakeElement("script")
+  el.setAttribute("data-hamur-head", "")
+  el.setAttribute("data-token", "a\nb")
+  el.setAttribute("nonce", "")
+  el.textContent = "run()\n"
+  doc.head.append(el)
+  const head = createHead({ document: doc })
+  head.push({ script: [{ "data-Token": "a\rb", NONCE: "hidden", "bad name": "omit", innerHTML: "run()\r\n" }] })
+  expect(head.render().head).toEqual(['<script data-Token="a\rb" NONCE="hidden" data-hamur-head>run()\r\n</script>'])
+  head.apply()
+  head.apply()
+  expect(doc.head.children).toHaveLength(1)
+  expect(doc.head.children[0]).toBe(el)
+})
+
+test("the hash policy takes the parsed line endings of scripts and styles", () => {
+  const head = createHead()
+  head.push({ script: [{ innerHTML: "run()\r\n" }], style: [{ innerHTML: "a{}\rb{}" }] })
+  const out = head.render()
+  expect(inlineScriptsOf(out)).toEqual(["run()\n"])
+  expect(inlineStylesOf(out)).toEqual(["a{}\nb{}"])
 })
