@@ -5,7 +5,7 @@ import { listCollections, type SiteCollection } from "../server/collections.ts"
 import { typeOfSchema } from "../server/json-schema.ts"
 import type { ResolvedCmsOptions } from "../types.ts"
 import { dbCli } from "./db.ts"
-import { contentCollections } from "./search.ts"
+import { contentCollections } from "./collections.ts"
 
 const FILE = "cms.d.ts"
 
