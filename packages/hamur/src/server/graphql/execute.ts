@@ -368,9 +368,13 @@ function pathToArray(path: Path): Array<string | number> {
   return out.reverse()
 }
 
+function fieldLocations(nodes: ReadonlyArray<FieldNode>) {
+  return nodes.slice(0, 4).map(({ loc }) => ({ line: loc.line, column: loc.column }))
+}
+
 export function locate(thrown: unknown, nodes: ReadonlyArray<FieldNode>, path: Path, coordinate: string): GraphQLError {
   if (thrown instanceof GraphQLError && thrown.path) return thrown
-  const locations = nodes.map((node) => ({ line: node.loc.line, column: node.loc.column }))
+  const locations = fieldLocations(nodes)
   const located = pathToArray(path)
   if (thrown instanceof GraphQLError) {
     return new GraphQLError(thrown.message, {
@@ -524,7 +528,7 @@ function executeField(run: Run, group: FieldGroup, source: unknown, parentPath: 
 function checkNonNull(group: FieldGroup, path: Path, completed: unknown): unknown {
   if (completed === null) {
     throw new GraphQLError(`Cannot return null for non-nullable field ${group.info.coordinate}.`, {
-      locations: group.nodes.map((node) => ({ line: node.loc.line, column: node.loc.column })),
+      locations: fieldLocations(group.nodes),
       path: pathToArray(path),
     })
   }
