@@ -18,7 +18,7 @@ import { wasSet } from "../config/explicit.ts"
 import { createHooks, hookCount, type HookWrap, type Hooks } from "../hooks/index.ts"
 import { createHookStats } from "../dev/hook-stats.ts"
 import { buildLogger } from "../log/index.ts"
-import { findPreset, type Preset } from "../presets/index.ts"
+import { findPreset, isBuiltIn, type Preset, publicFilesOf } from "../presets/index.ts"
 import { markPlatformFiles } from "../shared/platform-files.ts"
 import { checkHighlightLanguages, documentListFor } from "./markdown-pages.ts"
 import {
@@ -714,10 +714,12 @@ export async function loadInstalledModules(
   }
 }
 
-/** IIS and Amplify answer public files themselves though the server could. */
-const platformServesFiles = (preset: Preset | undefined): boolean =>
-  preset !== undefined &&
-  (["iis-node", "aws-amplify"].includes(preset.name) || (!preset.serveStatic && preset.runtime !== "cloudflare"))
+function platformServesFiles(preset: Preset | undefined): boolean {
+  if (!preset) return false
+  const files = publicFilesOf(preset)
+  // A custom server can share a runtime's file layout without its host serving public files.
+  return files === "platform" || (files === "both" && isBuiltIn(preset.name))
+}
 
 export async function createContext(options: CreateContextOptions = {}): Promise<HamurContext> {
   const trace = options.trace ?? createTrace()

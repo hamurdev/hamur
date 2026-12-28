@@ -21,7 +21,7 @@ export const awsAmplifyRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "node.ts"),
   publicDir: "public",
-  serveStatic: true,
+  publicFiles: "both",
   features: AUTOSCALED,
   serverSourcemap: SERVER_MAPS_OFF,
   limits: {

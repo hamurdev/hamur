@@ -8,6 +8,8 @@ import type { HamurContext } from "../build/context.ts"
 import { builtPreset } from "../cli/commands/preview.ts"
 import { definePreset, type PresetInput } from "./define.ts"
 import { getPreset, presetSource, runsOn, runtimeName, type PresetFeatures } from "./index.ts"
+import { withholdsGuardedFiles } from "./access-rules.ts"
+import { hasPlatformFiles } from "../shared/platform-files.ts"
 import { checkPreset } from "./check.ts"
 import type { StorageMount } from "../config/types.ts"
 import {
@@ -85,6 +87,14 @@ async function app(files: Record<string, string>, config = CONFIG): Promise<Fake
 }
 
 describe("a preset from a path", () => {
+  test("a custom server on the Amplify runtime keeps guarded files apart and serves public files itself", async () => {
+    const source = echoPreset({ name: "echo-compute" }).replace('runtime: "bun"', 'runtime: "aws-amplify"')
+    const created = await app({ "presets/echo.ts": source })
+    const hamur = await createContext({ rootDir: created.root })
+    expect(withholdsGuardedFiles(getPreset(hamur.options.preset))).toBe(true)
+    expect(hasPlatformFiles(hamur)).toBe(false)
+  })
+
   test("./presets/echo.ts written with definePreset builds the app, and finalize(ctx) lists the entry, public files, prerendered pages, rules and functions", async () => {
     const created = await app({ "presets/echo.ts": echoPreset() })
     const hamur = await createContext({ rootDir: created.root })

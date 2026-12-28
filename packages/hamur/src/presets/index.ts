@@ -108,9 +108,18 @@ export const BUILT_IN: BuiltInRow[] = [
 /** What a built-in preset states for `checkPreset`, the password entry and `hamur preview`; empty for a name no row has. */
 export const checksOf = (name: string): PresetChecks => BUILT_IN.find((row) => row.name === name)?.checks ?? NO_CHECKS
 
-export const PRESETS: Preset[] = BUILT_IN.map(({ detect, storage, schedule, checks, refused, ...preset }) =>
-  definePreset(preset),
+export const PRESETS: Preset[] = BUILT_IN.map(
+  ({ detect, storage, schedule, checks, refused, publicFiles, ...preset }) =>
+    definePreset({ ...preset, serveStatic: publicFiles === "server" || publicFiles === "both" }),
 )
+
+export function publicFilesOf(preset: Preset): BuiltInRow["publicFiles"] {
+  const row = BUILT_IN.find((row) => row.name === preset.name)
+  if (row) return row.publicFiles
+  const runtime = BUILT_IN.find((row) => row.name === preset.runtime && row.runtime === preset.runtime)
+  if (preset.serveStatic) return runtime?.publicFiles === "both" ? "both" : "server"
+  return runtime?.publicFiles === "binding" ? "binding" : "platform"
+}
 
 /** A marker with the preset it selects. */
 interface DetectionRow extends DetectionMarker {

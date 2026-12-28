@@ -14,7 +14,7 @@ export const vercelStaticRow: BuiltInRow = {
   serverTarget: "bun",
   entry: FETCH_ENTRY,
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   prerender: { crawl: true },
   features: STATIC,
   serverSourcemap: SERVER_MAPS_NONE,

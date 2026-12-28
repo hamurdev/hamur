@@ -6,7 +6,7 @@ import { dirname, join } from "node:path"
 import { link } from "../../../../tests/utils/links.ts"
 import type { HamurContext } from "../build/context.ts"
 import { guardedPaths, withholdGuardedFiles, withholdsGuardedFiles } from "./access-rules.ts"
-import { getPreset } from "./index.ts"
+import { PRESETS, getPreset } from "./index.ts"
 
 let root: string
 let lines: string[]
@@ -43,20 +43,11 @@ async function output(files: Record<string, string>, routeRules: Record<string, 
 const inPublic = (name: string) => existsSync(join(root, ".output/public", name))
 const inGuarded = (name: string) => existsSync(join(root, ".output/server/guarded", name))
 
-test("the presets whose platform serves public/ withhold guarded files; the servers and the static builds do not", () => {
-  const withholds = (name: string) => withholdsGuardedFiles(getPreset(name))
-  for (const name of [
-    "vercel",
-    "netlify",
-    "netlify-edge",
-    "cloudflare",
-    "cloudflare-pages",
-    "azure-swa",
-    "aws-amplify",
-  ])
-    expect([name, withholds(name)]).toEqual([name, true])
-  for (const name of ["bun", "node", "static", "netlify-static", "cloudflare-static"])
-    expect([name, withholds(name)]).toEqual([name, false])
+test("each server with platform files keeps guarded files in the server output", () => {
+  const local = ["bun", "bun-compile", "node", "firebase-app-hosting", "iis-handler"]
+  expect(withholdsGuardedFiles(getPreset("render"))).toBe(false)
+  const expected = PRESETS.filter((preset) => preset.runtime !== "static" && !local.includes(preset.name))
+  expect(PRESETS.filter(withholdsGuardedFiles).map((p) => p.name)).toEqual(expected.map((p) => p.name))
 })
 
 test("a public file, a prerendered page and its precompressed copy under the rule move to the server output", async () => {

@@ -20,7 +20,7 @@ export const zeaburRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "zeabur.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: UNVERIFIED,
   serverSourcemap: SERVER_MAPS_NONE,
   finalize: async (ctx) => (await import("./zeabur-output.ts")).finalizeZeabur(ctx),
