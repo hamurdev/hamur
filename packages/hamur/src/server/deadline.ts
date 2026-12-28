@@ -64,7 +64,7 @@ export function withinDeadline<T>(event: HamurEvent, work: Promise<T>): Promise<
   return first
 }
 
-function discard(late: unknown): void {
+export function discard(late: unknown): void {
   if (late instanceof Response) void late.body?.cancel().catch(() => {})
 }
 

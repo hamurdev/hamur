@@ -248,27 +248,32 @@ function usedBasicAuth(event: HamurEvent): boolean {
 }
 
 /** The body goes upstream under a `bodyLimit` rule's limit (`server.maxBodySize` limits reads, not a forwarded body) and the call under the deadline. */
-export async function proxy(event: HamurEvent, target: string, url: URL, limit = Infinity): Promise<Response> {
+export function proxyRequest(event: HamurEvent, target: URL, limit = Infinity): Request {
   const { request } = event
-  const to = new URL(target, url)
-  if (!target.includes("?")) to.search = url.search
-  const omit = ["host", "accept-encoding"]
-  if (usedBasicAuth(event)) omit.push("authorization")
-  const headers = withoutHopByHop(request.headers, omit)
+  const headers = withoutHopByHop(request.headers, ["host", "accept-encoding"])
   const hasBody = request.method !== "GET" && request.method !== "HEAD" && request.body !== null
   if (hasBody && declaresMore(event, limit)) throw tooLarge()
-  const signal = requestSignal(event)
+  return new Request(target, {
+    method: request.method,
+    headers,
+    redirect: "manual",
+    signal: requestSignal(event),
+    ...(hasBody ? { body: requestBody(event, limit), duplex: "half" } : {}),
+  } as RequestInit)
+}
+
+export function proxyAnswer(upstream: Response, omit: string[] = []): Response {
+  const headers = withoutHopByHop(upstream.headers, omit)
+  const answer = new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers })
+  return isStreamBody(upstream) ? markStreamBody(answer) : answer
+}
+
+export async function proxy(event: HamurEvent, target: URL, limit?: number): Promise<Response> {
   let upstream: Response
   try {
-    upstream = await globalThis.fetch(
-      new Request(to, {
-        method: request.method,
-        headers,
-        redirect: "manual",
-        signal,
-        ...(hasBody ? { body: requestBody(event, limit), duplex: "half" } : {}),
-      } as RequestInit),
-    )
+    const request = proxyRequest(event, target, limit)
+    if (usedBasicAuth(event)) request.headers.delete("authorization")
+    upstream = await globalThis.fetch(request)
   } catch (error) {
     // bun rejects with the body's own error, node's fetch with it as the cause
     const cause = isHamurError(error)
@@ -277,12 +282,12 @@ export async function proxy(event: HamurEvent, target: string, url: URL, limit =
         ? (error as { cause: HamurError }).cause
         : undefined
     if (cause) throw cause
+    const signal = requestSignal(event)
     if (signal.aborted) throw signal.reason
     throw createError({ status: 502, cause: error })
   }
   // fetch already decoded the body, so the upstream encoding and length no longer describe it
-  const answer = withoutHopByHop(upstream.headers, ["content-encoding", "content-length"])
-  return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: answer })
+  return proxyAnswer(upstream, ["content-encoding", "content-length"])
 }
 
 /** `afterSend`: a preset that writes the answer itself (node) calls `end` once it is sent, and the request span ends then. */

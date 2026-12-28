@@ -103,11 +103,11 @@ function traceCall(
   return span ? { span, link } : { link }
 }
 
-const networkAnswers = new WeakSet<Response>()
+const proxyAnswers = new WeakSet<Response>()
 
-/** Marks an in-process answer whose headers came from the network (a `proxy` route rule), so its `set-cookie` is not forwarded. */
-export function markNetworkAnswer(response: Response): void {
-  networkAnswers.add(response)
+/** A proxy returns its own Set-Cookie lines. An enclosing `$fetch` leaves them on that response. */
+export function markProxyAnswer(response: Response): void {
+  proxyAnswers.add(response)
 }
 
 const FETCH_MEMO = Symbol("fetch")
@@ -482,7 +482,7 @@ export function createFetch<R = HamurFetchRoutes>({
     }
 
     const response = await call.send({ signals: [...own, fill], attempt })
-    if (app && cookies && !cookieless() && !anonymous && binding === undefined && !networkAnswers.has(response)) {
+    if (app && cookies && !cookieless() && !anonymous && binding === undefined && !proxyAnswers.has(response)) {
       const lines = response.headers.getSetCookie()
       if (lines.length) cookies.forward(lines, target, method)
     }

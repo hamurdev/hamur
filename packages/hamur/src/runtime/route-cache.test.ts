@@ -25,6 +25,7 @@ import {
   type CacheSeed,
 } from "../server/cache.ts"
 import { getCookie, setCookie } from "../server/cookie.ts"
+import { getRequestIP } from "../server/utils.ts"
 import type { HamurEvent } from "../server/event.ts"
 import { allowedPaths, requireFileAccess } from "../server/file-access.ts"
 import { useDraftMode } from "../server/draft-mode.ts"
@@ -2389,4 +2390,94 @@ describe("a cached GET route that answers with an html value", () => {
     expect((await ask()).seen).toEqual([200, JSON_ANSWER, '{"n":1}'])
     expect(calls.count).toBe(1)
   })
+})
+
+for (const name of ["vercel", "netlify"]) {
+  test.each(["article", "news"])(
+    "a relative proxy on " + name + " keeps the isr target /%s in the function",
+    async (path) => {
+      mountStorage("cache", memoryDriver())
+      const theme = (event: HamurEvent) => getCookie(event, "theme") ?? "default"
+      const handler = createAppHandler({
+        routes: [{ ...page("article", "/article"), ...readsOf({ value: (_, { event }) => theme(event) }) }],
+        adapter: { render: async ({ payload }) => ({ body: `<p>${valueOf(payload)}</p>` }) },
+        rootId: "r",
+        runtime: { name },
+        routeRules: { "/start": { proxy: "/" + path }, ["/" + path]: { isr: 60 } },
+        serverRoutes: rawRoutes([
+          {
+            name: "news",
+            path: "/news",
+            handler: async () => ({ default: (event: HamurEvent) => ({ theme: theme(event) }) }),
+          },
+        ]),
+      })
+      const response = await handler.fetch(
+        new Request("https://site.test/start", { headers: { cookie: "theme=dark" } }),
+      )
+      if (path === "article") expect(await response.text()).toContain("<p>default</p>")
+      else expect(await response.json()).toEqual({ theme: "default" })
+      expect(response.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate")
+      expect(response.headers.get(name + "-cdn-cache-control")).toBeNull()
+    },
+  )
+}
+
+test("invalidating the target refreshes the isr copy a relative proxy keeps on netlify", async () => {
+  mountStorage("cache", memoryDriver())
+  const { get } = setup({ "/start": { proxy: "/api/count" }, "/api/count": { isr: 60 } }, (n) => ({ n }), {
+    runtime: { name: "netlify" },
+  })
+  const read = async () => (await get("/start")).json()
+  expect(await read()).toEqual({ n: 1 })
+  expect(await read()).toEqual({ n: 1 })
+  await invalidateRouteCache("http://localhost/api/count")
+  expect(await read()).toEqual({ n: 2 })
+})
+
+function addressProxy(read: boolean) {
+  mountStorage("cache", memoryDriver())
+  let renders = 0
+  const handler = createAppHandler({
+    routes: [page("home", "/")],
+    adapter: {
+      render: async ({ app }) => {
+        renders++
+        return { body: `<p>${await app.fetch!("/local")}</p>` }
+      },
+    },
+    rootId: "r",
+    routeRules: { "/": { swr: 60 }, "/local": { proxy: "/target" } },
+    serverRoutes: rawRoutes([
+      {
+        name: "target",
+        path: "/target",
+        handler: async () => ({
+          default: (event: HamurEvent) => new Response(read ? (getRequestIP(event) ?? "none") : "shared"),
+        }),
+      },
+    ]),
+  })
+  return {
+    ask: async (path: string, address: string) =>
+      (await handler.fetch(new Request("http://localhost" + path), { address })).text(),
+    renders: () => renders,
+  }
+}
+
+test("a relative proxy passes the address of a direct visitor", async () => {
+  const { ask } = addressProxy(true)
+  expect(await ask("/local", "192.0.2.1")).toBe("192.0.2.1")
+})
+
+test("an swr page stays cached when a relative proxy target reads no address", async () => {
+  const { ask, renders } = addressProxy(false)
+  for (const address of ["192.0.2.1", "192.0.2.2"]) expect(await ask("/", address)).toContain("<p>shared</p>")
+  expect(renders()).toBe(1)
+})
+
+test("an swr page gives a relative proxy target the cache fill's address", async () => {
+  const { ask, renders } = addressProxy(true)
+  for (const address of ["192.0.2.1", "192.0.2.2"]) expect(await ask("/", address)).toContain("<p>none</p>")
+  expect(renders()).toBe(1)
 })

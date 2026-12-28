@@ -12,16 +12,22 @@ export const DEFAULT_REQUEST_ID_HEADER = "x-request-id"
 
 const VALID = /^[A-Za-z0-9._:@/+=-]{1,200}$/
 
-const callers = new WeakMap<Request, HamurEvent>()
+type Source = "internal" | "proxy"
+const callers = new WeakMap<Request, { caller: HamurEvent; source: Source }>()
 
-/** An in-process call of the request-bound fetch: the inner event takes the caller's id. */
-export function linkRequest(request: Request, caller: HamurEvent): void {
-  callers.set(request, caller)
+/** Every in-process request keeps its caller, including a proxy serving a visitor. */
+export function linkRequest(request: Request, caller: HamurEvent, source: Source = "internal"): void {
+  callers.set(request, { caller, source })
+}
+
+/** A local proxy runs visitor checks. A page's own fetch is internal. */
+export function requestSource(request: Request): Source | "outside" {
+  return callers.get(request)?.source ?? "outside"
 }
 
 /** The event of the request an in-process call or a cache fork was made for, `undefined` for a request from outside. */
 export function callerOf(request: Request): HamurEvent | undefined {
-  return callers.get(request)
+  return callers.get(request)?.caller
 }
 
 /** The event, then each event it was forked or called in-process for, outermost last. */

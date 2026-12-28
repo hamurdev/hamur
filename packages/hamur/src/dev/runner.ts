@@ -59,10 +59,10 @@ import { diagnostic as link } from "../shared/diagnostic-link.ts"
 import { HAMUR_W1228 } from "../shared/diagnostics/build/HAMUR_W1228.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import type { RouteRecord } from "../scan/types.ts"
-import { servePublic, type StaticFile } from "../shared/static.ts"
+import { servePublic } from "../shared/static.ts"
 import { startUpdateCheck } from "./update-check.ts"
 import pkg from "../../package.json" with { type: "json" }
-import { publicFileGuard, publicFileHeaders } from "./public-guard.ts"
+import { publicFile, publicFileGuard, publicFileHeaders } from "./public-guard.ts"
 import { readEnvValues } from "../build/env.ts"
 import { setEnvValues } from "../runtime/env.ts"
 import { startOrigin } from "../runtime/public-path.ts"
@@ -186,15 +186,6 @@ function pageFiles(routes: RouteRecord[], files = new Set<string>()): Set<string
 
 function shellHtml(): string {
   return `<!doctype html>\n<html>\n  <head><meta charset="utf-8" /></head>\n  <body>\n    <div id="__hamur"></div>\n    <script type="module" src="./virtual/client-entry.ts"></script>\n  </body>\n</html>\n`
-}
-
-async function publicFile(publicFolders: string[], path: string): Promise<StaticFile | undefined> {
-  for (const dir of publicFolders) {
-    const file = Bun.file(join(dir, path))
-    const info = await file.stat().catch(() => undefined)
-    if (info?.isFile()) return { size: info.size, mtimeMs: info.mtimeMs, open: () => file }
-  }
-  return undefined
 }
 
 function isLoopbackBind(hostname: string | undefined): boolean {

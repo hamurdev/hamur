@@ -1426,7 +1426,7 @@ When a site is [removed](#suspend-export-and-delete-a-site) its file is deleted 
 
 With `cms.tenancy`, every night [`cms:purge`](#suspend-export-and-delete-a-site) compares these counts with the rows and counts a site again where they differ, as after writes of a version of the app from before the migration that counts.
 
-**Requests** are counted only when a plan sets `requests`, for every site made at run time. A page from the app's page cache counts, as do the API and the files of the library. These do not:
+**Requests** are counted only when a plan sets `requests`, for every site made at run time. A page from the app's page cache counts, as do the API and the files of the library. A relative proxy runs the same check on its target. These do not:
 
 - the admin and the uploads it starts, so a site past its limit can still be edited;
 - the calls a page makes in process, such as `$fetch("/api/posts")` in its server render;

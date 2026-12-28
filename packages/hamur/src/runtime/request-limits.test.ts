@@ -384,3 +384,96 @@ test("an upload still trickling at the deadline is cancelled after the 504", asy
   await sleep(300)
   expect(pulls).toBe(after)
 })
+
+test("a relative proxy streams the upload under the source and target body limits", async () => {
+  const { handler } = setup(
+    {
+      "/send": { proxy: "/upload/file", bodyLimit: 1000 },
+      "/other": { proxy: "/other/file", bodyLimit: 3000 },
+      "/other/file": { bodyLimit: 1000 },
+    },
+    {},
+    uploads,
+  )
+  using app = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => handler.fetch(request) })
+  const post = (path: string, size: number) =>
+    handler.fetch(
+      new Request(new URL(path, app.url), {
+        method: "POST",
+        body: chunked(size),
+        duplex: "half",
+        headers: { accept: "application/json" },
+      } as RequestInit),
+    )
+  expect(await (await post("/send", 1000)).json()).toEqual({ bytes: 1000 })
+  expect((await post("/send", 1001)).status).toBe(413)
+  expect((await post("/other", 1001)).status).toBe(413)
+})
+
+test("a relative proxy loop answers 508 with the chain of paths", async () => {
+  const { handler } = setup({ "/a": { proxy: "/b" }, "/b": { proxy: "/a" } })
+  using recorder = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("recorder") })
+  const answer = await handler.fetch(
+    new Request(new URL("/a", recorder.url), { headers: { accept: "application/json" } }),
+  )
+  expect(answer.status).toBe(508)
+  expect(await answer.json()).toMatchObject({ status: 508, message: "Proxy loop: /a → /b → /a" })
+})
+
+test("a relative proxy runs fresh request hooks and passes authorization to the app", async () => {
+  const { handler } = setup({ "/in": { basicAuth: { username: "reader", password: "example" }, proxy: "/out" } }, {}, [
+    { name: "out", path: "/out", handler: async () => ({ default: () => "done" }) },
+  ])
+  const seen: string[] = []
+  handler.hooks.hook("request", (event) => {
+    seen.push(event.url.pathname + " " + event.request.headers.has("authorization"))
+  })
+  handler.hooks.hook("beforeResponse", (event) => {
+    seen.push(event.url.pathname)
+  })
+  using app = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => handler.fetch(request) })
+  const headers = { authorization: "Basic " + btoa("reader:example") }
+  const answer = await handler.fetch(new Request(new URL("/in", app.url), { headers }))
+  expect(answer.status).toBe(200)
+  expect(seen).toEqual(["/in true", "/out true", "/out", "/in"])
+})
+
+test("a relative proxy passes its deadline to the target request", async () => {
+  const aborted = Promise.withResolvers<void>()
+  const { handler } = setup({ "/in": { proxy: "/out", timeout: 0.2 } }, {}, [
+    {
+      name: "out",
+      path: "/out",
+      handler: async () => ({
+        default: async ({ request }: { request: Request }) => {
+          request.signal.addEventListener("abort", () => aborted.resolve(), { once: true })
+          await aborted.promise
+          return "late"
+        },
+      }),
+    },
+  ])
+  using app = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => handler.fetch(request) })
+  expect((await handler.fetch(new Request(new URL("/in", app.url)))).status).toBe(504)
+  await aborted.promise
+}, 5000)
+
+test("a relative proxy cancels a late response stream after the source deadline", async () => {
+  const release = Promise.withResolvers<void>()
+  const cancelled = Promise.withResolvers<void>()
+  const { fetch } = setup({ "/in": { proxy: "/out", timeout: 0.1 } }, {}, [
+    {
+      name: "out",
+      path: "/out",
+      handler: async () => ({
+        default: async () => {
+          await release.promise
+          return new Response(new ReadableStream({ cancel: () => cancelled.resolve() }))
+        },
+      }),
+    },
+  ])
+  expect((await fetch("/in")).status).toBe(504)
+  release.resolve()
+  await cancelled.promise
+}, 2500)
