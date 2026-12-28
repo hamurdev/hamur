@@ -2,6 +2,10 @@
 
 A preset shapes `.output/` for one platform. Each preset and each host alias has a page under [Presets](#presets) with its output tree, config keys, detection marker, deploy command and limits; the pages under [Platforms](#platforms) cover what several presets share, and [Recipes](#recipes) build Workers features end to end. Tabs that are open while you deploy are covered in [Deploys and version skew](/version-skew).
 
+Server presets share a bundled [Nitro v3](https://nitro.build/) app. Its H3 middleware runs the platform steps before Hamur dispatches the request to the app. Hamur still handles route rules, rendering, server handlers and internal requests. The preset owns the listener, protocol upgrades and deployment files. Static sites run without a server.
+
+There is no extra installation or configuration step. The build uses Hamur's config and preset names. It does not read a project's `nitro.config.ts`.
+
 ## Choosing a preset
 
 Choose it with `--preset`, `preset` in the config or the `HAMUR_PRESET` variable. Without any of them the build reads the environment: the first row of this table whose variable is set (non-empty) wins, platform presets before host aliases, and with no match the preset is `bun`. A preset whose platform offers no stable Node 26 yet stops the build with [HAMUR_E2489](/errors/HAMUR_E2489), detected or named: `aws-amplify`, `azure-swa`, `edgeone-pages`, `zeabur`, `stormkit`, `koyeb`, `cleavr` and `flightcontrol`. A preset of your own is never detected; see [Write your own preset](/deploy/platforms/define-preset).

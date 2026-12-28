@@ -1,3 +1,4 @@
+import { createServer } from "./nitro/server.mjs"
 import type { MaybePromise } from "../../shared/ready.ts"
 import type { Platform } from "./response.ts"
 
@@ -43,29 +44,50 @@ type Answer = (request: Request, platform: Platform) => MaybePromise<Response>
 
 /** `app` between the open and the finish steps of the platform. */
 export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: Answer) {
+  interface Context extends PlatformContext {
+    serve(): Promise<Response | null>
+    failure?: { error: unknown }
+    handled?: boolean
+  }
+  // H3 treats undefined as "continue". A host taking over a socket or
+  // falling through to its own middleware must stop the chain instead.
+  const dispatch = createServer<Context>([
+    async ({ context }, next) => {
+      try {
+        const response = await next()
+        if (response) return response
+        context.handled = true
+      } catch (error) {
+        // Preserve the host's error policy, including non-Error throws.
+        context.failure = { error }
+      }
+      return null
+    },
+    ...open.map((step) => async ({ context }: { context: Context }, next: () => Promise<Response | null>) => {
+      if (step.kind === "before") return step.run(context)
+      return (await step.run(context, async () => (await next()) ?? undefined)) ?? null
+    }),
+  ])
   function answer(request: Request, platform?: Platform): Promise<Response>
   async function answer(request: Request, platform: Platform = {}): Promise<Response | undefined> {
     const native = platform.native ?? request
-    const ctx: PlatformContext = { request, native, platform }
-    async function serve(): Promise<Response> {
-      const { request } = ctx
-      let response = await app(request, request === native || platform.native ? platform : { ...platform, native })
-      // A middleware host may have taken responsibility for answering.
-      if (!response) return response
-      for (const step of finish) response = await step.run(ctx, response)
-      return response
+    const context: Context = {
+      request,
+      native,
+      platform,
+      async serve() {
+        const current = context.request
+        let response = await app(current, current === native || platform.native ? platform : { ...platform, native })
+        if (!response) return null
+        for (const step of finish) response = await step.run(context, response)
+        return response
+      },
     }
-    async function proceed(index: number): Promise<Response | undefined> {
-      while (index < open.length) {
-        const step = open[index++]
-        if (!step) continue
-        if (step.kind === "around") return step.run(ctx, () => proceed(index))
-        const result = await step.run(ctx)
-        if (result) return result
-      }
-      return serve()
-    }
-    return proceed(0)
+    // H3 adds route metadata to its request. Keep the platform Request intact,
+    // including the body stream, abort signal and any host-specific fields.
+    const response = await dispatch({ url: request.url, method: request.method, headers: request.headers, context })
+    if (context.failure) throw context.failure.error
+    return context.handled ? undefined : response
   }
   return answer
 }

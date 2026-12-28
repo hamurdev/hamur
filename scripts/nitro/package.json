@@ -1,0 +1,8 @@
+{
+  "name": "hamur-nitro-build",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "nitro": "3.0.26122300"
+  }
+}

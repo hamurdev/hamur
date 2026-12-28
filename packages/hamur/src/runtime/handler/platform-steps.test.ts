@@ -104,3 +104,57 @@ test("TRACE and CONNECT are answered 501 before a platform step, a hook, a rule 
   expect((await handler.fetch(new Request("http://localhost/any", { method: "PUT" }))).status).toBe(200)
   expect(seen).toEqual(["step", "hook"])
 })
+
+test("Nitro isolates concurrent dispatches of the same host request across apps", async () => {
+  const request = Object.freeze(Object.assign(get("/%61?lang=en"), { context: Object.freeze({ host: "owned" }) }))
+  const make = (name: string) =>
+    throughPlatform({}, async (current, platform) => {
+      await Promise.resolve()
+      expect(current).toBe(request)
+      expect(current.url).toBe("http://localhost/%61?lang=en")
+      return new Response(name + platform.address)
+    })
+  const apps = [make("a"), make("b")]
+  const results = await Promise.all(
+    Array.from({ length: 40 }, async (_, i) => (await apps[i % 2]!(request, { address: String(i) })).text()),
+  )
+  expect(results).toEqual(Array.from({ length: 40 }, (_, i) => (i % 2 ? "b" : "a") + i))
+  expect(request.context).toEqual({ host: "owned" })
+})
+
+test("a host takeover without next stops Nitro middleware and a rejection reaches the host unchanged", async () => {
+  let calls = 0
+  const stop = throughPlatform({ open: [{ kind: "around", name: "take over", run: () => undefined }] }, () => {
+    calls++
+    return new Response("wrong")
+  })
+  expect(await stop(get())).toBeUndefined()
+  expect(calls).toBe(0)
+  const failure = Symbol("host")
+  const fail = throughPlatform({}, async () => {
+    throw failure
+  })
+  expect(await fail(get()).catch((value) => value)).toBe(failure)
+})
+
+test("a platform rewrite can repair a malformed path before Hamur validates it", async () => {
+  const request = get("/bad%")
+  const answer = throughPlatform(
+    {
+      open: [
+        {
+          kind: "before",
+          name: "repair",
+          run(ctx) {
+            ctx.request = get("/fixed")
+          },
+        },
+      ],
+    },
+    (current, platform) => {
+      expect(platform.native).toBe(request)
+      return new Response(current.url)
+    },
+  )
+  expect(await (await answer(request)).text()).toBe("http://localhost/fixed")
+})
