@@ -1,6 +1,7 @@
 /// <reference path="../env.d.ts" />
 import { migrations } from "#hamur/db/migrations"
-import { migrationStatus, mysqlStatements } from "../runtime/migrate.ts"
+import { splitStatements } from "../statements.ts"
+import { migrationStatus } from "../runtime/migrate.ts"
 import type { Database, Dialect } from "../types.ts"
 import { active, databases } from "./databases.ts"
 
@@ -124,31 +125,29 @@ export async function answerRows(request: Request): Promise<Response> {
 }
 
 /** The one statement of `sql`, or the message of why it is refused. */
-export function oneStatement(sql: unknown): string | { error: string } {
+export function oneStatement(sql: unknown, dialect: Dialect): string | { error: string } {
   if (typeof sql !== "string") return { error: "The body must be { sql: string, connection?: string }" }
   if (sql.length > SQL_MAX_LENGTH) return { error: `A statement is at most ${SQL_MAX_LENGTH} characters` }
-  const statements = mysqlStatements(sql)
+  const statements = splitStatements(dialect, sql)
   if (!statements.length) return { error: "The SQL box holds no statement" }
   if (statements.length > 1) return { error: `The SQL box runs one statement at a time (got ${statements.length})` }
   return statements[0]!
 }
 
-const READ = /^\s*(select|with)\b/i
-
-/**
- * The rows of `sql`, at most `QUERY_ROWS_MAX + 1`: no connector reads rows one at a time, so a `select` or `with` runs wrapped in
- * `select * from (…) limit <n>` and the database stops at the cap. One that does not parse wrapped (a `with … insert`) runs as typed;
- * a parse error runs nothing, so the statement runs once.
- */
+/** A write, including a data-changing CTE, must stay at the top level. MySQL resolves derived column names before execution. */
 export async function capped(db: Database, sql: string): Promise<Array<Record<string, unknown>>> {
-  if (!READ.test(sql)) return db.sql(statement(sql))
-  let rows: Array<Record<string, unknown>>
+  const read = /^\s*(select|with)\b/i.test(sql)
+  const topLevel =
+    (/^\s*with\b/i.test(sql) && /\b(insert|update|delete|replace|merge)\b/i.test(sql)) ||
+    (db.dialect !== "sqlite" && /\binto\b/i.test(sql)) ||
+    (db.dialect === "mysql" && /\b(sql_calc_found_rows|procedure)\b/i.test(sql))
+  if (!read || topLevel) return db.sql(statement(sql))
   try {
-    rows = await db.sql(statement(`select * from (${sql}) as hamur_devtools_query limit ${QUERY_ROWS_MAX + 1}`))
-  } catch {
+    return await db.sql(statement(`select * from (${sql}) as hamur_devtools_query limit ${QUERY_ROWS_MAX + 1}`))
+  } catch (error) {
+    if (db.dialect !== "mysql" || (error as { errno?: unknown } | null)?.errno !== 1060) throw error
     return db.sql(statement(sql))
   }
-  return rows
 }
 
 /** `POST api/db/query` `{ sql, connection? }`: runs one statement and answers `{ columns, rows, truncated, ms }`, at most 500 rows. */
@@ -174,7 +173,7 @@ export async function answerQuery(request: Request): Promise<Response> {
   if (body.connection) url.searchParams.set("connection", body.connection)
   const db = connectionOf(url)
   if (db instanceof Response) return db
-  const sql = oneStatement(body.sql)
+  const sql = oneStatement(body.sql, db.dialect)
   if (typeof sql !== "string") return failure(sql.error, 400)
   const started = performance.now()
   try {

@@ -1,3 +1,4 @@
+import { dollarStringEnd } from "../statements.ts"
 import type { Dialect } from "../types.ts"
 
 export interface Token {
@@ -7,7 +8,6 @@ export interface Token {
   lower: string
 }
 
-const DOLLAR = /^\$(?:[A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/
 const WORD = /[A-Za-z0-9_$\u0080-￿]/
 
 const token = (kind: Token["kind"], text: string): Token => ({
@@ -45,6 +45,7 @@ export function tokenize(sql: string, dialect: Dialect): Token[] {
   }
   while (i < sql.length) {
     const char = sql[i]!
+    const dollar = char === "$" && dialect === "postgres" ? dollarStringEnd(sql, i) : undefined
     if (/\s/.test(char)) i++
     else if (char === "-" && sql[i + 1] === "-") i = sql.indexOf("\n", i) < 0 ? sql.length : sql.indexOf("\n", i)
     else if (char === "#" && dialect === "mysql") i = sql.indexOf("\n", i) < 0 ? sql.length : sql.indexOf("\n", i)
@@ -62,11 +63,9 @@ export function tokenize(sql: string, dialect: Dialect): Token[] {
       const stop = end < 0 ? sql.length : end
       tokens.push(token("ident", sql.slice(i + 1, stop)))
       i = stop + 1
-    } else if (char === "$" && dialect === "postgres" && DOLLAR.test(sql.slice(i, i + 64))) {
-      const tag = DOLLAR.exec(sql.slice(i, i + 64))![0]
-      const end = sql.indexOf(tag, i + tag.length)
+    } else if (dollar !== undefined) {
       tokens.push(token("string", ""))
-      i = end < 0 ? sql.length : end + tag.length
+      i = dollar
     } else if (WORD.test(char)) {
       const start = i
       while (i < sql.length && WORD.test(sql[i]!)) i++

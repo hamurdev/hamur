@@ -347,7 +347,7 @@ function dbStorage(options: { connection?: string; table?: string }): StorageMou
 
 ## `@hamur/db/devtools`
 
-Internal: an app never imports it, and any release may change it. The view of the `database` tab of `@hamur/devtools`, which the module registers with `addDevtoolsTab` in `hamur dev`. It lists the tables of a connection, shows their rows 50 per page, runs one SQL statement typed in the tab (at most 500 rows shown) and shows each migration's state as `hamur db status` does. In `hamur dev` only, the module's door adds the routes it reads, behind the devtools' dev data route rule:
+Internal: an app never imports it, and any release may change it. The view of the `database` tab of `@hamur/devtools`, which the module registers with `addDevtoolsTab` in `hamur dev`. It lists the tables of a connection, shows their rows 50 per page, runs a single SQL statement (at most 500 rows shown) and shows each migration's state as `hamur db status` does. In `hamur dev` only, the module's door adds the routes it reads, behind the devtools' dev data route rule:
 
 | Route                                                           | Answer                                                                                                                                                       |
 | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -356,7 +356,9 @@ Internal: an app never imports it, and any release may change it. The view of th
 | `POST …/api/db/query` `{ sql, connection? }`                    | `{ columns, rows, truncated, ms }`; more than one statement is 400 `The SQL box runs one statement at a time (got 2)`, a database error 400 with its message |
 | `GET …/api/db/migrations?connection=<c>`                        | `[{ id, name, state, appliedAt? }]`                                                                                                                          |
 
-`connection` defaults to `default`; an unknown one is 404 `No database "<c>": set db.connections.<c> in hamur.config.ts`. A build has none of these routes.
+`connection` defaults to `default`; an unknown one is 404 `No database "<c>": set db.connections.<c> in hamur.config.ts`. A build has none of these routes. The SQL box caps ordinary reads at 501 rows to detect truncation. If MySQL rejects the wrapper before execution because result column names repeat (1060), the box runs the statement as typed. Other errors are reported immediately. It uses the connection’s quoting rules, so this PostgreSQL query is one statement.
+
+@include samples/data/database-devtools.sql
 
 ## `@hamur/db/cli`
 

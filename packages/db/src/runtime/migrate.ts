@@ -1,3 +1,4 @@
+import { splitStatements } from "../statements.ts"
 import { DiagnosticError } from "hamur/server/internal"
 import type { Database, Dialect } from "../types.ts"
 import type { ConnectorSession, ReservedSession } from "./connector.ts"
@@ -70,45 +71,6 @@ export async function checksumOf(text: string): Promise<string> {
     new TextEncoder().encode(withoutBom(text).replace(/\r\n/g, "\n")),
   )
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")
-}
-
-/**
- * MySQL: the statements of a file, split at `;` outside quotes, backticks and comments, comments dropped. Bun's docs do not say
- * that a multi-statement `.simple()` on MySQL rejects for a later statement's error, so each statement runs on its own. A routine
- * body holding `;` is split too and fails as a syntax error.
- */
-export function mysqlStatements(sql: string): string[] {
-  const statements: string[] = []
-  let current = ""
-  for (let i = 0; i < sql.length; i++) {
-    const char = sql[i]!
-    const next = sql[i + 1]
-    if (char === "'" || char === '"' || char === "`") {
-      let end = i + 1
-      while (end < sql.length) {
-        if (sql[end] === "\\" && char !== "`") end += 2
-        else if (sql[end] === char && sql[end + 1] === char) end += 2
-        else if (sql[end] === char) break
-        else end++
-      }
-      current += sql.slice(i, end + 1)
-      i = end
-    } else if ((char === "-" && next === "-" && (sql[i + 2] === undefined || /\s/.test(sql[i + 2]!))) || char === "#") {
-      while (i < sql.length && sql[i] !== "\n") i++
-      current += "\n"
-    } else if (char === "/" && next === "*") {
-      const end = sql.indexOf("*/", i + 2)
-      const stop = end < 0 ? sql.length : end + 2
-      // MySQL runs a versioned comment (`/*!40101 SET … */`) and reads an optimizer hint (`/*+ … */`); they stay.
-      current += sql[i + 2] === "!" || sql[i + 2] === "+" ? sql.slice(i, stop) : " "
-      i = stop - 1
-    } else if (char === ";") {
-      if (current.trim()) statements.push(current.trim())
-      current = ""
-    } else current += char
-  }
-  if (current.trim()) statements.push(current.trim())
-  return statements
 }
 
 const placeholder = (dialect: Dialect, n: number) => (dialect === "postgres" ? `$${n}` : "?")
@@ -267,7 +229,8 @@ export function migrate(
 
   const apply = async (session: ConnectorSession, migration: Migration) => {
     try {
-      if (dialect === "mysql") for (const statement of mysqlStatements(migration.sql)) await session.exec(statement)
+      if (dialect === "mysql")
+        for (const statement of splitStatements("mysql", migration.sql)) await session.exec(statement)
       else if (hasStatement(migration.sql)) await session.exec(migration.sql)
       await session.run(insert, [rowId(migration), migration.name, migration.checksum, new Date().toISOString()])
     } catch (error) {

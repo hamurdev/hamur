@@ -1,6 +1,6 @@
+import { splitStatements } from "../statements.ts"
 import { Database as SQLite, type SQLQueryBindings } from "bun:sqlite"
 import { SQL } from "bun"
-import { mysqlStatements } from "../runtime/migrate.ts"
 import type { DatabaseClient } from "../types.ts"
 
 /** A driver over `bun:sqlite` that takes `$n` placeholders, as a Postgres driver does, and `?`; one connection, so `reserve` gives it. */
@@ -229,7 +229,7 @@ export function fakeMysqlPool(
     async query(text: string, values: unknown[] = []): Promise<MysqlResult> {
       const formatted = values.length ? format(text, values) : text
       // multipleStatements is off by default.
-      if (mysqlStatements(formatted).length > 1)
+      if (splitStatements("mysql", formatted).length > 1)
         throw Object.assign(new Error("You have an error in your SQL syntax"), { code: "ER_PARSE_ERROR" })
       return resultOf((await client.unsafe(formatted).simple()) as never)
     },
