@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { readdir } from "node:fs/promises"
 import type { IncomingMessage } from "node:http"
 import { join } from "node:path"
+import { resolveCsp } from "../config/defaults.ts"
 import { createApp, freePort, type FakeApp } from "../../../../tests/utils/app.ts"
 import { track } from "../../../../tests/utils/processes.ts"
 import { rawRoutes } from "../../../../tests/utils/route.ts"
@@ -184,13 +185,18 @@ const ruleContext = (routeRules: unknown) =>
 test("no route with a cache header matches a path under an access rule, and each src is RE2", () => {
   const headers = { "cdn-cache-control": "max-age=60" }
   const ipRestriction = { allow: ["10.0.0.0/8"] }
-  const srcs = (rules: Record<string, unknown>) =>
-    (edgeOneRoutes(ruleContext(rules)) as Array<{ src?: string; headers?: Record<string, string> }>)
+  const srcs = (rules: Record<string, unknown>, publicFiles: string[] = []) =>
+    (
+      edgeOneRoutes(Object.assign(ruleContext(rules), { publicFiles })) as Array<{
+        src?: string
+        headers?: Record<string, string>
+      }>
+    )
       .filter((route) => Object.keys(route.headers ?? {}).some((name) => name.includes("cache")))
       .map(({ src }) => src!)
   expect(srcs({ "/_hamur/fn/**": { ipRestriction } })).toEqual([])
   expect(srcs({ "/**": { headers }, "/_hamur/fn/**": { ipRestriction } })).toEqual([])
-  const found = srcs({ "/blog/**": { headers }, "/admin/**": { ipRestriction } })
+  const found = srcs({ "/blog/**": { headers }, "/admin/**": { ipRestriction } }, ["blog/a"])
   expect(found).toHaveLength(2)
   for (const src of found) {
     expect(src).not.toContain("(?!")
@@ -199,4 +205,13 @@ test("no route with a cache header matches a path under an access rule, and each
   }
   expect(found.some((src) => new RegExp(src).test("/blog/a"))).toBe(true)
   expect(srcs({ "/blog/**": { headers } }).some((src) => new RegExp(src).test("/_hamur/entry-1a2b3c4d.js"))).toBe(true)
+})
+
+test("nonce pages leave cache headers to the function and retain other platform headers", async () => {
+  const app = ruleContext({ "/": { headers: { "cache-control": "public, s-maxage=60", "x-page": "home" } } })
+  app.options.server.csp = resolveCsp({})
+  const routes = edgeOneRoutes(app) as Array<{ src?: string; route?: string; headers?: Record<string, string> }>
+  const home = routes.filter(({ src, route }) => (src ? new RegExp(src).test("/") : route === "/"))
+  expect(home.some(({ headers }) => headers?.["x-page"] === "home")).toBe(true)
+  expect(home.some(({ headers }) => headers?.["cache-control"])).toBe(false)
 })

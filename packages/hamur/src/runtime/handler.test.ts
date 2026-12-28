@@ -44,6 +44,7 @@ import { setServerTiming } from "../server/telemetry/server-timing.ts"
 import { createServerMetrics, type MetricsSnapshot } from "../server/telemetry/metrics.ts"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { readBodyBytes } from "../server/body.ts"
+import { CDN_CACHE_HEADERS } from "../shared/shells.ts"
 import { resolveCsp, resolveSecurityHeaders } from "../config/defaults.ts"
 import { isHeld, settledOf } from "../shared/deferred.ts"
 import { handleCacheHeaders } from "../server/validators.ts"
@@ -8523,3 +8524,50 @@ test("the payload of an error page holds the state its server render wrote, scri
     expect((page.payload as { state: unknown }).state).toEqual({ locale: "fr" })
   }
 })
+
+for (const stage of ["rule", "middleware", "hook"] as const)
+  test(`nonce pages leave no CDN cache headers from a ${stage}`, async () => {
+    const headers = Object.fromEntries(
+      [...CDN_CACHE_HEADERS, "cache-control", "x-accel-expires"].map((name) => [name, "public, s-maxage=60"]),
+    )
+    const handler = createAppHandler({
+      routes: [route("home", "/")],
+      adapter: { render: async () => ({ body: "page" }) } as never,
+      rootId: "r",
+      server: { csp: resolveCsp({}) },
+      routeRules: stage === "rule" ? { "/": { headers } } : {},
+      serverMiddleware:
+        stage === "middleware"
+          ? ([
+              {
+                name: "headers",
+                handler: async () => ({
+                  default: eventHandler((event) => {
+                    event.response.headers = new Headers(headers)
+                  }),
+                }),
+              },
+            ] as never)
+          : [],
+      serverRoot:
+        stage === "hook"
+          ? rootPlugins([
+              {
+                name: "headers",
+                load: async () =>
+                  ({
+                    default: (server: HamurServer) => {
+                      server.hooks.hook("beforeResponse", (_, response) => {
+                        for (const [name, value] of Object.entries(headers)) response.headers.set(name, value)
+                      })
+                    },
+                  }) as never,
+              },
+            ])
+          : [],
+    })
+    const response = await handler.fetch(new Request("http://localhost/", { headers: { accept: "text/html" } }))
+    expect(await response.text()).toContain("csp-nonce")
+    expect(response.headers.get("cache-control")).toBe("no-store")
+    for (const name of [...CDN_CACHE_HEADERS, "x-accel-expires"]) expect(response.headers.has(name)).toBe(false)
+  })
