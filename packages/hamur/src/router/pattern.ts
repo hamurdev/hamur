@@ -32,6 +32,32 @@ export function splitPath(path: string): string[] {
   return parts
 }
 
+/** An invalid escape has no decoded value. */
+export function tryDecodeSegment(raw: string): string | undefined {
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return undefined
+  }
+}
+
+export function decodeSegment(raw: string): string {
+  return tryDecodeSegment(raw) ?? raw
+}
+
+/** Rules match malformed segments literally. Routers reject the path before matching. */
+export function pathSegments(path: string) {
+  const raw = splitPath(path)
+  let malformed = false
+  const decoded = raw.map((segment) => {
+    const value = tryDecodeSegment(segment)
+    if (value !== undefined) return value
+    malformed = true
+    return segment
+  })
+  return { raw, decoded, malformed }
+}
+
 const OPTIONAL_SEGMENT = /^:[A-Za-z_][A-Za-z0-9_]*\?$/
 
 /** Where an optional param stands before other segments, -1 for none. */

@@ -144,12 +144,7 @@ function pageClaims(pattern: string, extension: string): boolean {
 /** Why a URL path (below `baseURL`, as in `location.pathname`) is a normal browser load, or undefined when a page owns it. */
 export function clientPathReason(path: string, paths: ClientPaths, matchPage: PageProbe): PathReason | undefined {
   const { files, prefixes, server, rules } = compile(paths)
-  let decoded = path
-  try {
-    decoded = decodeURIComponent(path)
-  } catch {
-    // a malformed escape is left to the page router
-  }
+  const decoded = decodeSegment(path)
   if (files.has(decoded) || prefixes.some((prefix) => decoded.startsWith(prefix))) return "public"
   let rewritten: string | null | undefined
   try {
