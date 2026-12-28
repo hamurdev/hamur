@@ -22,7 +22,7 @@ export function createClassesCss(
       warn(`[icon] "${name}" (${file}) is not in the ${prefix} collection`)
       continue
     }
-    rules.push(iconRule(className, data, iconNodes(data.body), options.cssWherePseudo))
+    rules.push(iconRule(className, data, iconNodes(data.body), options.cssWherePseudo).text)
   }
   return rules.length === 0 ? "" : `${iconStyle(rules, options.cssLayer)}\n`
 }
