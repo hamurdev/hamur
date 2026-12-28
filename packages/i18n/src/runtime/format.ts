@@ -86,7 +86,7 @@ export function createFormatters(language: string, timeZone: string, texts?: For
     p(value, offset, cases, ordinal) {
       const count = typeof value === "bigint" ? Number(value) : value
       if (typeof count !== "number" || Number.isNaN(count)) return run(cases.other!, String(value))
-      const exact = cases[`=${count}`]
+      const exact = cases[`=${value}`]
       const shifted = count - offset
       const type = ordinal ? "ordinal" : "cardinal"
       const category =

@@ -2,6 +2,7 @@
   "rate": "{ratio, number, percent} done",
   "price": "{amount, number, ::currency/EUR}",
   "when": "{at, date, short} at {at, time, short}",
+  "milestone": "{n, plural, =9007199254740992 {Reached} =9007199254740993 {One past} other {Counting}}",
   "rank": "{n, selectordinal, one {#st} two {#nd} few {#rd} other {#th}}",
   "inbox": "{count, plural, offset:1 =0 {Nobody wrote} =1 {{name} wrote} one {{name} and # other wrote} other {{name} and # others wrote}}",
   "quote": "Use '{'braces'}' and it''s fine"
