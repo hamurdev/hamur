@@ -68,7 +68,7 @@ export interface Collected {
   readonly groups: FieldGroup[]
 }
 
-type Selection = Collected | typeof DYNAMIC
+type Selection = Collected | WeakMap<Run, Collected>
 
 /** A request's variables pick which field nodes merge, so the combinations are the client's to choose. */
 const MAX_GROUP_VARIANTS = 8
@@ -301,7 +301,7 @@ function typeApplies(schema: GraphQLSchema, objectType: ObjectType, condition: s
 function collect(
   run: Run,
   objectType: ObjectType,
-  sets: ReadonlyArray<SelectionSetNode>,
+  source: FieldGroup | OperationDefinitionNode,
   variables: Variables | undefined,
 ): Collected | typeof DYNAMIC {
   run.store.collections++
@@ -334,7 +334,9 @@ function collect(
     }
     return true
   }
-  for (const set of sets) if (!visit(set)) return DYNAMIC
+  if ("nodes" in source) {
+    for (const node of source.nodes) if (node.selectionSet && !visit(node.selectionSet)) return DYNAMIC
+  } else if (!visit(source.selectionSet)) return DYNAMIC
   const out: FieldGroup[] = []
   for (const [key, nodes] of groups) {
     const first = nodes[0]!
@@ -589,25 +591,26 @@ function resolveRuntimeType(
   return typeof tag === "string" ? tag : undefined
 }
 
-function selectionSetsOf(group: FieldGroup): SelectionSetNode[] {
-  const sets: SelectionSetNode[] = []
-  for (const node of group.nodes) if (node.selectionSet) sets.push(node.selectionSet)
-  return sets
-}
-
 function selection<K>(
   run: Run,
   type: ObjectType,
   plans: Map<K, Selection>,
   key: K,
-  sets: SelectionSetNode[],
+  source: FieldGroup | OperationDefinitionNode,
 ): Collected {
   let plan = plans.get(key)
   if (plan === undefined) {
-    plan = collect(run, type, sets, undefined)
+    const collected = collect(run, type, source, undefined)
+    plan = collected === DYNAMIC ? new WeakMap<Run, Collected>() : collected
     plans.set(key, plan)
   }
-  return plan === DYNAMIC ? (collect(run, type, sets, run.variables) as Collected) : plan
+  if (!(plan instanceof WeakMap)) return plan
+  let fields = plan.get(run)
+  if (!fields) {
+    fields = collect(run, type, source, run.variables) as Collected
+    plan.set(run, fields)
+  }
+  return fields
 }
 
 function executeObject(
@@ -617,7 +620,7 @@ function executeObject(
   path: Path,
   value: unknown,
 ): MaybePromise<unknown> {
-  const sub = selection(run, type, (group.subs ??= new Map()), type.name, selectionSetsOf(group))
+  const sub = selection(run, type, (group.subs ??= new Map()), type.name, group)
   return executeFields(run, sub.groups, value, path)
 }
 
@@ -686,7 +689,7 @@ export function prepare(args: ExecuteArgs): { run: Run; groups: ReadonlyArray<Fi
     errors: [],
   }
 
-  const collected = selection(run, rootType, plans.operations, operation, [operation.selectionSet])
+  const collected = selection(run, rootType, plans.operations, operation, operation)
   return { run, groups: collected.groups }
 }
 
