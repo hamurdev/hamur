@@ -4,22 +4,20 @@ import { parseDocumentTemplate } from "../shared/document-template.ts"
 import { resolveCsp } from "../config/defaults.ts"
 import { cspHash } from "../shared/csp.ts"
 import {
+  inlineScript,
   assetTags,
   lateModules,
   moduleEntries,
   documentEnd,
   documentStart,
   entryScript,
-  importMapTag,
   importMapText,
   modulePreloads,
   modulePreloadScript,
   nonceMeta,
   payloadScript,
   replaceDeferred,
-  speculationRulesTag,
   speculationRulesText,
-  startTriggerScript,
   startTriggerText,
   stylePreloads,
   swapScript,
@@ -36,7 +34,7 @@ const assets = {
 }
 
 test("with a nonce, the import map, the payload, the entry script, each modulepreload and each stylesheet carry it", () => {
-  expect(importMapTag(importMapText(imports), N)).toBe(
+  expect(inlineScript("importmap", importMapText(imports), N)).toBe(
     `<script type="importmap" nonce="${N}">{"imports":{"#hamur-chunk/entry":"/_hamur/entry-1.js"}}</script>`,
   )
   expect(payloadScript({ route: "index" }, N)).toStartWith(
@@ -129,7 +127,7 @@ test("a document component's stylesheet that is also a route's does not move in 
 })
 
 test("without a nonce every tag is what it was", () => {
-  expect(importMapTag(importMapText(imports))).toBe(
+  expect(inlineScript("importmap", importMapText(imports))).toBe(
     `<script type="importmap">{"imports":{"#hamur-chunk/entry":"/_hamur/entry-1.js"}}</script>`,
   )
   expect(payloadScript({ route: "index" })).toStartWith(`<script type="application/json" id="__hamur_payload">`)
@@ -143,7 +141,7 @@ test("without a nonce every tag is what it was", () => {
     `<link rel="stylesheet" href="/_hamur/app.css">`,
     `<link rel="stylesheet" href="/_hamur/route.css" data-hamur-css>`,
   ])
-  expect(importMapTag(importMapText(undefined), N)).toBe("")
+  expect(inlineScript("importmap", importMapText(undefined), N)).toBe("")
   expect(entryScript("", N)).toBe("")
 })
 
@@ -169,10 +167,10 @@ test("integrity and crossorigin go on the entry script, each modulepreload and e
   expect(modulePreloads(["/_hamur/entry-1.js"], undefined, { crossOrigin: "use-credentials" })).toBe(
     `<link rel="modulepreload" href="/_hamur/entry-1.js" crossorigin="use-credentials" fetchpriority="low">`,
   )
-  expect(importMapTag(importMapText(imports, integrity))).toBe(
+  expect(inlineScript("importmap", importMapText(imports, integrity))).toBe(
     `<script type="importmap">{"imports":{"#hamur-chunk/entry":"/_hamur/entry-1.js"},"integrity":{"/_hamur/entry-1.js":"sha384-ZW50cnk=","/_hamur/a.js":"sha384-YQ==","/_hamur/app.css":"sha384-Y3Nz","/_hamur/other.js":"sha384-b3RoZXI="}}</script>`,
   )
-  expect(importMapTag(importMapText(imports, {}))).toBe(importMapTag(importMapText(imports)))
+  expect(inlineScript("importmap", importMapText(imports, {}))).toBe(inlineScript("importmap", importMapText(imports)))
 })
 
 test("modulePreloadScript adds to the head the links modulePreloads writes, and leaves nothing of itself", () => {
@@ -228,11 +226,11 @@ test("stylePreloads lists each linked stylesheet once, with what its link carrie
 
 test("the csp-nonce meta goes after the charset and viewport metas and before the import map", () => {
   const head = ['<meta charset="utf-8">', '<meta name="viewport" content="x">', "<title>t</title>"]
-  expect(withImportMap(head, nonceMeta(N), importMapTag(importMapText(imports), N))).toEqual([
+  expect(withImportMap(head, nonceMeta(N), inlineScript("importmap", importMapText(imports), N))).toEqual([
     head[0],
     head[1],
     nonceMeta(N),
-    importMapTag(importMapText(imports), N),
+    inlineScript("importmap", importMapText(imports), N),
     head[2],
   ])
   expect(withImportMap(head, "", "")).toBe(head)
@@ -289,7 +287,7 @@ test("a mixed head renders by the Capo weights and the import map is third, afte
     ],
     script: [{ src: "/defer.js", defer: "" }, { src: "/sync.js" }, { src: "/async.js", async: "" }],
   })
-  const tags = withImportMap(head.render().head, importMapTag(importMapText(imports)))
+  const tags = withImportMap(head.render().head, inlineScript("importmap", importMapText(imports)))
   expect(tags.map((tag) => tag.match(/(?:href|src|name)="([^"]+)"/)?.[1] ?? tag)).toEqual([
     '<meta charset="utf-8" data-hamur-head>',
     "viewport",
@@ -470,11 +468,13 @@ test("a server route cannot hold an optional param inside a segment, so no rule 
 })
 
 test("the rules script carries the nonce; empty text writes no tag", () => {
-  expect(speculationRulesTag('{"prefetch":[]}', N)).toBe(
+  expect(inlineScript("speculationrules", '{"prefetch":[]}', N)).toBe(
     `<script type="speculationrules" nonce="${N}">{"prefetch":[]}</script>`,
   )
-  expect(speculationRulesTag('{"prefetch":[]}')).toBe(`<script type="speculationrules">{"prefetch":[]}</script>`)
-  expect(speculationRulesTag("", N)).toBe("")
+  expect(inlineScript("speculationrules", '{"prefetch":[]}')).toBe(
+    `<script type="speculationrules">{"prefetch":[]}</script>`,
+  )
+  expect(inlineScript("speculationrules", "", N)).toBe("")
 })
 
 const speculationPage = (name: string, path: string): LazyRoute => ({
@@ -578,8 +578,8 @@ test("startTriggerText calls the build's function with the app's start global, t
   expect(startTriggerText("function t(){}", "/x</script>.js", "/", "shop")).toBe(
     '(function t(){})("__shop_start","/x\\u003c/script>.js","/",null,[])',
   )
-  expect(startTriggerScript("x()", N)).toBe(`<script nonce="${N}">x()</script>`)
-  expect(startTriggerScript("x()")).toBe("<script>x()</script>")
+  expect(inlineScript("script", "x()", N)).toBe(`<script nonce="${N}">x()</script>`)
+  expect(inlineScript("script", "x()")).toBe("<script>x()</script>")
 })
 
 test("startTriggerText passes the chunk graph's URL last, after crossorigin or null in its place; startTriggerScript writes the render keys as data-hamur-render", () => {
@@ -589,10 +589,10 @@ test("startTriggerText passes the chunk graph's URL last, after crossorigin or n
   expect(
     startTriggerText("function t(){}", "/_hamur/e.js", "/", undefined, undefined, [], "anonymous", "/_hamur/g.js"),
   ).toBe('(function t(){})("__hamur_start","/_hamur/e.js","/",null,[],"anonymous","/_hamur/g.js")')
-  expect(startTriggerScript("x()", N, ["guides", "app:root", "layout:default"])).toBe(
+  expect(inlineScript("script", "x()", N, ["guides", "app:root", "layout:default"])).toBe(
     `<script nonce="${N}" data-hamur-render="[&quot;guides&quot;,&quot;app:root&quot;,&quot;layout:default&quot;]">x()</script>`,
   )
-  expect(startTriggerScript("x()", undefined, [])).toBe("<script>x()</script>")
+  expect(inlineScript("script", "x()", undefined, [])).toBe("<script>x()</script>")
 })
 
 test("startTriggerText gives an app other than the default one its root's id, so the trigger listens inside that root only", () => {
@@ -648,4 +648,19 @@ test("late module entries follow a shared branch once across cycles", () => {
   expect(lateModules(modules, seen)).toBeUndefined()
   branch.new = true
   expect(lateModules(modules, seen)).toEqual({ a: { new: true } })
+})
+
+test("generated scripts preserve body bytes and place nonce before render keys", () => {
+  const text = '{"ok":"é"}'
+  const nonce = 'a"b'
+  expect(inlineScript("importmap", text, nonce)).toBe('<script type="importmap" nonce="a&quot;b">' + text + "</script>")
+  expect(inlineScript("speculationrules", text, nonce)).toBe(
+    '<script type="speculationrules" nonce="a&quot;b">' + text + "</script>",
+  )
+  expect(inlineScript("script", "go()", nonce, ["a"])).toBe(
+    '<script nonce="a&quot;b" data-hamur-render="[&quot;a&quot;]">go()</script>',
+  )
+  expect(payloadScript({ ok: "é" }, nonce)).toBe(
+    '<script type="application/json" id="__hamur_payload" nonce="a&quot;b">' + text + "</script>",
+  )
 })
