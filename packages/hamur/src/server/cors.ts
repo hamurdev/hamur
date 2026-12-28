@@ -1,5 +1,5 @@
 import { useLogger, type HamurEvent } from "./event.ts"
-import { corsPlan, type CorsOptions, type CorsPlan } from "../shared/cors-plan.ts"
+import { corsOrigin, corsPlan, type CorsOptions, type CorsPlan } from "../shared/cors-plan.ts"
 import { diagnostic } from "../shared/diagnostic-link.ts"
 import { HAMUR_W2005 } from "../shared/diagnostics/texts/server.ts"
 
@@ -49,7 +49,7 @@ export function answerCors(
   const headers = preflight ? new Headers() : event.response.headers
 
   if (match !== "*") addVary(headers, "Origin")
-  const allowed = origin === null ? undefined : match === "*" ? "*" : match(origin)
+  const allowed = origin === null ? undefined : corsOrigin(match, origin)
   if (allowed !== undefined) {
     headers.set("access-control-allow-origin", allowed)
     if (credentials) headers.set("access-control-allow-credentials", "true")

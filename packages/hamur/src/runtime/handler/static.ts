@@ -109,7 +109,7 @@ function slashAnswer(context: StaticContext, request: Request, event: HamurEvent
 /** A file's answer with the headers of the rule's `cors`. */
 export function withRuleCors(answer: Response, event: HamurEvent, rule: RouteRule): Response {
   if (!rule.cors) return answer
-  answerCors(event, corsPlan(rule.cors === true ? {} : rule.cors))
+  answerCors(event, corsPlan(rule.cors))
   return withCorsHeaders(answer, event)
 }
 
