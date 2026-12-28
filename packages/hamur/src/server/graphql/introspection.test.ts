@@ -104,3 +104,31 @@ describe("built-in directive arguments (3.13)", () => {
     })
   })
 })
+
+test("introspection follows three nested lists through fragments and type wrappers", async () => {
+  const run = serverFor("type Query { node: Node } type Node { next: Node }")
+  const query = (end: string) => `{
+    node: __type(name:"Node") { ...First }
+  }
+  fragment First on __Type { edges: fields { type { ...More } } }
+  fragment More on __Type { ... on __Type { fields { type { fields { type { ${end} } } } } } }`
+  const allowed = await run(query("name"))
+  expect(allowed.errors).toBeUndefined()
+  expect(allowed.data.node.edges[0].type.fields[0].type.fields[0].type.name).toBe("Node")
+  const refused = await run(query("fields { name }"))
+  expect(refused.errors?.map((error) => [error.extensions.code, error.message])).toEqual([
+    ["DEPTH_LIMIT", "Introspection list depth of 4 exceeds the limit of 3."],
+  ])
+  expect(refused.data).toBeUndefined()
+})
+
+test("the alias limit includes introspection roots and fields reached through fragments", async () => {
+  const run = serverFor("type Query { hello: String }")
+  const query = (count: number) => `{
+    s: __schema { queryType { ...Names } }
+    t: __type(name:"Query") { label: name }
+  }
+  fragment Names on __Type { ${Array.from({ length: count }, (_, i) => "n" + i + ":name").join(" ")} }`
+  expect((await run(query(27))).errors).toBeUndefined()
+  expect((await run(query(28))).errors?.[0].extensions.code).toBe("ALIAS_LIMIT")
+})

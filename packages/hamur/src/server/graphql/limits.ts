@@ -17,6 +17,18 @@ export interface Limits {
 }
 
 const SECTION = "12.10"
+const MAX_INTROSPECTION_LIST_DEPTH = 3
+const INTROSPECTION_LISTS = new Set([
+  "types",
+  "directives",
+  "fields",
+  "interfaces",
+  "possibleTypes",
+  "enumValues",
+  "inputFields",
+  "args",
+  "locations",
+])
 const LIST_ARGUMENTS = ["first", "last", "limit"]
 
 function fragmentsOf(document: DocumentNode): Map<string, FragmentDefinitionNode> {
@@ -36,6 +48,7 @@ function isIntrospectionRoot(field: FieldNode): boolean {
 interface Measures {
   depth: number
   aliases: number
+  introspectionDepth: number
 }
 
 const byDocument = new WeakMap<DocumentNode, Map<OperationDefinitionNode, Measures>>()
@@ -45,24 +58,31 @@ function measures(document: DocumentNode, operation: OperationDefinitionNode): M
   if (known) return known.get(operation)!
 
   const fragments = fragmentsOf(document)
-  const memo = new Map<SelectionSetNode, Measures>()
-  const empty = { depth: 0, aliases: 0 }
+  const ordinary = new Map<SelectionSetNode, Measures>()
+  const introspection = new Map<SelectionSetNode, Measures>()
+  const empty = { depth: 0, aliases: 0, introspectionDepth: 0 }
 
-  function measure(set: SelectionSetNode): Measures {
+  function measure(set: SelectionSetNode, inside = false): Measures {
+    const memo = inside ? introspection : ordinary
     const cached = memo.get(set)
     if (cached) return cached
     memo.set(set, empty)
     let depth = 0
     let aliases = 0
+    let introspectionDepth = 0
     for (const selection of set.selections) {
-      if (selection.kind === "Field" && isIntrospectionRoot(selection)) continue
+      const field = selection.kind === "Field"
+      const inspecting = inside || (field && isIntrospectionRoot(selection))
       const child =
         selection.kind === "FragmentSpread" ? fragments.get(selection.name.value)?.selectionSet : selection.selectionSet
-      const nested = child ? measure(child) : empty
-      depth = Math.max(depth, nested.depth + (selection.kind === "Field" ? 1 : 0))
-      aliases += nested.aliases + (selection.kind === "Field" && selection.alias ? 1 : 0)
+      const nested = child ? measure(child, inspecting) : empty
+      const list = inspecting && field && INTROSPECTION_LISTS.has(selection.name.value)
+      introspectionDepth = Math.max(introspectionDepth, nested.introspectionDepth + (list ? 1 : 0))
+      aliases += nested.aliases + (field && selection.alias ? 1 : 0)
+      if (inspecting) continue
+      depth = Math.max(depth, nested.depth + (field ? 1 : 0))
     }
-    const result = { depth, aliases }
+    const result = { depth, aliases, introspectionDepth }
     memo.set(set, result)
     return result
   }
@@ -87,6 +107,7 @@ export function checkStaticLimits(
   document: DocumentNode,
   operation: OperationDefinitionNode,
   limits: Pick<Limits, "depth" | "aliases">,
+  introspection = true,
 ): ValidationError[] {
   const measured = measures(document, operation)
   const errors: ValidationError[] = []
@@ -108,6 +129,16 @@ export function checkStaticLimits(
         at,
         SECTION,
         "ALIAS_LIMIT",
+      ),
+    )
+  }
+  if (introspection && measured.introspectionDepth > MAX_INTROSPECTION_LIST_DEPTH) {
+    errors.push(
+      new ValidationError(
+        `Introspection list depth of ${measured.introspectionDepth} exceeds the limit of ${MAX_INTROSPECTION_LIST_DEPTH}.`,
+        at,
+        SECTION,
+        "DEPTH_LIMIT",
       ),
     )
   }
