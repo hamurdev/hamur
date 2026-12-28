@@ -13,6 +13,7 @@ export const placeOrder = defineHandler({
     try {
       await Promise.reject(new Error("Payment provider timed out"))
     } catch (error) {
+      // A provider can also throw a string. The record keeps the provider field.
       event.log.error(error, "Payment failed", { provider: "acme" })
     }
 
