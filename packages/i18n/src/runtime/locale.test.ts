@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import type { AppContext } from "hamur/app"
 import { localizeRoutes } from "../build/routes.ts"
 import { resolveOptions } from "../options.ts"
-import { configOf, createI18nRuntime, domainRoute, forApp, missingCopyOf } from "./locale.ts"
+import { configOf, createI18nRuntime, domainRoute, forApp, missingCopyOf, onSetLocale } from "./locale.ts"
 import { messageStore } from "./messages.ts"
 
 const options = resolveOptions({
@@ -391,4 +391,54 @@ test("allLocalePaths lists every locale's copy of a page and leaves a missing co
   ])
   expect(runtime.allLocalePaths("/blog?x=1").map((entry) => entry.code)).toEqual(["en"])
   expect(runtime.allLocalePaths({ name: "blog" }).map((entry) => entry.code)).toEqual(["en"])
+})
+
+test("a superseded locale load resolves without changing the cookie or refreshing", async () => {
+  stubDocument()
+  const slow = Promise.withResolvers<void>()
+  const refreshed: string[] = []
+  const runtime = forApp(runtimeFor("no_prefix"), appContext(), false, {
+    catalog: async (code) => {
+      if (code === "fr") await slow.promise
+    },
+    refresh: async () => {
+      refreshed.push(runtime.locale.code)
+    },
+  })
+  onSetLocale(runtime, () => refreshed.push(`adapter ${runtime.locale.code}`))
+  const first = runtime.setLocale("fr")
+  await runtime.setLocale("en")
+  slow.resolve()
+  await first
+  expect([runtime.locale.code, refreshed, cookies]).toEqual([
+    "en",
+    ["en", "adapter en"],
+    ["hamur_locale=en; Path=/; Max-Age=31536000; SameSite=Lax"],
+  ])
+})
+
+test("a failed latest choice leaves the committed locale alone and does not cancel another app", async () => {
+  stubDocument()
+  const slow = Promise.withResolvers<void>()
+  const i18n = runtimeFor("no_prefix")
+  const catalog = async (code: string) => {
+    if (code === "en") throw new Error("load failed")
+    await slow.promise
+  }
+  const first = forApp(i18n, appContext(), false, { catalog })
+  const second = forApp(i18n, appContext(), false, { catalog })
+  const earlier = Promise.all([first.setLocale("fr"), second.setLocale("fr")])
+  await expect(first.setLocale("en")).rejects.toThrow("load failed")
+  slow.resolve()
+  await earlier
+  expect([first.locale.code, second.locale.code, cookies.length]).toEqual(["en", "fr", 1])
+})
+
+test("repeated client choices notify adapters only for the latest load", async () => {
+  stubDocument()
+  const runtime = forApp(runtimeFor("no_prefix"), appContext(), false)
+  const updates: string[] = []
+  onSetLocale(runtime, () => updates.push(runtime.locale.code))
+  await Promise.all([runtime.setLocale("fr"), runtime.setLocale("fr")])
+  expect([updates, cookies.length]).toEqual([["fr"], 1])
 })
