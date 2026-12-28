@@ -365,6 +365,8 @@ test("each transport reviver runs once on the first payload; a plugin's placehol
     constructor(readonly c: number) {}
   }
   let runs = 0
+  let tagRuns = 0,
+    received: unknown
   setTransport([
     [
       "app/transport.ts",
@@ -380,7 +382,8 @@ test("each transport reviver runs once on the first payload; a plugin's placehol
   const tag = new ReducedValue("Tag", "x")
   install({
     route: "index",
-    data: {},
+    data: { $async: { offer: { data: tag } } },
+    hydration: { selected: tag },
     reads: { index: { price: money, tag, list: [tag] } },
     state: { total: money, tag, other: 1 },
     config: { public: {} },
@@ -396,7 +399,15 @@ test("each transport reviver runs once on the first payload; a plugin's placehol
         record("tag", (app) => {
           fromPlugin = app.state.get("total")
           app.state.set("other", 2)
-          definePayloadReviver(app, "Tag", (data: string) => ({ tag: data }))
+          definePayloadReviver(app, "Tag", (data: string) => (tagRuns++, { tag: data }))
+          useHydration(
+            app,
+            "selected",
+            () => undefined,
+            (value) => {
+              received = value
+            },
+          )
         }),
       ],
       adapter: {
@@ -409,6 +420,7 @@ test("each transport reviver runs once on the first payload; a plugin's placehol
             listed: (index.list as unknown[])[0],
             total: app.state.get("total"),
             stateTag: app.state.get("tag"),
+            offer: app.asyncData.get("offer")?.data,
             other: app.state.get("other"),
           }
         },
@@ -427,6 +439,9 @@ test("each transport reviver runs once on the first payload; a plugin's placehol
   expect(seen.tag).toEqual({ tag: "x" })
   expect(seen.listed).toBe(seen.tag)
   expect(seen.stateTag).toBe(seen.tag)
+  expect(received).toBe(seen.tag)
+  expect(seen.offer).toBe(seen.tag)
+  expect(tagRuns).toBe(1)
   expect(seen.other).toBe(2)
 })
 

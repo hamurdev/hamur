@@ -20,7 +20,7 @@ function fromBase64(text: string): Uint8Array<ArrayBuffer> {
 /** `parse` puts here the function that settles the promise of each `["$Q", id]` it read pending. */
 export type DeferredRead = Map<number, (settled: Settled) => void>
 
-/** The promises of a `defer` parse fulfilled with a placeholder: `reviveDeferred` resolves them with the revived value. */
+/** A direct placeholder settles with its revived value or reason after plugins run. */
 export const unrevived = new WeakMap<Promise<unknown>, (value: unknown) => void>()
 
 const pendingIds = new WeakMap<Promise<unknown>, [id: number, settles: DeferredRead]>()
@@ -107,11 +107,11 @@ function decodeTree(
     if (v[2] !== 0 && v[2] !== 1)
       throw new TypeError(`Invalid deferred value state ${JSON.stringify(v[2]) ?? String(v[2])}`)
     const value = decodeTree(v[3], files, types, undefined, guard)
-    if (v[2] === 1) settle({ status: "rejected", reason: value })
-    else if (value instanceof ReducedValue && types?.defer) {
-      markSettled(promise, { status: "fulfilled", value })
-      unrevived.set(promise, resolve)
-    } else settle({ status: "fulfilled", value })
+    const outcome: Settled = v[2] === 1 ? { status: "rejected", reason: value } : { status: "fulfilled", value }
+    if (value instanceof ReducedValue && types?.defer) {
+      markSettled(promise, outcome)
+      unrevived.set(promise, outcome.status === "fulfilled" ? resolve : reject)
+    } else settle(outcome)
     return promise
   }
 
