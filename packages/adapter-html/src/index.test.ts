@@ -2928,6 +2928,12 @@ import {
 } from "../../../tests/utils/markdown-renderer.ts"
 
 describe("MarkdownTree", () => {
+  test("keeps image candidate URLs with commas", () => {
+    expect(MarkdownTree({ value: ["img", { srcset: "/a,b.png 1x, /b.png 2x" }] })).toContain(
+      'srcset="/a,b.png 1x, /b.png 2x"',
+    )
+  })
+
   test("renders the Markdown AST on the server, an internal link through Link", async () => {
     expectMarkdownHtml(MarkdownTree({ value: MARKDOWN_AST }))
     const Page = () => MarkdownTree({ value: ["html", {}, "<b>raw</b>"], raw: (raw) => raw.toUpperCase() })

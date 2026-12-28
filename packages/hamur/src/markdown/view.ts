@@ -231,10 +231,38 @@ function attributes(props: MdProps): Record<string, string | true> {
 /** Each candidate's URL checked and encoded as `url` does; a blocked candidate is left out. */
 function srcset(value: string): string {
   const candidates: string[] = []
-  for (const candidate of value.split(",")) {
-    const [address = "", ...descriptors] = candidate.trim().split(/\s+/)
-    if (address === "" || blockedScheme(address) !== undefined) continue
-    candidates.push([url(address, ""), ...descriptors].join(" "))
+  // A URL runs to ASCII whitespace. Only trailing commas end a candidate without descriptors.
+  const space = /[\t\n\f\r ]/
+  let i = 0
+  while (i < value.length) {
+    if (space.test(value[i]!) || value[i] === ",") {
+      i++
+      continue
+    }
+    const start = i
+    while (i < value.length && !space.test(value[i]!)) i++
+    let end = i
+    while (value[end - 1] === ",") end--
+    const address = url(value.slice(start, end), "")
+    const descriptors = i
+    if (end === i) {
+      let inParens = false
+      while (i < value.length) {
+        const c = value[i]!
+        if (c === "," && !inParens) break
+        if (c === "(") inParens = true
+        if (c === ")") inParens = false
+        i++
+      }
+    }
+    if (address)
+      candidates.push(
+        address +
+          value
+            .slice(descriptors, i)
+            .trimEnd()
+            .replace(/[\t\n\f\r ]+/g, " "),
+      )
   }
   return candidates.join(", ")
 }
