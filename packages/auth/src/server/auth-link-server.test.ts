@@ -5,6 +5,7 @@ import { build } from "../../../hamur/src/build/build.ts"
 import { createContext } from "../../../hamur/src/build/context.ts"
 import { clearSentMail, sentMail, type MailRecord } from "../../../mail/src/test.ts"
 import { createApp, linkPackages, serveOutput, type FakeApp, type ServedOutput } from "../../../../tests/utils/app.ts"
+import { unsealFor } from "hamur/server/internal"
 import { diagnostic } from "hamur/kit"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../../../hamur/src/config/use.ts"))
@@ -59,7 +60,7 @@ async function appOf(modules: string, files: Record<string, string>): Promise<Fa
     { "app/pages/index.ts": `export default () => "home";`, ...files },
     `import auth from "@hamur/auth";
 import mail from "@hamur/mail";
-import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "bun", use: [${modules
+import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "bun", server: { requestIP: { xForwardedFor: true } }, use: [${modules
       .split(", ")
       .map((name) => (name === "mail" ? `mail({ from: "hello@acme.dev" })` : `${name}()`))
       .join(", ")}], app: { baseURL: "/base/" }, site: { url: "https://acme.dev", name: "Acme" } }));`,
@@ -83,6 +84,10 @@ export { verifyEmail } from "./verify-email.ts";
 export { sendLink as sendCustomLink } from "./magic-link.ts";
 export { requestReset, resetPassword } from "./password-reset.ts";
 export { requestSignInLink, signInWithLink } from "./sign-in-link.ts";
+export { requestSignInCode, signInWithCode } from "./sign-in-code.ts";
+import { defineServer } from "hamur/server";
+import reject from "./reject.ts";
+export default defineServer({ plugins: [reject] });
 `,
       "server/sign-in-link.ts": await sample("sign-in-link.ts"),
       "server/totp.ts": await sample("totp.ts"),
@@ -101,6 +106,14 @@ records.get = (address) => [...records.values()].find(user => fold(normalizeEmai
 `,
       "server/email-input.ts": await sample("email-input.ts"),
       "server/attempts.ts": await sample("attempts.ts"),
+      "server/reject.ts": `import { definePlugin } from "hamur/server";
+export default definePlugin(({ hooks }) => {
+  hooks.hook("mail:beforeSend", message => {
+    if (message.to[0].address === "fail@example.com") throw new Error("refused fail@example.com " + message.html);
+  });
+});`,
+      "server/code-limits.ts": await sample("code-limits.ts"),
+      "server/sign-in-code.ts": await sample("sign-in-code.ts"),
       "server/password-reset.ts": await sample("password-reset.ts"),
     })
     outbox = { dir: join(app.root, ".hamur/mail") }
@@ -113,10 +126,10 @@ records.get = (address) => [...records.values()].find(user => fold(normalizeEmai
   })
   beforeEach(() => clearSentMail(outbox))
 
-  const post = (path: string, body: unknown) =>
+  const post = (path: string, body: unknown, visitor = "127.0.0.1") =>
     fetch(`${server.origin}/base${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", "x-forwarded-for": visitor },
       body: JSON.stringify(body),
     })
 
@@ -158,6 +171,56 @@ records.get = (address) => [...records.values()].find(user => fold(normalizeEmai
     expect((await post("/link/send", { ...options, next: "https://evil.example" })).status).toBe(500)
     expect((await post("/link/send", { ...options, email: ["ada@example.com", "eve@evil.example"] })).status).toBe(500)
     expect(await sentMail(outbox)).toEqual([])
+  })
+
+  test("the code recipe returns the same shape for any address and asks for the second factor", async () => {
+    const email = "ana@example.com"
+    const request = async (email: string) => {
+      const response = await post("/auth/sign-in-code", { email })
+      expect(response.status).toBe(200)
+      const answer = (await response.json()) as { id: string }
+      expect(answer).toEqual({ id: expect.any(String) })
+      return answer.id
+    }
+    const unknown = await request("eve@example.com")
+    await post("/user", { id: "ana", email, name: "Ana", role: "member", handle: "a", totpSecret: "sealed" })
+    const id = await request(" ANA@example.com ")
+    expect(unknown.length).toBe(id.length)
+    const mail = await nextMail()
+    expect(mail.to).toEqual([email])
+    const code = /code is (\d{6})/.exec(mail.text)![1]!
+    expect(mail.subject).not.toContain(code)
+    expect(mail.text).not.toContain(id)
+    const consume = (id: string, code: unknown) => post("/auth/sign-in-code/consume", { id, code })
+    const accepted = await consume(id, code)
+    expect(await accepted.json()).toEqual({ ticket: expect.any(String) })
+    expect(accepted.headers.has("set-cookie")).toBe(false)
+    for (const response of [await consume(id, code), await consume(unknown, "bad"), await consume("bad", code)]) {
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ message: "Invalid or expired code" })
+    }
+    for (const value of [email, code, id]) expect(server.output()).not.toContain(value)
+    expect(await sentMail(outbox)).toHaveLength(1)
+  })
+
+  test("the code recipe counts visitors first and the same normalized email across visitors", async () => {
+    const request = async (visitor: number, email: string) => {
+      const response = await fetch(`${server.origin}/base/auth/sign-in-code`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": `192.0.2.${visitor}` },
+        body: JSON.stringify({ email }),
+      })
+      await response.text()
+      return [response.status, response.headers.get("ratelimit-limit")]
+    }
+    // Even across a window boundary, eleven requests exceed five and forty-one exceed twenty.
+    const visitor = []
+    for (let n = 0; n < 11; n++) visitor.push(await request(1, `guest${n}@example.com`))
+    expect(visitor).toContainEqual([429, "5"])
+    const address = []
+    for (let n = 0; n < 41; n++) address.push(await request(n + 2, `${" ".repeat(n)}BOB@example.com`))
+    expect(address.slice(0, 20)).toEqual(Array(20).fill([200, "20"]))
+    expect(address).toContainEqual([429, "20"])
   })
 
   test("login and registration use the normalized address even if the store ignores accents and width", async () => {
@@ -203,14 +266,14 @@ records.get = (address) => [...records.values()].find(user => fold(normalizeEmai
     })
   }
 
-  for (const route of ["/auth/sign-in-link", "/auth/reset/send", "/auth/link/send"]) {
+  for (const route of ["/auth/sign-in-link", "/auth/reset/send", "/auth/link/send", "/auth/sign-in-code"]) {
     test(`${route} requires a text address of at most 254 characters`, async () => {
       for (const body of [null, {}, { email: { toString: 1 } }, { email: "x".repeat(255) }]) {
-        const response = await post(route, body)
+        const response = await post(route, body, "192.0.2.81")
         expect(response.status).toBe(400)
         expect(await response.json()).toMatchObject({ message: "Validation failed" })
       }
-      expect((await post(route, { email: "x".repeat(254) })).status).toBe(200)
+      expect((await post(route, { email: "x".repeat(254) }, "192.0.2.81")).status).toBe(200)
     })
   }
 
@@ -219,6 +282,67 @@ records.get = (address) => [...records.values()].find(user => fold(normalizeEmai
     await post("/link/send", { purpose: "password-reset", email: "eli@exämple.com", data: "original" })
     const token = linkOf(await nextMail()).searchParams.get("token")
     expect((await post("/auth/reset", { token, password: "another password" })).status).toBe(400)
+  })
+
+  const digitsOf = async (id: string) =>
+    (await unsealFor<{ code: string }>(id, { purpose: "hamur-auth-code:magic-link", password: KEY }))!.code
+
+  for (const route of ["/auth/sign-in-code"]) {
+    test(`${route} checks the address before mailing and signing in, even on a store that folds accents and width`, async () => {
+      const email = "Kay@example.com"
+      await post("/user", { id: "kay", email: " " + email + " ", name: "Kay", role: "member", handle: "kay" })
+      const request = async (email: string) => {
+        const response = await post(route, { email }, "192.0.2.80")
+        expect(response.status).toBe(200)
+        return ((await response.json()) as { id: string }).id
+      }
+      const answers = []
+      for (const spelling of ["kay@exämple.com", "kay@ｅxample.com"]) {
+        const id = await request(spelling)
+        const response = await post("/auth/sign-in-code/consume", { id, code: await digitsOf(id) })
+        answers.push([response.status, response.headers.has("set-cookie")])
+      }
+      await request(" KAY@example.com ")
+      const mail = await nextMail()
+      expect([answers, mail.to, (await sentMail(outbox)).length]).toEqual([
+        [
+          [400, false],
+          [400, false],
+        ],
+        [email],
+        1,
+      ])
+    })
+  }
+
+  test("missing, non-text or oversized code fields give the usual input error", async () => {
+    for (const body of [
+      null,
+      {},
+      { id: 1, code: "012345" },
+      { id: "x", code: null },
+      { id: "x".repeat(4097), code: "123456" },
+      { id: "x", code: "0".repeat(255) },
+    ]) {
+      const response = await post("/auth/sign-in-code/consume", body)
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ message: "Validation failed" })
+    }
+  })
+
+  test("a failed delivery reports neither the recipient nor the digits quoted by the mailer", async () => {
+    const start = server.output().length
+    const email = "fail@example.com"
+    await post("/user", { id: "fail", email })
+    const response = await post("/auth/sign-in-code", { email }, "192.0.2.82")
+    const { id } = (await response.json()) as { id: string }
+    const code = await digitsOf(id)
+    for (let left = 200; left > 0 && !server.output().slice(start).includes('"phase":"after"'); left--)
+      await Bun.sleep(10)
+    const log = server.output().slice(start)
+    expect(log).toContain('"phase":"after"')
+    expect(log.includes(email) || log.includes(code)).toBe(false)
+    expect(log).toContain("The sign-in mail was not sent")
   })
 
   test("the password-reset recipe sets a password once, and refuses a link after the password changed", async () => {

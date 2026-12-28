@@ -24,21 +24,32 @@ interface Sealed {
   data: unknown
 }
 
-const shown = (value: unknown): string => (typeof value === "string" ? JSON.stringify(value) : String(value))
+export const shown = (value: unknown): string => (typeof value === "string" ? JSON.stringify(value) : String(value))
 
 const spent = () => createError({ status: 400, message: "Token expired or already used" })
 
-function sealPurpose(purpose: unknown, name: string): `hamur-auth-token:${string}` {
+export function authPurpose(purpose: unknown, name: string): string {
   if (typeof purpose !== "string" || !PURPOSE.test(purpose))
     throw new DiagnosticError(HAMUR_E5110, {
       subject: `${name} purpose`,
       expected: "1 to 111 visible ASCII characters",
       shown: shown(purpose),
     })
-  return `hamur-auth-token:${purpose}` as const
+  return purpose
 }
 
-const isSealed = (value: unknown): value is Sealed =>
+export function authTtl(given: number | undefined, name: string): number {
+  const ttl = given ?? DEFAULT_TTL
+  if (!Number.isSafeInteger(ttl) || ttl <= 0)
+    throw new DiagnosticError(HAMUR_E5110, {
+      subject: `${name} ttl`,
+      expected: "a positive integer of seconds",
+      shown: shown(ttl),
+    })
+  return ttl
+}
+
+export const isSealed = (value: unknown): value is Sealed =>
   typeof value === "object" &&
   value !== null &&
   typeof (value as Sealed).id === "string" &&
@@ -48,14 +59,8 @@ const isSealed = (value: unknown): value is Sealed =>
 
 /** A sealed token for one `purpose` that `consumeAuthToken` opens once, within `ttl` seconds; mail it yourself. */
 export async function createAuthToken(event: HamurEvent, options: AuthTokenOptions): Promise<string> {
-  const purpose = sealPurpose(options?.purpose, "createAuthToken")
-  const ttl = options.ttl ?? DEFAULT_TTL
-  if (!Number.isSafeInteger(ttl) || ttl <= 0)
-    throw new DiagnosticError(HAMUR_E5110, {
-      subject: "createAuthToken ttl",
-      expected: "a positive integer of seconds",
-      shown: shown(ttl),
-    })
+  const purpose = `hamur-auth-token:${authPurpose(options?.purpose, "createAuthToken")}` as const
+  const ttl = authTtl(options.ttl, "createAuthToken")
   const value: Sealed = { id: crypto.randomUUID(), ttl, data: options.data }
   return sealFor(value, { purpose, ttl })
 }
@@ -66,7 +71,7 @@ export async function createAuthToken(event: HamurEvent, options: AuthTokenOptio
  * finish (a POST, not the GET a mailed link opens: mail scanners fetch links). Single use counts on the `session` mount (`auth-token:<id>`).
  */
 export async function consumeAuthToken<T = unknown>(event: HamurEvent, token: string, purpose: string): Promise<T> {
-  const sealedFor = sealPurpose(purpose, "consumeAuthToken")
+  const sealedFor = `hamur-auth-token:${authPurpose(purpose, "consumeAuthToken")}` as const
   await checkSingleUse("consumeAuthToken")
   const sealed = typeof token === "string" ? await unsealFor(token, { purpose: sealedFor }) : undefined
   if (!isSealed(sealed)) throw spent()
