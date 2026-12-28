@@ -13,7 +13,7 @@ import { HAMUR_E7128 } from "../diagnostics/HAMUR_E7128.ts"
 import { HAMUR_W7129 } from "../diagnostics/HAMUR_W7129.ts"
 import { RUNS_AS_PAGE } from "../server/media-type.ts"
 import { mediaFileName, MEDIA_NAME, MEDIA_ROUTE } from "../server/media-url.ts"
-import { dbCollections } from "./search.ts"
+import { dbCollectionsOf } from "./collections.ts"
 
 /** The static presets whose host reads the headers of route rules, from `_headers` or `config.json`. */
 const SENDS_HEADERS: readonly string[] = [
@@ -75,7 +75,8 @@ export async function setupMedia(hamur: HamurContext): Promise<void> {
   })
   if (runtimeName(hamur.options.preset) === "static" && !hamur.options.dev) guardStaticFiles(hamur)
   hamur.hooks.hook("modules:done", async () => {
-    if ((await dbCollections(hamur.options.rootDir)).has(MEDIA_NAME)) throw new DiagnosticError(HAMUR_E7128, {})
+    if ((await dbCollectionsOf(hamur.options.rootDir)).some(([name]) => name === MEDIA_NAME))
+      throw new DiagnosticError(HAMUR_E7128, {})
   })
   if (!hasModule("@hamur/image")) return
   const { addImageBlobStore } = await import("@hamur/image")
