@@ -114,7 +114,12 @@ class SqlQuery<R> implements Query<R> {
  * One connection's `Database`. `open` makes the connector at the first query. On sqlite one connection serves the
  * process, so every statement and transaction runs under one lock.
  */
-export function createDatabase(name: string, dialect: Dialect, open: () => Connector | Promise<Connector>): Database {
+export function createDatabase(
+  name: string,
+  dialect: Dialect,
+  open: () => Connector | Promise<Connector>,
+  onClose?: (db: Database) => void,
+): Database {
   const transactions = asyncStorage<TransactionState | undefined>()
   const core: Core = { name, dialect }
   const lock = dialect === "sqlite" ? createLock() : undefined
@@ -321,6 +326,7 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
           new Error("db.close was called inside db.transaction; close it after the transaction ends"),
         )
       closing ??= (async () => {
+        onClose?.(database)
         const opened = connector
         const mark = async () => {
           closed = true

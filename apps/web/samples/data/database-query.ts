@@ -1,5 +1,5 @@
 import { createError, defineHandler } from "hamur/server"
-import { migrationStatus, type Migration, useDatabase, type Row } from "@hamur/db/server"
+import { openDatabase, migrationStatus, type Migration, useDatabase, type Row } from "@hamur/db/server"
 
 export const listTodos = defineHandler({
   route: "/api/todos",
@@ -39,4 +39,9 @@ export async function inspectAfterUpdate(migrations: readonly Migration[]) {
     await tx.run`delete from todos where done = ${1}`
   })
   return migrationStatus(db, migrations)
+}
+
+export async function countArchivedTodos() {
+  const db = openDatabase("archive", { connector: "bun-sqlite", path: ".data/archive.sqlite" })
+  return db.first<{ n: number }>`select count(*) as n from todos`
 }
