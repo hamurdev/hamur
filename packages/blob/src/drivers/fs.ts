@@ -72,27 +72,39 @@ const objectOf = (pathname: string, meta: Meta): BlobObject => ({
   customMetadata: meta.customMetadata,
 })
 
-/** The bytes `[start, end]` of an open file as a stream; the handle closes at the end or on cancel. */
+function sourceFile(handle: FileHandle) {
+  let closing: Promise<void> | undefined
+  const close = () => (closing ??= handle.close())
+  return {
+    close,
+    async read(length: number, position: number | null) {
+      try {
+        const { bytesRead, buffer } = await handle.read(new Uint8Array(length), 0, length, position)
+        return buffer.subarray(0, bytesRead)
+      } catch (error) {
+        await close().catch(() => {})
+        throw error
+      }
+    },
+  }
+}
+
+/** The bytes `[start, end]` of an open file as a stream. */
 function streamOf(handle: FileHandle, start: number, end: number): ReadableStream<Uint8Array> {
+  const source = sourceFile(handle)
   let position = start
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
       const length = Math.min(CHUNK, end + 1 - position)
-      if (length <= 0) {
-        await handle.close()
+      const chunk = length > 0 ? await source.read(length, position) : undefined
+      if (!chunk?.length) {
+        await source.close()
         return controller.close()
       }
-      const { bytesRead, buffer } = await handle.read(new Uint8Array(length), 0, length, position)
-      if (bytesRead === 0) {
-        await handle.close()
-        return controller.close()
-      }
-      position += bytesRead
-      controller.enqueue(buffer.subarray(0, bytesRead))
+      position += chunk.length
+      controller.enqueue(chunk)
     },
-    async cancel() {
-      await handle.close()
-    },
+    cancel: source.close,
   })
 }
 
@@ -292,7 +304,9 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
   /** The listed part files one after another, each hashed as it is read; a missing part, or one whose ETag is not the listed one, fails the stream. */
   function joinedParts(folder: string, parts: BlobUploadedPart[]): ReadableStream<Uint8Array> {
     let at = 0
-    let current: { handle: FileHandle; hash: ReturnType<typeof createHash>; size: number; etag: string } | undefined
+    let current:
+      | { source: ReturnType<typeof sourceFile>; hash: ReturnType<typeof createHash>; size: number; etag: string }
+      | undefined
     return new ReadableStream<Uint8Array>({
       async pull(controller) {
         while (true) {
@@ -306,23 +320,22 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
               if (isMissing(error)) throw invalidUpload()
               throw error
             }
-            current = { handle, hash: createHash("sha256"), size: 0, etag: part.etag }
+            current = { source: sourceFile(handle), hash: createHash("sha256"), size: 0, etag: part.etag }
           }
-          const { bytesRead, buffer } = await current.handle.read(new Uint8Array(CHUNK), 0, CHUNK, null)
-          if (bytesRead > 0) {
-            const chunk = buffer.subarray(0, bytesRead)
+          const chunk = await current.source.read(CHUNK, null)
+          if (chunk.length > 0) {
             current.hash.update(chunk)
-            current.size += bytesRead
+            current.size += chunk.length
             return controller.enqueue(chunk)
           }
-          await current.handle.close()
+          await current.source.close()
           const matches = etagOf(current.size, current.hash) === current.etag
           current = undefined
           if (!matches) throw invalidUpload()
         }
       },
       async cancel() {
-        await current?.handle.close()
+        await current?.source.close()
       },
     })
   }
