@@ -191,7 +191,7 @@ export function createOpenedDatabases(
   configured: (name: string) => boolean,
   timers: IdleTimers = GLOBAL_TIMERS,
 ): OpenedDatabases {
-  const opened = new Map<string, { database: Database; connection: RuntimeConnection; close: () => Promise<void> }>()
+  const opened = new Map<string, { database: Database; connection: RuntimeConnection }>()
   let drained = false
 
   return {
@@ -257,19 +257,21 @@ export function createOpenedDatabases(
         idleTimeout * 1000,
         timers,
       )
-      const database = createDatabase(name, dialect, () => connector)
-      const close = database.close
-      database.close = () => {
-        if (opened.get(name)?.database === database) opened.delete(name)
-        return close()
-      }
-      opened.set(name, { database, connection: given, close })
+      const database = createDatabase(
+        name,
+        dialect,
+        () => connector,
+        (closing) => {
+          if (!drained && opened.get(name)?.database === closing) opened.delete(name)
+        },
+      )
+      opened.set(name, { database, connection: given })
       return database
     },
     find: (name) => opened.get(name)?.database,
     async close() {
       drained = true
-      await Promise.all([...opened.values()].map((entry) => entry.close()))
+      await Promise.all([...opened.values()].map((entry) => entry.database.close()))
     },
   }
 }
