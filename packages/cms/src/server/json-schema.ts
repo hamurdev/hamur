@@ -269,6 +269,7 @@ function isDate(text: string): boolean {
 }
 
 const isMultiple = (value: number, of: number): boolean => {
+  if (Number.isSafeInteger(value) && Number.isSafeInteger(of)) return value % of === 0
   const times = value / of
   if (value !== 0 && Math.abs(times) < 0.5) return false
   return Math.abs(times - Math.round(times)) <= Number.EPSILON * Math.max(1, Math.abs(times))
