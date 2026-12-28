@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test"
+import { mkdtemp, realpath, rm, symlink } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 import adapter from "./adapter.ts"
-import { appModuleId, hotTransform, htmlPlugin } from "./plugin.ts"
+import { hotTransform, htmlPlugin } from "./plugin.ts"
 import { hot } from "./runtime/hmr.ts"
 
 const context = (overrides: { dev: boolean; target: "client" | "server"; hmr?: boolean }) => ({
@@ -24,6 +27,31 @@ describe("adapter transforms", () => {
     expect(adapter.transforms?.(context({ dev: false, target: "server" }))?.map(({ name }) => name)).toEqual([
       "hamur-html-production-server",
     ])
+  })
+
+  test.each(["linked", "real"])("a symlinked app keeps hot updates for a page by its %s path", async (path) => {
+    const dir = await mkdtemp(join(tmpdir(), "hamur-html-"))
+    try {
+      const rootDir = join(dir, "link")
+      const project = join(dir, "project")
+      const source = "export default function Home() {}\n"
+      await Bun.write(join(project, "app/pages/index.ts"), source)
+      await symlink(project, rootDir, "junction")
+      const page = join(rootDir, "app/pages/index.ts")
+      const id = path === "real" ? await realpath(page) : page
+      const plugins = adapter.transforms?.({
+        ...context({ dev: true, target: "client" }),
+        rootDir,
+        buildDir: join(rootDir, ".hamur"),
+      })
+      const plugin = plugins?.find((entry) => entry.filter.id.test(id))
+      const code = await plugin?.transform(source, { id, loader: "ts", target: "client", dev: true })
+      expect(code).toBeString()
+      expect(code).toContain(`__hamurHot("app/pages/index.ts", Home)`)
+      expect(code).toContain("import.meta.hot.accept")
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   test("a dev client build with hmr false gets no hot plugin and keeps DevOnly code", () => {
@@ -84,15 +112,6 @@ describe("htmlPlugin", () => {
     expect(await run(`${root}\\.hamur\\dev\\pages\\index.ts`)).toBeUndefined()
     expect(await run("D:\\a\\hamur\\app\\pages\\index.ts")).toBeUndefined()
   })
-})
-
-test("appModuleId writes a Windows app file with / and names no package, build file or file on another drive", () => {
-  const root = "C:\\Temp\\hamur-app-x"
-  const id = appModuleId(root, `${root}\\.hamur`)
-  expect(id(`${root}\\app\\pages\\blog\\[slug].ts`)).toBe("app/pages/blog/[slug].ts")
-  expect(id(`${root}\\node_modules\\x\\index.ts`)).toBeUndefined()
-  expect(id(`${root}\\.hamur\\dev\\virtual\\x.ts`)).toBeUndefined()
-  expect(id("D:\\a\\hamur\\packages\\adapter-html\\src\\index.ts")).toBeUndefined()
 })
 
 describe("hot", () => {
