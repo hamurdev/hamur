@@ -12,7 +12,7 @@ import type {
   HamurImagePreset,
   HamurImageProvider,
 } from "../types.ts"
-import { type BuiltInContext, hamurWidths, localPath, REMOTE } from "./source.ts"
+import { type BuiltInContext, hamurWidths, localPath, localSource, REMOTE, RESERVED } from "./source.ts"
 import { srcsetCandidate, planSizes, type SizesInput } from "./sizes.ts"
 import { DiagnosticError } from "hamur/adapter"
 import { HAMUR_E6016 } from "../diagnostics/HAMUR_E6016.ts"
@@ -57,11 +57,10 @@ interface Resolved {
   provider: ImageProvider
   providerOptions: Record<string, unknown>
   source: string
-  remote?: URL
+  /** Omitted when the original source goes straight to the page. */
+  normalized?: { src: string; path: string } | { src: string; remote: URL }
   width?: number
   height?: number
-  /** An animated source, a remote host `image.domains` does not allow, or a blob source where none is read: the URL is the source's own. */
-  untransformed: boolean
   base: ImageModifiers
   sizes?: SizesInput
   densities?: number[]
@@ -135,7 +134,6 @@ export function createImage(env: ImageEnvironment): ImageApi {
       provider,
       providerOptions: config?.options ?? {},
       source: typeof input === "string" ? input : input.src,
-      untransformed: false,
       base,
       ...(preset?.sizes === undefined ? {} : { sizes: preset.sizes }),
       ...(preset?.densities === undefined ? {} : { densities: preset.densities }),
@@ -144,10 +142,7 @@ export function createImage(env: ImageEnvironment): ImageApi {
       resolved.width = input.width
       resolved.height = input.height
     }
-    if (typeof input === "string" && INLINE.test(input)) {
-      resolved.untransformed = true
-      return resolved
-    }
+    if (typeof input === "string" && INLINE.test(input)) return resolved
     const animated = typeof input !== "string" && input.animated
     let source = resolved.source
     const alias = typeof input === "string" && aliases.find(({ key }) => input.startsWith(key))
@@ -162,7 +157,6 @@ export function createImage(env: ImageEnvironment): ImageApi {
         remote = new URL(source)
       } catch {
         warnSource(resolved.source, "invalid URL", "remote")
-        resolved.untransformed = true
         return resolved
       }
       if (alias && !remote.href.startsWith(alias.href))
@@ -170,30 +164,38 @@ export function createImage(env: ImageEnvironment): ImageApi {
       remote.hash = ""
       if (alias && !belowAlias(remote.href, alias.href)) {
         warnSource(resolved.source, "outside alias target")
-        resolved.untransformed = true
         return resolved
       }
       resolved.source = source
-      resolved.untransformed = !!animated || (!alias && unlisted(name, remote))
-      resolved.remote = remote
+      if (!animated && (alias || !unlisted(name, remote))) resolved.normalized = { src: remote.href, remote }
       return resolved
     }
-    if (animated) {
-      resolved.untransformed = true
+    if (animated) return resolved
+    const local = localSource(resolved.source, options.baseURL)
+    if (local.reason !== undefined) {
+      warnSource(resolved.source, local.reason)
       return resolved
     }
-    const path = `/${localPath(resolved.source, options.baseURL)}`
+    if (
+      (config ? config.builtIn : name) === "hamur" &&
+      RESERVED.test(local.path) &&
+      !RESERVED.test(localPath(resolved.source, options.baseURL))
+    ) {
+      warnSource(resolved.source, "reserved path after decoding")
+      return resolved
+    }
+    const path = `/${local.path}`
     const kept = options.blobUntransformed
-    if (kept?.providers.includes(name) && kept.prefixes.some((prefix) => path.startsWith(prefix))) {
-      resolved.untransformed = true
-    } else if (typeof input === "string") {
+    if (kept?.providers.includes(name) && kept.prefixes.some((prefix) => path.startsWith(prefix))) return resolved
+    if (typeof input === "string") {
       const entry = sources[path]
       if (entry) {
         resolved.width = entry[0]
         resolved.height = entry[1]
-        resolved.untransformed = entry[4] === true
+        if (entry[4]) return resolved
       }
     }
+    resolved.normalized = local
     return resolved
   }
 
@@ -234,14 +236,17 @@ export function createImage(env: ImageEnvironment): ImageApi {
   }
 
   function urlFor(r: Resolved, modifiers: ImageModifiers): string {
-    if (r.untransformed) return r.source
-    const src = r.remote?.href ?? r.source
+    if (!r.normalized) return r.source
+    const { src } = r.normalized
     const context: BuiltInContext = {
       modifiers: prepare(r, modifiers),
       options: r.providerOptions,
       baseURL: options.baseURL,
     }
-    if (r.remote && !options.providers[r.name]?.file) context.remote = r.remote
+    if (!options.providers[r.name]?.file) {
+      if ("remote" in r.normalized) context.remote = r.normalized.remote
+      else context.path = r.normalized.path
+    }
     const url = r.provider.getImage(src, context)
     return url === src ? r.source : url
   }
@@ -313,7 +318,9 @@ export function createImage(env: ImageEnvironment): ImageApi {
   function getMeta(src: string | ImageMeta): ImageMeta | undefined {
     if (typeof src !== "string") return src
     if (INLINE.test(src) || REMOTE.test(src)) return undefined
-    const entry = sources[`/${localPath(src, options.baseURL)}`]
+    const local = localSource(src, options.baseURL)
+    if (local.reason !== undefined) return undefined
+    const entry = sources[`/${local.path}`]
     if (!entry) return undefined
     return {
       src,

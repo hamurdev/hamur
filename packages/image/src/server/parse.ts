@@ -1,4 +1,4 @@
-import { MAX_SIZE } from "../runtime/source.ts"
+import { MAX_SIZE, sourceSegments } from "../runtime/source.ts"
 
 export type OutputExtension = "jpg" | "png" | "webp"
 
@@ -31,7 +31,6 @@ const FITS = ["fill", "inside", "outside"]
 const EXTENSIONS: readonly string[] = ["jpg", "png", "webp"]
 const INTEGER = /^[1-9]\d*$/
 const HEX8 = /^[0-9a-f]{8}$/
-const ENCODED_SEPARATOR = /%(?:2f|5c)/i
 
 export const refuse = (status: number, message: string): ImageRefusal => ({ status, message: `image: ${message}` })
 export const isRefusal = (value: unknown): value is ImageRefusal =>
@@ -49,23 +48,6 @@ function integer(value: string, max: number): number | undefined {
   if (!INTEGER.test(value)) return undefined
   const number = Number(value)
   return number <= max ? number : undefined
-}
-
-/** Decoded segments of a local source, or `undefined` when one would leave the source dir. */
-function sourceSegments(encoded: string): string[] | undefined {
-  const segments: string[] = []
-  for (const raw of encoded.split("/")) {
-    if (ENCODED_SEPARATOR.test(raw)) return undefined
-    let segment: string
-    try {
-      segment = decodeURIComponent(raw)
-    } catch {
-      return undefined
-    }
-    if (segment === "" || segment === "." || segment === ".." || /[/\\\0]/.test(segment)) return undefined
-    segments.push(segment)
-  }
-  return segments
 }
 
 /** `<modifiers>/<source>.<extension>`, the part of the path after `_hamur/image/`, still percent-encoded. */
@@ -147,7 +129,7 @@ export function parseImagePath(rest: string): ImageRequest | ImageRefusal {
     return request
   }
   const segments = sourceSegments(encoded)
-  if (segments === undefined) return escapes()
+  if (typeof segments === "string" || segments.includes("")) return escapes()
   request.path = segments.join("/")
   return request
 }
