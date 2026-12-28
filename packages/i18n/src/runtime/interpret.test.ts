@@ -180,3 +180,17 @@ test("the interpreter builds no code at run time, so Workers run it", async () =
     expect(source, file).not.toMatch(/\bnew Function\b|\beval\s*\(/)
   }
 })
+
+test("compiled and remote MF1 plurals match exact bigints before the offset", async () => {
+  const messages = {
+    count: "{n, plural, offset:1 =9007199254740992 {even} =9007199254740993 {odd} other {other}}",
+    rank: "{n, selectordinal, =9007199254740993 {exact} other {other}}",
+  }
+  const f = createFormatters("en", "UTC")
+  for (const catalog of [await compiled(messages, "en", "mf1"), interpreted(messages, "mf1")]) {
+    const args = { n: 9007199254740993n }
+    expect(run(catalog.count, args, f)).toBe("odd")
+    expect(run(catalog.rank, args, f)).toBe("exact")
+    expect(run(catalog.count, { n: 9007199254740992 }, f)).toBe("even")
+  }
+})
