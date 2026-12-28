@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import type { OgImageRuntime } from "../build/templates.ts"
 import { defineOgTemplate, escapeHtml } from "../template.ts"
-import { encodeParams, imageFile, imageVersion, signedText } from "../url.ts"
+import { pageOf, encodeParams, imageFile, imageVersion, signedText } from "../url.ts"
 import { answerImage, type OgRouteContext } from "./route.ts"
 import { signature } from "./sign.ts"
 
@@ -254,4 +254,27 @@ test("a template that writes an emoji gets the emoji faces that cover it, under 
   )
   expect(body).toContain('@font-face{font-family:"Inter";src:url(data:font/woff2;base64,AA==)')
   expect(body).not.toContain("BB==")
+})
+
+test("the image cache keeps separate entries for root and the index page", async () => {
+  const pages: string[] = []
+  const stored = new Map<string, Uint8Array>()
+  const ctx = context({
+    rasterise: async (job) => {
+      pages.push(job.page)
+      return PNG_BYTES
+    },
+    cache: {
+      get: async (key) => stored.get(key),
+      set: async (key, bytes) => {
+        stored.set(key, bytes)
+      },
+    },
+  })
+  for (const path of ["/", "/index", "/index/", "/"]) {
+    const response = await answerImage(new Request(await signedUrl({ title: "A" }, "png", pageOf(path))), ctx)
+    expect(response.status).toBe(200)
+  }
+  expect(pages).toEqual(["/", "/index"])
+  expect(stored.size).toBe(2)
 })

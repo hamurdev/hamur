@@ -1,9 +1,11 @@
 import { createAppContext, createHead, createState, type AdapterServerEntry, type ResolvedRoute } from "hamur/adapter"
 
+import { pagePathOf } from "../url.ts"
+
 type RenderComponent = NonNullable<AdapterServerEntry["renderComponent"]>
 
 export interface ComponentRequest {
-  /** `<page>`: the path below `baseURL`, `index` for `/`. */
+  /** The page key from pageOf or parseImageFile. */
   page: string
   origin: string
   /** `app.baseURL` with its trailing slash. */
@@ -38,7 +40,7 @@ export async function renderOgComponent(
   props: Record<string, unknown>,
   request: ComponentRequest,
 ): Promise<string> {
-  const path = request.page === "index" ? "/" : `/${request.page}`
+  const path = pagePathOf(request.page)
   const route = {
     name: "og-image",
     path,
@@ -57,7 +59,7 @@ export async function renderOgComponent(
   })
   const { html } = await renderComponent(component, props, {
     app,
-    url: new URL(`${request.baseURL}${request.page === "index" ? "" : request.page}`, request.origin),
+    url: new URL(`${request.baseURL}${path.slice(1)}`, request.origin),
     route,
     baseURL: request.baseURL,
     idPrefix: "og",

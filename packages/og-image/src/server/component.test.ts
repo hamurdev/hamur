@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { pageOf } from "../url.ts"
 import { renderOgComponent, withoutHydrationMarkers } from "./component.ts"
 import { DiagnosticError } from "hamur/server/internal"
 import { HAMUR_E6117 } from "../diagnostics/HAMUR_E6117.ts"
@@ -57,4 +58,19 @@ test("the index page renders for /", async () => {
     { page: "index", origin: "https://x.test", baseURL: "/" },
   )
   expect(path).toBe("/")
+})
+
+test("component templates see the literal index route below the base", async () => {
+  for (const baseURL of ["/", "/docs/"]) {
+    await renderOgComponent(
+      async (_component, _props, ctx) => {
+        expect(ctx.route.path).toBe("/index")
+        expect(ctx.url.pathname).toBe(baseURL + "index")
+        return { html: "" }
+      },
+      {},
+      {},
+      { page: pageOf("/index/"), baseURL, origin: "https://x.test" },
+    )
+  }
 })
