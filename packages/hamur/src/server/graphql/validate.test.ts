@@ -231,3 +231,13 @@ test("variable rules read a shared fragment value once and resolve each declarat
   ).toEqual([])
   expect(reads).toBeLessThanOrEqual(40)
 })
+
+test("validation messages keep up to 1024 characters including the ellipsis", () => {
+  const text = (name: string) => `Cannot query field "${name}" on type "Query".`
+  for (const length of [1024, 1025]) {
+    const name = "a".repeat(length - text("").length)
+    const [error] = validate(schema, parse(`{ ${name} }`))
+    expect(error!.message).toBe(length === 1024 ? text(name) : text(name).slice(0, 1023) + "…")
+    expect(error!.locations).toEqual([{ line: 1, column: 3 }])
+  }
+})
