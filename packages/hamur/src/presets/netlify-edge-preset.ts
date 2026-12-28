@@ -16,7 +16,7 @@ export const netlifyEdgeRow: BuiltInRow = {
   entry: /* @__PURE__ */ join(DIR, "netlify-edge.ts"),
   runtimeEnv: /* @__PURE__ */ join(DIR, "netlify-env.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: /* @__PURE__ */ row("- - S - - E -", "netlify"),
   serverSourcemap: SERVER_MAPS_NONE,
   limits: {

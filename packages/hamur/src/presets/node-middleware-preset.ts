@@ -19,7 +19,7 @@ export const nodeMiddlewareRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "node-middleware.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: EMBEDDED,
   serverSourcemap: SERVER_MAPS_OFF,
   preview: "hamur preview",

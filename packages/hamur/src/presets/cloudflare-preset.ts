@@ -19,7 +19,7 @@ export const cloudflareRow: BuiltInRow = {
   entry: /* @__PURE__ */ join(DIR, "cloudflare.ts"),
   runtimeEnv: /* @__PURE__ */ join(DIR, "cloudflare-env.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "binding",
   features: /* @__PURE__ */ row("S - S - - S S"),
   serverSourcemap: SERVER_MAPS_ON,
   limits: {

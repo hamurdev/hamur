@@ -23,6 +23,7 @@ import {
 } from "./index.ts"
 import { checkPreset } from "./check.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
+import { hasPlatformFiles } from "../shared/platform-files.ts"
 import { MIN_NODE_MAJOR } from "../shared/runtimes.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
@@ -49,9 +50,25 @@ async function app(
 }
 
 describe("BUILT_IN", () => {
+  test("the build marks public files served directly by the platform", async () => {
+    const { root } = await app({})
+    const local = ["bun", "bun-compile", "node", "firebase-app-hosting", "iis-handler"]
+    const bindings = ["cloudflare", "cloudflare-pages"]
+    for (const preset of PRESETS) {
+      const ctx = await createContext({ rootDir: root, overrides: { preset: preset.name } })
+      expect([preset.name, hasPlatformFiles(ctx), preset.serveStatic]).toEqual([
+        preset.name,
+        !local.includes(preset.name) && !bindings.includes(preset.name),
+        local.includes(preset.name) || ["aws-amplify", "iis-node"].includes(preset.name),
+      ])
+    }
+  })
+
   test("every row states the same members, naming the preset that lacks one", () => {
     const lacking = BUILT_IN.flatMap((row) =>
-      ["detect", "storage", "schedule", "checks"].filter((key) => !(key in row)).map((key) => `${row.name}: ${key}`),
+      ["detect", "storage", "schedule", "checks", "publicFiles"]
+        .filter((key) => !(key in row))
+        .map((key) => `${row.name}: ${key}`),
     )
     expect(lacking).toEqual([])
   })
@@ -239,7 +256,7 @@ describe("the rows of BUILT_IN", () => {
       expect({ preset: row.name, missing }).toEqual({ preset: row.name, missing: [] })
     }
     for (const preset of PRESETS)
-      expect(["detect", "storage", "schedule"].some((member) => member in preset)).toBe(false)
+      expect(["detect", "storage", "schedule", "checks", "publicFiles"].some((member) => member in preset)).toBe(false)
     expect(SCHEDULE_PRESETS).toEqual(["bun", "node", "vercel", "netlify", "cloudflare"])
     expect(STORAGE_PRESETS.fs).toEqual(["bun", "node", "static"])
     expect(STORAGE_PRESETS.redis).toEqual(["bun", "node", "cloudflare", "cloudflare-pages", "static"])

@@ -21,7 +21,7 @@ export const stormkitRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "stormkit.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: /* @__PURE__ */ row("- - - - - E -"),
   serverSourcemap: SERVER_MAPS_NONE,
   finalize: async (ctx) => (await import("./stormkit-output.ts")).finalizeStormkit(ctx),
