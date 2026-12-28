@@ -49,8 +49,6 @@ import {
 import { scrollRestoreHash, scrollRestoreText } from "../scroll-restore.ts"
 import {
   type AssetSettings,
-  islandModules,
-  islandPayloadKeys,
   islandRoute,
   routeAssetTags,
   pageAssets,
@@ -449,14 +447,13 @@ function pageMarkup(
 function islandPayload(
   pageContext: PageDocumentServices,
   event: HamurEvent,
-  { page, started }: PageView,
+  { page }: PageView,
   data: PageData,
   { islandPlugins }: RenderedPage,
-  { islandChunks, waiting }: PageAssets,
+  { islandChunks, waiting, modules: readModules }: PageAssets,
 ) {
-  const { manifest } = pageContext
   const { route } = page
-  const { app } = started
+  const modules = readModules()
   const { payload } = data
   return {
     route: islandRoute(route),
@@ -468,14 +465,7 @@ function islandPayload(
     ...(waiting ? { waiting } : {}),
     ...(islandPlugins?.length ? { plugins: islandPlugins } : {}),
     ...(payload.documentComponents ? { documentComponents: payload.documentComponents } : {}),
-    ...islandModules(
-      app?.modulePayload,
-      !manifest.islands
-        ? Object.keys(app?.modulePayload ?? {})
-        : islandPlugins
-          ? islandPayloadKeys(manifest.islands, islandPlugins)
-          : [],
-    ),
+    ...(modules ? { modules } : {}),
     ...pageContext.baseField,
     ...pageContext.originField(event),
   }
@@ -559,13 +549,14 @@ function pageTail(
   rule: RouteRule,
   { page, started }: PageView,
   rendered: RenderedPage,
+  { modules, unscripted }: PageAssets,
 ) {
   const { url, route } = page
   const { nonce, app } = started
   const { renderedTree } = rendered
   const { bare } = rendered.mode
   const { log, warnedSsr, writeDecisions, appId, payloadTag } = pageContext
-  const seen = app && !bare ? moduleEntries(app.modulePayload) : undefined
+  const seen = app && !bare ? moduleEntries(modules() ?? {}) : undefined
   return () => {
     if (app) for (const error of takeLateRenderErrors(app)) void reportCaughtRender(pageContext, error, event, app)
     if (renderedTree) {
@@ -576,7 +567,7 @@ function pageTail(
       }
     }
     if (app && seen && !keptByHeaders(pageContext, event, rule)) writeDecisions(app, event)
-    const late = app && seen && lateModules(app.modulePayload, seen)
+    const late = app && seen && !unscripted && lateModules(modules() ?? {}, seen)
     return late
       ? payloadTag(event, url, late, nonce, app, (modules, tagNonce, tagApp, taint) =>
           modulesScript(modules, tagNonce, tagApp, taint, appId),
@@ -618,7 +609,7 @@ export async function pageDocument(
   const scripts = await pageScripts(pageContext, event, rule, view, rendered, assets)
   const markup = pageMarkup(pageContext, event, view, { rendered, assets, scripts, cached })
   appendPageScripts(pageContext, event, view, { data, rendered, assets, scripts, markup })
-  const tail = pageTail(pageContext, event, rule, view, rendered)
+  const tail = pageTail(pageContext, event, rule, view, rendered, assets)
   const { parts, routeTags, written } = markup
   const { modules: preloadURLs, preloads } = routeTags
   await runHtmlHooks(hooks, parts, result.body)
