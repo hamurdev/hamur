@@ -196,7 +196,7 @@ export function htmlToText(html: string): string {
   /** What the text so far ends with. */
   let last: LineEnd = "line"
   let dropped: string | undefined
-  let link: { href: string | undefined; out: string; last: LineEnd } | undefined
+  let link: { href: string; out: string } | undefined
 
   const write = (source: string) => {
     let text = source.replace(/[ \t\r\n\f]+/g, " ")
@@ -212,20 +212,17 @@ export function htmlToText(html: string): string {
   }
   const closeLink = () => {
     if (!link) return
-    const { href, ...before } = link
+    const { href, out: before } = link
     const inner = out
     const text = inner.trim()
     link = undefined
-    out = before.out
+    out = before
     if (text === "") {
-      last = before.last
-      if (href) {
-        out += href
-        last = "word"
-      }
+      out += href
+      last = "word"
       return
     }
-    out += inner.trimEnd() + (!href || href === text ? "" : ` (${href})`)
+    out += inner.trimEnd() + (href === text ? "" : ` (${href})`)
     const ended = last
     last = "word"
     if (ended === "line") endLine()
@@ -246,9 +243,9 @@ export function htmlToText(html: string): string {
     else if (kind === "open" && DROPPED.has(name)) dropped = name
     else if (name === "a") {
       closeLink()
-      if (kind === "open") {
-        const href = attribute("href")
-        link = { href: href === undefined ? undefined : decode(href.trim()), out, last }
+      const href = kind === "open" && attribute("href")?.trim()
+      if (href) {
+        link = { href: decode(href), out }
         out = ""
       }
     } else if (kind === "open" && name === "img") write(attribute("alt") ?? "")

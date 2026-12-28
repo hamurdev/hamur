@@ -44,6 +44,10 @@ describe("htmlToText", () => {
       "see the page (https://x.dev/?a=1&b) now",
     ],
     ["a link whose text is its URL is the URL", `<a href="https://x.dev">https://x.dev</a>.`, "https://x.dev."],
+    ["an anchor without a destination keeps intervening space", "one<a> </a>two", "one two"],
+    ["an empty destination keeps breaks", 'one<a href=""><br></a>two', "one\ntwo"],
+    ["an anchor preserves ordinary inline text", "one<a> two </a>three", "one two three"],
+    ["a linked image keeps its label", '<a href="/news"><img alt="Read"></a>', "Read (/news)"],
     ["a link with no href is its text", `<a name="top">Top</a>`, "Top"],
     [
       "a linked image is its alt",
