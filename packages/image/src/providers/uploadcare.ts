@@ -1,4 +1,4 @@
-import { localPath, REMOTE } from "../runtime/source.ts"
+import { localPath, type BuiltInContext } from "../runtime/source.ts"
 import type { ImageProvider } from "../types.ts"
 import { option } from "./shared.ts"
 
@@ -16,9 +16,9 @@ export default {
   negotiates: true,
   fits: ["cover", "inside"],
   modifiers: ["rotate"],
-  getImage(src, { modifiers: m, options, baseURL }) {
+  getImage(src, { modifiers: m, options, baseURL, remote }: BuiltInContext) {
     const origin = option("uploadcare", options, "origin", "https://ucarecdn.com")
-    const uuid = (REMOTE.test(src) ? new URL(src).pathname.slice(1) : localPath(src, baseURL)).split("/")[0]
+    const uuid = (remote?.pathname.slice(1) ?? localPath(src, baseURL)).split("/")[0]
     const steps: string[] = []
     if (m.rotate !== undefined) steps.push(`rotate/${360 - m.rotate}`)
     if (m.width !== undefined || m.height !== undefined) {

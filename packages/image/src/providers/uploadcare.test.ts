@@ -3,7 +3,12 @@ import type { ImageModifiers } from "../types.ts"
 import provider from "./uploadcare.ts"
 
 const url = (src: string, modifiers: ImageModifiers, options: Record<string, unknown> = {}) =>
-  provider.getImage(src, { modifiers, options, baseURL: "/" })
+  provider.getImage(src, {
+    modifiers,
+    options,
+    baseURL: "/",
+    ...(src.startsWith("https://") ? { remote: new URL(src) } : {}),
+  })
 
 // https://uploadcare.com/docs/transformations/image/resize-crop/ (`-/resize/320x/`, `-/scale_crop/1024x1024/center/`), https://uploadcare.com/docs/transformations/image/compression/ (`-/format/webp|jpeg|png|auto/`, `-/quality/lightest|lighter|normal|better|best/`) and https://uploadcare.com/docs/transformations/image/rotate-flip/ (`-/rotate/90/`, counter-clockwise)
 const uuid = "85b5644f-e692-4855-9db0-8c5a83096e25"
