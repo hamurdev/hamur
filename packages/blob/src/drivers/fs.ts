@@ -51,7 +51,7 @@ const toCursor = (name: string) =>
 
 function fromCursor(cursor: string): string {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
       Uint8Array.from(atob(cursor.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0)),
     )
   } catch {
