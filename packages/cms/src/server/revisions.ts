@@ -5,7 +5,8 @@ import { ownFields } from "../body.ts"
 import type { EntryContent } from "./differences.ts"
 import { listed } from "./media-usage.ts"
 import { FILE_HASH, formFields, mergeRows } from "./mixed.ts"
-import { iso, readJson, statement, type Bind, type Dialect, type EntryStatus } from "./publish.ts"
+import { iso, type EntryStatus } from "./publish.ts"
+import { readJson, statement, type Bind, type Dialect } from "./sql.ts"
 
 /** The rows one page of the list holds. */
 export const REVISION_PAGE = 50

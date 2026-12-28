@@ -4,7 +4,8 @@ import { BASE_TENANT, configuredHost, forgetTenantHosts, listedTenantId, toBase6
 import type { AdminTenancy } from "../../types.ts"
 import { dropPurge, notePurge, purgeSite } from "../cdn.ts"
 import { domainOf, privateLabel, txtRecords } from "../dns.ts"
-import { bindAs, bindJson, iso, statement, type Bind, type Dialect } from "../publish.ts"
+import { iso } from "../publish.ts"
+import { bindAs, bindJson, statement, type Bind, type Dialect } from "../sql.ts"
 import type { AdminDeps } from "./types.ts"
 
 export const NO_RESOLVER = "Custom domains need cms.tenancy.dnsResolver in the app's config"

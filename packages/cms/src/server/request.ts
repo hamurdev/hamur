@@ -9,7 +9,7 @@ import { pagesFor, type Pages, type SiteLocales } from "./locales.ts"
 import { fileEntryPlace, type MixedFiles } from "./mixed-files.ts"
 import { answeredForm, decodedPath, partsOf, resolvedTarget, urlPath, withoutSlash } from "./paths.ts"
 import { previewOf, readPreviewLink } from "./preview.ts"
-import { statement } from "./publish.ts"
+import { statement } from "./sql.ts"
 import { isSuspended } from "./tenants.ts"
 
 export const SUSPENDED = "This site is suspended."

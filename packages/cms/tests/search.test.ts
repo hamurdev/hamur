@@ -52,18 +52,17 @@ import { createRequestStep } from "../src/server/request.ts"
 import { sweptTenants } from "../src/server/tenants.ts"
 import {
   announceEntry,
-  bindJson,
   createEntry,
   deleteEntry,
   publishEntry,
   runDue,
-  statement,
   trashEntry,
   unpublishEntry,
   updateEntry,
   type Announcement,
   type Writer,
 } from "../src/server/publish.ts"
+import { bindJson, statement } from "../src/server/sql.ts"
 import { useCmsPolicies } from "../../../tests/utils/cms-policies.ts"
 import { ownDatabase } from "../../../tests/utils/own-database.ts"
 

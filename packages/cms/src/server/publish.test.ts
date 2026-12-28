@@ -28,7 +28,6 @@ import { FILE_CHANGED, FILE_HASH, fileHash, mixedState } from "./mixed.ts"
 import {
   announceEntry,
   archiveEntry,
-  bindJson,
   createEntry,
   deleteEntry,
   dropEdit,
@@ -37,7 +36,6 @@ import {
   restoreEntry,
   reviewEntry,
   runDue,
-  statement,
   sweepDue,
   trashEntry,
   unpublishEntry,
@@ -45,6 +43,7 @@ import {
   type Announcement,
   type Writer,
 } from "./publish.ts"
+import { bindJson, statement } from "./sql.ts"
 import { keptBody, listenersId } from "./listeners.ts"
 import { createRebuild } from "./rebuild.ts"
 import { listRevisions } from "./revisions.ts"

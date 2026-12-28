@@ -1,5 +1,5 @@
 import type { SqlFragment } from "hamur/server"
-import { statement, type Bind, type Dialect } from "./publish.ts"
+import { statement, type Bind, type Dialect } from "./sql.ts"
 import { lockCounter } from "./usage.ts"
 
 const MEDIA_ID = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/g

@@ -1,5 +1,5 @@
 import type { Database } from "@hamur/db"
-import { statement } from "./publish.ts"
+import { statement } from "./sql.ts"
 
 /** The rows one statement deletes: D1 binds at most 100 values. */
 export const DELETE_CHUNK = 90

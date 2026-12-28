@@ -1,6 +1,7 @@
 import type { Database } from "@hamur/db"
 import { useStorage } from "hamur/server"
-import { iso, statement, timeOf, type Bind, type Dialect } from "./publish.ts"
+import { iso, timeOf } from "./publish.ts"
+import { statement, type Bind, type Dialect } from "./sql.ts"
 
 const DAY = 86_400_000
 /** The rows of the audit log one read takes. */

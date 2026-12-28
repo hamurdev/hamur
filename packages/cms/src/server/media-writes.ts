@@ -1,7 +1,7 @@
 import type { Database } from "@hamur/db"
 import { enqueue, revalidateTag, useLogger, type SqlFragment, type TaskName } from "hamur/server"
 import { mediaTag, missingMediaTag } from "./cache-tags.ts"
-import { bindAs, statement, type Bind, type Dialect } from "./publish.ts"
+import { bindAs, statement, type Bind, type Dialect } from "./sql.ts"
 import type { AskRebuild } from "./rebuild.ts"
 
 /** One change of the media library of a tenant, for `cms:announce`. */
