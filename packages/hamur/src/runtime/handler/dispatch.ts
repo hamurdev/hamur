@@ -351,8 +351,10 @@ async function routeRules(pass: Pass, next: Next): Promise<Response> {
     }
     if (mode !== "prerender" && rule.rateLimit) await limitRate(pass, rule.rateLimit)
   }
-  if (rule.bodyLimit !== undefined) eventInternals(event).maxBodySize = rule.bodyLimit
-  else if (pass.rewrite) eventInternals(event).maxBodySize = context.bodyLimit
+  if (rule.bodyLimit !== undefined || pass.rewrite) {
+    const state = eventInternals(event)
+    state.maxBodySize = rule.bodyLimit ?? state.settings.maxBodySize
+  }
   if (rule.timeout !== undefined && !pass.rewrite) armDeadline(event, rule.timeout)
   return withinDeadline(event, routeTarget(pass, next))
 }
@@ -664,9 +666,9 @@ async function rewriteRequest(request: Request, target: URL, event: HamurEvent, 
     signal: request.signal,
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
-    const { rawBody } = eventInternals(event)
-    if (rawBody) {
-      const bytes = await rawBody
+    const { body } = eventInternals(event)
+    if (typeof body === "object") {
+      const bytes = await body
       requireOpenPass(waitingPass, "staticFiles")
       if (bytes) init.body = new Uint8Array(bytes)
     } else {
