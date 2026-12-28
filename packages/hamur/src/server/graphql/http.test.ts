@@ -771,3 +771,29 @@ test("field errors list the first four merged locations in order", async () => {
     }
   }
 })
+
+test("a schema without a subscription root reports a validation error for a subscription", async () => {
+  const { post } = setup()
+  const response = await post({ query: "subscription { tick }" }, { accept: "*/*" })
+  expect(response.status).toBe(422)
+  expect(response.json().errors[0].message).toBe("Schema is not configured for subscriptions.")
+})
+
+test("a schema without a subscription root returns the depth error as JSON", async () => {
+  const { get, post, counts } = setup({ config: { limits: { depth: 1 } } })
+  const query = "subscription { feed { name } }"
+  const wildcard = await post({ query }, { accept: "*/*" })
+  const json = await get("query=" + encodeURIComponent(query), legacy)
+  expect([wildcard.status, json.status]).toEqual([422, 200])
+  expect(wildcard.json()).toEqual({
+    errors: [
+      {
+        message: "Operation depth of 2 exceeds the limit of 1.",
+        locations: [{ line: 1, column: 1 }],
+        extensions: { code: "DEPTH_LIMIT" },
+      },
+    ],
+  })
+  expect(json.text).toBe(wildcard.text)
+  expect(counts).toEqual({ parse: 1, validate: 0 })
+})

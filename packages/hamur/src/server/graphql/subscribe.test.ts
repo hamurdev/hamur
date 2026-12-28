@@ -552,3 +552,13 @@ test("subscriptions sharing a fragment report the first four extra fields per op
   expect(many.length).toBe(four.length)
   expect(many).toBe(four)
 })
+
+test("a subscription root requires the stream header before answering a depth error", async () => {
+  const { serve, request } = setup({ limits: { depth: 1 } })
+  const body = { query: "subscription { feed { name } }" }
+  expect((await serve(request(body, { accept: "*/*" }))).status).toBe(406)
+  const response = await serve(request(body, SSE))
+  expect(response.status).toBe(422)
+  expect(await response.json()).toMatchObject({ errors: [{ extensions: { code: "DEPTH_LIMIT" } }] })
+  expect(sources).toHaveLength(0)
+})
