@@ -146,17 +146,61 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
     return exhausted
   }
 
-  let warned = false
-  const leftovers = new Map<string, boolean>()
-  async function cleanup(file: string, recursive: boolean) {
+  const retired = join(base, "retired")
+
+  async function remove(file: string, recursive = false) {
     try {
       await rm(file, { recursive, force: true })
+    } catch (error) {
+      useLogger().child({ name: "blob" }).warn(`The file store could not remove ${file}`)
+      throw error
+    }
+  }
+
+  // Write the intent before publishing the replacement or removing metadata. Another process can already see it.
+  async function retire(pathname: string, previous: Meta | undefined, publish: () => Promise<void>) {
+    if (!previous) return publish()
+    if (!UPLOAD_ID.test(previous.id)) throw invalidPathname(pathname)
+    const marker = join(retired, previous.id)
+    await withTemp(async (file) => {
+      await writeFile(file, pathname)
+      await moveInto(file, marker)
+    })
+    await publish()
+    await collect(previous.id)
+  }
+
+  async function collect(id: string) {
+    const marker = join(retired, id)
+    let pathname: string
+    try {
+      pathname = await readFile(marker, "utf8")
+      if ((await readMeta(pathname))?.id === id) return
+    } catch (error) {
+      if (!isMissing(error))
+        useLogger().child({ name: "blob" }).warn(`The file store could not read the pending removal at ${marker}`)
+      return
+    }
+    try {
+      await remove(objectFile(pathname, id))
+      await remove(marker)
     } catch {
-      if (!warned) {
-        warned = true
-        useLogger().child({ name: "blob" }).warn("The file store could not remove old blob data after publication")
-      }
-      if (leftovers.size < 100) leftovers.set(file, recursive)
+      // The marker keeps the work for the next run.
+    }
+  }
+
+  async function retryRemovals() {
+    let ids: string[]
+    try {
+      ids = await readdir(retired)
+    } catch (error) {
+      if (!isMissing(error)) useLogger().child({ name: "blob" }).warn(`The file store could not read ${retired}`)
+      return
+    }
+    for (const id of ids) {
+      if (UPLOAD_ID.test(id)) await collect(id)
+      else if (id.startsWith("upload-") && UPLOAD_ID.test(id.slice(7)))
+        await remove(join(retired, id), true).catch(() => {})
     }
   }
 
@@ -184,7 +228,7 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
     try {
       await publish(file)
     } catch (error) {
-      await rm(file, { force: true }).catch(() => {})
+      await remove(file).catch(() => {})
       throw error
     }
   }
@@ -241,7 +285,7 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
         (info) => info.mtimeMs,
         () => undefined,
       )
-      if (changed !== undefined && changed < before) await rm(folder, { recursive: true, force: true })
+      if (changed !== undefined && changed < before) await remove(folder, true)
     }
   }
 
@@ -286,6 +330,7 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
   const driver: BlobDriver = {
     name: "fs",
     async put(pathname, body, write) {
+      await retryRemovals()
       const metaPath = metaFile(pathname)
       const id = randomUUID().replace(/-/g, "")
       const target = objectFile(pathname, id)
@@ -319,23 +364,18 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
         customMetadata: write.customMetadata,
       }
       await commit(metaPath, async () => {
-        const previous = await readMeta(pathname).catch(() => undefined)
         try {
-          await withTemp(async (file) => {
-            await writeFile(file, JSON.stringify(meta))
-            await moveInto(file, metaPath)
-          })
+          const previous = await readMeta(pathname)
+          await retire(pathname, previous, () =>
+            withTemp(async (file) => {
+              await writeFile(file, JSON.stringify(meta))
+              await moveInto(file, metaPath)
+            }),
+          )
         } catch (error) {
-          // Only the metadata rename publishes the new object.
-          await rm(target, { force: true }).catch(() => {})
+          await remove(target).catch(() => {})
           throw error
         }
-        const retry = leftovers.entries().next().value
-        if (retry) {
-          leftovers.delete(retry[0])
-          await cleanup(...retry)
-        }
-        if (previous && previous.id !== id) await cleanup(objectFile(pathname, previous.id), false)
       })
       return objectOf(pathname, meta)
     },
@@ -351,6 +391,7 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
       return meta && objectOf(pathname, meta)
     },
     async list({ prefix, limit, cursor, folded }) {
+      await retryRemovals()
       const entries: { name: string; folder: boolean }[] = []
       for (const pathname of await pathnames()) {
         if (!pathname.startsWith(prefix)) continue
@@ -374,13 +415,11 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
       }
     },
     async delete(paths) {
+      await retryRemovals()
       for (const pathname of paths)
         await commit(metaFile(pathname), async () => {
           const meta = await readMeta(pathname)
-          if (!meta) return
-          // The metadata alone names the object file, so it stays until a delete that failed is tried again.
-          await rm(objectFile(pathname, meta.id), { force: true })
-          await rm(metaFile(pathname), { force: true })
+          if (meta) await retire(pathname, meta, () => remove(metaFile(pathname)))
         })
     },
     open(pathname, etag, range) {
@@ -407,7 +446,7 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
         try {
           await writeFile(join(folder, "upload.json"), JSON.stringify(record))
         } catch (error) {
-          await rm(folder, { recursive: true, force: true }).catch(() => {})
+          await remove(folder, true).catch(() => {})
           throw error
         }
         return uploadId
@@ -426,12 +465,19 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
           contentType: record.contentType,
           customMetadata: record.customMetadata,
         })
-        await cleanup(folder, true)
+        // An upload is complete even if the folder has to wait for the stale upload sweep.
+        const done = join(retired, "upload-" + uploadId)
+        try {
+          await moveInto(folder, done)
+          await remove(done, true).catch(() => {})
+        } catch {
+          await remove(folder, true).catch(() => {})
+        }
         return stored
       },
       async abort(pathname, uploadId) {
         const found = await uploadFolder(pathname, uploadId).catch(() => undefined)
-        if (found) await rm(found.folder, { recursive: true, force: true })
+        if (found) await remove(found.folder, true)
       },
     },
   }
