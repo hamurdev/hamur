@@ -40,23 +40,6 @@ export function localeAt(i18n: I18nRuntime, path: string): LocaleInfo {
   return readsRequestLocale(i18n) ? i18n.locale : i18n.localeOf(path)
 }
 
-const setListeners = new WeakMap<I18nRuntime, Set<() => void>>()
-
-/** For libraries that hold the locale in a reactive holder: runs `listener` after every `setLocale` of `i18n` settles. */
-export function onSetLocale(i18n: I18nRuntime, listener: () => void): void {
-  let listeners = setListeners.get(i18n)
-  if (!listeners) {
-    const created = new Set<() => void>()
-    setListeners.set(i18n, (listeners = created))
-    const original = i18n.setLocale
-    i18n.setLocale = async (code) => {
-      await original.call(i18n, code)
-      for (const run of [...created]) run()
-    }
-  }
-  listeners.add(listener)
-}
-
 export function currentLocale(i18n: I18nRuntime, path: string): CurrentLocale {
   const info = localeAt(i18n, path)
   let byCode = known.get(i18n)
