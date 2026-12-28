@@ -1,8 +1,8 @@
 import { wrapperDocument } from "../document.ts"
 import type { RasterJob } from "./job.ts"
 
-const VOID =
-  /<(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b((?:[^>"']|"[^"]*"|'[^']*')*?)\s*\/?>/gi
+const VOID = /^(area|base|br|col|embed|hr|img|input|link|meta|source|track|wbr)$/i
+const ATTRIBUTE = /(\s+)([^\s=/>]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]+))?/g
 const AMPERSAND = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/gi
 const NAMED: Record<string, string> = {
   nbsp: "&#160;",
@@ -14,12 +14,43 @@ const NAMED: Record<string, string> = {
   middot: "&#183;",
 }
 
-/** HTML as XML: void elements closed, the HTML-only entities above as numbers, any other `&` escaped. */
+/** HTML template markup in the SVG's foreignObject. CSS is raw text in HTML. */
 export function toXhtml(html: string): string {
-  return html
-    .replace(/&([a-z]+);/gi, (entity, name: string) => NAMED[name.toLowerCase()] ?? entity)
+  const opening = /<!--[\s\S]*?-->|<([a-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/gi
+  const styleEnd = /<\/style\s*>/gi
+  let out = ""
+  let at = 0
+  for (let match; (match = opening.exec(html));) {
+    const [tag, name, attributes] = match
+    out += entities(html.slice(at, match.index))
+    at = opening.lastIndex
+    if (!name) {
+      out += tag
+      continue
+    }
+    const attrs = attributes!.replace(ATTRIBUTE, (_, space, key, value: string | undefined) => {
+      const quoted = value?.startsWith('"') || value?.startsWith("'") ? value : '"' + (value ?? "") + '"'
+      return space + key + "=" + entities(quoted).replaceAll("<", "&lt;")
+    })
+    out += "<" + name + (VOID.test(name) ? attrs.replace(/\/$/, "").trimEnd() + "/" : attrs) + ">"
+    if (name.toLowerCase() === "style") {
+      styleEnd.lastIndex = at
+      const end = styleEnd.exec(html)
+      if (end) {
+        out += html.slice(at, end.index).replaceAll("&", "&amp;").replaceAll("<", "&lt;") + end[0]
+        at = opening.lastIndex = styleEnd.lastIndex
+      }
+    }
+  }
+  return out + entities(html.slice(at))
+}
+
+function entities(text: string): string {
+  return text
+    .replace(/&([a-z]+);/gi, (entity, name: string) =>
+      Object.hasOwn(NAMED, name.toLowerCase()) ? NAMED[name.toLowerCase()]! : entity,
+    )
     .replace(AMPERSAND, "&amp;")
-    .replace(VOID, "<$1$2/>")
 }
 
 /** The image where no browser rasterises it, the wrapper document as XHTML in a `<foreignObject>` of a `width` × `height` `<svg>`. */

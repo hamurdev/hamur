@@ -23,3 +23,17 @@ test("the SVG is the wrapper document as XHTML in a foreignObject of the image's
   expect(svg).toContain("html,body{margin:0;width:800px;height:400px;overflow:hidden}")
   expect(svg).toEndWith("<body><h1>A &amp; B</h1><br/></body></html></foreignObject></svg>")
 })
+
+test("the SVG keeps quoted values, comments and style content apart from element attributes", () => {
+  expect(toXhtml(`<!-- <br> --><style>p:before{content:">"}</style><img alt='x > y' src="/photo?a&amp;b" />`)).toBe(
+    `<!-- <br> --><style>p:before{content:">"}</style><img alt='x > y' src="/photo?a&amp;b"/>`,
+  )
+})
+
+test("SVG gives every HTML attribute a quoted value and closes void elements", () => {
+  expect(
+    toXhtml(`<div hidden title="x > y" data-id=12><input disabled checked><img src=/photos/a.png alt='A & B'></div>`),
+  ).toBe(
+    `<div hidden="" title="x > y" data-id="12"><input disabled="" checked=""/><img src="/photos/a.png" alt='A &amp; B'/></div>`,
+  )
+})
