@@ -725,7 +725,10 @@ function headDocument(tags: Array<{ tag: string; attrs: Record<string, string> }
     make(tag, { ...attrs, "data-hamur-head": "" }),
   )
   const head = Object.assign(make("head"), {
-    append: (child: ReturnType<typeof make>) => void children.push(child),
+    append(child: ReturnType<typeof make>) {
+      if (children.includes(child)) child.remove()
+      children.push(child)
+    },
     querySelectorAll: () => children.filter((child) => child.attrs.has("data-hamur-head")),
   })
   return {
@@ -766,10 +769,9 @@ test("config app.head stays in the client head manager: title template and serve
     },
   })
   expect(doc.title).toBe("About · My app")
-  expect(doc.children.map((child) => child.attrs.get("name") ?? child.attrs.get("charset"))).toEqual([
-    "utf-8",
-    "description",
-  ])
+  expect(
+    doc.children.map((child) => child.attrs.get("name") ?? child.attrs.get("charset") ?? child.attrs.get("property")),
+  ).toEqual(["utf-8", "og:type", "description"])
 })
 
 test("on an SPA first load a middleware returning false mounts the error page with 404", async () => {
