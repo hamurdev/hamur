@@ -2564,7 +2564,11 @@ const url = await presignS3(credentials, {
 
 Files under `server/assets/**` of the app and its layers (the app's file winning by path) are the read-only mount `useStorage("assets:server")`; a module adds `assets:<name>` with `addServerAssets` (`hamur/kit`). Keys are paths with `/` turned into `:`: `server/assets/data/a.json` is `data:a.json`. `getItemRaw` gives the bytes, `getItem` parses a `.json` file and gives other text files as text, and every write throws `TypeError: assets:icons is read-only`. A `storage` mount whose name starts with `assets:` fails at load.
 
-`readAsset(url)` returns a `Response` for an imported asset or a public file. Include `app.baseURL` in a public path. Bun, Node and static prerendering read from disk. Cloudflare uses the `ASSETS` binding. Vercel uses `VERCEL_URL` and Netlify uses `DEPLOY_URL`. Other servers without a reader use the request origin. The path and query stay on the selected host. Fetches follow redirects.
+`readAsset(url)` returns a `Response` for an imported asset or a public file. Include `app.baseURL` in a public path. Bun, Node and static prerendering read from disk. Cloudflare uses the `ASSETS` binding. Vercel uses `VERCEL_URL` and Netlify uses `DEPLOY_URL`. On `standard`, `lambda-edge`, `zephyr`, Cloudflare without its binding and custom presets without a reader, binding or deployment address, `readAsset` uses the request’s own address. The path and query stay on the selected host. Fetches follow redirects.
+
+In development the server reads live imports, icons, worker scripts and public files, including those from layers and modules. Dev handlers can answer these reads. A compiled Bun executable reads its embedded files.
+
+When the app uses `readAsset`, `aws-lambda`, `azure-functions`, `azure-swa`, `edgeone-pages`, `node-middleware`, `stormkit` and `zeabur` copy public files into the server output. Include the copy when sizing a function.
 
 A `data:` URI is decoded. A missing file answers 404. A URL that is neither a path nor a `data:` URI throws `readAsset(url): "<url>" is not an asset URL`.
 
@@ -2579,7 +2583,10 @@ export const license = defineHandler({
   route: "/license",
   method: "GET",
   raw: true,
-  handler: () => readAsset("/fonts/license.txt"),
+  async handler() {
+    const file = await readAsset("/fonts/license.txt")
+    return file.status === 404 ? new Response("No license file", { status: 404 }) : file
+  },
 })
 ```
 

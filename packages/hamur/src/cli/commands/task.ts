@@ -112,7 +112,7 @@ export async function inProcess(hamur: HamurContext, name: string, payload: unkn
     [assets.plugin],
     (record) => void process.stderr.write(`${logLine(record)}\n`),
     undefined,
-    assets.url,
+    assets,
   )
   try {
     if (!(await ssr.rebuild())) await ssr.serving()

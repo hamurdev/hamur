@@ -59,10 +59,9 @@ import { diagnostic as link } from "../shared/diagnostic-link.ts"
 import { HAMUR_W1228 } from "../shared/diagnostics/build/HAMUR_W1228.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import type { RouteRecord } from "../scan/types.ts"
-import { servePublic } from "../shared/static.ts"
 import { startUpdateCheck } from "./update-check.ts"
 import pkg from "../../package.json" with { type: "json" }
-import { publicFile, publicFileGuard, publicFileHeaders } from "./public-guard.ts"
+import { publicFileGuard, publicFileHeaders } from "./public-guard.ts"
 import { readEnvValues } from "../build/env.ts"
 import { setEnvValues } from "../runtime/env.ts"
 import { startOrigin } from "../runtime/public-path.ts"
@@ -76,7 +75,7 @@ import { openInEditorResponse } from "./editor.ts"
 import { TASKS_PATH } from "../server/task-endpoint.ts"
 import { createNonce } from "../server/csp.ts"
 import { createDevAssets } from "./assets.ts"
-import { publicSources, readModuleAsset } from "../kit/assets.ts"
+import { publicSources } from "../kit/assets.ts"
 import { devHandlerFiles, loadDevHandlers, matchesRoute, serveDevHandler } from "./dev-handlers.ts"
 import { serveIcon } from "./icons.ts"
 import { importMapExternals } from "../build/import-map.ts"
@@ -493,12 +492,16 @@ async function startDev(
     serverFirst,
     writeLog,
     () => buildWarnings,
-    assets.url,
+    assets,
     publicPatches.snapshot,
     {
       inspector: options.inspect,
       cpuProf: options.cpuProf,
       onBrkSpawned: () => void tellSupervisor({ brkSpawned: true }),
+      readAsset(path) {
+        const base = origin?.origin ?? "http://localhost"
+        return serveFile(new Request(base + path), base, "127.0.0.1")
+      },
       onRender: devErrors.ssr,
       onRead: devReads.add,
       units: { quiet: () => clientLoads.quiet(CLIENT_QUIET_MS) },
@@ -783,6 +786,23 @@ async function startDev(
           compileServer && origin ? respond(new Request(new URL(path, origin), { headers }), compileServer) : undefined,
       })
     : undefined
+  async function serveFile(request: Request, serverOrigin: string, peer?: string) {
+    const devAnswer = await serveDevHandler(devHandlers, request, app.baseURL, (own) =>
+      isCrossSite(own, serverOrigin, devServerHosts, publicOrigin),
+    )
+    if (devAnswer) return devAnswer
+    const webWorker = await webWorkers.serve(request)
+    if (webWorker) return webWorker
+    const worker = await serviceWorker.serve(request)
+    if (worker) return worker
+    const asset = await assets.serve(request)
+    if (asset) return ruleHeaders(request, asset)
+    const icon = serveIcon(hamur, request)
+    if (icon) return icon
+    const file = await assets.public(request)
+    if (file) return (await guardPublic(request, peer)) ?? ruleHeaders(request, file)
+  }
+
   async function respond(
     incoming: Request,
     server: Bun.Server<DevSocketsData>,
@@ -860,23 +880,8 @@ async function startDev(
     const checksSources =
       named.dirs.length > 0 && taskPath !== undefined && devHandlers.some(({ route }) => matchesRoute(route, taskPath))
     if (checksSources) await catchUp()
-    const devAnswer = await serveDevHandler(devHandlers, request, app.baseURL, (own) =>
-      isCrossSite(own, server.url.origin, devServerHosts, publicOrigin),
-    )
-    if (devAnswer) return devAnswer
-    const webWorker = await webWorkers.serve(request)
-    if (webWorker) return webWorker
-    const worker = await serviceWorker.serve(request)
-    if (worker) return worker
-    const asset = await assets.serve(request)
-    if (asset) return ruleHeaders(request, asset)
-    const icon = serveIcon(hamur, request)
-    if (icon) return icon
-    const file = await servePublic(request, {
-      read: async (path) => (await publicFile(publicFolders, path)) ?? (await readModuleAsset(hamur, path)),
-      baseURL: app.baseURL,
-    })
-    if (file) return (await guardPublic(request, peer)) ?? ruleHeaders(request, file)
+    const file = await serveFile(request, server.url.origin, peer)
+    if (file) return file
     // Bun's HMR can reload the page before the server rebuild for the same edit is done; answer from the new worker.
     // The wait can outlast Bun's idle timeout, which would close the connection instead of answering.
     server.timeout(incoming, 0)
