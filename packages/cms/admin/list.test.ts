@@ -230,3 +230,32 @@ test("a title opens its entry, and New entry the editor of one not created yet",
   expect(calls).toHaveLength(1)
   expect(opened).toEqual(["/c/posts/a%20b", "/new/posts"])
 })
+
+test("Load more continues the submitted query even after a failed filter", async () => {
+  const { page, calls } = mount(({ url }) =>
+    url.includes("published") ? [400, { message: "Failed" }] : [200, { items: [row("a")], nextCursor: "next" }],
+  )
+  await page.loaded
+  doc.querySelector<HTMLSelectElement>('[name="sort"]')!.value = "published"
+  byText("Filter").click()
+  await settle()
+  byText("Load more").click()
+  await settle()
+  expect(calls.at(-1)!.url).toBe("/admin/api/c/posts?sort=updated&cursor=next")
+})
+
+test("Select all follows individual rows, bulk results and replacement pages", async () => {
+  const { page } = mount(({ method }) =>
+    method === "GET" ? [200, { items: [row("a")], nextCursor: null }] : [200, { version: 2 }],
+  )
+  await page.loaded
+  const all = doc.querySelector("thead hamur-checkbox")!
+  check(doc.querySelector("tbody hamur-checkbox")!, true)
+  expect(all.hasAttribute("data-checked")).toBe(true)
+  await page.bulk("publish")
+  expect(all.hasAttribute("data-checked")).toBe(false)
+  check(doc.querySelector("tbody hamur-checkbox")!, true)
+  byText("Filter").click()
+  await settle()
+  expect(all.hasAttribute("data-checked")).toBe(false)
+})
