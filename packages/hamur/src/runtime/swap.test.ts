@@ -268,9 +268,11 @@ function page(
           ]
         : [],
     querySelector: (selector: string) =>
-      selector.includes("importmap") && map !== undefined ? { textContent: map } : null,
-    getElementById: (id: string) =>
-      id === "__hamur_payload" && payload !== undefined ? { textContent: stringify(payload, "payload") } : null,
+      selector.includes("importmap") && map !== undefined
+        ? { textContent: map }
+        : selector === 'script[type="application/json"]#__hamur_payload' && payload !== undefined
+          ? { textContent: stringify(payload, "payload") }
+          : null,
   } as unknown as Document
 }
 

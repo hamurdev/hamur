@@ -1,5 +1,5 @@
 import type { IslandPayload, LoadIsland } from "../runtime/islands.ts"
-import { appGlobal, payloadId } from "../shared/app-id.ts"
+import { jsonScript, appGlobal, payloadId } from "../shared/app-id.ts"
 import { parse } from "../shared/parse.ts"
 
 /** What links a component's stylesheet reads of the chunk graph; a page's entry holds it, and an island page loads it with its graph. */
@@ -42,7 +42,7 @@ export const documentLoad =
 
 /** The same for an island page, whose payload names those files; `styles` loads its chunk graph. */
 export function islandDocuments(load: LoadIsland, styles?: () => Promise<ChunkStyles>): LoadIsland {
-  const text = document.getElementById(payloadId())?.textContent
+  const text = document.querySelector(jsonScript(payloadId()))?.textContent
   const { documentComponents } = (text ? parse(text) : {}) as IslandPayload
   startDocument(documentComponents, styles)?.catch(() => {})
   return documentLoad(load)

@@ -29,7 +29,7 @@ export function earlyImport(
   let read: string | null | undefined
   let table: Record<string, unknown> = {}
   const tableURL = (specifier: string): unknown => {
-    const text = document.getElementById(payload)?.textContent
+    const text = document.querySelector(payload)?.textContent
     if (text !== read) {
       read = text
       try {

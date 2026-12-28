@@ -8,6 +8,7 @@ import { payloadTypesOf } from "../app/payload.ts"
 import { stringify, type DeferredWrite, type TaintCheck } from "../shared/stringify.ts"
 import { mergeAttributes, type DocumentTemplate } from "../shared/document-template.ts"
 import {
+  jsonScript,
   appGlobal,
   chunkPrefix,
   DEFAULT_APP_ID,
@@ -363,7 +364,7 @@ export function resolveScript(id: number, state: 0 | 1, text: string, nonce?: st
   )
 }
 
-const SWAP_BODY = `=function(i){var t=document.querySelector('template[data-hamur-defer="'+i+'"]'),p=document.getElementById(i);if(t){if(p)p.parentNode.replaceChild(t.content,p);t.remove()}};`
+const SWAP_BODY = `=function(i){var t=document.querySelector('template[data-hamur-defer="'+i+'"]'),p=document.querySelector('hamur-defer#'+i);if(t){if(p)p.parentNode.replaceChild(t.content,p);t.remove()}};`
 
 /** The template of deferred part `id` and the script that moves it in place of `<hamur-defer id="<appId>-d<id>">`; `define` writes `self.__<appId>_swap` before it. */
 export function swapScript(id: number, html: string, nonce?: string, define = false, appId = DEFAULT_APP_ID): string {
@@ -494,7 +495,7 @@ export function startTriggerText(
   return `(${source})(${jsonForScript(appGlobal("_start", appId))},${jsonForScript(entry)},${jsonForScript(baseURL)},${root},${jsonForScript(prefetch)}${cross}${chunks})`
 }
 
-/** The early importer's call: `source` is the minified `earlyImport` the build wrote, given its global, the chunk graph's URL, the chunk prefix, the payload script's id and `app.crossOrigin`. */
+/** The early importer's call: `source` is the minified `earlyImport` the build wrote, given its global, the chunk graph's URL, the chunk prefix, the payload script's selector and `app.crossOrigin`. */
 export function earlyImportText(
   source: string,
   graph: string,
@@ -502,7 +503,7 @@ export function earlyImportText(
   crossOrigin?: CrossOrigin | false,
 ): string {
   const cross = crossOrigin ? `,${jsonForScript(crossOrigin)}` : ""
-  return `(${source})(${jsonForScript(appGlobal("_import", appId))},${jsonForScript(graph)},${jsonForScript(chunkPrefix(appId))},${jsonForScript(payloadId(appId))}${cross})`
+  return `(${source})(${jsonForScript(appGlobal("_import", appId))},${jsonForScript(graph)},${jsonForScript(chunkPrefix(appId))},${jsonForScript(jsonScript(payloadId(appId)))}${cross})`
 }
 
 /** The holder's call: `source` is the minified `earlyTaps` the build wrote, given its global and the elements it holds taps for: the server's islands and the app root `rootId`, or on an island page the islands alone and the URL of the code that gives them back. */

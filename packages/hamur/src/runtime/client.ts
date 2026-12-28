@@ -96,7 +96,7 @@ import { setFilesHead, setRouteHeads } from "../app/route-heads.ts"
 import { runtimeConfigOf, siteConfigOf } from "../app/app.ts"
 import { syncSiteHead } from "../app/head-defaults.ts"
 import { siteFromPayload } from "../shared/site.ts"
-import { appGlobal, modulesId, payloadId, scopedApp, startLocation } from "../shared/app-id.ts"
+import { jsonScript, appGlobal, modulesId, payloadId, scopedApp, startLocation } from "../shared/app-id.ts"
 import { movedAway } from "../shared/moved-away.ts"
 import { setFunctionPage } from "../app/function-page.ts"
 import { pathsCaseSensitive, startRewrite, type ClientPaths } from "../app/client-paths.ts"
@@ -391,7 +391,7 @@ function readPayload(): { payload: Payload; deferred: boolean; pending: Deferred
   let deferred = false
   const pending: DeferredRead = new Map()
   const read = (id: string, values?: DeferredRead) => {
-    const text = document.getElementById(id)?.textContent
+    const text = document.querySelector(jsonScript(id))?.textContent
     return text
       ? (parse(
           text,
@@ -477,7 +477,7 @@ export async function loadAppModules<T>(
     releaseClicks(clicks)
     earlyTaps()?.(document.getElementById(rootId), true)
   }
-  readEarly = { text: document.getElementById(payloadId())?.textContent, read: readPayload() }
+  readEarly = { text: document.querySelector(jsonScript(payloadId()))?.textContent, read: readPayload() }
   adoptChunks(readEarly.read.payload)
   try {
     return await loadChunk(load)
@@ -574,7 +574,7 @@ async function startApp(
   const early = readEarly
   readEarly = undefined
   const { payload, deferred, pending } =
-    early && early.text === document.getElementById(payloadId())?.textContent ? early.read : readPayload()
+    early && early.text === document.querySelector(jsonScript(payloadId()))?.textContent ? early.read : readPayload()
   adoptChunks(payload)
   const loadErrorPage = resumes ? (errorPage as (() => Promise<PageModule>) | undefined) : undefined
   if (resumes) errorPage = undefined

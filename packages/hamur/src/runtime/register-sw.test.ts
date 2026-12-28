@@ -34,8 +34,10 @@ function install(options: {
     navigator: options.worker === false ? {} : { serviceWorker: worker },
     document: {
       readyState: options.readyState,
-      getElementById: (id: string) =>
-        id === "__hamur_payload" && options.payload !== undefined ? { textContent: options.payload } : null,
+      querySelector: (id: string) =>
+        id === 'script[type="application/json"]#__hamur_payload' && options.payload !== undefined
+          ? { textContent: options.payload }
+          : null,
     },
     addEventListener: (type: string, listener: () => void) => void (type === "load" && loads.push(listener)),
   }
