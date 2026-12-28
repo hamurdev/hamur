@@ -126,7 +126,11 @@ test("the translations of an entry: a link to each, its state, and a missing one
     { locale: "es", state: "missing", trashed: { id: "hola", version: 4 } },
     { locale: "de", state: "published", id: "hallo", removed: true },
   ]
-  const schema = { type: "object", properties: { title: { type: "string" } }, additionalProperties: false }
+  const schema = {
+    type: "object",
+    properties: { title: { type: "string" }, active: { type: "boolean" } },
+    additionalProperties: false,
+  }
   const body = ["root", {}, ["p", {}, "Text"]]
   const entry = { id: "hello", collection: "posts", locale: "en", path: "/hello", data: { title: "Hello" }, body }
   const api = createApi("/admin", async (url, init = {}) => {
@@ -547,7 +551,7 @@ describe("the block editor", () => {
     fill(block.querySelector("input")!, "Note")
     select(block.querySelector<HTMLElement>("[data-text]")!, 0)
     type("Hi")
-    expect(nodes()).toEqual([p("a"), ["callout", { type: "tip", title: "Note", open: false }, p("Hi")]])
+    expect(nodes()).toEqual([p("a"), ["callout", { type: "tip", title: "Note" }, p("Hi")]])
   })
 
   test("a switch of a component's form reaches the document, though its change does not bubble", async () => {
@@ -569,7 +573,7 @@ describe("the block editor", () => {
     const kind = all<HTMLSelectElement>(".cms-panel select")[0]!
     kind.value = "1"
     press("Apply")
-    expect(nodes()).toEqual([p("a ", ["callout", { type: "warning", open: false }, "new"], " b")])
+    expect(nodes()).toEqual([p("a ", ["callout", { type: "warning" }, "new"], " b")])
     expect(all(".cms-atom")[0]!.getAttribute("aria-label")).toBe("Edit Callout: new")
   })
 
@@ -1150,7 +1154,7 @@ describe("an entry in the editor", () => {
   }
   const schema = {
     type: "object",
-    properties: { title: { type: "string" }, summary: { type: "string" } },
+    properties: { title: { type: "string" }, summary: { type: "string" }, link: { type: "string", minLength: 1 } },
     required: ["title", "summary"],
   }
   const collection = { name: "posts", type: "page" as const, schema }
@@ -1238,6 +1242,19 @@ describe("an entry in the editor", () => {
     text.dispatchEvent(new window.InputEvent("input", { bubbles: true }) as never)
     expect(await again.save()).toBe("Saved")
     expect(again.sent[0]![2].body).toEqual(["root", {}, ["p", {}, "Edited"]])
+  })
+
+  test("clearing an optional link with a minimum length saves the entry without the key", async () => {
+    const { input, save, sent } = await opened()
+    input("title").value = "Post"
+    input("summary").value = "Text"
+    input("link").value = "https://a.test"
+    expect(await save()).toBe("Saved")
+    expect(sent[0]![2].data).toMatchObject({ link: "https://a.test" })
+    input("link").value = ""
+    input("link").dispatchEvent(new window.Event("input", { bubbles: true }) as never)
+    expect(await save()).toBe("Saved")
+    expect(sent[1]![2].data).toStrictEqual({ title: "Post", summary: "Text" })
   })
 
   test("New entry is not there until its first save, which creates it once, though Save is pressed twice", async () => {
