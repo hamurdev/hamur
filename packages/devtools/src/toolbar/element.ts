@@ -1,6 +1,5 @@
 import type { DevtoolsApp, DevtoolsPage } from "hamur/app"
 import { DEVTOOLS_HOOK } from "hamur/adapter/dev"
-import { serveBridge } from "../bridge.ts"
 import { hamurMark } from "../mark.ts"
 import {
   clampRect,
@@ -37,6 +36,7 @@ export interface ToolbarConfig {
 }
 
 export interface ToolbarControl {
+  windowName?: string
   open(tab?: string): void
   close(): void
   /** The frame as a rectangle in px, whether docked or floating. */
@@ -422,7 +422,6 @@ export function mountToolbar(config: ToolbarConfig): void {
       place: (rect, commit) => toolbar.place(rect, commit),
       dock: () => toolbar.dock(),
     }
-    serveBridge(hook)
   }
   const view = readView()
   if (view.open) toolbar.open(view.tab)
