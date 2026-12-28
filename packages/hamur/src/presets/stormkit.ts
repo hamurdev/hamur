@@ -28,7 +28,7 @@ function requestOf(event: StormkitEvent): Request {
   const headers = new Headers()
   for (const [name, value] of Object.entries(event.headers ?? {})) {
     for (const one of Array.isArray(value) ? value : [value]) {
-      if (!one) continue
+      if (one === undefined) continue
       try {
         headers.append(name, one)
       } catch {
