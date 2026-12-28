@@ -12,6 +12,7 @@ import { tablesOf } from "../../test/databases.ts"
 import { createDatabase } from "../../../db/src/runtime/database.ts"
 import type { Database } from "../../../db/src/types.ts"
 import { setEnvValues } from "../../../hamur/src/runtime/env.ts"
+import { heardWebhooks, keepWebhook } from "./heard.ts"
 import { createLogger } from "../../../hamur/src/log/logger.ts"
 import { createEvent } from "../../../hamur/src/server/event.ts"
 import { claimCheckout, readCheckout, recordCheckout } from "./checkouts.ts"
@@ -294,6 +295,27 @@ describe("a product", () => {
     expect(await send(changed(2, 2000))).toBe(202)
     expect(await amount()).toBe(3000)
     expect(asked).toEqual([])
+  })
+
+  test("the receipt acknowledges processing even when the row stays newer", async () => {
+    const receive = webhook({ heard: keepWebhook })
+    expect(await send(changed(4, 4000, "product.created"), receive)).toBe(202)
+    expect(await send(changed(2, 2000), receive)).toBe(202)
+    expect(await amount()).toBe(4000)
+    await db.run`update polar_products set pricing=null`
+    expect(await send(changed(3, 3000), receive)).toBe(202)
+    expect(await db.first`select amount,pricing is not null as filled from polar_products`).toEqual({
+      amount: 4000,
+      filled: 1,
+    })
+    answers = [answer(404, { error: "ResourceNotFound", detail: "Not found" }, 5)]
+    expect(await send(changed(5, 5000, "product.updated", "2026-10"), receive)).toBe(202)
+    await expect(send({ ...changed(6, 6000), data: { id: "p1" } }, receive)).rejects.toThrow("cannot be read")
+    expect(heardWebhooks()[0]).toMatchObject({ status: 500, did: "failed, the log says why" })
+    for (const entry of heardWebhooks().slice(1, 5)) {
+      expect(entry).toMatchObject({ status: 202, did: "processed" })
+      expect(logged.join("\n")).toContain(`webhook ${entry.type} ${entry.id}: processed`)
+    }
   })
 
   test("of another API version is read from Polar", async () => {
