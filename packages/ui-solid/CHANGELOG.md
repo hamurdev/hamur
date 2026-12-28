@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.9.1 (2026-12-28)
+
+Fixes for touch, languages, screen readers and canceled changes, and large trees that mount much faster.
+
+### Improvements
+
+- Tree mounts large lists much faster: 5,000 visible nodes take about 0.5 to 1.1 seconds instead of 1.7 to 2.6, and in web components 0.5 seconds instead of more than a minute.
+
+### Fixes
+
+- Slider: a page scroll that starts on the track no longer changes the value. The value changes on a tap or once the finger moves along the track; a Slider whose `touch-action` does not allow scrolling still answers on press.
+- ImageCompare: starting a pinch or a scroll no longer moves the divider.
+- NumberField: holding a step button stops when the system cancels the touch, and follows only the finger that started it.
+- NumberField, OTPField and PhoneInput accept the decimal digits of every script, such as Hindi.
+- Combobox, Autocomplete and PhoneInput: searching "strasse" finds "Straße", and a letter with a separate accent mark matches its composed form.
+- Typing to jump in lists, menus and trees matches the exact letter first, then its base letter, and accepts characters made of several code units.
+- The date and time fields read pasted day periods with other punctuation or direction marks.
+- JsonTreeView keeps the order of sorted keys when the page hydrates in another locale.
+- Combobox and Autocomplete keep the name of the field while the list is open.
+- The lists of Select, Combobox and Autocomplete take the name of their control, and the dialogs of Cascader, TreeSelect and PhoneInput the name of their trigger. A name you set wins.
+- Checkbox: the check mark is no longer read as part of the label.
+- Input, Field, MentionInput and the filter of TransferList: a canceled edit no longer stays on screen.
+- The pickers no longer move the calendar before a canceled opening.
+- Slider: a thumb ignores a change that arrives after it was disabled.
+- Tree and EmojiPicker ignore late results of data that was already replaced.
+- WeekCalendar keeps the focus when new limits disable the focused week.
+- CheckboxGroup follows changes made inside a store.
+- The popup of WeekPicker stays open when another prop changes.
+- Types: `calendar.d.ts` of `@hamur/ui-core` is valid in apps that check the types of their dependencies.
+
 ## 0.9.0 (2026-12-26)
 
 AI agents can use every component through its own actions, each step with your approval, and more than 150 defects are fixed.
