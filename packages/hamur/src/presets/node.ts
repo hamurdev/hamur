@@ -37,8 +37,7 @@ function targetOf(req: IncomingMessage, origin?: string): string {
   return target.startsWith("/") ? `${base}${target}` : new URL(target, base).href
 }
 
-function headersOf(raw: string[]): Headers {
-  const headers = new Headers()
+function headersOf(raw: string[], headers = new Headers()): Headers {
   for (let i = 0; i < raw.length; i += 2) headers.append(raw[i]!, raw[i + 1]!)
   return headers
 }
@@ -48,11 +47,17 @@ const hasBody = (method: string) => method !== "GET" && method !== "HEAD"
 /** A Web `Request` for a `node:http` request; `signal` aborts when the client goes away. */
 export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyCap, origin?: string): Request {
   const url = targetOf(req, origin)
-  const headers = headersOf(req.rawHeaders)
   const method = req.method ?? "GET"
+  // Fill the native request directly. Empty duplicate values need the
+  // constructor's second normalization pass ("one, " becomes "one,").
+  if (!hasBody(method) && !req.rawHeaders.includes("")) {
+    const request = new Request(url, { method, signal })
+    headersOf(req.rawHeaders, request.headers)
+    return request
+  }
   return new Request(url, {
     method,
-    headers,
+    headers: headersOf(req.rawHeaders),
     signal,
     ...(hasBody(method)
       ? {
@@ -231,6 +236,13 @@ export async function sendResponse(res: ServerResponse, response: Response): Pro
     settled = true
     void reader.cancel().catch(() => {})
   }
+  const fail = (error: unknown) => {
+    if (res.destroyed) return
+    useLogger().child({ name: "hamur" }).error(error)
+    cancel()
+    res.destroy()
+  }
+  let watching = false
   res.on("close", cancel)
   try {
     while (!res.destroyed) {
@@ -239,14 +251,20 @@ export async function sendResponse(res: ServerResponse, response: Response): Pro
         settled = true
         break
       }
-      if (!res.write(value)) await writable(res)
+      if (!res.write(value) && !res.destroyed) {
+        // A producer can fail while the client is stalled. No read is pending
+        // then, and the socket may never emit drain. Observe closed only once.
+        if (!watching) {
+          watching = true
+          void reader.closed.catch(fail)
+        }
+        await writable(res)
+      }
     }
     cancel()
-    res.end()
+    if (!res.destroyed) res.end()
   } catch (error) {
-    if (!res.destroyed) useLogger().child({ name: "hamur" }).error(error)
-    cancel()
-    res.destroy()
+    fail(error)
   } finally {
     res.off("close", cancel)
   }
