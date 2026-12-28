@@ -109,7 +109,7 @@ export async function inProcess(hamur: HamurContext, name: string, payload: unkn
   const ssr = createSsrWorkers(
     hamur,
     dir,
-    [assets.plugin],
+    [assets.serverPlugin],
     (record) => void process.stderr.write(`${logLine(record)}\n`),
     undefined,
     assets,
