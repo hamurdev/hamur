@@ -133,6 +133,31 @@ test("api/db/tables lists the connection's tables and every connection; api/db/r
   expect((await answerTables(new Request(`${DEV}/tables`, { method: "POST" }))).status).toBe(405)
 })
 
+test("SQLite lists and pages user names beginning with sqlite and hides sqlite_sequence", async () => {
+  const { answerTables, answerRows } = await import("./devtools.ts")
+  const { useDatabase } = await import("./index.ts")
+  const db = useDatabase("other")
+  await db.exec(
+    "create table sqliteBooks (id integer primary key autoincrement, title text); insert into sqliteBooks (title) values ('One'); create view books as select title from sqliteBooks",
+  )
+  try {
+    expect(await db.first`select name from sqlite_master where name = 'sqlite_sequence'`).toEqual({
+      name: "sqlite_sequence",
+    })
+    const [, catalog] = await answered(answerTables(new Request(`${DEV}/tables?connection=other`)))
+    const tables = (catalog as { tables: string[] }).tables
+    expect(tables).toContain("books")
+    expect(tables).not.toContain("sqlite_sequence")
+    expect(tables).toContain("sqliteBooks")
+    expect(await answered(answerRows(new Request(`${DEV}/rows?connection=other&table=sqliteBooks`)))).toMatchObject([
+      200,
+      { total: 1, rows: [{ id: 1, title: "One" }] },
+    ])
+  } finally {
+    await db.exec("drop view books; drop table sqliteBooks")
+  }
+})
+
 test("api/db/query runs one statement, caps the rows at 500 and refuses a second statement", async () => {
   const { answerQuery } = await import("./devtools.ts")
   const query = (body: unknown, connection?: string) =>
