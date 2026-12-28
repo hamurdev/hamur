@@ -29,7 +29,7 @@ import {
   listCollections,
   updateCollection,
 } from "../src/server/collections.ts"
-import { createEntriesApi } from "../src/server/entries-api.ts"
+import { createEntriesApi, segmentsOf } from "../src/server/entries-api.ts"
 import { createEntryCheck, createEntryStore } from "../src/server/entries.ts"
 import { answerAdminApi } from "../src/server/admin/api.ts"
 import { checkFeeds, isPublicFile } from "../src/server/feeds.ts"
@@ -187,7 +187,7 @@ function serve(
     query: (event, name) => createQuery((query) => queryStore(store, name, query, event)),
     granted: async (_event, name) => appGrant(name),
   })
-  const entriesApi = createEntriesApi({ store, collections: createCollectionReader(() => db, APP), baseURL })
+  const entriesApi = createEntriesApi({ store, collections: createCollectionReader(() => db, APP) })
   const handler = createAppHandler({
     routes: [],
     adapter: { render: async () => ({ body: "<p>page</p>" }) },
@@ -248,9 +248,11 @@ function serve(
                 Response.json(await queryStore(store, event.url.searchParams.get("of") ?? "posts", {}, event)),
               ),
             },
-            defineMiddleware(({ event }) =>
-              event.url.pathname.startsWith("/api/_cms/") ? entriesApi(event) : undefined,
-            ),
+            defineMiddleware(({ event }) => {
+              if (!event.url.pathname.startsWith("/api/_cms/")) return
+              const [name, id] = segmentsOf(event, baseURL)!
+              return entriesApi(event, name, id, (_, run) => run())
+            }),
             {
               route: "/_sitemap",
               handler: defineMiddleware(async ({ event }) => {

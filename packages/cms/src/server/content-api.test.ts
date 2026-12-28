@@ -212,7 +212,6 @@ function serve(maxValues?: number, routeRules: Record<string, unknown> = {}, tak
     visitor: createEntriesApi({
       store,
       collections,
-      baseURL: "/",
       media: createMediaApi(createMediaReader({ database: () => db, urls: () => urls })),
     }),
     asToken: takesTokens ? asToken : undefined,
@@ -973,6 +972,9 @@ when { resource.id == "closed" || resource.id == "three" || principal.role == "c
         test("without ?drafts=1 the answer is a visitor's, byte for byte", async () => {
           await insert("draft")
           await insert("live", { status: "published", published_at: OLD })
+          await insert("guide/intro", { status: "published", published_at: OLD })
+          expect((await call("/api/_cms/posts/guide%2Fintro")).status).toBe(200)
+          expect((await call("/api/_cms/posts/guide%252Fintro")).status).toBe(404)
           const draft = (await call("/draft")).headers.getSetCookie()[0]!.split(";")[0]!
           const headers = await as("ada")
           const inDraft = { ...headers, cookie: [headers.cookie, draft].filter(Boolean).join("; ") }
