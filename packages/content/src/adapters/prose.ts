@@ -5,7 +5,8 @@ import { prose as files } from "#hamur/markdown-prose"
 import type { PageFields } from "../types.ts"
 import { DiagnosticError } from "hamur/adapter"
 import { HAMUR_E5375 } from "../diagnostics/HAMUR_E5375.ts"
-import { editMark, isEditTarget, markBlocks } from "./edit.ts"
+import { editableMarkdown } from "hamur/markdown/internal"
+import { editMark, isEditTarget } from "./edit.ts"
 
 const pascal = (tag: string): string => `Prose${tag[0]!.toUpperCase()}${tag.slice(1)}`
 
@@ -55,9 +56,7 @@ export function prepare<Component>({
   const prose = markdownProse(source, named, { drop, ...(rename ? { rename } : {}) })
   const target = edit === true && !Array.isArray(value) && !excerpt && isEditTarget(value) ? value : undefined
   if (!target) return { root: prose.value as MdRoot, components: prose.components }
-  return {
-    root: drop.size === 0 ? markBlocks(prose.value as MdRoot, target) : (prose.value as MdRoot),
-    components: prose.components,
-    edit: editMark(target, "body"),
-  }
+  const path = editMark(target, "body")
+  const root = prose.value as MdRoot
+  return { root: drop.size ? root : editableMarkdown(root, path), components: prose.components, edit: path }
 }

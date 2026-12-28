@@ -34,6 +34,7 @@ function propsFor(component: Component, props: MdProps, prose: boolean): Record<
   ]) as MdViewElement[]
   return {
     ...element!.attrs,
+    ...(props["data-hamur-edit"] ? { "data-hamur-edit": props["data-hamur-edit"] } : {}),
     ...(prose && typeof props.style === "string" ? { style: props.style } : {}),
     ...Object.fromEntries(entries.filter(([name]) => declared.has(camelize(name)))),
   }

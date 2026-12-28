@@ -74,6 +74,15 @@ export const forgetUnresolved = (): void => unresolved.clear()
 export const proseKey = (tag: string): string => `prose:${tag}`
 export const isProseKey = (tag: string): boolean => tag.startsWith("prose:")
 
+const blockMarks = new WeakMap<MdRoot, string>()
+
+/** The content renderer owns the edit path for this render only. */
+export function editableMarkdown(root: MdRoot, path: string): MdRoot {
+  const copy: MdRoot = [...root]
+  blockMarks.set(copy, path)
+  return copy
+}
+
 /** The nodes to render for a Markdown AST node, a list of nodes or a document (its `ast`); `root` gives its children. */
 export function markdownView(value: MdNode | MdNode[] | { ast: MdRoot }, options: MarkdownViewOptions = {}): MdView[] {
   return markdownNodes(value).flatMap((node) => viewOf(node, options))
@@ -89,15 +98,32 @@ const childrenOf = (node: MdElement): MdNode[] => itemsOf(node).filter(isMarkdow
 
 function viewOf(node: MdNode, options: MarkdownViewOptions): MdView[] {
   if (typeof node === "string") return [node]
-  const [tag, props] = node
+  const [tag, given] = node
+  if (tag.toLowerCase().startsWith("hamur-")) return childrenOf(node).flatMap((child) => viewOf(child, options))
+  const props = Object.fromEntries(
+    Object.entries(given).filter(([name]) => !name.toLowerCase().startsWith("data-hamur-")),
+  )
   const html = options.html === true
   const view = (child: MdNode) => viewOf(child, options)
   const children = (): MdView[] => childrenOf(node).flatMap(view)
   switch (tag) {
     // A slot is the direct child of a component, which reads it there; any other `template` is its content.
     case "template":
-    case "root":
       return children()
+    case "root": {
+      const path = blockMarks.get(node as MdRoot)
+      if (!path) return children()
+      return childrenOf(node).flatMap((child, index) => {
+        const views = view(child)
+        const [block] = views
+        if (views.length === 1 && block && typeof block !== "string" && !("html" in block)) {
+          const mark = path + ".children[" + index + "]"
+          if ("component" in block) block.props["data-hamur-edit"] = mark
+          if (block.attrs) block.attrs["data-hamur-edit"] = mark
+        }
+        return views
+      })
+    }
     case "html":
       if (html)
         return [
