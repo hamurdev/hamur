@@ -1,3 +1,4 @@
+import { splitStatements } from "../statements.ts"
 import { sqliteScope } from "./sqlite-transaction.ts"
 import { DiagnosticError } from "hamur/server/internal"
 import {
@@ -9,7 +10,6 @@ import {
   type ReservedSession,
   type TransactionSession,
 } from "../runtime/connector.ts"
-import { mysqlStatements } from "../runtime/migrate.ts"
 import type { DatabaseClient, Dialect, RunResult } from "../types.ts"
 import { sqliteStatements } from "./d1.ts"
 import { HAMUR_E5527 } from "../diagnostics/HAMUR_E5527.ts"
@@ -32,7 +32,7 @@ const refused = new WeakMap<ClientLoader, Error>()
  * protocol, which takes several statements, and a split would have to read dollar-quoted bodies.
  */
 function statementsOf(dialect: Dialect, text: string): string[] {
-  if (dialect === "mysql") return mysqlStatements(text)
+  if (dialect === "mysql") return splitStatements("mysql", text)
   if (dialect === "sqlite") return sqliteStatements(text)
   return [text]
 }
