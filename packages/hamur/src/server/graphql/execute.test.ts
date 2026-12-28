@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import type { ConstValueNode, FieldNode, OperationDefinitionNode } from "./ast.ts"
-import { createPlanStore, execute, inputTypesFor, type PlanStore } from "./execute.ts"
+import { createPlanStore, execute, inputTypesFor, type AdmittedOperation, type PlanStore } from "./execute.ts"
 import { formatError } from "./errors.ts"
 import { parse } from "./parser.ts"
 import { literalToJSON } from "./literal.ts"
@@ -61,9 +61,7 @@ async function setup(resolvers: Record<string, unknown>, schema = built.schema!)
   ) {
     let document = documents.get(source)
     if (!document) documents.set(source, (document = parse(source)))
-    const operation = document.definitions.find(
-      (definition) => definition.kind === "OperationDefinition",
-    ) as OperationDefinitionNode
+    const operation = document.definitions.find((node) => node.kind === "OperationDefinition") as AdmittedOperation
     const coerced = coerceVariableValues(inputTypesFor(schema, loaded), operation.variableDefinitions, variables)
     return execute({
       schema,
@@ -419,7 +417,7 @@ describe("resolvers that return what the schema cannot hold", () => {
       schema!,
     )
     const document = parse(query)
-    const operation = document.definitions[0] as OperationDefinitionNode
+    const operation = document.definitions[0] as AdmittedOperation
     return execute({
       schema: schema!,
       resolvers: loaded,

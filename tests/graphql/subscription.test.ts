@@ -5,9 +5,9 @@ import {
   subscribe as subscribeReference,
   type GraphQLObjectType,
 } from "graphql"
-import type { OperationDefinitionNode } from "../../packages/hamur/src/server/graphql/ast.ts"
 import { formatError, type GraphQLError } from "../../packages/hamur/src/server/graphql/errors.ts"
 import { createPlanStore, inputTypesFor } from "../../packages/hamur/src/server/graphql/execute.ts"
+import type { AdmittedOperation } from "../../packages/hamur/src/server/graphql/execute.ts"
 import { parse } from "../../packages/hamur/src/server/graphql/parser.ts"
 import { loadResolvers } from "../../packages/hamur/src/server/graphql/resolvers.ts"
 import { buildSchema } from "../../packages/hamur/src/server/graphql/schema.ts"
@@ -78,9 +78,7 @@ async function hamur(testCase: SubscriptionCase): Promise<Outcome> {
   )
   const document = parse(testCase.query)
   expect(validate(schema, document).map((error) => error.message)).toEqual([])
-  const operation = document.definitions.find(
-    (definition): definition is OperationDefinitionNode => definition.kind === "OperationDefinition",
-  )!
+  const operation = document.definitions.find((node) => node.kind === "OperationDefinition")!
   const coerced = coerceVariableValues(
     inputTypesFor(schema, resolvers),
     operation.variableDefinitions,
@@ -91,7 +89,7 @@ async function hamur(testCase: SubscriptionCase): Promise<Outcome> {
     schema,
     resolvers,
     document,
-    operation,
+    operation: operation as AdmittedOperation,
     plans: createPlanStore(),
     variables: coerced.values,
     context: { event: {} as never },
