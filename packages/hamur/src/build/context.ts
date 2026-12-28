@@ -1,3 +1,4 @@
+import { checkDirectories } from "./paths.ts"
 import { mainRecords } from "../scan/route-records.ts"
 import { basename, isAbsolute, join, relative } from "node:path"
 import { adapterLabel, loadAdapter, loadIslandLibraries } from "../adapter/load.ts"
@@ -670,6 +671,7 @@ async function resolveConfig(options: CreateContextOptions, trace = createTrace(
     hamur.options = config
     options.onHooks?.(hooks)
     await hooks.callHook("config:resolved", config)
+    checkDirectories(config)
     await addConfigPublicAssets(hamur)
     const installed = await installModules(hamur)
     if (

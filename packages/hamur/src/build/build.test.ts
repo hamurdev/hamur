@@ -79,10 +79,25 @@ test.each([
     await symlink(root, join(root, "alias"), "junction")
   if (overrides.serverDir === ".output/server/link")
     await symlink(join(root, "server"), join(root, overrides.serverDir), "junction")
-  const hamur = await createContext({ rootDir: root, overrides })
-  await expect(build(hamur, { force: true })).rejects.toThrow("HAMUR_E1511")
+  await expect(createContext({ rootDir: root, overrides })).rejects.toThrow("HAMUR_E1511")
   for (const file of kept) expect(await readFile(join(root, file), "utf8")).toBe("keep")
 })
+
+test.each([".output/server", "cache/build"])(
+  "the build checks %s after build:before and before removing any target",
+  async (target) => {
+    app = await createApp({
+      "app/pages/index.ts": 'export default () => "home"',
+      ".output/public/keep.txt": "keep",
+      "cache/keep": "cache",
+    })
+    const { root } = app
+    const hamur = await createContext({ rootDir: root, overrides: { cacheDir: "cache" } })
+    hamur.hooks.hook("build:before", () => symlink(join(root, "app"), join(root, target), "junction"))
+    await expect(build(hamur, { force: true })).rejects.toThrow("HAMUR_E1511")
+    expect(await readFile(join(root, ".output/public/keep.txt"), "utf8")).toBe("keep")
+  },
+)
 
 test("the build accepts output under a source alias of the project root", async () => {
   app = await createApp({ "pages/index.ts": 'export default () => "home"' })
@@ -105,8 +120,7 @@ test("the build preserves a layer whose public directory sits in an output targe
 import { defineConfig } from ${DEFINE_CONFIG}
 export default defineConfig(() => ({ framework: "fake", use: [base()] }))`,
   )
-  const hamur = await createContext({ rootDir: app.root })
-  await expect(build(hamur)).rejects.toThrow("HAMUR_E1511")
+  await expect(createContext({ rootDir: app.root })).rejects.toThrow("HAMUR_E1511")
   expect(await readFile(join(app.root, ".output/server/files/keep.txt"), "utf8")).toBe("layer")
   expect(await readFile(join(app.root, ".output/public/keep.txt"), "utf8")).toBe("previous")
 })

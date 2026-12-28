@@ -1,13 +1,6 @@
 import { join } from "node:path"
-import type { HamurContext } from "../build/context.ts"
 import type { ResolvedConfig } from "../config/types.ts"
 import { belowBase } from "./output.ts"
-
-/** The executable's file name below `.output/`: `bunCompile.name`, with `.exe` added for a Windows target, the machine's own when none is set. */
-export function executableName({ name = "app", target }: HamurContext["options"]["bunCompile"]): string {
-  const windows = target === undefined ? process.platform === "win32" : target.startsWith("bun-windows-")
-  return windows && !name.endsWith(".exe") ? `${name}.exe` : name
-}
 
 const CLOUDFLARE_PRESETS = new Set(["cloudflare", "cloudflare-pages", "cloudflare-pages-static", "cloudflare-static"])
 
