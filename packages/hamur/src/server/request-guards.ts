@@ -1,5 +1,6 @@
 import { createError } from "../app/error.ts"
-import { parseAcceptHeader, safeRelativePath, type AcceptEntry } from "../shared/static.ts"
+import { parseAcceptHeader, type AcceptEntry } from "../shared/accept.ts"
+import { safeRelativePath } from "../shared/static.ts"
 import type { HandlerMethod } from "../runtime/function.ts"
 import type { HamurEvent } from "./event.ts"
 import { assertStaticRead, requestHeaders } from "./static-guard.ts"

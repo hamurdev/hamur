@@ -397,6 +397,9 @@ describe("HamurError by Accept", () => {
   test.each([
     ["text/html,*/*;q=0.8", true],
     ["application/json, text/html;q=0.1", true],
+    ['text/html;note="a,b";q=0', false],
+    ["text/html;q=0, text/html", true],
+    ["text/html;q=2", false],
     ["text/html;q=0", false],
     ["*/*", false],
     ["application/json", false],

@@ -1,3 +1,4 @@
+import { JAVA_ACCEPT } from "../shared/accept.fixture.ts"
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from "bun:test"
 import { join } from "node:path"
 import { buildFixture, createApp, type FakeApp } from "../../../../tests/utils/app.ts"
@@ -2281,6 +2282,27 @@ test("headers set by middleware reach redirects and error pages", async () => {
   }
 })
 
+test("the Java Accept header selects a page and allows a JSON handler", async () => {
+  const handler = createAppHandler({
+    routes: [readRoute("home", "/")],
+    adapter: stringAdapter,
+    rootId: "r",
+    serverRoutes: rawRoutes([
+      serverRoute("data", "/data", (event) => {
+        if (!accepts(event, "type", ["application/json"])) return new Response(null, { status: 406 })
+        return { ok: true }
+      }),
+    ]),
+  })
+  const get = (path: string) =>
+    handler.fetch(new Request("http://localhost" + path, { headers: { accept: JAVA_ACCEPT } }))
+  const page = await get("/")
+  expect([page.status, page.headers.get("content-type")]).toEqual([200, "text/html; charset=utf-8"])
+  const data = await get("/data")
+  expect(data.status).toBe(200)
+  expect(await data.json()).toEqual({ ok: true })
+})
+
 test("negotiated answers carry Vary: Accept, appended once; plain routes carry none", async () => {
   const route = (name: string, path: string, respond: () => unknown) => ({
     name,
@@ -2314,6 +2336,9 @@ test("negotiated answers carry Vary: Accept, appended once; plain routes carry n
   })
   const get = (path: string, accept: string) =>
     handler.fetch(new Request(`http://localhost${path}`, { headers: { accept } }))
+  const refused = await get("/feed", 'text/html;note="a,b";q=0, application/json')
+  expect(refused.headers.get("vary")).toBe("accept")
+  expect(refused.headers.get("content-type")).toBe("application/json; charset=utf-8")
   const html = await get("/feed", "text/html")
   const json = await get("/feed", "application/json")
   expect([html.headers.get("content-type"), json.headers.get("content-type")]).toEqual([
@@ -2996,7 +3021,13 @@ test("a URL no page matches answers the not-found page to Accept */* and to no A
     ])
     expect(await answer.text()).toContain("<h1>lost</h1>")
   }
-  for (const accept of ["application/json", "application/json, */*;q=0.1", "image/webp,*/*", "text/html;q=0"]) {
+  for (const accept of [
+    "application/json",
+    "application/json, */*;q=0.1",
+    "image/webp,*/*",
+    "text/html;q=0",
+    'text/html;note="a,b";q=0',
+  ]) {
     const answer = await handler.fetch(new Request("http://localhost/nope", { headers: { accept } }))
     expect([accept, answer.status, answer.headers.get("content-type")]).toEqual([
       accept,

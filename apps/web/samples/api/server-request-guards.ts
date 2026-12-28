@@ -15,6 +15,7 @@ export const upload = defineHandler({
   async handler(_, { event }) {
     assertMethod(event, ["GET", "POST"])
     if (event.method === "GET") {
+      // Accept: text/html;q=.8, application/json;q = .5 selects text/html.
       const type = accepts(event, "type", ["application/json", "text/html"], "application/json")
       return { type, path: joinSafe("/srv/files", String(event.params.name)) }
     }
