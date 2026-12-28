@@ -283,92 +283,82 @@ describe("Accept", () => {
 })
 
 describe("status codes", () => {
-  type Row = [
-    title: string,
-    request: (s: ReturnType<typeof setup>, headers: Record<string, string>) => Promise<{ status: number; json(): any }>,
-    modern: number,
-    legacy: number,
-    code?: string,
-    config?: GraphQLConfig,
-  ]
-  const table: Row[] = [
-    ["executed", (s, h) => s.post({ query: "{ hello }" }, h), 200, 200],
-    ["executed with a field error", (s, h) => s.post({ query: "{ boom hello }" }, h), 200, 200],
-    ["a parse error", (s, h) => s.post({ query: "{ hello" }, h), 400, 200, "GRAPHQL_PARSE_FAILED"],
+  const error = (code: string, message: string, column?: number) => ({
+    message,
+    ...(column ? { locations: [{ line: 1, column }] } : {}),
+    extensions: { code },
+  })
+  const depth = error("DEPTH_LIMIT", "Operation depth of 2 exceeds the limit of 1.", 1)
+  const aliases = error("ALIAS_LIMIT", "Operation uses 2 aliases, which exceeds the limit of 1.", 1)
+  const validation = "GRAPHQL_VALIDATION_FAILED"
+  const mutation = 'mutation { a: rename(title:"a") b: rename(title:"b") }'
+  const costly = "query($n: Int!) { posts(first: $n) { author { name } } }"
+  const cost = { limits: { cost: 1 } }
+  const documents = { posts: { document: parse(costly), depth: 3, aliases: 0 } }
+  const trusted = { ...cost, documents: "trusted" } as const
+  const required = error("BAD_USER_INPUT", 'Variable "$n" of required type "Int!" was not provided.', 7)
+  const overCost = error("COST_LIMIT", "Operation cost of 3 exceeds the limit of 1.", 1)
+  const table: ["GET" | "POST", string | Record<string, string>, number, object[], GraphQLConfig?][] = [
+    ["POST", "{ hello }", 200, []],
+    ["POST", "{ boom hello }", 200, []],
+    ["POST", "{ hello", 400, [error("GRAPHQL_PARSE_FAILED", "Syntax Error: Expected Name, found <EOF>.", 8)]],
     [
-      "an unknown operationName",
-      (s, h) => s.post({ query: "query A { hello }", operationName: "B" }, h),
+      "POST",
+      { query: "query A { hello }", operationName: "B" },
       400,
-      200,
-      "OPERATION_NOT_FOUND",
+      [error("OPERATION_NOT_FOUND", 'Unknown operation named "B".')],
     ],
     [
-      "a missing operationName with several operations",
-      (s, h) => s.post({ query: "query A { hello } query B { hello }" }, h),
+      "POST",
+      "query A { hello } query B { hello }",
       400,
-      200,
-      "OPERATION_NOT_FOUND",
+      [error("OPERATION_NOT_FOUND", "Must provide an operation name if the document contains multiple operations.")],
     ],
     [
-      "an unknown documentId",
-      (s, h) => s.post({ documentId: "sha256:none" }, h),
+      "POST",
+      { documentId: "sha256:none" },
       400,
-      200,
-      "PERSISTED_DOCUMENT_NOT_FOUND",
+      [error("PERSISTED_DOCUMENT_NOT_FOUND", 'Unknown document ID "sha256:none".')],
     ],
     [
-      "a query refused by trusted documents",
-      (s, h) => s.post({ query: "{ hello }" }, h),
+      "POST",
+      "{ hello }",
       400,
-      200,
-      "PERSISTED_DOCUMENT_REQUIRED",
+      [error("PERSISTED_DOCUMENT_REQUIRED", "Only persisted documents are accepted; send a documentId.")],
       { documents: "trusted" },
     ],
-    ["a validation error", (s, h) => s.post({ query: "{ nothing }" }, h), 422, 200, "GRAPHQL_VALIDATION_FAILED"],
-    [
-      "a depth limit",
-      (s, h) => s.post({ query: "{ posts { id } }" }, h),
-      422,
-      200,
-      "DEPTH_LIMIT",
-      { limits: { depth: 1 } },
-    ],
-    [
-      "an alias limit",
-      (s, h) => s.post({ query: "{ a: hello b: hello }" }, h),
-      422,
-      200,
-      "ALIAS_LIMIT",
-      { limits: { aliases: 1 } },
-    ],
-    [
-      "a cost limit",
-      (s, h) => s.post({ query: "{ posts(first: 50) { author { name } } }" }, h),
-      422,
-      200,
-      "COST_LIMIT",
-      { limits: { cost: 20 } },
-    ],
-    [
-      "a variable coercion error",
-      (s, h) => s.post({ query: "query($n: String!) { hello(name: $n) }" }, h),
-      422,
-      200,
-      "BAD_USER_INPUT",
-    ],
+    ["GET", mutation, 405, [], { limits: { aliases: 1 } }],
+    ["POST", mutation, 422, [aliases], { limits: { aliases: 1 } }],
+    ["GET", "mutation { missing }", 422, [error(validation, 'Cannot query field "missing" on type "Mutation".', 12)]],
+    ["POST", "{ a: posts { missing } b: hello }", 422, [depth, aliases], { limits: { depth: 1, aliases: 1 } }],
+    ["POST", "subscription { tick }", 422, [error(validation, "Schema is not configured for subscriptions.", 1)]],
+    ["GET", "subscription { feed { name } }", 422, [depth], { limits: { depth: 1 } }],
+    ["POST", costly, 422, [required], cost],
+    ["GET", { query: costly, variables: '{"n":2}' }, 422, [overCost], cost],
+    ["POST", { documentId: "posts" }, 422, [required], trusted],
+    ["GET", { documentId: "posts", variables: '{"n":2}' }, 422, [overCost], trusted],
+    ["GET", { documentId: "posts", variables: '{"n":0}' }, 200, [], trusted],
+    ["POST", "subscription { feed { name } }", 422, [depth], { limits: { depth: 1 } }],
   ]
-
-  for (const [title, request, modernStatus, legacyStatus, code, config] of table) {
-    test(`${title}: ${modernStatus} / ${legacyStatus}`, async () => {
-      const s = setup({ config })
-      const a = await request(s, modern)
-      const b = await request(s, legacy)
-      expect([a.status, b.status]).toEqual([modernStatus, legacyStatus])
-      if (code) {
-        expect(a.json().errors[0].extensions.code).toBe(code)
-        expect(Object.keys(a.json())).toEqual(["errors"])
-        expect(Object.keys(b.json())).toEqual(["errors"])
+  for (const [method, input, status, errors, config] of table) {
+    const params = typeof input === "string" ? { query: input } : input
+    test(`${method} ${JSON.stringify(params)} returns ${status}`, async () => {
+      const { get, post, counts } = setup({ config, options: { documents } })
+      for (const headers of [modern, legacy, { accept: "*/*" }]) {
+        const result =
+          method === "GET" ? await get(new URLSearchParams(params).toString(), headers) : await post(params, headers)
+        if (status === 405) {
+          expect(result.status).toBe(405)
+          expect(result.response.headers.get("allow")).toBe("POST")
+          expect(result.json()).toEqual({ status, message: "Method Not Allowed" })
+        } else {
+          expect(result.status).toBe(headers === legacy ? 200 : status)
+          if (errors.length) expect(result.text).toBe(JSON.stringify({ errors }))
+          else expect(result.json().data).toBeDefined()
+        }
       }
+      if (config?.limits?.depth || config?.limits?.aliases) expect(counts).toEqual({ parse: 1, validate: 0 })
+      expect(calls).toEqual([])
     })
   }
 
@@ -714,12 +704,6 @@ test("static limits apply to the requested operation before validation", async (
   expect(counts).toEqual({ parse: 1, validate: 1 })
 })
 
-test("a GET mutation keeps its method error before depth checks", async () => {
-  const { get } = setup({ config: { limits: { aliases: 1 } } })
-  const query = 'mutation { a: rename(title:"a") b: rename(title:"b") }'
-  expect((await get("query=" + encodeURIComponent(query))).status).toBe(405)
-})
-
 test("the selected operation is checked before a field validation error", async () => {
   const { post, counts } = setup({ config: { limits: { depth: 1 } } })
   const query = "query Deep { posts { missing } } query Small { hello }"
@@ -772,28 +756,33 @@ test("field errors list the first four merged locations in order", async () => {
   }
 })
 
-test("a schema without a subscription root reports a validation error for a subscription", async () => {
-  const { post } = setup()
-  const response = await post({ query: "subscription { tick }" }, { accept: "*/*" })
-  expect(response.status).toBe(422)
-  expect(response.json().errors[0].message).toBe("Schema is not configured for subscriptions.")
-})
-
-test("a schema without a subscription root returns the depth error as JSON", async () => {
-  const { get, post, counts } = setup({ config: { limits: { depth: 1 } } })
-  const query = "subscription { feed { name } }"
-  const wildcard = await post({ query }, { accept: "*/*" })
-  const json = await get("query=" + encodeURIComponent(query), legacy)
-  expect([wildcard.status, json.status]).toEqual([422, 200])
-  expect(wildcard.json()).toEqual({
-    errors: [
-      {
-        message: "Operation depth of 2 exceeds the limit of 1.",
-        locations: [{ line: 1, column: 1 }],
-        extensions: { code: "DEPTH_LIMIT" },
+test("a parsed operation without a measurement stops before context and resolution", async () => {
+  const query = 'mutation { rename(title: "x") }'
+  const document = { ...parse(query) }
+  const { post } = setup({
+    options: {
+      parse: () => document,
+      resolvers: {
+        resolvers: [{ file: "a.resolver.ts", load: async () => ({ default: resolvers() }) }],
+        context: async () => ({
+          default: defineGraphQLContext(() => {
+            calls.push("context")
+            return {}
+          }),
+        }),
       },
-    ],
+    },
   })
-  expect(json.text).toBe(wildcard.text)
-  expect(counts).toEqual({ parse: 1, validate: 0 })
+  expect((await post({ query, operationName: "absent" }, modern)).status).toBe(400)
+  document.definitions = parse(query).definitions
+  for (const headers of [modern, legacy]) {
+    const result = await post({ query }, headers)
+    expect([result.status, calls, result.json()]).toEqual([
+      500,
+      [],
+      {
+        errors: [{ message: "Internal server error", extensions: { code: "INTERNAL_SERVER_ERROR" } }],
+      },
+    ])
+  }
 })

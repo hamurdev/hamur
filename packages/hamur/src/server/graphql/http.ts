@@ -7,13 +7,13 @@ import { errorJson, toResponse } from "../handler.ts"
 import { once } from "../in-flight.ts"
 import type { DocumentNode, OperationDefinitionNode } from "./ast.ts"
 import { createLRU } from "./cache.ts"
-import { execute, createPlanStore, inputTypesFor, type PlanStore } from "./execute.ts"
-import { formatError, GraphQLError, type ErrorLike } from "./errors.ts"
+import { execute, createPlanStore, inputTypesFor, type Admitted, type PlanStore } from "./execute.ts"
+import { formatError, MASKED_MESSAGE, type ErrorLike } from "./errors.ts"
 import { checkCost, checkStaticLimits } from "./limits.ts"
 import type { GraphQLSyntaxError } from "./lexer.ts"
 import type { parse } from "./parser.ts"
 import { loadSchema, type CompactSchema, type GraphQLSchema } from "./schema.ts"
-import { loadResolvers, type GraphQLResolverModules, type LoadedResolvers } from "./resolvers.ts"
+import { loadResolvers, type GraphQLResolverModules } from "./resolvers.ts"
 import type { validate } from "./validate.ts"
 import { coerceVariableValues } from "./values.ts"
 
@@ -59,26 +59,17 @@ interface Params {
 }
 
 interface Entry {
-  document?: DocumentNode
-  parseErrors?: ErrorLike[]
+  document: DocumentNode
   errors: ErrorLike[]
   plans: PlanStore
-  limits: Map<OperationDefinitionNode, ErrorLike[]>
+  measurement: { kind: "built" } | { kind: "parsed"; limits: Map<OperationDefinitionNode, ErrorLike[]> }
   /** The cost check of an operation without variables, whose cost cannot change between requests. */
   costs: Map<OperationDefinitionNode, ErrorLike | null>
 }
 
-interface Problem {
-  status: 400 | 422
-  errors: ErrorLike[]
-}
+type CompileQuery = (rt: Runtime, query: string) => Entry | ErrorLike
 
-type CompileQuery = (rt: Runtime, query: string) => Entry | Problem
-
-interface Runtime {
-  schema: GraphQLSchema
-  resolvers: LoadedResolvers
-}
+type Runtime = Pick<Admitted, "schema" | "resolvers">
 
 class ParameterError extends Error {
   readonly status: number
@@ -104,8 +95,8 @@ function negotiate(entries: AcceptEntry[]): Media | undefined {
   return undefined
 }
 
-function problem(status: 400 | 422, message: string, code: string, locations?: ErrorLike["locations"]): Problem {
-  return { status, errors: [new GraphQLError(message, { extensions: { code }, locations })] }
+function problem(message: string, code: string, locations?: ErrorLike["locations"]): ErrorLike {
+  return { message, extensions: { code }, locations }
 }
 
 function jsonParam(text: string, name: string): Record<string, unknown> | undefined {
@@ -198,34 +189,34 @@ export function createTrustedGraphQL(options: CreateGraphQLOptions): GraphQLServ
 function queryCompiler(options: CreateGraphQLOptions): CompileQuery | undefined {
   const { config, dev, parse, validate } = options
   if ((config.documents === "trusted" && !dev) || !parse || !validate) return undefined
-  const cache = createLRU<string, Entry>(config.cache.documents)
+  const cache = createLRU<string, Entry | ErrorLike>(config.cache.documents)
   const encoder = new TextEncoder()
   const introspection = config.introspection && options.introspection !== undefined
 
-  const compile = (schema: GraphQLSchema, query: string): Entry => {
-    let errors: ErrorLike[] | undefined
-    const entry: Entry = {
-      get errors() {
-        return (errors ??= validate(schema, entry.document!, { suggestions: config.suggestions, introspection }))
-      },
-      plans: createPlanStore(),
-      limits: new Map(),
-      costs: new Map(),
-    }
+  const compile = (schema: GraphQLSchema, query: string): Entry | ErrorLike => {
+    let document: DocumentNode
     try {
-      entry.document = parse(query, config.limits.tokens === false ? {} : { maxTokens: config.limits.tokens })
+      document = parse(query, config.limits.tokens === false ? {} : { maxTokens: config.limits.tokens })
     } catch (error) {
       // Matched by name: importing the class would pull the lexer into a trusted build, which has no parser.
       if (!(error instanceof Error) || error.name !== "GraphQLSyntaxError") throw error
-      const { locations } = error as GraphQLSyntaxError
-      entry.parseErrors = [new GraphQLError(error.message, { extensions: { code: "GRAPHQL_PARSE_FAILED" }, locations })]
-      return entry
+      return problem(error.message, "GRAPHQL_PARSE_FAILED", (error as GraphQLSyntaxError).locations)
     }
-    for (const definition of entry.document.definitions) {
+    const limits = new Map<OperationDefinitionNode, ErrorLike[]>()
+    for (const definition of document.definitions) {
       if (definition.kind === "OperationDefinition")
-        entry.limits.set(definition, checkStaticLimits(entry.document, definition, config.limits, introspection))
+        limits.set(definition, checkStaticLimits(document, definition, config.limits, introspection))
     }
-    return entry
+    let errors: ErrorLike[] | undefined
+    return {
+      document,
+      measurement: { kind: "parsed", limits },
+      get errors() {
+        return (errors ??= validate(schema, document, { suggestions: config.suggestions, introspection }))
+      },
+      plans: createPlanStore(),
+      costs: new Map(),
+    }
   }
 
   return (rt, query) => {
@@ -234,17 +225,16 @@ function queryCompiler(options: CreateGraphQLOptions): CompileQuery | undefined 
       query.length > documentBytes ||
       (query.length * 3 > documentBytes && encoder.encode(query).byteLength > documentBytes)
     ) {
-      return problem(400, `The document is larger than the limit of ${documentBytes} bytes.`, "GRAPHQL_PARSE_FAILED")
+      return problem(`The document is larger than the limit of ${documentBytes} bytes.`, "GRAPHQL_PARSE_FAILED")
     }
-    let entry = cache.get(query)
-    if (!entry) {
-      if (config.documents === "trusted")
-        useLogger()
-          .child({ name: "hamur" })
-          .warn("graphql: a document that is not a trusted document was sent (documents is trusted)")
-      entry = compile(rt.schema, query)
-      cache.set(query, entry)
-    }
+    const cached = cache.get(query)
+    if (cached) return cached
+    if (config.documents === "trusted")
+      useLogger()
+        .child({ name: "hamur" })
+        .warn("graphql: a document that is not a trusted document was sent (documents is trusted)")
+    const entry = compile(rt.schema, query)
+    cache.set(query, entry)
     return entry
   }
 }
@@ -274,42 +264,40 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
     return toResponse(new Response(JSON.stringify(body), { status, headers: { "content-type": media.type } }), event)
   }
 
-  function fail(event: HamurEvent, media: Media, { status, errors }: Problem): Response {
-    return send(event, media, media.modern ? status : 200, {
-      errors: errors.map((error) => formatError(error, { maskErrors: false })),
-    })
+  function serverError(event: HamurEvent, media: Media, error?: unknown): Response {
+    const message = dev && error instanceof Error ? error.message : MASKED_MESSAGE
+    return send(event, media, 500, { errors: [{ message, extensions: { code: "INTERNAL_SERVER_ERROR" } }] })
   }
 
-  function entryFor(rt: Runtime, params: Params): Entry | Problem {
-    if (params.documentId !== undefined) {
-      const found =
-        options.documents && Object.hasOwn(options.documents, params.documentId)
-          ? options.documents[params.documentId]
-          : undefined
-      if (!found) return problem(400, `Unknown document ID "${params.documentId}".`, "PERSISTED_DOCUMENT_NOT_FOUND")
-      let entry = persisted.get(params.documentId)
-      if (!entry) {
-        entry = { document: found.document, errors: [], plans: createPlanStore(), limits: new Map(), costs: new Map() }
-        persisted.set(params.documentId, entry)
-      }
-      return entry
+  function entryFor(rt: Runtime, { documentId, query }: Params): Entry | ErrorLike {
+    if (documentId === undefined)
+      return compileQuery
+        ? compileQuery(rt, query!)
+        : problem("Only persisted documents are accepted; send a documentId.", "PERSISTED_DOCUMENT_REQUIRED")
+    const { documents } = options
+    const found = documents && Object.hasOwn(documents, documentId) && documents[documentId]
+    if (!found) return problem(`Unknown document ID "${documentId}".`, "PERSISTED_DOCUMENT_NOT_FOUND")
+    const cached = persisted.get(documentId)
+    if (cached) return cached
+    const entry: Entry = {
+      document: found.document,
+      measurement: { kind: "built" },
+      errors: [],
+      plans: createPlanStore(),
+      costs: new Map(),
     }
-    if (!compileQuery)
-      return problem(400, "Only persisted documents are accepted; send a documentId.", "PERSISTED_DOCUMENT_REQUIRED")
-    return compileQuery(rt, params.query!)
+    persisted.set(documentId, entry)
+    return entry
   }
 
-  function pickOperation(document: DocumentNode, name: string | undefined): OperationDefinitionNode | Problem {
-    const operations = document.definitions.filter(
-      (definition): definition is OperationDefinitionNode => definition.kind === "OperationDefinition",
-    )
+  function pickOperation(document: DocumentNode, name: string | undefined): OperationDefinitionNode | ErrorLike {
+    const operations = document.definitions.filter((definition) => definition.kind === "OperationDefinition")
     if (name !== undefined) {
       const found = operations.find((operation) => operation.name?.value === name)
-      return found ?? problem(400, `Unknown operation named "${name}".`, "OPERATION_NOT_FOUND")
+      return found ?? problem(`Unknown operation named "${name}".`, "OPERATION_NOT_FOUND")
     }
     if (operations.length === 1) return operations[0]!
     return problem(
-      400,
       operations.length === 0
         ? "The document contains no operation."
         : "Must provide an operation name if the document contains multiple operations.",
@@ -317,60 +305,51 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
     )
   }
 
-  async function run(event: HamurEvent, media: Media, rt: Runtime, params: Params, stream: boolean): Promise<Response> {
+  function admit(event: HamurEvent, media: Media, rt: Runtime, params: Params, stream: boolean): Admitted | Response {
+    const fail = (status: 400 | 422, errors: ErrorLike[]) =>
+      send(event, media, media.modern ? status : 200, {
+        errors: errors.map((error) => formatError(error, { maskErrors: false })),
+      })
     const entry = entryFor(rt, params)
-    if ("status" in entry) return fail(event, media, entry)
-    if (entry.parseErrors) return fail(event, media, { status: 400, errors: entry.parseErrors })
-    const document = entry.document!
+    if ("message" in entry) return fail(400, [entry])
+    const { document, measurement, plans, costs } = entry
     const operation = pickOperation(document, params.operationName)
-    if ("status" in operation) return fail(event, media, operation)
-    const limits = entry.limits.get(operation) ?? []
-    if (!limits.length && entry.errors.length > 0) return fail(event, media, { status: 422, errors: entry.errors })
-    if (event.method === "GET" && operation.operation === "mutation") {
+    if ("message" in operation) return fail(400, [operation])
+    const limits = measurement.kind === "built" ? [] : measurement.limits.get(operation)
+    if (limits === undefined) return serverError(event, media)
+    if (!limits.length && entry.errors.length) return fail(422, entry.errors)
+    if (event.method === "GET" && operation.operation === "mutation")
       return httpError(event, 405, "A mutation cannot be sent with GET", "POST")
-    }
     const subscription = operation.operation === "subscription"
     if (subscription && rt.schema.roots.subscription && !stream)
       return httpError(event, 406, "A subscription needs accept: text/event-stream")
     if (!subscription && media === STREAM) return httpError(event, 406, NOT_ACCEPTABLE)
 
-    if (limits.length > 0) return fail(event, media, { status: 422, errors: limits })
+    if (limits.length) return fail(422, limits)
 
-    const coerced = coerceVariableValues(
-      inputTypesFor(rt.schema, rt.resolvers),
-      operation.variableDefinitions,
-      params.variables,
-    )
-    if (coerced.errors.length > 0) {
-      return fail(event, media, {
-        status: 422,
-        errors: coerced.errors.map(
-          ({ message, line, column }) =>
-            new GraphQLError(message, { extensions: { code: "BAD_USER_INPUT" }, locations: [{ line, column }] }),
-        ),
-      })
+    const types = inputTypesFor(rt.schema, rt.resolvers)
+    const { values: variables, errors } = coerceVariableValues(types, operation.variableDefinitions, params.variables)
+    if (errors.length) {
+      return fail(
+        422,
+        errors.map(({ message, line, column }) => problem(message, "BAD_USER_INPUT", [{ line, column }])),
+      )
     }
-    let overCost = entry.costs.get(operation)
+    let overCost = costs.get(operation)
     if (overCost === undefined) {
-      overCost =
-        checkCost(rt.schema, document, operation, config.limits, { cost: config.cost, variables: coerced.values }) ??
-        null
-      if (operation.variableDefinitions.length === 0) entry.costs.set(operation, overCost)
+      overCost = checkCost(rt.schema, document, operation, config.limits, { cost: config.cost, variables }) ?? null
+      if (operation.variableDefinitions.length === 0) costs.set(operation, overCost)
     }
-    if (overCost) return fail(event, media, { status: 422, errors: [overCost] })
+    if (overCost) return fail(422, [overCost])
 
-    const context = { event, ...(rt.resolvers.context ? await rt.resolvers.context(event) : {}) }
-    const args = {
-      schema: rt.schema,
-      resolvers: rt.resolvers,
-      document,
-      operation,
-      plans: entry.plans,
-      variables: coerced.values,
-      context,
-      signal: event.request.signal,
-    }
-    if (subscription)
+    return { ...rt, document, operation: operation as Admitted["operation"], plans, variables }
+  }
+
+  async function run(event: HamurEvent, media: Media, admitted: Admitted): Promise<Response> {
+    const { resolvers, operation } = admitted
+    const context = { event, ...(resolvers.context ? await resolvers.context(event) : {}) }
+    const args = { ...admitted, context, signal: event.request.signal }
+    if (operation.operation === "subscription")
       return options.subscriptions!.serveSubscription({
         event,
         args,
@@ -410,8 +389,7 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
       try {
         rt = await load()
       } catch (error) {
-        const message = dev && error instanceof Error ? error.message : "Internal server error"
-        return send(event, media, 500, { errors: [{ message, extensions: { code: "INTERNAL_SERVER_ERROR" } }] })
+        return serverError(event, media, error)
       }
 
       let params: Params
@@ -422,7 +400,8 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
         if (isHamurError(error)) return errorJson(error, new Headers(event.response.headers))
         throw error
       }
-      return run(event, media, rt, params, stream)
+      const admitted = admit(event, media, rt, params, stream)
+      return admitted instanceof Response ? admitted : run(event, media, admitted)
     },
   }
 }

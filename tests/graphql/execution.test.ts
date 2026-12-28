@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { execute, createPlanStore, inputTypesFor } from "../../packages/hamur/src/server/graphql/execute.ts"
-import type { OperationDefinitionNode } from "../../packages/hamur/src/server/graphql/ast.ts"
+import type { AdmittedOperation } from "../../packages/hamur/src/server/graphql/execute.ts"
 import { formatError } from "../../packages/hamur/src/server/graphql/errors.ts"
 import { parse } from "../../packages/hamur/src/server/graphql/parser.ts"
 import { loadResolvers } from "../../packages/hamur/src/server/graphql/resolvers.ts"
@@ -35,9 +35,7 @@ async function body(testCase: ExecutionCase) {
   )
   const document = parse(testCase.query)
   expect(validate(schema, document).map((error) => error.message)).toEqual([])
-  const operations = document.definitions.filter(
-    (definition): definition is OperationDefinitionNode => definition.kind === "OperationDefinition",
-  )
+  const operations = document.definitions.filter((node) => node.kind === "OperationDefinition")
   const operation = testCase.operationName
     ? operations.find((candidate) => candidate.name?.value === testCase.operationName)!
     : operations[0]!
@@ -51,7 +49,7 @@ async function body(testCase: ExecutionCase) {
     schema,
     resolvers,
     document,
-    operation,
+    operation: operation as AdmittedOperation,
     plans: createPlanStore(),
     variables: coerced.values,
     context: { event: {} as never },
