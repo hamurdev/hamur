@@ -79,6 +79,7 @@ const RULES: Rule[] = [
     tests: [
       "packages/auth/src/server/access-token-server.test.ts",
       "packages/auth/src/server/auth-link-server.test.ts",
+      "packages/auth/src/server/webauthn/server.test.ts",
       "packages/cms/src/build/blocks.test.ts",
       "packages/cms/src/module.test.ts",
       "packages/cms/src/server/admin/admin.test.ts",
