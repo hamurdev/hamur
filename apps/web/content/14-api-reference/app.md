@@ -1186,6 +1186,8 @@ class FetchError<T = unknown> extends Error {
 }
 ```
 
+The `query` option replaces fields by name and keeps the others in order. In `/posts??tag=web`, the first field is named `?tag`.
+
 @include samples/api/app-fetch.ts
 
 ### `FetchData`, `RouteInput`, `HamurFetchRoutes`, `FetchCheckedInput`, `FetchInputField`
