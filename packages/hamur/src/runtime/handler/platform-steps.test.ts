@@ -158,3 +158,23 @@ test("a platform rewrite can repair a malformed path before Hamur validates it",
   )
   expect(await (await answer(request)).text()).toBe("http://localhost/fixed")
 })
+
+test("the host receives the original HEAD stream so it can cancel the producer", async () => {
+  let cancelled = false
+  const stream = new ReadableStream({
+    cancel() {
+      cancelled = true
+    },
+  })
+  const original = new Response(stream)
+  const answer = throughPlatform(
+    {
+      open: [{ kind: "before", name: "asset", run: () => original }],
+    },
+    () => new Response("wrong"),
+  )
+  const response = await answer(new Request("http://localhost/asset", { method: "HEAD" }))
+  expect(response).toBe(original)
+  await response.body?.cancel()
+  expect(cancelled).toBe(true)
+})

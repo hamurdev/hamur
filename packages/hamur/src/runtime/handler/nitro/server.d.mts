@@ -1,5 +1,8 @@
 type Result = Response | null
-type Middleware<T> = (event: { context: T }, next: () => Promise<Result>) => Promise<Result | undefined>
+type Middleware<T> = (
+  event: { context: T; req: { method: string } },
+  next: () => Promise<Result>,
+) => Promise<Result | undefined>
 
 export function createServer<T>(
   middleware: Middleware<T>[],

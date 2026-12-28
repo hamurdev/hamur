@@ -64,7 +64,9 @@ async function textOf(dir: string): Promise<string> {
 /** The packages under `node_modules` that own one of the metafile inputs, sorted by name then version. */
 export async function collectLicenses(rootDir: string, inputs: Iterable<string>): Promise<LicensePackage[]> {
   const dirs = new Set<string>()
+  let nitro = false
   for (const input of inputs) {
+    if (input.replaceAll("\\", "/").endsWith("/runtime/handler/nitro/server.mjs")) nitro = true
     // Bun writes metafile inputs relative to the process's cwd, not to the build root.
     for (const dir of new Set([dirname(resolve(input)), dirname(resolve(rootDir, input))])) {
       const real = await realpath(dir).catch(() => undefined)
@@ -89,6 +91,8 @@ export async function collectLicenses(rootDir: string, inputs: Iterable<string>)
     )
   }
   const packages = await Promise.all(found.values())
+  // Nitro is bundled ahead of time, so Bun records only the generated entry.
+  if (nitro) packages.push(...(await import("../runtime/handler/nitro/licenses.json")).default)
   const unique = new Map(packages.map((entry) => [`${entry.name}@${entry.version}`, entry]))
   return [...unique.values()].sort((a, b) =>
     a.name < b.name ? -1 : a.name > b.name ? 1 : a.version < b.version ? -1 : a.version > b.version ? 1 : 0,

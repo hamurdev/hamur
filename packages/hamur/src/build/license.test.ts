@@ -132,3 +132,19 @@ test("conformance-react lists react and react-dom with their MIT text and no wor
   expect(packages.filter((item) => item.name === "hamur" || item.name.startsWith("@hamur/"))).toEqual([])
   expect(packages.map((item) => item.name)).toEqual(packages.map((item) => item.name).toSorted())
 }, 120_000)
+
+test("server builds carry the embedded Nitro notices in the entry and the optional license report", async () => {
+  fixture = await buildFixture("conformance-react", {
+    config: { build: { license: { fileName: "licenses.json", includeServer: true } } },
+  })
+  const output = join(fixture.root, ".output")
+  const packages: Array<{ name: string; text: string }> = JSON.parse(
+    await readFile(join(output, "public/licenses.json"), "utf8"),
+  )
+  const server = await readFile(join(output, "server/index.mjs"), "utf8")
+  for (const name of ["h3", "nitro", "rou3", "srvx"]) {
+    const entry = packages.find((item) => item.name === name)
+    expect(entry?.text).toContain("Permission is hereby granted")
+    expect(server).toContain(entry!.text)
+  }
+}, 120_000)

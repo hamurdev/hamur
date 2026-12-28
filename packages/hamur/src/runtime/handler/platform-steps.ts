@@ -48,14 +48,19 @@ export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: 
     serve(): Promise<Response | null>
     failure?: { error: unknown }
     handled?: boolean
+    head?: Response
   }
   // H3 treats undefined as "continue". A host taking over a socket or
   // falling through to its own middleware must stop the chain instead.
   const dispatch = createServer<Context>([
-    async ({ context }, next) => {
+    async ({ context, req }, next) => {
       try {
         const response = await next()
-        if (response) return response
+        if (response) {
+          // H3 strips HEAD bodies. The host needs the original to cancel the stream.
+          if (req.method === "HEAD") context.head = response
+          return response
+        }
         context.handled = true
       } catch (error) {
         // Preserve the host's error policy, including non-Error throws.
@@ -87,7 +92,7 @@ export function throughPlatform({ open = [], finish = [] }: PlatformSteps, app: 
     // including the body stream, abort signal and any host-specific fields.
     const response = await dispatch({ url: request.url, method: request.method, headers: request.headers, context })
     if (context.failure) throw context.failure.error
-    return context.handled ? undefined : response
+    return context.handled ? undefined : (context.head ?? response)
   }
   return answer
 }
