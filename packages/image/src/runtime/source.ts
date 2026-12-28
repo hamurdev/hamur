@@ -1,3 +1,7 @@
+export const MAX_SIZE = 16384
+
+export const hamurWidths = (widths: number[]): number[] => widths.filter((width) => width <= MAX_SIZE)
+
 export const REMOTE = /^https?:\/\//i
 
 /** The `hamur` provider's route below `baseURL` unless `image.endpoint.path` names another. */

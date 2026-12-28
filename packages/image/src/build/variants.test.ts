@@ -188,3 +188,9 @@ test("sourceUrls lists the widths up to the source's own, in each format the ham
     "/_hamur/image/q_80,v_3f9a01c2,w_700/p/a%20b.jpg.png",
   ])
 })
+
+test("prerender only adds native and derived widths the endpoint can parse", () => {
+  expect(
+    sourceUrls("banner.png", [17000, 100, "png", "abcd1234"], { widths: [16384, 17000], format: ["png"] }, "/"),
+  ).toEqual(["/_hamur/image/v_abcd1234,w_16384/banner.png.png"])
+})

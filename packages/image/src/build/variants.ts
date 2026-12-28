@@ -8,7 +8,7 @@ import { assetsDirOf, normalizedBase, readSources } from "./runtime.ts"
 import { DiagnosticError } from "hamur/kit"
 import { accessRuleOf, hasPlatformFiles } from "hamur/server/internal"
 import { isRefusal, parseImagePath } from "../server/parse.ts"
-import { IMAGE_ROUTE } from "../runtime/source.ts"
+import { hamurWidths, IMAGE_ROUTE } from "../runtime/source.ts"
 import { HAMUR_E6003 } from "../diagnostics/HAMUR_E6003.ts"
 import { HAMUR_E6004 } from "../diagnostics/HAMUR_E6004.ts"
 import { HAMUR_E6008 } from "../diagnostics/HAMUR_E6008.ts"
@@ -50,7 +50,7 @@ export function collectImageUrls(html: string, baseURL: string, route = IMAGE_RO
   return [...found]
 }
 
-/** The URLs `getSizes` gives for `path`: every width of `widths` up to the source's, and the source's own, in each format `hamur` makes, with the `hamur` provider's own modifiers. */
+/** The URLs `getSizes` gives for `path`: every width of `widths` up to the source's, and the source's own, within the endpoint limit, in each format `hamur` makes, with the `hamur` provider's own modifiers. */
 export function sourceUrls(
   path: string,
   entry: ImageSources[string],
@@ -58,7 +58,9 @@ export function sourceUrls(
     Partial<Pick<ResolvedImageOptions, "providers" | "endpoint">>,
   baseURL: string,
 ): string[] {
-  const widths = [...new Set([...options.widths.filter((width) => width <= entry[0]), entry[0]])].sort((a, b) => a - b)
+  const widths = hamurWidths([...new Set([...options.widths.filter((width) => width <= entry[0]), entry[0]])]).sort(
+    (a, b) => a - b,
+  )
   const extensions = [
     ...new Set(options.format.map((format) => EXTENSIONS[format]).filter((extension) => extension !== undefined)),
   ]
