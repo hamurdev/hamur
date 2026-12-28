@@ -196,6 +196,8 @@ export interface PlatformRefusal {
 
 /** What a built-in preset states of itself beside its `Preset` fields. */
 interface PresetFacts {
+  /** Who answers public files. With a binding the worker can read the platform's assets before it responds. */
+  publicFiles: "server" | "platform" | "both" | "binding"
   /** The markers that select the preset; none where only `preset` or `--preset` chooses it. */
   detect: DetectionMarker[]
   /** The drivers that do not run everywhere and run on this preset. */
@@ -207,4 +209,4 @@ interface PresetFacts {
   refused?: PlatformRefusal
 }
 
-export type BuiltInRow = PresetInput & PresetFacts
+export type BuiltInRow = Omit<PresetInput, "serveStatic"> & PresetFacts

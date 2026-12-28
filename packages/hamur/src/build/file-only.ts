@@ -4,7 +4,7 @@ import { join, resolve } from "node:path"
 import { FORM_KEY } from "../app/form.ts"
 import { locationHref, type RouteLocation } from "../app/location.ts"
 import { answeredByChild } from "../app/routes.ts"
-import { getPreset, runtimeName } from "../presets/index.ts"
+import { getPreset, publicFilesOf } from "../presets/index.ts"
 import { createRouter } from "../router/router.ts"
 import { expandOptional } from "../router/pattern.ts"
 import type { RouteRecord } from "../scan/types.ts"
@@ -66,7 +66,7 @@ export async function withFileOnly<T>(
 /** Whether a preset's server can answer a page's file: it serves `.output/public` itself, or reaches it through the `ASSETS` binding. */
 export function servesPageFiles(hamur: HamurContext): boolean {
   const preset = getPreset(hamur.options.preset)
-  return !preset.prerender && (preset.serveStatic || runtimeName(hamur.options.preset) === "cloudflare")
+  return !preset.prerender && publicFilesOf(preset) !== "platform"
 }
 
 const holdsInput = (inputs: Bun.BuildMetafile["outputs"][string]["inputs"], match: (input: string) => boolean) =>

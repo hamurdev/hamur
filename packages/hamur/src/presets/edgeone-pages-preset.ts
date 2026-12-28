@@ -21,7 +21,7 @@ export const edgeonePagesRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "edgeone.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: UNVERIFIED,
   serverSourcemap: SERVER_MAPS_NONE,
   finalize: async (ctx) => (await import("./edgeone-output.ts")).finalizeEdgeOnePages(ctx),

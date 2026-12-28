@@ -15,7 +15,7 @@ export const nodeRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "node.ts"),
   publicDir: "public",
-  serveStatic: true,
+  publicFiles: "server",
   features: NODE,
   serverSourcemap: SERVER_MAPS_OFF,
   preview: "node .output/server/index.mjs",

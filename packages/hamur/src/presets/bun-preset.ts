@@ -15,7 +15,7 @@ export const bunRow: BuiltInRow = {
   serverTarget: "bun",
   entry: /* @__PURE__ */ join(DIR, "bun.ts"),
   publicDir: "public",
-  serveStatic: true,
+  publicFiles: "server",
   features: BUN,
   serverSourcemap: SERVER_MAPS_ON,
   preview: "bun .output/server/index.mjs",

@@ -21,7 +21,7 @@ export const azureSwaRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "azure.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: /* @__PURE__ */ row("- - - - - S -"),
   serverSourcemap: SERVER_MAPS_OFF,
   finalize: async (ctx) => (await import("./azure-output.ts")).finalizeAzureSwa(ctx),

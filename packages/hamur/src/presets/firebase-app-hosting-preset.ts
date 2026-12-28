@@ -15,7 +15,7 @@ export const firebaseAppHostingRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "node.ts"),
   publicDir: "public",
-  serveStatic: true,
+  publicFiles: "server",
   features: AUTOSCALED,
   serverSourcemap: SERVER_MAPS_OFF,
   finalize: async (ctx) => (await import("./firebase-output.ts")).finalizeFirebaseAppHosting(ctx),

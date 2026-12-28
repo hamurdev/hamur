@@ -21,7 +21,7 @@ export const bunCompileRow: BuiltInRow = {
   serverTarget: "bun",
   entry: /* @__PURE__ */ join(DIR, "bun-compile.ts"),
   publicDir: "public",
-  serveStatic: true,
+  publicFiles: "server",
   features: BUN,
   serverSourcemap: SERVER_MAPS_NONE,
   finalize: async (ctx) => (await import("./bun-compile-output.ts")).finalizeBunCompile(ctx),

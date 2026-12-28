@@ -15,7 +15,7 @@ export const iisNodeRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "node.ts"),
   publicDir: "public",
-  serveStatic: true,
+  publicFiles: "both",
   features: NODE_HOST,
   serverSourcemap: SERVER_MAPS_OFF,
   finalize: async (ctx) => (await import("./iis-output.ts")).finalizeIisNode(ctx),
