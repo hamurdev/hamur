@@ -1,3 +1,4 @@
+import type { AdminDeps } from "./types.ts"
 import type { Database } from "@hamur/db"
 import { authorize, can, canEach, createError, isHamurError, type EntityRef, type HamurEvent } from "hamur/server"
 import { canAs } from "hamur/server/internal"
@@ -142,4 +143,12 @@ export const userMay = (
 export async function siteActions(event: HamurEvent, tenant: string): Promise<CmsAction[]> {
   const allowed = await Promise.all(SITE_ACTIONS.map((action) => allows(event, tenant, action)))
   return SITE_ACTIONS.filter((_, index) => allowed[index])
+}
+
+/** The id of the request's user, a member of its site; throws the 401 or the 403 of anyone else. */
+export async function memberOf(event: HamurEvent, deps: AdminDeps): Promise<string> {
+  const access = await adminAccess(deps.db(), deps.tenant(event), await deps.user(event))
+  if (access.state === "signed-out") throw createError({ status: 401, message: "Unauthorized" })
+  if (access.state === "outsider") throw createError({ status: 403, message: NOT_A_MEMBER })
+  return access.user
 }
