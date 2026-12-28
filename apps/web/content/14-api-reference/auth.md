@@ -214,7 +214,7 @@ Tokens for email verification and magic links. `createAuthToken` seals `data` (w
 
 Single use counts on the `session` storage mount (`increment` of `auth-token:<id>`), under the same rule as the passkey handlers: `redis`, `db`, `planetscale` or `sqlite` without `encrypt`, or `memory` without `max` and `maxBytes` or `fs` on bun and node, where the server logs the one-process warning at start. An app with a server file that imports `consumeAuthToken` from `@hamur/auth/server` fails the build otherwise: `@hamur/auth: consumeAuthToken needs an atomic increment for single-use tokens; the "session" mount uses cloudflare-kv on the cloudflare preset; set storage.session to dbStorage({}) of @hamur/db/storage, or to redis, planetscale or sqlite of hamur/storage` (`…; the "session" mount has encrypt, whose increment is not atomic; …`), and without a mount `@hamur/auth: consumeAuthToken needs the session storage mount for single-use tokens; set storage.session`. A mount made at run time is checked at the first call (a 500 with the same message). On cloudflare, mount `storage.session` on `db` over D1.
 
-[`sendAuthLink`](#sendauthlink) mails such a token through `@hamur/mail`. A magic link with your own mailer:
+[`sendAuthLink`](#sendauthlink) mails such a token through `@hamur/mail`. With your own mailer, use the [address check and input field](/auth#passwords) from the login example.
 
 ```ts
 // server/magic-link.ts, exported from server/index.ts
@@ -223,14 +223,15 @@ const isAppPath = (path: unknown): path is string =>
 
 export const sendLink = defineHandler({
   method: "POST",
-  async handler({ email, next }: { email: string; next?: string }, { event }) {
-    const user = await users.byEmail(email)
+  input: std.object({ email: emailField, next: std.optional(std.string()) }),
+  async handler({ email, next }, { event }) {
+    const user = await findUserByEmail(email)
     if (user) {
       const token = await createAuthToken(event, {
         purpose: "magic-link",
         data: { userId: user.id, next: isAppPath(next) ? next : "/" },
       })
-      await mailer.send(user.email, `https://app.example/auth/link?token=${encodeURIComponent(token)}`)
+      await mailer.send(user.email.trim(), `https://app.example/auth/link?token=${encodeURIComponent(token)}`)
     }
     return { sent: true } // the same answer whether or not the address has an account
   },
