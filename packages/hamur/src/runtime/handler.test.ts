@@ -4730,6 +4730,14 @@ test("app.modulePayload goes out as payload.modules beside state, absent when em
     )
   const written = payloadOf(await (await page(writing({ at: new Date(5), text: "x" }))).text()) as Record<string, any>
   expect(written.modules).toEqual({ mod: { at: new Date(5), text: "x" } })
+  const tree: Record<string, unknown> = {}
+  tree.self = tree
+  const circular = await page(writing(tree))
+  expect(circular.status).toBe(200)
+  const html = await circular.text()
+  expect(html).not.toContain("__hamur_modules")
+  const { modules } = payloadOf(html) as Record<string, any>
+  expect(modules.mod.self).toBe(modules.mod)
   expect(written.state).toEqual({})
   const plain = payloadOf(await (await page(stringAdapter)).text()) as Record<string, any>
   expect("modules" in plain).toBe(false)

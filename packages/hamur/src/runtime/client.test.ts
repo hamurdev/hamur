@@ -1015,7 +1015,13 @@ test("#__hamur_modules adds the late entries to payload.modules before the plugi
       serverRendered: true,
     },
     true,
-    { i18n: { "d|en|{}": { "1": "late copy", "2": "late" }, "n|en|{}": { "3": "three" } }, other: { at: new Date(4) } },
+    {
+      i18n: {
+        "d|en|{}": { "1": "late copy", "2": "late", ["__proto__"]: "own", choice: undefined },
+        "n|en|{}": { "3": "three" },
+      },
+      other: { at: new Date(4) },
+    },
   )
   let seen: unknown
   await start({
@@ -1025,7 +1031,10 @@ test("#__hamur_modules adds the late entries to payload.modules before the plugi
     adapter: { hydrate() {}, mount() {}, update() {} },
   })
   expect(seen).toEqual({
-    i18n: { "d|en|{}": { "1": "early", "2": "late" }, "n|en|{}": { "3": "three" } },
+    i18n: {
+      "d|en|{}": { "1": "early", "2": "late", ["__proto__"]: "own", choice: undefined },
+      "n|en|{}": { "3": "three" },
+    },
     other: { at: new Date(4) },
   })
 })
