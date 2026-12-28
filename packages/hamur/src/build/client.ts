@@ -365,7 +365,7 @@ export async function buildClient(hamur: HamurContext): Promise<ClientBuild> {
   if (once && islands.length) throw islandsBundleError(hamur)
   const inline = once && options.build.clientBundle === "inline"
   const maps = clientSourcemap(options)
-  const assetUrl = buildAssetUrl(hamur)
+  const assetUrl = buildAssetUrl(hamur, "client")
   const styles = stylesOnly || noEntry ? styleEntries(hamur) : []
   const shipped = [
     ...(stylesOnly || noEntry ? [] : ["#hamur/client-entry"]),
@@ -391,7 +391,7 @@ export async function buildClient(hamur: HamurContext): Promise<ClientBuild> {
     plugins: [
       queryPlugin(hamur, assetUrl, "client"),
       wasmPlugin(hamur, assetUrl, "client"),
-      buildAssetPlugin(hamur),
+      buildAssetPlugin(hamur, assetUrl),
       ...plugins(hamur, "client", assetUrl),
       removedAliasPlugin(hamur.options.rootDir),
     ],

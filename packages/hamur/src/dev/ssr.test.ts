@@ -294,7 +294,7 @@ test("the dev worker reads public files and imports without a listening server",
   const dir = join(app.root, ".hamur/dev")
   await writeDevBunfig(app.root, dir)
   const assets = createDevAssets(hamur)
-  const workers = createSsrWorkers(hamur, dir, [assets.plugin], undefined, undefined, assets)
+  const workers = createSsrWorkers(hamur, dir, [assets.serverPlugin], undefined, undefined, assets)
   try {
     expect(await workers.rebuild()).toBe(true)
     const result = await workers.fetch(new Request("http://127.0.0.1:1/docs/read"), "")

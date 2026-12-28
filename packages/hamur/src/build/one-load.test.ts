@@ -79,11 +79,11 @@ test("in the dev SSR build of conformance-html each file crosses one Hamur onLoa
   const hamur = await createContext({ rootDir: root, dev: true, overrides: { use: [module()] } })
   const assets = createDevAssets(hamur)
   const devDir = join(hamur.options.buildDir, "dev")
-  createSsrWorkers(hamur, devDir, [assets.serverQuery, assets.serverWasm, assets.plugin])
+  createSsrWorkers(hamur, devDir, [assets.serverQuery, assets.serverWasm, assets.serverPlugin])
   const outdir = join(devDir, "one-load")
   const { crossings } = await countCrossings(() =>
     runBuild(
-      ssrBuildConfig(hamur, outdir, [assets.serverQuery, assets.serverWasm, assets.plugin], assets.url),
+      ssrBuildConfig(hamur, outdir, [assets.serverQuery, assets.serverWasm, assets.serverPlugin], assets.serverUrl),
       "server",
       hamur,
     ),
@@ -110,11 +110,11 @@ test("the dev SSR list of conformance-react crosses each file one Hamur onLoad",
   const hamur = await createContext({ rootDir: root, dev: true })
   const assets = createDevAssets(hamur)
   const devDir = join(hamur.options.buildDir, "dev")
-  createSsrWorkers(hamur, devDir, [assets.serverQuery, assets.serverWasm, assets.plugin])
+  createSsrWorkers(hamur, devDir, [assets.serverQuery, assets.serverWasm, assets.serverPlugin])
   const outdir = join(devDir, "one-load")
   const { crossings } = await countCrossings(() =>
     runBuild(
-      ssrBuildConfig(hamur, outdir, [assets.serverQuery, assets.serverWasm, assets.plugin], assets.url),
+      ssrBuildConfig(hamur, outdir, [assets.serverQuery, assets.serverWasm, assets.serverPlugin], assets.serverUrl),
       "server",
       hamur,
     ),

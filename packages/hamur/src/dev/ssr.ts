@@ -514,7 +514,7 @@ export function createSsrWorkers(
         hamur,
         join(serverDir, "units"),
         ENTRY,
-        () => ssrBuildConfig(hamur, serverDir, first, assets.url),
+        () => ssrBuildConfig(hamur, serverDir, first, assets.serverUrl),
         appPath,
         async () => {
           for (;;) {
@@ -616,7 +616,7 @@ export function createSsrWorkers(
         mapDir = dirname(store)
       } else {
         whole = true
-        const output = await runBuild(ssrBuildConfig(hamur, outdir, first, assets.url), "server", hamur)
+        const output = await runBuild(ssrBuildConfig(hamur, outdir, first, assets.serverUrl), "server", hamur)
         const graph = output.metafile?.inputs ?? {}
         inputs.clear()
         for (const file of Object.keys(graph)) inputs.add(appPath(resolve(file)))
