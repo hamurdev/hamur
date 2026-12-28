@@ -658,3 +658,52 @@ test("info.variables has ordinary object methods and the supplied keys", async (
   })
   expect((await run("query($n:Int){echo(n:$n)}", { n: 4 })).data).toEqual({ echo: 4 })
 })
+
+test("custom scalar literals read a variable object once per run across list items", async () => {
+  const schema = buildSchema([
+    {
+      file: "q.graphql",
+      document: parse("scalar Data type Query { rows: [Row] } type Row { echo(value: Data): Data }"),
+    },
+  ]).schema!
+  let reads = 0
+  let calls = 0
+  const { run } = await setup(
+    {
+      Data: defineScalar({
+        serialize: (value: unknown) => value,
+        parseValue: (value) => value,
+        parseLiteral(node) {
+          calls++
+          return literalToJSON(node)
+        },
+      }),
+      Query: { rows: () => [{}, {}] },
+      Row: { echo: (_: unknown, args: { value: unknown }) => args.value },
+    },
+    schema,
+  )
+  for (const n of [1, 2]) {
+    const v = {
+      get x() {
+        reads++
+        return n
+      },
+    }
+    const result = await run("query($v:Data){rows{echo(value:[$v,$v])}}", { v })
+    expect(result.data).toEqual({ rows: Array(2).fill({ echo: [{ x: n }, { x: n }] }) })
+    expect(calls).toBe(2 * n)
+    expect(reads).toBe(n)
+  }
+  const invalid = await run("query($v:Data){rows{echo(value:[$v,$v])}}", {
+    v: {
+      get x() {
+        reads++
+        return 1n
+      },
+    },
+  })
+  expect(invalid.errors).toHaveLength(2)
+  expect(reads).toBe(3)
+  expect(calls).toBe(4)
+})
