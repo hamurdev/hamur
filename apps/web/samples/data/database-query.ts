@@ -1,5 +1,5 @@
 import { createError, defineHandler } from "hamur/server"
-import { useDatabase, type Row } from "@hamur/db/server"
+import { migrationStatus, type Migration, useDatabase, type Row } from "@hamur/db/server"
 
 export const listTodos = defineHandler({
   route: "/api/todos",
@@ -32,3 +32,11 @@ export const reset = defineHandler({
     return { todos: count?.n ?? 0 }
   },
 })
+
+export async function inspectAfterUpdate(migrations: readonly Migration[]) {
+  const db = useDatabase()
+  await db.transaction(async (tx) => {
+    await tx.run`delete from todos where done = ${1}`
+  })
+  return migrationStatus(db, migrations)
+}
