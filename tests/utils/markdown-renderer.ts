@@ -5,7 +5,7 @@ import type { MdRoot } from "hamur/markdown"
 export const MARKDOWN_AST: MdRoot = [
   "root",
   {},
-  ["h1", { id: "about" }, "About"],
+  ["h1", { id: "about", "data-hamur-swap": "" }, ["hamur-slot", {}, "About"]],
   [
     "p",
     {},
@@ -63,6 +63,7 @@ const anchor = (html: string, text: string) => html.match(new RegExp(`<a\\b([^>]
 /** The server HTML of `MARKDOWN_AST`, after removing hydration comments and keys: elements by tag, an internal link through `Link`, a blocked scheme as `#`, no script, no handler and no `html` node without the `raw` prop. */
 export function expectMarkdownHtml(rendered: string): void {
   const html = clean(rendered)
+  expect(html).not.toContain("data-hamur-swap")
   expect(html).toMatch(/<h1\b[^>]*\bid="about"[^>]*>About<\/h1>/)
   expect(anchor(html, "the blog")).toContain('href="/blog"')
   expect(anchor(html, "the blog")).toContain('title="Blog"')
