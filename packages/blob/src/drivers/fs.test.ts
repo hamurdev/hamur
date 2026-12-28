@@ -1,5 +1,5 @@
 import { afterAll, expect, spyOn, test } from "bun:test"
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import { open, type FileHandle, chmod, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createBlobStore } from "../runtime/store.ts"
@@ -225,3 +225,62 @@ test("a cursor keeps every character of the pathname", async () => {
   }
   expect(cursor).toBeUndefined()
 })
+
+for (const mode of ["serve", "join", "cancel", "eof", "mismatch"]) {
+  test("fs closes the source handle once on " + mode, async () => {
+    const base = await tempDir()
+    const driver = openFsDriver({ driver: "fs", base }, () => undefined)
+    const write = { contentType: "text/plain", customMetadata: {} }
+    const bytes = new Uint8Array([42])
+    const object = await driver.put("item", bytes, write)
+    const id = await driver.multipart.create("out", write)
+    await driver.multipart.uploadPart("out", id, 1, bytes)
+    const probe = await open(join(base, "probe"), "w")
+    const prototype = Object.getPrototypeOf(probe) as FileHandle
+    await probe.close()
+    const original = prototype.close
+    const closed: FileHandle[] = []
+    const close = spyOn(prototype, "close").mockImplementation(function (this: FileHandle) {
+      closed.push(this)
+      return original.call(this)
+    })
+    const read = spyOn(prototype, "read")
+    let source: FileHandle | undefined
+    const started = Promise.withResolvers<void>()
+    const resume = Promise.withResolvers<void>()
+    if (mode !== "eof" && mode !== "mismatch")
+      read.mockImplementationOnce(async function (this: FileHandle) {
+        source = this
+        if (mode === "cancel") {
+          started.resolve()
+          await resume.promise
+          return { bytesRead: 1, buffer: bytes }
+        }
+        throw new Error("read failed")
+      })
+    try {
+      if (mode === "join" || mode === "mismatch") {
+        await expect(driver.multipart.complete("out", id, [{ partNumber: 1, etag: "wrong" }])).rejects.toThrow(
+          mode === "join" ? "read failed" : "Invalid upload request",
+        )
+        expect(closed).toHaveLength(2)
+      } else {
+        const stream = await driver.open("item", object.etag)
+        if (!stream || stream === "changed") throw new Error("missing stream")
+        if (mode === "cancel") {
+          await started.promise
+          const cancelled = stream.cancel()
+          resume.resolve()
+          await cancelled
+        } else if (mode === "serve") await expect(new Response(stream).arrayBuffer()).rejects.toThrow("read failed")
+        else expect(await new Response(stream).bytes()).toEqual(bytes)
+        expect(closed).toHaveLength(1)
+      }
+      if (source) expect(closed.filter((handle) => handle === source)).toHaveLength(1)
+    } finally {
+      read.mockRestore()
+      close.mockRestore()
+      if (source && !closed.includes(source)) await source.close()
+    }
+  })
+}
