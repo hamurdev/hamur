@@ -119,7 +119,16 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
   const z = encoder(coding)
   const reader = source.getReader()
   const flushKind = coding === "gzip" || coding === "deflate" ? constants.Z_SYNC_FLUSH : undefined
+  let stopped = false
   let produced = false
+  const stop = (reason: unknown) => {
+    if (stopped) return
+    stopped = true
+    z.destroy()
+    const cancelled = reader.cancel(reason)
+    reader.releaseLock()
+    return cancelled
+  }
   const flush = () =>
     new Promise<void>((resolve) =>
       flushKind === undefined ? z.flush(() => resolve()) : z.flush(flushKind, () => resolve()),
@@ -127,28 +136,37 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
   return new ReadableStream<Uint8Array>({
     start(controller) {
       z.on("data", (chunk: Buffer) => {
+        if (stopped) return
         produced = true
         controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
       })
-      z.on("end", () => controller.close())
+      z.on("end", () => {
+        if (stopped) return
+        stopped = true
+        reader.releaseLock()
+        controller.close()
+      })
       z.on("error", (error) => {
         controller.error(error)
-        void reader.cancel(error).catch(() => {})
+        void stop(error)?.catch(() => {})
       })
     },
     async pull() {
       produced = false
-      while (!produced) {
-        const { done, value } = await reader.read()
-        if (done) return void z.end()
-        z.write(value)
-        await flush()
+      try {
+        while (!produced && !stopped) {
+          const { done, value } = await reader.read()
+          if (stopped) return
+          if (done) return void z.end()
+          z.write(value)
+          await flush()
+        }
+      } catch (error) {
+        void stop(error)?.catch(() => {})
+        throw error
       }
     },
-    cancel(reason) {
-      z.destroy()
-      return reader.cancel(reason)
-    },
+    cancel: stop,
   })
 }
 

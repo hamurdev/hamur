@@ -469,3 +469,45 @@ test("a separator between validators cannot match a comma inside a compressed ET
   const response = await app.get({ "accept-encoding": "gzip", "if-none-match": '"other",",-gzip"' })
   expect(response.headers.get("etag")).toBe('",-gzip"')
 })
+
+test("a failed source closes the gzip encoder and releases its reader", async () => {
+  const destroy = spyOn(zlib.Gzip.prototype, "destroy")
+  try {
+    const failure = new Error("source failed")
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(failure)
+      },
+    })
+    const response = await served(() => html(body)).get({ "accept-encoding": "gzip" })
+    await expect(response.body!.getReader().read()).rejects.toBe(failure)
+    expect(destroy).toHaveBeenCalled()
+    expect(body.locked).toBe(false)
+  } finally {
+    destroy.mockRestore()
+  }
+})
+
+test("cancelling compressed output releases a pending source read", async () => {
+  const started = Promise.withResolvers<void>()
+  const reasons: unknown[] = []
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull() {
+        started.resolve()
+      },
+      cancel(reason) {
+        reasons.push(reason)
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const response = await served(() => html(body)).get({ "accept-encoding": "gzip" })
+  const reader = response.body!.getReader()
+  const pending = reader.read()
+  await started.promise
+  await reader.cancel("client closed")
+  expect((await pending).done).toBe(true)
+  expect(reasons).toEqual(["client closed"])
+  expect(body.locked).toBe(false)
+})
