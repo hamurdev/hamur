@@ -1,10 +1,9 @@
 import type { HamurEvent } from "hamur/server"
 import { clearMemo } from "hamur/server/internal"
-import { entryChanges, openCollection, type OpenCollection } from "./admin/api.ts"
+import { entryChanges, openCollection, type OpenCollection } from "./entry-changes.ts"
 import type { AdminDeps } from "./admin/types.ts"
-import { memberOf } from "./content-api.ts"
 import type { EntryReview, EntryStatus } from "./publish.ts"
-import { refuseSuspended, writeDeps } from "./site-writes.ts"
+import { memberWrite } from "./site-writes.ts"
 
 /** The fields of an entry `cmsEntry` writes. */
 export interface CmsEntryInput {
@@ -72,9 +71,8 @@ export function createEntryWriter(event: HamurEvent, collection: string, deps: A
   async function change<T>(run: (open: OpenCollection) => Promise<T>): Promise<T> {
     clearMemo(event)
     try {
-      const user = await memberOf(event, deps)
-      await refuseSuspended(event, deps)
-      return await run(await openCollection(event, writeDeps(event, deps), user, collection))
+      const { user, own } = await memberWrite(event, deps)
+      return await run(await openCollection(event, own, user, collection))
     } finally {
       clearMemo(event)
     }

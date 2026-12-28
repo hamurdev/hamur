@@ -1,27 +1,17 @@
 import { createError, getQuery, noStore, type HamurEvent } from "hamur/server"
 import { isCacheFork, leaveCache } from "hamur/server/internal"
 import { restQuery } from "@hamur/content/db"
-import { adminAccess, NOT_A_MEMBER } from "./admin/access.ts"
-import {
-  answer,
-  answerRefusal,
-  bad,
-  bodyOf,
-  ENTRY_ACTIONS,
-  entryChanges,
-  openCollection,
-  shown,
-  type EntryAction,
-} from "./admin/api.ts"
+import { memberOf } from "./admin/access.ts"
+import { answer, answerRefusal, bad, bodyOf, shown, answerMessage, refuseType, refuseWrite } from "./admin/write.ts"
+import { ENTRY_ACTIONS, entryChanges, openCollection, type EntryAction } from "./entry-changes.ts"
 import { media } from "./admin/media.ts"
 import type { AdminDeps } from "./admin/types.ts"
-import { answerMessage, refuseType, refuseWrite } from "./admin/write.ts"
 import type { CollectionReader } from "./collections.ts"
 import { listDrafts, readDraft, type DraftSource } from "./draft-entries.ts"
 import { segmentsOf, type AsCaller } from "./entries-api.ts"
 import { MEDIA_NAME } from "./media-url.ts"
 import { usesToken } from "./request.ts"
-import { refuseSuspended, writeDeps } from "./site-writes.ts"
+import { memberWrite } from "./site-writes.ts"
 
 export interface ContentApiOptions {
   /** The admin's, with the user of a session or of an access token. */
@@ -38,14 +28,6 @@ export interface ContentApiOptions {
   orderOf(collection: string): DraftSource["order"]
   /** The most values one statement binds. */
   maxValues?(): number | undefined
-}
-
-/** The id of the request's user, a member of its site; throws the 401 or the 403 of anyone else. */
-export async function memberOf(event: HamurEvent, deps: AdminDeps): Promise<string> {
-  const access = await adminAccess(deps.db(), deps.tenant(event), await deps.user(event))
-  if (access.state === "signed-out") throw createError({ status: 401, message: "Unauthorized" })
-  if (access.state === "outsider") throw createError({ status: 403, message: NOT_A_MEMBER })
-  return access.user
 }
 
 /** Whether the query parameter `name` is `1`; the 400 of any other value. */
@@ -112,9 +94,7 @@ export function createContentApi({
 
   async function change(event: HamurEvent, [collection, id, action]: [string, string?, string?]): Promise<Response> {
     const { method } = event.request
-    const user = await memberOf(event, deps)
-    await refuseSuspended(event, deps)
-    const own = writeDeps(event, deps)
+    const { user, own } = await memberWrite(event, deps)
     if (collection === MEDIA_NAME) {
       const site = { db: own.db(), tenant: own.tenant(event), user }
       const body: Record<string, unknown> = id === undefined ? await bodyOf(event) : {}

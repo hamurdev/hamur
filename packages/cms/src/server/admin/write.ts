@@ -1,11 +1,43 @@
-import type { HamurEvent } from "hamur/server"
+import { readBody, isHamurError, createError, type HamurEvent } from "hamur/server"
 import { sameRequestOrigin } from "hamur/server/internal"
+
+export type Body = Record<string, unknown>
+
+export const answer = (value: unknown, status = 200) =>
+  Response.json(value, { status, headers: { "cache-control": "private, no-store" } })
+
+export const bad = (message: string) => createError({ status: 400, message })
+
+export const shown = (value: unknown) => JSON.stringify(value) ?? String(value)
+
+export const isObject = (value: unknown): value is Body =>
+  typeof value === "object" && value !== null && !Array.isArray(value)
+
+export async function bodyOf(event: HamurEvent): Promise<Body> {
+  const body = await readBody(event)
+  if (!isObject(body)) throw bad("The body must be a JSON object")
+  return body
+}
+
+/** The `version` a change carries: the version of the entry the editor opened. */
+export function versionOf(body: Body, opened = "entry"): number {
+  const { version } = body
+  if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 0)
+    throw bad(`version must be the version of the ${opened} you opened, an integer (got ${shown(version)})`)
+  return version
+}
+
+/** The answer of a refusal thrown, with the issues of `data` a schema refuses; any other error is thrown on. */
+export function answerRefusal(error: unknown): Response {
+  if (!isHamurError(error)) throw error
+  const { issues } = (error.data ?? {}) as { issues?: unknown }
+  return answer({ message: error.message, ...(issues === undefined ? {} : { issues }) }, error.status)
+}
 
 const WRITES = new Set(["POST", "PUT", "PATCH", "DELETE"])
 
 /** A JSON answer `{ message }` that no cache keeps. */
-export const answerMessage = (status: number, message: string): Response =>
-  Response.json({ message }, { status, headers: { "cache-control": "private, no-store" } })
+export const answerMessage = (status: number, message: string): Response => answer({ message }, status)
 
 /**
  * `Sec-Fetch-Site` when the browser sends it, else the `Origin` header against the site's origin: the tenant's, scheme and port
