@@ -15,7 +15,7 @@ import { clearMemo } from "../memo.ts"
 import { GraphQLError } from "./errors.ts"
 import type { FieldDef, GraphQLSchema, NamedType, ObjectType } from "./schema.ts"
 import { inputTypesOf } from "./schema.ts"
-import { constantLiteral } from "./literal.ts"
+import { constantLiteral, defineInput } from "./literal.ts"
 import { defaultLiteralParsers } from "./resolvers.ts"
 import type { FieldResolver, GraphQLResolveInfo, LoadedResolvers, ResolverContext } from "./resolvers.ts"
 import {
@@ -184,7 +184,8 @@ function included(
     let condition: unknown
     if (argument.value.kind === "Variable") {
       if (!variables) return DYNAMIC
-      condition = variables[argument.value.name.value]
+      const key = argument.value.name.value
+      condition = Object.hasOwn(variables, key) ? variables[key] : undefined
     } else {
       condition = argument.value.kind === "BooleanValue" ? argument.value.value : undefined
     }
@@ -235,13 +236,13 @@ function coerceArgumentValues(
       }
     }
     if (!present) {
-      if (arg.hasDefault) out[arg.name] = defaultInput(types, arg)
+      if (arg.hasDefault) defineInput(out, arg.name, defaultInput(types, arg))
       else if (arg.type.kind === "nonNull")
         throw new InputError(`Argument "${arg.name}" of required type "${typeRefToString(arg.type)}" was not provided.`)
     } else if (value === null && arg.type.kind === "nonNull") {
       throw new InputError(`Argument "${arg.name}" of non-null type "${typeRefToString(arg.type)}" must not be null.`)
     } else {
-      out[arg.name] = value
+      defineInput(out, arg.name, value)
     }
   }
   return out

@@ -122,16 +122,16 @@ function jsonParam(text: string, name: string): Record<string, unknown> | undefi
 
 function checkParams(source: Record<string, unknown>): Params {
   const text = (name: string): string | undefined => {
-    const value = source[name]
+    const value = Object.hasOwn(source, name) ? source[name] : undefined
     if (value === undefined || value === null) return undefined
     if (typeof value !== "string") throw new ParameterError(400, `The "${name}" parameter must be a string`)
     return value
   }
   const object = (name: string): Record<string, unknown> | undefined => {
-    const value = source[name]
+    const value = Object.hasOwn(source, name) ? source[name] : undefined
     if (value === undefined || value === null) return undefined
     if (!isObject(value)) throw new ParameterError(400, `The "${name}" parameter must be an object`)
-    return value
+    return Object.setPrototypeOf(value, null)
   }
   const query = text("query")
   const documentId = text("documentId")
@@ -150,7 +150,7 @@ function checkParams(source: Record<string, unknown>): Params {
 }
 
 function readQuery(event: HamurEvent): Params {
-  const source: Record<string, unknown> = {}
+  const source: Record<string, unknown> = Object.create(null)
   for (const name of ["query", "documentId", "operationName"]) {
     const value = event.url.searchParams.get(name)
     if (value) source[name] = value
@@ -183,7 +183,7 @@ async function readJson(event: HamurEvent): Promise<Params> {
       400,
       Array.isArray(body) ? "Batched requests are not supported" : "The body must be a JSON object",
     )
-  return checkParams(body)
+  return checkParams(Object.setPrototypeOf(body, null))
 }
 
 export function createGraphQL(options: CreateGraphQLOptions): GraphQLServer {

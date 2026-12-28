@@ -601,3 +601,60 @@ test("the length of a list leaves conditional fragment collection unchanged", as
   }
   expect(await collections(32)).toBe(await collections(1))
 })
+
+test("resolvers receive ordinary objects for arguments, input objects and scalar values", async () => {
+  const schema = buildSchema([
+    { file: "q.graphql", document: parse("scalar Data input Box { data: Data } type Query { echo(box:Box): Data }") },
+  ]).schema!
+  const { run } = await setup(
+    {
+      Data: defineScalar({ serialize: (value: unknown) => value, parseValue: (value) => value }),
+      Query: {
+        echo: (_: unknown, args: { box: { data: object } }) =>
+          [args, args.box, args.box.data].map((value) => [value.toString(), Object.keys(value)]),
+      },
+    },
+    schema,
+  )
+  for (const query of ["{ echo(box:{data:{label:1}}) }", "query($box:Box){ echo(box:$box) }"]) {
+    expect((await run(query, { box: { data: { label: 1 } } })).data).toEqual({
+      echo: ["box", "data", "label"].map((key) => ["[object Object]", [key]]),
+    })
+  }
+})
+
+test("a scalar literal keeps each object field as an own property", async () => {
+  const schema = buildSchema([
+    { file: "q.graphql", document: parse("scalar Data type Query { echo(value: Data): Data }") },
+  ]).schema!
+  const { run } = await setup(
+    {
+      Data: defineScalar({ serialize: (value: unknown) => value, parseValue: (value) => value }),
+      Query: {
+        echo: (_: unknown, args: { value: object }) => [
+          Object.getPrototypeOf(args.value) === Object.prototype,
+          Object.keys(args.value),
+          args.value,
+        ],
+      },
+    },
+    schema,
+  )
+  expect((await run("{ echo(value:{__proto__:{x:1}}) }")).data).toEqual({
+    echo: [true, ["__proto__"], { ["__proto__"]: { x: 1 } }],
+  })
+})
+
+test("info.variables has ordinary object methods and the supplied keys", async () => {
+  const { run } = await setup({
+    Query: {
+      echo: (_: unknown, _args: unknown, _context: unknown, info: { variables: Record<string, unknown> }) =>
+        info.variables.hasOwnProperty("n") ? info.variables.n : null,
+      user: () => null,
+      pet: () => null,
+      search: () => null,
+      loop: () => 1,
+    },
+  })
+  expect((await run("query($n:Int){echo(n:$n)}", { n: 4 })).data).toEqual({ echo: 4 })
+})
