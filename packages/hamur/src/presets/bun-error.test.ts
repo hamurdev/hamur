@@ -1,3 +1,4 @@
+import { serveError } from "./bun-error.ts"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { createLogger, type LogRecord } from "../log/logger.ts"
 import { setServerLogger, useLogger } from "../server/event.ts"
@@ -118,4 +119,17 @@ describe("a throw that reaches Bun.serve", () => {
     expect(await response.text()).toBe("fine")
     expect(records).toHaveLength(0)
   })
+})
+
+test("a string failure logs its request fields and answers with the standard 500", async () => {
+  const written: LogRecord[] = []
+  const logger = createLogger({ sink: { write: (record) => written.push(record) } })
+  const response = serveError("offline", new Request("http://localhost/pay?amount=5"), logger)
+  expect(written[0]).toMatchObject({
+    msg: "offline",
+    bindings: { name: "hamur" },
+    fields: { phase: "request", status: 500, method: "GET", path: "/pay" },
+  })
+  expect(response.status).toBe(500)
+  expect(await response.json()).toEqual({ status: 500, message: "Internal Server Error" })
 })
