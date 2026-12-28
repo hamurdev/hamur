@@ -76,12 +76,14 @@ describe("sendAuthLink in a built app", () => {
   beforeAll(async () => {
     const sample = (name: string) => Bun.file(new URL(name, SAMPLES)).text()
     app = await appOf("auth, mail", {
-      "server/index.ts": `export { openLink, sendLink } from "./links.ts";\nexport { setUser } from "./seed.ts";\nexport { requestReset, resetPassword } from "./password-reset.ts";\nexport { requestSignInCode, signInWithCode } from "./sign-in-code.ts";\n`,
+      "server/index.ts": `export { openLink, sendLink } from "./links.ts";\nexport { setUser } from "./seed.ts";\nexport { requestReset, resetPassword } from "./password-reset.ts";\nexport { requestSignInCode, signInWithCode } from "./sign-in-code.ts";\nexport { requestLinkAndCode } from "./link-and-code.ts";\nexport { signInWithLink } from "./sign-in-link.ts";\n`,
       "server/links.ts": LINKS,
       "server/seed.ts": USERS,
       "server/users.ts": await sample("users.ts"),
       "server/attempts.ts": await sample("attempts.ts"),
       "server/code-limits.ts": await sample("code-limits.ts"),
+      "server/sign-in-link.ts": await sample("sign-in-link.ts"),
+      "server/link-and-code.ts": await sample("link-and-code.ts"),
       "server/sign-in-code.ts": await sample("sign-in-code.ts"),
       "server/totp.ts": await sample("totp.ts"),
       "server/password-reset.ts": await sample("password-reset.ts"),
@@ -192,6 +194,27 @@ describe("sendAuthLink in a built app", () => {
     expect(address.slice(0, 20)).toEqual(Array(20).fill([200, "20"]))
     expect(address).toContainEqual([429, "20"])
   })
+
+  for (const first of ["link", "code"]) {
+    test(`one mail lets the user sign in once each way, starting with the ${first}`, async () => {
+      const email = "kim@example.com"
+      await post("/user", { id: "kim", email, name: "Kim", role: "member", handle: "k" })
+      const { id } = (await (await post("/auth/sign-in", { email })).json()) as { id: string }
+      const mail = await nextMail()
+      const token = linkOf(mail).searchParams.get("token")!
+      const code = /asked for it: (\d{6})/.exec(mail.html)![1]!
+      expect(mail.subject).not.toContain(code)
+      expect(mail.html).not.toContain(id)
+      const link = () => post("/auth/sign-in-link/consume", { token })
+      const digits = () => post("/auth/sign-in-code/consume", { id, code })
+      for (const signIn of first === "link" ? [link, digits] : [digits, link]) {
+        const response = await signIn()
+        expect(await response.json()).toEqual({ next: "/account" })
+        expect(response.headers.has("set-cookie")).toBe(true)
+        expect((await signIn()).status).toBe(400)
+      }
+    })
+  }
 
   test("the password-reset recipe sets a password once, and refuses a link after the password changed", async () => {
     const user = { id: "u1", email: "ada@example.com", name: "Ada", role: "member", handle: "h" }

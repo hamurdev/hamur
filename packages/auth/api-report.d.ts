@@ -487,6 +487,7 @@ declare module "@hamur/auth/server" {
       email: string
       data?: unknown
       next?: string
+      code?: string
     },
   ): Promise<void>
   export function setUserSession(event: HamurEvent, data: Partial<UserSessionData>): Promise<UserSessionData>

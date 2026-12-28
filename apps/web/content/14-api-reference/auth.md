@@ -350,6 +350,7 @@ function sendAuthLink(
     email: string // one bare address
     data?: unknown
     next?: string // an app path
+    code?: string // the six digits from createAuthCode
   },
 ): Promise<void>
 ```
@@ -362,7 +363,11 @@ Mails a link with a single-use token through `@hamur/mail`. The link opens a pag
 | `verify-email`   | `/auth/verify-email`   | `AuthVerifyEmail`   | `Confirm your email`     | 86400           |
 | `password-reset` | `/auth/reset-password` | `AuthPasswordReset` | `Reset your password`    | 3600            |
 
-These are the defaults of `auth.email.<purpose>`. A component named `template` in `app/mail/` is sent with the props `{ url: string; email: string; expiresAt: Date }`; without it the mail is a short English text. Without `site.name` the subject names the host of `site.url`. `page` is a path without a query or a hash: `auth.email.magic-link.page must be an app path such as "/auth/magic-link" (got "https://x")`.
+These are the defaults of `auth.email.<purpose>`. A component named `template` in `app/mail/` is sent with the props `{ url: string; email: string; expiresAt: Date; code?: string }`; without it the mail is a short English text. Without `site.name` the subject names the host of `site.url`. `page` is a path without a query or a hash: `auth.email.magic-link.page must be an app path such as "/auth/magic-link" (got "https://x")`.
+
+Pass the six digits from `createAuthCode` as `code` to [send a link and a code together](/auth#send-a-link-and-a-code-together). The default body shows the digits below the link. A custom template must display the `code` prop itself. Keep it out of the subject. Anything other than six digits as text raises `HAMUR_E5130` before sending, with the message `sendAuthLink code must be six digits, as createAuthCode returns it`. Send errors redact the code too.
+
+Each credential works once and expires independently. The link uses the configured lifetime above and the code uses the lifetime passed to `createAuthCode`. Both default to 900 seconds for magic-link sign-in. `sendAuthLink` returns no id. Create the code for every address before the lookup in `after`, so the response cannot reveal who has an account.
 
 The link is `site.url`, `app.baseURL`, the page and `?token=<token>`. It is never built from the request's host, so `site.url` must be set under `hamur dev` too: `@hamur/auth: sendAuthLink needs site.url: a mail holds absolute links`. An `email` that is not one bare address is a `TypeError`, `sendAuthLink email must be one bare address`, and no error of the call quotes the address or the token. A `next` that is not an app path is a `TypeError`: `sendAuthLink next must be an app path such as "/account" (got "https://evil.example")`.
 
