@@ -1,4 +1,5 @@
 import type { DocumentContext } from "./document.ts"
+import { wholeResult, type PageStream } from "./page-stream.ts"
 import { documentPolicy, documentTags, respond, runHtmlHooks } from "./page-document.ts"
 import type { AdapterServerEntry, Payload, RenderContext, RenderTree } from "../../adapter/types.ts"
 import type { AppConfigs, AppContext } from "../../app/app.ts"
@@ -62,13 +63,11 @@ export type DocumentPolicy = { header?: [string, string]; meta?: string; recorde
  * What a page of one component rendered outside the page tree reads: a server-only component or a server island, the
  * error page and `app/redirect.<ext>`. It sets the payload of a `renderPage` request and marks the event sent.
  */
-export interface StandaloneContext {
+export interface StandaloneContext extends PageStream {
   scripts: boolean
   heldTaps: HeldTapsTexts | undefined
   /** `Adapter.resumes` of a `hamur build`: the document's page scripts start by themselves, as nothing hydrates. */
   resumes: boolean
-  dev: boolean
-  appId: string
   env: Record<string, unknown> | undefined
   manifest: IndexedManifest
   redirectPage: unknown
@@ -136,9 +135,9 @@ export async function renderIsolated(
     baseURL: renderBase,
     href: hrefOf(event),
   })
+  const { body: html } = await wholeResult(context, event, app, result)
   await app.cookies?.flush?.()
   sealResponse(app, ignoredWrite(url))
-  const html = typeof result.body === "string" ? result.body : await new Response(result.body).text()
   return { html, head: recorded.input() }
 }
 
@@ -255,7 +254,7 @@ export async function standaloneResponse(
       ...(dev ? { checkText: (text: string) => checkSecrets(event, url, text) } : {}),
     })
   }
-  const rendered = await adapter.render({
+  const output = await adapter.render({
     url,
     route,
     tree: page.tree,
@@ -268,6 +267,7 @@ export async function standaloneResponse(
     ...(nonce ? { nonce } : {}),
     ...(scriptHashes ? { scriptHashes } : {}),
   })
+  const rendered = output.deferred?.length ? await wholeResult(context, event, app, output) : output
   const result = bare ? rendered : await placePrehydrate(rendered, app, nonce, scriptHashes)
   sealResponse(app, ignoredWrite(url))
   if (!bare) payload.state = app.state.dump()
@@ -410,11 +410,9 @@ export async function standaloneResponse(
   }
   await runHtmlHooks(hooks, parts, result.body)
   requestState(event).sent = true
-  const body =
-    typeof result.body === "string" || !scriptHashes
-      ? result
-      : { ...result, body: await new Response(result.body).text() }
-  return respond(documentContext, body, parts, {
+  const answer =
+    scriptHashes && typeof result.body !== "string" ? await wholeResult(context, event, app, result) : result
+  return respond(documentContext, answer, parts, {
     status: page.status,
     headers: event.response.headers,
     statusText: page.statusText,
