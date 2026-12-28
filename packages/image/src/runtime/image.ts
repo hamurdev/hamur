@@ -12,7 +12,7 @@ import type {
   HamurImagePreset,
   HamurImageProvider,
 } from "../types.ts"
-import { localPath, REMOTE } from "./source.ts"
+import { hamurWidths, localPath, REMOTE } from "./source.ts"
 import { planSizes, type SizesInput } from "./sizes.ts"
 import { DiagnosticError } from "hamur/adapter"
 import { HAMUR_E6016 } from "../diagnostics/HAMUR_E6016.ts"
@@ -85,9 +85,13 @@ export function createImage(env: ImageEnvironment): ImageApi {
     })
   const defaultProvider = options.provider === "auto" ? "hamur" : options.provider
 
-  const roundUp = (width: number): number =>
-    options.widths.find((allowed) => allowed >= width) ?? options.widths[options.widths.length - 1]!
-  const finalWidth = (r: Resolved, width: number): number => Math.min(roundUp(width), r.width ?? Infinity)
+  const localWidths = hamurWidths(options.widths)
+  function finalWidth(r: Resolved, width: number): number {
+    const config = options.providers[r.name]
+    const widths = (config ? config.builtIn : r.name) === "hamur" ? localWidths : options.widths
+    const rounded = widths.find((allowed) => allowed >= width) ?? widths[widths.length - 1]!
+    return Math.min(rounded, r.width ?? Infinity)
+  }
 
   function expand(src: string): string {
     const key = aliasKeys.find((alias) => src.startsWith(alias))

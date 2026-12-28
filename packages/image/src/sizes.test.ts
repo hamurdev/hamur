@@ -20,7 +20,7 @@ function api(input: unknown = {}): ImageApi {
   const options: ImageRuntimeOptions = {
     baseURL: "/",
     provider: resolved.provider,
-    providers: {},
+    providers: resolved.providers,
     presets: resolved.presets,
     screens: resolved.screens,
     densities: resolved.densities,
@@ -32,7 +32,12 @@ function api(input: unknown = {}): ImageApi {
   return createImage({
     options,
     sources: SOURCES,
-    providers: { hamur: createHamurProvider(SOURCES), none },
+    providers: {
+      hamur: createHamurProvider(SOURCES),
+      named: createHamurProvider(SOURCES),
+      custom: { ...none, getImage: (_, { modifiers }) => String(modifiers.width) },
+      none,
+    },
     warn: () => {},
   })
 }
@@ -183,5 +188,23 @@ test("a preset and a provider name apply to getSizes as to getImage", () => {
   expect(built.getSizes("/other.jpg", { width: 64, preset: "card" }).src).toBe("/_hamur/image/q_60,w_64/other.jpg.webp")
   expect(error(() => built.getSizes("/other.jpg", { width: 64, preset: "hero" }))).toBe(
     'image: no preset named "hero" (configured: card)',
+  )
+})
+
+test("automatic densities stay within the built-in provider's width range", () => {
+  const wide = api({ screens: { wide: 9000 }, domains: ["images.example.com"] })
+  const result = wide.getSizes("https://images.example.com/a.jpg", { sizes: "100vw" })
+  expect(result.srcset).toBe("/_hamur/image/w_9000/_https/images.example.com/a.jpg.webp 9000w")
+})
+
+test("custom providers keep the full range of screen widths", () => {
+  const wide = api({ screens: { wide: 9000 }, providers: { custom: { provider: "./custom.ts" } } })
+  expect(wide.getSizes("/wide.jpg", { provider: "custom", sizes: "100vw" }).srcset).toBe("9000 9000w, 18000 18000w")
+})
+
+test("a named hamur provider uses the same width limit", () => {
+  const wide = api({ screens: { wide: 9000 }, providers: { named: { provider: "hamur" } } })
+  expect(wide.getSizes("/wide.jpg", { provider: "named", sizes: "100vw" }).srcset).toBe(
+    "/_hamur/image/w_9000/wide.jpg.webp 9000w",
   )
 })
