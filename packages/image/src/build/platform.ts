@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises"
 import { join, sep } from "node:path"
 import { DiagnosticError, diagnostic, presetFeatures, useLogger, type HamurContext } from "hamur/kit"
 import { accessRuleOf } from "hamur/server/internal"
-import { parseDomain, remoteSource, type RemotePattern } from "../domains.ts"
+import { parseDomain, remoteSource, vercelPattern, type RemotePattern } from "../domains.ts"
 import type { ImageBuildOptions, ImageFormat } from "../types.ts"
 import { providersUsed } from "./endpoint.ts"
 import { usedQualities } from "./qualities.ts"
@@ -17,7 +17,7 @@ const DEFAULT_QUALITY = 75
 type Sources = Pick<ImageBuildOptions, "domains" | "alias">
 
 /** `image.domains` and the `alias` targets as URL patterns. A target contributes its protocol, host, port and path (below which everything matches); `resolveOptions` has refused a query, a fragment and credentials. */
-export function remotePatterns({ domains, alias }: Sources): RemotePattern[] {
+function remotePatterns({ domains, alias }: Sources): RemotePattern[] {
   const patterns = domains.map((entry) => {
     const { protocol, host, port, path } = parseDomain(entry)
     return {
@@ -60,7 +60,7 @@ export function vercelImages(options: ImageBuildOptions, used: number[] = []): R
   return {
     sizes: options.widths,
     domains: [],
-    remotePatterns: remotePatterns(options),
+    remotePatterns: remotePatterns(options).map(vercelPattern),
     formats: options.format.flatMap((format) => MIME[format] ?? []),
     qualities: qualities(options, used),
     minimumCacheTTL: MINIMUM_CACHE_TTL,
