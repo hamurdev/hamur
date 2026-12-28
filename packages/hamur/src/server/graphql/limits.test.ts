@@ -259,3 +259,8 @@ describe("interface field costs", () => {
     )
   })
 })
+
+test("only a supplied list size changes the list factor", () => {
+  const variables = Object.create({ length: 0 })
+  expect(cost("query($length: Int) { posts(first: $length) { author { name } } }", { variables })).toBe(11)
+})

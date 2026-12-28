@@ -1,3 +1,4 @@
+import { defineInput } from "./literal.ts"
 import type {
   ConstValueNode,
   DirectiveDefinitionNode,
@@ -866,7 +867,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
         }
         given.add(argName)
         try {
-          args[argName] = coerceLiteral(inputTypes, argument.value, arg.type)
+          defineInput(args, argName, coerceLiteral(inputTypes, argument.value, arg.type))
         } catch (error) {
           if (!(error instanceof InputError)) throw error
           report(
@@ -881,7 +882,7 @@ export function buildSchema(sources: ReadonlyArray<SchemaSource>): BuildSchemaRe
         if (given.has(arg.name)) continue
         if (arg.hasDefault) {
           try {
-            args[arg.name] = arg.getDefault()
+            defineInput(args, arg.name, arg.getDefault())
           } catch {
             continue
           }
