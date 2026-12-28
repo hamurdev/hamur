@@ -1,4 +1,4 @@
-import { setDbStore, type DbStore, type QueriedCollection } from "@hamur/content/db"
+import { setDbStore, type DbStore } from "@hamur/content/db"
 import { runtimeName, type HamurContext } from "hamur/kit"
 import type { ParseMarkdownOptions } from "hamur/markdown"
 import { D1_MAX_VALUES } from "../server/d1.ts"
@@ -9,7 +9,7 @@ import type { ResolvedCmsOptions } from "../types.ts"
 import { readBlocks } from "./blocks.ts"
 import { connectionOf, dbCli } from "./db.ts"
 import type { EntriesPlugin } from "./door.ts"
-import { contentCollections } from "./search.ts"
+import { contentCollections } from "./collections.ts"
 
 type Databases = { use(name: string): import("@hamur/db").Database; close(): Promise<void> }
 
@@ -77,7 +77,7 @@ export function setupEntries(
             },
           }),
           request: async () => ({ tenant: "base", drafts: false, now: new Date() }),
-          app: (await contentCollections(hamur.options.rootDir)) as Record<string, Pick<QueriedCollection, "type">>,
+          app: await contentCollections(hamur.options.rootDir),
           markdown: rowMarkdown(hamur),
           check: createEntryCheck(database, {
             list: blocks,
