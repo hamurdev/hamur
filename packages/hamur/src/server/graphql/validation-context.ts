@@ -21,6 +21,7 @@ import type {
   ObjectType,
   TypeRef,
 } from "./schema.ts"
+import { errorLocations } from "./errors.ts"
 import { namedTypeOf, typeRefFromNode } from "./values.ts"
 
 export const MAX_VALIDATION_ERRORS = 100
@@ -105,7 +106,7 @@ export interface ValidationContext {
   fragment(name: string): FragmentDefinitionNode | undefined
   scopeOf(definition: OperationDefinitionNode | FragmentDefinitionNode): Scope
   fieldDef(type: NamedType | undefined, name: string): FieldDef | undefined
-  report(section: string, message: string, nodes: ReadonlyArray<{ readonly loc: Location }>, code?: string): void
+  report(section: string, message: string, nodes: Iterable<{ readonly loc: Location }>, code?: string): void
 }
 
 export function isCompositeType(
@@ -441,14 +442,7 @@ export function createValidationContext(
         const prefix = message.slice(0, MAX_MESSAGE_LENGTH - 1)
         message = prefix.replace(/[\uD800-\uDBFF]$/, "") + "…"
       }
-      errors.push(
-        new ValidationError(
-          message,
-          nodes.map((node) => ({ line: node.loc.line, column: node.loc.column })),
-          section,
-          code,
-        ),
-      )
+      errors.push(new ValidationError(message, errorLocations(nodes), section, code))
       if (errors.length >= MAX_VALIDATION_ERRORS) throw new ErrorLimitReached()
     },
   }

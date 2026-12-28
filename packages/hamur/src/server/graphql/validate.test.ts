@@ -104,7 +104,7 @@ describe("validate", () => {
   })
 })
 
-test("non-repeatable directives report all occurrences in first-use order at each location", () => {
+test("non-repeatable directives are reported in first-use order at each location", () => {
   const errors = validate(
     schema,
     parse(
@@ -132,7 +132,7 @@ test("directive name visits grow with the number of directives", () => {
         },
       })
     }
-    expect(validate(schema, document)[0]?.locations).toHaveLength(n)
+    expect(validate(schema, document)[0]?.locations).toHaveLength(4)
     return count
   }
   expect(visits(64)).toBeLessThanOrEqual(2 * visits(32))
@@ -271,4 +271,16 @@ test("nested object fields merge in either order and list order matters", () => 
   expect(check("{x:3},{y:2 x:1}")[0]?.message).toContain("differing arguments")
   expect(check("{y:2 x:4},{x:3}")[0]?.message).toContain("differing arguments")
   expect(check("{y:2 x:1},{x:3}")).toEqual([])
+})
+
+test("a fragment cycle reports its first four spreads and names the whole cycle", () => {
+  const document = parse(`{ ...A }
+fragment A on Query { ...B }
+fragment B on Query { ...C }
+fragment C on Query { ...D }
+fragment D on Query { ...E }
+fragment E on Query { ...A }`)
+  const [error] = validate(schema, document)
+  expect(error?.message).toBe('Cannot spread fragment "A" within itself via "B", "C", "D", "E".')
+  expect(error?.locations).toEqual([2, 3, 4, 5].map((line) => ({ line, column: 23 })))
 })

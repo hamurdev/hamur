@@ -11,11 +11,13 @@ export function check(context: ValidationContext): void {
     const label = operation.name ? `Subscription "${operation.name.value}"` : "Anonymous Subscription"
     const fields = new Map<string, FieldNode[]>()
     collect(context, label, root, operation.selectionSet, fields, new Set())
-    const keys = [...fields.keys()]
-    if (keys.length === 0) {
+    if (fields.size === 0) {
       context.report(section, `${label} must select exactly one top level field.`, [operation.selectionSet])
-    } else if (keys.length > 1) {
-      const extra = keys.slice(1).flatMap((key) => fields.get(key)!)
+    } else if (fields.size > 1) {
+      const extra = fields
+        .values()
+        .drop(1)
+        .flatMap((nodes) => nodes)
       context.report(section, `${label} must select only one top level field.`, extra)
     }
     for (const nodes of fields.values()) {

@@ -12,7 +12,7 @@ import type {
   SelectionSetNode,
 } from "./ast.ts"
 import { clearMemo } from "../memo.ts"
-import { GraphQLError } from "./errors.ts"
+import { errorLocations, GraphQLError } from "./errors.ts"
 import type { FieldDef, GraphQLSchema, NamedType, ObjectType } from "./schema.ts"
 import { inputTypesOf } from "./schema.ts"
 import { constantLiteral, defineInput, type VariableNodes } from "./literal.ts"
@@ -361,13 +361,9 @@ function pathToArray(path: Path): Array<string | number> {
   return out.reverse()
 }
 
-function fieldLocations(nodes: ReadonlyArray<FieldNode>) {
-  return nodes.slice(0, 4).map(({ loc }) => ({ line: loc.line, column: loc.column }))
-}
-
 export function locate(thrown: unknown, nodes: ReadonlyArray<FieldNode>, path: Path, coordinate: string): GraphQLError {
   if (thrown instanceof GraphQLError && thrown.path) return thrown
-  const locations = fieldLocations(nodes)
+  const locations = errorLocations(nodes)
   const located = pathToArray(path)
   if (thrown instanceof GraphQLError) {
     return new GraphQLError(thrown.message, {
@@ -521,7 +517,7 @@ function executeField(run: Run, group: FieldGroup, source: unknown, parentPath: 
 function checkNonNull(group: FieldGroup, path: Path, completed: unknown): unknown {
   if (completed === null) {
     throw new GraphQLError(`Cannot return null for non-nullable field ${group.info.coordinate}.`, {
-      locations: fieldLocations(group.nodes),
+      locations: errorLocations(group.nodes),
       path: pathToArray(path),
     })
   }
