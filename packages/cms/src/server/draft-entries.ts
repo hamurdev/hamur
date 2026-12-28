@@ -3,13 +3,13 @@ import { answerExposed, appGrant, checkQuery, QueryError, toSql } from "@hamur/c
 import type { CollectionQuery } from "@hamur/content/query"
 import type { Database } from "@hamur/db"
 import { createError, type HamurEvent, type SqlFragment } from "hamur/server"
-import { allow, allowsEach } from "./admin/access.ts"
+import { allowsEach } from "./admin/access.ts"
 import { sqlLimits } from "./d1.ts"
-import { readableDrafts } from "./drafts.ts"
+import { allowDraft, readableDrafts } from "./drafts.ts"
 import { COLUMNS } from "./entry-fields.ts"
 import { entryGates, entryOf, refuseInternal } from "./entries.ts"
 import { mergeRows, type MixedRow } from "./mixed.ts"
-import { changed, entryVersion, iso, type EntryStatus } from "./publish.ts"
+import { iso, type EntryStatus } from "./publish.ts"
 import { readJson, statement } from "./sql.ts"
 
 /** The latest row of an entry: its fields as a query reads them, and the `version` a change of it takes. */
@@ -117,9 +117,7 @@ export async function readDraft(event: HamurEvent, source: DraftSource, id: stri
     found = entries[0] && { entry: entries[0], ...(edited.get(id) ?? UNCHANGED) }
   } else [found] = await rowsOf(source, { where: [{ join: "AND", field: "id", operator: "=", value: id }], limit: 1 })
   if (!found) return undefined
-  await allow(event, tenant, "Cms::readDrafts", { collection, id })
-  const now = await entryVersion(db, tenant, collection, id)
-  if (now !== found.version) throw changed(found.version, now)
+  await allowDraft(event, db, tenant, collection, id, found.version)
   return found
 }
 
