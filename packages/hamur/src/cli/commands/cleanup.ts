@@ -1,14 +1,12 @@
+import { checkDirectories, directoryError, realPathOf } from "../../build/paths.ts"
 import type { Stats } from "node:fs"
-import { lstat, readdir, realpath, rmdir, stat, unlink } from "node:fs/promises"
+import { lstat, readdir, rmdir, stat, unlink } from "node:fs/promises"
 import { isAbsolute, join, relative, resolve, sep } from "node:path"
 import { configFileOf, loadConfig } from "../../config/load.ts"
 import { liveDevLock } from "../../dev/lock.ts"
 import { buildLogger } from "../../log/index.ts"
 import { CliError, defineCommand } from "../types.ts"
 import { diagnostic } from "../../shared/diagnostics/index.ts"
-
-const DEFAULTS = [".hamur", ".output", "node_modules/.cache/hamur"]
-const DEFAULT_KEPT = ["app", "server", "public"]
 
 const posix = (path: string): string => path.split(sep).join("/")
 const isInside = (root: string, path: string): boolean => {
@@ -54,14 +52,9 @@ export const cleanup = defineCommand({
     const given = resolve(root)
     if (!(await stat(given).catch(() => undefined))?.isDirectory())
       throw new CliError("HAMUR_E0016", diagnostic("HAMUR_E0016", { rootDir: given }))
-    let rootDir = given
-    let dirs: string[]
-    let kept: string[]
+    let config
     try {
-      const config = await loadConfig({ rootDir: given, ...flags })
-      rootDir = config.rootDir
-      dirs = [config.buildDir, config.outputDir, config.cacheDir]
-      kept = [config.srcDir, config.serverDir, config.publicDir]
+      config = await loadConfig({ rootDir: given, ...flags })
     } catch (error) {
       if (flags.configFile !== undefined || flags.set?.length) throw error
       buildLogger("hamur").warn(
@@ -70,66 +63,61 @@ export const cleanup = defineCommand({
           diagnostic("HAMUR_W0198", { error: error instanceof Error ? error.message : String(error) }),
         ),
       )
-      dirs = DEFAULTS.map((dir) => join(given, dir))
-      kept = DEFAULT_KEPT.map((dir) => join(given, dir))
+      config = {
+        rootDir: given,
+        srcDir: join(given, "app"),
+        serverDir: join(given, "server"),
+        publicDir: join(given, "public"),
+        configFile: (await configFileOf(given)) ?? null,
+        layers: [],
+        buildDir: join(given, ".hamur"),
+        outputDir: join(given, ".output"),
+        cacheDir: join(given, "node_modules/.cache/hamur"),
+      }
     }
-    const realRoot = await realpath(rootDir).catch(() => undefined)
-    if (!realRoot) throw new CliError("HAMUR_E0016", diagnostic("HAMUR_E0016", { rootDir }))
-    const configFile = await configFileOf(given, flags.configFile).catch(() => undefined)
-    kept.push(
-      ...(configFile ? [configFile] : []),
-      join(rootDir, "package.json"),
-      join(rootDir, "node_modules"),
-      join(rootDir, ".git"),
-    )
+    const { rootDir, buildDir, outputDir, cacheDir } = config
     const shown = (path: string) => posix(relative(rootDir, path))
 
-    const buildDir = dirs[0]!
+    const outputs = checkDirectories(config)
     const running = await liveDevLock(buildDir)
     if (running)
-      throw new CliError(
-        "HAMUR_E0186",
-        diagnostic("HAMUR_E0186", {
-          dir: shown(buildDir),
-          reason: `hamur dev runs there (pid ${running.pid}); run hamur dev stop`,
-        }),
-      )
+      throw directoryError("buildDir", shown(buildDir), `hamur dev runs there (pid ${running.pid}); run hamur dev stop`)
     const found: Array<{ dir: string; stats: Stats }> = []
-    for (const dir of new Set(dirs)) {
-      if (dir === rootDir)
-        throw new CliError("HAMUR_E0186", diagnostic("HAMUR_E0186", { dir, reason: "it is the root directory" }))
-      if (!isInside(rootDir, dir))
-        throw new CliError("HAMUR_E0186", diagnostic("HAMUR_E0186", { dir, reason: `it is outside ${rootDir}` }))
-      const holds = kept.find((path) => path === dir || isInside(dir, path))
-      if (holds)
-        throw new CliError(
-          "HAMUR_E0186",
-          diagnostic("HAMUR_E0186", { dir: shown(dir), reason: `it holds ${shown(holds)}` }),
-        )
+    const keys = isInside(outputDir, cacheDir)
+      ? (["buildDir", "cacheDir", "outputDir"] as const)
+      : (["buildDir", "outputDir", "cacheDir"] as const)
+    for (const key of keys) {
+      const dir = config[key]
+      if (found.some((item) => item.dir === dir)) continue
       const stats = await lstat(dir).catch(ignoreMissing)
-      if (!stats) continue
-      if (stats.isSymbolicLink())
-        throw new CliError(
-          "HAMUR_E0186",
-          diagnostic("HAMUR_E0186", { dir: shown(dir), reason: "it is a symbolic link" }),
-        )
-      const real = await realpath(dir).catch(ignoreMissing)
-      if (!real) continue
-      if (!isInside(realRoot, real))
-        throw new CliError(
-          "HAMUR_E0186",
-          diagnostic("HAMUR_E0186", { dir: shown(dir), reason: `it is outside ${rootDir}` }),
-        )
-      found.push({ dir, stats })
+      if (stats?.isSymbolicLink()) throw directoryError(key, shown(dir), "it is a symbolic link")
+      if (!isInside(rootDir, dir) || !isInside(realPathOf(rootDir), realPathOf(dir)))
+        throw directoryError(key, shown(dir), `it is outside ${rootDir}`)
+      if (stats) found.push({ dir, stats })
     }
-    const removed = found.filter(({ dir }) => !found.some((other) => isInside(other.dir, dir)))
+    const removed = found.filter(
+      ({ dir }) => !found.some((other) => other.dir !== outputDir && isInside(other.dir, dir)),
+    )
     if (!removed.length) {
       out.line("Nothing to clean")
       return 0
     }
     const dryRun = values["dry-run"] === true
     for (const { dir, stats } of removed) {
-      if (!dryRun) await removeTree(dir, stats)
+      if (dir === outputDir) {
+        const current = await lstat(dir)
+        if (current.dev !== stats.dev || current.ino !== stats.ino)
+          throw new CliError("HAMUR_E0185", diagnostic("HAMUR_E0185", { path: dir }))
+        const kept = (await readdir(dir))
+          .filter((name) => !outputs.includes(name) && !removed.some((item) => item.dir === join(dir, name)))
+          .sort()
+        if (!dryRun) for (const name of outputs) await removeTree(join(dir, name))
+        if (kept.length) {
+          out.line(`Kept ${shown(dir)}: ${kept.join(", ")}`)
+          continue
+        }
+        if (!dryRun) await rmdir(dir)
+      } else if (!dryRun) await removeTree(dir, stats)
       out.line((dryRun ? "Would remove " : "Removed ") + shown(dir))
     }
     return 0

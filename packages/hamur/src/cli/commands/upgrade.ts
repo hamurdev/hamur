@@ -1,3 +1,5 @@
+import { checkDirectories, directoryError } from "../../build/paths.ts"
+import { lstatSync } from "node:fs"
 import { realpath, rm, rmdir, stat } from "node:fs/promises"
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path"
 import pkg from "../../../package.json" with { type: "json" }
@@ -169,6 +171,10 @@ async function fix({ root, values, config: flags, out }: CommandContext<typeof u
 const UNFINISHED = ".hamur/upgrade.json"
 
 async function unfinished(rootDir: string, target: string): Promise<string[] | undefined> {
+  const dir = join(rootDir, ".hamur")
+  const marker = lstatSync(join(rootDir, UNFINISHED), { throwIfNoEntry: false })
+  if (marker && (!marker.isFile() || marker.nlink !== 1))
+    throw directoryError("buildDir", dir, "cannot verify upgrade.json")
   const left = (await Bun.file(join(rootDir, UNFINISHED))
     .json()
     .catch(() => undefined)) as { target?: unknown; changes?: unknown } | null | undefined
@@ -182,10 +188,11 @@ async function finish(
   rootDir: string,
   changes: string[],
   notes: string[],
+  buildDir: string | undefined,
 ): Promise<number> {
   const hamurDir = join(rootDir, ".hamur")
   const running = await liveDevLock(hamurDir)
-  if (!running) {
+  if (!running && buildDir === hamurDir && !lstatSync(hamurDir, { throwIfNoEntry: false })?.isSymbolicLink()) {
     // Before the install, whose postinstall writes the types here; the mark of an unfinished run stays for the next one.
     const mark = await Bun.file(join(rootDir, UNFINISHED)).text()
     await removeTree(hamurDir)
@@ -359,9 +366,11 @@ export const upgrade = defineCommand({
     }
     notes.push(...kept, ...overrideNotes(manifest))
 
+    const config = values["dry-run"] === true ? undefined : await loadConfig({ rootDir }).catch(() => undefined)
+    if (config) checkDirectories(config)
     if (!edits.length) {
       const left = values["dry-run"] === true ? undefined : await unfinished(rootDir, target)
-      if (left) return finish(context, rootDir, left, notes)
+      if (left) return finish(context, rootDir, left, notes, config?.buildDir)
       for (const note of notes) out.line(note)
       out.line("Already on hamur " + target)
       return 0
@@ -377,9 +386,10 @@ export const upgrade = defineCommand({
       return 0
     }
 
+    await unfinished(rootDir, target)
     if (!(await writeAtomically(file, source, next)))
       throw new CliError("HAMUR_E0132", diagnostic("HAMUR_E0132", { file }))
     await Bun.write(join(rootDir, UNFINISHED), JSON.stringify({ target, changes }))
-    return finish(context, rootDir, changes, notes)
+    return finish(context, rootDir, changes, notes, config?.buildDir)
   },
 })

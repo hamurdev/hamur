@@ -1,3 +1,4 @@
+import { MOVING_PUBLIC, belowBase } from "./built-paths.ts"
 import { existsSync, readdirSync, readFileSync, type Dirent } from "node:fs"
 import { cp, mkdir, readdir, rename, rm } from "node:fs/promises"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
@@ -20,7 +21,7 @@ import { expandOptional } from "../router/pattern.ts"
 import type { RouteRecord } from "../scan/types.ts"
 import { builtInName } from "../storage/built-in.ts"
 import type { ResolvedConfig } from "../config/types.ts"
-import { COMPATIBILITY_DATE, projectName, isRecord, belowBase } from "./output.ts"
+import { COMPATIBILITY_DATE, projectName, isRecord } from "./output.ts"
 import { appWranglerConfig, selectEnvironment } from "./wrangler-config.ts"
 import { ruleFiles, headerWarnings, redirectWarnings, rulesOf, writeRuleFiles } from "./rule-files.ts"
 
@@ -632,7 +633,7 @@ export async function movePublicBelowBase(hamur: HamurContext): Promise<void> {
   const publicDir = join(outputDir, "public")
   const below = belowBase(publicDir, app.baseURL)
   if (below === publicDir) return
-  const held = join(outputDir, "public-moving")
+  const held = join(outputDir, MOVING_PUBLIC)
   await rm(held, { recursive: true, force: true })
   await rename(publicDir, held)
   await mkdir(dirname(below), { recursive: true })

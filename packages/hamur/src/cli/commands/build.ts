@@ -31,7 +31,7 @@ import { configuresHttps, dockerRuntime, writeDockerFiles, type DockerRuntime } 
 import { flag } from "../../presets/listen.ts"
 import { report, typecheck } from "../typecheck.ts"
 import { CliError, defineCommand, type CommandContext, type OptionValues } from "../types.ts"
-import { diagnostic } from "../../shared/diagnostics/index.ts"
+import { diagnostic, DiagnosticError } from "../../shared/diagnostics/index.ts"
 
 const buildOptions = {
   preset: { type: "string" },
@@ -300,7 +300,8 @@ async function buildOnce(
     )
     out.detail(`Built ${hamur.options.outputDir}`)
   } catch (error) {
-    if (traced && !wrote) await writeTraceTo(toStderr)
+    if (traced && !wrote && !(error instanceof DiagnosticError && error.code === "HAMUR_E0186"))
+      await writeTraceTo(toStderr)
     throw error
   }
 }

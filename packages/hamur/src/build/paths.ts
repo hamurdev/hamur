@@ -1,4 +1,7 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs"
+import { executableName, IIS_CONFIG, MOVING_PUBLIC } from "../presets/built-paths.ts"
+import type { ResolvedConfig } from "../config/types.ts"
+import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
+import { statSync, lstatSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path"
 import { slashPath } from "../shared/slash-path.ts"
 import { SOURCE_CONDITION } from "./source-condition.ts"
@@ -203,4 +206,65 @@ export function shownPath(rootDir: string, path: string): string {
     if (found) return `${found.name}/${relative(found.dir, file).split(sep).join("/")}`
   }
   return fromRoot
+}
+
+/** What the build writes before prerendering, relative to outputDir. */
+export const CACHED_OUTPUTS = ["public", "server", "server-edge", ".hamur-license.md"]
+export const BUILD_OUTPUTS = [
+  ...CACHED_OUTPUTS,
+  "server-untrimmed",
+  "hamur.json",
+  "report.json",
+  "trace.json",
+  "wrangler.json",
+]
+
+export function directoryError(key: string, dir: string, reason: string) {
+  return new DiagnosticError("HAMUR_E0186", diagnostic("HAMUR_E0186", { dir, key, reason }))
+}
+
+type Directories = Pick<
+  ResolvedConfig,
+  "rootDir" | "srcDir" | "serverDir" | "publicDir" | "configFile" | "layers" | "buildDir" | "outputDir" | "cacheDir"
+>
+export function checkDirectories(config: Directories & Partial<Pick<ResolvedConfig, "preset" | "bunCompile">>) {
+  const { rootDir, outputDir, preset } = config
+  const names = [...BUILD_OUTPUTS]
+  if (preset === "bun-compile") names.push(executableName(config.bunCompile ?? {}))
+  if (preset === "iis-node" || preset === "iis-handler") names.push(IIS_CONFIG)
+  if (preset?.startsWith("cloudflare")) names.push(MOVING_PUBLIC)
+  const shown = (path: string) => slashPath(relative(rootDir, path)) || path
+  const layers = [config, ...config.layers]
+  const sources = layers.flatMap(({ rootDir, srcDir, serverDir, publicDir }) => [
+    srcDir,
+    serverDir,
+    publicDir,
+    join(rootDir, "shared"),
+    join(rootDir, "modules"),
+  ])
+  const kept = layers
+    .flatMap(({ rootDir }) => [rootDir, ...["package.json", "node_modules", ".git"].map((name) => join(rootDir, name))])
+    .concat(config.configFile ?? [], sources)
+  const holds = (dir: string, file: string) => {
+    const rel = relative(dir, file)
+    return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep)
+  }
+  for (const key of ["buildDir", "outputDir", "cacheDir"] as const) {
+    const dir = config[key]
+    const info = lstatSync(dir, { throwIfNoEntry: false })
+    if (info && !statSync(dir, { throwIfNoEntry: false })?.isDirectory())
+      throw directoryError(key, shown(dir), "it is not a directory")
+    for (const path of [(s: string) => s, realPathOf]) {
+      const target = path(dir)
+      const root = path(rootDir)
+      const held = kept.find((file) => holds(target, path(file)))
+      if (held) throw directoryError(key, shown(dir), `it holds ${shown(held)}`)
+      const source = sources.find((file) => !holds(path(file), root) && holds(path(file), target))
+      if (source) throw directoryError(key, shown(dir), `it is inside ${shown(source)}`)
+      const output = path(outputDir)
+      if (key !== "outputDir" && (holds(target, output) || names.some((name) => holds(join(output, name), target))))
+        throw directoryError("outputDir", shown(outputDir), `it overlaps ${shown(dir)}`)
+    }
+  }
+  return names
 }

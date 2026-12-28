@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { realpathSync } from "node:fs"
-import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rm, stat, symlink, writeFile } from "node:fs/promises"
+import { chmod, cp, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises"
 import { networkInterfaces, tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -1829,6 +1829,49 @@ describe("hamur upgrade", () => {
     expect(await readdir(join(root, ".hamur"))).toEqual(["tsconfig.json"])
   })
 
+  for (const kind of ["link", "directory"])
+    test("upgrade checks its marker before editing for " + kind, async () => {
+      const { root, env } = await app()
+      const file = join(root, ".hamur/upgrade.json")
+      const manifest = Bun.file(join(root, "package.json"))
+      const before = await manifest.text()
+      if (kind === "link") await symlink("types/app.d.ts", file)
+      else await mkdir(file)
+      const result = await hamur(["upgrade", root, "--no-install"], { env: env() })
+      expect(result.stderr).toContain(".hamur")
+      expect(await manifest.text()).toBe(before)
+    })
+  test("upgrade keeps a linked build directory", async () => {
+    const { root, env } = await app()
+    await rename(join(root, ".hamur"), join(root, "generated"))
+    await symlink("generated", join(root, ".hamur"))
+    const result = await hamur(["upgrade", root, "--no-install"], { env: env() })
+    expect(result.code, result.stderr).toBe(0)
+    expect(await exists(join(root, ".hamur"))).toBe(true)
+  })
+  test("upgrade checks source overlap before editing", async () => {
+    const { root, env } = await app()
+    await Bun.write(
+      join(root, "hamur.config.ts"),
+      `import {defineConfig} from ${DEFINE_CONFIG}; export default defineConfig(()=>({framework:"fake",cacheDir:"app/tmp"}))`,
+    )
+    const manifest = Bun.file(join(root, "package.json"))
+    const before = await manifest.text()
+    const result = await hamur(["upgrade", root, "--no-install"], { env: env() })
+    expect(result.stderr).toContain("cacheDir")
+    expect(await manifest.text()).toBe(before)
+  })
+  test("upgrade leaves a custom source directory in place", async () => {
+    const { root, env } = await app()
+    await Bun.write(
+      join(root, "hamur.config.ts"),
+      `import {defineConfig} from ${DEFINE_CONFIG}; export default defineConfig(()=>({framework:"fake",buildDir:"generated",publicDir:".hamur/static"}))`,
+    )
+    await Bun.write(join(root, ".hamur/static/logo"), "keep")
+    const result = await hamur(["upgrade", root, "--no-install"], { env: env() })
+    expect(result.code, result.stderr).toBe(0)
+    expect(await Bun.file(join(root, ".hamur/static/logo")).text()).toBe("keep")
+  })
   test("it keeps .hamur while a live dev lock names it", async () => {
     const { root, env } = await app()
     await writeFile(
@@ -2351,18 +2394,55 @@ describe("hamur cleanup", () => {
     )
   const fill = async (root: string) => {
     for (const dir of DIRS) {
-      await mkdir(join(root, dir, "sub"), { recursive: true })
-      await writeFile(join(root, dir, "sub/file"), "x")
+      await mkdir(join(root, dir, "public"), { recursive: true })
+      await writeFile(join(root, dir, "public/file"), "x")
     }
   }
 
+  test("cleanup protects a public directory reached through a link", async () => {
+    const app = await fakeApp(
+      { "shared-assets/note": "keep" },
+      `import { defineConfig } from ${DEFINE_CONFIG}; export default defineConfig(()=>({framework:"fake",outputDir:"shared-assets"}))`,
+    )
+    await symlink("shared-assets", join(app.root, "public"))
+    const result = await hamur(["cleanup", app.root])
+    expect(result.stderr).toContain("shared-assets as outputDir: it holds public")
+    expect(await Bun.file(join(app.root, "shared-assets/note")).text()).toBe("keep")
+  })
+
+  for (const [preset, filename] of [
+    ["bun-compile", "site.exe"],
+    ["iis-node", "web.config"],
+  ] as const)
+    test("cleanup removes the output of " + preset, async () => {
+      const app = await fakeApp(
+        {},
+        `import {defineConfig} from ${DEFINE_CONFIG}; export default defineConfig(()=>({framework:"fake",preset:"${preset}",bunCompile:{name:"site",target:"bun-windows-x64"}}))`,
+      )
+      await app.write(".output/" + filename, "generated")
+      const result = await hamur(["cleanup", app.root])
+      expect(result.code, result.stderr).toBe(0)
+      expect(await exists(join(app.root, ".output", filename))).toBe(false)
+    })
+  test("cleanup lists the output entries it keeps", async () => {
+    const app = await fakeApp({})
+    await fill(app.root)
+    await Bun.write(join(app.root, ".output/note"), "keep")
+    for (const args of [["--dry-run"], []]) {
+      const result = await hamur(["cleanup", app.root, ...args])
+      expect(result.code, result.stderr).toBe(0)
+      expect(result.stdout).toContain("Kept .output: note")
+      expect(await Bun.file(join(app.root, ".output/note")).text()).toBe("keep")
+      expect(await exists(join(app.root, ".output/public/file"))).toBe(args.length > 0)
+    }
+  })
   test("lists, then removes, buildDir, outputDir and cacheDir; --dry-run removes nothing; then there is nothing to clean", async () => {
     const app = await fakeApp({})
     await fill(app.root)
     const dry = await hamur(["cleanup", app.root, "--dry-run"])
     expect(dry.code, dry.stderr).toBe(0)
     expect(dry.stdout).toBe(DIRS.map((dir) => "Would remove " + dir + "\n").join(""))
-    for (const dir of DIRS) expect(await exists(join(app.root, dir, "sub/file"))).toBe(true)
+    for (const dir of DIRS) expect(await exists(join(app.root, dir, "public/file"))).toBe(true)
     const result = await hamur(["cleanup", app.root])
     expect(result.code, result.stderr).toBe(0)
     expect(result.stdout).toBe(DIRS.map((dir) => "Removed " + dir + "\n").join(""))
@@ -2393,10 +2473,10 @@ describe("hamur cleanup", () => {
       const result = await hamur(["cleanup", app.root])
       expect(result.code).toBe(1)
       expect(result.stderr).toContain(
-        `${failureText("HAMUR_E0186", "Refusing to remove .output: it is a symbolic link")}\n`,
+        `${failureText("HAMUR_E0186", "Cannot use .output as outputDir: it is a symbolic link")}\n`,
       )
       expect(await exists(join(elsewhere, "keep"))).toBe(true)
-      expect(await exists(join(app.root, ".hamur/sub/file"))).toBe(true)
+      expect(await exists(join(app.root, ".hamur/public/file"))).toBe(true)
     } finally {
       await rm(elsewhere, { recursive: true, force: true })
     }
@@ -2413,9 +2493,9 @@ describe("hamur cleanup", () => {
     const refused = await hamur(["cleanup", held.root])
     expect(refused.code).toBe(1)
     expect(refused.stderr).toContain(
-      `${failureText("HAMUR_E0186", "Refusing to remove node_modules: it holds node_modules")}\n`,
+      `${failureText("HAMUR_E0186", "Cannot use node_modules as outputDir: it holds node_modules")}\n`,
     )
-    expect(await exists(join(held.root, ".hamur/sub/file"))).toBe(true)
+    expect(await exists(join(held.root, ".hamur/public/file"))).toBe(true)
     const nested = await fakeApp(
       {},
       "import { defineConfig } from " +
@@ -2444,9 +2524,11 @@ describe("hamur cleanup", () => {
       await fill(app.root)
       const result = await hamur(["cleanup", app.root])
       expect(result.code).toBe(1)
-      expect(result.stderr).toContain("error: HAMUR_E0186 Refusing to remove " + outside + ": it is outside ")
+      expect(result.stderr).toContain(
+        "error: HAMUR_E0186 Cannot use " + relative(app.root, outside) + " as outputDir: it is outside ",
+      )
       expect(await exists(join(outside, "keep"))).toBe(true)
-      expect(await exists(join(app.root, ".hamur/sub/file"))).toBe(true)
+      expect(await exists(join(app.root, ".hamur/public/file"))).toBe(true)
     } finally {
       await rm(outside, { recursive: true, force: true })
     }

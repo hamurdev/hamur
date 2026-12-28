@@ -15416,10 +15416,10 @@ declare module "hamur/kit" {
       readonly fix: "Stop the process that writes into the folder, then run the command again."
     }
     readonly HAMUR_E0186: {
-      readonly title: "hamur cleanup refuses to remove a folder"
-      readonly message: "Refusing to remove {dir}: {reason}"
-      readonly cause: "`hamur cleanup` refuses to remove a folder that is the root, is outside the root, holds a file the app keeps, or is the build directory of a `hamur dev` that runs."
-      readonly fix: "Do not set a folder of the config (output, build, cache) to such a path; stop the dev server with `hamur dev stop` first."
+      readonly title: "Cannot use a generated directory"
+      readonly message: "Cannot use {dir} as {key}: {reason}"
+      readonly cause: "The configured path conflicts with project files or another output, or the command cannot use it safely."
+      readonly fix: "Choose separate directories for generated files. For cleanup, use local directories and stop the dev server first."
     }
     readonly HAMUR_E0187: {
       readonly title: "--inspect and --inspect-brk are combined"
@@ -28486,10 +28486,10 @@ declare module "hamur/adapter" {
       readonly fix: "Stop the process that writes into the folder, then run the command again."
     }
     readonly HAMUR_E0186: {
-      readonly title: "hamur cleanup refuses to remove a folder"
-      readonly message: "Refusing to remove {dir}: {reason}"
-      readonly cause: "`hamur cleanup` refuses to remove a folder that is the root, is outside the root, holds a file the app keeps, or is the build directory of a `hamur dev` that runs."
-      readonly fix: "Do not set a folder of the config (output, build, cache) to such a path; stop the dev server with `hamur dev stop` first."
+      readonly title: "Cannot use a generated directory"
+      readonly message: "Cannot use {dir} as {key}: {reason}"
+      readonly cause: "The configured path conflicts with project files or another output, or the command cannot use it safely."
+      readonly fix: "Choose separate directories for generated files. For cleanup, use local directories and stop the dev server first."
     }
     readonly HAMUR_E0187: {
       readonly title: "--inspect and --inspect-brk are combined"

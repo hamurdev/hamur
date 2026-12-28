@@ -410,3 +410,42 @@ test("a changed asset and a new file of a pattern outside the listed directories
     expectHit(await run(root))
   }
 }, 120_000)
+
+for (const dir of [".", "app", "app/nested", ".hamur/out", "node_modules/.cache/hamur"])
+  test(`build checks ${dir} before writing generated types`, async () => {
+    const created = await createApp(
+      {
+        ".env": "TITLE=first",
+        "app/pages/index.ts": 'export default () => "ok"',
+        "public/note": "keep",
+        "release/public/note": "keep",
+      },
+      `import {defineConfig} from ${DEFINE_CONFIG}; export default defineConfig(()=>({framework:"fake",preset:"static",outputDir:"${dir}"}))`,
+    )
+    apps.push(created)
+    await expect(run(created.root)).rejects.toThrow(/Cannot use .* as outputDir:/)
+    expect(await Bun.file(join(created.root, "public/note")).text()).toBe("keep")
+    expect(await Bun.file(join(created.root, "release/public/note")).text()).toBe("keep")
+    expect(await Bun.file(join(created.root, ".hamur/tsconfig.json")).exists()).toBe(false)
+  })
+
+test("build replaces public files and keeps siblings in reused output", async () => {
+  const { root, write } = await app()
+  await write(".hamur/routes.json", "{}")
+  await write(".output/keep", "old")
+  await write(".output/public/old", "old")
+  await run(root)
+  await write(".output/public/extra", "new")
+  await run(root)
+  expect(await Bun.file(join(root, ".output/keep")).text()).toBe("old")
+  for (const name of ["old", "extra"]) expect(await Bun.file(join(root, ".output/public", name)).exists()).toBe(false)
+})
+test("a named output entry cannot also hold the link to the build directory", async () => {
+  const { root } = await app()
+  await mkdir(join(root, "generated"))
+  await mkdir(join(root, "dist"))
+  await symlink(join(root, "generated"), join(root, "dist/public"))
+  await expect(
+    createContext({ rootDir: root, dotenv: ".env", overrides: { buildDir: "dist/public", outputDir: "dist" } }),
+  ).rejects.toThrow("overlaps")
+})

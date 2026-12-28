@@ -191,7 +191,7 @@ Every error and warning that Hamur writes for the app's config, files or command
 | [HAMUR_E0183](/errors/HAMUR_E0183) | The door already exports the name |  |
 | [HAMUR_E0184](/errors/HAMUR_E0184) | hamur add finds no config file to edit |  |
 | [HAMUR_E0185](/errors/HAMUR_E0185) | A folder changes while hamur cleanup removes it |  |
-| [HAMUR_E0186](/errors/HAMUR_E0186) | hamur cleanup refuses to remove a folder |  |
+| [HAMUR_E0186](/errors/HAMUR_E0186) | Cannot use a generated directory |  |
 | [HAMUR_E0187](/errors/HAMUR_E0187) | --inspect and --inspect-brk are combined |  |
 | [HAMUR_E0188](/errors/HAMUR_E0188) | An --inspect IPv6 host has no brackets |  |
 | [HAMUR_E0189](/errors/HAMUR_E0189) | An --inspect port is out of range |  |

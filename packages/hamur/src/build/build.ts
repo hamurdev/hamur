@@ -23,6 +23,7 @@ import { ambiguousRoutes, revalidatePathClash } from "../scan/server.ts"
 import { REVALIDATE_PATH } from "../server/revalidate-endpoint.ts"
 import type { RouteRecord } from "../scan/types.ts"
 import { hasNoPages, pagesLabel, publicDirs } from "./layers.ts"
+import { BUILD_OUTPUTS, checkDirectories } from "./paths.ts"
 import { buildCacheDir, openBuildCache } from "./build-cache.ts"
 import { contentMemo } from "./memo.ts"
 import { scanPublicFiles } from "./client-paths.ts"
@@ -405,18 +406,8 @@ async function runSteps(
     const noindex = modeNoindexWarning(options, process.env)
     if (noindex) log.warn(diagnostic("HAMUR_W1243", noindex))
 
-    for (const owned of [
-      "public",
-      "server",
-      "server-edge",
-      "server-untrimmed",
-      "hamur.json",
-      "report.json",
-      "trace.json",
-      "wrangler.json",
-      ".hamur-license.md",
-    ])
-      await rm(join(options.outputDir, owned), { recursive: true, force: true })
+    checkDirectories(options)
+    for (const owned of BUILD_OUTPUTS) await rm(join(options.outputDir, owned), { recursive: true, force: true })
 
     if (force) await rm(buildCacheDir(options.cacheDir), { recursive: true, force: true })
     return preset

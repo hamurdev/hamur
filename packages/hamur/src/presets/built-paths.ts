@@ -1,7 +1,13 @@
 import { join } from "node:path"
 import type { HamurContext } from "../build/context.ts"
 import type { ResolvedConfig } from "../config/types.ts"
-import { belowBase } from "./output.ts"
+
+/** The folder for `app.baseURL` in a directory whose files a platform serves at their path there. */
+export const belowBase = (dir: string, baseURL: string): string =>
+  join(dir, ...baseURL.split("/").map(decodeURIComponent))
+
+export const IIS_CONFIG = "web.config"
+export const MOVING_PUBLIC = "public-moving"
 
 /** The executable's file name below `.output/`: `bunCompile.name`, with `.exe` added for a Windows target, the machine's own when none is set. */
 export function executableName({ name = "app", target }: HamurContext["options"]["bunCompile"]): string {

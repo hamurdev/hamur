@@ -1,3 +1,4 @@
+import { belowBase } from "./built-paths.ts"
 import { existsSync } from "node:fs"
 import { cp, rename } from "node:fs/promises"
 import { join } from "node:path"
@@ -55,10 +56,6 @@ export function branchRoutes(table: Record<string, string>): Map<string, string[
   }
   return routes
 }
-
-/** The folder for `app.baseURL` in a directory whose files a platform serves at their path there. */
-export const belowBase = (dir: string, baseURL: string): string =>
-  join(dir, ...baseURL.split("/").map(decodeURIComponent))
 
 /** Copies `.output/public/` to `dir` below `app.baseURL`; what the platform reads stays at the root of `dir`. */
 export async function copyPublicBelowBase(hamur: HamurContext, dir: string): Promise<void> {

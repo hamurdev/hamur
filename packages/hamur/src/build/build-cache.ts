@@ -16,7 +16,7 @@ import type { HamurContext } from "./context.ts"
 import { buildReads, scanFiles, type FileMatch } from "./build-reads.ts"
 import type { OnDemandCall } from "./file-only.ts"
 import { listFiles, type FileRules, type Listing } from "./list-files.ts"
-import { fromRealPath, realPath } from "./paths.ts"
+import { CACHED_OUTPUTS as OUTPUTS, fromRealPath, realPath } from "./paths.ts"
 import type { PrecacheExclusion } from "./precache-exclude.ts"
 import { vercelDeploymentId } from "./skew-protection.ts"
 import { queryInputs } from "./query.ts"
@@ -24,8 +24,6 @@ import { serverAssetMounts } from "./server-assets.ts"
 import { serverBundles } from "./server-bundles.ts"
 import { workerInputs } from "./workers.ts"
 
-/** What the build writes before the prerender, relative to `outputDir`. */
-const OUTPUTS = ["public", "server", "server-edge", ".hamur-license.md"]
 const KEEP = 10
 const LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json", "yarn.lock", "pnpm-lock.yaml"]
 const ROOT_FILES = ["package.json", "tsconfig.json", "jsconfig.json", "bunfig.toml", ".hamurignore"]

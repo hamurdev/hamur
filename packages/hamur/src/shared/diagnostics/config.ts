@@ -1230,11 +1230,10 @@ export const DIAGNOSTICS = {
     fix: "Stop the process that writes into the folder, then run the command again.",
   },
   HAMUR_E0186: {
-    title: "hamur cleanup refuses to remove a folder",
-    message: "Refusing to remove {dir}: {reason}",
-    cause:
-      "`hamur cleanup` refuses to remove a folder that is the root, is outside the root, holds a file the app keeps, or is the build directory of a `hamur dev` that runs.",
-    fix: "Do not set a folder of the config (output, build, cache) to such a path; stop the dev server with `hamur dev stop` first.",
+    title: "Cannot use a generated directory",
+    message: "Cannot use {dir} as {key}: {reason}",
+    cause: "The configured path conflicts with project files or another output, or the command cannot use it safely.",
+    fix: "Choose separate directories for generated files. For cleanup, use local directories and stop the dev server first.",
   },
   HAMUR_E0187: {
     title: "--inspect and --inspect-brk are combined",

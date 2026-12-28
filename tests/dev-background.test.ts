@@ -123,7 +123,7 @@ describe("hamur dev --background, status, logs and stop", () => {
     const cleanup = await hamur(root, "cleanup", root)
     expect(cleanup.code).toBe(1)
     expect(cleanup.stderr).toBe(
-      coded("HAMUR_E0186", `Refusing to remove .hamur: hamur dev runs there (pid ${lock.pid}); run hamur dev stop`),
+      coded("HAMUR_E0186", `Cannot use .hamur as buildDir: hamur dev runs there (pid ${lock.pid}); run hamur dev stop`),
     )
     expect(existsSync(join(root, ".hamur/dev.lock"))).toBe(true)
   }, 60_000)
