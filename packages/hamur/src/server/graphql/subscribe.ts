@@ -164,24 +164,6 @@ function streamError(thrown: unknown): GraphQLError {
   return error
 }
 
-/** `text/event-stream` named in `Accept` with a non-zero quality; a wildcard does not count. */
-export function acceptsEventStream(accept: string | null): boolean {
-  if (accept === null) return false
-  return accept.split(",").some((part) => {
-    const [range = "", ...params] = part.trim().toLowerCase().split(";")
-    if (range.trim() !== "text/event-stream") return false
-    const q = params.map((param) => param.trim()).find((param) => param.startsWith("q="))
-    return !q || Number(q.slice(2)) > 0
-  })
-}
-
-/** The 406 message for a subscription whose request does not accept `text/event-stream`. */
-export function refuse(event: HamurEvent): string | undefined {
-  return acceptsEventStream(event.request.headers.get("accept"))
-    ? undefined
-    : "A subscription needs accept: text/event-stream"
-}
-
 export interface ServeSubscriptionOptions {
   event: HamurEvent
   args: ExecuteArgs

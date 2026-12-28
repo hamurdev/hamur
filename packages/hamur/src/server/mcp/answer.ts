@@ -9,7 +9,7 @@ import {
   type JsonRpcId,
 } from "../json-rpc.ts"
 import { mediaType } from "../media-type.ts"
-import { mediaQuality } from "../handler.ts"
+import { mediaMatch, parseAcceptHeader } from "../../shared/accept.ts"
 import { MCP_PROTOCOL_VERSIONS } from "./protocol.ts"
 
 export type JsonObject = Record<string, unknown>
@@ -134,7 +134,7 @@ export async function answerMcpRequest(server: McpServer, host: McpHost): Promis
     return answer(403, errorBody(undefined, INVALID_REQUEST, "Origin " + origin + " is not allowed"))
   if (mediaType(headers.get("content-type")) !== JSON_TYPE) return host.refuse(415, { "accept-post": JSON_TYPE })
   const accept = headers.get("accept")
-  if (accept !== null && mediaQuality(accept, JSON_TYPE) <= 0)
+  if (accept !== null && mediaMatch(parseAcceptHeader(accept), JSON_TYPE).q <= 0)
     return host.refuse(406, {}, "MCP needs accept: application/json")
   const text = await host.body()
   let body: unknown

@@ -14,6 +14,7 @@ export async function loadPosts(first: number) {
     "/api/graphql",
     {
       method: "POST",
+      headers: { accept: "application/graphql-response+json, application/json;q=.5" },
       body: { query: POSTS, operationName: "Posts", variables: { first } },
     },
   )
