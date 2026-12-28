@@ -19,7 +19,7 @@ on:
       - "package.json"
       - "bun.lock"
       - ".github/workflows/ui-release.yml"
-  # Rehearses the release of the version in the packages' manifests; only a tag publishes.
+  # A branch rehearses the manifest versions. A manual run on a UI tag can publish.
   workflow_dispatch:
 
 permissions:
@@ -46,7 +46,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          passed=$(gh run list --workflow ui-verify.yml --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
+          passed=$(gh run list --workflow ui-verify.yml --branch main --event push --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
           if [ "$passed" = 0 ]; then
             echo "::error::the ui verify workflow has not passed on $GITHUB_SHA"
             exit 1
