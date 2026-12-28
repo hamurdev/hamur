@@ -470,3 +470,25 @@ walkSuite(
   () => openBunSql({ name: "default", dialect: "mysql", url: mysql }),
   mysql ? undefined : "HAMUR_TEST_MYSQL_URL is not set",
 )
+
+test("the cursor and last page use the submitted limit", () => {
+  const input = { limit: 1 }
+  const query = cursorQuery(input, { orderBy: ORDER })
+  input.limit = 2
+  const rows = [
+    { created_at: "today", id: 1 },
+    { created_at: "today", id: 2 },
+  ]
+  expect(query.limit).toBe(2)
+  expect(query.page(rows)).toEqual({ items: [rows[0]], nextCursor: encode(["today", 1]) })
+  expect(query.page(rows.slice(1))).toEqual({ items: [rows[1]], nextCursor: null })
+})
+
+test("offset metadata describes the submitted page", () => {
+  const input = { page: 3, perPage: 2 }
+  const query = offsetQuery(input)
+  input.page = 1
+  input.perPage = 10
+  expect([query.limit, query.offset]).toEqual([2, 4])
+  expect(query.page([5], 5)).toEqual({ items: [5], total: 5, page: 3, perPage: 2, pages: 3 })
+})

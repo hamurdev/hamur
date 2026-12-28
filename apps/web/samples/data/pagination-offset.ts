@@ -9,11 +9,11 @@ export const pagedTodos = defineHandler({
   output: offsetPage(todo),
   async handler(input) {
     const db = useDatabase()
-    const page = offsetQuery<Row<"todos">>(input)
+    const { limit, offset, page } = offsetQuery<Row<"todos">>(input)
     const [rows, count] = await db.batch([
-      db.sql<Row<"todos">>`select * from todos order by id limit ${page.limit} offset ${page.offset}`,
+      db.sql<Row<"todos">>`select * from todos order by id limit ${limit} offset ${offset}`,
       db.first<{ n: number }>`select count(*) as n from todos`,
     ])
-    return page.page(rows, count?.n ?? 0)
+    return page(rows, count?.n ?? 0)
   },
 })

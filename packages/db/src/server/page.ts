@@ -148,9 +148,10 @@ export function cursorQuery<R extends Record<string, unknown>>(
   options: { orderBy: ReadonlyArray<readonly [column: string, direction: Direction]> },
 ): { where: SqlFragment; orderBy: SqlFragment; limit: number; page(rows: R[]): CursorPage<R> } {
   const columns = columnsOf(options.orderBy)
-  if (!Number.isSafeInteger(input.limit) || input.limit < 1)
+  const { limit, cursor } = input
+  if (!Number.isSafeInteger(limit) || limit < 1)
     throw new DiagnosticError(HAMUR_E5526, { subject: "cursorQuery limit", expected: "an integer from 1" })
-  const key = input.cursor === undefined ? undefined : decode(input.cursor, columns.length)
+  const key = cursor === undefined ? undefined : decode(cursor, columns.length)
   return {
     where: key
       ? onRefused(
@@ -164,11 +165,11 @@ export function cursorQuery<R extends Record<string, unknown>>(
         .join(", "),
       values: [],
     })),
-    limit: input.limit + 1,
+    limit: limit + 1,
     page(rows) {
       if (import.meta.dev) warnTies(rows, columns)
-      if (rows.length <= input.limit) return { items: rows, nextCursor: null }
-      const items = rows.slice(0, input.limit)
+      if (rows.length <= limit) return { items: rows, nextCursor: null }
+      const items = rows.slice(0, limit)
       const last = items[items.length - 1]!
       const encoded = toBase64Url(
         new TextEncoder().encode(
@@ -188,19 +189,20 @@ export function offsetQuery<R>(input: { page: number; perPage: number }): {
   offset: number
   page(rows: R[], total: number): OffsetPage<R>
 } {
-  if (!Number.isSafeInteger(input.page) || input.page < 1)
+  const { page, perPage } = input
+  if (!Number.isSafeInteger(page) || page < 1)
     throw new DiagnosticError(HAMUR_E5526, { subject: "offsetQuery page", expected: "an integer from 1" })
-  if (!Number.isSafeInteger(input.perPage) || input.perPage < 1)
+  if (!Number.isSafeInteger(perPage) || perPage < 1)
     throw new DiagnosticError(HAMUR_E5526, { subject: "offsetQuery perPage", expected: "an integer from 1" })
   return {
-    limit: input.perPage,
-    offset: (input.page - 1) * input.perPage,
+    limit: perPage,
+    offset: (page - 1) * perPage,
     page: (rows, total) => ({
       items: rows,
-      page: input.page,
-      perPage: input.perPage,
+      page,
+      perPage,
       total,
-      pages: Math.ceil(total / input.perPage),
+      pages: Math.ceil(total / perPage),
     }),
   }
 }
