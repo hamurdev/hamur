@@ -29,7 +29,7 @@ async function warm(options: WarmupOptions, path: string, text: boolean): Promis
   if (options.signal.aborted) return undefined
   const send = options.fetch ?? ((url, init) => fetch(url, init))
   try {
-    const response = await send(new URL(path, options.origin), {
+    const response = await send(new URL(options.origin.origin + path), {
       ...options.init,
       headers: { accept: "text/html", [WARMUP_HEADER]: "1" },
       redirect: "manual",
