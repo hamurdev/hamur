@@ -111,3 +111,10 @@ test("a miss calls Intl and stores nothing; no texts is today's behaviour; a str
   expect(() => writer.d(new Date(Number.NaN))).toThrow(RangeError)
   expect(table).toEqual({})
 })
+
+test("exact plural cases distinguish neighboring bigints", () => {
+  const f = createFormatters("en", "UTC")
+  const cases = { "=9007199254740992": "even", "=9007199254740993": "odd", other: "other" }
+  expect(f.p(9007199254740992n, 0, cases, false)).toBe("even")
+  expect(f.p(9007199254740993n, 0, cases, false)).toBe("odd")
+})
