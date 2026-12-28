@@ -1,5 +1,5 @@
 import type { Payload } from "../adapter/types.ts"
-import { splitPath } from "../router/index.ts"
+import { decodeSegment, splitPath } from "../router/pattern.ts"
 import { stripBase } from "../shared/url.ts"
 import { CHUNK_RETRY_DELAY } from "./chunk.ts"
 import { deploymentInit } from "./data.ts"
@@ -42,11 +42,7 @@ export interface ManifestRoute {
 
 /** The route manifest key of a path below `app.baseURL`: its first segment decoded, `""` for the root. */
 export function pathSegment(path: string, caseSensitive = true): string {
-  const first = splitPath(path)[0] ?? ""
-  let text = first
-  try {
-    text = decodeURIComponent(first)
-  } catch {}
+  const text = decodeSegment(splitPath(path)[0] ?? "")
   return caseSensitive ? text : text.toLowerCase()
 }
 

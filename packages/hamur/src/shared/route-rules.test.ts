@@ -1,3 +1,5 @@
+import { requestMatcher } from "./route-match.ts"
+import { resolveStaticPath } from "./static.ts"
 import { expect, test } from "bun:test"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -6,7 +8,7 @@ import { createApp } from "../../../../tests/utils/app.ts"
 import type { LazyRoute } from "../app/routes.ts"
 import { build } from "../build/build.ts"
 import { createContext } from "../build/context.ts"
-import { createRouter, expandOptional, parsePattern } from "../router/index.ts"
+import { createRouter, expandOptional, MalformedPathError, parsePattern, type RequestPath } from "../router/index.ts"
 import { loadRedirects } from "../config/redirects.ts"
 import { validateConfig } from "../config/validate.ts"
 import { env } from "./env-ref.ts"
@@ -1630,4 +1632,49 @@ test("navigation merges indexing exceptions independently of robots headers", ()
   for (const path of ["/docs/public", "/docs/other", "/private/a", "/private/b"]) {
     expect(!!matchAppRule(client, path, true).noindex).toBe(ruleNoindex(server.match(path).rule))
   }
+})
+
+test("routers, rules, redirects and files keep the boundaries of escaped path segments", () => {
+  const page = createRouter<string>({ caseSensitive: false })
+  const server = createRouter<string>({ caseSensitive: false })
+  const seen: string[] = []
+  page.insert("/p/:id?", "page")
+  server.insert("/p/:id", "server", {
+    matchers: {
+      id: (value) => {
+        seen.push(value)
+        return true
+      },
+    },
+  })
+  const shared: RequestPath = {}
+  const pattern = compilePattern("/p/:id", false)
+  for (const [raw, value, key, file] of [
+    ["a%2fb", "a/b", "a%2Fb", undefined],
+    ["a%252fb", "a%2fb", "a%252fb", "P/a%2fb"],
+    ["%C3%A9", "é", "é", "P/é"],
+    ["%zz", "%zz", "%25zz", undefined],
+  ] as const) {
+    const path = "/P/" + raw
+    const parts = pathSegments(path)
+    expect(parts.decoded).toEqual(["P", value])
+    expect(matchRule(pattern, parts.decoded, parts.raw)?.params.id).toBe(raw)
+    expect(requestMatcher(path, "/", false)({ route: "/p/:id" }, "GET")).toBe(true)
+    expect(redirectKey(path + "/", true)).toBe("/P/" + key)
+    expect(resolveStaticPath(path)).toBe(file)
+    if (raw === "%zz") {
+      expect(() => server.match(path, shared)).toThrow(MalformedPathError)
+      expect(() => page.match(path, shared)).toThrow(MalformedPathError)
+      expect(() => fillRewrite("/next/**", raw)).toThrow()
+    } else {
+      expect(server.match(path, shared)?.params.id).toBe(value)
+      expect(seen.pop()).toBe(value)
+      const cached = shared.decoded
+      expect(page.match(path, shared)?.params.id).toBe(value)
+      expect(shared.decoded).toBe(cached)
+      expect(fillRewrite("/next/**", raw)).toBe("/next/" + raw)
+    }
+  }
+  expect(page.match("/p/", shared)?.params).toEqual({})
+  expect(pathSegments("/p//b/").raw).toEqual(["p", "", "b"])
 })
