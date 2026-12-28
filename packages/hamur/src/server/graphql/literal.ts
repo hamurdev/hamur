@@ -59,19 +59,37 @@ function valueNode(value: unknown, loc: Location): ConstValueNode {
   }
 }
 
-export function constantLiteral(node: ValueNode, variables: Record<string, unknown>): ConstValueNode {
+export type VariableNodes = Map<string, ConstValueNode | { error: unknown }>
+
+export function constantLiteral(
+  node: ValueNode,
+  variables: Record<string, unknown>,
+  nodes: VariableNodes,
+): ConstValueNode {
   switch (node.kind) {
-    case "Variable":
-      return valueNode(Object.hasOwn(variables, node.name.value) ? variables[node.name.value] : null, node.loc)
+    case "Variable": {
+      const key = node.name.value
+      let value = nodes.get(key)
+      if (!value) {
+        try {
+          value = valueNode(Object.hasOwn(variables, key) ? variables[key] : null, node.loc)
+        } catch (error) {
+          value = { error }
+        }
+        nodes.set(key, value)
+      }
+      if ("error" in value) throw value.error
+      return value.loc === node.loc ? value : { ...value, loc: node.loc }
+    }
     case "ListValue":
-      return { ...node, values: node.values.map((value) => constantLiteral(value, variables)) }
+      return { ...node, values: node.values.map((value) => constantLiteral(value, variables, nodes)) }
     case "ObjectValue":
       return {
         ...node,
         fields: node.fields.flatMap((field) => {
           const value = field.value
           if (value.kind === "Variable" && !Object.hasOwn(variables, value.name.value)) return []
-          return [{ ...field, value: constantLiteral(value, variables) }]
+          return [{ ...field, value: constantLiteral(value, variables, nodes) }]
         }),
       }
     default:
