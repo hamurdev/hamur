@@ -26,7 +26,7 @@ import { useCmsPolicies } from "../../../../tests/utils/cms-policies.ts"
 import { MIGRATIONS_DIR } from "../build/migrations.ts"
 import { allows } from "./admin/access.ts"
 import { createCollectionReader } from "./collections.ts"
-import { createEntriesApi } from "./entries-api.ts"
+import { createEntriesApi, segmentsOf } from "./entries-api.ts"
 import { createEntryStore, type EntryRequest } from "./entries.ts"
 
 const db = createDatabase("default", "sqlite", () =>
@@ -369,7 +369,11 @@ test("/api/_cms/ answers what a visitor reads and asks no policy, for an editor 
   mountStorage("cache", memoryDriver())
   const collections = createCollectionReader(() => db, ["posts"])
   const media = async () => new Response('"the library"')
-  const answer = createEntriesApi({ store, collections, baseURL: "/", media })
+  const visit = createEntriesApi({ store, collections, media })
+  const answer = (event: HamurEvent) => {
+    const [name, id] = segmentsOf(event, "/")!
+    return visit(event, name, id, (_, run) => run())
+  }
   const now = new Date()
   let asks = 0
   try {
@@ -511,5 +515,17 @@ test("a cached answer that read the collection carries cms:<tenant>:<collection>
     await db.run`delete from cms_entries where tenant_id = ${"a"} and collection = ${"posts"} and id = ${"written"}`
     await db.run`update cms_entries set data = ${JSON.stringify({ collection: "posts", id: "pub", path: "/pub", title: "pub" })} where tenant_id = ${"a"} and collection = ${"posts"} and id = ${"pub"}`
     setDbStore(byRequest)
+  }
+})
+
+test("a CMS path below the app base decodes each segment once for GET and HEAD", () => {
+  for (const method of ["GET", "HEAD"]) {
+    const read = (suffix: string) =>
+      segmentsOf(createEvent(new Request("https://a.test/shop/api/_cms/" + suffix, { method })), "/shop/")
+    expect(read("posts/guide%2Fintro?drafts=1")).toEqual(["posts", "guide/intro"])
+    expect(read("posts/guide%252Fintro")).toEqual(["posts", "guide%2Fintro"])
+    expect(read("posts/%")).toBeUndefined()
+    expect(read("posts//publish")).toBeUndefined()
+    expect(read("posts/a/publish")).toEqual(["posts", "a", "publish"])
   }
 })
