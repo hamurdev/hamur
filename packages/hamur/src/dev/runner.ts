@@ -8,7 +8,7 @@ import { isIconName } from "../build/icons.ts"
 import { isMetadataImageName } from "../build/metadata-images.ts"
 import { runDevAnalyze } from "./analyze.ts"
 import { createContext, rescanSources, scanTools, type DevChange, type HamurContext } from "../build/context.ts"
-import { chainSignatures, doorRoots, doorTable } from "../build/functions.ts"
+import { chainSignatures, doorRoots, doorTable, serverRootOrder } from "../build/functions.ts"
 import { refreshGraphQL } from "../build/graphql.ts"
 import { globDirs, globState, refreshGlobs } from "../build/glob.ts"
 import { importCaseChanged } from "../build/import-case.ts"
@@ -73,10 +73,16 @@ import { stripBase } from "../shared/url.ts"
 import { inspectResponse } from "./inspect.ts"
 import { devRouteTable, rendersNone, routesResponse } from "./routes.ts"
 import { openInEditorResponse } from "./editor.ts"
-import { TASKS_PATH } from "../server/task-endpoint.ts"
+import { cronSchedules } from "../build/modules/server-entry.ts"
+import { CRON_PATH } from "../server/cron-endpoint.ts"
+import { REVALIDATE_PATH } from "../server/revalidate-endpoint.ts"
+import { SYNCED_PATH } from "../server/synced-state.ts"
+import { requestMatcher } from "../shared/route-match.ts"
+import { createServerRouter, type LazyServerRoute } from "../server/routes.ts"
+import { isTaskPath } from "../server/task-endpoint.ts"
 import { createNonce } from "../server/csp.ts"
 import { createDevAssets } from "./assets.ts"
-import { publicSources, readModuleAsset } from "../kit/assets.ts"
+import { hasPublicFile, publicSources, readModuleAsset } from "../kit/assets.ts"
 import { devHandlerFiles, loadDevHandlers, matchesRoute, serveDevHandler } from "./dev-handlers.ts"
 import { serveIcon } from "./icons.ts"
 import { importMapExternals } from "../build/import-map.ts"
@@ -147,7 +153,6 @@ export const STALE_MESSAGE = "The Hamur config changed; restart the host"
 const INSPECT_PATH = "/_hamur/inspect"
 
 export const SHELL_ROUTE = "/_hamur/shell"
-const DEV_ENDPOINTS = new Set([RELOAD_ENDPOINT])
 const CLIENT_SCRIPT = /\/_bun\/client\/[^"]+\.js/
 const CLIENT_TAGS = /<link\b[^>]*>|<script\b[^>]*>[\s\S]*?<\/script>/g
 
@@ -654,14 +659,45 @@ async function startDev(
   const errorPages = new Set<ReloadSocket>()
   const isErrorPage = (ws: { data: DevSocketData | ReloadSocketData }): boolean =>
     isReload(ws) && (ws.data as ReloadSocketData).reload === BUILD_ERROR_STAMP
+  const productionRoutes = () => {
+    const { health, metrics, openapi, revalidate, syncedState, graphql, clientReports, csp } = hamur.options.server
+    const endpoints = new Set([
+      health && health.path,
+      metrics && metrics.prometheus && metrics.prometheus.path,
+      openapi && openapi.path,
+      openapi && openapi.ui && openapi.ui.path,
+      graphql && graphql.path,
+      revalidate && (revalidate.path ?? REVALIDATE_PATH),
+      syncedState && (syncedState.path ?? SYNCED_PATH),
+      clientReports ? clientReports.path : csp && csp.report && "/_hamur/reports",
+      cronSchedules(hamur).length > 0 && CRON_PATH,
+    ])
+    // Only an explicit path under this prefix counts. An app-wide catch-all grants nothing.
+    const named = (route: string) => /^\/_hamur\/[\w.-]+(?:\/|$)/.test(route)
+    const routes = hamur.serverRoutes.filter(({ path }) => named(path))
+    const router = createServerRouter(routes as unknown as LazyServerRoute[], app.baseURL)
+    const middleware = serverRootOrder(doorTable(hamur)).flatMap(({ root }) =>
+      root.middleware.filter(({ route }) => route && named(route)),
+    )
+    const cms = kitState(hamur).serverDoors.some(({ name }) => name === "cms")
+    return (pathname: string, path: string, method: string) => {
+      if (endpoints.has(path) || router.match(pathname, method)) return true
+      if (cms && (path === "/_hamur/cms/domains/check" || path.startsWith("/_hamur/cms/search/"))) return true
+      const matches = requestMatcher(pathname, app.baseURL, app.caseSensitive)
+      return middleware.some((entry) => matches(entry, method))
+    }
+  }
+  let production = productionRoutes()
   const devData = createDevDataGuard({
     token: devToken,
     secure: tls !== undefined,
     publicOrigin,
     paths: () => ({
       baseURL: app.baseURL,
-      logs: LOGS_ENDPOINT,
-      overlay: OVERLAY_ENDPOINT,
+      production,
+      privateRoutes: [ROUTES_PATH, INSPECT_PATH, OPEN_IN_EDITOR_PATH, LOGS_ENDPOINT, OVERLAY_ENDPOINT],
+      asset: (pathname, path) =>
+        assets.has(pathname) || webWorkers.has(pathname) || (extname(path) !== "" && hasPublicFile(hamur, path)),
       reload: RELOAD_ENDPOINT,
       handlerRoutes: devHandlers.map(({ route }) => route),
     }),
@@ -695,6 +731,7 @@ async function startDev(
   /** `files` are the saved ones the page stylesheets may depend on; without them, as when a file was added, every list is read again. */
   const rescan = async (files?: string[]) => {
     await rescanSources(hamur)
+    production = productionRoutes()
     watchOutside?.()
     await pageStyles.refresh(files)
     await warnUnusedLayouts()
@@ -771,20 +808,16 @@ async function startDev(
     if (refused) return refused
     const request = withoutDevCookie(readable)
     const { pathname, searchParams } = new URL(request.url)
-    const taskPath = stripBase(pathname, app.baseURL)
-    const isTaskPath = taskPath === TASKS_PATH || taskPath?.startsWith(`${TASKS_PATH}/`) === true
-    if (
-      (DEV_ENDPOINTS.has(pathname) || isTaskPath) &&
-      isCrossSite(request, server.url.origin, devServerHosts, publicOrigin)
-    )
-      return crossSiteResponse(pathname)
-    if (isTaskPath) {
+    const path = stripBase(pathname, app.baseURL)
+    if (isTaskPath(path)) {
       // A task may outlast Bun's idle timeout.
       server.timeout(incoming, 0)
       await catchUp()
       return ssr.fetch(request, "", undefined, peer)
     }
-    if (pathname === RELOAD_ENDPOINT)
+    if (pathname === RELOAD_ENDPOINT) {
+      if (searchParams.get("devtools") !== "1" && isCrossSite(request, devServerHosts, publicOrigin))
+        return crossSiteResponse(pathname)
       return server.upgrade(incoming, {
         data: {
           hamur: true,
@@ -796,6 +829,7 @@ async function startDev(
       })
         ? undefined
         : new Response("WebSocket upgrade failed", { status: 400 })
+    }
     if (request.method === "GET" && pathname === LOGS_ENDPOINT) {
       server.timeout(incoming, 0)
       return logsResponse(logs, incoming)
@@ -810,19 +844,18 @@ async function startDev(
         `${publicPath(hamur)}worker/`,
         (info, page) => devErrors.client(info, page),
       )
-    if ((request.method === "GET" || request.method === "HEAD") && stripBase(pathname, app.baseURL) === ROUTES_PATH)
+    if ((request.method === "GET" || request.method === "HEAD") && path === ROUTES_PATH)
       return routesResponse(devRouteTable(hamur), request)
-    if ((request.method === "GET" || request.method === "HEAD") && stripBase(pathname, app.baseURL) === INSPECT_PATH)
+    if ((request.method === "GET" || request.method === "HEAD") && path === INSPECT_PATH)
       return inspectResponse(inspectStoreOf(hamur), request, rootDir)
-    if (mcpTools && stripBase(pathname, app.baseURL) === DEV_MCP_PATH) return devMcpResponse(request, mcpTools, report)
-    if (stripBase(pathname, app.baseURL) === OPEN_IN_EDITOR_PATH)
-      return openInEditorResponse(request, { rootDir, roots: [...rootDirs] })
+    if (mcpTools && path === DEV_MCP_PATH) return devMcpResponse(request, mcpTools, report)
+    if (path === OPEN_IN_EDITOR_PATH) return openInEditorResponse(request, { rootDir, roots: [...rootDirs] })
     // Module handlers also serve the browser's content chunks and search indexes.
     const checksSources =
-      named.dirs.length > 0 && taskPath !== undefined && devHandlers.some(({ route }) => matchesRoute(route, taskPath))
+      named.dirs.length > 0 && path !== undefined && devHandlers.some(({ route }) => matchesRoute(route, path))
     if (checksSources) await catchUp()
     const devAnswer = await serveDevHandler(devHandlers, request, app.baseURL, (own) =>
-      isCrossSite(own, server.url.origin, devServerHosts, publicOrigin),
+      isCrossSite(own, devServerHosts, publicOrigin),
     )
     if (devAnswer) return devAnswer
     const webWorker = await webWorkers.serve(request)
@@ -841,7 +874,7 @@ async function startDev(
     // Bun's HMR can reload the page before the server rebuild for the same edit is done; answer from the new worker.
     // The wait can outlast Bun's idle timeout, which would close the connection instead of answering.
     server.timeout(incoming, 0)
-    const page = request.method === "GET" || request.method === "HEAD" ? stripBase(pathname, app.baseURL) : undefined
+    const page = request.method === "GET" || request.method === "HEAD" ? path : undefined
     if (!checksSources) await catchUp(page)
     if (!owned && (doorFailure || ssr.startupError())) return null
     if (doorFailure && request.headers.get("accept")?.includes("text/html"))

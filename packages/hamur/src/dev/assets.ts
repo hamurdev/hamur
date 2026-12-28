@@ -6,6 +6,7 @@ import { wasmPlugin } from "../build/wasm.ts"
 import { contentType, etagOf, matchesETag } from "../shared/static.ts"
 
 export interface DevAssets {
+  has(pathname: string): boolean
   /** The asset URL of a file, recorded for `serve`; `hamur-query` and the core transform `hamur:asset-url` write through it. */
   url(file: string): Promise<string>
   /** `hamur-query`, registered first in the dev client build. */
@@ -39,6 +40,7 @@ export function createDevAssets(hamur: HamurContext): DevAssets {
   return {
     url,
     serverUrl,
+    has: (path) => files.has(path),
     serverPlugin: assetPlugin(hamur, "hamur-dev-assets", serverUrl, cssAssetUrl(hamur, serverUrl)),
     query: queryPlugin(hamur, url, "client"),
     serverQuery: queryPlugin(hamur, serverUrl, "server"),

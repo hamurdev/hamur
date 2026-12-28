@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { createServerRouter } from "../server/routes.ts"
 import {
   cookieValue,
   createDevDataGuard,
@@ -13,8 +14,6 @@ import {
 
 const paths = {
   baseURL: "/base/",
-  logs: "/_hamur/logs",
-  overlay: "/_hamur/overlay",
   reload: "/_hamur/reload",
   handlerRoutes: ["/_hamur/content/dev", "/__mock"],
 }
@@ -22,6 +21,12 @@ const url = (path: string) => new URL(`http://localhost:3000${path}`)
 
 test("the dev data routes, and nothing else", () => {
   for (const path of [
+    "/base/_hamur/devtoolsx",
+    "/base/_hamur/routes-x",
+    "/_hamur/devtools/",
+    "/_hamur/dev/mcp",
+    "/base/_hamur/tasks",
+    "/base/_hamur/tasks/seed",
     "/base/_hamur/devtools/",
     "/base/_hamur/devtools",
     "/base/_hamur/devtools/api/tabs",
@@ -35,16 +40,7 @@ test("the dev data routes, and nothing else", () => {
     "/base/_hamur/content/dev/errors.json",
   ])
     expect({ path, data: isDevDataRoute(url(path), paths) }).toEqual({ path, data: true })
-  for (const path of [
-    "/_hamur/reload",
-    "/_hamur/reload?stamp=1",
-    "/_hamur/devtools/",
-    "/base/_hamur/devtoolsx",
-    "/base/__mock/a",
-    "/base/",
-    "/base/_hamur/routes-x",
-    "/_hamur/dev/mcp",
-  ])
+  for (const path of ["/_hamur/reload", "/_hamur/reload?stamp=1", "/base/__mock/a", "/base/"])
     expect({ path, data: isDevDataRoute(url(path), paths) }).toEqual({ path, data: false })
 })
 
@@ -59,7 +55,7 @@ test("a percent-encoded dev data route takes the rule as the router would match 
     "/base/%E0%A4%A/x",
   ])
     expect({ path, data: isDevDataRoute(url(path), paths) }).toEqual({ path, data: true })
-  expect(isDevDataRoute(url("/base/%5Fhamur/devtoolsx"), paths)).toBe(false)
+  expect(isDevDataRoute(url("/base/%5Fhamur/devtoolsx"), paths)).toBe(true)
 })
 
 test("same origin: no Origin or the request's own, and Sec-Fetch-Site absent, same-origin or none", () => {
@@ -211,4 +207,114 @@ test("the guard hands the token to a device, refuses a dev data route without it
     3000,
   )!
   expect(await cross.text()).toBe("Cross-site request to /_hamur/logs refused")
+})
+
+test("browser calls and registered files are public below the base", () => {
+  const served = { ...paths, asset: (path: string) => path === "/base/_hamur/a.png" }
+  for (const path of ["fn/abc", "components/Banner", "islands/Score", "a.png"])
+    expect(isDevDataRoute(url("/base/_hamur/" + path), served)).toBe(false)
+})
+test("task list and run require local access or a dev cookie and the same origin", () => {
+  const token = "t".repeat(43)
+  const guard = createDevDataGuard({ token, secure: false, paths: () => paths, warn: () => {} })
+  let runs = 0
+  for (const [method, path] of [
+    ["GET", "tasks"],
+    ["POST", "tasks/echo"],
+    ["POST", "ta%73ks/echo"],
+    ["GET", "new.json"],
+  ] as const) {
+    const check = (peer: string, headers: Record<string, string> = {}) => {
+      const denied = guard.check(new Request(url("/base/_hamur/" + path), { method, headers }), peer, 3000)
+      if (!denied) runs++
+      return denied?.status
+    }
+    expect(check("192.168.1.30")).toBe(403)
+    expect(check("127.0.0.1", { origin: "http://localhost:3001" })).toBe(403)
+    expect(check("127.0.0.1")).toBeUndefined()
+    expect(check("192.168.1.30", { cookie: "hamur-dev-3000=" + devCookieValue(token, 3000) })).toBeUndefined()
+  }
+  expect(runs).toBe(8)
+})
+
+test("an app on the network uses module endpoints and registered files with a catch-all dev handler", () => {
+  const router = createServerRouter(
+    [
+      ["GET", "synced"],
+      ["GET", "cms/search/**:path"],
+      ["GET", "polar/return"],
+      ["GET", "polar/download/**:path"],
+      ["GET", "polar/invoice/**:path"],
+      ["GET", "polar/fake/checkout/:id"],
+      ["POST", "reports"],
+      ["POST", "polar/webhook"],
+      ["GET", "auth/session"],
+      ["DELETE", "auth/session"],
+      ["GET", "auth/atproto/client-metadata.json"],
+      ["GET", "cms/media/:file"],
+      ["PUT", "cms/media/:file"],
+      ["POST", "content/query"],
+      ["GET", "icons/**:path"],
+      ["GET", "image/**:path"],
+      ["GET", "og/**:path"],
+      ["GET", "i18n/:code"],
+      ["POST", "scripts/p/**:path"],
+    ].map(([method, path]) => ({
+      name: "example",
+      path: "/_hamur/" + path,
+      method: method!,
+      handler: async () => ({}),
+      fn: { id: "example", name: "example", file: "", export: "example", raw: true },
+    })),
+    paths.baseURL,
+  )
+  const routes = {
+    ...paths,
+    production: (pathname: string, _path: string, method: string) => !!router.match(pathname, method),
+    handlerRoutes: ["/", ...paths.handlerRoutes, "/_hamur/qwik", "/_hamur/cms/extensions/dev.js"],
+    asset: (path: string) => path === "/base/_hamur/body-a1b2c3d4.woff2" || path === "/base/_hamur/cms/admin/index.js",
+  }
+  const guard = createDevDataGuard({ token: "t", secure: false, paths: () => routes, warn: () => {} })
+  const check = (path: string, method = "GET") =>
+    guard.check(new Request(url("/base/_hamur/" + path), { method }), "192.168.1.30", 3000)?.status
+  for (const path of [
+    "fn/abc",
+    "islands/Score",
+    "components/Banner",
+    "body-a1b2c3d4.woff2",
+    "synced",
+    "auth/session",
+    "auth/atproto/client-metadata.json",
+    "cms/media/42.png",
+    "cms/search/news.a.json",
+    "cms/admin/index.js",
+    "cms/extensions/dev.js",
+    "content/dev/chunks/posts.json",
+    "content/dev/search/pages.json",
+    "icons/tabler.json",
+    "image/w_32/photo.webp",
+    "og/post.a.png",
+    "i18n/tr",
+    "qwik/abc.js",
+    "polar/return",
+    "polar/download/a",
+    "polar/invoice/a",
+    "polar/fake/checkout/123",
+  ])
+    expect(check(path), path).toBeUndefined()
+  for (const path of ["reports", "content/query", "scripts/p/ga/collect", "polar/webhook"])
+    expect(check(path, "POST"), path).toBeUndefined()
+  expect(check("cms/media/a", "PUT")).toBeUndefined()
+  expect(check("auth/session", "DELETE")).toBeUndefined()
+  for (const path of [
+    "tasks",
+    "content/dev/errors.json",
+    "content/refresh",
+    "devtools/api/mail/render",
+    "polar/fake/control",
+    "cms/other",
+    "unregistered.js",
+  ])
+    expect(check(path), path).toBe(403)
+  expect(check("content/dev/chunks/posts.json", "POST")).toBe(403)
 })
