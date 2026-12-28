@@ -166,7 +166,9 @@ export const validSize = (size: string | number): boolean =>
 /** `size` as an attribute and as a CSS length: a number is CSS pixels, an invalid size `1em`. */
 export function iconSize(size: string | number | undefined): { attribute: string; css: string } {
   if (size === undefined || !validSize(size)) return { attribute: "1em", css: "1em" }
-  return typeof size === "number" ? { attribute: String(size), css: `${size}px` } : { attribute: size, css: size }
+  const attribute = String(size)
+  const pixels = typeof size === "number" || (/\d$/.test(size) && Number(size) !== 0)
+  return { attribute, css: pixels ? attribute + "px" : attribute }
 }
 
 /** The CSS-mode class: `<cssSelectorPrefix><prefix>:<name>`. */
@@ -174,14 +176,21 @@ export const iconClass = (name: IconName, selectorPrefix: string): string =>
   `${selectorPrefix}${name.prefix}:${name.name}`
 
 /** One rule, a mask painted in `currentColor` for a body that uses it, else the icon's own colours as a background. */
-export function iconRule(className: string, data: IconData, nodes: SvgNode[], where: boolean): string {
+export function iconRule(className: string, data: IconData, nodes: SvgNode[], where: boolean, customized = false) {
   const markup = svgMarkup(nodes, "i")
   const svg = `<svg xmlns="${SVG_NAMESPACE}" viewBox="${data.left} ${data.top} ${data.width} ${data.height}" width="${data.width}" height="${data.height}">${markup}</svg>`
+  if (customized) {
+    // The double dash separates a drawing's fingerprint from the ordinary icon name.
+    let hash = 0xcbf29ce484222325n
+    for (let i = 0; i < svg.length; i++) hash = BigInt.asUintN(64, (hash ^ BigInt(svg.charCodeAt(i))) * 0x100000001b3n)
+    className += "--" + hash.toString(36)
+  }
   const selector = `.${className.replaceAll(":", "\\:")}`
   const paint = /currentcolor/i.test(markup)
     ? "background-color: currentColor; -webkit-mask: var(--svg) no-repeat center / 100% 100%; mask: var(--svg) no-repeat center / 100% 100%;"
     : "background: var(--svg) no-repeat center / 100% 100%;"
-  return `${where ? `:where(${selector})` : selector} { display: inline-block; width: 1em; height: 1em; ${paint} --svg: url("data:image/svg+xml,${encodeURIComponent(svg)}"); }`
+  const text = `${where ? `:where(${selector})` : selector} { display: inline-block; width: 1em; height: 1em; ${paint} --svg: url("data:image/svg+xml,${encodeURIComponent(svg)}"); }`
+  return { className, text }
 }
 
 /** The text of `<style>` for every rule recorded, in `@layer <cssLayer>` when set. */
@@ -216,21 +225,27 @@ export function iconView(
   const extra = input.class || undefined
   const title = input.title
   if ((input.mode ?? "svg") === "css") {
-    const className = name ? iconClass(name, options.cssSelectorPrefix) : undefined
+    const base = name && iconClass(name, options.cssSelectorPrefix)
+    const rule =
+      found && name && base
+        ? iconRule(
+            base,
+            found,
+            iconNodes(input.customize ? input.customize(found.body, name.name, name.prefix) : found.body),
+            options.cssWherePseudo,
+            !!input.customize,
+          )
+        : undefined
+    const className = rule?.className ?? base
     const attrs: Record<string, string> = {}
     if (className || extra) attrs.class = [className, extra].filter(Boolean).join(" ")
     attrs.role = "img"
     if (title !== undefined) attrs["aria-label"] = title
     else if (!input.labelled) attrs["aria-hidden"] = "true"
-    if (!found || !name || !className)
+    if (!rule)
       return { mode: "css", attrs: { ...attrs, style: `display:inline-block;width:${size.css};height:${size.css}` } }
     if (size.css !== "1em") attrs.style = `width:${size.css};height:${size.css}`
-    const body = input.customize ? input.customize(found.body, name.name, name.prefix) : found.body
-    return {
-      mode: "css",
-      attrs,
-      rule: { className, text: iconRule(className, found, iconNodes(body), options.cssWherePseudo) },
-    }
+    return { mode: "css", attrs, rule }
   }
   const attrs: Record<string, string> = { xmlns: SVG_NAMESPACE }
   if (found) attrs.viewBox = `${found.left} ${found.top} ${found.width} ${found.height}`
