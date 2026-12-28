@@ -8,7 +8,7 @@ import { track } from "../../../../tests/utils/processes.ts"
 import { build } from "../build/build.ts"
 import { createContext } from "../build/context.ts"
 import { aotTargetProblem, aotWarnings, compileBuildOptions } from "./bun-compile-output.ts"
-import { executableName } from "./built-paths.ts"
+import { executableName } from "../build/paths.ts"
 import { getPreset, resolveFeatures, selectPreset } from "./index.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
