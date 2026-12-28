@@ -1132,3 +1132,11 @@ describe("the global $fetch hooks find the event through the request context", (
     expect(sorted(response)).toEqual([...ids].sort())
   })
 })
+
+test("query options preserve empty values, repeats and the two meanings of plus", async () => {
+  expect(await queryOf({ page: 2 }, "/catalog?tag=a+b&tag=%2B&empty&page=1#top")).toBe("?tag=a+b&tag=%2B&empty=&page=2")
+})
+
+test("a second question mark belongs to the first field name", async () => {
+  expect(await queryOf({ page: 2 }, "/catalog??tag=blue")).toBe("?%3Ftag=blue&page=2")
+})
