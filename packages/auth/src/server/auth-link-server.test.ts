@@ -59,7 +59,7 @@ async function appOf(modules: string, files: Record<string, string>): Promise<Fa
     { "app/pages/index.ts": `export default () => "home";`, ...files },
     `import auth from "@hamur/auth";
 import mail from "@hamur/mail";
-import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "bun", use: [${modules
+import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "bun", server: { requestIP: { xForwardedFor: true } }, use: [${modules
       .split(", ")
       .map((name) => (name === "mail" ? `mail({ from: "hello@acme.dev" })` : `${name}()`))
       .join(", ")}], app: { baseURL: "/base/" }, site: { url: "https://acme.dev", name: "Acme" } }));`,
@@ -76,11 +76,14 @@ describe("sendAuthLink in a built app", () => {
   beforeAll(async () => {
     const sample = (name: string) => Bun.file(new URL(name, SAMPLES)).text()
     app = await appOf("auth, mail", {
-      "server/index.ts": `export { openLink, sendLink } from "./links.ts";\nexport { setUser } from "./seed.ts";\nexport { requestReset, resetPassword } from "./password-reset.ts";\n`,
+      "server/index.ts": `export { openLink, sendLink } from "./links.ts";\nexport { setUser } from "./seed.ts";\nexport { requestReset, resetPassword } from "./password-reset.ts";\nexport { requestSignInCode, signInWithCode } from "./sign-in-code.ts";\n`,
       "server/links.ts": LINKS,
       "server/seed.ts": USERS,
       "server/users.ts": await sample("users.ts"),
       "server/attempts.ts": await sample("attempts.ts"),
+      "server/code-limits.ts": await sample("code-limits.ts"),
+      "server/sign-in-code.ts": await sample("sign-in-code.ts"),
+      "server/totp.ts": await sample("totp.ts"),
       "server/password-reset.ts": await sample("password-reset.ts"),
     })
     outbox = { dir: join(app.root, ".hamur/mail") }
@@ -138,6 +141,56 @@ describe("sendAuthLink in a built app", () => {
     expect((await post("/link/send", { ...options, next: "https://evil.example" })).status).toBe(500)
     expect((await post("/link/send", { ...options, email: ["ada@example.com", "eve@evil.example"] })).status).toBe(500)
     expect(await sentMail(outbox)).toEqual([])
+  })
+
+  test("the code recipe returns the same shape for any address and asks for the second factor", async () => {
+    const email = "ana@example.com"
+    const request = async (email: string) => {
+      const response = await post("/auth/sign-in-code", { email })
+      expect(response.status).toBe(200)
+      const answer = (await response.json()) as { id: string }
+      expect(answer).toEqual({ id: expect.any(String) })
+      return answer.id
+    }
+    const unknown = await request("eve@example.com")
+    await post("/user", { id: "ana", email, name: "Ana", role: "member", handle: "a", totpSecret: "sealed" })
+    const id = await request(" ANA@example.com ")
+    expect(unknown.length).toBe(id.length)
+    const mail = await nextMail()
+    expect(mail.to).toEqual([email])
+    const code = /code is (\d{6})/.exec(mail.text)![1]!
+    expect(mail.subject).not.toContain(code)
+    expect(mail.text).not.toContain(id)
+    const consume = (id: string, code: unknown) => post("/auth/sign-in-code/consume", { id, code })
+    const accepted = await consume(id, code)
+    expect(await accepted.json()).toEqual({ ticket: expect.any(String) })
+    expect(accepted.headers.has("set-cookie")).toBe(false)
+    for (const response of [await consume(id, code), await consume(unknown, null), await consume("bad", code)]) {
+      expect(response.status).toBe(400)
+      expect(await response.json()).toMatchObject({ message: "Invalid or expired code" })
+    }
+    for (const value of [email, code, id]) expect(server.output()).not.toContain(value)
+    expect(await sentMail(outbox)).toHaveLength(1)
+  })
+
+  test("the code recipe counts visitors first and the same normalized email across visitors", async () => {
+    const request = async (visitor: number, email: string) => {
+      const response = await fetch(`${server.origin}/base/auth/sign-in-code`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-forwarded-for": `192.0.2.${visitor}` },
+        body: JSON.stringify({ email }),
+      })
+      await response.text()
+      return [response.status, response.headers.get("ratelimit-limit")]
+    }
+    // Even across a window boundary, eleven requests exceed five and forty-one exceed twenty.
+    const visitor = []
+    for (let n = 0; n < 11; n++) visitor.push(await request(1, `guest${n}@example.com`))
+    expect(visitor).toContainEqual([429, "5"])
+    const address = []
+    for (let n = 0; n < 41; n++) address.push(await request(n + 2, `${" ".repeat(n)}BOB@example.com`))
+    expect(address.slice(0, 20)).toEqual(Array(20).fill([200, "20"]))
+    expect(address).toContainEqual([429, "20"])
   })
 
   test("the password-reset recipe sets a password once, and refuses a link after the password changed", async () => {
