@@ -369,3 +369,107 @@ test("a client navigation to a page under the rule gets a reload, so the browser
   const open = await fetchData("/area/_payload.json", undefined, fetcher)
   expect(open.type).not.toBe("reload")
 })
+
+function headerEcho() {
+  return Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: ({ headers }) =>
+      Response.json({ authorization: headers.get("authorization"), cookie: headers.get("cookie") }),
+  })
+}
+
+test("a proxy forwards cookies and authorization on paths without basicAuth", async () => {
+  using upstream = headerEcho()
+  const proxy = upstream.url.href
+  const { get } = setup({ ...RULES, "/open": { proxy }, "/admin/open": { basicAuth: false, proxy } })
+  for (const [path, authorization] of [
+    ["/open", "Bearer token"],
+    ["/admin/open", basic("user:password")],
+  ] as const) {
+    const headers = { authorization, cookie: "theme=dark" }
+    expect(await (await get(path, { headers })).json()).toEqual(headers)
+  }
+})
+
+test.each(["/admin/direct", "/admin/via"])(
+  "a proxy keeps cookies and omits the basicAuth credential on %s",
+  async (path) => {
+    using upstream = headerEcho()
+    const proxy = upstream.url.href
+    const { get } = setup({
+      ...RULES,
+      "/admin/direct": { proxy },
+      "/admin/via": { rewrite: "/up" },
+      "/up": { proxy },
+    })
+    const headers = { authorization: basic("admin:from-config"), cookie: "theme=dark" }
+    expect(await (await get(path, { headers })).json()).toEqual({ authorization: null, cookie: headers.cookie })
+  },
+)
+
+const visitor = basic("admin:example")
+
+async function pageProxy(
+  fallback: boolean,
+  expected: string | null,
+  {
+    guarded = true,
+    authorization,
+    replace = false,
+  }: { guarded?: boolean; authorization?: string; replace?: boolean } = {},
+) {
+  using upstream = headerEcho()
+  const proxy = upstream.url.origin
+  const headers = { authorization: visitor, cookie: "theme=dark" }
+  const request = new Request("http://localhost/", { headers })
+  const handler = createAppHandler({
+    routes: [page("index", "/")],
+    adapter: {
+      render: async (ctx) => {
+        if (replace) request.headers.set("authorization", "Bearer service")
+        const result = await ctx.app.fetch!("/up", authorization ? { headers: { authorization } } : {})
+        return { body: JSON.stringify(result) }
+      },
+    },
+    rootId: "r",
+    routeRules: {
+      ...(guarded ? { "/": { basicAuth: { username: "admin", password: "example" } } } : {}),
+      ...(!fallback ? { "/up": { proxy } } : {}),
+    },
+    server: fallback ? { fallbackProxy: proxy } : {},
+  })
+  const response = await handler.fetch(request)
+  expect(response.status).toBe(200)
+  expect(await response.text()).toContain(JSON.stringify({ ...headers, authorization: expected }))
+}
+
+test.each([false, true])(
+  "a page's $fetch forwards credentials through an open proxy (fallback %s)",
+  async (fallback) => {
+    await pageProxy(fallback, visitor, { guarded: false })
+  },
+)
+
+test.each([false, true])(
+  "a page's $fetch keeps the basicAuth credential in the app (fallback %s)",
+  async (fallback) => {
+    await pageProxy(fallback, null)
+  },
+)
+
+test.each([false, true])(
+  "a page keeps an explicitly copied basicAuth credential in the app (fallback %s)",
+  async (fallback) => {
+    await pageProxy(fallback, null, { authorization: visitor })
+  },
+)
+
+test.each([false, true])("a page sends its own Bearer token through a proxy (fallback %s)", async (fallback) => {
+  await pageProxy(fallback, "Bearer service", { authorization: "Bearer service" })
+})
+
+test("a proxy compares the credential accepted by the rule before the page changes the header", async () => {
+  await pageProxy(false, "Bearer service", { authorization: "Bearer service", replace: true })
+  await pageProxy(false, null, { authorization: visitor, replace: true })
+})

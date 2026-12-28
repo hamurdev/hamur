@@ -184,7 +184,8 @@ Keys with a method (`GET /feed`), `:name` params, conditions, the `redirects` fi
 
 A `proxy` rule sends the request to the target with `fetch` and streams the upstream answer back. The details:
 
-- The upstream sees its own `host`, not the visitor's.
+- Hamur forwards the request headers, including `cookie` and `authorization`, with the exceptions below. The target gets its own `host`.
+- Hamur omits `authorization` from a network request only when its value matches a credential a `basicAuth` route rule accepted on this request or a caller. This applies after a rewrite and through an in-process `$fetch`. A page can send its own Bearer token. The `basicAuth()` request step alone does not remove it. In the example above, `/legacy/admin/**` forwards `cookie` and omits `authorization`. The rest of `/legacy/**` forwards both. Declare `ADMIN_PASSWORD` in [`app/env.ts`](/environment).
 - The request's query is added to the target unless the target has a `?` of its own.
 - Hop-by-hop headers (`connection`, `keep-alive`, `te`, `upgrade` and the others, and every header named in `connection`) are dropped in both directions. `accept-encoding` is dropped from the request, and `content-encoding` and `content-length` from the answer, because `fetch` has already decoded the body.
 - A redirect from the upstream is passed to the visitor as it is, with its `Location` and `Set-Cookie` headers; it is not followed.

@@ -27,6 +27,8 @@ export interface RequestState {
   file?: boolean
   /** The path is a page under a `prerender: "shell"` rule: each answer but a file is `private, no-store`, whatever a rule set. */
   shell?: boolean
+  /** Authorization values accepted by route rules across all passes of this request. */
+  basicAuthCredentials?: Set<string>
   /** The headers of the answer came from the network. */
   proxied?: boolean
   /** The rule of the path a rewrite went to. */

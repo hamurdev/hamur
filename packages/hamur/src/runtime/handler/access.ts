@@ -49,7 +49,10 @@ export function accessStep(pass: Pass, below: string | undefined, asked: RuleReq
     if (rule.cors && isCorsPreflight(event) && answersPreflight(pass)) return
     for (const auth of auths) {
       pass.errorFormat = "api"
+      const credential = event.request.headers.get("authorization")
       await requireBasicAuth(event, auth)
+      pass.state.basicAuthCredentials ??= new Set()
+      pass.state.basicAuthCredentials.add(credential!)
       pass.errorFormat = "page"
     }
   }

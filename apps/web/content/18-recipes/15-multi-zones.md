@@ -10,7 +10,7 @@ Goal: two Hamur apps, built and deployed on their own, answer under one host: `/
 
 @include samples/recipes/multi-zones-front-config.ts
 
-The upstream sees its own `host`, hop-by-hop headers are dropped, a redirect is passed on rather than followed, and an upstream that cannot be reached answers 502 ([Proxy](/deploy#proxy)). The `static` preset drops `proxy` rules, so the front app needs a server preset. The request's `cookie` and `authorization` headers go to the upstream, so proxy only to an app you run.
+The upstream sees its own `host`, hop-by-hop headers are dropped, a redirect is passed on rather than followed, and an upstream that cannot be reached answers 502 ([Proxy](/deploy#proxy)). The `static` preset drops `proxy` rules, so the front app needs a server preset. Proxy only to an app you run. The upstream receives cookies and also `authorization` unless its value matches a credential a `basicAuth` route rule accepted on this request or a caller.
 
 3. Link across the zones with `external`. A `Link` with `external` is a plain `<a rel="external">`: the navigator never takes its click and never prefetches it, so the browser makes a document request that the front app proxies. A plain `Link` is a client navigation inside its own app, and the front app has no page at `/docs/`. Inside the docs app, a `Link` target is an app path that gets `app.baseURL` in front, so a link back to the front app is a plain anchor with `rel="external"`:
 
