@@ -43,7 +43,8 @@ import { isAnimated, sniffMedia } from "./media-type.ts"
 import { createMediaUrls } from "./media-url.ts"
 import { sweepUploads, type AdminMedia } from "./media.ts"
 import { announceMedia, type MediaAnnouncement } from "./media-writes.ts"
-import { createEntry, deleteEntry, statement, sweepDue, trashEntry, updateEntry, type Writer } from "./publish.ts"
+import { createEntry, deleteEntry, sweepDue, trashEntry, updateEntry, type Writer } from "./publish.ts"
+import { statement } from "./sql.ts"
 
 const told: unknown[] = []
 setAppEvents({

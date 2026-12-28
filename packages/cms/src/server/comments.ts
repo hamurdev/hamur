@@ -7,7 +7,8 @@ import { commentsTag } from "./cache-tags.ts"
 import { commentName, commentNodes, commentSource, type CommentBody } from "./comment-text.ts"
 import { SITE_MAX, type Room } from "./form-room.ts"
 import { DELETE_CHUNK, removeOld, type OldRowsRun } from "./old-rows.ts"
-import { bindAs, bindJson, iso, readJson, statement, type Bind } from "./publish.ts"
+import { iso } from "./publish.ts"
+import { bindAs, bindJson, readJson, statement, type Bind } from "./sql.ts"
 import { sentIds } from "./visitor-post.ts"
 
 /** The comments one entry holds: of those that wait fewer, which take no place of the approved ones. */

@@ -5,7 +5,7 @@ import type { AdminRole } from "./admin/types.ts"
 import { D1_MAX_VALUES } from "./d1.ts"
 import type { MixedFiles } from "./mixed-files.ts"
 import { entryRef } from "./menus.ts"
-import { statement } from "./publish.ts"
+import { statement } from "./sql.ts"
 import { sharedOf } from "./shared.ts"
 
 export interface FactsOptions {

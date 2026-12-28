@@ -1,4 +1,4 @@
-import { bindAs, type Bind, type Dialect } from "./publish.ts"
+import { bindAs, type Bind, type Dialect } from "./sql.ts"
 
 /**
  * Whether the text of `expression` holds `text`, in any case the database folds, which is every letter's on Postgres and MySQL and ASCII on SQLite.

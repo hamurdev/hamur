@@ -40,15 +40,14 @@ import type { AppBlocks } from "../src/server/props.ts"
 import { createPreviewHook } from "../src/server/request.ts"
 import {
   announceEntry,
-  bindJson,
   createEntry,
   publishEntry,
-  statement,
   trashEntry,
   updateEntry,
   type Announcement,
   type Writer,
 } from "../src/server/publish.ts"
+import { bindJson, statement } from "../src/server/sql.ts"
 import { useCmsPolicies } from "../../../tests/utils/cms-policies.ts"
 import { ownDatabase } from "../../../tests/utils/own-database.ts"
 
