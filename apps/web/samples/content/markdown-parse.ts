@@ -19,3 +19,5 @@ export const html = renderMarkdownAst(document.ast)
 export const { title, readingTime, toc } = document
 
 export const note = renderMarkdownAst(["hamur-slot", {}, ["p", { "data-hamur-edit": "body" }, "Hello"]]) // <p>Hello</p>
+
+export const image = renderMarkdownAst(["img", { srcset: "/crop/50,80.png 1x, /crop/100,160.png 2x" }])

@@ -293,3 +293,15 @@ test("Markdown reserves framework attributes on elements and component props", (
     "{}",
   )
 })
+
+test("srcset keeps a comma in the URL and checks each candidate with its descriptors", () => {
+  const srcset = " /a,b.png\t1x, /ü.png   2x, javascript:x,y 3x, /small 240w, /large 480w"
+  expect(renderMarkdownAst(["img", { srcset }])).toBe(
+    '<img srcset="/a,b.png 1x, /%C3%BC.png 2x, /small 240w, /large 480w" />',
+  )
+})
+test("srcset keeps descriptor-free URLs and separates descriptors outside parentheses", () => {
+  expect(renderMarkdownAst(["img", { srcset: " /a,  /b, /c f(1,2), /d " }])).toBe(
+    '<img srcset="/a, /b, /c f(1,2), /d" />',
+  )
+})
