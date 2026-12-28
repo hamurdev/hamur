@@ -3,6 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import type { HamurContext } from "hamur/kit"
 import { buildFixture, type Fixture } from "../../../../tests/utils/app.ts"
+import { compileDomain, matchesDomain } from "../domains.ts"
 import imageModule from "../index.ts"
 import { resolveProvider } from "../build/endpoint.ts"
 import { mergeImages, netlifyImages, qualities, remoteImages, remotePatterns, vercelImages } from "../build/platform.ts"
@@ -123,15 +124,16 @@ test("a remote source is the url of Vercel and Netlify and the tail of Cloudflar
     domains: ["cdn.example.com"],
     alias: {},
   } as unknown as ImageRuntimeOptions
-  const url = (provider: ImageProvider, name: string) =>
+  const url = (provider: ImageProvider, name: string, src = "https://cdn.example.com/a.jpg?x=1") =>
     createImage({ options: { ...options, provider: name }, sources: {}, providers: { [name]: provider } }).getImage(
-      "https://cdn.example.com/a.jpg?x=1",
+      src,
       { width: 640 },
     ).url
   expect(url(createVercelProvider([640]), "vercel")).toBe(
     "/_vercel/image?url=https%3A%2F%2Fcdn.example.com%2Fa.jpg%3Fx%3D1&w=640&q=75",
   )
   expect(url(netlify, "netlify")).toBe("/.netlify/images?url=https%3A%2F%2Fcdn.example.com%2Fa.jpg%3Fx%3D1&w=640")
+  expect(url(netlify, "netlify", "https://CDN.example.com:443/a.jpg?x=1")).toBe(url(netlify, "netlify"))
   expect(url(cloudflare, "cloudflare")).toBe("/cdn-cgi/image/width=640,format=auto/https://cdn.example.com/a.jpg?x=1")
 })
 
@@ -357,4 +359,22 @@ test("an alias target with a query, a fragment or credentials is refused and a p
   expect(remotePatterns(built({ alias: { "/cms": "https://cms.example.com:8443" } }))).toEqual([
     { protocol: "https", hostname: "cms.example.com", port: "8443", pathname: "/**" },
   ])
+})
+
+test("Netlify and the endpoint agree on the scheme and wildcard host labels", () => {
+  for (const [pattern, href, allowed] of [
+    ["*.example.com", "https://a.example.com/x.png", true],
+    ["**.example.com", "https://other.test/x.example.com/y.png", false],
+    ["*.example.com", "https://localhost/x.example.com/y.png", false],
+    ["**.example.com", "https://a.test?q=b.example.com/y.png", false],
+    ["*.example.com", "https://a.test#b.example.com/y.png", false],
+    ["**.example.com", "https://a.b.example.com/x.png", true],
+    ["*.example.com", "https://a.b.example.com/x.png", false],
+    ["**.example.com", "http://a.example.com/x.png", false],
+    ["http://*.example.com:8080/a/**", "http://a.example.com:8080/a/b?c", true],
+  ] as const) {
+    const source = remoteImages({ domains: [pattern], alias: {} })[0]!
+    expect(matchesDomain(compileDomain(pattern), new URL(href))).toBe(allowed)
+    expect(new RegExp(source).test(href)).toBe(allowed)
+  }
 })
