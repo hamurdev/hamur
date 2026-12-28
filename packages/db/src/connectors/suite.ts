@@ -67,6 +67,17 @@ export function connectorSuite(
       expect(await db.sql`select v from hamur_suite where v = ${"x' or '1'='1"}`).toEqual([])
     })
 
+    test("batch keeps the submitted statements when the caller reuses the list", async () => {
+      const check = async (session: Pick<Database, "first" | "batch">) => {
+        const queries = [session.first`select ${7} + 1 as n`]
+        const pending = session.batch(queries)
+        queries[0] = session.first`select ${20} + 100 as n`
+        expect(await pending).toEqual([{ n: 8 }])
+      }
+      await check(db)
+      if (transactions) await db.transaction(check)
+    })
+
     test("text and values carry the dialect's placeholders and the values in order", () => {
       const query = db.sql`select v from hamur_suite where v = ${"a"} and id > ${1}`
       expect(query.text).toBe(

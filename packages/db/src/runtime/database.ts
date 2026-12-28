@@ -48,6 +48,7 @@ interface Core {
 
 interface QueryInfo {
   core: Core
+  text: string
   kind: Kind
   params: unknown[]
   refused?: Refused
@@ -179,7 +180,7 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
       if (guarded) misuse(method)
       const { text, values: given, params, refused } = compile(method, name, dialect, strings, values)
       const query = new SqlQuery(text, given, () => answered(run(method, kind, text, params), refused))
-      queries.set(query, { core, kind, params, ...(refused ? { refused } : {}) })
+      queries.set(query, { core, text, kind, params, ...(refused ? { refused } : {}) })
       return query
     }
 
@@ -191,14 +192,10 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
       return info
     })
 
-  const runAll = async (
-    session: ConnectorSession,
-    queryList: readonly Query<unknown>[],
-    infos: QueryInfo[],
-  ): Promise<unknown[]> => {
+  const runAll = async (session: ConnectorSession, infos: QueryInfo[]): Promise<unknown[]> => {
     const results: unknown[] = []
-    for (const [index, info] of infos.entries())
-      results.push(await answered(perform(session, info.kind, queryList[index]!.text, info.params), info.refused))
+    for (const info of infos)
+      results.push(await answered(perform(session, info.kind, info.text, info.params), info.refused))
     return results
   }
 
@@ -213,12 +210,11 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
   /** The connector's own batch, one round trip; one span for it, its texts joined by `; ` as OpenTelemetry names a batch. */
   const ownBatch = async (
     session: Connector & Required<Pick<Connector, "batch">>,
-    queryList: readonly Query<unknown>[],
     infos: QueryInfo[],
   ): Promise<unknown[]> => {
-    const statements = infos.map((info, index) => ({
+    const statements = infos.map((info) => ({
       kind: info.kind === "run" ? ("run" as const) : ("all" as const),
-      text: queryList[index]!.text,
+      text: info.text,
       params: info.params,
     }))
     const results = await serial(session, () => {
@@ -264,7 +260,7 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
       batch: (async (queryList: readonly Query<unknown>[]) => {
         live("batch")
         const infos = inBatch(queryList)
-        return session.savepoint((point) => runAll(point, queryList, infos))
+        return session.savepoint((point) => runAll(point, infos))
       }) as Transaction["batch"],
     }
   }
@@ -298,8 +294,8 @@ export function createDatabase(name: string, dialect: Dialect, open: () => Conne
       misuse("batch")
       const infos = inBatch(queryList)
       const session = await connection()
-      if (session.batch) return ownBatch(session as Connector & Required<Pick<Connector, "batch">>, queryList, infos)
-      return transaction((inner) => runAll(inner, queryList, infos))
+      if (session.batch) return ownBatch(session as Connector & Required<Pick<Connector, "batch">>, infos)
+      return transaction((inner) => runAll(inner, infos))
     }) as Database["batch"],
     async transaction(fn) {
       if (inside()) throw new DiagnosticError(HAMUR_E5576, {})
