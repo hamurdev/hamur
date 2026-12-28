@@ -1,4 +1,5 @@
 import { resolve } from "node:path"
+import { MAX_SIZE } from "./runtime/source.ts"
 import { checkDomain } from "./domains.ts"
 import { planSizes, type SizesInput } from "./runtime/sizes.ts"
 import type {
@@ -107,7 +108,6 @@ const TOP_KEYS = [
   "endpoint",
 ]
 const SECRET_OPTIONS = ["key", "secret", "salt"]
-const MAX_WIDTH = 16384
 const SCREEN_NAME = /^[a-z0-9]+$/i
 const HEX_COLOR = /^#?(?:[0-9a-f]{3}|[0-9a-f]{6})$/i
 
@@ -147,10 +147,10 @@ function checkModifiers(at: string, value: unknown): ImageModifiers {
   if (!isObject(value))
     throw new DiagnosticError(HAMUR_E6001, { subject: at, expected: "an object", shown: shown(value) })
   for (const key of ["width", "height"]) {
-    if (value[key] !== undefined && !isInteger(value[key], MAX_WIDTH))
+    if (value[key] !== undefined && !isInteger(value[key], MAX_SIZE))
       throw new DiagnosticError(HAMUR_E6001, {
         subject: `${at}.${key}`,
-        expected: `a positive integer up to ${MAX_WIDTH}`,
+        expected: `a positive integer up to ${MAX_SIZE}`,
         shown: shown(value[key]),
       })
   }
@@ -243,14 +243,14 @@ function resolveWidths(input: unknown, screens: Record<string, number>, densitie
   if (!Array.isArray(input) || !input.length)
     throw new DiagnosticError(HAMUR_E6001, {
       subject: "image.widths",
-      expected: `positive integers up to ${MAX_WIDTH}`,
+      expected: `positive integers up to ${MAX_SIZE}`,
       shown: shown(input),
     })
   for (const width of input)
-    if (!isInteger(width, MAX_WIDTH))
+    if (!isInteger(width, MAX_SIZE))
       throw new DiagnosticError(HAMUR_E6001, {
         subject: "image.widths",
-        expected: `positive integers up to ${MAX_WIDTH}`,
+        expected: `positive integers up to ${MAX_SIZE}`,
         shown: shown(width),
       })
   return [...new Set(input as number[])].sort((a, b) => a - b)

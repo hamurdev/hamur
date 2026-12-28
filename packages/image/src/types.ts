@@ -185,7 +185,7 @@ export interface ImageRuntimeOptions {
   baseURL: string
   /** Never `auto`: the build wrote the name it resolved to. */
   provider: string
-  providers: Record<string, { file?: string; options: Record<string, unknown>; modifiers?: ImageModifiers }>
+  providers: Record<string, ResolvedProvider>
   presets: Record<string, ImagePreset>
   screens: Record<string, number>
   densities: number[]

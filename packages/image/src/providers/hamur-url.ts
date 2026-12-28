@@ -1,4 +1,4 @@
-import { ASSETS_DIR, IMAGE_ROUTE, localPath, REMOTE } from "../runtime/source.ts"
+import { ASSETS_DIR, IMAGE_ROUTE, localPath, MAX_SIZE, REMOTE } from "../runtime/source.ts"
 import type { ImageFormat, ImageProvider, ImageSources } from "../types.ts"
 import { DiagnosticError } from "hamur/adapter"
 import { HAMUR_E6010 } from "../diagnostics/HAMUR_E6010.ts"
@@ -19,7 +19,6 @@ const EXTENSIONS = new Map<ImageFormat, string>([
   ["webp", "webp"],
 ])
 const ROTATIONS = [90, 180, 270]
-const MAX_SIZE = 16384
 
 function extensionOf(path: string): string {
   const name = path.slice(path.lastIndexOf("/") + 1)
