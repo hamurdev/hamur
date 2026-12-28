@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 import type { ImageModifiers } from "../types.ts"
+import { localSource } from "../runtime/source.ts"
 import provider from "./ipx.ts"
 
 const url = (
@@ -32,7 +33,8 @@ test.each(rows)("ipx %s %j is %s", (src, modifiers, expected) => {
 
 test("ipx strips the app's baseURL and a trailing slash of the origin", () => {
   const options = { origin: "https://ipx.example.com/" }
-  expect(provider.getImage("/app/a.jpg?v=1", { modifiers: { width: 160 }, options, baseURL: "/app/" })).toBe(
+  const src = localSource("/app/a.jpg?v=1", "/app/").src!
+  expect(provider.getImage(src, { modifiers: { width: 160 }, options, baseURL: "/app/" })).toBe(
     "https://ipx.example.com/w_160/a.jpg",
   )
 })

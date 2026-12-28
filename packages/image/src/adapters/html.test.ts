@@ -113,6 +113,16 @@ test("placeholder paints a background and placeholderClass adds a class; the app
 })
 
 test.each([
+  ["/../x.jpg", "dot segment", "hamur"],
+  ["/./x.jpg", "dot segment", "hamur"],
+  ["/%2e%2E/x.jpg", "dot segment", "hamur"],
+  ["/100%.jpg", "invalid percent encoding", "hamur"],
+  ["/dir%2Fx.jpg", "invalid path separator", "hamur"],
+  ["/dir\\x.jpg", "invalid path separator", "hamur"],
+  ["/%61pp/_https/photo.jpg", "reserved path after decoding", "hamur"],
+  ["/%5Fhttp/x.jpg", "reserved path after decoding", "hamur"],
+  ["/cdnb/x.jpg", "outside alias target", "hamur"],
+  ["/cdn/../ab/x.jpg", "outside alias target", "hamur"],
   ["https://", "invalid URL", "none"],
   ["http://a b/x.jpg", "invalid URL", "hamur"],
   ["/host:bad/x.jpg", "invalid URL", "hamur"],
@@ -123,7 +133,7 @@ test.each([
   const env = testEnvironment((message) => warnings.push(message))
   env.options.provider = provider
   env.options.baseURL = "/app/"
-  env.options.alias = { "/host": "https://cdn.example" }
+  env.options.alias = { "/cdn": "https://cdn.example/a", "/host": "https://cdn.example" }
   const api = createImage(env)
   const attributes = createImgAttributes(api)
   const img = createImg(attributes)
@@ -144,5 +154,6 @@ test.each([
   expect(sizes).toEqual(typeof input === "string" ? { src, width: 64 } : { src, width: 64, height: 32 })
   expect(api.getMeta(src)).toBeUndefined()
   if (typeof input !== "string") expect(api.getMeta(input)).toBe(input)
-  expect(warnings).toEqual([`[image] remote image ${JSON.stringify(src)}: ${reason}; served untransformed`])
+  const kind = reason === "invalid URL" ? "remote" : "local"
+  expect(warnings).toEqual([`[image] ${kind} image ${JSON.stringify(src)}: ${reason}; served untransformed`])
 })
