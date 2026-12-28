@@ -433,9 +433,8 @@ function receiveResolves(pending: DeferredRead): void {
 }
 
 /** Swaps the first read's placeholders in place for what the plugins' revivers make of them, once each. */
-function reviveAfterPlugins(app: AppContext, payload: Payload): void {
+function reviveAfterPlugins(app: AppContext, payload: Payload, memo: Map<ReducedValue, unknown>): void {
   const types = payloadTypesOf(app)
-  const memo = new Map<ReducedValue, unknown>()
   const async = ((payload.data as Record<string, unknown> | undefined)?.$async ?? {}) as Record<
     string,
     { data?: unknown; error?: unknown }
@@ -734,7 +733,7 @@ async function startApp(
     })
   }
   setAmbientPayloadTypes(payloadTypes)
-  receiveHydration(app, payload.hydration)
+  const hydrationMemo = receiveHydration(app, payload.hydration)
   listenForWindowErrors(
     app,
     scopedApp()
@@ -764,7 +763,8 @@ async function startApp(
   }
   if (typeof payload.buildId === "string" && update)
     createAppUpdate(app).start({ buildId: payload.buildId, baseURL, ...update })
-  if (deferred) reviveAfterPlugins(app, payload)
+  if (deferred) reviveAfterPlugins(app, payload, hydrationMemo)
+  hydrationMemo.clear()
   receiveResolves(pending)
   const publicPath = publicPathOf(cdnURLOf(cdnURL) ?? baseURL, buildAssetsDir ?? "/_hamur/")
   const readPart = createPartReader(publicPath, undefined, crossOrigin === "use-credentials" ? "include" : undefined)
