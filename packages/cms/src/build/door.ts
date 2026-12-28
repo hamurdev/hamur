@@ -1,8 +1,9 @@
+import { MEDIA_ROUTE } from "../server/media-url.ts"
 import { join } from "node:path"
 import { addServer, addTemplate, createResolver, importPath, type HamurContext } from "hamur/kit"
 
 /** The app path of the files of the media library and of the uploads to it. */
-const MEDIA = "/_hamur/cms/media/:file"
+const MEDIA = MEDIA_ROUTE + ":file"
 /** The handlers of `/api/_cms/**`, which `server/content-routes.ts` exports. */
 const CONTENT_HANDLERS = [
   "cmsEntries",

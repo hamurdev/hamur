@@ -17,7 +17,7 @@ export interface ContentApiOptions {
   /** The admin's, with the user of a session or of an access token. */
   deps: AdminDeps
   /** The answer of a `GET` that does not ask for drafts; that of a collection which not everyone reads is run by `asCaller`. */
-  visitor(event: HamurEvent, asCaller: AsCaller): Promise<Response>
+  visitor(event: HamurEvent, name: string, id: string | undefined, asCaller: AsCaller): Promise<Response>
   /** `run` as the user of the request's access token; throws its 401. `undefined` in an app without tokens, where each one is the 401. */
   asToken: ((event: HamurEvent, run: () => Promise<Response>) => Promise<Response>) | undefined
   /** `app.baseURL`. */
@@ -121,7 +121,7 @@ export function createContentApi({
     }
   }
 
-  const isWrite = (method: string, [name, id, action]: readonly string[]) => {
+  const isWrite = (method: string, [name, id, action]: [string, string?, string?]) => {
     if (id === undefined) return method === "POST"
     if (action === undefined) return name !== MEDIA_NAME && (method === "PATCH" || method === "DELETE")
     const actions: readonly string[] = name === MEDIA_NAME ? UPLOAD_ACTIONS : ENTRY_ACTIONS
@@ -129,14 +129,15 @@ export function createContentApi({
   }
 
   return async (event: HamurEvent): Promise<Response> => {
-    const segments = segmentsOf(event, baseURL, 3) as [string, string?, string?] | undefined
+    const segments = segmentsOf(event, baseURL)
     const { method } = event.request
     const reads = (method === "GET" || method === "HEAD") && segments !== undefined && segments.length < 3
     const isMedia = segments?.[0] === MEDIA_NAME
     if (isMedia && asksCollection(event, reads, segments) && (await isUnderLibrary(event)))
       return answerMessage(409, UNDER_THE_LIBRARY)
-    if (!segments || !(reads || isWrite(method, segments as string[]))) return answerMessage(404, "Not Found")
-    if (reads && (isMedia || !event.url.searchParams.has("drafts"))) return visitor(event, asCaller)
+    if (!segments || !(reads || isWrite(method, segments))) return answerMessage(404, "Not Found")
+    if (reads && (isMedia || !event.url.searchParams.has("drafts")))
+      return visitor(event, segments[0], segments[1], asCaller)
     const token = usesToken(event)
     try {
       if (reads) {

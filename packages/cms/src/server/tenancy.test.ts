@@ -214,7 +214,7 @@ describe("the tenant source over cms_domains and cms_tenants", () => {
 
 const pages = createStore({ posts: { type: "page", expose: true, store: "db" } }, { cache: false })
 const collections = createCollectionReader(() => db, ["posts"])
-const entriesApi = createEntriesApi({ store: pages, collections, baseURL: "/" })
+const entriesApi = createEntriesApi({ store: pages, collections })
 const contentApi = createContentApi({
   deps: {
     admin: {
