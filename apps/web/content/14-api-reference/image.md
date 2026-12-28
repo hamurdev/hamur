@@ -310,6 +310,8 @@ function getSizes(
 
 `sizes` and `densities` default to the preset's, then (`densities`) to `image.densities`. With `sizes` (`"100vw md:50vw xl:400px"`: `[<screen>:]<n>vw|px`, `<screen>` a key of `image.screens` or a number of pixels, as in `900:50vw`), `srcset` has one `w` descriptor per slot width times density, rounded and capped, ascending, and `sizes` is `(min-width: 1280px) 400px, (min-width: 768px) 50vw, 100vw`. `sizes` as an object, `{ sm: "100vw", md: "50vw" }` (a number is pixels), is the string of its entries, `sm:100vw md:50vw`: its narrowest entry also holds below its screen. With `width` alone it has `x` descriptors (two densities that round to one width keep the lower) and `src` is the `1x` URL. With neither, `src` is the source with the other modifiers. `width` and `height` are the options, else the source's own size, the missing one from the aspect ratio. A source that is not transformed gives `src`, `width` and `height` only. A `sizes` error names the string: `image: sizes "100vw tablet:50vw": "tablet" is not a key of image.screens or a number of pixels`.
 
+Each `srcset` URL escapes whitespace and any comma at either end. A space in `/my photo.jpg` becomes `%20`. Commas inside a provider’s transformations stay in place.
+
 ### `getMeta`
 
 ```ts
