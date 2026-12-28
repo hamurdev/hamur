@@ -522,6 +522,7 @@ export async function cancelUpload(site: MediaSite, id: string): Promise<void> {
 
 /** An upload whose bytes were read: where they are kept, and what they are. */
 interface Judged {
+  copy: string
   key: string
   type: string
   /** The size of the copy, which is smaller than the upload when metadata was left out. */
@@ -572,7 +573,8 @@ async function recordPath({ db, tenant, now = new Date() }: MediaSite, id: strin
  * judged here: at most those reserved, of a type the site takes by what they are, and without the metadata `cleanMedia` removes. Anything else is
  * deleted with its row. `copy` is in the new path, which is recorded under it first.
  */
-async function judge(site: MediaSite, id: string, row: Row, types: readonly string[], copy: string): Promise<Judged> {
+async function judge(site: MediaSite, id: string, row: Row, types: readonly string[]): Promise<Judged> {
+  const copy = crypto.randomUUID()
   const { store, tenant } = site
   const reserved = Number(row.reserved_bytes)
   const staged = await store.head(row.key)
@@ -653,6 +655,7 @@ async function judge(site: MediaSite, id: string, row: Row, types: readonly stri
   }
   const size = sizeOf(head, type)
   return {
+    copy,
     key,
     type,
     bytes: stored,
@@ -666,8 +669,8 @@ const kept = (bind: Bind, dialect: Dialect, judged: Judged) =>
   `${column(dialect)} = ${bind(judged.key)}, type = ${bind(judged.type)}, bytes = ${bind(judged.bytes)}, reserved_bytes = 0, width = ${bind(judged.width)}, height = ${bind(judged.height)}, as_is = ${judged.asIs ? 1 : 0}`
 
 /** Whether the sweep has not taken the path recorded under `copy`. */
-const unswept = (bind: Bind, tenant: string, copy: string) =>
-  `EXISTS (SELECT 1 FROM cms_media_uploads u WHERE u.tenant_id = ${bind(tenant)} AND u.id = ${bind(copy)} AND u.swept = 0)`
+const unswept = (bind: Bind, tenant: string, judged: Judged) =>
+  `EXISTS (SELECT 1 FROM cms_media_uploads u WHERE u.tenant_id = ${bind(tenant)} AND u.id = ${bind(judged.copy)} AND u.swept = 0)`
 
 /** An upload of the site that waits for its `complete`. */
 async function uploadAt({ db, tenant }: MediaSite, id: string): Promise<Row> {
@@ -686,17 +689,16 @@ export async function completeUpload(site: MediaSite, id: string): Promise<Admin
   const row = await uploadAt(site, id)
   if (row.replaces !== null) throw replacement(row.name)
   const { limit, types } = await rulesOf(site)
-  const copy = crypto.randomUUID()
-  const judged = await judge(site, id, row, types, copy)
+  const judged = await judge(site, id, row, types)
   const named = statement(
     (bind, dialect) =>
-      `DELETE FROM cms_media_uploads WHERE tenant_id = ${bind(tenant)} AND id = ${bind(copy)} AND EXISTS (SELECT 1 FROM cms_media m WHERE m.tenant_id = ${bind(tenant)} AND m.id = ${bind(id)} AND m.${column(dialect)} = ${bind(judged.key)})`,
+      `DELETE FROM cms_media_uploads WHERE tenant_id = ${bind(tenant)} AND id = ${bind(judged.copy)} AND EXISTS (SELECT 1 FROM cms_media m WHERE m.tenant_id = ${bind(tenant)} AND m.id = ${bind(id)} AND m.${column(dialect)} = ${bind(judged.key)})`,
   )
   const write: MediaWrite = {
     action: "media:upload",
     where: (bind, dialect) => {
       const change = { stored: { id, bytes: judged.bytes }, ended: id }
-      return `status = 'uploading' AND reserved_bytes >= ${bind(judged.bytes)} AND ${unswept(bind, tenant, copy)}${limit === undefined ? "" : ` AND ${heldBytes(bind, dialect, tenant, change)} <= ${whole(bind, dialect, limit)}`}`
+      return `status = 'uploading' AND reserved_bytes >= ${bind(judged.bytes)} AND ${unswept(bind, tenant, judged)}${limit === undefined ? "" : ` AND ${heldBytes(bind, dialect, tenant, change)} <= ${whole(bind, dialect, limit)}`}`
     },
     run: (bind, dialect) => `UPDATE cms_media SET ${kept(bind, dialect, judged)}, status = 'ready'`,
   }
@@ -726,8 +728,7 @@ export async function replaceMedia(
   const row = await uploadAt(site, upload)
   if (row.replaces !== null && row.replaces !== id) throw replacement(row.name)
   const { limit, types } = await rulesOf(site)
-  const copy = crypto.randomUUID()
-  const judged = await judge(site, id, row, types, copy)
+  const judged = await judge(site, id, row, types)
   // MySQL refuses a subquery on the table a write changes, but not one it has to store first, as an aggregate is.
   const waiting = (bind: Bind) =>
     `(SELECT w.held FROM (SELECT SUM(reserved_bytes) AS held FROM cms_media WHERE tenant_id = ${bind(tenant)} AND id = ${bind(upload)} AND status = 'uploading') w)`
@@ -738,7 +739,7 @@ export async function replaceMedia(
   // The record of the copy names the old bytes from here, so the sweep deletes them where the request could not.
   const recorded = statement(
     (bind, dialect) =>
-      `UPDATE cms_media_uploads SET ${column(dialect)} = ${bind(before.key)}, expires_at = ${bind(site.now ?? new Date())} WHERE tenant_id = ${bind(tenant)} AND id = ${bind(copy)} AND EXISTS (SELECT 1 FROM cms_media m WHERE m.tenant_id = ${bind(tenant)} AND m.id = ${bind(id)} AND m.${column(dialect)} = ${bind(judged.key)})`,
+      `UPDATE cms_media_uploads SET ${column(dialect)} = ${bind(before.key)}, expires_at = ${bind(site.now ?? new Date())} WHERE tenant_id = ${bind(tenant)} AND id = ${bind(judged.copy)} AND EXISTS (SELECT 1 FROM cms_media m WHERE m.tenant_id = ${bind(tenant)} AND m.id = ${bind(id)} AND m.${column(dialect)} = ${bind(judged.key)})`,
   )
   const done = await writeRow(
     site,
@@ -747,7 +748,7 @@ export async function replaceMedia(
       action: "media:replace",
       where: (bind, dialect) => {
         const change = { stored: { id, bytes: judged.bytes }, ended: upload }
-        return `status = 'ready' AND trashed_at IS NULL AND version = ${bind(version)} AND ${waiting(bind)} IS NOT NULL AND ${unswept(bind, tenant, copy)}${limit === undefined ? "" : ` AND ${heldBytes(bind, dialect, tenant, change)} <= ${whole(bind, dialect, limit)}`}`
+        return `status = 'ready' AND trashed_at IS NULL AND version = ${bind(version)} AND ${waiting(bind)} IS NOT NULL AND ${unswept(bind, tenant, judged)}${limit === undefined ? "" : ` AND ${heldBytes(bind, dialect, tenant, change)} <= ${whole(bind, dialect, limit)}`}`
       },
       run: (bind, dialect) => `UPDATE cms_media SET ${kept(bind, dialect, judged)}, version = version + 1`,
       change: VISIBLE,
