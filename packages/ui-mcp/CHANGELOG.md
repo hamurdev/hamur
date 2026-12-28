@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1 (2026-12-28)
+
+No changes; released with the other hamur UI packages, which share one version.
+
 ## 0.9.0 (2026-12-26)
 
 No changes; released with the other hamur UI packages, which share one version.
