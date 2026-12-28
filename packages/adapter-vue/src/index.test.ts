@@ -163,6 +163,28 @@ describe("adapter", () => {
 })
 
 describe("render", () => {
+  test("a standalone stream waits only for its own calls", async () => {
+    const { serverCalls } = await import("../../hamur/src/app/async-data.ts")
+    const asyncData = createAsyncData({ ssr: true })
+    const previous = Promise.withResolvers<number>()
+    asyncData.fetch("previous", () => previous.promise)
+    serverCalls.get(asyncData)!.standalone()
+    const app = { asyncData } as AppContext
+    let polls = 0
+    const settled = asyncData.settled
+    asyncData.settled = async () => {
+      if (++polls === 3) previous.resolve(1)
+      await settled()
+    }
+    try {
+      const result = await render(context([{ id: "index", component: () => h("h1", "Error") }], { app, stream: true }))
+      expect(await text(result.body)).toBe("<h1>Error</h1>")
+      expect(asyncData.get("previous")?.status).toBe("pending")
+    } finally {
+      previous.resolve(1)
+    }
+  })
+
   const Page = () => h("h1", "Hello")
 
   test("returns a string when not streaming", async () => {

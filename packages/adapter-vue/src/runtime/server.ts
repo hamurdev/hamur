@@ -1,3 +1,4 @@
+import { serverCalls } from "hamur/server/internal"
 import { createSSRApp, defineComponent, h, useId } from "vue"
 import type { Component } from "vue"
 import { renderToString, renderToWebStream } from "vue/server-renderer"
@@ -114,8 +115,9 @@ async function documentsRendered(app: AppContext, waits: Array<Promise<void>>): 
     // Vue renders below a component that waited in the microtasks after its wait.
     await new Promise((resolve) => setTimeout(resolve, 0))
     const loading = waits.splice(0)
-    if (!loading.length && !asyncData?.keys().some((key) => asyncData.get(key)?.status === "pending")) return
-    await Promise.all([asyncData?.settled(), ...loading.map((file) => file.catch(() => {}))])
+    const pending = asyncData && serverCalls.get(asyncData)?.pending()
+    if (!loading.length && !pending?.length) return
+    await Promise.all([...(pending ?? []), ...loading.map((file) => file.catch(() => {}))])
   }
 }
 
