@@ -24,6 +24,7 @@ import type {
 import { namedTypeOf, typeRefFromNode } from "./values.ts"
 
 export const MAX_VALIDATION_ERRORS = 100
+const MAX_MESSAGE_LENGTH = 1024
 
 export interface ValidationOptions {
   suggestions?: boolean
@@ -433,6 +434,10 @@ export function createValidationContext(
     variableUses,
     fieldDef,
     report(section, message, nodes, code = "GRAPHQL_VALIDATION_FAILED") {
+      if (message.length > MAX_MESSAGE_LENGTH) {
+        const prefix = message.slice(0, MAX_MESSAGE_LENGTH - 1)
+        message = prefix.replace(/[\uD800-\uDBFF]$/, "") + "…"
+      }
       errors.push(
         new ValidationError(
           message,
