@@ -287,7 +287,7 @@ interface Billing {
     amount: number // in the smallest unit of the currency
     currency: string
     interval: PolarInterval
-    quantity: number | null // seats or units
+    quantity: number | null // seats or units, null without a count
     intervalCount: number | null // out of the config; null if the product is unlisted or its interval differs
     renewsAt: string | null // expected renewal, null once cancelled
     endsAt: string | null
@@ -341,7 +341,7 @@ interface Product {
   tierCurrency: string | null
   tiering: "volume" | "graduated" | null
   tiers: Array<{ upTo: number | null; amount: number }>
-  price: { amount: number; currency: string } | null // in the smallest unit of the currency
+  price: { amount: number; currency: string } | null // fixed part in the smallest unit of the currency
 }
 ```
 

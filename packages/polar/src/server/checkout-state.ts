@@ -1,3 +1,4 @@
+import { quantityOf } from "./quantity.ts"
 import { isMissing, refused, unavailable, type PolarCall } from "./request.ts"
 import { isObject } from "./state.ts"
 
@@ -18,16 +19,12 @@ export async function readCheckoutState(call: PolarCall, id: string): Promise<Ch
     if (isMissing(answer)) return { status: "failed", customer: undefined }
     throw refused("GET", path, answer)
   }
-  const {
-    status,
-    seats,
-    units,
-    customer_id: customer,
-  }: Record<string, unknown> = isObject(answer.data) ? answer.data : {}
+  const data = isObject(answer.data) ? answer.data : {}
+  const { status, customer_id: customer } = data
   if (typeof status !== "string") throw unavailable(`answered GET ${CHECKOUTS}<id> without a status`, {})
   return {
     status,
     customer,
-    quantity: typeof seats === "number" ? seats : typeof units === "number" ? units : undefined,
+    quantity: quantityOf(data) ?? undefined,
   }
 }

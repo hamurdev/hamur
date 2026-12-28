@@ -6,6 +6,7 @@ import { useDatabase } from "@hamur/db/server"
 import { after, emitAppEvent, useLogger, useSiteConfig, type HamurEvent } from "hamur/server"
 import { DiagnosticError, ownRequestURL } from "hamur/server/internal"
 import { createAccess, runningEvent } from "./access.ts"
+import { sellsSeats } from "./billing.ts"
 import { createCheckout } from "./checkout.ts"
 import { createClaim } from "./claim.ts"
 import { createDeletions } from "./deletions.ts"
@@ -41,10 +42,11 @@ const call: PolarCall = (method, path, options) => callPolar(polar, method, path
 /** The fake never says that a benefit is gone when it is not. */
 const settle = polar.server === "fake" ? 0 : SETTLE
 
-export const seats = Object.values(listed).some((p) => p.per === "seat")
+const names = { products: listed, meters }
+export const seats = sellsSeats(names)
 const base = {
   server: polar.server,
-  names: { products: listed, meters },
+  names,
   database: () => useDatabase(),
   read: (id: string) => readState(polar, id, undefined, seats),
   now: () => Date.now(),

@@ -19,7 +19,8 @@ import { claimCheckout, readCheckout, recordCheckout } from "./checkouts.ts"
 import { readCopy } from "./copy.ts"
 import { createEvents } from "./events.ts"
 import type { HeardWebhook } from "./heard.ts"
-import { createOrders } from "./orders.ts"
+import { readCheckoutState } from "./checkout-state.ts"
+import { createOrders, orderOf } from "./orders.ts"
 import { readState } from "./read-state.ts"
 import { createProducts, type ProductsOptions } from "./products.ts"
 import { callPolar, type PolarDeps } from "./request.ts"
@@ -359,6 +360,21 @@ describe("an order", () => {
     checkout_id: null,
     customer: customerState("u1"),
     ...fields,
+  })
+  test("order and checkout prefer seats to units and keep their own missing values", async () => {
+    for (const [fields, expected] of [
+      [{ seats: 2, units: 4 }, 2],
+      [{ seats: "unknown", units: 4 }, 4],
+      [{ units: 0 }, 0],
+      [{}, null],
+    ] as const) {
+      expect(orderOf(orderBody(fields))?.quantity).toBe(expected)
+      const state = await readCheckoutState(
+        async () => ({ ok: true, at: undefined, data: { status: "open", ...fields } }),
+        "checkout",
+      )
+      expect(state.quantity).toBe(expected ?? undefined)
+    }
   })
   const order = (type: string, second: number, fields?: Record<string, unknown>, version?: string) => ({
     ...stateChanged(at(second), orderBody(fields), version),
