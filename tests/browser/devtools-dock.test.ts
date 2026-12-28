@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect } from "bun:test"
-import { browserDescribe, browserTest, devPlayground, SERVER_TIMEOUT, type Page } from "./runner.ts"
+import { browserDescribe, browserTest, devPlayground, openTab, SERVER_TIMEOUT, type Page } from "./runner.ts"
 
 const SHADOW = `document.querySelector("hamur-devtools")?.shadowRoot`
 const FRAME = `${SHADOW}?.querySelector("iframe")`
@@ -66,6 +66,59 @@ browserDescribe("devtools dock", () => {
     beforeAll(async () => void (server = await devPlayground("html")), SERVER_TIMEOUT)
     afterAll(() => server?.stop())
     const target = { label: "html-devtools-dock", origin: () => server.origin, output: () => server?.output() ?? "" }
+
+    browserTest("a detached panel follows only the opening page across reloads", target, async (page) => {
+      await toolbar(page)
+      const app = await openTab(page)
+      await toolbar(app)
+      await app.evaluate('__hamur_devtools.toolbar.open("pages")')
+      const frame = `${FRAME}.contentDocument`
+      await app.waitFor(
+        () => app.evaluate<boolean>(`!!${frame}.querySelector('[data-view="pages"]')`),
+        Boolean,
+        "pages",
+      )
+      await app.session.send("Runtime.evaluate", {
+        userGesture: true,
+        expression: `${frame}.querySelector("[data-window]").click()`,
+      })
+      const connection = app.session.connection
+      const popup = await app.waitFor(
+        async () => {
+          const { targetInfos } = await connection.send<{
+            targetInfos: { targetId: string; browserContextId: string; url: string; type: string }[]
+          }>("Target.getTargets")
+          return targetInfos.find(
+            (info) =>
+              info.browserContextId === app.contextId && info.type === "page" && info.url.includes("/_hamur/devtools/"),
+          )?.targetId
+        },
+        Boolean,
+        "panel window",
+      )
+      const { sessionId } = await connection.send("Target.attachToTarget", { targetId: popup, flatten: true })
+      const panel = async (expression: string) =>
+        (await connection.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId)).result.value
+      const about = "document.querySelector('tr[data-name=\"about\"]')"
+      await app.waitFor(() => panel(`!!${about}`), Boolean, "detached Pages")
+      await panel(`${about}.click()`)
+      await app.waitFor(
+        () => app.evaluate<string>("location.pathname"),
+        (path) => path === "/about",
+        "app navigation",
+      )
+      expect(await page.evaluate("location.pathname")).toBe("/")
+      await panel("window.first = document.querySelector('[data-view=pages]'); void 0")
+      await toolbar(app)
+      await app.waitFor(() => panel(`!first.isConnected && !!${about}`), Boolean, "reconnected Pages")
+      await panel(`${about}.click()`)
+      await app.waitFor(
+        () => app.evaluate<string>("location.pathname"),
+        (path) => path === "/about",
+        "app navigation",
+      )
+      expect(await page.evaluate("location.pathname")).toBe("/")
+    })
 
     browserTest(
       "the panel reopens on the same tab after a reload and stays closed after it was closed",

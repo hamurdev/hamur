@@ -2,7 +2,6 @@
 import type { DevtoolsPage } from "hamur/app"
 import { DEVTOOLS_HOOK } from "hamur/adapter/dev"
 import { views } from "#hamur/devtools-views"
-import { connectBridge, OWN_WINDOW } from "../bridge.ts"
 import { SETTINGS_ICON } from "../icons.ts"
 import type { ToolbarControl } from "../toolbar/element.ts"
 import { isTyping, matchesShortcut, parseShortcut } from "../toolbar/shortcut.ts"
@@ -35,8 +34,18 @@ const nav = document.querySelector<HTMLElement>("[data-tabs]")!
 const content = document.querySelector<HTMLElement>("[data-content]")!
 const settingsButton = document.querySelector<HTMLButtonElement>("[data-settings]")!
 const framed = window.parent !== window
-const own = !framed && window.name === OWN_WINDOW
-let bridged: DevtoolsPage | undefined
+const PREFIX = "hamur-devtools-"
+const own = !framed && window.name.startsWith(PREFIX)
+
+function pageHook(): (DevtoolsPage & { toolbar?: ToolbarControl }) | undefined {
+  const host = framed ? window.parent : own ? window.opener : null
+  try {
+    if (host && !host.closed) return host[DEVTOOLS_HOOK]
+  } catch {
+    // The opening tab has navigated to a different origin.
+  }
+}
+let page = pageHook()
 let settings = readSettings()
 let tabs: PanelTab[] = []
 const badges = new Map<string, string>()
@@ -44,10 +53,7 @@ let mounted: { name: string; stop?: () => void; count?: HTMLElement } | undefine
 
 const NEEDS_PAGE_DOCUMENT = new Set(["timeline", "audit", "seo"])
 
-const toolbarOf = (): ToolbarControl | undefined =>
-  framed
-    ? (window.parent as unknown as Record<string, { toolbar?: ToolbarControl } | undefined>)[DEVTOOLS_HOOK]?.toolbar
-    : undefined
+const toolbarOf = () => (framed ? pageHook()?.toolbar : undefined)
 
 const ITEM =
   "flex-none flex items-center gap-2 h-7 px-2 rounded-md no-underline text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
@@ -160,7 +166,6 @@ function mountView(tab: PanelTab): void {
   }
   const load = Object.hasOwn(views, tab.name) ? views[tab.name] : undefined
   if (!load) return failed(new Error("its view is not in the panel build"))
-  const page = framed ? (window.parent as unknown as Record<string, DevtoolsPage | undefined>)[DEVTOOLS_HOOK] : bridged
   startView(
     load,
     canvas,
@@ -361,7 +366,10 @@ if (windowButton) {
   windowButton.hidden = !framed
   windowButton.onclick = () => {
     const url = `${config.baseURL}_hamur/devtools/${current() ? `#/${current()}` : ""}`
-    if (window.open(url, OWN_WINDOW, "popup,width=1100,height=760")) toolbarOf()?.close()
+    const toolbar = toolbarOf()
+    if (!toolbar) return
+    toolbar.windowName ??= PREFIX + crypto.getRandomValues(new Uint32Array(4)).join("-")
+    if (window.parent.open(url, toolbar.windowName, "popup,width=1100,height=760")) toolbar.close()
   }
 }
 
@@ -414,8 +422,21 @@ window.addEventListener("storage", () => {
 })
 
 applySettings()
-;(own ? connectBridge().then((page) => void (bridged = page)) : Promise.resolve())
-  .then(() => fetch(`${config.baseURL}_hamur/devtools/api/tabs`))
+if (own) {
+  const watch = setInterval(() => {
+    const next = pageHook()
+    if (next?.toolbar) next.toolbar.windowName ??= window.name
+    if (next === page) return
+    page = next
+    unmount()
+    if (tabs.length) render()
+  }, 500)
+  window.addEventListener("pagehide", () => {
+    clearInterval(watch)
+    unmount()
+  })
+}
+fetch(`${config.baseURL}_hamur/devtools/api/tabs`)
   .then((response) => response.json() as Promise<{ tabs: PanelTab[] }>)
   .then((answer) => {
     tabs = answer.tabs
