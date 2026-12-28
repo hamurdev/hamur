@@ -95,3 +95,12 @@ export interface RemotePattern {
 export function remoteSource({ protocol, hostname, port, pathname }: RemotePattern): string {
   return `^${protocol}://${hostSource(hostname)}${port === "" ? "" : `:${port}`}${pathSource(pathname)}(?:\\?.*)?$`
 }
+
+/** The Build Output API matches the hostname and pathname separately. */
+export function vercelPattern(pattern: RemotePattern): RemotePattern {
+  return {
+    ...pattern,
+    hostname: `^${hostSource(pattern.hostname)}$`,
+    pathname: `^${pathSource(pattern.pathname)}$`,
+  }
+}
