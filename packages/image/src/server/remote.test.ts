@@ -324,6 +324,8 @@ describe("remote sources", () => {
       "public, max-age=3600",
     ])
     expect(second.headers.get("etag")).toBe(first.headers.get("etag"))
+    const head = await get(remote("https://images.example.com/a.png", "w_320"), { method: "HEAD" })
+    expect([head.status, head.headers.get("etag"), head.body]).toEqual([200, first.headers.get("etag"), null])
     expect(
       (
         await get(remote("https://images.example.com/a.png", "w_320"), {
@@ -342,6 +344,35 @@ describe("remote sources", () => {
       400,
       "image: width 123 is not an allowed size (image.widths, or the source's own width)",
     ])
+  })
+
+  test("a missing width uses the version fetched for it, even after the original returns", async () => {
+    const store = new Map<string, Uint8Array>()
+    let current = PHOTO
+    const get = endpointOf(
+      ["images.example.com"],
+      {},
+      {
+        cache: () => ({
+          getItemRaw: async (key) => store.get(key),
+          setItemRaw: async (key, value) => void store.set(key, value),
+        }),
+        fetch: async () => new Response(current, { headers: { etag: current === PHOTO ? '"a"' : '"b"' } }),
+        transform: async (bytes) => bytes,
+      },
+    )
+    const path = (w: number) => remote("https://images.example.com/a.png", `w_${w}`)
+    await get(path(320))
+    current = OTHER
+    const changed = await get(path(640))
+    expect(await changed.bytes()).toEqual(OTHER)
+    const repeated = await get(path(640))
+    expect(repeated.headers.get("etag")).toBe(changed.headers.get("etag"))
+    current = PHOTO
+    for (const key of store.keys()) if (key.startsWith("image-remote:")) store.delete(key)
+    const restored = await get(path(640))
+    expect(restored.headers.get("etag")).not.toBe(changed.headers.get("etag"))
+    expect(await restored.bytes()).toEqual(PHOTO)
   })
 
   test("concurrent requests for one remote URL share one upstream fetch", async () => {
