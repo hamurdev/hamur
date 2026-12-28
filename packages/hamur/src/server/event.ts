@@ -138,11 +138,10 @@ interface EventInternals {
   /** The limit of this request's body, which a route rule and `assertBodySize` change. */
   maxBodySize: number
   upgrade?: Upgrade
-  rawBody?: Promise<Uint8Array | undefined>
   /** `fromNodeHandler` called `next()`: the server route step goes on to the stages after it. */
   passedOn?: boolean
-  /** Who took the request stream itself: a body read as a stream or by the multipart parser cannot be read again. */
-  bodyUse?: "stream" | "multipart"
+  /** Buffered reads share one promise. A stream or multipart reader owns the request body exclusively. */
+  body?: Promise<Uint8Array | undefined> | "stream" | "multipart"
   requestId?: string
   log?: Logger
   /** The phase the request is in, shared with the cache forks of the event. */
