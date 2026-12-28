@@ -208,7 +208,9 @@ describe.each(PAGES)("a page %s reads the same from a row as from its file", (_,
     useStore(APP)
     const { event } = await siteOf({ data, body, hidden: false })
     const collections = createCollectionReader(() => db, ["docs"])
-    const answer = await createEntriesApi({ store: rowsOnly, collections, baseURL: "/" })(event)
+    const answer = await createEntriesApi({ store: rowsOnly, collections })(event, "docs", "docs/page", (_, run) =>
+      run(),
+    )
     expect(await answer.json()).toEqual({ ...(await fileEntry(text)), ...OF_A_ROW })
   })
 })

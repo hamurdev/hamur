@@ -1,6 +1,5 @@
 /// <reference path="../env.d.ts" />
 import { store } from "#hamur/cms/files"
-import { baseURL } from "#hamur/cms/tenancy"
 import { createCollectionReader } from "./collections.ts"
 import { createEntriesApi } from "./entries-api.ts"
 import { createMediaApi } from "./media-api.ts"
@@ -17,6 +16,5 @@ export const siteCollections = createCollectionReader(database, appCollections)
 export const entriesApi = createEntriesApi({
   store,
   collections: siteCollections,
-  baseURL,
   media: createMediaApi(mediaReader),
 })
