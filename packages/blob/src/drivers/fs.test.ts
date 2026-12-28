@@ -212,3 +212,16 @@ test("delete and replacement leave open readers alone", async () => {
   expect(await response.text()).toBe(before)
   expect(await (await blob.get("item"))?.text()).toBe("after")
 })
+
+test("a cursor keeps every character of the pathname", async () => {
+  const blob = fsStore(await tempDir())
+  const names = ["a", "ü/b", "\uFEFFa", "\uFEFFb/c", "\uFEFFd"]
+  for (const name of names) await blob.put(name, "x")
+  let cursor: string | undefined
+  for (const name of names) {
+    const page = await blob.list({ limit: 1, ...(cursor ? { cursor } : {}) })
+    expect(page.blobs.map((item) => item.pathname)).toEqual([name])
+    cursor = page.cursor
+  }
+  expect(cursor).toBeUndefined()
+})
