@@ -87,3 +87,20 @@ test("a function POST accepts parameterized JSON but refuses a JSON suffix befor
   expect(other.response.headers.get("accept-post")).toBe("application/json, multipart/form-data")
   expect(other.request.bodyUsed).toBe(false)
 })
+
+test("a form option supplied by a getter still limits each uploaded file", async () => {
+  class Limits {
+    get maxFileSize() {
+      return 2
+    }
+  }
+  const body = new FormData()
+  body.append("a", new File(["abc"], "a.txt"))
+  const event = createEvent(
+    new Request("http://localhost/upload", { method: "POST", headers: { "x-hamur-input": "form-data" }, body }),
+  )
+  await expect(readFunctionInput(event, 4096, new Limits())).rejects.toMatchObject({
+    status: 413,
+    message: 'File "a" is larger than 2 bytes',
+  })
+})

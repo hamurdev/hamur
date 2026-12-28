@@ -1,3 +1,4 @@
+import { readBodyBytes } from "../server/body.ts"
 import { afterEach, beforeEach, expect, test } from "bun:test"
 import { AsyncLocalStorage } from "node:async_hooks"
 import { can, PRINCIPAL_HEADER } from "../app/authz.ts"
@@ -341,4 +342,21 @@ test("a page's payload carries the decisions its render read, and a prerendered 
   })
   expect(rendered).toEqual([false, true])
   expect((await payloadOf(await fetch(markPrerender(page())))).modules).toBeUndefined()
+})
+
+test("principal refresh after a cookie write starts with a fresh body", async () => {
+  const seen: unknown[] = []
+  resolving = async (event) => {
+    seen.push(await readBodyBytes(event))
+  }
+  const fn = defineHandler({
+    method: "POST",
+    async handler(_, { event }) {
+      expect(await readBodyBytes(event)).toBeDefined()
+      setCookie(event, "theme", "dark")
+      return 1
+    },
+  })
+  expect((await call(fn)).status).toBe(200)
+  expect(seen).toEqual([undefined])
 })

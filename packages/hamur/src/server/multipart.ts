@@ -470,10 +470,10 @@ const forms = new WeakMap<HamurEvent, { form: MultipartForm; done?: Promise<Form
 
 function bodySource(event: HamurEvent): ReadableStream<Uint8Array> | null {
   const state = eventInternals(event)
-  const raw = state.rawBody
+  const raw = state.body
+  if (typeof raw === "string") throw alreadyRead()
   if (!raw) {
-    if (state.bodyUse) throw alreadyRead()
-    state.bodyUse = "multipart"
+    state.body = "multipart"
     return requestBody(event)
   }
   return new ReadableStream<Uint8Array>({

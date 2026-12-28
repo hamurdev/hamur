@@ -6,6 +6,7 @@ import { createError } from "../app/error.ts"
 import { createLogger, type LogRecord } from "../log/index.ts"
 import {
   assertBodySize,
+  bodyBytes,
   isIncompleteBody,
   readBody,
   readBodyBytes,
@@ -366,4 +367,27 @@ test("readBody recognizes mixed case JSON suffixes but leaves an untyped body as
   }
   expect(await read("Application/Problem+JSON ; charset=UTF-8")).toBe(42)
   expect(await read()).toBe("42")
+})
+
+test("declared overflow refuses synchronously without taking the body, then replay checks each cap", async () => {
+  const request = new Request("http://localhost/", { method: "POST", headers: { "content-length": "3" }, body: "abc" })
+  const event = createEvent(request)
+  expect(() => bodyBytes(event, 2)).toThrow("Request body is too large")
+  expect(request.bodyUsed).toBe(false)
+  const pending = bodyBytes(event, 3)
+  expect(() => readBodyStream(event)).toThrow("the request body was already read")
+  const smaller = bodyBytes(event, 2)
+  await expect(smaller).rejects.toMatchObject({ status: 413, message: "Request body is too large" })
+  const bytes = await pending
+  expect(bytes).toEqual(new TextEncoder().encode("abc"))
+  expect(await bodyBytes(event, 4)).toBe(bytes)
+})
+
+test("a stream takes the body before refusing a declared overflow", async () => {
+  const event = createEvent(
+    new Request("http://localhost/", { method: "POST", headers: { "content-length": "3" }, body: "abc" }),
+  )
+  const stream = readBodyStream(event, { maxBodySize: 2 })
+  expect(() => bodyBytes(event, 1)).toThrow(new TypeError("the request body was already read"))
+  await expect(stream.getReader().read()).rejects.toMatchObject({ status: 413, message: "Request body is too large" })
 })
