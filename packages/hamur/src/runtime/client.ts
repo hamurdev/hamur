@@ -168,7 +168,8 @@ import { startPreviewMode } from "../app/preview.ts"
 import { payloadTypesOf, warnMissingReviver } from "../app/payload.ts"
 import { receiveHydration } from "../app/hydration.ts"
 import { parse, type DeferredRead } from "../shared/parse.ts"
-import { ReducedValue, setAmbientPayloadTypes } from "../shared/payload-types.ts"
+import { seenPair } from "../shared/seen-pair.ts"
+import { put, ReducedValue, setAmbientPayloadTypes } from "../shared/payload-types.ts"
 import { reviveDeferred } from "../shared/revive.ts"
 import { restoreOnce } from "../app/once-context.ts"
 import { timed } from "../app/timing.ts"
@@ -371,10 +372,15 @@ const isPlain = (value: unknown): value is Record<string, unknown> =>
   (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
 
 /** Adds the keys of `late` that `into` lacks, at every depth of plain objects; an existing key is never overwritten. */
-function addMissing(into: Record<string, unknown>, late: Record<string, unknown>): void {
+function addMissing(
+  into: Record<string, unknown>,
+  late: Record<string, unknown>,
+  pairs = new Map<object, Set<object>>(),
+): void {
+  if (seenPair(pairs, into, late)) return
   for (const [key, value] of Object.entries(late)) {
-    if (!Object.hasOwn(into, key)) into[key] = value
-    else if (isPlain(into[key]) && isPlain(value)) addMissing(into[key] as Record<string, unknown>, value)
+    if (!Object.hasOwn(into, key)) put(into, key, value)
+    else if (isPlain(into[key]) && isPlain(value)) addMissing(into[key] as Record<string, unknown>, value, pairs)
   }
 }
 

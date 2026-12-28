@@ -5,6 +5,8 @@ import { resolveCsp } from "../config/defaults.ts"
 import { cspHash } from "../shared/csp.ts"
 import {
   assetTags,
+  lateModules,
+  moduleEntries,
   documentEnd,
   documentStart,
   entryScript,
@@ -629,4 +631,21 @@ test("preload links follow first use and carry only the current nonce", () => {
       if (order.includes("/one?a&b")) expect(links).toContain("/one?a&amp;b")
     }
   }
+})
+
+test("late module entries keep own names and distinguish undefined from absence", () => {
+  const early = { prefs: { old: 1 }, "prefs\0other": 2 }
+  const seen = moduleEntries(early)
+  const late = lateModules({ prefs: { old: 2, other: 3, choice: undefined, ["__proto__"]: 4 }, empty: {} }, seen)!
+  expect(late).toStrictEqual({ prefs: { other: 3, choice: undefined, ["__proto__"]: 4 }, empty: {} })
+  expect(Object.hasOwn(late.prefs as object, "choice")).toBe(true)
+})
+test("late module entries follow a shared branch once across cycles", () => {
+  const branch: Record<string, unknown> = {}
+  branch.self = branch
+  const modules = { a: branch, b: branch }
+  const seen = moduleEntries(modules)
+  expect(lateModules(modules, seen)).toBeUndefined()
+  branch.new = true
+  expect(lateModules(modules, seen)).toEqual({ a: { new: true } })
 })
