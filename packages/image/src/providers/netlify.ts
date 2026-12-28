@@ -11,7 +11,7 @@ export default {
   fits: ["cover", "inside", "fill"],
   modifiers: [],
   getImage(src, { modifiers: m, baseURL }) {
-    const url = REMOTE.test(src) ? new URL(src).href : `${baseURL}${localPath(src, baseURL)}`
+    const url = REMOTE.test(src) ? src : `${baseURL}${localPath(src, baseURL)}`
     const query = [`url=${encodeURIComponent(url)}`]
     if (m.width !== undefined) query.push(`w=${m.width}`)
     if (m.height !== undefined) query.push(`h=${m.height}`)

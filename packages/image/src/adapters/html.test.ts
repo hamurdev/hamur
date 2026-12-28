@@ -2,6 +2,9 @@ import { expect, test } from "bun:test"
 import { createHead, type RenderContext } from "hamur/adapter"
 import { withBase } from "hamur/app"
 import { render } from "../../../adapter-html/src/runtime/server.ts"
+import { createImage } from "../runtime/image.ts"
+import { createImgAttributes } from "../runtime/img.ts"
+import { createPictureAttributes } from "../runtime/picture.ts"
 import { createImg } from "./html-img.ts"
 import { createPicture } from "./html-picture.ts"
 import {
@@ -14,6 +17,7 @@ import {
   PICTURE_SNIPPET,
   SNIPPET,
   SRC,
+  testEnvironment,
   testImgAttributes,
   testPictureAttributes,
 } from "./test/support.ts"
@@ -106,4 +110,39 @@ test("placeholder paints a background and placeholderClass adds a class; the app
   expect(Picture({ ...PICTURE_SNIPPET, placeholder: "/blur.png" })).toContain(
     "background-image: url(&quot;/blur.png&quot;)",
   )
+})
+
+test.each([
+  ["https://", "invalid URL", "none"],
+  ["http://a b/x.jpg", "invalid URL", "hamur"],
+  ["/host:bad/x.jpg", "invalid URL", "hamur"],
+  [{ src: "https://[", width: 128, height: 64, format: "jpeg" }, "invalid URL", "hamur"],
+] as const)("Img and Picture can render and preload %s", async (input, reason, provider) => {
+  const src = typeof input === "string" ? input : input.src
+  const warnings: string[] = []
+  const env = testEnvironment((message) => warnings.push(message))
+  env.options.provider = provider
+  env.options.baseURL = "/app/"
+  env.options.alias = { "/host": "https://cdn.example" }
+  const api = createImage(env)
+  const attributes = createImgAttributes(api)
+  const img = createImg(attributes)
+  const picture = createPicture(createPictureAttributes(attributes, env))
+  const props = { src: input, width: 64, alt: "", preload: true }
+  for (const component of [img, picture]) {
+    const { body, head } = await page(() => component(props))
+    const link = preloadLink(head.render().head)
+    expect(body).toContain("<img ")
+    expect(link.rel).toBe("preload")
+    expect(body).toStartWith(`<img src="${src}" width="64"`)
+    expect(body).not.toContain("srcset")
+    expect(link.href).toBe(src)
+    expect(link).not.toHaveProperty("imagesrcset")
+  }
+  expect(api.getImage(input).url).toBe(src)
+  const sizes = api.getSizes(input, { width: 64, sizes: "100vw" })
+  expect(sizes).toEqual(typeof input === "string" ? { src, width: 64 } : { src, width: 64, height: 32 })
+  expect(api.getMeta(src)).toBeUndefined()
+  if (typeof input !== "string") expect(api.getMeta(input)).toBe(input)
+  expect(warnings).toEqual([`[image] remote image ${JSON.stringify(src)}: ${reason}; served untransformed`])
 })

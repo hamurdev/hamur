@@ -1,3 +1,4 @@
+import sanity from "./providers/sanity.ts"
 import { expect, test } from "bun:test"
 import type { ImageMeta } from "hamur"
 import { resolveOptions, type ResolveEnvironment } from "./options.ts"
@@ -442,4 +443,62 @@ test("width and density candidates protect whitespace and edge commas but keep p
   const encoded = "%2C/a%20b%09c/f_auto,w_64/,%2C"
   expect(b.api.getSizes("/a.jpg", { width: 64 }).srcset).toBe(encoded + " 1x")
   expect(b.api.getSizes("/a.jpg", { sizes: "64px" }).srcset).toBe(encoded + " 64w")
+})
+
+test("a provider returning its input keeps the original URL and has no candidates", () => {
+  const b = build({ domains: ["cdn.example"], alias: { "/cdn": "https://CDN.example:443/a" } })
+  for (const src of [
+    "https://CDN.example:443/my logo.svg?q=1#icon",
+    "https://other.example/x.jpg#x",
+    "/my logo.svg?x#y",
+  ])
+    expect(b.api.getSizes(src, { width: 64 })).toEqual({ src, width: 64 })
+  expect(url(b, "/cdn/icons.svg#icon")).toBe("https://CDN.example:443/a/icons.svg#icon")
+})
+
+test("an alias target ending in an empty fragment keeps the local source when the fragment is removed", () => {
+  const b = build({ alias: { "/empty": "https://cdn.example/a.jpg#" } })
+  expect(url(b, "/empty/x.jpg")).toBe("/empty/x.jpg")
+  expect(b.warnings).toEqual(['[image] local image "/empty/x.jpg": outside alias target; served untransformed'])
+})
+
+test("an invalid remote URL skips the provider and warns once across strings and metadata", () => {
+  const seen: string[] = []
+  const b = build({ provider: "none" }, "/", {
+    none: {
+      ...none,
+      getImage(src) {
+        seen.push(src)
+        return src
+      },
+    },
+  })
+  const src = "http://a b/x.jpg"
+  const meta = { src, width: 128, height: 64, format: "webp", animated: true } as const
+  expect(b.api.getImage(meta)).toEqual({ url: src })
+  expect(b.warnings).toEqual(['[image] remote image "http://a b/x.jpg": invalid URL; served untransformed'])
+  expect(url(b, src)).toBe(src)
+  expect(b.warnings).toHaveLength(1)
+  expect(seen).toEqual([])
+})
+
+test("remote transforms keep the query and discard the fragment before adding modifiers", () => {
+  const b = build(
+    { provider: "sanity", domains: ["cdn.sanity.io"], alias: { "/cdn": "https://cdn.sanity.io/images" } },
+    "/",
+    { sanity },
+  )
+  const src = "https://cdn.sanity.io/images/p/d/a-10x10.png"
+  expect(url(b, src + "#x", { width: 640 })).toBe(src + "?w=640&auto=format")
+  expect(url(b, "/cdn/p/d/a-10x10.png?v=%23#x", { width: 640 })).toBe(src + "?v=%23&w=640&auto=format")
+  expect(b.api.getImage({ src: src + "#x", width: 640, height: 640, format: "png" }).url).toBe(src + "?auto=format")
+})
+
+test("every remote candidate uses the normalized source and keeps the query spelling", () => {
+  const b = build({ provider: "cdn", providers: { cdn: { provider: "./p.ts" } }, domains: ["cdn.example"] }, "/", {
+    cdn: { ...none, getImage: (src, { modifiers }) => `${src}&w=${modifiers.width}` },
+  })
+  expect(b.api.getSizes("https://CDN.example:443/a b.jpg?a=1%20b#part", { width: 64 }).srcset).toBe(
+    "https://cdn.example/a%20b.jpg?a=1%20b&w=64 1x, https://cdn.example/a%20b.jpg?a=1%20b&w=128 2x",
+  )
 })

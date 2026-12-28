@@ -14,7 +14,7 @@ export default {
     let base: string
     let handle: string
     if (REMOTE.test(src)) {
-      const path = src.split(/[?#]/, 1)[0]!.replace(/\/+$/, "")
+      const path = src.split("?", 1)[0]!.replace(/\/+$/, "")
       base = path.slice(0, path.lastIndexOf("/"))
       handle = path.slice(path.lastIndexOf("/") + 1)
     } else {
