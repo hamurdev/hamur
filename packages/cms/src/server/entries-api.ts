@@ -26,8 +26,6 @@ export interface EntriesApiOptions {
   }
   /** The collections a site made in the admin. */
   collections: CollectionReader
-  /** `app.baseURL`. */
-  baseURL: string
   /** What answers `/api/_cms/media`, which is therefore no collection. */
   media?(event: HamurEvent): Promise<Response>
 }
@@ -39,15 +37,17 @@ export type AsCaller = (event: HamurEvent, run: () => Promise<Response>) => Prom
 export const asksDrafts = ({ url }: HamurEvent, baseURL: string): boolean =>
   (below(url.pathname, baseURL)?.startsWith(`${ENTRIES_API}/`) ?? false) && url.searchParams.has("drafts")
 
-/** The one to `most` segments below the route, decoded, so an id may hold a `/`; `undefined` for a path of another shape. */
-export function segmentsOf(event: HamurEvent, baseURL: string, most = 2): string[] | undefined {
+/** The one to three segments below the route, decoded, so an id may hold a `/`; `undefined` for a path of another shape. */
+export function segmentsOf(event: HamurEvent, baseURL: string): [string, string?, string?] | undefined {
   const path = below(new URL(event.request.url).pathname, baseURL)
   try {
     const segments = path
       ?.slice(ENTRIES_API.length + 1)
       .split("/")
       .map(decodeURIComponent)
-    return segments && segments.length <= most && segments.every((segment) => segment !== "") ? segments : undefined
+    return segments && segments.length <= 3 && segments.every((segment) => segment !== "")
+      ? (segments as [string, string?, string?])
+      : undefined
   } catch {
     return undefined
   }
@@ -58,12 +58,7 @@ export function segmentsOf(event: HamurEvent, baseURL: string, most = 2): string
  * one of `content.config.ts` with `store: "db"`, asked with the query string of `GET /api/_content/<collection>`. One that not everyone
  * reads is answered `asCaller`, with no entries for who may not read it. Draft mode and a preview link change no answer.
  */
-export function createEntriesApi({
-  store,
-  collections,
-  baseURL,
-  media,
-}: EntriesApiOptions): (event: HamurEvent, asCaller?: AsCaller) => Promise<Response> {
+export function createEntriesApi({ store, collections, media }: EntriesApiOptions) {
   async function storedAs(event: HamurEvent, name: string): Promise<StoredCollection | undefined> {
     if (Object.hasOwn(store.collections, name)) {
       const own = store.collections[name]!
@@ -73,9 +68,7 @@ export function createEntriesApi({
     // An entry of a data collection may keep a path, whose access rule holds as it does for a page.
     return made && { type: "page", expose: true, store: "db", read: made.read }
   }
-  return async (event: HamurEvent, asCaller: AsCaller = (_event, run) => run()): Promise<Response> => {
-    const [name, id] = segmentsOf(event, baseURL) ?? []
-    if (name === undefined) return answerMessage(404, "Not Found")
+  return async (event: HamurEvent, name: string, id: string | undefined, asCaller: AsCaller): Promise<Response> => {
     if (name === MEDIA_NAME && id === undefined && media) return media(event)
     const collection = await storedAs(event, name)
     if (!collection) return answerMessage(404, `no collection ${JSON.stringify(name)} on this site`)
