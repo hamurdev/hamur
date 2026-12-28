@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test"
 import { join } from "node:path"
-import { scrollRestoreScript, scrollRestoreText } from "../../../packages/hamur/src/runtime/scroll-restore.ts"
+import { inlineScript } from "../../../packages/hamur/src/runtime/document.ts"
+import { scrollRestoreText } from "../../../packages/hamur/src/runtime/scroll-restore.ts"
 import { buildFixture, type Fixture } from "../../utils/app.ts"
 
 let fixture: Fixture
@@ -21,7 +22,7 @@ test("a prerendered page and the SPA shell carry the root tag and its escaped at
   const page = await file("index.html")
   expect(page).toContain(`${open}<main><h1>Home from the loader</h1>`)
   expect(page).toContain(
-    `</main>${scrollRestoreScript(scrollRestoreText("__hamur"))}<script type="application/json" id="__hamur_payload">`,
+    `</main>${inlineScript("script", scrollRestoreText("__hamur"))}<script type="application/json" id="__hamur_payload">`,
   )
   expect(page).not.toContain('<div id="__hamur"')
   const shell = await file("200.html")

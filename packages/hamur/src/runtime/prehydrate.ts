@@ -1,7 +1,8 @@
 import { hasPrehydrate, PREHYDRATE_ATTRIBUTE, prehydrateScripts } from "../adapter/prehydrate.ts"
 import type { RenderResult } from "../adapter/types.ts"
 import { cspHash } from "../shared/csp.ts"
-import { escapeHtml, escapeInlineScript } from "../shared/escape.ts"
+import { inlineScript } from "./document.ts"
+import { escapeInlineScript } from "../shared/escape.ts"
 
 const VOID = new Set([
   "area",
@@ -234,7 +235,7 @@ function scriptTag(app: object, nonce: string | undefined, placed?: Set<string>)
     if (text === undefined) return undefined
     const escaped = escapeInlineScript(text)
     placed?.add(escaped)
-    return `<script${nonce ? ` nonce="${escapeHtml(nonce)}"` : ""}>${escaped}</script>`
+    return inlineScript("script", escaped, nonce)
   }
 }
 
