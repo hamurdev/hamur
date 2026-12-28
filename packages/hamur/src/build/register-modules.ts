@@ -1,6 +1,7 @@
 import type { HamurContext } from "./context.ts"
 import { VIRTUAL_MODULES } from "./modules/index.ts"
 import { prepareServerOnlyPages } from "./server-only-pages.ts"
+import { templateId } from "./paths.ts"
 import { templateLoader } from "./vfs.ts"
 
 export async function registerVirtualModules(hamur: HamurContext): Promise<void> {
@@ -13,7 +14,7 @@ export async function registerVirtualModules(hamur: HamurContext): Promise<void>
 
   for (const template of hamur.templates) {
     vfs.setTemplate(
-      `#hamur/${template.filename}`,
+      templateId(template.filename),
       (_target, module) => template.getContents(hamur, module),
       templateLoader(template.filename),
     )

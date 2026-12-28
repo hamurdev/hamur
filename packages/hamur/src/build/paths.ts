@@ -1,6 +1,6 @@
 import type { ResolvedConfig } from "../config/types.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
-import { statSync, lstatSync, existsSync, readFileSync, realpathSync } from "node:fs"
+import { statSync, lstatSync, unlinkSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path"
 import { slashPath } from "../shared/slash-path.ts"
 import { SOURCE_CONDITION } from "./source-condition.ts"
@@ -307,4 +307,60 @@ export function checkDirectories(
     }
   }
   return names
+}
+
+export const VIRTUAL_PREFIX = "#hamur/"
+export function assertId(id: string): void {
+  if (!id.startsWith(VIRTUAL_PREFIX) || id.length === VIRTUAL_PREFIX.length) {
+    throw new DiagnosticError("HAMUR_E1443", diagnostic("HAMUR_E1443", { prefix: VIRTUAL_PREFIX, id }))
+  }
+  if (
+    id
+      .slice(VIRTUAL_PREFIX.length)
+      .split("/")
+      .some((segment) => segment === "" || segment === "." || segment === "..")
+  )
+    throw new DiagnosticError("HAMUR_E1444", diagnostic("HAMUR_E1444", { id }))
+}
+
+export function templateId(filename: string, type = false) {
+  const id = VIRTUAL_PREFIX + filename
+  assertId(id)
+  if (typeof filename !== "string" || /[\\:\0\r\n]/.test(filename) || (type && /["<>]/.test(filename)))
+    throw new DiagnosticError(
+      "HAMUR_E1279",
+      diagnostic("HAMUR_E1279", {
+        fn: type ? "addTypeTemplate" : "addTemplate",
+        subject: "filename",
+        problem: `must be a relative file name (got ${JSON.stringify(filename)})`,
+      }),
+    )
+  return id
+}
+
+export function writeTemplate(file: string, contents: string) {
+  // A restored cache may share the inode with another checkout.
+  if ((lstatSync(file, { throwIfNoEntry: false })?.nlink ?? 0) > 1) unlinkSync(file)
+  return Bun.write(file, contents)
+}
+
+export function checkTemplateTargets(buildDir: string, targets: Set<string>) {
+  const key = (file: string) => (process.platform === "win32" ? file.toLowerCase() : file)
+  const files = new Set([...targets].map(key))
+  for (const file of targets) {
+    let path = buildDir
+    for (const part of relative(buildDir, file).split(sep)) {
+      path = join(path, part)
+      const info = lstatSync(path, { throwIfNoEntry: false })
+      if (path === file ? !info || info.isFile() : !files.has(key(path)) && (!info || info.isDirectory())) continue
+      throw new DiagnosticError(
+        "HAMUR_E1279",
+        diagnostic("HAMUR_E1279", {
+          fn: "template",
+          subject: file,
+          problem: `needs a regular file and unlinked parent directories (conflict at ${path})`,
+        }),
+      )
+    }
+  }
 }

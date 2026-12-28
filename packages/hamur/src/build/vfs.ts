@@ -1,10 +1,9 @@
-import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import type { BunPlugin } from "bun"
 import { dirname, join, sep } from "node:path"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { importName } from "../config/imports.ts"
 import { buildLogger } from "../log/index.ts"
-import { fromRealPath, realPathOf, importPath, importsFrom } from "./paths.ts"
+import { fromRealPath, realPathOf, assertId, VIRTUAL_PREFIX as PREFIX, importPath, importsFrom } from "./paths.ts"
 import { applyEdits, jsxOf, mask, scriptBlocks } from "./source-scan.ts"
 import type { HamurContext } from "./context.ts"
 
@@ -34,7 +33,6 @@ export interface VirtualModuleSpec {
 }
 
 export const VIRTUAL_NAMESPACE = "hamur-virtual"
-const PREFIX = "#hamur/"
 
 export interface Vfs {
   /** A module Hamur writes: a build loads it with each import of a file by its absolute path written through `importPath` from its path. */
@@ -217,19 +215,6 @@ export function createVfs(options: VfsOptions): Vfs {
     buildLogger("hamur").warn(
       `${id} imports ${JSON.stringify(found)} by its absolute path, so the output depends on the build directory: write module.importPath(file) in its getContents`,
     )
-  }
-
-  function assertId(id: string): void {
-    if (!id.startsWith(PREFIX) || id.length === PREFIX.length) {
-      throw new DiagnosticError("HAMUR_E1443", diagnostic("HAMUR_E1443", { prefix: PREFIX, id }))
-    }
-    if (
-      id
-        .slice(PREFIX.length)
-        .split("/")
-        .some((segment) => segment === "" || segment === "." || segment === "..")
-    )
-      throw new DiagnosticError("HAMUR_E1444", diagnostic("HAMUR_E1444", { id }))
   }
 
   const vfs: Vfs = {
