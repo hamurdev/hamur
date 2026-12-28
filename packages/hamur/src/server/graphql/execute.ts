@@ -15,7 +15,7 @@ import { clearMemo } from "../memo.ts"
 import { GraphQLError } from "./errors.ts"
 import type { FieldDef, GraphQLSchema, NamedType, ObjectType } from "./schema.ts"
 import { inputTypesOf } from "./schema.ts"
-import { constantLiteral, defineInput } from "./literal.ts"
+import { constantLiteral, defineInput, type VariableNodes } from "./literal.ts"
 import { defaultLiteralParsers } from "./resolvers.ts"
 import type { FieldResolver, GraphQLResolveInfo, LoadedResolvers, ResolverContext } from "./resolvers.ts"
 import {
@@ -105,42 +105,35 @@ export interface ExecuteArgs {
 const isPromise = (value: unknown): value is Promise<unknown> =>
   typeof value === "object" && value !== null && typeof (value as { then?: unknown }).then === "function"
 
-const inputTypeCache = new WeakMap<LoadedResolvers, InputTypes>()
-
 /** The input coercion of `values.ts` with the `parseValue` and `parseLiteral` of the custom scalars of the resolvers. */
 export function inputTypesFor(schema: GraphQLSchema, resolvers: LoadedResolvers): InputTypes {
-  let types = inputTypeCache.get(resolvers)
-  if (!types) {
-    const base = inputTypesOf(schema)
-    const wrap = <T>(
-      name: string,
-      run: (scalar: NonNullable<ReturnType<LoadedResolvers["scalars"]["get"]>>) => T,
-    ): T | undefined => {
-      const scalar = resolvers.scalars.get(name)
-      if (!scalar) return undefined
-      try {
-        return run(scalar)
-      } catch (error) {
-        throw error instanceof InputError
-          ? error
-          : new InputError(error instanceof Error ? error.message : String(error))
-      }
+  let nodes: VariableNodes | undefined
+  const wrap = <T>(
+    name: string,
+    run: (scalar: NonNullable<ReturnType<LoadedResolvers["scalars"]["get"]>>) => T,
+  ): T | undefined => {
+    const scalar = resolvers.scalars.get(name)
+    if (!scalar) return undefined
+    try {
+      return run(scalar)
+    } catch (error) {
+      throw error instanceof InputError ? error : new InputError(error instanceof Error ? error.message : String(error))
     }
-    types = {
-      ...base,
-      scalarFromLiteral: (name, node, variables) => {
-        if (!resolvers.scalars.has(name)) return literalToJSON(node, variables)
-        return wrap(name, (scalar) => {
-          if (defaultLiteralParsers.has(scalar.parseLiteral)) return scalar.parseValue(literalToJSON(node, variables))
-          return scalar.parseLiteral(variables ? constantLiteral(node, variables) : (node as ConstValueNode))
-        })
-      },
-      scalarFromValue: (name, value) =>
-        resolvers.scalars.has(name) ? wrap(name, (scalar) => scalar.parseValue(value)) : value,
-    }
-    inputTypeCache.set(resolvers, types)
   }
-  return types
+  return {
+    ...inputTypesOf(schema),
+    scalarFromLiteral: (name, node, variables) => {
+      if (!resolvers.scalars.has(name)) return literalToJSON(node, variables)
+      return wrap(name, (scalar) => {
+        if (defaultLiteralParsers.has(scalar.parseLiteral)) return scalar.parseValue(literalToJSON(node, variables))
+        return scalar.parseLiteral(
+          variables ? constantLiteral(node, variables, (nodes ??= new Map())) : (node as ConstValueNode),
+        )
+      })
+    },
+    scalarFromValue: (name, value) =>
+      resolvers.scalars.has(name) ? wrap(name, (scalar) => scalar.parseValue(value)) : value,
+  }
 }
 
 export interface Run {
