@@ -1749,17 +1749,17 @@ POST /graphql
     after: spans middleware server/index.ts (middleware[0]), POST
 
 POST /api/orders {origin: https://other.example.com} body pen
-    200
+    403 Forbidden
     the default security headers
     content-type: application/json; charset=utf-8
     ratelimit-limit: 1000
     ratelimit-remaining: 945
     ratelimit-reset: 30
-    server-timing: mw;dur=<ms>, function;dur=<ms>, handler;dur=<ms>, total;dur=<ms>
-    vary: Origin
+    server-timing: total;dur=<ms>
+    vary: Origin, accept
     x-request-id: <uuid>
     x-rule: all
-    body: {"bytes":3}
-    calls: hook request > ratelimit.increment <hash>:1767225600 > outer before > api only before > handler order > api only after > outer after > hook beforeResponse 200 > log info POST /api/orders 200 <ms> > waitUntil > waitUntil > waitUntil > waitUntil > hook afterResponse 200
-    after: spans storage.increment ratelimit, function order, handler /api/orders, middleware server/index.ts (middleware[1]), middleware server/index.ts (middleware[0]), POST /api/orders
+    body: {"status":403,"message":"Cross-origin request blocked"}
+    calls: hook request > ratelimit.increment <hash>:1767225600 > hook error request: Cross-origin request blocked > error handler 403 > hook beforeResponse 403 > log warn POST /api/orders 403 <ms> > waitUntil > waitUntil > waitUntil > waitUntil > hook afterResponse 403
+    after: spans storage.increment ratelimit, POST /api/orders
 
