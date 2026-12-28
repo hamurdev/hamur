@@ -113,3 +113,11 @@ test("a prerendered image is named by 16 hex digits of what it shows, and no pag
 test("the signed text is <page>.<v>.<ext>?p=<p> with the page decoded", () => {
   expect(signedText("blog/a b", "0a1b2c3d", "png", "eyJ9")).toBe("blog/a b.0a1b2c3d.png?p=eyJ9")
 })
+
+test("the literal index page has its own image file and version", () => {
+  const page = pageOf("/index")
+  expect(imageFile(page, "0a1b2c3d", "svg")).toBe("index.0a1b2c3d.page.svg")
+  expect(parseImageFile("index.0a1b2c3d.page.svg")?.page).toBe(page)
+  expect(imageVersion({ ...KEY, page })).not.toBe(imageVersion({ ...KEY, page: pageOf("/") }))
+  expect(parseImageFile("blog.0a1b2c3d.page.svg")).toBeUndefined()
+})

@@ -118,7 +118,7 @@ Exports `defineOgImage` as above, called in the body of a page's or a layout's `
 
 ## `@hamur/og-image/server`
 
-The module's door. Its route `GET <app.baseURL>_hamur/og/<page>.<v>.<ext>` reads the URL, which carries `?p=<p>&s=<s>` in the run-time form:
+The root page uses `index.<v>.<ext>`. The literal `/index` page uses `index.<v>.page.<ext>` so each renders for its own path. Its route `GET <app.baseURL>_hamur/og/<page>.<v>.<ext>` reads the URL, which carries `?p=<p>&s=<s>` in the run-time form:
 
 - Outside `hamur dev` it answers only with `ogImage.runtime` set, and checks the signature `s` before anything else, in constant time; a missing or wrong `s` answers `403`, `text/plain`, `og-image: bad signature`. A URL over 16384 characters answers `414`; a `<page>.<v>` whose version does not match its `p`, or an unknown template, answers `404`.
 - A signed `.png` URL answers `image/png`: on bun with `ogImage.runtime.bun`, rendered by `Bun.WebView` as the build does, its requests answered from the public files; on cloudflare with `ogImage.runtime.cloudflare`, by `env[<binding>].quickAction("screenshot", { html, viewport })`, whose browser loads the template's URLs from the site. Each render has the 10 second limit and at most 4 run at once. Without Chrome on bun, or without the binding on cloudflare, the route answers SVG and the server logs once `[og-image] no Chrome found for Bun.WebView (set BUN_CHROME_PATH); run-time images are SVG` or `[og-image] env.BROWSER is not a Browser Rendering binding; run-time images are SVG`.

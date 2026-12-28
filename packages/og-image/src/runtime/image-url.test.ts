@@ -92,3 +92,10 @@ test("an opengraph-image file of the route wins, logged once in hamur dev", asyn
     "[og-image] /docs has app/pages/docs/opengraph-image.png; defineOgImage writes no og:image there",
   ])
 })
+
+test("a runtime image names the literal index route below the base", async () => {
+  const { imageUrl } = setup({ config: { ...CONFIG, baseURL: "/docs/" } })
+  const result = await imageUrl(CALL, { name: "literal", path: "/index" }, render)
+  expect(result?.url).toStartWith("/docs/_hamur/og/index.")
+  expect(result?.url).toContain(".page.png?p=")
+})
