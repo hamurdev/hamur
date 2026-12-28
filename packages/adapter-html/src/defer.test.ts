@@ -405,3 +405,26 @@ test("a render with stream false (a stream: false rule, a restoring form answer,
   expect(html).not.toContain("hamur-defer")
   expect(html).not.toContain("__hamur_swap")
 })
+
+for (const path of ["/", "/missing", "/_hamur/components/Note", "/_hamur/islands/Cart"]) {
+  test("a whole answer settles Await at " + path, async () => {
+    const page = () => Await(Promise.resolve("ready"), { fallback: "waiting", then: (value) => "<b>" + value + "</b>" })
+    const handler = createAppHandler({
+      routes: [pageRoute(page)],
+      adapter: { render },
+      rootId: "app",
+      stream: false,
+      scripts: false,
+      errorPage: page,
+      serverComponents: new Map([["Note", async () => ({ default: page })]]),
+      serverIslands: new Map([["Cart", async () => ({ default: page })]]),
+    })
+    const accept = path.startsWith("/_") ? "application/json" : "text/html"
+    const response = await handler.fetch(new Request("http://localhost" + path, { headers: { accept } }))
+    expect(response.status).toBe(path === "/missing" ? 404 : 200)
+    const body =
+      accept === "application/json" ? ((await response.json()) as { html: string }).html : await response.text()
+    expect(body).toContain("<b>ready</b>")
+    expect(body).not.toContain("waiting")
+  })
+}

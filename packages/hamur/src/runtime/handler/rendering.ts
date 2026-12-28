@@ -184,6 +184,8 @@ export function createRendering(values: HandlerValues, services: RenderServices,
   }
 
   const standaloneContext: StandaloneContext = {
+    streamTimeout: values.streamTimeout,
+    maskRendered: (event) => maskRendered(services.errorsContext, event),
     scripts: values.scripts,
     heldTaps: values.heldTaps,
     resumes: values.resumes,

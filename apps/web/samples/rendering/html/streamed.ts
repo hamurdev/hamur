@@ -10,6 +10,7 @@ const escape = (value: unknown) => String(value).replace(/[&<>"']/g, (char) => `
 
 export default function Streamed(): string {
   const { product, reviews } = useData(reads)
+  // A streamed response can send the fallback while the reviews load.
   const list = Await(reviews, {
     fallback: "<p>Loading reviews</p>",
     then: (items) => `<ul>${items.map((text) => `<li>${escape(text)}</li>`).join("")}</ul>`,
