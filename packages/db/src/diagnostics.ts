@@ -613,4 +613,11 @@ export const DIAGNOSTICS = {
       "The `searchPath` of `openDatabase` is sent when the connection opens, and a pooler dropped it, so each query would read and write the tables of another schema.",
     fix: "Let the pooler pass `search_path` on for each client session, or connect to Postgres without it.",
   },
+  HAMUR_E5590: {
+    title: "A migration call needs its own connection outside the transaction",
+    message: "Run migrate or migrationStatus after the transaction ends",
+    cause:
+      "A transaction on this database already holds a connection. Both migration functions reserve a connection of their own.",
+    fix: "Await the transaction and then call `migrate` or `migrationStatus` on the database.",
+  },
 } as const satisfies Record<string, DiagnosticRow>
