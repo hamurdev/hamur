@@ -53,7 +53,20 @@ function fakeElement(tagName: string, children?: FakeElement[], meta?: NonceMeta
       ;(child as FakeElement).parent = el
       el.children.push(child as FakeElement)
     },
+    before(child) {
+      child.remove()
+      child.parent = el.parent
+      const items = el.parent!.children
+      items.splice(items.indexOf(el), 0, child)
+    },
+    after(child) {
+      child.remove()
+      child.parent = el.parent
+      const items = el.parent!.children
+      items.splice(items.indexOf(el) + 1, 0, child)
+    },
     prepend(child) {
+      ;(child as FakeElement).remove()
       ;(child as FakeElement).parent = el
       el.children.unshift(child as FakeElement)
     },
@@ -76,6 +89,8 @@ interface FakeElement extends HeadElement {
   parent: FakeElement | undefined
   children: FakeElement[]
   append(child: HeadElement): void
+  before(child: FakeElement): void
+  after(child: FakeElement): void
   prepend(child: HeadElement): void
   querySelectorAll(selector: string): FakeElement[]
 }
@@ -2836,4 +2851,64 @@ test("the hash policy takes the parsed line endings of scripts and styles", () =
   const out = head.render()
   expect(inlineScriptsOf(out)).toEqual(["run()\n"])
   expect(inlineStylesOf(out)).toEqual(["a{}\nb{}"])
+})
+
+test("managed styles follow patches, priority and disposal without moving a stable run", () => {
+  const doc = fakeDocument(),
+    head = createHead({ document: doc })
+  const a = head.push({ style: [{ key: "a", innerHTML: "a{}" }] })
+  head.push({ style: [{ key: "b", innerHTML: "b{}" }] })
+  head.apply()
+  const b = doc.head.children[1]!
+  a.patch({ style: [{ key: "a", innerHTML: "new{}" }] })
+  head.apply()
+  expect(doc.head.children[1]).toBe(b)
+  const first = doc.head.children[0]
+  a.patch({ style: [{ key: "a", innerHTML: "new{}", tagPriority: "low" }] })
+  head.apply()
+  expect(doc.head.children[1]).toBe(first!)
+  let moves = 0
+  const append = doc.head.append
+  doc.head.append = (el) => {
+    moves++
+    append(el)
+  }
+  head.apply()
+  a.dispose()
+  head.apply()
+  expect(moves).toBe(0)
+  expect(doc.head.children).toEqual([b])
+})
+
+test("a preconnect before a stylesheet keeps that sheet in place", () => {
+  const doc = fakeDocument(),
+    head = createHead({ document: doc })
+  head.push({ link: [{ rel: "stylesheet", href: "/theme.css" }] })
+  head.apply()
+  const sheet = doc.head.children.at(-1)!
+  const other = fakeElement("link")
+  doc.head.append(other)
+  head.push({ link: [{ rel: "preconnect", href: "https://cdn.test" }] })
+  head.apply()
+  expect(doc.head.children.at(-1)).toBe(other)
+  expect(doc.head.children.at(-2)).toBe(sheet)
+})
+
+test("a managed tag moves between body ends and keeps its element", () => {
+  const doc = fakeDocument(),
+    head = createHead({ document: doc })
+  const main = fakeElement("main")
+  doc.body.append(main)
+  const tag = (tagPosition: "bodyOpen" | "bodyClose") => ({ style: [{ key: "print", innerHTML: "p{}", tagPosition }] })
+  const entry = head.push(tag("bodyOpen"))
+  head.apply()
+  const style = doc.body.children[0]!
+  entry.patch(tag("bodyClose"))
+  head.apply()
+  expect(doc.body.children[1]).toBe(style)
+  entry.patch(tag("bodyOpen"))
+  head.apply()
+  expect(doc.body.children[0]).toBe(style)
+  expect(doc.body.children[1]).toBe(main)
+  expect(doc.body.children).toHaveLength(2)
 })
