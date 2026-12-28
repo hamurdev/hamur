@@ -2912,3 +2912,23 @@ test("a managed tag moves between body ends and keeps its element", () => {
   expect(doc.body.children[1]).toBe(main)
   expect(doc.body.children).toHaveLength(2)
 })
+
+test("only title tokens in the original template expand on render and apply", () => {
+  const doc = fakeDocument(),
+    head = createHead({ document: doc })
+  const entry = head.push({
+    title: "Page",
+    titleTemplate: "%s %subtitle %s.name %site.name %separator %label",
+    templateParams: { label: "literal %s" },
+  })
+  const check = (title: string) => {
+    expect(head.render().head).toContain("<title>" + title + "</title>")
+    head.apply()
+    expect(doc.title).toBe(title)
+  }
+  check("Page %subtitle %s.name %site.name | literal %s")
+  entry.patch({ titleTemplate: "%s %separator %label", templateParams: { label: "literal %s" } })
+  check("literal %s")
+  entry.patch({ title: "Title", titleTemplate: (title) => title + " %s" })
+  check("Title %s")
+})
