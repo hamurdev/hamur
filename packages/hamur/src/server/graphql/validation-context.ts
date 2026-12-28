@@ -180,7 +180,7 @@ export function suggestionList(input: string, options: Iterable<string>): string
   const threshold = Math.floor(input.length * 0.4) + 1
   const scored: Array<[string, number]> = []
   for (const option of options) {
-    if (option === input) continue
+    if (option === input || Math.abs(option.length - input.length) > threshold) continue
     const score = distance(input, option)
     if (score <= threshold) scored.push([option, score])
   }
