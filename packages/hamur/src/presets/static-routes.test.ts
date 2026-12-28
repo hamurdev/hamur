@@ -177,3 +177,21 @@ test("the shared client files include the chunks the app modules, the plugins an
     "_hamur/app.css",
   ])
 })
+
+test.each([
+  ["bytes=2-5", 206, "bytes 2-5/8", "2345"],
+  ["bytes=-2", 206, "bytes 6-7/8", "67"],
+  ["bytes=8-", 416, "bytes */8", ""],
+] as const)("a shared asset answers %s with the matching bytes and length", async (range, status, interval, body) => {
+  const path = "_hamur/app.js"
+  const paths = await publicDir({ [path]: "01234567" }, 0)
+  const routes = staticRoutes(option(paths, [path]), fallback, staticEncoder({ threshold: 1, encodings: ["gzip"] }))
+  const get = routes["/" + path]!.GET as (request: Request) => Promise<Response>
+  const response = await get(new Request("http://localhost/" + path, { headers: { range, "accept-encoding": "gzip" } }))
+  expect(response.status).toBe(status)
+  expect(response.headers.get("content-range")).toBe(interval)
+  expect(response.headers.get("content-encoding")).toBeNull()
+  expect(response.headers.get("etag")).toBe(paths.table![path]!.etag)
+  expect(response.headers.get("content-length")).toBe(body ? String(body.length) : null)
+  expect(await response.text()).toBe(body)
+})
