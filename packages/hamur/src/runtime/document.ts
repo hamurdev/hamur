@@ -1,3 +1,5 @@
+import { seenPair } from "../shared/seen-pair.ts"
+import { put } from "../shared/payload-types.ts"
 import { assetAttributes, type CrossOrigin } from "../shared/csp.ts"
 import { escapeHtml, jsonForScript } from "../shared/escape.ts"
 import type { AppContext } from "../app/app.ts"
@@ -413,27 +415,36 @@ const plain = (value: unknown): value is Record<string, unknown> => {
   return proto === Object.prototype || proto === null
 }
 
-/** The key paths of `app.modulePayload` as serialized: plain objects are walked, anything else is one entry. */
-export function moduleEntries(modules: Record<string, unknown>, prefix = "", out = new Set<string>()): Set<string> {
-  for (const [key, value] of Object.entries(modules)) {
-    const path = `${prefix}${key}\0`
-    out.add(path)
-    if (plain(value)) moduleEntries(value, path, out)
-  }
-  return out
+type ModuleEntries = Map<string, ModuleEntries | undefined>
+
+/** Names and plain branches at the time of the first write. */
+export function moduleEntries(
+  modules: Record<string, unknown>,
+  memo = new Map<object, ModuleEntries>(),
+): ModuleEntries {
+  const known = memo.get(modules)
+  if (known) return known
+  const entries: ModuleEntries = new Map()
+  memo.set(modules, entries)
+  for (const [key, value] of Object.entries(modules))
+    entries.set(key, plain(value) ? moduleEntries(value, memo) : undefined)
+  return entries
 }
 
-/** The entries of `modules` whose key path is not in `seen`, or `undefined` when there are none. */
 export function lateModules(
   modules: Record<string, unknown>,
-  seen: ReadonlySet<string>,
-  prefix = "",
+  seen: ModuleEntries,
+  pairs = new Map<object, Set<object>>(),
 ): Record<string, unknown> | undefined {
+  if (seenPair(pairs, modules, seen)) return
   let late: Record<string, unknown> | undefined
   for (const [key, value] of Object.entries(modules)) {
-    const path = `${prefix}${key}\0`
-    const added = !seen.has(path) ? value : plain(value) ? lateModules(value, seen, path) : undefined
-    if (added !== undefined) (late ??= {})[key] = added
+    if (!seen.has(key)) put((late ??= {}), key, value)
+    else {
+      const branch = seen.get(key)
+      const added = branch && plain(value) ? lateModules(value, branch, pairs) : undefined
+      if (added) put((late ??= {}), key, added)
+    }
   }
   return late
 }
