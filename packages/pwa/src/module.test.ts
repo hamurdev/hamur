@@ -207,3 +207,20 @@ test("a bad option fails at load", async () => {
     'pwa.registerType must be "prompt" or "autoUpdate" (got "auto")',
   )
 })
+
+test("only the plain source needs to cover the Apple icon", async () => {
+  const { files } = await make(
+    { icons: { source: "plain.png", maskable: "mask.png", sizes: [96] } },
+    { "plain.png": png(256, 256), "mask.png": png(96, 96) },
+  )
+  expect((await Promise.all([...files.values()].map(sizeOf))).sort()).toEqual(["180x180", "96x96", "96x96"])
+})
+
+test("an undersized maskable source names the largest manifest size with Apple enabled", async () => {
+  await expect(
+    make(
+      { icons: { source: "plain.png", maskable: "mask.png", sizes: [96] } },
+      { "plain.png": png(256, 256), "mask.png": png(64, 64) },
+    ),
+  ).rejects.toThrow("pwa.icons.maskable: mask.png is 64x64; the largest size, 96, needs a source at least that large")
+})
