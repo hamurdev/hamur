@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks"
 import { addTemplate, createResolver, hasModule, runtimeName, useDevPublicAssets, type HamurContext } from "hamur/kit"
-import { dbCollectionsOf } from "./search.ts"
+import { dbCollectionsOf } from "./collections.ts"
 
 /** The names of the page collections with `store: "db"`, mixed ones too, in the order of `content.config.ts`. */
 export async function dbPages(rootDir: string): Promise<string[]> {

@@ -499,16 +499,22 @@ test(
   TIMEOUT,
 )
 
-test("dbCollections names the collections of content.config.ts read from rows", async () => {
-  const { dbCollections } = await import("./build/search.ts")
+test("dbCollectionsOf names the collections of content.config.ts read from rows", async () => {
+  const { dbCollectionsOf } = await import("./build/collections.ts")
   const app = await appOf([], "cms()", {
     "content.config.ts": `export default { collections: {
       blog: { type: "page", source: "blog/**/*.md" },
       posts: { type: "page", store: "db" },
       docs: { type: "page", store: "files" },
+      notes: { type: "data", store: "db", read:"signedIn", schema:{"~standard":{jsonSchema:{input(){throw new Error("no schema")}}}} },
     } }`,
   })
-  expect([...(await dbCollections(app.root))]).toEqual(["posts"])
+  const { adminCollections } = await import("./build/admin.ts")
+  expect((await dbCollectionsOf(app.root)).map(([name]) => name)).toEqual(["posts", "notes"])
+  expect(await adminCollections(app.root)).toEqual([
+    { name: "posts", type: "page", schema: {} },
+    { name: "notes", type: "data", read: "signedIn", schema: {} },
+  ])
 })
 
 const STATS = "server/api/stats.ts"
