@@ -30,7 +30,7 @@ import { deferredIds } from "../shared/deferred.ts"
 import { locationValue, stripBase } from "../shared/url.ts"
 import { DEFAULT_APP_ID, payloadId } from "../shared/app-id.ts"
 import { wasSet } from "../config/explicit.ts"
-import { DEFAULT_ROOT, entryScriptOpen, rootOpen, type RootElement } from "../runtime/document.ts"
+import { inlineScript, DEFAULT_ROOT, entryScriptOpen, rootOpen, type RootElement } from "../runtime/document.ts"
 import { ConfigError } from "../config/errors.ts"
 import type { EnvError } from "../runtime/env.ts"
 import { show } from "../config/checks.ts"
@@ -62,7 +62,7 @@ import { MANIFEST_FILE } from "../shared/manifest.ts"
 import { pinManifest, startOrigin } from "../runtime/public-path.ts"
 import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import { routeRoots } from "../runtime/handler/assets.ts"
-import { scrollRestoreScript, scrollRestoreText } from "../runtime/scroll-restore.ts"
+import { scrollRestoreText } from "../runtime/scroll-restore.ts"
 import { shellKey, type ShellTable } from "../shared/shells.ts"
 import { ISR_STORED_PRESETS, isrSeedDir } from "../presets/isr-seeds.ts"
 import { hasHook } from "../hooks/index.ts"
@@ -511,7 +511,7 @@ export function shellDocument(
   const close = `</${root.tag}>`
   const start = html.indexOf(open)
   if (start === -1) return undefined
-  const restore = scrollRestoreScript(scrollRestoreText(rootId, appId))
+  const restore = inlineScript("script", scrollRestoreText(rootId, appId))
   const joins = [
     `${close}${restore}${payloadTag}`,
     `${close}${payloadTag}`,

@@ -119,7 +119,7 @@ export function createPages(
     baseURL: values.baseURL,
     renderBase: values.renderBase,
     hrefOf: values.hrefOf,
-    importMap: values.importMap,
+    importMap: values.importMapSource,
     subresources: values.subresources,
     fixedSource,
     notFoundTable,

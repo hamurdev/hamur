@@ -1,7 +1,7 @@
 import { seenPair } from "../shared/seen-pair.ts"
 import { put } from "../shared/payload-types.ts"
 import { assetAttributes, type CrossOrigin } from "../shared/csp.ts"
-import { escapeHtml, jsonForScript } from "../shared/escape.ts"
+import { escapeHtml, escapeInlineStyle, jsonForScript } from "../shared/escape.ts"
 import type { AppContext } from "../app/app.ts"
 import type { ResolvedRoute } from "../adapter/types.ts"
 import type { HamurEvent } from "../server/event.ts"
@@ -90,8 +90,6 @@ function attributes(
 // The client's scripts never hold back the stylesheets, fonts and images of the first paint.
 const LOW_PRIORITY = ' fetchpriority="low"'
 
-const styleText = (css: string) => css.replace(/<\/(style)/gi, "<\\/$1")
-
 /** The `islandCss` a page links: none another list has, and none whose rules a stylesheet of the page holds. */
 const linkedIslandCss = ({ css, islandCss = [], routeCss = [], held = [] }: Omit<DocumentAssets, "entry" | "js">) => {
   const page = new Set([...css, ...routeCss])
@@ -139,7 +137,7 @@ export function assetTags(
     const text = subresources.inline?.[url]
     return text === undefined
       ? link("stylesheet", url, extra)
-      : `<style data-hamur-href="${escapeHtml(url)}"${extra}${nonceAttr(nonce)}>${styleText(text)}</style>`
+      : `<style data-hamur-href="${escapeHtml(url)}"${extra}${nonceAttr(nonce)}>${escapeInlineStyle(text)}</style>`
   }
   return [
     ...once(css).map((url) => sheet(url)),
@@ -172,7 +170,11 @@ export function modulePreloadScript(urls: readonly string[], nonce?: string, sub
     }),
   ])
   return links.length
-    ? `<script${nonceAttr(nonce)}>${jsonForScript(links).replace(/&/g, "\\u0026")}.forEach(function(a){var l=document.createElement("link");l.rel="modulepreload";l.setAttribute("fetchpriority","low");a.forEach(function(p){l.setAttribute(p[0],p[1])});document.head.append(l)});document.currentScript.remove()</script>`
+    ? inlineScript(
+        "script",
+        `${jsonForScript(links).replace(/&/g, "\\u0026")}.forEach(function(a){var l=document.createElement("link");l.rel="modulepreload";l.setAttribute("fetchpriority","low");a.forEach(function(p){l.setAttribute(p[0],p[1])});document.head.append(l)});document.currentScript.remove()`,
+        nonce,
+      )
     : ""
 }
 
@@ -199,11 +201,6 @@ export function stylePreloads(
 export function importMapText(imports: Record<string, string> | undefined, integrity?: Record<string, string>): string {
   if (!imports || !Object.keys(imports).length) return ""
   return jsonForScript(integrity && Object.keys(integrity).length ? { imports, integrity } : { imports })
-}
-
-/** The import map script of a text from `importMapText`, or `""` for an empty one. */
-export function importMapTag(text: string, nonce?: string): string {
-  return text ? `<script type="importmap"${nonceAttr(nonce)}>${text}</script>` : ""
 }
 
 /** The nonce where `__hamur_preload` reads it as `.nonce`; in a `nonce` attribute the browser hides it from the DOM and CSS selectors. */
@@ -342,11 +339,6 @@ export function speculationRulesText(
   return Object.keys(rules).length ? jsonForScript(rules) : ""
 }
 
-/** The rules script, after the import map; `""` without rules. */
-export function speculationRulesTag(text: string, nonce?: string): string {
-  return text ? `<script type="speculationrules"${nonceAttr(nonce)}>${text}</script>` : ""
-}
-
 /** With `app`, its plugins' payload reducers write custom types too; with `deferred`, its promises are `$Q`. */
 export function payloadScript(
   payload: unknown,
@@ -356,12 +348,20 @@ export function payloadScript(
   deferred?: DeferredWrite,
   appId = DEFAULT_APP_ID,
 ): string {
-  return `<script type="application/json" id="${payloadId(appId)}"${nonceAttr(nonce)}>${stringify(payload, "payload", undefined, app && payloadTypesOf(app), taint, deferred)}</script>`
+  return inlineScript(
+    { id: payloadId(appId) },
+    stringify(payload, "payload", undefined, app && payloadTypesOf(app), taint, deferred),
+    nonce,
+  )
 }
 
 /** Settles deferred value `id` in the browser; `text` is the serializer's output for its value (0) or masked error (1). */
 export function resolveScript(id: number, state: 0 | 1, text: string, nonce?: string, appId = DEFAULT_APP_ID): string {
-  return `<script${nonceAttr(nonce)}>(${globalAccess(appGlobal("_resolve", appId))}||=[]).push([${id},${state},${JSON.stringify(text)}])</script>`
+  return inlineScript(
+    "script",
+    `(${globalAccess(appGlobal("_resolve", appId))}||=[]).push([${id},${state},${JSON.stringify(text)}])`,
+    nonce,
+  )
 }
 
 const SWAP_BODY = `=function(i){var t=document.querySelector('template[data-hamur-defer="'+i+'"]'),p=document.getElementById(i);if(t){if(p)p.parentNode.replaceChild(t.content,p);t.remove()}};`
@@ -370,7 +370,10 @@ const SWAP_BODY = `=function(i){var t=document.querySelector('template[data-hamu
 export function swapScript(id: number, html: string, nonce?: string, define = false, appId = DEFAULT_APP_ID): string {
   const swap = globalAccess(appGlobal("_swap", appId))
   const part = deferPartId(id, appId)
-  return `<template data-hamur-defer="${part}">${html}</template><script${nonceAttr(nonce)}>${define ? swap + SWAP_BODY : ""}${swap}("${part}")</script>`
+  return (
+    `<template data-hamur-defer="${part}">${html}</template>` +
+    inlineScript("script", `${define ? swap + SWAP_BODY : ""}${swap}("${part}")`, nonce)
+  )
 }
 
 const DEFER_OPEN = "<hamur-defer "
@@ -404,9 +407,7 @@ export function envScript(
   taint?: TaintCheck,
   appId = DEFAULT_APP_ID,
 ): string {
-  return env
-    ? `<script type="application/json" id="${envTagId(appId)}"${nonceAttr(nonce)}>${stringify(env, "env", undefined, undefined, taint)}</script>`
-    : ""
+  return env ? inlineScript({ id: envTagId(appId) }, stringify(env, "env", undefined, undefined, taint), nonce) : ""
 }
 
 const plain = (value: unknown): value is Record<string, unknown> => {
@@ -457,7 +458,11 @@ export function modulesScript(
   taint?: TaintCheck,
   appId = DEFAULT_APP_ID,
 ): string {
-  return `<script type="application/json" id="${modulesId(appId)}"${nonceAttr(nonce)}>${stringify(modules, "payload.modules", undefined, app && payloadTypesOf(app), taint)}</script>`
+  return inlineScript(
+    { id: modulesId(appId) },
+    stringify(modules, "payload.modules", undefined, app && payloadTypesOf(app), taint),
+    nonce,
+  )
 }
 
 /** The start of the tag `entryScript` writes for `entry`. */
@@ -514,10 +519,22 @@ export interface HeldTapsTexts {
   islands: string | undefined
 }
 
-/** An inline classic script of `text`: the start trigger's, with the render keys of the page on screen as `data-hamur-render`, or the early importer's. */
-export function startTriggerScript(text: string, nonce?: string, render?: string[]): string {
-  const keys = render?.length ? ` data-hamur-render="${escapeHtml(JSON.stringify(render))}"` : ""
-  return `<script${nonceAttr(nonce)}${keys}>${text}</script>`
+/** The body is already encoded for its kind. Only a classic script carries start keys. */
+export function inlineScript(
+  kind: "script" | "importmap" | "speculationrules" | { id: string },
+  text: string,
+  nonce?: string,
+  render?: string[],
+): string {
+  if (!text && (kind === "importmap" || kind === "speculationrules")) return ""
+  const type =
+    typeof kind === "object"
+      ? ` type="application/json" id="${escapeHtml(kind.id)}"`
+      : kind === "script"
+        ? ""
+        : ` type="${kind}"`
+  const keys = kind === "script" && render?.length ? ` data-hamur-render="${escapeHtml(JSON.stringify(render))}"` : ""
+  return `<script${type}${nonceAttr(nonce)}${keys}>${text}</script>`
 }
 
 export interface RootElement {
