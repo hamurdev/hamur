@@ -9,7 +9,15 @@ import { setHeader } from "../server/utils.ts"
 import { cspHash } from "../shared/csp.ts"
 import { rootPlugins } from "../../../../tests/utils/route.ts"
 import { readsOf } from "../../../../tests/utils/server-reads.ts"
-import { cspPolicy, headerOnlyPolicy, inlineScripts, reportingEndpoints, withCspMeta, withTrustedTypes } from "./csp.ts"
+import {
+  hasUnrecordedScript,
+  cspPolicy,
+  headerOnlyPolicy,
+  inlineScripts,
+  reportingEndpoints,
+  withCspMeta,
+  withTrustedTypes,
+} from "./csp.ts"
 import { createAppHandler, type LazyRoute } from "./handler.ts"
 import { scrollRestoreText } from "./scroll-restore.ts"
 import { prehydrate } from "../adapter/prehydrate.ts"
@@ -657,4 +665,9 @@ test("a hash document lists the digest of a page script's own integrity, so it r
     expect(plain).toContain("'self'")
     expect(plain).not.toContain("'strict-dynamic'")
   }
+})
+
+test("the dev script check reads line endings as the policy does", async () => {
+  const recorded = new Set([await cspHash("a()\nb()\n")])
+  expect(await hasUnrecordedScript("<script>a()\r\nb()\r</script>", recorded)).toBe(false)
 })

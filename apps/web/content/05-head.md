@@ -42,7 +42,7 @@ Save `opengraph-image.png` in `app/`, and links to your site show it. An image i
 
 @include samples/react/head-script.tsx
 
-The tags are only on this page. [Position and priority](/api-reference/head-details#position-and-priority) puts a script at the end of `<body>` or first in the head.
+The tags are only on this page. Hydration reuses matching server tags with HTML attribute casing and line endings as the browser reads them. Inline script and style hashes use those same line endings. [Position and priority](/api-reference/head-details#position-and-priority) puts a script at the end of `<body>` or first in the head.
 
 ## A script of your own
 
