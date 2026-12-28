@@ -1,0 +1,9 @@
+{
+  "errors": [
+    {
+      "message": "Field selection merging exceeds the limit of 100000 comparisons.",
+      "locations": [{ "line": 1, "column": 1 }],
+      "extensions": { "code": "FIELD_MERGE_LIMIT" }
+    }
+  ]
+}
