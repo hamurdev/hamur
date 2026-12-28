@@ -12,6 +12,7 @@ import {
 } from "hamur/adapter"
 import type { ComponentRenderContext } from "hamur/adapter"
 import type { AppContext } from "hamur/app"
+import { attributeString } from "./runtime/markup.ts"
 import { currentState } from "./context.ts"
 import { settledIsland } from "./island-html.ts"
 import type { HtmlIsland } from "./define-island.ts"
@@ -39,7 +40,6 @@ export interface ServerIslandOptions {
   fallback?: string
 }
 
-const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }
 const counters = new WeakMap<object, number>()
 let scope: Scope | undefined
 
@@ -68,18 +68,7 @@ function target(caller: string): { app: AppContext; id: string } {
 }
 
 function attributesOf(attributes: Record<string, string>): string {
-  let text = ""
-  for (const name of Object.keys(attributes)) {
-    const value = attributes[name]!
-    text += " " + name
-    if (value !== "") {
-      const escaped = /[&<>]/.test(value)
-        ? value.replace(/[&<>"]/g, (char) => ESCAPES[char]!)
-        : value.replaceAll('"', "&quot;")
-      text += `="${escaped}"`
-    }
-  }
-  return text
+  return attributeString(Object.entries(attributes).map(([name, value]) => [name, value === "" ? true : value]))
 }
 
 /** An island of another library, imported from `app/islands/<library>/` by its `imports` specifier (`#app/islands/<library>/<name>`). */
