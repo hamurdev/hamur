@@ -25,7 +25,7 @@ import {
 } from "../shared/route-rules.ts"
 import { assertWildcardHost, locationValue, redirectedForm, redirectTarget, rewriteTarget } from "../shared/url.ts"
 import { cspHeaderName, headerOnlyPolicy, reportingEndpoints } from "../runtime/csp.ts"
-import { headerGuard, PLAIN_PATH, splitCacheHeaders } from "./guard-patterns.ts"
+import { cacheSources, MAX_SOURCE, splitCacheHeaders, headerGuard, PLAIN_PATH } from "./guard-patterns.ts"
 import { reportGuardedIsr } from "./isr-access.ts"
 import { vercelIsrRoutes, writeVercelIsr } from "./vercel-isr.ts"
 import { buildTarget, cdnRules, type TargetKind } from "./cdn-rules.ts"
@@ -54,7 +54,7 @@ export const vercelEdgeConfig = (regions?: string[]) => ({
   ...(regions ? { regions } : {}),
 })
 
-const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+export const escapeRegex = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 export const IMMUTABLE = "public, max-age=31536000, immutable"
 
@@ -363,11 +363,12 @@ export function vercelRoutes(
     const written = rule ? [{ entry: rule }] : (vercelEntries(entries) ?? [])
     for (const { entry, ...conditions } of written) {
       const headers = ruleHeaders(entry)
-      const { cache, others } = guard ? splitCacheHeaders(headers) : { cache: {}, others: headers }
+      const { cache, others } = !files ? splitCacheHeaders(headers) : { cache: {}, others: headers }
       if (Object.keys(others).length)
         routes.push({ src: vercelSource(pattern, baseURL), ...conditions, headers: others, continue: true })
-      const src = Object.keys(cache).length ? guard?.outside(guard.plain(pattern)) : undefined
-      if (src) routes.push({ src, ...conditions, headers: cache, continue: true })
+      if (Object.keys(cache).length)
+        for (const src of cacheSources(hamur, pattern, MAX_SOURCE))
+          routes.push({ src, ...conditions, headers: cache, continue: true })
     }
   }
   for (const pattern of shellPatterns(hamur))

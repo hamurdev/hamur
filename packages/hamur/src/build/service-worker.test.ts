@@ -2,7 +2,6 @@ import { afterEach, describe, expect, test } from "bun:test"
 import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
-import { vercelSource } from "../presets/vercel-output.ts"
 import { build } from "./build.ts"
 import { createContext } from "./context.ts"
 import { createPrecacheScope } from "../../../../tests/utils/precache-scope.ts"
@@ -170,7 +169,7 @@ describe("the headers", () => {
     }
     expect(
       config.routes.some(
-        (route) => route.src === vercelSource("/sw.js") && route.headers?.["cache-control"] === "no-cache",
+        (route) => route.src && new RegExp(route.src).test("/sw.js") && route.headers?.["cache-control"] === "no-cache",
       ),
     ).toBe(true)
   }, 120_000)
@@ -194,7 +193,8 @@ describe("the headers", () => {
     }
     expect(
       routes.routes.some(
-        (route) => route.src === vercelSource("/base/sw.js") && route.headers?.["cache-control"] === "no-cache",
+        (route) =>
+          route.src && new RegExp(route.src).test("/base/sw.js") && route.headers?.["cache-control"] === "no-cache",
       ),
     ).toBe(true)
     const cloudflare = await app(files, config("cloudflare"))

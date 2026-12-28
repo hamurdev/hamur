@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
 import { readdir } from "node:fs/promises"
 import { join } from "node:path"
+import { resolveCsp } from "../config/defaults.ts"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import { build } from "../build/build.ts"
 import { createContext, type HamurContext } from "../build/context.ts"
@@ -394,7 +395,8 @@ const ruleContext = (routeRules: unknown) =>
 test("a route that can match a path under an access rule has no cache header", async () => {
   const headers = { "cache-control": "public, s-maxage=60", "x-a": "1" }
   const ipRestriction = { allow: ["10.0.0.0/8"] }
-  const routesOf = async (rules: Record<string, unknown>) => (await swaConfig(ruleContext(rules))).config.routes
+  const routesOf = async (rules: Record<string, unknown>) =>
+    (await swaConfig(Object.assign(ruleContext(rules), { publicFiles: ["open"] }))).config.routes
   expect(await routesOf({ "/**": { headers }, "/open": { headers }, "/_hamur/fn/**": { ipRestriction } })).toEqual([
     { route: "/open", headers },
     { route: "/", headers: { "x-a": "1" } },
@@ -403,4 +405,17 @@ test("a route that can match a path under an access rule has no cache header", a
   expect(await routesOf({ "/admin/**": { ipRestriction } })).toEqual([
     { route: "/_hamur/*", headers: { "Cache-Control": "public, max-age=31536000, immutable" } },
   ])
+})
+
+test("nonce pages leave cache headers to the function and retain other platform headers", async () => {
+  const app = ruleContext({ "/": { headers: { "cache-control": "public, s-maxage=60", "x-page": "home" } } })
+  app.options.server.csp = resolveCsp({})
+  const routes = (await swaConfig(app)).config.routes as Array<{
+    src?: string
+    route?: string
+    headers?: Record<string, string>
+  }>
+  const home = routes.filter(({ src, route }) => (src ? new RegExp(src).test("/") : route === "/"))
+  expect(home.some(({ headers }) => headers?.["x-page"] === "home")).toBe(true)
+  expect(home.some(({ headers }) => headers?.["cache-control"])).toBe(false)
 })

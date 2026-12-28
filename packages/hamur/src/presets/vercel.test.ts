@@ -134,7 +134,7 @@ const server = createServer(handler).listen(0, "127.0.0.1", async () => {
         continue: true,
       },
       {
-        src: vercelSource("/_version.json"),
+        src: String.raw`^(?:/_version\.json)$`,
         caseSensitive: true,
         headers: { "cache-control": "no-cache" },
         continue: true,
@@ -1021,12 +1021,6 @@ test("a shell path gets private, no-store and no-store CDN headers after every r
       headers: { "cache-control": "public, max-age=31536000, immutable" },
       continue: true,
     },
-    {
-      src: "^(?:/(.*))?$",
-      caseSensitive: true,
-      headers: { "cache-control": "public, s-maxage=600", "cdn-cache-control": "max-age=600" },
-      continue: true,
-    },
     { src: "^/shop/[^/]+/?$", caseSensitive: true, headers: shell, continue: true },
     { src: "^/product/?$", caseSensitive: true, headers: shell, continue: true },
     { handle: "filesystem" },
@@ -1758,13 +1752,26 @@ describe("isr beside an access rule on vercel", () => {
   test("no route with a cache header matches a path under the rule, however it is written", () => {
     const headers = { "cache-control": "public, s-maxage=60", "cdn-cache-control": "max-age=60", "x-a": "1" }
     const found = vercelRoutes(
-      ruleContext({
-        "/**": { headers },
-        "/admin/**": { ipRestriction },
-        "/me": { basicAuth },
-        "/_hamur/fn/**": { ipRestriction },
-        "/go": { rewrite: "/admin" },
-      }),
+      Object.assign(
+        ruleContext({
+          "/**": { headers },
+          "/admin/**": { ipRestriction },
+          "/me": { basicAuth },
+          "/_hamur/fn/**": { ipRestriction },
+          "/go": { rewrite: "/admin" },
+        }),
+        {
+          publicFiles: [
+            "index.html",
+            "blog/a",
+            "fonts/a.woff2",
+            "administer",
+            "me/photo",
+            "ADMIN/x",
+            "_hamur/entry-a1b2c3d4.js",
+          ],
+        },
+      ),
     ) as Array<Record<string, any>>
     expect(found.filter((route) => route.headers?.["x-a"])).toEqual([
       { src: "^(?:/(.*))?$", headers: { "x-a": "1" }, continue: true, caseSensitive: true },
@@ -1793,6 +1800,7 @@ describe("isr beside an access rule on vercel", () => {
       "/**": { headers: { "cache-control": "public, s-maxage=60" } },
       "/Admin/**": { basicAuth },
     })
+    Object.assign(context, { publicFiles: ["open"] })
     context.options.app.caseSensitive = false
     const cached = (vercelRoutes(context) as Array<Record<string, any>>).filter(
       (route) => route.headers?.["cache-control"],
@@ -2205,4 +2213,13 @@ test("Vercel matches a src in any case unless its route says caseSensitive, so e
   } finally {
     log.mockRestore()
   }
+})
+
+test("nonce pages leave cache headers to the function and retain other platform headers", async () => {
+  const app = ruleContext({ "/": { headers: { "cache-control": "public, s-maxage=60", "x-page": "home" } } })
+  app.options.server.csp = resolveCsp({})
+  const routes = vercelRoutes(app) as Array<{ src?: string; route?: string; headers?: Record<string, string> }>
+  const home = routes.filter(({ src, route }) => (src ? new RegExp(src).test("/") : route === "/"))
+  expect(home.some(({ headers }) => headers?.["x-page"] === "home")).toBe(true)
+  expect(home.some(({ headers }) => headers?.["cache-control"])).toBe(false)
 })

@@ -28,14 +28,13 @@ import { varyWith } from "../../shared/vary.ts"
 import { requestState } from "./request-state.ts"
 
 /**
- * What the answer's headers read: `server.etag`, the security headers and the CDN cache header; it sets
+ * The ETag and security header settings. The handler sets
  * `warnedNonceCache` once a nonce document's `cache-control` rule was warned of.
  */
 export interface ResponseContext {
   dev: boolean
   server: { etag?: false | "weak" | "strong" }
   securityHeaders: Array<[string, string]>
-  cdnCacheHeader: string | undefined
   log: { hamur: Pick<Logger, "warn"> }
   warnedNonceCache: boolean
 }
@@ -128,7 +127,7 @@ function revalidated(answer: Response, event: HamurEvent, request: Request): Res
   for (const [name, value] of answer.headers)
     if (!notModified.headers.has(name) && !/^(content-|accept-ranges$|transfer-encoding$)/.test(name))
       notModified.headers.set(name, value)
-  return notModified
+  return hasNonce(answer) ? markNonce(notModified) : notModified
 }
 
 export function ruleHeaders(rule: RouteRule): Array<[string, string | false]> {
@@ -177,6 +176,7 @@ export function withHeaders(response: Response, added: Array<[string, string | f
   } catch {
     const copy = new Response(response.body, response)
     apply(copy.headers)
+    if (hasNonce(response)) markNonce(copy)
     if (isSerializedJson(response)) markSerializedJson(copy)
     if (isReadyBody(response)) markReadyBody(copy)
     return isStreamBody(response) ? markStreamBody(copy) : copy
@@ -224,19 +224,13 @@ export function withSecurityHeaders(context: ResponseContext, response: Response
   )
 }
 
-/** A nonce document stays `no-store` over a rule's `headers`, so no shared cache hands one nonce to everyone. */
-export function withNoStore(context: ResponseContext, response: Response, rule: RouteRule, pathname: string): Response {
-  const { dev, log, cdnCacheHeader } = context
+/** Warn once about a cache rule on a nonce document. */
+export function warnNonceCache(context: ResponseContext, rule: RouteRule, pathname: string): void {
+  const { dev, log } = context
   if (dev && !context.warnedNonceCache && typeof rule.headers?.["cache-control"] === "string") {
     context.warnedNonceCache = true
     log.hamur.warn(diagnostic(HAMUR_W2025, { path: pathname }))
   }
-  return markNonce(
-    withHeaders(response, [
-      ["cache-control", "no-store"],
-      ...(cdnCacheHeader ? ([[cdnCacheHeader, false]] as Array<[string, false]>) : []),
-    ]),
-  )
 }
 
 function usedBasicAuth(event: HamurEvent): boolean {
