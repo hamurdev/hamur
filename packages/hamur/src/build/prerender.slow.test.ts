@@ -2603,6 +2603,16 @@ const staticPage = (handler?: string, own?: string) => ({
   "server/index.ts": `export { reader } from "./reader.ts";`,
 })
 
+test("an ensureStatic page can fetch a relative proxy whose target reads no address", async () => {
+  const handler = `import { $fetch } from "hamur/server"; export const reader = defineHandler({ method: "GET", handler: () => $fetch("/local") });`
+  const { root } = await app(
+    { ...staticPage(handler), "/target": `export default () => new Response("shared");` },
+    `import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "bun", routeRules: { "/local": { proxy: "/target" } } }));`,
+  )
+  await build(await createContext({ rootDir: root }))
+  expect(await outFile(root, "public/x/_payload.json").text()).toContain("shared")
+})
+
 test("an ensureStatic page that reads a handler that reads the cookie fails the build naming the page and the read", async () => {
   const handler = `export const reader = defineHandler({ method: "GET", handler: (_input: void, { event }) => getCookie(event, "x") ?? null });`
   const { root } = await app(

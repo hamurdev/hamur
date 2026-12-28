@@ -154,3 +154,23 @@ test("the config refuses a bad ipRestriction rule with the step's messages, and 
     'routeRules["/login"].rateLimit.key must be "ip" or "fingerprint" (got "session")',
   ])
 })
+
+test("a relative proxy checks the outside address for a route and a file and counts the same client", async () => {
+  const { handler } = setup({
+    ...DENIED,
+    "/p/**": { proxy: "/admin/**" },
+    "/admin/items": { rateLimit: { limit: 1, window: 60 } },
+  })
+  using app = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: (request) => handler.fetch(request, { address: "127.0.0.1" }),
+  })
+  const ask = (path: string, address: string) => handler.fetch(new Request(new URL(path, app.url)), { address })
+  expect((await ask("/p/items", "10.1.2.3")).status).toBe(403)
+  expect((await ask("/p/file.txt", "10.1.2.3")).status).toBe(403)
+  expect(await (await ask("/p/file.txt", "192.0.2.1")).text()).toBe("a file")
+  expect((await ask("/p/items", "192.0.2.1")).status).toBe(200)
+  expect((await ask("/admin/items", "192.0.2.1")).status).toBe(429)
+  expect((await ask("/p/items", "192.0.2.2")).status).toBe(200)
+})

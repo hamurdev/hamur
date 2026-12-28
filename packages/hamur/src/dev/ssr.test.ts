@@ -239,3 +239,37 @@ export const stream = defineHandler({ route: "/stream", raw: true, method: "GET"
     await hamur.hooks.callHook("close")
   }
 }, 30000)
+
+test("the dev worker serves public files for a relative proxy and a rewrite under the app base", async () => {
+  const app = await createApp({
+    "app/pages/index.ts": 'export default () => "home"',
+    "public/x/file.txt": "from public",
+  })
+  apps.push(app)
+  const hamur = await createContext({
+    rootDir: app.root,
+    dev: true,
+    overrides: {
+      app: { baseURL: "/docs/" },
+      routeRules: { "/p/**": { proxy: "/docs/x/**" }, "/r/**": { rewrite: "/x/**" } },
+    },
+  })
+  const dir = join(app.root, ".hamur/dev")
+  await writeDevBunfig(app.root, dir)
+  const workers = createSsrWorkers(hamur, dir)
+  try {
+    expect(await workers.rebuild()).toBe(true)
+    const answers = []
+    for (const path of ["p", "r"]) {
+      const answer = await workers.fetch(new Request("http://localhost/docs/" + path + "/file.txt"), "")
+      answers.push([answer?.status, await answer?.text()])
+    }
+    expect(answers).toEqual([
+      [200, "from public"],
+      [200, "from public"],
+    ])
+  } finally {
+    await workers.close()
+    await hamur.hooks.callHook("close")
+  }
+}, 30000)

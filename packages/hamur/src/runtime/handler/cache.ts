@@ -19,13 +19,12 @@ import {
 } from "../../server/cache.ts"
 import { implicitTags } from "../../server/cache-tag.ts"
 import { cacheSite } from "../../server/utils.ts"
-import { callerOf } from "../../server/telemetry/request-id.ts"
+import { requestSource } from "../../server/telemetry/request-id.ts"
 import type { TenantResolver } from "../../server/tenant-source.ts"
 import { isrSeconds, ruleCache, type RouteRules } from "../../shared/route-rules.ts"
 import { stripBase } from "../../shared/url.ts"
 import { cacheTagsOf, isPrerender } from "../../shared/prerender.ts"
 import { isServerFunction, runsPerCaller } from "../function.ts"
-import type { AccessContext } from "./access.ts"
 import type { MaybePromise } from "../../shared/ready.ts"
 import { requestState } from "./request-state.ts"
 import { routeHandler, type ServerFunctionContext } from "./server-function.ts"
@@ -68,14 +67,18 @@ export function cacheOptions(rule: RouteRule, request: Request) {
 }
 
 /**
- * Whether the function keeps the rule's answers itself; an `isr` answer on vercel and netlify is kept by their CDN alone. No CDN keeps
- * one of a path under an access rule, nor on vercel one of a request from outside that came through no prerender function, so the
- * function does.
+ * A local proxy and a path under an access rule use the function's own cache. On Vercel the function
+ * also keeps an outside request's answer when it came through no prerender function.
  */
 export function keptInFunction({ runtime }: CacheContext, event: HamurEvent, rule: RouteRule): boolean {
   if (isrSeconds(rule) === undefined || !CDN_ISR.has(runtime.name)) return true
   const { answer } = eventInternals(event)
-  return answer.guarded === true || (runtime.name === "vercel" && !answer.keptByPlatform && !callerOf(event.request))
+  const source = requestSource(event.request)
+  return (
+    answer.guarded === true ||
+    source === "proxy" ||
+    (runtime.name === "vercel" && !answer.keptByPlatform && source === "outside")
+  )
 }
 
 /**
@@ -249,14 +252,13 @@ export interface InvalidateContext {
   readonly tenants: TenantResolver | undefined
   serverRouter: ServerRouter
   rules: RouteRules
-  accessRule: AccessContext["accessRule"]
   cacheContext: CacheContext
   serverFunctionContext: ServerFunctionContext
 }
 
 /** Drops the page and server-route entries the route rules cached for `url`, and keeps a build's answer of it not stored yet from being stored; true when a `memory` mount was reached, and `remote` reaches only those. */
 export async function invalidateRoutes(context: InvalidateContext, url: URL, remote: boolean): Promise<boolean> {
-  const { baseURL, serverRouter, rules, accessRule, cacheContext, serverFunctionContext, tenants } = context
+  const { baseURL, serverRouter, rules, cacheContext, serverFunctionContext, tenants } = context
   const path = stripBase(url.pathname, baseURL)
   if (path === undefined) return false
   const request = new Request(url)
@@ -268,11 +270,9 @@ export async function invalidateRoutes(context: InvalidateContext, url: URL, rem
   } catch (error) {
     if (!(error instanceof MalformedPathError)) throw error
   }
-  const { name } = cacheContext.runtime
-  const everyIsr = !CDN_ISR.has(name) || name === "vercel" || accessRule(path) !== undefined
+  // A local proxy can fill the function's cache even on a preset that serves direct requests from its CDN.
   for (const rule of rules.variants(path)) {
-    const kept = everyIsr || isrSeconds(rule) === undefined
-    const page = pageCache(cacheContext, rule, request, kept)
+    const page = pageCache(cacheContext, rule, request, true)
     if (!page) continue
     caches.add(page)
     seeded ||= seedOf(cacheContext, rule) !== undefined
@@ -283,7 +283,7 @@ export async function invalidateRoutes(context: InvalidateContext, url: URL, rem
       routeHandler(serverFunctionContext, match.route),
       rule,
       request,
-      kept,
+      true,
     )
     if ("invalidate" in cached) caches.add(cached as CachedHandler)
   }

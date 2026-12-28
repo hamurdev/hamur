@@ -12,6 +12,8 @@ import { migrate } from "../../../db/src/runtime/migrate.ts"
 import type { Database, Dialect } from "../../../db/src/types.ts"
 import { defineListener, setAppEvents } from "../../../hamur/src/server/app-events.ts"
 import { createEvent, eventInternals, setServerLogger, useLogger } from "../../../hamur/src/server/event.ts"
+import { defineMiddleware } from "hamur/server"
+import { createAppHandler } from "../../../hamur/src/runtime/handler.ts"
 import { linkRequest } from "../../../hamur/src/server/telemetry/request-id.ts"
 import { createLogger } from "../../../hamur/src/log/index.ts"
 import { markPrerender } from "../../../hamur/src/shared/prerender.ts"
@@ -82,7 +84,7 @@ function instance(over: Partial<Database> = {}) {
     return response
   }
   const ask = async (...of: Parameters<typeof answer>) => (await answer(...of))?.status ?? 200
-  return { answer, ask }
+  return { answer, ask, counter }
 }
 
 const stored = async () =>
@@ -323,6 +325,28 @@ function suite(
       expect(await ask("a")).toBe(200)
       expect(await stored()).toContainEqual(["a", "requests:2026-12-18", 10])
       expect(told).toHaveLength(2)
+    })
+
+    test("a relative proxy checks the site limit for its public target", async () => {
+      const { ask, counter } = instance()
+      for (let n = 0; n < 10; n++) await ask("a")
+      const handler = createAppHandler({
+        routes: [],
+        rootId: "r",
+        adapter: { render: async () => ({ body: "" }) },
+        routeRules: { "/admin/news": { proxy: "/news" } },
+        tenantSource: { lookup: async () => ({ id: "a", hosts: ["a.test"], url: "https://a.test", name: "A" }) },
+        serverRoot: [
+          {
+            door: ".hamur/cms/server/door.ts",
+            kind: "module",
+            server: {
+              middleware: [defineMiddleware(async ({ event }) => (await counter(event)) ?? new Response("news"))],
+            },
+          },
+        ],
+      })
+      expect((await handler.fetch(new Request("https://a.test/admin/news"))).status).toBe(429)
     })
 
     test("past the limit the sign-in page, what is below it and the session route answer; a call a page makes in process is neither counted nor refused", async () => {

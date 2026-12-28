@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path"
 import { authzEntry } from "../build/authz.ts"
 import { importsPlugin } from "../build/imports.ts"
 import type { HamurContext, Manifest } from "../build/context.ts"
+import { publicDirs } from "../build/layers.ts"
 import { foreignIslands } from "../build/islands.ts"
 import { storageEntry } from "../build/storage-entry.ts"
 import { fromRealPath, realPath, shownFile } from "../build/paths.ts"
@@ -346,6 +347,7 @@ function registerEntry(hamur: HamurContext, devBindings: DevBindingsOptions | un
         ...fixedRoutesOption(hamur),
         ...manifestOption(hamur),
         "dev: true",
+        `publicFolders: ${q(publicDirs(hamur.options))}`,
         `devRoot: ${q(hamur.options.rootDir)}`,
         ...(devBindings ? [`devBindings: ${q(devBindings)}`] : []),
         `adapterName: ${q(hamur.adapter.name)}`,
