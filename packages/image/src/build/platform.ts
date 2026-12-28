@@ -2,7 +2,7 @@ import { readdir } from "node:fs/promises"
 import { join, sep } from "node:path"
 import { DiagnosticError, diagnostic, presetFeatures, useLogger, type HamurContext } from "hamur/kit"
 import { accessRuleOf } from "hamur/server/internal"
-import { hostSource, parseDomain, pathSource } from "../domains.ts"
+import { parseDomain, remoteSource, type RemotePattern } from "../domains.ts"
 import type { ImageBuildOptions, ImageFormat } from "../types.ts"
 import { providersUsed } from "./endpoint.ts"
 import { usedQualities } from "./qualities.ts"
@@ -13,13 +13,6 @@ const MIME: Partial<Record<ImageFormat, string>> = { avif: "image/avif", webp: "
 const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/i
 const MINIMUM_CACHE_TTL = 14400
 const DEFAULT_QUALITY = 75
-
-export interface RemotePattern {
-  protocol: "http" | "https"
-  hostname: string
-  port: string
-  pathname: string
-}
 
 type Sources = Pick<ImageBuildOptions, "domains" | "alias">
 
@@ -48,10 +41,7 @@ export function remotePatterns({ domains, alias }: Sources): RemotePattern[] {
 
 /** One anchored expression per `image.domains` entry and alias target: the whole URL, an optional query string allowed. */
 export function remoteImages(sources: Sources): string[] {
-  return remotePatterns(sources).map(
-    ({ protocol, hostname, port, pathname }) =>
-      `^${protocol}://${hostSource(hostname)}${port === "" ? "" : `:${port}`}${pathSource(pathname)}(?:\\?.*)?$`,
-  )
+  return remotePatterns(sources).map(remoteSource)
 }
 
 /** The qualities a `getImage` URL on Vercel can carry: the default, each preset's, the 75 sent when none is set and the literals `used` in the app's source. */

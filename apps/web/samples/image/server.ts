@@ -8,6 +8,7 @@ export const apiImage = defineHandler({
   handler() {
     return {
       photo: getImage("/photos/a.jpg", { width: 600 }).url,
+      // Netlify uses the same source URL for https://IMAGES.example.com:443/photo.jpg.
       remote: [320, 640].map((width) => getImage("https://images.example.com/photo.jpg", { width }).url),
       avatar: getImage("/photos/a.jpg", {}, { preset: "avatar" }).url,
       sizes: getSizes("/photos/a.jpg", { sizes: "100vw md:50vw" }),
