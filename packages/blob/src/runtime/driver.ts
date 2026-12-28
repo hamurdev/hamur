@@ -1,5 +1,5 @@
 import { createError } from "hamur/server"
-import type { BlobDriver, ReadSecret, ResolvedBlobDriver } from "../types.ts"
+import type { BlobDriver, BlobUploadedPart, ReadSecret, ResolvedBlobDriver } from "../types.ts"
 
 export type OpenDriver<C extends ResolvedBlobDriver = ResolvedBlobDriver> = (
   config: C,
@@ -55,19 +55,37 @@ export async function* parts(stream: ReadableStream<Uint8Array>, size = PART_SIZ
   if (filled > 0) yield part.subarray(0, filled)
 }
 
-/** The first part and an iterator over the rest; `rest` is undefined when the stream fit in one part. */
-export async function firstPart(
+interface Upload<T> {
+  uploadPart(partNumber: number, bytes: Uint8Array): Promise<BlobUploadedPart>
+  complete(parts: BlobUploadedPart[]): Promise<T>
+  abort(): Promise<void>
+}
+
+export async function putStream<T>(
   stream: ReadableStream<Uint8Array>,
-  size = PART_SIZE,
-): Promise<{ first: Uint8Array; rest?: AsyncGenerator<Uint8Array> }> {
-  const all = parts(stream, size)
-  const first = await all.next()
-  if (first.done) return { first: new Uint8Array(0) }
-  if (first.value.length < size) {
-    await all.return(undefined)
-    return { first: first.value }
+  put: (bytes: Uint8Array) => Promise<T>,
+  create: () => Promise<Upload<T>>,
+): Promise<T> {
+  let upload: Upload<T> | undefined
+  const uploaded: BlobUploadedPart[] = []
+  try {
+    for await (const part of parts(stream)) {
+      if (!upload && part.length < PART_SIZE) return put(part)
+      upload ??= await create()
+      uploaded.push(await upload.uploadPart(uploaded.length + 1, part))
+    }
+    if (!upload) return put(new Uint8Array(0))
+    return await upload.complete(uploaded)
+  } catch (error) {
+    if (upload) {
+      try {
+        await upload.abort()
+      } catch {
+        /* Keep the upload error. */
+      }
+    }
+    throw error
   }
-  return { first: first.value, rest: all }
 }
 
 /** Pages through `items` sorted by `name`: those after `after`, at most `limit`. */

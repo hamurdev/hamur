@@ -1,6 +1,6 @@
 import { DiagnosticError, fetchS3 } from "hamur/server/internal"
 import { presignS3, type S3Credentials } from "hamur/server"
-import { firstPart, invalidUpload, uploadNotFound, type OpenDriver } from "../runtime/driver.ts"
+import { putStream, invalidUpload, uploadNotFound, type OpenDriver } from "../runtime/driver.ts"
 import type { BlobDriver, BlobListItem, BlobObject, BlobUploadedPart, BlobWrite, ResolvedBlobDriver } from "../types.ts"
 import { HAMUR_E5208 } from "../diagnostics/HAMUR_E5208.ts"
 
@@ -159,29 +159,6 @@ export const openS3Driver: OpenDriver<S3Config> = (config, secret) => {
     await response.body?.cancel()
   }
 
-  async function putParts(
-    key: string,
-    first: Uint8Array,
-    rest: AsyncGenerator<Uint8Array>,
-    write: BlobWrite,
-  ): Promise<void> {
-    const uploadId = await createUpload(key, write)
-    const parts: BlobUploadedPart[] = []
-    try {
-      let part: Uint8Array | undefined = first
-      while (part) {
-        const partNumber = parts.length + 1
-        parts.push({ partNumber, etag: await uploadPart(key, uploadId, partNumber, part) })
-        const next = await rest.next()
-        part = next.done ? undefined : next.value
-      }
-      await completeUpload(key, uploadId, parts)
-    } catch (error) {
-      await abortUpload(key, uploadId).catch(() => undefined)
-      throw error
-    }
-  }
-
   /** A part step's S3 error as the step's answer: a missing upload is a 404, a part S3 refuses for what the client listed a 400. */
   const stepError = (error: unknown): unknown => {
     const code = (error as { code?: string }).code
@@ -208,9 +185,21 @@ export const openS3Driver: OpenDriver<S3Config> = (config, secret) => {
     async put(pathname, body, write) {
       const key = `${base}${pathname}`
       if (body instanceof ReadableStream) {
-        const { first, rest } = await firstPart(body)
-        if (rest) await putParts(key, first, rest, write)
-        else await putOnce(key, first, write)
+        await putStream(
+          body,
+          (bytes) => putOnce(key, bytes, write),
+          async () => {
+            const uploadId = await createUpload(key, write)
+            return {
+              uploadPart: async (partNumber, bytes) => ({
+                partNumber,
+                etag: await uploadPart(key, uploadId, partNumber, bytes),
+              }),
+              complete: (parts) => completeUpload(key, uploadId, parts),
+              abort: () => abortUpload(key, uploadId),
+            }
+          },
+        )
       } else {
         await putOnce(key, body, write)
       }
