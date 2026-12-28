@@ -1,5 +1,5 @@
 import type { ImageMeta } from "hamur"
-import { compileDomain, matchesDomain } from "../domains.ts"
+import { belowAlias, compileDomain, matchesDomain } from "../domains.ts"
 import type {
   ImageFormat,
   ImageModifiers,
@@ -83,6 +83,16 @@ export function createImage(env: ImageEnvironment): ImageApi {
     ((message: string) => {
       if ((import.meta as { dev?: boolean }).dev) console.warn(message)
     })
+  function warnOnce(key: string, message: string) {
+    if (warned.has(key)) return
+    warned.add(key)
+    warn(message)
+  }
+
+  function warnLocal(src: string, reason: string) {
+    warnOnce(`local ${src}`, `[image] local image ${JSON.stringify(src)}: ${reason}; served untransformed`)
+  }
+
   const defaultProvider = options.provider === "auto" ? "hamur" : options.provider
 
   const localWidths = hamurWidths(options.widths)
@@ -93,14 +103,19 @@ export function createImage(env: ImageEnvironment): ImageApi {
     return Math.min(rounded, r.width ?? Infinity)
   }
 
-  function expand(src: string): string {
+  function expand(src: string): string | undefined {
     const key = aliasKeys.find((alias) => src.startsWith(alias))
     if (key === undefined) return src
     const target = options.alias[key]!
     const rest = src.slice(key.length)
     const joined = `${target.endsWith("/") && rest.startsWith("/") ? target.slice(0, -1) : target}${rest}`
     const href = new URL(joined).href
-    if (!href.startsWith(new URL(target).href)) throw new DiagnosticError(HAMUR_E6016, { src: JSON.stringify(src) })
+    const base = new URL(target).href
+    if (!belowAlias(href, base)) {
+      if (!href.startsWith(base)) throw new DiagnosticError(HAMUR_E6016, { src: JSON.stringify(src) })
+      warnLocal(src, "outside alias target")
+      return undefined
+    }
     return joined
   }
 
@@ -115,10 +130,7 @@ export function createImage(env: ImageEnvironment): ImageApi {
   function unlisted(name: string, source: string): boolean {
     if (name === "none" || matchers.some((matcher) => matchesDomain(matcher, new URL(source)))) return false
     const host = new URL(source).hostname
-    if (!warned.has(`host ${host}`)) {
-      warned.add(`host ${host}`)
-      warn(`[image] remote image host ${host} is not in image.domains; served untransformed`)
-    }
+    warnOnce(`host ${host}`, `[image] remote image host ${host} is not in image.domains; served untransformed`)
     return true
   }
 
@@ -160,6 +172,11 @@ export function createImage(env: ImageEnvironment): ImageApi {
       resolved.untransformed = input.animated === true || (REMOTE.test(input.src) && unlisted(name, input.src))
     } else {
       const source = expand(input)
+      if (source === undefined) {
+        resolved.source = input
+        resolved.untransformed = true
+        return resolved
+      }
       resolved.source = source
       if (REMOTE.test(source)) {
         resolved.untransformed = source === input && unlisted(name, source)
@@ -186,9 +203,9 @@ export function createImage(env: ImageEnvironment): ImageApi {
     }
     if (m.fit === undefined) delete m.height
     else if (!r.provider.fits.includes(m.fit)) {
-      if (r.name !== "none" && !warned.has(`${r.name} ${m.fit} ${r.source}`)) {
-        warned.add(`${r.name} ${m.fit} ${r.source}`)
-        warn(
+      if (r.name !== "none") {
+        warnOnce(
+          `${r.name} ${m.fit} ${r.source}`,
           `[image] provider "${r.name}" has no fit "${m.fit}"; resized by width only (set CSS object-fit: ${m.fit} on the image)`,
         )
       }

@@ -104,3 +104,7 @@ export function vercelPattern(pattern: RemotePattern): RemotePattern {
     pathname: `^${pathSource(pattern.pathname)}$`,
   }
 }
+
+export function belowAlias(href: string, target: string): boolean {
+  return href === target || href.startsWith(target.endsWith("/") ? target : `${target}/`)
+}
