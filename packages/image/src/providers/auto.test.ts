@@ -6,7 +6,7 @@ import { buildFixture, type Fixture } from "../../../../tests/utils/app.ts"
 import { compileDomain, matchesDomain } from "../domains.ts"
 import imageModule from "../index.ts"
 import { resolveProvider } from "../build/endpoint.ts"
-import { mergeImages, netlifyImages, qualities, remoteImages, remotePatterns, vercelImages } from "../build/platform.ts"
+import { mergeImages, netlifyImages, qualities, remoteImages, vercelImages } from "../build/platform.ts"
 import { resolveOptions, type ResolveEnvironment } from "../options.ts"
 import { createImage } from "../runtime/image.ts"
 import type {
@@ -148,13 +148,18 @@ test("domains and alias targets become Vercel remotePatterns and anchored Netlif
     ],
     alias: { "/cms": "https://cms2.example.com/files/" },
   })
-  expect(remotePatterns(options)).toEqual([
-    { protocol: "https", hostname: "images.example.com", port: "", pathname: "/**" },
-    { protocol: "https", hostname: "*.example.org", port: "", pathname: "/**" },
-    { protocol: "https", hostname: "**.cdn.example.net", port: "", pathname: "/**" },
-    { protocol: "http", hostname: "cdn.example.com", port: "8080", pathname: "/img/**" },
-    { protocol: "https", hostname: "cms.example.com", port: "", pathname: "/uploads/*" },
-    { protocol: "https", hostname: "cms2.example.com", port: "", pathname: "/files/**" },
+  expect(
+    (vercelImages(options).remotePatterns as Array<{ protocol: string; port: string }>).map(({ protocol, port }) => [
+      protocol,
+      port,
+    ]),
+  ).toEqual([
+    ["https", ""],
+    ["https", ""],
+    ["https", ""],
+    ["http", "8080"],
+    ["https", ""],
+    ["https", ""],
   ])
   const expressions = remoteImages(options).map((source) => new RegExp(source))
   const allowed = (url: string) => expressions.some((expression) => expression.test(url))
@@ -227,7 +232,7 @@ test(
     expect(config.images).toEqual({
       sizes: [1, 320, 640],
       domains: [],
-      remotePatterns: [{ protocol: "https", hostname: "cdn.example.com", port: "", pathname: "/**" }],
+      remotePatterns: [{ protocol: "https", hostname: "^cdn\\.example\\.com$", port: "", pathname: "^/.*$" }],
       formats: ["image/avif", "image/webp"],
       qualities: [75],
       minimumCacheTTL: 14400,
@@ -356,8 +361,8 @@ test("an alias target with a query, a fragment or credentials is refused and a p
       `image.alias["/cms"] "${target}" must not hold a query string, a fragment or credentials`,
     )
   }
-  expect(remotePatterns(built({ alias: { "/cms": "https://cms.example.com:8443" } }))).toEqual([
-    { protocol: "https", hostname: "cms.example.com", port: "8443", pathname: "/**" },
+  expect(vercelImages(built({ alias: { "/cms": "https://cms.example.com:8443" } })).remotePatterns).toEqual([
+    { protocol: "https", hostname: "^cms\\.example\\.com$", port: "8443", pathname: "^/.*$" },
   ])
 })
 
@@ -378,3 +383,48 @@ test("Netlify and the endpoint agree on the scheme and wildcard host labels", ()
     expect(new RegExp(source).test(href)).toBe(allowed)
   }
 })
+
+test(
+  "the built Vercel patterns match URL components like Netlify and the endpoint",
+  async () => {
+    const cases = [
+      ["cdn.example.com", "https://cdn.example.com/a.jpg", true],
+      ["cdn.example.com", "https://cdnXexample.com/a.jpg", false],
+      ["cdn.example.com", "https://othercdn.example.com/a.jpg", false],
+      ["*.example.com", "https://a.example.com/a.jpg", true],
+      ["*.example.com", "https://a.b.example.com/a.jpg", false],
+      ["**.example.com", "https://a.b.example.com/a.jpg", true],
+      ["**.example.com", "https://other.test/x.example.com/a.jpg", false],
+      ["**.example.com", "https://example.com/a.jpg", false],
+      ["http://*.example.com:8080/a/**", "http://a.example.com:8080/a/b/c.png?v=1", true],
+      ["http://*.example.com:8080/a/**", "http://a.example.com/a/b/c.png", false],
+      ["https://img.example.com/f.v1/*", "https://img.example.com/f.v1/a.jpg", true],
+      ["https://img.example.com/f.v1/*", "https://img.example.com/f.v1/sub/a.jpg", false],
+      ["https://img.example.com/f.v1/*", "https://img.example.com/fXv1/a.jpg", false],
+    ] as const
+    const domains = [...new Set(cases.map(([pattern]) => pattern))]
+    const image = { domains, alias: { "/cms": "https://assets.example.org/uploads" } }
+    const app = await builtOn("vercel", { image })
+    const config = await Bun.file(join(app.root, ".vercel/output/config.json")).json()
+    const patterns = config.images.remotePatterns
+    const netlifySources = remoteImages(image)
+    for (const [pattern, href, expected] of cases) {
+      const i = domains.indexOf(pattern)
+      const url = new URL(href)
+      expect(matchesDomain(compileDomain(pattern), url)).toBe(expected)
+      expect(new RegExp(netlifySources[i]!).test(url.href)).toBe(expected)
+      const { protocol, hostname, port, pathname } = patterns[i]
+      expect(
+        protocol + ":" === url.protocol &&
+          port === url.port &&
+          new RegExp(hostname).test(url.hostname) &&
+          new RegExp(pathname).test(url.pathname),
+      ).toBe(expected)
+    }
+    const alias = patterns.at(-1)
+    expect(new RegExp(alias.hostname).test("assets.example.org")).toBe(true)
+    expect(new RegExp(alias.pathname).test("/uploads/a/b.jpg")).toBe(true)
+    expect(new RegExp(alias.pathname).test("/other/uploads/a.jpg")).toBe(false)
+  },
+  TIMEOUT,
+)
