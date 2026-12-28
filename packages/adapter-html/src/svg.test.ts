@@ -74,6 +74,9 @@ test("the svg component returns the file's markup with a counted id prefix, titl
   expect(extension).toBe(".js")
   expect(types).toBe(`(props?: Record<string, string | number | boolean> & { title?: string }) => string`)
   const Logo = (await load(contents, [])) as (props?: Record<string, unknown>) => string
+  expect(Logo({ title: 'A & "é"', empty: "", hidden: true, skip: false, lang: "fr", label: '<>"' })).toContain(
+    ' empty="" hidden lang="fr" label="&lt;&gt;&quot;"><title>A &amp; &quot;é&quot;</title>',
+  )
   expectCopies(`<div>${Logo({ class: "logo", title: "Hamur & <co" })}${Logo({ class: "logo" })}</div>`)
   expect(Logo({ title: "<b>", width: 10, hidden: true, "aria-label": undefined })).toStartWith(
     '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 24 24" width="10" hidden><title>&lt;b&gt;</title>',
