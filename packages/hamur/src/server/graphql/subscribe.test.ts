@@ -244,6 +244,7 @@ describe("the SSE answer (graphql-sse distinct connections)", () => {
       "application/json",
       "application/graphql-response+json",
       "*/*",
+      'text/event-stream;note="a,b";q=0, application/json',
       "text/event-stream;q=0, application/json",
     ]) {
       const response = await serve(request({ query: "subscription { tick }" }, { accept }))

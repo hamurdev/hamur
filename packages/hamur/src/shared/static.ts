@@ -1,3 +1,4 @@
+import { parseAcceptHeader } from "./accept.ts"
 import { stripBase } from "./url.ts"
 
 export interface StaticFile {
@@ -348,25 +349,6 @@ const ENCODINGS: Array<[string, string]> = [
   ["zstd", ".zst"],
   ["gzip", ".gz"],
 ]
-
-/** One entry of an `Accept`, `Accept-Language` or `Accept-Encoding` header: the lowercased range and its quality (0 to 1, 0 when malformed). */
-export interface AcceptEntry {
-  range: string
-  q: number
-}
-
-/** The entries of an `Accept*` header (RFC 9110 §12.4.2); the one q-value parser of Hamur's content negotiation. */
-export function parseAcceptHeader(header: string | null): AcceptEntry[] {
-  const entries: AcceptEntry[] = []
-  for (const part of (header ?? "").split(",")) {
-    const [range = "", ...params] = part.trim().toLowerCase().split(";")
-    if (range.trim() === "") continue
-    const q = params.map((param) => param.trim()).find((param) => param.startsWith("q="))
-    const value = q === undefined ? 1 : Number(q.slice(2))
-    entries.push({ range: range.trim(), q: value >= 0 && value <= 1 ? value : 0 })
-  }
-  return entries
-}
 
 /** The precompressed variants a request accepts, preferred first: `br`, then `zstd`, then `gzip`; `q=0` refuses one. */
 export function acceptedEncodings(header: string | null): Array<[string, string]> {

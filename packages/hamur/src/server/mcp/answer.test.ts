@@ -1,3 +1,4 @@
+import { JAVA_ACCEPT } from "../../shared/accept.fixture.ts"
 import { expect, test } from "bun:test"
 import { answerMcpRequest, type McpServer } from "./answer.ts"
 import { MCP_PROTOCOL_VERSIONS } from "./protocol.ts"
@@ -37,6 +38,7 @@ function post(accept: string, method = "ping", version: string = MCP_PROTOCOL_VE
 test("the most specific Accept range determines whether MCP may answer JSON", async () => {
   expect((await post("text/event-stream, application/json;q=0")).status).toBe(406)
   expect((await post("application/*")).status).toBe(200)
+  expect((await post('application/json;note="a,b";q=0')).status).toBe(406)
   expect((await post("*/*, application/json;q=0")).status).toBe(406)
   expect((await post("application/*;q=0, application/json;q=0.5")).status).toBe(200)
 })
@@ -93,4 +95,8 @@ test("MCP checks the method and JSON media type before reading a body", async ()
     )
     expect(request.bodyUsed).toBe(false)
   }
+})
+
+test("the Java Accept header admits an MCP JSON response", async () => {
+  expect((await post(JAVA_ACCEPT)).status).toBe(200)
 })

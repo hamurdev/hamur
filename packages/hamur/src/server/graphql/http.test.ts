@@ -1,3 +1,4 @@
+import { JAVA_ACCEPT } from "../../shared/accept.fixture.ts"
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test"
 import { createError } from "../../app/error.ts"
 import { resolveGraphQL, type GraphQLConfig, type ResolvedGraphQLConfig } from "../../config/graphql.ts"
@@ -264,9 +265,16 @@ describe("Accept", () => {
     )
   })
 
+  test("the Java Accept header admits GraphQL JSON", async () => {
+    const { get } = setup()
+    const result = await get("query=%7Bhello%7D", { accept: JAVA_ACCEPT })
+    expect([result.status, result.type]).toEqual([200, "application/graphql-response+json; charset=utf-8"])
+  })
+
   test("neither acceptable is 406", async () => {
     const { get } = setup()
     const q = "query=%7Bhello%7D"
+    expect((await get(q, { accept: 'application/json;note="a,b";q=0' })).status).toBe(406)
     expect((await get(q, { accept: "text/html" })).status).toBe(406)
     expect((await get(q, { accept: "application/xml, text/plain" })).status).toBe(406)
     expect((await get(q, { accept: "application/json;q=0, application/graphql-response+json;q=0" })).status).toBe(406)
