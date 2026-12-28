@@ -61,6 +61,7 @@ import { FALL_THROUGH, rendered, failed } from "./errors.ts"
 import type { Mode, Server } from "./server.ts"
 import type { Found } from "./find.ts"
 import { actionCallOf, functionIdOf, pageMayAnswer } from "./match.ts"
+import { ruleProxy, fallbackProxy } from "./proxy.ts"
 import type { RequestState } from "./request-state.ts"
 import { withAddedHeaders, type Platform } from "./response.ts"
 import { serverComponentRoute, serverIslandRoute } from "./server-component.ts"
@@ -76,8 +77,6 @@ import {
   runServerMiddleware,
   maintenanceStep,
   limitRate,
-  ruleProxy,
-  fallbackProxy,
 } from "./steps.ts"
 import { sampledTrace } from "./tracing.ts"
 
@@ -391,7 +390,7 @@ async function routeTarget(pass: Pass, next: Next): Promise<Response> {
     const target = ruleRewrite(matched)
     if (target !== undefined) return rewriteTo(pass, target, pass)
   }
-  if (rule.proxy) return ruleProxy(pass, rule.proxy)
+  if (rule.proxy) return ruleProxy(pass)
   return next()
 }
 
@@ -529,14 +528,13 @@ async function pages(pass: Pass, next: Next): Promise<Response> {
 async function notFound(pass: Pass): Promise<Response> {
   const { context, event, request, url, rule } = pass
   const { matchContext, errorsContext } = context
-  const { runsStage, fallbackPrefix } = context.routing
+  const { runsStage } = context.routing
   const { documentContext, render } = context.rendering
   eventStage(event).phase = "render"
   // A custom pipeline can reach a miss directly from middleware or a handler.
   if (!context.custom || pass.mode === "renderPage") pass.errorFormat = "page"
   const concrete = runsStage("pages", event) && pass.found.matchPath().concrete
-  if (fallbackPrefix !== undefined && forwards(pass) && !concrete && !pass.state.negotiated)
-    return fallbackProxy(pass, fallbackPrefix)
+  if (forwards(pass) && !concrete && !pass.state.negotiated) return fallbackProxy(pass)
   if (pass.state.platform.fallthrough && !concrete) throw FALL_THROUGH
 
   if (!concrete && !pageMayAnswer(matchContext, request, url)) {

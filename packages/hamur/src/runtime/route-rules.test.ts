@@ -174,6 +174,14 @@ test("proxy sends the target's host and drops accept-encoding and hop-by-hop req
   expect(seen[0]!["accept-encoding"] ?? "").not.toBe("br")
 })
 
+test("the configured proxy chooses the host before filling the path and query", async () => {
+  const upstream = Bun.serve({ port: 0, fetch: (request) => new Response(request.url) })
+  servers.push(upstream)
+  const host = `127.0.0.1:${upstream.port}`
+  const { get } = setup({ "/p/:slug": { proxy: `//${host}/docs/:slug?name=:slug` } })
+  expect(await (await get("/p/other.test?x=1")).text()).toBe(`http://${host}/docs/other.test?name=other.test`)
+})
+
 test("a proxy rule with ** right after the host answers 500 and the request never reaches the host it names", async () => {
   const hits: string[] = []
   const named = Bun.serve({ port: 0, fetch: (request) => (hits.push(request.url), new Response("named")) })
