@@ -1,16 +1,18 @@
 import { join } from "node:path"
 import { svgCode, type SvgCode, type SvgNode, type SvgSource, type SvgValue } from "hamur/adapter"
+import { escapeMarkup } from "./runtime/markup.ts"
 
+const MARKUP = join(import.meta.dir, "runtime/markup.ts")
 const SVG_ID = join(import.meta.dir, "runtime/svg-id.ts")
-const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }
-const escape = (text: string) => text.replace(/[&<>"]/g, (char) => ESCAPES[char]!)
 const literal = (text: string) => text.replace(/[\\`]|\$\{/g, (found) => `\\${found}`)
 
 const valueMarkup = (value: SvgValue): string =>
   typeof value === "string"
-    ? literal(escape(value))
+    ? literal(escapeMarkup(value))
     : value
-        .map((part) => (typeof part === "string" ? literal(escape(part)) : `\${uid}-${literal(escape(part.id))}`))
+        .map((part) =>
+          typeof part === "string" ? literal(escapeMarkup(part)) : `\${uid}-${literal(escapeMarkup(part.id))}`,
+        )
         .join("")
 
 function nodeMarkup(code: SvgCode, node: SvgNode): string {
@@ -25,9 +27,7 @@ function module(svg: SvgSource): { contents: string; extension: string } {
   const code = svgCode(svg, { title: "title", props: "rest" })
   const hidden = code.hidden ? `${code.hidden} ? { "aria-hidden": "true" } : {}` : "{}"
   const contents = `import { svgInstanceId } from ${JSON.stringify(SVG_ID)};
-
-const ESCAPES = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
-const escape = (value) => String(value).replace(/[&<>"]/g, (char) => ESCAPES[char]);
+import { attributeString, escapeMarkup } from ${JSON.stringify(MARKUP)};
 
 export default function SvgComponent(props = {}) {
   const { title, ...rest } = props;
@@ -37,12 +37,8 @@ export default function SvgComponent(props = {}) {
     ...(${hidden}),
     ...rest,
   };
-  let out = "";
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value === undefined || value === null || value === false) continue;
-    out += value === true ? \` \${name}\` : \` \${name}="\${escape(value)}"\`;
-  }
-  return \`<svg\${out}>\${title == null ? "" : \`<title>\${escape(title)}</title>\`}\` + \`${svg.children.map((child) => nodeMarkup(code, child)).join("")}\` + "</svg>";
+  const out = attributeString(Object.entries(attributes));
+  return \`<svg\${out}>\${title == null ? "" : \`<title>\${escapeMarkup(title)}</title>\`}\` + \`${svg.children.map((child) => nodeMarkup(code, child)).join("")}\` + "</svg>";
 }
 `
   return { contents, extension: ".js" }

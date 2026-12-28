@@ -3113,3 +3113,9 @@ test("island() of an island reference writes the server's attributes but uid, ss
   ])
   expect(connects).toEqual([app])
 })
+
+test("the default error page escapes its message and stack in place", () => {
+  expect(DefaultErrorPage({ error: { status: 500, url: "/", message: 'é & "<>"', stack: "x & y" } })).toContain(
+    "<p>é &amp; &quot;&lt;&gt;&quot;</p><pre>x &amp; y</pre>",
+  )
+})

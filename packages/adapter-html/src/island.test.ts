@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import type { RenderContext, ResolvedRoute } from "hamur/adapter"
 import { createAppContext, createHead, createState } from "hamur/adapter"
 import { beginIslandPage, markIsland, renderedIslands } from "../../hamur/src/app/island.ts"
-import { defineIsland, island } from "./index.ts"
+import { defineIsland, island, serverIsland } from "./index.ts"
 import { hydrateIsland, mountIsland, unmountIsland } from "./runtime/island.ts"
 import { render, renderComponent } from "./runtime/server.ts"
 
@@ -137,4 +137,18 @@ describe("island entry", () => {
     mountIsland(el, defineIsland({ render: () => "<b>x</b>", hydrate: () => void events.push("hydrate") }), {}, ctx)
     expect(events).toEqual(["clear", "<b>x</b>", "hydrate"])
   })
+})
+
+test("a server island keeps the fallback and quotes its name on a browser render", () => {
+  const root = globalThis as { document?: unknown }
+  const saved = root.document
+  try {
+    root.document = {}
+    expect(serverIsland('é&"<>', {}, { fallback: "<i>…</i>" })).toBe(
+      '<hamur-server-island name="é&amp;&quot;&lt;&gt;"><i>…</i></hamur-server-island>',
+    )
+  } finally {
+    if (saved === undefined) delete root.document
+    else root.document = saved
+  }
 })
