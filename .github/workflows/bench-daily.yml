@@ -43,10 +43,13 @@ jobs:
         working-directory: bench
       - run: bun bench/run.ts frameworks --readme
       - run: bun fmt bench/README.md
+      - run: bun bench/history.ts bench/README.md
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bench-daily-${{ github.run_id }}
-          path: bench/README.md
+          path: |
+            bench/README.md
+            scripts/ui/reports/benchmarks.json
           if-no-files-found: error
           retention-days: 30
 
@@ -65,16 +68,27 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version: 1.5.0
-          no-cache: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bench-daily-${{ github.run_id }}
           path: ${{ runner.temp }}/bench
-      - name: Add the run
-        run: bun bench/history.ts "$RUNNER_TEMP/bench/README.md" --readme
+      - name: Copy the tables and history
+        run: |
+          jq -e '.runs | type == "array"' "$RUNNER_TEMP/bench/scripts/ui/reports/benchmarks.json" > /dev/null
+          node --input-type=module <<'JS'
+          import { readFileSync, writeFileSync } from "node:fs"
+          const file = "bench/README.md"
+          const parts = path => {
+            const sections = readFileSync(path, "utf8").split(/<!-- frameworks:(start|end) -->/)
+            if (sections.length !== 5 || sections[1] !== "start" || sections[3] !== "end" || !sections[2].trim())
+              throw Error("Expected one frameworks section in " + path)
+            return sections
+          }
+          const [before, , , , after] = parts(file)
+          const tables = parts(process.env.RUNNER_TEMP + "/bench/" + file)[2]
+          writeFileSync(file, before + "<!-- frameworks:start -->" + tables + "<!-- frameworks:end -->" + after)
+          JS
+          cp "$RUNNER_TEMP/bench/scripts/ui/reports/benchmarks.json" scripts/ui/reports/benchmarks.json
       - id: commit
         name: Commit to main
         run: |
