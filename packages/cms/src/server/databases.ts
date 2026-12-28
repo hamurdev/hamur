@@ -4,7 +4,7 @@ import { BASE_TENANT, DiagnosticError, listedTenantId } from "hamur/server/inter
 import { HAMUR_E7143 } from "../diagnostics/HAMUR_E7143.ts"
 import type { CmsIsolation, CmsTenant } from "../types.ts"
 import { removalBegan } from "./grace.ts"
-import { statement, type Bind } from "./publish.ts"
+import { statement, type Bind } from "./sql.ts"
 import { isolationOf, noteIsolation, siteDatabase } from "./shared.ts"
 
 /** Where the database of each site is: a SQLite file in `dir`, or a schema of the Postgres database at `url`. */

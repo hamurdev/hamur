@@ -61,7 +61,6 @@ import {
   announceEntry,
   createEntry,
   publishEntry,
-  readJson,
   restoreEntry,
   runDue,
   sweepDue,
@@ -70,6 +69,7 @@ import {
   updateEntry,
   type Writer,
 } from "./publish.ts"
+import { readJson } from "./sql.ts"
 import { createOutputs } from "./outputs.ts"
 import { previewLink, readPreviewLink } from "./preview.ts"
 import { deleteRedirect, listRedirects, REDIRECT_PAGE, saveRedirect } from "./redirects.ts"

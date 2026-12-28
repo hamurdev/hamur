@@ -9,7 +9,7 @@ import {
   type HamurEvent,
   type SqlFragment,
 } from "hamur/server"
-import { createSqlFragment, declaresAction, isCacheFork, isPrerender, sqlFragment } from "hamur/server/internal"
+import { declaresAction, isCacheFork, isPrerender } from "hamur/server/internal"
 import {
   appGrant,
   QueryError,
@@ -36,7 +36,7 @@ import { mergeRows, type MixedRow } from "./mixed.ts"
 import { previewOf } from "./preview.ts"
 import { createCollectionReader } from "./collections.ts"
 import { createBlockCheck, type AppBlocks } from "./props.ts"
-import { statement } from "./publish.ts"
+import { statement, readJson } from "./sql.ts"
 import { sharedOf } from "./shared.ts"
 import { settingsOf } from "./tenants.ts"
 
@@ -68,16 +68,10 @@ const NAMED_MAX = 50
 
 /** The versions of the entries `ids`, as one statement however many they are. */
 const versionsOf = (tenant: string, collection: string, ids: readonly string[]) =>
-  createSqlFragment((dialect, first) => {
-    const values: string[] = []
-    const bound = (value: string) => {
-      values.push(value)
-      const index = first + values.length - 1
-      return dialect === "postgres" ? `$${index}` : dialect === "sqlite" ? `?${index}` : "?"
-    }
+  statement((bound) => {
     const terms = [`tenant_id = ${bound(tenant)}`, `collection = ${bound(collection)}`]
     if (ids.length <= NAMED_MAX) terms.push(`id IN (${ids.map(bound).join(", ")})`)
-    return { text: `SELECT id, version FROM cms_entries WHERE ${terms.join(" AND ")}`, values }
+    return `SELECT id, version FROM cms_entries WHERE ${terms.join(" AND ")}`
   })
 
 /**
@@ -206,43 +200,29 @@ export function entryGates(
   { tenant, drafts, now, preview }: EntryRequest,
   hidden = false,
 ): SqlFragment {
-  return createSqlFragment((dialect, first) => {
-    const values: ReturnType<SqlFragment[typeof sqlFragment]>["values"] = []
-    const bound = (value: string | Date) => {
-      values.push(value)
-      const index = first + values.length - 1
-      return dialect === "postgres" ? `$${index}` : dialect === "sqlite" ? `?${index}` : "?"
-    }
+  return statement((bound, dialect, splice) => {
     const column = (name: string) => (dialect === "mysql" ? `\`${name}\`` : `"${name}"`)
     const terms = [`${column("tenant_id")} = ${bound(tenant)}`]
     const opened = () => {
       const found: string[] = []
       if (preview?.collection === grant.collection) found.push(`${column("id")} = ${bound(preview.id)}`)
-      if (typeof drafts === "object") {
-        const allowed = drafts[sqlFragment](dialect, first + values.length)
-        values.push(...allowed.values)
-        found.push(allowed.text)
-      }
+      if (typeof drafts === "object") found.push(splice(drafts))
       return found.join(" OR ")
     }
     terms.push(...liveTerms([grant], column, bound, now, { drafts: drafts === true, hidden, opened }))
-    return { text: terms.join(" AND "), values }
+    return terms.join(" AND ")
   })
 }
 
-/** A JSON column as read back: its text on SQLite, the value itself elsewhere, a string among them. */
-const json = (dialect: Database["dialect"], value: unknown): unknown =>
-  dialect === "sqlite" && typeof value === "string" ? JSON.parse(value) : value
-
 export function entryOf(dialect: Database["dialect"], collection: string, row: Record<string, unknown>): ContentEntry {
   const entry: Record<string, unknown> = {
-    ...ownFields(json(dialect, row.data) as Record<string, unknown>),
+    ...ownFields(readJson(dialect, row.data) as Record<string, unknown>),
     id: row.id,
     collection,
   }
   for (const field of ["path", "locale"] as const)
     if (row[field] !== null && row[field] !== undefined) entry[field] = row[field]
-  if (row.body !== null && row.body !== undefined) entry.body = json(dialect, row.body)
+  if (row.body !== null && row.body !== undefined) entry.body = readJson(dialect, row.body)
   return entry as unknown as ContentEntry
 }
 
@@ -255,8 +235,8 @@ async function mixedRows(db: Database, grant: ReadGrant, asked: EntryRequest): P
     id: String(row.id),
     ...(typeof row.path === "string" ? { path: row.path } : {}),
     ...(typeof row.locale === "string" && row.locale !== "" ? { locale: row.locale } : {}),
-    data: ownFields(json(db.dialect, row.data) as Record<string, unknown>),
-    ...(row.body === null || row.body === undefined ? {} : { body: json(db.dialect, row.body) }),
+    data: ownFields(readJson(db.dialect, row.data) as Record<string, unknown>),
+    ...(row.body === null || row.body === undefined ? {} : { body: readJson(db.dialect, row.body) }),
     ...(typeof row.translation_of === "string" ? { translationOf: row.translation_of } : {}),
     hidden: Number(row.hidden) === 1,
   }))

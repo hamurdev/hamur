@@ -4,7 +4,7 @@ import { BASE_TENANT } from "hamur/server/internal"
 import type { CmsIsolation } from "../types.ts"
 import { countMembers } from "./admin/invites.ts"
 import { countUsage, heldBySite } from "./media.ts"
-import { statement } from "./publish.ts"
+import { statement } from "./sql.ts"
 import { sharedOf } from "./shared.ts"
 import {
   COUNTED,

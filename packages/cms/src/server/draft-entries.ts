@@ -9,7 +9,8 @@ import { readableDrafts } from "./drafts.ts"
 import { COLUMNS } from "./entry-fields.ts"
 import { entryGates, entryOf, refuseInternal } from "./entries.ts"
 import { mergeRows, type MixedRow } from "./mixed.ts"
-import { changed, entryVersion, iso, readJson, statement, type EntryStatus } from "./publish.ts"
+import { changed, entryVersion, iso, type EntryStatus } from "./publish.ts"
+import { readJson, statement } from "./sql.ts"
 
 /** The latest row of an entry: its fields as a query reads them, and the `version` a change of it takes. */
 export interface DraftEntry {

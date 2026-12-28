@@ -16,7 +16,8 @@ import {
   type SealedChanges,
 } from "../typing-format.ts"
 import { assertEntryFits, ENTRY_MAX_BYTES, entrySize, entryTooLarge } from "./entry-size.ts"
-import { bindAs, bindJson, changed, entryVersion, readJson, statement, type Bind, type Dialect } from "./publish.ts"
+import { changed, entryVersion } from "./publish.ts"
+import { bindAs, bindJson, readJson, statement, type Bind, type Dialect } from "./sql.ts"
 import { sharedOf } from "./shared.ts"
 
 interface EntryKey {

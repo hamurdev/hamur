@@ -1,5 +1,5 @@
 import type { ReadGrant } from "@hamur/content/db"
-import type { Bind } from "./publish.ts"
+import type { Bind } from "./sql.ts"
 
 /** Who reads the rows: a reader of the collections that were granted, or the app itself, whose caller shows nobody the rows. */
 export type LiveFor = readonly ReadGrant[] | "app"

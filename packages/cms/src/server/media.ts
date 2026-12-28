@@ -7,7 +7,8 @@ import { tenantBlobPath } from "./keys.ts"
 import { cleanMedia, HEAD_BYTES, UncleanMedia } from "./media-clean.ts"
 import { extensionOf, FILE_MAX, isAnimated, sniffMedia, takesType } from "./media-type.ts"
 import type { MediaFile, MediaUrls } from "./media-url.ts"
-import { bindAs, iso, statement, type Bind, type Dialect } from "./publish.ts"
+import { iso } from "./publish.ts"
+import { bindAs, statement, type Bind, type Dialect } from "./sql.ts"
 import { listed, lockUsage, METRIC } from "./media-usage.ts"
 import {
   announced,
