@@ -1,4 +1,5 @@
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises"
+import { copyPublicAssets } from "./modules/asset-reader.ts"
 import { basename, join, relative, sep } from "node:path"
 import pkg from "../../package.json" with { type: "json" }
 import { copyModulePublic, discardEmits, writeEmitted } from "../kit/assets.ts"
@@ -576,6 +577,7 @@ async function runSteps(
       await trace.step("output/public-assets", () =>
         writePublicAssets(publicDir, join(serverOutDir(hamur), "public-assets.json"), pageFiles(prerendered.pages)),
       )
+    else await copyPublicAssets(preset, options.outputDir)
     const finalize = preset.finalize
     if (finalize)
       await trace.step("output/finalize", async () => finalize(await presetContext(hamur, prerendered.pages)))

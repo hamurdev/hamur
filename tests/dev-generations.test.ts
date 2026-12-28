@@ -57,7 +57,7 @@ export default defineConfig(() => ({ framework: "fake", runtimeConfig: { public:
     () => ssr.rebuild(),
     () => ssr.servingPatchVersion(),
   )
-  const ssr = createSsrWorkers(hamur, devDir, [assets.plugin], () => {}, undefined, assets.url, patches.snapshot)
+  const ssr = createSsrWorkers(hamur, devDir, [assets.plugin], () => {}, undefined, assets, patches.snapshot)
   cleanup.push(ssr.close)
   expect(await ssr.rebuild()).toBe(true)
   const state = async () => (await ssr.fetch(new Request("http://localhost/api/state"), ""))!.json()

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { cp, link, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { assetName, sha256Hex } from "../packages/hamur/src/build/asset-name.ts"
 import { build } from "../packages/hamur/src/build/build.ts"
 import { createContext } from "../packages/hamur/src/build/context.ts"
 import { linkPackages } from "./utils/app.ts"
@@ -72,6 +73,21 @@ async function until<T>(
 
 test("hamur dev answers a config and a module dev handler before the app, and a watched file restarts it once", async () => {
   const root = await app()
+  const favicon = new Uint8Array(22)
+  favicon.set([0, 0, 1, 0, 1, 0, 16, 16])
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ", "base64")
+  await writeFile(join(root, "app/favicon.ico"), favicon)
+  for (const name of ["icon.png", "opengraph-image.png"]) await writeFile(join(root, "app", name), png)
+  const door = join(root, "server/index.ts")
+  await writeFile(door, (await readFile(door, "utf8")) + '\nexport { file } from "./file.ts"\n')
+  await writeFile(
+    join(root, "server/file.ts"),
+    `
+    import { defineHandler, readAsset } from "hamur/server"
+    export const file = defineHandler({ route: "/file", method: "GET", raw: true, handler: (_, { event }) =>
+      readAsset(event.url.searchParams.get("url")!) })
+  `,
+  )
   const port = freePort()
   const base = `http://127.0.0.1:${port}`
   const proc = Bun.spawn([process.execPath, CLI, "dev", root, "--port", String(port), "--host", "127.0.0.1"], {
@@ -103,6 +119,14 @@ test("hamur dev answers a config and a module dev handler before the app, and a 
   expect((await fetch(`${base}/__mock/skip`)).status).toBe(404)
   expect((await fetch(`${base}/__mockery`)).status).toBe(404)
   expect(await (await fetch(`${base}/api/hello`)).json()).toEqual({ hello: "route-1" })
+  const read = (url: string) => fetch(base + "/file?url=" + encodeURIComponent(url))
+  expect(await (await read("/__mock/a")).text()).toBe(`config ${MARKER}`)
+  expect(await (await read("/__devtools/")).text()).toBe(`module ${MARKER}`)
+  expect(await (await read("/favicon.ico")).bytes()).toEqual(favicon)
+  for (const name of ["icon.png", "opengraph-image.png"]) {
+    const file = await read("/_hamur/" + assetName(name, sha256Hex(png)))
+    expect(await file.bytes()).toEqual(new Uint8Array(png))
+  }
   const foreign = await fetch(`${base}/__mock/a`, { headers: { host: "evil.example" } })
   expect(foreign.status).toBe(403)
   expect(await foreign.text()).not.toContain(MARKER)

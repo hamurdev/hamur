@@ -6,12 +6,12 @@ import { useEvent } from "./context.ts"
 import { runtimeInfo } from "./event.ts"
 
 type AssetFiles = (path: string) => Promise<Response | undefined>
+type AssetReader = { baseURL: string; read: AssetFiles } | { serve: AssetFiles }
 
-let reader: { baseURL: string; read: AssetFiles } | undefined
+let reader: AssetReader | undefined
 
-/** Called by the server entry on presets that hold the public files next to the server (bun, node, static). */
-export function setAssetReader(baseURL: string, read: AssetFiles): void {
-  reader = { baseURL, read }
+export function setAssetReader(next: AssetReader): void {
+  reader = next
 }
 
 const notFound = () => new Response(null, { status: 404 })
@@ -34,6 +34,7 @@ export async function readAsset(url: string): Promise<Response> {
   if (!url.startsWith("/") || url.startsWith("//"))
     throw new DiagnosticError(HAMUR_E2424, { problem: `${JSON.stringify(url)} is not an asset URL` })
   const { pathname, search } = new URL("http://asset.invalid" + url)
+  if (reader && "serve" in reader) return (await reader.serve(pathname + search)) ?? notFound()
   if (reader) {
     const below = stripBase(pathname, reader.baseURL)
     const path = below === undefined ? undefined : resolveStaticPath(below)
@@ -48,7 +49,7 @@ export async function readAsset(url: string): Promise<Response> {
   return binding ? binding.fetch(new Request(target)) : fetch(target)
 }
 
-/** The Host header is the client's, so vercel and netlify use the deployment's own host; `hamur dev` has no other and checks hosts itself. */
+/** The Host header is the client's, so vercel and netlify use the deployment's own host. */
 function trustedOrigin(runtime: string, requestOrigin: string): string {
   const env = globalThis.process?.env ?? {}
   if (runtime === "vercel") {
