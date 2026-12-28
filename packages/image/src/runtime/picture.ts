@@ -1,5 +1,6 @@
 import type { ImageMeta } from "hamur"
 import type { ImageFormat, ImageProvider, ImageProviderChoice, ImageRuntimeOptions } from "../types.ts"
+import { srcsetCandidate } from "./sizes.ts"
 import { imagePreloadLink, type ImagePreloadLink, type ImgAttributes, type ImgCommonOptions } from "./img.ts"
 
 /** `Img`'s props, with a list of formats for the `<source>` elements and the format of the `<img>`. */
@@ -56,7 +57,7 @@ export function createPictureAttributes(img: ImgAttributes, env: PictureEnvironm
       if (resolved.src === attributes.src) return { sources: [], img: attributes }
       sources.push({
         type: `image/${candidate}`,
-        srcset: String(resolved.srcset ?? resolved.src),
+        srcset: resolved.srcset === undefined ? srcsetCandidate(String(resolved.src)) : String(resolved.srcset),
         ...(resolved.sizes === undefined ? {} : { sizes: String(resolved.sizes) }),
       })
     }

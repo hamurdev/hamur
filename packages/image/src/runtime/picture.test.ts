@@ -94,3 +94,11 @@ test("the preload link of a picture is its first source with type, and the img w
     fetchpriority: "high",
   })
 })
+
+test("a single picture candidate escapes spaces and a trailing comma", () => {
+  const rich: ImageProvider = { ...webpAndAvif, getImage: (_, { modifiers }) => `/my photo.${modifiers.format},` }
+  const picture = testPictureAttributes({ rich })
+  expect(picture({ src: "/a.jpg", alt: "", provider: "rich", format: "webp" }).sources[0]?.srcset).toBe(
+    "/my%20photo.webp%2C",
+  )
+})
