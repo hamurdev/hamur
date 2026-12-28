@@ -546,3 +546,37 @@ test("alternating union members reuse plans and collect conditional fragments fo
   expect((await run(query, { show: true })).data).toEqual(first.data)
   expect(plans.collections).toBe(12)
 })
+
+test("argument coercion follows definition order and reuses the supplied names", async () => {
+  const names = Array.from({ length: 32 }, (_, i) => `x${i}`)
+  const schema = buildSchema([
+    {
+      file: "schema.graphql",
+      document: parse(`type Query { keys(${names.map((name) => name + ": Int!").join(" ")}): String }`),
+    },
+  ]).schema!
+  const { run, documents } = await setup(
+    { Query: { keys: (_: unknown, args: object) => Object.keys(args).join(",") } },
+    schema,
+  )
+  const source = `query($n: Int!) { keys(${names
+    .toReversed()
+    .map((name) => name + ": $n")
+    .join(" ")}) }`
+  const expected = { data: { keys: names.join(",") } }
+  expect(await run(source, { n: 1 })).toEqual(expected)
+  const operation = documents.get(source)!.definitions[0] as OperationDefinitionNode
+  const field = operation.selectionSet.selections[0] as FieldNode
+  let visits = 0
+  for (const arg of field.arguments) {
+    const name = arg.name
+    Object.defineProperty(arg, "name", {
+      get() {
+        visits++
+        return name
+      },
+    })
+  }
+  expect(await run(source, { n: 2 })).toEqual(expected)
+  expect(visits).toBe(0)
+})

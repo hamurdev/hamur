@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { parse } from "./parser.ts"
 import { buildSchema } from "./schema.ts"
-import { rules, validate } from "./validate.ts"
+import { rules, runRules, validate } from "./validate.ts"
 
 const schema = buildSchema([
   {
@@ -135,4 +135,44 @@ test("directive name visits grow with the number of directives", () => {
     return count
   }
   expect(visits(64)).toBeLessThanOrEqual(2 * visits(32))
+})
+
+test("required arguments and input fields use the first value for each name", () => {
+  const local = buildSchema([
+    { file: "schema.graphql", document: parse("input I { x: Int! } type Query { f(x: Int! i: I): Int }") },
+  ]).schema!
+  const errors = validate(local, parse("{ f(x: null x: 1 i: {x: 1 x: null}) }"))
+  expect(errors.map((error) => error.rule)).toEqual(["5.4.2", "5.4.3", "5.6.3"])
+})
+
+test("required arguments and input fields each take one pass over the supplied names", () => {
+  const names = Array.from({ length: 48 }, (_, i) => `x${i}`)
+  const definitions = names.map((name) => name + ": Int!").join(" ")
+  const values = names.map((name) => name + ": 1").join(" ")
+  const local = buildSchema([
+    {
+      file: "schema.graphql",
+      document: parse(`input I { ${definitions} } type Query { f(i: I ${definitions}): Int }`),
+    },
+  ]).schema!
+  const document = parse(`{ f(i: { ${values} } ${values}) }`)
+  const operation = document.definitions[0]!
+  if (operation.kind !== "OperationDefinition") throw new Error("Expected an operation")
+  const field = operation.selectionSet.selections[0]!
+  if (field.kind !== "Field") throw new Error("Expected a field")
+  const input = field.arguments[0]!.value
+  if (input.kind !== "ObjectValue") throw new Error("Expected an input")
+  let visits = 0
+  for (const node of [...field.arguments, ...input.fields]) {
+    const name = node.name
+    Object.defineProperty(node, "name", {
+      get() {
+        visits++
+        return name
+      },
+    })
+  }
+  const required = rules.filter((rule) => rule.section === "5.4.3" || rule.section === "5.6.4")
+  expect(runRules(required, local, document)).toEqual([])
+  expect(visits).toBeLessThan(6 * names.length)
 })
