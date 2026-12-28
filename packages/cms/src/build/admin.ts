@@ -1,6 +1,7 @@
+import { dbCollectionsOf } from "./collections.ts"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
-import { fileURLToPath, pathToFileURL } from "node:url"
+import { fileURLToPath } from "node:url"
 import {
   addAppPlugin,
   addPolicies,
@@ -50,8 +51,6 @@ export function readAdminManifest(dir: string = ADMIN_DIST): AdminManifest | und
   return JSON.parse(readFileSync(path, "utf8")) as AdminManifest
 }
 
-type Collection = { type?: unknown; store?: unknown; schema?: unknown; read?: AdminCollection["read"] }
-
 /** The JSON Schema the editor validates against, as content's typegen writes it: the schema's input, or `{}` without one. */
 export function inputSchema(schema: unknown): Record<string, unknown> {
   const converter = (schema as Partial<StandardJSONSchemaV1> | undefined)?.["~standard"]?.jsonSchema
@@ -66,17 +65,12 @@ export function inputSchema(schema: unknown): Record<string, unknown> {
 
 /** The collections of the app's `content.config.ts` with `store: "db"`, each with its form's JSON Schema. */
 export async function adminCollections(rootDir: string): Promise<AdminCollection[]> {
-  const path = join(rootDir, "content.config.ts")
-  if (!existsSync(path)) return []
-  const config = (await import(pathToFileURL(path).href)) as { default?: { collections?: Record<string, Collection> } }
-  return Object.entries(config.default?.collections ?? {})
-    .filter(([, collection]) => collection.store === "db")
-    .map(([name, collection]) => ({
-      name,
-      type: collection.type === "data" ? "data" : "page",
-      schema: inputSchema(collection.schema),
-      ...(collection.read === undefined ? {} : { read: collection.read }),
-    }))
+  return (await dbCollectionsOf(rootDir)).map(([name, collection]) => ({
+    name,
+    type: collection.type === "data" ? "data" : "page",
+    schema: inputSchema(collection.schema),
+    ...(collection.read === undefined ? {} : { read: collection.read }),
+  }))
 }
 
 /** The URLs of the prebuilt files below `app.baseURL`; without `admin-dist/`, no script. */
