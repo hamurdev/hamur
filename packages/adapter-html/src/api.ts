@@ -1,3 +1,4 @@
+import { attributeString, escapeMarkup } from "./runtime/markup.ts"
 import {
   addRouteMiddleware,
   clearAsyncData,
@@ -259,21 +260,6 @@ interface LinkBaseProps extends Record<string, unknown>, HamurLinkProps {
 
 /** `T` is the string `to`, which is checked against the route table. */
 export type LinkProps<T extends string = string> = LinkBaseProps & { to: CheckedTarget<T> | RouteLocation }
-
-const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }
-
-function escapeAttribute(value: unknown): string {
-  return String(value).replace(/[&<>"]/g, (char) => ESCAPES[char]!)
-}
-
-function attributeString(attributes: Array<[string, unknown]>): string {
-  let out = ""
-  for (const [name, value] of attributes) {
-    if (value === undefined || value === null || value === false) continue
-    out += value === true ? ` ${name}` : ` ${name}="${escapeAttribute(value)}"`
-  }
-  return out
-}
 
 function keepLinkState(states: Map<string, LinkEntry>, href: string, entry: LinkEntry): number {
   let occurrence = 0
@@ -578,7 +564,7 @@ export function Time(props: TimeProps): string {
     ["data-locale", view.locale],
     ["data-time-zone", view.timeZone],
   ]
-  return `<time${attributeString(attributes)}>${escapeAttribute(view.text)}</time>`
+  return `<time${attributeString(attributes)}>${escapeMarkup(view.text)}</time>`
 }
 
 /** `estimatedProgress` is a function and cannot cross the server's string; pass it to `useLoadingIndicator(options)`. */
@@ -908,10 +894,10 @@ export function DevOnly(children: (() => string) | undefined, { fallback = "" }:
 export function DefaultErrorPage({ error }: { error: ErrorPageProps }): string {
   const code =
     isDev && error.code
-      ? `<p><a href="${escapeAttribute(diagnosticURL(error.code as DiagnosticCode))}" target="_blank" rel="noopener">${escapeAttribute(error.code)}</a></p>`
+      ? `<p><a href="${escapeMarkup(diagnosticURL(error.code as DiagnosticCode))}" target="_blank" rel="noopener">${escapeMarkup(error.code)}</a></p>`
       : ""
-  const stack = error.stack ? `<pre>${escapeAttribute(error.stack)}</pre>` : ""
-  return `<main style="font-family:system-ui,sans-serif;text-align:center;padding:4rem 1rem"><h1 style="font-size:4rem;margin:0">${error.status}</h1><p>${escapeAttribute(error.message)}</p>${code}${stack}${Link({ to: "/", children: "Back home" })}</main>`
+  const stack = error.stack ? `<pre>${escapeMarkup(error.stack)}</pre>` : ""
+  return `<main style="font-family:system-ui,sans-serif;text-align:center;padding:4rem 1rem"><h1 style="font-size:4rem;margin:0">${error.status}</h1><p>${escapeMarkup(error.message)}</p>${code}${stack}${Link({ to: "/", children: "Back home" })}</main>`
 }
 
 export function useApp(): AppContext {
