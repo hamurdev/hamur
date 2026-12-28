@@ -211,3 +211,51 @@ describe("introspection list depth", () => {
     })
   }
 })
+
+describe("interface field costs", () => {
+  const local = buildSchema([
+    {
+      file: "schema.graphql",
+      document: parse(`
+    type Query { post: Post item: Item result: Result }
+    interface Item { comments(first: Int): [Comment!]! }
+    type Post implements Item { comments(first: Int): [Comment!]! }
+    type Video implements Item { comments(first: Int): [Comment!]! }
+    union Result = Post | Video
+    type Comment { id: ID! }
+  `),
+    },
+  ]).schema!
+  function price(source: string, cost: Record<string, number>) {
+    const { document, operation } = operationOf(source)
+    return operationCost(local, document, operation, { listSize: 10, cost })
+  }
+
+  test("a concrete branch uses its own coordinate and branches add together", () => {
+    const cost = { "Post.comments": 100, "Video.comments": 2 }
+    expect(price("{ post { comments { id } } }", cost)).toBe(101)
+    expect(price("{ result { ... on Post { comments { id } } ... on Video { comments { id } } } }", cost)).toBe(103)
+    expect(price("{ item { comments { id } } }", { ...cost, "Item.comments": 120 })).toBe(121)
+  })
+
+  test("the highest implementation cost applies through interfaces and fragments", () => {
+    const cost = { "Post.comments": 100, "Video.comments": 2, "Item.comments": 5 }
+    for (const source of [
+      "{ post { ... on Item { comments { id } } } }",
+      "{ item { comments { id } } }",
+      "{ result { ... on Item { comments { id } } } }",
+      "{ item { ...F } } fragment F on Item { comments { id } }",
+    ]) {
+      expect(price(source, cost)).toBe(101)
+    }
+  })
+
+  test("the resolver price and the list multiplier each apply once", () => {
+    const { document, operation } = operationOf("{ item { comments(first: 3) { id } } }")
+    const cost = { "Post.comments": 100, "Comment.id": 4 }
+    const limits = { cost: 112, listSize: 10 }
+    expect(checkCost(local, document, operation, limits, { cost })?.message).toBe(
+      "Operation cost of 113 exceeds the limit of 112.",
+    )
+  })
+})

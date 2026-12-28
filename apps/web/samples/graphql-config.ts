@@ -7,7 +7,7 @@ export default defineConfig(() => ({
       path: "/api/graphql",
       maskErrors: true,
       limits: { depth: 8, cost: 1000, aliases: 20, listSize: 20 },
-      cost: { "Query.posts": 5, "Post.author": 2 },
+      cost: { "Query.posts": 5, "Authored.author": 1, "Post.author": 2 },
     },
   },
 }))
