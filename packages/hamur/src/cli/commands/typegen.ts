@@ -1,3 +1,4 @@
+import { checkDirectories } from "../../build/paths.ts"
 import { join } from "node:path"
 import { createContext } from "../../build/context.ts"
 import {
@@ -37,6 +38,7 @@ export const typegen = defineCommand({
     }
     const mode = values.mode
     const loaded = await loadConfig({ rootDir: root, mode, ...flagged })
+    checkDirectories(loaded)
     for (const [name, { source }] of Object.entries(loaded.typescript.openapi)) {
       if (!isRemote(source)) continue
       await writeOpenApiCache(loaded.buildDir, name, source, await fetchOpenApi(name, source))

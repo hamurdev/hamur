@@ -4,7 +4,7 @@ import { basename, join, relative, sep } from "node:path"
 import pkg from "../../package.json" with { type: "json" }
 import { copyModulePublic, discardEmits, writeEmitted } from "../kit/assets.ts"
 import { formatLinkFindings } from "../shared/link-report.ts"
-import { isInside, isProbeFile } from "../dev/watch.ts"
+import { isProbeFile } from "../dev/watch.ts"
 import { buildLogger } from "../log/index.ts"
 import { compressPublic } from "../presets/compress.ts"
 import { warnOutputLimit } from "../presets/output-limit.ts"
@@ -24,8 +24,8 @@ import { ambiguousRoutes, revalidatePathClash } from "../scan/server.ts"
 import { REVALIDATE_PATH } from "../server/revalidate-endpoint.ts"
 import type { RouteRecord } from "../scan/types.ts"
 import { hasNoPages, pagesLabel, publicDirs } from "./layers.ts"
+import { BUILD_OUTPUTS, checkDirectories } from "./paths.ts"
 import { buildCacheDir, openBuildCache } from "./build-cache.ts"
-import { realPathOf } from "./paths.ts"
 import { contentMemo } from "./memo.ts"
 import { scanPublicFiles } from "./client-paths.ts"
 import { buildClient, clientOutDir } from "./client.ts"
@@ -344,39 +344,6 @@ async function checkLinksPass(hamur: HamurContext, preset: Preset, debug: boolea
     )
 }
 
-async function cleanOutput(options: HamurContext["options"], force: boolean) {
-  const targets = [
-    "public",
-    "server",
-    "server-edge",
-    "server-untrimmed",
-    "hamur.json",
-    "report.json",
-    "trace.json",
-    "wrangler.json",
-    ".hamur-license.md",
-  ].map((name) => join(options.outputDir, name))
-  if (force) targets.push(buildCacheDir(options.cacheDir))
-
-  // Check the whole plan before removing anything. A later target can contain a layer's sources.
-  const sources = [options, ...options.layers].flatMap(({ rootDir, srcDir, publicDir, serverDir }) => {
-    const project = realPathOf(rootDir)
-    return [rootDir, srcDir, publicDir, serverDir].flatMap((source) => {
-      const resolved = realPathOf(source)
-      const root = source !== publicDir && resolved === project
-      return [source, resolved].map((path) => ({ source, path, root }))
-    })
-  })
-  for (const target of targets) {
-    for (const dir of [target, realPathOf(target)]) {
-      const conflict = sources.find(({ path, root }) => isInside(path, dir) || (!root && isInside(dir, path)))
-      if (conflict)
-        throw new DiagnosticError("HAMUR_E1511", diagnostic("HAMUR_E1511", { target, source: conflict.source }))
-    }
-  }
-  for (const target of targets) await rm(target, { recursive: true, force: true })
-}
-
 async function runSteps(
   hamur: HamurContext,
   { force = false, debug = false, analyze, checkLinks = false, buildRefused = false }: BuildOptions,
@@ -440,7 +407,10 @@ async function runSteps(
     const noindex = modeNoindexWarning(options, process.env)
     if (noindex) log.warn(diagnostic("HAMUR_W1243", noindex))
 
-    await cleanOutput(options, force)
+    const targets = BUILD_OUTPUTS.map((name) => join(options.outputDir, name))
+    if (force) targets.push(buildCacheDir(options.cacheDir))
+    checkDirectories(options, targets)
+    for (const target of targets) await rm(target, { recursive: true, force: true })
     return preset
   })
   const edge = options.preset === "vercel" && options.vercel.runtime !== "edge" && hasEdgeRule(hamur.routeRules)

@@ -5,7 +5,7 @@ import { createContext, type HamurContext } from "../../build/context.ts"
 import { kitState } from "../../kit/context.ts"
 import { reportVersionWarnings } from "../../build/peers.ts"
 import { assetsPath } from "../../build/asset-name.ts"
-import { realPathOf } from "../../build/paths.ts"
+import { realPathOf, DirectoryError } from "../../build/paths.ts"
 import { slashPath } from "../../shared/slash-path.ts"
 import {
   createTrace,
@@ -300,7 +300,7 @@ async function buildOnce(
     )
     out.detail(`Built ${hamur.options.outputDir}`)
   } catch (error) {
-    if (traced && !wrote) await writeTraceTo(toStderr)
+    if (traced && !wrote && !(error instanceof DirectoryError)) await writeTraceTo(toStderr)
     throw error
   }
 }
