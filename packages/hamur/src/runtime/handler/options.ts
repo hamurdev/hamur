@@ -88,10 +88,8 @@ import {
   type TeleportElement,
   DEFAULT_ROOT,
   DEFAULT_TELEPORT,
-  startTriggerScript,
   earlyImportText,
   earlyTapsText,
-  importMapTag,
   importMapText,
 } from "../document.ts"
 
@@ -660,10 +658,8 @@ export function derivedOptions(options: HandlerOptions) {
     crossOrigin,
   }
   const importMapSource = importMapText(manifest.importMap, manifest.integrity)
-  const importMap = importMapTag(importMapSource)
   const graphURL = manifest.importMap?.[graphSpecifier(appId)]
   const earlyText = earlyImport && graphURL ? earlyImportText(earlyImport, graphURL, appId, crossOrigin) : ""
-  const earlyTag = earlyText ? startTriggerScript(earlyText) : ""
   const replay = manifest.islands?.chunks[REPLAY_TAPS_CHUNK]?.js[0]
   const heldTaps = earlyTaps
     ? {
@@ -736,9 +732,7 @@ export function derivedOptions(options: HandlerOptions) {
     hrefOf,
     subresources,
     importMapSource,
-    importMap,
     earlyText,
-    earlyTag,
     heldTaps,
     headSubresource,
     securityHeaders,

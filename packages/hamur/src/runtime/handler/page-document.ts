@@ -28,27 +28,25 @@ import type { DeferredWrite } from "../../shared/serialize.ts"
 import { CDN_CACHE_HEADERS, type ShellHole } from "../../shared/shells.ts"
 import { withCspMeta, cspMetaTag, cspPolicy, hasUnrecordedScript } from "../csp.ts"
 import {
+  inlineScript,
   envScript,
   modulePreloadScript,
   lateModules,
   moduleEntries,
   modulesScript,
   payloadScript,
-  speculationRulesTag,
   documentClose,
   documentEnd,
   documentStart,
-  importMapTag,
   nonceMeta,
   type RenderHtmlParts,
-  startTriggerScript,
   withImportMap,
   type RootElement,
   type SpeculationKind,
   type HeldTapsTexts,
   type TeleportElement,
 } from "../document.ts"
-import { scrollRestoreHash, scrollRestoreScript, scrollRestoreText } from "../scroll-restore.ts"
+import { scrollRestoreHash, scrollRestoreText } from "../scroll-restore.ts"
 import {
   type AssetSettings,
   islandModules,
@@ -94,28 +92,43 @@ function oneChunk(text: string): ReadableStream<Uint8Array> {
   })
 }
 
-/** The head with the `csp-nonce` meta, the import map, the early importer and the speculation rules after its leading charset and viewport metas. */
+/** The import map and early importer, in policy order. A script-free page can still register the worker. */
+export function documentScripts(
+  context: DocumentContext,
+  bare: boolean,
+  registration: ReturnType<typeof registrationOf>,
+  nonce?: string,
+) {
+  const map = bare ? registration?.importMapSource : context.importMapSource
+  const early = bare ? undefined : context.earlyText
+  const sources: string[] = []
+  const tags: string[] = []
+  if (!bare && nonce) tags.push(nonceMeta(nonce))
+  if (map) {
+    sources.push(map)
+    tags.push(inlineScript("importmap", map, nonce))
+  }
+  if (early) {
+    sources.push(early)
+    tags.push(inlineScript("script", early, nonce))
+  }
+  return { sources, tags, registration, bare }
+}
+
 export function documentTags(
   context: DocumentContext,
   event: HamurEvent,
   head: string[],
-  nonce: string | undefined,
-  bare = !context.scripts,
+  scripts: ReturnType<typeof documentScripts>,
+  preloads: string[],
+  trace: string,
   ...more: string[]
-): string[] {
-  const { siteOf, importMap, importMapSource, earlyText, earlyTag } = context
+) {
   const tags =
-    siteOf(event)?.indexable === false ? [...head.filter((tag) => !ROBOTS_META.test(tag)), NOINDEX_META] : head
-  if (bare) return withImportMap(tags, ...more)
-  return nonce
-    ? withImportMap(
-        tags,
-        nonceMeta(nonce),
-        importMapTag(importMapSource, nonce),
-        earlyText ? startTriggerScript(earlyText, nonce) : "",
-        ...more,
-      )
-    : withImportMap(tags, importMap, earlyTag, ...more)
+    context.siteOf(event)?.indexable === false ? [...head.filter((tag) => !ROBOTS_META.test(tag)), NOINDEX_META] : head
+  return scripts.bare
+    ? withImportMap(tags, ...scripts.tags, trace, ...more)
+    : withImportMap(tags, ...preloads, trace, ...scripts.tags, ...more)
 }
 
 /** How a document's inline scripts are allowed under `server.csp`; a nonce the app set wins, and `nonce` makes one when there is none. */
@@ -153,24 +166,22 @@ export async function documentPolicy(
     nonce,
     head,
     adapterHashes,
-    bare,
     path,
     assets,
-    registration,
+    generated: { sources, registration, bare },
     foreign,
   }: {
     mode: "nonce" | "hash" | undefined
     nonce: string | undefined
     head: HeadRender
     adapterHashes: readonly string[]
-    bare: boolean
     path: string
     assets: PolicySources
-    registration: ReturnType<typeof registrationOf>
+    generated: ReturnType<typeof documentScripts>
     foreign?: string | undefined
   },
 ): Promise<DocumentPolicy | undefined> {
-  const { dev, csp, cspHeader, manifest, importMapSource, earlyText, devScripts } = context
+  const { dev, csp, cspHeader, manifest, devScripts } = context
   if (!mode || !csp || !cspHeader) return
   if (mode === "nonce") return { header: [cspHeader, cspPolicy(csp, { nonce })], path }
   const files = bare ? [] : [assets.entry, ...assets.js]
@@ -182,13 +193,8 @@ export async function documentPolicy(
   }
   for (const digest of scriptDigestsOf(head)) integrity.push(digest)
   const hashes: string[] = []
-  if (importMapSource && !bare) hashes.push(await (context.importMapHash ??= cspHash(importMapSource)))
-  if (registration?.importMapSource && bare)
-    hashes.push(await (context.registrationHash ??= cspHash(registration.importMapSource)))
-  if (earlyText && !bare) hashes.push(await (context.earlyHash ??= cspHash(earlyText)))
-  const inline = inlineScriptsOf(head)
-  for (const text of inline) hashes.push(await cspHash(text))
-  for (const hash of adapterHashes) hashes.push(hash)
+  for (const text of [...sources, ...inlineScriptsOf(head)]) hashes.push(await cspHash(text))
+  hashes.push(...adapterHashes)
   const styles = inlineStylesOf(head)
   const styleHashes = styles.length ? await Promise.all([...new Set(styles)].map(styleHash)) : []
   if (isPrerender(event.request))
@@ -361,18 +367,18 @@ async function pageScripts(
   const sources = islandPage ? (shipped ?? { entry: "", js: [] }) : selected
 
   const registration = bare ? undefined : registrationOf(pageContext.manifest)
+  const generated = documentScripts(documentContext, unscripted, registration, nonce)
   const policy = await documentPolicy(documentContext, event, {
     mode,
     nonce,
     head: documentHead,
     adapterHashes: scriptHashes ?? [],
-    bare: unscripted,
     path: url.pathname,
     assets: sources,
-    registration,
+    generated,
     foreign: foreignAssets?.entry,
   })
-  return { rulesText, restoreText, tapsText, policy, registration }
+  return { rulesText, restoreText, tapsText, policy, generated }
 }
 
 type PageMarkup = ReturnType<typeof pageMarkup>
@@ -399,7 +405,7 @@ function pageMarkup(
   const { result, unsettled } = rendered
   const { bare } = rendered.mode
   const { documentHead, islands, foreignRendered, shipped, unscripted, triggered, foreignAssets, selected } = assets
-  const { rulesText, tapsText, policy, registration } = scripts
+  const { rulesText, tapsText, policy, generated } = scripts
   const { documentContext, spaLoader, minifyBody } = pageContext
 
   const routeTags = routeAssetTags(pageContext, selected, {
@@ -408,19 +414,15 @@ function pageMarkup(
     islands: shipped ?? foreignAssets,
     islandPage: islandPage !== undefined,
   })
-  let headTags = withImportMap(
-    documentTags(
-      documentContext,
-      event,
-      documentHead.head,
-      nonce,
-      unscripted,
-      tapsText ? startTriggerScript(tapsText, nonce) : "",
-      speculationRulesTag(rulesText, nonce),
-    ),
-    ...(unscripted ? [] : routeTags.styles),
-    ...(registration && unscripted ? [importMapTag(registration.importMapSource, nonce)] : []),
+  let headTags = documentTags(
+    documentContext,
+    event,
+    documentHead.head,
+    generated,
+    routeTags.styles,
     trace && !cached && !bare ? traceMeta(trace) : "",
+    tapsText ? inlineScript("script", tapsText, nonce) : "",
+    inlineScript("speculationrules", rulesText, nonce),
   )
   if (policy && policy.meta) headTags = withCspMeta(headTags, policy.meta)
   if (result.head) headTags.push(result.head)
@@ -441,7 +443,7 @@ function pageMarkup(
     bodyAppend: [],
     ...(nonce ? { nonce } : {}),
   }
-  return { parts, loader, routeTags, written, registration }
+  return { parts, loader, routeTags, written, registration: generated.registration }
 }
 
 function islandPayload(
@@ -518,7 +520,7 @@ function appendPageScripts(
         payloadTag(event, url, islandPayload(pageContext, event, view, data, rendered, assets), nonce, app),
       )
     } else {
-      if (restoreText) bodyAppend.push(scrollRestoreScript(restoreText, nonce))
+      if (restoreText) bodyAppend.push(inlineScript("script", restoreText, nonce))
       bodyAppend.push(
         payloadTag(
           event,
@@ -536,7 +538,8 @@ function appendPageScripts(
     if (!shipped)
       bodyAppend.push(
         triggered
-          ? startTriggerScript(
+          ? inlineScript(
+              "script",
               triggered,
               nonce,
               renderPreload && prefetchURLs.length && !lost && !caught?.failure ? renderKeys(chain, layout) : undefined,

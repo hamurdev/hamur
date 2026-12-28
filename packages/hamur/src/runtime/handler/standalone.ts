@@ -2,7 +2,7 @@ import type { DocumentContext } from "./document.ts"
 import { serverCalls } from "../../app/async-data.ts"
 import { writeDocumentState, type PayloadState } from "./page-payload.ts"
 import { wholeResult, type PageStream } from "./page-stream.ts"
-import { documentPolicy, documentTags, respond, runHtmlHooks } from "./page-document.ts"
+import { documentScripts, documentPolicy, documentTags, respond, runHtmlHooks } from "./page-document.ts"
 import type { AdapterServerEntry, Payload, RenderContext, RenderTree } from "../../adapter/types.ts"
 import type { AppConfigs, AppContext } from "../../app/app.ts"
 import type { AppHooks } from "../../app/hooks.ts"
@@ -41,14 +41,12 @@ import {
 import { requestState } from "./request-state.ts"
 import { withCspMeta } from "../csp.ts"
 import {
+  inlineScript,
   assetTags,
   entryScript,
   modulePreloads,
   envScript,
-  importMapTag,
-  startTriggerScript,
   stylePreloads,
-  withImportMap,
   type HeldTapsTexts,
   type RenderHtmlParts,
   type Subresources,
@@ -68,7 +66,6 @@ export interface StandaloneContext extends PageStream, PayloadState {
   heldTaps: HeldTapsTexts | undefined
   env: Record<string, unknown> | undefined
   redirectPage: unknown
-  importMap: string
   subresources: Subresources
   deploymentField: { deploymentId?: string }
   baseField: { baseURL?: string }
@@ -163,7 +160,6 @@ export async function standaloneResponse(
     appId,
     env,
     manifest,
-    importMap,
     subresources,
     deploymentField,
     baseField,
@@ -318,28 +314,25 @@ export async function standaloneResponse(
   if (tapsText && scriptHashes) scriptHashes.push(await scrollRestoreHash(tapsText))
 
   const registration = bare ? undefined : registrationOf(manifest)
+  const generated = documentScripts(documentContext, unscripted, registration, nonce)
   const policy = await documentPolicy(documentContext, event, {
     mode,
     nonce,
     head: documentHead,
     adapterHashes: scriptHashes ?? [],
-    bare: unscripted,
     path: url.pathname,
     assets: island ? (shipped ?? { entry: "", js: [] }) : assets,
-    registration,
+    generated,
   })
   const head = [
-    ...withImportMap(
-      documentTags(
-        documentContext,
-        event,
-        documentHead.head,
-        nonce,
-        unscripted,
-        tapsText ? startTriggerScript(tapsText, nonce) : "",
-      ),
-      ...(!unscripted && importMap ? stylePreloads(styles, nonce, subresources) : []),
-      ...(registration && unscripted ? [importMapTag(registration.importMapSource, nonce)] : []),
+    ...documentTags(
+      documentContext,
+      event,
+      documentHead.head,
+      generated,
+      !unscripted && documentContext.importMapSource ? stylePreloads(styles, nonce, subresources) : [],
+      "",
+      tapsText ? inlineScript("script", tapsText, nonce) : "",
     ),
     ...(result.head ? [result.head] : []),
     ...assetTags(styles, nonce, subresources),

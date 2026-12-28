@@ -1,5 +1,5 @@
 import { cspHash } from "../shared/csp.ts"
-import { escapeHtml, jsonForScript } from "../shared/escape.ts"
+import { jsonForScript } from "../shared/escape.ts"
 import { DEFAULT_APP_ID, earlyScrollGlobal, historyField, payloadId, scopedApp, sessionKey } from "../shared/app-id.ts"
 import { spaLoaderId } from "../shared/spa-loader.ts"
 
@@ -14,10 +14,6 @@ export function scrollRestoreHash(text: string): Promise<string> {
   hashes.set(text, hash)
   return hash
 }
-
-/** The `<script>` of `text` with the request's `nonce`. */
-export const scrollRestoreScript = (text: string, nonce?: string): string =>
-  `<script${nonce ? ` nonce="${escapeHtml(nonce)}"` : ""}>${text}</script>`
 
 /** An app with an `appId` shares the document, so it gives `"auto"` back once WebKit is past its own restore, or to the default app, which keeps `"manual"`. */
 const BORROW_MODE =

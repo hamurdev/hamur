@@ -18,8 +18,8 @@ export const NOINDEX_VALUE = "noindex, nofollow"
 
 /**
  * What the document assembly reads: the root and teleport elements, the import map and early importer, the CSP and its
- * reporting header, the `render:response` hooks and the error reporting. It keeps the import map's, the early
- * importer's and the dev scripts' hashes once made, the paths already scanned for an unrecorded script and the source
+ * reporting header, the `render:response` hooks and the error reporting. It keeps the dev scripts' hashes once made,
+ * the paths already scanned for an unrecorded script and the source
  * of each streamed answer.
  */
 export interface DocumentContext {
@@ -27,15 +27,10 @@ export interface DocumentContext {
   scripts: boolean
   rootId: string
   root: RootElement
-  registrationHash?: Promise<string>
   teleport: TeleportElement
   manifest: Manifest
-  importMap: string
   importMapSource: string
-  importMapHash?: Promise<string>
   earlyText: string
-  earlyTag: string
-  earlyHash?: Promise<string>
   csp: ResolvedCsp | undefined
   cspHeader: string | undefined
   reportingHeader: Array<[string, string]>
