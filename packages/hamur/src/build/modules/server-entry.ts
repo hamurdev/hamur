@@ -177,7 +177,7 @@ function awsLambdaOption(hamur: HamurContext): string {
 }
 
 /** The options used after ready are factories so an imported entry starts no tasks or relay. */
-function bunInstallers(hamur: HamurContext, http: boolean) {
+function bunInstallers(hamur: HamurContext) {
   const {
     options: { server, preset, dev },
     serverRoutes,
@@ -187,7 +187,6 @@ function bunInstallers(hamur: HamurContext, http: boolean) {
   const ready: string[] = []
   const use = (file: string, names: string) =>
     imports.push(`import { ${names} } from ${q(join(import.meta.dir, "../../presets", file))};`)
-  if (http) use("bun-query.ts", "queryRecord")
   const routes = staticRoutesOption(hamur)
   const compress = server.compress
   if (compress) {
@@ -473,8 +472,7 @@ export function serverEntrySource(hamur: HamurContext, edge: boolean): string {
   const functions = options.dev || doorFiles(hamur).some((file) => file.exports.some(callable))
   const shells = options.dev || (pages && !!options.islands && hasShellRule(hamur.routeRules))
   const endpoints = [...(functions ? ["composeEndpoint"] : []), ...(http ? ["createRoute"] : [])]
-  const installers = bun ? bunInstallers(hamur, http) : undefined
-  const readers = bun && http ? ["queryRecord"] : []
+  const installers = bun ? bunInstallers(hamur) : undefined
   const rendering = pages
     ? ["createPages", "adapter", ...(functions ? ["submitForm"] : []), ...(shells ? ["shellStep"] : [])]
     : ["loadErrorRenderer"]
@@ -644,7 +642,7 @@ export function serverEntrySource(hamur: HamurContext, edge: boolean): string {
       ...(resumes(hamur) ? [`earlyImport: ${q(earlyImportSource())}`] : []),
       ...earlyTapsOption(hamur),
       `resourceInfo: ${q(resourceInfo(options.rootDir))}`,
-    ])}, { ${[...rendering, ...endpoints, ...readers, ...(components ? ["componentHandlers"] : [])].join(", ")} });`,
+    ])}, { ${[...rendering, ...endpoints, ...(components ? ["componentHandlers"] : [])].join(", ")} });`,
     ...(preset.startup === "request" ? [] : ["await handler.ready();"]),
     ...runOnStartLines(hamur),
     `import { prerenderEntry as __hamurPrerenderEntry } from ${q(PRERENDER)};`,

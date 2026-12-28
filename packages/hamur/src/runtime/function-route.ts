@@ -6,7 +6,7 @@ import { eventInternals, type HamurEvent } from "../server/event.ts"
 import { mediaType } from "../server/media-type.ts"
 import type { ValidationIssue } from "../server/handler.ts"
 import { routeParams } from "../server/routes.ts"
-import { readQuery, type QueryRecord } from "../shared/query.ts"
+import { toRecord } from "../shared/entries.ts"
 import type { TaintCheck } from "../shared/stringify.ts"
 
 const JSON_TYPE = "application/json"
@@ -94,11 +94,11 @@ export type RouteChecked<R extends string, Raw, I, O, F> = string extends R
     : RefusedHandler<`route "${R}" has parameter "${MissingParam<R, I>}", which input does not declare`>
 
 /** The query of a serialized URL: a name is a string, or `string[]` when repeated; `undefined` without one. */
-function queryOf(url: string, read?: QueryRecord): Record<string, unknown> | undefined {
+function queryOf(url: string): Record<string, unknown> | undefined {
   const start = url.indexOf("?")
   const hash = url.indexOf("#")
   if (start === -1 || (hash !== -1 && hash < start)) return undefined
-  return readQuery(url.slice(start, hash === -1 ? undefined : hash), read)
+  return toRecord(new URLSearchParams(url.slice(start, hash === -1 ? undefined : hash)))
 }
 
 function refused(event: HamurEvent): never {
@@ -140,11 +140,11 @@ export async function readRoute<T>(
   event: HamurEvent,
   params: Record<string, string | string[]>,
   route: string,
-  options: { raw: boolean; queryRecord?: QueryRecord | undefined },
+  raw: boolean,
   answer: (sent: RouteInput) => T | Promise<T>,
 ): Promise<T> {
-  const query = queryOf(event.request.url, options.queryRecord)
-  const body = !options.raw && !NO_BODY.has(event.request.method)
+  const query = queryOf(event.request.url)
+  const body = !raw && !NO_BODY.has(event.request.method)
   const fields: Record<string, unknown> = {}
   const fromURL = (key: string) =>
     Object.hasOwn(params, key) ? "path" : query && Object.hasOwn(query, key) ? "query" : undefined
@@ -199,7 +199,7 @@ export async function readRoute<T>(
 
 export function routeReader(route: string, raw: boolean) {
   return (event: HamurEvent, params: Record<string, string | string[]>) =>
-    readRoute(event, params, route, { raw }, (sent) => sent)
+    readRoute(event, params, route, raw, (sent) => sent)
 }
 
 function refusal(label: string, what: string, path: string): TypeError {

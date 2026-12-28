@@ -61,7 +61,6 @@ import { cacheSite, cdnMixesHosts } from "../../server/utils.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2105 } from "../../shared/diagnostics/server/HAMUR_E2105.ts"
 import { PRERENDER_INPUTS_HEADER, isPrerender } from "../../shared/prerender.ts"
-import type { QueryRecord } from "../../shared/query.ts"
 import type { MaybePromise } from "../../shared/ready.ts"
 import { stringify } from "../../shared/serialize.ts"
 import { routeJson, type RouteInput, readRoute, type SourcedInput } from "../function-route.ts"
@@ -98,7 +97,6 @@ const isValueResult = (value: unknown) =>
   !(value instanceof Blob)
 
 export interface FunctionInstallers {
-  queryRecord?: QueryRecord | undefined
   composeEndpoint?: typeof composeEndpoint | undefined
   createRoute?: typeof createRoute | undefined
 }
@@ -292,9 +290,7 @@ export function createRoute(context: ServerFunctionContext, route: LazyServerRou
       const call = { event, request, failed }
       return await withinDeadline(
         event,
-        readRoute(event, event.params ?? {}, route.path, { raw, queryRecord: context.queryRecord }, (sent) =>
-          answer(call, sent),
-        ),
+        readRoute(event, event.params ?? {}, route.path, raw, (sent) => answer(call, sent)),
       )
     } catch (cause) {
       if (isDeadlineError(event, cause)) throw cause

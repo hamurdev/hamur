@@ -509,3 +509,10 @@ for (const [name, framework, files] of [
     else expect(await response.json()).toEqual({ message: "Hello, World!" })
   }, 30000)
 }
+
+for (const preset of ["bun", "node"] as const) {
+  test(preset + " installs the HTTP route reader only for an app with routes", async () => {
+    expect(await source(await appOf(route, { preset }))).toContain("createRoute")
+    expect(await source(await appOf({}, { preset }))).not.toContain("createRoute")
+  })
+}
