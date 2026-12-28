@@ -8,7 +8,7 @@ export const pageTodos = defineHandler({
   input: cursorInput(),
   output: cursorPage(todo),
   async handler(input) {
-    const page = cursorQuery<Row<"todos">>(input, {
+    const { limit, where, orderBy, page } = cursorQuery<Row<"todos">>(input, {
       orderBy: [
         ["created_at", "desc"],
         ["id", "asc"],
@@ -16,9 +16,9 @@ export const pageTodos = defineHandler({
     })
     const rows = await useDatabase().sql<Row<"todos">>`
       select * from todos
-      where ${page.where}
-      order by ${page.orderBy}
-      limit ${page.limit}`
-    return page.page(rows)
+      where ${where}
+      order by ${orderBy}
+      limit ${limit}`
+    return page(rows)
   },
 })
