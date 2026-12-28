@@ -2,7 +2,8 @@ import { Pipe, assertInInjectionContext, computed, signal, type PipeTransform } 
 import type { Signal, WritableSignal } from "@angular/core"
 import { injectApp, injectRoute } from "@hamur/adapter-angular"
 import type { CurrentLocale, I18nArgsTuple, I18nKey, I18nRuntime, LocaleInfo, RichJoin } from "../types.ts"
-import { bindFunctions, currentLocale, i18nOf, onSetLocale, type I18nFunctions } from "./bind.ts"
+import { bindFunctions, currentLocale, i18nOf, type I18nFunctions } from "./bind.ts"
+import { onSetLocale } from "../runtime/locale.ts"
 
 export type { CurrentLocale }
 
