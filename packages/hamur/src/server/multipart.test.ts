@@ -524,3 +524,23 @@ test("normalizing the multipart type preserves the mixed case boundary", async (
   const form = await read(body([{ name: "field", value: "kept" }]), {}, `MultiPart/Form-Data; boundary=${B}`)
   expect(form.get("field")).toBe("kept")
 })
+
+test("multipart joins a pending byte read and completes its callback once across readers", async () => {
+  const bytes = body([{ name: "a", value: "abc", filename: "f.txt" }])
+  const event = eventOf(chunked(bytes, [1, 7]).stream as BodyInit)
+  const pending = readBodyBytes(event)
+  const calls: string[] = []
+  const first = readMultipart(event, {
+    maxBodySize: bytes.length,
+    onFile(file) {
+      calls.push(file.field)
+      return "stored"
+    },
+  })
+  const second = readMultipart(event, { maxBodySize: bytes.length - 1 })
+  expect(await pending).toEqual(bytes)
+  expect((await first).get("a")).toBe("stored")
+  await expect(second).rejects.toMatchObject({ status: 413, message: "Request body is too large" })
+  expect(await readMultipart(event)).toBe(await first)
+  expect(calls).toEqual(["a"])
+})

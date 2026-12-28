@@ -4,7 +4,7 @@ import { defaultPipeline } from "../../pipeline/index.ts"
 import { stageOrder, type PipelineFetch, type StageName } from "../../pipeline/stages.ts"
 import { peekAppKey } from "../../server/crypto/app-key.ts"
 import type { DraftBuild } from "../../server/draft.ts"
-import { DEFAULT_MAX_BODY_SIZE, type EventSettings, type EventTelemetry, type HamurEvent } from "../../server/event.ts"
+import type { EventSettings, EventTelemetry, HamurEvent } from "../../server/event.ts"
 import type { FetchLogOptions } from "../../server/fetch-log.ts"
 import type { McpMetadata } from "../../server/mcp/metadata.ts"
 import type { RevalidateEndpoint } from "../../server/revalidate-endpoint.ts"
@@ -97,7 +97,6 @@ export interface Server extends HandlerParts {
   draftBuild: DraftBuild
   /** `app/reroute.ts` has an `input`. */
   reroutes: boolean
-  bodyLimit: number
 }
 
 export function startedServer(context: HandlerParts, build: string): Server {
@@ -105,7 +104,7 @@ export function startedServer(context: HandlerParts, build: string): Server {
     setupContext,
     routing: { appFetch },
   } = context
-  const { server, dev, baseURL } = setupContext
+  const { dev, baseURL } = setupContext
   return {
     ...context,
     build,
@@ -116,6 +115,5 @@ export function startedServer(context: HandlerParts, build: string): Server {
     appKey: Boolean(peekAppKey()),
     draftBuild: { buildId: build, dev, path: baseURL },
     reroutes: getReroute()?.input !== undefined,
-    bodyLimit: server.maxBodySize ?? DEFAULT_MAX_BODY_SIZE,
   }
 }

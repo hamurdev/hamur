@@ -93,8 +93,8 @@ export const alreadyRead = () => new TypeError("the request body was already rea
  */
 export function readBodyStream(event: HamurEvent, options: BodyOptions = {}): ReadableStream<Uint8Array<ArrayBuffer>> {
   const state = eventInternals(event)
-  if (state.rawBody || state.bodyUse) throw alreadyRead()
-  state.bodyUse = "stream"
+  if (state.body) throw alreadyRead()
+  state.body = "stream"
   const limit = options.maxBodySize ?? state.maxBodySize
   if (declaresMore(event, limit)) {
     void event.request.body?.cancel().catch(() => {})
@@ -169,16 +169,16 @@ export function bodyBytes(
 ): Promise<Uint8Array | undefined> {
   const state = eventInternals(event)
   const limit = maxBodySize ?? state.maxBodySize
-  if (state.rawBody)
-    return state.rawBody.then((raw) => {
+  if (typeof state.body === "string") throw alreadyRead()
+  if (state.body)
+    return state.body.then((raw) => {
       if (raw && raw.byteLength > limit) throw tooLarge()
       return raw
     })
-  if (state.bodyUse) throw alreadyRead()
   const length = sentLength === undefined ? event.request.headers.get("content-length") : sentLength
   // refused before reading, so a later call with a larger limit can still read the body
   if (declaredAbove(length, limit)) throw tooLarge()
-  return (state.rawBody = collect(event, limit, length))
+  return (state.body = collect(event, limit, length))
 }
 
 const isForm = (type: string) => type === "multipart/form-data" || type === "application/x-www-form-urlencoded"
