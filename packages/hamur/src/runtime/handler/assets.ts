@@ -413,9 +413,11 @@ export function islandModules(
   modulePayload: Record<string, unknown> | undefined,
   keys: readonly string[],
 ): { modules?: Record<string, unknown> } {
-  const modules: Record<string, unknown> = {}
-  for (const key of ["authz", ...keys]) if (modulePayload && key in modulePayload) modules[key] = modulePayload[key]
-  return Object.keys(modules).length ? { modules } : {}
+  if (!modulePayload) return {}
+  const entries = ["authz", ...keys]
+    .filter((key) => Object.hasOwn(modulePayload, key))
+    .map((key) => [key, modulePayload[key]])
+  return entries.length ? { modules: Object.fromEntries(entries) } : {}
 }
 
 /** The route every island reads, on the server and in the browser: `meta` and `matched` stay on the server and the server never sees the hash. */
@@ -561,7 +563,15 @@ export function pageAssets(
             subresources.crossOrigin,
           )
         : undefined
+  const keys =
+    islandPage !== undefined && manifest.islands
+      ? islandPayloadKeys(manifest.islands, rendered.islandPlugins ?? [])
+      : undefined
   return {
+    modules: () =>
+      islandPage === undefined
+        ? app?.modulePayload
+        : islandModules(app?.modulePayload, keys ?? Object.keys(app?.modulePayload ?? {})).modules,
     documentHead,
     islands,
     foreignRendered,

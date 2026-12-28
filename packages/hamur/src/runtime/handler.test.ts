@@ -7989,6 +7989,30 @@ describe("the chunk table of an island page's payload", () => {
     expect(payloadOf(react)!.chunks!["#hamur-chunk/island-app"]).toBe("/_hamur/island-app.js")
   })
 
+  test("module additions after the first write use the island plugins selected for the page", async () => {
+    const plugins = [{ file: "post.ts", payload: ["post", "extra"], js: [], keys: ["islands/Counter"] }]
+    const handler = tableHandler({
+      manifest: { ...tableManifest, islands: { ...tableManifest.islands!, plugins } },
+      adapter: {
+        renderComponent: async () => ({ html: "<p>own</p>" }),
+        render: async (ctx: RenderContext) => {
+          const shared = { first: 1 }
+          Object.assign(ctx.app.modulePayload, { rows: shared, post: shared })
+          renderIsland(ctx.app, ":r0:", Counter, { start: 1 })
+          handler.hooks.hook("render:html", () => {
+            Object.assign(shared, { last: 2 })
+            Object.assign(ctx.app.modulePayload, { extra: 3, other: 4, authz: 5 })
+          })
+          return { body: "<p>post</p>" }
+        },
+      },
+    })
+    const html = await (await handler.fetch(pageRequest("/post"))).text()
+    expect(payloadOf(html)).toMatchObject({ modules: { post: { first: 1 } } })
+    const tail = html.match(/<script type="application\/json" id="__hamur_modules">(.*?)<\/script>/)
+    expect(parse(tail![1]!)).toEqual({ post: { last: 2 }, extra: 3, authz: 5 })
+  })
+
   test("lists the page's island plugins, carries authz and their payload keys only, preloads their chunks and tells app:rendered", async () => {
     const plugins = [
       { file: "i18n.ts", payload: ["i18n", "i18nCatalog"], js: ["/_hamur/i18n.js"], keys: ["islands/Counter"] },
