@@ -28,7 +28,7 @@ import { payloadScript } from "../document.ts"
 import { sealServerIslandProps } from "../server-islands.ts"
 import type { DocumentContext } from "./document.ts"
 import type { ErrorPageContext } from "./error-page.ts"
-import { maskRendered, report, type ErrorsContext } from "./errors.ts"
+import { maskedValue, maskRendered, report, type ErrorsContext } from "./errors.ts"
 import type { FormContext } from "./form.ts"
 import type { MatchContext } from "./match.ts"
 import type { HandlerValues } from "./options.ts"
@@ -184,6 +184,7 @@ export function createRendering(values: HandlerValues, services: RenderServices,
   }
 
   const standaloneContext: StandaloneContext = {
+    maskedValue: (raw) => maskedValue(services.errorsContext, raw),
     streamTimeout: values.streamTimeout,
     maskRendered: (event) => maskRendered(services.errorsContext, event),
     scripts: values.scripts,

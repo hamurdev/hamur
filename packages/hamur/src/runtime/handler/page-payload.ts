@@ -107,6 +107,38 @@ export interface PayloadState {
   maskedValue: (raw: unknown) => HamurError
 }
 
+export function writeDocumentState(
+  { manifest, resumes, lateSignedCookie, writeDecisions, maskedValue }: PayloadState,
+  event: HamurEvent,
+  url: URL,
+  app: AppContext,
+  payload: Payload,
+  data: Record<string, unknown> | undefined,
+  mode: "page" | "standalone" | "bare",
+) {
+  if (mode !== "bare") payload.state = app.state.dump()
+  const documents = renderedDocumentComponents(app)
+  const clientNames = resumes ? [] : clientDocumentComponents(manifest, documents)
+  if (clientNames.length) payload.documentComponents = clientNames
+  const signedCookies = app.cookies?.signedValues?.(lateSignedCookie(url)) ?? {}
+  if (Object.keys(signedCookies).length) payload.signedCookies = signedCookies
+  writeDecisions(app, event)
+  if (Object.keys(app.modulePayload).length) payload.modules = app.modulePayload
+  if (!data) return { documents, clientNames }
+  if (mode === "page") {
+    const once = onceKeys(app)
+    if (once.length) payload.once = once
+  }
+  const hydration = dumpHydration(app)
+  if (hydration) payload.hydration = hydration
+  const asyncData = app.asyncData.dump()
+  for (const [key, entry] of Object.entries(asyncData))
+    if ("error" in entry) asyncData[key] = { error: maskedValue(entry.error) }
+  if (Object.keys(asyncData).length) data.$async = asyncData
+  if (app.asyncData.hasDeferred()) data.$deferred = true
+  return { documents, clientNames }
+}
+
 export function writePayloadState(
   pageContext: PayloadState,
   event: HamurEvent,
@@ -116,25 +148,8 @@ export function writePayloadState(
 ) {
   const { url, islandPage } = page
   let islandPlugins: string[] | undefined
-  const { dev, manifest, resumes, lateSignedCookie, writeDecisions, maskedValue } = pageContext
-  payload.state = app.state.dump()
-  if (!resumes) {
-    const names = clientDocumentComponents(manifest, renderedDocumentComponents(app))
-    if (names.length) payload.documentComponents = names
-  }
-  const signedCookies = app.cookies?.signedValues?.(lateSignedCookie(url)) ?? {}
-  if (Object.keys(signedCookies).length) payload.signedCookies = signedCookies
-  writeDecisions(app, event)
-  if (Object.keys(app.modulePayload).length) payload.modules = app.modulePayload
-  const once = onceKeys(app)
-  if (once.length) payload.once = once
-  const hydration = dumpHydration(app)
-  if (hydration) payload.hydration = hydration
-  const asyncData = app.asyncData.dump()
-  for (const [key, entry] of Object.entries(asyncData))
-    if ("error" in entry) asyncData[key] = { error: maskedValue(entry.error) }
-  if (Object.keys(asyncData).length) data.$async = asyncData
-  if (app.asyncData.hasDeferred()) data.$deferred = true
+  const { dev, manifest } = pageContext
+  writeDocumentState(pageContext, event, url, app, payload, data, "page")
   const rendered = islandPage && manifest.islands ? islandPageRender(app) : undefined
   if (rendered && manifest.islands) islandPlugins = islandPluginsOf(manifest.islands, rendered)
   // `hamur dev` has no island plugin table: an island page runs each plugin the server ran, with all module data.

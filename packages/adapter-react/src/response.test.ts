@@ -176,3 +176,19 @@ test("behind Suspense in a streamed render the payload carries the redirect and 
     console.warn = original
   }
 })
+
+test("the React error page carries the entry used to render it", async () => {
+  let calls = 0
+  function Support() {
+    const { data } = useAsyncData("support", async () => {
+      calls++
+      return "open"
+    })
+    return createElement("p", null, data)
+  }
+  const handler = createAppHandler({ routes: [], adapter: { render }, rootId: "r", errorPage: Support })
+  const html = await (await handler.fetch(request())).text()
+  expect(calls).toBe(1)
+  expect(html).toContain("<p>open</p>")
+  expect(html).toContain('"support":{"data":"open"}')
+})
