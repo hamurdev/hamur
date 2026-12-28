@@ -142,7 +142,7 @@ export function cdnCacheControl(
         `public, durable, s-maxage=${options.maxAge}, stale-while-revalidate=31536000`,
       ],
     )
-  } else if (!cdnOnly && runtime.name === "vercel" && isrSeconds(rule) !== undefined) {
+  } else if (!cdnOnly && CDN_ISR.has(runtime.name) && isrSeconds(rule) !== undefined) {
     // no revalidatePath ends a life the CDN was given, so the function's own cache alone keeps it
     added.push(["cache-control", "public, max-age=0, must-revalidate"])
   } else {

@@ -1,3 +1,5 @@
+import { join } from "node:path"
+import type { StaticFile } from "../shared/static.ts"
 import { isHamurError } from "../app/error.ts"
 import { createEvent, type RequestIPOptions } from "../server/event.ts"
 import { requireBasicAuth } from "../server/crypto/basic-auth.ts"
@@ -7,6 +9,15 @@ import { withRuleCors } from "../runtime/handler/static.ts"
 import { ruleRequest } from "../runtime/rule-request.ts"
 import { createAccessRules, createRouteRules, type RouteRuleTable } from "../shared/route-rules.ts"
 import { stripBase } from "../shared/url.ts"
+
+export async function publicFile(publicFolders: string[], path: string): Promise<StaticFile | undefined> {
+  for (const dir of publicFolders) {
+    const file = Bun.file(join(dir, path))
+    const info = await file.stat().catch(() => undefined)
+    if (info?.isFile()) return { size: info.size, mtimeMs: info.mtimeMs, open: () => file }
+  }
+  return undefined
+}
 
 /**
  * `hamur dev`: the dev server answers `public/` files itself, before the app handler, so the `ipRestriction` and

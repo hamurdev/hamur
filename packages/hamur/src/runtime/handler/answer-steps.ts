@@ -5,7 +5,7 @@ import { withPrincipal } from "../../server/authz/expose.ts"
 import { answerTags, answeredByCache, withBypassStatus } from "../../server/cache.ts"
 import { eventInternals, eventStage } from "../../server/event.ts"
 import { hasFetchRecord } from "../../server/fetch-log.ts"
-import { markNetworkAnswer } from "../../server/fetch.ts"
+import { markProxyAnswer } from "../../server/fetch.ts"
 import { SAFE_METHODS } from "../../server/origin.ts"
 import { callerOf, peekRequestId } from "../../server/telemetry/request-id.ts"
 import { endSessions } from "../../server/session.ts"
@@ -192,7 +192,7 @@ function finish(pass: Pass, answer: Response): Response {
   if (eventInternals(event).deadline) response = timedBody(event, response)
   if (holdAfterWork(event, isStreamBody(response) && response.body !== null))
     response = afterSent(event, request, response, state.platform)
-  if (state.proxied) markNetworkAnswer(response)
+  if (state.proxied) markProxyAnswer(response)
   eventInternals(event).handedOver = true
   return response
 }

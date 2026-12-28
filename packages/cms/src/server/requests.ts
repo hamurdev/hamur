@@ -1,6 +1,6 @@
 import type { Database } from "@hamur/db"
 import { useLogger, useSiteConfig, type HamurEvent } from "hamur/server"
-import { BASE_TENANT, callerOf, isPrerender, listedTenantId } from "hamur/server/internal"
+import { BASE_TENANT, isPrerender, requestSource, listedTenantId } from "hamur/server/internal"
 import { MEDIA_ROUTE } from "./media-url.ts"
 import { statement } from "./publish.ts"
 import { below, inAdmin, plain, servesPath, signInPaths } from "./request.ts"
@@ -147,7 +147,8 @@ export function createRequestCounter({ database, limits, baseURL, adminPath, log
   return async (event: HamurEvent): Promise<Response | undefined> => {
     const { request, url } = event
     const path = below(url.pathname, baseURL)
-    if (callerOf(request) || isPrerender(request) || path === undefined || inAdmin(path, adminPath)) return undefined
+    if (requestSource(request) === "internal" || isPrerender(request) || path === undefined || inAdmin(path, adminPath))
+      return undefined
     if (request.method === "PUT" && path.startsWith(MEDIA_ROUTE)) return undefined
     const { tenant } = useSiteConfig(event)
     if (tenant === BASE_TENANT || listedTenantId(tenant)) return undefined

@@ -11,6 +11,7 @@ import { BASE_TENANT, tenantOfConfig, type SiteConfig } from "../shared/site.ts"
 import { validated, type Validate, type ValueCheck } from "./body.ts"
 import { eventInternals, type RequestIPOptions, type HamurEvent } from "./event.ts"
 import { assertStaticRead, requestHeaders } from "./static-guard.ts"
+import { callerOf, requestSource } from "./telemetry/request-id.ts"
 import type { StandardSchemaV1 } from "./standard-schema.ts"
 
 /** Query parameters as own properties, so `__proto__`, `constructor` or `toString` are plain data. */
@@ -108,7 +109,9 @@ export function getRequestIP(event: HamurEvent, options?: RequestIPOptions): str
     const forwarded = entries[Math.max(entries.length - trustedHops, 0)]
     if (forwarded) return forwarded
   }
-  return eventInternals(event).address
+  // Only a local proxy inherits its caller's address. A fetch or cache fork starts without one.
+  const caller = requestSource(event.request) === "proxy" && callerOf(event.request)
+  return caller ? getRequestIP(caller) : eventInternals(event).address
 }
 
 /** A copy of the URLs of the app's global CSS; `[]` for an event the app handler did not create. */

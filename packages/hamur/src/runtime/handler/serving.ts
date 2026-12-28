@@ -4,7 +4,8 @@ import { eventInternals, requestEvent, type HamurEvent, type RuntimeInfo } from 
 import { healthResponse, isDraining } from "../../server/health.ts"
 import { startServerTiming } from "../../server/telemetry/server-timing.ts"
 import { startTrace, type TraceState } from "../../server/telemetry/trace.ts"
-import { clientOf } from "../../server/tenant-source.ts"
+import { linkRequest } from "../../server/telemetry/request-id.ts"
+import { clientOf, linkTenant } from "../../server/tenant-source.ts"
 import { isFullRender, isMarkedNotFound, isPrerender, markFullRender } from "../../shared/prerender.ts"
 import { isWarmup } from "../../shared/warmup.ts"
 import { FALL_THROUGH } from "./errors.ts"
@@ -46,6 +47,12 @@ export function createServing(parts: HandlerParts): Serving {
   const { setupContext } = parts
   let server: Server | undefined
 
+  function serveProxy(request: Request, caller: HamurEvent, { env, ctx, caches, waitUntil }: Platform) {
+    linkRequest(request, caller, "proxy")
+    linkTenant(request, caller)
+    return serve(callOf(request, { env, ctx, caches, waitUntil }, "request"))
+  }
+
   async function serve(call: Call): Promise<Response> {
     // A worker can supply its first environment after the plugins have started.
     if (!server || !setupContext.originRead || setupContext.log.pending) {
@@ -59,7 +66,7 @@ export function createServing(parts: HandlerParts): Serving {
       if (metrics) return metrics
       // A startup failure still needs the request's rule headers and error hooks.
       await ready(setupContext).catch(() => {})
-      server = startedServer(parts, await parts.buildId)
+      server = startedServer(parts, await parts.buildId, serveProxy)
     }
     return healthOf(parts, call) ?? scraped(parts, call) ?? reported(server, call) ?? inContext(server, call)
   }
