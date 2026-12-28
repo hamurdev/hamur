@@ -14,7 +14,7 @@ export default {
     let origin: string
     let file: string
     if (REMOTE.test(src)) {
-      const match = STREAM.exec(src.split(/[?#]/, 1)[0]!)
+      const match = STREAM.exec(src.split("?", 1)[0]!)
       if (match === null) return src
       origin = match[1]!
       file = match[2]!

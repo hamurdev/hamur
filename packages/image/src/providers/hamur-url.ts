@@ -1,4 +1,4 @@
-import { ASSETS_DIR, IMAGE_ROUTE, localPath, MAX_SIZE, REMOTE } from "../runtime/source.ts"
+import { ASSETS_DIR, IMAGE_ROUTE, localPath, MAX_SIZE, type BuiltInContext } from "../runtime/source.ts"
 import type { ImageFormat, ImageProvider, ImageSources } from "../types.ts"
 import { DiagnosticError } from "hamur/adapter"
 import { HAMUR_E6010 } from "../diagnostics/HAMUR_E6010.ts"
@@ -38,13 +38,12 @@ export function createHamurProvider(sources: ImageSources, route = IMAGE_ROUTE, 
     negotiates: false,
     fits: ["fill", "inside", "outside"],
     modifiers: ["rotate", "flip", "flop"],
-    getImage(src, { modifiers: m, baseURL }) {
+    getImage(src, { modifiers: m, baseURL, remote: url }: BuiltInContext) {
       let source: string
       let own: string
       let query = ""
       let v: string | undefined
-      if (REMOTE.test(src)) {
-        const url = new URL(src)
+      if (url) {
         const path = url.pathname.slice(1)
         own = extensionOf(path)
         source = `${url.protocol === "https:" ? "_https" : "_http"}/${url.host}/${path}`

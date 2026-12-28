@@ -26,6 +26,6 @@ export default {
     const url = REMOTE.test(src)
       ? src
       : `${option("prismic", options, "origin", "https://images.prismic.io")}/${localPath(src, baseURL)}`
-    return setQuery(url.split("#", 1)[0]!, query)
+    return setQuery(url, query)
   },
 } satisfies ImageProvider

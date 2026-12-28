@@ -12,7 +12,7 @@ import type {
   HamurImagePreset,
   HamurImageProvider,
 } from "../types.ts"
-import { hamurWidths, localPath, REMOTE } from "./source.ts"
+import { type BuiltInContext, hamurWidths, localPath, REMOTE } from "./source.ts"
 import { srcsetCandidate, planSizes, type SizesInput } from "./sizes.ts"
 import { DiagnosticError } from "hamur/adapter"
 import { HAMUR_E6016 } from "../diagnostics/HAMUR_E6016.ts"
@@ -57,6 +57,7 @@ interface Resolved {
   provider: ImageProvider
   providerOptions: Record<string, unknown>
   source: string
+  remote?: URL
   width?: number
   height?: number
   /** An animated source, a remote host `image.domains` does not allow, or a blob source where none is read: the URL is the source's own. */
@@ -76,7 +77,9 @@ const INLINE = /^(?:data|blob):/i
 export function createImage(env: ImageEnvironment): ImageApi {
   const { options, sources, providers } = env
   const matchers = options.domains.map(compileDomain)
-  const aliasKeys = Object.keys(options.alias).sort((a, b) => b.length - a.length)
+  const aliases = Object.entries(options.alias)
+    .map(([key, target]) => ({ key, target, href: new URL(target).href }))
+    .sort((a, b) => b.key.length - a.key.length)
   const warned = new Set<string>()
   const warn =
     env.warn ??
@@ -89,8 +92,8 @@ export function createImage(env: ImageEnvironment): ImageApi {
     warn(message)
   }
 
-  function warnLocal(src: string, reason: string) {
-    warnOnce(`local ${src}`, `[image] local image ${JSON.stringify(src)}: ${reason}; served untransformed`)
+  function warnSource(src: string, reason: string, kind = "local") {
+    warnOnce(`${kind} ${src}`, `[image] ${kind} image ${JSON.stringify(src)}: ${reason}; served untransformed`)
   }
 
   const defaultProvider = options.provider === "auto" ? "hamur" : options.provider
@@ -103,33 +106,10 @@ export function createImage(env: ImageEnvironment): ImageApi {
     return Math.min(rounded, r.width ?? Infinity)
   }
 
-  function expand(src: string): string | undefined {
-    const key = aliasKeys.find((alias) => src.startsWith(alias))
-    if (key === undefined) return src
-    const target = options.alias[key]!
-    const rest = src.slice(key.length)
-    const joined = `${target.endsWith("/") && rest.startsWith("/") ? target.slice(0, -1) : target}${rest}`
-    const href = new URL(joined).href
-    const base = new URL(target).href
-    if (!belowAlias(href, base)) {
-      if (!href.startsWith(base)) throw new DiagnosticError(HAMUR_E6016, { src: JSON.stringify(src) })
-      warnLocal(src, "outside alias target")
-      return undefined
-    }
-    return joined
-  }
-
-  const blobKept = (name: string, source: string): boolean => {
-    const kept = options.blobUntransformed
-    if (kept === undefined || !kept.providers.includes(name) || REMOTE.test(source)) return false
-    const path = `/${localPath(source, options.baseURL)}`
-    return kept.prefixes.some((prefix) => path.startsWith(prefix))
-  }
-
   /** A remote `src` that `image.domains` does not allow is its own URL, logged once per host. */
-  function unlisted(name: string, source: string): boolean {
-    if (name === "none" || matchers.some((matcher) => matchesDomain(matcher, new URL(source)))) return false
-    const host = new URL(source).hostname
+  function unlisted(name: string, source: URL): boolean {
+    if (name === "none" || matchers.some((matcher) => matchesDomain(matcher, source))) return false
+    const host = source.hostname
     warnOnce(`host ${host}`, `[image] remote image host ${host} is not in image.domains; served untransformed`)
     return true
   }
@@ -154,42 +134,66 @@ export function createImage(env: ImageEnvironment): ImageApi {
       name,
       provider,
       providerOptions: config?.options ?? {},
-      source: "",
+      source: typeof input === "string" ? input : input.src,
       untransformed: false,
       base,
       ...(preset?.sizes === undefined ? {} : { sizes: preset.sizes }),
       ...(preset?.densities === undefined ? {} : { densities: preset.densities }),
     }
+    if (typeof input !== "string") {
+      resolved.width = input.width
+      resolved.height = input.height
+    }
     if (typeof input === "string" && INLINE.test(input)) {
-      resolved.source = input
       resolved.untransformed = true
       return resolved
     }
-    if (typeof input !== "string") {
-      resolved.source = input.src
-      resolved.width = input.width
-      resolved.height = input.height
-      resolved.untransformed = input.animated === true || (REMOTE.test(input.src) && unlisted(name, input.src))
-    } else {
-      const source = expand(input)
-      if (source === undefined) {
-        resolved.source = input
+    const animated = typeof input !== "string" && input.animated
+    let source = resolved.source
+    const alias = typeof input === "string" && aliases.find(({ key }) => input.startsWith(key))
+    if (alias) {
+      const { key, target } = alias
+      const rest = source.slice(key.length)
+      source = (target.endsWith("/") && rest.startsWith("/") ? target.slice(0, -1) : target) + rest
+    }
+    if (alias || REMOTE.test(source)) {
+      let remote: URL
+      try {
+        remote = new URL(source)
+      } catch {
+        warnSource(resolved.source, "invalid URL", "remote")
+        resolved.untransformed = true
+        return resolved
+      }
+      if (alias && !remote.href.startsWith(alias.href))
+        throw new DiagnosticError(HAMUR_E6016, { src: JSON.stringify(input) })
+      remote.hash = ""
+      if (alias && !belowAlias(remote.href, alias.href)) {
+        warnSource(resolved.source, "outside alias target")
         resolved.untransformed = true
         return resolved
       }
       resolved.source = source
-      if (REMOTE.test(source)) {
-        resolved.untransformed = source === input && unlisted(name, source)
-      } else if (!blobKept(name, source)) {
-        const entry = sources[`/${localPath(source, options.baseURL)}`]
-        if (entry) {
-          resolved.width = entry[0]
-          resolved.height = entry[1]
-          resolved.untransformed = entry[4] === true
-        }
+      resolved.untransformed = !!animated || (!alias && unlisted(name, remote))
+      resolved.remote = remote
+      return resolved
+    }
+    if (animated) {
+      resolved.untransformed = true
+      return resolved
+    }
+    const path = `/${localPath(resolved.source, options.baseURL)}`
+    const kept = options.blobUntransformed
+    if (kept?.providers.includes(name) && kept.prefixes.some((prefix) => path.startsWith(prefix))) {
+      resolved.untransformed = true
+    } else if (typeof input === "string") {
+      const entry = sources[path]
+      if (entry) {
+        resolved.width = entry[0]
+        resolved.height = entry[1]
+        resolved.untransformed = entry[4] === true
       }
     }
-    if (blobKept(name, resolved.source)) resolved.untransformed = true
     return resolved
   }
 
@@ -229,14 +233,18 @@ export function createImage(env: ImageEnvironment): ImageApi {
     return m
   }
 
-  const urlFor = (r: Resolved, modifiers: ImageModifiers): string =>
-    r.untransformed
-      ? r.source
-      : r.provider.getImage(r.source, {
-          modifiers: prepare(r, modifiers),
-          options: r.providerOptions,
-          baseURL: options.baseURL,
-        })
+  function urlFor(r: Resolved, modifiers: ImageModifiers): string {
+    if (r.untransformed) return r.source
+    const src = r.remote?.href ?? r.source
+    const context: BuiltInContext = {
+      modifiers: prepare(r, modifiers),
+      options: r.providerOptions,
+      baseURL: options.baseURL,
+    }
+    if (r.remote && !options.providers[r.name]?.file) context.remote = r.remote
+    const url = r.provider.getImage(src, context)
+    return url === src ? r.source : url
+  }
 
   function getImage(
     src: string | ImageMeta,

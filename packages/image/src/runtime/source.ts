@@ -1,3 +1,9 @@
+import type { ImageProviderContext } from "../types.ts"
+
+export interface BuiltInContext extends ImageProviderContext {
+  remote?: URL
+}
+
 export const MAX_SIZE = 16384
 
 export const hamurWidths = (widths: number[]): number[] => widths.filter((width) => width <= MAX_SIZE)
