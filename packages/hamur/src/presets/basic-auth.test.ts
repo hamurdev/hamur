@@ -7,6 +7,7 @@ import { createApp, serveOutput, type ServedOutput, type FakeApp } from "../../.
 import { posix } from "../../../../tests/utils/paths.ts"
 import { build } from "../build/build.ts"
 import { createContext } from "../build/context.ts"
+import { hasPlatformFiles } from "../shared/platform-files.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
@@ -185,6 +186,57 @@ describe("an empty path segment does not lift basicAuth on the bun preset", () =
 describe("a guarded file in the built function", () => {
   const literal = { "/admin/**": { basicAuth: { username: "admin", password: "a-literal-password" } } }
   const AUTH = { authorization: basic("admin:a-literal-password") }
+
+  for (const preset of ["iis-node", "iis-handler", "aws-amplify"] as const) {
+    test(
+      preset + " keeps guarded files with the server and applies both access rules",
+      async () => {
+        const guarded = preset !== "iis-handler"
+        const app = await createApp(
+          {
+            ...files,
+            "app/pages/admin/report.ts": 'export default () => "<h1>report</h1>"',
+            "public/office/info.txt": "office",
+          },
+          config(preset, {
+            "/admin/**": rule,
+            "/admin/report": { prerender: true },
+            "/office/**": { ipRestriction: { deny: ["0.0.0.0/0", "::/0"] } },
+          }),
+        )
+        running.push({ app })
+        const context = await createContext({ rootDir: app.root })
+        expect(hasPlatformFiles(context)).toBe(guarded)
+        await build(context, { buildRefused: preset === "aws-amplify" })
+        const file = (dir: string, name: string) => Bun.file(join(app.root, dir, name))
+        const names = ["admin/secret.txt", "admin/report/index.html", "admin/report/_payload.json"]
+        const dir = guarded ? ".output/server/guarded" : ".output/public"
+        for (const name of [...names, "office/info.txt"]) {
+          expect([
+            name,
+            await file(".output/public", name).exists(),
+            await file(".output/server/guarded", name).exists(),
+          ]).toEqual([name, !guarded, guarded])
+          if (preset === "aws-amplify") {
+            expect(await file(".amplify-hosting/static", name).exists()).toBe(false)
+            expect(await file(".amplify-hosting/compute/default/server/guarded", name).exists()).toBe(true)
+          }
+        }
+        expect(await file(".output/public", "open.txt").text()).toBe("open file")
+        const served = await serveOutput(app.root, "node", { ADMIN_PASSWORD: "sample" })
+        running.push({ served })
+        for (const name of names) {
+          const url = served.origin + "/" + name
+          const denied = await fetch(url)
+          expect([name, denied.status, denied.headers.get("www-authenticate")]).toEqual([name, 401, CHALLENGE])
+          const allowed = await fetch(url, { headers: { authorization: basic("admin:sample") } })
+          expect([name, allowed.status, await allowed.text()]).toEqual([name, 200, await file(dir, name).text()])
+        }
+        expect((await fetch(served.origin + "/office/info.txt")).status).toBe(403)
+      },
+      60_000,
+    )
+  }
 
   test("vercel answers /admin/secret.txt 401 without credentials and the file, private, with them", async () => {
     const app = await createApp(files, config("vercel", literal))

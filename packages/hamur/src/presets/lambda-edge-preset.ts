@@ -15,7 +15,7 @@ export const lambdaEdgeRow: BuiltInRow = {
   serverTarget: "browser",
   entry: /* @__PURE__ */ join(DIR, "lambda-edge.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: /* @__PURE__ */ row("- - - - - - -"),
   serverSourcemap: SERVER_MAPS_OFF,
   limits: {

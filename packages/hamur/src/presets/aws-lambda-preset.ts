@@ -15,7 +15,7 @@ export const awsLambdaRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "aws-lambda.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: AWS_LAMBDA,
   serverSourcemap: SERVER_MAPS_OFF,
   limits: {
