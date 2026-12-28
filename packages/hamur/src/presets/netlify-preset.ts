@@ -16,7 +16,7 @@ export const netlifyRow: BuiltInRow = {
   entry: /* @__PURE__ */ join(DIR, "netlify.ts"),
   runtimeEnv: /* @__PURE__ */ join(DIR, "netlify-env.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: /* @__PURE__ */ row("- - S - - S -", "netlify"),
   serverSourcemap: SERVER_MAPS_OFF,
   cdnCacheHeader: "netlify-cdn-cache-control",

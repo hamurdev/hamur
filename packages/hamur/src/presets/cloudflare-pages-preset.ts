@@ -20,7 +20,7 @@ export const cloudflarePagesRow: BuiltInRow = {
   entry: /* @__PURE__ */ join(DIR, "cloudflare-pages.ts"),
   runtimeEnv: /* @__PURE__ */ join(DIR, "cloudflare-env.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "binding",
   features: /* @__PURE__ */ row("- - S - - S -"),
   serverSourcemap: SERVER_MAPS_OFF,
   finalize: async (ctx) => (await import("./cloudflare-output.ts")).finalizeCloudflarePages(ctx),

@@ -7,7 +7,7 @@ import { buildLogger } from "../log/index.ts"
 import { accessRuleOf, everyRouteRule, type RouteRule } from "../shared/route-rules.ts"
 import { isPublicPath } from "../shared/static.ts"
 import { HAMUR_E2322 } from "../shared/diagnostics/server/HAMUR_E2322.ts"
-import { runtimeName, serverTargetOf } from "./index.ts"
+import { publicFilesOf, runtimeName, serverTargetOf } from "./index.ts"
 import { contentETag, VARIANTS } from "./public-assets.ts"
 import type { Preset } from "./types.ts"
 import { isEnvRef } from "../shared/env-ref.ts"
@@ -62,9 +62,8 @@ export function ipRestrictionProblems(hamur: HamurContext, preset: string): stri
 export const GUARDED_MODULE = "guarded-files.mjs"
 export const GUARDED_DIR = "guarded"
 
-/** The presets whose platform serves `.output/public/` before the server: `serveStatic: false` and not a `static` runtime, and `aws-amplify`, whose manifest answers a file before the compute. */
-export function withholdsGuardedFiles(preset: Pick<Preset, "runtime" | "serveStatic">): boolean {
-  return preset.runtime === "aws-amplify" || (!preset.serveStatic && preset.runtime !== "static")
+export function withholdsGuardedFiles(preset: Preset): boolean {
+  return preset.runtime !== "static" && publicFilesOf(preset) !== "server"
 }
 
 /** One file of the table: the fields of `StaticFile` but `open`, and on a browser target the file as base64. */

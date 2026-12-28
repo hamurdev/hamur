@@ -15,7 +15,7 @@ export const standardRow: BuiltInRow = {
   serverTarget: "browser",
   entry: /* @__PURE__ */ join(DIR, "standard.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: EMBEDDED,
   serverSourcemap: SERVER_MAPS_OFF,
   preview: "hamur preview",

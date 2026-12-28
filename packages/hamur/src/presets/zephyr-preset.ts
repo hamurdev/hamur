@@ -15,7 +15,7 @@ export const zephyrRow: BuiltInRow = {
   serverTarget: "browser",
   entry: /* @__PURE__ */ join(DIR, "standard.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: UNVERIFIED,
   serverSourcemap: SERVER_MAPS_OFF,
 }

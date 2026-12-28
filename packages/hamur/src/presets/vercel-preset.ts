@@ -21,7 +21,7 @@ export const vercelRow: BuiltInRow = {
   serverTarget: "node",
   entry: /* @__PURE__ */ join(DIR, "vercel.ts"),
   publicDir: "public",
-  serveStatic: false,
+  publicFiles: "platform",
   features: VERCEL,
   serverSourcemap: VERCEL_MAPS,
   cdnTagHeader: "vercel-cache-tag",
