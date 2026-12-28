@@ -1,11 +1,9 @@
 import type { RouteRule } from "../../config/types.ts"
 import type { Logger } from "../../log/logger.ts"
-import { createError, isHamurError, type HamurError } from "../../app/error.ts"
 import { endRequest, watchedBody } from "../../server/after.ts"
-import { declaresMore, requestBody, tooLarge } from "../../server/body.ts"
 import { bodyETag, notModifiedResponse, validatorsMatch } from "../../server/cache.ts"
 import { corsHeaders } from "../../server/cors.ts"
-import { clearDeadline, deadlineBody, requestSignal } from "../../server/deadline.ts"
+import { clearDeadline, deadlineBody } from "../../server/deadline.ts"
 import { isDraftRequest } from "../../server/draft.ts"
 import { eventInternals, type CreateEventOptions, type HamurEvent } from "../../server/event.ts"
 import {
@@ -19,13 +17,11 @@ import {
   toResponse,
 } from "../../server/handler.ts"
 import { sessionHeaderUse } from "../../server/session.ts"
-import { callerChain } from "../../server/telemetry/request-id.ts"
 import { isStreamBody, markStreamBody } from "../../server/telemetry/trace.ts"
 import { diagnostic } from "../../shared/diagnostic-link.ts"
 import { HAMUR_W2025 } from "../../shared/diagnostics/server/HAMUR_W2025.ts"
 import { hasNonce, isMiddlewareRedirect, markMiddlewareRedirect, markNonce } from "../../shared/prerender.ts"
 import { varyWith } from "../../shared/vary.ts"
-import { requestState } from "./request-state.ts"
 
 /**
  * What the answer's headers read: `server.etag`, the security headers and the CDN cache header; it sets
@@ -44,34 +40,6 @@ export interface ResponseContext {
 const MAX_ETAG_BODY = 1024 * 1024
 
 export const varyAccept = (existing: string | null): string => varyWith(existing, ["accept"])
-
-const HOP_BY_HOP = [
-  "connection",
-  "keep-alive",
-  "proxy-authenticate",
-  "proxy-authorization",
-  "proxy-connection",
-  "te",
-  "trailer",
-  "transfer-encoding",
-  "upgrade",
-]
-
-export function fallbackTarget(fallbackProxy: string): string {
-  const { origin, pathname } = new URL(fallbackProxy)
-  return `${origin}${pathname.replace(/\/+$/, "")}`
-}
-
-/** README glossary: the fixed hop-by-hop names and those the message's own `Connection` lists, plus `extra`. */
-function withoutHopByHop(source: Headers, extra: string[]): Headers {
-  const headers = new Headers(source)
-  const listed = (source.get("connection") ?? "")
-    .split(",")
-    .map((name) => name.trim().toLowerCase())
-    .filter(Boolean)
-  for (const name of [...HOP_BY_HOP, ...listed, ...extra]) headers.delete(name)
-  return headers
-}
 
 /** An answer that carries a session header is personal (`private, no-store`), and one that read a header session varies on that header. */
 export function withSessionHeaderUse(response: Response, event: HamurEvent): Response {
@@ -237,57 +205,6 @@ export function withNoStore(context: ResponseContext, response: Response, rule: 
       ...(cdnCacheHeader ? ([[cdnCacheHeader, false]] as Array<[string, false]>) : []),
     ]),
   )
-}
-
-function usedBasicAuth(event: HamurEvent): boolean {
-  const credential = event.request.headers.get("authorization")
-  return (
-    credential !== null &&
-    callerChain(event).some((caller) => requestState(caller).basicAuthCredentials?.has(credential))
-  )
-}
-
-/** The body goes upstream under a `bodyLimit` rule's limit (`server.maxBodySize` limits reads, not a forwarded body) and the call under the deadline. */
-export function proxyRequest(event: HamurEvent, target: URL, limit = Infinity): Request {
-  const { request } = event
-  const headers = withoutHopByHop(request.headers, ["host", "accept-encoding"])
-  const hasBody = request.method !== "GET" && request.method !== "HEAD" && request.body !== null
-  if (hasBody && declaresMore(event, limit)) throw tooLarge()
-  return new Request(target, {
-    method: request.method,
-    headers,
-    redirect: "manual",
-    signal: requestSignal(event),
-    ...(hasBody ? { body: requestBody(event, limit), duplex: "half" } : {}),
-  } as RequestInit)
-}
-
-export function proxyAnswer(upstream: Response, omit: string[] = []): Response {
-  const headers = withoutHopByHop(upstream.headers, omit)
-  const answer = new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers })
-  return isStreamBody(upstream) ? markStreamBody(answer) : answer
-}
-
-export async function proxy(event: HamurEvent, target: URL, limit?: number): Promise<Response> {
-  let upstream: Response
-  try {
-    const request = proxyRequest(event, target, limit)
-    if (usedBasicAuth(event)) request.headers.delete("authorization")
-    upstream = await globalThis.fetch(request)
-  } catch (error) {
-    // bun rejects with the body's own error, node's fetch with it as the cause
-    const cause = isHamurError(error)
-      ? error
-      : isHamurError((error as { cause?: unknown } | null)?.cause)
-        ? (error as { cause: HamurError }).cause
-        : undefined
-    if (cause) throw cause
-    const signal = requestSignal(event)
-    if (signal.aborted) throw signal.reason
-    throw createError({ status: 502, cause: error })
-  }
-  // fetch already decoded the body, so the upstream encoding and length no longer describe it
-  return proxyAnswer(upstream, ["content-encoding", "content-length"])
 }
 
 /** `afterSend`: a preset that writes the answer itself (node) calls `end` once it is sent, and the request span ends then. */

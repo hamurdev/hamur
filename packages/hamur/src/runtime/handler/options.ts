@@ -57,7 +57,6 @@ import type { FixedParamsTable } from "../../shared/fixed-params.ts"
 import type { ListedRedirect } from "../../shared/redirects.ts"
 import { isPrerenderServer } from "../../shared/prerender.ts"
 import type { StaticOptions } from "../../shared/static.ts"
-import { fallbackTarget } from "./response.ts"
 import type { PlatformSteps } from "./platform-steps.ts"
 import type { WriteLine } from "./setup.ts"
 import { stripBase, type TrailingSlash } from "../../shared/url.ts"
@@ -94,6 +93,11 @@ import {
   importMapTag,
   importMapText,
 } from "../document.ts"
+
+function fallbackTarget(fallbackProxy: string): string {
+  const { origin, pathname } = new URL(fallbackProxy)
+  return `${origin}${pathname.replace(/\/+$/, "")}`
+}
 
 /** What `renderPage` of the bun and node entries answers; `html` is empty and `redirect` set for a redirect, and `error` is the value a page error was made from. */
 export interface RenderedPage {
