@@ -44,7 +44,7 @@ The last title and the last `titleTemplate` set win, and the template applies to
 
 ## Template params
 
-`templateParams` fill `%name` and `%name.sub` in a title, a string `titleTemplate` and every meta `content`. They merge across entries per key. An unset param stays as written.
+`templateParams` fill `%name` and `%name.sub` in a title, a string `titleTemplate` and every meta `content`. They merge across entries per key. An unset param stays as written. A template of `%s.dev` reads the `dev` sub-key of `s` and stays literally `%s.dev` when that sub-key is unset. Only an exact `%s` in the string template stands for the title. A longer name like `%subtitle` is a separate parameter, and a `%s` in a parameter value stays literal.
 
 | Param                                          | Value                                                                           |
 | ---------------------------------------------- | ------------------------------------------------------------------------------- |
