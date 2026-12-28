@@ -7,7 +7,10 @@ export default defineConfig(() => ({
   use: [
     image({
       provider: "cloudinary",
-      providers: { cloudinary: { options: { cloudName: "demo" } } },
+      providers: {
+        cloudinary: { options: { cloudName: "demo" } },
+        imgproxy: { options: { origin: "https://imgproxy.example.com" } },
+      },
       sources: { blob: { prefix: "/blob/" } },
     }),
     blob(),
