@@ -20,7 +20,7 @@ export default {
     if (m.rotate !== undefined) steps.push(`rot:${m.rotate}`)
     if (m.background !== undefined) steps.push(`bg:${hex(m.background)}`)
     if (m.blur !== undefined) steps.push(`bl:${m.blur}`)
-    const source = REMOTE.test(src) ? src.replace(/[%?@]/g, encodeURIComponent) : `local:///${localPath(src, baseURL)}`
-    return `${origin}/insecure/${steps.length ? `${steps.join("/")}/` : ""}plain/${source}`
+    const source = REMOTE.test(src) ? src : `local:///${localPath(src, baseURL)}`
+    return `${origin}/insecure/${steps.length ? `${steps.join("/")}/` : ""}plain/${source.replace(/[%?@]/g, encodeURIComponent)}`
   },
 } satisfies ImageProvider

@@ -261,6 +261,8 @@ The registries typegen fills (provider name → the keys its `modifiers` lists, 
 | `flyimg`           | `origin`, `sourceURL` (a local `src`), `processType`                                 | a remote URL, or a local path below `sourceURL`; no `outside`                                                                       |
 | `github`           | `origin` (`https://avatars.githubusercontent.com`)                                   | a user name; the larger of `width` and `height` is the size, up to 460                                                              |
 
+In an imgproxy plain URL, Hamur writes `@` in the source as `%40`. For example, `/logo@2x.png` becomes `local:///logo%402x.png` so the full name reaches the file store.
+
 A provider makes only the formats, fits and transforms its service documents; the others degrade as in `getImage`. `imgproxy` refuses an option named `key`, `secret` or `salt` at load, like every provider.
 
 ### `ImageSizes`, `ImageMeta`
