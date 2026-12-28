@@ -1,7 +1,8 @@
 import { computed, createTextVNode, shallowRef, type ComputedRef, type ShallowRef, type VNode } from "vue"
 import { useApp, useRoute } from "@hamur/adapter-vue"
 import type { CurrentLocale, I18nRuntime, LocaleInfo, RichJoin } from "../types.ts"
-import { bindFunctions, currentLocale, i18nOf, onSetLocale, type I18nFunctions } from "./bind.ts"
+import { bindFunctions, currentLocale, i18nOf, type I18nFunctions } from "./bind.ts"
+import { onSetLocale } from "../runtime/locale.ts"
 
 export type { CurrentLocale }
 

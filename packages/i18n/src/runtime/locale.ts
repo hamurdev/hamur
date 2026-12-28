@@ -40,6 +40,14 @@ export const LOCALE_VARIANT = "locale:"
 
 const YEAR = 31536000
 
+const setListeners = new WeakMap<I18nRuntime, Set<() => void>>()
+
+export function onSetLocale(i18n: I18nRuntime, listener: () => void): void {
+  let listeners = setListeners.get(i18n)
+  if (!listeners) setListeners.set(i18n, (listeners = new Set()))
+  listeners.add(listener)
+}
+
 const configs = new WeakMap<I18nRuntime, I18nConfig>()
 const matchers = new WeakMap<I18nRuntime, Matcher>()
 const routeLoads = new WeakMap<I18nRuntime, (code: string, base: string | undefined) => Promise<void>>()
@@ -322,6 +330,7 @@ export function forApp(
     return options.catalog ? Promise.all([files, options.catalog(code)]).then(() => undefined) : files
   }
   let route: LocaleRoute | undefined = options.route
+  let latest = 0
   let chosen = fromRequest && !server ? known(payload()?.locale) : undefined
   const startPath = options.path ?? "/"
   if (single && chosen && config.cookie && options.queryLocale === chosen.code)
@@ -381,18 +390,22 @@ export function forApp(
         await options.navigate(
           runtime.switchLocalePath(route ?? { path: startPath, params: {}, query: {}, hash: "" }, code),
         )
-        return
+      } else {
+        const choice = ++latest
+        await runtime.load(code)
+        if (!server && choice !== latest) return
+        chosen = locale
+        if (server) {
+          if (app.event)
+            Object.assign(app.event.context, { locale: locale.code, cacheVariant: LOCALE_VARIANT + locale.code })
+          entry().locale = locale.code
+        } else {
+          if (config.cookie) writeLocaleCookie(app, config.cookie, locale.code)
+          await options.refresh?.()
+        }
       }
-      await runtime.load(code)
-      chosen = locale
-      if (server) {
-        if (app.event)
-          Object.assign(app.event.context, { locale: locale.code, cacheVariant: LOCALE_VARIANT + locale.code })
-        entry().locale = locale.code
-        return
-      }
-      if (config.cookie) writeLocaleCookie(app, config.cookie, locale.code)
-      await options.refresh?.()
+      const listeners = setListeners.get(runtime)
+      if (listeners) for (const run of [...listeners]) run()
     },
   }
   configs.set(runtime, config)
