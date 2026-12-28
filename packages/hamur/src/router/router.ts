@@ -1,5 +1,5 @@
 import { canonical } from "./fold.ts"
-import { fillMixed, parsePattern, splitPath, type MixedPart, type PatternOptions } from "./pattern.ts"
+import { fillMixed, parsePattern, pathSegments, type MixedPart, type PatternOptions } from "./pattern.ts"
 
 export class MalformedPathError extends Error {
   readonly status = 400
@@ -42,15 +42,8 @@ export interface RequestPath {
 }
 
 function splitRequestPath(path: string, shared?: RequestPath) {
-  const raw = splitPath(path)
-  let segments = raw
-  if (path.includes("%")) {
-    try {
-      segments = raw.map((segment) => (segment.includes("%") ? decodeURIComponent(segment) : segment))
-    } catch {
-      throw new MalformedPathError(path)
-    }
-  }
+  const { raw, decoded: segments, malformed } = pathSegments(path)
+  if (malformed) throw new MalformedPathError(path)
   const decoded = { path, raw, segments }
   if (shared) shared.decoded = decoded
   return decoded
