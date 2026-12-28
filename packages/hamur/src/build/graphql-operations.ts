@@ -171,7 +171,11 @@ export async function buildOperations(
       const source = at ? parsed.findLast((candidate) => candidate.firstLine <= at.line)! : parsed[0]!
       return { file: source.file, line: at ? at.line - source.firstLine + 1 : 1, column: at?.column ?? 1 }
     }
-    for (const error of validate(schema, joined, { suggestions: true, introspection: config.introspection })) {
+    for (const error of validate(schema, joined, {
+      build: true,
+      suggestions: true,
+      introspection: config.introspection,
+    })) {
       if (!OWN_RULES.has(error.rule)) errors.push({ ...locate(error.locations[0]), message: error.message })
     }
     if (errors.length === 0) {
