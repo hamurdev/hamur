@@ -228,3 +228,37 @@ test("a binding that is not in env throws when the driver first runs", async () 
     ),
   )
 })
+
+for (const failure of ["create", "part", "complete"]) {
+  test("a streamed put releases the reader after failure at " + failure, async () => {
+    let aborts = 0
+    const driver = createR2Driver({ driver: "cloudflare-r2", binding: "BLOB", base: "" }, async () => ({
+      BLOB: {
+        ...r2.bucket,
+        async createMultipartUpload() {
+          if (failure === "create") throw new Error("Refused")
+          return {
+            uploadId: "id",
+            async uploadPart(partNumber: number) {
+              if (failure === "part") throw new Error("Refused")
+              return { partNumber, etag: "e" }
+            },
+            async complete() {
+              throw new Error("Refused")
+            },
+            async abort() {
+              aborts++
+              throw new Error("abort failed")
+            },
+          }
+        },
+      },
+    }))
+    const store = createBlobStore(async () => driver)
+
+    const stream = new Blob([new Uint8Array(10 * 1024 * 1024)]).stream()
+    await expect(store.put("failed", stream)).rejects.toThrow("Refused")
+    expect(aborts).toBe(failure === "create" ? 0 : 1)
+    expect(stream.locked).toBe(false)
+  })
+}

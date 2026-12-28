@@ -203,3 +203,34 @@ test("an s3 driver without a bucket or keys throws when it first runs", async ()
     ),
   )
 })
+
+for (const failure of ["create", "part", "complete"]) {
+  test("a streamed put releases the reader after failure at " + failure, async () => {
+    let aborts = 0
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const url = new URL(request.url)
+        await request.arrayBuffer()
+        if (request.method === "DELETE") {
+          aborts++
+          return new Response(null, { status: 400 })
+        }
+        const step = url.searchParams.has("uploads") ? "create" : request.method === "PUT" ? "part" : "complete"
+        if (step === failure) return new Response("<Error><Code>Refused</Code></Error>", { status: 400 })
+        return new Response("<UploadId>id</UploadId>", { headers: { etag: "e" } })
+      },
+    })
+    const store = s3Store({ endpoint: server.url.origin })
+
+    try {
+      const stream = new Blob([new Uint8Array(10 * 1024 * 1024)]).stream()
+      await expect(store.put("failed", stream)).rejects.toThrow("Refused")
+      expect(aborts).toBe(failure === "create" ? 0 : 1)
+      expect(stream.locked).toBe(false)
+    } finally {
+      await server.stop(true)
+    }
+  })
+}

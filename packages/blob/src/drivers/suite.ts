@@ -298,6 +298,17 @@ export function blobSuite(name: string, options: SuiteOptions): void {
       expect(again.status).toBe(304)
     })
 
+    if (options.parts)
+      test("only a full first part starts multipart", async () => {
+        const blob = await options.make()
+        options.parts!()
+        for (const size of [0, 5, 10 * MiB]) {
+          const stream = chunked(size)
+          expect((await blob.put("boundary", stream)).size).toBe(size)
+          expect(stream.locked).toBe(false)
+          expect(options.parts!()).toEqual(size === 10 * MiB ? [size] : [])
+        }
+      })
     test("a 25 MB stream of unknown length is stored whole and read back in ranges", async () => {
       const blob = await options.make()
       options.parts?.()
