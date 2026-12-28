@@ -1,3 +1,4 @@
+import { quantityOf } from "./quantity.ts"
 import type { Database } from "@hamur/db"
 import type { Logger } from "hamur/server"
 import { diagnostic } from "hamur/server/internal"
@@ -80,7 +81,7 @@ export const orderOf = (data: unknown): PolarOrder | undefined =>
     return {
       id: text(order.id),
       createdAt: time(order.created_at),
-      quantity: typeof order.seats === "number" ? order.seats : typeof order.units === "number" ? order.units : null,
+      quantity: quantityOf(order),
       paid: order.paid === true,
       amount: total,
       tax: amount(order.tax_amount),
