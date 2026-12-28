@@ -15,7 +15,7 @@ import { validate } from "./validate.ts"
 const sdl = `
 type Query {
   hello(name: String): String!
-  posts(first: Int): [Post!]!
+  posts(first: Int, ids: [ID!]): [Post!]!
   boom: String
   denied: String
   kept: String
@@ -734,4 +734,27 @@ test("disabled introspection reports the same code at every list depth", async (
   const { post } = setup({ config: { introspection: false } })
   const query = "{ __schema { types { fields { type { fields { type { fields { name } } } } } } } }"
   expect((await post({ query })).json().errors[0].extensions.code).toBe("INTROSPECTION_DISABLED")
+})
+
+test("variables and aliases keep every legal name in GET and POST", async () => {
+  const { post, get } = setup()
+  const query =
+    "query($__proto__: Boolean!, $constructor: String) { __proto__: hello(name:$constructor) @include(if:$__proto__) }"
+  const variables = { ["__proto__"]: true, constructor: "Ada" }
+  const extensions = { ["__proto__"]: { query: "ignored" } }
+  const params = new URLSearchParams({
+    query,
+    variables: JSON.stringify(variables),
+    extensions: JSON.stringify(extensions),
+  })
+  for (const result of [await post({ query, variables, extensions }), await get(params.toString())]) {
+    expect(result.json()).toEqual({ data: { ["__proto__"]: "Hello Ada" } })
+  }
+})
+
+test("a list variable and an omitted size use the default list cost", async () => {
+  const { post } = setup({ config: { limits: { cost: 5, listSize: 10 } } })
+  const query = "query($__proto__:[ID!], $length:Int){posts(first:$length,ids:$__proto__){author{name}}}"
+  const result = await post({ query, variables: { ["__proto__"]: [] } })
+  expect(result.json().errors?.[0].extensions.code).toBe("COST_LIMIT")
 })

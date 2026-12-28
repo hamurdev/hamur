@@ -7,6 +7,11 @@ export class InputError extends Error {
   }
 }
 
+// Values exposed to resolvers keep Object.prototype, with each input key defined directly.
+export function defineInput(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true })
+}
+
 export function literalToJSON(node: ValueNode, variables?: Record<string, unknown>): unknown {
   switch (node.kind) {
     case "IntValue":
@@ -27,7 +32,7 @@ export function literalToJSON(node: ValueNode, variables?: Record<string, unknow
       const out: Record<string, unknown> = {}
       for (const field of node.fields) {
         const value = literalToJSON(field.value, variables)
-        if (value !== undefined) out[field.name.value] = value
+        if (value !== undefined) defineInput(out, field.name.value, value)
       }
       return out
     }

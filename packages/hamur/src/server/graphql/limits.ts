@@ -152,7 +152,7 @@ export function operationCost(
   options: { listSize: number; cost?: Readonly<Record<string, number>>; variables?: Readonly<Record<string, unknown>> },
 ): number {
   const fragments = fragmentsOf(document)
-  const costs = options.cost ?? {}
+  const priceOf = (key: string) => (options.cost && Object.hasOwn(options.cost, key) ? options.cost[key] : undefined)
   const variables = options.variables ?? {}
   const memo = new Map<SelectionSetNode, Map<string, number>>()
   const active = new Set<SelectionSetNode>()
@@ -165,7 +165,7 @@ export function operationCost(
     for (const object of schema.possibleTypes(parent)) {
       const implementation = object.fields.get(field.name)
       if (!implementation) continue
-      const price = costs[`${object.name}.${field.name}`] ?? costs[namedTypeOf(implementation.type)] ?? fallback
+      const price = priceOf(`${object.name}.${field.name}`) ?? priceOf(namedTypeOf(implementation.type)) ?? fallback
       highest = Math.max(highest, price)
     }
     interfaceCosts.set(field, highest)
@@ -181,7 +181,7 @@ export function operationCost(
     const size =
       value.kind === "IntValue"
         ? Number(value.value)
-        : value.kind === "Variable"
+        : value.kind === "Variable" && Object.hasOwn(variables, value.name.value)
           ? variables[value.name.value]
           : undefined
     return typeof size === "number" && Number.isInteger(size) && size >= 0 ? size : options.listSize
@@ -207,7 +207,7 @@ export function operationCost(
         const composite =
           returnedType?.kind === "object" || returnedType?.kind === "interface" || returnedType?.kind === "union"
         const fallback = composite ? 1 : 0
-        const base = costs[`${typeName}.${def.name}`] ?? costs[returned] ?? fallback
+        const base = priceOf(`${typeName}.${def.name}`) ?? priceOf(returned) ?? fallback
         const own = parent?.kind === "interface" ? interfaceCost(parent, def, base, fallback) : base
         let children = 0
         if (selection.selectionSet && composite) {

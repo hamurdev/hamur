@@ -24,6 +24,9 @@ export async function loadPosts(first: number) {
 
 export function getPost(id: string) {
   return $fetch<GraphQLResult<{ post: { title: string } | null }>>("/api/graphql", {
-    query: { query: "query Post($id: ID!) { post(id: $id) { title } }", variables: JSON.stringify({ id }) },
+    query: {
+      query: "query Post($postId: ID!) { post(id: $postId) { title } }",
+      variables: JSON.stringify({ postId: id }),
+    },
   })
 }

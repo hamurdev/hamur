@@ -58,3 +58,26 @@ test("the build validates both operations with all their shared fragments", asyn
     await rm(root, { recursive: true })
   }
 })
+
+test("the build uses a default variable named __proto__ for the list size", async () => {
+  const root = await mkdtemp(join(tmpdir(), "operations-"))
+  try {
+    const file = join(root, "query.graphql")
+    await Bun.write(file, "query Q($__proto__:Int=1){ users(first:$__proto__){ friend { name } } }")
+    const compact = buildSchema([
+      {
+        file: "s.graphql",
+        document: parse("type Query { users(first:Int): [User] } type User { friend:User name:String }"),
+      },
+    ]).compact!
+    const result = await buildOperations(
+      compact,
+      [file],
+      { ...config, limits: { ...config.limits, cost: 2, listSize: 10 } },
+      root,
+    )
+    expect(result.errors).toEqual([])
+  } finally {
+    await rm(root, { recursive: true })
+  }
+})

@@ -6,7 +6,7 @@ import type {
   ValueNode,
   VariableDefinitionNode,
 } from "./ast.ts"
-import { InputError, literalToJSON } from "./literal.ts"
+import { defineInput, InputError, literalToJSON } from "./literal.ts"
 
 export { InputError, literalToJSON }
 
@@ -291,9 +291,9 @@ export function coerceLiteral(
       const value = given.get(field.name)
       const coerced = value === undefined ? undefined : coerceLiteral(types, value, field.type, variables)
       if (coerced !== undefined) {
-        out[field.name] = coerced
+        defineInput(out, field.name, coerced)
       } else if (field.hasDefault) {
-        out[field.name] = defaultInput(types, field)
+        defineInput(out, field.name, defaultInput(types, field))
       } else if (field.type.kind === "nonNull") {
         throw missingField(type.name, field)
       }
@@ -334,9 +334,9 @@ export function coerceInput(types: InputTypes, value: unknown, type: TypeRef): u
     for (const field of fields.values()) {
       const provided = Object.hasOwn(value, field.name) ? value[field.name] : undefined
       if (provided !== undefined) {
-        out[field.name] = coerceInput(types, provided, field.type)
+        defineInput(out, field.name, coerceInput(types, provided, field.type))
       } else if (field.hasDefault) {
-        out[field.name] = defaultInput(types, field)
+        defineInput(out, field.name, defaultInput(types, field))
       } else if (field.type.kind === "nonNull") {
         throw missingField(type.name, field)
       }
@@ -383,7 +383,7 @@ export function coerceVariableValues(
     if (given === undefined) {
       if (definition.defaultValue) {
         try {
-          values[name] = coerceLiteral(types, definition.defaultValue, type)
+          defineInput(values, name, coerceLiteral(types, definition.defaultValue, type))
         } catch (error) {
           fail(
             `Variable "$${name}" has an invalid default value; ${error instanceof Error ? error.message : String(error)}`,
@@ -397,11 +397,11 @@ export function coerceVariableValues(
     if (given === null) {
       if (type.kind === "nonNull")
         fail(`Variable "$${name}" of non-null type "${typeRefToString(type)}" must not be null.`)
-      else values[name] = null
+      else defineInput(values, name, null)
       continue
     }
     try {
-      values[name] = coerceInput(types, given, type)
+      defineInput(values, name, coerceInput(types, given, type))
     } catch (error) {
       fail(
         `Variable "$${name}" got invalid value ${show(given)}; ${error instanceof Error ? error.message : String(error)}`,
