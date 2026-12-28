@@ -274,3 +274,22 @@ test("a hook's html node renders as HTML with html: true and as its source text 
   expect(renderMarkdownAst(ast, { html: true })).toBe('<pre><code class="language-ts"><b>a</b>\n</code></pre>')
   expect(renderMarkdownAst(ast)).toBe('<pre><code class="language-ts">a &lt; b\n</code></pre>')
 })
+
+test("Markdown keeps app components, custom elements and the children of framework elements", async () => {
+  const components = {
+    "app-chart": ({ series }: Record<string, unknown>, body: string) => `<figure>${series} ${body}</figure>`,
+  }
+  expect(renderMarkdownAst(["app-chart", { series: "A" }, "chart"], { components })).toBe("<figure>A chart</figure>")
+  expect(renderMarkdownAst(["my-note", { "data-label": "a" }, "text"])).toBe('<my-note data-label="a">text</my-note>')
+  expect(renderMarkdownAst(["hamur-island", {}, "text"])).toBe("text")
+  const { ast } = await parseMarkdown("::hamur-component\nhello\n::\n")
+  expect(renderMarkdownAst(ast)).toBe("<p>hello</p>")
+})
+
+test("Markdown reserves framework attributes on elements and component props", () => {
+  const attrs = { "data-hamur-edit": "x", "data-hamur-swap": "" }
+  expect(renderMarkdownAst(["p", attrs, "x"])).toBe("<p>x</p>")
+  expect(renderMarkdownAst(["app-card", attrs], { components: { "app-card": (props) => JSON.stringify(props) } })).toBe(
+    "{}",
+  )
+})

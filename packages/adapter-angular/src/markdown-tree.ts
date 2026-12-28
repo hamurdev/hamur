@@ -180,6 +180,8 @@ export class MarkdownTree {
     const host = ref.location.nativeElement as HTMLElement
     const style = view.component.startsWith("prose:") ? view.props.style : undefined
     const attrs: Record<string, string | true> = { ...element?.attrs, ...(typeof style === "string" ? { style } : {}) }
+    const edit = view.props["data-hamur-edit"]
+    if (typeof edit === "string") attrs["data-hamur-edit"] = edit
     for (const [name, value] of Object.entries(attrs)) renderer.setAttribute(host, name, value === true ? "" : value)
     this.appRef.attachView(ref.hostView)
     refs.push(ref)
