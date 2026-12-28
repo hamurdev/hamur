@@ -758,3 +758,16 @@ test("a list variable and an omitted size use the default list cost", async () =
   const result = await post({ query, variables: { ["__proto__"]: [] } })
   expect(result.json().errors?.[0].extensions.code).toBe("COST_LIMIT")
 })
+
+test("field errors list the first four merged locations in order", async () => {
+  const { post } = setup()
+  for (const field of ["boom", "nope"]) {
+    for (const n of [2, 6]) {
+      const { errors } = (await post({ query: "{\n" + (field + "\n").repeat(n) + "}" })).json()
+      expect(errors[0].path).toEqual([field])
+      expect(errors[0].locations).toEqual(
+        Array.from({ length: Math.min(4, n) }, (_, i) => ({ line: i + 2, column: 1 })),
+      )
+    }
+  }
+})
