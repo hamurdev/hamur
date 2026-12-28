@@ -2,6 +2,7 @@ import { definePlugin, useHydration } from "hamur/app"
 
 export default definePlugin((app) => {
   const prefs = { locale: "en", startedAt: 0 }
+  // The error page can use these preferences on its first client render too.
   useHydration(
     app,
     "prefs",
