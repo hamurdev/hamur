@@ -69,6 +69,7 @@ The cookie is named `__Host-hamur-auth` when `cookie` keeps `secure`, `path` `"/
 ```ts
 declare module "@hamur/auth" {
   interface User {
+    id: string
     name: string
   }
   interface UserSession {
@@ -109,7 +110,7 @@ Server hooks, typed on `ServerHooks`:
 ```ts
 export default definePlugin((server) => {
   server.hooks.hook("auth:session:fetch", async (session) => {
-    if (session.user) session.roles = await rolesOf(session.user)
+    if (session.user) session.roles = await rolesOf(session.user.id)
   })
 })
 ```
@@ -197,7 +198,7 @@ export const login = defineHandler({
   method: "POST",
   async handler({ email, password }, { event }) {
     const user = await checkLogin(email, password)
-    await setUserSession(event, { user: { name: user.name }, secure: { userId: user.id } })
+    await setUserSession(event, { user: { id: user.id, name: user.name } })
   },
 })
 ```
@@ -636,20 +637,30 @@ Passkey registration and sign-in, each the body of a raw `POST` handler that tak
 
 ```ts
 // server/passkey.ts, exported from server/index.ts
+const handles = new WeakMap<HamurEvent, string>()
+
 export const passkey = defineHandler({
   route: "/auth/passkey",
   method: "POST",
   raw: true,
   handler: webAuthnRegister({
-    validateUser: async (user, event) => {
-      const existing = await users.byName(user.userName)
-      if (existing && (await getUserSession(event)).user?.name !== user.userName)
+    async validateUser({ userName }, event) {
+      const { user } = await getUserSession(event)
+      if (user) {
+        const account = await users.byId(user.id)
+        if (!account) throw createError({ status: 401, message: "Account removed" })
+        handles.set(event, account.handle)
+      } else if (await users.byName(userName)) {
         throw createError({ status: 401, message: "Sign in to add a passkey" })
+      }
     },
-    getUserHandle: async (event, userName) => (await users.byName(userName))?.handle,
+    getUserHandle: async (event) => handles.get(event),
     async onSuccess(event, { credential, user }) {
       await credentials.insert(credential) // a unique id: refuse a duplicate here
-      await setUserSession(event, { user: { name: user.userName } })
+      const account =
+        (await users.byHandle(user.userHandle)) ??
+        (await users.create({ name: user.userName, handle: user.userHandle }))
+      await setUserSession(event, { user: { id: account.id, name: account.name } })
     },
   }),
 })
@@ -657,7 +668,8 @@ export const passkey = defineHandler({
 
 - **The relying party** comes from `auth.webauthn`: `rpID`, and the expected origins `origins` or `https://<rpID>`. Without `rpID` it is the request's host, and only a host a `server.allowedHosts` list names (the default `true` names none; a host outside the list answers 400 `WebAuthn verification failed: origin`). A built server whose app has one of these handlers and neither setting does not start: `@hamur/auth: webauthn needs auth.webauthn.rpID or server.allowedHosts in production`. `hamur dev` takes the request's host, and with `rpID` also accepts the request's own origin when its host is `rpID` or below it (`rpID: "localhost"` on `http://localhost:3000`).
 - **Options.** A 32-byte challenge, the algorithms EdDSA (-8), Ed25519 (-19), ES256 (-7) and RS256 (-257), `attestation: "none"`, a 60 s timeout and `residentKey: "preferred"`. Registration needs `user: { userName, displayName? }` (strings of 1 to 256 characters); sign-in takes `user: { userName }` to offer that account's `allowCredentials`, or nothing for a discoverable sign-in.
-- **Who may add a passkey.** `user.id`, the user handle, is `getUserHandle`'s answer for an existing account (so one account keeps one handle), else 32 random bytes. The `userName` comes from the browser, so `getUserHandle` and `excludeCredentials` are called only after `validateUser` returned: for an existing account it must throw unless the request's user session is that account, and for a new account when the name is taken. `getUserHandle` without `validateUser` throws when the handler is made. `onSuccess` gets the handle from the sealed challenge, never from the browser.
+- **Who may add a passkey.** For a signed-in user, look up the account by `session.user.id` and throw in `validateUser` if it is missing. The browser's `userName` is only a label. Display names can repeat. Without a signed-in user, throw if the requested name is taken.
+- **The user handle.** `getUserHandle` and `excludeCredentials` require `validateUser` and run only after it succeeds. Both use the session's account. Return its base64url handle from `getUserHandle` so all its passkeys share one handle. For a new account, return `undefined` and Hamur generates 32 random bytes. This handle is `user.id` in the options. In `onSuccess`, use `user.userHandle` from the sealed challenge to find the account or create one for a new handle.
 - **The challenge** is sealed in the flow cookie `__Host-hamur-webauthn-<h>` (`/auth/passkey` is `__Host-hamur-webauthn-5b4e7758ae274a7b`): `Max-Age=300; Path=/; HttpOnly; Secure; SameSite=Strict`, no `Domain`, read by that name only (under `hamur dev` on http, `hamur-webauthn-<h>` without `Secure`). Each challenge verifies once: the verify step counts it with `increment` on the `session` storage mount, so a captured cookie and response cannot be replayed.
 - **The `session` mount** must give an atomic increment: `redis`, `db`, `planetscale` or `sqlite` without `encrypt`, or `memory` without `max` and `maxBytes` or `fs` on bun and node (one process: the server logs `@hamur/auth: single-use tokens and challenges count on the "session" mount (fs) in this process only; run one process, or mount storage.session on redis, db or sqlite` at start). Otherwise the build fails, and a mount made at run time fails the first call (a 500): `@hamur/auth: webAuthnAuthenticate needs an atomic increment for single-use challenges; the "session" mount uses cloudflare-kv on the cloudflare preset; set storage.session to dbStorage({}) of @hamur/db/storage, or to redis, planetscale or sqlite of hamur/storage`, `…; the "session" mount has encrypt, whose increment is not atomic; …`, and without a mount `@hamur/auth: webAuthnAuthenticate needs the session storage mount for single-use challenges; set storage.session`.
 - **Verify** answers 400 `WebAuthn verification failed: <check>` naming the first check that failed: `type`, `challenge`, `origin` (also for `crossOrigin: true` or a `topOrigin`), `attestation`, `rpIdHash`, `userPresence`, `userVerification` (when `"required"`), `backupState`, `credentialId` (registration: no attested credential, or its id is not `rawId`), `algorithm`, `credential` (sign-in: not in the `allowCredentials` sent, or `getCredential` found none), `userHandle` (another account's, or none in a discoverable sign-in), `signature`, `signCount` (the counter did not grow; two zeros pass). Attestation `none` and `packed` self attestation are checked; any other format is taken as `none`. Sign-in also fails `backupState` when the BE flag differs from the stored `backupEligible`. Store `counter` and `backedUp` from sign-in's `onSuccess` in the credential. `excludeCredentials` needs `validateUser` (else a `TypeError` when the handler is made). The `transports` sent and stored keep only `usb`, `nfc`, `ble`, `smart-card`, `hybrid` and `internal`.

@@ -371,12 +371,12 @@ describe("webAuthnRegister and webAuthnAuthenticate", () => {
   })
 
   test("two registrations of one account with getUserHandle share the handle that onSuccess gets from the seal", async () => {
-    const handles = new Map<string, string>()
+    let handle: string | undefined
     const handler = webAuthnRegister({
       validateUser: () => undefined,
-      getUserHandle: async (_event, userName) => handles.get(userName),
+      getUserHandle: async () => handle,
       onSuccess: (_event, { user }) => {
-        handles.set(user.userName, user.userHandle)
+        handle = user.userHandle
         return user
       },
     }) as Body

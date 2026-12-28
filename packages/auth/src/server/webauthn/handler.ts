@@ -63,11 +63,14 @@ export interface WebAuthnCredentialDescriptor {
 
 export interface WebAuthnRegisterOptions {
   /**
-   * Decides who may register `userName`, by throwing. For an existing account it must throw unless the request's user session is
-   * that account (`requireUserSession(event).user` names it); for a new account it must throw when the name is taken.
+   * Look up the signed-in account by the session's user id and throw if it is missing. The browser's `userName`
+   * is only a label for that account. Without a signed-in user, throw if the name is taken.
    */
   validateUser?(user: WebAuthnUser, event: HamurEvent): unknown
-  /** An existing account's user handle (base64url), so every credential of one account has one handle; called only after `validateUser` passed. */
+  /**
+   * After `validateUser` succeeds, return the session account's stable base64url handle. Never look up an account
+   * by `userName`. Return `undefined` for a new account so the handler generates a handle.
+   */
   getUserHandle?(event: HamurEvent, userName: string): Promise<string | undefined>
   /** The account's credentials the authenticator must not register again; called only after `validateUser` passed. */
   excludeCredentials?(event: HamurEvent, userName: string): Promise<WebAuthnCredentialDescriptor[]>

@@ -39,9 +39,9 @@ afterEach(async () => {
   for (const app of apps.splice(0)) await app.cleanup()
 })
 
-async function builtApp(config: string, options = ""): Promise<FakeApp> {
+async function builtApp(config: string, options = "", files: Record<string, string> = {}): Promise<FakeApp> {
   const app = await createApp(
-    { ...FILES, "app/env.ts": SESSION_ENV },
+    { ...FILES, ...files, "app/env.ts": SESSION_ENV },
     `import auth from "@hamur/auth";
 import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", use: [auth(${options})], ${config} }));`,
   )
@@ -170,6 +170,83 @@ describe("the passkey handlers in a built bun server", () => {
     })
   })
 })
+
+for (const [directory, save, find] of [
+  ["apps/web/samples/auth", "saveUser", "findUserById"],
+  ["examples/auth/server", "save", "findById"],
+] as const) {
+  test(
+    `${directory} registers a passkey for the session account when two accounts share a name`,
+    async () => {
+      const sample = (file: string) => Bun.file(join(import.meta.dir, "../../../../..", directory, file)).text()
+      const app = await builtApp(`preset: "bun"`, `{ webauthn: { rpID: "app.test" } }`, {
+        "server/passkey.ts": await sample("passkey.ts"),
+        "server/users.ts": await sample("users.ts"),
+        "server/index.ts": `export { login, state } from "./accounts.ts";\nexport { passkeyLogin, passkeyRegister } from "./passkey.ts";\n`,
+        "server/accounts.ts": `import { getUserSession, setUserSession } from "@hamur/auth/server";
+import { defineHandler } from "hamur/server";
+import { ${save}, ${find}, findCredential } from "./users.ts";
+export const login = defineHandler({
+  route: "/login", method: "POST", raw: true,
+  async handler(_, { event }) {
+    const { accounts, user } = await event.request.json();
+    for (const account of accounts) await ${save}(account);
+    await setUserSession(event, { user });
+    return { ok: true };
+  },
+});
+export const state = defineHandler({
+  route: "/state", method: "POST", raw: true,
+  async handler(_, { event }) {
+    const { id } = await event.request.json();
+    const { user } = await getUserSession(event);
+    return { first: await ${find}("first"), handle: (await findCredential(id)).userHandle, userId: user.id };
+  },
+});
+`,
+      })
+      apps.push(app)
+      const server = await serveOutput(app.root, "bun", { HAMUR_KEY: KEY })
+      const post = (path: string, body: unknown, cookie = "") =>
+        fetch(server.origin + path, {
+          method: "POST",
+          headers: { "content-type": "application/json", cookie },
+          body: JSON.stringify(body),
+        })
+      const cookies = (response: Response) =>
+        response.headers
+          .getSetCookie()
+          .map((line) => line.split(";")[0])
+          .join("; ")
+      try {
+        const first = { id: "first", name: "Sam", email: "one@example.com", role: "member", handle: "Zmlyc3Q" }
+        const second = { ...first, id: "github:2", email: "two@example.com", handle: "c2Vjb25k" }
+        const login = await post("/login", { accounts: [first, second], user: { id: second.id, name: second.name } })
+        const path = "/auth/passkey/register"
+        const options = (cookie?: string, userName = second.name) =>
+          post(path, { step: "options", user: { userName } }, cookie)
+        expect((await options()).status).toBe(401)
+        const session = cookies(login)
+        const start = await options(session)
+        const { challenge, user } = (await start.json()) as { challenge: string; user: { id: string } }
+        expect(user.id).toBe(second.handle)
+        const response = await register(await createAuthenticator(-7), { ...RP, challenge })
+        const verified = await post(path, { step: "verify", response }, `${session}; ${cookies(start)}`)
+        expect(await verified.json()).toEqual({ verified: true })
+        const state = await post("/state", { id: response.id }, cookies(verified))
+        expect(await state.json()).toEqual({ first, handle: second.handle, userId: second.id })
+
+        const label = await options(cookies(verified), "Work laptop")
+        expect(await label.json()).toMatchObject({ user: { id: second.handle, name: "Work laptop" } })
+        const stale = await post("/login", { accounts: [], user: { id: "missing", name: second.name } })
+        expect((await options(cookies(stale), "Unused")).status).toBe(401)
+      } finally {
+        await server.stop()
+      }
+    },
+    TIMEOUT,
+  )
+}
 
 test(
   "a built server without auth.webauthn.rpID or server.allowedHosts does not start",
