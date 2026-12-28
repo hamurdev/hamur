@@ -66,3 +66,9 @@ export function planSizes(input: SizesInput, screens: Record<string, number>): S
     .map(({ min, size }) => `(min-width: ${min}px) ${text(size)}`)
   return { attribute: [...conditions, text(ranges[0]!.size)].join(", "), slots }
 }
+
+/** In srcset, whitespace ends the URL and commas at its edges separate candidates. */
+export function srcsetCandidate(url: string, descriptor = ""): string {
+  const encoded = url.replace(/^,|,$|[\t\n\f\r ]/g, encodeURIComponent)
+  return descriptor ? `${encoded} ${descriptor}` : encoded
+}

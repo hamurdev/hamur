@@ -428,3 +428,18 @@ test.each(["/cdnb/x.jpg", "/cdn/../ab/x.jpg", "/cdn/%2e%2e/ab/x.jpg"])(
     expect(b.warnings).toEqual([`[image] local image "${src}": outside alias target; served untransformed`])
   },
 )
+
+test("density candidates keep spaces inside a file name", () => {
+  const b = build({ widths: [320, 640] })
+  expect(b.api.getSizes("/my photo.jpg", { width: 320 }).srcset).toBe(
+    "/_hamur/image/w_320/my%20photo.jpg.webp 1x, /_hamur/image/w_640/my%20photo.jpg.webp 2x",
+  )
+})
+
+test("width and density candidates protect whitespace and edge commas but keep provider syntax", () => {
+  const cdn = { ...none, getImage: () => ",/a b\tc/f_auto,w_64/,," }
+  const b = build({ provider: "cdn", providers: { cdn: { provider: "./p.ts" } }, densities: [1] }, "/", { cdn })
+  const encoded = "%2C/a%20b%09c/f_auto,w_64/,%2C"
+  expect(b.api.getSizes("/a.jpg", { width: 64 }).srcset).toBe(encoded + " 1x")
+  expect(b.api.getSizes("/a.jpg", { sizes: "64px" }).srcset).toBe(encoded + " 64w")
+})

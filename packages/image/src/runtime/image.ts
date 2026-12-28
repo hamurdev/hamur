@@ -13,7 +13,7 @@ import type {
   HamurImageProvider,
 } from "../types.ts"
 import { hamurWidths, localPath, REMOTE } from "./source.ts"
-import { planSizes, type SizesInput } from "./sizes.ts"
+import { srcsetCandidate, planSizes, type SizesInput } from "./sizes.ts"
 import { DiagnosticError } from "hamur/adapter"
 import { HAMUR_E6016 } from "../diagnostics/HAMUR_E6016.ts"
 import { HAMUR_E6017 } from "../diagnostics/HAMUR_E6017.ts"
@@ -282,7 +282,7 @@ export function createImage(env: ImageEnvironment): ImageApi {
       return {
         ...dims,
         src: urls[urls.length - 1]!,
-        srcset: finals.map((w, i) => `${urls[i]} ${w}w`).join(", "),
+        srcset: finals.map((w, i) => srcsetCandidate(urls[i]!, `${w}w`)).join(", "),
         sizes: plan.attribute,
       }
     }
@@ -295,7 +295,7 @@ export function createImage(env: ImageEnvironment): ImageApi {
         const final = finalWidth(r, o.width * density)
         if (seen.has(final)) continue
         seen.add(final)
-        candidates.push(`${make(final)} ${density}x`)
+        candidates.push(srcsetCandidate(make(final), `${density}x`))
       }
       return { ...dims, src, srcset: candidates.join(", ") }
     }
