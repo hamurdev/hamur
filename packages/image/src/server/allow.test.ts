@@ -150,6 +150,31 @@ describe("ImageBlobStore.allow", () => {
     expect([refused.status, await refused.text()]).toEqual([404, 'image: blob "one.1.png" not found'])
   })
 
+  test("concurrent missing aliases each name the requested key", async () => {
+    const { get } = setup(undefined, [
+      {
+        prefix: "/photos/",
+        store: () => ({
+          allow: () => "a/gone.png",
+          async get() {
+            await Bun.sleep(10)
+            return undefined
+          },
+        }),
+      },
+    ])
+    const answers = await Promise.all(
+      ["one", "two"].map(async (key) => {
+        const response = await get(`/_hamur/image/w_64/photos/${key}.png.png`, eventOf("x"))
+        return [response.status, await response.text()]
+      }),
+    )
+    expect(answers).toEqual([
+      [404, 'image: blob "one.png" not found'],
+      [404, 'image: blob "two.png" not found'],
+    ])
+  })
+
   test("an image whose pathname allow answers is asked for again each time, so an account gets no copy of another's", async () => {
     const { get } = setup((_key, event) => `${(event as unknown as { name: string }).name}/1.png`)
     const url = "/_hamur/image/w_64/blob/me.png.png"
