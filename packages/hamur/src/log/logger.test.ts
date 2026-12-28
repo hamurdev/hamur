@@ -153,3 +153,16 @@ test("removing a sink during delivery takes effect on the next record", () => {
   root.info("two")
   expect(records.map((record) => record.msg)).toEqual(["one"])
 })
+
+test("message and exception calls carry explicit fields through redaction", () => {
+  const { records, sink } = memory()
+  const log = createLogger({ sink })
+  const fields = { phase: "request", token: "hidden" }
+  log.error("offline", fields)
+  log.error("offline", undefined, fields)
+  const failure = new Error("offline")
+  log.error(failure, undefined, fields)
+  for (const record of records)
+    expect(record).toMatchObject({ msg: "offline", fields: { phase: "request", token: "[redacted]" } })
+  expect(records[2]?.err).toBe(failure)
+})
