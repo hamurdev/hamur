@@ -1,145 +1,145 @@
 {
-  "id": 51316501909,
-  "date": "2026-12-23",
+  "id": 52279334751,
+  "date": "2026-12-28",
   "failed": 0,
-  "chromium": 137382,
+  "chromium": 141245,
   "passed": {
-    "react": 41185,
-    "vue": 49467,
-    "svelte": 49627,
-    "angular": 42466,
-    "solid": 45841,
-    "web": 25474,
-    "core": 15250
+    "react": 42834,
+    "vue": 51169,
+    "svelte": 51306,
+    "angular": 44138,
+    "solid": 47526,
+    "web": 27039,
+    "core": 15735
   },
-  "seconds": 1650,
+  "seconds": 1090,
   "jobs": [
-    {
-      "name": "gate",
-      "label": "Gate",
-      "does": "What the change needs tested",
-      "start": 0,
-      "seconds": 14,
-      "passed": true
-    },
     {
       "name": "showcase ssr (react,vue)",
       "label": "SSR React, Vue",
       "does": "Server rendering and hydration: React, Vue",
-      "start": 31,
-      "seconds": 739,
-      "passed": true
-    },
-    {
-      "name": "showcase ssr (solid,html)",
-      "label": "SSR Solid, Web",
-      "does": "Server rendering and hydration: Solid, Web",
-      "start": 31,
-      "seconds": 668,
-      "passed": true
-    },
-    {
-      "name": "verify (1)",
-      "label": "Solid",
-      "does": "Tests in Chromium: Solid",
-      "start": 31,
-      "seconds": 662,
-      "passed": true
-    },
-    {
-      "name": "nuxt",
-      "label": "Nuxt",
-      "does": "The Nuxt module in built apps",
-      "start": 31,
-      "seconds": 500,
-      "passed": true
-    },
-    {
-      "name": "verify (2)",
-      "label": "Svelte",
-      "does": "Tests in Chromium: Svelte",
-      "start": 32,
-      "seconds": 613,
-      "passed": true
-    },
-    {
-      "name": "verify (3)",
-      "label": "Angular",
-      "does": "Tests in Chromium: Angular",
-      "start": 32,
-      "seconds": 481,
-      "passed": true
-    },
-    {
-      "name": "verify (4)",
-      "label": "React",
-      "does": "Tests in Chromium: React. Builds: Core, DOM, React, Vue, Svelte, Solid, Angular, Web",
-      "start": 46,
-      "seconds": 405,
-      "passed": true
-    },
-    {
-      "name": "verify (5)",
-      "label": "Vue, DOM",
-      "does": "Tests in Chromium: Vue, DOM",
-      "start": 47,
-      "seconds": 337,
-      "passed": true
-    },
-    {
-      "name": "verify (9)",
-      "label": "Solid, Web",
-      "does": "Tests in Chromium: Solid, Web. Checks: the styled layer, the tests of the styled layer",
-      "start": 91,
-      "seconds": 475,
-      "passed": true
-    },
-    {
-      "name": "showcase ssr (svelte,angular)",
-      "label": "SSR Svelte, Angular",
-      "does": "Server rendering and hydration: Svelte, Angular",
-      "start": 300,
-      "seconds": 800,
+      "start": 0,
+      "seconds": 556,
       "passed": true
     },
     {
       "name": "verify (10)",
       "label": "Site",
       "does": "Checks: the build of this site, the server bundle",
-      "start": 300,
-      "seconds": 184,
+      "start": 0,
+      "seconds": 377,
       "passed": true
     },
     {
-      "name": "verify (11)",
-      "label": "Lint",
-      "does": "Checks: the MCP server of this site. Lint, format and the scripts",
-      "start": 613,
-      "seconds": 250,
+      "name": "verify (1)",
+      "label": "Solid",
+      "does": "Tests in Chromium: Solid",
+      "start": 1,
+      "seconds": 1089,
       "passed": true
     },
     {
-      "name": "verify (7)",
-      "label": "Angular, React",
-      "does": "Tests in jsdom: Angular, React",
-      "start": 766,
-      "seconds": 438,
+      "name": "verify (2)",
+      "label": "Svelte",
+      "does": "Tests in Chromium: Svelte",
+      "start": 1,
+      "seconds": 1036,
       "passed": true
     },
     {
       "name": "verify (6)",
       "label": "Solid, Svelte",
       "does": "Tests in jsdom: Solid, Svelte",
-      "start": 785,
-      "seconds": 421,
+      "start": 1,
+      "seconds": 644,
+      "passed": true
+    },
+    {
+      "name": "verify (7)",
+      "label": "Angular, React",
+      "does": "Tests in jsdom: Angular, React",
+      "start": 1,
+      "seconds": 639,
+      "passed": true
+    },
+    {
+      "name": "showcase ssr (svelte,angular)",
+      "label": "SSR Svelte, Angular",
+      "does": "Server rendering and hydration: Svelte, Angular",
+      "start": 1,
+      "seconds": 616,
+      "passed": true
+    },
+    {
+      "name": "nuxt",
+      "label": "Nuxt",
+      "does": "The Nuxt module in built apps",
+      "start": 1,
+      "seconds": 516,
+      "passed": true
+    },
+    {
+      "name": "showcase ssr (solid,html)",
+      "label": "SSR Solid, Web",
+      "does": "Server rendering and hydration: Solid, Web",
+      "start": 1,
+      "seconds": 504,
+      "passed": true
+    },
+    {
+      "name": "verify (11)",
+      "label": "Lint",
+      "does": "Checks: the MCP server of this site. Lint, format and the scripts",
+      "start": 1,
+      "seconds": 209,
+      "passed": true
+    },
+    {
+      "name": "verify (3)",
+      "label": "Angular",
+      "does": "Tests in Chromium: Angular",
+      "start": 2,
+      "seconds": 1075,
+      "passed": true
+    },
+    {
+      "name": "verify (9)",
+      "label": "Web, Solid",
+      "does": "Tests in Chromium: Web, Solid. Checks: the styled layer, the tests of the styled layer",
+      "start": 2,
+      "seconds": 748,
+      "passed": true
+    },
+    {
+      "name": "verify (4)",
+      "label": "React",
+      "does": "Tests in Chromium: React. Builds: Core, DOM, React, Vue, Svelte, Solid, Angular, Web",
+      "start": 3,
+      "seconds": 434,
+      "passed": true
+    },
+    {
+      "name": "verify (12)",
+      "label": "Vue, 5 more",
+      "does": "Tests in jsdom: Vue, Svelte, Solid, Angular, Core, DOM",
+      "start": 3,
+      "seconds": 410,
       "passed": true
     },
     {
       "name": "verify (8)",
-      "label": "Vue, 6 more",
-      "does": "Tests in jsdom: Vue, Svelte, Solid, Angular, Core, DOM, Web. Checks: the docs data, the logic budget, the generated parts",
-      "start": 1066,
-      "seconds": 584,
+      "label": "Vue, Web",
+      "does": "Tests in jsdom: Vue, Web. Checks: the docs data, surface, agent-coverage, contracts, the logic budget, the generated parts",
+      "start": 3,
+      "seconds": 304,
+      "passed": true
+    },
+    {
+      "name": "verify (5)",
+      "label": "Vue, DOM",
+      "does": "Tests in Chromium: Vue, DOM",
+      "start": 6,
+      "seconds": 966,
       "passed": true
     }
   ]
