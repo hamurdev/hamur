@@ -27,6 +27,7 @@ export const MAX_VALIDATION_ERRORS = 100
 
 export interface ValidationOptions {
   suggestions?: boolean
+  build?: boolean
   introspection?: boolean
 }
 
@@ -53,6 +54,7 @@ export interface FieldEntry {
 }
 
 export interface SpreadEntry {
+  readonly set: SelectionSetNode
   readonly node: FragmentSpreadNode
   readonly parentType: NamedType | undefined
 }
@@ -78,11 +80,6 @@ export interface ValueRoot {
   readonly owner: "argument" | "default"
 }
 
-export interface SetEntry {
-  readonly node: SelectionSetNode
-  readonly type: NamedType | undefined
-}
-
 export interface Scope {
   readonly definition: OperationDefinitionNode | FragmentDefinitionNode
   readonly rootType: NamedType | undefined
@@ -91,13 +88,13 @@ export interface Scope {
   readonly inlines: InlineEntry[]
   readonly directives: DirectiveEntry[]
   readonly values: ValueRoot[]
-  readonly sets: SetEntry[]
 }
 
 export interface ValidationContext {
   readonly schema: GraphQLSchema
   readonly document: DocumentNode
   readonly suggestions: boolean
+  readonly build: boolean
   readonly introspection: boolean
   readonly errors: ValidationError[]
   readonly operations: ReadonlyArray<OperationDefinitionNode>
@@ -324,7 +321,6 @@ export function createValidationContext(
       inlines: [],
       directives: [],
       values: [],
-      sets: [],
     }
 
     const addDirectives = (directives: ReadonlyArray<DirectiveNode>, location: string) => {
@@ -345,7 +341,6 @@ export function createValidationContext(
     }
 
     const walk = (set: SelectionSetNode, type: NamedType | undefined) => {
-      scope.sets.push({ node: set, type })
       for (const selection of set.selections) {
         if (selection.kind === "Field") {
           const def = fieldDef(type, selection.name.value)
@@ -366,7 +361,7 @@ export function createValidationContext(
             walk(selection.selectionSet, isCompositeType(returned) ? returned : undefined)
           }
         } else if (selection.kind === "FragmentSpread") {
-          scope.spreads.push({ node: selection, parentType: type })
+          scope.spreads.push({ node: selection, parentType: type, set })
           addDirectives(selection.directives, "FRAGMENT_SPREAD")
         } else {
           const condition = selection.typeCondition ? schema.getType(selection.typeCondition.name.value) : type
@@ -417,6 +412,7 @@ export function createValidationContext(
     schema,
     document,
     suggestions: options.suggestions === true,
+    build: options.build === true,
     introspection,
     errors,
     operations,
