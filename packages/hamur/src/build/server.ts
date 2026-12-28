@@ -170,10 +170,10 @@ export async function buildServer(hamur: HamurContext, edge = false, metafile = 
   const maps = resolveSourcemap(options)
   if (edge) warnEdgeSourcemap(hamur)
   else warnSourcemap(hamur)
-  const assetUrl = buildAssetUrl(hamur)
+  const assetUrl = buildAssetUrl(hamur, "server")
   const config = serverConfig(
     hamur,
-    serverPlugins(hamur, assetUrl, buildAssetPlugin(hamur), [cssModulesPlugin(hamur, "server"), dropCss]),
+    serverPlugins(hamur, assetUrl, buildAssetPlugin(hamur, assetUrl), [cssModulesPlugin(hamur, "server"), dropCss]),
     { edge, branched },
   )
 
