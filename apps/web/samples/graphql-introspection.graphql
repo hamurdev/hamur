@@ -1,0 +1,19 @@
+query FieldArguments {
+  schema: __schema {
+    types {
+      name
+      members: fields {
+        name
+        args {
+          name
+          type {
+            name
+            ofType {
+              name
+            }
+          }
+        }
+      }
+    }
+  }
+}

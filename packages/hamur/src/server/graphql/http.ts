@@ -223,7 +223,7 @@ function queryCompiler(options: CreateGraphQLOptions): CompileQuery | undefined 
     }
     for (const definition of entry.document.definitions) {
       if (definition.kind === "OperationDefinition")
-        entry.limits.set(definition, checkStaticLimits(entry.document, definition, config.limits))
+        entry.limits.set(definition, checkStaticLimits(entry.document, definition, config.limits, introspection))
     }
     return entry
   }

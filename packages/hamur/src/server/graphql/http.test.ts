@@ -729,3 +729,9 @@ test("the selected operation is checked before a field validation error", async 
   const small = await post({ query, operationName: "Small" }, modern)
   expect(small.json().errors[0].extensions.code).toBe("GRAPHQL_VALIDATION_FAILED")
 })
+
+test("disabled introspection reports the same code at every list depth", async () => {
+  const { post } = setup({ config: { introspection: false } })
+  const query = "{ __schema { types { fields { type { fields { type { fields { name } } } } } } } }"
+  expect((await post({ query })).json().errors[0].extensions.code).toBe("INTROSPECTION_DISABLED")
+})

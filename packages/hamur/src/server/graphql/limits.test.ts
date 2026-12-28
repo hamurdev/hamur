@@ -69,12 +69,12 @@ describe("depth", () => {
 })
 
 describe("aliases", () => {
-  test("aliased fields are counted with fragments expanded, introspection left out", () => {
+  test("aliased fields are counted with fragments expanded, including introspection", () => {
     const { document, operation } = operationOf(`
       { a: post { ...F } b: post { ...F } i: __schema { queryType { name } } }
       fragment F on Post { t: title u: title }
     `)
-    expect(aliasCount(document, operation)).toBe(6)
+    expect(aliasCount(document, operation)).toBe(7)
   })
 
   test("an alias count over the limit is one error with ALIAS_LIMIT", () => {
@@ -186,4 +186,28 @@ test("operations share one visit to a fragment and count each spread", () => {
     ["DEPTH_LIMIT", "ALIAS_LIMIT"],
   ])
   expect(visits).toBe(1)
+})
+
+describe("introspection list depth", () => {
+  const limits = { depth: false, aliases: false } as const
+  test("type wrappers and sibling lists leave the depth unchanged", () => {
+    const { document, operation } = operationOf(`{ __schema {
+      types { fields { args { type { ofType { ofType { name } } } } } interfaces { name } }
+      directives { args { type { inputFields { name } } } }
+    } }`)
+    expect(checkStaticLimits(document, operation, limits)).toEqual([])
+  })
+
+  for (const selection of [
+    "__schema { types { interfaces { possibleTypes { fields { name } } } } }",
+    "__schema { directives { args { type { inputFields { type { enumValues { name } } } } } } }",
+    '__type(name:"Post") { fields { args { type { ofType { interfaces { fields { name } } } } } } }',
+  ]) {
+    test(selection, () => {
+      const { document, operation } = operationOf(`{ ${selection} }`)
+      expect(checkStaticLimits(document, operation, limits).map((error) => error.extensions.code)).toEqual([
+        "DEPTH_LIMIT",
+      ])
+    })
+  }
 })
