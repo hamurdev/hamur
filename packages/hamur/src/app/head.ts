@@ -464,11 +464,11 @@ function paramsOf(entries: HeadInput[], site: SiteConfig | undefined): Params {
 }
 
 /** The `%name` and `%name.sub` of `text`; every separator is left as a mark for `settleSeparators`. */
-function substitute(text: string, params: Params): { text: string; used: boolean } {
+function substitute(text: string, params: Params, title?: string): { text: string; used: boolean } {
   if (!text.includes("%")) return { text, used: false }
   let used = false
   const out = text.replace(PARAM, (whole, name: string, sub: string | undefined) => {
-    if (name === "s") return whole
+    if (name === "s") return sub === undefined ? (title ?? whole) : whole
     const value = params[name]
     const found =
       typeof value === "string"
@@ -515,10 +515,9 @@ function resolveTitle(entries: HeadInput[], site?: SiteConfig): string | undefin
   }
   if (template === undefined || template === "")
     return title === undefined ? undefined : settleSeparators(title, params)
-  const { text, used } = substitute(template, params)
+  const { text, used } = substitute(template, params, title ?? "")
   if (title === undefined && !used) return undefined
-  const filled = text.replace(/%s/g, () => title ?? "")
-  const result = settleSeparators(filled, params)
+  const result = settleSeparators(text, params)
   return title === undefined && result === "" ? undefined : result
 }
 
