@@ -1,5 +1,5 @@
 import { createError, useSiteConfig, type HamurEvent } from "hamur/server"
-import { callerOf, isPrerender } from "hamur/server/internal"
+import { isPrerender, requestSource } from "hamur/server/internal"
 import { below, servedPaths, servesPath } from "./request.ts"
 
 export interface DeploymentGateOptions {
@@ -22,7 +22,12 @@ export function createDeploymentGate({ baseURL, adminPath, login, buildAssetsDir
   const served = servedPaths(adminPath, login, buildAssetsDir)
   return (event: HamurEvent): void => {
     const { request } = event
-    if (isPrerender(request) || callerOf(request) || servesPath(below(event.url.pathname, baseURL), served)) return
+    if (
+      isPrerender(request) ||
+      requestSource(request) === "internal" ||
+      servesPath(below(event.url.pathname, baseURL), served)
+    )
+      return
     const { url } = useSiteConfig(event)
     throw createError({
       status: 404,

@@ -1118,7 +1118,7 @@ test("a redirects file from that is a file of the output fails the build", async
   }
 })
 
-test("a proxy or redirect ** is checked as a rewrite's is, and a relative proxy target stays on the request's origin", () => {
+test("a proxy or redirect checks ** and a relative proxy target stays a path", () => {
   const status = (run: () => unknown) => {
     try {
       run()

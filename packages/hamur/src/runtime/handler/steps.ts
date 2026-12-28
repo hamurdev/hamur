@@ -1,20 +1,26 @@
-import { isRedirect } from "../../app/redirect.ts"
+import { createError } from "../../app/error.ts"
+import { MAX_REWRITES, isRedirect } from "../../app/redirect.ts"
 import type { RouteRule } from "../../config/types.ts"
 import { implicitTags } from "../../server/cache-tag.ts"
 import { corsHeaders } from "../../server/cors.ts"
 import { requestNonce } from "../../server/csp.ts"
 import { skipsCaches } from "../../server/draft.ts"
+import { discard } from "../../server/deadline.ts"
 import { eventInternals, eventStage, type HamurEvent } from "../../server/event.ts"
 import { runHandler, withWrittenHeaders, type EventHandler } from "../../server/handler.ts"
 import { maintenanceAnswer } from "../../server/maintenance.ts"
 import { originCheck as checkOrigin, SAFE_METHODS } from "../../server/origin.ts"
 import { limitByRule } from "../../server/rate-limit.ts"
 import { loadHandler, type LazyServerRoute } from "../../server/routes.ts"
+import { callerChain } from "../../server/telemetry/request-id.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
 import { inSpan } from "../../server/telemetry/trace.ts"
+import { ownRequestURL } from "../../server/utils.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2482 } from "../../shared/diagnostics/server/HAMUR_E2482.ts"
 import { fillEnvTarget } from "../../shared/env-ref.ts"
+import { abortable } from "../../shared/fetch.ts"
+import { cleanTarget, SCHEME } from "../../shared/link-scheme.ts"
 import { cachesAnswers, ruleTarget, type RouteRuleMatch } from "../../shared/route-rules.ts"
 import { envValue } from "../env.ts"
 import {
@@ -32,7 +38,8 @@ import { rendered } from "./errors.ts"
 import { pageRequest, type Found } from "./find.ts"
 import { functionIdOf } from "./match.ts"
 import type { Pass } from "./dispatch.ts"
-import { withHeaders, withStepHeaders, proxy } from "./response.ts"
+import { requestState } from "./request-state.ts"
+import { withHeaders, withStepHeaders, proxy, proxyAnswer, proxyRequest } from "./response.ts"
 import { functionReply, routeHandler } from "./server-function.ts"
 import { sampledTrace, timed } from "./tracing.ts"
 
@@ -199,22 +206,52 @@ export async function limitRate(pass: Pass, limit: Exclude<RouteRule["rateLimit"
   pass.errorFormat = "page"
 }
 
+async function localProxy({ context, event, rule, state }: Pass, target: URL): Promise<Response> {
+  const paths = callerChain(event)
+    .filter((caller) => requestState(caller).proxied)
+    .reverse()
+    .map(({ url }) => url.pathname + url.search)
+  const path = target.pathname + target.search
+  if (paths.includes(path) || paths.length > MAX_REWRITES)
+    throw createError({
+      status: 508,
+      statusText: "Loop Detected",
+      message: `Proxy loop: ${[...paths, path].join(" → ")}`,
+    })
+
+  const request = proxyRequest(event, target, rule.bodyLimit)
+  const { signal } = request
+  signal.throwIfAborted()
+  const pending = context.serveProxy(request, event, state.platform)
+  try {
+    return proxyAnswer(await abortable(pending, signal))
+  } catch (error) {
+    if (signal.aborted) void pending.then(discard, () => {})
+    throw error
+  }
+}
+
 export async function ruleProxy(pass: Pass, target: NonNullable<RouteRule["proxy"]>): Promise<Response> {
   const { rule, event, matched, url } = pass
   pass.errorFormat = "api"
   pass.state.proxied = true
-  return withStepHeaders(
-    await proxy(event, ruleTarget(target, matched, "proxy", envTarget(matched, "proxy")), url, rule.bodyLimit),
-    event,
-  )
+  const configured = cleanTarget(envTarget(matched, "proxy")(target))
+  const written = /^[\\/]{2}/.test(configured) ? url.protocol + configured : configured
+  const filled = ruleTarget(written, matched, "proxy")
+  const withQuery = (to: URL) => {
+    if (!filled.includes("?")) to.search = url.search
+    return to
+  }
+  const answer = SCHEME.test(written)
+    ? await proxy(event, withQuery(new URL(filled)), rule.bodyLimit)
+    : await localProxy(pass, withQuery(new URL(filled, ownRequestURL(event))))
+  return withStepHeaders(answer, event)
 }
 
 export async function fallbackProxy(pass: Pass, fallbackPrefix: string) {
   const { event, url, rule } = pass
   pass.errorFormat = "api"
   pass.state.proxied = true
-  return withStepHeaders(
-    await proxy(event, `${fallbackPrefix}${url.pathname}${url.search}`, url, rule.bodyLimit),
-    event,
-  )
+  const target = new URL(`${fallbackPrefix}${url.pathname}${url.search}`)
+  return withStepHeaders(await proxy(event, target, rule.bodyLimit), event)
 }

@@ -646,7 +646,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     },
     serverRouter: values.serverRouter,
     rules: values.rules,
-    accessRule: accessContext.accessRule,
     cacheContext,
     serverFunctionContext,
   }
