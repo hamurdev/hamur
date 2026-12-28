@@ -2,7 +2,6 @@ import { afterEach, expect, test } from "bun:test"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
-import { vercelSource } from "../presets/vercel-output.ts"
 import { buildIdOf } from "../runtime/build-id.ts"
 import { build } from "./build.ts"
 import { createContext } from "./context.ts"
@@ -72,7 +71,8 @@ test("the static, netlify and vercel presets write it into their public director
   }
   expect(
     config.routes.some(
-      (route) => route.src === vercelSource("/_version.json") && route.headers?.["cache-control"] === "no-cache",
+      (route) =>
+        route.src && new RegExp(route.src).test("/_version.json") && route.headers?.["cache-control"] === "no-cache",
     ),
   ).toBe(true)
 }, 120_000)

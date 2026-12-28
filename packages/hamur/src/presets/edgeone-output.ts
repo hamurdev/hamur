@@ -5,9 +5,8 @@ import { assetsPath } from "../build/asset-name.ts"
 import { buildLogger } from "../log/index.ts"
 import { routeRuleKeys } from "../shared/route-rules.ts"
 import { guardedPaths, rateLimitInMemory } from "./access-rules.ts"
-import { headerGuard, splitCacheHeaders } from "./guard-patterns.ts"
+import { headerGuard, cacheSources, splitCacheHeaders } from "./guard-patterns.ts"
 import { functionHeaderWarnings, hashedAssets, IMMUTABLE, ruleHeaders, vercelSource } from "./vercel-output.ts"
-import { underAccessRule } from "./rule-files.ts"
 import { diagnostic } from "../shared/diagnostic-link.ts"
 
 const FUNCTION_DIR = "cloud-functions/ssr-node"
@@ -21,11 +20,9 @@ export function edgeOneRoutes(hamur: HamurContext): unknown[] {
   const { baseURL } = hamur.options.app
   const assets = assetsPath(hamur)
   const { securityHeaders } = hamur.options.server
-  const guarded = underAccessRule(hamur)
   const guard = headerGuard(hamur)
   const rules = routeRuleKeys(hamur.routeRules).filter(
-    ({ method, pattern, rule }) =>
-      method === undefined && rule !== undefined && !/\s/.test(pattern) && !guarded(pattern),
+    ({ method, pattern, rule }) => method === undefined && rule !== undefined && !/\s/.test(pattern),
   )
   const routes: unknown[] = []
   if (Object.keys(securityHeaders).length)
@@ -38,11 +35,11 @@ export function edgeOneRoutes(hamur: HamurContext): unknown[] {
     })
   for (const { pattern, rule } of rules) {
     const headers = ruleHeaders(rule!)
-    const { cache, others } = guard ? splitCacheHeaders(headers) : { cache: {}, others: headers }
+    const { cache, others } = splitCacheHeaders(headers)
     if (Object.keys(others).length)
       routes.push({ src: vercelSource(pattern, baseURL), headers: others, continue: true })
-    if (guard && !guard.meets(pattern) && Object.keys(cache).length)
-      routes.push({ src: `^${guard.plain(pattern)}$`, headers: cache, continue: true })
+    if (Object.keys(cache).length)
+      for (const src of cacheSources(hamur, pattern)) routes.push({ src, headers: cache, continue: true })
   }
   routes.push({ handle: "filesystem" }, { src: "^/.*$" })
   return routes

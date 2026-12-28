@@ -56,7 +56,7 @@ The build merges your own `staticwebapp.config.json` (from `public/` or the proj
 - `globalHeaders` with the default security headers (your entries win). Static Web Apps does not add them to API answers, which already carry them.
 - `navigationFallback` unless your file has one, and `platform.apiRuntime: "node:26"` unless your file sets it.
 
-The file may be at most 20 KB; a larger one fails the build. The function buffers each answer, so streaming is not available.
+The file may be at most 20 KB. Hamur reserves room for redirects and ordinary headers first. If adding a rule’s file cache headers would exceed the limit, Hamur warns with the rule and size and leaves out that whole group of cache headers. If the required configuration alone exceeds the limit, the build fails. The function buffers each answer, so streaming is not available.
 
 ```
 npx @azure/static-web-apps-cli start .output/public --api-location .output/server

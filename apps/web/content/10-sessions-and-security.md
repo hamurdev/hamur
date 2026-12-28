@@ -295,7 +295,7 @@ To write the whole policy yourself, set `event.context.nonce` in a request middl
 
 @include samples/security/csp-nonce.ts
 
-A page with a nonce answers `cache-control: no-store`, even when a route rule sets `cache-control` for its path, so no cache serves one nonce to every visitor; `hamur dev` warns about such a rule. A prerendered page cannot carry a nonce, and `hamur generate` fails such a path. For prerendered pages, allow the import map by its `sha256-…` source instead of a nonce.
+Hamur removes CDN cache headers from a nonce response, including headers set by middleware and response hooks. Vercel, EdgeOne and Azure leave cache headers for these pages to the function. These platforms write cache rules for published files and prerendered pages. Azure warns and omits a rule’s file cache headers if they would exceed the configuration size limit. A page with a nonce answers `cache-control: no-store`, even when a route rule sets `cache-control` for its path, so no cache serves one nonce to every visitor; `hamur dev` warns about such a rule. A prerendered page cannot carry a nonce, and `hamur generate` fails such a path. For prerendered pages, allow the import map by its `sha256-…` source instead of a nonce.
 
 ### Subresource Integrity
 

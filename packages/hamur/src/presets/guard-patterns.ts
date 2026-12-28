@@ -6,6 +6,8 @@ import {
   compilePattern,
   decodeSegment,
   matchRule,
+  matchesPattern,
+  pathSegments,
   routeRuleKeys,
   ruleSegments,
   type RuleKey,
@@ -124,7 +126,7 @@ export function accessPatterns(hamur: HamurContext, every = false): AccessPatter
 }
 
 /** The headers a shared cache reads for whether and how long it keeps an answer. */
-const SHARED_CACHE_HEADERS = new Set(["cache-control", "expires", ...CDN_CACHE_HEADERS])
+const SHARED_CACHE_HEADERS = new Set(["cache-control", "expires", "x-accel-expires", ...CDN_CACHE_HEADERS])
 
 /** The headers of a rule a shared cache reads, and the others. */
 export function splitCacheHeaders(headers: Record<string, string>): {
@@ -150,21 +152,55 @@ export const PLAIN_PATH = `(?:/${PLAIN})+`
 const PAGE_FILES = String.raw`(?:\.[^/]*/?|/(?:(?:index|_payload)?(?:\.[^/]*)?/?|_search(?:/.*)?))?`
 
 /** Vercel refuses a longer `src`. */
-const MAX_SOURCE = 4096
+export const MAX_SOURCE = 4096
 
 export interface HeaderGuard {
   /** Whether `pattern` can match a guarded path or a file of a guarded page. */
   meets(pattern: string): boolean
-  /** The paths of `pattern` that name themselves, as a regex body. */
-  plain(pattern: string): string
   /** `body` as a `src` that matches no guarded path; `undefined` when it is too long to write. */
   outside(body: string): string | undefined
 }
 
-/**
- * Keeps a platform's cache header routes off every path an access rule covers or a rewrite may lead to one, since such a header would
- * replace the function's own; `undefined` in an app without an access rule.
- */
+/** The public tree after guarded files have moved to the function. */
+export function cachePaths(hamur: HamurContext & { publicFiles?: readonly string[] }, pattern: string) {
+  const { baseURL, caseSensitive } = hamur.options.app
+  const prefix = baseURL.replace(/\/+$/, "")
+  const rule = compilePattern(pattern, caseSensitive)
+  const paths = new Set<string>()
+  for (const file of hamur.publicFiles ?? []) {
+    const path = "/" + file
+    const page = file.endsWith(".html") ? routeOfFile(path) : undefined
+    const names = [path]
+    if (page) names.push(page)
+    if (page && page !== "/") names.push(page + "/")
+    const pageMatches = page && matchesPattern(rule, pathSegments(encodeURI(page)).decoded)
+    for (const name of names) {
+      const encoded = name.split("/").map(encodeURIComponent).join("/").replaceAll("*", "%2A")
+      if (!pageMatches && !matchesPattern(rule, pathSegments(encoded).decoded)) continue
+      paths.add(prefix + encoded)
+      paths.add(prefix + encodeURI(name).replace(/[?#*]/g, (c) => "%" + c.charCodeAt(0).toString(16).toUpperCase()))
+      if (name === "/" && prefix) paths.add(prefix)
+    }
+  }
+  return [...paths]
+}
+
+export function cacheSources(hamur: HamurContext, pattern: string, limit = Infinity) {
+  const sources: string[] = []
+  let body = ""
+  for (const path of cachePaths(hamur, pattern)) {
+    const part = escapeRegex(path)
+    if (body && body.length + 1 + part.length + 6 > limit) {
+      sources.push("^(?:" + body + ")$")
+      body = ""
+    }
+    if (part.length + 6 <= limit) body += (body ? "|" : "") + part
+  }
+  if (body) sources.push("^(?:" + body + ")$")
+  return sources
+}
+
+/** Access rules that overlap the preset's immutable build assets. */
 export function headerGuard(hamur: HamurContext): HeaderGuard | undefined {
   const { guards, rewrites } = accessPatterns(hamur, true)
   if (!guards.length) return undefined
@@ -209,10 +245,6 @@ export function headerGuard(hamur: HamurContext): HeaderGuard | undefined {
       [pattern, routeOfFile(pattern)].some(
         (path) => path !== undefined && files.some((segments) => overlaps(segments, ruleSegments(path), caseSensitive)),
       ),
-    plain(pattern) {
-      const segments = ruleSegments(pattern)
-      return `${base}${body(segments, PLAIN, `(?:/${PLAIN})*`)}/?`
-    },
     outside(text) {
       const source = `^${ahead}${text}$`
       return source.length > MAX_SOURCE ? undefined : source

@@ -378,7 +378,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     dev,
     server,
     securityHeaders: values.securityHeaders,
-    cdnCacheHeader: values.cdnCacheHeader,
     log,
     warnedNonceCache: false,
   }

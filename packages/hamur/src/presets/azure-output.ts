@@ -6,7 +6,7 @@ import { buildLogger } from "../log/index.ts"
 import { cspHeaderName, headerOnlyPolicy, reportingEndpoints } from "../runtime/csp.ts"
 import { hasConstraint, ruleSegments, sortRouteRules } from "../shared/route-rules.ts"
 import { rateLimitInMemory } from "./access-rules.ts"
-import { headerGuard, splitCacheHeaders } from "./guard-patterns.ts"
+import { headerGuard, cachePaths, splitCacheHeaders } from "./guard-patterns.ts"
 import { IMMUTABLE, redirectOf, removedHeaderWarnings, ruleHeaders } from "./vercel-output.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 
@@ -67,24 +67,23 @@ interface SwaRoute {
   headers?: Record<string, string>
 }
 
-function routeEntries(hamur: HamurContext): { routes: SwaRoute[]; warnings: string[] } {
+const configText = (config: unknown) => JSON.stringify(config, null, 2) + "\n"
+
+function routeEntries(hamur: HamurContext, config: Record<string, unknown>, own: unknown[]) {
   const { baseURL } = hamur.options.app
   const warnings: string[] = []
-  const routes: SwaRoute[] = []
-  const seen = new Set<string>()
+  const groups: { pattern: string; files: SwaRoute[]; broad: SwaRoute[] }[] = []
   const assets = assetsPath(hamur)
   const guard = headerGuard(hamur)
   if (assets && !guard?.meets(`/${assets}**`)) {
     const route = `${baseURL.replace(/\/+$/, "")}/${assets}*`
-    seen.add(route)
-    routes.push({ route, headers: { "Cache-Control": IMMUTABLE } })
+    groups.push({ pattern: route, files: [], broad: [{ route, headers: { "Cache-Control": IMMUTABLE } }] })
   }
   for (const [pattern, rule] of sortRouteRules(hamur.routeRules).toReversed()) {
     const all = ruleHeaders(rule)
-    // a route has no exclusion, so one that can match a guarded path leaves the cache headers to the function
-    const headers = guard?.meets(pattern) ? splitCacheHeaders(all).others : all
+    const { cache, others: headers } = splitCacheHeaders(all)
     const redirect = redirectOf(rule, hamur, pattern)
-    if (!Object.keys(headers).length && !redirect) continue
+    if (!Object.keys(all).length && !redirect) continue
     const paths = swaPaths(pattern, baseURL)
     if (!paths) {
       warnings.push(
@@ -97,18 +96,41 @@ function routeEntries(hamur: HamurContext): { routes: SwaRoute[]; warnings: stri
       warnings.push(
         `Route rule ${JSON.stringify(pattern)} redirect is not written to ${SWA_FILE}: a route's redirect has no wildcard or param in its target; the function answers it`,
       )
-    if (!written && !Object.keys(headers).length) continue
-    for (const route of paths) {
-      if (seen.has(route)) continue
-      seen.add(route)
-      routes.push({
-        route,
-        ...(written ? { redirect: written.to, statusCode: written.status } : {}),
-        ...(Object.keys(headers).length ? { headers } : {}),
-      })
+    const action = written ? { redirect: written.to, statusCode: written.status } : {}
+    const files = Object.keys(cache).length
+      ? cachePaths(hamur, pattern).map((route) => ({ route, headers: all, ...action }))
+      : []
+    const broad =
+      written || Object.keys(headers).length
+        ? paths.map((route) => ({ route, ...action, ...(Object.keys(headers).length ? { headers } : {}) }))
+        : []
+    groups.push({ pattern, files, broad })
+  }
+  // SWA applies the first match. Budget all required routes before adding a rule's file entries.
+  const included = new Set<string>()
+  const routes = () => {
+    const seen = new Set<string>()
+    const result = [...own]
+    for (const group of groups)
+      for (const item of included.has(group.pattern) ? [...group.files, ...group.broad] : group.broad) {
+        if (seen.has(item.route)) continue
+        seen.add(item.route)
+        result.push(item)
+      }
+    return result
+  }
+  for (const { pattern, files } of groups) {
+    if (!files.length) continue
+    included.add(pattern)
+    const size = new TextEncoder().encode(configText({ ...config, routes: routes() })).length
+    if (size > SWA_LIMIT) {
+      warnings.push(
+        `Route rule ${JSON.stringify(pattern)} would make ${SWA_FILE} ${size} bytes (limit ${SWA_LIMIT}). Its file cache headers are omitted.`,
+      )
+      included.delete(pattern)
     }
   }
-  return { routes, warnings }
+  return { routes: routes(), warnings }
 }
 
 function globalHeaders(hamur: HamurContext): Record<string, string> {
@@ -153,14 +175,9 @@ export async function swaConfig(hamur: HamurContext): Promise<{ config: Record<s
   for (const key of ["globalHeaders", "platform", "navigationFallback"])
     if (own[key] !== undefined && !isRecord(own[key]))
       throw new DiagnosticError("HAMUR_E2167", diagnostic("HAMUR_E2167", { file: SWA_FILE, key, kind: "an object" }))
-  const { routes, warnings } = routeEntries(hamur)
-  if (own.navigationFallback !== undefined)
-    warnings.push(
-      `${SWA_FILE} sets navigationFallback, so it is kept: a request that matches no file reaches the function only through a route that rewrites to ${SWA_FALLBACK}`,
-    )
   const config = {
     ...own,
-    routes: [...((own.routes as unknown[] | undefined) ?? []), ...routes],
+    routes: (own.routes ?? []) as unknown[],
     navigationFallback: own.navigationFallback ?? { rewrite: SWA_FALLBACK, exclude: [] },
     globalHeaders: { ...globalHeaders(hamur), ...(own.globalHeaders as Record<string, string> | undefined) },
     platform: {
@@ -168,6 +185,12 @@ export async function swaConfig(hamur: HamurContext): Promise<{ config: Record<s
       apiRuntime: (own.platform as { apiRuntime?: unknown } | undefined)?.apiRuntime ?? SWA_API_RUNTIME,
     },
   }
+  const { routes, warnings } = routeEntries(hamur, config, config.routes)
+  config.routes = routes
+  if (own.navigationFallback !== undefined)
+    warnings.push(
+      `${SWA_FILE} sets navigationFallback, so it is kept: a request that matches no file reaches the function only through a route that rewrites to ${SWA_FALLBACK}`,
+    )
   return { config, warnings }
 }
 
@@ -185,7 +208,7 @@ export async function finalizeAzureSwa(hamur: HamurContext): Promise<void> {
   await rateLimitInMemory(hamur, "azure-swa")
   await writeFunctionsApp(hamur, true)
   const { config, warnings } = await swaConfig(hamur)
-  const text = `${JSON.stringify(config, null, 2)}\n`
+  const text = configText(config)
   const size = new TextEncoder().encode(text).length
   if (size > SWA_LIMIT)
     throw new DiagnosticError("HAMUR_E2141", diagnostic("HAMUR_E2141", { file: SWA_FILE, size, limit: SWA_LIMIT }))
