@@ -164,7 +164,7 @@ test("CSS mode: a mask in currentColor for a body that uses it, a background for
     className: "i-test:dot",
     text: `:where(.i-test\\:dot) { display: inline-block; width: 1em; height: 1em; background-color: currentColor; -webkit-mask: var(--svg) no-repeat center / 100% 100%; mask: var(--svg) no-repeat center / 100% 100%; --svg: ${dataUrl(svg)}; }`,
   })
-  const flag = iconRule("i-test:flag", resolveIcon(TEST, "flag")!, [], false)
+  const flag = iconRule("i-test:flag", resolveIcon(TEST, "flag")!, [], false).text
   expect(flag).toStartWith(
     ".i-test\\:flag { display: inline-block; width: 1em; height: 1em; background: var(--svg) no-repeat center / 100% 100%; --svg: url(",
   )
@@ -249,4 +249,42 @@ test("the sanitised bodies kept in memory are bounded", () => {
   for (let index = 0; index < 600; index++) iconNodes(`<path d="M${index} 0"/>`)
   expect(iconNodes(first)).not.toBe(nodes)
   expect(iconNodes(first)).toEqual(nodes)
+})
+
+test("CSS keeps a separate rule for each customized drawing through hydration", () => {
+  const options = { ...OPTIONS, cssLayer: "icons" }
+  const server = createIcons(options, undefined, new Map([["test", TEST]]))
+  const browser = createIcons(options, undefined, new Map())
+  const ordinary = { name: "test:dot", mode: "css" as const }
+  const custom = { ...ordinary, customize: () => FLAG, class: "brand" }
+  for (const pair of [
+    [ordinary, custom],
+    [custom, ordinary],
+  ]) {
+    const rendered = app()
+    const views = pair.map((input) => server.view(rendered, input))
+    const hydrated = app(JSON.parse(JSON.stringify(rendered.modulePayload)))
+    expect(pair.map((input) => browser.view(hydrated, input))).toEqual(views)
+    const head = views[1]!.head!
+    expect(head).toStartWith("@layer icons {")
+    expect(head.match(/:where\(/g)).toHaveLength(2)
+    expect(head).toContain("mask:")
+    expect(head).toContain("background:")
+    const repeat = server.view(rendered, custom)
+    expect(repeat.head).toBe(head)
+    expect(repeat.attrs.class).toEndWith(" brand")
+    expect(repeat.attrs.class).not.toBe("i-test:dot brand")
+    expect(head).toContain(repeat.attrs.class!.split(" ")[0]!.replace(":", "\\:"))
+    expect(server.view(rendered, ordinary).attrs.class).toBe("i-test:dot")
+  }
+})
+test("unitless numeric strings keep the SVG attribute and size the CSS box in pixels", () => {
+  const icons = createIcons(OPTIONS, undefined, new Map([["test", TEST]]))
+  for (const size of ["24", ".5", "0", "2rem"]) {
+    const css = size === "24" || size === ".5" ? size + "px" : size
+    expect(icons.view(app(), { name: "test:dot", size }).attrs.width).toBe(size)
+    expect(icons.view(app(), { name: "test:dot", mode: "css", size }).attrs.style).toBe(
+      "width:" + css + ";height:" + css,
+    )
+  }
 })
