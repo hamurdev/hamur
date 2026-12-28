@@ -243,6 +243,8 @@ test.each([
   ["zstd;q=0, gzip", ["gzip"]],
   ["GZIP", ["gzip"]],
   ["br, identity", ["br"]],
+  ["gzip;q=1.000, br;q=0, br", ["br", "gzip"]],
+  ["gzip;q=01, zstd ; q=0.2", ["zstd", "gzip"]],
   ["identity", []],
 ])("acceptedEncodings(%j) is %j", (header, expected) => {
   expect(acceptedEncodings(header).map(([name]) => name)).toEqual(expected)

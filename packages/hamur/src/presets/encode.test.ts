@@ -418,3 +418,25 @@ test("packedCache never stores a body above SYNC_COMPRESS_LIMIT", () => {
   expect(calls).toBe(2)
   expect(cache.size).toBe(0)
 })
+
+test("the last coding wins and the configured order breaks ties", () => {
+  expect(negotiate("gzip, br, br;q=0", ["br", "gzip"])).toBe("gzip")
+  expect(negotiate("gzip, br;q=0.001", ["br", "gzip"])).toBe("br")
+})
+test("whitespace around a coding leaves compression and Vary intact", async () => {
+  const response = await served(() => html()).get({ "accept-encoding": "gzip ; q=1." })
+  expect(response.headers.get("content-encoding")).toBe("gzip")
+  expect(response.headers.get("vary")).toContain("Accept-Encoding")
+})
+test("a coding with an out-of-range quality is refused", () => {
+  expect(negotiate("gzip;q=2", ["gzip"])).toBeUndefined()
+})
+
+test("dynamic encoding uses the last weight of a coding", () => {
+  expect(negotiate("gzip;q=1;q=0", ["gzip"])).toBeUndefined()
+})
+
+test("compression reads decimal weights with spaces and rejects trailing data", () => {
+  expect(negotiate("gzip;q=1=extra", ["gzip"])).toBeUndefined()
+  expect(negotiate("gzip; q = .00001", ["gzip"])).toBe("gzip")
+})

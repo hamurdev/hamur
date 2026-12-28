@@ -1,3 +1,4 @@
+import { parseAcceptHeader } from "../shared/accept.ts"
 import { answerFile, type StaticFile } from "../shared/static.ts"
 import { hash } from "node:crypto"
 import { constants, createBrotliCompress, createDeflate, createGzip } from "node:zlib"
@@ -29,17 +30,7 @@ function encoder(coding: CompressCoding): Encoder {
 
 /** RFC 9110 §12.5.3: the quality of each coding the header lists; a coding it does not list has `*`'s quality, else 0. */
 export function acceptedCodings(header: string | null): { quality(coding: string): number } {
-  const listed = new Map<string, number>()
-  for (const part of (header ?? "").split(",")) {
-    const [name, ...params] = part.trim().toLowerCase().split(";")
-    if (!name) continue
-    let quality = 1
-    for (const param of params) {
-      const [key, value] = param.split("=").map((piece) => piece.trim())
-      if (key === "q") quality = value !== undefined && /^\d(\.\d{0,3})?$/.test(value) ? Number(value) : 0
-    }
-    listed.set(name, quality)
-  }
+  const listed = new Map(parseAcceptHeader(header, "last").map(({ range, q }) => [range, q]))
   return { quality: (coding) => listed.get(coding) ?? listed.get("*") ?? 0 }
 }
 

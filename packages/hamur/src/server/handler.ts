@@ -1,3 +1,4 @@
+import { mediaMatch, parseAcceptHeader } from "../shared/accept.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2433, HAMUR_E2434 } from "../shared/diagnostics/texts/server.ts"
 import { reasonPhrase, statusText, type HamurError } from "../app/error.ts"
@@ -299,32 +300,12 @@ export async function runHandler(
   return handler.onBeforeResponse ? ((await handler.onBeforeResponse(event, response)) ?? response) : response
 }
 
-function mediaRanges(accept: string): Array<{ range: string; quality: number }> {
-  return accept.split(",").map((part) => {
-    const [range = "", ...params] = part.trim().toLowerCase().split(";")
-    const q = params.map((param) => param.trim()).find((param) => param.startsWith("q="))
-    const value = q ? Number(q.slice(2)) : 1
-    return { range: range.trim(), quality: Number.isFinite(value) ? value : 0 }
-  })
-}
-
-function mediaMatch(accept: string, type: string): { quality: number; specificity: number } {
-  const [major] = type.split("/")
-  let best = { quality: 0, specificity: -1 }
-  for (const { range, quality } of mediaRanges(accept)) {
-    const specificity = range === type ? 2 : range === `${major}/*` ? 1 : range === "*/*" ? 0 : -1
-    if (specificity > best.specificity) best = { quality, specificity }
-  }
-  return best
-}
-
-export const mediaQuality = (accept: string, type: string): number => mediaMatch(accept, type).quality
-
 /** True when `Accept` ranks `text/html` above `application/json`; a missing header or `*\/*` means JSON. */
 export function prefersHtml(request: Request): boolean {
   const accept = request.headers.get("accept")
   if (!accept) return false
-  return mediaQuality(accept, "text/html") > mediaQuality(accept, "application/json")
+  const entries = parseAcceptHeader(accept)
+  return mediaMatch(entries, "text/html").q > mediaMatch(entries, "application/json").q
 }
 
 /**
@@ -334,29 +315,22 @@ export function prefersHtml(request: Request): boolean {
 export function acceptsPage(request: Request): boolean {
   const accept = request.headers.get("accept")
   if (!accept) return true
-  const html = mediaMatch(accept, "text/html")
-  if (html.quality <= 0) return false
-  return mediaRanges(accept).every(
-    ({ range, quality }) =>
-      range === "" ||
+  const entries = parseAcceptHeader(accept)
+  const html = mediaMatch(entries, "text/html")
+  if (html.q === 0) return false
+  return entries.every(
+    ({ range, q }) =>
       range === "*/*" ||
       range === "text/html" ||
       range === "text/*" ||
-      quality < html.quality ||
-      (quality === html.quality && html.specificity > 0),
+      q < html.q ||
+      (q === html.q && html.specificity > 0),
   )
 }
 
 /** True when `Accept` names `text/html` with a non-zero quality. */
 export function acceptsHtml(request: Request): boolean {
-  const accept = request.headers.get("accept")
-  return accept
-    ? accept.split(",").some((part) => {
-        const [range = "", ...params] = part.trim().toLowerCase().split(";")
-        const q = params.map((param) => param.trim()).find((param) => param.startsWith("q="))
-        return range.trim() === "text/html" && (q === undefined || Number(q.slice(2)) > 0)
-      })
-    : false
+  return parseAcceptHeader(request.headers.get("accept")).some(({ range, q }) => range === "text/html" && q > 0)
 }
 
 /** A `HamurError`'s status text as it goes on the status line: its own when custom, else the HTTP/1.1 reason phrase. */

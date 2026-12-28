@@ -1,3 +1,4 @@
+import { JAVA_ACCEPT } from "../shared/accept.fixture.ts"
 import { describe, expect, test } from "bun:test"
 import { isHamurError } from "../app/error.ts"
 import { REFUSED_PATHNAMES } from "../shared/static-paths.fixture.ts"
@@ -11,6 +12,16 @@ type Kind = "type" | "language" | "encoding"
 const JSON_HTML = ["application/json", "text/html"]
 
 const ACCEPTS: Array<[string, Kind, string | undefined, string[], string | undefined, string | undefined]> = [
+  [
+    "quoted separators",
+    "type",
+    'text/html ; note="one,two;still";q=0, application/json;q=0.1',
+    JSON_HTML,
+    undefined,
+    "application/json",
+  ],
+  ["escaped quote", "type", 'application/json;note="a\\", text/html, b";q=0', ["text/html"], undefined, undefined],
+  ["duplicate type keeps first", "type", "text/html;q=0, text/html", JSON_HTML, undefined, undefined],
   ["exact type", "type", "text/html", JSON_HTML, undefined, "text/html"],
   ["higher q wins", "type", "text/html, application/json;q=0.9", JSON_HTML, undefined, "text/html"],
   ["lower q listed first", "type", "application/json;q=0.5, text/html", JSON_HTML, undefined, "text/html"],
@@ -46,14 +57,7 @@ const ACCEPTS: Array<[string, Kind, string | undefined, string[], string | undef
   ["absent header accepts all", "type", undefined, ["a", "b"], undefined, "a"],
   ["nothing matches", "type", "image/png", ["text/html"], undefined, undefined],
   ["q above one loses", "type", "text/html;q=2, application/json;q=0.9", JSON_HTML, undefined, "application/json"],
-  [
-    "q without a leading zero counts",
-    "type",
-    "text/html, */*;q=.2",
-    ["application/json"],
-    undefined,
-    "application/json",
-  ],
+  ["the Java wildcard accepts JSON", "type", JAVA_ACCEPT, ["application/json"], undefined, "application/json"],
   ["malformed q is 0", "type", "text/html;q=abc", ["text/html"], "z", "z"],
   ["language order of q", "language", "en-US,en;q=0.9,tr;q=0.8", ["tr", "en"], undefined, "en"],
   ["language prefix", "language", "tr", ["en", "tr-TR"], undefined, "tr-TR"],
@@ -66,6 +70,19 @@ const ACCEPTS: Array<[string, Kind, string | undefined, string[], string | undef
   ["empty encoding is identity only", "encoding", "", ["gzip", "identity"], undefined, "identity"],
   ["empty encoding without identity", "encoding", "", ["gzip"], "none", "none"],
 ]
+
+test.each(["00.5", "0.1234", " 1", ".12345", "01.0000", "1.", "0.00001"])("a decimal weight of %s is positive", (q) => {
+  expect(accepts(event({ "accept-language": "fr;q=" + q }), "language", ["fr"])).toBe("fr")
+})
+test("spaces around the equals sign preserve the weight", () => {
+  expect(accepts(event({ "accept-language": "fr; Q \t= .75, en;q=0.6" }), "language", ["fr", "en"])).toBe("fr")
+  expect(accepts(event({ "accept-language": "fr; q = 0, en;q=0.6" }), "language", ["fr", "en"])).toBe("en")
+})
+
+test("a very small positive weight still allows the type", () => {
+  const accept = "application/json;q=0." + "0".repeat(350) + "1"
+  expect(accepts(event({ accept }), "type", ["application/json"])).toBe("application/json")
+})
 
 describe("accepts", () => {
   test.each(ACCEPTS)("%s", (_name, kind, header, supported, fallback, expected) => {
@@ -186,4 +203,15 @@ describe("isSafePath and joinSafe", () => {
       expect([error?.status, error?.message]).toEqual([400, "Unsafe path segment"])
     }
   })
+})
+
+test.each(["1e0", "+1", "-0.5", "0x1", "1.001", "1.00000000000000001", "1=extra", ".", "word", "0.2.3", '"1"'])(
+  "language quality %s is zero",
+  (q) => {
+    expect(accepts(event({ "accept-language": "fr;q=" + q }), "language", ["fr"])).toBeUndefined()
+  },
+)
+
+test("accepts uses the first weight of a range", () => {
+  expect(accepts(event({ accept: "text/plain;q=1;q=0" }), "type", ["text/plain"])).toBe("text/plain")
 })

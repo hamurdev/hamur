@@ -1,3 +1,4 @@
+import { mediaMatch, parseAcceptHeader, type AcceptEntry } from "../../shared/accept.ts"
 import { createError, isHamurError } from "../../app/error.ts"
 import type { ResolvedGraphQLConfig } from "../../config/graphql.ts"
 import { readBodyBytes } from "../body.ts"
@@ -97,26 +98,9 @@ const decoder = new TextDecoder("utf-8", { fatal: true })
 const isObject = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value)
 
-function quality(accept: string, type: string): number {
-  const [major] = type.split("/")
-  let best = -1
-  let result = 0
-  for (const part of accept.split(",")) {
-    const [range = "", ...params] = part.trim().toLowerCase().split(";")
-    const specificity = range.trim() === type ? 2 : range.trim() === `${major}/*` ? 1 : range.trim() === "*/*" ? 0 : -1
-    if (specificity <= best) continue
-    const q = params.map((param) => param.trim()).find((param) => param.startsWith("q="))
-    const value = q ? Number(q.slice(2)) : 1
-    best = specificity
-    result = Number.isFinite(value) ? value : 0
-  }
-  return result
-}
-
-function negotiate(accept: string | null): Media | undefined {
-  if (accept === null || accept.trim() === "") return LEGACY
-  if (quality(accept, "application/graphql-response+json") > 0) return MODERN
-  if (quality(accept, "application/json") > 0) return LEGACY
+function negotiate(entries: AcceptEntry[]): Media | undefined {
+  if (mediaMatch(entries, "application/graphql-response+json").q > 0) return MODERN
+  if (mediaMatch(entries, "application/json").q > 0) return LEGACY
   return undefined
 }
 
@@ -328,7 +312,7 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
     )
   }
 
-  async function run(event: HamurEvent, media: Media, rt: Runtime, params: Params): Promise<Response> {
+  async function run(event: HamurEvent, media: Media, rt: Runtime, params: Params, stream: boolean): Promise<Response> {
     const entry = entryFor(rt, params)
     if ("status" in entry) return fail(event, media, entry)
     if (entry.parseErrors) return fail(event, media, { status: 400, errors: entry.parseErrors })
@@ -340,8 +324,8 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
       return httpError(event, 405, "A mutation cannot be sent with GET", "POST")
     }
     const subscription = operation.operation === "subscription"
-    const refused = subscription ? options.subscriptions!.refuse(event) : media === STREAM && NOT_ACCEPTABLE
-    if (refused) return httpError(event, 406, refused)
+    if (subscription && !stream) return httpError(event, 406, "A subscription needs accept: text/event-stream")
+    if (!subscription && media === STREAM) return httpError(event, 406, NOT_ACCEPTABLE)
 
     const limits = entry.limits.get(operation) ?? []
     if (limits.length > 0) return fail(event, media, { status: 422, errors: limits })
@@ -411,7 +395,9 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
       const method = event.request.method
       if (method !== "GET" && method !== "POST") return httpError(event, 405, "Method Not Allowed", "GET, POST")
       const accept = event.request.headers.get("accept")
-      const media = negotiate(accept) ?? (options.subscriptions?.acceptsEventStream(accept) ? STREAM : undefined)
+      const entries = parseAcceptHeader(accept)
+      const stream = !!options.subscriptions && entries.some(({ range, q }) => range === "text/event-stream" && q > 0)
+      const media = !accept?.trim() ? LEGACY : (negotiate(entries) ?? (stream ? STREAM : undefined))
       if (!media) return httpError(event, 406, NOT_ACCEPTABLE)
 
       let rt: Runtime
@@ -430,7 +416,7 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
         if (isHamurError(error)) return errorJson(error, new Headers(event.response.headers))
         throw error
       }
-      return run(event, media, rt, params)
+      return run(event, media, rt, params, stream)
     },
   }
 }
