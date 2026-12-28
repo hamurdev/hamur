@@ -24,7 +24,7 @@ function serve({ baseURL = "/", url = "https://example.com", login = "/login" } 
     asyncContext: () => new AsyncLocalStorage<RequestStore>(),
     site: siteBase({ ...(url ? { url } : {}), name: "Example" }, "production"),
     siteEnv: {},
-    routeRules: { "/old": { redirect: "/" } },
+    routeRules: { "/old": { redirect: "/" }, "/admin/site": { proxy: "/logo.txt" } },
     server: { logLevel: "silent" },
     files: {
       read: async (path: string) =>
@@ -112,4 +112,8 @@ describe("what the admin deployment serves", () => {
     for (const path of ["/giris", "/assetsx", undefined]) expect([path, servesPath(path, own)]).toEqual([path, false])
     expect(servesPath("/a.js", servedPaths("/admin", "/login", "/"))).toBe(false)
   })
+})
+
+test("a relative proxy checks the deployment gate on the target", async () => {
+  expect(await serve().at("/admin/site")).toEqual([404, ELSEWHERE])
 })

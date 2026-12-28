@@ -473,3 +473,18 @@ test("a proxy compares the credential accepted by the rule before the page chang
   await pageProxy(false, "Bearer service", { authorization: "Bearer service", replace: true })
   await pageProxy(false, null, { authorization: visitor, replace: true })
 })
+
+test("a relative proxy lets both paths check the same basicAuth credential", async () => {
+  const { get } = setup({ ...RULES, "/admin/start": { proxy: "/admin/api" } })
+  const headers = { authorization: basic("admin:from-config") }
+  const answer = await get("/admin/start", { headers })
+  expect(answer.status).toBe(200)
+  expect(await answer.json()).toEqual({ user: "admin" })
+})
+
+test("a relative proxy keeps the caller's basicAuth credential inside the app across a network proxy", async () => {
+  using upstream = headerEcho()
+  const { get } = setup({ ...RULES, "/admin/start": { proxy: "/up" }, "/up": { proxy: upstream.url.href } })
+  const headers = { authorization: basic("admin:from-config"), cookie: "theme=dark" }
+  expect(await (await get("/admin/start", { headers })).json()).toEqual({ authorization: null, cookie: headers.cookie })
+})

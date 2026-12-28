@@ -29,7 +29,7 @@ export interface RequestState {
   shell?: boolean
   /** Authorization values accepted by route rules across all passes of this request. */
   basicAuthCredentials?: Set<string>
-  /** The headers of the answer came from the network. */
+  /** The proxy passes the target's cookies to its caller without adding them to the caller's cookie jar. */
   proxied?: boolean
   /** The rule of the path a rewrite went to. */
   targetRule?: RouteRule

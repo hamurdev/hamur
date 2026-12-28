@@ -23,7 +23,7 @@ import type { MatchContext } from "./match.ts"
 import type { AppHandlerOptions } from "./options.ts"
 import type { createPages } from "./pages.ts"
 import type { RenderPage } from "./render.ts"
-import type { ResponseContext } from "./response.ts"
+import type { Platform, ResponseContext } from "./response.ts"
 import type { ServerComponentContext } from "./server-component.ts"
 import type { ServerFunctionContext } from "./server-function.ts"
 import type { SetupContext } from "./setup.ts"
@@ -84,6 +84,7 @@ export interface HandlerParts {
 export type Mode = "request" | "prerender" | "renderPage"
 
 export interface Server extends HandlerParts {
+  serveProxy: (request: Request, caller: HamurEvent, platform: Platform) => Promise<Response>
   /** The build id. */
   build: string
   /** The error of a failed start. */
@@ -99,7 +100,7 @@ export interface Server extends HandlerParts {
   reroutes: boolean
 }
 
-export function startedServer(context: HandlerParts, build: string): Server {
+export function startedServer(context: HandlerParts, build: string, serveProxy: Server["serveProxy"]): Server {
   const {
     setupContext,
     routing: { appFetch },
@@ -107,6 +108,7 @@ export function startedServer(context: HandlerParts, build: string): Server {
   const { dev, baseURL } = setupContext
   return {
     ...context,
+    serveProxy,
     build,
     startError: setupContext.startFailure,
     custom: appFetch !== defaultPipeline,

@@ -896,7 +896,7 @@ export function ruleTarget(
   const written = key === "redirect" ? bareTarget(to, rest) : to
   const target = fillTarget(written, rest, params, key === "proxy" || absolute ? "upstream" : "app")
   if (key === "redirect") return redirectTarget(target)
-  // a relative proxy target is a path on the request's origin; only the config may name another host
+  // A path stays a path after substitution.
   if (!absolute && PROTOCOL_RELATIVE.test(target)) throw createError({ status: 400 })
   return target
 }

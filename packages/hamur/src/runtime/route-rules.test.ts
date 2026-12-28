@@ -1,3 +1,4 @@
+import { getRequestURL } from "../server/utils.ts"
 import { afterEach, expect, test } from "bun:test"
 import type { RenderContext } from "../adapter/types.ts"
 import type { RouteRuleTable } from "../shared/route-rules.ts"
@@ -530,4 +531,27 @@ test("an env() target whose value is not an absolute http(s) URL answers 500 wit
   } finally {
     setEnvValues({})
   }
+})
+
+test("a relative proxy and its nested $fetch see the effective request origin", async () => {
+  const seen: string[][] = []
+  const handler = createAppHandler({
+    routes,
+    adapter: {
+      render: async (ctx) => {
+        if (ctx.route.name === "about") await ctx.app.fetch!("/news")
+        return { body: "page" }
+      },
+    },
+    rootId: "r",
+    server: { trustProxy: true, allowedHosts: ["site.test"] },
+    routeRules: { "/feed": { proxy: "/about" } },
+  })
+  handler.hooks.hook("request", (event) => {
+    seen.push([event.url.href, event.request.url, getRequestURL(event).href])
+  })
+  const headers = { "x-forwarded-host": "site.test", "x-forwarded-proto": "https" }
+  const response = await handler.fetch(new Request("http://internal/feed", { headers }))
+  expect(response.status).toBe(200)
+  expect(seen.slice(1)).toEqual(["about", "news"].map((path) => Array(3).fill("https://site.test/" + path)))
 })
