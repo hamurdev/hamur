@@ -503,7 +503,7 @@ describe("resolvers that return what the schema cannot hold", () => {
   })
 })
 
-test("alternating union members reuse plans and collect conditional fragments for each object", async () => {
+test("alternating union members reuse plans and collect conditional fragments once per type and request", async () => {
   const calls: string[] = []
   const name = (value: { name: string }) => {
     calls.push(value.name)
@@ -537,14 +537,14 @@ test("alternating union members reuse plans and collect conditional fragments fo
   })
   expect(first.errors?.map((error) => error.path)).toEqual([["search", 1, "name"]])
   expect(calls.splice(0)).toEqual(["one", "bad", "two"])
-  expect(plans.collections).toBe(6)
+  expect(plans.collections).toBe(5)
   expect((await run(query, { show: false })).data).toEqual({
     search: [{ __typename: "Cat" }, { __typename: "Dog" }, { __typename: "Cat" }],
   })
   expect(calls).toEqual([])
-  expect(plans.collections).toBe(9)
+  expect(plans.collections).toBe(7)
   expect((await run(query, { show: true })).data).toEqual(first.data)
-  expect(plans.collections).toBe(12)
+  expect(plans.collections).toBe(9)
 })
 
 test("argument coercion follows definition order and reuses the supplied names", async () => {
@@ -579,4 +579,25 @@ test("argument coercion follows definition order and reuses the supplied names",
   }
   expect(await run(source, { n: 2 })).toEqual(expected)
   expect(visits).toBe(0)
+})
+
+test("the length of a list leaves conditional fragment collection unchanged", async () => {
+  async function collections(size: number) {
+    const { run, plans } = await setup({
+      Query: {
+        user: () => null,
+        pet: () => null,
+        echo: () => null,
+        loop: () => null,
+        search: () => Array.from({ length: size }, () => ({ __typename: "Cat", name: "Kit" })),
+      },
+    })
+    const source = `query($show: Boolean!) { search { ...A ...A } }
+      fragment A on Pet { ...B ...B }
+      fragment B on Cat { name @include(if: $show) }`
+    expect((await run(source, { show: true })).data).toEqual({ search: Array(size).fill({ name: "Kit" }) })
+    expect((await run(source, { show: false })).data).toEqual({ search: Array(size).fill({}) })
+    return plans.collections
+  }
+  expect(await collections(32)).toBe(await collections(1))
 })
