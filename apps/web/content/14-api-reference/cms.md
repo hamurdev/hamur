@@ -686,6 +686,8 @@ The form of an entry is built from the JSON Schema of its collection, as `conten
 | group     | `{ "type": "object", "properties": { … } }`                                  | a fieldset                                                                                 |
 | its own   | `{ "type": "string", "x-hamur-cms": "<field type>" }`                        | the element of an [extension](#extensions-of-the-admin)                                    |
 
+Untouched optional fields keep their saved values, including `""`, and missing optional fields stay absent. Clearing a text field or textarea removes an optional key and saves `""` for a required key. An empty optional group is omitted unless the entry already had it. Switching a flag back off saves `false`, and clearing a multiselect or repeater saves `[]`. The same rules apply inside array items and component props. A translation starts with the saved source fields.
+
 A field the form cannot render (`$ref`, `oneOf`, `anyOf`, `allOf` and the like) shows its value as JSON with the note `This field is edited in code`, and keeps it. So does one whose `x-hamur-cms` names a field type that no extension of the site has, with the note `No extension of this site has the field type "acme-color"; the value is kept as it is`. A key of `data` the schema does not name is kept as it is.
 
 The body of an entry of a `page` collection and every rich text field are edited in the block editor, which holds the Markdown AST of `hamur/markdown`. "New entry" opens it on an entry that is not there yet, filled with the defaults of the schema; its first save creates it.
