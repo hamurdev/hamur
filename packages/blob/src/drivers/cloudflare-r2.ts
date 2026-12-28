@@ -1,6 +1,6 @@
 import { DiagnosticError } from "hamur/server/internal"
 import { outsideWorker } from "hamur/server"
-import { firstPart, invalidUpload, presignUnavailable, uploadNotFound, type OpenDriver } from "../runtime/driver.ts"
+import { putStream, invalidUpload, presignUnavailable, uploadNotFound, type OpenDriver } from "../runtime/driver.ts"
 import type { BlobDriver, BlobObject, BlobWrite, ResolvedBlobDriver } from "../types.ts"
 import { HAMUR_E5209 } from "../diagnostics/HAMUR_E5209.ts"
 
@@ -111,28 +111,6 @@ export function createR2Driver(
     customMetadata: write.customMetadata,
   })
 
-  async function putParts(
-    key: string,
-    first: Uint8Array,
-    rest: AsyncGenerator<Uint8Array>,
-    write: BlobWrite,
-  ): Promise<R2Object> {
-    const upload = await (await bucket()).createMultipartUpload(key, options(write))
-    const uploaded: { partNumber: number; etag: string }[] = []
-    try {
-      let part: Uint8Array | undefined = first
-      while (part) {
-        uploaded.push(await upload.uploadPart(uploaded.length + 1, part))
-        const next = await rest.next()
-        part = next.done ? undefined : next.value
-      }
-      return await upload.complete(uploaded)
-    } catch (error) {
-      await upload.abort().catch(() => {})
-      throw error
-    }
-  }
-
   const resumed = async (pathname: string, uploadId: string) =>
     (await bucket()).resumeMultipartUpload(`${base}${pathname}`, uploadId)
   const notFound = (error: unknown): never => {
@@ -143,13 +121,14 @@ export function createR2Driver(
     name: "cloudflare-r2",
     async put(pathname, body, write) {
       const key = `${base}${pathname}`
-      let stored: R2Object | null
-      if (body instanceof ReadableStream) {
-        const { first, rest } = await firstPart(body)
-        stored = rest ? await putParts(key, first, rest, write) : await (await bucket()).put(key, first, options(write))
-      } else {
-        stored = await (await bucket()).put(key, body, options(write))
-      }
+      const stored =
+        body instanceof ReadableStream
+          ? await putStream(
+              body,
+              async (bytes) => (await bucket()).put(key, bytes, options(write)),
+              async () => (await bucket()).createMultipartUpload(key, options(write)),
+            )
+          : await (await bucket()).put(key, body, options(write))
       if (!stored) throw new Error(`R2 put of "${key}" stored nothing`)
       return objectOf(stored)
     },
