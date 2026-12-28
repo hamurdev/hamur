@@ -1,7 +1,8 @@
-import sanity from "./providers/sanity.ts"
 import { expect, test } from "bun:test"
 import type { ImageMeta } from "hamur"
 import { resolveOptions, type ResolveEnvironment } from "./options.ts"
+import cloudinary from "./providers/cloudinary.ts"
+import sanity from "./providers/sanity.ts"
 import none from "./providers/none.ts"
 import { createHamurProvider } from "./providers/hamur-url.ts"
 import { createImage, type ImageApi, type ImageCallOptions } from "./runtime/image.ts"
@@ -11,6 +12,7 @@ import { DiagnosticError } from "hamur/adapter"
 const env: ResolveEnvironment = { rootDir: "/app", publicDirs: ["/app/public"], exists: () => true }
 
 const SOURCES: ImageSources = {
+  "/my other photo.jpg": [300, 200, "jpeg", "aaff1122"],
   "/photos/a.jpg": [1200, 800, "jpeg", "3f9a01c2"],
   "/small.png": [300, 200, "png", "aaaaaaaa"],
   "/anim.webp": [100, 100, "webp", "bbbbbbbb", true],
@@ -500,5 +502,74 @@ test("every remote candidate uses the normalized source and keeps the query spel
   })
   expect(b.api.getSizes("https://CDN.example:443/a b.jpg?a=1%20b#part", { width: 64 }).srcset).toBe(
     "https://cdn.example/a%20b.jpg?a=1%20b&w=64 1x, https://cdn.example/a%20b.jpg?a=1%20b&w=128 2x",
+  )
+})
+
+test("local URLs keep the app base once and ignore the query and fragment for transforms", () => {
+  const b = build({}, "/app/")
+  expect(url(b, "/app/app/photo.jpg?x#y")).toBe("/app/_hamur/image/_/app/photo.jpg.webp")
+  expect(url(b, "/app/my logo.svg?x#y", {}, { provider: "none" })).toBe("/app/my logo.svg?x#y")
+})
+
+test.each([
+  "/100%.jpg",
+  "/%zz.jpg?x#part",
+  "/x%00.jpg",
+  "/x\ud800.jpg",
+  "/../../fetch/https://evil.example/a.jpg",
+  "/./photo.jpg",
+  "/%2E/a.jpg",
+  "/.%2e/a.jpg",
+  "/%2E%2e/a.jpg",
+  "/..\\a.jpg",
+  "/..%2fa.jpg",
+  "/..%5Ca.jpg",
+])("an unusable local path keeps the original src for %s", (src) => {
+  const b = build({ provider: "cloudinary", providers: { cloudinary: { options: { cloudName: "demo" } } } }, "/", {
+    cloudinary,
+  })
+  expect(url(b, src, { width: 640 })).toBe(src)
+  const meta = { src, width: 100, height: 50, format: "jpeg" } as const
+  expect(b.api.getSizes(meta, { width: 64 })).toEqual({ src, width: 64, height: 32 })
+  expect(b.api.getMeta(src)).toBeUndefined()
+  expect(b.warnings).toHaveLength(1)
+})
+
+test("escaped and literal local names share a version, size and encoded URL", () => {
+  const b = build({}, "/app/")
+  for (const src of ["/app/my other photo.jpg", "/app/my%20other%20photo.jpg", "/%61pp/my%20other%20photo.jpg"]) {
+    expect(b.api.getMeta(src)).toEqual({ src, width: 300, height: 200, format: "jpeg" })
+    expect(url(b, src, { width: 640 })).toBe("/app/_hamur/image/v_aaff1122,w_300/my%20other%20photo.jpg.webp")
+  }
+})
+
+test("custom providers see only the encoded local path and never receive a dot segment", () => {
+  const seen: string[] = []
+  const b = build({ provider: "cdn", providers: { cdn: { provider: "./p.ts" } } }, "/", {
+    cdn: {
+      ...none,
+      getImage(src) {
+        seen.push(src)
+        return src
+      },
+    },
+  })
+  const src = "/my photo/a%23b.jpg?size=1#x"
+  expect(b.api.getSizes(src, { width: 64 })).toEqual({ src, width: 64 })
+  expect(url(b, "/a/../b.jpg")).toBe("/a/../b.jpg")
+  expect(url(b, "/100%.jpg")).toBe("/100%.jpg")
+  expect(b.warnings).toEqual([
+    '[image] local image "/a/../b.jpg": dot segment; served untransformed',
+    '[image] local image "/100%.jpg": invalid percent encoding; served untransformed',
+  ])
+  expect(seen).toEqual(["/my%20photo/a%23b.jpg"])
+})
+
+test("a local cloudinary id stays one path below its transformations", () => {
+  const b = build({ provider: "cloudinary", providers: { cloudinary: { options: { cloudName: "demo" } } } }, "/app/", {
+    cloudinary,
+  })
+  expect(url(b, "/app/w_4000,e_blur:900/x.jpg", { width: 640 })).toBe(
+    "https://res.cloudinary.com/demo/image/upload/f_auto,w_640/w_4000%2Ce_blur%3A900/x.jpg",
   )
 })
