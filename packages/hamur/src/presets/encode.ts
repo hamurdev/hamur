@@ -277,6 +277,7 @@ function headOfCompressed(response: Response, coding: CompressCoding, { threshol
   const headers = new Headers(response.headers)
   if (headers.has("content-length")) markCoded(headers, coding)
   else if (!headers.get("etag")?.startsWith("W/")) headers.delete("etag")
+  void response.body?.cancel().catch(() => {})
   return new Response(null, { status: response.status, statusText: response.statusText, headers })
 }
 

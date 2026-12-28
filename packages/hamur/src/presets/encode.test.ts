@@ -440,3 +440,25 @@ test("compression reads decimal weights with spaces and rejects trailing data", 
   expect(negotiate("gzip;q=1=extra", ["gzip"])).toBeUndefined()
   expect(negotiate("gzip; q = .00001", ["gzip"])).toBe("gzip")
 })
+
+test("replacing a HEAD response for compression cancels the original stream without reading it", async () => {
+  for (const headers of [{}, { "content-length": "4096" }] as Record<string, string>[]) {
+    let pulls = 0
+    let cancelled = 0
+    const source = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          pulls++
+        },
+        cancel() {
+          cancelled++
+          return Promise.reject(new Error("producer cleanup failed"))
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    const response = await served(() => html(source, headers)).get({ "accept-encoding": "gzip" }, "HEAD")
+    expect(response.body).toBeNull()
+    expect([pulls, cancelled]).toEqual([0, 1])
+  }
+})
