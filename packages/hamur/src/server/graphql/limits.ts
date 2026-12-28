@@ -33,60 +33,54 @@ function isIntrospectionRoot(field: FieldNode): boolean {
   return field.name.value === "__schema" || field.name.value === "__type"
 }
 
-export function operationDepth(document: DocumentNode, operation: OperationDefinitionNode): number {
+interface Measures {
+  depth: number
+  aliases: number
+}
+
+const byDocument = new WeakMap<DocumentNode, Map<OperationDefinitionNode, Measures>>()
+
+function measures(document: DocumentNode, operation: OperationDefinitionNode): Measures {
+  const known = byDocument.get(document)
+  if (known) return known.get(operation)!
+
   const fragments = fragmentsOf(document)
-  const memo = new Map<SelectionSetNode, number>()
-  const active = new Set<SelectionSetNode>()
-  const depthOf = (set: SelectionSetNode): number => {
-    const known = memo.get(set)
-    if (known !== undefined) return known
-    if (active.has(set)) return 0
-    active.add(set)
-    let deepest = 0
+  const memo = new Map<SelectionSetNode, Measures>()
+  const empty = { depth: 0, aliases: 0 }
+
+  function measure(set: SelectionSetNode): Measures {
+    const cached = memo.get(set)
+    if (cached) return cached
+    memo.set(set, empty)
+    let depth = 0
+    let aliases = 0
     for (const selection of set.selections) {
-      if (selection.kind === "Field") {
-        if (isIntrospectionRoot(selection)) continue
-        deepest = Math.max(deepest, 1 + (selection.selectionSet ? depthOf(selection.selectionSet) : 0))
-      } else if (selection.kind === "FragmentSpread") {
-        const fragment = fragments.get(selection.name.value)
-        if (fragment) deepest = Math.max(deepest, depthOf(fragment.selectionSet))
-      } else {
-        deepest = Math.max(deepest, depthOf(selection.selectionSet))
-      }
+      if (selection.kind === "Field" && isIntrospectionRoot(selection)) continue
+      const child =
+        selection.kind === "FragmentSpread" ? fragments.get(selection.name.value)?.selectionSet : selection.selectionSet
+      const nested = child ? measure(child) : empty
+      depth = Math.max(depth, nested.depth + (selection.kind === "Field" ? 1 : 0))
+      aliases += nested.aliases + (selection.kind === "Field" && selection.alias ? 1 : 0)
     }
-    active.delete(set)
-    memo.set(set, deepest)
-    return deepest
+    const result = { depth, aliases }
+    memo.set(set, result)
+    return result
   }
-  return depthOf(operation.selectionSet)
+
+  const operations = new Map<OperationDefinitionNode, Measures>()
+  for (const definition of document.definitions) {
+    if (definition.kind === "OperationDefinition") operations.set(definition, measure(definition.selectionSet))
+  }
+  byDocument.set(document, operations)
+  return operations.get(operation)!
+}
+
+export function operationDepth(document: DocumentNode, operation: OperationDefinitionNode): number {
+  return measures(document, operation).depth
 }
 
 export function aliasCount(document: DocumentNode, operation: OperationDefinitionNode): number {
-  const fragments = fragmentsOf(document)
-  const memo = new Map<SelectionSetNode, number>()
-  const active = new Set<SelectionSetNode>()
-  const countOf = (set: SelectionSetNode): number => {
-    const known = memo.get(set)
-    if (known !== undefined) return known
-    if (active.has(set)) return 0
-    active.add(set)
-    let total = 0
-    for (const selection of set.selections) {
-      if (selection.kind === "Field") {
-        if (isIntrospectionRoot(selection)) continue
-        total += (selection.alias ? 1 : 0) + (selection.selectionSet ? countOf(selection.selectionSet) : 0)
-      } else if (selection.kind === "FragmentSpread") {
-        const fragment = fragments.get(selection.name.value)
-        if (fragment) total += countOf(fragment.selectionSet)
-      } else {
-        total += countOf(selection.selectionSet)
-      }
-    }
-    active.delete(set)
-    memo.set(set, total)
-    return total
-  }
-  return countOf(operation.selectionSet)
+  return measures(document, operation).aliases
 }
 
 export function checkStaticLimits(
@@ -94,22 +88,7 @@ export function checkStaticLimits(
   operation: OperationDefinitionNode,
   limits: Pick<Limits, "depth" | "aliases">,
 ): ValidationError[] {
-  return staticLimitErrors(
-    operation,
-    {
-      depth: limits.depth === false ? 0 : operationDepth(document, operation),
-      aliases: limits.aliases === false ? 0 : aliasCount(document, operation),
-    },
-    limits,
-  )
-}
-
-/** The depth and alias errors for measures taken earlier, as a persisted document carries them. */
-export function staticLimitErrors(
-  operation: OperationDefinitionNode,
-  measured: { depth: number; aliases: number },
-  limits: Pick<Limits, "depth" | "aliases">,
-): ValidationError[] {
+  const measured = measures(document, operation)
   const errors: ValidationError[] = []
   const at = [{ line: operation.loc.line, column: operation.loc.column }]
   if (limits.depth !== false && measured.depth > limits.depth) {

@@ -698,3 +698,34 @@ describe("introspection and context", () => {
     expect(defineScalar({ serialize: (v: number) => v, parseValue: (v) => Number(v) }).parseLiteral).toBeFunction()
   })
 })
+
+test("static limits apply to the requested operation before validation", async () => {
+  const { post, counts } = setup({ config: { limits: { depth: 1, aliases: 1 } } })
+  const query = "query Deep { posts { id } } query Wide { a: hello b: hello } query Small { hello }"
+  for (const [operationName, code] of [
+    ["Deep", "DEPTH_LIMIT"],
+    ["Wide", "ALIAS_LIMIT"],
+  ] as const) {
+    const response = await post({ query, operationName }, modern)
+    expect(response.json().errors[0].extensions.code).toBe(code)
+  }
+  expect(counts.validate).toBe(0)
+  expect((await post({ query, operationName: "Small" }, modern)).json()).toEqual({ data: { hello: "Hello world" } })
+  expect(counts).toEqual({ parse: 1, validate: 1 })
+})
+
+test("a GET mutation keeps its method error before depth checks", async () => {
+  const { get } = setup({ config: { limits: { aliases: 1 } } })
+  const query = 'mutation { a: rename(title:"a") b: rename(title:"b") }'
+  expect((await get("query=" + encodeURIComponent(query))).status).toBe(405)
+})
+
+test("the selected operation is checked before a field validation error", async () => {
+  const { post, counts } = setup({ config: { limits: { depth: 1 } } })
+  const query = "query Deep { posts { missing } } query Small { hello }"
+  const deep = await post({ query, operationName: "Deep" }, modern)
+  expect(deep.json().errors[0].extensions.code).toBe("DEPTH_LIMIT")
+  expect(counts.validate).toBe(0)
+  const small = await post({ query, operationName: "Small" }, modern)
+  expect(small.json().errors[0].extensions.code).toBe("GRAPHQL_VALIDATION_FAILED")
+})

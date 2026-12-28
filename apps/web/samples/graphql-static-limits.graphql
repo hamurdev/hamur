@@ -1,0 +1,13 @@
+query Titles {
+  posts {
+    title
+  }
+}
+
+query Authors {
+  posts {
+    author {
+      name
+    }
+  }
+}
