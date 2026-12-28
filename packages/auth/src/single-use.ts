@@ -9,8 +9,15 @@ const ATOMIC = ["redis", "db", "sqlite", "planetscale"]
 const IN_PROCESS = ["memory", "fs"]
 const ONE_PROCESS_PRESETS = ["bun", "node"]
 
-/** The `@hamur/auth/server` names whose single use counts on the `session` mount: the passkey handlers' challenges, the tokens and the TOTP codes. */
-export const SINGLE_USE_NAMES = ["webAuthnRegister", "webAuthnAuthenticate", "consumeAuthToken", "verifyTotp"] as const
+/** The `@hamur/auth/server` names whose single use counts on the `session` mount: the passkey handlers' challenges, tokens, emailed codes and TOTP codes. */
+export const SINGLE_USE_NAMES = [
+  "webAuthnRegister",
+  "webAuthnAuthenticate",
+  "consumeAuthToken",
+  "verifyTotp",
+  "createAuthCode",
+  "consumeAuthCode",
+] as const
 export type SingleUseName = (typeof SINGLE_USE_NAMES)[number]
 
 const WHAT: Record<SingleUseName, string> = {
@@ -18,9 +25,11 @@ const WHAT: Record<SingleUseName, string> = {
   webAuthnAuthenticate: "challenges",
   consumeAuthToken: "tokens",
   verifyTotp: "TOTP codes",
+  createAuthCode: "codes",
+  consumeAuthCode: "codes",
 }
 
-/** The refusal of `name`'s single-use challenges, tokens or TOTP codes on `mount`, where any other `name` is a module's option that spends tokens, made with the `Fail` class of the caller's entry, or `undefined` when `mount` can count them. */
+/** The refusal of `name`'s single-use challenges, tokens or codes on `mount`, where any other `name` is a module's option that spends tokens, made with the `Fail` class of the caller's entry, or `undefined` when `mount` can count them. */
 export function singleUseProblem(
   Fail: typeof DiagnosticError,
   mount: SingleUseMount,

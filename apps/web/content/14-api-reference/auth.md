@@ -123,7 +123,7 @@ A build hook, typed on `HamurHooks` when the module is installed:
 "auth:singleUse": (uses: string[]) => void | Promise<void>;
 ```
 
-The build finds `consumeAuthToken`, `verifyTotp` and the passkey handlers in the server files of the app and its layers, not in a module. A module that spends a token itself adds the option of its own that brings the use, the one a person finds in the config, so the build checks the `session` mount for it and names that option:
+The build finds `createAuthCode`, `consumeAuthCode`, `consumeAuthToken`, `verifyTotp` and the passkey handlers in the server files of the app and its layers, not in a module. A module that spends a token itself adds the option of its own that brings the use, the one a person finds in the config, so the build checks the `session` mount for it and names that option:
 
 ```ts
 import { defineModule } from "hamur/kit"
@@ -202,6 +202,19 @@ export const login = defineHandler({
   },
 })
 ```
+
+### `createAuthCode`, `consumeAuthCode`, `AuthCodeOptions`, `ConsumeAuthCodeOptions`
+
+```ts
+function createAuthCode(event: HamurEvent, options: AuthCodeOptions): Promise<{ id: string; code: string }>
+function consumeAuthCode<T = unknown>(event: HamurEvent, options: ConsumeAuthCodeOptions): Promise<T>
+```
+
+`AuthCodeOptions` takes `{ purpose: string, data: unknown, ttl?: number, tries?: number }`. The purpose is 1 to 111 visible ASCII characters. The lifetime is a positive integer in seconds (default 900). The number of tries is an integer from 1 to 10 (default 5). These checks raise `HAMUR_E5110`. If the expiry time in milliseconds exceeds the safe integer range, sealing raises `HAMUR_E2270`. Return `id` to the page and mail the six-digit `code` as text. Use only visitor input for `data`. See [Sign in with an emailed code](/auth#sign-in-with-an-emailed-code) for the two required sending limits and a working example.
+
+`ConsumeAuthCodeOptions` takes `{ id: string, code: string, purpose: string }`. Use the same purpose and tenant. A successful POST returns the sealed `data` once. Spaces and dashes are removed before counting a guess. Malformed input, a changed id, a different purpose or another tenant uses no try. All of these, a wrong or expired code, a repeat and an exhausted try limit give 400 `Invalid or expired code`. An invalid purpose argument raises `HAMUR_E5110`. A token and a code id cannot open each other.
+
+Both functions require the same atomic `session` mount as `consumeAuthToken`. The build checks both imports and each function checks at first use. A missing mount raises `HAMUR_E5122` and an unsuitable one raises `HAMUR_E5103`. Only the expiring counter lives in storage. The page's sealed id holds the rest.
 
 ### `createAuthToken`, `consumeAuthToken`, `AuthTokenOptions`
 
