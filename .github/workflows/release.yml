@@ -41,8 +41,8 @@ jobs:
         run: |
           missing=()
           for workflow in cloudflare-smoke.yml netlify-smoke.yml vercel.yml; do
-            passed=$(gh run list --workflow "$workflow" --commit "$GITHUB_SHA" --status success --json databaseId --jq length)
-            [ "$passed" != 0 ] || missing+=("$workflow")
+            events=$(gh run list --workflow "$workflow" --branch main --commit "$GITHUB_SHA" --status success --json event --jq '.[].event')
+            grep -Eq '^(push|schedule|workflow_dispatch)$' <<< "$events" || missing+=("$workflow")
           done
           if [ ${#missing[@]} -gt 0 ]; then
             echo "::error::not passed on $GITHUB_SHA: ${missing[*]}; run them on main at this commit, then run this workflow again"
