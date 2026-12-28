@@ -20,6 +20,7 @@ import { cdnMixesHosts, requestTenant } from "../../server/utils.ts"
 import { sessionHeaderUse } from "../../server/session.ts"
 import { diagnostic } from "../../shared/diagnostic-link.ts"
 import { HAMUR_W2024 } from "../../shared/diagnostics/server/HAMUR_W2024.ts"
+import { hasNonce } from "../../shared/prerender.ts"
 import { CDN_CACHE_HEADERS } from "../../shared/shells.ts"
 import { isrSeconds } from "../../shared/route-rules.ts"
 import { cacheOptions, CDN_ISR } from "./cache.ts"
@@ -77,20 +78,36 @@ export function sharedPastRule({ cdnCacheHeader }: CdnContext, { headers }: Resp
   return shares || (!headers.has("cache-control") && Date.parse(headers.get("expires") ?? "") > Date.now())
 }
 
+export function keptByNone(
+  context: CdnContext,
+  response: Response,
+  event: HamurEvent,
+  extraTags: string[] = [],
+): Response {
+  const { cdnCacheHeader, cdnTagHeader } = context
+  const remove = new Set([...CDN_CACHE_HEADERS, "x-accel-expires", ...extraTags])
+  if (cdnCacheHeader) remove.add(cdnCacheHeader.toLowerCase())
+  if (cdnTagHeader) remove.add(cdnTagHeader)
+  return context.withHeaders(response, [
+    ["cache-control", hasNonce(response) && !personal(context, response, event) ? "no-store" : "private, no-store"],
+    ...Array.from(remove, (name): [string, false] => [name, false]),
+  ])
+}
+
 export function privateReplacement(event: HamurEvent, response: Response): boolean {
   const { replacedNext } = eventInternals(event).answer
   return replacedNext === "pending" || (replacedNext === "settled" && response.headers.has("set-cookie"))
 }
 
+function personal(context: CdnContext, response: Response, event: HamurEvent): boolean {
+  return (
+    privateReplacement(event, response) || isDraftRequest(event) || calledNoStore(event) || keptFromCdn(context, event)
+  )
+}
+
 /** Whether a cache outside the app may keep the answer. Asked before the headers of a platform's cache are set, and once more before the answer goes out. */
 export function cdnMayKeep(context: CdnContext, response: Response, event: HamurEvent): boolean {
-  return (
-    !privateReplacement(event, response) &&
-    !isDraftRequest(event) &&
-    !calledNoStore(event) &&
-    !keptFromCdn(context, event) &&
-    !sharedPastRule(context, response, event)
-  )
+  return !hasNonce(response) && !personal(context, response, event) && !sharedPastRule(context, response, event)
 }
 
 /**
@@ -106,14 +123,7 @@ export function cdnCacheControl(
   rule: RouteRule,
 ): Response {
   const { runtime, cdnCacheHeader, withHeaders } = context
-  if (answerTags(event) !== undefined && response.headers.has("set-cookie"))
-    return withHeaders(response, [
-      ["cache-control", "private, no-store"],
-      ...[...CDN_CACHE_HEADERS, ...(cdnCacheHeader ? [cdnCacheHeader] : [])].map((name): [string, false] => [
-        name,
-        false,
-      ]),
-    ])
+  if (answerTags(event) !== undefined && response.headers.has("set-cookie")) return keptByNone(context, response, event)
   const { pageRender, keptByCdnAlone: cdnOnly } = requestState(event)
   // a renderPage answer may hold the caller's context, so no shared cache may keep it
   if (pageRender || !cdnMayKeep(context, response, event)) return response
