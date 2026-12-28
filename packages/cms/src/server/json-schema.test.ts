@@ -440,3 +440,15 @@ describe("a field type of an extension", () => {
     expect(await issuesOf(tint, { hex: 1 })).toHaveLength(1)
   })
 })
+
+test("an existing content_at property survives schema edits and can be nested", () => {
+  const stored = object({ content_at: { type: "string" } })
+  expect(schemaProblem(object({ meta: stored }))).toBeUndefined()
+  expect(schemaProblem({ ...stored, title: "Notes" }, new Map(), stored)).toBeUndefined()
+})
+
+test("a new top-level content_at field is reserved for publishing", () => {
+  expect(schemaProblem(object({ content_at: { type: "string" } }))).toBe(
+    'schema has a field "content_at", which every entry has; choose another name',
+  )
+})
