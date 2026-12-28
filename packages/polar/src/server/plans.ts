@@ -1,3 +1,4 @@
+import { quantityOf } from "./quantity.ts"
 import type { HamurRedirect } from "hamur/app"
 import { fail, type ActionFailure, type HamurEvent } from "hamur/server"
 import type { ProductName } from "../index.ts"
@@ -44,8 +45,6 @@ const changed = new Set([
   "SubscriptionNotScheduledToCancel",
   "AlreadyCanceledSubscription",
 ])
-const quantity = (row: Record<string, unknown>) =>
-  typeof row.seats === "number" ? row.seats : typeof row.units === "number" ? row.units : null
 const date = (v: unknown) => (typeof v === "string" ? v : null)
 
 export function createPlans(shop: Shop, access: Pick<Access, "asked">) {
@@ -74,7 +73,7 @@ export function createPlans(shop: Shop, access: Pick<Access, "asked">) {
       const name = typeof pending.product_id === "string" ? await shop.externalIdOf(pending.product_id) : null
       next = {
         product: name && Object.hasOwn(shop.names.products, name) ? (name as ProductName) : null,
-        quantity: quantity(pending),
+        quantity: quantityOf(pending),
         at: pending.applies_at,
       }
     }
@@ -88,7 +87,7 @@ export function createPlans(shop: Shop, access: Pick<Access, "asked">) {
       currency,
       interval: interval as PolarInterval,
       intervalCount: count,
-      quantity: quantity(data),
+      quantity: quantityOf(data),
       renewsAt: isRunning(plan) && !endsAt && !pausesAt ? end : null,
       endsAt,
       pausesAt,

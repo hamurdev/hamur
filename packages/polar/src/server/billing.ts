@@ -11,8 +11,9 @@ export interface Billing {
     /** `null` for a product the config does not list. */
     product: ProductName | null
     status: "active" | "trialing"
-    /** In the smallest unit of the currency. */
+    /** Seats or units, or `null` without a count. */
     quantity: number | null
+    /** In the smallest unit of the currency. */
     amount: number
     currency: string
     interval: PolarInterval

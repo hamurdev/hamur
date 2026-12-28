@@ -28,7 +28,7 @@ export interface Product {
   tiering: "volume" | "graduated" | null
   tiers: { upTo: number | null; amount: number }[]
   tierCurrency: string | null
-  /** The only active price, in the smallest unit of its currency. `null` unless it is fixed and positive. */
+  /** The single positive fixed price in the smallest unit of its currency, or `null`. With tiers this is the fixed part of the charge. */
   price: { amount: number; currency: string } | null
 }
 
