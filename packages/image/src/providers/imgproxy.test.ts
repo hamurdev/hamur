@@ -12,6 +12,8 @@ const url = (
 // https://docs.imgproxy.net/usage/processing (`/%signature/%processing_options/plain/%source_url`, any signature when signing is off, `rs:`, `w:`, `q:`, `f:`, `rot:`, `%`, `?` and `@` escaped in the source) and https://docs.imgproxy.net/image_sources/local_files (`local:///<path>`)
 const base = "https://imgproxy.example.com/insecure"
 const rows: [src: string, modifiers: ImageModifiers, url: string][] = [
+  ["/logo@2x.png", {}, `${base}/plain/local:///logo%402x.png`],
+  ["/my%20logo@2x.png", {}, `${base}/plain/local:///my%2520logo%402x.png`],
   ["https://example.com/image.jpg", { width: 300 }, `${base}/w:300/plain/https://example.com/image.jpg`],
   [
     "https://example.com/image.jpg",
