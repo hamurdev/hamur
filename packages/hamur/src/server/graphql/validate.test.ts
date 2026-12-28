@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test"
+import { suggestionList } from "./validation-context.ts"
 import { parse } from "./parser.ts"
 import { buildSchema } from "./schema.ts"
 import { rules, runRules, validate } from "./validate.ts"
@@ -240,4 +241,18 @@ test("validation messages keep up to 1024 characters including the ellipsis", ()
     expect(error!.message).toBe(length === 1024 ? text(name) : text(name).slice(0, 1023) + "…")
     expect(error!.locations).toEqual([{ line: 1, column: 3 }])
   }
+})
+
+test("suggestions score only names within the length threshold", () => {
+  let scored = 0
+  const candidate = (text: string) =>
+    Object.assign(new String(text), {
+      toLowerCase() {
+        scored++
+        return text
+      },
+    }) as unknown as string
+  const near = candidate("abcdefgh")
+  expect(suggestionList("abcde", [candidate("a"), near, candidate("abcdefghi")])).toEqual([near])
+  expect(scored).toBe(1)
 })
