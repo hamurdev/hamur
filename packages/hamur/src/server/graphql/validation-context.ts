@@ -138,7 +138,7 @@ export function possibleObjectTypes(schema: GraphQLSchema, type: NamedType): Rea
 const STRING_TYPE: TypeRef = { kind: "nonNull", of: { kind: "named", name: "String" } }
 const TYPENAME: FieldDef = { name: "__typename", type: STRING_TYPE, args: new Map(), directives: [] }
 
-export function printValue(node: ValueNode): string {
+export function printValue(node: ValueNode, sortFields = false): string {
   switch (node.kind) {
     case "Variable":
       return `$${node.name.value}`
@@ -153,9 +153,12 @@ export function printValue(node: ValueNode): string {
     case "NullValue":
       return "null"
     case "ListValue":
-      return `[${node.values.map(printValue).join(", ")}]`
-    case "ObjectValue":
-      return `{${node.fields.map((field) => `${field.name.value}: ${printValue(field.value)}`).join(", ")}}`
+      return `[${node.values.map((value) => printValue(value, sortFields)).join(", ")}]`
+    case "ObjectValue": {
+      const fields = node.fields.map((field) => `${field.name.value}: ${printValue(field.value, sortFields)}`)
+      if (sortFields) fields.sort()
+      return `{${fields.join(", ")}}`
+    }
   }
 }
 
