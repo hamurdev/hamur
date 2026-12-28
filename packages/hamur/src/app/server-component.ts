@@ -39,14 +39,16 @@ export function serverComponentProps(name: string, props: Record<string, unknown
 
 /** `props` as the serializer writes them when `parseServerComponentProps` reads the text back, else `refuse` of the first key that breaks it. */
 export function readablePropsText(props: Record<string, unknown>, refuse: (key: string) => Error): string {
-  const readable = (value: unknown): boolean => {
+  const readable = (value: unknown) => {
     try {
-      return parseServerComponentProps(stringify(value, "props")) !== undefined
+      const text = stringify(value, "props")
+      if (parseServerComponentProps(text) !== undefined) return text
     } catch {
-      return false
+      return undefined
     }
   }
-  if (readable(props)) return stringify(props, "props")
+  const text = readable(props)
+  if (text !== undefined) return text
   const kept: Record<string, unknown> = {}
   for (const key of Object.keys(props)) {
     Object.defineProperty(kept, key, { value: props[key], enumerable: true, writable: true, configurable: true })

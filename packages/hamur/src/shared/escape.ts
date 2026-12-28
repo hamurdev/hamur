@@ -5,13 +5,7 @@ export function escapeHtml(value: string): string {
   return value.replace(/[&<>"']/g, (char) => HTML[char]!)
 }
 
-/** Serializes a value for a `<script type="application/json">` body: nothing in the output can close the tag or break a JS parser. */
-export function jsonForScript(value: unknown): string {
-  return JSON.stringify(value)
-    .replace(/</g, "\\u003c")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029")
-}
+export { jsonForScript } from "./json-for-script.ts"
 
 /** `<!--` becomes `\u003C!--`, which reads the same inside JS and JSON strings, so a script body cannot enter the parser's double-escaped state. */
 export function escapeInlineScript(source: string): string {

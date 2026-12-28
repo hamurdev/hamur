@@ -640,6 +640,6 @@ test("an island retry still checks every prop key and value before reusing its r
     "persist-props",
   ])
   expect(seen).toEqual(["label", "a label", "label", "a label"])
-  expect(reads).toBe(4)
+  expect(reads).toBe(2)
   expect(calls).toHaveLength(1)
 })
