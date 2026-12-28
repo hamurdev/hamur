@@ -1,3 +1,4 @@
+import { memberOf } from "./admin/access.ts"
 import type { Database, Query } from "@hamur/db"
 import { createError, type HamurEvent } from "hamur/server"
 import { hasDomains } from "./admin/domains.ts"
@@ -82,4 +83,10 @@ export function writeDeps(event: HamurEvent, deps: AdminDeps): AdminDeps {
 /** The refusal of a write to the request's site before anything of it is read; the batch asks again. */
 export async function refuseSuspended(event: HamurEvent, deps: AdminDeps): Promise<void> {
   if (hasDomains(event, deps)) await refuseInactive(deps.db(), deps.tenant(event))
+}
+
+export async function memberWrite(event: HamurEvent, deps: AdminDeps) {
+  const user = await memberOf(event, deps)
+  await refuseSuspended(event, deps)
+  return { user, own: writeDeps(event, deps) }
 }
