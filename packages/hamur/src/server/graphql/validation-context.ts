@@ -77,7 +77,6 @@ export interface ValueRoot {
   readonly type: TypeRef | undefined
   readonly hasDefault: boolean
   readonly required: boolean
-  readonly owner: "argument" | "default"
 }
 
 export interface Scope {
@@ -88,6 +87,7 @@ export interface Scope {
   readonly inlines: InlineEntry[]
   readonly directives: DirectiveEntry[]
   readonly values: ValueRoot[]
+  readonly variables: VariableUse[]
 }
 
 export interface ValidationContext {
@@ -100,6 +100,7 @@ export interface ValidationContext {
   readonly operations: ReadonlyArray<OperationDefinitionNode>
   readonly fragments: ReadonlyArray<FragmentDefinitionNode>
   readonly scopes: ReadonlyArray<Scope>
+  variableUses(operation: OperationDefinitionNode): ReadonlyArray<VariableUse>
   fragment(name: string): FragmentDefinitionNode | undefined
   scopeOf(definition: OperationDefinitionNode | FragmentDefinitionNode): Scope
   fieldDef(type: NamedType | undefined, name: string): FieldDef | undefined
@@ -260,26 +261,6 @@ export function forEachVariableUse(
   }
 }
 
-export function variableUsesOf(context: ValidationContext, operation: OperationDefinitionNode): VariableUse[] {
-  const uses: VariableUse[] = []
-  const visited = new Set<string>()
-  const visit = (scope: Scope) => {
-    for (const root of scope.values) {
-      if (root.owner === "argument") {
-        forEachVariableUse(context.schema, root.node, root.type, root.hasDefault, false, (use) => uses.push(use))
-      }
-    }
-    for (const { node } of scope.spreads) {
-      if (visited.has(node.name.value)) continue
-      visited.add(node.name.value)
-      const fragment = context.fragment(node.name.value)
-      if (fragment) visit(context.scopeOf(fragment))
-    }
-  }
-  visit(context.scopeOf(operation))
-  return uses
-}
-
 export function createValidationContext(
   schema: GraphQLSchema,
   document: DocumentNode,
@@ -321,6 +302,7 @@ export function createValidationContext(
       inlines: [],
       directives: [],
       values: [],
+      variables: [],
     }
 
     const addDirectives = (directives: ReadonlyArray<DirectiveNode>, location: string) => {
@@ -334,7 +316,6 @@ export function createValidationContext(
             type: argDef?.type,
             hasDefault: argDef?.hasDefault ?? false,
             required: argDef !== undefined && argDef.type.kind === "nonNull" && !argDef.hasDefault,
-            owner: "argument",
           })
         }
       }
@@ -352,7 +333,6 @@ export function createValidationContext(
               type: argDef?.type,
               hasDefault: argDef?.hasDefault ?? false,
               required: argDef !== undefined && argDef.type.kind === "nonNull" && !argDef.hasDefault,
-              owner: "argument",
             })
           }
           addDirectives(selection.directives, "FIELD")
@@ -386,7 +366,6 @@ export function createValidationContext(
             type: typeRefFromNode(variable.type),
             hasDefault: false,
             required: false,
-            owner: "default",
           })
         }
       }
@@ -394,6 +373,9 @@ export function createValidationContext(
       addDirectives(definition.directives, "FRAGMENT_DEFINITION")
     }
     walk(definition.selectionSet, scope.rootType)
+    for (const root of scope.values) {
+      forEachVariableUse(schema, root.node, root.type, root.hasDefault, false, (use) => scope.variables.push(use))
+    }
     return scope
   }
 
@@ -404,6 +386,27 @@ export function createValidationContext(
       scopeByDefinition.set(definition, scope)
     }
     return scope
+  }
+
+  const byOperation = new Map<OperationDefinitionNode, VariableUse[]>()
+  function variableUses(operation: OperationDefinitionNode) {
+    const known = byOperation.get(operation)
+    if (known) return known
+    const uses: VariableUse[] = []
+    const visited = new Set<string>()
+    function visit(scope: Scope) {
+      for (const use of scope.variables) uses.push(use)
+      for (const { node } of scope.spreads) {
+        const name = node.name.value
+        if (visited.has(name)) continue
+        visited.add(name)
+        const fragment = fragmentsByName.get(name)
+        if (fragment) visit(scopeOf(fragment))
+      }
+    }
+    visit(scopeOf(operation))
+    byOperation.set(operation, uses)
+    return uses
   }
 
   let all: Scope[] | undefined
@@ -427,6 +430,7 @@ export function createValidationContext(
     },
     fragment: (name) => fragmentsByName.get(name),
     scopeOf,
+    variableUses,
     fieldDef,
     report(section, message, nodes, code = "GRAPHQL_VALIDATION_FAILED") {
       errors.push(

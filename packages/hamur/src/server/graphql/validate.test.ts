@@ -176,3 +176,58 @@ test("required arguments and input fields each take one pass over the supplied n
   expect(runRules(required, local, document)).toEqual([])
   expect(visits).toBeLessThan(6 * names.length)
 })
+
+test("each operation checks its own variable definitions against shared fragments", () => {
+  const document = parse(`
+    query A($id: ID!) { ...F }
+    query B($id: String!) { ...F }
+    query C { ...F }
+    fragment F on Query { post(id: $id) { title } }
+  `)
+  expect(validate(schema, document).map((error) => error.message)).toEqual([
+    'Variable "$id" is not defined by operation "C".',
+    'Variable "$id" of type "String!" used in position expecting type "ID!".',
+  ])
+})
+
+test("variable rules read a shared fragment value once and resolve each declaration once", () => {
+  const document = parse(`
+    query A($id: ID!) { ...F ...F }
+    query B($id: ID!) { ...F }
+    fragment F on Query { ${"post(id: $id) { title } ".repeat(32)} }
+  `)
+  let reads = 0
+  for (const definition of document.definitions) {
+    if (definition.kind === "OperationDefinition") {
+      const variable = definition.variableDefinitions[0]!
+      const type = variable.type
+      Object.defineProperty(variable, "type", {
+        get() {
+          reads++
+          return type
+        },
+      })
+    } else if (definition.kind === "FragmentDefinition") {
+      for (const field of definition.selectionSet.selections) {
+        if (field.kind !== "Field") continue
+        const argument = field.arguments[0]!
+        const value = argument.value
+        const kind = value.kind
+        Object.defineProperty(value, "kind", {
+          get() {
+            reads++
+            return kind
+          },
+        })
+      }
+    }
+  }
+  expect(
+    runRules(
+      rules.filter((rule) => rule.section.startsWith("5.8.")),
+      schema,
+      document,
+    ),
+  ).toEqual([])
+  expect(reads).toBeLessThanOrEqual(40)
+})
