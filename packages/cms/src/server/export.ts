@@ -76,20 +76,17 @@ const NAME = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z\.tar\.gz$/
 /** The metadata of an archive made of a deleted site: the `deleted_at` read before the first row, so it holds all the site had. */
 const DELETED_AT = "deleted-at"
 const EMPTY: MdRoot = ["root", {}]
-const TENANT: SiteTable = { name: "cms_tenants", key: [], json: ["settings"] }
-/** The tables whose rows of a site with a database of its own stay in the shared one, and those with rows in both. */
-const SHARED = new Set([TENANT.name, "cms_domains", "cms_memberships", "cms_invites"])
-const SPLIT = new Set(["cms_audit", "cms_usage"])
+const TENANT: SiteTable = { name: "cms_tenants", placement: "shared", key: [], json: ["settings"] }
 
 /** The audit rows of the base site that name other sites, which its log shows to the platform role alone. */
 const isOfPlatform = (tenant: string, { name }: SiteTable, row: Row): boolean =>
   tenant === BASE_TENANT && name === "cms_audit" && row.action === "platform"
 
 /** Where the rows of a table are: `db`, the shared database beside it, or both. */
-function holdersOf(db: Database, name: string): Database[] {
+function holdersOf(db: Database, { placement }: SiteTable): Database[] {
   const common = sharedOf(db)
   if (common === db) return [db]
-  return SHARED.has(name) ? [common] : SPLIT.has(name) ? [common, db] : [db]
+  return placement === "shared" ? [common] : placement === "split" ? [common, db] : [db]
 }
 
 const encoder = new TextEncoder()
@@ -187,7 +184,7 @@ async function* filesOf(context: ExportContext, run: ExportRun): AsyncGenerator<
   const { tenant } = run
 
   async function* linesOf(table: SiteTable): AsyncGenerator<Bytes, void> {
-    for (const holder of holdersOf(db, table.name))
+    for (const holder of holdersOf(db, table))
       for await (const row of rowsOf({ ...context, db: holder }, tenant, table))
         if (!isOfPlatform(tenant, table, row))
           yield encoder.encode(`${JSON.stringify(shownRow(holder.dialect, table, row))}\n`)
