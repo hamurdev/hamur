@@ -8,6 +8,7 @@ export const importPost = defineHandler({
   middleware: [requireAccessToken],
   handler: async (_, { event }) => {
     const posts = cmsEntry(event, "posts")
+    // Omit optional fields to leave them unset when the editor opens the entry.
     const { id, version } = await posts.create({ path: "/imported", data: { title: "Imported" } })
     return posts.publish(id, { version })
   },
