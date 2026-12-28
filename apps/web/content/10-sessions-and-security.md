@@ -215,7 +215,9 @@ export default defineConfig(() => ({
 
 The `static`, `vercel`, `netlify` and `cloudflare` presets write the same headers into the files the platform serves. On Cloudflare a rule's `false` or string replaces the default in those files too. On Netlify and with the static preset the host joins the values of every matching block, so a rule cannot remove or replace a default header there: the build warns, and `server.securityHeaders` with that header set to `false` leaves it to your rules. The server's own answers always follow the rule.
 
-The server also refuses a cross-origin form post. A `POST`, `PUT`, `PATCH` or `DELETE` with no `Content-Type`, or with `application/x-www-form-urlencoded`, `multipart/form-data` or `text/plain`, gets a 403 `Cross-origin request blocked` when `Sec-Fetch-Site` says another site sent it or, without that header, when `Origin` names another host. Same-origin requests, JSON requests, requests from curl or a server, in-process `$fetch` and paths whose route rule has `cors` all pass. An identity provider that posts its callback form to your app needs its origin listed on the callback's route, so it can post there and nowhere else:
+The server also refuses a cross-origin form post. A `POST`, `PUT`, `PATCH` or `DELETE` with no `Content-Type`, or with `application/x-www-form-urlencoded`, `multipart/form-data` or `text/plain`, gets a 403 `Cross-origin request blocked` when `Sec-Fetch-Site` says another site sent it or, without that header, when `Origin` names another host. Same-origin requests, JSON requests, requests from curl or a server and in-process `$fetch` all pass.
+
+A form post also passes when the route's `cors` rule allows its origin. With `cors: true` or `origin: "*"` every origin passes. Other origins on a restricted route still go through the usual check. To accept an identity provider's form posts on the callback route alone, list its origin in the route's `originCheck.allow`.
 
 ```ts
 // hamur.config.ts

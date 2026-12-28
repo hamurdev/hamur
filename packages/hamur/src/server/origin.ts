@@ -1,4 +1,5 @@
 import { createError } from "../app/error.ts"
+import { corsOrigin, corsPlan } from "../shared/cors-plan.ts"
 import type { RouteRule } from "../shared/route-rules.ts"
 import { eventInternals, type HamurEvent } from "./event.ts"
 import { getRequestURL, ownRequestURL, pinnedOrigin, requestTenant } from "./utils.ts"
@@ -41,28 +42,27 @@ export function sameRequestOrigin(event: HamurEvent, origin: string): boolean {
   }
 }
 
-/** `server.originCheck.allow` or the rule's `originCheck.allow` names `origin`. */
-function listed(rule: RouteRule, allow: readonly string[], origin: string): boolean {
-  return allow.includes(origin) || (rule.originCheck?.allow ?? []).includes(origin)
+function allowed(rule: RouteRule, allow: readonly string[], origin: string | null): boolean {
+  if (rule.cors && corsOrigin(corsPlan(rule.cors).match, origin) !== undefined) return true
+  return origin !== null && (allow.includes(origin) || (rule.originCheck?.allow ?? []).includes(origin))
 }
 
-/** Whether a cross-site form `POST` from `origin` to the route of `event` under `rule` passes the origin check: the check is off, the rule has `cors`, or `server.originCheck.allow` or the rule's `originCheck.allow` lists it. */
+/** Whether a cross-site form POST from the provider passes the route's origin check. */
 export function originCheckPasses(event: HamurEvent, rule: RouteRule, origin: string): boolean {
   const allow = eventInternals(event).settings.originAllow
-  return allow === undefined || Boolean(rule.cors) || listed(rule, allow, origin)
+  return allow === undefined || allowed(rule, allow, origin)
 }
 
-/** Throws a 403 for a cross-origin browser request with an unsafe method and a body a form can send, unless the rule has `cors` or `allow` or the rule's `originCheck.allow` names its origin. */
+/** Refuses cross-origin form requests unless CORS or an allow list accepts their origin. */
 export function originCheck(event: HamurEvent, rule: RouteRule, options: { allow: string[] }): void {
   const request = event.request
   if (SAFE_METHODS.has(request.method)) return
   if (!formStyle(request.headers.get("content-type"))) return
-  if (rule.cors) return
   const site = request.headers.get("sec-fetch-site")
   const origin = request.headers.get("origin")
   if (site !== null) {
     if (site === "same-origin" || site === "none") return
   } else if (origin === null || sameRequestOrigin(event, origin)) return
-  if (origin !== null && listed(rule, options.allow, origin)) return
+  if (allowed(rule, options.allow, origin)) return
   throw createError({ status: 403, message: "Cross-origin request blocked" })
 }

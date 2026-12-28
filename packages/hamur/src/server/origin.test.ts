@@ -215,7 +215,7 @@ for (const { name, blocked, ...input } of cases) {
   })
 }
 
-test("originCheckPasses: a cross-site form post from the provider passes when the check is off, the rule has cors, or an allow list names it", () => {
+test("originCheckPasses accepts the provider when the check is off, CORS allows it or an allow list names it", () => {
   const passes = (originAllow: string[] | undefined, rule: RouteRule) =>
     originCheckPasses(
       createEvent(new Request("https://app.test/auth/sso"), { originAllow }),
@@ -245,4 +245,36 @@ test("the cross-site POST guard classifies the entire media type before the firs
     expect(post(form + ", application/json")).toBe("pass")
     expect(post(form + "; charset=utf-8, application/json")).toBe("403")
   }
+})
+
+test("a form post passes for an origin the CORS rule or either allow list accepts", () => {
+  const origin = "https://idp.example"
+  const headers = { origin, "sec-fetch-site": "cross-site" }
+  const cors = { origin: "https://app.example" }
+  const event = createEvent(new Request("https://app.test"), { originAllow: [] })
+  for (const rule of [
+    { cors: { origin: [origin], credentials: true } },
+    { cors: { origin: /^https:\/\/idp\.example$/ } },
+    { cors: { origin: "*" } },
+    { cors, originCheck: { allow: [origin] } },
+  ]) {
+    expect(outcome({ rule, headers })).toBe("pass")
+    expect(originCheckPasses(event, rule, origin)).toBe(true)
+  }
+  expect(outcome({ rule: { cors }, headers, allow: [origin] })).toBe("pass")
+  expect(outcome({ rule: { cors }, headers: { origin: "https://app.test" } })).toBe("pass")
+  expect(outcome({ rule: { cors: true }, headers: { "sec-fetch-site": "cross-site" } })).toBe("pass")
+})
+
+test("a cross-site form post needs an origin accepted by a restricted CORS rule or an allow list", () => {
+  const rule = { cors: { origin: ["https://app.example", /^https:\/\/shop\.example$/], credentials: true } }
+  expect(outcome({ rule, headers: { origin: "https://other.example" } })).toBe("403")
+  expect(outcome({ rule, headers: { origin: "null" } })).toBe("403")
+  expect(outcome({ rule, headers: { "sec-fetch-site": "cross-site" } })).toBe("403")
+})
+
+test("originCheckPasses checks the provider against the CORS origins", () => {
+  const event = createEvent(new Request("https://app.test/auth/sso"), { originAllow: [] })
+  const rule = { cors: { origin: "https://app.example" } }
+  expect(originCheckPasses(event, rule, "https://idp.example")).toBe(false)
 })
