@@ -48,7 +48,7 @@ function payloadOf(body: Uint8Array): Record<string, unknown> {
 /** A value of the payload as a log line may show it. */
 const word = (value: unknown): string => (typeof value === "string" && /^[\w.-]{1,64}$/.test(value) ? value : "unknown")
 
-/** Answers Polar's webhooks: 202 once what one says is stored, and 500 when it could not be, so Polar sends it again. */
+/** Answers Polar's webhooks: 202 after processing, and 500 on failure, so Polar sends it again. */
 export function createWebhook({
   server,
   secret,
@@ -122,7 +122,7 @@ export function createWebhook({
         if (id === undefined || Number.isNaN(told.getTime())) throw unreadable(type)
         if (!isRead(version, "the product", log)) await products.refresh(id)
         else if (!(await products.store(data, told))) throw unreadable(type)
-        return "stored"
+        return "processed"
       }
       case "dispute.created":
       case "dispute.updated": {
