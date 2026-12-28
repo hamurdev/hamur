@@ -1,14 +1,5 @@
-import {
-  createError,
-  enqueue,
-  revalidateTag,
-  useLogger,
-  useStorage,
-  withLock,
-  type SqlFragment,
-  type TaskName,
-} from "hamur/server"
-import { createSqlFragment, sqlFragment } from "hamur/server/internal"
+import { createError, enqueue, revalidateTag, useLogger, useStorage, withLock, type TaskName } from "hamur/server"
+import { statement, bindAs, bindJson, jsonText, readJson, type Bind, type Dialect } from "./sql.ts"
 import type { ContentEntry } from "@hamur/content"
 import type { Database } from "@hamur/db"
 import { entryTags, settingsTag } from "./cache-tags.ts"
@@ -118,9 +109,6 @@ export interface MixedCollections {
   files(collection: string): Promise<readonly ContentEntry[] | undefined>
 }
 
-export type Dialect = Database["dialect"]
-type Value = string | number | boolean | null | Date
-export type Bind = (value: Value) => string
 type Row = {
   version: number | string
   status: EntryStatus
@@ -131,38 +119,6 @@ type Row = {
   published_at: unknown
   unpublish_at: unknown
 }
-
-/** The text of a fragment written into a statement where the text of it stands, its values bound there. */
-export type Splice = (fragment: SqlFragment) => string
-
-/** A statement written for the connection's dialect, every value bound. */
-export const statement = (write: (bind: Bind, dialect: Dialect, splice: Splice) => string): SqlFragment =>
-  createSqlFragment((dialect, first) => {
-    const values: ReturnType<SqlFragment[typeof sqlFragment]>["values"] = []
-    const splice: Splice = (fragment) => {
-      const made = fragment[sqlFragment](dialect, first + values.length)
-      values.push(...made.values)
-      return made.text
-    }
-    const bind: Bind = (value) => {
-      values.push(value)
-      const index = first + values.length - 1
-      return dialect === "postgres" ? `$${index}` : dialect === "sqlite" ? `?${index}` : "?"
-    }
-    return { text: write(bind, dialect, splice), values }
-  })
-
-/** A JSON column's value as the write binds it. */
-const jsonText = (value: unknown): string | null =>
-  value === undefined || value === null ? null : JSON.stringify(value)
-
-/** A value bound for a JSON column. */
-export const bindJson = (bind: Bind, dialect: Dialect, value: unknown): string => {
-  const text = jsonText(value)
-  if (text === null || dialect === "sqlite") return bind(text)
-  return dialect === "postgres" ? `CAST(CAST(${bind(text)} AS text) AS jsonb)` : `CAST(${bind(text)} AS JSON)`
-}
-
 const ROW_COLUMNS = [
   "tenant_id",
   "id",
@@ -186,10 +142,6 @@ const ROW_COLUMNS = [
   "created_at",
   "updated_at",
 ]
-
-/** A value in a select list, which postgres types only when it is cast. */
-export const bindAs = (bind: Bind, dialect: Dialect, value: Value, type: "text" | "timestamptz"): string =>
-  dialect === "postgres" ? `CAST(${bind(value)} AS ${type})` : bind(value)
 
 /** The whole row of `cms_entries` as one JSON value, the `entry` of its revision. */
 function rowJson(dialect: Dialect): string {
@@ -829,11 +781,6 @@ type StoredRow = {
   locale: string
   hidden: number | string | boolean
 }
-
-const parsed = (value: unknown) => (typeof value === "string" ? JSON.parse(value) : value)
-
-/** A JSON column as read back: its text on SQLite, the value itself elsewhere, a string among them. */
-export const readJson = (dialect: Dialect, value: unknown) => (dialect === "sqlite" ? parsed(value) : value)
 
 const dateOf = (value: unknown): Date | undefined => {
   const at = iso(value)

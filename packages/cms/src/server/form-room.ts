@@ -1,6 +1,6 @@
 import type { Database } from "@hamur/db"
 import { sha256Hex } from "hamur/server/internal"
-import { bindAs, statement, type Bind } from "./publish.ts"
+import { bindAs, statement, type Bind } from "./sql.ts"
 import { sharedOf } from "./shared.ts"
 
 /** The messages one form and one site keep; a form or a site at either takes no more until some are deleted. */

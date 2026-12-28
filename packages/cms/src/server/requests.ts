@@ -2,7 +2,7 @@ import type { Database } from "@hamur/db"
 import { useLogger, useSiteConfig, type HamurEvent } from "hamur/server"
 import { BASE_TENANT, isPrerender, requestSource, listedTenantId } from "hamur/server/internal"
 import { MEDIA_ROUTE } from "./media-url.ts"
-import { statement } from "./publish.ts"
+import { statement } from "./sql.ts"
 import { below, inAdmin, plain, servesPath, signInPaths } from "./request.ts"
 import { dayOf, limitIn, requestsOn, tellUsage, type PlanLimits } from "./usage.ts"
 

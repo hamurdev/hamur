@@ -1,6 +1,7 @@
 import type { HamurEvent } from "hamur/server"
 import { localeOf } from "../locales.ts"
-import { statement, type EntryStatus } from "../publish.ts"
+import { type EntryStatus } from "../publish.ts"
+import { statement } from "../sql.ts"
 import { allowsEach } from "./access.ts"
 import type { AdminDeps } from "./types.ts"
 

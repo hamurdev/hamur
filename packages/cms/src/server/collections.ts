@@ -16,7 +16,7 @@ import {
   type JsonSchema,
 } from "./json-schema.ts"
 import { MEDIA_NAME } from "./media-url.ts"
-import { bindAs, bindJson, readJson, statement, type Bind, type Dialect } from "./publish.ts"
+import { bindAs, bindJson, readJson, statement, type Bind, type Dialect } from "./sql.ts"
 import { dropRetry, insertRetry, retryId } from "./retries.ts"
 import { SINGLETON_ID } from "./singletons.ts"
 

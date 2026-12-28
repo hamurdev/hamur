@@ -1,6 +1,7 @@
 import type { Database } from "@hamur/db"
 import { createError, type CursorPage, type HamurEvent } from "hamur/server"
-import { bindAs, bindJson, iso, statement, type Bind } from "../publish.ts"
+import { iso } from "../publish.ts"
+import { bindAs, bindJson, statement, type Bind } from "../sql.ts"
 import { countedBatch } from "../usage.ts"
 import { allow, allows } from "./access.ts"
 import { unlocked } from "./domains.ts"
