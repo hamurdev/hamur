@@ -1,19 +1,22 @@
 import type { TypeRef } from "../schema.ts"
 import { typeRefFromNode, typeRefToString } from "../values.ts"
-import { unwrapNullable, variableUsesOf, type ValidationContext } from "../validation-context.ts"
+import { unwrapNullable, type ValidationContext } from "../validation-context.ts"
 
 export const section = "5.8.5"
 
 export function check(context: ValidationContext): void {
   for (const operation of context.operations) {
     const definitions = new Map(
-      operation.variableDefinitions.map((definition) => [definition.variable.name.value, definition]),
+      operation.variableDefinitions.map((definition) => [
+        definition.variable.name.value,
+        { definition, variableType: typeRefFromNode(definition.type) },
+      ]),
     )
     const reported = new Set<unknown>()
-    for (const use of variableUsesOf(context, operation)) {
-      const definition = definitions.get(use.variable.name.value)
-      if (!definition || !use.type || reported.has(use.variable)) continue
-      const variableType = typeRefFromNode(definition.type)
+    for (const use of context.variableUses(operation)) {
+      const entry = definitions.get(use.variable.name.value)
+      if (!entry || !use.type || reported.has(use.variable)) continue
+      const { definition, variableType } = entry
       if (
         allowed(
           variableType,
