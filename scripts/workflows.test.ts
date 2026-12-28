@@ -623,16 +623,37 @@ describe("the deploy smoke tests", () => {
 
   test("must all be green on the commit of a tag before it is released", async () => {
     expect(gate.if).toBe("github.ref_type == 'tag'")
-    const run = async (green: string[]) => {
+    const run = async (green: string[], event = "push", branch = "main", sha = "abc", status = "success") => {
       const dir = await mkdtemp(join(tmpdir(), "hamur-workflow-"))
       try {
         await writeFile(
           join(dir, "gh"),
-          `#!/usr/bin/env bash\ncase " ${green.join(" ")} " in *" $4 "*) echo 1 ;; *) echo 0 ;; esac\n`,
+          `#!/usr/bin/env bash
+case " ${green.join(" ")} " in *" $4 "*) ;; *) exit 0 ;; esac
+shift 4
+while (( $# )); do
+ case "$1" in
+  --commit) [[ "$2" = "$SHA" ]] || exit 0 ;;
+  --branch) [[ "$2" = "$BRANCH" ]] || exit 0 ;;
+  --status) [[ "$2" = "$STATUS" ]] || exit 0 ;;
+  --json) [[ "$2" = event ]] || { echo 1; exit 0; } ;;
+ esac
+ shift 2
+done
+echo "$EVENT"
+`,
         )
         await chmod(join(dir, "gh"), 0o755)
         const proc = Bun.spawn(["bash", "-e", "-c", gate.run!], {
-          env: { ...process.env, GITHUB_SHA: "abc", PATH: `${dir}${delimiter}${process.env.PATH}` },
+          env: {
+            ...process.env,
+            GITHUB_SHA: "abc",
+            EVENT: event,
+            BRANCH: branch,
+            SHA: sha,
+            STATUS: status,
+            PATH: `${dir}${delimiter}${process.env.PATH}`,
+          },
           stdout: "pipe",
         })
         const [log, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited])
@@ -642,6 +663,15 @@ describe("the deploy smoke tests", () => {
       }
     }
     expect(await run(deploys)).toEqual({ log: "", code: 0 })
+    for (const event of ["schedule", "workflow_dispatch"]) expect((await run(deploys, event)).code).toBe(0)
+    for (const [event, branch, sha, status] of [
+      ["pull_request", "main"],
+      ["workflow_dispatch", "feature"],
+      ["push", "main", "other"],
+      ["push", "main", "abc", "failure"],
+    ]) {
+      expect((await run(deploys, event, branch, sha, status)).code).toBe(1)
+    }
     const { log, code } = await run(["cloudflare-smoke.yml"])
     expect(code).toBe(1)
     expect(log).toContain("not passed on abc: netlify-smoke.yml vercel.yml;")
