@@ -1,3 +1,4 @@
+import { telemetryEndpoint } from "./endpoint.ts"
 import type { Logger } from "../../log/index.ts"
 import {
   CLIENT_ERROR_SOURCES,
@@ -72,12 +73,6 @@ const TRACE_ID = /^(?!0{32}$)[0-9a-f]{32}$/
 const SPAN_ID = /^(?!0{16}$)[0-9a-f]{16}$/
 const SPAN_MAX_MS = 3_600_000
 const UNIT_SECONDS = new Set(["LCP", "INP", "FCP", "TTFB"])
-
-const pathOf = (url: string): number => url.indexOf("/", url.indexOf("//") + 2)
-
-function joinBase(baseURL: string, path: string): string {
-  return `${baseURL.replace(/\/+$/, "")}${path.startsWith("/") ? path : `/${path}`}`
-}
 
 const reply = (status: number, headers?: Record<string, string>) =>
   new Response(null, { status, headers: { "cache-control": "no-store", ...headers } })
@@ -322,7 +317,7 @@ export function createClientReports(
   const { log, now = Date.now } = context
   const client = log.child({ name: "client" })
   const cspLog = log.child({ name: "csp" })
-  const path = joinBase(context.baseURL, setting ? setting.path : "/_hamur/reports")
+  const { matches } = telemetryEndpoint(context.baseURL, setting ? setting.path : "/_hamur/reports")
   const clientBudget = budget()
   // CSP reports come unauthenticated from any site, so their own budget keeps a flood from starving the client reports.
   const cspBudget = budget()
@@ -426,12 +421,7 @@ export function createClientReports(
   }
 
   return {
-    matches(url) {
-      const at = pathOf(url)
-      if (at === -1 || !url.startsWith(path, at)) return false
-      const next = url.charCodeAt(at + path.length)
-      return Number.isNaN(next) || next === 63 || next === 35
-    },
+    matches,
     async handle(request, env) {
       if (request.method !== "POST") return reply(405, { allow: "POST" })
       const contentType = request.headers.get("content-type") ?? ""

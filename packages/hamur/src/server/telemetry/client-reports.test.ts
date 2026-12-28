@@ -708,3 +708,52 @@ test("a chunks report reaches the hook and the log only with chunks on, and a ba
   expect((await on.post({ reports: [chunks({ chunks: ["../x.js"] })] })).status).toBe(400)
   expect((await on.post({ reports: [chunks({ chunks: "a.js" })] })).status).toBe(400)
 })
+
+test("the reports endpoint under a base accepts a query and skips siblings", async () => {
+  const { post } = setup({ baseURL: "/app/" }, { path: "/r" })
+  expect((await post({ reports: [error()] }, {}, "/app/r?next=/other")).status).toBe(204)
+  for (const path of ["/r", "/app/r/", "/app/rx"])
+    expect((await post({ reports: [error()] }, {}, path)).status).toBe(404)
+})
+
+test("metrics compare the whole configured endpoint and challenge only its readers", async () => {
+  const handler = createAppHandler({
+    baseURL: "/app/",
+    adapter: { render: async () => ({ body: "" }) },
+    routes: [],
+    rootId: "r",
+    createMetrics: createServerMetrics,
+    server: { metrics: { prometheus: { path: "/stats", token: "sample:token" } } },
+  })
+  const ask = (path: string, method = "GET", authorization = "") =>
+    handler.fetch(new Request("http://localhost" + path, { method, headers: { authorization } }))
+  for (const path of ["/stats", "/app/stats/", "/app/statsx"]) expect((await ask(path)).status).toBe(404)
+  for (const value of [
+    "",
+    "Bearer sample:tokenx",
+    "Bearer\tsample:token",
+    "Bearer sample:token extra",
+    "Basic sample:token",
+  ]) {
+    const denied = await ask("/app/stats?x=1", "GET", value)
+    expect([
+      denied.status,
+      denied.headers.get("www-authenticate"),
+      denied.headers.get("cache-control"),
+      await denied.text(),
+    ]).toEqual([401, 'Bearer realm="metrics"', "no-store", ""])
+  }
+  const auth = "bEaReR   sample:token"
+  expect((await ask("/app/stats#top", "GET", auth)).status).toBe(200)
+  const head = await ask("/app/stats", "HEAD", auth)
+  expect([head.status, await head.text()]).toEqual([200, ""])
+  const post = await ask("/app/stats", "POST")
+  expect([post.status, post.headers.get("allow")]).toEqual([405, "GET, HEAD"])
+  await handler.close()
+})
+
+test("a query in the configured report path is part of the match", async () => {
+  const { post } = setup({ baseURL: "/app/" }, { path: "/r?kind=web" })
+  expect((await post({ reports: [error()] }, {}, "/app/r?kind=web")).status).toBe(204)
+  expect((await post({ reports: [error()] }, {}, "/app/r")).status).toBe(404)
+})
