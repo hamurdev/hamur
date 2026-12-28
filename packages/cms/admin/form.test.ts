@@ -54,7 +54,7 @@ describe("each field type of the schema", () => {
     type(input, "Hi there")
     expect(text.value()).toBe("Hi there")
     type(input, "")
-    expect(text.value()).toBeUndefined()
+    expect(text.value()).toBe("")
 
     for (const schema of [
       { type: "string", "x-hamur-cms": "textarea" },
@@ -306,7 +306,7 @@ describe("each field type of the schema", () => {
     expect(one("fieldset > legend").textContent).toBe("Field")
     expect([...doc.body.querySelectorAll("label")].map((label) => label.textContent)).toEqual(["SEO title", "noindex"])
     type(one<HTMLInputElement>("input"), "Hello")
-    expect(seo.value()).toEqual({ legacy: 7, title: "Hello", noindex: false })
+    expect(seo.value()).toEqual({ legacy: 7, title: "Hello" })
   })
 
   test("a field the form cannot render shows its value as read-only JSON with the note, and keeps it", () => {
@@ -459,7 +459,7 @@ test("the entry form is the schema's fields, labelled by title or key, each with
   expect(title.required).toBe(true)
   expect(one(".cms-hint").textContent).toBe("Shown in the tab")
   type(title, "")
-  expect(form.value()).toEqual({ extra: true, title: "", views: 3, tags: [] })
+  expect(form.value()).toEqual({ extra: true, title: "", views: 3 })
 })
 
 test("an optional group the entry does not have is left out until one of its fields is changed", () => {
@@ -469,7 +469,48 @@ test("an optional group the entry does not have is left out until one of its fie
   type(one("input"), "/a")
   expect(optional.value()).toEqual({ href: "/a" })
   type(one("input"), "")
-  expect(optional.value()).toBeUndefined()
+  expect(optional.value()).toEqual({ href: "" })
   expect(render(link, undefined, ctx(), true).value()).toEqual({ href: "" })
   expect(render(link, { href: "" }).value()).toEqual({ href: "" })
+})
+
+test("explicit empty values survive the form, including required defaults and array items", () => {
+  const properties = { active: { type: "boolean" }, tags: { type: "array", items: { enum: ["a"] } } }
+  const item = { type: "object", properties }
+  const data = { active: false, tags: [] }
+  expect(entryForm(ctx(), { ...item, required: Object.keys(properties) }, {}).value()).toEqual(data)
+  expect(entryForm(ctx(), item, data).value()).toEqual(data)
+  expect(render({ type: "array", items: item }, [data]).value()).toEqual([data])
+})
+
+test("missing fields stay absent through edits to siblings and keep intentional empty values", () => {
+  const item = { type: "object", properties: { active: { type: "boolean" } } }
+  const schema = {
+    type: "object",
+    properties: {
+      ...item.properties,
+      tags: { type: "array", items: { enum: ["a"] } },
+      rows: { type: "array", items: item },
+      title: { type: "string" },
+    },
+  }
+  const form = entryForm(ctx(), schema, {})
+  doc.body.replaceChildren(form.element)
+  type(one("input"), "New")
+  expect(form.value()).toEqual({ title: "New" })
+  for (const value of [true, false]) {
+    one("hamur-switch").dispatchEvent(new window.CustomEvent("checkedchange", { detail: { value } }))
+    const tags = one<HTMLSelectElement>("select")
+    tags.options[0]!.selected = value
+    tags.dispatchEvent(new window.Event("change"))
+  }
+  one<HTMLButtonElement>("button").click()
+  expect(form.value()).toEqual({ title: "New", active: false, tags: [], rows: [{}] })
+  one<HTMLButtonElement>("li button:last-child").click()
+  expect(form.value()).toEqual({ title: "New", active: false, tags: [], rows: [] })
+  type(one("input"), "")
+  expect(form.value()).toEqual({ title: "", active: false, tags: [], rows: [] })
+  type(one("input"), "New")
+  form.put("active", undefined)
+  expect(form.value()).toEqual({ title: "New", tags: [], rows: [] })
 })

@@ -126,7 +126,11 @@ test("the translations of an entry: a link to each, its state, and a missing one
     { locale: "es", state: "missing", trashed: { id: "hola", version: 4 } },
     { locale: "de", state: "published", id: "hallo", removed: true },
   ]
-  const schema = { type: "object", properties: { title: { type: "string" } }, additionalProperties: false }
+  const schema = {
+    type: "object",
+    properties: { title: { type: "string" }, active: { type: "boolean" } },
+    additionalProperties: false,
+  }
   const body = ["root", {}, ["p", {}, "Text"]]
   const entry = { id: "hello", collection: "posts", locale: "en", path: "/hello", data: { title: "Hello" }, body }
   const api = createApi("/admin", async (url, init = {}) => {
@@ -547,7 +551,7 @@ describe("the block editor", () => {
     fill(block.querySelector("input")!, "Note")
     select(block.querySelector<HTMLElement>("[data-text]")!, 0)
     type("Hi")
-    expect(nodes()).toEqual([p("a"), ["callout", { type: "tip", title: "Note", open: false }, p("Hi")]])
+    expect(nodes()).toEqual([p("a"), ["callout", { type: "tip", title: "Note" }, p("Hi")]])
   })
 
   test("a switch of a component's form reaches the document, though its change does not bubble", async () => {
@@ -569,7 +573,7 @@ describe("the block editor", () => {
     const kind = all<HTMLSelectElement>(".cms-panel select")[0]!
     kind.value = "1"
     press("Apply")
-    expect(nodes()).toEqual([p("a ", ["callout", { type: "warning", open: false }, "new"], " b")])
+    expect(nodes()).toEqual([p("a ", ["callout", { type: "warning" }, "new"], " b")])
     expect(all(".cms-atom")[0]!.getAttribute("aria-label")).toBe("Edit Callout: new")
   })
 

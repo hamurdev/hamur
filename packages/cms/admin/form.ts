@@ -33,7 +33,7 @@ export interface FormContext {
 /** An element and the value it holds now. */
 export interface Input {
   element: HTMLElement
-  /** `undefined` for an empty field that is not required: the key is left out. */
+  /** `undefined` leaves the key out. An untouched optional field keeps its original presence. */
   value(): unknown
 }
 
@@ -130,8 +130,8 @@ export function refusalLine(doc: Document, host: HTMLElement, native?: Element |
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** `control`, whose value is `value` as it was until someone edits it, since an input cannot show every value it is given. */
-function unchanged<T extends Input>(control: T, value: unknown): T {
-  if (value === undefined) return control
+function unchanged<T extends Input>(control: T, value: unknown, required = false): T {
+  if (value === undefined && required) return control
   const first = control.value()
   let isEdited = false
   // A switch's change does not bubble, so a group sees it as it goes down.
@@ -227,7 +227,7 @@ function inputControl(
     input.value = typeof value === "string" ? value : ""
   }
   const read = (): unknown => {
-    if (input.value === "") return required && field.kind !== "number" && field.kind !== "date" ? "" : undefined
+    if (input.value === "") return field.kind === "text" || (required && field.kind === "media") ? "" : undefined
     if (field.kind === "number") {
       const number = Number(input.value)
       return Number.isFinite(number) ? number : undefined
@@ -243,7 +243,7 @@ function textareaControl(ctx: FormContext, id: string, value: unknown, required:
   area.required = required
   area.rows = 6
   area.value = typeof value === "string" ? value : ""
-  return { element: area, value: () => (area.value === "" && !required ? undefined : area.value) }
+  return { element: area, value: () => area.value }
 }
 
 function switchControl(ctx: FormContext, id: string, value: unknown): Input {
@@ -441,18 +441,6 @@ export function editorField(
   return { ...control, element }
 }
 
-/** `control` of a group the entry does not have, whose key is left out while its fields hold what they started with. */
-function optional(control: Control): Control {
-  const first = control.value()
-  return {
-    ...control,
-    value: () => {
-      const now = control.value()
-      return same(now, first) ? undefined : now
-    },
-  }
-}
-
 /** The control of one field of `schema`, holding `value`. */
 export function fieldControl(
   ctx: FormContext,
@@ -471,13 +459,12 @@ export function fieldControl(
   switch (field.kind) {
     case "group": {
       const control = groupControl(ctx, field, value, label)
-      if (value === undefined) return required ? control : optional(control)
-      return isObject(value) ? control : unchanged(control, value)
+      return isObject(value) ? control : unchanged(control, value, required)
     }
     case "repeater":
       return Array.isArray(value)
         ? repeaterControl(ctx, label, field.item, value)
-        : unchanged(repeaterControl(ctx, label, field.item, value), value)
+        : unchanged(repeaterControl(ctx, label, field.item, value), value, required)
     case "markdown":
       return editorField(ctx, label, schema, value)
     case "text":
@@ -489,7 +476,7 @@ export function fieldControl(
         field.kind === "media" && ctx.media
           ? mediaPicker(ctx.doc, ctx.media, { id, value, required })
           : inputControl(ctx, id, field, schema, value, required)
-      return labelled(ctx, id, label, schema, unchanged(input, value))
+      return labelled(ctx, id, label, schema, unchanged(input, value, required))
     }
     default: {
       const control =
@@ -502,7 +489,7 @@ export function fieldControl(
               : field.kind === "reference"
                 ? referenceControl(ctx, id, field.collection, value, required)
                 : codeControl(ctx, id, value, type === undefined ? CODE_NOTE : typeNote(type))
-      return labelled(ctx, id, label, schema, unchanged(control, value))
+      return labelled(ctx, id, label, schema, unchanged(control, value, required))
     }
   }
 }
