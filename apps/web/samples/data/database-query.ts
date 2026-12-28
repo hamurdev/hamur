@@ -27,10 +27,8 @@ export const reset = defineHandler({
   method: "POST",
   async handler() {
     const db = useDatabase()
-    const [, count] = await db.batch([
-      db.run`delete from audit`,
-      db.first<{ n: number }>`select count(*) as n from todos`,
-    ])
+    const queries = [db.run`delete from audit`, db.first<{ n: number }>`select count(*) as n from todos`] as const
+    const [, count] = await db.batch(queries)
     return { todos: count?.n ?? 0 }
   },
 })
