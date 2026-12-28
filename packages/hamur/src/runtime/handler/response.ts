@@ -19,11 +19,13 @@ import {
   toResponse,
 } from "../../server/handler.ts"
 import { sessionHeaderUse } from "../../server/session.ts"
+import { callerChain } from "../../server/telemetry/request-id.ts"
 import { isStreamBody, markStreamBody } from "../../server/telemetry/trace.ts"
 import { diagnostic } from "../../shared/diagnostic-link.ts"
 import { HAMUR_W2025 } from "../../shared/diagnostics/server/HAMUR_W2025.ts"
 import { hasNonce, isMiddlewareRedirect, markMiddlewareRedirect, markNonce } from "../../shared/prerender.ts"
 import { varyWith } from "../../shared/vary.ts"
+import { requestState } from "./request-state.ts"
 
 /**
  * What the answer's headers read: `server.etag`, the security headers and the CDN cache header; it sets
@@ -237,12 +239,22 @@ export function withNoStore(context: ResponseContext, response: Response, rule: 
   )
 }
 
+function usedBasicAuth(event: HamurEvent): boolean {
+  const credential = event.request.headers.get("authorization")
+  return (
+    credential !== null &&
+    callerChain(event).some((caller) => requestState(caller).basicAuthCredentials?.has(credential))
+  )
+}
+
 /** The body goes upstream under a `bodyLimit` rule's limit (`server.maxBodySize` limits reads, not a forwarded body) and the call under the deadline. */
 export async function proxy(event: HamurEvent, target: string, url: URL, limit = Infinity): Promise<Response> {
   const { request } = event
   const to = new URL(target, url)
   if (!target.includes("?")) to.search = url.search
-  const headers = withoutHopByHop(request.headers, ["host", "accept-encoding"])
+  const omit = ["host", "accept-encoding"]
+  if (usedBasicAuth(event)) omit.push("authorization")
+  const headers = withoutHopByHop(request.headers, omit)
   const hasBody = request.method !== "GET" && request.method !== "HEAD" && request.body !== null
   if (hasBody && declaresMore(event, limit)) throw tooLarge()
   const signal = requestSignal(event)
