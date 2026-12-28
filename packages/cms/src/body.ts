@@ -425,7 +425,7 @@ export function elementsWithin(value: unknown): MdElement[] {
 export const NOTHING: MdNode = ["html", {}]
 
 /** What an entry has itself: no field of its data, which is never read as one. */
-const ENTRY_NAMES = ["id", "collection", "path", "locale", "body"]
+export const ENTRY_NAMES = ["id", "collection", "path", "locale", "body"]
 
 /** The first name in `data` that every entry has itself. */
 export const entryNameIn = (data: Readonly<Record<string, unknown>>): string | undefined =>

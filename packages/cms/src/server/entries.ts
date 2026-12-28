@@ -40,24 +40,7 @@ import { statement } from "./publish.ts"
 import { sharedOf } from "./shared.ts"
 import { settingsOf } from "./tenants.ts"
 
-/** The columns of `cms_entries` a query reads as entry fields; every other field is read from `data`. */
-export const COLUMNS = { id: "id", collection: "collection", path: "path", locale: "locale", body: "body" } as const
-
-/** Columns of publishing and of the row itself, never fields of an entry: the request's gates read them. */
-const INTERNAL = new Set([
-  "status",
-  "published_at",
-  "unpublish_at",
-  "hidden",
-  "version",
-  "write_id",
-  "tenant_id",
-  "trashed_at",
-  "announced_version",
-  "review",
-  "translation_of",
-  "content_at",
-])
+import { COLUMNS, INTERNAL } from "./entry-fields.ts"
 
 /** What a query of a db collection reads from its request. */
 export interface EntryRequest {
