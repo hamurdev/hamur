@@ -395,6 +395,12 @@
       "reason": "protocol"
     }
   ],
+  "packages/hamur/src/runtime/handler/nitro/server.mjs": [
+    {
+      "message": "`Headers are frozen (${name} ${args.join(\", \")})`",
+      "reason": "fault"
+    }
+  ],
   "packages/hamur/src/runtime/preload.ts": [
     {
       "message": "`[hamur] The chunk graph ${url} did not load: ${reason}`",
