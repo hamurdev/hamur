@@ -122,8 +122,14 @@ export interface CorsPlan {
   loose: RegExp[]
 }
 
+/** The origin the plan allows. Only a wildcard also accepts a request without an Origin header. */
+export function corsOrigin(match: CorsPlan["match"], origin: string | null): string | undefined {
+  return match === "*" ? "*" : origin === null ? undefined : match(origin)
+}
+
 /** Checks every option and resolves it; each wrong one throws a `DiagnosticError` of `handleCors: …`. Config validation runs it on a rule's `cors`. */
-export function corsPlan(options: CorsOptions = {}): CorsPlan {
+export function corsPlan(options: CorsOptions | true = {}): CorsPlan {
+  if (options === true) options = {}
   const credentials = options.credentials === true
   const { match, loose } = matcher(options.origin, credentials)
   const methods = tokens(options.methods ?? DEFAULT_METHODS, "method")

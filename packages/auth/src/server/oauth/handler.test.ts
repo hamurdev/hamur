@@ -406,7 +406,7 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
     expect(logged()).toContain(expected)
   })
 
-  test("a form_post start does not throw when the origin check would let the provider post: a cors rule, or the provider in server.originCheck.allow", async () => {
+  test("a form_post start succeeds when wildcard CORS or server.originCheck.allow accepts the provider", async () => {
     for (const path of ["/cors/sso", "/global/sso"]) {
       const response = await call(path)
       expect([response.status, flowLine(response) !== undefined], path).toEqual([302, true])

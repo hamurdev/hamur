@@ -346,7 +346,7 @@ async function routeRules(pass: Pass, next: Next): Promise<Response> {
       if (answer) return answer
     }
     if (rule.cors) {
-      const preflight = answerCors(event, corsPlan(rule.cors === true ? {} : rule.cors))
+      const preflight = answerCors(event, corsPlan(rule.cors))
       if (preflight) return preflight
     }
     if (mode !== "prerender" && rule.rateLimit) await limitRate(pass, rule.rateLimit)
