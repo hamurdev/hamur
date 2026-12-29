@@ -387,6 +387,21 @@ describe('texts', () => {
     ).toBe('')
   })
 
+  it('groups matching spans on adjacent days and skips blocked rows and days', () => {
+    const grid = model({
+      isSlotUnavailable: (day, time) => day === 3 || time === '10:00' || time === '11:30',
+      labels: { added: '{days} + {start}–{end}', days: '{start}/{end}', removed: '' },
+    })
+    const area = getAvailabilityRectangle({ day: 1, row: 0 }, { day: 4, row: 5 })
+    expect(plain(getAvailabilityPaintStatus(grid, area, 'add'))).toBe(
+      'Monday/Tuesday + 9:00 AM–10:00 AM. Monday/Tuesday + 10:30 AM–11:30 AM. ' +
+        'Thursday + 9:00 AM–10:00 AM. Thursday + 10:30 AM–11:30 AM',
+    )
+    expect(getAvailabilityPaintStatus(grid, area, 'remove')).toBe('')
+    const single = getAvailabilityRectangle({ day: 2, row: 4 }, { day: 3, row: 5 })
+    expect(getAvailabilityPaintStatus(grid, single, 'add')).toBe('')
+  })
+
   it('gives each level of the legend the counts it covers', () => {
     const people = Array.from({ length: 8 }, (_, id) => ({ id: String(id), value: [] }))
     expect(getAvailabilityLegend(model({ responses: people })).map(({ text }) => text)).toEqual([

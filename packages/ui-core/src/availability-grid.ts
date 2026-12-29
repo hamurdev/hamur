@@ -827,14 +827,42 @@ export function getAvailabilityPaintStatus(
   paint: AvailabilityPaint,
 ) {
   const { labels, days, rows, input } = model
-  if (getAvailabilityRectangleSlots(model, rectangle).length < 2) return ''
-  const first = days[rectangle.firstDay].long
-  const last = days[rectangle.lastDay].long
-  return formatPaginationLabel(paint === 'add' ? labels.added : labels.removed, {
-    days: first === last ? first : formatPaginationLabel(labels.days, { start: first, end: last }),
-    start: formatTimeOfDay(input.locale, rows[rectangle.firstRow].time),
-    end: formatTimeOfDay(input.locale, rows[rectangle.lastRow].end),
-  })
+  const template = paint === 'add' ? labels.added : labels.removed
+  if (!template) return ''
+  const describe = ({ firstDay, lastDay, firstRow, lastRow }: AvailabilityRectangle) => {
+    const first = days[firstDay].long
+    const last = days[lastDay].long
+    return formatPaginationLabel(template, {
+      days:
+        first === last ? first : formatPaginationLabel(labels.days, { start: first, end: last }),
+      start: formatTimeOfDay(input.locale, rows[firstRow].time),
+      end: formatTimeOfDay(input.locale, rows[lastRow].end),
+    })
+  }
+  const slots = getAvailabilityRectangleSlots(model, rectangle)
+  if (slots.length < 2) return ''
+  const { firstDay, lastDay, firstRow, lastRow } = rectangle
+  if (slots.length === (lastDay - firstDay + 1) * (lastRow - firstRow + 1)) {
+    return describe(rectangle)
+  }
+
+  // Slots are in day order. Extend a run across days only when both times match.
+  const spans: AvailabilityRectangle[] = []
+  const latest = new Map<string, AvailabilityRectangle>()
+  for (let i = 0; i < slots.length; i += 1) {
+    const start = slots[i]
+    while (slots[i + 1]?.day === start.day && slots[i + 1].row === slots[i].row + 1) i += 1
+    const key = `${start.row}:${slots[i].row}`
+    const previous = latest.get(key)
+    if (previous && previous.lastDay + 1 === start.day) {
+      previous.lastDay = start.day
+    } else {
+      const span = getAvailabilityRectangle(start, slots[i])
+      spans.push(span)
+      latest.set(key, span)
+    }
+  }
+  return spans.map(describe).filter(Boolean).join('. ')
 }
 
 /** What ActiveCell shows: the slot under the pointer or with focus. */

@@ -274,7 +274,7 @@ describe('availabilityGridPrimitive', () => {
     })
 
     it('starts nothing on an unavailable slot and skips one in between', () => {
-      const { cells, value, changes } = render({
+      const { cells, value, changes, status } = render({
         isSlotUnavailable: (_: unknown, time: string) => time === '09:30',
       })
       expect(cells[0][1].getAttribute('aria-disabled')).toBe('true')
@@ -289,6 +289,18 @@ describe('availabilityGridPrimitive', () => {
       expect(marked(cells, 'data-preview')).toEqual(['1-09:00', '1-10:00'])
       fire(document, 'pointerup', [0, 2])
       expect(value()).toEqual([range(1, '09:00', '09:30'), range(1, '10:00', '10:30')])
+      flushStatus()
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        'Added Monday, 9:00 AM to 9:30 AM. Added Monday, 10:00 AM to 10:30 AM',
+      )
+      fire(cells[0][2], 'pointerdown', [0, 2])
+      fire(document, 'pointermove', [0, 0])
+      fire(document, 'pointerup', [0, 0])
+      expect(value()).toEqual([])
+      flushStatus()
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        'Removed Monday, 9:00 AM to 9:30 AM. Removed Monday, 10:00 AM to 10:30 AM',
+      )
     })
 
     it('restores on Escape and says so', () => {
@@ -495,6 +507,21 @@ describe('availabilityGridPrimitive', () => {
       expect(status.textContent).toBe('')
       flushStatus()
       expect(status.textContent!.replace(/\u202f/g, ' ')).toContain('9:00 AM to 10:30 AM')
+    })
+
+    it('announces only paintable times when extending across an unavailable slot', () => {
+      const { cells, status } = render({
+        isSlotUnavailable: (_: unknown, time: string) => time === '09:30',
+      })
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      flushStatus()
+      expect(status.textContent).toBe('')
+      key('ArrowDown', { shiftKey: true })
+      flushStatus()
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        'Added Monday, 9:00 AM to 9:30 AM. Added Monday, 10:00 AM to 10:30 AM',
+      )
     })
 
     it('toggles the row, the column and the grid', () => {
