@@ -1,5 +1,6 @@
 import { isFunctionMiddleware, type FunctionMiddleware, type ServerStep } from "../app/server-function.ts"
 import { isRedirect, isRewrite } from "../app/redirect.ts"
+import { discardResponse } from "../server/handler.ts"
 import { type HamurEvent } from "../server/event.ts"
 import type { ServerPlugin } from "../server/plugin.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
@@ -150,16 +151,7 @@ const refused = (message: string) => quiet(Promise.reject(new Error(message)))
 /** The inner answer a handler did not return: its body is never read, so its render stops. */
 function discard(inner: Promise<Response> | undefined, kept: Response | undefined): void {
   void inner?.then(
-    (response) => {
-      if (
-        response !== kept &&
-        response.body &&
-        response.body !== kept?.body &&
-        !response.bodyUsed &&
-        !response.body.locked
-      )
-        void response.body.cancel().catch(() => {})
-    },
+    (response) => discardResponse(response, kept),
     () => {},
   )
 }
@@ -241,7 +233,10 @@ export function runRenderChain(
         if (thrown !== answer.error && !steers(thrown)) await fault(thrown)
         throw answer.error
       }
-      if (steers(thrown)) throw thrown
+      if (steers(thrown)) {
+        discardResponse(answer?.response)
+        throw thrown
+      }
       await fault(thrown)
       return answer ? answer.response : from(index + 1)
     }
@@ -249,7 +244,7 @@ export function runRenderChain(
     const failure = answer && "error" in answer ? answer : undefined
     const page = answer && "response" in answer ? answer.response : undefined
     if (failure && steers(failure.error)) {
-      if (value instanceof Response) await value.body?.cancel().catch(() => {})
+      discardResponse(value)
       throw failure.error
     }
     if (value instanceof Response) {

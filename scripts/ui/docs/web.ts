@@ -78,7 +78,8 @@ export function readWeb(root: string, id: string): WebComponent | null {
     { dir: base, sub: null as string | null },
     ...readdirSync(base, { withFileTypes: true })
       .filter((entry) => entry.isDirectory() && existsSync(resolve(base, entry.name, 'generated')))
-      .map((entry) => ({ dir: resolve(base, entry.name), sub: pascal(entry.name) })),
+      .map((entry) => ({ dir: resolve(base, entry.name), sub: pascal(entry.name) }))
+      .toSorted((a, b) => a.sub.localeCompare(b.sub)),
   ]
   const parts = new Map<string, WebPart>()
   for (const { dir, sub } of folders) {
@@ -86,12 +87,15 @@ export function readWeb(root: string, id: string): WebComponent | null {
     if (!existsSync(file)) continue
     const manifest: Manifest = JSON.parse(readFileSync(file, 'utf8'))
     for (const declaration of manifest.modules.flatMap((m) => m.declarations)) {
+      // ColorPicker names each thumb after its control and reserves Input for the input root.
+      const qualify =
+        id === 'color-picker' && (declaration.name === 'Thumb' || declaration.name === 'Input')
       const name =
         sub === null
           ? (publicParts[id]?.[declaration.name] ?? declaration.name)
           : declaration.name === 'Root'
             ? sub
-            : parts.has(declaration.name)
+            : qualify || parts.has(declaration.name)
               ? `${sub}${declaration.name}`
               : declaration.name
       parts.set(name, partOf(declaration))
