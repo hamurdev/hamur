@@ -248,11 +248,7 @@ export function isSameAvailability(
   a: readonly AvailabilityRange[] | null | undefined,
   b: readonly AvailabilityRange[] | null | undefined,
 ) {
-  return (
-    a === b ||
-    JSON.stringify(normalizeAvailabilityRanges(a)) ===
-      JSON.stringify(normalizeAvailabilityRanges(b))
-  )
+  return a === b || getAvailabilityFormValue(a) === getAvailabilityFormValue(b)
 }
 
 /** What the hidden input submits: the normalized ranges as JSON, `''` for none. */
@@ -263,12 +259,13 @@ export function getAvailabilityFormValue(value: readonly AvailabilityRange[] | n
 
 /** How much of `start` to `end` the merged intervals cover. */
 function coverage(intervals: readonly Interval[] | undefined, start: number, end: number) {
-  let partial = false
   for (const interval of intervals ?? []) {
-    if (interval.start <= start && interval.end >= end) return 'full'
-    if (interval.start < end && interval.end > start) partial = true
+    if (interval.start >= end) break
+    if (interval.end > start) {
+      return interval.start <= start && interval.end >= end ? 'full' : 'partial'
+    }
   }
-  return partial ? 'partial' : 'none'
+  return 'none'
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -373,7 +370,7 @@ function getWindow(input: AvailabilityGridInput) {
   const min = parseTimeOfDay(input.minTime ?? AVAILABILITY_GRID_DEFAULTS.minTime)
   const max = parseTimeOfDay(input.maxTime ?? AVAILABILITY_GRID_DEFAULTS.maxTime)
   const valid = min !== null && max !== null && min < max
-  const duration = Math.round(Number(input.slotDuration ?? AVAILABILITY_GRID_DEFAULTS.slotDuration))
+  const duration = Math.round(input.slotDuration ?? AVAILABILITY_GRID_DEFAULTS.slotDuration)
   const validDuration = Number.isFinite(duration) && duration > 0
   return {
     valid,
@@ -586,13 +583,16 @@ export const isAvailabilitySlotSelected = (model: AvailabilityGridModel, slot: A
   slotCoverage(model, model.intervals, slot) === 'full'
 
 /** Who is free for the whole slot. */
-export const getAvailabilitySlotResponses = (
+export function getAvailabilitySlotResponses(
   model: AvailabilityGridModel,
   slot: AvailabilitySlot,
-): AvailabilityResponse[] =>
-  model.responses?.flatMap(({ source, days }) =>
-    slotCoverage(model, days, slot) === 'full' ? [source] : [],
-  ) ?? []
+): AvailabilityResponse[] {
+  const available: AvailabilityResponse[] = []
+  for (const { source, days } of model.responses ?? []) {
+    if (slotCoverage(model, days, slot) === 'full') available.push(source)
+  }
+  return available
+}
 
 export interface AvailabilitySlotState {
   day: AvailabilityDay
@@ -633,17 +633,17 @@ function slotState(
   const beside = (next: number) =>
     selected && Boolean(model.rows[next]) && isAvailabilitySlotSelected(model, { day, row: next })
   const count = model.responses ? available.length : null
-  const { start, end } = rangeOf(model, slot)
+  const { time, end, hourStart } = model.rows[row]
   return {
     day: model.days[day].day,
-    time: start,
+    time,
     end,
     selected,
     partial: covered === 'partial',
     unavailable: isAvailabilitySlotUnavailable(model, slot),
     rangeStart: selected && !beside(row - 1),
     rangeEnd: selected && !beside(row + 1),
-    hourStart: model.rows[row].hourStart,
+    hourStart,
     count,
     level: count === null ? null : getAvailabilityLevel(model, count).level,
   }
@@ -711,16 +711,13 @@ export function getAvailabilityRectangleSelection(
   model: AvailabilityGridModel,
   rectangle: AvailabilityRectangle,
 ): 'all' | 'some' | 'none' {
-  let selected = 0
-  let some = false
-  const slots = getAvailabilityRectangleSlots(model, rectangle)
-  for (const slot of slots) {
+  let previous: 'none' | 'full' | undefined
+  for (const slot of getAvailabilityRectangleSlots(model, rectangle)) {
     const covered = slotCoverage(model, model.intervals, slot)
-    if (covered === 'full') selected += 1
-    if (covered !== 'none') some = true
+    if (covered === 'partial' || (previous && previous !== covered)) return 'some'
+    previous = covered
   }
-  if (slots.length > 0 && selected === slots.length) return 'all'
-  return some ? 'some' : 'none'
+  return previous === 'full' ? 'all' : 'none'
 }
 
 /** What painting the rectangle does: with `auto`, it removes one that is all selected. */
@@ -794,9 +791,9 @@ export function getAvailabilityKeyTarget(
     case 'PageDown':
       return clamp(day, row + getAvailabilityPageRows(model))
     case 'Home':
-      return ctrlKey ? { day: 0, row: 0 } : { day: 0, row }
+      return { day: 0, row: ctrlKey ? 0 : row }
     case 'End':
-      return ctrlKey ? { day: lastDay, row: lastRow } : { day: lastDay, row }
+      return { day: lastDay, row: ctrlKey ? lastRow : row }
     default:
       return null
   }
@@ -805,6 +802,15 @@ export function getAvailabilityKeyTarget(
 // ---------------------------------------------------------------------------------------------
 // Texts
 // ---------------------------------------------------------------------------------------------
+
+function timeLabels(model: AvailabilityGridModel, firstRow: number, lastRow: number) {
+  return {
+    start: model.rows[firstRow].label,
+    end:
+      model.rows[lastRow + 1]?.label ??
+      formatTimeOfDay(model.input.locale, model.rows[lastRow].end),
+  }
+}
 
 /** A slot's name: the day and the times, and how many are free with `responses`. */
 export function getAvailabilitySlotLabel(model: AvailabilityGridModel, slot: AvailabilitySlot) {
@@ -817,12 +823,10 @@ function slotLabel(
   available: readonly AvailabilityResponse[],
 ) {
   const { labels, input } = model
-  const { start, end } = rangeOf(model, slot)
   const parts = [
     formatPaginationLabel(labels.cell, {
       day: model.days[slot.day].long,
-      start: formatTimeOfDay(input.locale, start),
-      end: formatTimeOfDay(input.locale, end),
+      ...timeLabels(model, slot.row, slot.row),
     }),
   ]
   if (model.responses) {
@@ -837,38 +841,38 @@ function slotLabel(
 }
 
 const namesOf = (responses: readonly AvailabilityResponse[]) =>
-  responses.flatMap(({ label }) => (label ? [label] : [])).join(', ')
+  responses
+    .map(({ label }) => label)
+    .filter(Boolean)
+    .join(', ')
 
 const readsSelection = (model: AvailabilityGridModel, unavailable: boolean) =>
   !unavailable && !(model.input.readOnly && model.responses)
 
-function partialText(
-  model: AvailabilityGridModel,
-  slot: AvailabilitySlot,
-  state?: AvailabilitySlotState,
-) {
-  const partial = state?.partial ?? slotCoverage(model, model.intervals, slot) === 'partial'
-  if (!partial) return undefined
-  const unavailable = state?.unavailable ?? isAvailabilitySlotUnavailable(model, slot)
-  return readsSelection(model, unavailable) ? model.labels.partial : undefined
+function partialText(model: AvailabilityGridModel, state: AvailabilitySlotState) {
+  return state.partial && readsSelection(model, state.unavailable)
+    ? model.labels.partial
+    : undefined
 }
 
-function describeSlot(
-  model: AvailabilityGridModel,
-  slot: AvailabilitySlot,
-  state?: AvailabilitySlotState,
-  available = getAvailabilitySlotResponses(model, slot),
-) {
-  const partial = partialText(model, slot, state)
+function describeSlot(partial: string | undefined, available: readonly AvailabilityResponse[]) {
   const names = namesOf(available)
   return partial && names ? `${partial}, ${names}` : partial || names || undefined
 }
 
 /** The partial selection and the names of people free for the entire slot, when present. */
-export const getAvailabilitySlotDescription = (
+export function getAvailabilitySlotDescription(
   model: AvailabilityGridModel,
   slot: AvailabilitySlot,
-) => describeSlot(model, slot)
+) {
+  const partial =
+    slotCoverage(model, model.intervals, slot) === 'partial' &&
+    readsSelection(model, isAvailabilitySlotUnavailable(model, slot))
+  return describeSlot(
+    partial ? model.labels.partial : undefined,
+    getAvailabilitySlotResponses(model, slot),
+  )
+}
 
 /** The status text of a painted rectangle; `''` for one slot, whose own state says it. */
 export function getAvailabilityPaintStatus(
@@ -876,7 +880,7 @@ export function getAvailabilityPaintStatus(
   rectangle: AvailabilityRectangle,
   paint: AvailabilityPaint,
 ) {
-  const { labels, days, rows, input } = model
+  const { labels, days } = model
   const template = paint === 'add' ? labels.added : labels.removed
   if (!template) return ''
   const describe = ({ firstDay, lastDay, firstRow, lastRow }: AvailabilityRectangle) => {
@@ -885,31 +889,25 @@ export function getAvailabilityPaintStatus(
     return formatPaginationLabel(template, {
       days:
         first === last ? first : formatPaginationLabel(labels.days, { start: first, end: last }),
-      start: formatTimeOfDay(input.locale, rows[firstRow].time),
-      end: formatTimeOfDay(input.locale, rows[lastRow].end),
+      ...timeLabels(model, firstRow, lastRow),
     })
   }
   const slots = getAvailabilityRectangleSlots(model, rectangle)
   if (slots.length < 2) return ''
-  const { firstDay, lastDay, firstRow, lastRow } = rectangle
-  if (slots.length === (lastDay - firstDay + 1) * (lastRow - firstRow + 1)) {
-    return describe(rectangle)
-  }
 
   // Slots are in day order. Extend a run across days only when both times match.
   const spans: AvailabilityRectangle[] = []
-  const latest = new Map<string, AvailabilityRectangle>()
+  const latest: AvailabilityRectangle[] = []
   for (let i = 0; i < slots.length; i += 1) {
     const start = slots[i]
     while (slots[i + 1]?.day === start.day && slots[i + 1].row === slots[i].row + 1) i += 1
-    const key = `${start.row}:${slots[i].row}`
-    const previous = latest.get(key)
-    if (previous && previous.lastDay + 1 === start.day) {
+    const previous = latest[start.row]
+    if (previous && previous.lastRow === slots[i].row && previous.lastDay + 1 === start.day) {
       previous.lastDay = start.day
     } else {
       const span = getAvailabilityRectangle(start, slots[i])
       spans.push(span)
-      latest.set(key, span)
+      latest[start.row] = span
     }
   }
   return spans.map(describe).filter(Boolean).join('. ')
@@ -932,10 +930,8 @@ export function getAvailabilityActiveCell(
   const available = getAvailabilitySlotResponses(model, slot)
   const state = slotState(model, slot, available)
   const names = namesOf(available)
-  const text = [slotLabel(model, slot, available)]
-  const partial = partialText(model, slot, state)
-  if (partial) text.push(partial)
-  if (state.unavailable && model.labels.unavailable) text.push(model.labels.unavailable)
+  const status = state.unavailable ? model.labels.unavailable : partialText(model, state)
+  const text = [slotLabel(model, slot, available), status].filter(Boolean)
   return {
     ...state,
     total: model.responses?.length ?? 0,
@@ -999,7 +995,7 @@ export function getAvailabilityCellAttributes(
     role: 'gridcell',
     tabindex: disabled ? undefined : tabStop ? '0' : '-1',
     'aria-label': slotLabel(model, slot, available),
-    'aria-description': describeSlot(model, slot, state, available),
+    'aria-description': describeSlot(partialText(model, state), available),
     'aria-selected': readsSelection(model, state.unavailable) ? String(state.selected) : undefined,
     'aria-disabled': state.unavailable ? 'true' : undefined,
     'data-day': String(state.day),
