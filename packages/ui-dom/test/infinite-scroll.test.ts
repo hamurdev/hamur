@@ -23,6 +23,10 @@ class RecordedObserver {
     RecordedObserver.instances.push(this)
   }
 
+  get root() {
+    return this.options?.root ?? null
+  }
+
   observe(element: Element) {
     this.observed.add(element)
   }
@@ -181,6 +185,28 @@ describe('InfiniteScrollController', () => {
       expect(RecordedObserver.instances[0].options?.root ?? null).toBe(null)
       release()
       controller.dispose()
+    })
+
+    it('rebinds the same Sentinel only when its scroll box changes', () => {
+      const { controller, observer, root, scroller, sentinel, dispose } = setup()
+      const initial = observer()
+      expect(initial.root).toBe(scroller)
+
+      const next = document.createElement('div')
+      next.style.overflow = 'auto'
+      Object.defineProperty(next, 'clientHeight', { value: 300 })
+      root.append(next)
+      next.append(sentinel)
+      controller.afterRender()
+
+      expect(initial.disconnected).toBe(true)
+      const current = observer()
+      expect(current.root).toBe(next)
+      expect(current.observed.has(sentinel)).toBe(true)
+
+      controller.afterRender()
+      expect(observer()).toBe(current)
+      dispose()
     })
 
     it('creates a new observer when the threshold changes', () => {
