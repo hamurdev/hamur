@@ -57,6 +57,7 @@ test.each([
   { outputDir: "." },
   { outputDir: "alias" },
   { outputDir: "public" },
+  { publicDir: "alias" },
   { serverDir: ".output/server/link" },
   { serverDir: ".output/server/nested" },
   { cacheDir: "cache", serverDir: "cache/build" },
@@ -74,12 +75,21 @@ test.each([
     ...Object.fromEntries(kept.map((file) => [file, "keep"])),
   })
   const { root } = app
-  if (overrides.outputDir === "alias") await symlink(root, join(root, "alias"), "junction")
+  if (overrides.outputDir === "alias" || overrides.publicDir === "alias")
+    await symlink(root, join(root, "alias"), "junction")
   if (overrides.serverDir === ".output/server/link")
     await symlink(join(root, "server"), join(root, overrides.serverDir), "junction")
   const hamur = await createContext({ rootDir: root, overrides })
   await expect(build(hamur, { force: true })).rejects.toThrow("HAMUR_E1511")
   for (const file of kept) expect(await readFile(join(root, file), "utf8")).toBe("keep")
+})
+
+test("the build accepts output under a source alias of the project root", async () => {
+  app = await createApp({ "pages/index.ts": 'export default () => "home"' })
+  await symlink(app.root, join(app.root, "alias"), "junction")
+  const overrides = { srcDir: "alias", outputDir: "alias/.output" }
+  await build(await createContext({ rootDir: app.root, overrides }))
+  expect(await Bun.file(join(app.root, ".output/hamur.json")).exists()).toBe(true)
 })
 
 test("the build preserves a layer whose public directory sits in an output target", async () => {

@@ -358,15 +358,16 @@ async function cleanOutput(options: HamurContext["options"], force: boolean) {
   if (force) targets.push(buildCacheDir(options.cacheDir))
 
   // Check the whole plan before removing anything. A later target can contain a layer's sources.
-  const paths = (dir: string) => [dir, realPathOf(dir)]
   const sources = [options, ...options.layers].flatMap(({ rootDir, srcDir, publicDir, serverDir }) => {
-    const roots = paths(rootDir)
-    return [rootDir, srcDir, publicDir, serverDir].flatMap((source) =>
-      paths(source).map((path) => ({ source, path, root: source !== publicDir && roots.includes(path) })),
-    )
+    const project = realPathOf(rootDir)
+    return [rootDir, srcDir, publicDir, serverDir].flatMap((source) => {
+      const resolved = realPathOf(source)
+      const root = source !== publicDir && resolved === project
+      return [source, resolved].map((path) => ({ source, path, root }))
+    })
   })
   for (const target of targets) {
-    for (const dir of paths(target)) {
+    for (const dir of [target, realPathOf(target)]) {
       const conflict = sources.find(({ path, root }) => isInside(path, dir) || (!root && isInside(dir, path)))
       if (conflict)
         throw new DiagnosticError("HAMUR_E1511", diagnostic("HAMUR_E1511", { target, source: conflict.source }))
