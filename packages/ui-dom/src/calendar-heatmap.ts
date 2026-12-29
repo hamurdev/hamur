@@ -50,7 +50,9 @@ import { ownerWindow } from '@hamur/ui-utils/owner'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import { createCalendarChangeDetails, getTodayDate } from './calendar'
+import { createCalendarChangeDetails } from './calendar'
+import { calendarToday, watchCalendarToday } from './calendar-today'
+import type { CalendarClock } from './calendar-today'
 import type { CalendarKeyboardEvent } from './calendar'
 
 export type {
@@ -264,7 +266,6 @@ export interface CalendarHeatmapBox {
   controller?: CalendarHeatmapController | undefined
   params?: CalendarHeatmapControllerParams | undefined
   key?: unknown[] | undefined
-  today?: { zone: string | undefined; date: DateString } | undefined
   commit?: CalendarHeatmapControllerParams['commit'] | undefined
   highlight?: ((date: DateString | null) => void) | undefined
   scroll?: (() => void) | undefined
@@ -282,6 +283,7 @@ export interface CalendarHeatmapState {
   /** Raised each time the hovered day changes. */
   readonly hover: number
   readonly hydrated: boolean
+  readonly clock?: CalendarClock
   /** The Captions bound: while one is, it names the Grid. */
   readonly captioned: number
   /** The ids of the LegendItems bound, by level. */
@@ -321,21 +323,11 @@ export interface CalendarHeatmapApi {
 
 const flag = (value: unknown) => (value ? '' : undefined)
 
-function todayOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) {
-  if (options.today != null) return options.today
-  if (!state.hydrated) return null
-  const { box } = state
-  if (!box.today || box.today.zone !== options.timeZone) {
-    box.today = { zone: options.timeZone, date: getTodayDate(options.timeZone) }
-  }
-  return box.today.date
-}
-
 /** The controller's params, the same object while what they read holds. */
 function paramsOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) {
   const { box } = state
   checkOptions(options, box)
-  const today = todayOf(state, options)
+  const today = calendarToday(state, options)
   const key = [
     state.revision,
     state.value,
@@ -617,12 +609,14 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
     revision: 0,
     hover: 0,
     hydrated: false,
+    clock: {} as CalendarClock,
     captioned: 0,
     legend: {} as Readonly<Record<number, string>>,
     box: {} as CalendarHeatmapBox,
   }),
   client: () => ({ hydrated: true }),
   api: (context): CalendarHeatmapApi => {
+    watchCalendarToday(context)
     const { instance } = context
     const view = () =>
       [

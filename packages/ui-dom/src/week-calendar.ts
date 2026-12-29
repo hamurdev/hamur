@@ -54,12 +54,9 @@ import {
   visuallyHiddenInputPinned,
 } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import {
-  CalendarNameCheck,
-  createCalendarChangeDetails,
-  getTodayDate,
-  runCalendarChange,
-} from './calendar'
+import { CalendarNameCheck, createCalendarChangeDetails, runCalendarChange } from './calendar'
+import { calendarToday, watchCalendarToday } from './calendar-today'
+import type { CalendarClock } from './calendar-today'
 import {
   WeekCalendarController,
   WeekFormReset,
@@ -86,7 +83,6 @@ export interface WeekCalendarBox {
   key?: unknown[] | undefined
   /** The value and the visible month the root started with: the form reset's value, the page. */
   initial?: { value: DateString | null; visibleMonth: MonthString | null } | undefined
-  today?: { zone: string | undefined; date: DateString } | undefined
   root?: HTMLElement | null | undefined
   commit?:
     | ((
@@ -111,6 +107,7 @@ export interface WeekCalendarState {
   /** Raised each time the controller's interaction state changes. */
   readonly revision: number
   readonly hydrated: boolean
+  readonly clock?: CalendarClock
   readonly box: WeekCalendarBox
   readonly field: FieldState
 }
@@ -193,22 +190,12 @@ const visibleMonthOf = (state: WeekCalendarState, options: WeekCalendarOptions) 
       ? state.pageMonth
       : initialOf(options, state.box).visibleMonth
 
-function todayOf(state: WeekCalendarState, options: WeekCalendarOptions) {
-  if (options.today != null) return options.today
-  if (!state.hydrated) return null
-  const { box } = state
-  if (!box.today || box.today.zone !== options.timeZone) {
-    box.today = { zone: options.timeZone, date: getTodayDate(options.timeZone) }
-  }
-  return box.today.date
-}
-
 /** The controller's params, the same object while what they read holds. */
 function paramsOf(state: WeekCalendarState, options: WeekCalendarOptions) {
   const { box } = state
   const value = state.value ?? null
   const visibleMonth = visibleMonthOf(state, options)
-  const today = todayOf(state, options)
+  const today = calendarToday(state, options)
   const disabled = isDisabled(state, options)
   const key = [
     state.revision,
@@ -643,10 +630,12 @@ export const weekCalendarPrimitive = /* @__PURE__ */ definePrimitive({
     pageMonth: undefined as string | null | undefined,
     revision: 0,
     hydrated: false,
+    clock: {} as CalendarClock,
     box: {} as WeekCalendarBox,
   }),
   client: () => ({ hydrated: true }),
   api: (context): Omit<WeekCalendarApi, 'fieldScope'> => {
+    watchCalendarToday(context)
     const { instance } = context
     const box = (context.state as unknown as WeekCalendarState).box
     paramsOf(...viewOf(instance))

@@ -124,27 +124,7 @@ export interface CalendarKeyboardEvent {
   stopPropagation(): void
 }
 
-/** The date of today in a time zone (the runtime's when missing). Reads the clock: call it after mount. */
-export function getTodayDate(timeZone?: string): DateString {
-  let formatter: Intl.DateTimeFormat
-  try {
-    formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-  } catch {
-    formatter = new Intl.DateTimeFormat('en-US', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-  }
-  const parts = formatter.formatToParts(new Date())
-  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '01'
-  return `${get('year').padStart(4, '0')}-${get('month')}-${get('day')}` as DateString
-}
+export { getTodayDate } from './calendar-today'
 
 /** The wall-clock time now, `HH:MM`, in the runtime's time zone. Reads the clock: call it after mount. */
 export function getCurrentTime(): TimeString {
