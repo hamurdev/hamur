@@ -322,6 +322,33 @@ test("pruneBuildCache drops an index whose archive is gone", async () => {
   expect((await readdir(dir)).toSorted()).toEqual(["a.inputs.json", "a.tar"])
 })
 
+test("the cache key preserves iteration order when a module uses the first match", () => {
+  const locales = ["en", "fr"]
+  const rules = new Map([
+    ["en", "/english"],
+    ["fr", "/french"],
+  ])
+  expect(canonical(new Set(locales))).not.toBe(canonical(new Set(locales.toReversed())))
+  expect(canonical(rules)).not.toBe(canonical(new Map([...rules].reverse())))
+})
+
+test("canonical snapshots collection entries before calling toJSON", () => {
+  const values = new Set<unknown>()
+  const rules = new Map<string, unknown>()
+  const item = {
+    toJSON() {
+      values.add("later")
+      rules.set("later", 2)
+      return 1
+    },
+  }
+  values.add(item)
+  expect(canonical(values)).toBe("set[json:1]")
+  rules.clear()
+  rules.set("first", item)
+  expect(canonical(rules)).toBe('map["first":json:1]')
+})
+
 test("canonical sorts keys and reads functions, RegExps and toJSON values", () => {
   expect(canonical({ b: 1, a: [true, null] })).toBe(canonical({ a: [true, null], b: 1 }))
   expect(canonical({ f: () => 1 })).not.toBe(canonical({ f: () => 2 }))
