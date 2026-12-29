@@ -5,7 +5,7 @@ import { AgentAvatar } from '../src/agent-avatar'
 import { CameraCapture } from '../src/camera-capture'
 import { Clipboard } from '../src/clipboard'
 
-it('updates synchronous camera children without replacing the status region', async () => {
+it('updates camera children while preserving the status region and focus on mirror changes', async () => {
   const track = Object.assign(new EventTarget(), {
     readyState: 'live',
     getSettings: () => ({}),
@@ -28,11 +28,19 @@ it('updates synchronous camera children without replacing the status region', as
     stub(URL, 'createObjectURL', () => 'blob:photo'),
     stub(URL, 'revokeObjectURL', () => {}),
   ]
+  const [mirror, setMirror] = createSignal(false)
   const actionsRef: { current: CameraCapture.Root.Actions | null } = { current: null }
   try {
     const { container, unmount } = render(() => (
-      <CameraCapture.Root actionsRef={actionsRef}>
-        {(state) => [state.status, <CameraCapture.Video />]}
+      <CameraCapture.Root actionsRef={actionsRef} mirror={mirror()}>
+        {(state) => [
+          state.status,
+          <CameraCapture.Video />,
+          <CameraCapture.StartTrigger>Start</CameraCapture.StartTrigger>,
+          <CameraCapture.StopTrigger>Stop</CameraCapture.StopTrigger>,
+          <CameraCapture.CaptureTrigger>Capture</CameraCapture.CaptureTrigger>,
+          <CameraCapture.ConfirmTrigger>Confirm</CameraCapture.ConfirmTrigger>,
+        ]}
       </CameraCapture.Root>
     ))
     try {
@@ -47,15 +55,28 @@ it('updates synchronous camera children without replacing the status region', as
         expect(root.lastElementChild).toBe(status)
       }
       check('idle')
+      root.querySelector('button')!.focus()
       actionsRef.current!.start()
       check('starting')
       await new Promise((resolve) => setTimeout(resolve, 0))
       check('live')
+      const capture = document.activeElement
+      const video = root.querySelector('video')
+      expect(capture?.textContent).toBe('Capture')
+      expect(video).not.toBeNull()
+      expect(root.hasAttribute('data-mirrored')).toBe(false)
+      setMirror(true)
+      flush()
+      expect(root.hasAttribute('data-mirrored')).toBe(true)
+      expect(document.activeElement).toBe(capture)
+      expect(root.querySelector('video')).toBe(video)
       actionsRef.current!.capture()
       check('captured')
+      expect(document.activeElement?.textContent).toBe('Confirm')
     } finally {
       unmount()
     }
+    expect(track.stop).toHaveBeenCalledTimes(1)
   } finally {
     for (const undo of restore) undo()
   }

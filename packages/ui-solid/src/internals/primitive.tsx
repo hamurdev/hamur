@@ -598,10 +598,19 @@ export function slotParts(primitive: Primitive, tags: Record<string, string | un
 /** Keep internal parts mounted while a function child reads the part's reactive state. */
 export function withTrailingParts(props: Props, trailing: () => JSX.Element) {
   return merge(props, {
-    children(state: unknown) {
+    children(state: Props) {
       const content = createMemo(() => {
         const child = props.children
-        return typeof child === 'function' ? child(state) : child
+        if (typeof child !== 'function' || !child.length) return child
+        // Keep field subscriptions across renders. An unrelated change must not replace focused nodes.
+        const view: Props = {}
+        for (const name of Object.keys(state)) {
+          Object.defineProperty(view, name, {
+            enumerable: true,
+            get: createMemo(() => state[name]),
+          })
+        }
+        return createMemo(() => child(view))
       })
       return [content, trailing()]
     },
