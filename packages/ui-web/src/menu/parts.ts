@@ -6,7 +6,7 @@
  */
 import { withMenuFilter, type MenuParentLink } from '@hamur/ui-dom/popups/menuRuntime'
 import { awakeApi } from '@hamur/ui-core/primitive/index'
-import { afterAnimations } from '@hamur/ui-dom/popups/animations'
+import { afterCurrentAnimations } from '@hamur/ui-dom/popups/animations'
 import type { MenubarApi } from '@hamur/ui-dom/menubar'
 import { keyOf } from '../internals/composite'
 import { instanceOf, parentOf, stashes } from '../internals/primitive'
@@ -207,12 +207,7 @@ const indicator = (items: ReadonlySet<string>): PartHooks => ({
       } else if (checked && (host as Props).keepMounted) {
         element.setAttribute(ENDING, '')
         abort = new AbortController()
-        afterAnimations(
-          element as HTMLElement,
-          false,
-          () => element.removeAttribute(ENDING),
-          abort.signal,
-        )
+        afterCurrentAnimations(element, () => element.removeAttribute(ENDING), abort.signal)
       }
       checked = now
     })

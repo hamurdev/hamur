@@ -81,16 +81,36 @@ describe('a committed action', () => {
     expect(instance.state.value).toBe(3)
   })
 
-  it('passes the commit details with a signal', () => {
+  it('passes the original commit details with the agent source and a signal', () => {
     const action = vi.fn()
     const instance = create({ valueCommittedAction: action })
     const details = { reason: 'drag' }
     instance.api.move(2)
-    instance.api.commit(2, details)
+    instance.as('agent').commit(2, details)
     expect(action).toHaveBeenCalledTimes(1)
     expect(action.mock.calls[0][0]).toBe(2)
     expect(action.mock.calls[0][1]).toBe(details)
+    expect(action.mock.calls[0][1].source).toBe('agent')
     expect(action.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
+  })
+
+  it('aborts the run without replacing a read-only signal on the commit details', async () => {
+    const run = deferred()
+    const action = vi.fn((_, _details) => run.promise)
+    const instance = create({ valueCommittedAction: action })
+    const original = new AbortController().signal
+    const details = Object.defineProperty({ reason: 'drag' }, 'signal', { value: original })
+    instance.api.move(2)
+    instance.api.commit(2, details)
+    const received = action.mock.calls[0][1]
+    expect(received.signal).not.toBe(original)
+    expect(received.signal.aborted).toBe(false)
+    expect(received.reason).toBe('drag')
+    instance.destroy()
+    await flush()
+    expect(received.signal.aborted).toBe(true)
+    expect(original.aborted).toBe(false)
+    run.resolve()
   })
 
   it('writes back the value before the first change on a rejection, and calls onActionError', async () => {

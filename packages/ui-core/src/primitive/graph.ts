@@ -75,11 +75,17 @@ export function createGraph(): Reactivity {
     if (!flushing) {
       flushing = true
       try {
-        while (pending.size) {
-          const observers = [...pending]
-          pending.clear()
-          for (const observer of observers) if (!observer.stopped) observer.run()
+        // Set iteration visits new entries too. Keep each watch pending until its turn so
+        // earlier writes coalesce, but a later write can still enqueue it again.
+        for (const observer of pending) {
+          pending.delete(observer)
+          if (!observer.stopped) observer.run()
         }
+      } catch (error) {
+        // Do not leak work from a failed flush into an unrelated update.
+        pending.clear()
+        after.length = 0
+        throw error
       } finally {
         flushing = false
       }
@@ -108,7 +114,7 @@ export function createGraph(): Reactivity {
         unsubscribe(observer)
       }
     },
-    settle: () => flush(),
+    settle: flush,
     batch(fn) {
       depth += 1
       try {

@@ -7415,6 +7415,10 @@ const ANGULAR_NAMES: Record<
   autocomplete: {
     root: {
       hooks: fromCombobox('injectAutocompleteRoot'),
+      outputs: {
+        valueChange:
+          "{ value: Parameters<NonNullable<Options['onValueChange']>>[0]; details: ChangeDetailsOf<PrimitiveOptions<typeof PRIMITIVE>['value']> }",
+      },
       providers: [fromCombobox('provideComboboxRoot')],
       injected: {
         ɵdefaultInputs: { ...fromCombobox('injectAutocompleteDefaultInputs'), owner: true },
