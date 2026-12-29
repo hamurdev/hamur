@@ -2,6 +2,9 @@ import { diagnostic } from "../shared/diagnostic-link.ts"
 import { expect, test } from "bun:test"
 import type { AdapterServerEntry } from "../adapter/types.ts"
 import { createAppHandler, type LazyRoute } from "../runtime/handler.ts"
+import { AsyncLocalStorage } from "node:async_hooks"
+import type { RequestStore } from "./context.ts"
+import { $fetch } from "./fetch.ts"
 import { eventHandler } from "./handler.ts"
 import { definePlugin, type ServerPlugin } from "./plugin.ts"
 import { rawRoutes, rootPlugins } from "../../../../tests/utils/route.ts"
@@ -34,6 +37,36 @@ test("plugins run once, in order, before the first request", async () => {
   await Promise.all([handler.fetch(new Request("http://localhost/")), handler.fetch(new Request("http://localhost/"))])
   await handler.ready()
   expect(log).toEqual(["a", "b"])
+})
+
+test.each([true, false])("a plugin cannot wait for itself through local $fetch (async context %s)", async (context) => {
+  const started = Promise.withResolvers<void>()
+  const resume = Promise.withResolvers<void>()
+  const handler = createAppHandler({
+    routes,
+    adapter,
+    rootId: "r",
+    asyncContext: context ? () => new AsyncLocalStorage<RequestStore>() : undefined,
+    server: { health: { path: "/up" } },
+    serverRoot: rootPlugins([
+      plugin("local", async () => {
+        started.resolve()
+        await resume.promise
+        await expect($fetch("/up", { retry: 0, ignoreResponseError: true })).resolves.toEqual({ status: "starting" })
+        await expect($fetch("/", { retry: 0, timeout: 1000 })).rejects.toThrow("server plugin")
+      }),
+    ]),
+  })
+  const ready = handler.ready()
+  await started.promise
+  const request = handler.fetch(new Request("http://localhost/"))
+  const outside = context ? $fetch<string>("/") : undefined
+  resume.resolve()
+  await ready
+  expect((await request).status).toBe(200)
+  if (outside) expect(await outside).toContain("<p>page</p>")
+  expect(await $fetch<string>("/")).toContain("<p>page</p>")
+  await handler.close()
 })
 
 test("a page request calls request, render:html, beforeResponse, afterResponse in that order", async () => {
