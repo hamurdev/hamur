@@ -53,6 +53,54 @@ const PUBLISHED = [
   "robots.txt",
 ]
 
+test.each([
+  { outputDir: "." },
+  { outputDir: "alias" },
+  { outputDir: "public" },
+  { serverDir: ".output/server/link" },
+  { serverDir: ".output/server/nested" },
+  { cacheDir: "cache", serverDir: "cache/build" },
+])("the build checks every cleanup target before removing files with %j", async (overrides) => {
+  const kept = [
+    "public/source.txt",
+    "public/server/keep.txt",
+    "server/source.txt",
+    ".output/public/keep.txt",
+    ".output/server/nested/keep.txt",
+    "cache/build/keep.txt",
+  ]
+  app = await createApp({
+    "app/pages/index.ts": 'export default () => "home"',
+    ...Object.fromEntries(kept.map((file) => [file, "keep"])),
+  })
+  const { root } = app
+  if (overrides.outputDir === "alias") await symlink(root, join(root, "alias"), "junction")
+  if (overrides.serverDir === ".output/server/link")
+    await symlink(join(root, "server"), join(root, overrides.serverDir), "junction")
+  const hamur = await createContext({ rootDir: root, overrides })
+  await expect(build(hamur, { force: true })).rejects.toThrow("HAMUR_E1511")
+  for (const file of kept) expect(await readFile(join(root, file), "utf8")).toBe("keep")
+})
+
+test("the build preserves a layer whose public directory sits in an output target", async () => {
+  app = await createApp(
+    {
+      "base/hamur.config.ts":
+        "import { defineConfig } from 'hamur'; export default defineConfig(() => ({ publicDir: '../.output/server/files' }))",
+      ".output/server/files/keep.txt": "layer",
+      ".output/public/keep.txt": "previous",
+      "app/pages/index.ts": 'export default () => "home"',
+    },
+    `import base from "./base/hamur.config.ts";
+import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({ framework: "fake", use: [base()] }))`,
+  )
+  const hamur = await createContext({ rootDir: app.root })
+  await expect(build(hamur)).rejects.toThrow("HAMUR_E1511")
+  expect(await readFile(join(app.root, ".output/server/files/keep.txt"), "utf8")).toBe("layer")
+  expect(await readFile(join(app.root, ".output/public/keep.txt"), "utf8")).toBe("previous")
+})
+
 test("the build publishes no dotfile of public/ except below .well-known/, and warns once per skipped entry", async () => {
   app = await createApp(
     { "app/pages/index.ts": `export default () => "<h1>home</h1>";`, ...publicFiles },
