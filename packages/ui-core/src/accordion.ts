@@ -71,14 +71,18 @@ export function getNextAccordionValue<Value>(options: {
   nextOpen: boolean
 }): AccordionValue<Value> {
   const { multiple, value, itemValue, nextOpen } = options
+  if (value.includes(itemValue) === nextOpen) {
+    return value
+  }
   if (!multiple) {
-    return value[0] === itemValue ? [] : [itemValue]
+    return nextOpen ? [itemValue] : []
   }
   if (nextOpen) {
     // Not `concat`: an item value can itself be an array, which `concat` would flatten.
     return [...value, itemValue]
   }
-  return value.filter((v) => v !== itemValue)
+  // Match the SameValueZero equality used by `includes`, including for NaN.
+  return value.filter((v) => v !== itemValue && !Object.is(v, itemValue))
 }
 
 /** Reports the next value to `onValueChange` and commits it unless that cancels the change. */

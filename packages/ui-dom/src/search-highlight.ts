@@ -296,11 +296,19 @@ function createSearchHighlightRuntime(context: {
   // -------------------------------------------------------------------------------------------
   // The matches and their ranges
 
+  const getMaxMatches = () => {
+    const { maxMatches } = options
+    return Number.isNaN(maxMatches)
+      ? SEARCH_HIGHLIGHT_DEFAULTS.maxMatches
+      : Math.max(0, Math.floor(maxMatches))
+  }
+
   const readRows = () => {
     rows = new Map()
     const { source } = options
     if (!content || !source || !isSearching()) return
     const find = createFinder()
+    const maxMatches = getMaxMatches()
     for (const element of content.querySelectorAll('[data-index]')) {
       const outer = element.parentElement?.closest('[data-index]')
       if (outer && contains(content, outer)) continue
@@ -308,7 +316,7 @@ function createSearchHighlightRuntime(context: {
       if (!Number.isInteger(index) || index < 0 || index >= source.count || rows.has(index))
         continue
       const text = walkText(element, WALK)
-      const found = find(text.text, options.maxMatches)
+      const found = find(text.text, maxMatches)
       rows.set(index, {
         element,
         walked: text,
@@ -325,7 +333,8 @@ function createSearchHighlightRuntime(context: {
   }
 
   const readMatches = () => {
-    const { source, maxMatches } = options
+    const { source } = options
+    const maxMatches = getMaxMatches()
     noteChanges()
     const read = dirty ? null : walked
     dirty = false
