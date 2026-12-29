@@ -249,6 +249,25 @@ describe('alphabetIndexPrimitive', () => {
       expect(stops(items)).toEqual(['D'])
     })
 
+    it('moves to the first visible enabled letter when the active item is hidden', async () => {
+      const { items } = await setup()
+      expect(stops(items)).toEqual(['A'])
+      items.A.hidden = true
+      await settle()
+      expect(activeLetters(items)).toEqual(['A'])
+      expect(stops(items)).toEqual(['C'])
+    })
+
+    it('stays on a visible letter when scrolling to a hidden item’s section', async () => {
+      const { items } = await setup()
+      items.C.hidden = true
+      await settle()
+      expect(stops(items)).toEqual(['A'])
+      layout.scrollTo(700)
+      expect(activeLetters(items)).toEqual(['C'])
+      expect(stops(items)).toEqual(['A'])
+    })
+
     it('starts on the default letter, else the first enabled one, before anything is bound', () => {
       const evaluate = (options: Record<string, unknown>, disabled = ['A']) => {
         const instance = s.kernel.createInstance(s.alphabetIndexPrimitive, {

@@ -27,6 +27,7 @@ import { warn } from '@hamur/ui-utils/warn'
 import { trackActiveSection } from './active-section'
 import type { ActiveSectionTarget, ActiveSectionTracker } from './active-section'
 import { isVirtualClick, isVirtualPointerEvent, stopEvent } from './popups/event'
+import { isListIndexDisabled } from './popups/listIndex'
 import { Frame, Timeout } from './popups/timeout'
 import { rovingFocusRoot, rovingFocusSlots } from './roving-focus'
 import type { RovingFocusRootApi, RovingFocusSlotsApi } from './roving-focus'
@@ -284,7 +285,8 @@ function createApi(
     if (runtime.isItemFocused) return
     const index = getItems().findIndex((item) => item.value === state.value && !item.isDisabled)
     const roving = getRoving()
-    if (index !== -1 && index !== roving.highlightedIndex) roving.highlight(index)
+    if (index === -1 || index === roving.highlightedIndex) return
+    if (!isListIndexDisabled(roving.elements, index, state.disabledIndices)) roving.highlight(index)
   }
 
   return {
