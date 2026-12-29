@@ -414,6 +414,28 @@ describe('VirtualizerController', () => {
       expect(element[axis]).toBe(sign * (16_000 + 32 + end - 256))
     })
 
+    it.each([
+      { edge: 'top', horizontal: false, rtl: false, index: 100, offset: 3136 },
+      { edge: 'bottom', horizontal: false, rtl: false, index: 107, offset: 3264 },
+      { edge: 'left', horizontal: true, rtl: false, index: 100, offset: 3136 },
+      { edge: 'right', horizontal: true, rtl: true, index: 100, offset: -3136 },
+    ])(
+      'reveals a row behind new $edge padding without a resize',
+      ({ edge, horizontal, rtl, index, offset }) => {
+        const { controller, element, mount } = setup({
+          orientation: horizontal ? 'horizontal' : 'vertical',
+        })
+        const axis = horizontal ? 'scrollLeft' : 'scrollTop'
+        element.style.direction = rtl ? 'rtl' : 'ltr'
+        mount()
+        controller.scrollToIndex(100, { align: 'start' })
+        expect(element[axis]).toBe(rtl ? -3200 : 3200)
+        element.style.setProperty(`scroll-padding-${edge}`, '25%')
+        controller.scrollToIndex(index)
+        expect(element[axis]).toBe(offset)
+      },
+    )
+
     it('waits for the mount', () => {
       const { controller, element, mount } = setup()
       controller.scrollToIndex(300, { align: 'start' })
@@ -886,6 +908,17 @@ describe('VirtualizerController', () => {
       expect(sections.find((section) => section.key.endsWith('F'))?.header).toBe('shown')
       expect(controller.handle.scrollToGroup('Z')).toBe(false)
       expect(element.scrollTop).toBe(5 * 11 * 32 - 20)
+    })
+
+    it('realigns a group when the sticky header changes without a resize', () => {
+      const { controller, element, mount } = grouped()
+      element.style.scrollPaddingTop = '24px'
+      mount()
+      controller.handle.scrollToGroup('F')
+      expect(element.scrollTop).toBe(5 * 11 * 32 - 24)
+      element.style.scrollPaddingTop = 'calc(25% + 8px)'
+      controller.handle.scrollToGroup('F')
+      expect(element.scrollTop).toBe(5 * 11 * 32 - 72)
     })
 
     it('stays on the header as the rows before it are measured', () => {

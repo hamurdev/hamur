@@ -390,7 +390,7 @@ export class VirtualizerController {
     options: VirtualizerScrollToIndexOptions
     passes: number
     /** A jump to the header of a group: at once, and as far as the scroller goes. */
-    isGroup?: boolean
+    isGroup: boolean
   } | null = null
   private pendingScroll: { index: number; options: VirtualizerScrollToIndexOptions } | null = null
   private endTrigger = createEdgeTrigger(0)
@@ -615,9 +615,7 @@ export class VirtualizerController {
     const entry = this.model?.keyToEntry.get(HEADER_PREFIX + key)
     const { enabled, orientation } = this.getParams()
     if (entry === undefined || !this.mounted || !enabled || orientation !== 'vertical') return false
-    this.reconcile = { entry, options: { align: 'start', paddingStart }, passes: 0, isGroup: true }
-    this.stepReconcile()
-    this.publish()
+    this.scrollToEntry(entry, { paddingStart }, true)
     return true
   }
 
@@ -1226,22 +1224,17 @@ export class VirtualizerController {
 
   private readRawScroll() {
     const scroller = this.scroller!
-    const vertical = this.getParams().orientation === 'vertical'
-    if (this.isWindow) {
-      const win = ownerWindow(scroller)
-      return vertical
-        ? { main: win.scrollY, cross: win.scrollX }
-        : { main: win.scrollX, cross: win.scrollY }
-    }
-    return vertical
-      ? { main: scroller.scrollTop, cross: scroller.scrollLeft }
-      : { main: scroller.scrollLeft, cross: scroller.scrollTop }
+    const win = this.isWindow ? ownerWindow(scroller) : null
+    const top = win ? win.scrollY : scroller.scrollTop
+    const left = win ? win.scrollX : scroller.scrollLeft
+    return this.getParams().orientation === 'vertical'
+      ? { main: top, cross: left }
+      : { main: left, cross: top }
   }
 
   /** The scroll position in the rows' space, read now. */
-  private measureOffset() {
+  private measureOffset(main = this.readRawScroll().main) {
     const scroller = this.scroller!
-    const { main } = this.readRawScroll()
     return (
       (this.getParams().orientation === 'vertical'
         ? main
@@ -1256,7 +1249,7 @@ export class VirtualizerController {
     }
     const vertical = this.getParams().orientation === 'vertical'
     const raw = this.readRawScroll()
-    this.offset = this.measureOffset()
+    this.offset = this.measureOffset(raw.main)
     const cross = vertical
       ? toLogicalOffset(raw.cross, this.scroller.scrollWidth, this.scroller.clientWidth, this.rtl)
       : raw.cross
@@ -1713,7 +1706,14 @@ export class VirtualizerController {
       this.pendingScroll = { index, options }
       return
     }
-    this.reconcile = { entry: model.entryOfItem(index), options, passes: 0 }
+    this.scrollToEntry(model.entryOfItem(index), options)
+  }
+
+  private scrollToEntry(entry: number, options: VirtualizerScrollToIndexOptions, isGroup = false) {
+    // Sticky layers can change scroll padding without resizing the viewport. Read it once per
+    // request, outside the measurement passes that reconcile the target.
+    this.readGeometry()
+    this.reconcile = { entry, options, passes: 0, isGroup }
     this.stepReconcile()
     this.publish()
   }
