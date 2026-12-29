@@ -145,6 +145,15 @@ test("the client waits for the saves noticed before it connected, even before de
   })
 }, 30000)
 
+test("closing before debounce releases a client waiting for the save", async () => {
+  await withRunner(async ({ parts, notice, settled }) => {
+    notice("app/documents/note.txt")
+    const client = settled()
+    await parts.close()
+    expect(await Promise.race([client, false])).toBe(true)
+  })
+}, 30000)
+
 test("a failed rescan releases its waiters and the next save still runs", async () => {
   await withRunner(async ({ notice, dispatch, settled, effects, reloadCount }) => {
     const update = spyOn(watch.FileSet.prototype, "update").mockRejectedValueOnce(new Error("rescan failed"))
