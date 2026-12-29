@@ -185,11 +185,13 @@ export function getCameraCaptureConstraints({
   deviceId,
   constraints,
 }: CameraCaptureRequest): MediaStreamConstraints {
+  // A retry without the missing device must not request it again through the track constraints.
+  const { deviceId: _deviceId, facingMode: _facingMode, ...track } = constraints
   return {
     audio: false,
     video: deviceId
-      ? { ...constraints, deviceId: { exact: deviceId } }
-      : { facingMode: { ideal: facingMode }, ...constraints },
+      ? { ...track, deviceId: { exact: deviceId } }
+      : { ...track, facingMode: { ideal: facingMode } },
   }
 }
 

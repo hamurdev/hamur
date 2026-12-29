@@ -736,6 +736,24 @@ describe('cameraCapturePrimitive', () => {
       expect(rendered.get('deviceSelect')).not.toBe(null)
     })
 
+    it('drops the missing camera on retry while keeping the requested frame rate', async () => {
+      const rendered = render({
+        defaultDeviceId: 'gone',
+        facingMode: 'environment',
+        constraints: { deviceId: { exact: 'gone' }, frameRate: 24 },
+      })
+      rendered.press('startTrigger')
+      expect(last().constraints.video).toEqual({ deviceId: { exact: 'gone' }, frameRate: 24 })
+      await last().refuse('OverconstrainedError', 'deviceId')
+      expect(devices.calls).toHaveLength(2)
+      expect(last().constraints.video).toEqual({
+        facingMode: { ideal: 'environment' },
+        frameRate: 24,
+      })
+      await last().grant('b', 'environment')
+      expect(statusOf(rendered)).toBe('live')
+    })
+
     it('is changed by letting the old one go first', async () => {
       const onDeviceIdChange = vi.fn()
       const onStatusChange = vi.fn()

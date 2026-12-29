@@ -132,12 +132,30 @@ describe('getCameraCaptureConstraints', () => {
     })
   })
 
+  it('ignores camera selectors in supplemental constraints', () => {
+    const track = Object.freeze({
+      width: { ideal: 640 },
+      deviceId: { exact: 'gone' },
+      facingMode: { exact: 'user' },
+    })
+    expect(
+      getCameraCaptureConstraints({
+        deviceId: null,
+        facingMode: 'environment',
+        constraints: track,
+      }),
+    ).toEqual({
+      audio: false,
+      video: { width: { ideal: 640 }, facingMode: { ideal: 'environment' } },
+    })
+  })
+
   it('asks for the chosen camera exactly, and for no side', () => {
     expect(
       getCameraCaptureConstraints({
         facingMode: 'user',
         deviceId: 'b',
-        constraints: { frameRate: 10, deviceId: 'a' },
+        constraints: { frameRate: 10, deviceId: 'a', facingMode: { exact: 'user' } },
       }),
     ).toEqual({ audio: false, video: { frameRate: 10, deviceId: { exact: 'b' } } })
   })
