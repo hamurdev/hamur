@@ -4,6 +4,8 @@ import type { JsonTreeViewNode } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
 import type { JsonTreeViewApi } from '@hamur/ui-dom/json-tree-view'
+import { nameSource } from '@hamur/ui-dom/name-check'
+import { isDevelopment } from '../internals/dev'
 import { useDirection } from '../internals/direction.svelte'
 import { useIdScope } from '../internals/internals.svelte'
 import { attachRootAfterParts } from '../internals/lateRoot.svelte'
@@ -57,9 +59,14 @@ export function useJsonTreeViewRoot(
 ) {
   provideInstance(instance, 'tree')
   const api = instance.api as unknown as JsonTreeViewApi
-  const check = new TreeNameCheck()
-  onDestroy(() => check.dispose())
-  $effect(() => check.check(restProps()['aria-labelledby'] ?? restProps()['aria-label']))
+  if (isDevelopment()) {
+    const check = new TreeNameCheck()
+    onDestroy(() => check.dispose())
+    $effect(() => {
+      const rest = restProps()
+      check.check(nameSource(rest['aria-labelledby'], rest['aria-label']))
+    })
+  }
   useTreeHost(instance, 'JsonTreeView', () => api.json.getTreeParams().items)
   attachRootAfterParts(instance)
   return restProps

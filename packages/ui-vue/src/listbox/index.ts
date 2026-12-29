@@ -13,6 +13,7 @@ import {
 } from '@hamur/ui-dom/listbox'
 import type { ListboxApi, ListboxFlags } from '@hamur/ui-dom/listbox'
 import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
+import { nameSource } from '@hamur/ui-dom/name-check'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
 import { useBaseUiId, useFieldContext, useFieldsetContext, useLabelableContext } from '../internals'
 import { createParts } from '../primitive'
@@ -99,17 +100,21 @@ const listboxRoot: RootCapability = {
         columns: null,
       }),
     )
-    const nameCheck = new ListboxNameCheck()
-    const checkName = () =>
-      nameCheck.check(
-        labelable.labelId.value ??
-          fieldset?.legendId.value ??
-          attrs['aria-labelledby'] ??
-          attrs['aria-label'],
-      )
-    onMounted(checkName)
-    onUpdated(checkName)
-    onBeforeUnmount(() => nameCheck.dispose())
+    if (process.env.NODE_ENV !== 'production') {
+      const nameCheck = new ListboxNameCheck()
+      const checkName = () =>
+        nameCheck.check(
+          nameSource(
+            labelable.labelId.value,
+            fieldset?.legendId.value,
+            attrs['aria-labelledby'],
+            attrs['aria-label'],
+          ),
+        )
+      onMounted(checkName)
+      onUpdated(checkName)
+      onBeforeUnmount(() => nameCheck.dispose())
+    }
     const { validation } = field
     const setHiddenInput = (element: any) => {
       validation.inputRef.current = element

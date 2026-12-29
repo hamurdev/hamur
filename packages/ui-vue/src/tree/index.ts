@@ -33,6 +33,7 @@ import {
   treeTags,
 } from '@hamur/ui-dom/tree'
 import type { TreeApi, TreeItemRow, TreeOptions, TreeView } from '@hamur/ui-dom/tree'
+import { nameSource } from '@hamur/ui-dom/name-check'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
 import { panelLifeOf } from '../collapsible/panelLife'
 import { useDirection } from '../direction'
@@ -326,17 +327,21 @@ const treeRoot: RootCapability = {
       field,
       api,
     }
-    const nameCheck = new TreeNameCheck()
-    const check = () =>
-      nameCheck.check(
-        labelable.labelId.value ??
-          fieldset?.legendId.value ??
-          attrs['aria-labelledby'] ??
-          attrs['aria-label'],
-      )
-    onMounted(check)
-    onUpdated(check)
-    onScopeDispose(() => nameCheck.dispose())
+    if (process.env.NODE_ENV !== 'production') {
+      const nameCheck = new TreeNameCheck()
+      const check = () =>
+        nameCheck.check(
+          nameSource(
+            labelable.labelId.value,
+            fieldset?.legendId.value,
+            attrs['aria-labelledby'],
+            attrs['aria-label'],
+          ),
+        )
+      onMounted(check)
+      onUpdated(check)
+      onScopeDispose(() => nameCheck.dispose())
+    }
     const rows = useTreeRows(instance, () => props.items as readonly unknown[] | undefined)
     provideVirtualizerHost(treeHostOf(instance, 'Tree'), () => ({
       collection: rows.value as unknown[],

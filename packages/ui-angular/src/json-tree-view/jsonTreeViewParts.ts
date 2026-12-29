@@ -15,19 +15,14 @@ import {
   signal,
   untracked,
 } from '@angular/core'
-import type {
-  Provider,
-  Signal,
-  TemplateRef,
-  ViewContainerRef,
-  WritableSignal,
-} from '@angular/core'
+import type { Provider, Signal, TemplateRef, ViewContainerRef, WritableSignal } from '@angular/core'
 import { isJsonTreeViewContainerType } from '@hamur/ui-core'
 import type { JsonTreeViewNode, JsonTreeViewType } from '@hamur/ui-core'
 import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
 import type { JsonTreeViewTextPiece } from '@hamur/ui-dom'
 import { jsonTreeViewPrimitive } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewApi, JsonTreeViewView } from '@hamur/ui-dom/json-tree-view'
+import { nameSource } from '@hamur/ui-dom/name-check'
 import { injectDirection } from '../internals/direction'
 import { injectModel } from '../internals/instanceModel'
 import { injectOptimistic } from '../internals/optimistic'
@@ -263,8 +258,11 @@ export function injectJsonTreeViewRoot(owner: Owner): PartHooks {
       }
       if (windowRef) return
       const element = markAdded(
-        ssr.adopt<HTMLElement>(host, 'div', (candidate) => candidate.getAttribute('data-slot') === 'virtualizer') ??
-          host.ownerDocument.createElement('div'),
+        ssr.adopt<HTMLElement>(
+          host,
+          'div',
+          (candidate) => candidate.getAttribute('data-slot') === 'virtualizer',
+        ) ?? host.ownerDocument.createElement('div'),
       )
       host.insertBefore(element, templateAnchor())
       windowRef = createComponent(JsonTreeViewWindow, {
@@ -278,13 +276,17 @@ export function injectJsonTreeViewRoot(owner: Owner): PartHooks {
     })
   })
 
-  const nameCheck = new TreeNameCheck()
-  afterRenderEffect(() => {
-    void model()
-    nameCheck.check(host.getAttribute('aria-labelledby') || host.getAttribute('aria-label'))
-  })
+  if (process.env.NODE_ENV !== 'production') {
+    const nameCheck = new TreeNameCheck()
+    afterRenderEffect(() => {
+      void model()
+      nameCheck.check(
+        nameSource(host.getAttribute('aria-labelledby'), host.getAttribute('aria-label')),
+      )
+    })
+    inject(DestroyRef).onDestroy(() => nameCheck.dispose())
+  }
   inject(DestroyRef).onDestroy(() => {
-    nameCheck.dispose()
     destroyWindow()
     rootViews.clear()
   })

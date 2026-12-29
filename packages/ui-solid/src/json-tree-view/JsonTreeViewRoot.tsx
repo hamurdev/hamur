@@ -25,6 +25,7 @@ import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
 import { jsonTreeViewPrimitive } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewApi } from '@hamur/ui-dom/json-tree-view'
 import { treePrimitive } from '@hamur/ui-dom/tree'
+import { nameSource } from '@hamur/ui-dom/name-check'
 import { useDirection } from '../direction-provider'
 import type { PartProps } from '../internals/Element'
 import { useBaseUiId } from '../internals/ids'
@@ -102,12 +103,14 @@ export function JsonTreeViewRoot(props: JsonTreeViewRootProps): JSX.Element {
     (children) => checkJsonTreeViewParts({ part: 'Root', value: children }),
   )
 
-  const nameCheck = new TreeNameCheck()
-  onCleanup(() => nameCheck.dispose())
-  createEffect(
-    () => props['aria-labelledby'] ?? props['aria-label'],
-    (accessibleName) => nameCheck.check(accessibleName),
-  )
+  if (process.env.NODE_ENV !== 'production') {
+    const nameCheck = new TreeNameCheck()
+    onCleanup(() => nameCheck.dispose())
+    createEffect(
+      () => nameSource(props['aria-labelledby'], props['aria-label']),
+      (accessibleName) => nameCheck.check(accessibleName),
+    )
+  }
 
   const template = () =>
     typeof props.children === 'function' ? props.children : (renderNothing as never)

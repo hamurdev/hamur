@@ -34,6 +34,7 @@ import {
 } from '@hamur/ui-dom/tree'
 import type { TreeApi, TreeOptions, TreeView } from '@hamur/ui-dom/tree'
 import { fieldStateOf } from '@hamur/ui-dom/primitive/fieldControl'
+import { nameSource } from '@hamur/ui-dom/name-check'
 import { useDirection } from '../direction-provider'
 import { useFieldsetContext } from '../fieldset/context'
 import type { PartProps } from '../internals/Element'
@@ -134,7 +135,8 @@ const treeRoot: RootCapability = (instance, options, props) => {
   const nameCheck = new TreeNameCheck()
   onCleanup(() => nameCheck.dispose())
   const accessibleName = () =>
-    labelable.labelId ?? fieldset?.legendId ?? props['aria-labelledby'] ?? props['aria-label']
+    process.env.NODE_ENV !== 'production' &&
+    nameSource(labelable.labelId, fieldset?.legendId, props['aria-labelledby'], props['aria-label'])
   const disabled = () => Boolean(field.disabled || options.disabled)
   const name = () => field.name ?? options.name
   const hidden = createMemo(() => {

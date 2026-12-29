@@ -21,6 +21,7 @@ import {
 import type { ListboxApi, ListboxFlags, ListboxView } from '@hamur/ui-dom/listbox'
 import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
 import type { VirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
+import { nameSource } from '@hamur/ui-dom/name-check'
 import { injectDirection } from '../internals/direction'
 import { injectFieldContext } from '../internals/fieldContext'
 import { injectFormContext } from '../internals/formContext'
@@ -184,15 +185,20 @@ export function injectListboxRoot(owner: Owner): PartHooks {
     },
   })
 
-  const nameCheck = new ListboxNameCheck()
-  afterRenderEffect(() => {
-    const labelledBy = labelable.labelId() ?? fieldset?.legendId()
-    nameCheck.check(
-      labelledBy || host.getAttribute('aria-labelledby') || host.getAttribute('aria-label'),
-    )
-  })
-  inject(DestroyRef).onDestroy(() => nameCheck.dispose())
-
+  if (process.env.NODE_ENV !== 'production') {
+    const nameCheck = new ListboxNameCheck()
+    afterRenderEffect(() => {
+      nameCheck.check(
+        nameSource(
+          labelable.labelId(),
+          fieldset?.legendId(),
+          host.getAttribute('aria-labelledby'),
+          host.getAttribute('aria-label'),
+        ),
+      )
+    })
+    inject(DestroyRef).onDestroy(() => nameCheck.dispose())
+  }
   const optimistic = injectOptimistic(root, owner, 'value')
   const hostActive = derived(
     root,

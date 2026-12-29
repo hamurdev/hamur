@@ -9,6 +9,8 @@ import {
   treeValueOf,
 } from '@hamur/ui-dom/tree'
 import type { TreeApi, TreeItemRow, TreeOptions, TreeView } from '@hamur/ui-dom/tree'
+import { nameSource } from '@hamur/ui-dom/name-check'
+import { isDevelopment } from '../internals/dev'
 import { useDirection } from '../internals/direction.svelte'
 import {
   useFieldContext,
@@ -129,10 +131,13 @@ export function useTreeRoot(
     legendId: fieldset?.legendId,
   })
   const name = $derived(
-    labelable.labelId ??
-      fieldset?.legendId ??
-      restProps()['aria-labelledby'] ??
-      restProps()['aria-label'],
+    isDevelopment() &&
+      nameSource(
+        labelable.labelId,
+        fieldset?.legendId,
+        restProps()['aria-labelledby'],
+        restProps()['aria-label'],
+      ),
   )
   const view = new TreeFieldView(field, () => id)
   fields.set(instance, view)
