@@ -297,7 +297,21 @@ export async function runHandler(
   const value = early === undefined ? await handler.handler(event) : early
   if (value === undefined && next) return undefined
   const response = toResponse(value, event)
-  return handler.onBeforeResponse ? ((await handler.onBeforeResponse(event, response)) ?? response) : response
+  if (!handler.onBeforeResponse) return response
+  let kept: Response | undefined
+  try {
+    kept = (await handler.onBeforeResponse(event, response)) ?? response
+    return kept
+  } finally {
+    discardResponse(response, kept)
+  }
+}
+
+/** A handler can wrap the original body. Only cancel a stream the returned response no longer needs. */
+export function discardResponse(value: unknown, kept?: Response): void {
+  if (!(value instanceof Response) || value === kept) return
+  const body = value.body
+  if (body && !body.locked && body !== kept?.body) void body.cancel().catch(() => {})
 }
 
 /** True when `Accept` ranks `text/html` above `application/json`; a missing header or `*\/*` means JSON. */

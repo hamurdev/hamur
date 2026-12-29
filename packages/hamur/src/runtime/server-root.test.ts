@@ -387,6 +387,48 @@ test("a page error a render handler catches is still reported; a rewrite leaves 
   expect([moved.status, await moved.text()]).toEqual([200, expect.stringContaining("<p>home</p>")])
 })
 
+test.each(["page", "handler"])(
+  "a rewrite from the %s cancels the discarded stream without waiting for it",
+  async (source) => {
+    const move = rewrite("/")
+    const cleanup = Promise.withResolvers<void>()
+    let cancelled = false
+    const stream = new Response(
+      new ReadableStream({
+        cancel() {
+          cancelled = true
+          return cleanup.promise
+        },
+      }),
+    )
+    const handler: RenderHandler = async (_event, { render }) => {
+      try {
+        await render()
+      } catch {
+        return stream
+      }
+      throw move
+    }
+    const result = runRenderChain(createEvent(new Request("http://localhost/")), {
+      links: [{ door: "a", handler }],
+      last: async () => {
+        if (source === "page") throw move
+        return stream
+      },
+      fault: async () => {},
+      hidden: async () => {},
+      steers: (error) => error === move,
+      carry: (_page, answer) => answer,
+    }).catch((error: unknown) => error)
+    try {
+      expect(await Promise.race([result, Bun.sleep(0)])).toBe(move)
+      expect(cancelled).toBe(true)
+    } finally {
+      cleanup.resolve()
+    }
+  },
+)
+
 test("a render() nobody awaits on a failing page is no unhandled rejection; its error is reported", async () => {
   const { get, errorLines } = app([
     {
