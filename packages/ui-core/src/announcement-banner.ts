@@ -164,7 +164,7 @@ export function isAnnouncementBannerArrival(
 ): boolean {
   const { current } = after
   if (current === null || current === before.current || known.has(current)) return false
-  if (before.dismissed.includes(current)) return false
+  if (before.dismissed.includes(current) && !after.dismissed.includes(current)) return false
   const isPromoted =
     before.current !== null &&
     after.dismissed.includes(before.current) &&

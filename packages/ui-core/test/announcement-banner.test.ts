@@ -175,6 +175,24 @@ describe('what the Status says', () => {
       says: false,
     },
     {
+      name: 'a new mandatory message whose stored dismissal remains',
+      before: snapshot('a', ['a'], ['c']),
+      after: snapshot('c', ['a', 'c'], ['c']),
+      says: true,
+    },
+    {
+      name: 'a mandatory message arriving with none shown and a stored dismissal',
+      before: snapshot(null, [], ['c']),
+      after: snapshot('c', ['c'], ['c']),
+      says: true,
+    },
+    {
+      name: 'a previously announced mandatory message returning with a stored dismissal',
+      before: snapshot('a', ['a'], ['b']),
+      after: snapshot('b', ['a', 'b'], ['b']),
+      says: false,
+    },
+    {
       name: 'a message brought back by a reset',
       before: snapshot(null, ['c'], ['c']),
       after: snapshot('c', ['c']),
