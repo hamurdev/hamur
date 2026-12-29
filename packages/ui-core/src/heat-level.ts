@@ -78,28 +78,33 @@ export function getHeatLegend({
   integer,
   getLevel,
 }: HeatLegendInput): HeatLegendLevel[] {
-  const known = !getLevel && top > 0
-  const levelOf = (value: number) => getDefaultHeatLevel(value, top, levels)
+  const known = !getLevel && top > 0 && Number.isFinite(top)
+  let next = 1
   return Array.from({ length: levels }, (_, index) => {
     if (index === 0) return { level: 0, min: null, max: 0 }
     if (!known) return { level: index, min: null, max: null }
-    const low = ((index - 1) * top) / (levels - 1)
-    const high = index === levels - 1 ? top : (index * top) / (levels - 1)
-    let min = low
-    let max = high
-    if (integer) {
-      let first = Math.max(1, Math.ceil(low))
-      while (first > 1 && levelOf(first - 1) >= index) first -= 1
-      while (first <= top && levelOf(first) < index) first += 1
-      let last = index === levels - 1 ? top : Math.max(first, Math.ceil(high) - 1)
-      while (last > first && levelOf(last) > index) last -= 1
-      while (last < top && levelOf(last + 1) === index) last += 1
-      if (first > last || levelOf(first) !== index || levelOf(last) !== index) {
-        return { level: index, min: null, max: null, empty: true }
+    if (!integer) {
+      return {
+        level: index,
+        min: ((index - 1) / (levels - 1)) * top,
+        max: (index / (levels - 1)) * top,
       }
-      min = first
-      max = last
     }
+    const min = next
+    let max = top
+    if (index < levels - 1) {
+      // Find adjacent representable integers on either side of the boundary. Above the
+      // safe integer range, adding or subtracting one can leave the number unchanged.
+      max = 0
+      next = top
+      for (;;) {
+        const mid = Math.floor(max + (next - max) / 2)
+        if (mid <= max || mid >= next) break
+        if (getDefaultHeatLevel(mid, top, levels) <= index) max = mid
+        else next = mid
+      }
+    }
+    if (min > max) return { level: index, min: null, max: null, empty: true }
     return { level: index, min, max }
   })
 }
