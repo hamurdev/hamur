@@ -11,8 +11,9 @@ import type { ChangeInit } from './primitive/types'
 export type ActionOrder = 'queue' | 'replace' | 'block'
 
 /**
- * The details `on<Key>Change` received, with the run's signal. If the details cannot accept the
- * signal, the action and its error handler share a copy with the same cancellation state.
+ * The details `on<Key>Change` received, with the run's signal. If the details already have
+ * a signal or cannot accept one, the action and its error handler share a copy with the same
+ * cancellation state.
  */
 export type ActionDetails<D = ChangeEventDetails> = D & {
   /** Aborted when this run is superseded ('replace') or the instance is destroyed. */
@@ -122,14 +123,6 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
     previous?.abort()
     if (running !== controller) return
     const { signal } = controller
-    if (!Reflect.set(details, 'signal', signal)) {
-      // The callback may have frozen its details. Copy descriptors to keep cancellation live.
-      details = Object.create(Object.getPrototypeOf(details), {
-        ...Object.getOwnPropertyDescriptors(details),
-        signal: { value: signal, enumerable: true, writable: true },
-      })
-    }
-
     const succeed = () => {
       if (running !== controller) return
       batch(() => {
@@ -166,8 +159,21 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
       // The scope's promise never rejects: the failure is the runner's, not the renderer's.
       return pending?.then(noop, noop)
     }
-    if (scope && !options.unscoped) scope(call)
-    else call()
+    try {
+      if ('signal' in details || !Reflect.set(details, 'signal', signal)) {
+        // Group and item actions can share details. Keep cancellation live across both runs.
+        details = Object.create(Object.getPrototypeOf(details), {
+          ...Object.getOwnPropertyDescriptors(details),
+          signal: { value: signal, enumerable: true, writable: true },
+        })
+      }
+      if (scope && !options.unscoped) scope(call)
+      else call()
+    } catch (error) {
+      // A failing scope may already have started a replacement.
+      if (running === controller) dispose()
+      throw error
+    }
     if (failure) return failure()
     if (!pending) return succeed()
     if (running === controller) write(waiting ? { pending: true } : { pending: true, value })

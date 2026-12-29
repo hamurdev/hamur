@@ -408,3 +408,64 @@ it.each(['queue', 'replace', 'block'] as const)(
     )
   },
 )
+
+it.each(['queue', 'block'] as const)('releases %s when its action scope throws', async (order) => {
+  const { action, request, runs, commit } = await nestedActionRunner(order)
+  const { setActionScope } = await import('../../src/action')
+  setActionScope(() => {
+    throw new Error('failed scope')
+  })
+  try {
+    expect(() => request(0)).toThrow('failed scope')
+  } finally {
+    setActionScope(undefined)
+  }
+  expect(action).not.toHaveBeenCalled()
+  request(1)
+  expect(action).toHaveBeenCalledOnce()
+  runs[1].resolve()
+  await flush()
+  expect(commit).toHaveBeenCalledWith(1)
+})
+
+it('preserves a replacement started inside a failing scope', async () => {
+  const { action, request, runs, commit } = await nestedActionRunner('replace')
+  const { setActionScope } = await import('../../src/action')
+  setActionScope((call) => {
+    setActionScope(undefined)
+    call()
+    request(1)
+    throw new Error('failed scope')
+  })
+  try {
+    expect(() => request(0)).toThrow('failed scope')
+  } finally {
+    setActionScope(undefined)
+  }
+  expect(action.mock.calls[0][1].signal.aborted).toBe(true)
+  expect(action.mock.calls[1][1].signal.aborted).toBe(false)
+  runs[0].resolve()
+  runs[1].resolve()
+  await flush()
+  expect(commit.mock.calls.flat()).toEqual([1])
+})
+
+it('keeps independent signals when a group and its item share a change', async () => {
+  const group = await nestedActionRunner('queue')
+  const item = await nestedActionRunner('queue')
+  const { createChangeEventDetails } = await import('../../src/events')
+  const shared = createChangeEventDetails('none')
+  group.runner.request(0, shared)
+  item.runner.request(1, shared)
+  const first = group.action.mock.calls[0][1]
+  const second = item.action.mock.calls[0][1]
+  expect(first).toBe(shared)
+  expect(first.signal).not.toBe(second.signal)
+  second.cancel()
+  expect(first.isCanceled).toBe(true)
+  group.runner.dispose()
+  expect(first.signal.aborted).toBe(true)
+  expect(second.signal.aborted).toBe(false)
+  item.runner.dispose()
+  expect(second.signal.aborted).toBe(true)
+})
