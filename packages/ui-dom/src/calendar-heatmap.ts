@@ -50,7 +50,9 @@ import { ownerWindow } from '@hamur/ui-utils/owner'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import { createCalendarChangeDetails, getTodayDate } from './calendar'
+import { createCalendarChangeDetails } from './calendar'
+import { calendarToday, watchCalendarToday } from './calendar-today'
+import type { CalendarClock } from './calendar-today'
 import type { CalendarKeyboardEvent } from './calendar'
 
 export type {
@@ -252,7 +254,6 @@ export interface CalendarHeatmapBox {
   controller?: CalendarHeatmapController | undefined
   params?: CalendarHeatmapControllerParams | undefined
   key?: unknown[] | undefined
-  today?: { zone: string | undefined; date: DateString } | undefined
   commit?: ((value: CalendarHeatmapValue, reason: ChangeReason, event: Event) => void) | undefined
   highlight?: ((date: DateString | null) => void) | undefined
   scroll?: (() => void) | undefined
@@ -270,6 +271,7 @@ export interface CalendarHeatmapState {
   /** Raised each time the hovered day changes. */
   readonly hover: number
   readonly hydrated: boolean
+  readonly clock?: CalendarClock
   /** The Captions bound: while one is, it names the Grid. */
   readonly captioned: number
   /** The ids of the LegendItems bound, by level. */
@@ -309,21 +311,11 @@ export interface CalendarHeatmapApi {
 
 const flag = (value: unknown) => (value ? '' : undefined)
 
-function todayOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) {
-  if (options.today != null) return options.today
-  if (!state.hydrated) return null
-  const { box } = state
-  if (!box.today || box.today.zone !== options.timeZone) {
-    box.today = { zone: options.timeZone, date: getTodayDate(options.timeZone) }
-  }
-  return box.today.date
-}
-
 /** The controller's params, the same object while what they read holds. */
 function paramsOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) {
   const { box } = state
   checkOptions(options, box)
-  const today = todayOf(state, options)
+  const today = calendarToday(state, options)
   const key = [
     state.revision,
     state.value,
@@ -379,12 +371,16 @@ export function calendarHeatmapModel(state: unknown, options: unknown): Calendar
 }
 
 /** The weeks, months, weekdays and rows of the grid (a Grid's function child). */
-export const getCalendarHeatmapGridData = (state: unknown, options: unknown): CalendarHeatmapLayout =>
-  getCalendarHeatmapLayout(calendarHeatmapModel(state, options))
+export const getCalendarHeatmapGridData = (
+  state: unknown,
+  options: unknown,
+): CalendarHeatmapLayout => getCalendarHeatmapLayout(calendarHeatmapModel(state, options))
 
 /** The Root's state (its render functions'): the range, `max`, `total` and the highlighted day. */
-export const getCalendarHeatmapState = (state: unknown, options: unknown): CalendarHeatmapRootState =>
-  getCalendarHeatmapRootState(calendarHeatmapModel(state, options))
+export const getCalendarHeatmapState = (
+  state: unknown,
+  options: unknown,
+): CalendarHeatmapRootState => getCalendarHeatmapRootState(calendarHeatmapModel(state, options))
 
 /** The day ActiveDay shows: the hovered day, else the focused one; `null` for none. */
 export function getCalendarHeatmapActiveDayData(
@@ -589,12 +585,14 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
     revision: 0,
     hover: 0,
     hydrated: false,
+    clock: {} as CalendarClock,
     captioned: 0,
     legend: {} as Readonly<Record<number, string>>,
     box: {} as CalendarHeatmapBox,
   }),
   client: () => ({ hydrated: true }),
   api: (context): CalendarHeatmapApi => {
+    watchCalendarToday(context)
     const { instance } = context
     const view = () =>
       [
@@ -638,7 +636,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
       controller,
       countCaption() {
         context.set('captioned' as never, (view()[0].captioned + 1) as never)
-        return () => context.set('captioned' as never, Math.max(0, view()[0].captioned - 1) as never)
+        return () =>
+          context.set('captioned' as never, Math.max(0, view()[0].captioned - 1) as never)
       },
       registerLegendItem(level, id) {
         context.set('legend' as never, { ...view()[0].legend, [level]: id } as never)
@@ -730,7 +729,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         key: /* @__PURE__ */ opt.value<unknown>({ internal: true }),
         month: /* @__PURE__ */ opt.string({
           required: true,
-          doc: 'The month of the header, `YYYY-MM`: a month of the grid data\'s `months`.',
+          doc: "The month of the header, `YYYY-MM`: a month of the grid data's `months`.",
         }),
       },
       attrs: {
@@ -777,7 +776,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         key: /* @__PURE__ */ opt.value<unknown>({ internal: true }),
         date: /* @__PURE__ */ opt.string({
           required: true,
-          doc: 'The date of the cell, `YYYY-MM-DD`: a day of the grid data\'s `rows`.',
+          doc: "The date of the cell, `YYYY-MM-DD`: a day of the grid data's `rows`.",
         }),
       },
       attrs: {
@@ -814,7 +813,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         },
         pointerenter(_, { api, props, state, options }) {
           const { date } = props as CellProps
-          const padding = !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
+          const padding =
+            !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
           ;(api as CalendarHeatmapApi).controller.onCellHover(padding ? null : (date as DateString))
         },
       },
@@ -868,7 +868,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
     activeDay: slot({
       attrs: {
         'aria-hidden': 'true',
-        'data-empty': (state, options) => flag(getCalendarHeatmapActiveDayData(state, options) === null),
+        'data-empty': (state, options) =>
+          flag(getCalendarHeatmapActiveDayData(state, options) === null),
       },
       state: (state, options) => ({ day: getCalendarHeatmapActiveDayData(state, options) }),
     }),
@@ -998,4 +999,3 @@ export const calendarHeatmapTree: PartTree = {
 export const calendarHeatmapSamples = {
   value: [null, '2026-03-04'],
 }
-
