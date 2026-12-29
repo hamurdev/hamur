@@ -102,12 +102,14 @@ describe('getCameraCaptureError', () => {
   })
 
   it.each([
-    { constraint: 'deviceId', missing: true },
-    { constraint: '', missing: true },
-    { constraint: 'width', missing: false },
-  ])('takes a failed $constraint for a missing camera: $missing', ({ constraint, missing }) => {
+    { constraint: 'deviceId', code: 'not-found' },
+    { constraint: '', code: 'not-found' },
+    { constraint: 'width', code: 'failed' },
+    { constraint: 'facingMode', code: 'failed' },
+  ])('reads an unsatisfied "$constraint" constraint as $code', ({ constraint, code }) => {
     const error = Object.assign(new Error('no'), { name: 'OverconstrainedError', constraint })
-    expect(isCameraCaptureDeviceMissing(error)).toBe(missing)
+    expect(getCameraCaptureError(error)).toBe(code)
+    expect(isCameraCaptureDeviceMissing(error)).toBe(code === 'not-found')
   })
 
   it('reads what is no error as `failed`', () => {

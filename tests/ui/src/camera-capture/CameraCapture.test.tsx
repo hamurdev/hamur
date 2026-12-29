@@ -533,7 +533,7 @@ describe.skipIf(!ported)('<CameraCapture />', () => {
       { name: 'NotFoundError', expected: 'not-found', text: /No camera was found/ },
       { name: 'OverconstrainedError', expected: 'not-found', text: /No camera was found/ },
       { name: 'NotReadableError', expected: 'in-use', text: /Another app is using/ },
-      { name: 'AbortError', expected: 'failed', text: /could not be started/ },
+      { name: 'AbortError', expected: 'failed', text: /camera operation failed/ },
     ])('$name is $expected, shown and announced', async ({ name, expected, text }) => {
       const camera = installCamera()
       const onError = vi.fn()
