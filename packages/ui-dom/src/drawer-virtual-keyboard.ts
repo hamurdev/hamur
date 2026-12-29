@@ -36,15 +36,15 @@ const KEYBOARD_SCROLL_MAX_REISSUES = 3
 const INPUT_TAP_MOVE_THRESHOLD = 10
 
 // Snapshot of a scroll container's relevant styles taken before keyboard slack is
-// applied. The string fields are the exact inline values to restore on cleanup;
-// the parsed numbers are the computed baselines that slack is added on top of.
+// applied. The original inline values are restored on cleanup and
+// the computed baselines are taken before adding the slack.
 interface ScrollAdjustment {
   readonly element: HTMLElement
   readonly overflowAnchor: string
   readonly paddingBottom: string
   readonly scrollPaddingBottom: string
   readonly computedPaddingBottom: number
-  readonly computedScrollPaddingBottom: number
+  readonly computedScrollPaddingBottom: string
 }
 
 interface KeyboardVisualViewport {
@@ -135,7 +135,7 @@ export class DrawerVirtualKeyboardController implements DrawerViewportVirtualKey
         paddingBottom: element.style.paddingBottom,
         scrollPaddingBottom: element.style.scrollPaddingBottom,
         computedPaddingBottom: Number.parseFloat(styles.paddingBottom) || 0,
-        computedScrollPaddingBottom: Number.parseFloat(styles.scrollPaddingBottom) || 0,
+        computedScrollPaddingBottom: styles.scrollPaddingBottom,
       }
       this.keyboardScrollAdjustment = adjustment
     }
@@ -146,9 +146,12 @@ export class DrawerVirtualKeyboardController implements DrawerViewportVirtualKey
     element.style.paddingBottom = `${
       roundedSlack + Math.max(adjustment.computedPaddingBottom, KEYBOARD_VISIBILITY_MARGIN)
     }px`
-    element.style.scrollPaddingBottom = `${
-      adjustment.computedScrollPaddingBottom + KEYBOARD_VISIBILITY_MARGIN
-    }px`
+    // Keep percentages relative to the scrollport as the keyboard changes its height.
+    const padding = adjustment.computedScrollPaddingBottom
+    element.style.scrollPaddingBottom =
+      padding && padding !== 'auto'
+        ? `calc(max(0px, ${padding}) + ${KEYBOARD_VISIBILITY_MARGIN}px)`
+        : `${KEYBOARD_VISIBILITY_MARGIN}px`
   }
 
   private animateKeyboardScroll(element: HTMLElement, scrollTop: number) {

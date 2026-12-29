@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { resolveScrollInset } from '@hamur/ui-core'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { mount } from './mount'
 
 async function loadDrawer() {
   const k = await loadKernel()
   const kernel = await import('@hamur/ui-core/primitive/index')
-  const { drawerPrimitive } = await import('../../src/drawer')
-  return { ...k, kernel, drawerPrimitive }
+  const { drawerPrimitive, drawerVirtualKeyboard } = await import('../../src/drawer')
+  return { ...k, kernel, drawerPrimitive, drawerVirtualKeyboard }
 }
 
 describe('Drawer through bindPart', () => {
@@ -54,6 +55,34 @@ describe('Drawer through bindPart', () => {
       expect(trigger.hasAttribute('data-popup-open')).toBe(true)
     })
   })
+
+  it.skipIf(/jsdom/.test(navigator.userAgent))(
+    'keeps percentage scroll padding responsive while the keyboard covers the drawer',
+    async () => {
+      vi.spyOn(window.visualViewport!, 'height', 'get').mockReturnValue(200)
+      const instance = create({ defaultOpen: true, modal: false })
+      render(instance, 'portal')
+      const viewport = render(instance, 'viewport', { tag: 'div' }).element
+      const popup = render(instance, 'popup', { tag: 'div', container: () => viewport }).element
+      const element = document.createElement('div')
+      element.style.cssText =
+        'position:fixed;top:0;box-sizing:border-box;height:400px;overflow:auto;scroll-padding-bottom:10%'
+      popup.append(element)
+      const input = document.createElement('input')
+      const padding = () =>
+        resolveScrollInset(getComputedStyle(element).scrollPaddingBottom, element.clientHeight)
+      unmounts.push(s.drawerVirtualKeyboard(instance).connect())
+      await vi.waitFor(() => expect(document.activeElement).toBe(popup))
+      element.append(input)
+      expect(padding()).toBe(40)
+      input.focus()
+      await vi.waitFor(() => expect(padding()).toBe(56))
+      element.style.height = '300px'
+      expect(padding()).toBe(46)
+      input.blur()
+      await vi.waitFor(() => expect(element.style.scrollPaddingBottom).toBe('10%'))
+    },
+  )
 
   describe('asleep', () => {
     it('adds no document listener for 100 closed drawers, and the first trigger press opens one', () => {

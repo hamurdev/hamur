@@ -1,3 +1,4 @@
+import { resolveScrollPadding } from '../scroll-anchoring'
 import { composingKey } from './event'
 import { getComputedStyle, isHTMLElement } from '@floating-ui/utils/dom'
 import { isElementDisabled } from '@hamur/ui-utils/isElementDisabled'
@@ -752,27 +753,25 @@ export function getScrollIntoViewOffsets(
   let targetX = scrollContainer.scrollLeft
   let targetY = scrollContainer.scrollTop
 
-  const isOverflowingX = scrollContainer.clientWidth < scrollContainer.scrollWidth
-  const isOverflowingY = scrollContainer.clientHeight < scrollContainer.scrollHeight
+  const { clientWidth, clientHeight } = scrollContainer
+  const checkX = orientation !== 'vertical' && clientWidth < scrollContainer.scrollWidth
+  const checkY = orientation !== 'horizontal' && clientHeight < scrollContainer.scrollHeight
+  if (!checkX && !checkY) return { left: targetX, top: targetY }
 
-  if (isOverflowingX && orientation !== 'vertical') {
+  const containerStyles = getComputedStyle(scrollContainer)
+  const elementStyles = getComputedStyle(element)
+
+  if (checkX) {
     const elementOffsetLeft = getOffset(scrollContainer, element, 'left')
-    const containerStyles = getStyles(scrollContainer)
-    const elementStyles = getStyles(element)
-    const overflowsRight =
-      elementOffsetLeft + element.offsetWidth + elementStyles.scrollMarginRight >
-      scrollContainer.scrollLeft + scrollContainer.clientWidth - containerStyles.scrollPaddingRight
-    const overflowsLeft =
-      elementOffsetLeft - elementStyles.scrollMarginLeft <
-      scrollContainer.scrollLeft + containerStyles.scrollPaddingLeft
+    const paddingLeft = resolveScrollPadding(containerStyles.scrollPaddingLeft, clientWidth)
+    const paddingRight = resolveScrollPadding(containerStyles.scrollPaddingRight, clientWidth)
+    const marginLeft = parseFloat(elementStyles.scrollMarginLeft) || 0
+    const marginRight = parseFloat(elementStyles.scrollMarginRight) || 0
     const alignRight =
-      elementOffsetLeft +
-      element.offsetWidth +
-      elementStyles.scrollMarginRight -
-      scrollContainer.clientWidth +
-      containerStyles.scrollPaddingRight
-    const alignLeft =
-      elementOffsetLeft - elementStyles.scrollMarginLeft - containerStyles.scrollPaddingLeft
+      elementOffsetLeft + element.offsetWidth + marginRight - clientWidth + paddingRight
+    const alignLeft = elementOffsetLeft - marginLeft - paddingLeft
+    const overflowsRight = alignRight > targetX
+    const overflowsLeft = alignLeft < targetX
 
     // Upstream checks the trailing edge first in LTR and the leading edge first in RTL.
     if (direction === 'ltr') {
@@ -788,26 +787,19 @@ export function getScrollIntoViewOffsets(
     }
   }
 
-  if (isOverflowingY && orientation !== 'horizontal') {
+  if (checkY) {
     const elementOffsetTop = getOffset(scrollContainer, element, 'top')
-    const containerStyles = getStyles(scrollContainer)
-    const elementStyles = getStyles(element)
-
-    if (
-      elementOffsetTop - elementStyles.scrollMarginTop <
-      scrollContainer.scrollTop + containerStyles.scrollPaddingTop
-    ) {
-      targetY = elementOffsetTop - elementStyles.scrollMarginTop - containerStyles.scrollPaddingTop
-    } else if (
-      elementOffsetTop + element.offsetHeight + elementStyles.scrollMarginBottom >
-      scrollContainer.scrollTop + scrollContainer.clientHeight - containerStyles.scrollPaddingBottom
-    ) {
-      targetY =
-        elementOffsetTop +
-        element.offsetHeight +
-        elementStyles.scrollMarginBottom -
-        scrollContainer.clientHeight +
-        containerStyles.scrollPaddingBottom
+    const paddingTop = resolveScrollPadding(containerStyles.scrollPaddingTop, clientHeight)
+    const paddingBottom = resolveScrollPadding(containerStyles.scrollPaddingBottom, clientHeight)
+    const marginTop = parseFloat(elementStyles.scrollMarginTop) || 0
+    const marginBottom = parseFloat(elementStyles.scrollMarginBottom) || 0
+    const alignTop = elementOffsetTop - marginTop - paddingTop
+    const alignBottom =
+      elementOffsetTop + element.offsetHeight + marginBottom - clientHeight + paddingBottom
+    if (alignTop < targetY) {
+      targetY = alignTop
+    } else if (alignBottom > targetY) {
+      targetY = alignBottom
     }
   }
 
@@ -829,18 +821,4 @@ function getOffset(ancestor: HTMLElement, element: HTMLElement, side: 'left' | '
     element = element.offsetParent as HTMLElement
   }
   return result
-}
-
-function getStyles(element: HTMLElement) {
-  const styles = getComputedStyle(element)
-  return {
-    scrollMarginTop: parseFloat(styles.scrollMarginTop) || 0,
-    scrollMarginRight: parseFloat(styles.scrollMarginRight) || 0,
-    scrollMarginBottom: parseFloat(styles.scrollMarginBottom) || 0,
-    scrollMarginLeft: parseFloat(styles.scrollMarginLeft) || 0,
-    scrollPaddingTop: parseFloat(styles.scrollPaddingTop) || 0,
-    scrollPaddingRight: parseFloat(styles.scrollPaddingRight) || 0,
-    scrollPaddingBottom: parseFloat(styles.scrollPaddingBottom) || 0,
-    scrollPaddingLeft: parseFloat(styles.scrollPaddingLeft) || 0,
-  }
 }

@@ -11,7 +11,7 @@ import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { Timeout } from './popups/timeout'
-import { suspendScrollAnchoring } from './scroll-anchoring'
+import { resolveScrollPadding, suspendScrollAnchoring } from './scroll-anchoring'
 
 /** What the scroller is kept at: its end, or the element the function returns. */
 export type FollowTarget = 'end' | (() => Element | null)
@@ -59,8 +59,6 @@ function isOnScrollbar(viewport: HTMLElement, event: PointerEvent) {
   const y = event.clientY - rect.top - viewport.clientTop
   return x < 0 || y < 0 || x > viewport.clientWidth || y > viewport.clientHeight
 }
-
-const px = (value: string) => Number.parseFloat(value) || 0
 
 /**
  * Keeps a scroller at its end, or at an element, as its content and its own size change, and tells
@@ -163,7 +161,8 @@ export class FollowController {
     const element = target()
     if (!element?.isConnected) return { position, target: position, max }
     const style = ownerWindow(viewport).getComputedStyle(viewport)
-    const paddingStart = px(style.scrollPaddingTop)
+    const paddingStart = resolveScrollPadding(style.scrollPaddingTop ?? '', viewport.clientHeight)
+    const paddingEnd = resolveScrollPadding(style.scrollPaddingBottom ?? '', viewport.clientHeight)
     const area = viewport.getBoundingClientRect().top + viewport.clientTop + paddingStart
     const rect = element.getBoundingClientRect()
     return {
@@ -172,7 +171,7 @@ export class FollowController {
       target: getFollowElementTarget({
         position,
         max,
-        viewport: viewport.clientHeight - paddingStart - px(style.scrollPaddingBottom),
+        viewport: viewport.clientHeight - paddingStart - paddingEnd,
         start: rect.top - area,
         end: rect.bottom - area,
         align,

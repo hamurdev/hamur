@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../ui-core/test/primitive/kernel'
 import { FollowController } from '../src/follow'
 import type { FollowParams } from '../src/follow'
+import { scrollInsetScript } from '../src/indicator-prehydration'
 import { getLogPrehydrationScript } from '../src/log-prehydration'
 import { bindPart } from '../src/primitive'
 import { renderLog } from './log-fixture'
@@ -833,11 +834,12 @@ describe.skipIf(isJSDOM)('Log layout', () => {
     const run = (
       options?: Parameters<typeof getLogPrehydrationScript>[0],
       state = 'data-following',
+      { padding = '0px', margin = '0px' } = {},
     ) => {
       const holder = document.createElement('div')
       holder.innerHTML =
-        `<div ${state} style="height:100px;overflow:auto;scroll-behavior:smooth">` +
-        '<div style="height:300px"></div><div id="mark" style="height:500px"></div></div>'
+        `<div ${state} style="height:100px;overflow:auto;scroll-behavior:smooth;scroll-padding-top:${padding}">` +
+        `<div style="height:300px"></div><div id="mark" style="height:500px;scroll-margin-top:${margin}"></div></div>`
       document.body.append(holder)
       const script = document.createElement('script')
       script.textContent = getLogPrehydrationScript(options)
@@ -847,6 +849,14 @@ describe.skipIf(isJSDOM)('Log layout', () => {
 
     it('scrolls the element before it to its end at once', () => {
       expect(run()).toBe(700)
+    })
+
+    it('omits the inset measurement helper when scrolling to the end', () => {
+      expect(getLogPrehydrationScript()).not.toContain(scrollInsetScript)
+    })
+
+    it('leaves room for the target margin and viewport padding', () => {
+      expect(run({ targetId: 'mark' }, '', { padding: '10%', margin: '8px' })).toBe(282)
     })
 
     it('scrolls to the element with `targetId`, or the end without it', () => {
@@ -900,6 +910,16 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       expect(viewport.scrollTop).toBe(0)
       await show(10)
       expect(viewport.scrollTop).toBe(460)
+    })
+
+    it('aligns within the scrollport after resolving both scroll paddings', async () => {
+      const { viewport, show } = await setup({ align: 0.5 })
+      viewport.style.scrollPaddingTop = '25%'
+      viewport.style.scrollPaddingBottom = 'calc(10% + 10px)'
+      expect(viewport.scrollTop).toBe(0)
+      await show(10)
+      // The middle of the visible area is 50px + (200px - 50px - 30px) / 2 from the top.
+      expect(viewport.scrollTop).toBe(390)
     })
 
     it('is released by a scroll and not followed again at the element', async () => {

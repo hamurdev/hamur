@@ -39,6 +39,7 @@ import type {
   VirtualizerSizeEstimate,
   VirtualizerSnapshot,
 } from '@hamur/ui-core'
+import { resolveScrollPadding } from './scroll-anchoring'
 import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { findScrollableAncestor } from './scrollable'
@@ -1165,14 +1166,6 @@ export class VirtualizerController {
     const vertical = params.orientation === 'vertical'
     const style = win.getComputedStyle(scroller)
     this.rtl = this.isWindow ? params.direction === 'rtl' : style.direction === 'rtl'
-    this.scrollPaddingStart = readPx(vertical ? style.scrollPaddingTop : style.scrollPaddingLeft)
-    this.scrollPaddingEnd = readPx(vertical ? style.scrollPaddingBottom : style.scrollPaddingRight)
-    if (!vertical && this.rtl) {
-      ;[this.scrollPaddingStart, this.scrollPaddingEnd] = [
-        readPx(style.scrollPaddingRight),
-        readPx(style.scrollPaddingLeft),
-      ]
-    }
     this.viewport = this.isWindow
       ? vertical
         ? win.innerHeight
@@ -1180,6 +1173,18 @@ export class VirtualizerController {
       : vertical
         ? scroller.clientHeight
         : scroller.clientWidth
+    const paddingStart = vertical
+      ? style.scrollPaddingTop
+      : this.rtl
+        ? style.scrollPaddingRight
+        : style.scrollPaddingLeft
+    const paddingEnd = vertical
+      ? style.scrollPaddingBottom
+      : this.rtl
+        ? style.scrollPaddingLeft
+        : style.scrollPaddingRight
+    this.scrollPaddingStart = resolveScrollPadding(paddingStart ?? '', this.viewport)
+    this.scrollPaddingEnd = resolveScrollPadding(paddingEnd ?? '', this.viewport)
     this.crossViewport = this.isWindow
       ? vertical
         ? win.innerWidth

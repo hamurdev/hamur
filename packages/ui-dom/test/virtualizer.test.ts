@@ -318,6 +318,29 @@ describe('VirtualizerController', () => {
       expect(element.scrollTop).toBe(16_000 - 8)
     })
 
+    it.each([
+      { name: 'vertical', horizontal: false, rtl: false, start: 64, end: 40 },
+      { name: 'horizontal LTR', horizontal: true, rtl: false, start: 32, end: 48 },
+      { name: 'horizontal RTL', horizontal: true, rtl: true, start: 48, end: 32 },
+    ])('resolves CSS scroll padding for a $name list', ({ horizontal, rtl, start, end }) => {
+      const { controller, element, mount } = setup({
+        orientation: horizontal ? 'horizontal' : 'vertical',
+      })
+      Object.defineProperty(element, horizontal ? 'clientHeight' : 'clientWidth', { value: 160 })
+      element.style.direction = rtl ? 'rtl' : 'ltr'
+      element.style.scrollPaddingTop = '25%'
+      element.style.scrollPaddingBottom = 'calc(12.5% + 8px)'
+      element.style.scrollPaddingLeft = '12.5%'
+      element.style.scrollPaddingRight = 'calc(12.5% + 16px)'
+      mount()
+      const axis = horizontal ? 'scrollLeft' : 'scrollTop'
+      const sign = rtl ? -1 : 1
+      controller.scrollToIndex(500, { align: 'start' })
+      expect(element[axis]).toBe(sign * (16_000 - start))
+      controller.scrollToIndex(500, { align: 'end' })
+      expect(element[axis]).toBe(sign * (16_000 + 32 + end - 256))
+    })
+
     it('waits for the mount', () => {
       const { controller, element, mount } = setup()
       controller.scrollToIndex(300, { align: 'start' })

@@ -152,10 +152,32 @@ export function scrollActiveSectionPin(
  * which Sticky writes, the largest term counts, and of a `calc()` the sum.
  */
 export function resolveScrollInset(value: string, size: number) {
-  const terms = Array.from(value.matchAll(/(-\s*)?([\d.]+)(px|%)/g), ([, minus, number, unit]) => {
-    const px = unit === '%' ? (Number(number) * size) / 100 : Number(number)
-    return minus ? -px : px
-  })
-  if (terms.length === 0) return 0
-  return value.includes('max(') ? Math.max(...terms) : terms.reduce((sum, each) => sum + each, 0)
+  if (!value || value === 'auto') return 0
+  if (value.endsWith('px')) return Number.parseFloat(value) || 0
+  // Sticky can wrap an author's calculation in max(). Each comma finishes one sum.
+  const stack: { name: string; sum: number; sign: number; args: number[] }[] = []
+  let sum = 0
+  const terms = value.matchAll(/(-\s*)?(?:(calc|max|min|clamp)?\(|([\d.]+)(px|%))|[,)]/g)
+  for (const [token, minus, name, number, unit] of terms) {
+    const sign = minus ? -1 : 1
+    if (token.endsWith('(')) {
+      stack.push({ name, sum, sign, args: [] })
+      sum = 0
+    } else if (token === ',') {
+      if (!stack.length) return 0
+      stack[stack.length - 1].args.push(sum)
+      sum = 0
+    } else if (token === ')') {
+      const parent = stack.pop()
+      if (!parent) return 0
+      const { args } = parent
+      if (parent.name === 'clamp') sum = Math.max(args[0], Math.min(args[1], sum))
+      if (parent.name === 'min') sum = Math.min(...args, sum)
+      if (parent.name === 'max') sum = Math.max(...args, sum)
+      sum = parent.sum + parent.sign * sum
+    } else {
+      sum += sign * (unit === '%' ? (Number(number) * size) / 100 : Number(number))
+    }
+  }
+  return sum
 }

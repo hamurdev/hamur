@@ -6,6 +6,7 @@ import {
   ACTIVE_COMPOSITE_ITEM,
   CompositeRootController,
   getCompositeItemProps,
+  getScrollIntoViewOffsets,
 } from '../src/popups/compositeRoot'
 import type { CompositeRootParams } from '../src/popups/compositeRoot'
 import { CompositeListController } from '../src/popups/compositeList'
@@ -934,5 +935,38 @@ describe('CompositeRootController', () => {
 
       expect(state.highlightedIndex).toBe(0)
     })
+  })
+})
+
+describe('getScrollIntoViewOffsets', () => {
+  it.each([
+    { name: 'left and top', x: 125, y: 130, left: 85, top: 90 },
+    { name: 'right and bottom', x: 435, y: 245, left: 115, top: 115 },
+  ])('resolves $name padding against the corresponding scrollport size', ({ x, y, left, top }) => {
+    const scroller = document.createElement('div')
+    const item = document.createElement('div')
+    scroller.append(item)
+    document.body.append(scroller)
+    scroller.style.scrollPaddingLeft = '10%'
+    scroller.style.scrollPaddingTop = '20%'
+    scroller.style.scrollPaddingRight = 'calc(10% + 20px)'
+    scroller.style.scrollPaddingBottom = 'calc(20% + 10px)'
+    Object.defineProperties(scroller, {
+      clientWidth: { value: 400 },
+      clientHeight: { value: 200 },
+      scrollWidth: { value: 800 },
+      scrollHeight: { value: 600 },
+      scrollLeft: { value: 100 },
+      scrollTop: { value: 100 },
+    })
+    Object.defineProperties(item, {
+      offsetParent: { value: scroller },
+      offsetLeft: { value: x },
+      offsetTop: { value: y },
+      offsetWidth: { value: 20 },
+      offsetHeight: { value: 20 },
+    })
+
+    expect(getScrollIntoViewOffsets(scroller, item, 'ltr', 'both')).toEqual({ left, top })
   })
 })

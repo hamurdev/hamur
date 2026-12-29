@@ -34,6 +34,7 @@ import { readText } from './read-text'
 import { getOrCreate } from './root-input'
 import { keepScrollAnchor, recordScrollAnchors } from './scroll-anchor'
 import type { ScrollAnchorRecord } from './scroll-anchor'
+import { getScrollAlignmentTop } from './scroll-anchoring'
 import { watchVirtualizers } from './virtualizer-host'
 import type { VirtualizerHandle } from './virtualizer-host'
 
@@ -318,11 +319,7 @@ export function createLogApi(
 
   const showElement = (element: Element) => {
     if (!viewport) return
-    const style = ownerWindow(viewport).getComputedStyle(viewport)
-    const margin = ownerWindow(viewport).getComputedStyle(element).scrollMarginTop
-    const start =
-      (Number.parseFloat(style.scrollPaddingTop) || 0) + (Number.parseFloat(margin) || 0)
-    const top = viewport.getBoundingClientRect().top + viewport.clientTop + start
+    const top = getScrollAlignmentTop(viewport, element)
     const rect = element.getBoundingClientRect()
     const target = getFollowElementTarget({
       position: viewport.scrollTop,

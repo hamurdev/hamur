@@ -16,8 +16,14 @@ export interface IndicatorPrehydrationOptions {
 /** Dispatched on an indicator as its part binds: from then on the client places it, not a script that follows. */
 export const INDICATOR_BOUND_EVENT = 'hamur-indicator-bound'
 
+// The script runs before the app loads. Let CSS resolve mixed lengths in a box the size
+// of the scrollport. Plain pixels and percentages need no extra layout.
+export const scrollInsetScript =
+  'function z(v,b){if(!v||v==="auto")return 0;if(v.endsWith("px"))return parseFloat(v);if(v.endsWith("%"))return parseFloat(v)*b/100;var a=document.createElement("div"),d=a.cloneNode();a.style.cssText="all:initial;position:fixed;visibility:hidden;contain:strict;width:"+b+"px";d.style.cssText="all:initial;display:block";d.style.width=v;a.appendChild(d);document.body.appendChild(a);var x=parseFloat(getComputedStyle(d).width);a.remove();return x||0}'
+
 const SCROLL =
-  'function k(a,b){const c=getComputedStyle(e),d=getComputedStyle(n),p=(t,e)=>parseFloat(t[e])||0;if(!/auto|scroll/.test(c.overflowX)||e.scrollWidth<=e.clientWidth)return;const g=a-p(d,"scrollMarginLeft")-p(c,"scrollPaddingLeft"),r=a+b+p(d,"scrollMarginRight")-e.clientWidth+p(c,"scrollPaddingRight"),x=e.scrollLeft;e.scrollTo({left:"rtl"===c.direction?g<x?g:Math.max(r,x):r>x?r:Math.min(g,x),behavior:"instant"})}'
+  scrollInsetScript +
+  'function k(a,b){const c=getComputedStyle(e),d=getComputedStyle(n),p=(t,a)=>z(t[a],e.clientWidth);if(!/auto|scroll/.test(c.overflowX)||e.scrollWidth<=e.clientWidth)return;const g=a-p(d,"scrollMarginLeft")-p(c,"scrollPaddingLeft"),r=a+b+p(d,"scrollMarginRight")-e.clientWidth+p(c,"scrollPaddingRight"),x=e.scrollLeft;e.scrollTo({left:"rtl"===c.direction?g<x?g:Math.max(r,x):r>x?r:Math.min(g,x),behavior:"instant"})}'
 
 /**
  * The inline script that runs from server HTML right after an indicator and places it over the active
