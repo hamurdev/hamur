@@ -1298,6 +1298,28 @@ describe("overlay driver", () => {
     return createStorage(overlayDriver({ layers: layers.map((_, i) => ({ driver: `l${i}` })) }, factories))
   }
 
+  test.each([{ max: 1 }, { maxBytes: 5 }])("an overlay cannot lose deletion markers to %j", async (limit) => {
+    const capped = memoryDriver(limit)
+    expect(() => stack(capped, memoryDriver())).toThrow("HAMUR_E2493")
+    const nested = overlayDriver({ layers: [{ driver: "memory", ...limit }] }, layerFactories)
+    expect(() => stack(nested, memoryDriver())).toThrow("HAMUR_E2493")
+
+    const single = stack(capped)
+    await single.setItem("banner", "new", { ttl: 600 })
+    expect(await single.getItem("banner")).toBe("new")
+    const kv = stack(memoryDriver(), capped)
+    expect(await kv.getItem("banner")).toBe("new")
+    await kv.removeItem("banner")
+    expect(await kv.getItem("banner")).toBeUndefined()
+  })
+
+  test("only the writable path of nested overlays must retain deletion markers", () => {
+    const memory = { driver: "memory" }
+    const inner = { driver: "overlay", layers: [{ ...memory, max: 1 }, memory] }
+    expect(() => overlayDriver({ layers: [inner, memory] }, layerFactories)).toThrow("HAMUR_E2493")
+    expect(() => overlayDriver({ layers: [memory, inner] }, layerFactories)).not.toThrow()
+  })
+
   test("reads fall through the layers in order and writes go to the first", async () => {
     const [top, middle, bottom] = [memoryDriver(), memoryDriver(), memoryDriver()]
     const kv = stack(top, middle, bottom)

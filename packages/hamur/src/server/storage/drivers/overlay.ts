@@ -1,7 +1,14 @@
 import { DiagnosticError } from "../../../shared/diagnostic-link.ts"
-import { HAMUR_E2204, HAMUR_E2205, HAMUR_E2206 } from "../../../shared/diagnostics/texts/server.ts"
+import { HAMUR_E2204, HAMUR_E2205, HAMUR_E2206, HAMUR_E2493 } from "../../../shared/diagnostics/texts/server.ts"
 import { keyedLock } from "../../in-flight.ts"
-import { namedDriver, type StorageDriver, type StorageEvent, type StorageMeta } from "../index.ts"
+import {
+  canEvict,
+  evictsEntries,
+  namedDriver,
+  type StorageDriver,
+  type StorageEvent,
+  type StorageMeta,
+} from "../index.ts"
 
 export interface OverlayDriverOptions {
   /** Mount configs, topmost first: reads fall through them in order, writes go to the first. */
@@ -29,6 +36,7 @@ export function overlayDriver(
   factories: LayerFactories,
   mount?: string,
   path = "",
+  writable = true,
 ): StorageDriver {
   const configs = options?.layers
   const whose = path ? `The overlay storage driver's layer ${path}` : "The overlay storage driver"
@@ -42,9 +50,13 @@ export function overlayDriver(
     const { driver, ...rest } = config
     if (driver !== "overlay" && !Object.hasOwn(factories, driver))
       throw new DiagnosticError(HAMUR_E2206, { at, driver: JSON.stringify(driver) })
-    layers.push(
-      driver === "overlay" ? overlayDriver(rest as never, factories, mount, id) : factories[driver]!(rest, mount),
-    )
+    const writes = writable && index === 0
+    const layer =
+      driver === "overlay"
+        ? overlayDriver(rest as never, factories, mount, id, writes)
+        : factories[driver]!(rest, mount)
+    if (writes && configs.length > 1 && canEvict(layer)) throw new DiagnosticError(HAMUR_E2493, { at })
+    layers.push(layer)
   })
   const serial = keyedLock()
   const [first, ...lower] = layers as [StorageDriver, ...StorageDriver[]]
@@ -75,6 +87,7 @@ export function overlayDriver(
     setItem: (key, value, expires) =>
       serial(key, async () => {
         await first.setItem(key, value, expires)
+        if (!lower.length) return
         if (expires === undefined) await first.removeItem(tombstone(key))
         else await first.setItem(tombstone(key), MARK)
       }),
@@ -86,7 +99,7 @@ export function overlayDriver(
     },
     removeItem: (key) =>
       serial(key, async () => {
-        await first.setItem(tombstone(key), MARK)
+        if (lower.length) await first.setItem(tombstone(key), MARK)
         await first.removeItem(key)
       }),
     async getKeys(prefix) {
@@ -155,7 +168,7 @@ export function overlayDriver(
     driver.getMeta = async (key): Promise<StorageMeta | undefined> =>
       fallThrough(key, await first.getMeta!(key), (layer) => layer.getMeta!(key))
   }
-  return namedDriver("overlay", driver)
+  return namedDriver("overlay", canEvict(first) ? evictsEntries(driver) : driver)
 }
 
 export default overlayDriver

@@ -19007,6 +19007,12 @@ declare module "hamur/kit" {
       readonly cause: "Two instruments of `useMetrics()` have names that come out the same in the Prometheus format, such as `orders.created` and `orders_created`, so only the first is written."
       readonly fix: "Rename one of the two instruments."
     }
+    readonly HAMUR_E2493: {
+      readonly title: "An overlay can lose deletion markers"
+      readonly message: "{at} can evict deletion markers. Use memory() without max or maxBytes or a persistent writable driver first"
+      readonly cause: "A capped memory driver can evict a marker and expose a deleted value from a lower layer."
+      readonly fix: "Use an uncapped writable first layer or a persistent driver such as fs. Keep capped memory in a lower layer."
+    }
   }
   const DIR_CONFIG: {
     readonly pages: ConfigKey<string | string[], string[], false>
@@ -32076,6 +32082,12 @@ declare module "hamur/adapter" {
       readonly message: 'metrics: "{skipped}" is left out of the Prometheus endpoint, because "{kept}" is already written there as {name}'
       readonly cause: "Two instruments of `useMetrics()` have names that come out the same in the Prometheus format, such as `orders.created` and `orders_created`, so only the first is written."
       readonly fix: "Rename one of the two instruments."
+    }
+    readonly HAMUR_E2493: {
+      readonly title: "An overlay can lose deletion markers"
+      readonly message: "{at} can evict deletion markers. Use memory() without max or maxBytes or a persistent writable driver first"
+      readonly cause: "A capped memory driver can evict a marker and expose a deleted value from a lower layer."
+      readonly fix: "Use an uncapped writable first layer or a persistent driver such as fs. Keep capped memory in a lower layer."
     }
   }
   const DIR_CONFIG: {

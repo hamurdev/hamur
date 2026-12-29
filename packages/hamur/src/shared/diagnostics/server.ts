@@ -3190,4 +3190,11 @@ export const DIAGNOSTICS = {
       "Two instruments of `useMetrics()` have names that come out the same in the Prometheus format, such as `orders.created` and `orders_created`, so only the first is written.",
     fix: "Rename one of the two instruments.",
   },
+  HAMUR_E2493: {
+    title: "An overlay can lose deletion markers",
+    message:
+      "{at} can evict deletion markers. Use memory() without max or maxBytes or a persistent writable driver first",
+    cause: "A capped memory driver can evict a marker and expose a deleted value from a lower layer.",
+    fix: "Use an uncapped writable first layer or a persistent driver such as fs. Keep capped memory in a lower layer.",
+  },
 } as const satisfies Record<string, DiagnosticRow>
