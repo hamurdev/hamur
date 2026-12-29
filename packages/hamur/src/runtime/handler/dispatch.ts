@@ -12,7 +12,7 @@ import { bindSteps, type StageName } from "../../pipeline/stages.ts"
 import { alreadyRead } from "../../server/body.ts"
 import { notePlatformKept } from "../../server/cache.ts"
 import { answerCors } from "../../server/cors.ts"
-import { armDeadline, withinDeadline } from "../../server/deadline.ts"
+import { armDeadline, discard, withinDeadline } from "../../server/deadline.ts"
 import { readDraftMode } from "../../server/draft.ts"
 import { eventInternals, eventStage, type AnswerMarks, type EventStage, type HamurEvent } from "../../server/event.ts"
 import { acceptsHtml, toResponse } from "../../server/handler.ts"
@@ -169,7 +169,7 @@ export async function runPass(pass: Pass): Promise<Response> {
     return caught(pass, error)
   } finally {
     pass.progress = "closed"
-    if (pass.checkedFile?.response?.body) await pass.checkedFile.response.body.cancel().catch(() => {})
+    if (pass.checkedFile) discard(pass.checkedFile.response)
   }
 }
 
@@ -271,7 +271,7 @@ async function checkAccess(pass: Pass) {
       await access.check(response ? "file" : "route")
       pass.checkedFile = { response }
     } catch (error) {
-      await response?.body?.cancel()
+      discard(response)
       throw error
     }
   } else await access.check("route")

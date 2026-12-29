@@ -411,6 +411,42 @@ describe("dispatch", () => {
     const response = await app.fetch(get("/api/item"), { env: { ASSETS: { fetch: async () => new Response("file") } } })
     expect(await response.text()).toBe("file")
   })
+  test("a binding miss falls through while the discarded body is still cancelling", async () => {
+    const app = served({ assetsBinding: true })
+    const gate = Promise.withResolvers<void>()
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true
+        return gate.promise
+      },
+    })
+    const ASSETS = { fetch: async () => new Response(body, { status: 404 }) }
+    try {
+      const response = await app.fetch(get("/api/item"), { env: { ASSETS } })
+      expect(cancelled).toBe(true)
+      expect(await response.json()).toEqual({ item: 1 })
+    } finally {
+      gate.resolve()
+    }
+  })
+  test("a discarded file's cancellation error cannot replace the access refusal", async () => {
+    const app = served({
+      assetsBinding: true,
+      routeRules: { "/about.html": { basicAuth: { username: "a", password: "b" } } },
+    })
+    let cancelled = false
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled = true
+        throw new Error("cancel failed")
+      },
+    })
+    const ASSETS = { fetch: async () => new Response(body) }
+    const response = await app.fetch(get("/about"), { env: { ASSETS } })
+    expect(cancelled).toBe(true)
+    expect(response.status).toBe(401)
+  })
   test("only matching request middleware runs, once per matching request", async () => {
     const calls: string[] = []
     const pass = defineMiddleware(({ event, next }) => {

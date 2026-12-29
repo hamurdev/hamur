@@ -2,6 +2,7 @@ import type { RouteTable, TableMatch } from "../../app/routes.ts"
 import type { RouteRule } from "../../config/types.ts"
 import { MalformedPathError } from "../../router/index.ts"
 import { answerCors } from "../../server/cors.ts"
+import { discard } from "../../server/deadline.ts"
 import { skipsCaches } from "../../server/draft.ts"
 import { runtimeInfo, type HamurEvent, type RuntimeInfo } from "../../server/event.ts"
 import { requireFileAccess } from "../../server/file-access.ts"
@@ -226,7 +227,7 @@ async function bindingAnswer(
     answer.status === 404 ||
     (draft && HTML.test(answer.headers.get("content-type") ?? "") && pageMatches(context, url))
   ) {
-    await answer.body?.cancel().catch(() => {})
+    discard(answer)
     return undefined
   }
   return answer
@@ -265,7 +266,7 @@ export async function fileOnlyAnswer(
     if (isAssetBinding(binding)) {
       answer = await binding.fetch(request)
       if (answer.status === 404) {
-        await answer.body?.cancel().catch(() => {})
+        discard(answer)
         answer = undefined
       }
     }
