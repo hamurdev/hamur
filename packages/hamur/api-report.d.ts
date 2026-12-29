@@ -13713,6 +13713,12 @@ declare module "hamur/kit" {
       readonly cause: "Two files in `src/lib` or `src/runtime` map to one output file, or two library entries have the same export key."
       readonly fix: "Rename one of the files so the output paths and export keys are distinct."
     }
+    readonly HAMUR_E1511: {
+      readonly title: "Build cleanup would remove source files"
+      readonly message: "Refusing to remove {target} because it overlaps the source directory {source}"
+      readonly cause: "A build output or a cache directory cleared by `--force` overlaps an app or layer directory. A symbolic link can also point both paths at the same directory."
+      readonly fix: "Choose an `outputDir` and `cacheDir` separate from the app and layer sources. The default `outputDir` is `.output`."
+    }
   } & {
     readonly HAMUR_W3001: {
       readonly title: "A page's transition meta is not a value Hamur reads"
@@ -26782,6 +26788,12 @@ declare module "hamur/adapter" {
       readonly message: "{first} and {second} both produce {output}"
       readonly cause: "Two files in `src/lib` or `src/runtime` map to one output file, or two library entries have the same export key."
       readonly fix: "Rename one of the files so the output paths and export keys are distinct."
+    }
+    readonly HAMUR_E1511: {
+      readonly title: "Build cleanup would remove source files"
+      readonly message: "Refusing to remove {target} because it overlaps the source directory {source}"
+      readonly cause: "A build output or a cache directory cleared by `--force` overlaps an app or layer directory. A symbolic link can also point both paths at the same directory."
+      readonly fix: "Choose an `outputDir` and `cacheDir` separate from the app and layer sources. The default `outputDir` is `.output`."
     }
   } & {
     readonly HAMUR_W3001: {
