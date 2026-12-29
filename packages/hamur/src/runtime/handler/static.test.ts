@@ -297,6 +297,31 @@ test("app.trailingSlash gives the address of a prerendered page its form before 
   expect(await answers(guarded, ["/about/"], "GET", AUTH)).toEqual(["/about"])
 })
 
+test("strict slashes exclude prerendered pages but keep the base and public directory indexes", async () => {
+  const files = listing({
+    "index.html": "home",
+    "about/index.html": "about",
+    "team.html": "team",
+    "docs/index.html": "manual",
+  })
+  for (const name of ["index.html", "about/index.html", "team.html"]) files.table[name] = { page: true }
+  const guarded = setup(
+    { "/about": { basicAuth: { username: "a", password: "b" } } },
+    { files: undefined, guardedFiles: files, trailingSlash: "strict" },
+  )
+  expect((await guarded("/about", AUTH)).status).toBe(200)
+  expect((await guarded("/about/", AUTH)).status).toBe(404)
+  const get = setup({}, { baseURL: "/app/", files, guardedFiles: undefined, trailingSlash: "strict" })
+  for (const method of ["GET", "HEAD"]) {
+    for (const path of ["about/", "team/?q=1"]) {
+      const response = await get("/app/" + path, {}, method)
+      expect([response.status, response.headers.get("location")]).toEqual([404, null])
+    }
+    for (const path of ["", "about", "about/index.html", "team", "docs", "docs/"])
+      expect((await get("/app/" + path, {}, method)).status).toBe(200)
+  }
+})
+
 test("a tenant skips a warm embedded page and payload but can still read a public download", async () => {
   const text = "base only"
   const files = new Map(
