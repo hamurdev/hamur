@@ -128,6 +128,17 @@ describe('agent avatar name', () => {
     expect(getAgentAvatarName({ state, name: 'Researcher', labels: undefined })).toBe(text)
   })
 
+  it('reads only the active state and the missing name from the overrides', () => {
+    const labels = {
+      get working(): string {
+        throw new Error('Inactive state')
+      },
+      idle: undefined,
+      name: '',
+    }
+    expect(getAgentAvatarName({ state: 'idle', name: undefined, labels })).toBe(' is idle')
+  })
+
   it('uses the name label when there is no name', () => {
     expect(getAgentAvatarName({ state: 'idle', name: undefined, labels: undefined })).toBe(
       'Agent is idle',

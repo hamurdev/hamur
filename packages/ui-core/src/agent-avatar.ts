@@ -100,13 +100,13 @@ export function getAgentAvatarLabels(
 }
 
 // `labels.name` names the agent, even when a custom state is called `name`.
-function stateLabel(state: string, labels: AgentAvatarLabelOverrides | undefined) {
-  return state !== 'name' && labels && Object.hasOwn(labels, state) ? labels[state] : undefined
+function ownLabel(key: string, labels: AgentAvatarLabelOverrides | undefined) {
+  return labels && Object.hasOwn(labels, key) ? labels[key] : undefined
 }
 
 /** Whether `labels` has a text for `state`: a state outside the eight needs one. */
 export function hasAgentAvatarLabel(state: string, labels: AgentAvatarLabelOverrides | undefined) {
-  return isAgentAvatarState(state) || stateLabel(state, labels) !== undefined
+  return isAgentAvatarState(state) || (state !== 'name' && ownLabel(state, labels) !== undefined)
 }
 
 /**
@@ -118,9 +118,11 @@ export function getAgentAvatarName(options: {
   name: string | undefined
   labels: AgentAvatarLabelOverrides | undefined
 }) {
-  const labels = getAgentAvatarLabels(options.labels)
-  const agent = options.name === undefined || options.name === '' ? labels.name : options.name
-  const template = stateLabel(options.state, labels) ?? '{name}, ' + options.state
+  const { state, name, labels } = options
+  const agent = name || (ownLabel('name', labels) ?? DEFAULT_AGENT_AVATAR_LABELS.name)
+  const template =
+    (state !== 'name' ? ownLabel(state, labels) : undefined) ??
+    (isAgentAvatarState(state) ? DEFAULT_AGENT_AVATAR_LABELS[state] : '{name}, ' + state)
   return template.split('{name}').join(agent)
 }
 
