@@ -325,12 +325,11 @@ export class CompositeRootController {
     const activeIndex = activeItem ? (map.get(activeItem)?.index ?? -1) : -1
     const isDisabled = (index: number) =>
       isIndexDisabledWithoutStyles(elements, index, disabledIndices)
-    // Upstream keeps the stop on an active item the DOM marks disabled (a checked disabled radio);
-    // only one the `disabledIndices` skip, or a natively disabled one, passes it on.
+    // An active aria-disabled item (a checked radio) can still hold the stop. An explicit
+    // empty list skips the aria-disabled check while preserving visibility and native disabled.
     const isActiveSkipped =
       activeIndex !== -1 &&
-      (disabledIndices?.includes(activeIndex) ||
-        elements[activeIndex]?.matches(':disabled') === true)
+      isIndexDisabledWithoutStyles(elements, activeIndex, disabledIndices ?? [])
 
     if (activeIndex !== -1 && !isActiveSkipped) {
       this.onHighlightedIndexChange(activeIndex)
