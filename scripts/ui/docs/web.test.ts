@@ -89,6 +89,16 @@ test('the tree and JSON tree groups have separate tags', () => {
     assert.equal(readWeb(ROOT, id)!.parts.get('Group')?.tag, 'hamur-' + id + '-group')
 })
 
+test('the color picker keeps each thumb and input under its own name', () => {
+  const { parts } = readWeb(ROOT, 'color-picker')!
+  assert.equal(parts.get('AreaThumb')?.tag, 'hamur-color-picker-area-thumb')
+  assert.equal(parts.get('ChannelSliderThumb')?.tag, 'hamur-color-picker-channel-slider-thumb')
+  assert.equal(parts.get('WheelThumb')?.tag, 'hamur-color-picker-wheel-thumb')
+  assert.equal(parts.get('Input')?.tag, 'hamur-color-picker-input')
+  assert.equal(parts.get('ChannelSliderInput')?.tag, 'hamur-color-picker-channel-slider-input')
+  assert.equal(parts.get('WheelInput')?.tag, 'hamur-color-picker-wheel-input')
+})
+
 test('the color channel input exposes its own properties over the number field', () => {
   const part = readWeb(ROOT, 'color-picker')!.parts.get('ChannelInput')
   assert.equal(part?.tag, 'hamur-color-picker-channel-input')

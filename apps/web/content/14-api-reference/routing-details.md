@@ -40,6 +40,8 @@ export function match(param: string): boolean {
 }
 ```
 
+Before an optional catch-all, the optional param takes the first segment if it matches. For `docs/[[lang]]/[[...path]].tsx`, `resolveRoute("docs-lang-path", { path: ["guide", "intro"] })` builds `/docs/guide/intro`. Matching that URL gives `lang: "guide"` and `path: ["intro"]`. With `docs/[[lang=locale]]/[[...path]].tsx` and the matcher above, `guide` stays in `path`, and `/docs/tr/intro` still gives `lang: "tr"`.
+
 - A path takes one such param. A second one is a build error ([HAMUR_E1486](/errors/HAMUR_E1486)).
 - `about.tsx` beside `[[lang=locale]]/about.tsx` is the build error for two pages with one URL.
 - A catch-all is always the last segment ([HAMUR_E1011](/errors/HAMUR_E1011)).
