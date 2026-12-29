@@ -112,6 +112,7 @@ The drivers, options and limits behind the [Storage and cache](/storage-and-cach
 - `layers` is a list of mounts, each a driver call with its own options, and each is bundled and checked against the preset like a mount of its own.
 - A read tries the layers in order and takes the first value it finds.
 - A write goes to the first layer only.
+- With two or more layers, the first must keep deletion markers. A memory limit can evict a marker and expose a deleted value. Use `memory()` without `max` or `maxBytes`, or a writable driver such as `fs`, first. Lower layers can use capped memory.
 - `removeItem` writes a marker in the first layer, so the key reads as missing even though a lower layer still holds it, and the lower layer is not touched; `clear` does the same for every key it holds under the prefix. This puts a writable layer over files you ship:
 
 @include samples/data/storage-overlay-config.ts

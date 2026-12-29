@@ -129,7 +129,7 @@ test("a storage mount is a typed driver call; a misspelt option or a { driver } 
   const config: HamurConfig = {
     storage: {
       cache: redis({ url: env("REDIS_URL"), base: "c:" }),
-      layered: overlay({ layers: [memory({ max: 10 }), fs({ base: ".data/x", readOnly: true })] }),
+      layered: overlay({ layers: [memory(), memory({ max: 10 }), fs({ base: ".data/x", readOnly: true })] }),
       own: mine({ bucket: env("BUCKET"), encrypt: env("STORAGE_KEY") }),
     },
   }

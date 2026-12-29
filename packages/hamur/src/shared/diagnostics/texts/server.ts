@@ -1393,6 +1393,12 @@ export const HAMUR_E2486 = {
     "bypassCache() ran on {path} after its cache was looked up; call it in the tenant source's gate, a request hook or a request step",
 } as const
 
+export const HAMUR_E2493 = {
+  code: "HAMUR_E2493",
+  message:
+    "{at} can evict deletion markers. Use memory() without max or maxBytes or a persistent writable driver first",
+} as const
+
 export const HAMUR_W2005 = {
   code: "HAMUR_W2005",
   message: "{place}: origin {pattern} with credentials also matches http: origins; start it with ^https:",

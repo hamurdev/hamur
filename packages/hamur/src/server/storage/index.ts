@@ -246,6 +246,10 @@ export function evictsEntries<D extends StorageDriver>(driver: D): D {
   return driver
 }
 
+export function canEvict(driver: StorageDriver): boolean {
+  return evictingDrivers.has(driver)
+}
+
 const driverLocks = new WeakMap<StorageDriver, ReturnType<typeof keyedLock>>()
 
 /** Runs `work` after every earlier `work` of the same driver and key in this process. */
@@ -1141,7 +1145,7 @@ export async function storageMountDriver(
   return withMountDriver(name, async (driver) => ({
     driver: names.get(driver) ?? "custom",
     encrypt: mounts.get(name)?.sealed === true,
-    ...(evictingDrivers.has(driver) ? { evicts: true } : {}),
+    ...(canEvict(driver) ? { evicts: true } : {}),
   }))
 }
 
