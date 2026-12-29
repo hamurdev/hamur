@@ -453,7 +453,7 @@ test("under baseURL the error handler skips /_hamur/ inside and paths outside th
   expect(paths).toEqual(["/docs/api/missing"])
 })
 
-test("a session write that fails after an error answer reaches the error handler too", async () => {
+test("a failed session write reaches the error handler without waiting for the first answer to cancel", async () => {
   const inner = memoryDriver()
   const down = async () => {
     throw new Error("store down")
@@ -469,10 +469,30 @@ test("a session write that fails after an error answer reaches the error handler
   }
   mountStorage(STORE, failing)
   const statuses: number[] = []
-  const { get } = app([{ error: (_error, _event, { masked }) => void statuses.push(masked.status) }])
-  const response = await get("/api/s")
-  expect(response.status).toBe(500)
-  expect(statuses).toEqual([400, 500])
+  const cancelled = Promise.withResolvers<void>()
+  const cleanup = Promise.withResolvers<void>()
+  const body = new ReadableStream({
+    cancel() {
+      cancelled.resolve()
+      return cleanup.promise
+    },
+  })
+  const { get } = app([
+    {
+      error: (_error, _event, { masked }) => {
+        statuses.push(masked.status)
+        return masked.status === 400 ? new Response(body, { status: 400 }) : undefined
+      },
+    },
+  ])
+  const response = get("/api/s")
+  try {
+    expect(await Promise.race([cancelled.promise, response])).toBeUndefined()
+    expect(await Promise.race([response.then((answer) => answer.status), Bun.sleep(0)])).toBe(500)
+    expect(statuses).toEqual([400, 500])
+  } finally {
+    cleanup.resolve()
+  }
 })
 
 test("when Hamur's own answer fails inside the chain the client gets a plain masked answer, no stack", async () => {
