@@ -99,12 +99,14 @@ export function getAgentAvatarLabels(
   return result
 }
 
+// `labels.name` names the agent, even when a custom state is called `name`.
+function stateLabel(state: string, labels: AgentAvatarLabelOverrides | undefined) {
+  return state !== 'name' && labels && Object.hasOwn(labels, state) ? labels[state] : undefined
+}
+
 /** Whether `labels` has a text for `state`: a state outside the eight needs one. */
 export function hasAgentAvatarLabel(state: string, labels: AgentAvatarLabelOverrides | undefined) {
-  return (
-    isAgentAvatarState(state) ||
-    (labels !== undefined && Object.hasOwn(labels, state) && labels[state] !== undefined)
-  )
+  return isAgentAvatarState(state) || stateLabel(state, labels) !== undefined
 }
 
 /**
@@ -118,7 +120,7 @@ export function getAgentAvatarName(options: {
 }) {
   const labels = getAgentAvatarLabels(options.labels)
   const agent = options.name === undefined || options.name === '' ? labels.name : options.name
-  const template = labels[options.state] ?? '{name}, ' + options.state
+  const template = stateLabel(options.state, labels) ?? '{name}, ' + options.state
   return template.split('{name}').join(agent)
 }
 
@@ -229,11 +231,10 @@ export function stepAgentAvatarAnnouncer(
     }
     const next = pending.state
     pending = null
-    if (next !== known) {
-      const quiet = QUIET_STATES.has(next) && !spoken
+    if (next !== known && (spoken || !QUIET_STATES.has(next))) {
       known = next
-      spoken = !quiet
-      say = quiet ? null : next
+      spoken = true
+      say = next
     }
   }
   return {
