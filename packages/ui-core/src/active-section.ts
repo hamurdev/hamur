@@ -153,31 +153,31 @@ export function scrollActiveSectionPin(
  */
 export function resolveScrollInset(value: string, size: number) {
   if (!value || value === 'auto') return 0
-  if (value.endsWith('px')) return Number.parseFloat(value) || 0
-  // Sticky can wrap an author's calculation in max(). Each comma finishes one sum.
-  const stack: { name: string; sum: number; sign: number; args: number[] }[] = []
-  let sum = 0
-  const terms = value.matchAll(/(-\s*)?(?:(calc|max|min|clamp)?\(|([\d.]+)(px|%))|[,)]/g)
-  for (const [token, minus, name, number, unit] of terms) {
-    const sign = minus ? -1 : 1
-    if (token.endsWith('(')) {
-      stack.push({ name, sum, sign, args: [] })
-      sum = 0
-    } else if (token === ',') {
-      if (!stack.length) return 0
-      stack[stack.length - 1].args.push(sum)
-      sum = 0
-    } else if (token === ')') {
-      const parent = stack.pop()
-      if (!parent) return 0
-      const { args } = parent
-      if (parent.name === 'clamp') sum = Math.max(args[0], Math.min(args[1], sum))
-      if (parent.name === 'min') sum = Math.min(...args, sum)
-      if (parent.name === 'max') sum = Math.max(...args, sum)
-      sum = parent.sum + parent.sign * sum
-    } else {
-      sum += sign * (unit === '%' ? (Number(number) * size) / 100 : Number(number))
+  if (value.endsWith('px')) return parseFloat(value) || 0
+  // Each nested function consumes its own arguments, including complete sums inside max().
+  const tokens = value.matchAll(/(-\s*)?(?:(\w*)\(|([\d.]+)(px|%))|[,)]/g)
+  function read(name = ''): number {
+    const args = []
+    let sum = 0
+    for (const [token, minus, fn, number, unit] of tokens) {
+      if (token === ')') break
+      if (token === ',') {
+        args.push(sum)
+        sum = 0
+      } else {
+        const px =
+          fn !== undefined
+            ? read(fn)
+            : unit === '%'
+              ? (Number(number) * size) / 100
+              : Number(number)
+        sum += minus ? -px : px
+      }
     }
+    if (name === 'clamp') return Math.max(args[0], Math.min(args[1], sum))
+    if (name === 'min') return Math.min(...args, sum)
+    if (name === 'max') return Math.max(...args, sum)
+    return sum
   }
-  return sum
+  return read()
 }
