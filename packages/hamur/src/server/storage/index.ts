@@ -341,6 +341,7 @@ interface Entry {
 interface Watching {
   entries: Set<Entry>
   captures: Set<Set<string>>
+  reads: Set<Promise<boolean>>
   stop?: () => void
 }
 
@@ -348,7 +349,7 @@ const watching = new WeakMap<StorageDriver, Watching>()
 
 function stateOf(driver: StorageDriver): Watching {
   let state = watching.get(driver)
-  if (!state) watching.set(driver, (state = { entries: new Set(), captures: new Set() }))
+  if (!state) watching.set(driver, (state = { entries: new Set(), captures: new Set(), reads: new Set() }))
   return state
 }
 
@@ -393,7 +394,15 @@ function startWatcher(driver: StorageDriver, state: Watching): void {
       .then(async () => {
         const item = key.replace(/\$+$/, "")
         if (!active || !item) return
-        if (item !== key && !(await driver.hasItem(item))) return
+        if (item !== key) {
+          const read = driver.hasItem(item)
+          state.reads.add(read)
+          try {
+            if (!(await read)) return
+          } finally {
+            state.reads.delete(read)
+          }
+        }
         if (active) notify(state, item === key ? event : "update", item, listeners)
       })
       .catch((error) => logWatchFailure(error, `storage watch could not read ${JSON.stringify(key)}`))
@@ -918,6 +927,9 @@ function retire(mount: Mount): Promise<void> {
   mount.retired = true
   retiring.add(mount)
   const release = settled(mount).then(async () => {
+    const reads = watching.get(mount.watched)?.reads
+    if (reads?.size && ![...mounts.values()].some((other) => other.watched === mount.watched))
+      await Promise.allSettled(reads)
     retiring.delete(mount)
     const driver = mount.driver
     if (!driver?.dispose) return
