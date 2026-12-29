@@ -47,7 +47,7 @@ import { getTabbableAfter, isFocusable } from './popups/tabbable'
 import { Frame, Timeout, flushStyles } from './popups/timeout'
 import { readText } from './read-text'
 import { createStoredValue } from './stored-value'
-import type { StoredValue, StoredValueOptions } from './stored-value'
+import type { StoredValueOptions } from './stored-value'
 
 /** What `actionsRef` holds while the Root is mounted. */
 export interface AnnouncementBannerActions {
@@ -202,7 +202,7 @@ function createAnnouncementBannerApi(context: {
   let region: HTMLElement | null = null
   let hasStatus = false
   let { persist } = state
-  let stored: StoredValue<readonly string[]> | null = null
+  let stored: ReturnType<typeof storedOf> | null = null
   let disconnect = () => {}
   let isKept = true
   let before: AnnouncementBannerSnapshot | null = null
@@ -229,29 +229,33 @@ function createAnnouncementBannerApi(context: {
   }
 
   // A full storage window may have advanced past messages still mounted on this page.
-  const withLocalHistory = (ids: readonly string[], local = state.dismissed) => {
-    if (ids.length !== ANNOUNCEMENT_BANNER_DISMISSED_LIMIT) return ids
-    const start = local.indexOf(ids[0])
-    if (start <= 0 || !local.slice(start).every((id, i) => ids[i] === id)) return ids
+  // After another tab resets individual ids, the stored suffix may be shorter than the limit.
+  let storedCount = ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
+  const withLocalHistory = (ids: readonly string[] | null, local = state.dismissed) => {
+    if (!ids) return (options as { defaultDismissed?: readonly string[] }).defaultDismissed ?? []
+    if (!ids.length) return ids
+    const full = ids.length === ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
+    const start = full ? local.indexOf(ids[0]) : local.length - storedCount
+    if (start <= 0) return ids
+    const tail = local.slice(start)
+    if (!tail.every((id, i) => ids[i] === id) && !ids.every((id) => tail.includes(id))) return ids
     const retained = local
       .slice(0, start)
-      .filter((id) => options.items?.some((item) => item.value === id))
+      .filter((id) => !ids.includes(id) && options.items?.some((item) => item.value === id))
     return [...retained, ...ids]
   }
-
-  const defaults = () =>
-    (options as { defaultDismissed?: readonly string[] }).defaultDismissed ?? []
 
   /** Another tab's write or removal may already be visible before its event arrives. */
   const getLatest = () =>
     isKept && stored && persist.storageKey !== null
-      ? withLocalHistory(stored.read() ?? defaults())
+      ? withLocalHistory(stored.read())
       : state.dismissed
 
   const receive = (ids: readonly string[] | null, event?: Event) => {
     isKept = true
-    const next = ids && event ? withLocalHistory(ids) : (ids ?? defaults())
+    const next = ids && !event ? ids : withLocalHistory(ids)
     instance.batch(() => change(next, REASONS.storage, event))
+    if (state.dismissed === next) storedCount = ids?.length ?? ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
   }
 
   const connect = () => {
@@ -451,9 +455,8 @@ function createAnnouncementBannerApi(context: {
     if (unchanged && (reason === REASONS.storage || ids === previous)) return
     const accepted = unchanged || context.change('dismissed', next, { reason, event, trigger })
     if (accepted && stored && reason !== REASONS.storage) {
-      const raw = serializeAnnouncementBannerStorage(next)
-      stored.write(raw)
-      isKept = serializeAnnouncementBannerStorage(stored.read() ?? []) === raw
+      storedCount = ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
+      isKept = stored.write(serializeAnnouncementBannerStorage(next))
     }
     if (!unchanged) settle()
   }
@@ -495,29 +498,20 @@ function createAnnouncementBannerApi(context: {
         return null
       }
       connect()
-      let watched: readonly unknown[] | undefined
       // Followed: a web element gets `actionsRef` as a property after it is upgraded.
-      let actionsRef = options.actionsRef
-      if (actionsRef) actionsRef.current = actions
+      let actionsRef: AnnouncementBannerOptions['actionsRef']
       const stops = [
         () => disconnect(),
         // A web element commits nothing when a property such as `items` changes.
         instance.watch((tracker) => {
           const view = instance.view(tracker)
-          const { items, storageKey, storage } =
-            view.options as unknown as AnnouncementBannerOptions
-          const next = [
-            items,
-            storageKey,
-            storage,
-            (view.state as AnnouncementBannerView).dismissed,
-          ]
-          if (watched?.some((each, index) => each !== next[index])) plan()
-          watched = next
-        }),
-        instance.watch((tracker) => {
-          const next = (instance.view(tracker).options as unknown as AnnouncementBannerOptions)
-            .actionsRef
+          const props = view.options as unknown as AnnouncementBannerOptions
+          void props.items
+          void props.storageKey
+          void props.storage
+          void (view.state as AnnouncementBannerView).dismissed
+          plan()
+          const next = props.actionsRef
           if (next === actionsRef) return
           if (actionsRef?.current === actions) actionsRef.current = null
           actionsRef = next

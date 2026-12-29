@@ -55,7 +55,7 @@ describe.each([{ storage: 'local' as const }, { storage: 'cookie' as const }])(
     it('is written and read back', () => {
       const { stored, onReceive } = watch({ storage })
       expect(create({ storage }).read()).toBeNull()
-      stored.write('4')
+      expect(stored.write('4')).toBe(true)
       expect(create({ storage }).read()).toBe(4)
       expect(onReceive).not.toHaveBeenCalled()
     })
@@ -98,7 +98,7 @@ it('survives storage that throws, and then does not read it back', () => {
   vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
     throw new Error('full')
   })
-  expect(() => stored.write('2')).not.toThrow()
+  expect(stored.write('2')).toBe(false)
   restore()
   expect(onReceive).not.toHaveBeenCalled()
   vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
@@ -110,7 +110,7 @@ it('survives storage that throws, and then does not read it back', () => {
 it('keeps nothing without a key', () => {
   const write = vi.spyOn(Storage.prototype, 'setItem')
   const { stored, onReceive } = watch({ storageKey: null })
-  stored.write('1')
+  expect(stored.write('1')).toBe(false)
   fromOtherTab(null, null)
   restore()
   expect(write).not.toHaveBeenCalled()

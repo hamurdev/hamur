@@ -337,6 +337,19 @@ describe('storage', () => {
     expect(shown()).toEqual([])
   })
 
+  it('keeps an in-memory reset when storage rejects the empty list', () => {
+    const actionsRef = { current: null as null | { reset(): void; dismiss(value: string): void } }
+    const { shown } = render({ actionsRef, defaultDismissed: ['outage'] })
+    expect(shown()).toEqual(['release'])
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full')
+    })
+    actionsRef.current!.reset()
+    expect(shown()).toEqual(['outage'])
+    actionsRef.current!.dismiss('release')
+    expect(shown()).toEqual(['outage'])
+  })
+
   it('persists a reset before the other tab’s dismissal event arrives', () => {
     const actionsRef = { current: null as null | { reset(value?: string): void } }
     const onDismissedChange = vi.fn()
@@ -376,6 +389,24 @@ describe('storage', () => {
     })
     expect(shown()).toEqual(['notice51'])
     fromOtherTab(JSON.stringify(ids.slice(2)))
+    expect(shown()).toEqual([])
+    fromOtherTab('[]')
+    expect(shown()).toEqual(['notice0'])
+  })
+
+  it('keeps older local dismissals across individual resets in another tab', () => {
+    const ids = Array.from({ length: 52 }, (_, index) => 'notice' + index)
+    const { shown, parts } = render({ items: ids.map((value) => ({ value })) })
+    for (const id of ids) parts[id]!.close.click()
+    expect(shown()).toEqual([])
+    expect(stored()).toBe(JSON.stringify(ids.slice(2)))
+    fromOtherTab(JSON.stringify(ids.slice(2, -1)))
+    expect(shown()).toEqual(['notice51'])
+    fromOtherTab(JSON.stringify(ids.slice(3, -1)))
+    expect(shown()).toEqual(['notice2'])
+    fromOtherTab(JSON.stringify([...ids.slice(3, -1), 'notice2']))
+    expect(shown()).toEqual(['notice51'])
+    parts.notice51!.close.click()
     expect(shown()).toEqual([])
     fromOtherTab('[]')
     expect(shown()).toEqual(['notice0'])

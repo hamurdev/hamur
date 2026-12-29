@@ -37,6 +37,8 @@ describe('the queue', () => {
       'e',
     ])
     expect(items[0]!.value).toBe('a')
+    expect(getAnnouncementBannerCurrent({ items, dismissed: [] })).toBe('b')
+    expect(getAnnouncementBannerCurrent({ items, dismissed: ['b'], held: 'e' })).toBe('e')
   })
 
   const items = [{ value: 'a' }, { value: 'b', priority: 1 }]
