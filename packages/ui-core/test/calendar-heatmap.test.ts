@@ -263,6 +263,19 @@ describe('days', () => {
     )
   })
 
+  it('keeps custom value text literal in the cell name and ActiveDay', () => {
+    const heatmap = model({
+      data,
+      getAriaValueText: () => '$& $$ {date}',
+      labels: { cell: '{value} on {date}' },
+    })
+    const date = '2026-03-03'
+    const expected = '$& $$ {date} on Tuesday, March 3, 2026'
+    const day = getCalendarHeatmapDayState(heatmap, date)
+    expect(getCalendarHeatmapCellAttributes(heatmap, day)['aria-label']).toBe(expected)
+    expect(getCalendarHeatmapActiveDay(heatmap, date)?.text).toBe(expected)
+  })
+
   it('writes the gridcell attributes: tab stop, name, level, no aria-selected without selection', () => {
     const heatmap = model({ data, today: '2026-03-03' })
     const attrs = getCalendarHeatmapCellAttributes(

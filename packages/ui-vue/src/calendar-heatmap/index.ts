@@ -2,7 +2,6 @@ import { createTextVNode } from 'vue'
 import type { VNode } from 'vue'
 import {
   getCalendarHeatmapLayout,
-  getCalendarHeatmapLegend,
   getCalendarHeatmapMonthText,
   getCalendarHeatmapWeekdayText,
 } from '@hamur/ui-core'
@@ -20,6 +19,7 @@ import {
   calendarHeatmapStatus,
   calendarHeatmapTags,
   getCalendarHeatmapActiveDayData,
+  getCalendarHeatmapLevelText,
 } from '@hamur/ui-dom/calendar-heatmap'
 import { keyed, stateSlot } from '../calendar-primitive'
 import { useDirection } from '../direction'
@@ -100,26 +100,37 @@ const gridLife: PartLife<{}, { default?: (layout: CalendarHeatmapLayout) => VNod
   const model = useOption(instance, selectModel)
   return {
     children: (slot) =>
-      slot && (() => (slot as unknown as (layout: CalendarHeatmapLayout) => VNode[])(getCalendarHeatmapLayout(model.value))),
+      slot &&
+      (() =>
+        (slot as unknown as (layout: CalendarHeatmapLayout) => VNode[])(
+          getCalendarHeatmapLayout(model.value),
+        )),
   }
 }
 
-const keyedLife: PartLife = (_instance, props) => ({ props: keyed(props), children: stateSlot as never })
+const keyedLife: PartLife = (_instance, props) => ({
+  props: keyed(props),
+  children: stateSlot as never,
+})
 
 /** A keyed part whose content without a slot is a text of the model. */
 const textLife =
-  (read: (model: ReturnType<typeof selectModel>, props: Record<string, unknown>) => string): PartLife =>
+  (
+    read: (model: ReturnType<typeof selectModel>, props: Record<string, unknown>) => string,
+  ): PartLife =>
   (instance, props) => {
     const model = useOption(instance, selectModel)
     return {
       props: keyed(props),
-      children: (slot) => (slot ? (stateSlot(slot) as never) : () => text(read(model.value, props))),
+      children: (slot) =>
+        slot ? (stateSlot(slot) as never) : () => text(read(model.value, props)),
     }
   }
 
-const activeDayLife: PartLife<{}, { default?: (day: CalendarHeatmapActiveDayData | null) => VNode[] }> = (
-  instance,
-) => {
+const activeDayLife: PartLife<
+  {},
+  { default?: (day: CalendarHeatmapActiveDayData | null) => VNode[] }
+> = (instance) => {
   const day = useOption(instance, getCalendarHeatmapActiveDayData)
   return {
     children: (slot) => () =>
@@ -142,9 +153,7 @@ const lives = {
   weekdayHeader: textLife((model, props) =>
     getCalendarHeatmapWeekdayText(model, props.weekday as number | undefined),
   ),
-  legendItem: textLife(
-    (model, props) => getCalendarHeatmapLegend(model)[props.level as number]?.text ?? '',
-  ),
+  legendItem: textLife((model, props) => getCalendarHeatmapLevelText(model, props.level as number)),
   activeDay: activeDayLife,
 }
 

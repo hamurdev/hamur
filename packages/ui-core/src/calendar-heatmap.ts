@@ -115,8 +115,7 @@ export const CALENDAR_HEATMAP_WARNINGS = {
   invertedRange:
     'CalendarHeatmap got a `start` after its `end`, so it renders no weeks. ' +
     'Pass a `start` on or before the `end`.',
-  levels:
-    'CalendarHeatmap needs at least 2 `levels`, so it uses 2. ' + 'Pass an integer of 2 or more.',
+  levels: 'CalendarHeatmap needs at least 2 `levels`, so it uses 2. Pass an integer of 2 or more.',
   getLevel:
     'CalendarHeatmap `getLevel` returned {level} for {value}, outside 0 to {top}, so ' +
     'the level was clamped. Return an integer from 0 to `levels - 1`.',
@@ -607,16 +606,16 @@ export function getCalendarHeatmapDayText(
   words: { today: boolean; selected: boolean },
 ) {
   const full = formatFullDate(model.locale, date)
-  const parts = [
+  const valueText =
     value === null
+      ? null
+      : (model.getAriaValueText?.(value, date) ?? formatCalendarHeatmapNumber(model.locale, value))
+  const parts = [
+    valueText === null
       ? model.labels.empty.replace('{date}', full)
-      : model.labels.cell
-          .replace(
-            '{value}',
-            model.getAriaValueText?.(value, date) ??
-              formatCalendarHeatmapNumber(model.locale, value),
-          )
-          .replace('{date}', full),
+      : model.labels.cell.replace(/\{value\}|\{date\}/g, (field) =>
+          field === '{date}' ? full : valueText,
+        ),
   ]
   if (words.today) parts.push(model.labels.today)
   if (words.selected) parts.push(model.labels.selected)
