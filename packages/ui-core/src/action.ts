@@ -10,7 +10,10 @@ import type { ChangeInit } from './primitive/types'
 /** How a change made while a run is pending is ordered (decision 210, row 5). */
 export type ActionOrder = 'queue' | 'replace' | 'block'
 
-/** What an action receives: the details `on<Key>Change` received, with the run's signal. */
+/**
+ * The details `on<Key>Change` received, with the run's signal. If the details cannot accept the
+ * signal, the action and its error handler share a copy with the same cancellation state.
+ */
 export type ActionDetails<D = ChangeEventDetails> = D & {
   /** Aborted when this run is superseded ('replace') or the instance is destroyed. */
   readonly signal: AbortSignal
@@ -60,7 +63,7 @@ export interface ActionRunner<T> {
 
 interface Run<T> {
   readonly value: T
-  readonly details: ChangeEventDetails
+  details: ChangeEventDetails
   readonly action: ChangeAction<T, any>
   readonly controller: AbortController
   readonly hold: ChangeHold
@@ -138,7 +141,14 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
   }
 
   function start(run: Run<T>) {
-    ;(run.details as { signal?: AbortSignal }).signal = run.controller.signal
+    const { details, controller } = run
+    if (!Reflect.set(details, 'signal', controller.signal)) {
+      // The callback may have frozen its details. Copy descriptors to keep cancellation live.
+      run.details = Object.create(Object.getPrototypeOf(details), {
+        ...Object.getOwnPropertyDescriptors(details),
+        signal: { value: controller.signal, enumerable: true },
+      })
+    }
     let pending: Promise<unknown> | undefined
     let failure: unknown
     let threw = false

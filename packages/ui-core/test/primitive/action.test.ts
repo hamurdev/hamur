@@ -72,6 +72,31 @@ describe('switchPrimitive: checkedChangeAction', () => {
     expect(details.signal.aborted).toBe(false)
   })
 
+  it('keeps cancellation live when the change callback freezes the details', async () => {
+    const run = deferred()
+    const onCheckedChange = vi.fn((_, details) => Object.freeze(details))
+    const checkedChangeAction = vi.fn((_, _details) => run.promise)
+    const onActionError = vi.fn()
+    const instance = create({ onCheckedChange, checkedChangeAction, onActionError })
+    instance.as('agent').toggle()
+    const original = onCheckedChange.mock.calls[0][1]
+    const details = checkedChangeAction.mock.calls[0][1]
+    expect(original).not.toHaveProperty('signal')
+    expect(details.signal).toBeInstanceOf(AbortSignal)
+    expect(details.event).toBe(original.event)
+    expect(details.source).toBe('agent')
+    expect(details.isCanceled).toBe(false)
+    original.cancel()
+    expect(details.isCanceled).toBe(true)
+    details.allowPropagation()
+    expect(original.isPropagationAllowed).toBe(true)
+
+    run.reject(new Error('offline'))
+    await flush()
+    expect(onActionError.mock.calls[0][1]).toBe(details)
+    expect(instance.state.checked).toBe(false)
+  })
+
   it('commits a sync action at once and never sets pending', () => {
     const instance = create({ checkedChangeAction: () => 'done' })
     const root = s.testHost.render(instance, 'root')
