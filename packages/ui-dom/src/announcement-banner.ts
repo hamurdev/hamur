@@ -1,5 +1,6 @@
 import {
   ANNOUNCEMENT_BANNER_DEFAULTS,
+  ANNOUNCEMENT_BANNER_DISMISSED_LIMIT,
   ANNOUNCEMENT_BANNER_STATUS_WARNING,
   REASONS,
   addAnnouncementBannerDismissed,
@@ -226,13 +227,30 @@ function createAnnouncementBannerApi(context: {
     }
   }
 
-  /** The ids as storage has them: another tab's may be there before its event is. */
-  const getLatest = () => (isKept && stored?.read()) || state.dismissed
+  // A full storage window may have advanced past messages still mounted on this page.
+  const withLocalHistory = (ids: readonly string[], local = state.dismissed) => {
+    if (ids.length !== ANNOUNCEMENT_BANNER_DISMISSED_LIMIT) return ids
+    const start = local.indexOf(ids[0])
+    if (start <= 0 || !local.slice(start).every((id, i) => ids[i] === id)) return ids
+    const retained = local
+      .slice(0, start)
+      .filter((id) => options.items?.some((item) => item.value === id))
+    return [...retained, ...ids]
+  }
+
+  const defaults = () =>
+    (options as { defaultDismissed?: readonly string[] }).defaultDismissed ?? []
+
+  /** Another tab's write or removal may already be visible before its event arrives. */
+  const getLatest = () =>
+    isKept && stored && persist.storageKey !== null
+      ? withLocalHistory(stored.read() ?? defaults())
+      : state.dismissed
 
   const receive = (ids: readonly string[] | null, event?: Event) => {
-    const { defaultDismissed } = options as { defaultDismissed?: readonly string[] }
     isKept = true
-    instance.batch(() => change(ids ?? defaultDismissed ?? [], REASONS.storage, event))
+    const next = ids && event ? withLocalHistory(ids) : (ids ?? defaults())
+    instance.batch(() => change(next, REASONS.storage, event))
   }
 
   const connect = () => {
@@ -404,29 +422,41 @@ function createAnnouncementBannerApi(context: {
     reason: AnnouncementBannerDismissedChangeReason,
     event?: Event,
     trigger?: Element,
+    previous = state.dismissed,
   ) => {
     const next = keepAnnouncementBannerDismissed(state.dismissed, ids)
-    if (next === state.dismissed) return
-    const isChanged = context.change('dismissed', next, { reason, event, trigger })
-    if (isChanged && stored && reason !== REASONS.storage) {
+    const unchanged = next === state.dismissed
+    // A user action can undo another tab's write without changing the local view.
+    if (unchanged && (reason === REASONS.storage || ids === previous)) return
+    const accepted = unchanged || context.change('dismissed', next, { reason, event, trigger })
+    if (accepted && stored && reason !== REASONS.storage) {
       const raw = serializeAnnouncementBannerStorage(next)
       stored.write(raw)
       isKept = serializeAnnouncementBannerStorage(stored.read() ?? []) === raw
     }
-    settle()
+    if (!unchanged) settle()
   }
 
   const dismiss: AnnouncementBannerApi['dismiss'] = (value, reason, event, trigger) => {
     if (!isAnnouncementBannerDismissible(options.items ?? [], value)) return
-    change(addAnnouncementBannerDismissed(getLatest(), value), reason, event, trigger)
+    const latest = getLatest()
+    const next = addAnnouncementBannerDismissed(latest, value)
+    change(withLocalHistory(next, latest), reason, event, trigger, latest)
   }
 
   const actions: AnnouncementBannerActions = {
     dismiss: (value) => instance.batch(() => dismiss(value, REASONS.imperativeAction)),
     reset: (value) =>
-      instance.batch(() =>
-        change(resetAnnouncementBannerDismissed(getLatest(), value), REASONS.imperativeAction),
-      ),
+      instance.batch(() => {
+        const latest = getLatest()
+        change(
+          resetAnnouncementBannerDismissed(latest, value),
+          REASONS.imperativeAction,
+          undefined,
+          undefined,
+          latest,
+        )
+      }),
   }
 
   return {

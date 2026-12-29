@@ -337,6 +337,64 @@ describe('storage', () => {
     expect(shown()).toEqual([])
   })
 
+  it('persists a reset before the other tab’s dismissal event arrives', () => {
+    const actionsRef = { current: null as null | { reset(value?: string): void } }
+    const onDismissedChange = vi.fn()
+    const { shown } = render({ actionsRef, onDismissedChange })
+    localStorage.setItem(KEY, '["outage"]')
+    expect(shown()).toEqual(['outage'])
+    actionsRef.current!.reset('outage')
+    expect(stored()).toBe('[]')
+    storageEvent('["outage"]')
+    expect(shown()).toEqual(['outage'])
+    expect(onDismissedChange).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'reset', raw: '[]' },
+    { name: 'removal', raw: null },
+  ])('persists a dismissal before the other tab’s $name event arrives', ({ raw }) => {
+    localStorage.setItem(KEY, '["outage"]')
+    const actionsRef = { current: null as null | { dismiss(value: string): void } }
+    const onDismissedChange = vi.fn()
+    const { shown } = render({ actionsRef, onDismissedChange })
+    if (raw === null) localStorage.removeItem(KEY)
+    else localStorage.setItem(KEY, raw)
+    expect(shown()).toEqual(['release'])
+    actionsRef.current!.dismiss('outage')
+    expect(stored()).toBe('["outage"]')
+    storageEvent(raw)
+    expect(shown()).toEqual(['release'])
+    expect(onDismissedChange).not.toHaveBeenCalled()
+  })
+
+  it('keeps current-page dismissals when another tab fills the stored list', () => {
+    const ids = Array.from({ length: 52 }, (_, index) => 'notice' + index)
+    const { shown } = render({
+      items: ids.map((value) => ({ value })),
+      defaultDismissed: ids.slice(0, 51),
+    })
+    expect(shown()).toEqual(['notice51'])
+    fromOtherTab(JSON.stringify(ids.slice(2)))
+    expect(shown()).toEqual([])
+    fromOtherTab('[]')
+    expect(shown()).toEqual(['notice0'])
+  })
+
+  it.each([{ storageKey: null }, { storageKey: KEY }])(
+    'does not cycle through more than 50 dismissed messages with storageKey $storageKey',
+    ({ storageKey }) => {
+      const items = Array.from({ length: 52 }, (_, index) => ({ value: 'notice' + index }))
+      const { shown, parts } = render({ items, storageKey })
+      expect(shown()).toEqual(['notice0'])
+      for (const { value } of items) parts[value]!.close.click()
+      expect(shown()).toEqual([])
+      expect(stored()).toBe(
+        storageKey === null ? null : JSON.stringify(items.slice(-50).map((item) => item.value)),
+      )
+    },
+  )
+
   it('goes on from its own ids when storage takes none', () => {
     localStorage.setItem(KEY, '[]')
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
