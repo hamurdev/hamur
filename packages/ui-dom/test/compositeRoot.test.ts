@@ -916,6 +916,72 @@ describe('CompositeRootController', () => {
       expect(requests.at(-1)?.details.reason).toBe('none')
     })
 
+    it('recovers when all items were hidden and another item returns first', async () => {
+      const { items, state } = setup({ createItem: buttons })
+      await flushFocus()
+      expect(items[0].tabIndex).toBe(0)
+      for (const item of items) item.style.display = 'none'
+      await flushFocus()
+      expect(state.highlightedIndex).toBe(0)
+      items[2].style.display = ''
+      await flushFocus()
+      expect(items.map((item) => item.tabIndex)).toEqual([-1, -1, 0])
+    })
+
+    it.each(['style', 'class'])(
+      'recovers the only tab stop after a %s change hides it',
+      async (attribute) => {
+        const { items, state, root, requests } = setup({
+          createItem: buttons,
+          disabledIndices: [1],
+        })
+        const style = document.createElement('style')
+        style.textContent = '.hidden-item { visibility: hidden }'
+        root.append(style)
+        await flushFocus()
+        expect(items[0].tabIndex).toBe(0)
+
+        if (attribute === 'style') items[0].style.display = 'none'
+        else items[0].className = 'hidden-item'
+        await flushFocus()
+
+        expect(state.highlightedIndex).toBe(2)
+        expect(items.map((item) => item.tabIndex)).toEqual([-1, -1, 0])
+        expect(requests.at(-1)?.details.reason).toBe('none')
+        expect(root.contains(document.activeElement)).toBe(false)
+      },
+    )
+
+    it.skipIf(isJSDOM)(
+      'keeps the group reachable by Tab when a wrapper hides the first item',
+      async () => {
+        const { userEvent } = await import('vitest/browser')
+        const { root, items } = setup({ createItem: buttons })
+        const before = document.createElement('button')
+        root.before(before)
+        const wrapper = document.createElement('div')
+        items[0].before(wrapper)
+        wrapper.append(items[0])
+        before.focus()
+        await flushFocus()
+        expect(items[0].tabIndex).toBe(0)
+
+        wrapper.style.display = 'none'
+        await flushFocus()
+        await userEvent.keyboard('{Tab}')
+        expect(document.activeElement).toBe(items[1])
+      },
+    )
+
+    it('does not read styles for CSS changes outside the current tab stop and its ancestors', async () => {
+      const { items } = setup({ createItem: buttons })
+      await flushFocus()
+      const read = vi.spyOn(window, 'getComputedStyle')
+      items[2].style.display = 'none'
+      await flushFocus()
+      expect(read).not.toHaveBeenCalled()
+    })
+
     // A browser takes the focus from an element that gets hidden.
     it.skipIf(!isJSDOM)('stays on the item that holds focus when it gets hidden', async () => {
       const { items, state } = setup({ highlightedIndex: 0, createItem: buttons })

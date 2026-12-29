@@ -168,6 +168,7 @@ export class CompositeRootController {
   private isMovingFocus = false
   private isPointerPressing = false
   private typeaheadInstance: Typeahead | null = null
+  private allHidden = false
   private hiddenObserver: MutationObserver | null = null
   private observedRoot: HTMLElement | null = null
 
@@ -177,11 +178,12 @@ export class CompositeRootController {
     this.typeaheadInstance?.dispose()
     this.hiddenObserver?.disconnect()
     this.hiddenObserver = null
+    this.allHidden = false
     this.observedRoot = null
   }
 
   /**
-   * Watches the `hidden` attributes under the Root, so a hidden tab stop can move (row 31). The
+   * Watches changes that can hide the tab stop under the Root, so it can move (row 31). The
    * item registration calls it; an adapter whose `dispose()` can be followed by a remount (React's
    * Strict Mode) calls it again from its mount.
    */
@@ -194,11 +196,12 @@ export class CompositeRootController {
     }
     this.hiddenObserver?.disconnect()
     this.hiddenObserver = null
+    this.allHidden = false
     this.observedRoot = root
     if (!root || typeof MutationObserver === 'undefined') {
       return
     }
-    this.hiddenObserver = new MutationObserver(this.onHiddenChange)
+    this.hiddenObserver = new MutationObserver(this.moveHiddenStop)
     // Filtered in the callback: jsdom reports nothing for an `attributeFilter` under Vitest's VM pool.
     this.hiddenObserver.observe(root, { attributes: true, subtree: true })
   }
@@ -208,14 +211,7 @@ export class CompositeRootController {
    * item, unless focus is inside the Root: a hidden tab stop would take the whole group out of
    * the tab order.
    */
-  private onHiddenChange = (records: MutationRecord[]) => {
-    if (!records.some((record) => record.attributeName === 'hidden')) {
-      return
-    }
-    this.moveHiddenStop()
-  }
-
-  private moveHiddenStop = () => {
+  private moveHiddenStop = (records?: MutationRecord[]) => {
     if (!this.hiddenObserver) {
       return
     }
@@ -223,16 +219,24 @@ export class CompositeRootController {
     const root = getRootElement()
     const elements = this.elementsRef.current
     const element = elements[highlightedIndex]
-    if (!root || !element || !element.closest('[hidden]') || isElementVisible(element)) {
-      return
-    }
-    if (contains(root, activeElement(ownerDocument(root)))) {
-      return
-    }
+    if (!root || !element) return
+    // Registration avoids style reads unless an ancestor already has the hidden attribute.
+    const affected = records
+      ? records.some(
+          ({ attributeName, target }) =>
+            /^(hidden|class|style)$/.test(attributeName!) &&
+            (this.allHidden || target.contains(element)),
+        )
+      : element.closest('[hidden]')
+    if (!affected || contains(root, activeElement(ownerDocument(root)))) return
+    this.allHidden = false
+    if (isElementVisible(element)) return
     const index = elements.findIndex(
       (item, itemIndex) =>
         item != null && !isListIndexDisabled(elements, itemIndex, disabledIndices),
     )
+    // If everything is hidden, the first item to return might be a sibling.
+    this.allHidden = index === -1
     if (index !== -1 && index !== highlightedIndex) {
       this.onHighlightedIndexChange(index)
     }
