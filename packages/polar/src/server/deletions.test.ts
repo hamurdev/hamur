@@ -83,7 +83,9 @@ onEachDatabase("hamur_polar_deletions", (db) => {
     expect((await data()).subscriptions.map(({ status }) => status)).toEqual(["canceled"])
     expect(await left()).toEqual([])
     // Revoking sent a state webhook for the deleted account, which schedules one last check.
+    await app.settle()
     await app.sync(5)
+    await app.settle()
     expect(await row()).toMatchObject(DONE)
   })
 
