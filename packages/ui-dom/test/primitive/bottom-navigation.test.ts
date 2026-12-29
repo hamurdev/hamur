@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { reset as resetWarnings } from '@hamur/ui-utils/warn'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { mount } from './mount'
 
@@ -363,6 +364,54 @@ describe('bottomNavigationPrimitive', () => {
   })
 
   describe('the height variable', () => {
+    it('restores a collapsed Root’s expanded height when a later Root leaves', () => {
+      const first = scrolling('down')
+      first.scrollTo(300)
+      expect(first.root.hasAttribute('data-collapsed')).toBe(true)
+      Object.defineProperty(first.root, 'offsetHeight', { value: 12 })
+      const second = setup(() => s)
+      restores.push(() => second.unmountAll())
+      const { root } = second.navigation()
+      Object.defineProperty(root, 'offsetHeight', { value: 40 })
+      Resizes.fire()
+      expect(style()).toBe('40px')
+      second.unmountAll()
+      expect(style()).toBe('64px')
+      t.unmountAll()
+      expect(style()).toBe('')
+    })
+
+    it('keeps the later Root’s height and restores the original declaration on last unmount', () => {
+      const html = document.documentElement.style
+      html.setProperty(HEIGHT, '2rem', 'important')
+      restores.push(() => html.removeProperty(HEIGHT))
+      const first = setup(() => s)
+      restores.push(() => first.unmountAll())
+      const { root } = first.navigation()
+      Object.defineProperty(root, 'offsetHeight', { value: 40 })
+      scrolling('down')
+      expect(style()).toBe('64px')
+      first.unmountAll()
+      expect(style()).toBe('64px')
+      t.unmountAll()
+      expect(style()).toBe('2rem')
+      expect(html.getPropertyPriority(HEIGHT)).toBe('important')
+    })
+
+    it.each([
+      { value: '3rem', priority: '' },
+      { value: '64px', priority: 'important' },
+    ])('leaves a later inline height of $value $priority alone', ({ value, priority }) => {
+      const html = document.documentElement.style
+      restores.push(() => html.removeProperty(HEIGHT))
+      scrolling('down')
+      expect(style()).toBe('64px')
+      html.setProperty(HEIGHT, value, priority)
+      t.unmountAll()
+      expect(style()).toBe(value)
+      expect(html.getPropertyPriority(HEIGHT)).toBe(priority)
+    })
+
     it('is written, follows a resize, is held while collapsed and removed on unmount', () => {
       const container = document.createElement('div')
       document.body.append(container)
@@ -416,6 +465,7 @@ describe('bottom navigation warnings', () => {
   let warnings: ReturnType<typeof vi.spyOn>
   beforeEach(async () => {
     s = await loadBottomNavigation()
+    resetWarnings()
     warnings = vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
   afterEach(() => {

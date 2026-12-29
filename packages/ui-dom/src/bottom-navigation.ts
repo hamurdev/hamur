@@ -80,7 +80,10 @@ const itemsOf = (root: Element) =>
 const targetOf = (item: HTMLElement) =>
   item.querySelector<HTMLElement>(LINK) ?? (tabbable(item)[0] as HTMLElement | undefined) ?? null
 
-const roots = new WeakMap<Document, number>()
+const roots = new WeakMap<
+  Document,
+  { heights: Map<HTMLElement, string>; value: string; priority: string; written: string }
+>()
 
 export interface BottomNavigationApi {
   /** The Root's element (its `bind`): the height variable, the scroll, the keyboard and the checks. */
@@ -104,18 +107,43 @@ function createRootApi(context: {
       const root = element as HTMLElement
       const doc = ownerDocument(root)
       const win = ownerWindow(root)
-      const html = doc.documentElement
       const stops: (() => void)[] = []
+      const html = doc.documentElement
+      const { style } = html
+      const name = BOTTOM_NAVIGATION_HEIGHT
+      const shared = roots.get(doc) ?? {
+        heights: new Map<HTMLElement, string>(),
+        value: style.getPropertyValue(name),
+        priority: style.getPropertyPriority(name),
+        written: '',
+      }
+      roots.set(doc, shared)
+      const { heights } = shared
+      heights.set(root, '0px')
+      if (process.env.NODE_ENV !== 'production' && heights.size > 1) {
+        warn(BOTTOM_NAVIGATION_ROOTS_WARNING)
+      }
 
-      const count = (roots.get(doc) ?? 0) + 1
-      roots.set(doc, count)
-      if (process.env.NODE_ENV !== 'production' && count > 1) warn(BOTTOM_NAVIGATION_ROOTS_WARNING)
-
+      const write = (value?: string) => {
+        if (
+          shared.written &&
+          (style.getPropertyValue(name) !== shared.written || style.getPropertyPriority(name))
+        ) {
+          return
+        }
+        if (value === undefined) style.setProperty(name, shared.value, shared.priority)
+        else {
+          shared.written = value
+          style.setProperty(name, value)
+        }
+      }
       let height = 0
       const measure = () => {
         if (state.collapsed) return
         height = root.offsetHeight
-        html.style.setProperty(BOTTOM_NAVIGATION_HEIGHT, `${height}px`)
+        const value = `${height}px`
+        heights.set(root, value)
+        write(value)
       }
       const Observer = (win as typeof globalThis).ResizeObserver
       if (Observer) {
@@ -242,12 +270,9 @@ function createRootApi(context: {
       return () => {
         for (const stop of stops) stop()
         checks.clear()
-        const left = (roots.get(doc) ?? 1) - 1
-        if (left > 0) roots.set(doc, left)
-        else {
-          roots.delete(doc)
-          html.style.removeProperty(BOTTOM_NAVIGATION_HEIGHT)
-        }
+        if (!heights.delete(root)) return
+        if (!heights.size) roots.delete(doc)
+        write([...heights.values()].at(-1))
       }
     },
     rootKeyDown(event, element) {
