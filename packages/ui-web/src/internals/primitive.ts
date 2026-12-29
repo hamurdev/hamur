@@ -59,9 +59,6 @@ const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.to
 const capitalize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 const pascal = (name: string) => name.split('-').map(capitalize).join('')
 
-const controlledKeys = (options: OptionDescriptors) =>
-  Object.keys(options).filter((key) => options[key].controlled)
-
 const Base = HTMLBase as typeof HTMLElement
 
 function reflect(element: Element, name: string, descriptor: OptionDescriptor, value: unknown) {
@@ -467,7 +464,6 @@ class PartElement extends Base {
   #formControl(instance: AnyInstance, Control: typeof FormControl) {
     const formAssociated = (this.constructor as { formAssociated?: boolean }).formAssociated
     if (formAssociated) this.#internals ??= this.attachInternals()
-    const keys = controlledKeys(instance.primitive.options)
     const target = () => ((this.#config.wrapper && this.firstElementChild) || this) as HTMLElement
     return new Control(
       this,
@@ -475,7 +471,6 @@ class PartElement extends Base {
       instance,
       this.#internals,
       this.#ids,
-      () => JSON.stringify(keys.map((key) => (instance.state as Props)[key])),
       !this.#config.hooks?.groupField,
     )
   }
@@ -844,9 +839,9 @@ class PartElement extends Base {
   /** A controller reports the reset itself. Other controls restore their defaults silently. */
   formResetCallback() {
     if (this.#pending) this.#settle()
-    if (!this.#instance || this.#form?.held) return
+    if (!this.#instance || !this.#form || this.#form.held) return
     const { primitive, hooks } = this.#config
-    const keys = this.#form?.reset() ?? controlledKeys(primitive.options)
+    const keys = this.#form.reset()
     for (const key of keys) {
       const descriptor = primitive.options[key]
       const value = isAttribute(descriptor)
@@ -860,16 +855,9 @@ class PartElement extends Base {
 
   /** The browser restores a form's state (back navigation, autofill): the controlled values. */
   formStateRestoreCallback(state: unknown) {
-    if (!this.#instance || typeof state !== 'string') return
-    const { options } = this.#config.primitive
-    const keys = controlledKeys(options)
-    let values: unknown[]
-    try {
-      values = JSON.parse(state)
-    } catch {
-      return
-    }
-    keys.forEach((key, index) => ((this.#pending ??= {})[key] = values[index]))
+    const pending = this.#form?.restore(state, this.#pending)
+    if (!pending) return
+    this.#pending = pending
     this.#schedule()
     this.#settle()
   }

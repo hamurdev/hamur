@@ -253,6 +253,8 @@ export class FormControl {
   /** The `form` attribute this control wrote on its root. */
   private formOwner: string | null = null
 
+  private readonly keys: string[]
+
   constructor(
     protected readonly element: HTMLElement,
     /** The control's element: the root itself, or the native control it wraps (an Input's). */
@@ -260,10 +262,10 @@ export class FormControl {
     protected readonly instance: AnyInstance,
     private readonly internals: ElementInternals | undefined,
     private readonly id: string,
-    /** The restore state: the controlled values, as `formStateRestoreCallback` gets them back. */
-    private readonly state: () => string,
     linked = true,
   ) {
+    const { options } = instance.primitive
+    this.keys = Object.keys(options).filter((key) => options[key].controlled)
     if (linked && (instance.primitive.capabilities as Record<string, unknown>).fieldControl)
       this.link = new FieldControlLink(instance)
   }
@@ -466,7 +468,26 @@ export class FormControl {
     const { ownReset, resetKeys } = this.constructor as typeof FormControl
     const isReset = [this.element, ...this.inputs.values()].some(flushFormReset)
     if (isReset) this.syncForm()
-    return isReset || ownReset ? resetKeys : undefined
+    return isReset || ownReset ? resetKeys : this.keys
+  }
+
+  private state() {
+    const state = this.instance.state as Record<string, unknown>
+    return JSON.stringify(this.keys.map((key) => state[key]))
+  }
+
+  /** Read the values in the same order as the state passed to setFormValue. */
+  restore(state: unknown, pending: Record<string, unknown> = {}) {
+    if (typeof state !== 'string') return
+    let values: unknown
+    try {
+      values = JSON.parse(state)
+    } catch {
+      return
+    }
+    if (!Array.isArray(values) || values.length !== this.keys.length) return
+    this.keys.forEach((key, index) => (pending[key] = values[index]))
+    return pending
   }
 
   /** The submitted entries, the restore state and the validity of the inputs. */

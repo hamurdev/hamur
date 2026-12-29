@@ -20,6 +20,7 @@ type Control = HTMLElement & {
   readonly form: HTMLFormElement | null
   readonly validity: ValidityState
   checkValidity(): boolean
+  formStateRestoreCallback(state: unknown): void
 }
 
 afterEach(() => {
@@ -67,6 +68,29 @@ describe.each([
       ['a', 'on'],
       ['b', 'on'],
     ])
+  })
+
+  it('restores submitted state and ignores malformed restore data', async () => {
+    const save = vi.spyOn(ElementInternals.prototype, 'setFormValue')
+    try {
+      const container = mount(`<form><${tag} name="agree" value="yes"></${tag}></form>`)
+      await tick()
+      const control = container.querySelector(tag) as Control
+      const form = container.querySelector('form')!
+      control.click()
+      await tick()
+      const state = save.mock.calls.at(-1)?.[1]
+      expect(typeof state).toBe('string')
+      form.reset()
+      expect(control.checked).toBe(false)
+      control.formStateRestoreCallback(state)
+      expect(control.checked).toBe(true)
+      expect(submitted(form)).toEqual([['agree', 'yes']])
+      control.formStateRestoreCallback('null')
+      expect(control.checked).toBe(true)
+    } finally {
+      save.mockRestore()
+    }
   })
 
   it('goes back to its default attribute on reset', async () => {
