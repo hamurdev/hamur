@@ -3193,8 +3193,8 @@
       "gzip": 3475
     },
     "virtualizer": {
-      "min": 95821,
-      "gzip": 28458
+      "min": 95059,
+      "gzip": 28159
     },
     "visually-hidden": {
       "min": 32334,
