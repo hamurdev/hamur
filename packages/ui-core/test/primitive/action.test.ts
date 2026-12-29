@@ -285,3 +285,43 @@ describe('switchPrimitive: checkedChangeAction', () => {
     expect(instance.state.pending).toBe(false)
   })
 })
+
+it('ignores late successes and failures while a replacement action is pending', async () => {
+  const { stateActionRunner } = await import('../../src/action')
+  const { createChangeEventDetails } = await import('../../src/events')
+  const runs = [deferred(), deferred(), deferred()]
+  const action = vi.fn((index: number, _details) => runs[index].promise)
+  const onActionError = vi.fn()
+  const set = vi.fn()
+  const runner = stateActionRunner<number>(
+    {
+      options: { onActionError },
+      instance: { destroyed: false, batch: (fn) => fn() },
+      own: vi.fn(),
+      set,
+    },
+    'replace',
+    () => action,
+  )
+
+  const hold = vi.fn(() => false)
+  runner.request(0, createChangeEventDetails('none'))
+  runner.request(1, createChangeEventDetails('none'), hold)
+  runner.request(2, createChangeEventDetails('none'))
+  expect(action.mock.calls[0][1].signal.aborted).toBe(true)
+  expect(action.mock.calls[1][1].signal.aborted).toBe(true)
+  expect(action.mock.calls[2][1].signal.aborted).toBe(false)
+  expect(set).toHaveBeenCalledWith('pending', true)
+  set.mockClear()
+
+  runs[0].resolve()
+  runs[1].reject(new Error('late'))
+  await flush()
+  expect(set).not.toHaveBeenCalled()
+  expect(hold).not.toHaveBeenCalled()
+  expect(onActionError).not.toHaveBeenCalled()
+
+  runs[2].resolve()
+  await flush()
+  expect(set).toHaveBeenCalledWith('pending', false)
+})

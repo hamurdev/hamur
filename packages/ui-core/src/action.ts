@@ -61,14 +61,6 @@ export interface ActionRunner<T> {
   dispose(): void
 }
 
-interface Run<T> {
-  readonly value: T
-  details: ChangeEventDetails
-  readonly action: ChangeAction<T, any>
-  readonly controller: AbortController
-  readonly hold: ChangeHold
-}
-
 type ChangeHold = ChangeInit<string, unknown>['hold']
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
@@ -99,8 +91,8 @@ const report = (error: unknown) =>
  */
 export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRunner<T> {
   const { batch, order, state } = options
-  let running: Run<T> | undefined
-  let waiting: Run<T> | undefined
+  let running: AbortController | undefined
+  let waiting: (() => void) | undefined
   let owned = false
 
   const write = (next: Partial<ActionSnapshot<T>>) => {
@@ -113,75 +105,72 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
     })
   }
   const end = (error?: unknown) => {
-    running = undefined
-    waiting = undefined
-    write({ pending: false, value: undefined, ...(error !== undefined && { error }) })
+    running = waiting = undefined
+    write({ ...IDLE, error })
   }
 
-  const succeed = (run: Run<T>) =>
-    batch(() => {
-      options.commit(run.value)
-      const next = waiting
-      running = undefined
-      waiting = undefined
-      if (next) start(next)
-      else end()
-    })
-
-  const fail = (run: Run<T>, reason: unknown) => {
-    const rollBack = () => {
-      if (running !== run || run.controller.signal.aborted) return
-      end(reason)
-      options.rollback?.()
-      const onError = options.onError()
-      if (onError) onError(reason, run.details)
-      else report(reason)
-    }
-    if (!run.hold?.(rollBack)) rollBack()
-  }
-
-  function start(run: Run<T>) {
-    const { details, controller } = run
-    if (!Reflect.set(details, 'signal', controller.signal)) {
+  function start(
+    value: T,
+    details: ChangeEventDetails,
+    action: ChangeAction<T, any>,
+    hold?: ChangeHold,
+  ) {
+    const controller = new AbortController()
+    const { signal } = controller
+    if (!Reflect.set(details, 'signal', signal)) {
       // The callback may have frozen its details. Copy descriptors to keep cancellation live.
-      run.details = Object.create(Object.getPrototypeOf(details), {
+      details = Object.create(Object.getPrototypeOf(details), {
         ...Object.getOwnPropertyDescriptors(details),
-        signal: { value: controller.signal, enumerable: true },
+        signal: { value: signal, enumerable: true },
       })
     }
+
+    const succeed = () => {
+      if (running !== controller) return
+      batch(() => {
+        options.commit(value)
+        const next = waiting
+        running = waiting = undefined
+        if (next) next()
+        else end()
+      })
+    }
+    const fail = (reason: unknown) => {
+      if (running !== controller) return
+      const rollBack = () => {
+        if (running !== controller || signal.aborted) return
+        end(reason)
+        options.rollback?.()
+        const onError = options.onError()
+        if (onError) onError(reason, details)
+        else report(reason)
+      }
+      if (!hold?.(rollBack)) rollBack()
+    }
+
     let pending: Promise<unknown> | undefined
-    let failure: unknown
-    let threw = false
+    let failure: (() => void) | undefined
     const call = () => {
       try {
-        const result = run.action(run.value, run.details as ActionDetails)
+        const result = action(value, details)
         if (isThenable(result)) pending = Promise.resolve(result)
       } catch (reason) {
-        threw = true
-        failure = reason
-        return undefined
+        failure = () => fail(reason)
       }
       // The scope's promise never rejects: the failure is the runner's, not the renderer's.
       return pending?.then(noop, noop)
     }
     if (scope && !options.unscoped) scope(call)
     else call()
-    running = run
-    if (threw) return fail(run, failure)
-    if (!pending) return succeed(run)
-    write({ pending: true, value: run.value })
-    pending.then(
-      () => {
-        if (running === run && !run.controller.signal.aborted) succeed(run)
-      },
-      (reason: unknown) => {
-        if (running === run && !run.controller.signal.aborted) fail(run, reason)
-      },
-    )
+    running = controller
+    if (failure) return failure()
+    if (!pending) return succeed()
+    write({ pending: true, value })
+    pending.then(succeed, fail)
   }
 
   const dispose = () => {
-    running?.controller.abort()
+    running?.abort()
     if (running) end()
   }
   // An instance destroyed and kept again in the same task (StrictMode) keeps its runs.
@@ -201,17 +190,14 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
       const action = options.action()
       if (!action) return false
       if (!owned) own()
-      const run: Run<T> = { value, details, action, controller: new AbortController(), hold }
       if (state.get().error !== undefined) write({ error: undefined })
-      if (!running) {
-        start(run)
-      } else if (order === 'queue') {
-        waiting = run
-        write({ value })
-      } else if (order === 'replace') {
-        running.controller.abort()
+      if (!running || order === 'replace') {
+        running?.abort()
         running = undefined
-        start(run)
+        start(value, details, action, hold)
+      } else if (order === 'queue') {
+        waiting = () => start(value, details, action, hold)
+        write({ value })
       }
       return true
     },
