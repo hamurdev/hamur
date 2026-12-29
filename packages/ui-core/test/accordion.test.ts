@@ -40,6 +40,30 @@ describe('getNextAccordionValue', () => {
       expected: [],
     },
     {
+      name: 'keeps an already open item open in a single accordion',
+      multiple: false,
+      value: ['a'],
+      item: 'a',
+      open: true,
+      expected: ['a'],
+    },
+    {
+      name: 'preserves the open item when closing a different item in a single accordion',
+      multiple: false,
+      value: ['a'],
+      item: 'b',
+      open: false,
+      expected: ['a'],
+    },
+    {
+      name: 'does not duplicate an already open item in a multiple accordion',
+      multiple: true,
+      value: ['a'],
+      item: 'a',
+      open: true,
+      expected: ['a'],
+    },
+    {
       name: 'adds an item to a multiple accordion',
       multiple: true,
       value: ['a'],
@@ -59,6 +83,34 @@ describe('getNextAccordionValue', () => {
     expect(getNextAccordionValue({ multiple, value, itemValue: item, nextOpen: open })).toEqual(
       expected,
     )
+  })
+
+  describe.each([
+    { name: 'single', multiple: false },
+    { name: 'multiple', multiple: true },
+  ])('$name accordion', ({ multiple }) => {
+    it('preserves the value reference for redundant requests', () => {
+      const value = ['a']
+      expect(getNextAccordionValue({ multiple, value, itemValue: 'a', nextOpen: true })).toBe(value)
+      expect(getNextAccordionValue({ multiple, value, itemValue: 'b', nextOpen: false })).toBe(
+        value,
+      )
+    })
+
+    it('opens and closes a NaN item', () => {
+      const value = multiple ? [1] : []
+      const opened = getNextAccordionValue({ multiple, value, itemValue: NaN, nextOpen: true })
+      expect(opened).toEqual([...value, NaN])
+      expect(
+        getNextAccordionValue({ multiple, value: opened, itemValue: NaN, nextOpen: false }),
+      ).toEqual(value)
+    })
+  })
+
+  it('treats positive and negative zero as the same item when closing', () => {
+    expect(
+      getNextAccordionValue({ multiple: true, value: [0, 1], itemValue: -0, nextOpen: false }),
+    ).toEqual([1])
   })
 
   it('keeps an array item value whole', () => {
