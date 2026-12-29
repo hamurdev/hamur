@@ -6,6 +6,7 @@ import type { FollowParams } from '../src/follow'
 import { scrollInsetScript } from '../src/indicator-prehydration'
 import { getLogPrehydrationScript } from '../src/log-prehydration'
 import { bindPart } from '../src/primitive'
+import { suspendScrollAnchoring } from '../src/scroll-anchoring'
 import { renderLog } from './log-fixture'
 
 const isJSDOM = /jsdom/.test(navigator.userAgent)
@@ -511,6 +512,29 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       })
     },
   )
+
+  it('keeps anchoring suspended until the last owner releases it, even out of order', async () => {
+    const { viewport } = await render({ style: 'overflow-anchor:auto !important' })
+    const release = suspendScrollAnchoring(viewport)
+    const releaseLast = suspendScrollAnchoring(viewport)
+    await scrollTo(viewport, 400)
+    expect(viewport.style.overflowAnchor).toBe('none')
+    release()
+    release()
+    expect(viewport.style.overflowAnchor).toBe('none')
+    releaseLast()
+    expect(viewport.style.overflowAnchor).toBe('auto')
+    expect(viewport.style.getPropertyPriority('overflow-anchor')).toBe('important')
+  })
+
+  it('preserves an authored priority change when following ends', async () => {
+    const { viewport } = await render({ style: 'overflow-anchor:auto' })
+    expect(viewport.style.overflowAnchor).toBe('none')
+    viewport.style.setProperty('overflow-anchor', 'none', 'important')
+    await scrollTo(viewport, 400)
+    expect(viewport.style.overflowAnchor).toBe('none')
+    expect(viewport.style.getPropertyPriority('overflow-anchor')).toBe('important')
+  })
 
   it('gives an important overflow-anchor back with its priority', async () => {
     const { line, viewport } = await render({ style: 'overflow-anchor:auto !important' })

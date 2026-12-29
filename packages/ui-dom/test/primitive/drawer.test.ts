@@ -2,6 +2,8 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { resolveScrollInset } from '@hamur/ui-core'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
+import { DrawerVirtualKeyboardController } from '../../src/drawer-virtual-keyboard'
+import { suspendScrollAnchoring } from '../../src/scroll-anchoring'
 import { mount } from './mount'
 
 async function loadDrawer() {
@@ -66,7 +68,8 @@ describe('Drawer through bindPart', () => {
       const popup = render(instance, 'popup', { tag: 'div', container: () => viewport }).element
       const element = document.createElement('div')
       element.style.cssText =
-        'position:fixed;top:0;box-sizing:border-box;height:400px;overflow:auto;scroll-padding-bottom:10%'
+        'position:fixed;top:0;box-sizing:border-box;height:400px;overflow:auto;' +
+        'overflow-anchor:auto !important;padding-bottom:12px !important;scroll-padding-bottom:10% !important'
       popup.append(element)
       const input = document.createElement('input')
       const padding = () =>
@@ -79,10 +82,63 @@ describe('Drawer through bindPart', () => {
       await vi.waitFor(() => expect(padding()).toBe(56))
       element.style.height = '300px'
       expect(padding()).toBe(46)
+      const release = suspendScrollAnchoring(element)
       input.blur()
       await vi.waitFor(() => expect(element.style.scrollPaddingBottom).toBe('10%'))
+      expect(element.style.paddingBottom).toBe('12px')
+      expect(element.style.getPropertyPriority('padding-bottom')).toBe('important')
+      expect(element.style.getPropertyPriority('scroll-padding-bottom')).toBe('important')
+      expect(element.style.overflowAnchor).toBe('none')
+      release()
+      expect(element.style.overflowAnchor).toBe('auto')
+      expect(element.style.getPropertyPriority('overflow-anchor')).toBe('important')
     },
   )
+
+  async function coverField() {
+    vi.spyOn(window.visualViewport!, 'height', 'get').mockReturnValue(200)
+    const viewport = document.createElement('div')
+    const element = document.createElement('div')
+    element.style.cssText = 'position:fixed;top:0;height:400px;overflow:auto'
+    const input = document.createElement('input')
+    element.append(input)
+    viewport.append(element)
+    document.body.append(viewport)
+    const controller = new DrawerVirtualKeyboardController(() => ({
+      open: true,
+      mounted: true,
+      modal: false,
+      nestedDrawerOpen: false,
+      viewportElement: viewport,
+    }))
+    unmounts.push(controller.syncListeners()!)
+    input.focus()
+    await vi.waitFor(() => expect(element.style.overflowAnchor).toBe('none'))
+    expect(element.style.paddingBottom).not.toBe('')
+    return { controller, style: element.style }
+  }
+
+  describe.skipIf(/jsdom/.test(navigator.userAgent))('keyboard slack', () => {
+    it('restores styles on disposal before the listener cleanup runs', async () => {
+      const { controller, style } = await coverField()
+      controller.dispose()
+      expect(style.paddingBottom).toBe('')
+      expect(style.scrollPaddingBottom).toBe('')
+      expect(style.overflowAnchor).toBe('')
+    })
+
+    it('preserves new padding values and priorities set while the keyboard is open', async () => {
+      const { controller, style } = await coverField()
+      style.paddingBottom = '23px'
+      const padding = style.scrollPaddingBottom
+      style.setProperty('scroll-padding-bottom', padding, 'important')
+      controller.dispose()
+      expect(style.paddingBottom).toBe('23px')
+      expect(style.scrollPaddingBottom).toBe(padding)
+      expect(style.getPropertyPriority('scroll-padding-bottom')).toBe('important')
+      expect(style.overflowAnchor).toBe('')
+    })
+  })
 
   describe('asleep', () => {
     it('adds no document listener for 100 closed drawers, and the first trigger press opens one', () => {

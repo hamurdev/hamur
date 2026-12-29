@@ -16,6 +16,7 @@ import {
 } from './drawer-touch'
 import type { DrawerViewportVirtualKeyboard } from './drawer-viewport'
 import { Frame, Timeout } from './popups/timeout'
+import { suspendScrollAnchoring, temporaryScrollStyle } from './scroll-anchoring'
 
 const KEYBOARD_INSET = '--drawer-keyboard-inset'
 const KEYBOARD_RESIZE_THRESHOLD = 60
@@ -40,9 +41,9 @@ const INPUT_TAP_MOVE_THRESHOLD = 10
 // the computed baselines are taken before adding the slack.
 interface ScrollAdjustment {
   readonly element: HTMLElement
-  readonly overflowAnchor: string
-  readonly paddingBottom: string
-  readonly scrollPaddingBottom: string
+  readonly release: () => void
+  readonly paddingBottom: (value?: string) => void
+  readonly scrollPaddingBottom: (value?: string) => void
   readonly computedPaddingBottom: number
   readonly computedScrollPaddingBottom: string
 }
@@ -95,16 +96,15 @@ export class DrawerVirtualKeyboardController implements DrawerViewportVirtualKey
   dispose = () => {
     this.keyboardFocusFrame.cancel()
     this.keyboardRealignTimeout.clear()
+    this.restoreKeyboardScrollAdjustment()
   }
 
   private restoreKeyboardScrollAdjustment() {
     const adjustment = this.keyboardScrollAdjustment
-    if (!adjustment) {
-      return
-    }
-    adjustment.element.style.overflowAnchor = adjustment.overflowAnchor
-    adjustment.element.style.paddingBottom = adjustment.paddingBottom
-    adjustment.element.style.scrollPaddingBottom = adjustment.scrollPaddingBottom
+    if (!adjustment) return
+    adjustment.paddingBottom()
+    adjustment.scrollPaddingBottom()
+    adjustment.release()
     this.keyboardScrollAdjustment = null
   }
 
@@ -131,27 +131,26 @@ export class DrawerVirtualKeyboardController implements DrawerViewportVirtualKey
       const styles = getComputedStyle(element)
       adjustment = {
         element,
-        overflowAnchor: element.style.overflowAnchor,
-        paddingBottom: element.style.paddingBottom,
-        scrollPaddingBottom: element.style.scrollPaddingBottom,
+        release: suspendScrollAnchoring(element),
+        paddingBottom: temporaryScrollStyle(element, 'padding-bottom'),
+        scrollPaddingBottom: temporaryScrollStyle(element, 'scroll-padding-bottom'),
         computedPaddingBottom: Number.parseFloat(styles.paddingBottom) || 0,
         computedScrollPaddingBottom: styles.scrollPaddingBottom,
       }
       this.keyboardScrollAdjustment = adjustment
     }
 
-    element.style.overflowAnchor = 'none'
     // The baseline below the content is at least the visibility margin, so the last field
     // never ends flush against the keyboard when the container's own padding is smaller.
-    element.style.paddingBottom = `${
-      roundedSlack + Math.max(adjustment.computedPaddingBottom, KEYBOARD_VISIBILITY_MARGIN)
-    }px`
+    const baseline = Math.max(adjustment.computedPaddingBottom, KEYBOARD_VISIBILITY_MARGIN)
+    adjustment.paddingBottom(`${roundedSlack + baseline}px`)
     // Keep percentages relative to the scrollport as the keyboard changes its height.
     const padding = adjustment.computedScrollPaddingBottom
-    element.style.scrollPaddingBottom =
+    adjustment.scrollPaddingBottom(
       padding && padding !== 'auto'
         ? `calc(max(0px, ${padding}) + ${KEYBOARD_VISIBILITY_MARGIN}px)`
-        : `${KEYBOARD_VISIBILITY_MARGIN}px`
+        : `${KEYBOARD_VISIBILITY_MARGIN}px`,
+    )
   }
 
   private animateKeyboardScroll(element: HTMLElement, scrollTop: number) {
