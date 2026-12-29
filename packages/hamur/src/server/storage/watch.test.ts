@@ -333,6 +333,53 @@ test("a key written during a clear and deleted by it gets a remove, a kept one d
   ).toEqual(["p:new", "p:old"])
 })
 
+test("external changes reach only listeners present from report through delivery", async () => {
+  let emit!: (event: StorageEvent, key: string) => void
+  const storage = createStorage({
+    ...memoryDriver(),
+    watch(callback) {
+      emit = callback
+      return () => {}
+    },
+  })
+  const first = recorder(storage)
+  const kept = recorder(storage)
+  emit("update", "before")
+  first.unwatch()
+  const next = recorder(storage)
+  emit("remove", "after")
+  await sleep(0)
+  expect(first.events).toEqual([])
+  expect(kept.events).toEqual([
+    ["update", "before"],
+    ["remove", "after"],
+  ])
+  expect(next.events).toEqual([["remove", "after"]])
+  next.unwatch()
+  kept.unwatch()
+  const stale = emit
+  const last = recorder(storage)
+  stale("update", "stale")
+  emit("update", "live")
+  await sleep(0)
+  last.unwatch()
+  expect(last.events).toEqual([["update", "live"]])
+})
+
+test("unmount detaches only the retiring mount's listeners from a shared driver", async () => {
+  const driver = memoryDriver()
+  const storage = mountStorage("watch-gone", driver)
+  const a = recorder(storage)
+  const b = recorder(createStorage(driver))
+  await unmountStorage("watch-gone")
+  expect(() => recorder(storage)).toThrow("was unmounted")
+  await createStorage(driver).setItem("live", true)
+  a.unwatch()
+  b.unwatch()
+  expect(a.events).toEqual([])
+  expect(b.events).toEqual([["update", "live"]])
+})
+
 test("a driver whose watch throws does not break storage.watch and is retried", async () => {
   let calls = 0
   const inner = memoryDriver()

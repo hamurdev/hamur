@@ -360,9 +360,13 @@ const logWatchFailure = (error: unknown, message: string) =>
 /** Tells the listeners of every `Storage` over `driver` that the item `key` changed. */
 export function announce(driver: StorageDriver, event: StorageEvent, key: string): void {
   const state = watching.get(driver)
-  if (!state) return
+  if (state) notify(state, event, key, [...state.entries])
+}
+
+function notify(state: Watching, event: StorageEvent, key: string, listeners: Entry[]): void {
   if (event === "update") for (const seen of state.captures) seen.add(key)
-  for (const entry of [...state.entries]) {
+  for (const entry of listeners) {
+    if (!state.entries.has(entry)) continue
     const failed = (error: unknown) =>
       logWatchFailure(error, `storage watch callback failed for ${JSON.stringify(key)}`)
     try {
@@ -381,19 +385,27 @@ export const isWatched = (driver: StorageDriver): boolean => (watching.get(drive
 function startWatcher(driver: StorageDriver, state: Watching): void {
   if (state.stop || !driver.watch || !state.entries.size) return
   let queue: Promise<void> = Promise.resolve()
+  let active = true
   const forward = (event: StorageEvent, key: string) => {
+    if (!active) return
+    const listeners = [...state.entries]
     queue = queue
       .then(async () => {
         const item = key.replace(/\$+$/, "")
-        if (!item) return
-        if (item === key) announce(driver, event, key)
-        else if (await driver.hasItem(item)) announce(driver, "update", item)
+        if (!active || !item) return
+        if (item !== key && !(await driver.hasItem(item))) return
+        if (active) notify(state, item === key ? event : "update", item, listeners)
       })
       .catch((error) => logWatchFailure(error, `storage watch could not read ${JSON.stringify(key)}`))
   }
   try {
-    state.stop = driver.watch(forward)
+    const stop = driver.watch(forward)
+    state.stop = () => {
+      active = false
+      stop()
+    }
   } catch (error) {
+    active = false
     logWatchFailure(
       error,
       "storage watch: changes made by other processes are not reported, the driver could not start its watcher",
@@ -417,7 +429,7 @@ function watchDriver(driver: StorageDriver, callback: StorageListener, mount?: s
 }
 
 /** Several mounts and standalone stores can share a driver. Only the replaced mount follows its successor. */
-function moveWatchers(name: string, from: StorageDriver, to: StorageDriver): void {
+function moveWatchers(name: string, from: StorageDriver, to?: StorageDriver): void {
   if (from === to) return
   const old = watching.get(from)
   if (!old?.entries.size) return
@@ -430,9 +442,10 @@ function moveWatchers(name: string, from: StorageDriver, to: StorageDriver): voi
       stop?.()
     } catch {}
   }
+  for (const entry of moving) old.entries.delete(entry)
+  if (!to) return
   const next = stateOf(to)
   for (const entry of moving) {
-    old.entries.delete(entry)
     entry.state = next
     next.entries.add(entry)
   }
@@ -815,18 +828,18 @@ const releases = new Set<Promise<void>>()
 /** Retired mounts with calls in flight; the last of them that shares a driver disposes it. */
 const retiring = new Set<Mount>()
 
+const unmounted = (name: string) =>
+  new Error(
+    `storage ${JSON.stringify(name)} was unmounted; call useStorage(${JSON.stringify(name)}) for the current mount`,
+  )
+
 function countedCalls(name: string, mount: Mount) {
   const settle = () => {
     if (--mount.active === 0) for (const done of mount.idle.splice(0)) done()
   }
   return <A extends unknown[]>(call: (...args: A) => Promise<unknown>) =>
     (...args: A) => {
-      if (mount.retired)
-        return Promise.reject(
-          new Error(
-            `storage ${JSON.stringify(name)} was unmounted; call useStorage(${JSON.stringify(name)}) for the current mount`,
-          ),
-        )
+      if (mount.retired) return Promise.reject(unmounted(name))
       mount.active++
       let result: Promise<unknown>
       try {
@@ -880,6 +893,7 @@ function mountOf(name: string, open: () => Opened, driver?: StorageDriver): Moun
       } catch {}
       const current = mounts.get(name)
       if (current && current !== mount) return current.storage.watch(callback)
+      if (mount.retired) throw unmounted(name)
       return watchDriver(mount.watched, callback, name)
     },
   } as unknown as Storage
@@ -1017,14 +1031,18 @@ export async function unmountStorage(name: string): Promise<void> {
   const mount = mounts.get(name)
   if (!mount) return
   mounts.delete(name)
+  moveWatchers(name, mount.watched)
   await retire(mount)
 }
 
 /** At drain, retires every mount, waits for their calls in flight and for the disposals of replaced mounts, and disposes each driver once. */
 export async function disposeStorage(): Promise<void> {
-  const all = [...mounts.values()]
+  const all = [...mounts]
   mounts.clear()
-  const released = all.map(retire)
+  const released = all.map(([name, mount]) => {
+    moveWatchers(name, mount.watched)
+    return retire(mount)
+  })
   await Promise.all([...releases])
   await Promise.all(released)
 }
