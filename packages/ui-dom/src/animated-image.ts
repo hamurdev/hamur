@@ -97,7 +97,7 @@ function createAnimatedImageRuntime(context: {
   const report = createAvatarStatusChangeFilter()
   let image: HTMLImageElement | null = null
   let imagePart: ImagePart | null = null
-  let lastImage: HTMLImageElement | null = null
+  let lastImage: WeakRef<HTMLImageElement> | undefined
   let canvas: HTMLCanvasElement | null = null
   let startedStopped = false
   let wasPlaying = state.playing
@@ -258,12 +258,12 @@ function createAnimatedImageRuntime(context: {
       image = element
       imagePart = part
       const readStillSrc = () => set('drawsStill', !part.props.stillSrc)
-      readStillSrc()
-      if (element !== lastImage) {
-        lastImage = element
+      if (element !== lastImage?.deref()) {
+        lastImage = new WeakRef(element)
         set('stillDrawn', false)
         set('animationShown', isGivenAnimation())
       }
+      readStillSrc()
       readImage()
       check()
       const stopProps = part.watchProps?.(readStillSrc)
@@ -302,6 +302,10 @@ function createAnimatedImageRuntime(context: {
 const runtimes = new WeakMap<AnyInstance, AnimatedImageApi>()
 
 const on = (flag: unknown) => (flag ? '' : undefined)
+
+// A retained canvas can still hold pixels between detaching the image and rebinding it.
+const stillVisible = (state: AnimatedImageView) =>
+  state.drawsStill && isAnimatedImageStillVisible(state)
 
 const rootState = (state: AnimatedImageView): AnimatedImageState => ({
   playing: state.playing,
@@ -434,17 +438,15 @@ export const animatedImagePrimitive = /* @__PURE__ */ definePrimitive({
     still: slot({
       attrs: {
         'aria-hidden': 'true',
-        'data-visible': (state) => on(isAnimatedImageStillVisible(state)),
+        'data-visible': (state) => on(stillVisible(state)),
         style: (state) =>
-          isAnimatedImageStillVisible(state)
-            ? 'pointer-events:none'
-            : 'pointer-events:none;visibility:hidden',
+          stillVisible(state) ? 'pointer-events:none' : 'pointer-events:none;visibility:hidden',
       },
       present: (state) => state.drawsStill && state.imageLoadingStatus !== 'error',
       instant: true,
       bind: (el, part) => part.api.attachStill(el as HTMLCanvasElement),
       state: (state): AnimatedImageStillState => ({
-        visible: isAnimatedImageStillVisible(state),
+        visible: stillVisible(state),
       }),
     }),
   }),
