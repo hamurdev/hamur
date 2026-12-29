@@ -771,26 +771,23 @@ function isSelected(model: CalendarModel, date: DateString) {
     : model.dates.includes(date)
 }
 
-function findFirstEnabled(model: CalendarModel, unit: CalendarUnit = model.unit): string | null {
-  if (unit !== 'day') {
-    return (
-      getShownPeriods(model, unit).find((value) => !isCalendarPeriodDisabled(model, unit, value)) ??
-      null
-    )
-  }
-  if (!model.visibleMonth) {
-    return null
-  }
-  const first = startOfMonth(model.visibleMonth)
-  const last = endOfMonth(addMonthsToMonth(model.visibleMonth, model.visibleMonths - 1))
-  let date = first
-  for (let guard = 0; compareDates(date, last) <= 0 && guard < 400; guard += 1) {
-    if (!isCalendarDateDisabled(model, date)) {
-      return date
+function findTabStop(model: CalendarModel, unit: CalendarUnit, candidates: (string | null)[]) {
+  for (const value of candidates) {
+    if (
+      isCalendarUnitValue(unit, value) &&
+      isCalendarPeriodVisible(model, unit, value) &&
+      !isCalendarPeriodDisabled(model, unit, value)
+    ) {
+      return value
     }
-    date = addDays(date, 1)
   }
-  return null
+  if (unit === 'day') {
+    return getDayEdgeTarget(model, null, 'Home')
+  }
+  return (
+    getShownPeriods(model, unit).find((value) => !isCalendarPeriodDisabled(model, unit, value)) ??
+    null
+  )
 }
 
 /**
@@ -968,29 +965,19 @@ export function resolveCalendarModel(
 
   // The roving tab stop: where focus was last, else the selected value, else today, else the
   // first one that can be chosen.
-  const candidates = [
+  model.tabStop = findTabStop(model, unit, [
     model.activeDate,
-    model.mode === 'range' ? (model.range?.start ?? null) : (model.dates[0] ?? null),
+    model.range?.start ?? null,
     ...model.dates,
     model.anchor,
     model.today,
-  ]
-  model.tabStop =
-    candidates.find(
-      (date): date is string =>
-        date != null &&
-        isCalendarPeriodVisible(model, unit, date) &&
-        !isCalendarPeriodDisabled(model, unit, date),
-    ) ?? findFirstEnabled(model)
+  ])
   if (view !== unit) {
-    const current = today ? toCalendarUnit(view, today) : null
-    model.navTabStop =
-      [model.navActive, getNavigationSelected(model, view), current].find(
-        (value): value is string =>
-          value != null &&
-          isCalendarPeriodVisible(model, view, value) &&
-          !isCalendarPeriodDisabled(model, view, value),
-      ) ?? findFirstEnabled(model, view)
+    model.navTabStop = findTabStop(model, view, [
+      model.navActive,
+      getNavigationSelected(model, view),
+      today ? toCalendarUnit(view, today) : null,
+    ])
   }
   return model
 }
@@ -1736,20 +1723,22 @@ export function getCalendarFocusTarget(
   return search(-direction)
 }
 
-/** Ctrl+Home and Ctrl+End: the first or last enabled day of the visible months. */
-function getDayEdgeTarget(model: CalendarModel, from: DateString, key: string): DateString | null {
-  if (!model.visibleMonth) {
+/** Initial focus and Ctrl+Home/End: the first or last enabled day of the visible months. */
+function getDayEdgeTarget(model: CalendarModel, from: DateString | null, key: string) {
+  if (model.disabled || !model.visibleMonth) {
     return null
   }
   const first = startOfMonth(model.visibleMonth)
   const last = endOfMonth(addMonthsToMonth(model.visibleMonth, model.visibleMonths - 1))
   const step = key === 'Home' ? 1 : -1
   let date = step > 0 ? first : last
-  for (let guard = 0; guard < SEARCH_LIMIT && isDateInRange(date, first, last); guard += 1) {
+  while (isDateInRange(date, first, last)) {
     if (!isCalendarDateDisabled(model, date)) {
       return date === from ? null : date
     }
-    date = addDays(date, step)
+    const next = addDays(date, step)
+    if (next === date) break
+    date = next
   }
   return null
 }
