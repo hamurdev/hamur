@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test"
 import { matchersOf, setParamMatchers } from "./params.ts"
 import { createRouteTable, type LazyRoute } from "./routes.ts"
-import { matchRoute, setRoutePaths } from "./route-paths.ts"
+import { matchRoute, resolveRoute, setRoutePaths } from "./route-paths.ts"
 import { diagnostic } from "../shared/diagnostic-link.ts"
 
 const page = (name: string, path: string, matchers?: Record<string, string>): LazyRoute => ({
@@ -61,6 +61,26 @@ describe("param matchers", () => {
     expect(matchRoute("/items/abc")).toEqual({ name: "items-slug", params: { slug: "abc" } })
     setRoutePaths([], "/")
   })
+})
+
+test.each([true, false])("an optional param before an optional catch-all with locale matching %s", (match) => {
+  const matchers = match ? { lang: "locale" } : undefined
+  const expected: Record<string, string | string[]> = match
+    ? { path: ["guide", "intro"] }
+    : { lang: "guide", path: ["intro"] }
+  setParamMatchers({ locale: { file: "app/params/locale.ts", match: (value) => ["en", "tr"].includes(value) } })
+  const docs = page("docs-lang-path", "/docs/:lang?/**:path?", matchers)
+  const table = createRouteTable([docs])
+  setRoutePaths([docs], "/")
+  try {
+    const href = resolveRoute(docs.name, { path: ["guide", "intro"] })
+    expect(href).toBe("/docs/guide/intro")
+    expect(matchRoute(href)?.params).toEqual(expected)
+    expect(table.match(href)?.params).toEqual(expected)
+    expect(matchRoute("/docs/tr/intro")?.params).toEqual({ lang: "tr", path: ["intro"] })
+  } finally {
+    setRoutePaths([], "/")
+  }
 })
 
 test("matcher order and the original alias survive expansion of an inner optional param", () => {
