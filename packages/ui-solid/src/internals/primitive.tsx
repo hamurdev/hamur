@@ -596,7 +596,7 @@ export function slotParts(primitive: Primitive, tags: Record<string, string | un
 }
 
 /** Keep internal parts mounted while a function child reads the part's reactive state. */
-export function withTrailingParts(props: Props, trailing: () => JSX.Element) {
+export function withTrailingParts(props: Props, trailing: () => JSX.Element): Props {
   return merge(props, {
     children(state: Props) {
       const content = createMemo(() => {
