@@ -367,6 +367,8 @@ export interface HamurContext {
 export interface CreateContextOptions extends ConfigFlags {
   /** The config `hamur dev` planned with, read once; the options that read one are then unused. */
   config?: OpenConfig
+  /** Lets the dev runner close modules even if setup fails before the context is returned. */
+  onHooks?: (hooks: Hooks<HamurHooks>) => void
   rootDir?: string
   dev?: boolean
   dotenv?: string
@@ -666,6 +668,7 @@ async function resolveConfig(options: CreateContextOptions, trace = createTrace(
     for (const [name, fn] of Object.entries(config.hooks)) hooks.hook(name as keyof HamurHooks, fn as never)
     if (config.hooks["prerender:page"]) kitState(hamur).prerenderPageBy.push("hamur.config.ts")
     hamur.options = config
+    options.onHooks?.(hooks)
     await hooks.callHook("config:resolved", config)
     await addConfigPublicAssets(hamur)
     const installed = await installModules(hamur)
