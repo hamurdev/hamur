@@ -60,13 +60,16 @@ function isOnScrollbar(viewport: HTMLElement, event: PointerEvent) {
   return x < 0 || y < 0 || x > viewport.clientWidth || y > viewport.clientHeight
 }
 
-/**
- * Keeps a scroller at its end, or at an element, as its content and its own size change, and tells
- * when the reader scrolls off it or comes back (core's `reduceFollow`). It writes only while
- * following, in the `ResizeObserver` callback, so no frame shows the target out of place, and it
- * holds its writes while a pointer is down (a text selection) and for a moment after a press.
- */
-export class FollowController {
+type MeasureElement = (
+  viewport: HTMLElement,
+  target: () => Element | null,
+  align: number,
+  position: number,
+  max: number,
+) => FollowReading
+
+// End-only readers need no element geometry or CSS length resolution.
+export class EndFollowController {
   private viewport: HTMLElement | null = null
   private content: HTMLElement | null = null
   private state: FollowState | null = null
@@ -82,7 +85,12 @@ export class FollowController {
   private anchoringSuspended = false
   private wasFollowing = false
 
-  constructor(private readonly getParams: () => FollowParams) {}
+  constructor(getParams: () => FollowParams & { target: 'end' })
+  constructor(getParams: () => FollowParams, measureElement: MeasureElement)
+  constructor(
+    private readonly getParams: () => FollowParams,
+    private readonly measureElement?: MeasureElement,
+  ) {}
 
   /** Whether the writes are held: a pointer is down, a press was just made, or a caller holds them. */
   get held() {
@@ -158,25 +166,7 @@ export class FollowController {
     // An overscroll bounce reads as the edge.
     const position = Math.min(max, Math.max(0, viewport.scrollTop))
     if (target === 'end') return { position, target: max, max }
-    const element = target()
-    if (!element?.isConnected) return { position, target: position, max }
-    const style = ownerWindow(viewport).getComputedStyle(viewport)
-    const paddingStart = resolveScrollPadding(style.scrollPaddingTop ?? '', viewport.clientHeight)
-    const paddingEnd = resolveScrollPadding(style.scrollPaddingBottom ?? '', viewport.clientHeight)
-    const area = viewport.getBoundingClientRect().top + viewport.clientTop + paddingStart
-    const rect = element.getBoundingClientRect()
-    return {
-      position,
-      max,
-      target: getFollowElementTarget({
-        position,
-        max,
-        viewport: viewport.clientHeight - paddingStart - paddingEnd,
-        start: rect.top - area,
-        end: rect.bottom - area,
-        align,
-      }),
-    }
+    return this.measureElement!(viewport, target, align, position, max)
   }
 
   /** How far the scroller is from its target now, in px; `0` without a scroller. */
@@ -390,5 +380,39 @@ export class FollowController {
     }
     stops.push(addEventListener(win, 'blur', end))
     this.releasePointer = stop
+  }
+}
+
+const measureElement: MeasureElement = (viewport, target, align, position, max) => {
+  const element = target()
+  if (!element?.isConnected) return { position, target: position, max }
+  const style = ownerWindow(viewport).getComputedStyle(viewport)
+  const paddingStart = resolveScrollPadding(style.scrollPaddingTop ?? '', viewport.clientHeight)
+  const paddingEnd = resolveScrollPadding(style.scrollPaddingBottom ?? '', viewport.clientHeight)
+  const area = viewport.getBoundingClientRect().top + viewport.clientTop + paddingStart
+  const rect = element.getBoundingClientRect()
+  return {
+    position,
+    max,
+    target: getFollowElementTarget({
+      position,
+      max,
+      viewport: viewport.clientHeight - paddingStart - paddingEnd,
+      start: rect.top - area,
+      end: rect.bottom - area,
+      align,
+    }),
+  }
+}
+
+/**
+ * Keeps a scroller at its end, or at an element, as its content and its own size change, and tells
+ * when the reader scrolls off it or comes back (core's `reduceFollow`). It writes only while
+ * following, in the `ResizeObserver` callback, so no frame shows the target out of place, and it
+ * holds its writes while a pointer is down (a text selection) and for a moment after a press.
+ */
+export class FollowController extends EndFollowController {
+  constructor(getParams: () => FollowParams) {
+    super(getParams, measureElement)
   }
 }

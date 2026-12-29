@@ -28,7 +28,7 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { mergeInDocumentOrder } from './document-order'
-import { FollowController, scrollToInstantly } from './follow'
+import { EndFollowController, scrollToInstantly } from './follow'
 import { Timeout } from './popups/timeout'
 import { readText } from './read-text'
 import { getOrCreate } from './root-input'
@@ -277,7 +277,7 @@ export function createLogApi(
     else follow.rest()
   }
 
-  const follow = new FollowController(() => ({
+  const follow = new EndFollowController(() => ({
     target: 'end',
     threshold: options.endThreshold,
     reattach: true,
@@ -706,7 +706,7 @@ const apiOf = (part: { api: unknown }) => part.api as LogApi
 
 /**
  * Log as a primitive: the Viewport is the scroller, with the `log` role, a tab stop and the name the
- * app gives it, and stays at its end while `following` (`FollowController`). While released it keeps
+ * app gives it, and stays at its end while `following` (`EndFollowController`). While released it keeps
  * the lines in view still and counts the Items that arrive, which JumpToEnd says. The Viewport is
  * `aria-live="off"`: new Items are collected and written into the Status, one element each
  * (`announce`). A Virtualizer inside the Viewport is asked for every scroll write.
