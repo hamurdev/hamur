@@ -46,8 +46,8 @@ export function getAnimatedImageLabels(
   labels: Partial<AnimatedImageLabels> | undefined,
 ): AnimatedImageLabels {
   return {
-    pause: labels?.pause ?? DEFAULT_ANIMATED_IMAGE_LABELS.pause,
-    play: labels?.play ?? DEFAULT_ANIMATED_IMAGE_LABELS.play,
+    pause: labels?.pause?.trim() ? labels.pause : DEFAULT_ANIMATED_IMAGE_LABELS.pause,
+    play: labels?.play?.trim() ? labels.play : DEFAULT_ANIMATED_IMAGE_LABELS.play,
   }
 }
 
@@ -59,8 +59,8 @@ export function getAnimatedImagePlayControlLabel(options: {
   labels: Partial<AnimatedImageLabels> | undefined
   playing: boolean
 }): string | undefined {
-  if (options.label !== undefined) return options.label
-  if (options.labelledBy !== undefined || options.text.trim() !== '') return undefined
+  if (options.label?.trim()) return options.label
+  if (options.labelledBy?.trim() || options.text.trim() !== '') return undefined
   return getAnimatedImageLabels(options.labels)[options.playing ? 'pause' : 'play']
 }
 
