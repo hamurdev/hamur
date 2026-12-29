@@ -53,7 +53,7 @@ test.each([true, false])("a plugin cannot wait for itself through local $fetch (
         started.resolve()
         await resume.promise
         await expect($fetch("/up", { retry: 0, ignoreResponseError: true })).resolves.toEqual({ status: "starting" })
-        await expect($fetch("/", { retry: 0, timeout: 1000 })).rejects.toThrow("server plugin")
+        await expect($fetch("/", { retry: 0, timeout: 1000 })).rejects.toThrow("HAMUR_E2494")
       }),
     ]),
   })
@@ -61,7 +61,7 @@ test.each([true, false])("a plugin cannot wait for itself through local $fetch (
   await started.promise
   const request = handler.fetch(new Request("http://localhost/"))
   const outside = context ? $fetch<string>("/") : undefined
-  if (!context) await expect($fetch("/", { retry: 0, timeout: 1000 })).rejects.toThrow("server plugin")
+  if (!context) await expect($fetch("/", { retry: 0, timeout: 1000 })).rejects.toThrow("HAMUR_E2494")
   resume.resolve()
   await ready
   expect((await request).status).toBe(200)

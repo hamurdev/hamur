@@ -6,6 +6,8 @@ import { startServerTiming } from "../../server/telemetry/server-timing.ts"
 import { startTrace, type TraceState } from "../../server/telemetry/trace.ts"
 import { linkRequest } from "../../server/telemetry/request-id.ts"
 import { clientOf, linkTenant } from "../../server/tenant-source.ts"
+import { DiagnosticError } from "../../shared/diagnostic-link.ts"
+import { HAMUR_E2494 } from "../../shared/diagnostics/server/HAMUR_E2494.ts"
 import { isFullRender, isMarkedNotFound, isPrerender, markFullRender } from "../../shared/prerender.ts"
 import { isWarmup } from "../../shared/warmup.ts"
 import { FALL_THROUGH } from "./errors.ts"
@@ -64,8 +66,7 @@ export function createServing(parts: HandlerParts): Serving {
       }
       const metrics = scraped(parts, call)
       if (metrics) return metrics
-      if (local && inPlugin(setupContext))
-        throw new Error("A local $fetch in a server plugin would wait for its own startup. Call it after startup.")
+      if (local && inPlugin(setupContext)) throw new DiagnosticError(HAMUR_E2494, {})
       // A startup failure still needs the request's rule headers and error hooks.
       await ready(setupContext).catch(() => {})
       server = startedServer(parts, await parts.buildId, serveProxy)
