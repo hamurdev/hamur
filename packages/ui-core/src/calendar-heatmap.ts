@@ -1,4 +1,8 @@
-import { DEFAULT_CALENDAR_LABELS, getCalendarDayState, resolveCalendarModel } from './calendar'
+import {
+  DEFAULT_CALENDAR_LABELS,
+  getCalendarSelectionState,
+  resolveCalendarModel,
+} from './calendar'
 import type { CalendarInteraction, CalendarModel } from './calendar'
 import {
   addDays,
@@ -305,36 +309,22 @@ export interface CalendarHeatmapModel {
   tabStop: DateString | null
 }
 
-const ORIENTATIONS: readonly string[] = ['horizontal', 'vertical']
-const SELECTION_MODES: readonly string[] = ['none', 'single', 'range']
-
-function readValue(mode: CalendarHeatmapSelectionMode, value: unknown) {
-  if (mode === 'single') return isValidDate(value) ? value : null
-  if (mode === 'range') {
-    const range = value as Partial<DateRange> | null | undefined
-    return range && isValidDate(range.start) && isValidDate(range.end) ? range : null
-  }
-  return null
-}
-
 /** The model of the input and the interaction state (`CalendarInteraction`). */
 export function resolveCalendarHeatmapModel(
   input: CalendarHeatmapInput,
   interaction?: CalendarInteraction,
 ): CalendarHeatmapModel {
-  const selectionMode = (
-    SELECTION_MODES.includes(input.selectionMode as string) ? input.selectionMode : 'none'
-  ) as CalendarHeatmapSelectionMode
-  const orientation = (
-    ORIENTATIONS.includes(input.orientation as string) ? input.orientation : 'horizontal'
-  ) as CalendarHeatmapOrientation
+  const { selectionMode: mode, value } = input
+  const selectionMode = mode === 'range' || mode === 'single' ? mode : 'none'
+  const orientation = input.orientation === 'vertical' ? 'vertical' : 'horizontal'
   const labels = getCalendarHeatmapLabels(input.labels)
   const range = getCalendarHeatmapRange(input.start, input.end, input.today)
   const data = input.data ?? {}
   const calendar = resolveCalendarModel(
     {
       mode: selectionMode === 'range' ? 'range' : 'single',
-      value: readValue(selectionMode, input.value),
+      // Calendar validates and orders range endpoints. Single mode accepts only a scalar here.
+      value: mode === 'range' || (mode === 'single' && isValidDate(value)) ? value : null,
       min: range?.start,
       max: range?.end,
       locale: input.locale,
@@ -602,12 +592,12 @@ export function getCalendarHeatmapDayState(
   model: CalendarHeatmapModel,
   date: DateString,
 ): CalendarHeatmapDayState {
-  const day = getCalendarDayState(model.calendar, date)
+  const day = getCalendarSelectionState(model.calendar, date)
   const padding = !isCalendarHeatmapDayInRange(model, date)
   const { value, level } = getCalendarHeatmapDayLevel(model, date)
   const selectable = model.selectionMode !== 'none' && !padding
   const selected = selectable && day.selected
-  const today = !padding && day.today
+  const today = !padding && model.calendar.today === date
   return {
     date,
     value,
@@ -615,8 +605,8 @@ export function getCalendarHeatmapDayState(
     empty: value === null,
     padding,
     today,
-    weekend: day.weekend,
-    highlighted: !padding && day.highlighted,
+    weekend: model.calendar.weekend.includes(getDayOfWeek(date)),
+    highlighted: !padding && model.calendar.focusedDate === date,
     tabStop: !padding && model.tabStop === date,
     selected,
     rangeStart: selectable && day.rangeStart,
@@ -647,21 +637,8 @@ export interface CalendarHeatmapCellState {
 export function getCalendarHeatmapCellState(
   day: CalendarHeatmapDayState,
 ): CalendarHeatmapCellState {
-  return {
-    date: day.date,
-    value: day.value,
-    level: day.level,
-    empty: day.empty,
-    padding: day.padding,
-    today: day.today,
-    weekend: day.weekend,
-    highlighted: day.highlighted,
-    selected: day.selected,
-    rangeStart: day.rangeStart,
-    rangeEnd: day.rangeEnd,
-    inRange: day.inRange,
-    preview: day.preview,
-  }
+  const { text: _text, tabStop: _tabStop, ...state } = day
+  return state
 }
 
 const flag = (value: boolean) => (value ? '' : undefined)

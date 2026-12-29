@@ -766,12 +766,35 @@ export function isCalendarMonthVisible(model: CalendarModel, date: string) {
   return offset >= 0 && offset < model.visibleMonths
 }
 
-function isSelected(model: CalendarModel, date: DateString) {
-  return model.mode === 'range'
-    ? model.range != null &&
-        compareDates(date, model.range.start) >= 0 &&
-        compareDates(date, model.range.end) <= 0
-    : model.dates.includes(date)
+/** Selection and pending preview shared by day, month, year and heatmap cells. */
+export function getCalendarSelectionState(
+  model: CalendarModel,
+  value: string,
+  unit: CalendarUnit = model.unit,
+) {
+  const navigation = unit !== model.unit
+  const range = !navigation && model.mode === 'range' ? model.range : null
+  const rangeStart = range?.start === value
+  const rangeEnd = range?.end === value
+  const inRange =
+    range != null && compareDates(value, range.start) > 0 && compareDates(value, range.end) < 0
+  const selected = navigation
+    ? getNavigationSelected(model, unit) === value
+    : model.mode === 'range'
+      ? rangeStart || rangeEnd || inRange
+      : model.dates.includes(value)
+
+  let preview = false
+  let previewStart = false
+  let previewEnd = false
+  if (!navigation && model.anchor && model.previewEnd) {
+    const low = compareDates(model.anchor, model.previewEnd) <= 0 ? model.anchor : model.previewEnd
+    const high = low === model.anchor ? model.previewEnd : model.anchor
+    preview = compareDates(value, low) >= 0 && compareDates(value, high) <= 0
+    previewStart = value === low
+    previewEnd = value === high
+  }
+  return { selected, rangeStart, rangeEnd, inRange, preview, previewStart, previewEnd }
 }
 
 function findTabStop(model: CalendarModel, unit: CalendarUnit, candidates: (string | null)[]) {
@@ -1242,36 +1265,16 @@ export function getCalendarDayState(
 ): CalendarDayState {
   const outsideMonth = gridMonth != null && gridMonth !== '' && getMonthOf(date) !== gridMonth
   const hidden = outsideMonth && model.visibleMonths > 1 && isCalendarMonthVisible(model, date)
-  const selected = isSelected(model, date)
+  const selection = getCalendarSelectionState(model, date)
   const today = model.today === date
   const unavailable = isCalendarDateUnavailable(model, date)
   const disabled = isCalendarDateDisabled(model, date)
-
-  const range = model.range
-  const rangeStart = model.mode === 'range' && range != null && range.start === date
-  const rangeEnd = model.mode === 'range' && range != null && range.end === date
-  const inRange =
-    model.mode === 'range' &&
-    range != null &&
-    compareDates(date, range.start) > 0 &&
-    compareDates(date, range.end) < 0
-
-  let preview = false
-  let previewStart = false
-  let previewEnd = false
-  if (model.anchor && model.previewEnd) {
-    const low = compareDates(model.anchor, model.previewEnd) <= 0 ? model.anchor : model.previewEnd
-    const high = low === model.anchor ? model.previewEnd : model.anchor
-    preview = compareDates(date, low) >= 0 && compareDates(date, high) <= 0
-    previewStart = date === low
-    previewEnd = date === high
-  }
 
   const parts = [formatFullDate(model.locale, date)]
   if (today) {
     parts.push(model.labels.today)
   }
-  if (selected) {
+  if (selection.selected) {
     parts.push(model.labels.selected)
   }
   if (unavailable) {
@@ -1280,7 +1283,7 @@ export function getCalendarDayState(
 
   return {
     date,
-    selected,
+    ...selection,
     today,
     disabled,
     unavailable,
@@ -1289,12 +1292,6 @@ export function getCalendarDayState(
     weekend: model.weekend.includes(getDayOfWeek(date)),
     highlighted: model.focusedDate === date && !hidden,
     tabStop: model.tabStop === date && !hidden,
-    rangeStart,
-    rangeEnd,
-    inRange,
-    preview,
-    previewStart,
-    previewEnd,
     label: parts.join(', '),
   }
 }
@@ -1402,37 +1399,12 @@ export function getCalendarPeriodState(
   const disabled = isCalendarPeriodDisabled(model, unit, value)
   const unavailable = isCalendarPeriodUnavailable(model, unit, value)
   const current = model.today != null && toCalendarUnit(unit, model.today) === value
-  let selected: boolean
-  let rangeStart = false
-  let rangeEnd = false
-  let inRange = false
-  let preview = false
-  let previewStart = false
-  let previewEnd = false
-  if (navigation) {
-    selected = getNavigationSelected(model, unit) === value
-  } else {
-    selected = isSelected(model, value as DateString)
-    const range = model.range
-    if (model.mode === 'range' && range) {
-      rangeStart = range.start === value
-      rangeEnd = range.end === value
-      inRange = compareDates(value, range.start) > 0 && compareDates(value, range.end) < 0
-    }
-    if (model.anchor && model.previewEnd) {
-      const low =
-        compareDates(model.anchor, model.previewEnd) <= 0 ? model.anchor : model.previewEnd
-      const high = low === model.anchor ? model.previewEnd : model.anchor
-      preview = compareDates(value, low) >= 0 && compareDates(value, high) <= 0
-      previewStart = value === low
-      previewEnd = value === high
-    }
-  }
+  const selection = getCalendarSelectionState(model, value, unit)
   const parts = [formatCalendarPeriod(model.locale, unit, value)]
   if (current) {
     parts.push(unit === 'year' ? model.labels.currentYear : model.labels.currentMonth)
   }
-  if (selected) {
+  if (selection.selected) {
     parts.push(model.labels.selected)
   }
   if (unavailable) {
@@ -1442,18 +1414,12 @@ export function getCalendarPeriodState(
     unit,
     value,
     navigation,
-    selected,
+    ...selection,
     current,
     disabled,
     unavailable,
     highlighted: (navigation ? model.navFocused : model.focusedDate) === value,
     tabStop: (navigation ? model.navTabStop : model.tabStop) === value,
-    rangeStart,
-    rangeEnd,
-    inRange,
-    preview,
-    previewStart,
-    previewEnd,
     hasSelection: navigation && periodHasSelection(model, unit, value),
     label: parts.join(', '),
   }
