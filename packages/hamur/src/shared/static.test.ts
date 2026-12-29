@@ -386,6 +386,8 @@ describe("servePublic byte ranges", () => {
 
   test.each([
     ["bytes=0-3", "0123", "bytes 0-3/10"],
+    ["Bytes=0-3", "0123", "bytes 0-3/10"],
+    ["BYTES=-2", "89", "bytes 8-9/10"],
     ["bytes=4-", "456789", "bytes 4-9/10"],
     ["bytes=-3", "789", "bytes 7-9/10"],
     ["bytes=8-999", "89", "bytes 8-9/10"],

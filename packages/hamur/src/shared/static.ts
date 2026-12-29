@@ -333,7 +333,7 @@ export function parseRange(
   header: string | null,
   size: number,
 ): { start: number; end: number } | "unsatisfiable" | undefined {
-  const match = header && /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  const match = header && /^bytes=(\d*)-(\d*)$/i.exec(header.trim())
   if (!match || (match[1] === "" && match[2] === "")) return undefined
   if (match[1] === "") {
     const suffix = Number(match[2])
