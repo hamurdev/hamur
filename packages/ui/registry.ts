@@ -2053,6 +2053,7 @@ export const registry: RegistryEntry[] = [
   }),
   styleItem({
     name: 'bottom-navigation',
+    version: '0.1.1',
     title: 'Bottom Navigation',
     base: true,
     parts: ['list', 'item', 'link', 'icon', 'label', 'badge'],
