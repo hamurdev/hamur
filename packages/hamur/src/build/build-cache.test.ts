@@ -322,24 +322,18 @@ test("pruneBuildCache drops an index whose archive is gone", async () => {
   expect((await readdir(dir)).toSorted()).toEqual(["a.inputs.json", "a.tar"])
 })
 
+test("the cache key preserves iteration order when a module uses the first match", () => {
+  const locales = ["en", "fr"]
+  const rules = new Map([
+    ["en", "/english"],
+    ["fr", "/french"],
+  ])
+  expect(canonical(new Set(locales))).not.toBe(canonical(new Set(locales.toReversed())))
+  expect(canonical(rules)).not.toBe(canonical(new Map([...rules].reverse())))
+})
+
 test("canonical sorts keys and reads functions, RegExps and toJSON values", () => {
   expect(canonical({ b: 1, a: [true, null] })).toBe(canonical({ a: [true, null], b: 1 }))
-  expect(
-    canonical(
-      new Map([
-        ["a", 1],
-        ["b", 2],
-      ]),
-    ),
-  ).toBe(
-    canonical(
-      new Map([
-        ["b", 2],
-        ["a", 1],
-      ]),
-    ),
-  )
-  expect(canonical(new Set(["a", "b"]))).toBe(canonical(new Set(["b", "a"])))
   expect(canonical({ f: () => 1 })).not.toBe(canonical({ f: () => 2 }))
   expect(canonical({ r: /a/ })).not.toBe(canonical({ r: /b/ }))
   expect(canonical(new URL("https://a.example"))).not.toBe(canonical(new URL("https://b.example")))

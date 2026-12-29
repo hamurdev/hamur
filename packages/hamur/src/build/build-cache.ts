@@ -77,16 +77,13 @@ export function canonical(value: unknown, rootDir?: string, stack: object[] = []
     if (typeof toJSON === "function") return `json:${canonical(toJSON.call(value), rootDir, stack)}`
     if (Array.isArray(value)) return `[${value.map((item) => canonical(item, rootDir, stack)).join(",")}]`
     if (value instanceof Map) {
-      const entries = [...value].map(
+      const entries = Array.from(
+        value,
         ([key, item]) => `${canonical(key, rootDir, stack)}:${canonical(item, rootDir, stack)}`,
       )
-      return `map[${entries.toSorted().join(",")}]`
+      return `map[${entries.join(",")}]`
     }
-    if (value instanceof Set)
-      return `set[${[...value]
-        .map((item) => canonical(item, rootDir, stack))
-        .toSorted()
-        .join(",")}]`
+    if (value instanceof Set) return `set[${Array.from(value, (item) => canonical(item, rootDir, stack)).join(",")}]`
     if (ArrayBuffer.isView(value))
       return `bytes:${new Bun.CryptoHasher("sha256").update(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).digest("hex")}`
     if (value instanceof ArrayBuffer) return `bytes:${new Bun.CryptoHasher("sha256").update(value).digest("hex")}`
