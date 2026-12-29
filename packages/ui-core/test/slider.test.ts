@@ -10,23 +10,26 @@ describe('getSliderKeyDownValue', () => {
     { key: 'End', index: 0, min: 0.05, values: [0.05, 0.75], step: 0.1, steps: 3, expected: 0.45 },
     { key: 'Home', index: 1, min: 0, values: [0.15, 0.9], step: 0.1, steps: 3, expected: 0.45 },
     { key: 'Home', index: 1, min: 0, values: [0.1, 0.9], step: 0.1, steps: 0.5, expected: 0.15 },
-  ])('$key moves to $expected with a gap of $steps steps', ({ key, index, min, values, step, steps, expected }) => {
-    expect(
-      getSliderKeyDownValue({
-        key,
-        index,
-        values,
-        thumbValue: values[index],
-        min,
-        max: 1,
-        step,
-        minStepsBetweenValues: steps,
-        largeStep: 1,
-        shiftKey: false,
-        rtl: false,
-      }),
-    ).toBe(expected)
-  })
+  ])(
+    '$key moves to $expected with a gap of $steps steps',
+    ({ key, index, min, values, step, steps, expected }) => {
+      expect(
+        getSliderKeyDownValue({
+          key,
+          index,
+          values,
+          thumbValue: values[index],
+          min,
+          max: 1,
+          step,
+          minStepsBetweenValues: steps,
+          largeStep: 1,
+          shiftKey: false,
+          rtl: false,
+        }),
+      ).toBe(expected)
+    },
+  )
 })
 
 describe('getSliderRootStyle', () => {
