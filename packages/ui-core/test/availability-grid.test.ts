@@ -334,6 +334,35 @@ describe('texts', () => {
     expect(plain(active.text)).toBe('Monday, 9:00 AM to 9:30 AM, 2 of 3 available: Ada, Ben')
   })
 
+  it('refreshes changed answers and keeps the layout and unchanged intervals', () => {
+    const answers = [
+      { id: 'a', label: 'Ada', value: [range(1, '09:00', '09:30')] },
+      { id: 'b', label: 'Ben', value: [range(1, '10:00', '11:00')] },
+    ]
+    const first = model({ responses: answers })
+    const slot = { day: 1, row: 0 }
+    expect(getAvailabilitySlotDescription(first, slot)).toBe('Ada')
+    answers[0].value = []
+    const next = resolveAvailabilityGridModel(first.input, first)
+    expect(next.layout).toBe(first.layout)
+    expect(next.responses![1].days).toBe(first.responses![1].days)
+    expect(getAvailabilitySlotState(next, slot)).toMatchObject({ count: 0, level: 0 })
+    expect(getAvailabilitySlotDescription(next, slot)).toBeUndefined()
+    const active = getAvailabilityActiveCell(next, slot)!
+    expect(active).toMatchObject({ count: 0, total: 2, level: 0, available: [] })
+    expect(plain(active.text)).toBe('Monday, 9:00 AM to 9:30 AM, 0 of 2 available')
+  })
+
+  it('refreshes intervals when the same range is edited in place', () => {
+    const answer = range(1, '09:00', '09:30')
+    const first = model({ responses: [{ id: 'a', label: 'Ada', value: [answer] }] })
+    const slot = { day: 1, row: 1 }
+    expect(getAvailabilitySlotDescription(first, slot)).toBeUndefined()
+    answer.end = '10:00'
+    const next = resolveAvailabilityGridModel(first.input, first)
+    expect(getAvailabilitySlotDescription(next, slot)).toBe('Ada')
+  })
+
   it('says that a slot is unavailable in ActiveCell, not in the name', () => {
     const grid = model({ isSlotUnavailable: () => true })
     const slot = { day: 1, row: 0 }

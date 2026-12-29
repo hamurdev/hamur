@@ -415,7 +415,32 @@ function getLayout(
   return { layout, layoutKey }
 }
 
-/** The model of the input; `previous` lends its layout and what the same responses were read as. */
+// The previous model points at the caller's answers, which may have changed in place.
+// Compare the ranges once per model, outside the per-cell coverage checks.
+const responseRanges = new WeakMap<Days, AvailabilityRange[]>()
+
+function responseDays(value: readonly AvailabilityRange[], previous?: Days) {
+  if (!Array.isArray(value)) return toDays(value)
+  const ranges = previous && responseRanges.get(previous)
+  if (
+    previous &&
+    ranges?.length === value.length &&
+    ranges.every(({ day, start, end }, index) => {
+      const current = value[index]
+      return day === current?.day && start === current?.start && end === current?.end
+    })
+  ) {
+    return previous
+  }
+  const days = toDays(value)
+  responseRanges.set(
+    days,
+    Array.from(value, (range) => ({ day: range?.day, start: range?.start, end: range?.end })),
+  )
+  return days
+}
+
+/** Reuse the previous layout and the normalized intervals of unchanged answers. */
 export function resolveAvailabilityGridModel(
   input: AvailabilityGridInput,
   previous?: AvailabilityGridModel | null,
@@ -445,9 +470,10 @@ export function resolveAvailabilityGridModel(
     initialSlot: null,
     intervals,
     responses:
-      previous && previous.input.responses === input.responses
-        ? previous.responses
-        : (input.responses?.map((source) => ({ source, days: toDays(source.value) })) ?? null),
+      input.responses?.map((source, index) => ({
+        source,
+        days: responseDays(source.value, previous?.responses?.[index]?.days),
+      })) ?? null,
   }
   model.initialSlot = getInitialSlot(model)
   return model

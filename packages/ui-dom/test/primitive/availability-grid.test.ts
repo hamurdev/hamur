@@ -175,6 +175,19 @@ describe('availabilityGridPrimitive', () => {
       expect(timeButtons[0].getAttribute('aria-pressed')).toBe('mixed')
     })
 
+    it('refreshes the same responses when switching to the read-only view', () => {
+      const responses = [{ id: 'a', label: 'Ada', value: [range(1, '09:00', '09:30')] }]
+      const { cells, update } = render({ responses })
+      const cell = cells[0][0]
+      expect(cell.getAttribute('aria-description')).toBe('Ada')
+      expect(cell.getAttribute('data-level')).toBe('4')
+      responses[0].value = []
+      update({ readOnly: true, responses })
+      expect(cell.getAttribute('aria-label')).toMatch(/0 of 1 available$/)
+      expect(cell.hasAttribute('aria-description')).toBe(false)
+      expect(cell.getAttribute('data-level')).toBe('0')
+    })
+
     it('tells how many are free and who', () => {
       const { cells } = render({
         readOnly: true,
