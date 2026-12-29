@@ -3462,7 +3462,7 @@
   "vue/section-nav": {
     "decision": "1586",
     "from": 19342,
-    "to": 19746
+    "to": 19737
   },
   "vue/sticky": {
     "decision": "819",
@@ -3742,7 +3742,7 @@
   "svelte/section-nav": {
     "decision": "1586",
     "from": 19421,
-    "to": 19827
+    "to": 19819
   },
   "angular/message-thread": {
     "decision": "1586",
@@ -3752,7 +3752,7 @@
   "angular/section-nav": {
     "decision": "1586",
     "from": 20921,
-    "to": 21345
+    "to": 21323
   },
   "solid/message-thread": {
     "decision": "1586",
@@ -3762,6 +3762,6 @@
   "solid/section-nav": {
     "decision": "1586",
     "from": 19210,
-    "to": 19619
+    "to": 19595
   }
 }
