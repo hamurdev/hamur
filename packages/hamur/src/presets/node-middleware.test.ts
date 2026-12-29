@@ -162,9 +162,11 @@ describe("the node-middleware preset", () => {
     }
   })
 
-  test("close() runs the close hook", async () => {
+  test("concurrent and repeated close() calls run the close hook once", async () => {
+    await (await entry.fetch(new Request("http://x/api/hello"))).text()
     const seen = () => (globalThis as { __hamurClosed?: number }).__hamurClosed ?? 0
     expect(seen()).toBe(0)
+    await Promise.all([entry.close(), entry.close()])
     await entry.close()
     expect(seen()).toBe(1)
   })
