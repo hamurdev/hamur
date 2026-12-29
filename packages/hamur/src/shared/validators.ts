@@ -21,11 +21,14 @@ function httpDate(value: string): number {
         value,
       )
     if (old) {
-      const limit = new Date().getUTCFullYear() + 50
-      const year = limit - ((limit - Number(old[4])) % 100)
+      const cutoff = new Date()
+      cutoff.setUTCFullYear(cutoff.getUTCFullYear() + 50)
+      let year = Math.floor(cutoff.getUTCFullYear() / 100) * 100 + Number(old[4])
+      const candidate = new Date(`${value.slice(0, 3)}, ${old[2]} ${old[3]} ${year} ${old[5]} GMT`)
+      if (!Number.isNaN(candidate.getTime()) && candidate > cutoff) year -= 100
       value = `${value.slice(0, 3)}, ${old[2]} ${old[3]} ${year} ${old[5]} GMT`
     } else {
-      const ascii = /^(\w{3}) (\w{3}) ( [1-9]|[12]\d|3[01]) (\d\d:\d\d:\d\d) (\d{4})$/.exec(value)
+      const ascii = /^(\w{3}) (\w{3}) ((?: [1-9]|0[1-9]|[12]\d|3[01])) (\d\d:\d\d:\d\d) (\d{4})$/.exec(value)
       if (!ascii) return NaN
       value = `${ascii[1]}, ${ascii[3]!.replace(" ", "0")} ${ascii[2]} ${ascii[5]} ${ascii[4]} GMT`
     }

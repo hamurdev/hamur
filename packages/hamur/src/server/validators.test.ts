@@ -1,10 +1,12 @@
 import { diagnostic } from "../shared/diagnostic-link.ts"
-import { describe, expect, test } from "bun:test"
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test"
 import { createEvent } from "./event.ts"
 import { handleCacheHeaders } from "./validators.ts"
 
 const event = (headers: Record<string, string> = {}, method = "GET") =>
   createEvent(new Request("http://localhost/x", { method, headers }))
+
+afterEach(() => setSystemTime())
 
 describe("handleCacheHeaders", () => {
   test("sets etag, last-modified and cache-control, max-age after the controls", () => {
@@ -48,6 +50,23 @@ describe("handleCacheHeaders", () => {
       expect(handleCacheHeaders(event({ "if-modified-since": date }), { modifiedTime })).toBe(true)
     for (const date of ["2030-01-01", "2029", "Mon, 31 Feb 2031 00:00:00 GMT"])
       expect(handleCacheHeaders(event({ "if-modified-since": date }), { modifiedTime })).toBe(false)
+  })
+
+  test("accepts a zero-padded day in the obsolete asctime format", () => {
+    expect(
+      handleCacheHeaders(event({ "if-modified-since": "Sun Nov 06 08:49:37 1994" }), {
+        modifiedTime: "1994-11-06T08:49:37Z",
+      }),
+    ).toBe(true)
+  })
+
+  test("does not move an obsolete date into the next century past the 50-year cutoff", () => {
+    setSystemTime(new Date("2026-06-01T00:00:00Z"))
+    expect(
+      handleCacheHeaders(event({ "if-modified-since": "Wednesday, 02-Jun-76 08:49:37 GMT" }), {
+        modifiedTime: "2000-01-01T00:00:00Z",
+      }),
+    ).toBe(false)
   })
 
   test("an if-modified-since at or after modifiedTime matches; an earlier one does not", () => {
