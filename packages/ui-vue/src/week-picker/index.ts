@@ -171,8 +171,7 @@ export const WeekPickerTrigger = /* @__PURE__ */ defineComponent({
       void useOption(instance, selectField).value
       void useOption(instance, selectLabelledBy).value
       const { disabled, ...triggerAttrs } = getWeekPickerTriggerAttrs(instance, {
-        'aria-label': attrs['aria-label'] as string | undefined,
-        'aria-labelledby': attrs['aria-labelledby'] as string | undefined,
+        ...attrs,
         disabled: props.disabled,
       })
       return h(
@@ -180,6 +179,7 @@ export const WeekPickerTrigger = /* @__PURE__ */ defineComponent({
         {
           ...triggerAttrs,
           ...attrs,
+          'aria-labelledby': triggerAttrs['aria-labelledby'],
           ...(props.id === undefined ? {} : { id: props.id }),
           render: props.render,
           nativeButton: props.nativeButton,
@@ -287,8 +287,8 @@ export const WeekPickerPopup = /* @__PURE__ */ defineComponent({
       return h(
         PopoverPopup as any,
         {
-          'aria-label': popup['aria-label'],
           ...attrs,
+          'aria-label': popup['aria-label'],
           render: props.render,
           initialFocus: popup.initialFocus,
           finalFocus: popup.finalFocus,
