@@ -43,6 +43,8 @@ The types are exported beside the component, named after the part:
 :::
 
 :::angular
+On `hamurAutocompleteRoot`, `(valueChange)` emits the text shown in the input. Its `$event.value` is a string even when you pass a number to `[value]`.
+
 The types are exported beside the directives, named after the part:
 
 | Type | Is |
