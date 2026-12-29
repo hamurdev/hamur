@@ -94,9 +94,14 @@ export function getDecimalPrecision(num: number) {
   return decimalPart ? decimalPart.length : 0
 }
 
+function roundDecimal(value: number, precision: number) {
+  // toFixed only supports up to 100 places. Capping precision would erase smaller steps.
+  return precision > 100 ? value : Number(value.toFixed(precision))
+}
+
 export function roundValueToStep(value: number, step: number, min: number) {
   const nearest = Math.round((value - min) / step) * step + min
-  return Number(nearest.toFixed(Math.max(getDecimalPrecision(step), getDecimalPrecision(min))))
+  return roundDecimal(nearest, Math.max(getDecimalPrecision(step), getDecimalPrecision(min)))
 }
 
 export function validateMinimumDistance(
@@ -470,18 +475,17 @@ export const SLIDER_KEYS: ReadonlySet<string> = new Set([
 function getSteppedSliderValue(
   thumbValue: number,
   increment: number,
-  direction: number,
+  steps: number,
   min: number,
   max: number,
 ): number {
-  const value = thumbValue + increment * direction
-  const roundedValue = Number(
-    value.toFixed(
-      Math.max(
-        getDecimalPrecision(thumbValue),
-        getDecimalPrecision(increment),
-        getDecimalPrecision(min),
-      ),
+  const value = thumbValue + increment * steps
+  const roundedValue = roundDecimal(
+    value,
+    Math.max(
+      getDecimalPrecision(thumbValue),
+      getDecimalPrecision(increment) + getDecimalPrecision(steps),
+      getDecimalPrecision(min),
     ),
   )
   return clampValue(roundedValue, min, max)
@@ -533,11 +537,11 @@ export function getSliderKeyDownValue(options: SliderKeyDownOptions): number | n
       break
     case 'End':
       return range && Number.isFinite(values[index + 1])
-        ? values[index + 1] - step * minStepsBetweenValues
+        ? getSteppedSliderValue(values[index + 1], step, -minStepsBetweenValues, min, max)
         : max
     case 'Home':
       return range && Number.isFinite(values[index - 1])
-        ? values[index - 1] + step * minStepsBetweenValues
+        ? getSteppedSliderValue(values[index - 1], step, minStepsBetweenValues, min, max)
         : min
     default:
       return null

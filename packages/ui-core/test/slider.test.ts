@@ -1,5 +1,33 @@
 import { describe, expect, it } from 'vitest'
-import { getSliderRootStyle, getSliderValues } from '../src/slider'
+import { getSliderKeyDownValue, getSliderRootStyle, getSliderValues } from '../src/slider'
+
+describe('getSliderKeyDownValue', () => {
+  const tiny = { min: 0, values: [0, 2e-101], step: 1e-101, steps: 1, expected: 1e-101 }
+  it.each([
+    { key: 'End', index: 0, ...tiny },
+    { key: 'Home', index: 1, ...tiny },
+    { key: 'ArrowRight', index: 0, ...tiny },
+    { key: 'End', index: 0, min: 0.05, values: [0.05, 0.75], step: 0.1, steps: 3, expected: 0.45 },
+    { key: 'Home', index: 1, min: 0, values: [0.15, 0.9], step: 0.1, steps: 3, expected: 0.45 },
+    { key: 'Home', index: 1, min: 0, values: [0.1, 0.9], step: 0.1, steps: 0.5, expected: 0.15 },
+  ])('$key moves to $expected with a gap of $steps steps', ({ key, index, min, values, step, steps, expected }) => {
+    expect(
+      getSliderKeyDownValue({
+        key,
+        index,
+        values,
+        thumbValue: values[index],
+        min,
+        max: 1,
+        step,
+        minStepsBetweenValues: steps,
+        largeStep: 1,
+        shiftKey: false,
+        rtl: false,
+      }),
+    ).toBe(expected)
+  })
+})
 
 describe('getSliderRootStyle', () => {
   it.each([

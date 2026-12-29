@@ -235,6 +235,28 @@ describe('sliderPrimitive', () => {
     expect(instance.state.value).toBe(100)
   })
 
+  it.each([
+    { name: 'End', index: 0 },
+    { name: 'Home', index: 1 },
+  ])('does not report a change at the decimal $name bound', ({ name, index }) => {
+    const onValueChange = vi.fn()
+    const onValueCommitted = vi.fn()
+    const instance = create({
+      defaultValue: [0.2, 0.3],
+      step: 0.1,
+      minStepsBetweenValues: 1,
+      onValueChange,
+      onValueCommitted,
+    })
+    const { thumbs } = dom(instance, [{ key: 'a' }, { key: 'b' }])
+    const input = thumbs[index].input.element
+    input.dispatchEvent(key(name))
+    expect(instance.state.value).toEqual([0.2, 0.3])
+    expect(input.getAttribute('aria-valuenow')).toBe(['0.2', '0.3'][index])
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(onValueCommitted).not.toHaveBeenCalled()
+  })
+
   it('keeps the value when `onValueChange` cancels, and ignores a key once prevented', () => {
     const onValueCommitted = vi.fn()
     const instance = create({
