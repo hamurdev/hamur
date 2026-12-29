@@ -9,6 +9,7 @@ import pkg from "../../package.json" with { type: "json" }
 import { build as buildCommand } from "../cli/commands/build.ts"
 import { info as infoCommand } from "../cli/commands/info.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
+import { defineModule, installModule } from "./module.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
 
@@ -439,6 +440,116 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
     buildCommand.run({ root, values: {}, debug: false, config: {}, out: textOutput() } as never),
   ).rejects.toThrow("supports vue")
   expect(log()).toEqual([])
+})
+
+async function fromSetup(setup: () => Promise<void>) {
+  const created = await createApp(page)
+  apps.push(created)
+  const host = defineModule({ meta: { name: "host" }, setup })
+  await createContext({ rootDir: created.root, overrides: { use: [host()] } })
+}
+
+test("concurrent installModule calls keep the first options and register hooks once", async () => {
+  const extra = defineModule<{ n: number }>({
+    meta: { name: "extra" },
+    setup({ n }) {
+      log().push(n)
+    },
+    hooks: {
+      "modules:done"() {
+        log().push("done")
+      },
+    },
+  })
+  await fromSetup(async () => {
+    await Promise.all([installModule(extra({ n: 1 })), installModule(extra({ n: 2 }))])
+  })
+  expect(log()).toEqual([1, "done"])
+})
+
+test("concurrent installModule calls await their shared dependency once", async () => {
+  const shared = defineModule({
+    meta: { name: "shared" },
+    async setup() {
+      await Bun.sleep(0)
+      log().push("shared")
+    },
+  })
+  const consumer = (name: string) =>
+    defineModule({
+      meta: { name },
+      use: [shared()],
+      setup() {
+        log().push(name)
+      },
+    })
+  await fromSetup(async () => {
+    await Promise.all([installModule(consumer("one")()), installModule(consumer("two")())])
+  })
+  expect(log()[0]).toBe("shared")
+  expect(log().slice(1).sort()).toEqual(["one", "two"])
+})
+
+test("concurrent installModule calls share a pending setup failure", async () => {
+  const started = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const failure = new Error("setup failed")
+  const extra = defineModule({
+    meta: { name: "extra" },
+    async setup() {
+      started.resolve()
+      await finish.promise
+      throw failure
+    },
+  })
+  await fromSetup(async () => {
+    const first = installModule(extra())
+    await started.promise
+    const second = installModule(extra())
+    finish.resolve()
+    const results = await Promise.allSettled([first, second])
+    for (const result of results) expect(result).toEqual({ status: "rejected", reason: failure })
+  })
+})
+
+test("installModule can still run a sibling skipped after a dependency fails", async () => {
+  const bad = defineModule({
+    setup() {
+      throw new Error("dependency failed")
+    },
+  })
+  const good = defineModule({
+    meta: { name: "good" },
+    routeRuleKeys: { audit: {} },
+    setup() {
+      log().push("good")
+    },
+  })
+  const group = defineModule({ use: [bad(), good()] })
+  await fromSetup(async () => {
+    const results = await Promise.allSettled([installModule(group()), installModule(good())])
+    expect(results.map((result) => result.status)).toEqual(["rejected", "fulfilled"])
+  })
+  expect(log()).toEqual(["good"])
+})
+
+test("recursive installModule calls skip the running ancestor", async () => {
+  const parent = defineModule({
+    meta: { name: "parent" },
+    async setup() {
+      await installModule(child())
+      log().push("parent")
+    },
+  })
+  const child = defineModule({
+    meta: { name: "child" },
+    async setup() {
+      await installModule(parent())
+      log().push("child")
+    },
+  })
+  await fromSetup(() => installModule(parent()))
+  expect(log()).toEqual(["child", "parent"])
 })
 
 test("installModule runs a module outside the tree at once, once; a module of the tree runs at its own place", async () => {
