@@ -6,6 +6,10 @@ A range of days as a grid of shaded cells: weeks in columns and weekdays in rows
 
 A day's name is its value and its full date ("4 contributions on Tuesday, March 10, 2026"): `getAriaValueText` turns a value into the application's words, and the same text is what `ActiveDay` shows for the focused or hovered day and what a Tooltip shows when each Cell is rendered as a `Tooltip.Trigger` of one detached Tooltip. `selectionMode` `'single'` or `'range'` makes the days choosable, with `value`, `defaultValue` and `onValueChange`; the default `'none'` keeps the grid read-only. `locale` defaults to `'en-US'` and dates are calendar dates, never shifted by a time zone, so the server and the browser render the same weeks. `labels` sets every text the component adds.
 
+When you omit both `today` and `end`, the range advances at midnight in `timeZone` or the browser’s local zone. Pass `today` to show the same range on the server and on the first browser render.
+
+In range mode, canceling the second selection in `onValueChange` keeps the first day pending. The next selection can complete the range. Changing the bounds to exclude that first day clears it.
+
 ## Pattern
 
 Data grid (APG) of dates, read like the date grid of the APG date picker

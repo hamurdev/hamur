@@ -98,6 +98,72 @@ it('does not read the clock before hydration or for an explicit date', () => {
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('does not subscribe to visibility changes on the server or with an explicit date', () => {
+  const listen = vi.spyOn(document, 'addEventListener')
+  const server = createInstance(datePickerPrimitive, {
+    host: { env: 'server' },
+    options: { timeZone: zone },
+  })
+  instances.push(server)
+  void server.api
+  expect(pickerModel(server.state, server.options).today).toBeNull()
+  const instance = create(datePickerPrimitive, { today: '2021-12-01' })
+  instance.hydrated()
+  expect(listen.mock.calls.filter(([name]) => name === 'visibilitychange')).toHaveLength(0)
+  expect(vi.getTimerCount()).toBe(0)
+  instance.update({ timeZone: zone })
+  expect(listen.mock.calls.filter(([name]) => name === 'visibilitychange')).toHaveLength(1)
+})
+
+it('invalidates a cached day after the system clock moves backwards across midnight', () => {
+  vi.setSystemTime(new Date('2026-03-08T05:10:00Z'))
+  const instance = create(datePickerPrimitive)
+  instance.hydrated()
+  const today = () => pickerModel(instance.state, instance.options).today
+  expect(today()).toBe('2026-03-08')
+  vi.setSystemTime(new Date('2026-03-08T04:30:00Z'))
+  expect(today()).toBe('2026-03-07')
+})
+
+it('refreshes on return to the host document and schedules the new midnight', () => {
+  vi.setSystemTime(new Date('2026-03-07T20:00:00Z'))
+  const doc = document.implementation.createHTMLDocument()
+  const hidden = vi.spyOn(doc, 'hidden', 'get').mockReturnValue(true)
+  const resume = () => doc.dispatchEvent(new Event('visibilitychange'))
+  const instance = createInstance(datePickerPrimitive, {
+    host: { env: 'browser', document: doc },
+    options: { timeZone: zone },
+  })
+  instances.push(instance)
+  instance.keep()
+  void instance.api
+  instance.hydrated()
+  let today: string | null = null
+  instance.own(
+    instance.watch((tracker) => {
+      const { state, options } = instance.view(tracker)
+      today = pickerModel(state, options).today
+    }),
+  )
+  expect(today).toBe('2026-03-07')
+  vi.setSystemTime(new Date('2026-03-10T03:59:58Z'))
+  resume()
+  expect(today).toBe('2026-03-07')
+  hidden.mockReturnValue(false)
+  resume()
+  expect(today).toBe('2026-03-09')
+  expect(vi.getTimerCount()).toBe(1)
+  vi.advanceTimersByTime(1999)
+  expect(today).toBe('2026-03-09')
+  vi.advanceTimersByTime(1)
+  expect(today).toBe('2026-03-10')
+  instance.destroy()
+  hidden.mockClear()
+  resume()
+  expect(hidden).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 it('shares one timer between APIs through a remount and a 25-hour day', () => {
   vi.setSystemTime(new Date('2026-11-01T04:00:00Z'))
   const instance = create(datePickerPrimitive)

@@ -22,12 +22,13 @@ export function getTodayDate(timeZone?: string): DateString {
 }
 
 export interface CalendarClock {
-  day?: { zone: string | undefined; date: DateString; until: number }
+  day?: { zone: string | undefined; date: DateString; since: number; until: number }
 }
 
 function currentDay(clock: CalendarClock, zone?: string) {
   const now = Date.now()
-  if (clock.day && clock.day.zone === zone && now < clock.day.until) return clock.day
+  const { day } = clock
+  if (day && day.zone === zone && day.since <= now && now < day.until) return day
   const format = formatter(zone)
   // Midnight can be skipped or repeated. Locate the first instant with a different local date.
   const label = format.format(now)
@@ -38,7 +39,7 @@ function currentDay(clock: CalendarClock, zone?: string) {
     if (format.format(mid) === label) start = mid
     else until = mid
   }
-  return (clock.day = { zone, date: dateOf(format, now), until })
+  return (clock.day = { zone, date: dateOf(format, now), since: now, until })
 }
 
 export function calendarToday<T extends string>(
@@ -58,16 +59,27 @@ export function watchCalendarToday({
 }: Pick<Context<{}, { clock: CalendarClock }>, 'source' | 'instance' | 'set'>) {
   if (instance.host.env !== 'browser') return
   if (source === 'agent') return void instance.api
+  const doc = instance.host.document ?? globalThis.document
   let timer: ReturnType<typeof setTimeout>
-  const stop = instance.watch((tracker) => {
+  const refresh = () => set('clock', {})
+  // The wall clock or the system time zone may have changed while the page was hidden.
+  const resume = () => {
+    if (!doc.hidden) refresh()
+  }
+  const clear = () => {
     clearTimeout(timer)
+    doc?.removeEventListener('visibilitychange', resume)
+  }
+  const stop = instance.watch((tracker) => {
+    clear()
     const { state, options } = instance.view(tracker)
     if (!state.hydrated || options.today != null) return
     const { until } = currentDay(state.clock, options.timeZone as string | undefined)
-    timer = setTimeout(() => set('clock', {}), until - Date.now())
+    timer = setTimeout(refresh, until - Date.now())
+    doc?.addEventListener('visibilitychange', resume)
   })
   instance.own(() => {
-    clearTimeout(timer)
+    clear()
     stop()
   })
 }
