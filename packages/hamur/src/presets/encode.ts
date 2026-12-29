@@ -146,10 +146,14 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
         reader.releaseLock()
         controller.close()
       })
-      z.on("error", (error) => {
+      const fail = (error: unknown) => {
+        if (stopped) return
         controller.error(error)
         void stop(error)?.catch(() => {})
-      })
+      }
+      z.on("error", fail)
+      // A full output queue suspends pull(), so a failed producer may have no pending read.
+      void reader.closed.catch(fail)
     },
     async pull() {
       produced = false

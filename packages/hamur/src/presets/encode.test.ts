@@ -511,3 +511,29 @@ test("cancelling compressed output releases a pending source read", async () => 
   expect(reasons).toEqual(["client closed"])
   expect(body.locked).toBe(false)
 })
+
+test("a producer error reaches a stalled gzip consumer before its next read", async () => {
+  const gzip = spyOn(zlib, "createGzip")
+  let source!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      source = controller
+    },
+  })
+  try {
+    const response = await served(() => html(body)).get({ "accept-encoding": "gzip" })
+    const reader = response.body!.getReader()
+    const encoder = gzip.mock.results[0]!.value as ReturnType<typeof zlib.createGzip>
+    const queued = Promise.withResolvers<void>()
+    encoder.once("data", () => queued.resolve())
+    source.enqueue(new TextEncoder().encode(HTML))
+    await queued.promise
+    const failure = new Error("producer failed under backpressure")
+    source.error(failure)
+    await expect(reader.closed).rejects.toBe(failure)
+    expect(encoder.destroyed).toBe(true)
+    expect(body.locked).toBe(false)
+  } finally {
+    gzip.mockRestore()
+  }
+}, 2000)
