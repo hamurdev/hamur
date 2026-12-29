@@ -36,7 +36,12 @@ describe('the calendar heatmap primitive in the DOM', () => {
       host: k.testHost.host(),
       options: given,
     })
-    const part = (slot: string, tag: string, props: Record<string, unknown> = {}, parent?: Element) => {
+    const part = (
+      slot: string,
+      tag: string,
+      props: Record<string, unknown> = {},
+      parent?: Element,
+    ) => {
       const mounted = mount(instance as never, slot, { tag, props, container: () => parent })
       unmounts.push(mounted.unmount)
       return mounted.element
@@ -50,11 +55,15 @@ describe('the calendar heatmap primitive in the DOM', () => {
     for (const row of data.rows) {
       const tr = part('gridRow', 'tr', { key: row.key }, body)
       for (const day of row.days) {
-        cells.set(day.date, part('cell', 'td', { key: day.date, date: day.date }, tr) as HTMLElement)
+        cells.set(
+          day.date,
+          part('cell', 'td', { key: day.date, date: day.date }, tr) as HTMLElement,
+        )
       }
     }
     const legend = part('legend', 'div', {}, root)
-    const items = Array.from({ length: 5 }, (_, level) =>
+    const { levels } = heatmap.calendarHeatmapModel(instance.state, instance.options)
+    const items = Array.from({ length: levels }, (_, level) =>
       part('legendItem', 'span', { key: level, level, id: `legend-${level}` }, legend),
     )
     const active = part('activeDay', 'div', {}, root)
@@ -87,6 +96,26 @@ describe('the calendar heatmap primitive in the DOM', () => {
     await flush()
     expect(grid.getAttribute('aria-labelledby')).toBe(caption!.id)
     expect(grid.hasAttribute('aria-label')).toBe(false)
+  })
+
+  it('builds the legend once for all levels and refreshes it with the data', () => {
+    const { instance, given, items } = render({
+      levels: 100,
+      labels: { levelEmpty: 'None' },
+      data: { '2026-03-02': 99 },
+    })
+    const model = heatmap.calendarHeatmapModel(instance.state, instance.options)
+    const empty = vi.fn(() => 'None')
+    Object.defineProperty(model.labels, 'levelEmpty', { get: empty })
+    const label = (level: number) =>
+      heatmap.getCalendarHeatmapLevelLabel(instance.state, instance.options, level)
+    const labels = items.map((_, level) => label(level))
+    expect(labels[0]).toBe('None')
+    expect(labels[99]).toBe('98 to 99')
+    expect(empty).toHaveBeenCalledTimes(1)
+
+    instance.update({ ...given, data: { '2026-03-02': 198 } } as never)
+    expect(label(99)).toBe('196 to 198')
   })
 
   it('describes a day by the legend item of its level once the items are bound', async () => {

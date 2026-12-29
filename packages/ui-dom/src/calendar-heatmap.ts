@@ -379,12 +379,16 @@ export function calendarHeatmapModel(state: unknown, options: unknown): Calendar
 }
 
 /** The weeks, months, weekdays and rows of the grid (a Grid's function child). */
-export const getCalendarHeatmapGridData = (state: unknown, options: unknown): CalendarHeatmapLayout =>
-  getCalendarHeatmapLayout(calendarHeatmapModel(state, options))
+export const getCalendarHeatmapGridData = (
+  state: unknown,
+  options: unknown,
+): CalendarHeatmapLayout => getCalendarHeatmapLayout(calendarHeatmapModel(state, options))
 
 /** The Root's state (its render functions'): the range, `max`, `total` and the highlighted day. */
-export const getCalendarHeatmapState = (state: unknown, options: unknown): CalendarHeatmapRootState =>
-  getCalendarHeatmapRootState(calendarHeatmapModel(state, options))
+export const getCalendarHeatmapState = (
+  state: unknown,
+  options: unknown,
+): CalendarHeatmapRootState => getCalendarHeatmapRootState(calendarHeatmapModel(state, options))
 
 /** The day ActiveDay shows: the hovered day, else the focused one; `null` for none. */
 export function getCalendarHeatmapActiveDayData(
@@ -418,10 +422,22 @@ export const getCalendarHeatmapWeekdayLabel = (
   weekday?: number,
 ) => getCalendarHeatmapWeekdayText(calendarHeatmapModel(state, options), weekday)
 
+const legends = new WeakMap<CalendarHeatmapModel, ReturnType<typeof getCalendarHeatmapLegend>>()
+
+/** All LegendItems share one set of bounds and formatted labels per resolved model. */
+export function getCalendarHeatmapLevelText(model: CalendarHeatmapModel, level?: number) {
+  if (typeof level !== 'number') return ''
+  let levels = legends.get(model)
+  if (!levels) {
+    levels = getCalendarHeatmapLegend(model)
+    legends.set(model, levels)
+  }
+  return levels[level]?.text ?? ''
+}
+
 /** The text a LegendItem renders without children: the values its level covers. */
 export function getCalendarHeatmapLevelLabel(state: unknown, options: unknown, level?: number) {
-  const levels = getCalendarHeatmapLegend(calendarHeatmapModel(state, options))
-  return typeof level === 'number' ? (levels[level]?.text ?? '') : ''
+  return getCalendarHeatmapLevelText(calendarHeatmapModel(state, options), level)
 }
 
 /** The text of the status region: what a range press announces. */
@@ -638,7 +654,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
       controller,
       countCaption() {
         context.set('captioned' as never, (view()[0].captioned + 1) as never)
-        return () => context.set('captioned' as never, Math.max(0, view()[0].captioned - 1) as never)
+        return () =>
+          context.set('captioned' as never, Math.max(0, view()[0].captioned - 1) as never)
       },
       registerLegendItem(level, id) {
         context.set('legend' as never, { ...view()[0].legend, [level]: id } as never)
@@ -730,7 +747,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         key: /* @__PURE__ */ opt.value<unknown>({ internal: true }),
         month: /* @__PURE__ */ opt.string({
           required: true,
-          doc: 'The month of the header, `YYYY-MM`: a month of the grid data\'s `months`.',
+          doc: "The month of the header, `YYYY-MM`: a month of the grid data's `months`.",
         }),
       },
       attrs: {
@@ -777,7 +794,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         key: /* @__PURE__ */ opt.value<unknown>({ internal: true }),
         date: /* @__PURE__ */ opt.string({
           required: true,
-          doc: 'The date of the cell, `YYYY-MM-DD`: a day of the grid data\'s `rows`.',
+          doc: "The date of the cell, `YYYY-MM-DD`: a day of the grid data's `rows`.",
         }),
       },
       attrs: {
@@ -814,7 +831,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         },
         pointerenter(_, { api, props, state, options }) {
           const { date } = props as CellProps
-          const padding = !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
+          const padding =
+            !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
           ;(api as CalendarHeatmapApi).controller.onCellHover(padding ? null : (date as DateString))
         },
       },
@@ -868,7 +886,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
     activeDay: slot({
       attrs: {
         'aria-hidden': 'true',
-        'data-empty': (state, options) => flag(getCalendarHeatmapActiveDayData(state, options) === null),
+        'data-empty': (state, options) =>
+          flag(getCalendarHeatmapActiveDayData(state, options) === null),
       },
       state: (state, options) => ({ day: getCalendarHeatmapActiveDayData(state, options) }),
     }),
@@ -998,4 +1017,3 @@ export const calendarHeatmapTree: PartTree = {
 export const calendarHeatmapSamples = {
   value: [null, '2026-03-04'],
 }
-
