@@ -18,8 +18,24 @@ export function injectAnimatedImageImage(owner: object): PartHooks {
 /** A PlayControl with a name of its own, or text, is not given the generated one. */
 export function injectAnimatedImagePlayControl(_owner: object): PartHooks {
   const key = newKey()
-  const text = useTriggerText(inject<ElementRef<HTMLElement>>(ElementRef).nativeElement)
+  const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
+  const text = useTriggerText(element)
+  const clearBlankLabel = () => {
+    const label = element.getAttribute('aria-label')
+    if (label === null || label.trim()) return false
+    element.removeAttribute('aria-label')
+    return true
+  }
+  // Exclude a blank static label from the server's record of authored attributes.
+  clearBlankLabel()
   return {
+    wrapAttr: (read) => (name) => {
+      if (name !== 'aria-label' || !clearBlankLabel()) return read(name)
+      const value = read(name)
+      // Angular skips an unchanged host binding even when the template just wrote a blank.
+      if (value !== undefined) element.setAttribute(name, value)
+      return value
+    },
     props: (authored) => ({
       key,
       'aria-label': authored?.['aria-label'],
