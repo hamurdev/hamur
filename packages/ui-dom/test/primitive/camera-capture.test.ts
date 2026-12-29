@@ -312,7 +312,7 @@ describe('cameraCapturePrimitive', () => {
       { name: 'NotAllowedError', error: 'not-allowed', text: /was not allowed/ },
       { name: 'NotFoundError', error: 'not-found', text: /No camera/ },
       { name: 'NotReadableError', error: 'in-use', text: /Another app/ },
-      { name: 'AbortError', error: 'failed', text: /could not be started/ },
+      { name: 'AbortError', error: 'failed', text: /camera operation failed/ },
     ])('shows and says $name as $error, and can be tried again', async ({ name, error, text }) => {
       const onError = vi.fn()
       const rendered = render({ onError })
@@ -558,11 +558,15 @@ describe('cameraCapturePrimitive', () => {
       expect(rendered.get('preview')).toBe(null)
     })
 
-    it('fails when it cannot be encoded', async () => {
+    it('shows and announces a failure when the photo cannot be encoded', async () => {
       const { rendered, track } = await live()
       rendered.press('captureTrigger')
       encode[0](null)
       expect(rendered.root.getAttribute('data-error')).toBe('failed')
+      const { state, options } = rendered.instance
+      const text = 'The camera operation failed. Try again, or choose a file instead.'
+      expect(module.getCameraCaptureErrorText(state, options)).toBe(text)
+      expect(said(rendered)).toBe(text)
       expect(track.readyState).toBe('ended')
     })
 
@@ -835,22 +839,34 @@ describe('cameraCapturePrimitive', () => {
       },
     )
 
-    it.each([
-      { constraint: 'width', calls: 1, error: 'not-found' },
-      { constraint: 'deviceId', calls: 2, error: null },
-    ])(
-      'tries another camera when it is the chosen one that fails: $constraint',
-      async ({ constraint, calls, error }) => {
-        const rendered = render({
-          defaultDeviceId: 'b',
-          constraints: { width: { exact: 9000 } },
-        })
-        rendered.press('startTrigger')
-        await last().refuse('OverconstrainedError', constraint)
-        expect(devices.calls).toHaveLength(calls)
-        expect(rendered.root.getAttribute('data-error')).toBe(error)
-      },
-    )
+    it('tries another camera when the chosen deviceId cannot be satisfied', async () => {
+      const rendered = render({ defaultDeviceId: 'b' })
+      rendered.press('startTrigger')
+      await last().refuse('OverconstrainedError', 'deviceId')
+      expect(devices.calls).toHaveLength(2)
+      expect(rendered.root.getAttribute('data-error')).toBe(null)
+    })
+
+    it('reports an unsupported width without retrying or announcing a missing camera', async () => {
+      const onError = vi.fn()
+      const rendered = render({
+        defaultDeviceId: 'b',
+        constraints: { width: { exact: 9000 } },
+        labels: { failed: 'Camera settings failed' },
+        onError,
+      })
+      rendered.press('startTrigger')
+      await last().refuse('OverconstrainedError', 'width')
+      expect(devices.calls).toHaveLength(1)
+      expect(rendered.root.getAttribute('data-error')).toBe('failed')
+      expect(onError).toHaveBeenCalledWith(
+        'failed',
+        expect.objectContaining({ constraint: 'width' }),
+      )
+      const { state, options } = rendered.instance
+      expect(module.getCameraCaptureErrorText(state, options)).toBe('Camera settings failed')
+      expect(said(rendered)).toBe('Camera settings failed')
+    })
 
     it('does not try another camera after a refused permission', async () => {
       const rendered = render({ defaultDeviceId: 'b' })
