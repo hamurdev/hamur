@@ -967,6 +967,12 @@ async function startDev(
     closing ??= (async () => {
       warming.abort()
       watcher?.close()
+      // Closing the watcher cancels the debounce timer, so the last batch will never be dispatched.
+      if (watcher && collecting) {
+        pending.pop()
+        collecting.done.resolve()
+        collecting = undefined
+      }
       outsideWatchers?.close()
       try {
         await hamur.hooks.callHook("close")

@@ -20,7 +20,7 @@ import { corsHeaders } from "../../server/cors.ts"
 import { isDeadlineError } from "../../server/deadline.ts"
 import type { ErrorContext, ErrorPhase, ErrorReporter } from "../../server/error-context.ts"
 import { eventStage, type HamurEvent } from "../../server/event.ts"
-import { errorJson, prefersHtml } from "../../server/handler.ts"
+import { discardResponse, errorJson, prefersHtml } from "../../server/handler.ts"
 import type { ServerHooks } from "../../server/plugin.ts"
 import { flushSessions, hasSessionWrites, withSessionHeaders } from "../../server/session.ts"
 import { getRequestId } from "../../server/telemetry/request-id.ts"
@@ -190,7 +190,7 @@ export async function withSessionsWritten(
   try {
     return withSessionHeaders(response, [...(await flushSignedCookies(event)), ...(await flushSessions(event))])
   } catch (error) {
-    await response.body?.cancel().catch(() => {})
+    discardResponse(response)
     return failed(context, error, request, event, new URL(request.url), "api")
   }
 }
