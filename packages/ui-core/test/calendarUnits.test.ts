@@ -241,6 +241,22 @@ describe('cell state and ARIA', () => {
     expect(state.label).toBe('March 2026')
   })
 
+  it('keeps one tabbable year after leaving a month navigation grid', () => {
+    const m = model({ view: 'year', visibleMonth: '2026-11' }, { navActive: '2026-11' })
+    const stops = getCalendarYearGrid(m)
+      .rows.flat()
+      .map(({ year }) => getCalendarPeriodState(m, 'year', year))
+      .filter((state) => getCalendarPeriodCellAriaProps(state).tabIndex === 0)
+    expect(stops).toMatchObject([{ value: '2026', disabled: false }])
+  })
+
+  it('rejects a stale year as a month tab stop in both navigation and value grids', () => {
+    const nav = model({ view: 'month', visibleMonth: '2026-11' }, { navActive: '2026' })
+    const value = model({ unit: 'month', visibleYear: '2026' }, { activeDate: '2026' })
+    expect(nav.navTabStop).toBe('2026-11')
+    expect(value.tabStop).toBe('2026-11')
+  })
+
   it('sets aria-multiselectable on the value grid only', () => {
     expect(
       getCalendarGridAriaProps(months({ mode: 'multiple', value: [] }), undefined),
@@ -324,6 +340,44 @@ describe('focus targets', () => {
     const day = model({ visibleMonth: '2026-11', isDateDisabled: (date) => date === '2026-11-01' })
     expect(key(day, '2026-11-07', 'Home', false, true)).toBe('2026-11-02')
     expect(key(day, '2026-11-07', 'End', false, true)).toBe('2026-11-30')
+  })
+
+  it('places the tab stop on the first enabled day beyond 400 days', () => {
+    const day = model({
+      visibleMonth: '2026-01',
+      visibleMonths: 15,
+      isDateDisabled: (date) => date < '2027-03-01',
+    })
+    expect(day.tabStop).toBe('2027-03-01')
+    expect(key(day, '2027-03-02', 'Home', false, true)).toBe(day.tabStop)
+  })
+
+  it.each([
+    { name: 'Home', edge: '2028-02-01', from: '2028-02-02' },
+    { name: 'End', edge: '2026-01-02', from: '2026-01-01' },
+  ])('searches the full visible window for Ctrl+$name', ({ name, edge, from }) => {
+    const day = model({
+      visibleMonth: '2026-01',
+      visibleMonths: 26,
+      isDateDisabled: (date) => date !== edge && date !== from,
+    })
+    expect(key(day, from, name, false, true)).toBe(edge)
+    expect(key(day, edge, name, false, true)).toBeNull()
+  })
+
+  it('stops at the first calendar day when the visible month is fully disabled', () => {
+    let calls = 0
+    const day = model({
+      visibleMonth: '0001-01',
+      isDateDisabled: () => {
+        calls += 1
+        return true
+      },
+    })
+    expect(day.tabStop).toBeNull()
+    calls = 0
+    expect(key(day, '0001-01-15', 'End', false, true)).toBeNull()
+    expect(calls).toBe(31)
   })
 
   it('ignores other Ctrl keys in the day grid', () => {
