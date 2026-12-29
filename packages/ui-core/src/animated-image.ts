@@ -183,10 +183,14 @@ export function getAnimatedImageStillSize(options: {
     Math.max(1, options.density),
     Math.sqrt(MAX_STILL_PIXELS / (naturalWidth * naturalHeight)),
   )
-  return {
-    width: Math.max(1, Math.round(naturalWidth * scale)),
-    height: Math.max(1, Math.round(naturalHeight * scale)),
+  let width = Math.max(1, Math.round(naturalWidth * scale))
+  let height = Math.max(1, Math.round(naturalHeight * scale))
+  // Rounding both sides up can exceed the limit. Trim the longer side to preserve more pixels.
+  if (width * height > MAX_STILL_PIXELS) {
+    if (width >= height) width = Math.floor(MAX_STILL_PIXELS / height)
+    else height = Math.floor(MAX_STILL_PIXELS / width)
   }
+  return { width, height }
 }
 
 export interface AnimatedImageWarningFacts {

@@ -1,5 +1,7 @@
 import { animatedImagePrimitive, animatedImageTags } from '@hamur/ui-dom/animated-image'
 import { getClipboardTriggerText } from '@hamur/ui-dom'
+import type { AnimatedImageView } from '@hamur/ui-dom/animated-image'
+import { slotMark } from '@hamur/ui-core/primitive/index'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { keyOf } from '../internals/composite'
 import { changeEvents } from '../internals/events'
@@ -19,8 +21,10 @@ function write(element: Element, attrs: Record<string, string | undefined>) {
  */
 function bindPicture(image: HTMLElement, instance: AnyInstance, stillSrc: string | null) {
   let picture = image.parentElement!
+  const slot = slotMark(animatedImagePrimitive, 'source')['data-slot']
+  const existing = picture.querySelector(`:scope > source[data-slot="${slot}"]`)
   if (!stillSrc) {
-    picture.querySelector(':scope > source[data-slot]')?.remove()
+    existing?.remove()
     return undefined
   }
   if (picture.localName !== 'picture') {
@@ -29,17 +33,20 @@ function bindPicture(image: HTMLElement, instance: AnyInstance, stillSrc: string
     picture.append(image)
   }
   write(picture, instance.part('picture' as never).evaluate({} as never).attrs)
-  const source =
-    picture.querySelector(':scope > source') ?? image.ownerDocument.createElement('source')
+  const source = existing ?? image.ownerDocument.createElement('source')
   const handle = instance.part('source' as never)
   return instance.watch((tracker) => {
     const { present, attrs } = handle.evaluate({ stillSrc } as never, tracker)
-    if (!present) {
+    // An authored source wins over img.src, even after the reduced-motion source is released.
+    const override =
+      !(instance.view(tracker).state as AnimatedImageView).playing &&
+      picture.querySelector(`:scope > source:not([data-slot="${slot}"])`)
+    if (!present && !override) {
       source.remove()
       return
     }
-    write(source, attrs)
-    if (source.parentNode !== picture) image.before(source)
+    write(source, override ? { ...attrs, media: 'all' } : attrs)
+    if (picture.querySelector(':scope > source') !== source) picture.prepend(source)
   })
 }
 

@@ -205,14 +205,14 @@ describe('animated image still', () => {
     })
   })
 
-  it('keeps the canvas small enough to be drawn', () => {
-    const { width, height } = getAnimatedImageStillSize({
-      naturalWidth: 8000,
-      naturalHeight: 4000,
-      density: 2,
-    })
-    expect(width * height).toBeLessThanOrEqual(4096 * 4096)
-    expect(width / height).toBeCloseTo(2, 2)
+  it.each([
+    { naturalWidth: 8000, naturalHeight: 4000, density: 2 },
+    { naturalWidth: 6000, naturalHeight: 4000, density: 1 },
+    { naturalWidth: 4000, naturalHeight: 6000, density: 1 },
+  ])('caps the canvas for $naturalWidth by $naturalHeight', (options) => {
+    const { width, height } = getAnimatedImageStillSize(options)
+    expect(width * height).toBeLessThanOrEqual(16_000_000)
+    expect(width / height).toBeCloseTo(options.naturalWidth / options.naturalHeight, 2)
   })
 
   it.each([

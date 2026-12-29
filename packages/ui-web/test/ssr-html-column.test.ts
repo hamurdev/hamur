@@ -55,6 +55,20 @@ async function upgrade(content: DocumentFragment) {
 }
 
 describe('upgraded server templates', () => {
+  it('reuses the server-rendered AnimatedImage source on upgrade', async () => {
+    const content = templateOf('animated-image', { src: 'cat.gif', stillSrc: 'cat.jpg' })
+    const source = content.querySelector('source')!
+    expect(source.getAttribute('srcset')).toBe('cat.jpg')
+    const host = await upgrade(content)
+    try {
+      expect(host.querySelectorAll('source')).toHaveLength(1)
+      expect(host.querySelector('source')).toBe(source)
+      expect(source.media).toBe('(prefers-reduced-motion: reduce)')
+    } finally {
+      host.remove()
+    }
+  })
+
   it('keeps the authored Menubar orientation and opens only the first menu', async () => {
     const content = templateOf('menubar', {
       orientation: 'vertical',
