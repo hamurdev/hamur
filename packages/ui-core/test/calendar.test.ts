@@ -135,18 +135,46 @@ describe('calendar core', () => {
       expect(result.dates).toEqual([])
     })
 
-    it.each([
-      { unit: 'day', first: '2026-03-03', last: '2026-03-08' },
-      { unit: 'month', first: '2026-03', last: '2026-08' },
-      { unit: 'year', first: '2026', last: '2028' },
-    ] as const)('keeps a pending $unit only inside the current bounds', ({ unit, first, last }) => {
+    describe.each([
+      { unit: 'day', part: 'Date', first: '2026-03-03', last: '2026-03-08' },
+      { unit: 'month', part: 'Month', first: '2026-03', last: '2026-08' },
+      { unit: 'year', part: 'Year', first: '2026', last: '2028' },
+    ] as const)('a pending $unit range', ({ unit, part, first, last }) => {
       const input = { mode: 'range', unit } as const
       const pending = { anchor: first, hovered: last }
-      expect(model({ ...input, min: first }, pending).previewEnd).toBe(last)
-      const narrowed = model({ ...input, min: last }, pending)
-      expect(narrowed.anchor).toBe(null)
-      expect(narrowed.previewEnd).toBe(null)
-      expect(model({ ...input, max: first }, { anchor: last }).anchor).toBe(null)
+
+      it('keeps the start only inside the current bounds', () => {
+        expect(model({ ...input, min: first }, pending).previewEnd).toBe(last)
+        const narrowed = model({ ...input, min: last }, pending)
+        expect(narrowed.anchor).toBe(null)
+        expect(narrowed.previewEnd).toBe(null)
+        expect(model({ ...input, max: first }, { anchor: last }).anchor).toBe(null)
+      })
+
+      it.each(['Disabled', 'Unavailable'])('drops a start now marked %s', (rule) => {
+        const updated = model(
+          {
+            ...input,
+            [`is${part}${rule}`]: (value: string, anchor?: string | null) =>
+              value === first && anchor == null,
+          },
+          pending,
+        )
+        expect(getCalendarPress(updated, d(last))).toEqual({ commit: false, anchor: last })
+        expect(updated.anchor).toBe(null)
+        expect(updated.previewEnd).toBe(null)
+      })
+
+      it('keeps a valid start when the same value cannot be an end or the root is disabled', () => {
+        const options = {
+          ...input,
+          [`is${part}Unavailable`]: (value: string, anchor: string | null) => value === anchor,
+        }
+        expect(model({ ...options, disabled: true }, pending).anchor).toBe(first)
+        const result = model(options, pending)
+        expect(getCalendarPress(result, d(first))).toBe(null)
+        expect(getCalendarPress(result, d(last))?.value).toEqual({ start: first, end: last })
+      })
     })
 
     it('keeps the anchor only in range mode and previews to the hovered, else focused, else anchor day', () => {

@@ -892,10 +892,6 @@ export function resolveCalendarModel(
   const range = input.mode === 'range' ? normalizeRange(input.value, unit) : null
   const dates =
     input.mode === 'range' ? [] : getCalendarSelectedDates(input.mode, input.value, unit)
-  const anchor =
-    input.mode === 'range' && interaction.anchor && isDateInRange(interaction.anchor, min, max)
-      ? interaction.anchor
-      : null
   const views = resolveCalendarViews(unit, input.views)
   const view = input.view && views.includes(input.view) ? input.view : unit
   const yearsPerPage = readPositiveInteger(input.yearsPerPage, 12)
@@ -961,15 +957,15 @@ export function resolveCalendarModel(
       : visibleMonths,
     fixedWeeks: input.fixedWeeks === true,
     pageBehavior: input.pageBehavior ?? 'visible',
-    disabled: input.disabled === true,
+    disabled: false,
     readOnly: input.readOnly === true,
     disallowEmptySelection: input.disallowEmptySelection === true,
     maxSelected: input.maxSelected,
     labels: { ...DEFAULT_CALENDAR_LABELS, ...input.labels },
     dates,
     range,
-    anchor,
-    previewEnd: anchor ? (interaction.hovered ?? interaction.focusedDate ?? anchor) : null,
+    anchor: null,
+    previewEnd: null,
     activeDate: interaction.activeDate,
     focusedDate: interaction.focusedDate,
     tabStop: null,
@@ -986,6 +982,19 @@ export function resolveCalendarModel(
     isYearDisabled: input.isYearDisabled,
     isYearUnavailable: input.isYearUnavailable,
   }
+
+  const { anchor } = interaction
+  // Check a pending start with no end constraints before applying the root's disabled state.
+  if (
+    model.mode === 'range' &&
+    isCalendarUnitValue(unit, anchor) &&
+    !isCalendarPeriodDisabled(model, unit, anchor) &&
+    !isCalendarPeriodUnavailable(model, unit, anchor)
+  ) {
+    model.anchor = anchor
+    model.previewEnd = interaction.hovered ?? interaction.focusedDate ?? anchor
+  }
+  model.disabled = input.disabled === true
 
   // The roving tab stop: where focus was last, else the selected value, else today, else the
   // first one that can be chosen.
