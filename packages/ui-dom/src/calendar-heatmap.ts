@@ -78,7 +78,7 @@ type ChangeReason = typeof REASONS.pointer | typeof REASONS.keyboard
 
 export interface CalendarHeatmapControllerParams extends CalendarHeatmapInput {
   /** Reports a new value. Return false to keep a pending range when the change is canceled. */
-  commit(value: CalendarHeatmapValue, reason: ChangeReason, event: Event): boolean | void
+  commit(value: CalendarHeatmapValue, reason: ChangeReason, event: Event): void
   /** The day that has focus changed; `null` when focus left the grid. */
   onHighlightChange?: ((date: DateString | null) => void) | undefined
 }
@@ -122,10 +122,16 @@ export class CalendarHeatmapController {
     if (this.cache && this.cache.params === params && this.cache.interaction === this.interaction) {
       return this.cache.model
     }
-    if (params.selectionMode !== 'range' && this.cache?.model.selectionMode === 'range') {
-      this.interaction = { ...this.interaction, anchor: null, hovered: null, status: '' }
-    }
     const model = resolveCalendarHeatmapModel(params, this.interaction)
+    const { anchor, status } = this.interaction
+    const { range } = model
+    if (
+      (status && model.selectionMode !== 'range') ||
+      (anchor && (!range || anchor < range.start || anchor > range.end))
+    ) {
+      this.interaction = { ...this.interaction, anchor: null, hovered: null, status: '' }
+      return this.model()
+    }
     this.cache = { params, interaction: this.interaction, model }
     return model
   }
@@ -199,7 +205,9 @@ export class CalendarHeatmapController {
     if (!press) return
     if (press.commit) {
       const value = (press.value ?? null) as CalendarHeatmapValue
-      if (this.getParams().commit(value, reason, event) === false) return
+      // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
+      const accepted: unknown = this.getParams().commit(value, reason, event)
+      if (accepted === false) return
     }
     const status = !press.commit
       ? getCalendarStatusMessage(model.calendar, { type: 'start', date })
@@ -839,7 +847,9 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
             !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
           ;(api as CalendarHeatmapApi).controller.onCellHover(padding ? null : (date as DateString))
         },
-        pointerleave(_, { api }) {
+        pointerleave(event, { api }) {
+          // A neighboring Cell takes over on entry. Leaving the Grid is handled by the Grid.
+          if (closest((event as PointerEvent).relatedTarget as Node | null, CELL_SELECTOR)) return
           ;(api as CalendarHeatmapApi).controller.onCellHover(null)
         },
       },
