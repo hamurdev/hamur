@@ -26,7 +26,7 @@ import { bindingHooks, hookCount, type HookFn } from "../hooks/index.ts"
 import { buildLogger, setBuildLogSink, type LogSinkFactory } from "../log/index.ts"
 import { isPlainObject, merge } from "../shared/merge.ts"
 import pkg from "../../package.json" with { type: "json" }
-import { asModule, kitState, useHamur, withHamur } from "./context.ts"
+import { asModule, kitState, queueInstall, useHamur, withHamur } from "./context.ts"
 import { importSource, isPackageSpecifier, packageNameOf } from "../config/imports.ts"
 
 export { moduleFile, moduleLabel }
@@ -183,6 +183,7 @@ interface Loaded {
   packageName?: string
   version?: string
   ran: boolean
+  failure?: { error: unknown }
 }
 
 interface Install {
@@ -192,7 +193,7 @@ interface Install {
   hooks: string[]
   /** Each module rule key to its row, in install order. */
   ruleKeys: Map<string, RouteRuleKey>
-  ruleKeyOwners: Map<string, string>
+  ruleKeyOwners: Map<string, Loaded>
   record?: Record<string, string>
   next: Record<string, string>
 }
@@ -270,10 +271,10 @@ function readRuleKeys(install: Install, loaded: Loaded): void {
     if (owner !== undefined)
       throw new DiagnosticError(
         "HAMUR_E1363",
-        diagnostic("HAMUR_E1363", { key: name, first: owner, second: loaded.label }),
+        diagnostic("HAMUR_E1363", { key: name, first: owner.label, second: loaded.label }),
       )
     install.ruleKeys.set(name, row as RouteRuleKey)
-    install.ruleKeyOwners.set(name, loaded.label)
+    install.ruleKeyOwners.set(name, loaded)
   }
 }
 
@@ -381,7 +382,6 @@ async function validate(loaded: Loaded, options: Record<string, unknown>): Promi
 async function run(hamur: HamurContext, loaded: Loaded): Promise<void> {
   const { module, entry, file } = loaded
   const install = installOf(hamur)
-  loaded.ran = true
   install.hooks.push(...(module.meta?.hooks ?? []))
   const started = performance.now()
   const defaults = typeof module.defaults === "function" ? await module.defaults(hamur) : module.defaults
@@ -488,7 +488,15 @@ async function installAll(hamur: HamurContext, list: Loaded[]): Promise<void> {
   const install = installOf(hamur)
   for (const loaded of list) readRuleKeys(install, loaded)
   for (const loaded of list) checkCompatibility(hamur, loaded)
-  for (const loaded of list) await run(hamur, loaded)
+  for (const loaded of list) {
+    loaded.ran = true
+    try {
+      await run(hamur, loaded)
+    } catch (error) {
+      loaded.failure = { error }
+      throw error
+    }
+  }
 }
 
 /**
@@ -512,6 +520,24 @@ export function moduleRuleKeys(hamur: HamurContext): ReadonlyMap<string, RouteRu
   return installOf(hamur).ruleKeys
 }
 
+// Registration precedes setup. Release unstarted siblings so another caller can still install them.
+function releaseUnstarted(install: Install, list: Loaded[]): void {
+  for (const { module, ran } of list) {
+    if (ran) continue
+    install.byId.delete(module)
+    if (module.meta?.name) install.byName.delete(module.meta.name)
+  }
+  install.byPackage.clear()
+  for (const loaded of install.byId.values()) {
+    if (loaded.packageName) install.byPackage.set(loaded.packageName, loaded)
+  }
+  for (const [key, owner] of install.ruleKeyOwners) {
+    if (install.byId.has(owner.module)) continue
+    install.ruleKeys.delete(key)
+    install.ruleKeyOwners.delete(key)
+  }
+}
+
 /** Installs the module of `use` now, from a `setup`, with the use's options over its `defaults`; a module already installed is a no-op. */
 export async function installModule(use: ModuleUse): Promise<void> {
   const hamur = useHamur()
@@ -527,22 +553,33 @@ export async function installModule(use: ModuleUse): Promise<void> {
         problem: "takes a use of a module: call the module, as in installModule(sitemap())",
       }),
     )
-  const install = installOf(hamur)
-  const known = (module: HamurModule): boolean =>
-    install.byId.has(module) || (module.meta?.name !== undefined && install.byName.has(module.meta.name))
-  if (known(use["~use"])) {
-    buildLogger("hamur").debug(`Module "${moduleLabel(use["~use"])}" is already installed`)
-    return
-  }
-  const state = kitState(hamur)
-  const from =
-    state.currentFile === undefined
-      ? (state.currentModule ?? "installModule")
-      : shownPath(hamur.options.rootDir, state.currentFile)
-  const list: Loaded[] = []
-  for (const found of await moduleTree([use], { rootDir: hamur.options.rootDir, from, known }))
-    list.push(await register(hamur, found))
-  await installAll(hamur, list)
+  return queueInstall(async () => {
+    const install = installOf(hamur)
+    const known = (module: HamurModule): boolean => {
+      const name = module.meta?.name
+      const loaded = install.byId.get(module) ?? (name === undefined ? undefined : install.byName.get(name))
+      if (loaded?.failure) throw loaded.failure.error
+      return loaded !== undefined
+    }
+    if (known(use["~use"])) {
+      buildLogger("hamur").debug(`Module "${moduleLabel(use["~use"])}" is already installed`)
+      return
+    }
+    const state = kitState(hamur)
+    const from =
+      state.currentFile === undefined
+        ? (state.currentModule ?? "installModule")
+        : shownPath(hamur.options.rootDir, state.currentFile)
+    const list: Loaded[] = []
+    try {
+      for (const found of await moduleTree([use], { rootDir: hamur.options.rootDir, from, known }))
+        list.push(await register(hamur, found))
+      await installAll(hamur, list)
+    } catch (error) {
+      releaseUnstarted(install, list)
+      throw error
+    }
+  })
 }
 
 /** `true` for a module of the tree or installed under `meta.name` or its package name `name`. */

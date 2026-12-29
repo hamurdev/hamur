@@ -1066,10 +1066,12 @@ kbd.u-cap {
     gap: 4px;
   }
   .ci-jobs li {
-    min-width: max(34px, calc(var(--c) * 7.2px + 14px));
+    min-width: min-content;
   }
   .ci-jobs .u-cap {
     --u: 34px;
+    min-width: var(--u);
+    padding-inline: 8px;
     font-size: 12.5px;
   }
   .ci-result > b {

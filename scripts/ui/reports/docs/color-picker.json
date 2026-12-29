@@ -4970,7 +4970,10 @@
               "name": "className",
               "via": "prop"
             },
-            "web": null
+            "web": {
+              "name": "class",
+              "via": "attribute"
+            }
           }
         },
         {
@@ -5001,7 +5004,10 @@
               "name": "render",
               "via": "prop"
             },
-            "web": null
+            "web": {
+              "name": "host element",
+              "via": "host"
+            }
           }
         },
         {
@@ -5032,7 +5038,10 @@
               "name": "style",
               "via": "prop"
             },
-            "web": null
+            "web": {
+              "name": "style",
+              "via": "attribute"
+            }
           }
         }
       ],
@@ -5066,7 +5075,7 @@
           }
         ]
       },
-      "element": null,
+      "element": "hamur-color-picker-wheel-thumb",
       "dataAttributes": [
         {
           "name": "data-dragging",
@@ -5165,14 +5174,14 @@
       "tracked": null
     },
     {
-      "id": "web:WheelThumb",
-      "message": "web has no WheelThumb part",
-      "allowed": "The generated manifest (`custom-elements.json`) declares no element for this part: the package defines it without option descriptors of its own, so this data has no web names for it.",
+      "id": "web:InputX:extra",
+      "message": "web has a InputX part, React does not",
+      "allowed": "A slot of the primitive the React docs list no part for: `defineParts` makes an element for every slot, the React docs list the parts the adapters export.",
       "tracked": null
     },
     {
-      "id": "web:Thumb:extra",
-      "message": "web has a Thumb part, React does not",
+      "id": "web:InputY:extra",
+      "message": "web has a InputY part, React does not",
       "allowed": "A slot of the primitive the React docs list no part for: `defineParts` makes an element for every slot, the React docs list the parts the adapters export.",
       "tracked": null
     },
@@ -5183,14 +5192,8 @@
       "tracked": null
     },
     {
-      "id": "web:InputX:extra",
-      "message": "web has a InputX part, React does not",
-      "allowed": "A slot of the primitive the React docs list no part for: `defineParts` makes an element for every slot, the React docs list the parts the adapters export.",
-      "tracked": null
-    },
-    {
-      "id": "web:InputY:extra",
-      "message": "web has a InputY part, React does not",
+      "id": "web:WheelInput:extra",
+      "message": "web has a WheelInput part, React does not",
       "allowed": "A slot of the primitive the React docs list no part for: `defineParts` makes an element for every slot, the React docs list the parts the adapters export.",
       "tracked": null
     }
