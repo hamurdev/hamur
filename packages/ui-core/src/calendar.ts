@@ -876,7 +876,10 @@ export function resolveCalendarModel(
   const range = input.mode === 'range' ? normalizeRange(input.value, unit) : null
   const dates =
     input.mode === 'range' ? [] : getCalendarSelectedDates(input.mode, input.value, unit)
-  const anchor = input.mode === 'range' ? interaction.anchor : null
+  const anchor =
+    input.mode === 'range' && interaction.anchor && isDateInRange(interaction.anchor, min, max)
+      ? interaction.anchor
+      : null
   const views = resolveCalendarViews(unit, input.views)
   const view = input.view && views.includes(input.view) ? input.view : unit
   const yearsPerPage = readPositiveInteger(input.yearsPerPage, 12)

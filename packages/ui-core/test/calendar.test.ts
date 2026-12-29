@@ -107,6 +107,20 @@ describe('calendar core', () => {
       expect(result.dates).toEqual([])
     })
 
+    it.each([
+      { unit: 'day', first: '2026-03-03', last: '2026-03-08' },
+      { unit: 'month', first: '2026-03', last: '2026-08' },
+      { unit: 'year', first: '2026', last: '2028' },
+    ] as const)('keeps a pending $unit only inside the current bounds', ({ unit, first, last }) => {
+      const input = { mode: 'range', unit } as const
+      const pending = { anchor: first, hovered: last }
+      expect(model({ ...input, min: first }, pending).previewEnd).toBe(last)
+      const narrowed = model({ ...input, min: last }, pending)
+      expect(narrowed.anchor).toBe(null)
+      expect(narrowed.previewEnd).toBe(null)
+      expect(model({ ...input, max: first }, { anchor: last }).anchor).toBe(null)
+    })
+
     it('keeps the anchor only in range mode and previews to the hovered, else focused, else anchor day', () => {
       expect(model({}, { anchor: d('2026-11-10') }).anchor).toBe(null)
       const range = { mode: 'range' as const }

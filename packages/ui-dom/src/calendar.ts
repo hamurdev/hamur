@@ -248,6 +248,10 @@ export class CalendarController {
       return this.cache.model
     }
     const model = resolveCalendarModel(params, this.interaction)
+    // An endpoint excluded by new bounds must not return if the bounds widen again.
+    if (this.interaction.anchor && !model.anchor) {
+      this.interaction = { ...this.interaction, anchor: null, hovered: null, status: '' }
+    }
     const focused = model.view === model.unit ? model.focusedDate : model.navFocused
     // Removing the old page can blur its cell before the new page binds.
     if (!this.pendingFocus && focused && !isCalendarPeriodVisible(model, model.view, focused)) {
@@ -519,13 +523,18 @@ export class CalendarController {
     if (!press) {
       return
     }
+    if (press.commit && model.mode === 'range') {
+      // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
+      const accepted: unknown = this.getParams().commit(press.value ?? null, reason, event)
+      if (accepted === false) return
+    }
     const status = !press.commit
       ? getCalendarStatusMessage(model, { type: 'start', date })
       : model.mode === 'range'
         ? getCalendarStatusMessage(model, { type: 'commit', value: press.value as DateRange })
         : this.interaction.status
     this.update({ anchor: press.anchor, hovered: null, activeDate: date, status })
-    if (press.commit) {
+    if (press.commit && model.mode !== 'range') {
       this.getParams().commit(press.value ?? null, reason, event)
     }
     if (model.unit === 'day' && !isCalendarMonthVisible(model, date)) {

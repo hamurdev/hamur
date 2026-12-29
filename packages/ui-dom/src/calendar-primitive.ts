@@ -1046,7 +1046,7 @@ export function defineCalendar(name: string, unit: CalendarUnit, range: boolean)
       const options = () => viewOf(instance)[1]
       box.commit = (value, reason, event) => {
         const details = createCalendarChangeDetails(reason, event)
-        context.change('value', value as never, {
+        return context.change('value', value as never, {
           reason: details.reason as never,
           event,
           shared: details as never,

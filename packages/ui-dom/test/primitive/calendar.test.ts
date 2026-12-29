@@ -5,6 +5,10 @@ import { bindPart } from '../../src/primitive'
 import { mount } from './mount'
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const pressKey = (key: string) =>
+  document.activeElement!.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+  )
 
 describe('the calendar primitives in the DOM', () => {
   let k: Awaited<ReturnType<typeof loadKernel>>
@@ -197,6 +201,81 @@ describe('the calendar primitives in the DOM', () => {
     expect(end.getAttribute('name')).toBe('stay-end')
     expect(end.getAttribute('value')).toBe('2026-11-12')
     expect(cells.get('2026-11-08')!.hasAttribute('data-in-range')).toBe(true)
+  })
+
+  it('keeps a canceled keyboard range pending until the next accepted endpoint', async () => {
+    const onValueChange = vi.fn().mockImplementationOnce((_, details) => details.cancel())
+    const { instance, cells, hidden, end } = dayCalendar(dom.range.rangeCalendarPrimitive, {
+      onValueChange,
+      name: 'stay',
+    })
+    await flush()
+    const status = () => dom.layer.calendarStatus(instance.state, instance.options)
+    ;(cells.get('2026-11-03') as HTMLElement).focus()
+    pressKey('Enter')
+    const start = status()
+    expect(start).toContain('November 3, 2026')
+    pressKey('ArrowRight')
+    await flush()
+    expect(document.activeElement).toBe(cells.get('2026-11-04'))
+    pressKey(' ')
+    await flush()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(hidden.getAttribute('value')).toBe('')
+    expect(end.getAttribute('value')).toBe('')
+    expect(status()).toBe(start)
+
+    pressKey('ArrowDown')
+    await flush()
+    expect(document.activeElement).toBe(cells.get('2026-11-11'))
+    pressKey('Enter')
+    await flush()
+    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-11-03', end: '2026-11-11' })
+    expect(status()).toContain('November 11, 2026')
+  })
+
+  it('forgets a pending endpoint outside the bounds even when the bounds widen again', async () => {
+    const onValueChange = vi.fn()
+    const options = { onValueChange, today: '2026-11-07', locale: 'en-US' }
+    const { instance, cells } = dayCalendar(dom.range.rangeCalendarPrimitive, options)
+    await flush()
+    const status = () => dom.layer.calendarStatus(instance.state, instance.options)
+    ;(cells.get('2026-11-03') as HTMLElement).click()
+    expect(status()).toContain('November 3, 2026')
+    instance.update({ ...options, min: '2026-11-08' } as never)
+    await flush()
+    expect(status()).toBe('')
+    instance.update(options as never)
+    await flush()
+    ;(cells.get('2026-11-12') as HTMLElement).click()
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(status()).toContain('November 12, 2026')
+  })
+
+  it('retries the same range in a date picker after cancellation and closes on acceptance', async () => {
+    const { dateRangePickerPrimitive } = await import('../../src/date-range-picker')
+    const { getPickerCalendarProps } = await import('../../src/picker-primitive')
+    const setOpen = vi.fn()
+    const onValueChange = vi.fn().mockImplementationOnce((_, details) => details.cancel())
+    const { instance } = create(dateRangePickerPrimitive, {
+      onValueChange,
+      open: true,
+      popover: { getPopup: () => null, setOpen },
+    })
+    unmounts.push(() => instance.destroy())
+    const { cells } = dayCalendar(
+      dom.range.rangeCalendarPrimitive,
+      getPickerCalendarProps(instance, false),
+    )
+    await flush()
+    ;(cells.get('2026-11-03') as HTMLElement).click()
+    ;(cells.get('2026-11-08') as HTMLElement).click()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(setOpen).not.toHaveBeenCalled()
+    ;(cells.get('2026-11-12') as HTMLElement).click()
+    expect(onValueChange).toHaveBeenCalledTimes(2)
+    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-11-03', end: '2026-11-12' })
+    expect(setOpen.mock.calls[0][0]).toBe(false)
   })
 
   it('renders no end input outside a range', async () => {
