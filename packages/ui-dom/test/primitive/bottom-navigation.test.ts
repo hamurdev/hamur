@@ -327,6 +327,32 @@ describe('bottomNavigationPrimitive', () => {
       expect(root.hasAttribute('data-collapsed')).toBe(false)
     })
 
+    it.each(['attribute', 'element'] as const)(
+      'expands when the sole active Link loses its %s',
+      async (removal) => {
+        const { root, item, scrollTo } = scrolling('down')
+        const home = item({ href: '#home', active: true }).anchor!
+        await tick()
+        scrollTo(300)
+        expect(root.getAttribute('data-collapsed')).toBe('')
+        if (removal === 'attribute') home.removeAttribute('data-active')
+        else home.remove()
+        await tick()
+        expect(root.hasAttribute('data-collapsed')).toBe(false)
+      },
+    )
+
+    it('stays collapsed when the active Link remains unchanged', async () => {
+      const { root, item, scrollTo } = scrolling('down')
+      item({ href: '#home', active: true })
+      await tick()
+      scrollTo(300)
+      expect(root.getAttribute('data-collapsed')).toBe('')
+      item({ href: '#inbox' })
+      await tick()
+      expect(root.getAttribute('data-collapsed')).toBe('')
+    })
+
     it('expands when `collapseOnScroll` becomes "never"', () => {
       const { root, instance, container, scrollTo } = scrolling('down')
       scrollTo(300)

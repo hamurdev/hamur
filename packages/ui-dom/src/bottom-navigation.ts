@@ -225,7 +225,7 @@ function createRootApi(context: {
       if (Mutations) {
         const observer = new Mutations(() => {
           const next = root.querySelector(ACTIVE_LINK)
-          if (next && next !== current) expand()
+          if (next !== current) expand()
           current = next
           check()
         })
