@@ -23,6 +23,7 @@ The drivers, options and limits behind the [Storage and cache](/storage-and-cach
 ## Watching changes
 
 - `watch(callback)` calls `callback("update" | "remove", key)` after every change made through this process (`setItem`, `setItems`, `increment`, `setMeta`, `removeItem`, `clear` once per key) and gives the function that stops it.
+- A listener follows a replacement mount with the same name. `unmountStorage(name)` stops its listeners, even when another mount still uses the driver. New listeners do not receive earlier events queued by the driver.
 - The `fs` driver also reports files that another process changed, with a recursive `fs.watch` debounced for 50 ms, and does not report its own writes twice.
 - A callback that throws is logged at `error` and does not stop the others.
 

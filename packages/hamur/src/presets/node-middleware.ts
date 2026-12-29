@@ -13,6 +13,7 @@ export interface MiddlewareOptions {
 /** The node-middleware preset entry: named exports only; it opens no listener, the host does. */
 export default function serve(handler: AppHandler, options: { maxRequestBodySize?: number } = {}) {
   const { maxRequestBodySize } = options
+  let closing: Promise<void> | undefined
   const listener = nodeListener(handler, { maxRequestBodySize })
   const listen = async (
     req: IncomingMessage,
@@ -30,9 +31,7 @@ export default function serve(handler: AppHandler, options: { maxRequestBodySize
     handler: (req: IncomingMessage, res: ServerResponse, next?: NextFunction): Promise<void> =>
       listen(req, res, next, false),
     fetch: (request: Request): Promise<Response> => handler.fetch(request),
-    close: async (): Promise<void> => {
-      await handler.close?.()
-    },
+    close: () => (closing ??= Promise.resolve().then(() => handler.close?.())),
     middleware:
       ({ fallthrough = false }: MiddlewareOptions = {}) =>
       (req: IncomingMessage, res: ServerResponse, next?: NextFunction): Promise<void> =>
