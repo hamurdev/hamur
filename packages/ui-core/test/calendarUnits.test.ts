@@ -14,13 +14,17 @@ import {
   getCalendarYearGrid,
   getCalendarYearOptions,
   getCalendarYearPage,
+  getCalendarGrid,
   getCalendarGridAriaProps,
+  getCalendarHeading,
+  getCalendarPageMonth,
   isCalendarFilled,
   isCalendarPeriodDisabled,
   isCalendarUnitValue,
   isCalendarValueEqual,
   readCalendarUnitValue,
   resolveCalendarModel,
+  resolveCalendarVisibleMonth,
   toCalendarUnit,
 } from '../src/calendar'
 import type { CalendarInput, CalendarInteraction } from '../src/calendar'
@@ -340,6 +344,62 @@ describe('focus targets', () => {
     const day = model({ visibleMonth: '2026-11', isDateDisabled: (date) => date === '2026-11-01' })
     expect(key(day, '2026-11-07', 'Home', false, true)).toBe('2026-11-02')
     expect(key(day, '2026-11-07', 'End', false, true)).toBe('2026-11-30')
+  })
+
+  it.each([NaN, Infinity])('falls back to one visible month for %s', (visibleMonths) => {
+    const input = { visibleMonth: '2026-03', visibleMonths, max: '2026-02-20' }
+    expect(resolveCalendarVisibleMonth(input)).toBe('2026-02')
+    const day = model(input)
+    expect(day.visibleMonths).toBe(1)
+    expect(day.tabStop).toBe('2026-02-01')
+    expect(key(day, '2026-02-03', 'End', false, true)).toBe('2026-02-20')
+  })
+
+  it('ends the visible window at the last supported month', () => {
+    const day = model({ visibleMonth: '275759-12', visibleMonths: 13 })
+    expect(day.visibleMonths).toBe(1)
+    expect(day.tabStop).toBe('275759-12-01')
+    expect(key(day, '275759-12-01', 'End', false, true)).toBe('275759-12-31')
+    expect(getCalendarPageMonth(day, 1)).toBeNull()
+    expect(getCalendarGrid(day, 12).weeks).toEqual([])
+    expect(getCalendarHeading(day, 12)).toBe('')
+  })
+
+  it('searches only the allowed days even when the visible window is much longer', () => {
+    const visited: string[] = []
+    const day = model({
+      visibleMonth: '2026-01',
+      visibleMonths: 1200,
+      min: '2026-01-03',
+      max: '2026-01-06',
+      isDateDisabled: (date) => {
+        visited.push(date)
+        return date === '2026-01-06'
+      },
+    })
+    expect(day.visibleMonths).toBe(1200)
+    expect(day.tabStop).toBe('2026-01-03')
+    expect(key(day, '2026-01-03', 'End', false, true)).toBe('2026-01-05')
+    expect(visited).toEqual(['2026-01-03', '2026-01-06', '2026-01-05'])
+  })
+
+  it('bounds synchronous disabled checks without shortening the rendered window', () => {
+    let calls = 0
+    const day = model({
+      visibleMonth: '2026-01',
+      visibleMonths: 1200,
+      today: null,
+      isDateDisabled: () => {
+        calls += 1
+        return true
+      },
+    })
+    expect(day.visibleMonths).toBe(1200)
+    expect(day.tabStop).toBeNull()
+    expect(calls).toBeLessThanOrEqual(3660)
+    calls = 0
+    expect(key(day, '2026-01-01', 'End', false, true)).toBeNull()
+    expect(calls).toBeLessThanOrEqual(3660)
   })
 
   it('places the tab stop on the first enabled day beyond 400 days', () => {

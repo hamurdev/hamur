@@ -577,6 +577,8 @@ export function getCalendarYearPage(
 // The model
 // ---------------------------------------------------------------------------------------------
 
+const monthCount = (value = 1) => readPositiveInteger(Math.floor(value), 1)
+
 /**
  * The first visible month: the given one, else the month of `today`, kept inside `min` and `max`
  * so that every visible month is allowed when the allowed range is long enough.
@@ -588,7 +590,7 @@ export function resolveCalendarVisibleMonth(options: {
   max?: string | null | undefined
   visibleMonths?: number | undefined
 }): MonthString | null {
-  const count = Math.max(1, options.visibleMonths ?? 1)
+  const count = monthCount(options.visibleMonths)
   let month =
     (options.visibleMonth ? getMonthOf(options.visibleMonth) : null) ??
     (options.today ? getMonthOf(options.today) : null)
@@ -603,7 +605,7 @@ export function resolveCalendarVisibleMonth(options: {
   if (minMonth && differenceInMonths(minMonth, month) < 0) {
     month = minMonth
   }
-  return month
+  return isValidMonth(month) ? month : null
 }
 
 function isDateInRange(date: string, min: string | null, max: string | null) {
@@ -848,7 +850,7 @@ export function resolveCalendarModel(
   interaction: CalendarInteraction = EMPTY_CALENDAR_INTERACTION,
 ): CalendarModel {
   const unit = input.unit ?? 'day'
-  const visibleMonths = Math.max(1, Math.floor(input.visibleMonths ?? 1))
+  const visibleMonths = monthCount(input.visibleMonths)
   const min = toCalendarUnit(unit, input.min, 'start')
   const max = toCalendarUnit(unit, input.max, 'end')
   const today =
@@ -931,7 +933,9 @@ export function resolveCalendarModel(
     max,
     today,
     visibleMonth,
-    visibleMonths,
+    visibleMonths: visibleMonth
+      ? Math.min(visibleMonths, differenceInMonths(visibleMonth, `${MAX_YEAR}-12`) + 1)
+      : visibleMonths,
     fixedWeeks: input.fixedWeeks === true,
     pageBehavior: input.pageBehavior ?? 'visible',
     disabled: input.disabled === true,
@@ -1023,9 +1027,15 @@ export function getCalendarWeekdays(locale: string, firstDay: number): CalendarW
   })
 }
 
+function getGridMonth(model: CalendarModel, offset: number) {
+  if (!model.visibleMonth || offset === 0) return model.visibleMonth
+  const month = addMonthsToMonth(model.visibleMonth, offset)
+  return isValidMonth(month) ? month : null
+}
+
 /** The weeks of a month. `offset` selects one of the visible months. */
 export function getCalendarGrid(model: CalendarModel, offset = 0): CalendarGrid {
-  const month = model.visibleMonth ? addMonthsToMonth(model.visibleMonth, offset) : null
+  const month = getGridMonth(model, offset)
   const weekdays = getCalendarWeekdays(model.locale, model.firstDay)
   if (!month) {
     return { month: '' as MonthString, label: '', weeks: [], weekdays }
@@ -1155,11 +1165,8 @@ export function getCalendarHeading(model: CalendarModel, offset = 0): string {
   if (view === 'year') {
     return getCalendarYearGrid(model, offset).label
   }
-  if (!model.visibleMonth) {
-    return ''
-  }
-  const month = addMonthsToMonth(model.visibleMonth, offset)
-  return formatMonthRange(model.locale, month, month)
+  const month = getGridMonth(model, offset)
+  return month ? formatMonthRange(model.locale, month, month) : ''
 }
 
 /** The full name of a value of a unit: `Saturday, November 7, 2026`, `November 2026`, `2026`. */
@@ -1628,6 +1635,9 @@ export function getCalendarHeaderCellAriaProps(locale: string, weekday: number):
 // ---------------------------------------------------------------------------------------------
 
 const SEARCH_LIMIT = 750
+// A visible edge can be farther than a single key move. Allow a decade of daily checks
+// without running an application predicate over the entire date domain on each render.
+const EDGE_SEARCH_LIMIT = 10 * 366
 
 /**
  * The day a key moves focus to, or `null` when focus stays: arrows move by a day or a week
@@ -1725,17 +1735,16 @@ function getDayEdgeTarget(model: CalendarModel, from: DateString | null, key: st
   if (model.disabled || !model.visibleMonth) {
     return null
   }
-  const first = startOfMonth(model.visibleMonth)
-  const last = endOfMonth(addMonthsToMonth(model.visibleMonth, model.visibleMonths - 1))
+  let first = startOfMonth(model.visibleMonth)
+  let last = endOfMonth(addMonthsToMonth(model.visibleMonth, model.visibleMonths - 1))
+  if (model.min && compareDates(model.min, first) > 0) first = model.min as DateString
+  if (model.max && compareDates(model.max, last) < 0) last = model.max as DateString
   const step = key === 'Home' ? 1 : -1
   let date = step > 0 ? first : last
-  while (isDateInRange(date, first, last)) {
-    if (!isCalendarDateDisabled(model, date)) {
-      return date === from ? null : date
-    }
-    const next = addDays(date, step)
-    if (next === date) break
-    date = next
+  const count = Math.min(differenceInDays(first, last) + 1, EDGE_SEARCH_LIMIT)
+  for (let index = 0; index < count; index += 1) {
+    if (model.isDateDisabled?.(date) !== true) return date === from ? null : date
+    date = addDays(date, step)
   }
   return null
 }
@@ -2130,7 +2139,7 @@ export function getCalendarPageMonth(model: CalendarModel, direction: -1 | 1): M
     if (maxMonth && differenceInMonths(candidate, maxMonth) < model.visibleMonths - 1) {
       candidate = addMonthsToMonth(maxMonth, -(model.visibleMonths - 1))
     }
-    return differenceInMonths(first, candidate) > 0 ? candidate : null
+    return isValidMonth(candidate) && differenceInMonths(first, candidate) > 0 ? candidate : null
   }
   const minMonth = model.min ? getMonthOf(model.min) : null
   if (minMonth && differenceInMonths(minMonth, candidate) < 0) {
