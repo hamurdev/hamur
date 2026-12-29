@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { reset as resetWarnings } from '@hamur/ui-utils/warn'
 import { INFINITE_SCROLL_LOADING_STATUS_DELAY } from '@hamur/ui-core'
 import { InfiniteScrollController } from '../src/infinite-scroll'
 import type { InfiniteScrollControllerParams } from '../src/infinite-scroll'
@@ -61,20 +60,18 @@ function frame() {
   return new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)))
 }
 
-let warnSpy: ReturnType<typeof vi.spyOn>
+const cleanups: (() => void)[] = []
 
 beforeEach(() => {
   RecordedObserver.instances = []
-  ;(window as any).IntersectionObserver = RecordedObserver
-  warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  vi.stubGlobal('IntersectionObserver', RecordedObserver)
 })
 
 afterEach(() => {
+  for (const cleanup of cleanups.splice(0)) cleanup()
   document.body.innerHTML = ''
-  delete (window as any).IntersectionObserver
-  warnSpy.mockRestore()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
-  resetWarnings()
 })
 
 function setup(overrides: Partial<InfiniteScrollControllerParams> = {}) {
@@ -111,7 +108,7 @@ function setup(overrides: Partial<InfiniteScrollControllerParams> = {}) {
   root.append(scroller, status)
   document.body.append(root)
 
-  const cleanups: Array<() => void> = []
+  cleanups.push(() => controller.dispose())
   const articles: HTMLElement[] = []
   function addArticles(count: number) {
     for (let index = 0; index < count; index += 1) {
@@ -143,10 +140,6 @@ function setup(overrides: Partial<InfiniteScrollControllerParams> = {}) {
     addArticles,
     place: (top: number) => setRect(sentinel, top, top + 20),
     observer: () => RecordedObserver.instances.find((instance) => !instance.disconnected)!,
-    dispose() {
-      cleanups.splice(0).forEach((cleanup) => cleanup())
-      controller.dispose()
-    },
   }
 }
 
@@ -188,7 +181,7 @@ describe('InfiniteScrollController', () => {
     })
 
     it('rebinds the same Sentinel only when its scroll box changes', () => {
-      const { controller, observer, root, scroller, sentinel, dispose } = setup()
+      const { controller, observer, root, scroller, sentinel } = setup()
       const initial = observer()
       expect(initial.root).toBe(scroller)
 
@@ -206,8 +199,29 @@ describe('InfiniteScrollController', () => {
 
       controller.afterRender()
       expect(observer()).toBe(current)
-      dispose()
     })
+
+    it.skipIf(typeof IntersectionObserver === 'undefined')(
+      'loads when the retained Sentinel enters the new scroll box',
+      async () => {
+        vi.unstubAllGlobals()
+        const { controller, feed, loads, root, sentinel } = setup({ threshold: 0 })
+        const next = document.createElement('div')
+        next.style.cssText = 'height: 200px; overflow: auto'
+        feed.style.height = '600px'
+        sentinel.style.height = '20px'
+        root.append(next)
+        next.append(feed, sentinel)
+        controller.afterRender()
+        await frame()
+        await frame()
+        expect(loads).toHaveLength(0)
+
+        next.scrollTop = next.scrollHeight
+        await vi.waitFor(() => expect(loads).toHaveLength(1))
+        expect(loads[0].reason).toBe('scroll')
+      },
+    )
 
     it('creates a new observer when the threshold changes', () => {
       const { controller, params } = setup()
