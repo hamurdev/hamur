@@ -97,7 +97,7 @@ function createAnimatedImageRuntime(context: {
   const report = createAvatarStatusChangeFilter()
   let image: HTMLImageElement | null = null
   let imagePart: ImagePart | null = null
-  let lastImage: HTMLImageElement | null = null
+  let lastImage: WeakRef<HTMLImageElement> | undefined
   let canvas: HTMLCanvasElement | null = null
   let startedStopped = false
   let wasPlaying = state.playing
@@ -258,12 +258,12 @@ function createAnimatedImageRuntime(context: {
       image = element
       imagePart = part
       const readStillSrc = () => set('drawsStill', !part.props.stillSrc)
-      readStillSrc()
-      if (element !== lastImage) {
-        lastImage = element
+      if (element !== lastImage?.deref()) {
+        lastImage = new WeakRef(element)
         set('stillDrawn', false)
         set('animationShown', isGivenAnimation())
       }
+      readStillSrc()
       readImage()
       check()
       const stopProps = part.watchProps?.(readStillSrc)

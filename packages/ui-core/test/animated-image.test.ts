@@ -135,6 +135,12 @@ describe('animated image still', () => {
 
   it.each([
     { name: 'stopped', facts: stopped, still: true, hidden: true },
+    {
+      name: 'stopped with a retained canvas after detaching the image',
+      facts: { ...stopped, drawsStill: false, imageLoadingStatus: 'idle' },
+      still: false,
+      hidden: false,
+    },
     { name: 'playing', facts: { ...stopped, playing: true }, still: false, hidden: false },
     {
       name: 'stopped with no canvas',
