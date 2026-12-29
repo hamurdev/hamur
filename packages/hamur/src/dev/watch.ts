@@ -302,7 +302,7 @@ export function watchFiles(
   const seen = new Map<string, string>()
   let closed = false
   const record = (file: string) => {
-    if (skip?.(file)) return
+    if (closed || skip?.(file)) return
     onEvent?.(file)
     changed.add(file)
     clearTimeout(timer)

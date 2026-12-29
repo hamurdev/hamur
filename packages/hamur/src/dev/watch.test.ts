@@ -126,6 +126,21 @@ describe("watchFiles", () => {
     await rm(dir, { recursive: true, force: true })
   })
 
+  test("a scan finishing after close cannot start another batch", async () => {
+    dir = await mkdtemp(join(tmpdir(), "hamur-watch-"))
+    const noticed: string[] = []
+    watcher = watchFiles(
+      [dir],
+      () => {},
+      (file) => noticed.push(file),
+    )
+    const page = join(dir, "page.ts")
+    watcher.notify(page)
+    watcher.close()
+    watcher.notify(page)
+    expect(noticed).toEqual([page])
+  })
+
   test("editor and tool temp files trigger no change, a page does", async () => {
     dir = await mkdtemp(join(tmpdir(), "hamur-watch-"))
     await mkdir(join(dir, "app/pages"), { recursive: true })

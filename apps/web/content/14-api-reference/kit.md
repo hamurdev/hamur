@@ -33,6 +33,8 @@ function defineModule<T extends Record<string, any>>(definition: ModuleDefinitio
 
 `installModule(use)` installs a module at once from a `setup` and resolves after its `setup`: it takes the call of a module, `installModule(seo({ sitemap: true }))`, and runs the same load and compatibility steps, with the call's options over the module's `defaults`. A module already installed is a no-op logged at `debug`; the options of the call do not change a module that is in the tree. A module that is not called fails with `installModule(sitemap): sitemap is a module, not a use of one; call it: installModule(sitemap())` ([`HAMUR_E1485`](/errors/HAMUR_E1485)). Outside `setup` it throws `hamur/kit: installModule() needs the config unfrozen; call it in setup`. A fixed need belongs in the module's `use`. `hasModule(name)` is `true` for a module of the tree or installed under `meta.name` or its package name. `getModuleVersion(name)` returns `meta.version`, else the version of the module's package, else `undefined`. `hamur info` prints each installed module under `Modules:` as `name version`.
 
+Calls from the same `setup` run in call order, even inside `Promise.all`. If one module needs another, declare it in `use` or await its installation inside the first module. Waiting for a later sibling to start would block the queue. When several calls install the same module, the first options win and a failed setup rejects each call.
+
 ```ts
 function installModule(module: ModuleEntry, inline?: Record<string, unknown>): Promise<void>
 function hasModule(name: string): boolean
