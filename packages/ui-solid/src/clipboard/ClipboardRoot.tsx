@@ -1,4 +1,3 @@
-import { createComponent, merge, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type {
   ClipboardLabels,
@@ -9,8 +8,7 @@ import type {
 } from '@hamur/ui-core'
 import { clipboardPrimitive, clipboardTags } from '@hamur/ui-dom/clipboard'
 import type { PartProps } from '../internals/Element'
-import { createParts, useRootInstance } from '../internals/primitive'
-import { usePartState } from '../internals/triggerText'
+import { createParts, rootWithStatus } from '../internals/primitive'
 
 export const clipboardParts = createParts(clipboardPrimitive, clipboardTags)
 
@@ -21,23 +19,7 @@ export const clipboardParts = createParts(clipboardPrimitive, clipboardTags)
  * Documentation: [Base UI Clipboard](https://base-ui.com/react/components/clipboard)
  */
 export function ClipboardRoot(props: ClipboardRootProps): JSX.Element {
-  return createComponent(
-    clipboardParts.Root,
-    merge(props, {
-      // The status region is made once, whatever a function child reads.
-      get children() {
-        const content = props.children
-        return untrack(() => [
-          typeof content === 'function'
-            ? content(
-                usePartState(useRootInstance(clipboardPrimitive, 'Clipboard'), 'root') as never,
-              )
-            : content,
-          createComponent(clipboardParts.Status, {}),
-        ])
-      },
-    }) as never,
-  )
+  return rootWithStatus(clipboardParts, props)
 }
 
 export interface ClipboardRootState {

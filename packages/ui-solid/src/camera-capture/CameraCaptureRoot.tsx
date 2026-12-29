@@ -1,4 +1,3 @@
-import { createComponent, merge, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type {
   CameraCaptureCode,
@@ -21,8 +20,7 @@ import type {
   CameraCaptureStatusChangeEventDetails,
 } from '@hamur/ui-dom/camera-capture'
 import type { PartProps } from '../internals/Element'
-import { createParts, useRootInstance } from '../internals/primitive'
-import { usePartState } from '../internals/triggerText'
+import { createParts, rootWithStatus, useRootInstance } from '../internals/primitive'
 
 export const cameraCaptureParts = createParts(cameraCapturePrimitive, cameraCaptureTags)
 
@@ -36,21 +34,7 @@ export const useCameraCaptureInstance = () =>
  * Documentation: [Base UI Camera Capture](https://base-ui.com/react/components/camera-capture)
  */
 export function CameraCaptureRoot(props: CameraCaptureRootProps): JSX.Element {
-  return createComponent(
-    cameraCaptureParts.Root,
-    merge(props, {
-      // The status region is made once, whatever a function child reads.
-      get children() {
-        const content = props.children
-        return untrack(() => [
-          typeof content === 'function'
-            ? content(usePartState(useCameraCaptureInstance(), 'root') as never)
-            : content,
-          createComponent(cameraCaptureParts.Status, {}),
-        ])
-      },
-    }) as never,
-  )
+  return rootWithStatus(cameraCaptureParts, props)
 }
 
 export interface CameraCaptureRootState {
