@@ -566,6 +566,24 @@ describe('the Status', () => {
     expect(await text(view.status)).toBe('Maintenance at ten.')
   })
 
+  it.each([
+    { result: 'announces', succeeds: false },
+    { result: 'does not announce', succeeds: true },
+  ])('$result the replacement after retrying focus', async ({ succeeds }) => {
+    const { parts, addItem, update, status } = render()
+    parts.outage!.close.focus()
+    expect(active()).toBe(parts.outage!.close)
+    addItem('late')
+    const next = parts.late!.element
+    const focus = vi.spyOn(next, 'focus').mockImplementationOnce(() => {})
+    if (!succeeds) focus.mockImplementation(() => {})
+    update({ items: [{ value: 'late', announcement: 'Maintenance at ten.' }] })
+    expect(status!.textContent).toBe('')
+    await vi.waitFor(() => expect(next.hasAttribute('data-starting-style')).toBe(false))
+    expect(active() === next).toBe(succeeds)
+    expect(status!.textContent).toBe(succeeds ? '' : 'Maintenance at ten.')
+  })
+
   it('says nothing for a message promoted by a dismissal or brought back by a reset', async () => {
     const actionsRef = { current: null as null | { reset(value?: string): void } }
     const view = render({ actionsRef })

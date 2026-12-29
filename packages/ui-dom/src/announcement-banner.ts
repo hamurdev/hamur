@@ -207,6 +207,7 @@ function createAnnouncementBannerApi(context: {
   let isKept = true
   let before: AnnouncementBannerSnapshot | null = null
   let origin: HTMLElement | null = null
+  let retry: { from: Element | null; announce: boolean } | null = null
   let isPlanned = false
   let isReleased = false
 
@@ -294,7 +295,7 @@ function createAnnouncementBannerApi(context: {
     next.removeAttribute('data-ending-style')
     if (!isShown(current!)) next.setAttribute('data-starting-style', '')
     next.focus({ preventScroll: true })
-    return true
+    return contains(next, activeElement(ownerDocument(next)))
   }
 
   const start = (value: string) =>
@@ -305,6 +306,18 @@ function createAnnouncementBannerApi(context: {
         // A renderer that never wrote what `moveFocus` did would not take it back.
         element?.removeAttribute('data-starting-style')
         set('shown', [...(state.shown ?? []), value])
+        // The starting style can hide the message from focus until this frame.
+        if (retry && element) {
+          const pending = retry
+          const doc = ownerDocument(element)
+          const active = activeElement(doc)
+          if (!active || active === doc.body || active === pending.from) {
+            element.focus({ preventScroll: true })
+          }
+          if (pending !== retry) return
+          if (pending.announce && !contains(element, activeElement(doc))) say(value)
+          retry = null
+        }
       }
     })
 
@@ -392,10 +405,14 @@ function createAnnouncementBannerApi(context: {
       const hadFocus =
         was !== null &&
         ((isLost && state.held === was) || contains(elements.get(was) ?? null, active))
+      retry = null
       const isFocused = hadFocus && moveFocus(current)
       status.clear()
       if (current !== null) {
-        if (!isFocused && isAnnouncementBannerArrival(previous, after, known)) say(current)
+        const announce = !isFocused && isAnnouncementBannerArrival(previous, after, known)
+        if (hadFocus && !isFocused && !isShown(current)) {
+          retry = { from: active, announce }
+        } else if (announce) say(current)
         known.add(current)
       }
     }
@@ -509,7 +526,7 @@ function createAnnouncementBannerApi(context: {
           left.clear()
           const from = event.relatedTarget as HTMLElement | null
           // Coming back to the window has no `relatedTarget`: the origin stays the one before it.
-          if (!contains(element, from) && (from || state.held === null)) origin = from
+          if (!contains(element, from) && (from || (state.held === null && !retry))) origin = from
           const value = holderOf(getTarget(event) as Element | null)
           if (value !== state.held) set('held', value)
         }),
@@ -531,6 +548,7 @@ function createAnnouncementBannerApi(context: {
         for (const cancel of exits.values()) cancel()
         exits.clear()
         enter.cancel()
+        retry = null
         left.clear()
         checks.clear()
         root = null
