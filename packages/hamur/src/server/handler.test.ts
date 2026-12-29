@@ -285,6 +285,62 @@ describe("eventHandler", () => {
     expect(await (await runHandler(replaced, event()))!.text()).toBe("b")
   })
 
+  test("onBeforeResponse cancels a discarded stream on replacement or failure", async () => {
+    let cancelled = 0
+    const handler = () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled++
+            throw new Error("cancel failed")
+          },
+        }),
+      )
+    const replaced = eventHandler({ handler, onBeforeResponse: () => new Response(null, { status: 304 }) })
+    expect((await runHandler(replaced, event())).status).toBe(304)
+    const failed = eventHandler({
+      handler,
+      onBeforeResponse: async () => {
+        throw new Error("hook failed")
+      },
+    })
+    await expect(runHandler(failed, event())).rejects.toThrow("hook failed")
+    expect(cancelled).toBe(2)
+  })
+
+  test("onBeforeResponse releases a partially read stream after replacing it", async () => {
+    let cancelled = false
+    const replaced = eventHandler({
+      handler: () =>
+        new Response(
+          new ReadableStream({
+            pull(controller) {
+              controller.enqueue(new Uint8Array([1]))
+            },
+            cancel() {
+              cancelled = true
+            },
+          }),
+        ),
+      async onBeforeResponse(_, response) {
+        const reader = response.body!.getReader()
+        await reader.read()
+        reader.releaseLock()
+        return new Response(null, { status: 204 })
+      },
+    })
+    await runHandler(replaced, event())
+    expect(cancelled).toBe(true)
+  })
+
+  test("onBeforeResponse can reuse the body in a new response", async () => {
+    const wrapped = eventHandler({
+      handler: () => new Response("kept"),
+      onBeforeResponse: (_, response) => new Response(response.body),
+    })
+    expect(await (await runHandler(wrapped, event())).text()).toBe("kept")
+  })
+
   test("next mode lets undefined through for middleware", async () => {
     expect(
       await runHandler(
