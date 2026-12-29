@@ -86,7 +86,8 @@ export function getAgentAvatarFaceState(state: string): AgentAvatarState {
 export function getAgentAvatarLabels(
   labels: AgentAvatarLabelOverrides | undefined,
 ): Record<string, string> {
-  const result: Record<string, string> = { ...DEFAULT_AGENT_AVATAR_LABELS }
+  const result: Record<string, string> = Object.create(null)
+  Object.assign(result, DEFAULT_AGENT_AVATAR_LABELS)
   if (labels) {
     for (const key of Object.keys(labels)) {
       const value = labels[key]
@@ -100,7 +101,10 @@ export function getAgentAvatarLabels(
 
 /** Whether `labels` has a text for `state`: a state outside the eight needs one. */
 export function hasAgentAvatarLabel(state: string, labels: AgentAvatarLabelOverrides | undefined) {
-  return isAgentAvatarState(state) || labels?.[state] !== undefined
+  return (
+    isAgentAvatarState(state) ||
+    (labels !== undefined && Object.hasOwn(labels, state) && labels[state] !== undefined)
+  )
 }
 
 /**
@@ -213,10 +217,16 @@ export function stepAgentAvatarAnnouncer(
   }
   if (input.state !== state) {
     state = input.state
-    pending = { state, at: now + (IMMEDIATE_STATES.has(state) ? 0 : Math.max(0, delay)) }
+    // Measure a changed delay from when the state first appeared.
+    pending = { state, at: now }
   }
   let say: string | null = null
-  if (pending && now >= pending.at) {
+  if (pending) {
+    const wait = Number.isFinite(delay) ? Math.max(0, delay) : AGENT_AVATAR_ANNOUNCE_DELAY
+    const wakeAt = pending.at + (IMMEDIATE_STATES.has(pending.state) ? 0 : wait)
+    if (now < wakeAt) {
+      return { announcer: { state, known, spoken, pending }, say: null, wakeAt }
+    }
     const next = pending.state
     pending = null
     if (next !== known) {
@@ -229,7 +239,7 @@ export function stepAgentAvatarAnnouncer(
   return {
     announcer: { state, known, spoken, pending },
     say,
-    wakeAt: pending ? pending.at : null,
+    wakeAt: null,
   }
 }
 
