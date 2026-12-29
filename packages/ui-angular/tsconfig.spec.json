@@ -1,4 +1,8 @@
 {
   "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "dom"],
+    "paths": { "#examples/*": ["../../apps/ui-examples/app/*"] }
+  },
   "include": ["src", "test", "../../apps/ui-examples/app/islands/angular/*.ts"]
 }
