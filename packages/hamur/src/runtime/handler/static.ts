@@ -1,3 +1,4 @@
+import { strictMismatch } from "../../app/params.ts"
 import type { RouteTable, TableMatch } from "../../app/routes.ts"
 import type { RouteRule } from "../../config/types.ts"
 import { MalformedPathError } from "../../router/index.ts"
@@ -167,15 +168,21 @@ async function staticAnswer(
   url: URL,
   options: StaticOptions,
 ): Promise<Response | undefined> {
+  const { table } = options
+  if (
+    table &&
+    strictMismatch(url.pathname, context.trailingSlash === "strict") &&
+    stripBase(url.pathname, options.baseURL ?? "/") !== "/"
+  )
+    options = withoutFiles(options, (name) => Object.hasOwn(table, name) && table[name]?.page === true)
   if (isPrerender(request)) options = withoutHtmlSibling(url, options)
   const tenant = context.forTenant(event)
   if (!skipsCaches(event) && !context.baseMoved && !tenant) return servePublic(request, options)
   if (PAYLOAD_FILE.test(url.pathname)) return undefined
-  const { table } = options
   if (table) {
     const rendered = (name: string) =>
       Object.hasOwn(table, name) && HTML.test(contentType(name)) && pageMatches(context, url)
-    return servePublic(request, { ...options, read: async (name) => (rendered(name) ? undefined : options.read(name)) })
+    return servePublic(request, withoutFiles(options, rendered))
   }
   const headers = new Headers(request.headers)
   for (const name of ["if-none-match", "if-modified-since", "if-range", "range"]) headers.delete(name)
@@ -184,13 +191,17 @@ async function staticAnswer(
   return probe ? servePublic(request, options) : undefined
 }
 
+function withoutFiles(options: StaticOptions, skip: (name: string) => boolean): StaticOptions {
+  return { ...options, read: (name) => (skip(name) ? Promise.resolve(undefined) : options.read(name)) }
+}
+
 /** A prerender never answers `<path>` with a public `<path>.html`; the page renders, and the keep rule decides its own file. */
 function withoutHtmlSibling(url: URL, options: StaticOptions): StaticOptions {
   const below = stripBase(url.pathname, options.baseURL ?? "/")
   const path = below === undefined || below === "/" ? undefined : resolveStaticPath(below.replace(/\/$/, ""))
   if (path === undefined) return options
   const sibling = `${path}.html`
-  return { ...options, read: (name) => (name === sibling ? Promise.resolve(undefined) : options.read(name)) }
+  return withoutFiles(options, (name) => name === sibling)
 }
 
 function isAssetBinding(value: unknown): value is { fetch(request: Request): Promise<Response> } {
