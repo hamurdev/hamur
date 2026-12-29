@@ -118,7 +118,7 @@ describe("route hooks", () => {
     const calls: string[] = []
     const started = Promise.withResolvers<void>()
     const finish = Promise.withResolvers<void>()
-    const nav = makeNavigator({
+    navigator = makeNavigator({
       root,
       routes: [page("index", "/"), hookedPage("a", "/a", calls), hookedPage("b", "/b", calls)],
       baseURL: "/",
@@ -132,15 +132,15 @@ describe("route hooks", () => {
         },
       },
     })
-    await nav.navigate("/a?q=1")
-    const late = nav.navigate("/a?q=2", { shallow: true })
+    await navigator.navigate("/a?q=1")
+    const late = navigator.navigate("/a?q=2", { shallow: true })
     await started.promise
-    await nav.navigate("/b")
+    await navigator.navigate("/b")
     calls.length = 0
     finish.resolve()
     await late
     expect(calls).toEqual([])
-    await nav.navigate("/")
+    await navigator.navigate("/")
     expect(calls).toEqual(["leave b /b"])
   })
 
