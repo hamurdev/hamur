@@ -13,10 +13,10 @@ import {
 } from '../styles/breadcrumb.ts'
 import { cn } from '../styles/utils.ts'
 
-function Breadcrumb({ className, ...props }: BreadcrumbPrimitive.Root.Props) {
+function Breadcrumb({ className, labels, ...props }: BreadcrumbPrimitive.Root.Props) {
   return (
     <BreadcrumbPrimitive.Root
-      aria-label="breadcrumb"
+      labels={{ ...labels, root: labels?.root ?? 'breadcrumb' }}
       data-slot="breadcrumb"
       className={cn(className)}
       {...props}
