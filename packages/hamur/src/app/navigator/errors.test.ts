@@ -151,34 +151,28 @@ test("a middleware error shows the error page", async () => {
   }
 })
 
-test("a navigation whose error page says islands or no scripts loads the target as a document, a full one renders in place", async () => {
-  const original = console.error
-  console.error = () => {}
-  try {
-    for (const meta of [{ hydrate: "islands" }, { scripts: false }] as const) {
-      for (const path of ["/fast", "/guarded"]) {
-        const { updates, navigator } = errorSetup(
-          () => jsonResponse({ routes: { fast: { error: createError({ status: 500, message: "boom" }) } } }),
-          meta,
-        )
-        assigned.length = 0
-        await navigator.navigate(path)
-        expect([meta, path, updates, assigned]).toEqual([meta, path, [], [`http://localhost${path}`]])
-      }
-    }
-    for (const meta of [undefined, { hydrate: "full" }, {}] as const) {
-      const { updates, navigator } = errorSetup(
-        () => jsonResponse({ routes: { fast: { error: createError({ status: 500, message: "boom" }) } } }),
-        meta,
-      )
-      assigned.length = 0
-      await navigator.navigate("/fast")
-      expect([meta, updates.map((update) => update.route), assigned]).toEqual([meta, ["error"], []])
-    }
-  } finally {
-    console.error = original
-  }
-})
+const failedRead = () => jsonResponse({ routes: { fast: { error: createError({ status: 500, message: "boom" }) } } })
+
+test.each([
+  ["/fast", { hydrate: "islands" }],
+  ["/guarded", { hydrate: "islands" }],
+  ["/fast", { scripts: false }],
+  ["/guarded", { scripts: false }],
+] as const)("a navigation to %s loads the document for an error page with %j", (path, meta) =>
+  quiet(async () => {
+    const { updates, navigator } = errorSetup(failedRead, meta)
+    await navigator.navigate(path)
+    expect([updates, assigned]).toEqual([[], [`http://localhost${path}`]])
+  }),
+)
+
+test.each([undefined, { hydrate: "full" }, {}] as const)("an error page with %j renders in place", (meta) =>
+  quiet(async () => {
+    const { updates, navigator } = errorSetup(failedRead, meta)
+    await navigator.navigate("/fast")
+    expect([updates.map((update) => update.route), assigned]).toEqual([["error"], []])
+  }),
+)
 
 test("an unmatched URL loads its document whatever the error page says", async () => {
   const { updates, navigator } = errorSetup(undefined, { hydrate: "islands" })
