@@ -39,6 +39,19 @@ describe('heat levels', () => {
     }
   })
 
+  it.each([Number.MAX_SAFE_INTEGER, 1e20, Number.MAX_VALUE])(
+    'keeps integer legend endpoints in their level up to %s',
+    (max) => {
+      const legend = getHeatLegend({ levels: 5, max, integer: true })
+      expect(legend[1].min).toBe(1)
+      expect(legend[4].max).toBe(max)
+      for (const entry of legend.slice(1)) {
+        expect(getDefaultHeatLevel(entry.min!, max, 5)).toBe(entry.level)
+        expect(getDefaultHeatLevel(entry.max!, max, 5)).toBe(entry.level)
+      }
+    },
+  )
+
   it('marks a level no integer reaches as empty', () => {
     expect(getHeatLegend({ levels: 5, max: 2, integer: true })).toEqual([
       { level: 0, min: null, max: 0 },
