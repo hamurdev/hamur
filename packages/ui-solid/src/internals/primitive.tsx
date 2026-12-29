@@ -595,6 +595,25 @@ export function slotParts(primitive: Primitive, tags: Record<string, string | un
   return parts
 }
 
+/** Keep the live region mounted while a function child reads the root's reactive state. */
+export function rootWithStatus(
+  { Root, Status }: { Root: Component<any>; Status: Component<{}> },
+  props: Props,
+): JSX.Element {
+  return createComponent(
+    Root,
+    merge(props, {
+      children(state: unknown) {
+        const content = createMemo(() => {
+          const child = props.children
+          return typeof child === 'function' ? child(state) : child
+        })
+        return [content, createComponent(Status, {})]
+      },
+    }),
+  )
+}
+
 export function createParts<P extends Primitive, const T extends Tags<P>>(
   primitive: P,
   tags: T,
