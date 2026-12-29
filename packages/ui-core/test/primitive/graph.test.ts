@@ -31,12 +31,36 @@ describe('createGraph', () => {
       seen.push(tracker!.read(value))
     })
     graph.watch((tracker) => {
-      if (tracker!.read(trigger)) value.set(2)
+      if (tracker!.read(trigger)) {
+        graph.schedule(() => seen.push(3))
+        value.set(2)
+      }
     })
     graph.batch(() => {
       value.set(1)
       trigger.set(true)
     })
-    expect(seen).toEqual([0, 1, 2])
+    expect(seen).toEqual([0, 1, 2, 3])
+  })
+
+  it('discards pending work when a watch throws during a flush', () => {
+    const graph = createGraph()
+    const value = graph.cell(0)
+    const unrelated = graph.cell(0)
+    const seen: number[] = []
+    graph.watch((tracker) => {
+      if (tracker!.read(value) === 1) {
+        graph.schedule(() => seen.push(-1))
+        throw new Error('failed watch')
+      }
+    })
+    graph.watch((tracker) => {
+      seen.push(tracker!.read(value))
+    })
+    expect(() => value.set(1)).toThrow('failed watch')
+    unrelated.set(1)
+    expect(seen).toEqual([0])
+    value.set(2)
+    expect(seen).toEqual([0, 2])
   })
 })

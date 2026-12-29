@@ -81,6 +81,11 @@ export function createGraph(): Reactivity {
           pending.delete(observer)
           if (!observer.stopped) observer.run()
         }
+      } catch (error) {
+        // Do not leak work from a failed flush into an unrelated update.
+        pending.clear()
+        after.length = 0
+        throw error
       } finally {
         flushing = false
       }
