@@ -1,3 +1,4 @@
+import { matchesETag } from "./validators.ts"
 import { describe, expect, test } from "bun:test"
 import { ASSET_EXTENSIONS } from "../build/assets.ts"
 import { REFUSED_PATHNAMES } from "./static-paths.fixture.ts"
@@ -6,7 +7,6 @@ import {
   contentType,
   embeddedFile,
   etagOf,
-  matchesETag,
   publicNames,
   resolveStaticPath,
   routeOfFile,
@@ -145,6 +145,8 @@ test("If-None-Match: lists, weak tags and *", () => {
   expect(matchesETag("*", tag)).toBe(true)
   expect(matchesETag('"other"', tag)).toBe(false)
   expect(matchesETag(null, tag)).toBe(false)
+  expect(matchesETag('"other", W/"a,b"', '"a,b"')).toBe(true)
+  expect(matchesETag('"left","right"', '","')).toBe(false)
 })
 
 function source(files: Record<string, StaticFile>) {
@@ -236,6 +238,9 @@ test("servePublic answers a prerendered <path>/index.html for the page path", as
 
 test.each([
   [null, []],
+  ["*", ["br", "zstd", "gzip"]],
+  ["br;q=0, *", ["zstd", "gzip"]],
+  ["gzip, gzip;q=0", []],
   ["gzip, deflate, br, zstd", ["br", "zstd", "gzip"]],
   ["gzip, zstd", ["zstd", "gzip"]],
   ["br;q=0, gzip", ["gzip"]],
@@ -381,6 +386,8 @@ describe("servePublic byte ranges", () => {
 
   test.each([
     ["bytes=0-3", "0123", "bytes 0-3/10"],
+    ["Bytes=0-3", "0123", "bytes 0-3/10"],
+    ["BYTES=-2", "89", "bytes 8-9/10"],
     ["bytes=4-", "456789", "bytes 4-9/10"],
     ["bytes=-3", "789", "bytes 7-9/10"],
     ["bytes=8-999", "89", "bytes 8-9/10"],

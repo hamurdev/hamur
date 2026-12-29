@@ -1,7 +1,7 @@
+import { validatorsMatch } from "../shared/validators.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2450, HAMUR_E2451 } from "../shared/diagnostics/texts/server.ts"
 import type { HamurEvent } from "./event.ts"
-import { validatorsMatch } from "./cache.ts"
 
 export interface CacheHeadersOptions {
   /** Sent as given; quote it (`"v42"`) or mark it weak (`W/"v42"`). */

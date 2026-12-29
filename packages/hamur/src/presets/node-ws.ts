@@ -1,3 +1,4 @@
+import { writeNodeBody } from "./node-body.ts"
 import { socketHandlers } from "../server/socket-peers.ts"
 import { createHash } from "node:crypto"
 import { STATUS_CODES, type IncomingMessage } from "node:http"
@@ -627,20 +628,8 @@ export async function writeRawResponse(stream: Duplex, response: Response): Prom
   stream.once("close", () => clearTimeout(timer))
   stream.resume()
   stream.write(lines.join("\r\n"))
-  if (response.body) {
-    const reader = response.body.getReader()
-    try {
-      for (let next = await reader.read(); !next.done && !stream.destroyed; next = await reader.read()) {
-        if (!stream.write(next.value))
-          await new Promise<void>((resolve) => stream.once("drain", resolve).once("close", resolve))
-      }
-    } catch {
-      stream.destroy()
-    } finally {
-      void reader.cancel().catch(() => {})
-    }
-  }
-  stream.end(() => stream.destroy())
+  if (response.body) await writeNodeBody(stream, response.body)
+  if (!stream.destroyed) stream.end(() => stream.destroy())
 }
 
 /** One `upgrade` event in progress: `upgrade` is the event's platform upgrade, `finish` writes the 101 or the answer. */

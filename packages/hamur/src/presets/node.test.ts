@@ -792,6 +792,16 @@ test("the built node server makes one Web request at entry and follows the clien
       expect(await raw("http://localhost/plain")).toStartWith("HTTP/1.1 200 ")
       expect(await raw("//plain")).toStartWith("HTTP/1.1 404 ")
       expect(await raw("/fields", ["bad header: value"])).toStartWith("HTTP/1.1 400 ")
+      const repeated = await raw("/fields", [
+        "Cookie: a=1",
+        "cookie: b=2",
+        "Set-Cookie: x",
+        "Set-Cookie: y",
+        "X-Test: one",
+        "x-test: two",
+      ])
+      const combined = ["a=1; b=2", "x, y", "one, two", null, null]
+      expect(repeated).toContain(JSON.stringify([true, combined, combined]))
       const answer = await raw("/fields", [
         "Cookie: a=1",
         "cookie: b=2",
@@ -821,3 +831,54 @@ test("the built node server makes one Web request at entry and follows the clien
     await app.cleanup()
   }
 }, 120_000)
+
+test("a failing response body closes the connection even when the client never drains", async () => {
+  const res = new FakeResponse()
+  const written = Promise.withResolvers<void>()
+  res.write = () => {
+    written.resolve()
+    return false
+  }
+  let source!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      source = controller
+      controller.enqueue(new Uint8Array([1]))
+    },
+  })
+  const sent = sendResponse(res as unknown as ServerResponse, new Response(body))
+  await written.promise
+  source.error(new Error("producer failed"))
+  try {
+    await Bun.sleep(0)
+    expect(res.destroyed).toBe(true)
+  } finally {
+    res.destroy()
+    await sent
+  }
+  expect(res.ended).toBe(0)
+  expect(res.listenerCount("drain")).toBe(0)
+  expect(res.listenerCount("close")).toBe(0)
+})
+
+test("backpressure can clear more than once before a response finishes normally", async () => {
+  const res = new FakeResponse()
+  res.write = (chunk) => {
+    res.written.push(chunk)
+    queueMicrotask(() => res.emit("drain"))
+    return false
+  }
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1]))
+      controller.enqueue(new Uint8Array([2]))
+      controller.close()
+    },
+  })
+  await sendResponse(res as unknown as ServerResponse, new Response(body))
+  expect(res.written.map((chunk) => chunk[0])).toEqual([1, 2])
+  expect(res.destroyed).toBe(false)
+  expect(res.ended).toBe(1)
+  expect(res.listenerCount("drain")).toBe(0)
+  expect(res.listenerCount("close")).toBe(0)
+})

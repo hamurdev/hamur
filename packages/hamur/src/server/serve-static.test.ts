@@ -145,6 +145,7 @@ describe("over server assets", () => {
     expect(response.headers.get("last-modified")).toBe("Fri, 02 Jan 2026 03:04:05 GMT")
     expect(response.headers.get("etag")).toBe('"v1"')
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]))
+    expect((await ask("/x", custom, { "if-modified-since": "2030-01-01" }))!.status).toBe(200)
     expect((await ask("/x", custom, { "if-modified-since": "Fri, 02 Jan 2026 03:04:05 GMT" }))!.status).toBe(304)
   })
 })

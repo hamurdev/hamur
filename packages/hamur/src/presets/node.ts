@@ -26,6 +26,7 @@ import {
 import { clusterSize, drainOnMessage, isHamurWorker, runPrimary } from "./node-cluster.ts"
 import { failStart } from "./node-start.ts"
 import { compressionSteps } from "./encode.ts"
+import { writeNodeBody } from "./node-body.ts"
 import { nodeWebSockets } from "./node-ws.ts"
 
 export const HOST_HEADER = /^(?:[A-Za-z0-9._-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$/
@@ -37,8 +38,7 @@ function targetOf(req: IncomingMessage, origin?: string): string {
   return target.startsWith("/") ? `${base}${target}` : new URL(target, base).href
 }
 
-function headersOf(raw: string[]): Headers {
-  const headers = new Headers()
+function headersOf(raw: string[], headers = new Headers()): Headers {
   for (let i = 0; i < raw.length; i += 2) headers.append(raw[i]!, raw[i + 1]!)
   return headers
 }
@@ -48,11 +48,17 @@ const hasBody = (method: string) => method !== "GET" && method !== "HEAD"
 /** A Web `Request` for a `node:http` request; `signal` aborts when the client goes away. */
 export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyCap, origin?: string): Request {
   const url = targetOf(req, origin)
-  const headers = headersOf(req.rawHeaders)
   const method = req.method ?? "GET"
+  // Fill the native request directly. Empty duplicate values need the
+  // constructor's second normalization pass ("one, " becomes "one,").
+  if (!hasBody(method) && !req.rawHeaders.includes("")) {
+    const request = new Request(url, { method, signal })
+    headersOf(req.rawHeaders, request.headers)
+    return request
+  }
   return new Request(url, {
     method,
-    headers,
+    headers: headersOf(req.rawHeaders),
     signal,
     ...(hasBody(method)
       ? {
@@ -178,18 +184,6 @@ function payloadTooLarge(req: IncomingMessage, res: ServerResponse, cap?: BodyCa
   res.end("Payload Too Large")
 }
 
-function writable(res: ServerResponse): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      res.off("drain", done)
-      res.off("close", done)
-      resolve()
-    }
-    res.on("drain", done)
-    res.on("close", done)
-  })
-}
-
 /** Writes a Web `Response` to a `node:http` response, streaming the body with backpressure. */
 export async function sendResponse(res: ServerResponse, response: Response): Promise<void> {
   res.statusCode = response.status
@@ -224,32 +218,8 @@ export async function sendResponse(res: ServerResponse, response: Response): Pro
     res.setHeader("content-length", bytes.byteLength)
     return void res.end(bytes)
   }
-  const reader = response.body.getReader()
-  let settled = false
-  const cancel = () => {
-    if (settled) return
-    settled = true
-    void reader.cancel().catch(() => {})
-  }
-  res.on("close", cancel)
-  try {
-    while (!res.destroyed) {
-      const { done, value } = await reader.read()
-      if (done) {
-        settled = true
-        break
-      }
-      if (!res.write(value)) await writable(res)
-    }
-    cancel()
-    res.end()
-  } catch (error) {
-    if (!res.destroyed) useLogger().child({ name: "hamur" }).error(error)
-    cancel()
-    res.destroy()
-  } finally {
-    res.off("close", cancel)
-  }
+  await writeNodeBody(res, response.body)
+  if (!res.destroyed) res.end()
 }
 
 /** Logs why `response` could not be sent, then answers 500, or closes the connection when its headers are out. */
@@ -362,12 +332,13 @@ export function nodeUpgradeListener(
         headers: { "content-type": "text/plain; charset=utf-8" },
       })
     }
-    stream.off("close", abort)
     try {
       await pending.finish(response)
     } catch (error) {
       useLogger().child({ name: "hamur" }).error(error)
       stream.destroy()
+    } finally {
+      stream.off("close", abort)
     }
   }
 }

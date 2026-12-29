@@ -1,5 +1,6 @@
+import { validatorsMatch } from "./validators.ts"
 import { tryDecodeSegment } from "../router/pattern.ts"
-import { parseAcceptHeader } from "./accept.ts"
+import { acceptedCodings } from "./accept.ts"
 import { stripBase } from "./url.ts"
 
 export interface StaticFile {
@@ -166,14 +167,6 @@ export function etagOf(file: Pick<StaticFile, "size" | "mtimeMs" | "etag">): str
   return file.etag ?? `W/"${file.size.toString(16)}-${Math.floor(file.mtimeMs).toString(16)}"`
 }
 
-const opaque = (tag: string) => tag.replace(/^W\//, "")
-
-export function matchesETag(ifNoneMatch: string | null, etag: string): boolean {
-  if (!ifNoneMatch) return false
-  if (ifNoneMatch.trim() === "*") return true
-  return ifNoneMatch.split(",").some((tag) => opaque(tag.trim()) === opaque(etag))
-}
-
 /** Build assets are immutable, `public/` files revalidate with an ETag; a `guarded` file is `private` either way. */
 export function staticHeaders(path: string, file: StaticFile, assetsPath = "", guarded = false): Headers {
   const immutable = assetsPath !== "" && path.startsWith(assetsPath)
@@ -273,23 +266,11 @@ export async function servePublic(
   return answerFile(request, body, prepared)
 }
 
-function notModified(request: Request, headers: Headers): boolean {
-  const ifNoneMatch = request.headers.get("if-none-match")
-  if (ifNoneMatch !== null) {
-    const etag = headers.get("etag")
-    return etag !== null && matchesETag(ifNoneMatch, etag)
-  }
-  if (!headers.has("last-modified")) return false
-  const since = Date.parse(request.headers.get("if-modified-since") ?? "")
-  const modified = Date.parse(headers.get("last-modified") ?? "")
-  return !Number.isNaN(since) && !Number.isNaN(modified) && modified <= since
-}
-
 /** The answer for a file whose headers are set: 304, `HEAD`, a precompressed body whole (`content-encoding` set), 206 or 416 for the `Range` of a `GET`, else 200. Shared by public files and `serveStatic`. */
 export async function answerFile(request: Request, file: StaticFile, init: Headers | FileTemplate): Promise<Response> {
   const prepared = "body" in init
   let headers = prepared ? init.headers : init
-  if (notModified(request, headers)) {
+  if (validatorsMatch(request.headers, headers)) {
     if (prepared) {
       headers = new Headers(headers)
       headers.delete("content-length")
@@ -326,7 +307,7 @@ export function parseRange(
   header: string | null,
   size: number,
 ): { start: number; end: number } | "unsatisfiable" | undefined {
-  const match = header && /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  const match = header && /^bytes=(\d*)-(\d*)$/i.exec(header.trim())
   if (!match || (match[1] === "" && match[2] === "")) return undefined
   if (match[1] === "") {
     const suffix = Number(match[2])
@@ -348,10 +329,6 @@ const ENCODINGS: Array<[string, string]> = [
 
 /** The precompressed variants a request accepts, preferred first: `br`, then `zstd`, then `gzip`; `q=0` refuses one. */
 export function acceptedEncodings(header: string | null): Array<[string, string]> {
-  const accepted = new Set(
-    parseAcceptHeader(header)
-      .filter((entry) => entry.q > 0)
-      .map((entry) => entry.range),
-  )
-  return ENCODINGS.filter(([name]) => accepted.has(name))
+  const accepted = acceptedCodings(header)
+  return ENCODINGS.filter(([name]) => accepted.quality(name) > 0)
 }

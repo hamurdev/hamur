@@ -1,3 +1,4 @@
+import { validatorsMatch } from "../../shared/validators.ts"
 import { isActionFailure } from "../../app/action.ts"
 import { createError, isHamurError, type HamurError } from "../../app/error.ts"
 import type { AppHooks } from "../../app/hooks.ts"
@@ -15,7 +16,6 @@ import {
   notModifiedResponse,
   statusHeaderName,
   withCacheStatus,
-  validatorsMatch,
   withValidators,
   appPath,
   cacheFork,

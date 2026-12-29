@@ -195,3 +195,23 @@ test.each([
   expect(response.headers.get("content-length")).toBe(body ? String(body.length) : null)
   expect(await response.text()).toBe(body)
 })
+
+test("a cached compressed asset preserves Vary and its weak validator across GET and HEAD", async () => {
+  const path = "_hamur/app.js"
+  const paths = await publicDir({ [path]: "01234567" }, 0, { [path]: { etag: 'W/"shared"' } })
+  const routes = staticRoutes(
+    option(paths, [path], { securityHeaders: { vary: "Origin" } }),
+    fallback,
+    staticEncoder({ threshold: 1, encodings: ["gzip"] }),
+  )
+  const route = routes["/" + path]!
+  for (const method of ["GET", "HEAD"] as const) {
+    const answer = route[method] as (request: Request) => Promise<Response>
+    const response = await answer(
+      new Request("http://localhost/" + path, { method, headers: { "accept-encoding": "gzip" } }),
+    )
+    expect(response.headers.get("vary")).toBe("Origin, Accept-Encoding")
+    expect(response.headers.get("etag")).toBe('W/"shared"')
+    expect(response.headers.get("content-encoding")).toBe("gzip")
+  }
+})

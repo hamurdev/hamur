@@ -1,1 +1,2 @@
-export { contentType, matchesETag, parseRange } from "../../shared/static.ts"
+export { matchesETag } from "../../shared/validators.ts"
+export { contentType, parseRange } from "../../shared/static.ts"

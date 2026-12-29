@@ -212,6 +212,9 @@ export function blobSuite(name: string, options: SuiteOptions): void {
         "s/digits.txt",
       )
       expect(since.status).toBe(304)
+      const invalid = await blob.serve(eventOf("s", { "if-modified-since": "9999-12-31" }), "s/digits.txt")
+      expect(invalid.status).toBe(200)
+      expect(await invalid.text()).toBe("0123456789abcdefghij")
       const stale = await blob.serve(
         eventOf("s", { "if-none-match": '"other"', "if-modified-since": new Date(Date.now() + 60_000).toUTCString() }),
         "s/digits.txt",

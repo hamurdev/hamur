@@ -1,6 +1,6 @@
-import { DiagnosticError } from "hamur/server/internal"
+import { DiagnosticError, validatorsMatch } from "hamur/server/internal"
 import { createError, type HamurEvent } from "hamur/server"
-import { contentType as defaultContentType, matchesETag, parseRange } from "hamur/server/http"
+import { contentType as defaultContentType, parseRange } from "hamur/server/http"
 import type { BlobBody, BlobDriver, BlobListOptions, BlobPutOptions, BlobServeOptions, BlobStore } from "../types.ts"
 import { invalidPathname } from "./driver.ts"
 import { parseContentType } from "./mime.ts"
@@ -104,13 +104,7 @@ export function createBlobStore(driver: () => Promise<BlobDriver>): BlobStore {
         "content-security-policy": SANDBOX,
         "x-content-type-options": "nosniff",
       })
-      const ifNoneMatch = request.headers.get("if-none-match")
-      const ifModifiedSince =
-        ifNoneMatch === null ? Date.parse(request.headers.get("if-modified-since") ?? "") : Number.NaN
-      if (
-        matchesETag(ifNoneMatch, object.etag) ||
-        Math.floor(object.uploadedAt.getTime() / 1000) <= Math.floor(ifModifiedSince / 1000)
-      ) {
+      if (validatorsMatch(request.headers, headers)) {
         headers.delete("content-type")
         return new Response(null, { status: 304, headers })
       }

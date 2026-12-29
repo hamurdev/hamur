@@ -2,7 +2,8 @@ import { expect, spyOn, test } from "bun:test"
 import * as zlib from "node:zlib"
 import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib"
 import { throughPlatform } from "../runtime/handler/platform-steps.ts"
-import { acceptedCodings, compressionSteps, negotiate, packedCache, SYNC_COMPRESS_LIMIT } from "./encode.ts"
+import { acceptedCodings } from "../shared/accept.ts"
+import { compressionSteps, negotiate, packedCache, SYNC_COMPRESS_LIMIT } from "./encode.ts"
 import { holdBody, markBufferedBody, markReadyBody } from "../server/handler.ts"
 import type { CompressCoding } from "../config/types.ts"
 
@@ -440,3 +441,99 @@ test("compression reads decimal weights with spaces and rejects trailing data", 
   expect(negotiate("gzip;q=1=extra", ["gzip"])).toBeUndefined()
   expect(negotiate("gzip; q = .00001", ["gzip"])).toBe("gzip")
 })
+
+test("replacing a HEAD response for compression cancels the original stream without reading it", async () => {
+  for (const headers of [{}, { "content-length": "4096" }] as Record<string, string>[]) {
+    let pulls = 0
+    let cancelled = 0
+    const source = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          pulls++
+        },
+        cancel() {
+          cancelled++
+          return Promise.reject(new Error("producer cleanup failed"))
+        },
+      },
+      { highWaterMark: 0 },
+    )
+    const response = await served(() => html(source, headers)).get({ "accept-encoding": "gzip" }, "HEAD")
+    expect(response.body).toBeNull()
+    expect([pulls, cancelled]).toEqual([0, 1])
+  }
+})
+
+test("a separator between validators cannot match a comma inside a compressed ETag", async () => {
+  const app = served(() => new Response(null, { status: 304, headers: { etag: '","' } }))
+  const response = await app.get({ "accept-encoding": "gzip", "if-none-match": '"other",",-gzip"' })
+  expect(response.headers.get("etag")).toBe('",-gzip"')
+})
+
+test("a failed source closes the gzip encoder and releases its reader", async () => {
+  const destroy = spyOn(zlib.Gzip.prototype, "destroy")
+  try {
+    const failure = new Error("source failed")
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.error(failure)
+      },
+    })
+    const response = await served(() => html(body)).get({ "accept-encoding": "gzip" })
+    await expect(response.body!.getReader().read()).rejects.toBe(failure)
+    expect(destroy).toHaveBeenCalled()
+    expect(body.locked).toBe(false)
+  } finally {
+    destroy.mockRestore()
+  }
+})
+
+test("cancelling compressed output releases a pending source read", async () => {
+  const started = Promise.withResolvers<void>()
+  const reasons: unknown[] = []
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull() {
+        started.resolve()
+      },
+      cancel(reason) {
+        reasons.push(reason)
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const response = await served(() => html(body)).get({ "accept-encoding": "gzip" })
+  const reader = response.body!.getReader()
+  const pending = reader.read()
+  await started.promise
+  await reader.cancel("client closed")
+  expect((await pending).done).toBe(true)
+  expect(reasons).toEqual(["client closed"])
+  expect(body.locked).toBe(false)
+})
+
+test("a producer error reaches a stalled gzip consumer before its next read", async () => {
+  const gzip = spyOn(zlib, "createGzip")
+  let source!: ReadableStreamDefaultController<Uint8Array>
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      source = controller
+    },
+  })
+  try {
+    const response = await served(() => html(body)).get({ "accept-encoding": "gzip" })
+    const reader = response.body!.getReader()
+    const encoder = gzip.mock.results[0]!.value as ReturnType<typeof zlib.createGzip>
+    const queued = Promise.withResolvers<void>()
+    encoder.once("data", () => queued.resolve())
+    source.enqueue(new TextEncoder().encode(HTML))
+    await queued.promise
+    const failure = new Error("producer failed under backpressure")
+    source.error(failure)
+    await expect(reader.closed).rejects.toBe(failure)
+    expect(encoder.destroyed).toBe(true)
+    expect(body.locked).toBe(false)
+  } finally {
+    gzip.mockRestore()
+  }
+}, 2000)

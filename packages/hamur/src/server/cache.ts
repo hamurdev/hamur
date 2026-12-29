@@ -21,7 +21,7 @@ import {
 } from "../shared/diagnostics/texts/server.ts"
 import { createError } from "../app/error.ts"
 import { stringify } from "../shared/serialize.ts"
-import { matchesETag } from "../shared/static.ts"
+import { validatorsMatch } from "../shared/validators.ts"
 import { addPrerenderCheck, collectsChecks, isPrerender } from "../shared/prerender.ts"
 import { documentHeaders } from "../shared/document-headers.ts"
 import { stripBase } from "../shared/url.ts"
@@ -397,20 +397,6 @@ export async function withValidators(
   if (!names.has("etag")) added.push(["etag", await bodyETag(body)])
   if (!names.has("last-modified")) added.push(["last-modified", new Date(time).toUTCString()])
   return added.length ? [...headers, ...added] : headers
-}
-
-/** RFC 9110 §13.1.3: `if-none-match` decides when present; otherwise `if-modified-since` at or after `last-modified`, to the second. */
-export function validatorsMatch(request: Pick<Headers, "get">, answer: Headers): boolean {
-  const ifNoneMatch = request.get("if-none-match")
-  if (ifNoneMatch !== null) {
-    const etag = answer.get("etag")
-    return etag !== null && matchesETag(ifNoneMatch, etag)
-  }
-  const date = request.get("if-modified-since")
-  if (date === null) return false
-  const since = Date.parse(date)
-  const modified = Date.parse(answer.get("last-modified") ?? "")
-  return !Number.isNaN(since) && !Number.isNaN(modified) && Math.floor(modified / 1000) <= Math.floor(since / 1000)
 }
 
 const NOT_MODIFIED_HEADERS = ["etag", "last-modified", "cache-control", "expires", "vary", "content-location"]

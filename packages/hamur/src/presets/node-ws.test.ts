@@ -1613,3 +1613,95 @@ describe("Autobahn-style cases on node and on the bun preset", () => {
     }
   }
 })
+
+test("disconnect during a refused upgrade cancels a pending read and aborts the request", async () => {
+  const reading = Promise.withResolvers<void>()
+  let cancelled = 0
+  let signal: AbortSignal | undefined
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull() {
+        reading.resolve()
+      },
+      cancel() {
+        cancelled++
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const stream = new Duplex({
+    read() {},
+    write(_, __, done) {
+      done()
+    },
+  })
+  const sockets = nodeWebSockets({ maxPayload: MAX })
+  const listener = nodeUpgradeListener(
+    {
+      async fetch(request) {
+        signal = request.signal
+        return new Response(body, { status: 403 })
+      },
+    },
+    sockets,
+  )
+  const req = { headers: {}, rawHeaders: [], method: "GET", url: "/", socket: stream } as unknown as IncomingMessage
+  try {
+    const closed = new Promise<void>((resolve) => stream.once("close", resolve))
+    const sent = listener(req, stream, new Uint8Array())
+    await reading.promise
+    stream.destroy()
+    await closed
+    expect([cancelled, signal?.aborted]).toEqual([1, true])
+    await sent
+  } finally {
+    sockets.destroyAll()
+    stream.destroy()
+  }
+})
+
+test("a refused upgrade releases each drain listener before writing the next chunk", async () => {
+  let maxClose = 0
+  const stream = new Duplex({
+    read() {},
+    writableHighWaterMark: 1,
+    write(_, __, done) {
+      maxClose = Math.max(maxClose, stream.listenerCount("close"))
+      queueMicrotask(done)
+    },
+  })
+  const closed = new Promise<void>((resolve) => stream.once("close", resolve))
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (let i = 0; i < 8; i++) controller.enqueue(new Uint8Array([i]))
+      controller.close()
+    },
+  })
+  await writeRawResponse(stream, new Response(body, { status: 403 }))
+  await closed
+  expect(maxClose).toBeLessThanOrEqual(4)
+  expect(stream.listenerCount("drain")).toBe(0)
+})
+
+test("a refused upgrade waits for the headers to drain before reading its body", async () => {
+  let pulls = 0
+  let cancelled = 0
+  const stream = new Duplex({ read() {}, writableHighWaterMark: 1, write() {} })
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        pulls++
+        controller.enqueue(new Uint8Array([1]))
+      },
+      cancel() {
+        cancelled++
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const sent = writeRawResponse(stream, new Response(body, { status: 403 }))
+  await Bun.sleep(0)
+  stream.destroy()
+  await sent
+  expect([pulls, cancelled]).toEqual([0, 1])
+})

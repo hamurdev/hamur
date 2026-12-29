@@ -49,3 +49,9 @@ export function mediaMatch(entries: AcceptEntry[], type: string) {
   }
   return best
 }
+
+/** RFC 9110 §12.5.3: the quality of each coding the header lists; a coding it does not list has `*`'s quality, else 0. */
+export function acceptedCodings(header: string | null): { quality(coding: string): number } {
+  const listed = new Map(parseAcceptHeader(header, "last").map(({ range, q }) => [range, q]))
+  return { quality: (coding) => listed.get(coding) ?? listed.get("*") ?? 0 }
+}

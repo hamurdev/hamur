@@ -1,4 +1,5 @@
-import { parseAcceptHeader } from "../shared/accept.ts"
+import { entityTags, matchesETag } from "../shared/validators.ts"
+import { acceptedCodings } from "../shared/accept.ts"
 import { answerFile, type StaticFile } from "../shared/static.ts"
 import { hash } from "node:crypto"
 import { constants, createBrotliCompress, createDeflate, createGzip } from "node:zlib"
@@ -28,12 +29,6 @@ function encoder(coding: CompressCoding): Encoder {
   return createBrotliCompress({ params: { [constants.BROTLI_PARAM_QUALITY]: 4 } }) as Encoder
 }
 
-/** RFC 9110 §12.5.3: the quality of each coding the header lists; a coding it does not list has `*`'s quality, else 0. */
-export function acceptedCodings(header: string | null): { quality(coding: string): number } {
-  const listed = new Map(parseAcceptHeader(header, "last").map(({ range, q }) => [range, q]))
-  return { quality: (coding) => listed.get(coding) ?? listed.get("*") ?? 0 }
-}
-
 /** The first of `encodings` the header accepts, or `undefined` for the identity form. */
 export function negotiate(header: string | null, encodings: readonly CompressCoding[]): CompressCoding | undefined {
   if (header === null) return undefined
@@ -56,9 +51,10 @@ function suffixETag(headers: Headers, coding: string): void {
 
 /** A strong ETag the client got for a compressed form is the handler's own with `-<coding>` removed. */
 function strippedETags(header: string, coding: string): string[] {
-  return [...header.matchAll(new RegExp(`(W/)?"([^"]*)-${coding}"`, "g"))].map(
-    (match) => `${match[1] ?? ""}"${match[2]}"`,
-  )
+  const suffix = `-${coding}"`
+  const stripped: string[] = []
+  for (const tag of entityTags(header)) if (tag.endsWith(suffix)) stripped.push(`${tag.slice(0, -suffix.length)}"`)
+  return stripped
 }
 
 export function compressSync(bytes: Uint8Array, coding: CompressCoding): Uint8Array {
@@ -124,7 +120,16 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
   const z = encoder(coding)
   const reader = source.getReader()
   const flushKind = coding === "gzip" || coding === "deflate" ? constants.Z_SYNC_FLUSH : undefined
+  let stopped = false
   let produced = false
+  const stop = (reason: unknown) => {
+    if (stopped) return
+    stopped = true
+    z.destroy()
+    const cancelled = reader.cancel(reason)
+    reader.releaseLock()
+    return cancelled
+  }
   const flush = () =>
     new Promise<void>((resolve) =>
       flushKind === undefined ? z.flush(() => resolve()) : z.flush(flushKind, () => resolve()),
@@ -132,28 +137,41 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
   return new ReadableStream<Uint8Array>({
     start(controller) {
       z.on("data", (chunk: Buffer) => {
+        if (stopped) return
         produced = true
         controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength))
       })
-      z.on("end", () => controller.close())
-      z.on("error", (error) => {
-        controller.error(error)
-        void reader.cancel(error).catch(() => {})
+      z.on("end", () => {
+        if (stopped) return
+        stopped = true
+        reader.releaseLock()
+        controller.close()
       })
+      const fail = (error: unknown) => {
+        if (stopped) return
+        controller.error(error)
+        void stop(error)?.catch(() => {})
+      }
+      z.on("error", fail)
+      // A full output queue suspends pull(), so a failed producer may have no pending read.
+      void reader.closed.catch(fail)
     },
     async pull() {
       produced = false
-      while (!produced) {
-        const { done, value } = await reader.read()
-        if (done) return void z.end()
-        z.write(value)
-        await flush()
+      try {
+        while (!produced && !stopped) {
+          const { done, value } = await reader.read()
+          if (stopped) return
+          if (done) return void z.end()
+          z.write(value)
+          await flush()
+        }
+      } catch (error) {
+        void stop(error)?.catch(() => {})
+        throw error
       }
     },
-    cancel(reason) {
-      z.destroy()
-      return reader.cancel(reason)
-    },
+    cancel: stop,
   })
 }
 
@@ -277,6 +295,7 @@ function headOfCompressed(response: Response, coding: CompressCoding, { threshol
   const headers = new Headers(response.headers)
   if (headers.has("content-length")) markCoded(headers, coding)
   else if (!headers.get("etag")?.startsWith("W/")) headers.delete("etag")
+  void response.body?.cancel().catch(() => {})
   return new Response(null, { status: response.status, statusText: response.statusText, headers })
 }
 
@@ -317,8 +336,8 @@ function suffixedNotModified(request: Request, response: Response, coding: Compr
     etag === null ||
     sent === null ||
     etag.startsWith("W/") ||
-    sent.includes(etag) ||
-    !sent.includes(`${etag.slice(0, -1)}-${coding}"`)
+    matchesETag(sent, etag) ||
+    !matchesETag(sent, `${etag.slice(0, -1)}-${coding}"`)
   )
     return response
   const headers = new Headers(response.headers)
@@ -332,9 +351,7 @@ const revalidates = (request: Request) =>
 
 export function staticEncoder(compress: CompressOptions) {
   return (bytes: Uint8Array<ArrayBuffer>, headers: Headers, file: StaticFile) => {
-    const compressed = bytes.length >= compress.threshold && COMPRESSIBLE.test(headers.get("content-type") ?? "")
-    if (!compressed) return undefined
-    const etag = headers.get("etag")!
+    if (bytes.length < compress.threshold || !mayCompress(headers)) return undefined
     const slow = compressing({ fetch: (request) => answerFile(request, file, { body: file, headers }) }, compress)
     const variants = new Map<CompressCoding, { body: Uint8Array; headers: Headers }>()
     return (request: Request) => {
@@ -347,11 +364,8 @@ export function staticEncoder(compress: CompressOptions) {
       if (!variant) {
         const body = compressSync(bytes, coding)
         const sent = new Headers(headers)
-        sent.set("vary", "Accept-Encoding")
-        sent.set("content-encoding", coding)
+        markCoded(sent, coding)
         sent.set("content-length", String(body.byteLength))
-        sent.delete("accept-ranges")
-        sent.set("etag", `${etag.slice(0, -1)}-${coding}"`)
         variants.set(coding, (variant = { body, headers: sent }))
       }
       return new Response(variant.body as BodyInit, { headers: variant.headers })
