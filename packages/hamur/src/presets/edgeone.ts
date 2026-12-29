@@ -22,19 +22,33 @@ const tooLarge = () =>
 /** `body`, which ends once `settle` has: EdgeOne reads it after the handler returned and gives the function no `waitUntil`, so the open answer keeps it running. */
 function heldOpen(body: ReadableStream<Uint8Array>, settle: () => Promise<void>): ReadableStream<Uint8Array> {
   const reader = body.getReader()
+  let cancelled = false
   return new ReadableStream<Uint8Array>(
     {
       async pull(controller) {
         const { done, value } = await reader.read().catch(async (error) => {
-          await settle().catch(() => {})
+          if (!cancelled) {
+            await settle().catch(() => {})
+            reader.releaseLock()
+          }
           throw error
         })
+        if (cancelled) return
         if (!done) return controller.enqueue(value)
-        await settle()
-        controller.close()
+        try {
+          await settle()
+          if (!cancelled) controller.close()
+        } finally {
+          reader.releaseLock()
+        }
       },
       async cancel(reason) {
-        await finish(reader.cancel(reason), settle)
+        cancelled = true
+        try {
+          await finish(reader.cancel(reason), settle)
+        } finally {
+          reader.releaseLock()
+        }
       },
     },
     { highWaterMark: 0 },

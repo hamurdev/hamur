@@ -135,6 +135,63 @@ describe("the edgeone-pages preset", () => {
   }, 30_000)
 })
 
+const streamRequest = () =>
+  ({
+    method: "GET",
+    url: "/stream",
+    headers: {},
+    rawHeaders: [],
+    socket: {},
+  }) as unknown as IncomingMessage
+
+test("cancelling a pending EdgeOne read drains work registered during cancellation before flushing", async () => {
+  const pulling = Promise.withResolvers<void>()
+  const log: string[] = []
+  let source!: ReadableStream<Uint8Array>
+  const { handler } = serve({
+    async fetch(_, platform) {
+      source = new ReadableStream<Uint8Array>(
+        {
+          pull() {
+            pulling.resolve()
+          },
+          async cancel(reason) {
+            await Bun.sleep(0)
+            log.push(reason)
+            platform!.waitUntil!(Bun.sleep(0).then(() => void log.push("after")))
+          },
+        },
+        { highWaterMark: 0 },
+      )
+      return new Response(source)
+    },
+    flush: async () => void log.push("flush"),
+  })
+  const reader = (await handler(streamRequest())).body!.getReader()
+  const pending = reader.read()
+  await pulling.promise
+  await reader.cancel("left")
+  expect((await pending).done).toBe(true)
+  expect(log).toEqual(["left", "after", "flush"])
+  expect(source.locked).toBe(false)
+})
+
+test("EdgeOne releases the source reader at EOF and on failure", async () => {
+  for (const fail of [false, true]) {
+    const source = new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (fail) controller.error(new Error("source failed"))
+        else controller.close()
+      },
+    })
+    const { handler } = serve({ fetch: async () => new Response(source) })
+    const response = await handler(streamRequest())
+    if (fail) await expect(response.text()).rejects.toThrow("source failed")
+    else expect(await response.text()).toBe("")
+    expect(source.locked).toBe(false)
+  }
+})
+
 test("a streamed answer is sent before its after work, and ends once that work is done", async () => {
   const log: string[] = []
   const { handler } = serve(
@@ -162,13 +219,7 @@ test("a streamed answer is sent before its after work, and ends once that work i
       ]),
     }),
   )
-  const response = await handler({
-    method: "GET",
-    url: "/stream",
-    headers: {},
-    rawHeaders: [],
-    socket: {},
-  } as unknown as IncomingMessage)
+  const response = await handler(streamRequest())
   for await (const chunk of response.body!) log.push(new TextDecoder().decode(chunk))
   expect(log).toEqual(["a", "b", "after"])
 }, 5_000)
