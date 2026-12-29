@@ -325,3 +325,86 @@ it('ignores late successes and failures while a replacement action is pending', 
   await flush()
   expect(set).toHaveBeenCalledWith('pending', false)
 })
+
+async function nestedActionRunner(order: import('../../src/action').ActionOrder) {
+  const { createActionRunner } = await import('../../src/action')
+  const { createChangeEventDetails } = await import('../../src/events')
+  const runs = [deferred(), deferred()]
+  const commit = vi.fn()
+  let snapshot: import('../../src/action').ActionSnapshot<number> = {
+    pending: false,
+    value: undefined,
+    error: undefined,
+  }
+  const action = vi.fn((index: number, _details) => runs[index].promise)
+  const runner = createActionRunner<number>({
+    order,
+    action: () => action,
+    state: {
+      get: () => snapshot,
+      set(next) {
+        snapshot = next
+      },
+    },
+    batch: (fn) => fn(),
+    changed: vi.fn(),
+    onError: () => undefined,
+    own: vi.fn(),
+    destroyed: () => false,
+    commit,
+  })
+
+  const request = (index: number) => runner.request(index, createChangeEventDetails('none'))
+  return { action, commit, request, runs, runner, state: () => snapshot }
+}
+
+it('keeps a replacement requested during commit', async () => {
+  const { commit, request, runs, state } = await nestedActionRunner('replace')
+  commit.mockImplementationOnce(() => request(1))
+  request(0)
+  runs[0].resolve()
+  await flush()
+  expect(state()).toMatchObject({ pending: true, value: 1 })
+  runs[1].resolve()
+  await flush()
+  expect(commit.mock.calls.flat()).toEqual([0, 1])
+  expect(state().pending).toBe(false)
+})
+
+it('prevents abort listeners from restarting an action during disposal', async () => {
+  const { action, request, runner, runs, state } = await nestedActionRunner('replace')
+  request(0)
+  action.mock.calls[0][1].signal.addEventListener('abort', () => request(1))
+  runner.dispose()
+  expect(action).toHaveBeenCalledOnce()
+  expect(state().pending).toBe(false)
+  request(1)
+  expect(action).toHaveBeenCalledTimes(2)
+  runs[1].resolve()
+  await flush()
+  expect(state().pending).toBe(false)
+})
+
+it.each(['queue', 'replace', 'block'] as const)(
+  'honors %s when an action synchronously requests another run',
+  async (order) => {
+    const { action, commit, request, runs, state } = await nestedActionRunner(order)
+    action.mockImplementationOnce(() => {
+      request(1)
+      return runs[0].promise
+    })
+    request(0)
+    expect(action).toHaveBeenCalledTimes(order === 'replace' ? 2 : 1)
+    expect(action.mock.calls[0][1].signal.aborted).toBe(order === 'replace')
+    expect(state()).toMatchObject({ pending: true, value: order === 'block' ? 0 : 1 })
+    runs[0].resolve()
+    await flush()
+    expect(state().pending).toBe(order !== 'block')
+    runs[1].resolve()
+    await flush()
+    expect(state().pending).toBe(false)
+    expect(commit.mock.calls.flat()).toEqual(
+      order === 'queue' ? [0, 1] : order === 'replace' ? [1] : [0],
+    )
+  },
+)

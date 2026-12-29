@@ -116,12 +116,17 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
     hold?: ChangeHold,
   ) {
     const controller = new AbortController()
+    // Both abort listeners and the action itself can synchronously request another change.
+    const previous = running
+    running = controller
+    previous?.abort()
+    if (running !== controller) return
     const { signal } = controller
     if (!Reflect.set(details, 'signal', signal)) {
       // The callback may have frozen its details. Copy descriptors to keep cancellation live.
       details = Object.create(Object.getPrototypeOf(details), {
         ...Object.getOwnPropertyDescriptors(details),
-        signal: { value: signal, enumerable: true },
+        signal: { value: signal, enumerable: true, writable: true },
       })
     }
 
@@ -129,6 +134,7 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
       if (running !== controller) return
       batch(() => {
         options.commit(value)
+        if (running !== controller) return
         const next = waiting
         running = waiting = undefined
         if (next) next()
@@ -162,10 +168,9 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
     }
     if (scope && !options.unscoped) scope(call)
     else call()
-    running = controller
     if (failure) return failure()
     if (!pending) return succeed()
-    write({ pending: true, value })
+    if (running === controller) write(waiting ? { pending: true } : { pending: true, value })
     pending.then(succeed, fail)
   }
 
@@ -187,13 +192,12 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
 
   return {
     request(value, details, hold) {
+      if (running?.signal.aborted) return true
       const action = options.action()
       if (!action) return false
       if (!owned) own()
       if (state.get().error !== undefined) write({ error: undefined })
       if (!running || order === 'replace') {
-        running?.abort()
-        running = undefined
         start(value, details, action, hold)
       } else if (order === 'queue') {
         waiting = () => start(value, details, action, hold)
