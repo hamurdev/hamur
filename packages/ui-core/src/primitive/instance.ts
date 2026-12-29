@@ -109,6 +109,14 @@ const fieldDrop = <K, T>(map: Map<K, Field<T>>, key: K) => {
   if (f && !(f.cell && observed(f.cell))) map.delete(key)
 }
 
+function register(list: (() => void)[], fn: () => void) {
+  list.push(fn)
+  return () => {
+    const index = list.indexOf(fn)
+    if (index > -1) list.splice(index, 1)
+  }
+}
+
 /** The api of an awake instance in the browser, else `null`: a closed popup stays asleep. */
 export const awakeApi = (instance: AnyInstance) =>
   instance.awake && instance.host.env === 'browser' ? (instance.api as Record<string, any>) : null
@@ -178,7 +186,7 @@ export function createInstance<P extends Primitive>(
       if (descriptors[key].controlled) {
         const fallback = defaultKey(key)
         fieldWrite((optionFields[fallback] ??= field(undefined)), options[fallback])
-        callbacks[changeKey(key)] = options[changeKey(key)]
+        callbacks[key] = options[changeKey(key)]
       }
     }
   }
@@ -241,20 +249,20 @@ export function createInstance<P extends Primitive>(
     else cleanups.push(cleanup)
   }
 
-  const set = (key: string, value: unknown) =>
-    batch(() => {
-      if (controls[key]) {
-        controls[key].set(value)
-      } else if (fields[key]) {
-        fieldWrite(fields[key], value)
-      } else if (stores[key]) {
-        stores[key].write(value)
-      } else if (process.env.NODE_ENV !== 'production') {
-        devError(name, `"${key}" is not a key of its \`state\`.`)
-      }
-    })
+  const write = (key: string, value: unknown) => {
+    if (controls[key]) {
+      controls[key].set(value)
+    } else if (fields[key]) {
+      fieldWrite(fields[key], value)
+    } else if (stores[key]) {
+      stores[key].write(value)
+    } else if (process.env.NODE_ENV !== 'production') {
+      devError(name, `"${key}" is not a key of its \`state\`.`)
+    }
+  }
+  const set = (key: string, value: unknown) => batch(() => write(key, value))
 
-  const apis: Partial<Record<ChangeSource, object>> = {}
+  let apis: Partial<Record<ChangeSource, object>> = {}
   const buildApi = (source: ChangeSource) => {
     const context = {
       state: stateView,
@@ -263,12 +271,12 @@ export function createInstance<P extends Primitive>(
       source,
       change: (key: string, value: unknown, change: ChangeInit<string, unknown>) =>
         batch(() => {
+          // An agent's press reaches the hidden input through the user api (`realm.source`).
           const details = controls[key]!.change(
             value,
             change,
-            // An agent's press reaches the hidden input through the user api (`realm.source`).
             realm.source || source,
-            callbacks[changeKey(key)],
+            callbacks[key],
           )
           if (details && kept) {
             for (const watcher of realm.watchers) watcher.changed?.(instance, key, value, details)
@@ -285,11 +293,7 @@ export function createInstance<P extends Primitive>(
       },
       instance,
       onCommit(fn: () => void) {
-        commits.push(fn)
-        const remove = () => {
-          const index = commits.indexOf(fn)
-          if (index > -1) commits.splice(index, 1)
-        }
+        const remove = register(commits, fn)
         own(remove)
         return remove
       },
@@ -332,11 +336,7 @@ export function createInstance<P extends Primitive>(
       fn()
       return () => {}
     }
-    wakeList.push(fn)
-    return () => {
-      const index = wakeList.indexOf(fn)
-      if (index > -1) wakeList.splice(index, 1)
-    }
+    return register(wakeList, fn)
   }
   // An asleep instance's reader runs once on the initial values and joins the wake list (rule 12).
   const watch = (fn: (tracker: Tracker | undefined) => void) => {
@@ -416,8 +416,7 @@ export function createInstance<P extends Primitive>(
         // `<Activity>`) keeps the instance it destroyed: the api is built again on its next use.
         if (destroyed) {
           destroyed = false
-          delete apis.user
-          delete apis.agent
+          apis = {}
         }
         kept = true
         realm.kept.add(instance)
@@ -461,17 +460,14 @@ export function createInstance<P extends Primitive>(
     },
     watch,
     batch,
-    settle: () => reactivity.settle(),
+    settle: reactivity.settle,
     own,
     hydrated() {
       if (!hydrated && definition.client) {
         hydrated = true
         const values = definition.client(stateView, host) as Record<string, unknown>
         batch(() => {
-          for (const key in values) {
-            if (controls[key]) controls[key].set(values[key])
-            else set(key, values[key])
-          }
+          for (const key in values) write(key, values[key])
         })
       }
     },

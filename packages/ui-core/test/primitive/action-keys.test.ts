@@ -81,15 +81,16 @@ describe('a committed action', () => {
     expect(instance.state.value).toBe(3)
   })
 
-  it('passes the commit details with a signal', () => {
+  it('passes the original commit details with the agent source and a signal', () => {
     const action = vi.fn()
     const instance = create({ valueCommittedAction: action })
     const details = { reason: 'drag' }
     instance.api.move(2)
-    instance.api.commit(2, details)
+    instance.as('agent').commit(2, details)
     expect(action).toHaveBeenCalledTimes(1)
     expect(action.mock.calls[0][0]).toBe(2)
     expect(action.mock.calls[0][1]).toBe(details)
+    expect(action.mock.calls[0][1].source).toBe('agent')
     expect(action.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
   })
 

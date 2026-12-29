@@ -1,11 +1,9 @@
 import type { ReactiveCell } from './controllable-state'
-import { createChangeEventDetails } from './events'
 import type { ChangeEventDetails } from './events'
 import { registerActions } from './primitive/actionRegistry'
-import { controlledKey } from './primitive/controlled'
+import { controlledKey, prepareChange, sharedDetails } from './primitive/controlled'
 import type { ControlledInit, ControlledKey } from './primitive/controlled'
 import type { Field } from './primitive/store'
-import type { ChangeDetails } from './primitive/options'
 import type { Tracker } from './primitive/reactive'
 import type { ChangeInit } from './primitive/types'
 
@@ -262,20 +260,15 @@ class ActionKey implements ControlledKey {
 
   change(...[value, change, source, callback]: Parameters<ControlledKey['change']>) {
     if (this.suffix === 'CommittedAction') {
-      if (change.commit)
-        return this.commit(value, change.shared as ChangeEventDetails) ? change.shared : undefined
+      if (change.commit) {
+        const details = sharedDetails(change.shared, source)
+        return this.commit(value, details as ChangeEventDetails) ? details : undefined
+      }
       if (!this.known) this.remember(this.base.view(undefined))
       return this.base.change(value, change, source, callback)
     }
-    const details =
-      change.shared ??
-      (createChangeEventDetails(change.reason, change.event, change.trigger, {
-        source,
-        ...(change.details as object),
-      }) as ChangeDetails)
-    callback?.(value, details)
-    if (!details.isCanceled) change.beforeWrite?.(details)
-    if (details.isCanceled) return undefined
+    const details = prepareChange(value, change, source, callback)
+    if (!details) return undefined
     if (change.automatic || !this.request(value, details, change.hold)) this.base.set(value)
     return details
   }
