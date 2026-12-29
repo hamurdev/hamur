@@ -29,6 +29,7 @@ import { resolveKeyboardInputTarget } from './drawer-touch'
 import { moveLinkRowFocus } from './link-row'
 import { tabbable } from './popups/tabbable'
 import { Timeout } from './popups/timeout'
+import { readText } from './read-text'
 import { readScroll, watchScroll } from './scroll-direction'
 
 export type BottomNavigationScrollContainer = Element | null | (() => Element | null)
@@ -321,6 +322,60 @@ export interface BottomNavigationItemApi {
   attachText(key: 'labels' | 'badges'): () => void
 }
 
+function hasNameContent(element: Element) {
+  if (element.getAttribute('aria-label')?.trim() || element.getAttribute('title')?.trim())
+    return true
+  if (element.tagName === 'IMG' && element.getAttribute('alt')?.trim()) return true
+  // Start at the children: a referenced Label names the Link even when hidden itself.
+  let named = false
+  const text = readText(element.childNodes, (child) => {
+    if (child.getAttribute('data-slot') === 'bottom-navigation-item-badge') return true
+    if (child.getAttribute('aria-label')?.trim()) named = true
+    return false
+  })
+  return named || Boolean(text)
+}
+
+function hasLinkName(element: Element) {
+  const ids = element.getAttribute('aria-labelledby')?.trim()
+  if (ids) {
+    const root = element.getRootNode() as Document | ShadowRoot
+    for (const id of ids.split(/\s+/)) {
+      const label = root.getElementById?.(id)
+      if (label && hasNameContent(label)) return true
+    }
+  }
+  return hasNameContent(element)
+}
+
+function watchLinkWarnings(element: Element) {
+  const checks = new Timeout()
+  // The Label can bind after the Link, or change without a change to the Link's props.
+  const check = () =>
+    checks.start(0, () => {
+      if (!element.isConnected) return
+      const facts = {
+        anchor: element.tagName === 'A',
+        href: element.hasAttribute('href'),
+        named: hasLinkName(element),
+      }
+      for (const message of getBottomNavigationLinkWarnings(facts)) warn(message)
+    })
+  const Mutations = (ownerWindow(element) as typeof globalThis).MutationObserver
+  const observer = Mutations && new Mutations(check)
+  observer?.observe(element, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributeFilter: ['aria-label', 'aria-labelledby', 'aria-hidden', 'title', 'alt', 'href'],
+  })
+  check()
+  return () => {
+    observer?.disconnect()
+    checks.clear()
+  }
+}
+
 function createItemApi(context: {
   state: object
   set(key: string, value: unknown): void
@@ -333,30 +388,17 @@ function createItemApi(context: {
       return () => set(key, state[key] - 1)
     },
     attachLink(element, part) {
-      const checks = new Timeout()
+      const stopChecks =
+        process.env.NODE_ENV !== 'production' ? watchLinkWarnings(element) : undefined
       const sync = () => {
         const active = Boolean(part.props.active)
         if (active !== state.active) set('active', active)
-        if (process.env.NODE_ENV === 'production') return
-        // A tick later, so a Label that binds after the Link counts.
-        checks.start(0, () => {
-          const facts = {
-            anchor: element.tagName === 'A',
-            href: element.hasAttribute('href'),
-            named: Boolean(
-              state.labels ||
-              element.getAttribute('aria-label')?.trim() ||
-              element.getAttribute('aria-labelledby')?.trim(),
-            ),
-          }
-          for (const message of getBottomNavigationLinkWarnings(facts)) warn(message)
-        })
       }
       sync()
       const stop = part.watchProps?.(sync)
       return () => {
         stop?.()
-        checks.clear()
+        stopChecks?.()
         if (state.active) set('active', false)
       }
     },
