@@ -1,5 +1,6 @@
+import { entityTags, matchesETag } from "../shared/validators.ts"
 import { acceptedCodings } from "../shared/accept.ts"
-import { answerFile, entityTags, matchesETag, type StaticFile } from "../shared/static.ts"
+import { answerFile, type StaticFile } from "../shared/static.ts"
 import { hash } from "node:crypto"
 import { constants, createBrotliCompress, createDeflate, createGzip } from "node:zlib"
 import * as zlib from "node:zlib"

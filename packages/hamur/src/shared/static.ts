@@ -1,3 +1,4 @@
+import { validatorsMatch } from "./validators.ts"
 import { tryDecodeSegment } from "../router/pattern.ts"
 import { acceptedCodings } from "./accept.ts"
 import { stripBase } from "./url.ts"
@@ -166,21 +167,6 @@ export function etagOf(file: Pick<StaticFile, "size" | "mtimeMs" | "etag">): str
   return file.etag ?? `W/"${file.size.toString(16)}-${Math.floor(file.mtimeMs).toString(16)}"`
 }
 
-const opaque = (tag: string) => tag.replace(/^W\//, "")
-
-/** A comma separates validators only outside the quoted opaque tag. */
-export function* entityTags(header: string) {
-  for (const match of header.matchAll(/(?:^|,)[ \t]*((?:W\/)?"[^"]*")[ \t]*(?=,|$)/g)) yield match[1]!
-}
-
-export function matchesETag(ifNoneMatch: string | null, etag: string): boolean {
-  if (!ifNoneMatch) return false
-  if (ifNoneMatch === etag || ifNoneMatch.trim() === "*") return true
-  const expected = opaque(etag)
-  for (const tag of entityTags(ifNoneMatch)) if (opaque(tag) === expected) return true
-  return false
-}
-
 /** Build assets are immutable, `public/` files revalidate with an ETag; a `guarded` file is `private` either way. */
 export function staticHeaders(path: string, file: StaticFile, assetsPath = "", guarded = false): Headers {
   const immutable = assetsPath !== "" && path.startsWith(assetsPath)
@@ -280,23 +266,11 @@ export async function servePublic(
   return answerFile(request, body, prepared)
 }
 
-function notModified(request: Request, headers: Headers): boolean {
-  const ifNoneMatch = request.headers.get("if-none-match")
-  if (ifNoneMatch !== null) {
-    const etag = headers.get("etag")
-    return etag !== null && matchesETag(ifNoneMatch, etag)
-  }
-  if (!headers.has("last-modified")) return false
-  const since = Date.parse(request.headers.get("if-modified-since") ?? "")
-  const modified = Date.parse(headers.get("last-modified") ?? "")
-  return !Number.isNaN(since) && !Number.isNaN(modified) && modified <= since
-}
-
 /** The answer for a file whose headers are set: 304, `HEAD`, a precompressed body whole (`content-encoding` set), 206 or 416 for the `Range` of a `GET`, else 200. Shared by public files and `serveStatic`. */
 export async function answerFile(request: Request, file: StaticFile, init: Headers | FileTemplate): Promise<Response> {
   const prepared = "body" in init
   let headers = prepared ? init.headers : init
-  if (notModified(request, headers)) {
+  if (validatorsMatch(request.headers, headers)) {
     if (prepared) {
       headers = new Headers(headers)
       headers.delete("content-length")

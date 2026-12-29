@@ -1,8 +1,9 @@
+import { matchesETag } from "../shared/validators.ts"
 import { assetPlugin, cssAssetUrl, devAssetUrl } from "../build/assets.ts"
 import type { HamurContext } from "../build/context.ts"
 import { queryPlugin } from "../build/query.ts"
 import { wasmPlugin } from "../build/wasm.ts"
-import { contentType, etagOf, matchesETag } from "../shared/static.ts"
+import { contentType, etagOf } from "../shared/static.ts"
 
 export interface DevAssets {
   /** The asset URL of a file, recorded for `serve`; `hamur-query` and the core transform `hamur:asset-url` write through it. */

@@ -1,3 +1,4 @@
+import { matchesETag } from "./validators.ts"
 import { describe, expect, test } from "bun:test"
 import { ASSET_EXTENSIONS } from "../build/assets.ts"
 import { REFUSED_PATHNAMES } from "./static-paths.fixture.ts"
@@ -6,7 +7,6 @@ import {
   contentType,
   embeddedFile,
   etagOf,
-  matchesETag,
   publicNames,
   resolveStaticPath,
   routeOfFile,

@@ -34,6 +34,22 @@ describe("handleCacheHeaders", () => {
     expect(other.response.status).toBe(200)
   })
 
+  test("a wildcard matches an existing representation without an ETag", () => {
+    for (const method of ["GET", "HEAD"]) {
+      const e = event({ "if-none-match": "*" }, method)
+      expect(handleCacheHeaders(e, { modifiedTime: 0 })).toBe(true)
+      expect(e.response.status).toBe(304)
+    }
+  })
+
+  test("If-Modified-Since accepts HTTP dates and ignores other date formats", () => {
+    const modifiedTime = "1994-11-06T08:49:37Z"
+    for (const date of ["Sun, 06 Nov 1994 08:49:37 GMT", "Sunday, 06-Nov-94 08:49:37 GMT", "Sun Nov  6 08:49:37 1994"])
+      expect(handleCacheHeaders(event({ "if-modified-since": date }), { modifiedTime })).toBe(true)
+    for (const date of ["2030-01-01", "2029", "Mon, 31 Feb 2031 00:00:00 GMT"])
+      expect(handleCacheHeaders(event({ "if-modified-since": date }), { modifiedTime })).toBe(false)
+  })
+
   test("an if-modified-since at or after modifiedTime matches; an earlier one does not", () => {
     const modifiedTime = "2026-01-01T00:00:10Z"
     expect(handleCacheHeaders(event({ "if-modified-since": "Thu, 01 Jan 2026 00:00:11 GMT" }), { modifiedTime })).toBe(
