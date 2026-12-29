@@ -1,3 +1,4 @@
+import { NameCheck, nameSource } from './name-check'
 import { composingKey } from './popups/event'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
@@ -1543,23 +1544,9 @@ const NAME_WARNING =
   '<GridList.Root> so screen readers can announce it.'
 
 /** The development warning for a list without an accessible name, a tick after mount. */
-export class GridListNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the list (aria-label, aria-labelledby). */
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class GridListNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 
@@ -1934,7 +1921,7 @@ function createApi(context: Context<any, any>): GridListApi {
       check()
       const name = () => {
         const props = part.props as { 'aria-label'?: string; 'aria-labelledby'?: string }
-        nameCheck.check(props['aria-labelledby'] ?? props['aria-label'])
+        nameCheck.check(nameSource(props['aria-labelledby'], props['aria-label']))
       }
       name()
       const stopProps = part.watchProps?.(name)

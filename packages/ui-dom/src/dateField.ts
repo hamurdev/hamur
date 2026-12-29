@@ -1,3 +1,4 @@
+import { NameCheck } from './name-check'
 import {
   backspaceSegment,
   clampFieldDay,
@@ -60,7 +61,6 @@ import { warn } from '@hamur/ui-utils/warn'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { getTodayDate } from './calendar'
 import { FormReset } from './form-reset'
-import { Timeout } from './popups/timeout'
 
 export type DateFieldChangeDetails = ReturnType<typeof createDateFieldChangeDetails>
 
@@ -1062,23 +1062,9 @@ const NAME_WARNING =
   'or render it inside <Field.Root> with a <Field.Label>, so screen readers can announce it.'
 
 /** The development warning for a field without an accessible name. */
-export class DateFieldNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the field (label id, legend id, aria-*). */
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class DateFieldNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 

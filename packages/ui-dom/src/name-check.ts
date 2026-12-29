@@ -1,0 +1,32 @@
+import { warn } from '@hamur/ui-utils/warn'
+import { Timeout } from './popups/timeout'
+
+function hasName(name: unknown) {
+  return typeof name === 'string' ? name.trim() !== '' : Boolean(name)
+}
+
+/** A blank ID reference or label does not mask another source of an accessible name. */
+export function nameSource(...sources: unknown[]) {
+  return sources.find(hasName)
+}
+
+/** Allow a label rendered later in the same commit to cancel a missing-name warning. */
+export class NameCheck<Args extends unknown[] = []> {
+  private timeout = new Timeout()
+
+  constructor(private readonly message: string | ((...args: Args) => string)) {}
+
+  check(accessibleName: unknown, ...args: Args) {
+    if (process.env.NODE_ENV === 'production') return
+    if (hasName(accessibleName)) {
+      this.timeout.clear()
+      return
+    }
+    const message = this.message
+    this.timeout.start(0, () => warn(typeof message === 'string' ? message : message(...args)))
+  }
+
+  dispose() {
+    this.timeout.clear()
+  }
+}

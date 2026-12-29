@@ -1,3 +1,4 @@
+import { NameCheck } from './name-check'
 import { RegistrationOrder, sectionOf } from './document-order'
 import {
   REASONS,
@@ -1961,23 +1962,9 @@ const NAME_WARNING =
   '`aria-labelledby` to <Treegrid.Root>, so screen readers can announce it.'
 
 /** The development warning for a treegrid without an accessible name, a tick after mount. */
-export class TreegridNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the grid (aria-label, aria-labelledby, the Caption). */
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class TreegridNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 

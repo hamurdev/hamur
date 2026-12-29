@@ -1,3 +1,4 @@
+import { NameCheck } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
@@ -2132,23 +2133,9 @@ const NAME_WARNING =
  * The development warning for a tree without an accessible name. A Field.Label registers its id
  * after the first commit, so the warning waits a tick and is dropped if a name shows up.
  */
-export class TreeNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the tree (label id, legend id, aria-*). */
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class TreeNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 

@@ -1,3 +1,4 @@
+import { nameSource } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
@@ -499,8 +500,11 @@ function createApi(context: Context<any, any>): TreegridApi {
         checkTreegridProps({ cascade: current.cascade, multiple: current.multiple })
       }
       const own = box.rootProps?.()
-      const accessible =
-        own?.['aria-labelledby'] ?? own?.['aria-label'] ?? box.parts.captionId ?? undefined
+      const accessible = nameSource(
+        own?.['aria-labelledby'],
+        own?.['aria-label'],
+        box.parts.captionId,
+      )
       if (name === null || accessible !== name) {
         name = accessible
         nameCheck.check(accessible)

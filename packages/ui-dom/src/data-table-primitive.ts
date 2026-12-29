@@ -1,3 +1,4 @@
+import { nameSource } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
@@ -436,8 +437,11 @@ function createApi(context: Context<any, any>): DataTableApi {
         checkDataTableProps({ virtualized: next[0] as boolean, rows: current.rows })
       }
       const own = box.rootProps?.()
-      const accessible =
-        own?.['aria-labelledby'] ?? own?.['aria-label'] ?? box.parts.captionId ?? undefined
+      const accessible = nameSource(
+        own?.['aria-labelledby'],
+        own?.['aria-label'],
+        box.parts.captionId,
+      )
       if (name === null || accessible !== name) {
         name = accessible
         nameCheck.check(accessible)

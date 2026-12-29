@@ -1,3 +1,4 @@
+import { NameCheck, nameSource } from './name-check'
 import { triggerPopupBindings } from './popups/popoverRuntime'
 import { namePopup } from './popups/popupName'
 import {
@@ -1240,22 +1241,9 @@ const NAME_WARNING =
  * The development warning for inline columns without an accessible name. A label registers its id
  * after the first commit, so the warning waits a tick and is dropped if a name shows up.
  */
-export class CascaderNameCheck {
-  private timeout = new Timeout()
-
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class CascaderNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 
@@ -2176,7 +2164,11 @@ const cascaderSlots = (slot: any) => ({
         if (!props.inPopup) {
           box.nameCheck ??= new CascaderNameCheck()
           box.nameCheck.check(
-            props['aria-labelledby'] ?? props['aria-label'] ?? labelledByOf(part.state as V),
+            nameSource(
+              props['aria-labelledby'],
+              props['aria-label'],
+              labelledByOf(part.state as V),
+            ),
           )
         }
       }

@@ -58,6 +58,7 @@ import type {
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
+import { nameSource } from './name-check'
 import { warn } from '@hamur/ui-utils/warn'
 import { INTERACTIVE_SELECTOR } from './interactive'
 import { FormReset } from './form-reset'
@@ -1474,7 +1475,11 @@ function createApi(context: {
       const check = () => {
         const props = part.props as { 'aria-label'?: string; 'aria-labelledby'?: string }
         nameCheck.check(
-          fieldIds.get(instance)?.labelId ?? props['aria-labelledby'] ?? props['aria-label'],
+          nameSource(
+            fieldIds.get(instance)?.labelId,
+            props['aria-labelledby'],
+            props['aria-label'],
+          ),
           'TagsInput.List',
         )
       }

@@ -1,3 +1,4 @@
+import { nameSource } from './name-check'
 import { triggerPopupBindings } from './popups/popoverRuntime'
 import { namePopup } from './popups/popupName'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
@@ -570,9 +571,11 @@ const treeSelectSlots = (slot: any) => {
           internalOf(part).setTreeId(props.id)
           box.nameCheck ??= new TreeNameCheck()
           box.nameCheck.check(
-            props['aria-labelledby'] ??
-              props['aria-label'] ??
+            nameSource(
+              props['aria-labelledby'],
+              props['aria-label'],
               (part.state as TreeSelectView).labelledBy,
+            ),
           )
         }
         sync()

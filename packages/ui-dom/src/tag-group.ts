@@ -25,6 +25,7 @@ import type {
   PartTree,
 } from '@hamur/ui-core/primitive/index'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
+import { nameSource } from './name-check'
 import { warn } from '@hamur/ui-utils/warn'
 import {
   TagListController,
@@ -430,7 +431,7 @@ function createApi(context: {
       const check = () => {
         const props = part.props as { 'aria-label'?: string; 'aria-labelledby'?: string }
         controller.checkParts(parts.removes > 0)
-        nameCheck.check(props['aria-labelledby'] ?? props['aria-label'], 'TagGroup.Root')
+        nameCheck.check(nameSource(props['aria-labelledby'], props['aria-label']), 'TagGroup.Root')
       }
       checkRoot = check
       check()

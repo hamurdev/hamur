@@ -1,3 +1,4 @@
+import { NameCheck, nameSource } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
@@ -46,7 +47,7 @@ import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { Frame, Timeout, flushStyles } from './popups/timeout'
+import { Frame, flushStyles } from './popups/timeout'
 import { createAnimationsFinished } from './popups/animations'
 import { LiveStatus } from './live-status'
 import { isPaginationModifiedClick } from './pagination'
@@ -949,23 +950,9 @@ const NAME_WARNING =
   '<Stepper.List> so screen readers can announce it.'
 
 /** The development warning for a List without an accessible name, a tick after mount. */
-export class StepperNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the List (aria-label, aria-labelledby). */
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class StepperNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 
@@ -1362,7 +1349,8 @@ function createApi(context: Context<any, any>): StepperInternalApi {
     attachList(element, props) {
       listElement = element as HTMLElement
       const nameCheck = new StepperNameCheck()
-      const check = () => nameCheck.check(props()['aria-labelledby'] ?? props()['aria-label'])
+      const check = () =>
+        nameCheck.check(nameSource(props()['aria-labelledby'], props()['aria-label']))
       check()
       return () => {
         nameCheck.dispose()

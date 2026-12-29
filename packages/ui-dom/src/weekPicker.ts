@@ -1,5 +1,6 @@
 import { WEEK_PICKER_INITIAL_FOCUS_SELECTOR, WEEK_PICKER_WARNINGS } from '@hamur/ui-core'
 import type { Props } from '@hamur/ui-core'
+import { nameSource } from './name-check'
 import { warn } from '@hamur/ui-utils/warn'
 import { Timeout } from './popups/timeout'
 
@@ -41,10 +42,11 @@ export class WeekPickerTriggerNameCheck {
       return
     }
     this.timeout.start(0, () => {
-      const named =
-        (element.textContent ?? '').trim() !== '' ||
-        element.hasAttribute('aria-label') ||
-        element.hasAttribute('aria-labelledby')
+      const named = nameSource(
+        element.textContent,
+        element.getAttribute('aria-label'),
+        element.getAttribute('aria-labelledby'),
+      )
       if (!named) {
         warn(WEEK_PICKER_WARNINGS.triggerName)
       }

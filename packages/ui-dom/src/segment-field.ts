@@ -1,3 +1,4 @@
+import { nameSource } from './name-check'
 import {
   DEFAULT_FIELD_LABELS,
   REASONS,
@@ -347,7 +348,7 @@ const segmentLabelledBy = (state: SegmentFieldView, options: SegmentFieldOptions
 
 /** The accessible name the development check looks for. */
 const accessibleName = (state: SegmentFieldView, options: SegmentFieldOptions) =>
-  state.names.labelledBy ?? options['aria-labelledby'] ?? options['aria-label']
+  nameSource(state.names.labelledBy, options['aria-labelledby'], options['aria-label'])
 
 const ROOT_STATE_ATTRS = {
   'data-disabled': (state: SegmentFieldView, options: SegmentFieldOptions) =>
