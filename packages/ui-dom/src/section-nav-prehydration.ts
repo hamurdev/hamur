@@ -1,9 +1,5 @@
 import { SECTION_NAV_DEFAULTS } from '@hamur/ui-core'
-import { getIndicatorPrehydrationScript, scrollInsetScript } from './indicator-prehydration'
-
-const SCROLL =
-  scrollInsetScript +
-  'function k(a,b){const c=getComputedStyle(e),d=getComputedStyle(n),p=(t,a)=>z(t[a],e.clientWidth);if(!/auto|scroll/.test(c.overflowX)||e.scrollWidth<=e.clientWidth)return;const g=a-p(d,"scrollMarginLeft")-p(c,"scrollPaddingLeft"),r=a+b+p(d,"scrollMarginRight")-e.clientWidth+p(c,"scrollPaddingRight"),x=e.scrollLeft;e.scrollTo({left:"rtl"===c.direction?g<x?g:Math.max(r,x):r>x?r:Math.min(g,x),behavior:"instant"})}'
+import { getIndicatorPrehydrationScript } from './indicator-prehydration'
 
 /**
  * The inline script of `SectionNav.Indicator`'s `renderBeforeHydration`, rendered right after it in
@@ -20,6 +16,6 @@ export function getSectionNavPrehydrationScript(
     marker: 'data-active',
     prefix: '--active-link-',
     follow: true,
-    scroll: scroll ? SCROLL : '',
+    scroll,
   })
 }

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createInstance } from '@hamur/ui-core/primitive/index'
 import { overflowListPrimitive } from '../src/overflow-list'
+import { getIndicatorPrehydrationScript } from '../src/indicator-prehydration'
 import { getSectionNavPrehydrationScript } from '../src/section-nav-prehydration'
 import { createNavs, frame } from './primitive/section-nav-fixture'
 
@@ -368,6 +369,18 @@ describe.skipIf(typeof document === 'undefined')('SectionNav in a browser', () =
   })
 
   describe('before hydration', () => {
+    it('includes the scroll helper only when enabled', () => {
+      const options = {
+        container: 'ul',
+        find: 'e.querySelector("a")',
+        marker: 'data-active',
+        prefix: '--active-link-',
+      }
+      expect(getIndicatorPrehydrationScript({ ...options, scroll: true })).toContain('scrollTo(')
+      const fixed = getIndicatorPrehydrationScript({ ...options, scroll: false })
+      expect(fixed).not.toContain('scrollTo(')
+    })
+
     async function load({
       options = {},
       rtl = false,
