@@ -363,6 +363,21 @@ describe('texts', () => {
     expect(getAvailabilitySlotDescription(next, slot)).toBe('Ada')
   })
 
+  it('describes a partial selection beside the names of respondents', () => {
+    const value = [range(1, '09:00', '09:15')]
+    const slot = { day: 1, row: 0 }
+    const grid = model({ value, responses, labels: { partial: 'Partly free' } })
+    expect(getAvailabilitySlotDescription(grid, slot)).toBe('Partly free, Ada, Ben')
+    expect(plain(getAvailabilityActiveCell(grid, slot)!.text)).toBe(
+      'Monday, 9:00 AM to 9:30 AM, 2 of 3 available, Partly free: Ada, Ben',
+    )
+    const silent = model({ value, responses, labels: { partial: '' } })
+    expect(getAvailabilitySlotDescription(silent, slot)).toBe('Ada, Ben')
+    const poll = model({ value, responses, readOnly: true })
+    expect(getAvailabilitySlotDescription(poll, slot)).toBe('Ada, Ben')
+    expect(getAvailabilityActiveCell(poll, slot)!.text).not.toContain('Partially selected')
+  })
+
   it('says that a slot is unavailable in ActiveCell, not in the name', () => {
     const grid = model({ isSlotUnavailable: () => true })
     const slot = { day: 1, row: 0 }

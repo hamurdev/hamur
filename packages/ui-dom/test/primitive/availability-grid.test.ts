@@ -156,6 +156,22 @@ describe('availabilityGridPrimitive', () => {
       expect(root.getAttribute('style')).toContain('--availability-grid-slots: 6')
     })
 
+    it('describes only partially selected slots that expose a selection', () => {
+      const { cells, update } = render({ value: [range(1, '09:00', '09:45')] })
+      const [full, partial, empty] = cells[0]
+      expect(full.getAttribute('aria-selected')).toBe('true')
+      expect(full.hasAttribute('aria-description')).toBe(false)
+      expect(empty.getAttribute('aria-selected')).toBe('false')
+      expect(empty.hasAttribute('aria-description')).toBe(false)
+      expect(partial.getAttribute('aria-selected')).toBe('false')
+      expect(partial.getAttribute('aria-description')).toBe('Partially selected')
+      update({ readOnly: true, labels: { partial: 'Partly free' } })
+      expect(partial.getAttribute('aria-description')).toBe('Partly free')
+      update({ isSlotUnavailable: () => true })
+      expect(partial.hasAttribute('aria-selected')).toBe(false)
+      expect(partial.hasAttribute('aria-description')).toBe(false)
+    })
+
     it('is named by its Caption while there is one', () => {
       const { table, captionElement } = render({}, { caption: true })
       expect(table.getAttribute('aria-labelledby')).toBe(captionElement!.id)

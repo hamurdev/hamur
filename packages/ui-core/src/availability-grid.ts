@@ -65,6 +65,8 @@ export interface AvailabilityGridLabels {
   cell: string
   /** Added to an unavailable slot's text in ActiveCell; its name leaves it to `aria-disabled`. */
   unavailable: string
+  /** Added to the description and ActiveCell when the value covers only part of a slot. */
+  partial?: string | undefined
   /** Added to a slot's name with `responses`. `{count}` of `{total}` people are free. */
   count: string
   /** Several days in a status text. */
@@ -85,6 +87,7 @@ export const DEFAULT_AVAILABILITY_GRID_LABELS: AvailabilityGridLabels = {
   grid: 'Availability',
   cell: '{day}, {start} to {end}',
   unavailable: 'unavailable',
+  partial: 'Partially selected',
   count: '{count} of {total} available',
   days: '{start} to {end}',
   added: 'Added {days}, {start} to {end}',
@@ -814,11 +817,35 @@ export function getAvailabilitySlotLabel(model: AvailabilityGridModel, slot: Ava
 const namesOf = (responses: readonly AvailabilityResponse[]) =>
   responses.flatMap(({ label }) => (label ? [label] : [])).join(', ')
 
-/** Who is free in a slot, the description of its name; `undefined` when no one is named. */
+const readsSelection = (model: AvailabilityGridModel, unavailable: boolean) =>
+  !unavailable && !(model.input.readOnly && model.responses)
+
+function partialText(
+  model: AvailabilityGridModel,
+  slot: AvailabilitySlot,
+  state?: AvailabilitySlotState,
+) {
+  const partial = state?.partial ?? (slotCoverage(model, model.intervals, slot) === 'partial')
+  if (!partial) return undefined
+  const unavailable = state?.unavailable ?? isAvailabilitySlotUnavailable(model, slot)
+  return readsSelection(model, unavailable) ? model.labels.partial : undefined
+}
+
+function describeSlot(
+  model: AvailabilityGridModel,
+  slot: AvailabilitySlot,
+  state?: AvailabilitySlotState,
+) {
+  const partial = partialText(model, slot, state)
+  const names = namesOf(getAvailabilitySlotResponses(model, slot))
+  return partial && names ? `${partial}, ${names}` : partial || names || undefined
+}
+
+/** The partial selection and the names of people free for the entire slot, when present. */
 export const getAvailabilitySlotDescription = (
   model: AvailabilityGridModel,
   slot: AvailabilitySlot,
-) => namesOf(getAvailabilitySlotResponses(model, slot)) || undefined
+) => describeSlot(model, slot)
 
 /** The status text of a painted rectangle; `''` for one slot, whose own state says it. */
 export function getAvailabilityPaintStatus(
@@ -883,6 +910,8 @@ export function getAvailabilityActiveCell(
   const available = getAvailabilitySlotResponses(model, slot)
   const names = namesOf(available)
   const text = [getAvailabilitySlotLabel(model, slot)]
+  const partial = partialText(model, slot, state)
+  if (partial) text.push(partial)
   if (state.unavailable && model.labels.unavailable) text.push(model.labels.unavailable)
   return {
     ...state,
@@ -941,14 +970,13 @@ export function getAvailabilityCellAttributes(
   { tabStop, highlighted, preview }: AvailabilitySlotInteraction,
 ): Record<string, string | undefined> {
   const state = getAvailabilitySlotState(model, slot)
-  const { readOnly, disabled } = model.input
-  const readsSelection = !state.unavailable && !(readOnly && model.responses)
+  const { disabled } = model.input
   return {
     role: 'gridcell',
     tabindex: disabled ? undefined : tabStop ? '0' : '-1',
     'aria-label': getAvailabilitySlotLabel(model, slot),
-    'aria-description': getAvailabilitySlotDescription(model, slot),
-    'aria-selected': readsSelection ? String(state.selected) : undefined,
+    'aria-description': describeSlot(model, slot, state),
+    'aria-selected': readsSelection(model, state.unavailable) ? String(state.selected) : undefined,
     'aria-disabled': state.unavailable ? 'true' : undefined,
     'data-day': String(state.day),
     'data-time': state.time,
