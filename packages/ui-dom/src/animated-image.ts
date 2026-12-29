@@ -303,10 +303,6 @@ const runtimes = new WeakMap<AnyInstance, AnimatedImageApi>()
 
 const on = (flag: unknown) => (flag ? '' : undefined)
 
-// A retained canvas can still hold pixels between detaching the image and rebinding it.
-const stillVisible = (state: AnimatedImageView) =>
-  state.drawsStill && isAnimatedImageStillVisible(state)
-
 const rootState = (state: AnimatedImageView): AnimatedImageState => ({
   playing: state.playing,
   reducedMotion: state.reducedMotion,
@@ -438,15 +434,17 @@ export const animatedImagePrimitive = /* @__PURE__ */ definePrimitive({
     still: slot({
       attrs: {
         'aria-hidden': 'true',
-        'data-visible': (state) => on(stillVisible(state)),
+        'data-visible': (state) => on(isAnimatedImageStillVisible(state)),
         style: (state) =>
-          stillVisible(state) ? 'pointer-events:none' : 'pointer-events:none;visibility:hidden',
+          isAnimatedImageStillVisible(state)
+            ? 'pointer-events:none'
+            : 'pointer-events:none;visibility:hidden',
       },
       present: (state) => state.drawsStill && state.imageLoadingStatus !== 'error',
       instant: true,
       bind: (el, part) => part.api.attachStill(el as HTMLCanvasElement),
       state: (state): AnimatedImageStillState => ({
-        visible: stillVisible(state),
+        visible: isAnimatedImageStillVisible(state),
       }),
     }),
   }),

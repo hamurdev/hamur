@@ -136,7 +136,7 @@ export interface AnimatedImageStillFacts {
 }
 
 export function isAnimatedImageStillVisible(facts: AnimatedImageStillFacts) {
-  return !facts.playing && facts.stillMounted && facts.stillDrawn
+  return !facts.playing && facts.drawsStill && facts.stillMounted && facts.stillDrawn
 }
 
 /**
