@@ -238,13 +238,28 @@ export interface RunDevHooks {
 export async function runDev(options: RunnerOptions, start: DevStart, hooks: RunDevHooks = {}): Promise<DevParts> {
   /** What the run added to the process, taken back by its `close` or by a start that failed. */
   const added: (() => void)[] = []
+  const cleanupFailed = (failure: unknown) =>
+    buildLogger("hamur").error(`dev cleanup failed: ${failure instanceof Error ? failure.message : "unknown error"}`)
   const release = () => {
-    for (const remove of added.splice(0)) remove()
+    for (const remove of added.splice(0)) {
+      try {
+        remove()
+      } catch (error) {
+        cleanupFailed(error)
+      }
+    }
   }
+  const startup: { close?: DevParts["close"] } = {}
   try {
-    return await startDev(options, start, hooks, added, release)
+    return await startDev(options, start, hooks, added, release, startup)
   } catch (error) {
-    release()
+    try {
+      await startup.close?.()
+    } catch (failure) {
+      cleanupFailed(failure)
+    } finally {
+      release()
+    }
     throw error
   }
 }
@@ -255,6 +270,7 @@ async function startDev(
   { embedded = false, onSignals }: RunDevHooks,
   added: (() => void)[],
   release: () => void,
+  startup: { close?: DevParts["close"] },
 ): Promise<DevParts> {
   const startedAt = Date.now()
   const devToken = process.env[DEV_TOKEN_ENV] || createDevToken()
@@ -266,11 +282,22 @@ async function startDev(
     else buildLogger().error(error)
   }
   const reader = runnerReader(options)
-  const hamur = await createContext({ config, rootDir: options.rootDir, dev: true, debug: options.debug })
+  const hamur = await createContext({
+    config,
+    rootDir: options.rootDir,
+    dev: true,
+    debug: options.debug,
+    onHooks(hooks) {
+      startup.close = () => hooks.callHook("close")
+    },
+  })
   let stale = false
   if (kitState(hamur).restartRequested) {
     log("restart requested by a module")
-    if (!embedded) process.exit(RESTART_EXIT_CODE)
+    if (!embedded) {
+      await hamur.hooks.callHook("close").catch(report)
+      process.exit(RESTART_EXIT_CODE)
+    }
     log(STALE_MESSAGE)
     stale = true
   }
@@ -410,11 +437,15 @@ async function startDev(
       { guard, warn, readsHot: readsHotStep(hamur) },
     ),
   ]
-  ;(globalThis as Record<string, unknown>)[DEV_PLUGINS_KEY] = placedHooks(
-    hamur,
-    bindPlugins(hamur, [clientLoads.plugin, ...clientPlugins]),
-    "client",
-  )
+  const host = globalThis as Record<string, unknown>
+  const previous = host[DEV_PLUGINS_KEY]
+  const plugins = placedHooks(hamur, bindPlugins(hamur, [clientLoads.plugin, ...clientPlugins]), "client")
+  host[DEV_PLUGINS_KEY] = plugins
+  added.push(() => {
+    if (host[DEV_PLUGINS_KEY] !== plugins) return
+    if (previous === undefined) delete host[DEV_PLUGINS_KEY]
+    else host[DEV_PLUGINS_KEY] = previous
+  })
   const webWorkers = createDevWorkers(hamur, clientPlugins)
   const serviceWorker = createDevServiceWorker(hamur, clientPlugins)
   const serverFirst = [assets.serverQuery, assets.serverWasm, assets.plugin]
@@ -500,6 +531,12 @@ async function startDev(
       if ("text" in message) virtual.broadcast(message.text, "devtools")
     },
   })
+  let watcher: Watcher | undefined
+  let outsideWatchers: ReturnType<typeof watchFileList> | undefined
+  let server: Bun.Server<DevSocketsData> | undefined
+  const warming = new AbortController()
+  let closing: Promise<void> | undefined
+  startup.close = close
   kitState(hamur).devProcessRunner = processes
   const killProcesses = () => processes.killNow()
   process.on("exit", killProcesses)
@@ -510,13 +547,13 @@ async function startDev(
   // Under `--inspect-brk` the first process waits for a debugger before it is ready, so its URL comes before `Local:`.
   if (options.inspect?.brk) log(debuggerLine!)
   // A process held by a debugger ignores the lost IPC channel, so a stop before `Local:` ends the SSR processes itself.
-  const earlyStop = () =>
-    void ssr
-      .close()
-      .catch(report)
-      .finally(() => process.exit(0))
+  const stop = () => void closeAndExit(0)
+  const removeSignals = () => {
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, stop)
+  }
+  added.push(removeSignals)
   if (options.inspect) {
-    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, earlyStop)
+    for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, stop)
     onSignals?.()
   }
   await ssr
@@ -549,7 +586,6 @@ async function startDev(
     (ssr.startupError() !== undefined && layered.some((dirs) => isInside(file, dirs.serverDir))) ||
     doorRoots(hamur).some(({ door }) => door === file) ||
     (!inTools(file) && layered.some((dirs) => isInside(file, dirs.srcDir)))
-  let watcher: Watcher | undefined
   const noticed = new Map<string, number>()
 
   /**
@@ -616,7 +652,13 @@ async function startDev(
   let shellUrl: URL | undefined
   // Bun's dev bundler watches a client file outside the start cwd by inode, missing atomic saves in a layer outside rootDir.
   // The cwd stays there: Bun names client modules from the cwd of each bundle but the entry from the cwd at start.
+  const before = process.cwd()
   process.chdir(commonDir([...rootDirs]))
+  const runningDir = process.cwd()
+  if (embedded && before !== runningDir)
+    added.push(() => {
+      if (process.cwd() === runningDir) process.chdir(before)
+    })
   const tls = embedded
     ? undefined
     : devTls(
@@ -914,7 +956,6 @@ async function startDev(
     appPath,
     write: writeLog,
   })
-  let server: Bun.Server<DevSocketsData> | undefined
   if (!embedded) {
     const serve = (port: number) =>
       Bun.serve<DevSocketsData>({
@@ -950,18 +991,14 @@ async function startDev(
       if (!(error instanceof ListenError)) throw error
       buildLogger().error(`error: ${error.message}`)
       await tellSupervisor({ failed: startFailure(error) })
-      await ssr.close()
-      process.exit(1)
+      return closeAndExit(1)
     }
     served(server.url)
   }
 
   const hmr = hamur.options.devServer.hmr
   const serverOnly = serverOnlyFile(hamur)
-  let outsideWatchers: ReturnType<typeof watchFileList> | undefined
 
-  const warming = new AbortController()
-  let closing: Promise<void> | undefined
   /** One teardown for a restart, SIGINT, SIGTERM and a lost supervisor: a second call waits for the first. */
   function close(): Promise<void> {
     closing ??= (async () => {
@@ -989,7 +1026,7 @@ async function startDev(
     return closing
   }
 
-  async function closeAndExit(code: number): Promise<void> {
+  async function closeAndExit(code: number): Promise<never> {
     try {
       await close()
     } catch (error) {
@@ -1553,10 +1590,9 @@ async function startDev(
     if (publicOrigin !== undefined) log(`Public: ${publicOrigin}`)
   }
   // Before `Local:`: whoever reads it may stop the server at once, and a signal with no handler ends it without its close.
-  const stop = () => void closeAndExit(0)
+  removeSignals()
   process.on("SIGINT", stop)
   process.on("SIGTERM", stop)
-  for (const signal of ["SIGINT", "SIGTERM"] as const) process.off(signal, earlyStop)
   onSignals?.()
   printUrls(true)
   if (options.qr && networks[0] !== undefined) for (const line of qrLines(networks[0])) log(line)
