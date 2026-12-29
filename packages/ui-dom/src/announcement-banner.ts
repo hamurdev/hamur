@@ -280,6 +280,14 @@ function createAnnouncementBannerApi(context: {
     return isFocusable(origin) ? origin : getTabbableAfter(root!)
   }
 
+  const focused = () => {
+    const doc = ownerDocument(root)
+    const active = activeElement(doc)
+    return active === doc.body ? null : active
+  }
+
+  const canRetry = (active: Element | null) => retry && (!active || active === retry.from)
+
   /** Before the message that holds focus is hidden; tells whether the next one has it now. */
   const moveFocus = (current: string | null) => {
     const next = current === null ? undefined : elements.get(current)
@@ -295,7 +303,7 @@ function createAnnouncementBannerApi(context: {
     next.removeAttribute('data-ending-style')
     if (!isShown(current!)) next.setAttribute('data-starting-style', '')
     next.focus({ preventScroll: true })
-    return contains(next, activeElement(ownerDocument(next)))
+    return contains(next, focused())
   }
 
   const start = (value: string) =>
@@ -309,13 +317,9 @@ function createAnnouncementBannerApi(context: {
         // The starting style can hide the message from focus until this frame.
         if (retry && element) {
           const pending = retry
-          const doc = ownerDocument(element)
-          const active = activeElement(doc)
-          if (!active || active === doc.body || active === pending.from) {
-            element.focus({ preventScroll: true })
-          }
+          if (canRetry(focused())) element.focus({ preventScroll: true })
           if (pending !== retry) return
-          if (pending.announce && !contains(element, activeElement(doc))) say(value)
+          if (pending.announce && !contains(element, focused())) say(value)
           retry = null
         }
       }
@@ -399,12 +403,12 @@ function createAnnouncementBannerApi(context: {
     if (after.values.some((value, index) => value !== previous.values[index])) check()
     if (current !== previous.current) {
       const was = previous.current
-      const doc = ownerDocument(root)
-      const active = activeElement(doc)
-      const isLost = !active || active === doc.body
+      const active = focused()
+      // Another dismissal can replace the entering message before it takes focus.
       const hadFocus =
-        was !== null &&
-        ((isLost && state.held === was) || contains(elements.get(was) ?? null, active))
+        canRetry(active) ||
+        (was !== null &&
+          (active ? contains(elements.get(was) ?? null, active) : state.held === was))
       retry = null
       const isFocused = hadFocus && moveFocus(current)
       status.clear()
