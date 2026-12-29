@@ -131,6 +131,7 @@ export interface RunningHook {
 }
 
 interface Active {
+  installing?: Promise<void>
   hamur: HamurContext
   hook?: RunningHook
   /** The label of the adapter whose hook is running. */
@@ -209,6 +210,15 @@ export function kitState(hamur: HamurContext): KitState {
 
 export async function withHamur<T>(hamur: HamurContext, fn: () => T | Promise<T>, hook?: RunningHook): Promise<T> {
   return scoped.run({ hamur, hook }, async () => await fn())
+}
+
+/** Sibling installs share mutable setup state. Give nested installs their own queue so they never wait for their parent. */
+export function queueInstall(work: () => Promise<void>): Promise<void> {
+  const scope = current()!
+  const run = () => scoped.run({ ...scope, installing: undefined }, work)
+  const pending = (scope.installing ?? Promise.resolve()).then(run, run)
+  scope.installing = pending
+  return pending
 }
 
 /** Runs `fn` as code of `module`: its setup, or a hook it registered, whose kit calls are then its own. */

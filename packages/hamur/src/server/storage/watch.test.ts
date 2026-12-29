@@ -366,6 +366,41 @@ test("external changes reach only listeners present from report through delivery
   expect(last.events).toEqual([["update", "live"]])
 })
 
+test("unmount waits for a watcher's metadata check even after unwatch", async () => {
+  const started = Promise.withResolvers<void>()
+  const finish = Promise.withResolvers<void>()
+  const order: string[] = []
+  let emit!: (event: StorageEvent, key: string) => void
+  const driver: StorageDriver = {
+    ...memoryDriver(),
+    watch(callback) {
+      emit = callback
+      return () => {}
+    },
+    async hasItem(key) {
+      started.resolve()
+      await finish.promise
+      order.push(key)
+      return true
+    },
+    dispose: () => void order.push("dispose"),
+  }
+  mountStorage("watch-other", driver)
+  const listener = recorder(mountStorage("watch-read", driver))
+  emit("update", "item$")
+  await started.promise
+  const other = unmountStorage("watch-other").then(() => "retired")
+  const first = await Promise.race([other, sleep(0)])
+  listener.unwatch()
+  const retired = unmountStorage("watch-read")
+  await sleep(0)
+  finish.resolve()
+  await Promise.all([other, retired])
+  expect(first).toBe("retired")
+  expect(order).toEqual(["item", "dispose"])
+  expect(listener.events).toEqual([])
+})
+
 test("unmount detaches only the retiring mount's listeners from a shared driver", async () => {
   const driver = memoryDriver()
   const storage = mountStorage("watch-gone", driver)
