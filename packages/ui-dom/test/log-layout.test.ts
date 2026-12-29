@@ -582,6 +582,7 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       const { content, viewport, line } = rendered
       const root = document.createElement('div')
       const inner = document.createElement('div')
+      root.style.height = '0'
       inner.style.position = 'relative'
       root.append(inner)
       content.append(root)
@@ -612,6 +613,7 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       const draw = () => {
         const snapshot = controller.getRenderSnapshot()
         inner.style.height = `${snapshot.spacerSize}px`
+        root.style.marginBottom = inner.style.height
         const seen = new Set<string>()
         for (const row of snapshot.sections.flatMap((section) => section.rows)) {
           seen.add(row.key)
