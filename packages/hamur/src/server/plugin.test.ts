@@ -46,8 +46,8 @@ test.each([true, false])("a plugin cannot wait for itself through local $fetch (
     routes,
     adapter,
     rootId: "r",
-    asyncContext: context ? () => new AsyncLocalStorage<RequestStore>() : undefined,
-    server: { health: { path: "/up" } },
+    asyncContext: () => new AsyncLocalStorage<RequestStore>(),
+    server: { asyncContext: context, health: { path: "/up" } },
     serverRoot: rootPlugins([
       plugin("local", async () => {
         started.resolve()
@@ -61,6 +61,7 @@ test.each([true, false])("a plugin cannot wait for itself through local $fetch (
   await started.promise
   const request = handler.fetch(new Request("http://localhost/"))
   const outside = context ? $fetch<string>("/") : undefined
+  if (!context) await expect($fetch("/", { retry: 0, timeout: 1000 })).rejects.toThrow("server plugin")
   resume.resolve()
   await ready
   expect((await request).status).toBe(200)
