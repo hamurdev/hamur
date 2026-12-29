@@ -77,8 +77,8 @@ export type {
 type ChangeReason = typeof REASONS.pointer | typeof REASONS.keyboard
 
 export interface CalendarHeatmapControllerParams extends CalendarHeatmapInput {
-  /** Reports a new value; the adapter builds the event details and commits unless canceled. */
-  commit(value: CalendarHeatmapValue, reason: ChangeReason, event: Event): void
+  /** Reports a new value. Return false to keep a pending range when the change is canceled. */
+  commit(value: CalendarHeatmapValue, reason: ChangeReason, event: Event): boolean | void
   /** The day that has focus changed; `null` when focus left the grid. */
   onHighlightChange?: ((date: DateString | null) => void) | undefined
 }
@@ -121,6 +121,9 @@ export class CalendarHeatmapController {
     const params = this.getParams()
     if (this.cache && this.cache.params === params && this.cache.interaction === this.interaction) {
       return this.cache.model
+    }
+    if (params.selectionMode !== 'range' && this.cache?.model.selectionMode === 'range') {
+      this.interaction = { ...this.interaction, anchor: null, hovered: null, status: '' }
     }
     const model = resolveCalendarHeatmapModel(params, this.interaction)
     this.cache = { params, interaction: this.interaction, model }
@@ -194,6 +197,10 @@ export class CalendarHeatmapController {
     const model = this.model()
     const press = getCalendarPress(model.calendar, date)
     if (!press) return
+    if (press.commit) {
+      const value = (press.value ?? null) as CalendarHeatmapValue
+      if (this.getParams().commit(value, reason, event) === false) return
+    }
     const status = !press.commit
       ? getCalendarStatusMessage(model.calendar, { type: 'start', date })
       : model.selectionMode === 'range'
@@ -203,9 +210,6 @@ export class CalendarHeatmapController {
           })
         : this.interaction.status
     this.update({ anchor: press.anchor, hovered: null, activeDate: date, status })
-    if (press.commit) {
-      this.getParams().commit((press.value ?? null) as CalendarHeatmapValue, reason, event)
-    }
   }
 
   onCellFocus(date: DateString) {
@@ -253,7 +257,7 @@ export interface CalendarHeatmapBox {
   params?: CalendarHeatmapControllerParams | undefined
   key?: unknown[] | undefined
   today?: { zone: string | undefined; date: DateString } | undefined
-  commit?: ((value: CalendarHeatmapValue, reason: ChangeReason, event: Event) => void) | undefined
+  commit?: CalendarHeatmapControllerParams['commit'] | undefined
   highlight?: ((date: DateString | null) => void) | undefined
   scroll?: (() => void) | undefined
   checked?: unknown[] | undefined
@@ -605,7 +609,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
     paramsOf(...view())
     const controller = controllerOf(box)
     box.commit = (value, reason, event) => {
-      context.change('value', value as never, {
+      return context.change('value', value as never, {
         reason: reason as never,
         event,
         shared: createCalendarChangeDetails(reason, event) as never,
@@ -816,6 +820,9 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
           const { date } = props as CellProps
           const padding = !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
           ;(api as CalendarHeatmapApi).controller.onCellHover(padding ? null : (date as DateString))
+        },
+        pointerleave(_, { api }) {
+          ;(api as CalendarHeatmapApi).controller.onCellHover(null)
         },
       },
       bind: (_, part) => checkLevel(part),
