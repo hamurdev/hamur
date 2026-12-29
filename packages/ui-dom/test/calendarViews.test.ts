@@ -4,6 +4,7 @@ import type { CalendarView } from '@hamur/ui-core'
 import {
   CalendarController,
   getCalendarCellPart,
+  getCalendarHiddenInputs,
   getCalendarPeriodPart,
   isCalendarGridShown,
   isCalendarViewTriggerShown,
@@ -253,6 +254,19 @@ function inForm() {
   document.body.append(form)
   return { form, input }
 }
+
+it('writes year and month bounds as complete dates on the single date input', () => {
+  const { input } = getCalendarHiddenInputs({
+    mode: 'single',
+    value: '2024-02-29',
+    name: 'date',
+    id: undefined,
+    required: false,
+    min: '2024',
+    max: '2024-02',
+  })
+  expect(input).toMatchObject({ type: 'date', min: '2024-01-01', max: '2024-02-29' })
+})
 
 describe('syncHiddenInput', () => {
   it('calls onFormReset when the form of a month root resets', async () => {

@@ -363,7 +363,9 @@ export function getCalendarSelectedDates(
   const dates = list
     .map((entry) => readCalendarUnitValue(unit, entry))
     .filter((entry): entry is string => entry != null)
-  return [...new Set(dates)].sort(compareDates) as DateString[]
+  const selected = [...new Set(dates)].sort(compareDates) as DateString[]
+  if (mode === 'single' && selected.length > 1) selected.length = 1
+  return selected
 }
 
 /** Whether the Field counts the calendar as filled. */
@@ -537,12 +539,11 @@ export function getCalendarFormEntries(
         ]
       : []
   }
-  const dates = getCalendarSelectedDates(mode, value, unit)
-  return mode === 'multiple'
-    ? dates.map((date) => ({ key: date, name, value: date }))
-    : dates.length
-      ? [{ key: dates[0], name, value: dates[0] }]
-      : []
+  return getCalendarSelectedDates(mode, value, unit).map((date) => ({
+    key: date,
+    name,
+    value: date,
+  }))
 }
 
 function readPositiveInteger(value: unknown, fallback: number) {
@@ -841,13 +842,6 @@ export function resolveCalendarViews(
   return result.includes(unit) ? result : [...result, unit]
 }
 
-function resolveCalendarBound(unit: CalendarUnit, value: unknown, side: 'start' | 'end') {
-  if (unit === 'day') {
-    return typeof value === 'string' && value && isValidDate(value) ? value : null
-  }
-  return toCalendarUnit(unit, value, side)
-}
-
 /** Resolves what an adapter hands over, with the interaction state, into a model. */
 export function resolveCalendarModel(
   input: CalendarInput,
@@ -855,8 +849,8 @@ export function resolveCalendarModel(
 ): CalendarModel {
   const unit = input.unit ?? 'day'
   const visibleMonths = Math.max(1, Math.floor(input.visibleMonths ?? 1))
-  const min = resolveCalendarBound(unit, input.min, 'start')
-  const max = resolveCalendarBound(unit, input.max, 'end')
+  const min = toCalendarUnit(unit, input.min, 'start')
+  const max = toCalendarUnit(unit, input.max, 'end')
   const today =
     unit === 'day'
       ? input.today && isValidDate(input.today)
@@ -1286,7 +1280,7 @@ export function getCalendarDayState(
     outsideMonth,
     hidden,
     weekend: model.weekend.includes(getDayOfWeek(date)),
-    highlighted: model.focusedDate === date,
+    highlighted: model.focusedDate === date && !hidden,
     tabStop: model.tabStop === date && !hidden,
     rangeStart,
     rangeEnd,

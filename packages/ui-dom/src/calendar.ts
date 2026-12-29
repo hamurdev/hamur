@@ -1065,7 +1065,7 @@ export interface CalendarHiddenInput {
  * and `max`) with the value (an empty value submits `name=`). Range: two, `name-start` and
  * `name-end`. `multiple`: one nameless input for native `required` validation, plus `entries`,
  * one `<input type="hidden">` per value. `input` is the first of `inputs`; the Field's validation
- * binds to it. Day calendars write no `min` or `max`.
+ * binds to it. Day ranges write no `min` or `max`.
  */
 export function getCalendarHiddenInputs(options: {
   mode: CalendarMode
@@ -1087,9 +1087,6 @@ export function getCalendarHiddenInputs(options: {
   const bound = (raw: string | null | undefined, side: 'start' | 'end') => {
     if (!raw) {
       return undefined
-    }
-    if (unit === 'day') {
-      return raw
     }
     const converted = toCalendarUnit(unit, raw, side)
     return converted == null
