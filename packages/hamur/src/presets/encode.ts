@@ -1,4 +1,4 @@
-import { entityTags, matchesETag } from "../shared/validators.ts"
+import { entityTags, matchesETag, validatorsMatch } from "../shared/validators.ts"
 import { acceptedCodings } from "../shared/accept.ts"
 import { answerFile, type StaticFile } from "../shared/static.ts"
 import { hash } from "node:crypto"
@@ -355,11 +355,13 @@ export function staticEncoder(compress: CompressOptions) {
     const slow = compressing({ fetch: (request) => answerFile(request, file, { body: file, headers }) }, compress)
     const variants = new Map<CompressCoding, { body: Uint8Array; headers: Headers }>()
     return (request: Request) => {
-      const coding =
-        request.method === "GET" && !request.headers.has("range") && !revalidates(request)
-          ? negotiate(request.headers.get("accept-encoding"), compress.encodings)
-          : undefined
-      if (coding === undefined) return slow.fetch(request)
+      const coding = request.method === "GET" ? codingOf(request, compress) : undefined
+      // A stale validator must get the same bytes as a plain GET. The stream encoder flushes between chunks.
+      if (
+        coding === undefined ||
+        (revalidates(request) && validatorsMatch(withOwnETags(request, coding).headers, headers))
+      )
+        return slow.fetch(request)
       let variant = variants.get(coding)
       if (!variant) {
         const body = compressSync(bytes, coding)
