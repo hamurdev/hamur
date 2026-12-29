@@ -113,7 +113,7 @@ export class RatingRoot implements AfterContentInit {
   /** Receives the hidden input element. */
   readonly inputRef = input<RefInput<HTMLInputElement>>(undefined)
   readonly valueChange = output<{
-    value: NonNullable<Options['value']>
+    value: Exclude<Options['value'], undefined>
     details: ChangeDetailsOf<PrimitiveOptions<typeof PRIMITIVE>['value']>
   }>()
   readonly previewValueChange = output<{

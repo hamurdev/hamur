@@ -626,7 +626,10 @@ const WEB_NAMES: Record<string, { root: string; parts: string }> = {
   'wheel-picker-column': { root: 'hamur-wheel-picker-column', parts: 'hamur-wheel-picker' },
   'spotlight-command': { root: 'hamur-spotlight-command', parts: 'hamur-spotlight' },
   'transfer-list-list': { root: 'hamur-transfer-list-list', parts: 'hamur-transfer-list' },
-  'json-tree-view-group': { root: 'hamur-json-tree-view-group', parts: 'hamur-json-tree-view-group' },
+  'json-tree-view-group': {
+    root: 'hamur-json-tree-view-group',
+    parts: 'hamur-json-tree-view-group',
+  },
   'tree-select-group': { root: 'hamur-tree-select-group', parts: 'hamur-tree-select-group' },
   'announcement-banner-item': {
     root: 'hamur-announcement-banner-item',
@@ -5838,6 +5841,9 @@ const ANGULAR_NAMES: Record<
       selector: 'hamurDrillDownMenuTrigger',
       exportAs: 'hamurDrillDownMenuTrigger',
     },
+  },
+  'bottom-navigation': {
+    root: { types: { scrollContainer: "Options['scrollContainer']" } },
   },
   'bottom-navigation-item': {
     root: {

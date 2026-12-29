@@ -51,6 +51,8 @@ The types are exported beside the directives, named after the part:
 | `DialogChangeEventDetails` | the `details` in it |
 | `DialogPopupState` | the state `[className]` and `[styleFn]` get |
 | `DialogRootActions` | what `[actionsRef]` holds |
+
+A nullable input can also emit `null` when its selection clears. For example, with `(valueChange)="showSection($event.value)"` on `hamurTableOfContentsRoot`, declare `showSection(id: string | null)`. The current section becomes `null` when the last linked section leaves the page.
 :::
 
 :::solid
