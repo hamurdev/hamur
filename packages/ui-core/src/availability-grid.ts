@@ -374,11 +374,13 @@ function getWindow(input: AvailabilityGridInput) {
   const max = parseTimeOfDay(input.maxTime ?? AVAILABILITY_GRID_DEFAULTS.maxTime)
   const valid = min !== null && max !== null && min < max
   const duration = Math.round(Number(input.slotDuration ?? AVAILABILITY_GRID_DEFAULTS.slotDuration))
+  const validDuration = Number.isFinite(duration) && duration > 0
   return {
     valid,
+    validDuration,
     min: valid ? min : 0,
     max: valid ? max : DAY_MINUTES,
-    duration: duration > 0 ? duration : AVAILABILITY_GRID_DEFAULTS.slotDuration,
+    duration: validDuration ? duration : AVAILABILITY_GRID_DEFAULTS.slotDuration,
   }
 }
 
@@ -498,7 +500,7 @@ export function getAvailabilityGridWarnings(model: AvailabilityGridModel): strin
   if (refused?.length) {
     out.push(AVAILABILITY_GRID_WARNINGS.days.replace('{days}', () => JSON.stringify(refused)))
   }
-  const { valid, min, max, duration } = getWindow(input)
+  const { valid, validDuration, min, max, duration } = getWindow(input)
   if (!valid) {
     out.push(
       formatPaginationLabel(AVAILABILITY_GRID_WARNINGS.window, {
@@ -507,7 +509,11 @@ export function getAvailabilityGridWarnings(model: AvailabilityGridModel): strin
       }),
     )
   }
-  if (!(Number(input.slotDuration ?? duration) > 0) || (max - min) % duration !== 0) {
+  if (!validDuration) {
+    out.push(
+      `AvailabilityGrid cannot use ${input.slotDuration} minutes, so it uses ${duration}. Pass a finite, positive number of minutes for \`slotDuration\`.`,
+    )
+  } else if ((max - min) % duration !== 0) {
     out.push(
       formatPaginationLabel(AVAILABILITY_GRID_WARNINGS.slot, {
         min: toTimeOfDay(min),
@@ -584,9 +590,9 @@ export const getAvailabilitySlotResponses = (
   model: AvailabilityGridModel,
   slot: AvailabilitySlot,
 ): AvailabilityResponse[] =>
-  (model.responses ?? []).flatMap(({ source, days }) =>
+  model.responses?.flatMap(({ source, days }) =>
     slotCoverage(model, days, slot) === 'full' ? [source] : [],
-  )
+  ) ?? []
 
 export interface AvailabilitySlotState {
   day: AvailabilityDay
@@ -613,12 +619,20 @@ export function getAvailabilitySlotState(
   model: AvailabilityGridModel,
   slot: AvailabilitySlot,
 ): AvailabilitySlotState {
+  return slotState(model, slot, getAvailabilitySlotResponses(model, slot))
+}
+
+function slotState(
+  model: AvailabilityGridModel,
+  slot: AvailabilitySlot,
+  available: readonly AvailabilityResponse[],
+): AvailabilitySlotState {
   const { day, row } = slot
   const covered = slotCoverage(model, model.intervals, slot)
   const selected = covered === 'full'
   const beside = (next: number) =>
     selected && Boolean(model.rows[next]) && isAvailabilitySlotSelected(model, { day, row: next })
-  const count = model.responses ? getAvailabilitySlotResponses(model, slot).length : null
+  const count = model.responses ? available.length : null
   const { start, end } = rangeOf(model, slot)
   return {
     day: model.days[day].day,
@@ -794,6 +808,14 @@ export function getAvailabilityKeyTarget(
 
 /** A slot's name: the day and the times, and how many are free with `responses`. */
 export function getAvailabilitySlotLabel(model: AvailabilityGridModel, slot: AvailabilitySlot) {
+  return slotLabel(model, slot, getAvailabilitySlotResponses(model, slot))
+}
+
+function slotLabel(
+  model: AvailabilityGridModel,
+  slot: AvailabilitySlot,
+  available: readonly AvailabilityResponse[],
+) {
   const { labels, input } = model
   const { start, end } = rangeOf(model, slot)
   const parts = [
@@ -806,7 +828,7 @@ export function getAvailabilitySlotLabel(model: AvailabilityGridModel, slot: Ava
   if (model.responses) {
     parts.push(
       formatPaginationLabel(labels.count, {
-        count: formatHeatNumber(input.locale, getAvailabilitySlotResponses(model, slot).length),
+        count: formatHeatNumber(input.locale, available.length),
         total: formatHeatNumber(input.locale, model.responses.length),
       }),
     )
@@ -825,7 +847,7 @@ function partialText(
   slot: AvailabilitySlot,
   state?: AvailabilitySlotState,
 ) {
-  const partial = state?.partial ?? (slotCoverage(model, model.intervals, slot) === 'partial')
+  const partial = state?.partial ?? slotCoverage(model, model.intervals, slot) === 'partial'
   if (!partial) return undefined
   const unavailable = state?.unavailable ?? isAvailabilitySlotUnavailable(model, slot)
   return readsSelection(model, unavailable) ? model.labels.partial : undefined
@@ -835,9 +857,10 @@ function describeSlot(
   model: AvailabilityGridModel,
   slot: AvailabilitySlot,
   state?: AvailabilitySlotState,
+  available = getAvailabilitySlotResponses(model, slot),
 ) {
   const partial = partialText(model, slot, state)
-  const names = namesOf(getAvailabilitySlotResponses(model, slot))
+  const names = namesOf(available)
   return partial && names ? `${partial}, ${names}` : partial || names || undefined
 }
 
@@ -906,10 +929,10 @@ export function getAvailabilityActiveCell(
   slot: AvailabilitySlot | null,
 ): AvailabilityActiveCell | null {
   if (!slot || !model.days[slot.day] || !model.rows[slot.row]) return null
-  const state = getAvailabilitySlotState(model, slot)
   const available = getAvailabilitySlotResponses(model, slot)
+  const state = slotState(model, slot, available)
   const names = namesOf(available)
-  const text = [getAvailabilitySlotLabel(model, slot)]
+  const text = [slotLabel(model, slot, available)]
   const partial = partialText(model, slot, state)
   if (partial) text.push(partial)
   if (state.unavailable && model.labels.unavailable) text.push(model.labels.unavailable)
@@ -969,13 +992,14 @@ export function getAvailabilityCellAttributes(
   slot: AvailabilitySlot,
   { tabStop, highlighted, preview }: AvailabilitySlotInteraction,
 ): Record<string, string | undefined> {
-  const state = getAvailabilitySlotState(model, slot)
+  const available = getAvailabilitySlotResponses(model, slot)
+  const state = slotState(model, slot, available)
   const { disabled } = model.input
   return {
     role: 'gridcell',
     tabindex: disabled ? undefined : tabStop ? '0' : '-1',
-    'aria-label': getAvailabilitySlotLabel(model, slot),
-    'aria-description': describeSlot(model, slot, state),
+    'aria-label': slotLabel(model, slot, available),
+    'aria-description': describeSlot(model, slot, state, available),
     'aria-selected': readsSelection(model, state.unavailable) ? String(state.selected) : undefined,
     'aria-disabled': state.unavailable ? 'true' : undefined,
     'data-day': String(state.day),

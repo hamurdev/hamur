@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   addAvailabilityRanges,
   getAvailabilityActiveCell,
@@ -134,6 +134,13 @@ describe('layout', () => {
       false,
     ])
     expect(plain(model().rows[0].label)).toBe('9:00 AM')
+  })
+
+  it('falls back to half-hour slots and warns about an infinite duration', () => {
+    const grid = model({ slotDuration: Infinity })
+    expect(grid.rows).toHaveLength(6)
+    expect(grid.rows).toEqual(model().rows)
+    expect(getAvailabilityGridWarnings(grid)).toEqual([expect.stringContaining('Infinity')])
   })
 
   it('keeps the layout object while the days and times are the same', () => {
@@ -443,6 +450,31 @@ describe('texts', () => {
 describe('cell attributes', () => {
   const idle = { tabStop: false, highlighted: false, preview: null }
   const slot = { day: 1, row: 0 }
+
+  it('checks each answer once for the cell attributes and once for the active cell', () => {
+    const grid = model({
+      responses: [
+        { id: 'a', label: 'Ada', value: [range(1, '09:00', '09:30')] },
+        { id: 'b', label: 'Ben', value: [] },
+      ],
+    })
+    const [ada, ben] = grid.responses!.map(({ days }) => vi.spyOn(days, 'get'))
+    expect(getAvailabilityCellAttributes(grid, slot, idle)).toMatchObject({
+      'aria-label': expect.stringMatching(/1 of 2 available$/),
+      'aria-description': 'Ada',
+      'data-level': '3',
+    })
+    expect(ada).toHaveBeenCalledTimes(1)
+    expect(ben).toHaveBeenCalledTimes(1)
+    expect(getAvailabilityActiveCell(grid, slot)).toMatchObject({
+      count: 1,
+      level: 3,
+      available: [grid.responses![0].source],
+      text: expect.stringMatching(/1 of 2 available: Ada$/),
+    })
+    expect(ada).toHaveBeenCalledTimes(2)
+    expect(ben).toHaveBeenCalledTimes(2)
+  })
 
   it('says whether a slot is selected', () => {
     const grid = model({ value: [range(1, '09:00', '09:30')] })
