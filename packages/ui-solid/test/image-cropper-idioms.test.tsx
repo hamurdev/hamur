@@ -134,6 +134,32 @@ describe('ImageCropper idioms', () => {
     expect(q(container, 'corner').hasAttribute('data-corner')).toBe(true)
   })
 
+  it('updates a function child without remounting the crop instructions', async () => {
+    layout()
+    const [readOnly, setReadOnly] = createSignal(false)
+    const { container } = render(() => (
+      <ImageCropper.Root readOnly={readOnly()}>
+        <ImageCropper.Viewport style={{ width: '400px', height: '300px' }}>
+          <ImageCropper.Image alt="A photo" src={SOURCE} />
+          <ImageCropper.Area data-testid="area">
+            {(state) => (state.readOnly ? 'Locked' : 'Move')}
+          </ImageCropper.Area>
+        </ImageCropper.Viewport>
+      </ImageCropper.Root>
+    ))
+    await ready(container)
+    const area = q(container, 'area')
+    const instructions = area.lastElementChild!
+    expect(area.getAttribute('aria-describedby')).toBe(instructions.id)
+    expect(area.firstChild?.textContent).toBe('Move')
+    setReadOnly(true)
+    await settle()
+    expect(area.hasAttribute('data-readonly')).toBe(true)
+    expect(area.firstChild?.textContent).toBe('Locked')
+    expect(area.lastElementChild).toBe(instructions)
+    expect(area.getAttribute('aria-describedby')).toBe(instructions.id)
+  })
+
   it('moves the crop with the keys on the area and handles no key on an edge handle', async () => {
     layout()
     const onValueChange = vi.fn()

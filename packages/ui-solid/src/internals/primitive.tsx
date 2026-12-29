@@ -595,22 +595,26 @@ export function slotParts(primitive: Primitive, tags: Record<string, string | un
   return parts
 }
 
-/** Keep the live region mounted while a function child reads the root's reactive state. */
+/** Keep internal parts mounted while a function child reads the part's reactive state. */
+export function withTrailingParts(props: Props, trailing: () => JSX.Element) {
+  return merge(props, {
+    children(state: unknown) {
+      const content = createMemo(() => {
+        const child = props.children
+        return typeof child === 'function' ? child(state) : child
+      })
+      return [content, trailing()]
+    },
+  })
+}
+
 export function rootWithStatus(
   { Root, Status }: { Root: Component<any>; Status: Component<{}> },
   props: Props,
 ): JSX.Element {
   return createComponent(
     Root,
-    merge(props, {
-      children(state: unknown) {
-        const content = createMemo(() => {
-          const child = props.children
-          return typeof child === 'function' ? child(state) : child
-        })
-        return [content, createComponent(Status, {})]
-      },
-    }),
+    withTrailingParts(props, () => createComponent(Status, {})),
   )
 }
 
