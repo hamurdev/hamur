@@ -3232,32 +3232,32 @@
   "next-react/log": {
     "decision": "1586",
     "from": 20605,
-    "to": 21132
+    "to": 21143
   },
   "vue/log": {
     "decision": "1586",
     "from": 21152,
-    "to": 21657
+    "to": 21675
   },
   "svelte/log": {
     "decision": "1586",
     "from": 21516,
-    "to": 22023
+    "to": 22050
   },
   "angular/log": {
     "decision": "1586",
     "from": 23820,
-    "to": 24394
+    "to": 24399
   },
   "solid/log": {
     "decision": "1586",
     "from": 20996,
-    "to": 21533
+    "to": 21544
   },
   "web/log": {
     "decision": "1586",
     "from": 21788,
-    "to": 22050
+    "to": 22070
   },
   "next-react/prompt-input": {
     "decision": "801",
@@ -3717,7 +3717,7 @@
   "next-react/message-thread": {
     "decision": "1586",
     "from": 27798,
-    "to": 28288
+    "to": 28318
   },
   "next-react/section-nav": {
     "decision": "1586",
@@ -3727,17 +3727,12 @@
   "vue/message-thread": {
     "decision": "1586",
     "from": 28489,
-    "to": 28972
-  },
-  "vue/reasoning-disclosure": {
-    "decision": "1586",
-    "from": 25383,
-    "to": 25659
+    "to": 28982
   },
   "svelte/message-thread": {
     "decision": "1586",
     "from": 29169,
-    "to": 29684
+    "to": 29723
   },
   "svelte/section-nav": {
     "decision": "1586",
@@ -3747,7 +3742,7 @@
   "angular/message-thread": {
     "decision": "1586",
     "from": 31597,
-    "to": 32092
+    "to": 32125
   },
   "angular/section-nav": {
     "decision": "1586",
@@ -3757,7 +3752,7 @@
   "solid/message-thread": {
     "decision": "1586",
     "from": 28286,
-    "to": 28752
+    "to": 28774
   },
   "solid/section-nav": {
     "decision": "1586",
