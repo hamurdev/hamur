@@ -187,6 +187,21 @@ function setup(overrides: Partial<VirtualizerControllerParams> & { viewport?: nu
   return { params, controller, element, rows, mount, scrollTo, settle, rendered }
 }
 
+function mountNestedScroller() {
+  const { controller, element, mount, rows } = setup({ scrollElement: null })
+  const outer = document.createElement('div')
+  const inner = document.createElement('div')
+  for (const box of [outer, inner]) {
+    Object.defineProperty(box, 'clientHeight', { value: 256 })
+  }
+  document.body.append(outer)
+  outer.append(inner)
+  inner.append(element)
+  outer.style.overflowY = 'auto'
+  mount()
+  return { controller, outer, inner, rows }
+}
+
 describe('VirtualizerController', () => {
   describe('before mount', () => {
     it('renders `initialItemCount` rows from the start, in flow', () => {
@@ -260,18 +275,30 @@ describe('VirtualizerController', () => {
       expect(document.activeElement).toBe(row)
     })
 
+    it('leaves a pending touch correction with the old scroller', async () => {
+      const { outer, inner, rows } = mountNestedScroller()
+      outer.scrollTop = 3200
+      outer.dispatchEvent(new Event('scroll'))
+      await frame()
+      outer.dispatchEvent(new Event('scrollend'))
+      outer.dispatchEvent(new Event('touchstart'))
+      FakeResizeObserver.report(new Map([[rows.get('98')!, 82]]))
+      expect(outer.scrollTop).toBe(3200)
+
+      inner.style.overflowY = 'auto'
+      await lockPageScroll()
+      outer.dispatchEvent(new Event('touchend'))
+      inner.scrollTop = 6450
+      inner.dispatchEvent(new Event('scroll'))
+      await frame()
+      inner.dispatchEvent(new Event('scrollend'))
+      expect(inner.scrollTop).toBe(6450)
+      FakeResizeObserver.report(new Map([[rows.get('198')!, 82]]))
+      expect(inner.scrollTop).toBe(6500)
+    })
+
     it('only responds to scroll events from the new scroller', async () => {
-      const { controller, element, mount } = setup({ scrollElement: null })
-      const outer = document.createElement('div')
-      const inner = document.createElement('div')
-      for (const box of [outer, inner]) {
-        Object.defineProperty(box, 'clientHeight', { value: 256 })
-      }
-      document.body.append(outer)
-      outer.append(inner)
-      inner.append(element)
-      outer.style.overflowY = 'auto'
-      mount()
+      const { controller, outer, inner } = mountNestedScroller()
       expect(controller.handle.getScrollElement()).toBe(outer)
       inner.style.overflowY = 'auto'
       await lockPageScroll()
@@ -428,12 +455,15 @@ describe('VirtualizerController', () => {
       expect(element.scrollTop).toBe(3200)
     })
 
-    it('queues corrections during a touch gesture until it ends', async () => {
+    it('keeps touch corrections queued when the same scroller is rebound', async () => {
       const { element, mount, scrollTo, rows, settle } = setup()
       mount()
       await scrollTo(3200)
       settle()
       element.dispatchEvent(new Event('touchstart'))
+      FakeResizeObserver.report(new Map([[rows.get('98')!, 62]]))
+      expect(element.scrollTop).toBe(3200)
+      await lockPageScroll()
       FakeResizeObserver.report(new Map([[rows.get('98')!, 82]]))
       expect(element.scrollTop).toBe(3200)
       element.dispatchEvent(new Event('touchend'))

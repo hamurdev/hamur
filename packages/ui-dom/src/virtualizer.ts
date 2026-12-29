@@ -740,6 +740,14 @@ export class VirtualizerController {
     if (scroller === doc.scrollingElement || scroller === doc.documentElement) {
       isWindow = true
     }
+    // A touch on the previous scroller may end outside the new one.
+    if (this.scroller !== scroller || this.isWindow !== isWindow) {
+      this.settleTimeout.clear()
+      this.direction = 'none'
+      this.touching = false
+      this.momentum = false
+      this.queuedCorrection = 0
+    }
     this.scroller = scroller
     this.isWindow = isWindow
     this.selfScroll = scroller === element
