@@ -353,7 +353,6 @@ export class VirtualizerController {
   private listeners = new Set<() => void>()
   private element: HTMLElement | null = null
   private scroller: HTMLElement | null = null
-  private listenTarget: EventTarget | null = null
   private isWindow = false
   private selfScroll = true
   private model: Model | null = null
@@ -366,9 +365,9 @@ export class VirtualizerController {
   private elementOfKey = new Map<string, Element>()
   private refs = new Map<string, (element: Element | null) => void>()
   private resizeObserver: ResizeObserver | null = null
-  private viewportObserver: ResizeObserver | null = null
+  private detachScroller: (() => void) | null = null
   private mutationObserver: MutationObserver | null = null
-  private cleanups: Array<() => void> = []
+  private stopFocus: (() => void) | null = null
   private offset = 0
   private viewport = 0
   private crossOffset = 0
@@ -669,14 +668,14 @@ export class VirtualizerController {
     const onFocusOut = (event: Event) => this.onFocusOut(event as FocusEvent)
     element.addEventListener('focusin', onFocusIn)
     element.addEventListener('focusout', onFocusOut)
-    this.cleanups.push(() => {
+    this.stopFocus = () => {
       element.removeEventListener('focusin', onFocusIn)
       element.removeEventListener('focusout', onFocusOut)
-    })
+    }
     if (typeof win.MutationObserver === 'function') {
       const html = ownerDocument(element).documentElement
       this.mutationObserver = new win.MutationObserver(() => {
-        this.detachScroller()
+        this.detachScroller?.()
         this.attachScroller()
         this.update()
       })
@@ -745,7 +744,6 @@ export class VirtualizerController {
     this.isWindow = isWindow
     this.selfScroll = scroller === element
     const target: EventTarget = isWindow ? win : scroller
-    this.listenTarget = target
     const onScroll = () => this.onScroll()
     const onScrollEnd = () => this.onSettle()
     const onTouchStart = () => {
@@ -777,30 +775,25 @@ export class VirtualizerController {
     if (isWindow) {
       win.addEventListener('resize', onViewportResize)
     }
+    let viewportObserver: ResizeObserver | undefined
     if (typeof win.ResizeObserver === 'function') {
-      this.viewportObserver = new win.ResizeObserver(onViewportResize)
+      viewportObserver = new win.ResizeObserver(onViewportResize)
       if (!isWindow) {
-        this.viewportObserver.observe(scroller)
+        viewportObserver.observe(scroller)
       }
       if (scroller !== element) {
-        this.viewportObserver.observe(element)
+        viewportObserver.observe(element)
       }
     }
-    this.cleanups.push(() => {
+    this.detachScroller = () => {
+      viewportObserver?.disconnect()
       win.removeEventListener('resize', onViewportResize)
       target.removeEventListener('scroll', onScroll)
       target.removeEventListener('scrollend', onScrollEnd)
       target.removeEventListener('touchstart', onTouchStart)
       target.removeEventListener('touchend', onTouchEnd)
       target.removeEventListener('touchcancel', onTouchEnd)
-    })
-  }
-
-  private detachScroller() {
-    this.viewportObserver?.disconnect()
-    this.viewportObserver = null
-    const scrollCleanup = this.cleanups.pop()
-    scrollCleanup?.()
+    }
   }
 
   private onFrame = () => {
@@ -812,20 +805,20 @@ export class VirtualizerController {
     this.frame.cancel()
     this.holdRange = false
     this.settleTimeout.clear()
-    this.viewportObserver?.disconnect()
-    this.viewportObserver = null
+    this.detachScroller?.()
+    this.detachScroller = null
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
     this.mutationObserver?.disconnect()
     this.mutationObserver = null
-    this.cleanups.splice(0).forEach((cleanup) => cleanup())
+    this.stopFocus?.()
+    this.stopFocus = null
     if (this.element) {
       setVirtualizerElement(this.element, null)
       publishVirtualizer(this.element)
     }
     this.element = null
     this.scroller = null
-    this.listenTarget = null
     this.mounted = false
   }
 

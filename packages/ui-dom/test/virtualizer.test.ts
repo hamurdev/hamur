@@ -51,6 +51,13 @@ class FakeResizeObserver {
 
 const cleanups: Array<() => void> = []
 
+async function lockPageScroll() {
+  const html = document.documentElement
+  html.setAttribute('data-base-ui-scroll-locked', '')
+  cleanups.push(() => html.removeAttribute('data-base-ui-scroll-locked'))
+  await Promise.resolve()
+}
+
 beforeEach(() => {
   FakeResizeObserver.instances = []
   ;(window as any).ResizeObserver = FakeResizeObserver
@@ -237,6 +244,45 @@ describe('VirtualizerController', () => {
       await scrollTo(3232)
       expect(node).toBeDefined()
       expect(rows.get('105')).toBe(node)
+    })
+  })
+
+  describe('when the page scroll lock changes', () => {
+    it('keeps tracking the focused row after the scroller is rebound', async () => {
+      const { controller, mount, rows, scrollTo } = setup()
+      mount()
+      await lockPageScroll()
+      const row = rows.get('5')!
+      row.focus()
+      expect(document.activeElement).toBe(row)
+      await scrollTo(16_000)
+      expect(controller.getRenderSnapshot().range.start).toBeGreaterThan(5)
+      expect(document.activeElement).toBe(row)
+    })
+
+    it('only responds to scroll events from the new scroller', async () => {
+      const { controller, element, mount } = setup({ scrollElement: null })
+      const outer = document.createElement('div')
+      const inner = document.createElement('div')
+      for (const box of [outer, inner]) {
+        Object.defineProperty(box, 'clientHeight', { value: 256 })
+      }
+      document.body.append(outer)
+      outer.append(inner)
+      inner.append(element)
+      outer.style.overflowY = 'auto'
+      mount()
+      expect(controller.handle.getScrollElement()).toBe(outer)
+      inner.style.overflowY = 'auto'
+      await lockPageScroll()
+      expect(controller.handle.getScrollElement()).toBe(inner)
+      inner.scrollTop = 16_000
+      outer.dispatchEvent(new Event('scroll'))
+      await frame()
+      expect(controller.getRenderSnapshot().range.start).toBe(0)
+      inner.dispatchEvent(new Event('scroll'))
+      await frame()
+      expect(controller.getRenderSnapshot().range.start).toBeGreaterThan(0)
     })
   })
 
