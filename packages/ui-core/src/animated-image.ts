@@ -42,12 +42,17 @@ export const DEFAULT_ANIMATED_IMAGE_LABELS: AnimatedImageLabels = {
   play: 'Play animation',
 }
 
+function controlLabel(labels: Partial<AnimatedImageLabels> | undefined, key: 'pause' | 'play') {
+  const label = labels?.[key]
+  return label?.trim() ? label : DEFAULT_ANIMATED_IMAGE_LABELS[key]
+}
+
 export function getAnimatedImageLabels(
   labels: Partial<AnimatedImageLabels> | undefined,
 ): AnimatedImageLabels {
   return {
-    pause: labels?.pause?.trim() ? labels.pause : DEFAULT_ANIMATED_IMAGE_LABELS.pause,
-    play: labels?.play?.trim() ? labels.play : DEFAULT_ANIMATED_IMAGE_LABELS.play,
+    pause: controlLabel(labels, 'pause'),
+    play: controlLabel(labels, 'play'),
   }
 }
 
@@ -60,8 +65,8 @@ export function getAnimatedImagePlayControlLabel(options: {
   playing: boolean
 }): string | undefined {
   if (options.label?.trim()) return options.label
-  if (options.labelledBy?.trim() || options.text.trim() !== '') return undefined
-  return getAnimatedImageLabels(options.labels)[options.playing ? 'pause' : 'play']
+  if (options.labelledBy?.trim() || options.text.trim()) return undefined
+  return controlLabel(options.labels, options.playing ? 'pause' : 'play')
 }
 
 export type AnimatedImagePlaybackEvent =
@@ -183,14 +188,11 @@ export function getAnimatedImageStillSize(options: {
     Math.max(1, options.density),
     Math.sqrt(MAX_STILL_PIXELS / (naturalWidth * naturalHeight)),
   )
-  let width = Math.max(1, Math.round(naturalWidth * scale))
-  let height = Math.max(1, Math.round(naturalHeight * scale))
-  // Rounding both sides up can exceed the limit. Trim the longer side to preserve more pixels.
-  if (width * height > MAX_STILL_PIXELS) {
-    if (width >= height) width = Math.floor(MAX_STILL_PIXELS / height)
-    else height = Math.floor(MAX_STILL_PIXELS / width)
-  }
-  return { width, height }
+  const width = Math.max(1, Math.round(naturalWidth * scale))
+  const height = Math.max(1, Math.round(naturalHeight * scale))
+  // After rounding, cap the longer side at the remaining pixel budget.
+  const limit = Math.floor(MAX_STILL_PIXELS / Math.min(width, height))
+  return { width: Math.min(width, limit), height: Math.min(height, limit) }
 }
 
 export interface AnimatedImageWarningFacts {
