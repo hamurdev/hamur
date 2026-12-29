@@ -419,6 +419,16 @@ describe.skipIf(!isJSDOM)('searchHighlightPrimitive', () => {
     expect(marked()).toHaveLength(3)
   })
 
+  it.each([
+    { name: 'fractional', maxMatches: 1.5, count: 1, limited: true },
+    { name: 'negative', maxMatches: -1, count: 0, limited: true },
+  ])('normalizes a $name maxMatches', ({ maxMatches, count, limited }) => {
+    const { type, instance } = render('<p>aaa</p>', { maxMatches })
+    type('a')
+    expect(instance.state).toMatchObject({ count, limited })
+    expect(marked()).toHaveLength(count)
+  })
+
   it('reports that there are more than maxMatches, and that there are not', async () => {
     const onCountChange = vi.fn()
     const { type, content } = render('<p>a</p><p>a</p>', { maxMatches: 2, onCountChange })
@@ -635,6 +645,13 @@ describe.skipIf(!isJSDOM)('searchHighlightPrimitive', () => {
       await vi.advanceTimersByTimeAsync(5000)
       expect(vi.getTimerCount()).toBe(0)
       expect(instance.state.index).toBe(1)
+    })
+
+    it('uses the default limit for NaN when counting and marking rows', () => {
+      const { type, instance } = renderRows({ maxMatches: NaN })
+      type('cat')
+      expect(instance.state).toMatchObject({ count: 4, limited: false })
+      expect(marked()).toEqual(['cat'])
     })
 
     it('marks no match past maxMatches', () => {
