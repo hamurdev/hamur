@@ -549,7 +549,10 @@ class PartElement extends Base {
     const { slot, wrapper, hooks, control, inner } = this.#config
     const target = (hooks?.target?.(this) ??
       (wrapper ? this.firstElementChild : this)) as HTMLElement
-    const props = (this.#props = this.#partProps())
+    // On reconnect a generated attribute still on the host is not an authored prop.
+    if (this.#props && hooks?.liveProps) hooks.liveProps(this, this.#props, writtenTo(this))
+    else this.#props = this.#partProps()
+    const props = this.#props
     const unbind = this.#bindTarget(instance, root.#ids, slot!, target, props, hooks)
     this.#update = unbind.update
     const own: (() => void)[] = []
@@ -934,9 +937,10 @@ class PartElement extends Base {
     this.#pending = undefined
     instance.batch(() => {
       instance.update(this.#options() as never)
-      // A wrapping root's slot props (the author's `aria-label` on a DataTable's table) follow too.
+      // A wrapping root follows its slot props. A root that writes its own props can opt in.
       const bound = this.#props
-      if (config.wrapper && bound && this.#update) {
+      if (bound && config.hooks?.liveProps?.(this, bound, writtenTo(this))) this.#update?.(bound)
+      else if (config.wrapper && bound && this.#update) {
         const next = this.#partProps()
         if (Object.keys(next).some((key) => !Object.is(next[key], bound[key]))) {
           this.#props = next
@@ -1092,6 +1096,8 @@ export interface PartHooks {
   defer?(host: HTMLElement): boolean
   /** The root a part outside one binds to (a trigger's, through its handle). */
   rootOf?(host: HTMLElement): Element | null | undefined
+  /** Sync bound slot props with author edits to attributes the root also writes. Return true on change. */
+  liveProps?(host: HTMLElement, props: Props, written: Map<string, string>): boolean
   /** The part binds again on new slot props (its `bind` runs work for the props it binds with). */
   rebind?: boolean
   /**

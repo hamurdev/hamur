@@ -315,6 +315,7 @@ export interface PartHooks {
   readonly options?: (() => Props) | undefined
   readonly props?: ((authored?: Record<string, string>) => Props) | undefined
   readonly attrs?: ((own: Props) => Record<string, string | undefined>) | undefined
+  readonly wrapAttr?: ((read: PartRef['attr']) => PartRef['attr']) | undefined
   readonly defaults?: Readonly<Record<string, unknown>> | undefined
   /** Style entries written after the author's `styleFn`. */
   readonly style?:
@@ -578,9 +579,10 @@ export function injectPart(
     ...hooks,
   })
 
+  const attr = (name: string) => boundAttribute(name, attrs()[name])
   return {
     attrs,
-    attr: (name) => boundAttribute(name, attrs()[name]),
+    attr: hooks.wrapAttr?.(attr) ?? attr,
     id,
     state,
     inputElement: () => control?.inputElement() ?? null,

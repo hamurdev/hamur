@@ -1091,6 +1091,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
     typedRef: true,
     slotFromRest: ['aria-label', 'aria-labelledby'],
     hooks: {
+      root: { from: '../../clipboard/labelled', name: 'useLabelledRoot' },
       list: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
       item: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
       link: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
