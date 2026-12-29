@@ -2,6 +2,24 @@ import { AUTHOR_LABELS } from '@hamur/ui-dom/server-base'
 import { writtenOf } from './primitive'
 import type { PartHooks } from './primitive'
 
+export function syncAuthorLabels(
+  host: HTMLElement,
+  props: Record<string, unknown>,
+  written: Map<string, string>,
+) {
+  // Compare with the last DOM write, since a blank can replace the same fallback twice.
+  let changed = false
+  for (const name of AUTHOR_LABELS) {
+    const label = host.getAttribute(name)
+    if (label === (written.get(name) ?? null)) continue
+    props[name] = label ?? undefined
+    if (label === null) written.delete(name)
+    else written.set(name, label)
+    changed = true
+  }
+  return changed
+}
+
 const authored = new WeakMap<Element, Map<string, string | null>>()
 
 /**
