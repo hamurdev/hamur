@@ -12,6 +12,8 @@ export function mount(
   {
     tag = 'span',
     props = {} as Record<string, unknown>,
+    /** Attributes the author writes directly on the element before binding. */
+    attrs = undefined as Record<string, string> | undefined,
     container = undefined as (() => Element | null | undefined) | undefined,
     /** Calls `update` after each evaluation, as a renderer does for a part with `watchProps`. */
     commits = false,
@@ -27,7 +29,8 @@ export function mount(
     () => props,
     (result) => {
       rendered.renders += 1
-      for (const [name, value] of Object.entries(result.attrs)) {
+      const attributes = attrs ? { ...result.attrs, ...attrs } : result.attrs
+      for (const [name, value] of Object.entries(attributes)) {
         if (value === undefined) element.removeAttribute(name)
         else element.setAttribute(name, value)
       }

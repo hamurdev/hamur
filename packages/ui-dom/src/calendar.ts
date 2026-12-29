@@ -75,6 +75,7 @@ import type {
   Props,
   YearString,
 } from '@hamur/ui-core'
+import { isElement } from '@floating-ui/utils/dom'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
@@ -1177,12 +1178,16 @@ export class CalendarNameCheck {
 
   constructor(private readonly message: string = NAME_WARNING) {}
 
-  /** Call after every commit with whatever names the calendar (label id, legend id, aria-*). */
+  /** Call after every commit with the root or its accessible name (label id, legend id, aria-*). */
   check(accessibleName: unknown) {
     if (process.env.NODE_ENV === 'production') {
       return
     }
-    if (accessibleName) {
+    const name = isElement(accessibleName)
+      ? accessibleName.getAttribute('aria-labelledby')?.trim() ||
+        accessibleName.getAttribute('aria-label')
+      : accessibleName
+    if (typeof name === 'string' ? name.trim() : name) {
       this.timeout.clear()
       return
     }

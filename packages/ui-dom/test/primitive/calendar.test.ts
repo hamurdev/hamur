@@ -34,10 +34,11 @@ describe('the calendar primitives in the DOM', () => {
     vi.restoreAllMocks()
   })
 
-  const create = (primitive: unknown, options: Record<string, unknown>) => {
+  const create = (primitive: unknown, given: Record<string, unknown>) => {
+    const { 'aria-label': label, ...options } = given
     const instance = k.kernel.createInstance(primitive as never, {
       host: k.testHost.host(),
-      options: { 'aria-label': 'Date', locale: 'en-US', today: '2026-11-07', ...options },
+      options: { locale: 'en-US', today: '2026-11-07', ...options },
     })
     const render = (
       slot: string,
@@ -45,7 +46,9 @@ describe('the calendar primitives in the DOM', () => {
       props: Record<string, unknown> = {},
       parent?: Element,
     ) => {
-      const part = mount(instance as never, slot, { tag, props, container: () => parent })
+      const attrs =
+        slot === 'root' ? { 'aria-label': typeof label === 'string' ? label : 'Date' } : undefined
+      const part = mount(instance as never, slot, { tag, props, attrs, container: () => parent })
       unmounts.push(part.unmount)
       return part.element
     }
@@ -85,6 +88,7 @@ describe('the calendar primitives in the DOM', () => {
     })
     await flush()
     expect(root.getAttribute('role')).toBe('group')
+    expect(root.getAttribute('aria-label')).toBe('Date')
     expect(root.getAttribute('data-view')).toBe('day')
     expect(grid.getAttribute('role')).toBe('grid')
     expect(grid.getAttribute('aria-label')).toBe('November 2026')
@@ -98,6 +102,36 @@ describe('the calendar primitives in the DOM', () => {
     expect(other.getAttribute('tabindex')).toBe('-1')
     expect(cells.get('2026-11-07')!.hasAttribute('data-today')).toBe(true)
   })
+
+  it.each(['Calendar', 'WeekCalendar'])(
+    '%s checks both trimmed names on its root',
+    async (name) => {
+      const { weekCalendarPrimitive } = await import('../../src/week-calendar')
+      const { reset } = await import('@hamur/ui-utils/warn')
+      reset()
+      unmounts.push(reset)
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const primitive = name === 'Calendar' ? dom.layer.calendarPrimitive : weekCalendarPrimitive
+      const render = (label: string, labelledBy: string) => {
+        const { instance } = create(primitive, {})
+        const root = mount(instance, 'root', {
+          tag: 'div',
+          attrs: { 'aria-label': label, 'aria-labelledby': labelledBy },
+        })
+        unmounts.push(root.unmount)
+      }
+      document.body.innerHTML = '<span id="title">Dates</span>'
+      render('Date', '')
+      render('  ', 'title')
+      await flush()
+      expect(warning).not.toHaveBeenCalled()
+      render('  ', '  ')
+      await flush()
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(`${name} has no accessible name`),
+      )
+    },
+  )
 
   it('selects a date on a cell click with reason pointer and mirrors it into the hidden input', async () => {
     const onValueChange = vi.fn()

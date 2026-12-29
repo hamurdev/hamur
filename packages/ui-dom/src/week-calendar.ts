@@ -454,12 +454,15 @@ function bindRoot(el: Element, part: PartContext) {
   const controller = (part.api as WeekCalendarApi).controller
   box.root = el as HTMLElement
   controller.setRoot(el as HTMLElement)
-  const nameCheck = new CalendarNameCheck(WEEK_CALENDAR_WARNINGS.name)
+  const nameCheck =
+    process.env.NODE_ENV !== 'production'
+      ? new CalendarNameCheck(WEEK_CALENDAR_WARNINGS.name)
+      : null
   let highlighted: DateString | null | undefined
   const sync = (first: boolean) => {
     const options = part.options as WeekCalendarOptions
     weekCalendarModel(part.state, options)
-    nameCheck.check(el.getAttribute('aria-labelledby') ?? el.getAttribute('aria-label'))
+    nameCheck?.check(el)
     // A keyboard move into another month waits for its rows to render.
     controller.flushFocus()
     if (first || options.highlightedWeek !== highlighted) {
@@ -471,7 +474,7 @@ function bindRoot(el: Element, part: PartContext) {
   const stop = part.watchProps?.(() => sync(false))
   return () => {
     stop?.()
-    nameCheck.dispose()
+    nameCheck?.dispose()
     if (box.root === el) {
       box.root = null
       controller.setRoot(null)

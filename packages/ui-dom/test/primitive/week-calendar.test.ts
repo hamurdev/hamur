@@ -32,7 +32,8 @@ describe('the week primitives in the DOM', () => {
       props: Record<string, unknown> = {},
       parent?: Element,
     ) => {
-      const part = mount(instance as never, slot, { tag, props, container: () => parent })
+      const attrs = slot === 'root' ? { 'aria-label': 'Week' } : undefined
+      const part = mount(instance as never, slot, { tag, props, attrs, container: () => parent })
       unmounts.push(part.unmount)
       return part.element
     }
@@ -41,10 +42,7 @@ describe('the week primitives in the DOM', () => {
 
   /** A WeekCalendar: Previous, Next, the grid with one Row per week. */
   const weekCalendar = (options: Record<string, unknown> = {}) => {
-    const { instance, render } = create(calendar.weekCalendarPrimitive, {
-      'aria-label': 'Week',
-      ...options,
-    })
+    const { instance, render } = create(calendar.weekCalendarPrimitive, options)
     const root = render('root', 'div')
     const prev = render('prevButton', 'button', {}, root)
     const next = render('nextButton', 'button', {}, root)
@@ -63,6 +61,7 @@ describe('the week primitives in the DOM', () => {
     const { root, grid, rows } = weekCalendar({ defaultValue: '2026-11-11' })
     await flush()
     expect(root.getAttribute('role')).toBe('group')
+    expect(root.getAttribute('aria-label')).toBe('Week')
     expect(grid.getAttribute('role')).toBe('grid')
     expect(grid.getAttribute('aria-label')).toBe('November 2026')
     const selected = rows.get('2026-11-08')!

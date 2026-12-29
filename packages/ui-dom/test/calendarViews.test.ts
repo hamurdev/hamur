@@ -341,9 +341,22 @@ describe('the parts', () => {
     const month = setup({ unit: 'month', view: 'month', visibleYear: '2026' }).controller
     expect(isCalendarGridShown(month, 'month')).toBe(true)
     expect(isCalendarViewTriggerShown(month)).toBe(true)
-    const year = setup({ unit: 'year', view: 'month', visibleYear: '2026' }).controller
+    const year = setup({ unit: 'year', view: 'year', visibleYear: '2026' }).controller
     expect(isCalendarGridShown(year, 'month')).toBe(false)
     expect(isCalendarViewTriggerShown(year)).toBe(false)
+  })
+
+  it('warns and shows years when a year calendar requests a month view', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { controller } = setup({ unit: 'year', view: 'month', visibleYear: '2026' })
+      expect(controller.model().view).toBe('year')
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('`view` "month" is not one of `views` ("year")'),
+      )
+    } finally {
+      warning.mockRestore()
+    }
   })
 
   it('gives a day cell the day state with the period keys off', () => {

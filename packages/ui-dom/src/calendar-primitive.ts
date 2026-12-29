@@ -782,12 +782,12 @@ function bindRoot(el: Element, part: PartContext) {
   const controller = (part.api as CalendarApi).controller
   box.root = el as HTMLElement
   controller.setRoot(el as HTMLElement)
-  const nameCheck = new CalendarNameCheck()
+  const nameCheck = process.env.NODE_ENV !== 'production' ? new CalendarNameCheck() : null
   let highlighted: string | null | undefined
   const sync = (first: boolean) => {
     const options = part.options as CalendarOptions
     calendarModel(part.state, options)
-    nameCheck.check(el.getAttribute('aria-labelledby') ?? el.getAttribute('aria-label'))
+    nameCheck?.check(el)
     // A keyboard move into another page waits for its cells to render.
     controller.flushFocus()
     const next = getCalendarHighlightedValue(options)
@@ -801,7 +801,7 @@ function bindRoot(el: Element, part: PartContext) {
   const stop = part.watchProps?.(() => sync(false))
   return () => {
     stop?.()
-    nameCheck.dispose()
+    nameCheck?.dispose()
     if (box.root === el) {
       box.root = null
       controller.setRoot(null)
