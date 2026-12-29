@@ -6,7 +6,7 @@ import {
   compareDates,
   differenceInMonths,
   endOfWeek,
-  formatDateRange,
+  formatDayRange as formatCalendarHeatmapRange,
   formatFullDate,
   formatMonthCell,
   formatMonthName,
@@ -14,7 +14,6 @@ import {
   getMonthOf,
   getWeekdayName,
   isValidDate,
-  parseDate,
   startOfWeek,
 } from './date'
 import type { DateRange, DateString, MonthString, Weekday } from './date'
@@ -222,39 +221,10 @@ export function getCalendarHeatmapStats(
 
 export {
   formatCalendarHeatmapNumber,
+  formatCalendarHeatmapRange,
   getCalendarHeatmapLevel,
   getCalendarHeatmapLevelCount,
   getDefaultCalendarHeatmapLevel,
-}
-
-const rangeFormatters = new Map<string, Intl.DateTimeFormat>()
-
-function utc(date: DateString) {
-  const parsed = parseDate(date)!
-  const out = new Date(0)
-  out.setUTCFullYear(parsed.year, parsed.month - 1, parsed.day)
-  return out
-}
-
-/** `December 14, 2025 – December 13, 2026`, in UTC so the day never shifts. */
-export function formatCalendarHeatmapRange(locale: string, range: CalendarHeatmapRange) {
-  let formatter = rangeFormatters.get(locale)
-  if (!formatter) {
-    const options: Intl.DateTimeFormatOptions = {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      calendar: 'gregory',
-      timeZone: 'UTC',
-    }
-    try {
-      formatter = new Intl.DateTimeFormat(locale, options)
-    } catch {
-      formatter = new Intl.DateTimeFormat('en-US', options)
-    }
-    rangeFormatters.set(locale, formatter)
-  }
-  return formatDateRange(formatter, utc(range.start), utc(range.end))
 }
 
 /** One level of the legend: the values it covers under the default mapping, and its text. */
@@ -382,7 +352,7 @@ export function resolveCalendarHeatmapModel(
         rangeCanceled: labels.rangeCanceled,
       },
     },
-    interaction,
+    range || !interaction ? interaction : { ...interaction, anchor: null },
   )
   const model: CalendarHeatmapModel = {
     range,
@@ -404,7 +374,7 @@ export function resolveCalendarHeatmapModel(
   return model
 }
 
-const inRange = (
+export const isCalendarHeatmapDayInRange = (
   model: CalendarHeatmapModel,
   date: string | null | undefined,
 ): date is DateString =>
@@ -426,7 +396,7 @@ export function getCalendarHeatmapTabStop(model: CalendarHeatmapModel): DateStri
     calendar.today,
     model.range?.end,
   ]
-  return candidates.find((date) => inRange(model, date)) ?? null
+  return candidates.find((date) => isCalendarHeatmapDayInRange(model, date)) ?? null
 }
 
 /** The weeks from the first day of the week of `start` to the last of `end`'s. */
@@ -443,7 +413,11 @@ export function getCalendarHeatmapWeeks(model: CalendarHeatmapModel): CalendarHe
     const days: CalendarHeatmapDay[] = []
     for (let offset = 0; offset < 7; offset += 1) {
       const date = addDays(start, offset)
-      days.push({ date, weekday: getDayOfWeek(date), padding: !inRange(model, date) })
+      days.push({
+        date,
+        weekday: getDayOfWeek(date),
+        padding: !isCalendarHeatmapDayInRange(model, date),
+      })
     }
     weeks.push({ start, days })
   }
@@ -590,7 +564,9 @@ export interface CalendarHeatmapDayState {
 
 /** A day's value and level; `clamped` tells that `getLevel` returned a level outside. */
 export function getCalendarHeatmapDayLevel(model: CalendarHeatmapModel, date: string) {
-  const value = inRange(model, date) ? getCalendarHeatmapValue(model.data, date) : null
+  const value = isCalendarHeatmapDayInRange(model, date)
+    ? getCalendarHeatmapValue(model.data, date)
+    : null
   if (value === null) return { value, level: 0, clamped: false }
   return {
     value,
@@ -627,7 +603,7 @@ export function getCalendarHeatmapDayState(
   date: DateString,
 ): CalendarHeatmapDayState {
   const day = getCalendarDayState(model.calendar, date)
-  const padding = !inRange(model, date)
+  const padding = !isCalendarHeatmapDayInRange(model, date)
   const { value, level } = getCalendarHeatmapDayLevel(model, date)
   const selectable = model.selectionMode !== 'none' && !padding
   const selected = selectable && day.selected
@@ -827,7 +803,7 @@ export function getCalendarHeatmapActiveDay(
   model: CalendarHeatmapModel,
   date: string | null | undefined,
 ): CalendarHeatmapActiveDay | null {
-  if (!inRange(model, date)) return null
+  if (!isCalendarHeatmapDayInRange(model, date)) return null
   const day = getCalendarHeatmapDayState(model, date)
   return { date, value: day.value, level: day.level, text: day.text }
 }

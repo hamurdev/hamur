@@ -13,6 +13,7 @@ import {
   endOfWeek,
   formatDate,
   formatDayNumber,
+  formatDayRange,
   formatFullDate,
   formatMonth,
   formatMonthName,
@@ -370,6 +371,14 @@ describe('date engine', () => {
       expect(formatMonthName('ar-EG', '2026-11')).toBe('نوفمبر ٢٠٢٦')
       expect(formatDayNumber('ar-EG', 7)).toBe('٧')
       expect(formatDayNumber('ar-EG', 31)).toBe('٣١')
+    })
+
+    it('formats day ranges in UTC with a Gregorian calendar and a safe locale fallback', () => {
+      const range = { start: d('2026-12-31'), end: d('2027-01-01') }
+      const text = 'December 31, 2026 – January 1, 2027'
+      expect(formatDayRange('en-US-u-ca-buddhist', range)).toBe(text)
+      expect(formatDayRange('not a locale!', range)).toBe(text)
+      expect(formatDayRange('en-US', { ...range, end: d('2027-02-29') })).toBe('')
     })
 
     it('formats a range of months', () => {

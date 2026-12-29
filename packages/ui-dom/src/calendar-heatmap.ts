@@ -21,6 +21,7 @@ import {
   getCalendarHeatmapWeekdayText,
   getCalendarPress,
   getCalendarStatusMessage,
+  isCalendarHeatmapDayInRange,
   isCalendarHeatmapRangeInverted,
   isCalendarNavigationKey,
   isValidDate,
@@ -126,13 +127,8 @@ export class CalendarHeatmapController {
     }
     const model = resolveCalendarHeatmapModel(params, this.interaction)
     const { anchor, status } = this.interaction
-    const { range } = model
-    if (
-      (status && model.selectionMode !== 'range') ||
-      (anchor && (!range || anchor < range.start || anchor > range.end))
-    ) {
+    if ((status && model.selectionMode !== 'range') || (anchor && !model.calendar.anchor)) {
       this.interaction = { ...this.interaction, anchor: null, hovered: null, status: '' }
-      return this.model()
     }
     this.cache = { params, interaction: this.interaction, model }
     return model
@@ -816,9 +812,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
           () => false,
           (state, options, props) => {
             const { date } = props as CellProps
-            if (!isValidDate(date)) return undefined
             const model = calendarHeatmapModel(state, options)
-            if (!model.range || date < model.range.start || date > model.range.end) return undefined
+            if (!isCalendarHeatmapDayInRange(model, date)) return undefined
             const { level } = getCalendarHeatmapDayLevel(model, date)
             return (state as unknown as CalendarHeatmapState).legend[level]
           },

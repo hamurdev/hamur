@@ -489,6 +489,15 @@ export function formatDateRange(formatter: Intl.DateTimeFormat, start: Date, end
   return `${formatter.format(start)} – ${formatter.format(end)}`
 }
 
+/** An inclusive day range using the same calendar and time zone as single days. */
+export function formatDayRange(locale: string, range: DateRange): string {
+  const start = parseDate(range.start)
+  const end = parseDate(range.end)
+  if (!start || !end) return ''
+  const formatter = getFormatter(locale, { year: 'numeric', month: 'long', day: 'numeric' })
+  return formatDateRange(formatter, toUtcDate(start), toUtcDate(end))
+}
+
 /** `November – December 2026` for several months. */
 export function formatMonthRange(locale: string, first: MonthString, last: MonthString): string {
   if (first === last) {

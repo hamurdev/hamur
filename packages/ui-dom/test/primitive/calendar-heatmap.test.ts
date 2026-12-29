@@ -127,6 +127,17 @@ describe('the calendar heatmap primitive in the DOM', () => {
     expect(items[2].getAttribute('data-level')).toBe('2')
   })
 
+  it('links both sides of a range crossing year 9999 to the right legend items', async () => {
+    const { cells, items } = render({
+      start: '9999-12-31',
+      end: '10000-01-01',
+      data: { '10000-01-01': 5 },
+    })
+    await flush()
+    expect(cells.get('9999-12-31')!.getAttribute('aria-describedby')).toBe(items[0].id)
+    expect(cells.get('10000-01-01')!.getAttribute('aria-describedby')).toBe(items[4].id)
+  })
+
   it('moves a day with Down and a week with Right in the horizontal grid', async () => {
     const { cells } = render()
     await flush()
