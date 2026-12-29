@@ -93,6 +93,34 @@ describe('calendar core', () => {
       expect(result.today).toBe(null)
     })
 
+    it.each([
+      {
+        bound: '2024-02',
+        start: '2024-02-01',
+        end: '2024-02-29',
+        before: '2024-01-31',
+        after: '2024-03-01',
+      },
+      {
+        bound: '2026',
+        start: '2026-01-01',
+        end: '2026-12-31',
+        before: '2025-12-31',
+        after: '2027-01-01',
+      },
+    ])(
+      'expands $bound to inclusive day bounds for selection and navigation',
+      ({ bound, start, end, before, after }) => {
+        const result = model({ min: bound, max: bound })
+        expect(getCalendarPress(result, d(before))).toBe(null)
+        expect(getCalendarPress(result, d(after))).toBe(null)
+        expect(getCalendarPress(result, d(start))?.value).toBe(start)
+        expect(getCalendarPress(result, d(end))?.value).toBe(end)
+        expect(getCalendarFocusTarget(result, d(start), 'ArrowLeft')).toBe(null)
+        expect(getCalendarFocusTarget(result, d(end), 'ArrowRight')).toBe(null)
+      },
+    )
+
     it('sorts and dedupes the selected dates and drops invalid ones', () => {
       const result = model({
         mode: 'multiple',
@@ -603,14 +631,17 @@ describe('calendar core', () => {
       expect(state('2026-11-08').selected).toBe(false)
     })
 
-    it('hides an outside day another visible month shows and gives it no tab stop', () => {
-      const result = model({ visibleMonths: 2 }, { activeDate: d('2026-12-01') })
+    it('gives only the visible copy of a focused day a highlight and a tab stop', () => {
+      const date = d('2026-12-01')
+      const result = model({ visibleMonths: 2 }, { activeDate: date, focusedDate: date })
       expect(result.tabStop).toBe('2026-12-01')
-      expect(getCalendarDayState(result, d('2026-12-01'), '2026-11')).toMatchObject({
+      expect(getCalendarDayState(result, date, '2026-11')).toMatchObject({
+        highlighted: false,
         hidden: true,
         tabStop: false,
       })
-      expect(getCalendarDayState(result, d('2026-12-01'), '2026-12')).toMatchObject({
+      expect(getCalendarDayState(result, date, '2026-12')).toMatchObject({
+        highlighted: true,
         hidden: false,
         tabStop: true,
       })
@@ -676,6 +707,37 @@ describe('calendar core', () => {
         ['2026-11-07', '2026-11-09'],
       )
       expect(getCalendarSelectedDates('range', { start: '2026-11-09' })).toEqual([])
+    })
+
+    it('exposes just one selected cell after switching from multiple to single', () => {
+      const value = ['2026-11-09', 'nope', '2026-11-07', '2026-11-09']
+      const multiple = model({ mode: 'multiple', value })
+      const single = model({ mode: 'single', value })
+      const selected = (result: typeof single) =>
+        getCalendarGrid(result)
+          .weeks.flat()
+          .filter(
+            ({ date }) =>
+              getCalendarCellAriaProps(getCalendarDayState(result, date))['aria-selected'],
+          )
+          .map(({ date }) => date)
+      expect(selected(multiple)).toEqual(['2026-11-07', '2026-11-09'])
+      expect(selected(single)).toEqual(['2026-11-07'])
+      expect(getCalendarPress(single, d('2026-11-09'))?.value).toBe('2026-11-09')
+    })
+
+    it.each([
+      { unit: 'day' as const, first: '2026-11-07', last: '2026-11-09' },
+      { unit: 'month' as const, first: '2026-03', last: '2026-11' },
+      { unit: 'year' as const, first: '2026', last: '2027' },
+    ])('uses the earliest valid $unit for a single selection', ({ unit, first, last }) => {
+      const value = [last, null, first, last]
+      expect(getCalendarSelectedDates('single', value, unit)).toEqual([first])
+      expect(getCalendarFieldValue('single', value, unit)).toBe(first)
+      expect(getCalendarFormEntries('single', value, 'period', unit)).toEqual([
+        { key: first, name: 'period', value: first },
+      ])
+      expect(isCalendarValueEqual('single', value, first, unit)).toBe(true)
     })
 
     it('gives the Field value and the filled flag', () => {
