@@ -20,6 +20,10 @@ const HEADING_TOP = 100
 const middleOf = (letter: string, letters = LETTERS) =>
   STRIP_TOP + letters.indexOf(letter) * 20 + 10
 
+const hide = (item: HTMLElement) => {
+  item.getBoundingClientRect = () => new DOMRect()
+}
+
 const pointer = (type: string, target: EventTarget, init: PointerEventInit = {}) => {
   const event = new PointerEvent(type, {
     bubbles: true,
@@ -403,6 +407,65 @@ describe('alphabetIndexPrimitive', () => {
       pointer('pointerdown', items.G, { clientY: middleOf('G') })
       pointer('pointerup', items.G, { clientY: middleOf('G') })
       expect(changes.at(-1)).toEqual(['F', 'item-press'])
+    })
+
+    it.each([
+      { name: 'forward', pressed: 'B', hidden: 'C' },
+      { name: 'backward', pressed: 'G', hidden: 'F' },
+    ])('skips hidden letters when resolving an empty letter $name', async ({ pressed, hidden }) => {
+      const { items, bubble } = await setup()
+      hide(items[hidden])
+      pointer('pointerdown', items[pressed], { clientY: middleOf(pressed) })
+      expect(bubble.style.getPropertyValue('--alphabet-index-item-center')).toBe('70px')
+      pointer('pointerup', document, { clientY: middleOf(pressed) })
+      expect(changes.at(-1)).toEqual(['D', 'item-press'])
+      expect(layout.size.top).toBe(1600)
+    })
+
+    it('ignores a press when all enabled letters are hidden', async () => {
+      const { items, bubble } = await setup({}, { letters: ['A', 'B'] })
+      hide(items.A)
+      pointer('pointerdown', items.B, { clientY: middleOf('B') })
+      expect(bubble.isConnected).toBe(false)
+    })
+
+    it.each([
+      { name: 'hidden', change: hide },
+      { name: 'removed', change: (item: HTMLElement) => item.remove() },
+    ])('cancels a tap when its letter is $name before release', async ({ change }) => {
+      const { items, bubble } = await setup()
+      pointer('pointerdown', items.C, { clientY: middleOf('C') })
+      expect(bubble.isConnected).toBe(true)
+      change(items.C)
+      pointer('pointerup', document, { clientY: middleOf('C') })
+      expect(bubble.getAttribute('data-closed')).toBe('')
+      expect(changes).toEqual([['A', 'scroll']])
+      expect(layout.size.top).toBe(0)
+    })
+
+    it('cancels a tap when its letter becomes disabled before release', async () => {
+      const { instance, list, bubble } = await setup({}, { letters: ['A', 'B'] })
+      const add = (disabled: boolean) => {
+        const item = part(instance, 'item', {
+          tag: 'button',
+          props: { value: 'C', disabled },
+          container: () => list,
+        })
+        item.element.getBoundingClientRect = () => new DOMRect(0, middleOf('C') - 10, 20, 20)
+        return item
+      }
+      const item = add(false)
+      await settle()
+      pointer('pointerdown', item.element, { clientY: middleOf('C') })
+      expect(bubble.isConnected).toBe(true)
+      item.unmount()
+      const replacement = add(true)
+      await settle()
+      expect(replacement.element.getAttribute('aria-disabled')).toBe('true')
+      pointer('pointerup', document, { clientY: middleOf('C') })
+      expect(bubble.getAttribute('data-closed')).toBe('')
+      expect(changes).toEqual([['A', 'scroll']])
+      expect(layout.size.top).toBe(0)
     })
 
     it('holds the letter of a short last section until the next scroll', async () => {
