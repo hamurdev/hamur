@@ -654,9 +654,25 @@ export class TreeController {
     return this.snapshot
   }
 
-  private getNodeText(node: TreeNode) {
-    const registration = this.getRegistration(node.value)
-    const meta = registration?.getMeta()
+  /** `getRegistration` for a pass over every row. A custom comparer can't be indexed. */
+  private registrationLookup(): (value: unknown) => Registration | undefined {
+    const find = (value: unknown) => this.getRegistration(value)
+    if (this.getParams().isItemEqualToValue !== defaultItemEquality) {
+      return find
+    }
+    const byValue = new Map<unknown, Registration>()
+    for (const entry of this.registrations.values()) {
+      const { value } = entry.getMeta()
+      if (entry.element.isConnected && !byValue.has(value)) {
+        byValue.set(value, entry)
+      }
+    }
+    // A Map reads -0 as 0; Object.is does not.
+    return (value) => (value === 0 ? find(value) : byValue.get(value))
+  }
+
+  private getNodeText(node: TreeNode, find = (value: unknown) => this.getRegistration(value)) {
+    const meta = find(node.value)?.getMeta()
     if (meta?.label) {
       return meta.label
     }
@@ -1654,7 +1670,8 @@ export class TreeController {
   private runTypeahead(event: TreeKeyboardEvent, node: TreeNode) {
     const snapshot = this.getSnapshot()
     this.typeaheadRows = snapshot.rows
-    this.labelsList = snapshot.rows.map((row) => this.getNodeText(row.node))
+    const find = this.registrationLookup()
+    this.labelsList = snapshot.rows.map((row) => this.getNodeText(row.node, find))
     this.typeaheadIndex = snapshot.rowIndex.get(node) ?? -1
     this.typeahead.onKeyDown(event)
   }

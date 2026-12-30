@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { DEFAULT_TREE_LABELS } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import {
   TreeController,
   createTreeChangeDetails,
@@ -368,6 +369,136 @@ describe('removal of the focused item', () => {
 
     expect(controller.getItemInfo('readme', 1).tabStop).toBe(true)
     expect(controller.getItemInfo('docs', 1).tabStop).toBe(false)
+  })
+})
+
+describe('typeahead text lookup', () => {
+  function mountTree(params: Partial<TreeControllerParams>) {
+    const full = {
+      ...setup().params,
+      isItemEqualToValue: defaultItemEquality,
+      getItemChildren: undefined,
+      itemToStringLabel: undefined,
+      ...params,
+    }
+    const root = document.createElement('div')
+    document.body.append(root)
+    const fresh = new TreeController(() => full)
+    controllers.push(fresh)
+    fresh.setRootElement(root)
+    let reads = 0
+    const mount = (value: unknown, text: string) => {
+      const element = document.createElement('div')
+      element.tabIndex = -1
+      root.append(element)
+      const meta: TreeItemMeta = {
+        value,
+        parent: null,
+        disabled: false,
+        selectable: undefined,
+        expandable: false,
+        hasGroup: false,
+        active: false,
+        getText: () => text,
+      }
+      const unregister = fresh.registerItem(element, () => {
+        reads += 1
+        return meta
+      })
+      return {
+        element,
+        unmount() {
+          unregister()
+          element.remove()
+        },
+      }
+    }
+    const press = (from: HTMLElement, key: string) => {
+      from.focus()
+      fresh.onKeyDown({
+        key,
+        shiftKey: false,
+        ctrlKey: false,
+        metaKey: false,
+        altKey: false,
+        target: from,
+        preventDefault() {},
+        stopPropagation() {},
+      })
+    }
+    return { controller: fresh, mount, press, reads: () => reads }
+  }
+
+  it.each([
+    { name: 'all rows mounted', mounted: 200 },
+    { name: 'most rows not mounted', mounted: 20 },
+  ])('reads each item a bounded number of times per key: $name', ({ mounted }) => {
+    const leaves = Array.from({ length: 199 }, (_, i) => `leaf${i}`)
+    const tree = mountTree({
+      items: ['top'],
+      getItemChildren: (item: string) => (item === 'top' ? leaves : undefined),
+      getExpanded: () => ['top'],
+      itemToStringLabel: (item: string) => item,
+    })
+    const items = ['top', ...leaves].slice(0, mounted).map((value) => tree.mount(value, value))
+    expect(tree.controller.getRows()).toHaveLength(200)
+    const before = tree.reads()
+    tree.press(items[0].element, 'l')
+    expect(document.activeElement).toBe(items[1].element)
+    expect(tree.reads() - before).toBeLessThan(mounted * 20)
+  })
+
+  it('reads the text of the first mounted item of two with one value', () => {
+    const tree = mountTree({ items: ['start', 'twin'] })
+    const start = tree.mount('start', 'Start')
+    const detached = tree.mount('twin', 'Alpha')
+    const first = tree.mount('twin', 'Bravo')
+    tree.mount('twin', 'Charlie')
+    detached.element.remove()
+    tree.press(start.element, 'a')
+    tree.press(start.element, 'c')
+    expect(document.activeElement).toBe(start.element)
+    tree.press(start.element, 'b')
+    expect(document.activeElement).toBe(first.element)
+  })
+
+  it('follows items added and removed between two keys', () => {
+    vi.useFakeTimers()
+    onTestFinished(() => void vi.useRealTimers())
+    const tree = mountTree({ items: undefined })
+    const start = tree.mount('start', 'Start')
+    const one = tree.mount('one', 'Alpha')
+    tree.press(start.element, 'a')
+    expect(document.activeElement).toBe(one.element)
+    one.unmount()
+    const renamed = tree.mount('one', 'Bravo')
+    const two = tree.mount('two', 'Avocado')
+    vi.advanceTimersByTime(1000)
+    tree.press(start.element, 'b')
+    expect(document.activeElement).toBe(renamed.element)
+    vi.advanceTimersByTime(1000)
+    tree.press(start.element, 'a')
+    expect(document.activeElement).toBe(two.element)
+  })
+
+  it('keeps 0 and -0 apart', () => {
+    const tree = mountTree({ items: ['start', 0, -0] })
+    const start = tree.mount('start', 'Start')
+    tree.mount(0, 'Zero')
+    const minus = tree.mount(-0, 'Minus')
+    tree.press(start.element, 'm')
+    expect(document.activeElement).toBe(minus.element)
+  })
+
+  it('finds the text through a custom comparer', () => {
+    const tree = mountTree({
+      items: [{ id: 1 }, { id: 2 }],
+      isItemEqualToValue: (a: { id: number }, b: { id: number }) => a.id === b.id,
+    })
+    const start = tree.mount({ id: 1 }, 'Start')
+    const other = tree.mount({ id: 2 }, 'Other')
+    tree.press(start.element, 'o')
+    expect(document.activeElement).toBe(other.element)
   })
 })
 
