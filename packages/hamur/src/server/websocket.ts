@@ -458,6 +458,7 @@ export function readTopic(
 
   if (!ended) {
     const stop = source(topic, push, (error) => finish(error, error !== undefined))
+    if (signal.aborted) finish()
     if (ended) stop()
     else {
       detach = stop
