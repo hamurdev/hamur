@@ -62,6 +62,13 @@ describe('Svelte Autocomplete', () => {
     expect(input().value).toBe('ap')
     expect(byId('value')!.textContent).toBe('ap')
     expect(new FormData(form).get('fruit')).toBe('ap')
+    type('')
+    await settle()
+    expect(input().value).toBe('')
+    form.reset()
+    await settle()
+    expect(input().value).toBe('')
+    expect(new FormData(form).get('fruit')).toBe('')
   })
 
   it('filters the items by the typed value and reports it', async () => {
