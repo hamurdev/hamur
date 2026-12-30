@@ -31,7 +31,10 @@ async function productionConfig(
 ): Promise<Bun.BuildConfig> {
   const assetUrl = async (file: string) => devAssetUrl(hamur, file)
   const config: Bun.BuildConfig = {
-    ...serverConfig(hamur, serverPlugins(hamur, assetUrl, assetPlugin(hamur, "hamur-assets", assetUrl), styles, true)),
+    ...serverConfig(
+      hamur,
+      serverPlugins(hamur, assetUrl, assetPlugin(hamur, "hamur-assets", assetUrl, undefined, "server"), styles, true),
+    ),
     entrypoints: [...entrypoints],
   }
   await completeServerConfig(hamur, config)

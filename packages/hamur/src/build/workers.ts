@@ -70,7 +70,7 @@ export function workerUrl(
   importer?: string,
   syntax?: string,
 ): string {
-  checkBrowserFile(hamur, file, importer, syntax)
+  checkBrowserFile(hamur, file, { importer, form: syntax })
   const state = workerState(hamur)
   const path = below(hamur, file)
   if (hamur.options.dev) {

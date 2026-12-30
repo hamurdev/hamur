@@ -1,6 +1,6 @@
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import { basename, dirname, relative, resolve, sep } from "node:path"
-import { checkBrowserFile } from "./import-guard.ts"
+import { browserFile, checkBrowserFile, type BrowserFile } from "./import-guard.ts"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { shownPath } from "../config/errors.ts"
 import type { CssModulesConfig } from "../config/types.ts"
@@ -386,6 +386,7 @@ export function cssModulesPlugin(
   const { rootDir } = hamur.options
   const { localsConvention, generateScopedName } = hamur.options.build.cssModules
   const scope = async (
+    checked: BrowserFile,
     file: string,
     loaded: string,
     classes: ClassTable = new Map(),
@@ -396,7 +397,7 @@ export function cssModulesPlugin(
     const lang = MODULE.exec(file)![1]!
     let css: string
     try {
-      css = await Bun.file(file).text()
+      css = await browserFile(checked).text()
       if (lang !== "css") {
         const style = kitState(hamur).stylePreprocessor
         if (!style) return undefined
@@ -412,8 +413,8 @@ export function cssModulesPlugin(
     if (SHEET.test(loaded)) return sheet
     for (const from of sheet.composed) {
       const other = resolve(dirname(file), from)
-      if (target === "client") checkBrowserFile(hamur, other, file, "composes")
-      if (MODULE.test(other)) await scope(other, loaded, classes, seen)
+      const source = checkBrowserFile(hamur, other, { target, importer: file, form: "composes" })
+      if (MODULE.test(other)) await scope(source, other, loaded, classes, seen)
     }
     return sheet
   }
@@ -436,7 +437,7 @@ export function cssModulesPlugin(
           const file = DEV_MAPPED.test(path) ? path.slice(0, -".module.css".length) : path
           if (!MODULE.test(file)) return undefined
           const inputs = new Set<string>()
-          const sheet = await scope(file, path, new Map(), inputs)
+          const sheet = await scope(checkBrowserFile(hamur, file, { target }), file, path, new Map(), inputs)
           if (hamur.options.dev) noteComposedSheets(hamur, file, inputs)
           if (!sheet) return undefined
           const imports = linked ? [...sheet.composed, `./${basename(sheetPath(file))}`] : []
@@ -444,7 +445,8 @@ export function cssModulesPlugin(
         })
         if (target !== "client") return
         build.onLoad({ filter: SHEET, namespace: "file" }, async ({ path }) => {
-          const sheet = await scope(sheetSource(path), path)
+          const file = sheetSource(path)
+          const sheet = await scope(checkBrowserFile(hamur, file), file, path)
           return { contents: sheet?.css ?? "", loader: "css" }
         })
       },

@@ -4,10 +4,17 @@ import { availableParallelism } from "node:os"
 import { basename, dirname, extname, join } from "node:path"
 import { shownPath } from "../config/errors.ts"
 import { contentType } from "../shared/static.ts"
-import { META_EXTENSIONS, PLACEHOLDER_EXTENSIONS, SCRIPT_KINDS, resolveAsset, svgModules } from "./assets.ts"
+import {
+  type AssetUrl,
+  META_EXTENSIONS,
+  PLACEHOLDER_EXTENSIONS,
+  SCRIPT_KINDS,
+  resolveAsset,
+  svgModules,
+} from "./assets.ts"
 import { sha256Hex } from "./asset-name.ts"
 import type { HamurContext } from "./context.ts"
-import { checkBrowserFile, STYLE_EXTENSIONS } from "./import-guard.ts"
+import { browserBytes, checkBrowserFile, STYLE_EXTENSIONS } from "./import-guard.ts"
 import { importUses, isTyped } from "./import-attributes.ts"
 import { fromRealPath, namespaceFile, namespacePath, realPath } from "./paths.ts"
 import {
@@ -261,11 +268,7 @@ export function queryDependents(hamur: HamurContext, files: readonly string[]): 
  * class that throws on the server. `?init` and `?module` of a `.wasm` file resolve into `hamur-wasm`. A query it does not know is left to later plugins and, last, to `queryGuard`.
  * `url` is the asset URL writer of the build or of dev.
  */
-export function queryPlugin(
-  hamur: HamurContext,
-  url: (file: string, source?: string) => Promise<string>,
-  target: BuildTarget,
-): Bun.BunPlugin {
+export function queryPlugin(hamur: HamurContext, url: AssetUrl, target: BuildTarget): Bun.BunPlugin {
   const { rootDir, buildDir } = hamur.options
   const queried = (file: string): Queried => queriedOf(hamur, file)
   const fail = (importer: string, subject: string, message: string) =>
@@ -333,15 +336,17 @@ export function queryPlugin(
                 importer ? { at: shownPath(rootDir, importer) } : undefined,
               )
             }
-            return { path: await svgModule(file) }
+            return { path: await svgModule(checkBrowserFile(hamur, file, { importer, form: path, target })) }
           }
-          if (target === "client" && (name === "url" || WORKERS.has(name) || name === "inline"))
-            checkBrowserFile(hamur, file, importer, path)
+          const source =
+            target === "client" && (name === "url" || WORKERS.has(name) || name === "inline")
+              ? checkBrowserFile(hamur, file, { importer, form: path })
+              : file
           if (importer && (!namespace || namespace === "file") && !WORKERS.has(name))
             queried(file).importers.add(importer)
           if (WASM_FORMS.has(name))
             return { path: namespacePath(rootDir, `${file}?${name}`), namespace: WASM_NAMESPACE }
-          return { path: namespacePath(rootDir, `${file}?${query}`), namespace: NAMESPACE }
+          return { path: namespacePath(rootDir, `${source}?${query}`), namespace: NAMESPACE }
         },
       )
 
@@ -355,7 +360,10 @@ export function queryPlugin(
           )
         })
         for (const dependency of css ?? [])
-          checkBrowserFile(hamur, dependency.file, dependency.importer, `${dependency.form} (?${query})`)
+          checkBrowserFile(hamur, dependency.file, {
+            importer: dependency.importer,
+            form: `${dependency.form} (?${query})`,
+          })
         noteInputs(file, inputs)
         return text
       }
@@ -366,7 +374,7 @@ export function queryPlugin(
           const built = await bundleFile(hamur, file, shownPath(rootDir, file), pageScriptJob(hamur, file))
           noteInputs(file, built.inputs)
           await checkPageScriptEnv(hamur, built.inputs, built.text)
-          const value = await pageScriptValue(hamur, file, built, async (text) => url(await written(file, text), file))
+          const value = await pageScriptValue(hamur, file, built, async (text) => url(await written(file, text)))
           queried(file).src = value.src
           return JSON.stringify(value)
         } catch (error) {
@@ -376,7 +384,7 @@ export function queryPlugin(
       }
 
       /** The file that holds `text`, what `file` was built into. */
-      const written = async (file: string, text: string): Promise<string> => {
+      const written = async (file: string, text: string) => {
         const extension = isScript(file) ? ".js" : ".css"
         const target = join(buildDir, "query", sha256Hex(text), basename(file, extname(file)) + extension)
         if (!(await Bun.file(target).exists())) {
@@ -385,7 +393,7 @@ export function queryPlugin(
           await Bun.write(temporary, text)
           await replaceFile(temporary, target, text)
         }
-        return target
+        return checkBrowserFile(hamur, target)
       }
       build.onLoad({ filter: /.*/, namespace: NAMESPACE }, async (args) => {
         const path = namespaceFile(rootDir, args.path)
@@ -397,11 +405,14 @@ export function queryPlugin(
         const built = STYLE_EXTENSIONS.has(extname(file).toLowerCase()) || isScript(file)
         if (query === "script") return { contents: `export default ${await pageScript(file)};`, loader: "js" }
         let value: string
-        if (query === "raw") value = await Bun.file(file).text()
+        if (query === "raw") value = Buffer.from(await browserBytes(hamur, file, target)).toString()
         else if (query === "url")
-          value = await url(built ? await written(file, await bundled(file, query)) : file, file)
+          value = await url(
+            built ? await written(file, await bundled(file, query)) : checkBrowserFile(hamur, file, { target }),
+          )
         else if (built) value = await bundled(file, query)
-        else value = `data:${contentType(file)};base64,${Buffer.from(await Bun.file(file).bytes()).toString("base64")}`
+        else
+          value = `data:${contentType(file)};base64,${Buffer.from(await browserBytes(hamur, file, target)).toString("base64")}`
         return { contents: `export default ${JSON.stringify(value)};`, loader: "js" }
       })
     },

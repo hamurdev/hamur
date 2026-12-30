@@ -1,6 +1,6 @@
 import { matchesETag } from "../shared/validators.ts"
-import { checkBrowserFile } from "../build/import-guard.ts"
-import { assetPlugin, cssAssetUrl, devAssetUrl } from "../build/assets.ts"
+import { browserFile, checkBrowserFile, type BrowserFile } from "../build/import-guard.ts"
+import { type AssetUrl, assetPlugin, cssAssetUrl, devAssetUrl } from "../build/assets.ts"
 import type { HamurContext } from "../build/context.ts"
 import { queryPlugin } from "../build/query.ts"
 import { wasmPlugin } from "../build/wasm.ts"
@@ -12,7 +12,7 @@ import { contentType, etagOf, servePublic } from "../shared/static.ts"
 export interface DevAssets {
   has(pathname: string): boolean
   /** The asset URL of a file, recorded for `serve`; `hamur-query` and the core transform `hamur:asset-url` write through it. */
-  url(file: string): Promise<string>
+  url: AssetUrl
   /** `hamur-query`, registered first in the dev client build. */
   query: Bun.BunPlugin
   /** `hamur-query` of the SSR build, where `?worker` is a class that throws. */
@@ -21,7 +21,7 @@ export interface DevAssets {
   wasm: Bun.BunPlugin
   /** `hamur-wasm` of the SSR build, after `serverQuery`: the source file read from disk. */
   serverWasm: Bun.BunPlugin
-  serverUrl(file: string): Promise<string>
+  serverUrl: AssetUrl
   serverPlugin: Bun.BunPlugin
   plugin: Bun.BunPlugin
   public(request: Request): Promise<Response | undefined>
@@ -32,22 +32,22 @@ export interface DevAssets {
 /** Bun's dev bundler names an imported file by a hash the SSR build cannot know, so both builds get this URL instead. */
 export function createDevAssets(hamur: HamurContext): DevAssets {
   const folders = publicDirs(hamur.options)
-  const files = new Map<string, string>()
-  const serverUrl = async (file: string): Promise<string> => {
-    const assetUrl = devAssetUrl(hamur, file)
-    // The path a request for the URL has, which also encodes what the base URL leaves to the browser.
-    files.set(new URL(assetUrl, "http://dev").pathname, file)
-    return assetUrl
-  }
-  const url = async (file: string, source = file, importer?: string) => {
-    checkBrowserFile(hamur, source, importer, "new URL")
-    return serverUrl(file)
-  }
+  const files = new Map<string, { file: string; target: "client" | "server" }>()
+  const register =
+    (target: "client" | "server"): AssetUrl =>
+    async (checked, file = checked) => {
+      const assetUrl = devAssetUrl(hamur, file)
+      // The path a request for the URL has, which also encodes what the base URL leaves to the browser.
+      files.set(new URL(assetUrl, "http://dev").pathname, { file, target })
+      return assetUrl
+    }
+  const url = register("client")
+  const serverUrl = register("server")
   return {
     url,
     serverUrl,
     has: (path) => files.has(path),
-    serverPlugin: assetPlugin(hamur, "hamur-dev-assets", serverUrl, cssAssetUrl(hamur, serverUrl)),
+    serverPlugin: assetPlugin(hamur, "hamur-dev-assets", serverUrl, cssAssetUrl(hamur, serverUrl), "server"),
     query: queryPlugin(hamur, url, "client"),
     serverQuery: queryPlugin(hamur, serverUrl, "server"),
     wasm: wasmPlugin(hamur, url, "client"),
@@ -60,9 +60,16 @@ export function createDevAssets(hamur: HamurContext): DevAssets {
       }),
     async serve(request) {
       if (request.method !== "GET" && request.method !== "HEAD") return undefined
-      const path = files.get(new URL(request.url).pathname)
-      if (!path) return undefined
-      const file = Bun.file(path)
+      const found = files.get(new URL(request.url).pathname)
+      if (!found) return undefined
+      const { file: path, target } = found
+      let checked: BrowserFile
+      try {
+        checked = checkBrowserFile(hamur, path, { target })
+      } catch {
+        return new Response("Not found", { status: 404 })
+      }
+      const file = browserFile(checked)
       const info = await file.stat().catch(() => undefined)
       if (!info?.isFile()) return new Response("Not found", { status: 404 })
       const etag = etagOf({ size: info.size, mtimeMs: info.mtimeMs })

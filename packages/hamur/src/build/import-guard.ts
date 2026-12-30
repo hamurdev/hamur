@@ -1,5 +1,5 @@
 import { SCRIPT_FILE, scriptLoader } from "../scan/script-loader.ts"
-import { existsSync, readFileSync, statSync } from "node:fs"
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs"
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import type { HamurContext } from "./context.ts"
 import { shownPath } from "../config/errors.ts"
@@ -310,16 +310,31 @@ export function serverOnlyFile(hamur: { options: SourceRoots }): (file: string) 
 export const STYLE_EXTENSIONS = new Set([".css", ".scss", ".sass", ".less", ".styl"])
 const BROWSER_FILE_HINT = "; move browser files outside server folders and remove the .server suffix"
 
+declare const browser: unique symbol
+export type BrowserFile = string & { readonly [browser]: true }
+
+/** Keep the requested name for diagnostics and output names. Only the resolved path goes to the reader. */
 export function checkBrowserFile(
-  hamur: { options: SourceRoots },
+  hamur: { options: SourceRoots & { buildDir?: string } },
   file: string,
-  importer?: string,
-  form?: string,
-): void {
+  { target = "client", importer, form }: { target?: BuildTarget; importer?: string; form?: string } = {},
+): BrowserFile {
   const { reason: classify } = sourceFiles(hamur.options)
-  const reason = classify(file) ?? classify(realPath(file))
-  if (!reason) return
-  if (importer && STYLE_EXTENSIONS.has(extname(importer).toLowerCase()) && classify(importer)) return
+  const path = realpathSync(file)
+  const named = classify(file)
+  const reason = named ?? classify(path)
+  // A package's a.server.ts?url keeps its basename in the generated query output.
+  const { buildDir } = hamur.options
+  const generated =
+    reason === ".server file" && buildDir && dirname(dirname(path)) === join(realPath(buildDir), "query")
+  // Server components can publish adjacent assets, including a server stylesheet's own imports.
+  if (
+    !reason ||
+    generated ||
+    (target === "server" && named) ||
+    (importer && STYLE_EXTENSIONS.has(extname(importer).toLowerCase()) && classify(importer))
+  )
+    return path as BrowserFile
   const label = shownPath(hamur.options.rootDir, file)
   throw new ImportGuardError(
     "HAMUR_E1371",
@@ -332,6 +347,14 @@ export function checkBrowserFile(
       hint: BROWSER_FILE_HINT,
     }),
   )
+}
+
+export function browserFile(file: BrowserFile) {
+  return Bun.file(file)
+}
+
+export function browserBytes(hamur: HamurContext, file: string, target: BuildTarget = "client") {
+  return browserFile(checkBrowserFile(hamur, file, { target })).bytes()
 }
 
 /** A file imports a module the build refuses from this side, or breaks a rule of the import guard. */

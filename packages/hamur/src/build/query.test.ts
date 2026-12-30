@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import { build as buildOutput } from "./build.ts"
 import { buildAssetPlugin, buildAssetUrl } from "./assets.ts"
+import { checkBrowserFile } from "./import-guard.ts"
 import { buildClient } from "./client.ts"
 import { addQueryImporter, limitSubBuilds, queryPlugin, queryDependents, queryInputs, stableBundle } from "./query.ts"
 import { createContext } from "./context.ts"
@@ -430,7 +431,7 @@ for (const inline of [false, true])
       const url = buildAssetUrl(hamur, "server")
       const result = await Bun.build({
         entrypoints: [join(app.root, entry)],
-        plugins: [queryPlugin(hamur, url, "server"), buildAssetPlugin(hamur, url)],
+        plugins: [queryPlugin(hamur, url, "server"), buildAssetPlugin(hamur, url, "server")],
         throw: false,
       })
       expect(result.success, result.logs.join("\n")).toBe(true)
@@ -476,3 +477,21 @@ for (const form of ["", "?inline", "?url"])
       )
       await expect(buildClient(hamur)).rejects.toThrow(/theme\.css.*server.*x\./)
     })
+
+test("an asset keeps the link name for the URL and copies the linked bytes", async () => {
+  const { app, hamur } = await queryApp('export default () => ""')
+  const link = join(app.root, "app/link.svg")
+  await symlink("a.svg", link)
+  const url = await buildAssetUrl(hamur)(checkBrowserFile(hamur, link), link)
+  expect(url).toMatch(/\/link-[a-f0-9]+\.svg$/)
+  expect(await Bun.file(join(hamur.options.outputDir, "public", url)).text()).toBe(RAW)
+})
+
+test("a browser URL checks the file being copied even with a separate source name", async () => {
+  const { app, hamur } = await queryApp('export default () => ""')
+  await app.write("server/badge.svg", "<svg/>")
+  const copy = buildAssetUrl(hamur)
+  const file = join(app.root, "server/badge.svg")
+  // @ts-expect-error A display name cannot authorize the file being copied.
+  await expect(copy(file, join(app.root, "app/a.svg"))).rejects.toThrow("HAMUR_E1371")
+})

@@ -1,3 +1,4 @@
+import type { AssetUrl } from "./assets.ts"
 import { dirname } from "node:path"
 import type { HamurContext } from "./context.ts"
 import { formatLog } from "../config/errors.ts"
@@ -106,7 +107,7 @@ function adapterPlugins(hamur: HamurContext, target: BuildTarget, styleMarks: bo
 export function plugins(
   hamur: HamurContext,
   target: BuildTarget,
-  assetUrl: (file: string) => Promise<string>,
+  assetUrl: AssetUrl,
   styleMarks = false,
 ): Bun.BunPlugin[] {
   const guard = serverOnlyGuard(hamur, target)
