@@ -7,8 +7,10 @@ afterEach(() => {
   cleanups.splice(0).forEach((cleanup) => cleanup())
 })
 
-async function render(props: Record<string, unknown> = {}) {
-  const container = document.createElement('div')
+async function render(
+  props: Record<string, unknown> = {},
+  container: HTMLElement = document.createElement('div'),
+) {
   document.body.append(container)
   const app = mount(AutocompleteFixture, { target: container, props })
   cleanups.push(() => {
@@ -48,6 +50,20 @@ const keyDown = (key: string) =>
   input().dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
 
 describe('Svelte Autocomplete', () => {
+  it('keeps the submitted text and the displayed value together through a native reset', async () => {
+    const form = document.createElement('form')
+    await render({ rootProps: { name: 'fruit', defaultValue: 'a' } }, form)
+    type('ap')
+    await settle()
+    expect(input().value).toBe('ap')
+    expect(new FormData(form).get('fruit')).toBe('ap')
+    form.reset()
+    await settle()
+    expect(input().value).toBe('ap')
+    expect(byId('value')!.textContent).toBe('ap')
+    expect(new FormData(form).get('fruit')).toBe('ap')
+  })
+
   it('filters the items by the typed value and reports it', async () => {
     const onValueChange = vi.fn()
     await render({ rootProps: { onValueChange } })

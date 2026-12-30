@@ -571,7 +571,12 @@ export function usePart(
           attribute === 'value' && native && isDefaultValue(current()) ? 'defaultValue' : attribute
         ] = value
         // A hidden input's `value` attribute is the base of the browser's step validation.
-        if (BROWSER && attribute === 'value' && capabilitySlots(current().primitive).has(slot)) {
+        // A live text input must also keep the value the primitive shows across a native reset.
+        if (
+          BROWSER &&
+          attribute === 'value' &&
+          ((!native && textual) || capabilitySlots(current().primitive).has(slot))
+        ) {
           out.defaultValue = value
         }
       } else if (attribute === 'aria-describedby' && value)
