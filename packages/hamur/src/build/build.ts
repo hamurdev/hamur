@@ -1,8 +1,10 @@
+import { lstatSync } from "node:fs"
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises"
 import { copyPublicAssets } from "./modules/asset-reader.ts"
 import { basename, join, relative, sep } from "node:path"
 import pkg from "../../package.json" with { type: "json" }
-import { copyModulePublic, discardEmits, writeEmitted } from "../kit/assets.ts"
+import { checkBrowserFile } from "./import-guard.ts"
+import { copyBrowserFile, copyModulePublic, discardEmits, writeEmitted } from "../kit/assets.ts"
 import { formatLinkFindings } from "../shared/link-report.ts"
 import { isProbeFile } from "../dev/watch.ts"
 import { buildLogger } from "../log/index.ts"
@@ -119,12 +121,23 @@ async function hiddenPages(hamur: HamurContext): Promise<string[]> {
 async function copyPublic(hamur: HamurContext): Promise<void> {
   const target = join(hamur.options.outputDir, "public")
   await mkdir(target, { recursive: true })
+  async function copy(publicDir: string, dir: string, out: string) {
+    if (lstatSync(out, { throwIfNoEntry: false })?.isSymbolicLink()) await rm(out)
+    await mkdir(out, { recursive: true })
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      const file = join(dir, entry.name)
+      if (!(await publishable(publicDir, file))) continue
+      const to = join(out, entry.name)
+      if (entry.isDirectory()) await copy(publicDir, file, to)
+      else await copyBrowserFile(checkBrowserFile(hamur, file, { publicDir }), to, entry.isSymbolicLink())
+    }
+  }
   for (const dir of publicDirs(hamur.options).toReversed()) {
     const isDirectory = await stat(dir).then(
       (info) => info.isDirectory(),
       () => false,
     )
-    if (isDirectory) await cp(dir, target, { recursive: true, filter: (source) => publishable(dir, source) })
+    if (isDirectory) await copy(dir, dir, target)
   }
   await copyModulePublic(hamur, target)
 }

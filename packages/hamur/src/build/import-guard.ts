@@ -322,7 +322,14 @@ export function checkBrowserFile(
     importer,
     form,
     deny,
-  }: { target?: BuildTarget; importer?: string; form?: string; deny?: ReadonlyArray<string | RegExp> } = {},
+    publicDir,
+  }: {
+    publicDir?: string
+    target?: BuildTarget
+    importer?: string
+    form?: string
+    deny?: ReadonlyArray<string | RegExp>
+  } = {},
 ): BrowserFile {
   if (target === "client" && deny && matches(deny, form ?? file)) {
     const label = form ?? file
@@ -331,8 +338,10 @@ export function checkBrowserFile(
       diagnostic("HAMUR_E1370", { label, target, rule: "importProtection.client.deny", chain: label }),
     )
   }
-  const { reason: classify } = sourceFiles(hamur.options)
   const path = realpathSync(file)
+  // Inside an explicitly published folder even a .server name is public. A link out of it needs the source check.
+  if (publicDir && inside(path, realpathSync(publicDir)) !== undefined) return path as BrowserFile
+  const { reason: classify } = sourceFiles(hamur.options)
   const named = classify(file)
   const reason = named ?? classify(path)
   // A package's a.server.ts?url keeps its basename in the generated query output.
@@ -365,6 +374,15 @@ export function checkBrowserFile(
 
 export function browserFile(file: BrowserFile) {
   return Bun.file(file)
+}
+
+/** Dev looks up the file again for every request, including requests that need only its headers. */
+export function publicBrowserFile(options: SourceRoots, publicDir: string, file: string) {
+  try {
+    return browserFile(checkBrowserFile({ options }, file, { publicDir }))
+  } catch {
+    return undefined
+  }
 }
 
 export function browserBytes(hamur: HamurContext, file: string, target: BuildTarget = "client") {

@@ -55,7 +55,7 @@ export function createDevAssets(hamur: HamurContext): DevAssets {
     plugin: assetPlugin(hamur, "hamur-dev-assets", url, cssAssetUrl(hamur, url)),
     public: (request) =>
       servePublic(request, {
-        read: async (path) => (await publicFile(folders, path)) ?? (await readModuleAsset(hamur, path)),
+        read: async (path) => (await publicFile(hamur.options, folders, path)) ?? (await readModuleAsset(hamur, path)),
         baseURL: hamur.options.app.baseURL,
       }),
     async serve(request) {

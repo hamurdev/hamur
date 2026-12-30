@@ -1,9 +1,11 @@
+import { pathToFileURL } from "node:url"
 import { existsSync, writeFileSync } from "node:fs"
 import { mkdir, rm } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { authzEntry } from "../build/authz.ts"
 import { importsPlugin } from "../build/imports.ts"
 import type { HamurContext, Manifest } from "../build/context.ts"
+import { scriptPolicy } from "../build/page-script.ts"
 import { publicDirs } from "../build/layers.ts"
 import { foreignIslands } from "../build/islands.ts"
 import { storageEntry } from "../build/storage-entry.ts"
@@ -64,6 +66,7 @@ import { createUnitStore } from "./units.ts"
 const ENTRY = "#hamur/dev-server-entry"
 const QUIET_CHECK_MS = 100
 const LISTEN = join(import.meta.dir, "worker.ts")
+const PUBLIC_READER = pathToFileURL(join(import.meta.dir, "public-guard.ts")).href
 const APP_SIDE = join(import.meta.dir, "../server/app-side.ts")
 const LOADER = join(import.meta.dir, "ssr-process.ts")
 const q = JSON.stringify
@@ -293,6 +296,8 @@ function registerEntry(hamur: HamurContext, devBindings: DevBindingsOptions | un
       ...authzEntry(hamur),
       `import * as adapter from ${q(adapterEntry)};`,
       `import { listen } from ${q(LISTEN)};`,
+      `import { publicFile } from ${q(PUBLIC_READER)};`,
+      `const sourceRoots = ${q(scriptPolicy(hamur).roots)};`,
       ...entry.imports,
       ...graphql.imports,
       `listen(${objectLines([
@@ -349,7 +354,7 @@ function registerEntry(hamur: HamurContext, devBindings: DevBindingsOptions | un
         ...fixedRoutesOption(hamur),
         ...manifestOption(hamur),
         "dev: true",
-        `publicFolders: ${q(publicDirs(hamur.options))}`,
+        `readPublic: (path) => publicFile(sourceRoots, ${q(publicDirs(hamur.options))}, path)`,
         `devRoot: ${q(hamur.options.rootDir)}`,
         ...(devBindings ? [`devBindings: ${q(devBindings)}`] : []),
         `adapterName: ${q(hamur.adapter.name)}`,
@@ -443,7 +448,8 @@ export function ssrBuildConfig(
       loaderGuard(hamur),
       queryGuard(hamur),
     ],
-    external: hamur.options.build.external,
+    // Keep the build's file checks out of the app graph and its transforms.
+    external: [...hamur.options.build.external, PUBLIC_READER],
     metafile: true,
     ...(hamur.options.build.conditions.server?.length ? { conditions: hamur.options.build.conditions.server } : {}),
   }

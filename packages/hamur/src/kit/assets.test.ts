@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { mkdir, readFile, writeFile } from "node:fs/promises"
+import { lstat, mkdir, readFile, symlink, unlink, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import { build } from "../build/build.ts"
@@ -225,4 +225,61 @@ test("useDevPublicAssets lists public/, the addPublicAssets files and the emitte
     { path: "/_static/logo.txt", source: "dir", file: join(root, "extra/logo.txt"), module: "fonts" },
     { path: "/robots.txt", source: "public", file: join(root, "public/robots.txt") },
   ])
+})
+
+test("explicit public folders keep their file names", async () => {
+  const { root, hamur } = await make({
+    files: { "public/app.server.txt": "app", "extra/module.server.txt": "module" },
+    setup() {
+      kit.addPublicAssets({ dir: "extra" })
+    },
+  })
+  await build(await hamur)
+  expect(await out(root, "public/app.server.txt").text()).toBe("app")
+  expect(await out(root, "public/module.server.txt").text()).toBe("module")
+})
+
+for (const dir of ["public", "extra"])
+  test(`dev checks a link in ${dir} on each request`, async () => {
+    const { root, hamur } = await make({
+      files: { [dir + "/label.txt"]: "label", "server/label.txt": "other" },
+      setup() {
+        if (dir === "extra") kit.addPublicAssets({ dir })
+      },
+    })
+    const { createDevAssets } = await import("../dev/assets.ts")
+    const assets = createDevAssets(await hamur)
+    const link = join(root, dir, "link.txt")
+    await symlink("label.txt", link)
+    const get = () => assets.public(new Request("http://localhost/link.txt"))
+    expect(await (await get())?.text()).toBe("label")
+    await unlink(link)
+    await symlink("../server/label.txt", link)
+    expect(await get()).toBeUndefined()
+  })
+
+test("the public copy keeps a link to the checked file", async () => {
+  const { root, hamur } = await make({
+    files: { "public/label.txt": "label" },
+    setup() {},
+  })
+  await symlink("label.txt", join(root, "public/link.txt"))
+  await build(await hamur)
+  expect(await out(root, "public/link.txt").text()).toBe("label")
+  expect((await lstat(join(root, ".output/public/link.txt"))).isSymbolicLink()).toBe(true)
+})
+
+test("an app file replaces a public link from a layer without changing the layer", async () => {
+  const { root, hamur } = await make({
+    files: {
+      "layers/base/hamur.config.ts": "export default {}",
+      "layers/base/public/label.txt": "layer",
+      "public/link.txt": "app",
+    },
+    setup() {},
+  })
+  await symlink("label.txt", join(root, "layers/base/public/link.txt"))
+  await build(await hamur)
+  expect(await out(root, "public/link.txt").text()).toBe("app")
+  expect(await Bun.file(join(root, "layers/base/public/label.txt")).text()).toBe("layer")
 })
