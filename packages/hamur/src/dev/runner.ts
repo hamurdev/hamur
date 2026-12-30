@@ -1466,11 +1466,12 @@ async function startDev(
     if (policies.length) {
       const reason = `${policies.map((file) => slashPath(relative(rootDir, file))).join(", ")} changed`
       if (await updatePolicies()) {
-        if (await rescan(reason, files)) await generateTypes()
+        if (!events.length) await rescan(reason, files)
+        if (!scanOwed) await generateTypes()
         if (await rebuildServer(reason)) await virtual.reload()
         attempted = true
       }
-      if (files.every(inPolicies)) return attempted
+      if (files.every((file) => inPolicies(file) || moduleEventFiles.has(file))) return attempted
     }
 
     const workerEdit = [webWorkers, serviceWorker].map((workers) => workers.changed(files)).includes(true)
