@@ -1,7 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import * as dom from '../src/index'
-
-const api = dom as Record<string, any>
+import { registerHotkey } from '../src/index'
 
 describe('registerHotkey ARIA ownership', () => {
   it('preserves an author shortcut that matches a previously managed value', () => {
@@ -16,7 +14,7 @@ describe('registerHotkey ARIA ownership', () => {
     const name = 'aria-keyshortcuts'
     vi.stubGlobal('window', win)
     try {
-      const unregisterK = dom.registerHotkey('K', () => {}, { target, control })
+      const unregisterK = registerHotkey('K', () => {}, { target, control })
       try {
         expect(control.getAttribute(name)).toBe('K')
         control.setAttribute(name, 'L')
@@ -26,7 +24,7 @@ describe('registerHotkey ARIA ownership', () => {
       expect(control.getAttribute(name)).toBe('L')
 
       control.setAttribute(name, 'K')
-      const unregisterM = dom.registerHotkey('M', () => {}, { target, control })
+      const unregisterM = registerHotkey('M', () => {}, { target, control })
       try {
         expect(control.getAttribute(name)).toBe('K')
       } finally {
@@ -39,7 +37,7 @@ describe('registerHotkey ARIA ownership', () => {
   })
 })
 
-describe.skipIf(api.registerHotkey == null)('registerHotkey without a DOM', () => {
+describe('registerHotkey without a DOM', () => {
   it('has no DOM globals', () => {
     expect(typeof window).toBe('undefined')
     expect(typeof document).toBe('undefined')
@@ -52,7 +50,7 @@ describe.skipIf(api.registerHotkey == null)('registerHotkey without a DOM', () =
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    const cleanup = api.registerHotkey(hotkey, () => {})
+    const cleanup = registerHotkey(hotkey, () => {})
 
     expect(typeof cleanup).toBe('function')
     expect(() => cleanup()).not.toThrow()
@@ -64,6 +62,6 @@ describe.skipIf(api.registerHotkey == null)('registerHotkey without a DOM', () =
   })
 
   it('does not throw with the options of an element', () => {
-    expect(() => api.registerHotkey('Mod+K', () => {}, { control: {} })()).not.toThrow()
+    expect(() => registerHotkey('Mod+K', () => {}, { control: {} as Element })()).not.toThrow()
   })
 })
