@@ -101,9 +101,9 @@ export function formOwner(root: Element, id?: string) {
 }
 
 export class RootFormReset extends ResetBinding {
-  bind(root: Element | null, id?: string) {
+  bind(root: Element | null, id?: string, input?: HTMLInputElement | null) {
     if (root && id) this.listen(root.getRootNode(), root, () => formOwner(root, id))
-    else this.listen(root && formOwner(root), root)
+    else this.listen(root && (input?.form ?? formOwner(root)), root)
   }
 }
 

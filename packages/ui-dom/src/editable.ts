@@ -46,7 +46,7 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import { FormReset } from './form-reset'
+import { RootFormReset } from './form-reset'
 import { getControlById } from './label'
 import { LiveStatus } from './live-status'
 import { Timeout } from './popups/timeout'
@@ -111,7 +111,8 @@ export class EditableController {
   private preview: HTMLElement | null = null
   private input: EditableInputElement | null = null
   private label: HTMLElement | null = null
-  private readonly formReset = new FormReset(() => this.handleReset())
+  private formId: string | undefined
+  private readonly formReset = new RootFormReset(() => this.handleReset())
   private readonly editTriggers = new Set<HTMLElement>()
   private readonly session = new EditSession()
   private readonly status = new LiveStatus()
@@ -140,7 +141,11 @@ export class EditableController {
   // -------------------------------------------------------------------------------------------
 
   /** Registers the Root: focus inside it is tracked, and leaving it is a blur. */
-  setRootElement(element: HTMLElement | null) {
+  setRootElement(element: HTMLElement | null, form?: string) {
+    if (element !== this.root || form !== this.formId) {
+      this.formId = form
+      this.formReset.bind(element, form)
+    }
     if (element === this.root) {
       return
     }
@@ -153,7 +158,6 @@ export class EditableController {
       element.addEventListener('focusin', this.handleFocusIn)
       element.addEventListener('focusout', this.handleFocusOut)
     }
-    this.syncForm()
   }
 
   setPreviewElement(element: HTMLElement | null) {
@@ -226,12 +230,6 @@ export class EditableController {
     } finally {
       this.returningFocus = false
     }
-  }
-
-  /** Listens for the `reset` of the form the Root belongs to. */
-  private syncForm() {
-    const form = this.root ? (closest(this.root, 'form') as HTMLFormElement | null) : null
-    this.formReset.watch(form, this.root)
   }
 
   /** Follows the Field label: a press on it focuses the tab stop and starts nothing. */
@@ -1343,9 +1341,9 @@ export const editablePrimitive = /* @__PURE__ */ definePrimitive({
         const checks = new Timeout()
         let actions: EditableFlags['actionsRef']
         let disabled = isDisabled(part.state as EditableView, part.options as EditableFlags)
-        controller.setRootElement(el as HTMLElement)
         const sync = () => {
           const options = part.options as EditableFlags
+          controller.setRootElement(el as HTMLElement, options.form)
           controller.sync()
           if (actions !== options.actionsRef) {
             if (actions) actions.current = null
