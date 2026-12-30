@@ -335,6 +335,11 @@ describe('Select form restoration', () => {
     'discards pending autocomplete after a form %s',
     async (action) => {
       const { root, form } = await mountSelectForm({ empty: true })
+      if (action === 'restore') {
+        root.formStateRestoreCallback('["a"]', 'restore')
+        await tick()
+        expect(entries(form)).toEqual([['fruit', 'a']])
+      }
       root.formStateRestoreCallback('banana', 'autocomplete')
       await tick()
       if (action === 'reset') form.reset()
@@ -576,5 +581,133 @@ describe('Combobox', () => {
     await userEvent.clear(input)
     await tick()
     expect(shown()).toEqual(['Apple', 'Banana', 'Cherry'])
+  })
+})
+
+async function mountComboboxForm(attributes = '', delayed = false) {
+  const page = await mount(`
+    <form>
+      <hamur-combobox name="fruit" ${attributes}>
+        <hamur-combobox-input><input aria-label="Fruit" /></hamur-combobox-input>
+        <hamur-combobox-portal>
+          <hamur-combobox-positioner>
+            <hamur-combobox-popup>
+              <hamur-combobox-list>
+                ${delayed ? '' : '<hamur-combobox-item value="b">Banana</hamur-combobox-item>'}
+              </hamur-combobox-list>
+            </hamur-combobox-popup>
+          </hamur-combobox-positioner>
+        </hamur-combobox-portal>
+      </hamur-combobox>
+    </form>`)
+  const root = page.querySelector('hamur-combobox')! as HTMLElement & {
+    items: string[]
+    isItemDisabled: (value: string, index: number) => boolean
+    formStateRestoreCallback(state: string, mode: 'restore' | 'autocomplete'): void
+  }
+  return { root, form: page.querySelector('form')!, input: page.querySelector('input')! }
+}
+
+describe('Combobox form restoration', () => {
+  it.each([false, true])('matches a label while closed, items=%s', async (items) => {
+    const { root, form, input } = await mountComboboxForm()
+    if (items) {
+      root.items = ['b']
+      await tick()
+    }
+    expect(entries(form)).toEqual([['fruit', '']])
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'b']])
+    expect(input.value).toBe('b')
+    expect(input).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it.each(['disabled', 'read-only', 'multiple'])('ignores autocomplete when %s', async (attr) => {
+    const { root, form } = await mountComboboxForm(attr)
+    const previous = entries(form)
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual(previous)
+  })
+
+  it('skips an item disabled in markup when matching its rendered label', async () => {
+    const { root, form } = await mountComboboxForm('', true)
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    document.querySelector('hamur-combobox-list')!.innerHTML =
+      '<hamur-combobox-item disabled value="b">Banana</hamur-combobox-item>'
+    await tick()
+    expect(document.querySelector('hamur-combobox-item')).toHaveAttribute('aria-disabled', 'true')
+    expect(entries(form)).toEqual([['fruit', '']])
+  })
+
+  it('checks a filtered match against its index in the filtered items', async () => {
+    const { root, form, input } = await mountComboboxForm()
+    root.items = ['apple', 'banana', 'berry']
+    root.isItemDisabled = (value, index) => value === 'banana' && index === 0
+    await tick()
+    await userEvent.type(input, 'b')
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', '']])
+    root.formStateRestoreCallback('berry', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'berry']])
+  })
+
+  it('matches serialized items without forcing the closed list to mount', async () => {
+    const { root, form } = await mountComboboxForm()
+    root.items = ['b']
+    await tick()
+    expect(document.querySelector('hamur-combobox-list')).toBeNull()
+    root.formStateRestoreCallback('b', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'b']])
+    expect(document.querySelector('hamur-combobox-list')).toBeNull()
+  })
+
+  it('matches values that arrive through items after autocomplete', async () => {
+    const { root, form } = await mountComboboxForm('', true)
+    root.items = []
+    await tick()
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', '']])
+    root.items = ['apple', 'banana']
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'banana']])
+  })
+
+  it('keeps a newer query when autocomplete is waiting for items', async () => {
+    const { root, form, input } = await mountComboboxForm('', true)
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    await userEvent.type(input, 'ba')
+    expect(input.value).toBe('ba')
+    document.querySelector('hamur-combobox-list')!.innerHTML =
+      '<hamur-combobox-item value="b">Banana</hamur-combobox-item>'
+    await tick()
+    expect(input.value).toBe('ba')
+    expect(entries(form)).toEqual([['fruit', '']])
+  })
+
+  it.each(['mount', 'reset', 'restore'])('handles delayed items after %s', async (action) => {
+    const { root, form } = await mountComboboxForm('', true)
+    if (action === 'restore') {
+      root.formStateRestoreCallback('["a","a"]', 'restore')
+      await tick()
+    }
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    if (action === 'reset') form.reset()
+    if (action === 'restore') root.formStateRestoreCallback('["a","a"]', 'restore')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', action === 'restore' ? 'a' : '']])
+    document.querySelector('hamur-combobox-list')!.innerHTML =
+      '<hamur-combobox-item value="a">Apple</hamur-combobox-item><hamur-combobox-item value="b">Banana</hamur-combobox-item>'
+    await tick()
+    const expected = action === 'mount' ? 'b' : action === 'reset' ? '' : 'a'
+    expect(entries(form)).toEqual([['fruit', expected]])
   })
 })
