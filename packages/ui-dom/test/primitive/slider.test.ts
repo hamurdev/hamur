@@ -235,6 +235,24 @@ describe('sliderPrimitive', () => {
     expect(instance.state.value).toBe(100)
   })
 
+  it.each(['ArrowRight', 'Home', 'End', 'change'])(
+    'ignores %s on a thumb without a matching value',
+    (action) => {
+      const onValueChange = vi.fn()
+      const onValueCommitted = vi.fn()
+      const instance = create({ defaultValue: [10, 20], onValueChange, onValueCommitted })
+      const { thumbs } = dom(instance, [{ key: 'a' }, { key: 'b' }, { key: 'extra' }])
+      const input = thumbs[2].input.element as HTMLInputElement
+      input.value = '30'
+      input.dispatchEvent(
+        action === 'change' ? new Event('change', { bubbles: true }) : key(action),
+      )
+      expect(instance.state.value).toEqual([10, 20])
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(onValueCommitted).not.toHaveBeenCalled()
+    },
+  )
+
   it.each([
     { name: 'End', index: 0 },
     { name: 'Home', index: 1 },

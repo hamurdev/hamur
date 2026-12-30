@@ -1231,6 +1231,7 @@ function createSliderRuntime(context: {
     reason: SliderChangeReason,
   ) => {
     const { range, values: current } = values()
+    if (current[index] == null) return
     const next = getSliderValue(valueInput, index, options.min, options.max, range, current)
     if (validateMinimumDistance(next, options.step, options.minStepsBetweenValues)) {
       const applied = setValue(next, reason, event, index)
@@ -1492,6 +1493,7 @@ function createSliderRuntime(context: {
       if (field?.validationMode === 'onBlur') {
         const { range, values: current } = values()
         const index = thumbIndexOf(part.props)
+        if (current[index] == null) return
         field.validation.commit(
           getSliderValue(current[index], index, options.min, options.max, range, current),
         )
@@ -1503,6 +1505,7 @@ function createSliderRuntime(context: {
       if (SLIDER_COMPOSITE_KEYS.has(event.key)) event.stopPropagation()
       const index = thumbIndexOf(part.props)
       const current = values().values
+      if (current[index] == null) return
       const next = getSliderKeyDownValue({
         key: event.key,
         shiftKey: event.shiftKey,
