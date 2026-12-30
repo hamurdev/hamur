@@ -4,7 +4,7 @@
 
 A text input that formats what is typed to a fixed pattern: a phone number, a card number, an expiry date, a code. `mask` is the pattern, where `9` is a digit, `a` a letter, `*` either and every other character a literal the component writes itself; it can also be an array of literal strings and one-character regular expressions, or a function of the raw value that returns either, so a card number can switch its grouping by brand. `tokens` adds or redefines slot characters, each a pattern and an optional transform, such as one that upper-cases letters.
 
-When `mask` is a function, it receives the proposed raw value before the field limits the number of characters. For example, the card demo groups a number starting with 37 into 15 digits. Insert a 4 at the start of a full number and the field switches to four groups of four, keeping the other 15 digits. The field rejects an insertion that would discard unselected digits outside the overwrite range.
+When `mask` is a function, it receives the proposed raw value before the field limits the number of characters. For example, the card demo groups a number starting with 37 into 15 digits. Insert a 4 at the start of a full number and the field switches to four groups of four, keeping the other 15 digits. When the field can handle an insertion through `beforeinput`, it rejects edits that would discard unselected digits outside the overwrite range. If the browser supplies only the resulting text, the field fits that text to the mask and drops digits beyond the last slot.
 
 The field requests a numeric keyboard for `9` slots and simple digit patterns such as `[0-9]`. For a custom transform or a pattern that also accepts symbols, it keeps the text keyboard available.
 

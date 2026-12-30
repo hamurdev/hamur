@@ -335,6 +335,22 @@ describe('MaskedInputController', () => {
     expect(input.selectionStart).toBe(2)
   })
 
+  it.each(['insertText', 'insertFromPaste'])(
+    'keeps the current mask for a separator-only %s over selected digits',
+    (type) => {
+      const { input, request, beforeInput, params } = setup({
+        mask: (value) => (value.length > 2 ? '99-99' : '99'),
+        value: '1234',
+      })
+      expect(input.value).toBe('12-34')
+      input.setSelectionRange(3, 5)
+      beforeInput(type, '-')
+      expect(input.value).toBe('12-34')
+      expect(request).not.toHaveBeenCalled()
+      expect(params().onInvalid).not.toHaveBeenCalled()
+    },
+  )
+
   it('keeps the unselected suffix when replacement shortens the mask', () => {
     const { input, request, beforeInput } = setup({
       mask: (value) => (value.length > 3 ? '999-999' : '999'),

@@ -509,6 +509,7 @@ export function getMaskedInputCandidate(
   const end = slotIndexAt(slotOffsets, chars.length, edit.selectionEnd)
   // Only the incoming text can contain new literals. Never reparse the shifted display.
   const inserted = conformChars(Array.from(text), parts, start, true).chars
+  if (!inserted.length) return edit.value
   const tail = overwrite && start === end ? start + inserted.length : end
   return [...chars.slice(0, start), ...inserted, ...chars.slice(tail)].join('')
 }
