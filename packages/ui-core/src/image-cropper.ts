@@ -549,13 +549,17 @@ function rangeOnPath(
   return low <= high + EPSILON ? [low, Math.max(low, high)] : null
 }
 
-function getSizePlanes(constraints: ImageCropperConstraints): HalfPlane[] {
+function getSizePlanes(
+  constraints: ImageCropperConstraints,
+  resizeWidth = true,
+  resizeHeight = true,
+): HalfPlane[] {
   const { minWidth, minHeight, maxWidth, maxHeight, ratio } = constraints
   const planes: HalfPlane[] = [
     { a: -1, b: 0, c: 0 },
     { a: 0, b: -1, c: 0 },
-    { a: -1, b: 0, c: -minWidth, min: true },
-    { a: 0, b: -1, c: -minHeight, min: true },
+    { a: -1, b: 0, c: resizeWidth ? -minWidth : 0, min: true },
+    { a: 0, b: -1, c: resizeHeight ? -minHeight : 0, min: true },
   ]
   if (Number.isFinite(maxWidth)) {
     planes.push({ a: 1, b: 0, c: maxWidth })
@@ -754,8 +758,11 @@ export function resizeImageCropperCrop(
     placement.ay = crop.y + crop.height / 2
     placement.by = -0.5
   }
+  // A fixed axis below the screen floor must not invalidate the other axis's minimum.
   const sizePlanes = getSizePlanes(
     lock === undefined ? constraints : { ...constraints, ratio: { lock, min: 0, max: Infinity } },
+    hs !== 0 || lock !== undefined,
+    vs !== 0 || lock !== undefined,
   )
   const planes = [...sizePlanes, ...getPositionPlanes(constraints.bounds, placement)]
   const desiredWidth = crop.width + hs * dx
@@ -878,13 +885,16 @@ function roundHalfUp(value: number) {
 }
 
 /**
- * The value: the four edges rounded half up, then kept inside the transformed image and the max
- * size; the width and height are differences of rounded edges.
+ * The value: the four edges rounded half up, then limited to the max size and, when restricted,
+ * kept inside the transformed image. The width and height are differences of rounded edges.
  */
 export function roundImageCropperCrop(
   crop: ImageCropperCrop,
   outputSize: ImageCropperSize,
-  constraints?: Pick<ImageCropperConstraints, 'maxWidth' | 'maxHeight'> | undefined,
+  constraints?:
+    | (Pick<ImageCropperConstraints, 'maxWidth' | 'maxHeight'> &
+        Partial<Pick<ImageCropperConstraints, 'bounds'>>)
+    | undefined,
 ): ImageCropperCrop {
   const outputWidth = roundHalfUp(outputSize.width)
   const outputHeight = roundHalfUp(outputSize.height)
@@ -897,7 +907,11 @@ export function roundImageCropperCrop(
     if (high - low < 1) {
       high = low + 1
     }
-    if (low >= 0 && high <= limit) {
+    if (
+      limit === Infinity ||
+      constraints?.bounds?.points === 'centre' ||
+      (low >= 0 && high <= limit)
+    ) {
       return [low, high - low]
     }
     const size = Math.min(high - low, Math.max(1, limit))
@@ -1259,6 +1273,7 @@ export interface ImageCropperLabels {
   areaRoleDescription: string
   areaInstructions: string
   areaInstructionsFixed: string
+  areaInstructionsReadOnly?: string
   /** `{width}`, `{height}`, `{x}`, `{y}`. */
   areaValueText: string
   /** `{zoom}` percent. */
@@ -1284,6 +1299,7 @@ export const DEFAULT_IMAGE_CROPPER_LABELS: ImageCropperLabels = {
   areaRoleDescription: 'crop area',
   areaInstructions: 'Arrow keys move the crop. Alt and arrow keys resize it. Plus and minus zoom.',
   areaInstructionsFixed: 'Arrow keys move the crop. Plus and minus zoom.',
+  areaInstructionsReadOnly: 'Plus and minus zoom.',
   areaValueText: '{width} by {height} pixels, {x} pixels from the left, {y} from the top',
   areaZoomText: 'zoom {zoom} percent',
   areaRotationText: 'rotated {rotation} degrees',
@@ -1755,7 +1771,8 @@ export function getImageCropperFixedSize(
     imageSize: state.imageSize,
     rotation: state.rotation,
     constraints: { ...constraints, minWidth: 0, minHeight: 0 },
-    initialCoverage: options.initialCoverage,
+    // A fixed area has no resize handles. A zero scale would leave no way to recover.
+    initialCoverage: positive(options.initialCoverage),
   })
   return { width: crop.width, height: crop.height }
 }
@@ -1813,7 +1830,7 @@ export function getImageCropperModel(
   if (crop && value && constraints) {
     const left = moveImageCropperCrop(crop, -FAR, 0, constraints)
     const right = moveImageCropperCrop(crop, FAR, 0, constraints)
-    xRange = { min: Math.max(0, Math.round(left.x)), max: Math.max(0, Math.round(right.x)) }
+    xRange = { min: roundHalfUp(left.x), max: roundHalfUp(right.x) }
     edges = {
       top: getEdgeRange(crop, value, 'top', constraints),
       right: getEdgeRange(crop, value, 'right', constraints),
@@ -2052,8 +2069,11 @@ function px(value: number) {
 }
 
 export function getImageCropperViewportProps(model: ImageCropperModel): Props {
-  const touchAction =
-    model.options.pinchZoom || isImageCropperPannable(model) ? 'none' : 'pan-y pinch-zoom'
+  const touchAction = model.options.disabled
+    ? 'auto'
+    : model.options.pinchZoom || isImageCropperPannable(model)
+      ? 'none'
+      : 'pan-y pinch-zoom'
   const style: Record<string, string | number> = {
     position: 'relative',
     overflow: 'hidden',
@@ -2139,9 +2159,12 @@ export function getImageCropperAreaProps(
         })
       : undefined,
     'aria-describedby': options.describedBy,
-    'aria-keyshortcuts': params.fixedArea
-      ? IMAGE_CROPPER_KEY_SHORTCUTS_FIXED
-      : IMAGE_CROPPER_KEY_SHORTCUTS,
+    'aria-keyshortcuts':
+      params.readOnly && params.fixedArea
+        ? undefined
+        : params.fixedArea || params.readOnly
+          ? IMAGE_CROPPER_KEY_SHORTCUTS_FIXED
+          : IMAGE_CROPPER_KEY_SHORTCUTS,
     'aria-disabled': params.disabled || undefined,
     'aria-readonly': params.readOnly || undefined,
     style: {
@@ -2151,7 +2174,7 @@ export function getImageCropperAreaProps(
       width: area ? px(area.width) : undefined,
       height: area ? px(area.height) : undefined,
       transform: area ? `translate(${px(area.x)}, ${px(area.y)})` : undefined,
-      touchAction: 'none',
+      touchAction: params.disabled ? 'auto' : 'none',
     },
   }
 }
@@ -2165,7 +2188,13 @@ export function getImageCropperInstructionsProps(
   return {
     id,
     style: visuallyHiddenInput,
-    children: model.options.fixedArea ? labels.areaInstructionsFixed : labels.areaInstructions,
+    children: model.options.readOnly
+      ? model.options.fixedArea
+        ? ''
+        : (labels.areaInstructionsReadOnly ?? '')
+      : model.options.fixedArea
+        ? labels.areaInstructionsFixed
+        : labels.areaInstructions,
   }
 }
 
@@ -2181,7 +2210,10 @@ const HANDLE_ANCHORS: Record<ImageCropperHandlePosition, [string, string]> = {
 }
 
 /** Every Handle is pointer-only: the Area is a slider, whose children are presentational. */
-export function getImageCropperHandleProps(position: ImageCropperHandlePosition): Props {
+export function getImageCropperHandleProps(
+  position: ImageCropperHandlePosition,
+  disabled = false,
+): Props {
   const [left, top] = HANDLE_ANCHORS[position]
   return {
     'aria-hidden': true,
@@ -2190,7 +2222,7 @@ export function getImageCropperHandleProps(position: ImageCropperHandlePosition)
       left,
       top,
       transform: 'translate(-50%, -50%)',
-      touchAction: 'none',
+      touchAction: disabled ? 'auto' : 'none',
     },
   }
 }

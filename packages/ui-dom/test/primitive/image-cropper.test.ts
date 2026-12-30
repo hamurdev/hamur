@@ -108,6 +108,41 @@ describe('imageCropperPrimitive in the DOM', () => {
     expect(onValueChange).toHaveBeenCalledTimes(calls)
   })
 
+  it.each([
+    { key: 'Home', x: -480, endpoint: 'aria-valuemin' },
+    { key: 'End', x: 720, endpoint: 'aria-valuemax' },
+  ])(
+    'reports unrestricted $key coordinates to the form and slider',
+    async ({ key, x, endpoint }) => {
+      layout()
+      const onValueChange = vi.fn()
+      const { area, input } = crop({ restrictToImage: false, onValueChange })
+      await flush()
+      expect(area.element.getAttribute('aria-valuenow')).toBe('120')
+      area.element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await flush()
+      expect(onValueChange.mock.calls.at(-1)![0].x).toBe(x)
+      expect(JSON.parse(input.value).x).toBe(x)
+      expect(area.element.getAttribute(endpoint)).toBe(String(x))
+      expect(area.element.getAttribute('aria-valuenow')).toBe(String(x))
+      expect(area.element.getAttribute('aria-valuetext')).toContain(`${x} pixels from the left`)
+
+      onValueChange.mockClear()
+      area.element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await flush()
+      expect(onValueChange).not.toHaveBeenCalled()
+    },
+  )
+
+  it('allows native touch gestures throughout a disabled cropper', async () => {
+    layout()
+    const { viewport, area, handle } = crop({ disabled: true })
+    await flush()
+    for (const element of [viewport, area.element, handle.element]) {
+      expect(element.getAttribute('style')).toMatch(/touch-action:\s*auto/)
+    }
+  })
+
   it('hides every Handle from the accessibility tree with no role and no tab index', async () => {
     layout()
     const { instance, area, handle } = crop()
