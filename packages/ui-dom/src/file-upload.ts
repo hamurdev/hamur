@@ -954,43 +954,11 @@ export class FileUploadDropzoneController {
   }
 
   handleDragEnter(event: DragEvent) {
-    if (!hasFiles(event.dataTransfer)) {
-      return
-    }
-    const { root } = this.getParams()
-    event.preventDefault()
-    this.setDropEffect(event)
-    if (!root.canDrop()) {
-      return
-    }
-    const target = getTarget(event)
-    const first = this.entered.size === 0
-    if (target) {
-      this.entered.add(target)
-    }
-    const verdict = root.getDragVerdict(event.dataTransfer)
-    if (first || verdict !== this.verdict) {
-      this.start(verdict, first)
-    }
+    this.updateDrag(event, true)
   }
 
   handleDragOver(event: DragEvent) {
-    if (!hasFiles(event.dataTransfer)) {
-      return
-    }
-    const { root } = this.getParams()
-    event.preventDefault()
-    this.setDropEffect(event)
-    if (!root.canDrop()) {
-      return
-    }
-    if (this.entered.size === 0) {
-      const target = getTarget(event)
-      if (target) {
-        this.entered.add(target)
-      }
-      this.start(root.getDragVerdict(event.dataTransfer), true)
-    }
+    this.updateDrag(event, false)
   }
 
   handleDragLeave(event: DragEvent) {
@@ -1024,26 +992,33 @@ export class FileUploadDropzoneController {
     root.addDataTransfer(transfer, event)
   }
 
-  private start(verdict: FileUploadDragVerdict, first: boolean) {
+  private updateDrag(event: DragEvent, entering: boolean) {
+    const transfer = event.dataTransfer
+    if (!transfer || !hasFiles(transfer)) return
+    event.preventDefault()
     const { root, setDragState } = this.getParams()
-    this.verdict = verdict
-    setDragState(true, verdict)
+    const verdict = root.canDrop() ? root.getDragVerdict(transfer) : null
+    try {
+      transfer.dropEffect = verdict === null || verdict === 'reject' ? 'none' : 'copy'
+    } catch {
+      // A frozen test double; the drop still works.
+    }
+    if (verdict === null) {
+      this.endDrag()
+      return
+    }
+    const first = this.entered.size === 0
+    if (entering || first) {
+      const target = getTarget(event)
+      if (target) this.entered.add(target)
+    }
+    if (first || verdict !== this.verdict) {
+      this.verdict = verdict
+      setDragState(true, verdict)
+    }
     if (first) {
       root.setZoneDragging(this, true)
       root.announce(root.getLabels().dragEnter)
-    }
-  }
-
-  private setDropEffect(event: DragEvent) {
-    const { root } = this.getParams()
-    if (!event.dataTransfer) {
-      return
-    }
-    const blocked = !root.canDrop() || root.getDragVerdict(event.dataTransfer) === 'reject'
-    try {
-      event.dataTransfer.dropEffect = blocked ? 'none' : 'copy'
-    } catch {
-      // A frozen test double; the drop still works.
     }
   }
 }

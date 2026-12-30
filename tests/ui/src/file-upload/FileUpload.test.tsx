@@ -1530,6 +1530,14 @@ describe('<FileUpload />', () => {
         dropEffect: 'none',
       },
       {
+        name: 'neither for one matching file in a mixed drag without multiple',
+        rootProps: { accept: 'image/*' },
+        payload: () => filesPayload(makeFile('a.png'), makeFile('b.pdf')),
+        dragAccept: false,
+        dragReject: false,
+        dropEffect: 'copy',
+      },
+      {
         name: 'data-drag-reject with no room left',
         rootProps: { multiple: true, maxFiles: 1, defaultValue: [makeFile('z.pdf')] },
         payload: () => filesPayload(makeFile('a.pdf')),

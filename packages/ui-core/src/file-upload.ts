@@ -154,8 +154,7 @@ function getAccept(accept: string | FileUploadAccept | null | undefined) {
 }
 
 /** Whether a MIME type matches one of the MIME tokens (`type/*` or exact). */
-function isTypeAccepted(type: string, accept: FileUploadAccept) {
-  const mime = stripParameters(type)
+function isMimeAccepted(mime: string, accept: FileUploadAccept) {
   if (mime === '') {
     return false
   }
@@ -181,7 +180,7 @@ export function isFileAccepted(
   if (parsed.extensions.some((extension) => name.endsWith(extension))) {
     return true
   }
-  return isTypeAccepted(file.type, parsed)
+  return isMimeAccepted(stripParameters(file.type), parsed)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -541,11 +540,10 @@ export interface FileUploadDragItem {
 }
 
 /**
- * The verdict of a drag from its items. `reject`: no file item, too many files for the room (two
- * or more without `multiple`, any with no room left), or every file item has a type that no MIME
- * token matches and `accept` has no extension token. `accept`: every file item has a type a MIME
- * token matches (any type without `accept`) and the count fits. `unknown` otherwise: no items
- * (Safari), empty types, extension tokens. Size and `validate` wait for the drop.
+ * Count MIME matches before applying the single-file limit. A mixed drag can still replace the
+ * current file. With `multiple`, matching files can fill the remaining room even if some overflow.
+ * Empty types and extensions can leave the result unknown until drop, as can a missing item list.
+ * Size, duplicates and `validate` wait for the drop.
  */
 export function getFileUploadDragVerdict(options: {
   items: readonly FileUploadDragItem[] | null | undefined
@@ -558,27 +556,26 @@ export function getFileUploadDragVerdict(options: {
   if (items.length === 0) {
     return 'unknown'
   }
-  const files = items.filter((item) => item.kind === 'file')
-  if (files.length === 0) {
-    return 'reject'
-  }
-  if ((!options.multiple && files.length > 1) || options.room <= 0) {
+  if (options.room <= 0) {
     return 'reject'
   }
   const accept = getCachedAccept(options.accept)
-  if (accept.any) {
-    return 'accept'
-  }
-  const typed = files.every((item) => stripParameters(item.type) !== '')
-  if (typed && accept.extensions.length === 0) {
-    if (files.every((item) => !isTypeAccepted(item.type, accept))) {
-      return 'reject'
+  let files = 0
+  let matches = 0
+  let uncertain = accept.extensions.length > 0
+  for (const item of items) {
+    if (item.kind !== 'file') continue
+    files += 1
+    const mime = accept.any ? '' : stripParameters(item.type)
+    if (accept.any || isMimeAccepted(mime, accept)) {
+      matches += 1
+      if (!options.multiple && matches > 1) return 'reject'
+    } else if (!mime) {
+      uncertain = true
     }
   }
-  if (typed && files.every((item) => isTypeAccepted(item.type, accept))) {
-    return 'accept'
-  }
-  return 'unknown'
+  if (!files || (!matches && !uncertain)) return 'reject'
+  return matches === files ? 'accept' : 'unknown'
 }
 
 // ---------------------------------------------------------------------------------------------
