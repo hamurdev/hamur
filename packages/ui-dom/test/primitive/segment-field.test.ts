@@ -90,6 +90,38 @@ describe('the segment field primitives in the DOM', () => {
     expect(literal.getAttribute('aria-hidden')).toBe('true')
   })
 
+  it('keeps the Field label and value text on a group with a blank label reference', () => {
+    const { instance, root } = field(dom.date.dateFieldPrimitive, { 'aria-labelledby': '  ' })
+    const api = instance.api as unknown as import('../../src/segment-field').SegmentFieldApi
+    ;(instance.api as { setField(field: unknown): void }).setField({
+      ...k.kernel.FIELD_STATE,
+      id: 'when',
+    })
+    api.setNames({ labelledBy: 'field-label', describedBy: undefined, errorMessage: undefined })
+    expect(root.getAttribute('aria-labelledby')).toBe(`field-label ${root.id}-value-text`)
+  })
+
+  it('uses the external value write for a month-field agent action', async () => {
+    const { commitTemporal } = await import('@hamur/ui-core/agent/temporal')
+    const { createChangeEventDetails } = await import('@hamur/ui-core/events')
+    const change = vi.fn()
+    const { instance, hidden } = field(dom.month.monthFieldPrimitive, { onValueChange: change })
+    await flush()
+    const write = (value: string) =>
+      commitTemporal(
+        'month-field',
+        instance.api,
+        'setValue',
+        value,
+        createChangeEventDetails('none'),
+      )
+    expect(write('2026-12')).toBe(true)
+    expect(hidden.getAttribute('value')).toBe('2026-12')
+    change.mockImplementationOnce((_, details) => details.cancel())
+    expect(write('2027-01')).toBe(false)
+    expect(hidden.getAttribute('value')).toBe('2026-12')
+  })
+
   it('commits a typed date with reason type and mirrors it into the hidden input', async () => {
     const onValueChange = vi.fn()
     const { segments, hidden, root } = field(dom.date.dateFieldPrimitive, { onValueChange })

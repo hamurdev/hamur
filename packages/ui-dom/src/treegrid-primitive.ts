@@ -1,4 +1,4 @@
-import { nameSource } from './name-check'
+import { nameSource, resolveLabelledBy } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
@@ -874,8 +874,7 @@ export const treegridPrimitive = /* @__PURE__ */ definePrimitive({
         },
         'aria-label': (_, __, props) => props['aria-label'],
         'aria-labelledby': (state, _, props) =>
-          props['aria-labelledby'] ??
-          (props['aria-label'] ? undefined : partsOf(state as TreegridView).captionId),
+          resolveLabelledBy(props, partsOf(state as TreegridView).captionId),
         'data-selectable': (_, options) => flag(options.selectable),
         'data-multiple': (_, options) => flag(options.multiple),
         'data-disabled': (_, options) => flag(options.disabled),

@@ -1,4 +1,4 @@
-import { nameSource } from './name-check'
+import { nameSource, resolveLabelledBy } from './name-check'
 import { triggerPopupBindings } from './popups/popoverRuntime'
 import { namePopup } from './popups/popupName'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
@@ -562,7 +562,7 @@ const treeSelectSlots = (slot: any) => {
         'aria-label': (_: TreeSelectView, __: TreeSelectOptions, props: TreeProps) =>
           props['aria-label'],
         'aria-labelledby': (state: TreeSelectView, _: TreeSelectOptions, props: TreeProps) =>
-          props['aria-labelledby'] ?? state.labelledBy,
+          resolveLabelledBy(props, state.labelledBy),
       },
       bind: (_: Element, part: PartContext) => {
         const { box } = part.state as TreeSelectView

@@ -146,6 +146,7 @@ describe('Lightbox through bindPart', () => {
         props: { index: 1 },
         attrs: { 'aria-label': '  ', 'aria-labelledby': ' ' },
       })
+      expect(element.getAttribute('aria-labelledby')).toBe(' ')
       expect(element.getAttribute('aria-label')).toBe(initial)
       instance.update({
         items: ITEMS,
@@ -159,9 +160,24 @@ describe('Lightbox through bindPart', () => {
       expect(element.getAttribute('aria-label')).toBe('Custom')
       element.removeAttribute('aria-label')
       await flush()
+      expect(element.getAttribute('aria-labelledby')).toBe(' ')
       expect(element.getAttribute('aria-label')).toBe(initial)
     },
   )
+
+  it('preserves an authored label equal to the current fallback on locale changes', async () => {
+    const { instance, popup, triggers } = setup()
+    click(triggers[0])
+    const { element } = render(instance, 'close', { tag: 'button', container: () => popup })
+    expect(element.getAttribute('aria-label')).toBe('Close')
+    element.setAttribute('aria-label', 'Close')
+    instance.update({ items: ITEMS, labels: { close: 'Fermer' } })
+    await flush()
+    expect(element.getAttribute('aria-label')).toBe('Close')
+    element.removeAttribute('aria-label')
+    await flush()
+    expect(element.getAttribute('aria-label')).toBe('Fermer')
+  })
 
   it('yields the thumbnail name to a caption, an image alt or a label reference', async () => {
     const { instance, popup, triggers } = setup()

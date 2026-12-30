@@ -12,6 +12,7 @@ import {
 } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { interactWithLabel } from '@hamur/ui-dom/label'
+import type { NameCheck } from '@hamur/ui-dom/name-check'
 import { markInitialLiveRegionText } from '@hamur/ui-dom/popups/filterDropdown'
 import { keyOf } from './composite'
 import { FIELD, FIELDSET, LABELABLE, contextOf, followContext } from './form'
@@ -302,21 +303,17 @@ export const valueHooks = (
  * A list with no accessible name warns in development (`Check`, a ListboxNameCheck or a
  * TreeNameCheck), once its Field's label had its chance.
  */
-export const named = (
-  Check: new () => { check(name: unknown): void; dispose(): void },
-  hooks: PartHooks,
-): PartHooks => ({
+export const named = (Check: new () => NameCheck, hooks: PartHooks): PartHooks => ({
   ...hooks,
   bind(element, instance, part) {
     const stop = hooks.bind?.(element, instance, part)
     const { host } = part
     const check = new Check()
     const run = () =>
-      check.check(
-        (contextOf(host, LABELABLE)?.value as Labelable | undefined)?.labelId ??
-          (contextOf(host, FIELDSET)?.value as { legendId?: string } | undefined)?.legendId ??
-          host.getAttribute('aria-labelledby') ??
-          host.getAttribute('aria-label'),
+      check.checkElement(
+        host,
+        (contextOf(host, LABELABLE)?.value as Labelable | undefined)?.labelId,
+        (contextOf(host, FIELDSET)?.value as { legendId?: string } | undefined)?.legendId,
       )
     run()
     const follows = [LABELABLE, FIELDSET].map((key) => followContext(host, key, run))

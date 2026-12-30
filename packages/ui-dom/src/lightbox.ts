@@ -1589,7 +1589,12 @@ function createLightboxRuntime(runtime: DialogRuntime, context: Context<any, any
         element.removeAttribute(label)
       written = null
     }
-    const sync = () => {
+    const checkWrites = (records: MutationRecord[]) => {
+      if (records.some((record) => record.target === element && record.attributeName === label))
+        written = null
+    }
+    const sync = (records = observer.takeRecords()) => {
+      checkWrites(records)
       const presentLabel = element.getAttribute(label)
       if (presentLabel !== written) written = null
       if (
@@ -1609,9 +1614,11 @@ function createLightboxRuntime(runtime: DialogRuntime, context: Context<any, any
       if (presentLabel !== next) {
         written = next
         element.setAttribute(label, next)
+        // The next write to this label is authored, even if it repeats our value.
+        observer.takeRecords()
       }
     }
-    const observer = new (ownerWindow(element).MutationObserver)(sync)
+    const observer: MutationObserver = new (ownerWindow(element).MutationObserver)(sync)
     observer.observe(element, {
       childList: true,
       characterData: true,
@@ -1626,6 +1633,7 @@ function createLightboxRuntime(runtime: DialogRuntime, context: Context<any, any
     })
     return () => {
       stop()
+      checkWrites(observer.takeRecords())
       observer.disconnect()
       clear()
     }

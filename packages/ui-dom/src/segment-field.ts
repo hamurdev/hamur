@@ -337,8 +337,9 @@ const valueTextIdOf = (state: SegmentFieldView) =>
 
 /** The group's name: the author's `aria-labelledby`, else the label or the Root, then the value text. */
 function groupLabelledBy(state: SegmentFieldView, options: SegmentFieldOptions) {
-  if (options['aria-labelledby'] !== undefined) return options['aria-labelledby']
-  const named = state.names.labelledBy ?? (options['aria-label'] ? rootIdOf(state) : undefined)
+  if (options['aria-labelledby']?.trim()) return options['aria-labelledby']
+  const named =
+    state.names.labelledBy ?? (options['aria-label']?.trim() ? rootIdOf(state) : undefined)
   const valueText = valueTextIdOf(state)
   return named ? (valueText ? `${named} ${valueText}` : named) : undefined
 }

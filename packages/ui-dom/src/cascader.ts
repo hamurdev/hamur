@@ -1,4 +1,4 @@
-import { NameCheck, nameSource } from './name-check'
+import { NameCheck, nameSource, resolveLabelledBy } from './name-check'
 import { triggerPopupBindings } from './popups/popoverRuntime'
 import { namePopup } from './popups/popupName'
 import {
@@ -2137,7 +2137,7 @@ const cascaderSlots = (slot: any) => ({
       'aria-multiselectable': (_: V, options: O) => ariaBool(options.multiple),
       'aria-label': (_: V, __: O, props: ColumnsProps) => props['aria-label'],
       'aria-labelledby': (state: V, _: O, props: ColumnsProps) =>
-        props['aria-labelledby'] ?? (props['aria-label'] != null ? undefined : labelledByOf(state)),
+        resolveLabelledBy(props, labelledByOf(state)),
       'aria-busy': (state: V, options: O) =>
         ariaBool(cascaderControllerOf(state, options).isBusy()),
       'data-disabled': (state: V, options: O) => cascaderFlag(isCascaderDisabled(state, options)),

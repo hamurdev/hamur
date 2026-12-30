@@ -10,6 +10,15 @@ export function nameSource(...sources: unknown[]) {
   return sources.find(hasName)
 }
 
+export function resolveLabelledBy(
+  props: { 'aria-labelledby'?: string | undefined; 'aria-label'?: string | undefined },
+  fallback: string | undefined,
+) {
+  const reference = props['aria-labelledby']
+  if (hasName(reference)) return reference
+  return hasName(props['aria-label']) ? undefined : fallback
+}
+
 /** Allow a label rendered later in the same commit to cancel a missing-name warning. */
 export class NameCheck<Args extends unknown[] = []> {
   private timeout = new Timeout()
