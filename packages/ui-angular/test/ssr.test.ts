@@ -17,6 +17,7 @@ import { SaveBar } from '../src/save-bar'
 import { ReasoningDisclosure } from '../src/reasoning-disclosure'
 import { PaymentCard } from '../src/payment-card'
 import { Select } from '../src/select'
+import { TagGroup } from '../src/tag-group'
 import { TextareaAutosize } from '../src/textarea-autosize'
 import { PRESENCE, compositions } from './ssr/compositions'
 import {
@@ -36,6 +37,57 @@ const buttonLabels = (page: Document) =>
 const cases = Object.entries(compositions).map(([name, root]) => ({ name, root }))
 
 describe('server rendering and hydration', () => {
+  it('tracks TagRemove labels across hydration', async () => {
+    @Component({
+      selector: 'app-root',
+      imports: [TagGroup],
+      template: `
+        <div hamurTagGroupRoot aria-label="Filters" [labels]="labels()" [onRemove]="remove">
+          <div hamurTagGroupTag value="bug">
+            <div hamurTagGroupTagContent>
+              <span hamurTagGroupTagText>Bug</span>
+              <button hamurTagGroupTagRemove [attr.aria-label]="label()">×</button>
+            </div>
+          </div>
+          <div hamurTagGroupTag value="docs">
+            <div hamurTagGroupTagContent>
+              <span hamurTagGroupTagText>Docs</span>
+              <button hamurTagGroupTagRemove aria-label="   ">×</button>
+            </div>
+          </div>
+        </div>
+      `,
+    })
+    class Root {
+      labels = signal({ remove: 'Supprimer' })
+      label = signal<string | null>('Delete')
+      remove = () => {}
+    }
+    const server = await serverRender(Root)
+    const page = new DOMParser().parseFromString(server.html, 'text/html')
+    expect(buttonLabels(page)).toEqual(['Delete', 'Supprimer'])
+    const hydrated = await hydrate(Root, server.html)
+    try {
+      expect(hydrated.messages).toEqual([])
+      expect(buttonLabels(document)).toEqual(buttonLabels(page))
+      const root = hydrated.app.components[0].instance as Root
+      root.labels.set({ remove: 'Quitar' })
+      await hydrated.app.whenStable()
+      expect(buttonLabels(document)).toEqual(['Delete', 'Quitar'])
+      root.label.set(' ')
+      await hydrated.app.whenStable()
+      expect(buttonLabels(document)).toEqual(['Quitar', 'Quitar'])
+      root.labels.set({ remove: 'Kaldır' })
+      await hydrated.app.whenStable()
+      expect(buttonLabels(document)).toEqual(['Kaldır', 'Kaldır'])
+      root.label.set(null)
+      await hydrated.app.whenStable()
+      expect(buttonLabels(document)).toEqual(['Kaldır', 'Kaldır'])
+    } finally {
+      hydrated.destroy()
+    }
+  })
+
   it('keeps animated-image labels responsive to blank names across hydration', async () => {
     @Component({
       selector: 'app-root',

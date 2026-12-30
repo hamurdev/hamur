@@ -17,7 +17,7 @@ export function withoutBlankLabelRef<T extends Record<string, unknown>>(
   name = 'aria-labelledby',
 ) {
   const value = props[name]
-  if (value == null || labelReference(value)) return props
+  if (!(name in props) || labelReference(value)) return props
   const rest = { ...props }
   delete rest[name]
   return rest
@@ -26,7 +26,7 @@ export function withoutBlankLabelRef<T extends Record<string, unknown>>(
 /** Let a computed accessible name replace a blank authored label on the server and client. */
 export function useBlankLabelFallback(element: HTMLElement, label = 'aria-label') {
   const clearBlankLabel = () => {
-    if (element.getAttribute(label)?.trim() !== '') return false
+    if (element.getAttribute(label)?.trim()) return false
     element.removeAttribute(label)
     return true
   }
@@ -35,7 +35,7 @@ export function useBlankLabelFallback(element: HTMLElement, label = 'aria-label'
   return (read: ReadAttribute) => (name: string) => {
     if (name !== label || !clearBlankLabel()) return read(name)
     const value = read(name)
-    // Angular skips an unchanged host binding even when the template just wrote a blank.
+    // Angular skips an unchanged host binding even when the template just cleared the label.
     if (value !== undefined) element.setAttribute(name, value)
     return value
   }
