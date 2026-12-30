@@ -50,7 +50,7 @@ async function fileOf(
   id: string,
   getContents: ServeStaticOptions["getContents"],
 ): Promise<StaticFile> {
-  const mtimeMs = meta.mtime === undefined ? 0 : Number(meta.mtime)
+  const mtimeMs = Number(meta.mtime)
   const common = { mtimeMs, ...(meta.etag === undefined ? {} : { etag: meta.etag }) }
   // With neither etag nor mtime the size alone would validate a changed file, so the tag is the contents' hash.
   if (meta.size === undefined || (meta.etag === undefined && meta.mtime === undefined)) {
@@ -73,7 +73,7 @@ async function fileOf(
 
 /**
  * Answers `GET` and `HEAD` for the file the route's catch-all names, from any file source, as public files are answered: `ETag`,
- * `Last-Modified`, 304, `Range`, `HEAD`. A miss returns `undefined` with `fallthrough`, else it is a 404.
+ * `Last-Modified`, 412, 304, `Range`, `HEAD`. A miss returns `undefined` with `fallthrough`, else it is a 404.
  */
 export async function serveStatic(
   event: HamurEvent,

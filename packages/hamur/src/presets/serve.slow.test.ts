@@ -1358,24 +1358,31 @@ describe("hashed assets as Bun.serve routes", () => {
     const path = entry("plain")
     const first = await answer("plain", path)
     const etag = Object.fromEntries(first.headers).etag!
-    const cases: RequestInit[] = [
-      {},
-      { method: "HEAD" },
-      { headers: { "if-match": '"x"' } },
-      { headers: { "if-unmodified-since": new Date(0).toUTCString() } },
-      { headers: { "if-none-match": etag } },
-      { headers: { range: "bytes=2-5" } },
+    const stale = { "if-unmodified-since": new Date(0).toUTCString() }
+    const cases: [RequestInit, number][] = [
+      [{}, 200],
+      [{ method: "HEAD" }, 200],
+      [{ headers: { "if-match": '"x"' } }, 412],
+      [{ headers: stale }, 412],
+      [{ headers: { ...stale, "if-match": "*" } }, 200],
+      [{ headers: { "if-match": '"x"', "if-none-match": "*" } }, 412],
+      [{ headers: { "if-none-match": etag } }, 304],
+      [{ headers: { range: "bytes=2-5" } }, 206],
+      [{ headers: { range: "bytes=-0" } }, 416],
     ]
-    for (const init of cases) {
+    for (const [init, status] of cases) {
       const handled = await answer("unregistered", path, init)
       const routed = await answer("plain", path, init)
       const headers = Object.fromEntries(routed.headers)
-      if (routed.status === 412) expect(headers["cache-control"]).toBeUndefined()
+      expect(routed.status).toBe(status)
+      if (status === 412 || status === 416) {
+        expect(headers["cache-control"]).toBeUndefined()
+        expect(headers.etag).toBeUndefined()
+      }
       expect(routed).toEqual(handled)
       expect(headers["x-content-type-options"]).toBe("nosniff")
       if (init.method === "HEAD") expect(headers["content-length"]).toBe(String(first.body.length))
     }
-    expect((await answer("plain", path, { headers: { "if-none-match": etag } })).status).toBe(304)
     expect((await seen("plain"))[path]).toBeUndefined()
   })
 

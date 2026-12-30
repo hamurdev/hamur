@@ -202,5 +202,10 @@ test("a draft request renders a prerendered catch-all or dotted page instead of 
   const conditional = await get("/docs/a", cookie, { "if-none-match": etag })
   expect(conditional.status).toBe(200)
   expect(await conditional.text()).toContain("|true</p>")
+  const draft = await get("/docs/a", cookie, {
+    "if-match": '"old"',
+    "if-unmodified-since": new Date(-1000).toUTCString(),
+  })
+  expect(await draft.text()).toContain("|true</p>")
   expect(await (await get("/docs/logo.svg", cookie)).text()).toBe("<svg/>")
 })
