@@ -240,18 +240,18 @@ export class FormControl extends FormControlState {
   static resetKeys: readonly string[] = []
   readonly inputs = new Map<string, HTMLInputElement>()
   private readonly link: FieldControlLink | undefined
-  private latest: FieldControlParams | undefined
+  #latest: FieldControlParams | undefined
   /** A native control's value at its last blur, while a write in the same task can normalize it. */
-  private blurValue: string | undefined
-  private readonly blurTimeout = new Timeout()
+  #blurValue: string | undefined
+  readonly #blurTimeout = new Timeout()
   /** The control's `id` as the author wrote it, not the one the part wrote (the scope's). */
-  private authorId: string | undefined
-  private refField: unknown
+  #authorId: string | undefined
+  #refField: unknown
   protected releaseRef: (() => void) | undefined
-  private queued = false
-  private radios: RadioSet | undefined
+  #queued = false
+  #radios: RadioSet | undefined
   /** The `form` attribute this control wrote on its root. */
-  private formOwner: string | null = null
+  #formOwner: string | null = null
 
   constructor(
     protected readonly element: HTMLElement,
@@ -301,7 +301,7 @@ export class FormControl extends FormControlState {
     this.also(cleanups)
     if (this.link) {
       for (const key of [FIELD, FORM, LABELABLE])
-        cleanups.push(followContext(this.element, key, this.schedule))
+        cleanups.push(followContext(this.element, key, this.#schedule))
       cleanups.push(
         this.instance.watch((tracker) => {
           const { state, options } = this.instance.view(tracker)
@@ -309,22 +309,22 @@ export class FormControl extends FormControlState {
           void (options as { name?: unknown; disabled?: unknown; id?: unknown }).name
           void (options as { disabled?: unknown }).disabled
           void (options as { id?: unknown }).id
-          this.schedule()
+          this.#schedule()
         }),
       )
       const native = this.capabilities.fieldControl.nativeValue as string | undefined
       if (native) {
         cleanups.push(
           this.instance.watch((tracker) => {
-            this.written((this.instance.view(tracker).state as Record<string, unknown>)[native])
+            this.#written((this.instance.view(tracker).state as Record<string, unknown>)[native])
           }),
-          this.blurTimeout.clear,
+          this.#blurTimeout.clear,
         )
       }
       // The author's `aria-label` decides whether a label names the control; a native control's
       // `value` attribute is its default value, which fills it while the user has not edited it.
       const observer = new MutationObserver((records) => {
-        if (records.some(attributeChanged)) this.schedule()
+        if (records.some(attributeChanged)) this.#schedule()
       })
       observer.observe(this.target(), {
         attributes: true,
@@ -335,7 +335,7 @@ export class FormControl extends FormControlState {
       this.sync()
       cleanups.push(() => {
         this.releaseRef?.()
-        this.releaseRef = this.refField = this.latest = undefined
+        this.releaseRef = this.#refField = this.#latest = undefined
         this.link!.dispose()
       })
     }
@@ -362,8 +362,8 @@ export class FormControl extends FormControlState {
     if (this.capabilities.fieldControl.nativeValue !== undefined) {
       listeners.blur = own(() => {
         link.blurred()
-        this.blurValue = this.nativeInput()?.value
-        this.blurTimeout.start(0, () => (this.blurValue = undefined))
+        this.#blurValue = this.#nativeInput()?.value
+        this.#blurTimeout.start(0, () => (this.#blurValue = undefined))
       })
       listeners.input = own((event) => link.changed(event))
       listeners.keydown = own((event) => link.keydown(event as KeyboardEvent))
@@ -371,7 +371,7 @@ export class FormControl extends FormControlState {
     return listeners
   }
 
-  private nativeInput() {
+  #nativeInput() {
     return (this.instance.state as { inputElement?: HTMLInputElement }).inputElement
   }
 
@@ -380,16 +380,16 @@ export class FormControl extends FormControlState {
    * element shows it and the Field takes it as a change, and a write in the task of a blur (a
    * normalization) is validated in the `onBlur` mode, as the five's controlled blur.
    */
-  private written(value: unknown) {
-    const input = this.nativeInput()
-    const latest = this.latest
+  #written(value: unknown) {
+    const input = this.#nativeInput()
+    const latest = this.#latest
     const text = value == null ? '' : String(value)
     if (!input || !latest || input.value === text) return
     input.value = text
     const { field } = latest
     field.setFilled(text !== '')
     fieldValueChanged(this.instance, latest, latest.name, text)
-    const blurred = this.blurValue
+    const blurred = this.#blurValue
     if (
       blurred !== undefined &&
       text !== blurred &&
@@ -399,11 +399,11 @@ export class FormControl extends FormControlState {
       field.validation.commit(text)
   }
 
-  private readonly schedule = () => {
-    if (this.queued) return
-    this.queued = true
+  readonly #schedule = () => {
+    if (this.#queued) return
+    this.#queued = true
     queueMicrotask(() => {
-      this.queued = false
+      this.#queued = false
       if (!this.instance.destroyed) this.sync()
     })
   }
@@ -418,11 +418,11 @@ export class FormControl extends FormControlState {
     const option = options as Record<string, unknown>
     const field = (contextOf(element, FIELD)?.value as FieldLike | undefined) ?? DEFAULT_FIELD
     const id = target.getAttribute('id')
-    if (id !== (writtenOf(target)?.get('id') ?? null)) this.authorId = id || undefined
-    this.latest = link.prepare({
+    if (id !== (writtenOf(target)?.get('id') ?? null)) this.#authorId = id || undefined
+    this.#latest = link.prepare({
       value: this.capabilities.fieldControl.value(state, options),
       id: this.id,
-      controlId: (option.id as string | undefined) || this.authorId,
+      controlId: (option.id as string | undefined) || this.#authorId,
       name: option.name as string | undefined,
       disabled: option.disabled,
       labelledBy: authoredAttributes(target).get('aria-labelledby'),
@@ -433,15 +433,15 @@ export class FormControl extends FormControlState {
       labelable:
         (contextOf(element, LABELABLE)?.value as LabelableLike | undefined) ?? DEFAULT_LABELABLE,
     })
-    if (field !== this.refField) this.holdInputRef(field)
-    link.write(this.latest)
-    link.sync(this.latest)
+    if (field !== this.#refField) this.holdInputRef(field)
+    link.write(this.#latest)
+    link.sync(this.#latest)
   }
 
   /** The Field validates this input: the hidden one, or a native control's own element. */
   protected holdInputRef(field: FieldLike | typeof DEFAULT_FIELD) {
     this.releaseRef?.()
-    this.refField = field
+    this.#refField = field
     if (field === DEFAULT_FIELD) return
     const input =
       this.inputs.get(this.main) ??
@@ -480,12 +480,12 @@ export class FormControl extends FormControlState {
     }
     for (const [name, value] of this.entries()) data.append(name, value)
     const input = this.inputs.get(this.main)
-    if (input) this.syncFormOwner(input)
+    if (input) this.#syncFormOwner(input)
     internals.setFormValue(data, state)
     if (!input) return
-    if (input.type === 'radio') this.joinRadios(input)
+    if (input.type === 'radio') this.#joinRadios(input)
     this.syncValidity(input)
-    for (const member of this.radios?.members ?? [])
+    for (const member of this.#radios?.members ?? [])
       if (member !== this) member.syncValidity(member.inputs.get(member.main))
   }
 
@@ -493,12 +493,12 @@ export class FormControl extends FormControlState {
    * The `form` the five give the hidden input (a RadioGroup's) is the root's form owner: the
    * root's own `form` attribute, unless the author wrote one.
    */
-  private syncFormOwner(input: HTMLInputElement) {
+  #syncFormOwner(input: HTMLInputElement) {
     const { element } = this
     const next = input.getAttribute('form')
     const current = element.getAttribute('form')
-    if (current !== null && current !== this.formOwner) return
-    this.formOwner = next
+    if (current !== null && current !== this.#formOwner) return
+    this.#formOwner = next
     if (next === current) return
     if (next === null) element.removeAttribute('form')
     else element.setAttribute('form', next)
@@ -508,21 +508,21 @@ export class FormControl extends FormControlState {
    * A radio's input joins the detached inputs of the other radios of its name and form owner, so
    * `valueMissing` is the group's, as in the five, where the hidden inputs share the document.
    */
-  private joinRadios(input: HTMLInputElement) {
+  #joinRadios(input: HTMLInputElement) {
     const owner: object = this.internals?.form ?? this.element.getRootNode()
     const next = input.name ? radioSet(owner, input.name, this.element.ownerDocument) : undefined
-    if (next === this.radios) return
+    if (next === this.#radios) return
     this.leaveRadios()
     if (!next) return
     next.box.append(input)
     next.members.add(this)
-    this.radios = next
+    this.#radios = next
   }
 
   leaveRadios() {
-    const radios = this.radios
+    const radios = this.#radios
     if (!radios) return
-    this.radios = undefined
+    this.#radios = undefined
     radios.members.delete(this)
     const input = this.inputs.get(this.main)
     if (input?.parentNode === radios.box) input.remove()
