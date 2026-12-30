@@ -1,6 +1,6 @@
 import { ElementRef, afterRenderEffect, computed, inject, untracked } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import type { DomTourStep, TourTarget as DomTourTarget } from '@hamur/ui-dom/tour'
 import { tourChildArgs, tourPrimitive, tourText } from '@hamur/ui-dom/tour-primitive'
 import type {

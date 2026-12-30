@@ -2,8 +2,6 @@ import {
   CURRENCY_INPUT_CONTROLLED_WARNING,
   CURRENCY_INPUT_INLINE_SYMBOL_WARNING,
   CURRENCY_INPUT_NO_INPUT_WARNING,
-  MASKED_INPUT_INSERT_TYPES,
-  REASONS,
   areCurrencyInputNegativesAllowed,
   createCurrencyInputChangeDetails,
   createCurrencyInputCommitDetails,
@@ -23,12 +21,14 @@ import {
   getCurrencyInputTypeWarning,
   getCurrencyInputValue,
   getCurrencyInputValueIssue,
-  getRangeLocale,
   isCurrencyInputType,
   mapCurrencyInputCaret,
   readCurrencyInputBound,
   readCurrencyInputText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/currency-input'
+import { MASKED_INPUT_INSERT_TYPES } from '@hamur/ui-core/masked-input'
+import { REASONS } from '@hamur/ui-core/events'
+import { getRangeLocale } from '@hamur/ui-core/range'
 import type {
   CurrencyInputChangeEventDetails,
   CurrencyInputCommitEventDetails,
@@ -44,13 +44,9 @@ import type {
 } from '@hamur/ui-core'
 import { platform } from '@hamur/ui-utils/platform'
 import { warn } from '@hamur/ui-utils/warn'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInputStyle,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInputStyle } from '@hamur/ui-core/primitive/capabilities'
 import type {
   FieldControlApi,
   FieldState,

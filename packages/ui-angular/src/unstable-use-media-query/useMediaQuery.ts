@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { createMediaQuerySource } from '@hamur/ui-dom'
+import { createMediaQuerySource } from '@hamur/ui-dom/media-query'
 import type { MediaQueryOptions } from '@hamur/ui-dom'
 
 export type UseMediaQueryOptions = MediaQueryOptions

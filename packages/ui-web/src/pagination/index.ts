@@ -1,4 +1,4 @@
-import { getPaginationValueText } from '@hamur/ui-core'
+import { getPaginationValueText } from '@hamur/ui-core/pagination'
 import {
   PAGINATION_ELLIPSIS_TEXT,
   getPaginationPageSizes,

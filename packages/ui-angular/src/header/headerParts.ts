@@ -1,4 +1,4 @@
-import { HEADER_CSS } from '@hamur/ui-core'
+import { HEADER_CSS } from '@hamur/ui-core/header'
 import type { PartHooks } from '../internals/primitive'
 import { injectLayerStyle } from '../sticky/stickyParts'
 

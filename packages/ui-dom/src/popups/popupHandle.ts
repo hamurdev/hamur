@@ -1,4 +1,4 @@
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import type { ChangeEventDetails } from '@hamur/ui-core'
 import { Frame } from './timeout'
 import type { PopupTriggerMap } from './popupTriggerMap'

@@ -2,7 +2,7 @@ import { getContext, setContext } from 'svelte'
 import { createAttachmentKey } from 'svelte/attachments'
 import type { DataTableSection } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createVirtualizerHost } from '@hamur/ui-dom'
+import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
 import { getDataTableCheckboxInfo } from '@hamur/ui-dom/data-table-primitive'
 import type {
   DataTableApi,

@@ -1,5 +1,5 @@
-import { MARQUEE_CSS } from '@hamur/ui-core'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { MARQUEE_CSS } from '@hamur/ui-core/marquee'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import { getMarqueeCopies, marqueePrimitive, marqueeTags } from '@hamur/ui-dom/marquee'
 import type { MarqueeApi } from '@hamur/ui-dom/marquee'
 import { afterCommit } from '../internals/commit'

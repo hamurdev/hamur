@@ -1,15 +1,14 @@
+import { LIVE_ANNOUNCER_CLEAR_DELAY } from '@hamur/ui-core/live-announcer'
 import {
-  LIVE_ANNOUNCER_CLEAR_DELAY,
   ROLLING_NUMBER_DEFAULTS,
   finishRollingNumberDigit,
-  getFormatter,
-  getRangeLocale,
   getRollingNumberDirection,
   getRollingNumberView,
   rollRollingNumber,
   startRollingNumber,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/rolling-number'
+import { getFormatter, getRangeLocale } from '@hamur/ui-core/range'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type {
   RollingNumberDigit,
   RollingNumberGlyph,
@@ -17,7 +16,8 @@ import type {
   RollingNumberText,
   RollingNumberView,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

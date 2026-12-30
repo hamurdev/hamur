@@ -1,27 +1,30 @@
 import { RegistrationOrder, sectionOf } from './document-order'
 import {
   REASONS,
-  compareItemEquality,
   createChangeEventDetails,
   createGenericEventDetails,
+  toNativeEvent,
+} from '@hamur/ui-core/events'
+import { compareItemEquality } from '@hamur/ui-core/item-equality'
+import {
   createTreeModelFromItems,
   createTreeValueMatcher,
-  getDataTableNextSort,
-  getDataTableSelectAllState,
   getTreeCheckedStates,
   getTreeModelRows,
   getTreeRemovalTarget,
   getTreeSelectedValues,
   getTreeSiblingsToExpand,
   getTreeTabStop,
+  isTreeNodeWithin,
+  normalizeTreeCascadeValue,
+} from '@hamur/ui-core/tree'
+import { getDataTableNextSort, getDataTableSelectAllState } from '@hamur/ui-core/data-table'
+import {
   getTreegridAnnouncement,
   getTreegridKeyMove,
   getTreegridKeyTarget,
-  isTreeNodeWithin,
   isTreegridRowSelected,
-  normalizeTreeCascadeValue,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/treegrid'
 import type {
   DataTableSection,
   DataTableSort,

@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getRatingValueText } from '@hamur/ui-core'
+  import { getRatingValueText } from '@hamur/ui-core/rating'
   import { ratingModel } from '@hamur/ui-dom/rating'
   import { useInstance, useSelect } from '../internals/primitive.svelte'
 

@@ -1,7 +1,7 @@
 import { createComponent, createMemo, createSignal, merge, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import { Portal } from '@solidjs/web'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import type { NavigationMenuRuntime } from '@hamur/ui-dom/navigation-menu'
 import { usePart, useSelect } from '../internals/primitive'
 import type { PartProps } from '../internals/Element'

@@ -22,4 +22,4 @@ export {
   isSameAvailability,
   normalizeAvailabilityRanges,
   removeAvailabilityRanges,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/availability-grid'

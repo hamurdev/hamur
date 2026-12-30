@@ -1,6 +1,6 @@
 import { merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { restoreOTPInput } from '@hamur/ui-dom'
+import { restoreOTPInput } from '@hamur/ui-dom/otp-field'
 import { otpFieldPrimitive, otpFieldTags } from '@hamur/ui-dom/otp-field'
 import type { PartProps } from '../internals/Element'
 import { useCompositeListItem } from '../internals/composite'

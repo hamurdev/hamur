@@ -1,4 +1,4 @@
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 import type { StateAttributesMapping } from '@hamur/ui-core'
 import type { MenuOpenEventDetails } from './menuPositioner'
 

@@ -1,6 +1,6 @@
 import { createComponent, merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import type { NavigationMenuRuntime } from '@hamur/ui-dom/navigation-menu'
 import { DISMISS_CAPTURE_EVENT_TYPES, DISMISS_CAPTURE_KEYS } from '@hamur/ui-dom/popups/dismiss'
 import { invoke, usePart } from '../internals/primitive'

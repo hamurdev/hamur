@@ -1,6 +1,7 @@
 import { computed, getCurrentInstance, h, inject, onMounted, onUpdated, provide, useId } from 'vue'
 import type { InjectionKey, VNode } from 'vue'
-import { handleHiddenInputInvalid, styleToString } from '@hamur/ui-core'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   ChangeEventDetails,
   FieldRootState,

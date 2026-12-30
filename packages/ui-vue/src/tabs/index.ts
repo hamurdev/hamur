@@ -7,7 +7,7 @@ import type {
   TabsChangeEventReason,
   TabsOrientation,
 } from '@hamur/ui-core'
-import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom'
+import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom/tabs-prehydration'
 import { rovingCompositeRoot } from '@hamur/ui-dom/roving-focus'
 import { tabsPrimitive, tabsTags } from '@hamur/ui-dom/tabs'
 import type { TabsApi } from '@hamur/ui-dom/tabs'

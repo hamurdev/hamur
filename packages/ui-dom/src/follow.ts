@@ -5,7 +5,7 @@ import {
   isFollowReaderMove,
   reduceFollow,
   settleFollow,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/follow'
 import type { FollowReading, FollowState } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

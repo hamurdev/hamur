@@ -79,7 +79,7 @@ export type {
   SchedulerSlotState,
   SchedulerTodayButtonState,
 } from './parts'
-export { DEFAULT_SCHEDULER_LABELS } from '@hamur/ui-core'
+export { DEFAULT_SCHEDULER_LABELS } from '@hamur/ui-core/scheduler'
 export type {
   SchedulerAgendaData,
   SchedulerDay,

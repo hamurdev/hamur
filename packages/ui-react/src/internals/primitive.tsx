@@ -22,7 +22,9 @@
  *   handlers run after it on the native event, through `bindPart`'s `dispatch` (rule 9).
  */
 import * as React from 'react'
-import { createInstance, optionKeys, samePart } from '@hamur/ui-core/primitive/index'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
+import { samePart } from '@hamur/ui-core/primitive/part'
 import type {
   AnyInstance,
   Instance,

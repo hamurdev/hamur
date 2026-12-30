@@ -1,11 +1,9 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   EMPTY_SCHEDULER_INTERACTION,
-  REASONS,
   applySchedulerGrabKey,
   applySchedulerPointerDelta,
   canMoveSchedulerEvent,
-  createChangeEventDetails,
   extendSchedulerSelection,
   getSchedulerAnnouncement,
   getSchedulerDefaultSelection,
@@ -19,9 +17,10 @@ import {
   isSchedulerDateOnly,
   isSchedulerRangeAvailable,
   offsetSchedulerSlot,
-  parseSchedulerTime,
   placeSchedulerEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/scheduler'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { parseTimeOfDay as parseSchedulerTime } from '@hamur/ui-core/time-of-day'
 import type {
   ChangeEventDetails,
   DateString,

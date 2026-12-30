@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { getFileUploadId } from '@hamur/ui-core'
+import { getFileUploadId } from '@hamur/ui-core/file-upload'
 import { fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { instanceContext, usePart, useRootInstance, useSelect } from '../../internals/primitive'
