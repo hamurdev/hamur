@@ -8175,7 +8175,12 @@ const interactions: Record<string, (page: Page) => Promise<string>> = {
     const atMin = await inside()
     await page.keyboard.press('End')
     await rangeValue(page, 0, '100')
-    await page.waitForTimeout(50)
+    await until(
+      page,
+      async () => Math.abs((await inside())[1]) <= 1,
+      true,
+      () => 'at 100 the thumb does not reach the right edge',
+    )
     const atMax = await inside()
     // Edge alignment: the thumb's edge meets the control's edge at the minimum and maximum.
     if (Math.abs(atMin[0]) > 1) throw new Error(`at 0 the thumb is ${atMin[0]}px from the left`)
@@ -8729,7 +8734,7 @@ const interactions: Record<string, (page: Page) => Promise<string>> = {
       { timeout: 3000 },
     )
     // A swipe to the right dismisses it.
-    await page.waitForTimeout(350)
+    await settled(page, '.drawer')
     const d = (await drawer.boundingBox())!
     const y = d.y + d.height / 2
     await page.mouse.move(d.x + 40, y)
