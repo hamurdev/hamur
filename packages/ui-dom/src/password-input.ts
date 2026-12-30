@@ -72,7 +72,7 @@ export class PasswordInputController {
   private readonly formReset = new FormReset((event) => this.hide(REASONS.formReset, event))
   private listeners: AbortController | null = null
   private connected = false
-  private pointerPress = false
+  private submitTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private getParams: () => PasswordInputControllerParams) {}
 
@@ -90,6 +90,7 @@ export class PasswordInputController {
     if (element === this.input) {
       return
     }
+    clearTimeout(this.submitTimer)
     this.input = element
     if (this.connected) {
       this.bind()
@@ -101,7 +102,6 @@ export class PasswordInputController {
       return
     }
     this.toggle = element
-    this.pointerPress = false
     if (this.connected) {
       this.bind()
       this.checkToggleInLabel()
@@ -127,9 +127,40 @@ export class PasswordInputController {
     const { signal } = listeners
     this.listeners = listeners
     if (toggle) {
-      toggle.addEventListener('pointerdown', this.handlePointerDown, { signal })
-      toggle.addEventListener('keydown', this.handleKeyDown, { signal })
-      toggle.addEventListener('click', this.handleClick, { signal })
+      let pointer: number | null = null
+      const clear = () => {
+        pointer = null
+      }
+      const release = (event: PointerEvent) => {
+        if (
+          event.pointerId === pointer &&
+          (event.type === 'pointercancel' || !event.composedPath().includes(toggle))
+        ) {
+          clear()
+        }
+      }
+      const doc = ownerDocument(toggle)
+      doc.addEventListener('pointerup', release, { capture: true, signal })
+      doc.addEventListener('pointercancel', release, { capture: true, signal })
+      toggle.addEventListener(
+        'pointerdown',
+        (event) => {
+          if (!input || this.getParams().disabled) return
+          pointer ??= event.pointerId
+          if (isFocused(input)) event.preventDefault()
+        },
+        { signal },
+      )
+      toggle.addEventListener('keydown', clear, { signal })
+      toggle.addEventListener(
+        'click',
+        (event) => {
+          const pressed = pointer !== null || event.detail > 0
+          clear()
+          if (pressed && input && !this.getParams().disabled && !isFocused(input)) input.focus()
+        },
+        { signal },
+      )
     }
     if (input) signal.onabort = onFormSubmit(input, () => input.form, this.handleSubmit)
     this.formReset.sync(input)
@@ -187,34 +218,15 @@ export class PasswordInputController {
   // Listeners
   // -------------------------------------------------------------------------------------------
 
-  private handlePointerDown = (event: PointerEvent) => {
-    const { input } = this
-    if (!input || this.getParams().disabled) {
-      return
-    }
-    this.pointerPress = true
-    if (isFocused(input)) {
-      event.preventDefault()
-    }
-  }
-
-  private handleKeyDown = () => {
-    this.pointerPress = false
-  }
-
-  private handleClick = (event: MouseEvent) => {
-    const pointer = this.pointerPress || event.detail > 0
-    this.pointerPress = false
-    const { input } = this
-    if (!pointer || !input || this.getParams().disabled || isFocused(input)) {
-      return
-    }
-    input.focus()
-  }
-
   private handleSubmit = (event: Event) => {
     if (this.hide(REASONS.formSubmit, event)) {
       this.applyVisible(false)
+      if (!this.connected || !this.getParams().visible) return
+      // Keep the mask through dispatch, even between native submit listeners.
+      clearTimeout(this.submitTimer)
+      this.submitTimer = setTimeout(() => {
+        if (event.defaultPrevented) this.applyVisible(this.getParams().visible)
+      }, 0)
     }
   }
 
@@ -238,12 +250,12 @@ export class PasswordInputController {
   }
 
   dispose() {
+    clearTimeout(this.submitTimer)
     this.connected = false
     this.listeners?.abort()
     this.listeners = null
     this.form = null
     this.formReset.dispose()
-    this.pointerPress = false
   }
 }
 
@@ -535,13 +547,18 @@ export function keepPasswordSelection(input: HTMLInputElement) {
   let kept:
     | { type: string; start: number; end: number; direction: 'forward' | 'backward' | 'none' }
     | undefined
-  let watching = false
+  let until = 0
+  const stop = () => {
+    until = 0
+    kept = undefined
+  }
   const onSelection = () => {
-    if (doc.activeElement !== input || input.selectionStart == null) return
+    if (!isFocused(input) || input.selectionStart == null) return
     const start = input.selectionStart
     const end = input.selectionEnd ?? start
+    const watching = performance.now() < until
     if (watching && kept && input.type !== kept.type && start === end && kept.start !== kept.end) {
-      watching = false
+      until = 0
       input.setSelectionRange(kept.start, kept.end, kept.direction)
     } else if (!watching) {
       kept = { type: input.type, start, end, direction: input.selectionDirection ?? 'none' }
@@ -550,15 +567,15 @@ export function keepPasswordSelection(input: HTMLInputElement) {
   const observer = new MutationObserver(() => {
     if (input.type === type) return
     type = input.type
-    watching = true
-    setTimeout(() => {
-      watching = false
-    }, 300)
+    until = performance.now() + 300
   })
   observer.observe(input, { attributes: true, attributeFilter: ['type'] })
+  const events = ['pointerdown', 'keydown', 'beforeinput']
+  for (const event of events) input.addEventListener(event, stop)
   doc.addEventListener('selectionchange', onSelection)
   return () => {
     observer.disconnect()
+    for (const event of events) input.removeEventListener(event, stop)
     doc.removeEventListener('selectionchange', onSelection)
   }
 }
