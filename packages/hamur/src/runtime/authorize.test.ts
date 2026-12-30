@@ -15,6 +15,7 @@ import { resolveCsp } from "../config/defaults.ts"
 import type { RouteRule } from "../config/types.ts"
 import { bypassCache, noStore } from "../server/cache.ts"
 import { useSession } from "../server/session.ts"
+import { csrf } from "../server/csrf.ts"
 import { setCookie } from "../server/cookie.ts"
 import { createEvent, eventInternals, setServerLogger, type HamurEvent } from "../server/event.ts"
 import { createPlanStore, execute } from "../server/graphql/execute.ts"
@@ -709,6 +710,60 @@ describe("cache headers on a page answer", () => {
         expect(present(tags)).toEqual(tagged && !pending && !settled ? tags : [])
       })
     }
+  }
+
+  for (const writer of ["none", "rule", "hook", "hook removes cookie", "hook adds cookie", ...life]) {
+    test(`a cached page with a cookie, ${writer}`, async () => {
+      mountStorage("cache", memoryDriver())
+      try {
+        const visitor = eventHandler(async (event) => {
+          if (writer !== "hook adds cookie") await csrf(event, { secret: "s".repeat(32) })
+        })
+        const handler = app(
+          undefined,
+          [],
+          { "/home": { cache: { maxAge: 60, tags: ["home"] }, headers: writer === "rule" ? headers : undefined } },
+          {
+            server: { cache: { statusHeader: true } },
+            serverMiddleware: [{ name: "visitor", handler: async () => ({ default: visitor }) }],
+            cdnCacheHeader: "x-edge-life",
+            cdnTagHeader: "x-tags",
+          },
+        )
+        if (life.includes(writer))
+          handler.hooks.hook("beforeResponse", (_, response) => {
+            response.headers.set(writer, writer === "x-accel-expires" ? "60" : shared)
+          })
+        else if (writer.startsWith("hook"))
+          handler.hooks.hook("beforeResponse", (_, response) => {
+            if (writer === "hook removes cookie") response.headers.delete("set-cookie")
+            if (writer === "hook adds cookie") response.headers.set("set-cookie", "item=one")
+            write(response.headers)
+          })
+        const read = async () => {
+          const response = await handler.fetch(
+            new Request("https://localhost/home", { headers: { accept: "text/html" } }),
+          )
+          expect(response.status).toBe(200)
+          expect(await response.text()).toContain("<p>home</p>")
+          return response.headers
+        }
+        const first = await read()
+        const second = await read()
+        expect([first.get("x-hamur-cache"), second.get("x-hamur-cache")]).toEqual(["MISS", "HIT"])
+        if (writer !== "hook adds cookie" && writer !== "hook removes cookie")
+          expect(first.get("set-cookie")).not.toBe(second.get("set-cookie"))
+        for (const answer of [first, second]) {
+          if (writer === "hook removes cookie") expect(answer.has("set-cookie")).toBe(false)
+          else if (writer === "hook adds cookie") expect(answer.get("set-cookie")).toBe("item=one")
+          else expect(answer.get("set-cookie")).toContain("__Host-hamur-csrf=")
+          expect(answer.get("cache-control")).toBe(closed)
+          for (const name of [...life, ...tags, "x-tags"]) expect(answer.has(name), name).toBe(false)
+        }
+      } finally {
+        await unmountStorage("cache")
+      }
+    })
   }
 
   test("a session read before the hook leaves the hook its choice of cache headers", async () => {
