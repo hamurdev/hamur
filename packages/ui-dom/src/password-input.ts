@@ -39,20 +39,6 @@ export interface PasswordInputControllerParams {
   change(visible: boolean, details: PasswordInputChangeEventDetails): void
 }
 
-interface SavedSelection {
-  start: number | null
-  end: number | null
-  direction: 'forward' | 'backward' | 'none' | null
-}
-
-function readSelection(input: HTMLInputElement): SavedSelection {
-  return {
-    start: input.selectionStart,
-    end: input.selectionEnd,
-    direction: input.selectionDirection,
-  }
-}
-
 function isHTMLElement(element: Element | null): element is HTMLElement {
   return element != null && typeof (element as HTMLElement).focus === 'function'
 }
@@ -71,17 +57,15 @@ export class PasswordInputController {
   private form: HTMLFormElement | null = null
   private readonly formReset = new FormReset((event) => this.hide(REASONS.formReset, event))
   private listeners: AbortController | null = null
-  private connected = false
   private submitTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private getParams: () => PasswordInputControllerParams) {}
 
   /** Attaches the listeners. Call on mount; `dispose()` detaches them and keeps the elements. */
   connect() {
-    if (this.connected) {
+    if (this.listeners) {
       return
     }
-    this.connected = true
     this.bind()
     this.checkToggleInLabel()
   }
@@ -92,7 +76,7 @@ export class PasswordInputController {
     }
     clearTimeout(this.submitTimer)
     this.input = element
-    if (this.connected) {
+    if (this.listeners) {
       this.bind()
     }
   }
@@ -102,7 +86,7 @@ export class PasswordInputController {
       return
     }
     this.toggle = element
-    if (this.connected) {
+    if (this.listeners) {
       this.bind()
       this.checkToggleInLabel()
     }
@@ -110,22 +94,17 @@ export class PasswordInputController {
 
   /** Re-binds the form listeners when `input.form` changed (the `form` attribute, a move). */
   update() {
-    if (this.connected && (this.input?.form ?? null) !== this.form) {
+    if (this.listeners && (this.input?.form ?? null) !== this.form) {
       this.bind()
     }
   }
 
   private bind() {
     this.listeners?.abort()
-    this.listeners = null
     const { input, toggle } = this
     this.form = input?.form ?? null
-    if (!this.connected) {
-      return
-    }
-    const listeners = new AbortController()
-    const { signal } = listeners
-    this.listeners = listeners
+    this.listeners = new AbortController()
+    const { signal } = this.listeners
     if (toggle) {
       let pointer: number | null = null
       const clear = () => {
@@ -193,14 +172,14 @@ export class PasswordInputController {
     if (input.type === type) {
       return
     }
-    const selection = readSelection(input)
+    const { selectionStart, selectionEnd, selectionDirection } = input
     const doc = ownerDocument(input)
     const focused = activeElement(doc)
     input.type = type
-    if (selection.start == null || selection.end == null) {
+    if (selectionStart == null || selectionEnd == null) {
       return
     }
-    input.setSelectionRange(selection.start, selection.end, selection.direction ?? undefined)
+    input.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined)
     const after = activeElement(doc)
     if (after !== focused && isHTMLElement(focused)) {
       focused.focus({ preventScroll: true })
@@ -221,7 +200,7 @@ export class PasswordInputController {
   private handleSubmit = (event: Event) => {
     if (this.hide(REASONS.formSubmit, event)) {
       this.applyVisible(false)
-      if (!this.connected || !this.getParams().visible) return
+      if (!this.listeners || !this.getParams().visible) return
       // Keep the mask through dispatch, even between native submit listeners.
       clearTimeout(this.submitTimer)
       this.submitTimer = setTimeout(() => {
@@ -251,7 +230,6 @@ export class PasswordInputController {
 
   dispose() {
     clearTimeout(this.submitTimer)
-    this.connected = false
     this.listeners?.abort()
     this.listeners = null
     this.form = null
