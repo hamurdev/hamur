@@ -175,8 +175,8 @@ function streamed(handler: AppHandler) {
       const out = lambda.HttpResponseStream.from(responseStream, metadata)
       // Lambda sends the metadata with the first write and never on `end`, so an answer without a body needs one.
       out.write("")
-      if (response.body) await pipeline(Readable.fromWeb(response.body as never), out as never)
-      else out.end()
+      const body = response.body ? Readable.fromWeb(response.body as never) : []
+      await pipeline(body, out as never)
     })
   })
 }
