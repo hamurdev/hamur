@@ -341,6 +341,18 @@ describe('texts', () => {
     expect(plain(active.text)).toBe('Monday, 9:00 AM to 9:30 AM, 2 of 3 available: Ada, Ben')
   })
 
+  it('skips missing responses in the slot count, active cell and legend', () => {
+    const answers: typeof responses = []
+    answers[1] = responses[0]
+    const grid = model({ responses: answers })
+    const slot = { day: 1, row: 0 }
+    expect(getAvailabilitySlotLabel(grid, slot)).toMatch(/1 of 1 available$/)
+    expect(getAvailabilitySlotDescription(grid, slot)).toBe('Ada')
+    expect(getAvailabilityActiveCell(grid, slot)).toMatchObject({ count: 1, total: 1, level: 4 })
+    const dense = model({ responses: [responses[0]] })
+    expect(getAvailabilityLegend(grid)).toEqual(getAvailabilityLegend(dense))
+  })
+
   it('refreshes changed answers and keeps the layout and unchanged intervals', () => {
     const answers = [
       { id: 'a', label: 'Ada', value: [range(1, '09:00', '09:30')] },
