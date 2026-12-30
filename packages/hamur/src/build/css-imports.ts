@@ -15,6 +15,12 @@ const IMPORT_HEAD = /^@import\s*(?:url\(\s*)?$/i
 const IMPORT_URL_HEAD = /^@import\s*$/i
 const BARE_CSS = /^(?![./~#]|[a-zA-Z][a-zA-Z0-9+.-]*:).*\.css$/
 
+/** Bun tries the literal file first. A leading # belongs to an imports key or a fragment. */
+export function cssPath(specifier: string, dir: string): string {
+  const suffix = specifier.search(/(?!^)[?#]/)
+  return suffix < 0 || isFile(resolve(dir, specifier)) ? specifier : specifier.slice(0, suffix)
+}
+
 /** The specifier of each `@import` of `css`, with where it stands in the text. */
 export function cssImportsOf(css: string): Edit[] {
   const found: Edit[] = []
@@ -80,7 +86,7 @@ export function cssImportsStep(check: (file: string, importer: string, name: str
             written = importPath(path, Bun.resolveSync(target, dir))
           } catch {}
         if (!/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/#])/.test(written)) {
-          const local = written.split(/[?#]/, 1)[0]!
+          const local = cssPath(written, dir)
           let file = resolve(dir, local)
           // Bare packages can resolve only under Bun's style condition.
           if (!isFile(file)) {

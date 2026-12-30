@@ -55,6 +55,42 @@ async function files(dir: string): Promise<string[]> {
 }
 
 describe("the worker's manifest in a build", () => {
+  for (const cdnURL of ["", "https://cdn.test/files/"])
+    test(
+      "the page and precache agree on asset names under " + (cdnURL || "the base URL"),
+      async () => {
+        const names = ["logo@2x", "a+b", "50%", "big?n", "big#n", "日本"]
+        const { root } = await app(
+          {
+            "app/sw.ts": SW,
+            "app/pages/index.ts":
+              'import "../images.css"; import script from "../page%.ts?script"; export default () => script.src',
+            "app/page%.ts": 'document.title = "home"',
+            "app/images.css": names.map((name, i) => `.i${i}{background:url("./${name}.png")}`).join("\n"),
+            ...Object.fromEntries(names.map((name) => [`app/${name}.png`, "a".repeat(9000)])),
+          },
+          `import { defineConfig } from ${DEFINE_CONFIG}
+        export default defineConfig(() => ({framework:"fake",preset:"static",app:{baseURL:"/base/",cdnURL:${JSON.stringify(cdnURL)}}}))`,
+        )
+        const manifest = await built(root)
+        const dir = join(root, ".output/public/_hamur")
+        const html = await readFile(join(root, ".output/public/index.html"), "utf8")
+        const sheet = (await files(dir)).find((name) => name.endsWith(".css") && html.includes(name))!
+        const css = await readFile(join(dir, sheet), "utf8")
+        const urls = manifest.immutable.map((entry) => entry.url)
+        const script = urls.find((url) => url.includes("/page%25-"))
+        expect(script).toBeDefined()
+        expect(html).toContain(script!)
+        const hash = sha(new TextEncoder().encode("a".repeat(9000))).slice(0, 8)
+        for (const stem of ["logo@2x", "a+b", "50%25", "big%3Fn", "big%23n", "日本"]) {
+          const url = `${cdnURL || "/base/"}_hamur/${stem}-${hash}.png`
+          expect(css).toContain(url)
+          expect(urls).toContain(url)
+        }
+      },
+      60_000,
+    )
+
   test("immutable is the files below the assets dir, publicFiles is public/ without dotfiles, prerendered is the pages, each with revision and size", async () => {
     const { root } = await app({
       "app/sw.ts": SW,
@@ -403,6 +439,30 @@ describe("serviceWorker.exclude", () => {
     expect(await unlisted(root, manifest!)).toEqual([])
     expect(warnings(lines)).toEqual([
       expect.stringContaining('serviceWorker.exclude[0] "app/locales/en.ts" leaves nothing out'),
+    ])
+  }, 60_000)
+
+  test("an excluded chunk leaves out only the encoded asset a prerendered page does not name", async () => {
+    const { root } = await app(
+      {
+        ...LOCALES,
+        "app/sw.ts": SW,
+        "app/locales/tr.ts": 'import a from "./a%.png"; import b from "./b%.png"; export default a + b',
+        "app/locales/a%.png": "a",
+        "app/locales/b%.png": "b",
+        "app/pages/about.ts":
+          'import { read } from "hamur/app"; import { getFlag } from "#server"; export const reads = { flag: read(getFlag) }; export default () => "about";',
+        "server/index.ts": 'export { getFlag } from "./flag.ts";',
+        "server/flag.ts":
+          'import { defineHandler } from "hamur/server"; import flag from "../app/locales/a%.png"; export const getFlag = defineHandler({ method: "GET", handler: () => flag });',
+      },
+      config(["app/locales/**"]),
+    )
+    const manifest = await built(root)
+    const page = await readFile(join(root, ".output/public/about/index.html"), "utf8")
+    expect(page).toContain("a%25-")
+    expect(manifest.immutable.filter(({ url }) => url.endsWith(".png")).map(({ url }) => url)).toEqual([
+      expect.stringContaining("a%25-"),
     ])
   }, 60_000)
 
