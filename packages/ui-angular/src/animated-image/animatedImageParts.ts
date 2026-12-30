@@ -1,6 +1,6 @@
 import { ElementRef, booleanAttribute, inject } from '@angular/core'
 import type { ImageLoadingStatus } from '@hamur/ui-core'
-import { useBlankLabelFallback } from '../internals/blankLabelFallback'
+import { authoredLabels, useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
 import { newKey } from '../internals/ids'
 import type { PartHooks } from '../internals/primitive'
 import { useTriggerText } from '../internals/triggerText'
@@ -23,11 +23,6 @@ export function injectAnimatedImagePlayControl(_owner: object): PartHooks {
   const text = useTriggerText(element)
   return {
     wrapAttr: useBlankLabelFallback(element),
-    props: (authored) => ({
-      key,
-      'aria-label': authored?.['aria-label'],
-      'aria-labelledby': authored?.['aria-labelledby'],
-      text: text(),
-    }),
+    props: (authored) => ({ key, ...authoredLabels(authored), text: text() }),
   }
 }
