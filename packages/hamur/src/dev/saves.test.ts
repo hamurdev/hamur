@@ -724,6 +724,38 @@ test("a failed template leaves public files and app endpoints on the same rules 
   )
 })
 
+for (const fails of [false, true]) {
+  test(`a module event and policy share one ${fails ? "failed" : "successful"} scan`, async () => {
+    await withRunner(
+      async ({ parts: { hamur }, write, notice, dispatch, settled, get }) => {
+        const events = "shop/events.ts"
+        let scans = 0
+        hamur.hooks.hook("server:extend", () => {
+          scans++
+        })
+        if (fails) hamur.templates.push(brokenTemplate)
+        const errors: string[] = []
+        const remove = addBuildLogSink({
+          write({ msg }) {
+            if (msg.includes("template failed")) errors.push(msg)
+          },
+        })
+        try {
+          await write(events, sources[events] + "\n")
+          await write(policy, forbid)
+          notice("app/pages/index.ts")
+          dispatch(events, policy)
+          await settled()
+          expect([scans, errors.length, (await get("/read")).status]).toEqual([1, fails ? 1 : 0, 403])
+        } finally {
+          remove()
+        }
+      },
+      { sources: protectedFile, config },
+    )
+  })
+}
+
 test("a module plugin still refuses the request after a page gets an invalid rule", async () => {
   await withRunner(
     async ({ parts: { hamur }, get, save }) => {
