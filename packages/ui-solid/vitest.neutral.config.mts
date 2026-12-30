@@ -42,7 +42,7 @@ export default neutralProject({
         }
         const place = relative('test/neutral', file)
         return {
-          code: `${code}\nimport * as layerModule from ${JSON.stringify(id)};\n;(globalThis[Symbol.for('hamur/solid-modules')] ??= []).push([${JSON.stringify(place.startsWith('.') ? place : `./${place}`)}, layerModule]);\n`,
+          code: `${code}\nimport * as layerModule from ${JSON.stringify(id)};\n;(globalThis[Symbol.for('hamur/solid-modules')] ??= []).push([${JSON.stringify(place.startsWith('.') ? place : `./${place}`)}, layerModule, () => import(${JSON.stringify(`${id}?bnssr`)})]);\n`,
           map: null,
         }
       },
@@ -62,8 +62,8 @@ export default neutralProject({
       }),
     },
     {
-      // A test file that renders on the server loads the server copy of the layer (and of every
-      // part) before its tests run, as upstream's `renderToString` is synchronous. Other files do
+      // A test file that renders on the server loads the server copy of the layer (and of the parts
+      // it loaded) before its tests run, as upstream's `renderToString` is synchronous. Other files do
       // not pay for it. The shared calendar unit groups render on the server for the files that
       // call them.
       name: 'neutral-solid-load-server-copy',
@@ -76,7 +76,10 @@ export default neutralProject({
         ) {
           return undefined
         }
-        return { code: `import ${JSON.stringify(`${SERVER_LAYER}?bnssr`)};\n${code}`, map: null }
+        return {
+          code: `import ${JSON.stringify(`${SERVER_LAYER}?bnssr`)};\nawait globalThis[Symbol.for('hamur/solid-ssr-load')]();\n${code}`,
+          map: null,
+        }
       },
     },
     {

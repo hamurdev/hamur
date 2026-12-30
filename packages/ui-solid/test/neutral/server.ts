@@ -4,19 +4,15 @@
  * server copy of the tree (`./tree.ts`) and renders it with `renderToString` of the server build
  * of `@solidjs/web`.
  *
- * Loading it loads the server copy of every part and registers them with the tree, so the tree
- * can swap the client part in a neutral element for its server copy. The Solid neutral config
- * imports it at the top of the test files that render on the server.
+ * The Solid neutral config imports it at the top of the test files that render on the server, and has
+ * them wait for the server copy of the parts they loaded, so the tree can swap the client part in a
+ * neutral element for its server copy.
  */
 import { generateHydrationScript, renderToString as solidRenderToString } from '@solidjs/web'
 import type { NeutralElement } from '@hamur/ui-behavior-tests/neutral'
-import { converter, registerServerModules, renderRoot } from './tree'
+import { converter, loadServerModules, renderRoot } from './tree'
 import { useMediaQuery } from '../../src/unstable-use-media-query'
 import { useDirection } from '../../src/direction-provider'
-
-registerServerModules(
-  import.meta.glob(['../../src/*/index.ts', './fixtures/*.tsx'], { eager: true }),
-)
 
 const registry = globalThis as Record<symbol, unknown>
 const RENDERING = Symbol.for('hamur/solid-ssr-rendering')
@@ -45,6 +41,7 @@ export function renderToString(element: NeutralElement) {
 }
 
 registry[Symbol.for('hamur/solid-ssr-render')] = renderToString
+registry[Symbol.for('hamur/solid-ssr-load')] = loadServerModules
 // A test file calls a hook by its client import; the shim calls the server copy while the server
 // renders (`shims/use-media-query.ts`).
 registry[Symbol.for('hamur/solid-ssr-use-media-query')] = useMediaQuery

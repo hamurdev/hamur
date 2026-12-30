@@ -380,22 +380,25 @@ function registerModule(file: string, module: object, server: boolean) {
   }
 }
 
-/** Called by the server copy of `server.ts` with the server copy of every module. */
-export function registerServerModules(modules: Record<string, unknown>) {
-  for (const [file, module] of Object.entries(modules)) {
-    registerModule(file, module as object, true)
-  }
-}
-
 /** The client modules loaded so far, in order; each copy of the tree registers them for itself. */
-const clientModules: [file: string, module: object][] = ((globalThis as any)[
-  Symbol.for('hamur/solid-modules')
-] ??= [])
+const clientModules: [file: string, module: object, server: () => Promise<object>][] = ((
+  globalThis as any
+)[Symbol.for('hamur/solid-modules')] ??= [])
 let registered = 0
+let served = 0
+
+/** Loads the server copy of the client modules loaded so far; for the server copy of `server.ts`. */
+export async function loadServerModules() {
+  const added = clientModules.slice(served)
+  served = clientModules.length
+  const modules = await Promise.all(added.map(([, , server]) => server()))
+  modules.forEach((module, i) => registerModule(added[i][0], module, true))
+}
 
 function isKnown(type: object) {
   for (; registered < clientModules.length; registered++) {
-    registerModule(...clientModules[registered], false)
+    const [file, module] = clientModules[registered]
+    registerModule(file, module, false)
   }
   return components.has(type)
 }
