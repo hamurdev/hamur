@@ -599,11 +599,12 @@ async function startDev(
   const inPolicies = (file: string) => policyDirs.some((dir) => isInside(file, dir))
   // A moved or deleted folder is reported by its own path, which may hold a policies folder.
   const touchesPolicies = (file: string) => policyDirs.some((dir) => isInside(file, dir) || isInside(dir, file))
+  const srcDirs = layered.map((dirs) => dirs.srcDir)
   const feedsServer = (file: string) =>
     ssr.inputs.has(file) ||
     (ssr.startupError() !== undefined && layered.some((dirs) => isInside(file, dirs.serverDir))) ||
     doorRoots(hamur).some(({ door }) => door === file) ||
-    (!inTools(file) && layered.some((dirs) => isInside(file, dirs.srcDir)))
+    (!inTools(file) && isWatched(file, srcDirs))
   const noticed = new Map<string, number>()
 
   /**

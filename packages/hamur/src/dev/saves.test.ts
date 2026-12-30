@@ -22,23 +22,29 @@ async function withRunner(
     effects: string[]
   }) => Promise<void>,
   onArm?: () => void,
+  srcDir = "app",
 ) {
   const cwd = process.cwd()
   const host = globalThis as Record<string, unknown>
   const plugins = host[DEV_PLUGINS_KEY]
   const app = await createApp({
-    "app/pages/index.ts": 'export default () => "home"',
+    [`${srcDir}/pages/index.ts`]:
+      srcDir === "."
+        ? 'import record from "../records/old.json"; export default () => JSON.stringify(record)'
+        : 'export default () => "home"',
     "app/documents/note.txt": "first",
     "app/icon.svg": "<svg></svg>",
     ".hamur/mail/old.json": "{}",
+    "records/old.json": "{}",
   })
   const mail = defineModule({
     meta: { name: "mail" },
     setup() {
       addWatchDir(".hamur/mail", { files: ["*.json"] })
+      addWatchDir("records", { files: ["*.json"] })
     },
   })
-  const options = { rootDir: app.root, overrides: { use: [mail()], devServer: { hmr: false } } }
+  const options = { rootDir: app.root, overrides: { srcDir, use: [mail()], devServer: { hmr: false } } }
   const effects: string[] = []
   const remove = addBuildLogSink({
     write({ msg }) {
@@ -111,6 +117,72 @@ test("with HMR off a named file the browser never loaded only calls dev:change",
     await settled()
     expect(effects).toEqual([file])
   })
+})
+
+test("with srcDir at the root an outbox record only calls dev:change", async () => {
+  await withRunner(
+    async ({ parts, notice, dispatch, settled, effects }) => {
+      const file = ".hamur/mail/one.json"
+      await Bun.write(join(parts.hamur.options.rootDir, file), "{}")
+      notice(file)
+      dispatch(file)
+      await settled()
+      expect(effects).toEqual([file])
+    },
+    undefined,
+    ".",
+  )
+})
+
+test("adding a missing import in a named source folder repairs a failed server build", async () => {
+  await withRunner(
+    async ({ parts, notice, dispatch, settled, effects }) => {
+      const page = "pages/index.ts"
+      const file = "records/new.json"
+      const errors: string[] = []
+      const remove = addBuildLogSink({
+        write({ msg }) {
+          errors.push(msg)
+        },
+      })
+      try {
+        await Bun.write(
+          join(parts.hamur.options.rootDir, page),
+          'import record from "../records/new.json"; export default () => record.title',
+        )
+        notice(page)
+        dispatch(page)
+        await settled()
+        expect(errors.join("\n")).toContain("HAMUR_E1178")
+        expect(errors.join("\n")).toContain("new.json")
+      } finally {
+        remove()
+      }
+      effects.length = 0
+      await Bun.write(join(parts.hamur.options.rootDir, file), '{"title":"repaired"}')
+      notice(file)
+      dispatch(file)
+      await settled()
+      expect(effects).toEqual([file, file, "reload"])
+    },
+    undefined,
+    ".",
+  )
+})
+
+test("a named file imported by a page still feeds the server", async () => {
+  await withRunner(
+    async ({ parts, notice, dispatch, settled, effects }) => {
+      const file = "records/old.json"
+      await Bun.write(join(parts.hamur.options.rootDir, file), '{"title":"updated"}')
+      notice(file)
+      dispatch(file)
+      await settled()
+      expect(effects).toEqual([file, file, "reload"])
+    },
+    undefined,
+    ".",
+  )
 })
 
 test("a document takes precedence over an icon and a hook may request another reload", async () => {
