@@ -132,7 +132,7 @@ function parseSet(raw: string): SetEntry {
 }
 
 /** The `--set` values as one source; an append adds to the array the lower sources hold at its path. */
-function setSource(entries: SetEntry[], lower: HamurConfig): HamurConfig | undefined {
+function setSource(entries: SetEntry[], lower: HamurConfig | undefined): HamurConfig | undefined {
   if (!entries.length) return undefined
   const source: Record<string, unknown> = {}
   for (const entry of entries) assign(source, entry, entry.append ? valueAt(lower, entry.path) : undefined)
@@ -319,7 +319,8 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
     ...rcFiles.map((rc) => rc.config),
   ]
   const defaults = createDefaults(dev)
-  const fromSet = setSource(sets, merge<HamurConfig>(overridden, ...below, defaults))
+  const lower = sets.some((entry) => entry.append) ? merge<HamurConfig>(overridden, ...below, defaults) : undefined
+  const fromSet = setSource(sets, lower)
   const sources = [overridden, fromSet, ...below]
   const merged = merge<HamurConfig>(...sources, defaults)
   const root = resolve(rootDir, merged.rootDir ?? ".")
@@ -396,7 +397,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
     cdnURL: cdnURLOf(merged.app!.cdnURL) ?? "",
     linkProtocols: merged.app!.linkProtocols!.map((scheme) => scheme.toLowerCase()),
   }
-  const configuredMeta = merge<HamurConfig>(...sources).app?.head?.meta
+  const configuredMeta = given.app?.head?.meta
   if (configuredMeta && merged.app?.head) {
     merged.app.head = { ...merged.app.head, meta: [...(defaults.app?.head?.meta ?? []), ...configuredMeta] }
   }
@@ -463,7 +464,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
     throw new ConfigError("HAMUR_E0021", diagnostic("HAMUR_E0021", { framework }))
   if (merged.experimental?.reactCompiler && framework !== "react" && !libraries.includes("react"))
     throw new ConfigError("HAMUR_E0022", diagnostic("HAMUR_E0022", { framework }))
-  if (merge<HamurConfig>(...sources).react !== undefined && framework !== "react")
+  if (given.react !== undefined && framework !== "react")
     throw new ConfigError("HAMUR_E0023", diagnostic("HAMUR_E0023", { framework }))
   if (framework === "html" && merged.app?.keepalive) log.warn(diagnostic("HAMUR_W0197", diagnostic("HAMUR_W0197", {})))
 
@@ -521,7 +522,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
     site: siteBase(merged.site, mode),
     app: {
       ...merged.app,
-      rootId: merge<HamurConfig>(...sources).app?.rootId ?? defaultRootId(merged.appId!),
+      rootId: given.app?.rootId ?? defaultRootId(merged.appId!),
       spaLoader: { ...spaLoader, html: spaLoaderElement(spaTemplate, spaLoader.tag!, spaLoader.attrs!, merged.appId) },
       ...(merged.build?.clientBundle === "inline" ? { history: "hash" } : {}),
       crossOrigin: subresources.crossOrigin,
@@ -552,7 +553,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
   const bundle = resolved.build.clientBundle
   if (bundle === "inline" && (resolved.ssr !== false || (!dev && runtimeName(resolved.preset) !== "static")))
     throw new ConfigError("HAMUR_E0028", diagnostic("HAMUR_E0028", {}))
-  const configuredHistory = merge<HamurConfig>(...sources).app?.history
+  const configuredHistory = given.app?.history
   if (bundle === "inline" && configuredHistory !== undefined && configuredHistory !== "hash")
     throw new ConfigError("HAMUR_E0029", diagnostic("HAMUR_E0029", {}))
   if (bundle !== "split" && resolved.app.routeDiscovery === "lazy")
