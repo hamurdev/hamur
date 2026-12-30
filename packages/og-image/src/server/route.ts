@@ -1,3 +1,4 @@
+import { inFlight } from "hamur/server/internal"
 import type { OgImageRuntime } from "../build/templates.ts"
 import { wrapperDocument } from "../document.ts"
 import { withFonts, type OgFontData } from "../fonts.ts"
@@ -38,6 +39,7 @@ export interface OgRouteContext {
 
 const SIGNATURE = /^[0-9a-f]{64}$/
 const IMMUTABLE = "public, max-age=31536000, immutable"
+const renders = inFlight<{ bytes: Uint8Array; cacheControl: string } | undefined>()
 
 function text(status: number, body: string, head: boolean): Response {
   return new Response(head ? null : body, {
@@ -118,10 +120,14 @@ export async function answerImage(request: Request, context: OgRouteContext): Pr
   const key = `og:${s}`
   const cached = await cache?.get(key)
   if (cached) return imageAnswer(cached, head, IMMUTABLE, url.origin)
-  const template = await context.template(name, { page: file.page, origin: url.origin })
-  if (!template) return text(404, "og-image: not found", head)
-  const html = withFonts(await runTemplate(template, props, context.site, pagePathOf(file.page), name), context.fonts)
-  if (file.ext !== "html") {
+  const markup = async () => {
+    const template = await context.template(name, { page: file.page, origin: url.origin })
+    if (!template) return undefined
+    return withFonts(await runTemplate(template, props, context.site, pagePathOf(file.page), name), context.fonts)
+  }
+  const image = async () => {
+    const html = await markup()
+    if (html === undefined) return undefined
     const job: RasterJob = {
       html,
       width,
@@ -135,8 +141,16 @@ export async function answerImage(request: Request, context: OgRouteContext): Pr
     const bytes = png ?? svgImage(job, url.origin)
     const lasting = !context.dev && (png !== undefined || file.ext === "svg")
     if (lasting) await cache?.set(key, bytes)
-    return imageAnswer(bytes, head, lasting ? IMMUTABLE : "no-store", url.origin)
+    return { bytes, cacheControl: lasting ? IMMUTABLE : "no-store" }
   }
+  if (file.ext !== "html") {
+    // the template and the rasteriser read the request's origin
+    const made = await (context.dev ? image() : renders(`${url.origin} ${key}`, image))
+    if (!made) return text(404, "og-image: not found", head)
+    return imageAnswer(made.bytes, head, made.cacheControl, url.origin)
+  }
+  const html = await markup()
+  if (html === undefined) return text(404, "og-image: not found", head)
   const document = wrapperDocument({ html, width, height, origin: url.origin, baseURL: context.config.baseURL })
   return new Response(head ? null : document, {
     headers: {
