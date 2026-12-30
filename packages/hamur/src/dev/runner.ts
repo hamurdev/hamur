@@ -712,6 +712,7 @@ async function startDev(
   const errorPages = new Set<ReloadSocket>()
   const isErrorPage = (ws: { data: DevSocketData | ReloadSocketData }): boolean =>
     isReload(ws) && (ws.data as ReloadSocketData).reload === BUILD_ERROR_STAMP
+  const accessPath = (path: string) => (app.caseSensitive ? path : path.toLowerCase())
   const productionRoutes = () => {
     const { health, metrics, openapi, revalidate, syncedState, graphql, clientReports, csp } = hamur.options.server
     const endpoints = new Set([
@@ -726,7 +727,7 @@ async function startDev(
       cronSchedules(hamur).length > 0 && CRON_PATH,
     ])
     // Only an explicit path under this prefix counts. An app-wide catch-all grants nothing.
-    const named = (route: string) => /^\/_hamur\/[\w.-]+(?:\/|$)/.test(route)
+    const named = (route: string) => /^\/_hamur\/[\w.-]+(?:\/|$)/.test(accessPath(route))
     const routes = hamur.serverRoutes.filter(({ path }) => named(path))
     const router = createServerRouter(routes as unknown as LazyServerRoute[], app.baseURL)
     const middleware = serverRootOrder(doorTable(hamur)).flatMap(({ root }) =>
@@ -895,7 +896,8 @@ async function startDev(
     // A decoded alias can reserve a path. Only the original URL can select a public endpoint.
     let decoded = tryDecodeSegment(path ?? pathname)
     if (path === undefined && decoded) decoded = stripBase(decoded, app.baseURL) ?? decoded
-    const reserved = /^\/+_hamur\//.test(decoded ?? "") || pathname.startsWith("/_hamur/")
+    if (decoded) decoded = accessPath(decoded)
+    const reserved = /^\/+_hamur\//.test(decoded ?? "") || accessPath(pathname).startsWith("/_hamur/")
     if (mounted && path === undefined && !reserved) return null
     if (mounted && stale)
       return new Response(STALE_MESSAGE, { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } })
@@ -993,8 +995,10 @@ async function startDev(
 
       if (decoded === undefined) return select("data")
       if (!reserved) return select(file ? "asset" : "app")
+      if (!path) return select("data")
+      const raw = accessPath(path)
       if (
-        !path?.startsWith("/_hamur/") ||
+        !raw.startsWith("/_hamur/") ||
         /^\/_hamur\/(devtools|dev)(\/|$)/.test(decoded) ||
         [ROUTES_PATH, INSPECT_PATH, OPEN_IN_EDITOR_PATH, LOGS_ENDPOINT, OVERLAY_ENDPOINT].includes(decoded) ||
         (request.method === "POST" && decoded.endsWith("/_hamur/polar/fake/control")) ||
@@ -1005,14 +1009,11 @@ async function startDev(
       const encodedSlash = /%2f/i.test(path)
       if (read && !encodedSlash && handlers.some(({ route }) => browserAsset(route, path)))
         return select("asset", missingFile)
-      if (
-        devHandlers.some(
-          ({ route }) =>
-            route.startsWith("/_hamur/") &&
-            (matchesRoute(route, decoded) || (path !== decoded && matchesRoute(route, path))),
-        )
-      )
-        return select("data")
+      for (const { route } of devHandlers) {
+        const prefix = accessPath(route)
+        if (!prefix.startsWith("/_hamur/")) continue
+        if (matchesRoute(prefix, decoded) || (raw !== decoded && matchesRoute(prefix, raw))) return select("data")
+      }
       if (!encodedSlash) {
         const kind = /^\/_hamur\/([^/]+)\/[^/]+$/.exec(path)?.[1]
         if (kind === "fn" || kind === "islands" || kind === "components") return select(kind)
