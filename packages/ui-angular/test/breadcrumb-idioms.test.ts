@@ -337,6 +337,22 @@ describe('Breadcrumb idioms', () => {
     warn.mockRestore()
   })
 
+  it('renders a Link, Separator and Ellipsis without a Root', async () => {
+    @Component({
+      imports: [Breadcrumb],
+      template: `<a hamurBreadcrumbLink [active]="active" href="/docs">Docs</a>
+        <span hamurBreadcrumbSeparator data-testid="separator"></span>
+        <span hamurBreadcrumbEllipsis data-testid="ellipsis"></span>`,
+    })
+    class Host {
+      active = true
+    }
+    await render(Host)
+    expect(screen.getByRole('link')).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByTestId('separator')).toHaveAttribute('aria-hidden', 'true')
+    expect(screen.getByTestId('ellipsis')).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('refuses a Collection outside its Root with the Root-context message', async () => {
     @Component({
       imports: [Breadcrumb],

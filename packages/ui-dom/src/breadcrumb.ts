@@ -2,8 +2,13 @@ import type { PartTree } from '@hamur/ui-core/primitive/index'
 import {
   BREADCRUMB_SEPARATOR_IN_ITEM_WARNING,
   getBreadcrumbCollapseWarning,
+  getBreadcrumbEllipsisProps,
   getBreadcrumbEntries,
   getBreadcrumbLabels,
+  getBreadcrumbLinkProps,
+  getBreadcrumbPageProps,
+  getBreadcrumbRootProps,
+  getBreadcrumbSeparatorProps,
 } from '@hamur/ui-core'
 import type { BreadcrumbCollapseOptions, BreadcrumbEntry, BreadcrumbLabels } from '@hamur/ui-core'
 import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
@@ -24,11 +29,11 @@ export const BREADCRUMB_SEPARATOR_TEXT = '/'
 /** The children an Ellipsis renders when it is given none. */
 export const BREADCRUMB_ELLIPSIS_TEXT = '…'
 
-const DEFAULT_LABELS = /* @__PURE__ */ getBreadcrumbLabels(undefined)
+const activeLink = /* @__PURE__ */ getBreadcrumbLinkProps(true)
 
 /** Read overrides on every evaluation so reactive label edits also reach the Collection. */
 export function getBreadcrumbOptionLabels(options: { labels?: Partial<BreadcrumbLabels> }) {
-  return options.labels ? getBreadcrumbLabels(options.labels) : DEFAULT_LABELS
+  return getBreadcrumbLabels(options.labels)
 }
 
 /** The entries a Collection renders, with the Root's labels. */
@@ -37,15 +42,7 @@ export function getBreadcrumbCollectionEntries<Item>(
   items: readonly Item[],
   collapse: BreadcrumbCollapseOptions,
 ): BreadcrumbEntry<Item>[] {
-  return getBreadcrumbEntries(
-    items,
-    {
-      maxItems: collapse.maxItems,
-      itemsBeforeCollapse: collapse.itemsBeforeCollapse ?? 1,
-      itemsAfterCollapse: collapse.itemsAfterCollapse ?? 1,
-    },
-    getBreadcrumbOptionLabels(options),
-  )
+  return getBreadcrumbEntries(items, collapse, getBreadcrumbOptionLabels(options))
 }
 
 /** Warns (development only, once) when a Collection's kept levels already reach `maxItems`. */
@@ -56,6 +53,8 @@ export function warnBreadcrumbCollapse(collapse: BreadcrumbCollapseOptions) {
 }
 
 const items = new WeakMap<object, Set<Element>>()
+const skipCheck = () => () => {}
+const production = process.env.NODE_ENV === 'production'
 
 export interface BreadcrumbApi {
   /** An Item's element (its `bind`); returns the detach. */
@@ -80,6 +79,9 @@ export const breadcrumbPrimitive = /* @__PURE__ */ definePrimitive({
   name: 'breadcrumb',
   options: breadcrumbOptions,
   api: (context): BreadcrumbApi => {
+    if (production) {
+      return { attachItem: skipCheck, checkSeparator: skipCheck }
+    }
     const { instance } = context
     let bound = items.get(instance)
     if (!bound) items.set(instance, (bound = new Set()))
@@ -90,7 +92,6 @@ export const breadcrumbPrimitive = /* @__PURE__ */ definePrimitive({
         return () => set.delete(element)
       },
       checkSeparator(element) {
-        if (process.env.NODE_ENV === 'production') return () => {}
         let live = true
         queueMicrotask(() => {
           if (!live || element.tagName !== 'LI') return
@@ -118,14 +119,15 @@ export const breadcrumbPrimitive = /* @__PURE__ */ definePrimitive({
         'aria-label': (_, options: BreadcrumbOptions, props: BreadcrumbLabelledProps) =>
           props['aria-label']?.trim()
             ? props['aria-label']
-            : props['aria-labelledby']?.trim()
-              ? undefined
-              : getBreadcrumbOptionLabels(options).root,
+            : getBreadcrumbRootProps(
+                getBreadcrumbOptionLabels(options),
+                Boolean(props['aria-labelledby']?.trim()),
+              )['aria-label'],
         'aria-labelledby': (_, __, props: BreadcrumbLabelledProps) => props['aria-labelledby'],
       },
     }),
     list: slot({}),
-    item: slot({ bind: (el, part) => part.api.attachItem(el) }),
+    item: slot({ bind: production ? undefined : (el, part) => part.api.attachItem(el) }),
     link: slot({
       props: {
         active: /* @__PURE__ */ opt.boolean({
@@ -134,17 +136,19 @@ export const breadcrumbPrimitive = /* @__PURE__ */ definePrimitive({
         }),
       },
       attrs: {
-        'aria-current': (_, __, props) => (props.active ? 'page' : undefined),
-        'data-active': (_, __, props) => (props.active ? '' : undefined),
+        'aria-current': (_, __, props) => (props.active ? activeLink['aria-current'] : undefined),
+        'data-active': (_, __, props) => (props.active ? activeLink['data-active'] : undefined),
       },
       state: (_, __, props) => ({ active: Boolean(props.active) }),
     }),
-    page: slot({ attrs: { 'aria-current': 'page' } }),
+    page: slot({ attrs: { 'aria-current': String(getBreadcrumbPageProps()['aria-current']) } }),
     separator: slot({
-      attrs: { 'aria-hidden': 'true' },
-      bind: (el, part) => part.api.checkSeparator(el),
+      attrs: { 'aria-hidden': String(getBreadcrumbSeparatorProps()['aria-hidden']) },
+      bind: production ? undefined : (el, part) => part.api.checkSeparator(el),
     }),
-    ellipsis: slot({ attrs: { 'aria-hidden': 'true' } }),
+    ellipsis: slot({
+      attrs: { 'aria-hidden': String(getBreadcrumbEllipsisProps()['aria-hidden']) },
+    }),
   }),
 })
 
