@@ -17,7 +17,8 @@ import { assetsBase, publicPath } from "./asset-name.ts"
 import { cachePrefix, deleteCaches } from "../app/service-worker-precache.ts"
 import { clientSourcemap } from "./sourcemap.ts"
 import { wasmPlugin } from "./wasm.ts"
-import { runWorkerBuild, workerBuildConfig, type BuiltWorker } from "./workers.ts"
+import { checkBrowserFile, type BrowserFile } from "./import-guard.ts"
+import { runWorkerBuild, workerBuildConfig, type BuiltWorker, type WorkerConfig } from "./workers.ts"
 
 /** The file of the service worker in the public directory and at `<baseURL>`. */
 export const SERVICE_WORKER_FILE = "sw.js"
@@ -161,7 +162,7 @@ export function serviceWorkerGuard(hamur: HamurContext): Bun.BunPlugin {
 }
 
 /** The build's client options the worker build starts from: the client's `minify`, `define`, conditions and asset plugins, none of its transforms. */
-function clientOptions(hamur: HamurContext, entry: string): Bun.BuildConfig {
+function clientOptions(hamur: HamurContext, entry: BrowserFile): Bun.BuildConfig {
   const { options, adapter } = hamur
   const assetUrl = buildAssetUrl(hamur)
   const conditions = [...(options.dev ? [] : ["browser", "production"]), ...(options.build.conditions.client ?? [])]
@@ -187,11 +188,11 @@ function clientOptions(hamur: HamurContext, entry: string): Bun.BuildConfig {
 /** The worker build of `workerBuildConfig` as one classic script, with the service-worker guard and `#hamur/service-worker` first; `client` is the build's or the dev server's client options. */
 export function serviceWorkerConfig(
   hamur: HamurContext,
-  entry: string,
+  entry: BrowserFile,
   client: Bun.BuildConfig,
   sourcemap: boolean,
   manifest: ServiceWorkerManifest,
-): Bun.BuildConfig {
+): WorkerConfig {
   return {
     ...workerBuildConfig(
       hamur,
@@ -206,12 +207,8 @@ export function serviceWorkerConfig(
   }
 }
 
-export function runServiceWorkerBuild(
-  hamur: HamurContext,
-  config: Bun.BuildConfig,
-  entry: string,
-): Promise<BuiltWorker> {
-  return runWorkerBuild(hamur, config, entry, "a service worker")
+export function runServiceWorkerBuild(hamur: HamurContext, config: WorkerConfig): Promise<BuiltWorker> {
+  return runWorkerBuild(hamur, config, config.entrypoints[0], "a service worker")
 }
 
 /** After the prerender, writes `<outputDir>/public/sw.js` (and its map) when the app has `app/sw.ts` or `serviceWorker.generate`. */
@@ -222,9 +219,10 @@ export async function buildServiceWorker(hamur: HamurContext, pages: readonly Pr
     await writeFile(join(options.outputDir, "public", SERVICE_WORKER_FILE), unregisterWorker(hamur))
     return
   }
-  const entry = serviceWorkerOf(hamur)
-  if (entry === undefined) return
+  const source = serviceWorkerOf(hamur)
+  if (source === undefined) return
   await writeGeneratedEntry(hamur)
+  const entry = checkBrowserFile(hamur, source)
   const sourcemap = clientSourcemap(options)
   const maps = sourcemap === "linked" || sourcemap === "external"
   const { serviceWorkerManifest } = await import("./service-worker-module.ts")
@@ -232,7 +230,6 @@ export async function buildServiceWorker(hamur: HamurContext, pages: readonly Pr
   const built = await runServiceWorkerBuild(
     hamur,
     serviceWorkerConfig(hamur, entry, clientOptions(hamur, entry), maps, manifest),
-    entry,
   )
   const publicDir = join(options.outputDir, "public")
   await mkdir(publicDir, { recursive: true })

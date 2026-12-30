@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { symlink, unlink } from "node:fs/promises"
 import { join } from "node:path"
 import { createApp } from "../../../../tests/utils/app.ts"
 import { createContext } from "../build/context.ts"
@@ -55,3 +56,30 @@ for (const kind of ["worker", "service worker"] as const) {
     }
   }, 60_000)
 }
+
+for (const kind of ["worker", "service worker"] as const)
+  test(`a cached ${kind} checks its entry on each request`, async () => {
+    const app = await createApp(
+      {
+        "app/pages/index.ts": 'export default () => ""',
+        "app/job.ts": 'postMessage("first")',
+        "server/job.ts": 'postMessage("other")',
+      },
+      `import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", serviceWorker: { dev: true } }));`,
+    )
+    try {
+      const file = join(app.root, kind === "worker" ? "app/work.ts" : "app/sw.ts")
+      await symlink("job.ts", file)
+      const hamur = await createContext({ rootDir: app.root, dev: true })
+      const workers = kind === "worker" ? createDevWorkers(hamur, []) : createDevServiceWorker(hamur, [])
+      const url = kind === "worker" ? workerUrl(hamur, file) : "/sw.js"
+      const request = new Request(`http://localhost${url}`)
+      expect(await (await workers.serve(request))!.text()).toContain("first")
+      await unlink(file)
+      await symlink("../server/job.ts", file)
+      expect((await workers.serve(request))!.status).toBe(500)
+      if (kind === "worker") expect((await workers.serve(new Request(request.url + ".map")))!.status).toBe(500)
+    } finally {
+      await app.cleanup()
+    }
+  })

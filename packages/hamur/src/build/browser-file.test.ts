@@ -8,9 +8,18 @@ import { buildAssetUrl, cssAssetUrl, svgModules } from "./assets.ts"
 import { browserFile, checkBrowserFile } from "./import-guard.ts"
 import { pageScriptJob } from "./page-script.ts"
 import type { SubBuildJob } from "./query.ts"
+import { runWorkerBuild, workerBuildConfig } from "./workers.ts"
+import { serviceWorkerConfig } from "./service-worker.ts"
+import type { ServiceWorkerManifest } from "./service-worker-types.ts"
 import type { DevAssets } from "../dev/assets.ts"
 
-export function unchecked(hamur: HamurContext, dev: DevAssets, path: string) {
+export function unchecked(
+  hamur: HamurContext,
+  dev: DevAssets,
+  path: string,
+  config: Bun.BuildConfig,
+  manifest: ServiceWorkerManifest,
+) {
   // @ts-expect-error Only the checked path can be opened.
   browserFile(path)
   // @ts-expect-error The client writer needs a checked file.
@@ -25,6 +34,12 @@ export function unchecked(hamur: HamurContext, dev: DevAssets, path: string) {
   pageScriptJob(hamur, path)
   // @ts-expect-error The child build cannot start from an unchecked entry.
   const entry: SubBuildJob["file"] = path
+  // @ts-expect-error Worker bundles need a checked entry.
+  workerBuildConfig(hamur, path, config, false)
+  // @ts-expect-error A service worker needs a checked entry too.
+  serviceWorkerConfig(hamur, path, config, false, manifest)
+  // @ts-expect-error A plain Bun config can contain unchecked paths.
+  runWorkerBuild(hamur, { ...config, entrypoints: [path] })
   return entry
 }
 
