@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
+import { bindPart } from '../../src/primitive'
 import { renderLog } from '../log-fixture'
 
 const isJSDOM = /jsdom/.test(navigator.userAgent)
@@ -298,6 +299,35 @@ describe.skipIf(!isJSDOM)('logPrimitive', () => {
   })
 
   describe('unread', () => {
+    it('reconciles unread removals during and after a binding replay', async () => {
+      const rendered = await render({ lines: 1, options: { defaultFollowing: false } })
+      const { instance, root, content, lines, line } = rendered
+      const a = lines[0].element
+      const b = line().element
+      line()
+      await microtasks()
+      expect(instance.state.unread).toBe(2)
+      rendered.unmount()
+      await microtasks()
+
+      // The renderer reuses the same instance and elements, except for the last unread row.
+      document.body.append(root)
+      content.append(a, b)
+      const releaseA = bindPart(instance, 'item', a, { key: 'line-1' })
+      const releaseB = bindPart(instance, 'item', b, { key: 'line-2' })
+      const releaseRoot = bindPart(instance, 'root', root)
+      unmount = () => {
+        releaseRoot()
+        releaseA()
+      }
+      await microtasks()
+      expect(instance.state.unread).toBe(1)
+      releaseB()
+      b.remove()
+      await microtasks()
+      expect(instance.state.unread).toBe(0)
+    })
+
     it('counts the Items that arrive while released, and not older ones', async () => {
       const { instance, line, lines, root, button } = await render({
         lines: 3,

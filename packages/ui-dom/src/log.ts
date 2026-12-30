@@ -27,7 +27,7 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { mergeInDocumentOrder } from './document-order'
+import { mergeInDocumentOrder, pruneMissing } from './document-order'
 import { FollowController, scrollToInstantly } from './follow'
 import { Timeout } from './popups/timeout'
 import { readText } from './read-text'
@@ -431,11 +431,17 @@ export function createLogApi(
   const readItems = () => {
     const previous = known
     const list = (previous ?? []).filter((each) => items.has(each) && !fresh.has(each))
-    const added = Array.from(fresh)
+    const added = previous ? Array.from(fresh) : (Array.from(items.keys()) as HTMLElement[])
     fresh.clear()
     known = mergeInDocumentOrder(list, added)
     onItems?.(previous, known, added)
-    if (previous === null || virtual()) return
+    if (!previous) {
+      // Replaying the bindings keeps unread identities, except those removed while detached.
+      const lost = pruneMissing(arrived, virtual()?.getKeys() ?? known)
+      if (lost) set('unread', state.unread - lost)
+      return
+    }
+    if (virtual()) return
     const appended =
       known.length >= previous.length && previous.every((each, index) => known![index] === each)
     applyChange(previous, known, silent)
@@ -606,7 +612,6 @@ export function createLogApi(
         cleared = false
         silent = false
         unfinished.clear()
-        arrived.clear()
         batch.clear()
         batchTimeout.clear()
         emptyTimeout.clear()

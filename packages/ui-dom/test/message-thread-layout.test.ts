@@ -322,6 +322,7 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
     const { content, messages } = await render({ messages: many(3) })
     const editor = document.createElement('textarea')
     messages[1].element.append(editor)
+    await frames()
     editor.focus()
     content.prepend(messages[1].element)
     await frames()
@@ -357,6 +358,54 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
     expect(document.activeElement).toBe(document.body)
   })
 
+  it('does not undo a blur when another message moves', async () => {
+    const { content, messages } = await render({ messages: many(3) })
+    const { actions } = messages[1]
+    actions.focus()
+    expect(document.activeElement).toBe(actions)
+    content.prepend(messages[2].element)
+    actions.blur()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('falls back to the moved message if its editor can no longer take focus', async () => {
+    const { message, content, messages } = await render({ messages: many(3) })
+    const editor = document.createElement('textarea')
+    const row = messages[1].element
+    row.append(editor)
+    await frames()
+    editor.focus()
+    expect(document.activeElement).toBe(editor)
+    message('new')
+    content.prepend(row)
+    editor.disabled = true
+    await frames()
+    expect(document.activeElement).toBe(row)
+  })
+
+  it('restores a message tab stop after its containing panel is revealed', async () => {
+    const { root, messages, message } = await render({
+      messages: many(3),
+      wrap(viewport) {
+        viewport.parentElement!.hidden = true
+        viewport.firstElementChild!.lastElementChild!.setAttribute('hidden', '')
+      },
+    })
+    const stops = () => messages.map(({ element }) => element.tabIndex)
+    expect(stops()).toEqual([-1, -1, -1])
+    root.hidden = false
+    await frames()
+    expect(stops()).toEqual([-1, 0, -1])
+    root.hidden = true
+    const added = message('new')
+    await frames()
+    root.hidden = false
+    await frames()
+    expect(added.element.tabIndex).toBe(0)
+    expect(stops()).toEqual([-1, -1, -1])
+  })
+
   it('keeps focus in the thread when the focused message becomes hidden', async () => {
     const { messages } = await render({ messages: many(3) })
     messages[1].actions.focus()
@@ -369,6 +418,7 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
     const { message, content, messages } = await render()
     const editor = document.createElement('textarea')
     messages[1].element.append(editor)
+    await frames()
     editor.focus()
     message('new')
     content.insertBefore(messages[1].element, messages[0].element)

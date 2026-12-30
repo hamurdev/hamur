@@ -12,6 +12,16 @@ export function registeredByValue<
   return undefined
 }
 
+/** Drops missing items (or virtual row keys) from a tracked set and returns how many left. */
+export function pruneMissing<T>(tracked: Set<T>, items: readonly T[]) {
+  const size = tracked.size
+  if (size) {
+    const present = new Set(items)
+    for (const item of tracked) if (!present.has(item)) tracked.delete(item)
+  }
+  return size - tracked.size
+}
+
 const follows = (a: Element, b: Element) =>
   (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 

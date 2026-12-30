@@ -43,11 +43,12 @@ import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { sortInDocumentOrder } from './document-order'
+import { pruneMissing, sortInDocumentOrder } from './document-order'
 import { createLogApi, getLogItemText, logJumpLabel, logPrimitive, registeredInRow } from './log'
 import type { LogActions, LogApi, LogView } from './log'
 import { Frame, Timeout } from './popups/timeout'
 import { getOrCreate } from './root-input'
+import { getComposedParent } from './surface-press'
 import { watchVirtualizers } from './virtualizer-host'
 import type { VirtualizerHandle } from './virtualizer-host'
 
@@ -147,6 +148,7 @@ interface Entry {
 const optionsOf = (entry: Entry) => entry.instance.options as unknown as MessageThreadMessageOptions
 const partsOf = (entry: Entry) => entry.instance.state as unknown as MessageThreadMessageView
 const isAnnounced = (options: MessageThreadMessageOptions) => options.announce ?? !options.own
+const focusInPlace = (element: HTMLElement | null) => element?.focus({ preventScroll: true })
 const visible = (element: HTMLElement) =>
   element.checkVisibility?.({ visibilityProperty: true }) ?? !element.hidden
 const isPending = (entry: Entry) => Boolean(optionsOf(entry).pending)
@@ -223,7 +225,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
         scrollToUnread,
       }),
       onItems: flush,
-      warning: getMessageThreadLogWarning,
+      warning: process.env.NODE_ENV !== 'production' ? getMessageThreadLogWarning : undefined,
       isItemKey: isMessageThreadMessageKey,
     },
   )
@@ -311,7 +313,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       if (active !== before && active !== doc.body) return
       const entry = entryOfRow(key)
       if (entry) {
-        entry.element.focus({ preventScroll: true })
+        focusInPlace(entry.element)
       } else if (frames > 0) {
         frames -= 1
         mountFrame.request(attempt)
@@ -335,7 +337,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     for (const entry of entries.values()) {
       if (optionsOf(entry).messageId !== messageId) continue
       base.scrollToElement(entry.element)
-      if (focus) entry.element.focus({ preventScroll: true })
+      if (focus) focusInPlace(entry.element)
       return
     }
   }
@@ -375,7 +377,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   }
 
   /** The page has the focus when the message that held it is gone: its neighbor takes it. */
-  const restoreFocus = (previous: readonly HTMLElement[], reordered = true) => {
+  const restoreFocus = (previous: readonly HTMLElement[], movedCurrent = false) => {
     const lost = moved
     if (!lost) return
     const target = focused
@@ -383,7 +385,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       moved = null
       focused = null
     }
-    if (!target || (!reordered && moved)) return
+    if (!target || (!movedCurrent && moved)) return
     const doc = ownerDocument(lost)
     const active = activeElement(doc)
     if (
@@ -395,19 +397,21 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       return
     }
     // Without `moveBefore` an element that is moved loses the focus and says nothing of it.
-    let next = moved
-    if (next) {
-      if (contains(next, target)) next = target
-    } else {
-      const index = previous.indexOf(lost)
-      next =
-        index < 0
-          ? viewport
-          : (previous.slice(index + 1).find(remains) ??
-            previous.slice(0, index).reverse().find(remains) ??
-            viewport)
+    if (moved) {
+      if (target !== moved && contains(moved, target)) {
+        focusInPlace(target)
+        if (activeElement(doc) !== doc.body) return
+      }
+      focusInPlace(moved)
+      return
     }
-    next?.focus({ preventScroll: true })
+    const index = previous.indexOf(lost)
+    const neighbor =
+      index < 0
+        ? undefined
+        : (previous.slice(index + 1).find(remains) ??
+          previous.slice(0, index).reverse().find(remains))
+    focusInPlace(neighbor ?? viewport)
   }
 
   // -------------------------------------------------------------------------------------------
@@ -558,10 +562,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     stopKeys =
       next?.subscribeKeys((previous, keys) => {
         // A removed key may return as history before the pending arrival expires.
-        if (arriving.size) {
-          const present = new Set(keys)
-          for (const key of arriving) if (!present.has(key)) arriving.delete(key)
-        }
+        pruneMissing(arriving, keys)
         if (!virtual()) return
         readChange<string>(
           previous.filter(isMessageThreadMessageKey),
@@ -668,24 +669,28 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       const stop = watchVirtualizers(element, connect)
       const observer = new MutationObserver((records) => {
         if (!ordered.length) return
-        const movedRow = records.some(({ removedNodes }) => {
+        let reordered = false
+        let movedCurrent = false
+        for (const { removedNodes } of records) {
           for (const node of removedNodes) {
-            if (node.nodeType === 1 && element.contains(node)) return true
+            if (node.nodeType !== 1 || !element.contains(node)) continue
+            reordered = true
+            if (moved && node.contains(moved)) movedCurrent = true
           }
-          return false
-        })
+        }
         // Reorder Log's shared list in place so later history inserts stay silent.
-        if (movedRow) sortInDocumentOrder(ordered)
-        if (movedRow || records.some((record) => record.attributeName)) {
-          restoreFocus(ordered, movedRow)
+        if (reordered) sortInDocumentOrder(ordered)
+        if (reordered || records.some((record) => record.attributeName)) {
+          restoreFocus(ordered, movedCurrent)
           syncCurrent()
         }
       })
-      observer.observe(element, {
-        subtree: true,
-        childList: true,
-        attributeFilter: ['class', 'style', 'hidden'],
-      })
+      const attributeFilter = ['class', 'style', 'hidden']
+      observer.observe(element, { subtree: true, childList: true, attributeFilter })
+      // A kept-mounted panel can reveal the whole thread without changing any message.
+      for (let parent = getComposedParent(element); parent; parent = getComposedParent(parent)) {
+        observer.observe(parent, { attributeFilter })
+      }
       const detach = base.attachViewport(element)
       open()
       return () => {
@@ -742,11 +747,14 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       syncCurrent()
     },
     messageFocusOut(element) {
-      // A message that is taken away loses the focus too: only one that stays was left.
-      queueMicrotask(() => {
-        if (moved !== element || !element.isConnected) return
-        if (!contains(element, activeElement(ownerDocument(element)))) focused = null
-      })
+      // A DOM move can fire focusout before the browser queues its mutation observer.
+      // Let the observer restore a moved message before forgetting the focused control.
+      queueMicrotask(() =>
+        queueMicrotask(() => {
+          if (moved !== element || !element.isConnected) return
+          if (!contains(element, activeElement(ownerDocument(element)))) focused = null
+        }),
+      )
     },
     messageKeyDown(event, element) {
       if (
