@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { createManifestKeys } from './test-manifest'
+import { createManifestKeys, shadow, type SavedManifests } from './test-manifest'
 
 let root: string
 const put = (file: string, text: string) => {
@@ -56,4 +56,27 @@ test('a deleted input and an empty manifest have no key', () => {
   rmSync(resolve(root, 'a/thing.ts'))
   expect(keyOf()).toHaveProperty('unkeyed')
   expect(keyOf(FILES, 's', [])).toHaveProperty('unkeyed')
+})
+
+const runShadow = (saved: SavedManifests | undefined, failed: string[] = [], config = 'c') =>
+  shadow(
+    createManifestKeys(root, FILES),
+    () => config,
+    saved,
+    { config: ['vitest.config.mts'], files: { 'a/thing.test.ts': INPUTS } },
+    new Set(failed),
+  )
+
+test('the shadow run names the unchanged results, and the ones that failed all the same', () => {
+  const first = runShadow(undefined)
+  expect(first.report).toEqual({ same: [], missed: [], total: 1 })
+  expect(runShadow(first.next).report.same).toEqual(['a/thing.test.ts'])
+  expect(runShadow(first.next, ['a/thing.test.ts']).report.missed).toEqual(['a/thing.test.ts'])
+  expect(runShadow(first.next, [], 'changed').report.same).toEqual([])
+  put('a/thing.ts', 'export const a = 2')
+  expect(runShadow(first.next).report.same).toEqual([])
+})
+
+test('a failed result is not saved', () => {
+  expect(runShadow(undefined, ['a/thing.test.ts']).next.files).toEqual({})
 })

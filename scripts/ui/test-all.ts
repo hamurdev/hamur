@@ -78,7 +78,7 @@
  * a file naming none counts under `_other`. A suite whose components do not add up to its row
  * fails the run. Rows of suites a `--only` run left out are kept from the previous file.
  */
-import { withTypescript6 } from './lib/sources'
+import { withTypescript6, sha } from './lib/sources'
 import { stripVTControlCharacters } from 'node:util'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -100,7 +100,22 @@ import { acquire, priorityOf, SLOTS, tryAcquire, withMutex, type Lease } from '.
 import { listFiles } from './lib/sources'
 import { packageDir, splitPackage } from './lib/layout'
 import { ALONE } from './prebuilt/files'
-import { buildInputHash, differing, readEntry, shortKey, testKey, writeEntry } from './lib/reuse'
+import {
+  buildInputHash,
+  differing,
+  listTracked,
+  pathsHash,
+  readEntry,
+  shortKey,
+  testKey,
+  writeEntry,
+} from './lib/reuse'
+import {
+  createManifestKeys,
+  shadow,
+  type SavedManifests,
+  type TestManifests,
+} from './lib/test-manifest'
 
 const ROOT = resolve(import.meta.dirname, '../..')
 process.env.NODE_OPTIONS = withTypescript6()
@@ -1038,6 +1053,45 @@ function saveResult(job: Job, outcome: Outcome) {
   writeEntry('test-all', job.id, resultKey(job), { ...outcome, titles: undefined, note: undefined })
 }
 
+let manifestKeys: ReturnType<typeof createManifestKeys> | undefined
+/**
+ * `--manifests`: says which test files have the inputs of their last green result, and whether one of
+ * them failed all the same, then saves this run's. Every file still runs.
+ */
+function compareManifests(job: Job, outcome: Outcome) {
+  const file = resolve(WORK, job.id.replace(/\W+/g, '_'), 'manifest.json')
+  if (!manifests || job.quarantine || outcome.error || !existsSync(file)) return
+  manifestKeys ??= createManifestKeys(
+    ROOT,
+    listTracked(ROOT, ['packages', 'tests', 'scripts/ui', 'apps']),
+  )
+  const { configs, shared, lockfiles, env, runtime, version } = resultKey(job)
+  const { report, next } = shadow(
+    manifestKeys,
+    (config) =>
+      sha(
+        configs,
+        shared,
+        lockfiles,
+        env,
+        runtime,
+        version,
+        pathsHash(
+          ROOT,
+          config.filter((path) => existsSync(resolve(ROOT, path))),
+        ),
+      ),
+    readEntry<SavedManifests>('manifests', job.id)?.value,
+    JSON.parse(readFileSync(file, 'utf8')) as TestManifests,
+    new Set([...outcome.failedFiles, ...outcome.unhandledFiles, ...outcome.flaky]),
+  )
+  writeEntry('manifests', job.id, version, next)
+  console.log(
+    `manifests ${job.id}: ${report.same.length} of ${report.total} test files unchanged, ${Object.keys(next.files).length} saved`,
+  )
+  for (const missed of report.missed) console.log(`MANIFEST MISSED ${job.id}: ${missed}`)
+}
+
 /** A Chromium process takes a browser slot (`scripts/ui/lib/lock.ts`) for its run and its rerun. */
 const needsSlot = (job: Job) => job.env !== 'jsdom'
 
@@ -1540,6 +1594,7 @@ const toRun = jobsList.filter((job) => !hits.has(job))
 const runOutcomes = await pool(toRun, jobs, async (job) => {
   const outcome = await runJob(job)
   report(job, outcome)
+  compareManifests(job, outcome)
   if (failFast && !stoppedBy && failing(job, outcome)) stopAll(job.id)
   else if (!stoppedBy && !failing(job, outcome)) saveResult(job, outcome)
   return outcome

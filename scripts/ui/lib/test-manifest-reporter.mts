@@ -1,6 +1,7 @@
 import { writeFileSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import type { Reporter, TestModule } from 'vitest/node'
+import type { TestManifests } from './test-manifest'
 
 const ROOT = resolve(import.meta.dirname, '../../..')
 
@@ -10,12 +11,22 @@ interface GraphModule {
   importedModules: Set<GraphModule>
 }
 
-/** Writes the repository files each test file loaded (`UI_TEST_MANIFEST`), read from Vite's module graph. */
+/**
+ * Writes what each test file's result came from (`UI_TEST_MANIFEST`): the repository files it loaded, read
+ * from Vite's module graph, and the files its project's config loaded.
+ */
 export default class TestManifestReporter implements Reporter {
   onTestRunEnd(modules: readonly TestModule[]) {
     const out = process.env.UI_TEST_MANIFEST
     if (!out) return
-    const manifests: Record<string, string[]> = {}
+    const manifests: TestManifests = { config: [], files: {} }
+    const config = new Set<string>()
+    const inRepository = (path: string) => {
+      const inside = relative(ROOT, path)
+      return path.startsWith('/') && !inside.startsWith('..') && !inside.includes('node_modules/')
+        ? inside
+        : undefined
+    }
     for (const test of modules) {
       const { project } = test
       const environments = Object.values((project.browser?.vite ?? project.vite).environments)
@@ -26,12 +37,14 @@ export default class TestManifestReporter implements Reporter {
         for (let mod = stack.pop(); mod; mod = stack.pop()) {
           if (seen.has(mod)) continue
           seen.add(mod)
-          const path = (mod.file ?? mod.id ?? '').replace(/[?#].*$/, '')
-          const inside = relative(ROOT, path)
-          if (path.startsWith('/') && !inside.startsWith('..') && !inside.includes('node_modules/'))
-            inputs.add(inside)
+          const inside = inRepository((mod.file ?? mod.id ?? '').replace(/[?#].*$/, ''))
+          if (inside) inputs.add(inside)
           stack.push(...mod.importedModules)
         }
+      }
+      for (const file of project.vite.config.configFileDependencies) {
+        const inside = inRepository(resolve(ROOT, file))
+        if (inside) config.add(inside)
       }
       let found = false
       for (const environment of environments)
@@ -40,8 +53,9 @@ export default class TestManifestReporter implements Reporter {
             found ||= file === test.moduleId
             visit(mod as unknown as GraphModule)
           }
-      if (found) manifests[relative(ROOT, test.moduleId)] = [...inputs].toSorted()
+      if (found) manifests.files[relative(ROOT, test.moduleId)] = [...inputs].toSorted()
     }
+    manifests.config = [...config].toSorted()
     writeFileSync(out, JSON.stringify(manifests))
   }
 }
