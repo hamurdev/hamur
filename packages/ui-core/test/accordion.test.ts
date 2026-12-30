@@ -40,6 +40,30 @@ describe('getNextAccordionValue', () => {
       expected: [],
     },
     {
+      name: 'keeps an already open item open in a single accordion',
+      multiple: false,
+      value: ['a'],
+      item: 'a',
+      open: true,
+      expected: ['a'],
+    },
+    {
+      name: 'preserves the open item when closing a different item in a single accordion',
+      multiple: false,
+      value: ['a'],
+      item: 'b',
+      open: false,
+      expected: ['a'],
+    },
+    {
+      name: 'does not duplicate an already open item in a multiple accordion',
+      multiple: true,
+      value: ['a'],
+      item: 'a',
+      open: true,
+      expected: ['a'],
+    },
+    {
       name: 'adds an item to a multiple accordion',
       multiple: true,
       value: ['a'],
@@ -61,6 +85,34 @@ describe('getNextAccordionValue', () => {
     )
   })
 
+  describe.each([
+    { name: 'single', multiple: false },
+    { name: 'multiple', multiple: true },
+  ])('$name accordion', ({ multiple }) => {
+    it('preserves the value reference for redundant requests', () => {
+      const value = ['a']
+      expect(getNextAccordionValue({ multiple, value, itemValue: 'a', nextOpen: true })).toBe(value)
+      expect(getNextAccordionValue({ multiple, value, itemValue: 'b', nextOpen: false })).toBe(
+        value,
+      )
+    })
+
+    it('opens and closes a NaN item', () => {
+      const value = multiple ? [1] : []
+      const opened = getNextAccordionValue({ multiple, value, itemValue: NaN, nextOpen: true })
+      expect(opened).toEqual([...value, NaN])
+      expect(
+        getNextAccordionValue({ multiple, value: opened, itemValue: NaN, nextOpen: false }),
+      ).toEqual(value)
+    })
+  })
+
+  it('treats positive and negative zero as the same item when closing', () => {
+    expect(
+      getNextAccordionValue({ multiple: true, value: [0, 1], itemValue: -0, nextOpen: false }),
+    ).toEqual([1])
+  })
+
   it('keeps an array item value whole', () => {
     expect(
       getNextAccordionValue({
@@ -74,6 +126,31 @@ describe('getNextAccordionValue', () => {
 })
 
 describe('commitAccordionValue', () => {
+  it.each([{ multiple: false }, { multiple: true }])(
+    'skips callbacks for unchanged open and closed items (multiple=$multiple)',
+    ({ multiple }) => {
+      const onValueChange = vi.fn()
+      const setValue = vi.fn()
+      const request = (itemValue: string, nextOpen: boolean) =>
+        commitAccordionValue({
+          multiple,
+          value: ['a'],
+          itemValue,
+          nextOpen,
+          details: createChangeEventDetails(REASONS.triggerPress),
+          onValueChange,
+          setValue,
+        })
+      request('a', true)
+      request('b', false)
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(setValue).not.toHaveBeenCalled()
+      request('a', false)
+      expect(onValueChange).toHaveBeenCalledOnce()
+      expect(setValue).toHaveBeenCalledWith([])
+    },
+  )
+
   function run(cancel: boolean) {
     const details = createChangeEventDetails(REASONS.triggerPress)
     const onValueChange = vi.fn((_value: string[], d: typeof details) => {
@@ -144,6 +221,25 @@ describe('accordion state and props', () => {
         .hidden,
     ).toBe(true)
   })
+
+  it.each([
+    { rootDisabled: false, itemDisabled: false, expected: false },
+    { rootDisabled: false, itemDisabled: true, expected: true },
+    { rootDisabled: true, itemDisabled: false, expected: true },
+    { rootDisabled: true, itemDisabled: true, expected: true },
+  ])(
+    'derives disabled state for rootDisabled=$rootDisabled and itemDisabled=$itemDisabled',
+    ({ rootDisabled, itemDisabled, expected }) => {
+      const state = getAccordionItemState({
+        rootState: { value: ['a'], disabled: rootDisabled, orientation: 'vertical' },
+        open: true,
+        mounted: true,
+        index: 0,
+        disabled: itemDisabled,
+      })
+      expect(state.disabled).toBe(expected)
+    },
+  )
 
   it('disables an item by the root or by its own prop', () => {
     expect(resolveAccordionItemDisabled(false, true)).toBe(true)

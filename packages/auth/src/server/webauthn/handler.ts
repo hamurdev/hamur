@@ -1,5 +1,4 @@
 /// <reference path="../../env.d.ts" />
-import { singleUse } from "#hamur/auth/single-use"
 import { webauthn as config } from "#hamur/auth/webauthn"
 import {
   createError,
@@ -16,13 +15,13 @@ import {
   fromBase64Url as decodeBase64Url,
   listedRequestHost,
   sealFor,
-  storageMountDriver,
   timingSafeEqual,
   toBase64Url,
   unsealFor,
   DiagnosticError,
 } from "hamur/server/internal"
-import { singleUseProblem, type SingleUseName } from "../../single-use.ts"
+import type { SingleUseName } from "../../single-use.ts"
+import { checkSingleUse } from "../single-use.ts"
 import { flowCookie, type FlowCookie } from "../oauth/cookie.ts"
 import { appPath } from "../oauth/handler.ts"
 import { decodeCBOR } from "./cbor.ts"
@@ -173,20 +172,6 @@ export function expectedOrigins(rpID: string, origins: string[] | undefined, url
   const configured = origins ?? [`https://${rpID}`]
   const own = url.hostname === rpID || url.hostname.endsWith(`.${rpID}`)
   return dev && own && !configured.includes(url.origin) ? [...configured, url.origin] : configured
-}
-
-let singleUseChecked = false
-
-/** At the first call the `session` mount must give an atomic increment. */
-async function checkSingleUse(name: SingleUseName): Promise<void> {
-  if (singleUseChecked) return
-  const problem = singleUseProblem(DiagnosticError, await storageMountDriver("session"), {
-    name,
-    preset: singleUse.preset,
-    dev: Boolean(import.meta.dev),
-  })
-  if (problem) throw problem
-  singleUseChecked = true
 }
 
 async function readStep(event: HamurEvent): Promise<Record<string, unknown>> {

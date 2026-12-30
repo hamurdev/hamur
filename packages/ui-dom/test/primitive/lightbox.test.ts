@@ -18,7 +18,9 @@ const ITEMS = [
 ]
 
 const click = (element: Element) =>
-  element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }))
+  element.dispatchEvent(
+    new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }),
+  )
 const key = (target: Element, name: string, init: KeyboardEventInit = {}) =>
   target.dispatchEvent(
     new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: name, ...init }),
@@ -84,6 +86,8 @@ describe('Lightbox through bindPart', () => {
       props: { id: 'viewport' },
       container: inPopup,
     }).element
+    // As in the styled Lightbox, the stage bounds the viewport independently of image loading.
+    Object.assign(viewport.style, { width: '400px', height: '300px', overflow: 'hidden' })
     const slides = ITEMS.map(
       (_, index) =>
         render(instance, 'slide', {
@@ -176,6 +180,17 @@ describe('Lightbox through bindPart', () => {
     expect(instance.state.value).toBe(1)
     expect(onValueChange.mock.calls.at(-1)![1].reason).toBe('previous-press')
   })
+
+  it.skipIf(/jsdom/.test(navigator.userAgent))(
+    'sizes a portrait image to the viewport as its height grows',
+    async () => {
+      const { triggers, viewport, images } = setup()
+      click(triggers[1])
+      await vi.waitFor(() => expect(images[1].sizes).toBe('225px'))
+      viewport.style.height = '400px'
+      await vi.waitFor(() => expect(images[1].sizes).toBe('300px'))
+    },
+  )
 
   it('announces the item shown once per change', async () => {
     const { triggers, popup } = setup()
@@ -305,8 +320,12 @@ describe('Lightbox through bindPart', () => {
 
   it('writes the window of items around the current one', () => {
     const view = { value: 0 } as never
-    expect(s.getLightboxRenderedItems(view, { items: ITEMS, preload: 1, loop: false } as never)).toBe('0,1')
-    expect(s.getLightboxRenderedItems(view, { items: ITEMS, preload: 1, loop: true } as never)).toBe('3,0,1')
+    expect(
+      s.getLightboxRenderedItems(view, { items: ITEMS, preload: 1, loop: false } as never),
+    ).toBe('0,1')
+    expect(
+      s.getLightboxRenderedItems(view, { items: ITEMS, preload: 1, loop: true } as never),
+    ).toBe('3,0,1')
     expect(s.parseLightboxRenderedItems('3,0,1')).toEqual([3, 0, 1])
   })
 })

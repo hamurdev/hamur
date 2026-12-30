@@ -369,6 +369,9 @@ export function getImageCropperRatio(
   }
   const min = positive(aspectRatio?.min) ?? 0
   const max = positive(aspectRatio?.max) ?? Infinity
+  if (min === max) {
+    return { lock: min, min: 0, max: Infinity }
+  }
   return { lock: undefined, min, max: Math.max(min, max) }
 }
 

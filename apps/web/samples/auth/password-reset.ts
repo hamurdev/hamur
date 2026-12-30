@@ -1,7 +1,8 @@
 import { consumeAuthToken, sendAuthLink } from "@hamur/auth/server"
 import { after, createError, defineHandler, hashPassword } from "hamur/server"
 import { attempts } from "./attempts.ts"
-import { findUserByEmail, normalizeEmail, savePasswordHash } from "./users.ts"
+import { emailInput } from "./email-input.ts"
+import { findUserByEmail, savePasswordHash } from "./users.ts"
 
 const expired = () => createError({ status: 400, message: "Token expired or already used" })
 
@@ -10,12 +11,17 @@ const stamp = (passwordHash = "") => passwordHash.slice(-16)
 export const requestReset = defineHandler({
   route: "/auth/reset/send",
   method: "POST",
+  input: emailInput,
   middleware: [attempts],
-  handler({ email }: { email: string }, { event }) {
-    const address = normalizeEmail(email)
+  handler({ email }, { event }) {
     after(event, async () => {
-      const user = await findUserByEmail(address)
-      if (user) await sendAuthLink(event, { purpose: "password-reset", email: address, data: stamp(user.passwordHash) })
+      const user = await findUserByEmail(email)
+      if (user)
+        await sendAuthLink(event, {
+          purpose: "password-reset",
+          email: user.email.trim(),
+          data: stamp(user.passwordHash),
+        })
     })
     return { sent: true }
   },

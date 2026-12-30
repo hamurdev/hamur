@@ -62,6 +62,16 @@ describe('Breadcrumb', () => {
     },
   ])
 
+  it.each([
+    { props: { labels: { root: 'Trail' } }, expected: 'Trail' },
+    { props: { labels: { ellipsis: 'More' } }, expected: 'breadcrumb' },
+    { props: { labels: { root: 'Trail' }, 'aria-label': 'Route' }, expected: 'Route' },
+    { props: { labels: { root: 'Trail' }, 'aria-labelledby': 'title' }, expected: null },
+  ])('resolves the landmark name for $props', async ({ props, expected }) => {
+    await mount(Breadcrumb, props)
+    expect(slot('breadcrumb')!.getAttribute('aria-label')).toBe(expected)
+  })
+
   it('labels the nav "breadcrumb" and marks the page as the current one, as text with no link role', async () => {
     await mount(Breadcrumb)
     await mount(BreadcrumbPage, { children: content('Settings') })

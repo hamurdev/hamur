@@ -72,6 +72,31 @@ describe('switchPrimitive: checkedChangeAction', () => {
     expect(details.signal.aborted).toBe(false)
   })
 
+  it('keeps cancellation live when the change callback freezes the details', async () => {
+    const run = deferred()
+    const onCheckedChange = vi.fn((_, details) => Object.freeze(details))
+    const checkedChangeAction = vi.fn((_, _details) => run.promise)
+    const onActionError = vi.fn()
+    const instance = create({ onCheckedChange, checkedChangeAction, onActionError })
+    instance.as('agent').toggle()
+    const original = onCheckedChange.mock.calls[0][1]
+    const details = checkedChangeAction.mock.calls[0][1]
+    expect(original).not.toHaveProperty('signal')
+    expect(details.signal).toBeInstanceOf(AbortSignal)
+    expect(details.event).toBe(original.event)
+    expect(details.source).toBe('agent')
+    expect(details.isCanceled).toBe(false)
+    original.cancel()
+    expect(details.isCanceled).toBe(true)
+    details.allowPropagation()
+    expect(original.isPropagationAllowed).toBe(true)
+
+    run.reject(new Error('offline'))
+    await flush()
+    expect(onActionError.mock.calls[0][1]).toBe(details)
+    expect(instance.state.checked).toBe(false)
+  })
+
   it('commits a sync action at once and never sets pending', () => {
     const instance = create({ checkedChangeAction: () => 'done' })
     const root = s.testHost.render(instance, 'root')
@@ -259,4 +284,188 @@ describe('switchPrimitive: checkedChangeAction', () => {
     expect(instance.state.checked).toBe(true)
     expect(instance.state.pending).toBe(false)
   })
+})
+
+it('ignores late successes and failures while a replacement action is pending', async () => {
+  const { stateActionRunner } = await import('../../src/action')
+  const { createChangeEventDetails } = await import('../../src/events')
+  const runs = [deferred(), deferred(), deferred()]
+  const action = vi.fn((index: number, _details) => runs[index].promise)
+  const onActionError = vi.fn()
+  const set = vi.fn()
+  const runner = stateActionRunner<number>(
+    {
+      options: { onActionError },
+      instance: { destroyed: false, batch: (fn) => fn() },
+      own: vi.fn(),
+      set,
+    },
+    'replace',
+    () => action,
+  )
+
+  const hold = vi.fn(() => false)
+  runner.request(0, createChangeEventDetails('none'))
+  runner.request(1, createChangeEventDetails('none'), hold)
+  runner.request(2, createChangeEventDetails('none'))
+  expect(action.mock.calls[0][1].signal.aborted).toBe(true)
+  expect(action.mock.calls[1][1].signal.aborted).toBe(true)
+  expect(action.mock.calls[2][1].signal.aborted).toBe(false)
+  expect(set).toHaveBeenCalledWith('pending', true)
+  set.mockClear()
+
+  runs[0].resolve()
+  runs[1].reject(new Error('late'))
+  await flush()
+  expect(set).not.toHaveBeenCalled()
+  expect(hold).not.toHaveBeenCalled()
+  expect(onActionError).not.toHaveBeenCalled()
+
+  runs[2].resolve()
+  await flush()
+  expect(set).toHaveBeenCalledWith('pending', false)
+})
+
+async function nestedActionRunner(order: import('../../src/action').ActionOrder) {
+  const { createActionRunner } = await import('../../src/action')
+  const { createChangeEventDetails } = await import('../../src/events')
+  const runs = [deferred(), deferred()]
+  const commit = vi.fn()
+  let snapshot: import('../../src/action').ActionSnapshot<number> = {
+    pending: false,
+    value: undefined,
+    error: undefined,
+  }
+  const action = vi.fn((index: number, _details) => runs[index].promise)
+  const runner = createActionRunner<number>({
+    order,
+    action: () => action,
+    state: {
+      get: () => snapshot,
+      set(next) {
+        snapshot = next
+      },
+    },
+    batch: (fn) => fn(),
+    changed: vi.fn(),
+    onError: () => undefined,
+    own: vi.fn(),
+    destroyed: () => false,
+    commit,
+  })
+
+  const request = (index: number) => runner.request(index, createChangeEventDetails('none'))
+  return { action, commit, request, runs, runner, state: () => snapshot }
+}
+
+it('keeps a replacement requested during commit', async () => {
+  const { commit, request, runs, state } = await nestedActionRunner('replace')
+  commit.mockImplementationOnce(() => request(1))
+  request(0)
+  runs[0].resolve()
+  await flush()
+  expect(state()).toMatchObject({ pending: true, value: 1 })
+  runs[1].resolve()
+  await flush()
+  expect(commit.mock.calls.flat()).toEqual([0, 1])
+  expect(state().pending).toBe(false)
+})
+
+it('prevents abort listeners from restarting an action during disposal', async () => {
+  const { action, request, runner, runs, state } = await nestedActionRunner('replace')
+  request(0)
+  action.mock.calls[0][1].signal.addEventListener('abort', () => request(1))
+  runner.dispose()
+  expect(action).toHaveBeenCalledOnce()
+  expect(state().pending).toBe(false)
+  request(1)
+  expect(action).toHaveBeenCalledTimes(2)
+  runs[1].resolve()
+  await flush()
+  expect(state().pending).toBe(false)
+})
+
+it.each(['queue', 'replace', 'block'] as const)(
+  'honors %s when an action synchronously requests another run',
+  async (order) => {
+    const { action, commit, request, runs, state } = await nestedActionRunner(order)
+    action.mockImplementationOnce(() => {
+      request(1)
+      return runs[0].promise
+    })
+    request(0)
+    expect(action).toHaveBeenCalledTimes(order === 'replace' ? 2 : 1)
+    expect(action.mock.calls[0][1].signal.aborted).toBe(order === 'replace')
+    expect(state()).toMatchObject({ pending: true, value: order === 'block' ? 0 : 1 })
+    runs[0].resolve()
+    await flush()
+    expect(state().pending).toBe(order !== 'block')
+    runs[1].resolve()
+    await flush()
+    expect(state().pending).toBe(false)
+    expect(commit.mock.calls.flat()).toEqual(
+      order === 'queue' ? [0, 1] : order === 'replace' ? [1] : [0],
+    )
+  },
+)
+
+it.each(['queue', 'block'] as const)('releases %s when its action scope throws', async (order) => {
+  const { action, request, runs, commit } = await nestedActionRunner(order)
+  const { setActionScope } = await import('../../src/action')
+  setActionScope(() => {
+    throw new Error('failed scope')
+  })
+  try {
+    expect(() => request(0)).toThrow('failed scope')
+  } finally {
+    setActionScope(undefined)
+  }
+  expect(action).not.toHaveBeenCalled()
+  request(1)
+  expect(action).toHaveBeenCalledOnce()
+  runs[1].resolve()
+  await flush()
+  expect(commit).toHaveBeenCalledWith(1)
+})
+
+it('preserves a replacement started inside a failing scope', async () => {
+  const { action, request, runs, commit } = await nestedActionRunner('replace')
+  const { setActionScope } = await import('../../src/action')
+  setActionScope((call) => {
+    setActionScope(undefined)
+    call()
+    request(1)
+    throw new Error('failed scope')
+  })
+  try {
+    expect(() => request(0)).toThrow('failed scope')
+  } finally {
+    setActionScope(undefined)
+  }
+  expect(action.mock.calls[0][1].signal.aborted).toBe(true)
+  expect(action.mock.calls[1][1].signal.aborted).toBe(false)
+  runs[0].resolve()
+  runs[1].resolve()
+  await flush()
+  expect(commit.mock.calls.flat()).toEqual([1])
+})
+
+it('keeps independent signals when a group and its item share a change', async () => {
+  const group = await nestedActionRunner('queue')
+  const item = await nestedActionRunner('queue')
+  const { createChangeEventDetails } = await import('../../src/events')
+  const shared = createChangeEventDetails('none')
+  group.runner.request(0, shared)
+  item.runner.request(1, shared)
+  const first = group.action.mock.calls[0][1]
+  const second = item.action.mock.calls[0][1]
+  expect(first).toBe(shared)
+  expect(first.signal).not.toBe(second.signal)
+  second.cancel()
+  expect(first.isCanceled).toBe(true)
+  group.runner.dispose()
+  expect(first.signal.aborted).toBe(true)
+  expect(second.signal.aborted).toBe(false)
+  item.runner.dispose()
+  expect(second.signal.aborted).toBe(true)
 })

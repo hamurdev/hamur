@@ -15,6 +15,20 @@ export function isFinite(animation: Animation) {
   return animation.effect?.getComputedTiming?.().iterations !== Infinity
 }
 
+const STARTING_STYLE_ATTRIBUTE = 'data-starting-style'
+
+function observeStartingStyle(element: Element, run: () => void, signal: AbortSignal | null) {
+  const observer = new MutationObserver(() => {
+    if (!element.hasAttribute(STARTING_STYLE_ATTRIBUTE)) {
+      observer.disconnect()
+      run()
+    }
+  })
+  observer.observe(element, { attributes: true, attributeFilter: [STARTING_STYLE_ATTRIBUTE] })
+  signal?.addEventListener('abort', () => observer.disconnect(), { once: true })
+  return observer
+}
+
 /**
  * Runs `callback` once the element's animations finish. `waitForStartingStyle` waits for
  * `[data-starting-style]` to be removed first, so opening animations have started.
@@ -24,6 +38,29 @@ export function afterAnimations(
   waitForStartingStyle: boolean,
   callback: () => void,
   signal: AbortSignal,
+) {
+  waitForElementAnimations(
+    element,
+    callback,
+    signal,
+    waitForStartingStyle ? observeStartingStyle : undefined,
+  )
+}
+
+/** A part already leaving waits one frame for its animations and needs no entry observer. */
+export function afterCurrentAnimations(
+  element: Element,
+  callback: () => void,
+  signal: AbortSignal,
+) {
+  waitForElementAnimations(element, callback, signal)
+}
+
+function waitForElementAnimations(
+  element: Element,
+  callback: () => void,
+  signal: AbortSignal,
+  observe?: typeof observeStartingStyle,
 ) {
   if (
     typeof element.getAnimations !== 'function' ||
@@ -54,15 +91,8 @@ export function afterAnimations(
     )
   }
 
-  if (waitForStartingStyle && element.hasAttribute('data-starting-style')) {
-    const observer = new MutationObserver(() => {
-      if (!element.hasAttribute('data-starting-style')) {
-        observer.disconnect()
-        exec()
-      }
-    })
-    observer.observe(element, { attributes: true, attributeFilter: ['data-starting-style'] })
-    signal.addEventListener('abort', () => observer.disconnect(), { once: true })
+  if (observe && element.hasAttribute(STARTING_STYLE_ATTRIBUTE)) {
+    observe(element, exec, signal)
     return
   }
 
@@ -70,8 +100,6 @@ export function afterAnimations(
     once: true,
   })
 }
-
-const STARTING_STYLE_ATTRIBUTE = 'data-starting-style'
 
 const noop = () => {}
 
@@ -222,24 +250,12 @@ export function createAnimationsFinished(options: AnimationsFinishedOptions) {
       }
     }
 
-    if (waitForStartingStyleRemoved) {
-      // Without `[data-starting-style]`, wait one more frame so opening animations register.
-      if (!element.hasAttribute(STARTING_STYLE_ATTRIBUTE)) {
-        frame.request(exec)
-        return
-      }
-      const observer = new MutationObserver(() => {
-        if (!element.hasAttribute(STARTING_STYLE_ATTRIBUTE)) {
-          observer.disconnect()
-          exec()
-        }
-      })
-      attributeObserver = observer
-      observer.observe(element, { attributes: true, attributeFilter: [STARTING_STYLE_ATTRIBUTE] })
-      signal?.addEventListener('abort', () => observer.disconnect(), { once: true })
+    if (waitForStartingStyleRemoved && element.hasAttribute(STARTING_STYLE_ATTRIBUTE)) {
+      attributeObserver = observeStartingStyle(element, exec, signal)
       return
     }
 
+    // Without `[data-starting-style]`, wait one more frame so opening animations register.
     frame.request(exec)
   }
 

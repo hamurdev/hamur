@@ -1,5 +1,6 @@
 import {
   ANNOUNCEMENT_BANNER_DEFAULTS,
+  ANNOUNCEMENT_BANNER_DISMISSED_LIMIT,
   ANNOUNCEMENT_BANNER_STATUS_WARNING,
   REASONS,
   addAnnouncementBannerDismissed,
@@ -46,7 +47,7 @@ import { getTabbableAfter, isFocusable } from './popups/tabbable'
 import { Frame, Timeout, flushStyles } from './popups/timeout'
 import { readText } from './read-text'
 import { createStoredValue } from './stored-value'
-import type { StoredValue, StoredValueOptions } from './stored-value'
+import type { StoredValueOptions } from './stored-value'
 
 /** What `actionsRef` holds while the Root is mounted. */
 export interface AnnouncementBannerActions {
@@ -201,11 +202,12 @@ function createAnnouncementBannerApi(context: {
   let region: HTMLElement | null = null
   let hasStatus = false
   let { persist } = state
-  let stored: StoredValue<readonly string[]> | null = null
+  let stored: ReturnType<typeof storedOf> | null = null
   let disconnect = () => {}
   let isKept = true
   let before: AnnouncementBannerSnapshot | null = null
   let origin: HTMLElement | null = null
+  let retry: { from: Element | null; announce: boolean } | null = null
   let isPlanned = false
   let isReleased = false
 
@@ -226,13 +228,34 @@ function createAnnouncementBannerApi(context: {
     }
   }
 
-  /** The ids as storage has them: another tab's may be there before its event is. */
-  const getLatest = () => (isKept && stored?.read()) || state.dismissed
+  // A full storage window may have advanced past messages still mounted on this page.
+  // After another tab resets individual ids, the stored suffix may be shorter than the limit.
+  let storedCount = ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
+  const withLocalHistory = (ids: readonly string[] | null, local = state.dismissed) => {
+    if (!ids) return (options as { defaultDismissed?: readonly string[] }).defaultDismissed ?? []
+    if (!ids.length) return ids
+    const full = ids.length === ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
+    const start = full ? local.indexOf(ids[0]) : local.length - storedCount
+    if (start <= 0) return ids
+    const tail = local.slice(start)
+    if (!tail.every((id, i) => ids[i] === id) && !ids.every((id) => tail.includes(id))) return ids
+    const retained = local
+      .slice(0, start)
+      .filter((id) => !ids.includes(id) && options.items?.some((item) => item.value === id))
+    return [...retained, ...ids]
+  }
+
+  /** Another tab's write or removal may already be visible before its event arrives. */
+  const getLatest = () =>
+    isKept && stored && persist.storageKey !== null
+      ? withLocalHistory(stored.read())
+      : state.dismissed
 
   const receive = (ids: readonly string[] | null, event?: Event) => {
-    const { defaultDismissed } = options as { defaultDismissed?: readonly string[] }
     isKept = true
-    instance.batch(() => change(ids ?? defaultDismissed ?? [], REASONS.storage, event))
+    const next = ids && !event ? ids : withLocalHistory(ids)
+    instance.batch(() => change(next, REASONS.storage, event))
+    if (state.dismissed === next) storedCount = ids?.length ?? ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
   }
 
   const connect = () => {
@@ -261,6 +284,14 @@ function createAnnouncementBannerApi(context: {
     return isFocusable(origin) ? origin : getTabbableAfter(root!)
   }
 
+  const focused = () => {
+    const doc = ownerDocument(root)
+    const active = activeElement(doc)
+    return active === doc.body ? null : active
+  }
+
+  const canRetry = (active: Element | null) => retry && (!active || active === retry.from)
+
   /** Before the message that holds focus is hidden; tells whether the next one has it now. */
   const moveFocus = (current: string | null) => {
     const next = current === null ? undefined : elements.get(current)
@@ -276,7 +307,7 @@ function createAnnouncementBannerApi(context: {
     next.removeAttribute('data-ending-style')
     if (!isShown(current!)) next.setAttribute('data-starting-style', '')
     next.focus({ preventScroll: true })
-    return true
+    return contains(next, focused())
   }
 
   const start = (value: string) =>
@@ -287,6 +318,14 @@ function createAnnouncementBannerApi(context: {
         // A renderer that never wrote what `moveFocus` did would not take it back.
         element?.removeAttribute('data-starting-style')
         set('shown', [...(state.shown ?? []), value])
+        // The starting style can hide the message from focus until this frame.
+        if (retry && element) {
+          const pending = retry
+          if (canRetry(focused())) element.focus({ preventScroll: true })
+          if (pending !== retry) return
+          if (pending.announce && !contains(element, focused())) say(value)
+          retry = null
+        }
       }
     })
 
@@ -368,16 +407,20 @@ function createAnnouncementBannerApi(context: {
     if (after.values.some((value, index) => value !== previous.values[index])) check()
     if (current !== previous.current) {
       const was = previous.current
-      const doc = ownerDocument(root)
-      const active = activeElement(doc)
-      const isLost = !active || active === doc.body
+      const active = focused()
+      // Another dismissal can replace the entering message before it takes focus.
       const hadFocus =
-        was !== null &&
-        ((isLost && state.held === was) || contains(elements.get(was) ?? null, active))
+        canRetry(active) ||
+        (was !== null &&
+          (active ? contains(elements.get(was) ?? null, active) : state.held === was))
+      retry = null
       const isFocused = hadFocus && moveFocus(current)
       status.clear()
       if (current !== null) {
-        if (!isFocused && isAnnouncementBannerArrival(previous, after, known)) say(current)
+        const announce = !isFocused && isAnnouncementBannerArrival(previous, after, known)
+        if (hadFocus && !isFocused && !isShown(current)) {
+          retry = { from: active, announce }
+        } else if (announce) say(current)
         known.add(current)
       }
     }
@@ -404,29 +447,40 @@ function createAnnouncementBannerApi(context: {
     reason: AnnouncementBannerDismissedChangeReason,
     event?: Event,
     trigger?: Element,
+    previous = state.dismissed,
   ) => {
     const next = keepAnnouncementBannerDismissed(state.dismissed, ids)
-    if (next === state.dismissed) return
-    const isChanged = context.change('dismissed', next, { reason, event, trigger })
-    if (isChanged && stored && reason !== REASONS.storage) {
-      const raw = serializeAnnouncementBannerStorage(next)
-      stored.write(raw)
-      isKept = serializeAnnouncementBannerStorage(stored.read() ?? []) === raw
+    const unchanged = next === state.dismissed
+    // A user action can undo another tab's write without changing the local view.
+    if (unchanged && (reason === REASONS.storage || ids === previous)) return
+    const accepted = unchanged || context.change('dismissed', next, { reason, event, trigger })
+    if (accepted && stored && reason !== REASONS.storage) {
+      storedCount = ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
+      isKept = stored.write(serializeAnnouncementBannerStorage(next))
     }
-    settle()
+    if (!unchanged) settle()
   }
 
   const dismiss: AnnouncementBannerApi['dismiss'] = (value, reason, event, trigger) => {
     if (!isAnnouncementBannerDismissible(options.items ?? [], value)) return
-    change(addAnnouncementBannerDismissed(getLatest(), value), reason, event, trigger)
+    const latest = getLatest()
+    const next = addAnnouncementBannerDismissed(latest, value)
+    change(withLocalHistory(next, latest), reason, event, trigger, latest)
   }
 
   const actions: AnnouncementBannerActions = {
     dismiss: (value) => instance.batch(() => dismiss(value, REASONS.imperativeAction)),
     reset: (value) =>
-      instance.batch(() =>
-        change(resetAnnouncementBannerDismissed(getLatest(), value), REASONS.imperativeAction),
-      ),
+      instance.batch(() => {
+        const latest = getLatest()
+        change(
+          resetAnnouncementBannerDismissed(latest, value),
+          REASONS.imperativeAction,
+          undefined,
+          undefined,
+          latest,
+        )
+      }),
   }
 
   return {
@@ -444,29 +498,20 @@ function createAnnouncementBannerApi(context: {
         return null
       }
       connect()
-      let watched: readonly unknown[] | undefined
       // Followed: a web element gets `actionsRef` as a property after it is upgraded.
-      let actionsRef = options.actionsRef
-      if (actionsRef) actionsRef.current = actions
+      let actionsRef: AnnouncementBannerOptions['actionsRef']
       const stops = [
         () => disconnect(),
         // A web element commits nothing when a property such as `items` changes.
         instance.watch((tracker) => {
           const view = instance.view(tracker)
-          const { items, storageKey, storage } =
-            view.options as unknown as AnnouncementBannerOptions
-          const next = [
-            items,
-            storageKey,
-            storage,
-            (view.state as AnnouncementBannerView).dismissed,
-          ]
-          if (watched?.some((each, index) => each !== next[index])) plan()
-          watched = next
-        }),
-        instance.watch((tracker) => {
-          const next = (instance.view(tracker).options as unknown as AnnouncementBannerOptions)
-            .actionsRef
+          const props = view.options as unknown as AnnouncementBannerOptions
+          void props.items
+          void props.storageKey
+          void props.storage
+          void (view.state as AnnouncementBannerView).dismissed
+          plan()
+          const next = props.actionsRef
           if (next === actionsRef) return
           if (actionsRef?.current === actions) actionsRef.current = null
           actionsRef = next
@@ -479,7 +524,7 @@ function createAnnouncementBannerApi(context: {
           left.clear()
           const from = event.relatedTarget as HTMLElement | null
           // Coming back to the window has no `relatedTarget`: the origin stays the one before it.
-          if (!contains(element, from) && (from || state.held === null)) origin = from
+          if (!contains(element, from) && (from || (state.held === null && !retry))) origin = from
           const value = holderOf(getTarget(event) as Element | null)
           if (value !== state.held) set('held', value)
         }),
@@ -501,6 +546,7 @@ function createAnnouncementBannerApi(context: {
         for (const cancel of exits.values()) cancel()
         exits.clear()
         enter.cancel()
+        retry = null
         left.clear()
         checks.clear()
         root = null

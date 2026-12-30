@@ -74,12 +74,24 @@ describe('Breadcrumb', () => {
     },
   ])
 
-  it('labels the nav "breadcrumb" and marks the page as the current one, as text with no link role', async () => {
+  it.each([
+    { attrs: `[labels]="{ root: 'Trail' }"`, expected: 'Trail' },
+    { attrs: `[labels]="{ ellipsis: 'More' }"`, expected: 'Breadcrumb' },
+    { attrs: `[labels]="{ root: 'Trail' }" aria-label="Route"`, expected: 'Route' },
+    { attrs: `[labels]="{ root: 'Trail' }" aria-labelledby="title"`, expected: null },
+    { attrs: `[attr.aria-label]="'Route'"`, expected: 'Route' },
+    { attrs: `[attr.aria-labelledby]="'title'"`, expected: null },
+  ])('resolves the landmark name for $attrs', async ({ attrs, expected }) => {
+    await renderTemplate([Breadcrumb], `<nav uiBreadcrumb ${attrs}></nav>`)
+    expect(slot('breadcrumb')!.getAttribute('aria-label')).toBe(expected)
+  })
+
+  it('labels the nav "Breadcrumb" and marks the page as the current one, as text with no link role', async () => {
     await renderTemplate(
       [Breadcrumb, BreadcrumbPage],
       `<nav uiBreadcrumb><span uiBreadcrumbPage>Settings</span></nav>`,
     )
-    expect(slot('breadcrumb')!.getAttribute('aria-label')).toBe('breadcrumb')
+    expect(slot('breadcrumb')!.getAttribute('aria-label')).toBe('Breadcrumb')
     const page = slot('breadcrumb-page')!
     expect(page.getAttribute('aria-current')).toBe('page')
     expect(page.hasAttribute('aria-disabled')).toBe(false)

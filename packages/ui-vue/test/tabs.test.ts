@@ -69,6 +69,21 @@ describe('Tabs (Vue)', () => {
     expect(screen.getByTestId('tab-b')).toHaveAttribute('aria-selected', 'true')
   })
 
+  it('keeps the tab stop visible when the controlled value selects a hidden tab', async () => {
+    const value = ref('a')
+    await render(() => tabs({ value: value.value })())
+    const first = screen.getByTestId('tab-a')
+    const second = screen.getByTestId('tab-b')
+    second.style.display = 'none'
+    expect(first).toHaveAttribute('tabindex', '0')
+
+    value.value = 'b'
+    await nextTick()
+    expect(second).toHaveAttribute('aria-selected', 'true')
+    expect(second).toHaveAttribute('tabindex', '-1')
+    expect(first).toHaveAttribute('tabindex', '0')
+  })
+
   it('does not change a controlled value the parent rejects', async () => {
     const { user } = await render(tabs({ value: 'a' }))
     await user.click(screen.getByTestId('tab-b'))

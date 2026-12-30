@@ -1,6 +1,10 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { afterAnimations, createAnimationsFinished } from '../../src/popups/animations'
+import {
+  afterAnimations,
+  afterCurrentAnimations,
+  createAnimationsFinished,
+} from '../../src/popups/animations'
 
 const flags = globalThis as { BASE_UI_ANIMATIONS_DISABLED?: boolean }
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -29,6 +33,38 @@ it('owns only the observer while waiting for the starting style', () => {
   afterAnimations(element, true, vi.fn(), controller.signal)
   controller.abort()
   expect(listen).toHaveBeenCalledTimes(1)
+})
+
+it('waits for the starting style to leave before reading an opening animation', async () => {
+  const { element, finish } = animated()
+  element.setAttribute('data-starting-style', '')
+  const read = vi.spyOn(element, 'getAnimations')
+  const done = vi.fn()
+  afterAnimations(element, true, done, new AbortController().signal)
+  await frame()
+  expect(read).not.toHaveBeenCalled()
+  element.removeAttribute('data-starting-style')
+  await settle()
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(done).not.toHaveBeenCalled()
+  finish()
+  await settle()
+  expect(done).toHaveBeenCalledTimes(1)
+})
+
+it('waits for current animations on the next frame even with a starting style', async () => {
+  const { element, finish } = animated()
+  element.setAttribute('data-starting-style', '')
+  const read = vi.spyOn(element, 'getAnimations')
+  const done = vi.fn()
+  afterCurrentAnimations(element, done, new AbortController().signal)
+  expect(read).not.toHaveBeenCalled()
+  await frame()
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(done).not.toHaveBeenCalled()
+  finish()
+  await settle()
+  expect(done).toHaveBeenCalledTimes(1)
 })
 
 describe('createAnimationsFinished', () => {

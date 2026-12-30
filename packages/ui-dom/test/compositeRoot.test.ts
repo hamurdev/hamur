@@ -818,6 +818,23 @@ describe('CompositeRootController', () => {
       expect(getComputedStyle).not.toHaveBeenCalled()
     })
 
+    it('skips an active item with display none without reading computed styles', () => {
+      const getComputedStyle = vi.spyOn(window, 'getComputedStyle')
+      const { state } = setup({
+        createItem(label) {
+          const item = document.createElement('button')
+          item.disabled = label === 'one'
+          if (label === 'three') {
+            item.setAttribute(ACTIVE_COMPOSITE_ITEM, '')
+            item.style.display = 'none'
+          }
+          return item
+        },
+      })
+      expect(state.highlightedIndex).toBe(1)
+      expect(getComputedStyle).not.toHaveBeenCalled()
+    })
+
     it('does not give the first tab stop to an active item the disabled indices skip', () => {
       const { state } = setup({
         highlightedIndex: 1,

@@ -29,6 +29,7 @@ import { resolveKeyboardInputTarget } from './drawer-touch'
 import { moveLinkRowFocus } from './link-row'
 import { tabbable } from './popups/tabbable'
 import { Timeout } from './popups/timeout'
+import { readText } from './read-text'
 import { readScroll, watchScroll } from './scroll-direction'
 
 export type BottomNavigationScrollContainer = Element | null | (() => Element | null)
@@ -80,7 +81,10 @@ const itemsOf = (root: Element) =>
 const targetOf = (item: HTMLElement) =>
   item.querySelector<HTMLElement>(LINK) ?? (tabbable(item)[0] as HTMLElement | undefined) ?? null
 
-const roots = new WeakMap<Document, number>()
+const roots = new WeakMap<
+  Document,
+  { heights: Map<HTMLElement, string>; value: string; priority: string; written: string }
+>()
 
 export interface BottomNavigationApi {
   /** The Root's element (its `bind`): the height variable, the scroll, the keyboard and the checks. */
@@ -104,18 +108,43 @@ function createRootApi(context: {
       const root = element as HTMLElement
       const doc = ownerDocument(root)
       const win = ownerWindow(root)
-      const html = doc.documentElement
       const stops: (() => void)[] = []
+      const html = doc.documentElement
+      const { style } = html
+      const name = BOTTOM_NAVIGATION_HEIGHT
+      const shared = roots.get(doc) ?? {
+        heights: new Map<HTMLElement, string>(),
+        value: style.getPropertyValue(name),
+        priority: style.getPropertyPriority(name),
+        written: '',
+      }
+      roots.set(doc, shared)
+      const { heights } = shared
+      heights.set(root, '0px')
+      if (process.env.NODE_ENV !== 'production' && heights.size > 1) {
+        warn(BOTTOM_NAVIGATION_ROOTS_WARNING)
+      }
 
-      const count = (roots.get(doc) ?? 0) + 1
-      roots.set(doc, count)
-      if (process.env.NODE_ENV !== 'production' && count > 1) warn(BOTTOM_NAVIGATION_ROOTS_WARNING)
-
+      const write = (value?: string) => {
+        if (
+          shared.written &&
+          (style.getPropertyValue(name) !== shared.written || style.getPropertyPriority(name))
+        ) {
+          return
+        }
+        if (value === undefined) style.setProperty(name, shared.value, shared.priority)
+        else {
+          shared.written = value
+          style.setProperty(name, value)
+        }
+      }
       let height = 0
       const measure = () => {
         if (state.collapsed) return
         height = root.offsetHeight
-        html.style.setProperty(BOTTOM_NAVIGATION_HEIGHT, `${height}px`)
+        const value = `${height}px`
+        heights.set(root, value)
+        write(value)
       }
       const Observer = (win as typeof globalThis).ResizeObserver
       if (Observer) {
@@ -225,7 +254,7 @@ function createRootApi(context: {
       if (Mutations) {
         const observer = new Mutations(() => {
           const next = root.querySelector(ACTIVE_LINK)
-          if (next && next !== current) expand()
+          if (next !== current) expand()
           current = next
           check()
         })
@@ -242,12 +271,9 @@ function createRootApi(context: {
       return () => {
         for (const stop of stops) stop()
         checks.clear()
-        const left = (roots.get(doc) ?? 1) - 1
-        if (left > 0) roots.set(doc, left)
-        else {
-          roots.delete(doc)
-          html.style.removeProperty(BOTTOM_NAVIGATION_HEIGHT)
-        }
+        if (!heights.delete(root)) return
+        if (!heights.size) roots.delete(doc)
+        write([...heights.values()].at(-1))
       }
     },
     rootKeyDown(event, element) {
@@ -296,6 +322,60 @@ export interface BottomNavigationItemApi {
   attachText(key: 'labels' | 'badges'): () => void
 }
 
+function hasNameContent(element: Element) {
+  if (element.getAttribute('aria-label')?.trim() || element.getAttribute('title')?.trim())
+    return true
+  if (element.tagName === 'IMG' && element.getAttribute('alt')?.trim()) return true
+  // Start at the children: a referenced Label names the Link even when hidden itself.
+  let named = false
+  const text = readText(element.childNodes, (child) => {
+    if (child.getAttribute('data-slot') === 'bottom-navigation-item-badge') return true
+    if (child.getAttribute('aria-label')?.trim()) named = true
+    return false
+  })
+  return named || Boolean(text)
+}
+
+function hasLinkName(element: Element) {
+  const ids = element.getAttribute('aria-labelledby')?.trim()
+  if (ids) {
+    const root = element.getRootNode() as Document | ShadowRoot
+    for (const id of ids.split(/\s+/)) {
+      const label = root.getElementById?.(id)
+      if (label && hasNameContent(label)) return true
+    }
+  }
+  return hasNameContent(element)
+}
+
+function watchLinkWarnings(element: Element) {
+  const checks = new Timeout()
+  // The Label can bind after the Link, or change without a change to the Link's props.
+  const check = () =>
+    checks.start(0, () => {
+      if (!element.isConnected) return
+      const facts = {
+        anchor: element.tagName === 'A',
+        href: element.hasAttribute('href'),
+        named: hasLinkName(element),
+      }
+      for (const message of getBottomNavigationLinkWarnings(facts)) warn(message)
+    })
+  const Mutations = (ownerWindow(element) as typeof globalThis).MutationObserver
+  const observer = Mutations && new Mutations(check)
+  observer?.observe(element, {
+    subtree: true,
+    childList: true,
+    characterData: true,
+    attributeFilter: ['aria-label', 'aria-labelledby', 'aria-hidden', 'title', 'alt', 'href'],
+  })
+  check()
+  return () => {
+    observer?.disconnect()
+    checks.clear()
+  }
+}
+
 function createItemApi(context: {
   state: object
   set(key: string, value: unknown): void
@@ -308,30 +388,17 @@ function createItemApi(context: {
       return () => set(key, state[key] - 1)
     },
     attachLink(element, part) {
-      const checks = new Timeout()
+      const stopChecks =
+        process.env.NODE_ENV !== 'production' ? watchLinkWarnings(element) : undefined
       const sync = () => {
         const active = Boolean(part.props.active)
         if (active !== state.active) set('active', active)
-        if (process.env.NODE_ENV === 'production') return
-        // A tick later, so a Label that binds after the Link counts.
-        checks.start(0, () => {
-          const facts = {
-            anchor: element.tagName === 'A',
-            href: element.hasAttribute('href'),
-            named: Boolean(
-              state.labels ||
-              element.getAttribute('aria-label')?.trim() ||
-              element.getAttribute('aria-labelledby')?.trim(),
-            ),
-          }
-          for (const message of getBottomNavigationLinkWarnings(facts)) warn(message)
-        })
       }
       sync()
       const stop = part.watchProps?.(sync)
       return () => {
         stop?.()
-        checks.clear()
+        stopChecks?.()
         if (state.active) set('active', false)
       }
     },

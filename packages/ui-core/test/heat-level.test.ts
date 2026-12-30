@@ -39,6 +39,23 @@ describe('heat levels', () => {
     }
   })
 
+  it('reports unknown positive bounds for unsafe integer maxima', () => {
+    expect(getHeatLegend({ levels: 3, max: 2 ** 53, integer: true })).toEqual([
+      { level: 0, min: null, max: 0 },
+      { level: 1, min: null, max: null },
+      { level: 2, min: null, max: null },
+    ])
+  })
+
+  it('preserves integer bounds at the largest safe integer', () => {
+    const max = Number.MAX_SAFE_INTEGER
+    expect(getHeatLegend({ levels: 3, max, integer: true })).toEqual([
+      { level: 0, min: null, max: 0 },
+      { level: 1, min: 1, max: 2 ** 52 - 1 },
+      { level: 2, min: 2 ** 52, max },
+    ])
+  })
+
   it('marks a level no integer reaches as empty', () => {
     expect(getHeatLegend({ levels: 5, max: 2, integer: true })).toEqual([
       { level: 0, min: null, max: 0 },

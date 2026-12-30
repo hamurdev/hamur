@@ -1,5 +1,48 @@
 import { expect, test } from "bun:test"
-import { isRestartFile } from "./runner.ts"
+import { createApp } from "../../../../tests/utils/app.ts"
+import { defineModule } from "../kit/module.ts"
+import { addBuildLogSink } from "../log/index.ts"
+import { openDevConfig } from "./plan.ts"
+import { isRestartFile, runDev } from "./runner.ts"
+
+test.each(["modules failed", "HAMUR_E1176"])("a failed embedded start awaits cleanup and keeps %s", async (message) => {
+  const cwd = process.cwd()
+  const app = await createApp({
+    "app/pages/index.ts": 'export default () => "home"',
+    "dev/mock.ts": "export const handler = () => undefined",
+  })
+  let closed = 0
+  const resource = defineModule({
+    meta: { name: "resource" },
+    setup(_options, hamur) {
+      if (message === "modules failed")
+        hamur.hooks.hook("modules:done", () => {
+          throw new Error(message)
+        })
+      hamur.hooks.hook("close", async () => {
+        await Bun.sleep(0)
+        closed++
+        throw new Error("resource still busy")
+      })
+    },
+  })
+  const options = {
+    rootDir: app.root,
+    overrides: { use: [resource()], devServer: { handlers: [{ route: "/__mock/", handler: "./dev/mock.ts" }] } },
+  }
+  const logs: string[] = []
+  const remove = addBuildLogSink({ write: (record) => void logs.push(record.msg) })
+  try {
+    const start = await openDevConfig(options, {})
+    await expect(runDev(options, start, { embedded: true })).rejects.toThrow(message)
+    expect(closed).toBe(1)
+    expect(logs).toContain("dev cleanup failed: resource still busy")
+  } finally {
+    remove()
+    process.chdir(cwd)
+    await app.cleanup()
+  }
+})
 
 const ROOT = "/app"
 const LAYER = "/layers/base"

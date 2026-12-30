@@ -88,11 +88,24 @@ export const slot: SlotBuilder<any, any, any> = (def) => def
 
 /** The names a static attribute map writes, without evaluating any entry. */
 export const attributeNames = (map: Record<string, AttrEntry<any, any, any>>) =>
-  Object.keys(map).flatMap((name) => {
-    const entry = map[name]
-    return isNames(entry) ? entry['~names'] : [name]
-  })
+  collectAttributes(map)
 
+// Only references need an id registry. A names escape declares all its own output keys.
+function collectAttributes(
+  map: SlotRecord['attrs'],
+  primitive?: { '~ids'?: unknown },
+  names: string[] = [],
+) {
+  for (const name of Object.keys(map)) {
+    const entry = map[name]
+    if (isNames(entry)) names.push(...entry['~names'])
+    else names.push(name)
+    if (primitive) primitive['~ids'] ||= (entry as { '~ids'?: unknown })['~ids']
+  }
+  return names
+}
+
+type MergingSlot = Omit<SlotRecord, 'names' | 'liveNames'>
 type Mutable<T> = { -readonly [K in keyof T]: T[K] }
 
 const kebab = (key: string) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
@@ -104,7 +117,7 @@ const kebab = (key: string) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLo
  */
 function mergeSlot(
   primitive: string,
-  slots: Record<string, SlotRecord>,
+  slots: Record<string, MergingSlot>,
   writers: Record<string, Record<string, string>>,
   name: string,
   def: SlotDef,
@@ -114,18 +127,16 @@ function mergeSlot(
     name,
     props: {},
     attrs: {},
-    names: [],
     live: {},
-    liveNames: [],
     on: {},
     press: [],
     present: [],
     instant: false,
     state: [],
     bind: [],
-  }) as Mutable<SlotRecord>
+  }) as Mutable<MergingSlot>
   for (const field of ['attrs', 'live'] as const) {
-    const map = (def[field] ?? {}) as Record<string, AttrEntry<any, any, any>>
+    const map = def[field]
     for (const key in map) {
       const entry = map[key]
       if (process.env.NODE_ENV !== 'production') {
@@ -169,21 +180,6 @@ function mergeSlot(
     if (def[list]) (record[list] as unknown[]).push(def[list])
   }
   if (def.instant) record.instant = true
-  record.names = attributeNames(record.attrs)
-  record.liveNames = attributeNames(record.live)
-}
-
-function mergeOptions(
-  primitive: string,
-  into: Record<string, OptionDescriptor>,
-  options: OptionDescriptors | undefined,
-) {
-  for (const key in options) {
-    if (process.env.NODE_ENV !== 'production' && key in into) {
-      devError(primitive, `the option "${key}" is declared twice.`)
-    }
-    into[key] = options[key]
-  }
 }
 
 /** Defines a primitive (01 · The primitive): a value renderers read, never a class. */
@@ -203,15 +199,25 @@ export function definePrimitive<
 > {
   const { name, uses = [] } = definition
   const options: Record<string, OptionDescriptor> = {}
-  const slots: Record<string, SlotRecord> = {}
+  const slots: Record<string, MergingSlot> = {}
   const capabilities: Record<string, Capability> = {}
   const writers: Record<string, Record<string, string>> = {}
-  const merge = (defs: Record<string, SlotDef> | undefined, from?: string) => {
-    for (const slotName in defs) mergeSlot(name, slots, writers, slotName, defs[slotName], from)
+  const merge = (behavior?: AnyBehavior) => {
+    const source = behavior ?? definition
+    const descriptors = source.options
+    for (const key in descriptors) {
+      if (process.env.NODE_ENV !== 'production' && key in options) {
+        devError(name, `the option "${key}" is declared twice.`)
+      }
+      options[key] = descriptors[key]
+    }
+    const defs = (behavior ? behavior.slots : definition.slots?.(slot)) as
+      | Record<string, SlotDef>
+      | undefined
+    for (const key in defs) mergeSlot(name, slots, writers, key, defs[key], behavior?.name)
   }
   for (const behavior of uses) {
-    mergeOptions(name, options, behavior.options)
-    merge(behavior.slots as Record<string, SlotDef> | undefined, behavior.name)
+    merge(behavior)
     const { capability } = behavior
     if (capability) {
       if (process.env.NODE_ENV !== 'production' && capability.name in capabilities) {
@@ -220,25 +226,22 @@ export function definePrimitive<
       capabilities[capability.name] = capability
     }
   }
-  mergeOptions(name, options, definition.options)
-  merge(definition.slots?.(slot) as Record<string, SlotDef> | undefined)
+  merge()
   const part = kebab(name)
-  // A primitive keeps an id registry only when one of its slots holds a `ref` (rule 13).
-  let ids: unknown
+  // Only the final entries matter: the slot may replace a behavior's reference (rule 13).
+  const primitive = { name, options, slots, capabilities, definition, '~ids': undefined }
   for (const slotName in slots) {
     const record = slots[slotName] as Mutable<SlotRecord>
+    record.names = collectAttributes(record.attrs, primitive, ['data-slot'])
+    record.liveNames = collectAttributes(record.live, primitive)
     const key = kebab(slotName)
     // Decision 90: the name alone on the root and on a slot named like it (Toast's `toast`).
     record.attrs = {
       'data-slot': key === 'root' || key === part ? part : `${part}-${key}`,
       ...record.attrs,
     }
-    record.names = ['data-slot', ...record.names]
-    for (const entry of [...Object.values(record.attrs), ...Object.values(record.live)]) {
-      ids ||= (entry as { '~ids'?: unknown })['~ids']
-    }
   }
-  return { name, options, slots, capabilities, definition, '~ids': ids } as never
+  return primitive as never
 }
 
 /** A slot's `data-slot` (decision 90) as props, for an element a renderer writes by hand. */

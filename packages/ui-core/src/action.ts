@@ -1,18 +1,20 @@
 import type { ReactiveCell } from './controllable-state'
-import { createChangeEventDetails } from './events'
 import type { ChangeEventDetails } from './events'
 import { registerActions } from './primitive/actionRegistry'
-import { controlledKey } from './primitive/controlled'
+import { controlledKey, prepareChange, sharedDetails } from './primitive/controlled'
 import type { ControlledInit, ControlledKey } from './primitive/controlled'
 import type { Field } from './primitive/store'
-import type { ChangeDetails } from './primitive/options'
 import type { Tracker } from './primitive/reactive'
 import type { ChangeInit } from './primitive/types'
 
 /** How a change made while a run is pending is ordered (decision 210, row 5). */
 export type ActionOrder = 'queue' | 'replace' | 'block'
 
-/** What an action receives: the details `on<Key>Change` received, with the run's signal. */
+/**
+ * The details `on<Key>Change` received, with the run's signal. If the details already have
+ * a signal or cannot accept one, the action and its error handler share a copy with the same
+ * cancellation state.
+ */
 export type ActionDetails<D = ChangeEventDetails> = D & {
   /** Aborted when this run is superseded ('replace') or the instance is destroyed. */
   readonly signal: AbortSignal
@@ -60,14 +62,6 @@ export interface ActionRunner<T> {
   dispose(): void
 }
 
-interface Run<T> {
-  readonly value: T
-  readonly details: ChangeEventDetails
-  readonly action: ChangeAction<T, any>
-  readonly controller: AbortController
-  readonly hold: ChangeHold
-}
-
 type ChangeHold = ChangeInit<string, unknown>['hold']
 
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
@@ -98,8 +92,8 @@ const report = (error: unknown) =>
  */
 export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRunner<T> {
   const { batch, order, state } = options
-  let running: Run<T> | undefined
-  let waiting: Run<T> | undefined
+  let running: AbortController | undefined
+  let waiting: (() => void) | undefined
   let owned = false
 
   const write = (next: Partial<ActionSnapshot<T>>) => {
@@ -112,68 +106,82 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
     })
   }
   const end = (error?: unknown) => {
-    running = undefined
-    waiting = undefined
-    write({ pending: false, value: undefined, ...(error !== undefined && { error }) })
+    running = waiting = undefined
+    write({ ...IDLE, error })
   }
 
-  const succeed = (run: Run<T>) =>
-    batch(() => {
-      options.commit(run.value)
-      const next = waiting
-      running = undefined
-      waiting = undefined
-      if (next) start(next)
-      else end()
-    })
-
-  const fail = (run: Run<T>, reason: unknown) => {
-    const rollBack = () => {
-      if (running !== run || run.controller.signal.aborted) return
-      end(reason)
-      options.rollback?.()
-      const onError = options.onError()
-      if (onError) onError(reason, run.details)
-      else report(reason)
+  function start(
+    value: T,
+    details: ChangeEventDetails,
+    action: ChangeAction<T, any>,
+    hold?: ChangeHold,
+  ) {
+    const controller = new AbortController()
+    // Both abort listeners and the action itself can synchronously request another change.
+    const previous = running
+    running = controller
+    previous?.abort()
+    if (running !== controller) return
+    const { signal } = controller
+    const succeed = () => {
+      if (running !== controller) return
+      batch(() => {
+        options.commit(value)
+        if (running !== controller) return
+        const next = waiting
+        running = waiting = undefined
+        if (next) next()
+        else end()
+      })
     }
-    if (!run.hold?.(rollBack)) rollBack()
-  }
+    const fail = (reason: unknown) => {
+      if (running !== controller) return
+      const rollBack = () => {
+        if (running !== controller || signal.aborted) return
+        end(reason)
+        options.rollback?.()
+        const onError = options.onError()
+        if (onError) onError(reason, details)
+        else report(reason)
+      }
+      if (!hold?.(rollBack)) rollBack()
+    }
 
-  function start(run: Run<T>) {
-    ;(run.details as { signal?: AbortSignal }).signal = run.controller.signal
     let pending: Promise<unknown> | undefined
-    let failure: unknown
-    let threw = false
+    let failure: (() => void) | undefined
     const call = () => {
       try {
-        const result = run.action(run.value, run.details as ActionDetails)
+        const result = action(value, details)
         if (isThenable(result)) pending = Promise.resolve(result)
       } catch (reason) {
-        threw = true
-        failure = reason
-        return undefined
+        failure = () => fail(reason)
       }
       // The scope's promise never rejects: the failure is the runner's, not the renderer's.
       return pending?.then(noop, noop)
     }
-    if (scope && !options.unscoped) scope(call)
-    else call()
-    running = run
-    if (threw) return fail(run, failure)
-    if (!pending) return succeed(run)
-    write({ pending: true, value: run.value })
-    pending.then(
-      () => {
-        if (running === run && !run.controller.signal.aborted) succeed(run)
-      },
-      (reason: unknown) => {
-        if (running === run && !run.controller.signal.aborted) fail(run, reason)
-      },
-    )
+    try {
+      if ('signal' in details || !Reflect.set(details, 'signal', signal)) {
+        // Group and item actions can share details. Keep cancellation live across both runs.
+        details = Object.create(Object.getPrototypeOf(details), {
+          ...Object.getOwnPropertyDescriptors(details),
+          signal: { value: signal, enumerable: true, writable: true },
+        })
+      }
+      if (scope && !options.unscoped) scope(call)
+      else call()
+    } catch (error) {
+      // A failing scope may already have started a replacement.
+      if (running === controller) dispose()
+      throw error
+    }
+    if (failure) return failure()
+    if (!pending) return succeed()
+    if (running === controller) write(waiting ? { pending: true } : { pending: true, value })
+    pending.then(succeed, fail)
   }
 
   const dispose = () => {
-    running?.controller.abort()
+    running?.abort()
     if (running) end()
   }
   // An instance destroyed and kept again in the same task (StrictMode) keeps its runs.
@@ -190,20 +198,16 @@ export function createActionRunner<T>(options: ActionRunnerOptions<T>): ActionRu
 
   return {
     request(value, details, hold) {
+      if (running?.signal.aborted) return true
       const action = options.action()
       if (!action) return false
       if (!owned) own()
-      const run: Run<T> = { value, details, action, controller: new AbortController(), hold }
       if (state.get().error !== undefined) write({ error: undefined })
-      if (!running) {
-        start(run)
+      if (!running || order === 'replace') {
+        start(value, details, action, hold)
       } else if (order === 'queue') {
-        waiting = run
+        waiting = () => start(value, details, action, hold)
         write({ value })
-      } else if (order === 'replace') {
-        running.controller.abort()
-        running = undefined
-        start(run)
       }
       return true
     },
@@ -262,20 +266,15 @@ class ActionKey implements ControlledKey {
 
   change(...[value, change, source, callback]: Parameters<ControlledKey['change']>) {
     if (this.suffix === 'CommittedAction') {
-      if (change.commit)
-        return this.commit(value, change.shared as ChangeEventDetails) ? change.shared : undefined
+      if (change.commit) {
+        const details = sharedDetails(change.shared, source)
+        return this.commit(value, details as ChangeEventDetails) ? details : undefined
+      }
       if (!this.known) this.remember(this.base.view(undefined))
       return this.base.change(value, change, source, callback)
     }
-    const details =
-      change.shared ??
-      (createChangeEventDetails(change.reason, change.event, change.trigger, {
-        source,
-        ...(change.details as object),
-      }) as ChangeDetails)
-    callback?.(value, details)
-    if (!details.isCanceled) change.beforeWrite?.(details)
-    if (details.isCanceled) return undefined
+    const details = prepareChange(value, change, source, callback)
+    if (!details) return undefined
     if (change.automatic || !this.request(value, details, change.hold)) this.base.set(value)
     return details
   }

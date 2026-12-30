@@ -19,6 +19,7 @@
       "@hamur/auth/route-middleware": ["../packages/auth/src/route-middleware.ts"],
       "@hamur/auth/react": ["../packages/auth/src/adapters/react.ts"],
       "@hamur/mail": ["../packages/mail/src/index.ts"],
+      "@hamur/mail/server": ["../packages/mail/src/server/index.ts"],
       "@hamur/image/react": ["../packages/image/src/adapters/react.ts"],
       "@hamur/icon/react": ["../packages/icon/src/adapters/react.ts"],
       "@hamur/icon/testing": ["../packages/icon/src/testing.ts"],

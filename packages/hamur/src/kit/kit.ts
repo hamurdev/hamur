@@ -7,7 +7,7 @@ import type { BunPlugin, OnLoadCallback, OnResolveCallback, PluginBuilder, Plugi
 import type { HamurContext, Template } from "../build/context.ts"
 import { doorTable, serverRootOrder } from "../build/functions.ts"
 import { sessionDefaultDriver } from "../build/session-driver.ts"
-import { fromRealPath, importPath, shownFile } from "../build/paths.ts"
+import { fromRealPath, checkTemplateTargets, writeTemplate, templateId, importPath, shownFile } from "../build/paths.ts"
 import type { AppPlugin, RouteRecord, ToolEntry } from "../scan/types.ts"
 import { TOOL_NAME, toolFromFile } from "../scan/tools.ts"
 import { isIgnoredPath } from "../scan/ignore.ts"
@@ -49,6 +49,7 @@ import {
   assertNotAfterRead,
   extending,
   kitState,
+  templateDir,
   runningModule,
   useHamur,
   type TypeContext,
@@ -344,6 +345,7 @@ export function addTypeTemplate(
         }),
       )
   }
+  templateId(template.filename, true)
   kitState(useHamur()).typeTemplates.push(context ? { ...template, context: [...new Set(context)] } : template)
 }
 
@@ -1202,14 +1204,23 @@ async function writeTemplateFiles(
   templates: TemplateInput[],
   filter: (template: { filename: string }) => boolean,
 ): Promise<void> {
-  for (const template of templates) {
+  const batch = templates.map((template) => {
+    const id = templateId(template.filename)
+    return { template, id, file: join(hamur.options.buildDir, template.filename) }
+  })
+  const targets = new Set(batch.filter(({ template }) => template.write).map(({ file }) => file))
+  for (const template of kitState(hamur).typeTemplates) {
+    templateId(template.filename, true)
+    targets.add(join(hamur.options.buildDir, templateDir(template), template.filename))
+  }
+  checkTemplateTargets(hamur.options.buildDir, targets)
+  for (const { template, id, file } of batch) {
     if (!template.write || !filter(template)) continue
-    const file = join(hamur.options.buildDir, template.filename)
     await mkdir(dirname(file), { recursive: true })
-    await Bun.write(
+    await writeTemplate(
       file,
       await template.getContents(hamur, {
-        id: `#hamur/${template.filename}`,
+        id,
         path: file,
         importPath: (target) => importPath(file, target),
       }),

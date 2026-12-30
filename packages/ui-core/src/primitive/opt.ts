@@ -2,7 +2,7 @@
 import { actionKey } from '../action'
 import { registeredActions } from './actionRegistry'
 import { controlledKey } from './controlled'
-import type { ControlledInit } from './controlled'
+import type { ControlledInit, ControlledKey } from './controlled'
 import type {
   BaseConfig,
   Builder,
@@ -96,16 +96,15 @@ export const action = <D extends OptionDescriptor>(descriptor: D): D =>
 export const lazyAction = <D extends OptionDescriptor>(descriptor: D, when?: 'committed'): D =>
   ({
     ...descriptor,
-    '~controlled': (init: ControlledInit) => {
+    '~controlled': (init: ControlledInit): ControlledKey => {
+      const runners = registeredActions()
+      if (runners) return runners[when ?? 'change'](init)
       const base = controlledKey(init)
-      return (
-        registeredActions()?.[when ?? 'change'](init) ?? {
-          view: (tracker) => base.view(tracker),
-          set: (value) => base.set(value),
-          change: (value, change, source, callback) =>
-            change.commit ? undefined : base.change(value, change, source, callback),
-        }
-      )
+      return {
+        ...base,
+        change: (value, change, source, callback) =>
+          change.commit ? undefined : base.change(value, change, source, callback),
+      }
     },
   }) as D
 

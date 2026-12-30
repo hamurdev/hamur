@@ -37,6 +37,8 @@ describe('the queue', () => {
       'e',
     ])
     expect(items[0]!.value).toBe('a')
+    expect(getAnnouncementBannerCurrent({ items, dismissed: [] })).toBe('b')
+    expect(getAnnouncementBannerCurrent({ items, dismissed: ['b'], held: 'e' })).toBe('e')
   })
 
   const items = [{ value: 'a' }, { value: 'b', priority: 1 }]
@@ -172,6 +174,24 @@ describe('what the Status says', () => {
       name: 'a message known at hydration',
       before: base,
       after: snapshot('b', ['b']),
+      says: false,
+    },
+    {
+      name: 'a new mandatory message whose stored dismissal remains',
+      before: snapshot('a', ['a'], ['c']),
+      after: snapshot('c', ['a', 'c'], ['c']),
+      says: true,
+    },
+    {
+      name: 'a mandatory message arriving with none shown and a stored dismissal',
+      before: snapshot(null, [], ['c']),
+      after: snapshot('c', ['c'], ['c']),
+      says: true,
+    },
+    {
+      name: 'a previously announced mandatory message returning with a stored dismissal',
+      before: snapshot('a', ['a'], ['b']),
+      after: snapshot('b', ['a', 'b'], ['b']),
       says: false,
     },
     {

@@ -25,10 +25,10 @@ function Breadcrumb(props: BreadcrumbRootProps) {
   const rest = omit(props, 'class')
   return (
     <BreadcrumbPrimitive.Root
-      aria-label="breadcrumb"
       data-slot="breadcrumb"
       class={cn(props.class)}
       {...rest}
+      labels={{ ...props.labels, root: props.labels?.root ?? 'breadcrumb' }}
     />
   )
 }

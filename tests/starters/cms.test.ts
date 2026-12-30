@@ -186,6 +186,12 @@ for (const runtime of RUNTIMES) {
             ),
           },
           [
+            // Simulate a database that treats accents and full-width letters as equivalent.
+            [
+              "server/accounts.ts",
+              "where email = ${address}",
+              "where email = replace(replace(${address}, 'ä', 'a'), 'ｅ', 'e')",
+            ],
             [
               "content.config.ts",
               "    posts: defineCollection({",
@@ -322,6 +328,13 @@ for (const runtime of RUNTIMES) {
       if (runtime === "bun") {
         const login = async (from: string, email: string, password: string) =>
           (await new Browser(() => server).ask("/auth/login", { from, json: { email, password } })).status
+        test("a matching row with another email cannot sign in", async () => {
+          const { password } = account("Ada")
+          for (const email of ["ada@exämple.com", "ada@ｅxample.com"])
+            expect(await login("203.0.113.11", email, password)).toBe(401)
+          expect(await login("203.0.113.11", " Ada@Example.com ", password)).toBe(200)
+        })
+
         /** The windows follow the clock, so a test that starts near the end of a minute waits for the next. */
         const newWindow = async () => {
           const into = Date.now() % 60_000

@@ -6,7 +6,7 @@ import { createApp, serveOutput, type ServedOutput, type FakeApp } from "../../.
 import { build } from "../build/build.ts"
 import { createContext } from "../build/context.ts"
 import { createEvent, eventInternals } from "../server/event.ts"
-import { fromNodeHandler } from "../server/node-handler.ts"
+import { fromNodeHandler, type NodeNext } from "../server/node-handler.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
 
@@ -86,9 +86,10 @@ describe("fromNodeHandler over a Hamur event", () => {
   })
 
   test("a reader pulling one chunk per turn releases every buffered write", async () => {
-    const answer = await fromNodeHandler((_req, res) => {
+    const answer = await fromNodeHandler((_req, res, next) => {
       res.write("one")
       res.end("two")
+      next(new Error("late"))
     })(event("http://x/"))
     const reader = answer!.body!.getReader()
     const decoder = new TextDecoder()
@@ -122,6 +123,25 @@ describe("fromNodeHandler over a Hamur event", () => {
     const boom = new Error("boom")
     await expect(fromNodeHandler((_req, _res, next) => next(boom))(event("http://x/"))).rejects.toBe(boom)
     await expect(fromNodeHandler(() => Promise.reject(boom))(event("http://x/"))).rejects.toBe(boom)
+  })
+
+  test("next(error) after a write fails the open response stream", async () => {
+    let next!: NodeNext
+    const answer = await fromNodeHandler((_req, res, forward) => {
+      next = forward
+      res.write("partial")
+    })(event("http://x/"))
+    const reader = answer!.body!.getReader()
+    const boom = new Error("stream failed")
+    try {
+      expect(new TextDecoder().decode((await reader.read()).value)).toBe("partial")
+      const pending = reader.read()
+      next(boom)
+      await expect(Promise.race([pending, Bun.sleep(0)])).rejects.toBe(boom)
+    } finally {
+      await reader.cancel().catch(() => {})
+      reader.releaseLock()
+    }
   })
 
   test("HEAD and 204 answers have no body, and a write after them is dropped", async () => {

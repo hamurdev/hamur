@@ -529,7 +529,7 @@ export const searchFieldPrimitive = /* @__PURE__ */ definePrimitive({
         'aria-controls': ref('input'),
         'aria-labelledby': (_, __, props) => props['aria-labelledby'],
         'aria-label': (_, options, props) =>
-          props['aria-labelledby'] == null ? getSearchFieldLabels(options.labels).clear : undefined,
+          props['aria-labelledby']?.trim() ? undefined : getSearchFieldLabels(options.labels).clear,
         style: (state) => (state.hydrated ? undefined : 'visibility:hidden'),
       },
       press: ({ api, props }, event) => api.clear(event, props),
