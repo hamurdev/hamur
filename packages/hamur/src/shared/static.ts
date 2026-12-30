@@ -13,6 +13,17 @@ export interface StaticFile {
   etag?: string
   /** Codings of the precompressed variants the table lists; set (possibly empty) only for a file the table lists. */
   encodings?: string[]
+  /** The file on disk and a `version` that differs for other content; unset where nothing can tell. */
+  disk?: { path: string; version: string }
+}
+
+/** The file whose whole content is the body of an answer, for a `GET` of a file with `disk`. */
+export type WholeFile = NonNullable<StaticFile["disk"]> & { size: number }
+
+const wholeFiles = new WeakMap<Response, WholeFile>()
+
+export function wholeFileOf(response: Response): WholeFile | undefined {
+  return wholeFiles.get(response)
 }
 
 export interface StaticOptions {
@@ -296,7 +307,10 @@ export async function answerFile(
     return new Response(await file.open(range), { status: 206, headers })
   }
   if (!prepared) headers.set("content-length", String(file.size))
-  return new Response(request.method === "HEAD" ? null : await file.open(), { headers })
+  if (request.method === "HEAD") return new Response(null, { headers })
+  const response = new Response(await file.open(), { headers })
+  if (file.disk) wholeFiles.set(response, { ...file.disk, size: file.size })
+  return response
 }
 
 function emptyFileResponse(headers: Headers, status: 304 | 412 | 416): Response {
