@@ -390,10 +390,12 @@ async function run(hamur: HamurContext, loaded: Loaded): Promise<void> {
   const owner = module.meta?.name ?? entry
   const own = <T>(fn: () => T): T => (owner === undefined ? fn() : asModule(hamur, owner, fn))
   const bind = (fn: HookFn): HookFn => (owner === undefined ? fn : (...args) => own(() => fn(...args)))
-  for (const [name, fns] of Object.entries(module.hooks ?? {})) {
-    for (const fn of Array.isArray(fns) ? fns : [fns])
-      hamur.hooks.hook(name as keyof HamurHooks, bind(fn as HookFn) as never)
-  }
+  const hooks = module.hooks
+  if (hooks)
+    await bindingHooks(hamur.hooks, bind, async () => {
+      for (const [name, fns] of Object.entries(hooks))
+        for (const fn of Array.isArray(fns) ? fns : [fns]) hamur.hooks.hook(name as keyof HamurHooks, fn as never)
+    })
   const state = kitState(hamur)
   const entryInfo = {
     name: loaded.label,
