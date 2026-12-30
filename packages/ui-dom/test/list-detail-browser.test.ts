@@ -237,6 +237,22 @@ describe.skipIf(typeof document === 'undefined')('ListDetail in a browser', () =
     expect(document.activeElement).toBe(outside)
   })
 
+  it.each([
+    { pane: 'detail', value: 'a' },
+    { pane: 'list', value: null },
+  ])('repairs focus when the narrower $pane hides the focused control', async ({ value }) => {
+    const { input, title, list, item, setWidth } = await setup(800, {
+      css: '@container (max-width: 400px) { .wide-only { display: none } }',
+      options: { value },
+    })
+    const control = value ? input : item('b')
+    control.classList.add('wide-only')
+    control.focus()
+    expect(document.activeElement).toBe(control)
+    await setWidth(300)
+    expect(document.activeElement).toBe(value ? title : list)
+  })
+
   it('moves nothing after a blur, and repairs the focus of a hidden Back', async () => {
     const { root, item, back, title, setWidth } = await setup(800, {
       options: { defaultValue: 'b' },

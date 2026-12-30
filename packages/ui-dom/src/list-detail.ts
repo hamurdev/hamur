@@ -105,6 +105,8 @@ interface Position {
 }
 
 const NAMEABLE = /^(?:article|aside|form|main|nav|section)$/i
+const NAME_PROHIBITED =
+  /^(?:caption|code|deletion|emphasis|generic|insertion|none|paragraph|presentation|strong|subscript|superscript)(?:\s|$)/i
 
 const PRESSABLE = 'a[href], button, input, summary'
 
@@ -167,7 +169,6 @@ function createListDetailRuntime(context: {
   let lastInList: HTMLElement | null = null
   /** What the component focused in the Detail. */
   let entered: HTMLElement | null = null
-  let opened = state.value
   let isListShown = false
   /** The panes that are `inert` by this component. */
   const exiting = new Set<HTMLElement>()
@@ -229,7 +230,7 @@ function createListDetailRuntime(context: {
   }
 
   const focusFirst = (targets: (HTMLElement | null)[]) =>
-    targets.find((element) => element?.isConnected && focusWithTabIndex(element)) ?? null
+    targets.find((element) => element && isReachable(element) && focusWithTabIndex(element)) ?? null
 
   const reveal = (element: HTMLElement | null) =>
     element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -243,7 +244,7 @@ function createListDetailRuntime(context: {
     else entered = element
   }
 
-  const returnToList = () => {
+  const returnToList = (opened: string | null) => {
     const target = resolveFocusOption(options.finalFocus ?? true, '')
     if (target === false) return
     const own = Array.from(items.keys()).filter((item) => items.get(item)!.props.value === opened)
@@ -292,7 +293,6 @@ function createListDetailRuntime(context: {
 
   const sync = (reason: ListDetailStackedChangeReason) => {
     const to = state.value
-    if (to !== null) opened = to
     const painted = readPainted()
     const stacked = painted && getListDetailStacked(painted)
     if (!painted || stacked === null) {
@@ -343,7 +343,7 @@ function createListDetailRuntime(context: {
       const lost = !isReachable(held.element) || (!stacked && isInBack(held.element))
       const move = getListDetailFocusMove({ from, to, stacked, focus: held.pane, lost })
       if (move === 'detail') enterDetail()
-      else if (move === 'list') returnToList()
+      else if (move === 'list') returnToList(to ?? from)
     }
 
     if (stacked !== wasStacked) {
@@ -455,7 +455,8 @@ function createListDetailRuntime(context: {
       let names: MutationObserver | undefined
       if (pane === 'detail') {
         const syncName = () => {
-          const canHaveName = element.hasAttribute('role') || NAMEABLE.test(element.tagName)
+          const role = element.getAttribute('role')?.trim()
+          const canHaveName = role ? !NAME_PROHIBITED.test(role) : NAMEABLE.test(element.tagName)
           context.set('nameable', canHaveName && !element.hasAttribute('aria-label'))
         }
         syncName()
@@ -521,7 +522,13 @@ const isLink = (element: Element) => element.tagName === 'A' && element.hasAttri
 
 /** Whether the browser opens the link elsewhere, so this page stays as it is. */
 const opensElsewhere = (link: HTMLAnchorElement, event: MouseEvent) =>
-  isModifiedClick(event) || link.hasAttribute('download') || !/^(?:_self)?$/i.test(link.target)
+  isModifiedClick(event) ||
+  link.hasAttribute('download') ||
+  !/^(?:_self)?$/i.test(
+    link.getAttribute('target') ??
+      ownerDocument(link).querySelector<HTMLBaseElement>('base[target]')?.target ??
+      '',
+  )
 
 /** Space scrolls from a link; the binding runtime would press it as a button. */
 function leaveSpaceToLink(event: KeyboardEvent, { el }: PartContext) {
