@@ -128,6 +128,15 @@ export function validateMinimumDistance(
   return true
 }
 
+function collisionPrecision(min: number, max: number, step: number, steps: number) {
+  return Math.max(
+    12,
+    getDecimalPrecision(min),
+    getDecimalPrecision(max),
+    getDecimalPrecision(step) + getDecimalPrecision(steps),
+  )
+}
+
 /**
  * Returns a new array of slider values where attempting to move the thumb at `index`
  * beyond its neighbours "pushes" them while respecting `minStepsBetweenValues`.
@@ -177,8 +186,9 @@ export function getPushedThumbValues(
     nextValues[i] = clampValue(candidate, minAllowed, maxAllowed)
   }
 
+  const precision = collisionPrecision(min, max, step, minStepsBetweenValues)
   for (let i = 0; i <= lastIndex; i += 1) {
-    nextValues[i] = Number(nextValues[i].toFixed(12))
+    nextValues[i] = roundDecimal(nextValues[i], precision)
   }
 
   return nextValues
@@ -236,103 +246,55 @@ export function resolveThumbCollision(
 
   // Shared by `swap` and `none`.
   const candidateValues = activeValues.slice()
-  const previousNeighbor = candidateValues[pressedIndex - 1]
-  const nextNeighbor = candidateValues[pressedIndex + 1]
-  const lowerBound = previousNeighbor != null ? previousNeighbor + minValueDifference : min
-  const upperBound = nextNeighbor != null ? nextNeighbor - minValueDifference : max
-  const pressedValueAfterClamp = Number(clampValue(nextValue, lowerBound, upperBound).toFixed(12))
-  candidateValues[pressedIndex] = pressedValueAfterClamp
+  if (behavior === 'swap' && nextValue !== activeValues[pressedIndex]) {
+    const direction = nextValue > activeValues[pressedIndex] ? 1 : -1
+    const epsilon = Math.min(1e-7, step / 4)
+    let targetIndex = pressedIndex
 
-  switch (behavior) {
-    case 'swap': {
-      const pressedInitialValue = activeValues[pressedIndex]
-      const epsilon = 1e-7
-
-      const movingForward = nextValue > pressedInitialValue
-      const movingBackward = nextValue < pressedInitialValue
-
-      const shouldSwapForward =
-        movingForward && nextNeighbor != null && nextValue >= nextNeighbor - epsilon
-      const shouldSwapBackward =
-        movingBackward && previousNeighbor != null && nextValue <= previousNeighbor + epsilon
-
-      if (!shouldSwapForward && !shouldSwapBackward) {
-        return {
-          value: candidateValues,
-          thumbIndex: pressedIndex,
-          didSwap: false,
-        }
+    // A single pointer event can cross several thumbs. Leave each one behind at
+    // the same distance as if the pointer had stopped at every contact.
+    while (true) {
+      const neighbor = activeValues[targetIndex + direction]
+      if (neighbor == null || direction * (neighbor - nextValue) > epsilon) {
+        break
       }
+      candidateValues[targetIndex] = neighbor - direction * minValueDifference
+      targetIndex += direction
+    }
 
-      const targetIndex = shouldSwapForward ? pressedIndex + 1 : pressedIndex - 1
-
-      const initialValuesForPush = candidateValues.map((_, index) => {
-        if (index === pressedIndex) {
-          return pressedValueAfterClamp
-        }
-
-        const baseline = baselineValues[index]
-        if (baseline != null) {
-          return baseline
-        }
-
-        return activeValues[index]
-      })
-
-      let nextValueForTarget = nextValue
-      if (shouldSwapForward) {
-        nextValueForTarget = Math.max(nextValue, candidateValues[targetIndex])
-      } else {
-        nextValueForTarget = Math.min(nextValue, candidateValues[targetIndex])
-      }
-
-      const adjustedValues = getPushedThumbValues(
-        candidateValues,
-        targetIndex,
-        nextValueForTarget,
-        min,
-        max,
-        step,
-        minStepsBetweenValues,
-        initialValuesForPush,
+    if (targetIndex !== pressedIndex) {
+      const initialValuesForPush = candidateValues.map((value, index) =>
+        index >= Math.min(pressedIndex, targetIndex) && index <= Math.max(pressedIndex, targetIndex)
+          ? value
+          : (baselineValues[index] ?? value),
       )
-
-      const neighborIndex = shouldSwapForward ? targetIndex - 1 : targetIndex + 1
-
-      const previousValue = adjustedValues[neighborIndex - 1]
-      const nextValueAfter = adjustedValues[neighborIndex + 1]
-
-      let neighborLowerBound = previousValue != null ? previousValue + minValueDifference : min
-      neighborLowerBound = Math.max(neighborLowerBound, min + neighborIndex * minValueDifference)
-
-      let neighborUpperBound = nextValueAfter != null ? nextValueAfter - minValueDifference : max
-      neighborUpperBound = Math.min(
-        neighborUpperBound,
-        max - (adjustedValues.length - 1 - neighborIndex) * minValueDifference,
-      )
-
-      const restoredValue = clampValue(
-        pressedValueAfterClamp,
-        neighborLowerBound,
-        neighborUpperBound,
-      )
-      adjustedValues[neighborIndex] = Number(restoredValue.toFixed(12))
-
+      const target = activeValues[targetIndex]
       return {
-        value: adjustedValues,
+        value: getPushedThumbValues(
+          candidateValues,
+          targetIndex,
+          direction > 0 ? Math.max(nextValue, target) : Math.min(nextValue, target),
+          min,
+          max,
+          step,
+          minStepsBetweenValues,
+          initialValuesForPush,
+        ),
         thumbIndex: targetIndex,
         didSwap: true,
       }
     }
-    case 'none':
-    default: {
-      return {
-        value: candidateValues,
-        thumbIndex: pressedIndex,
-        didSwap: false,
-      }
-    }
   }
+
+  const previousNeighbor = candidateValues[pressedIndex - 1]
+  const nextNeighbor = candidateValues[pressedIndex + 1]
+  const lowerBound = previousNeighbor != null ? previousNeighbor + minValueDifference : min
+  const upperBound = nextNeighbor != null ? nextNeighbor - minValueDifference : max
+  candidateValues[pressedIndex] = roundDecimal(
+    clampValue(nextValue, lowerBound, upperBound),
+    collisionPrecision(min, max, step, minStepsBetweenValues),
+  )
+  return { value: candidateValues, thumbIndex: pressedIndex, didSwap: false }
 }
 
 export interface SliderPointerMetrics {
@@ -516,7 +478,7 @@ export function getSliderKeyDownValue(options: SliderKeyDownOptions): number | n
   const range = values.length > 1
 
   let direction = 0
-  let increment = options.shiftKey ? largeStep : step
+  const useLargeStep = options.shiftKey || key === 'PageUp' || key === 'PageDown'
   switch (key) {
     case 'ArrowUp':
       direction = 1
@@ -531,11 +493,9 @@ export function getSliderKeyDownValue(options: SliderKeyDownOptions): number | n
       direction = rtl ? 1 : -1
       break
     case 'PageUp':
-      increment = largeStep
       direction = 1
       break
     case 'PageDown':
-      increment = largeStep
       direction = -1
       break
     case 'End':
@@ -551,8 +511,8 @@ export function getSliderKeyDownValue(options: SliderKeyDownOptions): number | n
   }
 
   return getSteppedSliderValue(
-    roundValueToStep(thumbValue, step, min),
-    increment,
+    useLargeStep ? thumbValue : roundValueToStep(thumbValue, step, min),
+    useLargeStep ? largeStep : step,
     direction,
     min,
     max,

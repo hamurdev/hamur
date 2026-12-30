@@ -13,8 +13,8 @@ async function loadSlider() {
 
 const isJSDOM = /jsdom/.test(navigator.userAgent)
 
-const key = (name: string) =>
-  new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
+const key = (name: string, shiftKey = false) =>
+  new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true })
 
 describe('sliderPrimitive', () => {
   let s: Awaited<ReturnType<typeof loadSlider>>
@@ -233,6 +233,19 @@ describe('sliderPrimitive', () => {
     expect(input.getAttribute('aria-valuenow')).toBe('11')
     input.dispatchEvent(key('End'))
     expect(instance.state.value).toBe(100)
+  })
+
+  it.each([
+    { up: 'PageUp', down: 'PageDown', shiftKey: false },
+    { up: 'ArrowUp', down: 'ArrowDown', shiftKey: true },
+  ])('preserves the large step when reversing $up with $down', ({ up, down, shiftKey }) => {
+    const instance = create({ defaultValue: 21, min: 1, step: 4, largeStep: 10 })
+    const { thumbs } = dom(instance)
+    const input = thumbs[0].input.element
+    input.dispatchEvent(key(up, shiftKey))
+    expect(instance.state.value).toBe(31)
+    input.dispatchEvent(key(down, shiftKey))
+    expect(instance.state.value).toBe(21)
   })
 
   it.each(['ArrowRight', 'Home', 'End', 'change'])(
