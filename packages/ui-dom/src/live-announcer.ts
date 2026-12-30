@@ -1,4 +1,4 @@
-import { isShadowRoot } from '@floating-ui/utils/dom'
+import { getComputedStyle, isShadowRoot } from '@floating-ui/utils/dom'
 import {
   LIVE_ANNOUNCER_CLEAR_DELAY,
   LIVE_ANNOUNCER_MOUNT_DELAY,
@@ -8,9 +8,9 @@ import type { AnnounceOptions, LiveAnnouncerPoliteness, LiveAnnouncerState } fro
 import { definePrimitive } from '@hamur/ui-core/primitive/index'
 import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import { createLogOnce } from '@hamur/ui-utils/createLogOnce'
-import { ownerDocument } from '@hamur/ui-utils/owner'
-import { activeElement, closest } from '@hamur/ui-utils/shadowDom'
+import { activeElement } from '@hamur/ui-utils/shadowDom'
 import { LIVE_REGION_MARKER, getLiveRegionText } from './live-status'
+import { isHiddenByStyles } from './popups/listIndex'
 import { Timeout } from './popups/timeout'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 
@@ -23,19 +23,16 @@ interface Region {
   element: HTMLElement
   queue: Map<string, number>
   lastText: string
-  scheduled: boolean
-  hold: Timeout
-  clear: Timeout
+  timer: Timeout
 }
 
 interface Announcer {
   element: HTMLElement
   mountedAt: number
-  disposed: boolean
   regions: Record<LiveAnnouncerPoliteness, Region>
 }
 
-const announcers: Announcer[] = []
+const announcers = new Set<Announcer>()
 let sequence = 0
 
 function createRegion(element: HTMLElement): Region {
@@ -43,9 +40,7 @@ function createRegion(element: HTMLElement): Region {
     element,
     queue: new Map(),
     lastText: '',
-    scheduled: false,
-    hold: new Timeout(),
-    clear: new Timeout(),
+    timer: new Timeout(),
   }
 }
 
@@ -58,24 +53,19 @@ export function registerLiveAnnouncer(
   politeRegion: HTMLElement,
   assertiveRegion: HTMLElement,
 ) {
-  const announcer: Announcer = {
+  const announcer = {
     element,
     mountedAt: Date.now(),
-    disposed: false,
     regions: { polite: createRegion(politeRegion), assertive: createRegion(assertiveRegion) },
   }
-  announcers.push(announcer)
+  announcers.add(announcer)
 
   return () => {
-    announcer.disposed = true
+    if (!announcers.delete(announcer)) return
     for (const region of Object.values(announcer.regions)) {
       region.queue.clear()
-      region.hold.clear()
-      region.clear.clear()
-    }
-    const index = announcers.indexOf(announcer)
-    if (index !== -1) {
-      announcers.splice(index, 1)
+      region.timer.clear()
+      if (region.lastText) region.element.replaceChildren()
     }
   }
 }
@@ -94,7 +84,7 @@ function enqueue(priority: LiveAnnouncerPoliteness, messages: Iterable<[string, 
   if (!announcer) {
     if (process.env.NODE_ENV !== 'production') {
       warnOnce(
-        announcers.some(({ element }) => element.isConnected)
+        [...announcers].some(({ element }) => element.isConnected)
           ? 'Base UI: announce() found no accessible live region. Mount a LiveAnnouncer outside hidden or inert content in the focused document.'
           : getLiveAnnouncerMissingWarning(),
       )
@@ -103,64 +93,89 @@ function enqueue(priority: LiveAnnouncerPoliteness, messages: Iterable<[string, 
   }
 
   const region = announcer.regions[priority]
-  for (const [message, order] of messages) {
-    const current = region.queue.get(message)
-    if (current === undefined || order < current) region.queue.set(message, order)
-  }
-  if (region.scheduled) {
-    return
-  }
-  region.scheduled = true
+  const scheduled = region.queue.size
+  mergeQueue(region.queue, messages)
+  if (scheduled) return
 
   const hold = announcer.mountedAt + LIVE_ANNOUNCER_MOUNT_DELAY - Date.now()
-  if (hold > 0) {
-    region.hold.start(hold, () => write(announcer, priority))
-  } else {
-    queueMicrotask(() => write(announcer, priority))
+  const flush = () => write(announcer, priority)
+  if (hold > 0) region.timer.start(hold, flush)
+  else queueMicrotask(flush)
+}
+
+function mergeQueue(queue: Map<string, number>, messages: Iterable<[string, number]>) {
+  for (const [message, order] of messages) {
+    queue.set(message, Math.min(queue.get(message) ?? order, order))
   }
 }
 
-function available(region: Region) {
-  return region.element.isConnected && !closest(region.element, HIDDEN_SELECTOR)
+function available({ element }: Region) {
+  const visible = element.checkVisibility?.()
+  if (!(visible ?? element.isConnected) || isHiddenByStyles(getComputedStyle(element))) return false
+  for (
+    let node: Node | null = element;
+    node && node !== element.ownerDocument;
+    node = parent(node)
+  ) {
+    if (node.nodeType !== 1) continue
+    const ancestor = node as Element
+    if (
+      ancestor.matches(HIDDEN_SELECTOR) ||
+      (visible == null && getComputedStyle(ancestor).display === 'none')
+    ) {
+      return false
+    }
+  }
+  return true
 }
 
 function write(announcer: Announcer, priority: LiveAnnouncerPoliteness) {
   const region = announcer.regions[priority]
-  region.scheduled = false
-  if (announcer.disposed) return
-  const queue = region.queue
+  const { queue, element } = region
+  if (!queue.size) return
   region.queue = new Map()
   // The dialog may have become inert while a newly mounted region held its messages.
   if (!available(region)) return enqueue(priority, queue)
+  // A mature fallback can write before a hidden region reaches its mount deadline.
+  for (const other of announcers) {
+    const pending = other.regions[priority]
+    if (
+      pending.queue.size &&
+      pending.element.ownerDocument === element.ownerDocument &&
+      !available(pending)
+    ) {
+      mergeQueue(queue, pending.queue)
+      pending.queue.clear()
+      pending.timer.clear()
+    }
+  }
   // A fallback may already hold newer messages. Sort only this private copy.
-  const messages = Array.from(queue.keys())
-  messages.sort((a, b) => queue.get(a)! - queue.get(b)!)
+  const messages = [...queue.keys()].sort((a, b) => queue.get(a)! - queue.get(b)!)
   const text = messages.join('\n')
-  const marked = getLiveRegionText(text, region.lastText, region.element.textContent ?? '') !== text
+  const marked = getLiveRegionText(text, region.lastText, element.textContent) !== text
   region.lastText = text
 
-  const doc = ownerDocument(region.element)
-  region.element.replaceChildren(
+  element.replaceChildren(
     ...messages.map((item, index) => {
-      const child = doc.createElement('div')
+      const child = element.ownerDocument.createElement('div')
       child.textContent =
         marked && index === messages.length - 1 ? `${item}${LIVE_REGION_MARKER}` : item
       return child
     }),
   )
 
-  region.clear.start(LIVE_ANNOUNCER_CLEAR_DELAY, () => {
-    region.element.replaceChildren()
+  region.timer.start(LIVE_ANNOUNCER_CLEAR_DELAY, () => {
+    element.replaceChildren()
     region.lastText = ''
   })
 }
 
 function findAnnouncer(priority: LiveAnnouncerPoliteness) {
   let best: Announcer | undefined
-  let bestDepth = -1
+  let bestDepth = 0
   let doc = document
   if (!doc.hasFocus()) {
-    const other = announcers.find(({ element }) => element.ownerDocument.hasFocus())
+    const other = [...announcers].find(({ element }) => element.ownerDocument.hasFocus())
     if (other) doc = other.element.ownerDocument
   }
   let focused = activeElement(doc)
@@ -248,7 +263,7 @@ export const liveAnnouncerPrimitive = /* @__PURE__ */ definePrimitive({
         const binding = { element }
         elements[slot] = binding
         const { root, polite, assertive } = elements
-        if (root && polite && assertive && (changed || !parts.release)) {
+        if (changed && root && polite && assertive) {
           parts.release?.()
           parts.release = registerLiveAnnouncer(root.element, polite.element, assertive.element)
         }
