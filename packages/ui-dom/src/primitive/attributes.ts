@@ -263,7 +263,8 @@ export function writeClassAndStyle(
   for (const name of added.classes) {
     if (!classes.includes(name)) element.classList.remove(name)
   }
-  if (classes.length) element.classList.add(...classes)
+  // Adding a token already present still notifies observers of visibility changes.
+  if (classes.some((name) => !element.classList.contains(name))) element.classList.add(...classes)
   for (const name in added.styles) if (style[name] == null) element.style.removeProperty(name)
   for (const [name, value] of Object.entries(style)) {
     if (added.styles[name] !== value) element.style.setProperty(name, value)

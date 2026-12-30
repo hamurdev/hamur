@@ -83,6 +83,31 @@ describe('Angular renderer', () => {
       w.stop()
     })
 
+    it('leaves unchanged class tokens alone and restores a missing token on a state change', async () => {
+      const w = await world()
+      const App = w.host('<span hamurConformanceRoot class="static" className="part"></span>', {})
+      const { container, flush: settle } = await render(App)
+      const root = container.querySelector('span')!
+      expect(root.classList.contains('part')).toBe(true)
+      const changed = vi.fn()
+      const observer = new MutationObserver(changed)
+      observer.observe(root, { attributeFilter: ['class'] })
+      try {
+        w.instance().api.toggle()
+        await settle()
+        expect(root.getAttribute('aria-checked')).toBe('true')
+        expect(changed).not.toHaveBeenCalled()
+        root.classList.remove('part')
+        w.instance().api.toggle()
+        await settle()
+        expect(root.classList.contains('part')).toBe(true)
+        expect(root.classList.contains('static')).toBe(true)
+      } finally {
+        observer.disconnect()
+        w.stop()
+      }
+    })
+
     it('writes class and style with classList and setProperty, keeping the consumer’s style', async () => {
       const w = await world()
       const App = w.host(

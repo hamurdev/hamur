@@ -291,11 +291,10 @@ export function writeClasses(
   style: Record<string, string>,
 ) {
   const gone = added.classes.filter((name) => !classes.includes(name))
-  const fresh = classes.filter((name) => !element.classList.contains(name))
-  const at =
-    gone.length && fresh.length
-      ? Array.from(element.classList).findIndex((name) => gone.includes(name))
-      : -1
+  const fresh = gone.length ? classes.filter((name) => !element.classList.contains(name)) : []
+  const at = fresh.length
+    ? Array.from(element.classList).findIndex((name) => gone.includes(name))
+    : -1
   if (at >= 0) {
     const tokens = Array.from(element.classList)
     tokens.splice(at, 0, ...fresh)
