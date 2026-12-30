@@ -159,6 +159,9 @@ export interface DataTableParts {
   captionId: string | undefined
 }
 
+/** A bound row or cell carries its part's key. */
+type PartElement = (Element & { partKey?: string }) | null | undefined
+
 export interface DataTableBox {
   controller: DataTableController | undefined
   view: () => { state: DataTableView; options: DataTableOptions }
@@ -174,12 +177,10 @@ export interface DataTableBox {
   commitSort: ((next: DataTableSort, event: Event) => boolean) | undefined
   /** Raises the parts' revision; `release` for a part that let go of its element. */
   bump: ((release?: boolean) => void) | undefined
-  /** The part keys of the bound rows and cells, by element. */
-  keys: WeakMap<Element, string>
   /** The keys of the parts that rendered a highlight or the tab stop. */
   marked: Set<string>
-  /** Evaluates again the marked parts, the ones now marked and the parts of the given keys. */
-  touch: ((keys: readonly (string | undefined)[]) => void) | undefined
+  /** Evaluates again the marked parts, the ones now marked and the rows whose selection differs. */
+  touch: ((previous?: unknown, next?: unknown) => void) | undefined
   /** The keys of the row and the cell that hold the tab stop before the Root is bound. */
   firstStop: { row: string | undefined; cell: string | undefined }
 }
@@ -261,7 +262,7 @@ function paramsOf(box: DataTableBox): DataTableControllerParams {
       const current = box.view()
       return selectionOf(current.state, current.options)
     },
-    onFocusChange: box.touch && (() => box.touch!([])),
+    onFocusChange: box.touch,
     commit: (next, reason, event) => box.commit?.(next, reason, event) ?? false,
     getSort: () => sortOf(box.view().state),
     commitSort: (next, event) => box.commitSort?.(next, event) ?? false,
@@ -274,10 +275,10 @@ function paramsOf(box: DataTableBox): DataTableControllerParams {
  */
 function controllerOf(state: DataTableView, options: DataTableOptions) {
   void [state.revision, state.sort, state.hostActive, state.mounted]
-  // A bound Root wakes only the parts whose selection changed.
-  if (!state.mounted) void state.value
+  // A bound Root wakes only the parts whose selection changed, unless `isRowDisabled` may read it.
+  if (!state.mounted || options.isRowDisabled) void state.value
   void [options.grid, options.selectable, options.multiple, options.disabled, options.rows]
-  void [options.virtualized, options.isRowDisabled, options.isRowEqualToValue]
+  void [options.virtualized, options.isRowEqualToValue]
   const { box } = state
   if (!box.live) box.view = () => ({ state, options })
   box.controller ??= new DataTableController(() => paramsOf(box))
@@ -339,7 +340,7 @@ export function getDataTableCheckboxInfo(
     return controller.getSelectAllInfo(disabled)
   }
   const row = checkbox?.row ?? NO_ROW
-  if (!row.placeholder) void state.touched.at(row.key)
+  void state.touched.at(row.key)
   return controller.getRowCheckboxInfo(
     { value: row.value, disabled: row.disabled, selectable: row.selectable },
     disabled,
@@ -431,9 +432,9 @@ function createApi(context: Context<any, any>): DataTableApi {
     return !details.isCanceled
   }
   const controller = controllerOf(state(), options())
-  box.touch = (extra) => {
-    const next = controller.getMarkedElements().map((element) => element && box.keys.get(element))
-    const touched = new Set([...box.marked, ...extra, ...next])
+  box.touch = (previous, next) => {
+    const elements: PartElement[] = controller.getMarkedElements(previous, next)
+    const touched = [...box.marked, ...elements.map((element) => element?.partKey)]
     box.marked.clear()
     context.set('touched', touched)
   }
@@ -499,10 +500,7 @@ function createApi(context: Context<any, any>): DataTableApi {
       const stopSelection = instance.watch((tracker) => {
         const view = instance.view(tracker)
         const next = selectionOf(view.state as DataTableView, view.options as DataTableOptions)
-        if (Object.is(next, selection)) return
-        const changed = controller.getSelectionChanges(selection, next)
-        selection = next
-        box.touch!(changed.map((row) => box.keys.get(row)))
+        if (!Object.is(next, selection)) box.touch!(selection, (selection = next))
       })
       const stopCells = watchCells(element, box, controller)
       return () => {
@@ -586,7 +584,7 @@ function cellSlot(kind: 'cell' | 'rowheader' | 'columnheader') {
       const props = () => part.props as CellProps
       const key = String(props().key)
       controller.cellChanged(element)
-      view.box.keys.set(element, key)
+      ;(element as PartElement)!.partKey = key
       const release = keep(view, view.box.parts.cells, key, element)
       const check = () =>
         checkDataTableCell(
@@ -808,7 +806,6 @@ export const dataTablePrimitive = /* @__PURE__ */ definePrimitive({
       commit: undefined,
       commitSort: undefined,
       bump: undefined,
-      keys: new WeakMap(),
       marked: new Set(),
       touch: undefined,
       firstStop: { row: undefined, cell: undefined },
@@ -969,7 +966,7 @@ export const dataTablePrimitive = /* @__PURE__ */ definePrimitive({
         }
         const unregister = controller.registerRow(element, meta)
         for (const cell of getDataTableRowCells(element)) controller.cellChanged(cell)
-        view.box.keys.set(element, key)
+        ;(element as PartElement)!.partKey = key
         const release = keep(view, parts.rows, key, element)
         const signature = () => {
           const current = props()

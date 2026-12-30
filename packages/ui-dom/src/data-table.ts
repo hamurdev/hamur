@@ -717,26 +717,30 @@ export class DataTableController {
     return at(first, 0)
   }
 
-  /** The focused cell, its row and the cell holding the tab stop. */
-  getMarkedElements(): (HTMLElement | null | undefined)[] {
-    const stop = this.getTabStop()
-    return [this.focusedCell, this.focusedRow, stop && getDataTableRowCells(stop.row)[stop.column]]
-  }
-
-  /** The mounted rows whose selection differs between two values. */
-  getSelectionChanges(previous: unknown, next: unknown): HTMLElement[] {
+  /**
+   * The focused cell, its row, the cell holding the tab stop and the mounted rows whose selection
+   * differs between two values.
+   */
+  getMarkedElements(previous?: unknown, next?: unknown) {
     const { multiple, isRowEqualToValue } = this.getParams()
-    const changed: HTMLElement[] = []
-    for (const { element, getMeta } of this.rowRegistrations.values()) {
-      const { value } = getMeta()
-      if (
-        isListboxItemSelected(previous, value, multiple, isRowEqualToValue) !==
-        isListboxItemSelected(next, value, multiple, isRowEqualToValue)
-      ) {
-        changed.push(element)
+    const stop = this.getTabStop()
+    const marked = [
+      this.focusedCell,
+      this.focusedRow,
+      stop && getDataTableRowCells(stop.row)[stop.column],
+    ]
+    if (previous !== next) {
+      for (const { element, getMeta } of this.rowRegistrations.values()) {
+        const { value } = getMeta()
+        if (
+          isListboxItemSelected(previous, value, multiple, isRowEqualToValue) !==
+          isListboxItemSelected(next, value, multiple, isRowEqualToValue)
+        ) {
+          marked.push(element)
+        }
       }
     }
-    return changed
+    return marked
   }
 
   /** The element that takes focus for the tab stop: the cell's target. */

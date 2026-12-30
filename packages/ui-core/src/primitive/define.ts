@@ -36,12 +36,7 @@ export function keyed<T>(initial: T): KeyedInit<T> {
 
 /** A state key written with keys and read through `.at(key)`, which only their readers see. */
 export function signal(): SignalInit {
-  return {
-    '~keyed': true,
-    '~signal': true,
-    initial: undefined,
-    '~store': signalStore,
-  } as SignalInit
+  return { '~keyed': true, '~store': signalStore } as SignalInit
 }
 
 /** A state key holding another instance, read as its view (`Linked`), `undefined` until written. */

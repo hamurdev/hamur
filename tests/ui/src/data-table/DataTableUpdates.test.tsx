@@ -2,7 +2,7 @@ import * as React from 'react'
 import { describe, expect, it } from 'vitest'
 import { createRenderer } from '#test-utils'
 import { act, fireEvent } from '@mui/internal-test-utils'
-import { Members, settle } from './fixtures'
+import { Members, MEMBERS, settle } from './fixtures'
 import type { TableOptions } from './fixtures'
 
 const VALUES = ['a1', 'a2', 'b1', 'b2', 'c1', 'd1', 'e1']
@@ -85,9 +85,11 @@ describe('<DataTable /> updates', () => {
     { seed: 11, comparer: true },
     { seed: 23, comparer: false },
     { seed: 41, comparer: true },
+    { seed: 5, comparer: false, limit: true },
+    { seed: 13, comparer: true, limit: true },
   ])(
     'keeps every part as a fresh table would render it (seed $seed)',
-    async ({ seed, comparer }) => {
+    async ({ seed, comparer, limit }) => {
       const next = random(seed)
       const pick = <T,>(list: readonly T[]) => list[next(list.length)]
       const model: Model = {
@@ -109,10 +111,18 @@ describe('<DataTable /> updates', () => {
       const onSortChange = (chosen: typeof sort) => {
         sort = chosen
       }
+      const isRowDisabled = (row: string) =>
+        value.length >= 2 &&
+        !value.some((chosen) => (comparer ? sameGroup(row, chosen) : row === chosen))
       const props = () => ({
         rows: model.rows,
         options: model.options,
-        rootProps: { ...model.rootProps, onValueChange, onSortChange },
+        rootProps: {
+          ...model.rootProps,
+          ...(limit ? { rows: model.rows, isRowDisabled } : {}),
+          onValueChange,
+          onSortChange,
+        },
       })
       const table = await render(<Members {...props()} />)
       const here = (testId: string) => within(table.container, testId)
@@ -254,6 +264,45 @@ describe('<DataTable /> updates', () => {
     },
     60_000,
   )
+
+  it('disables the other rows when isRowDisabled depends on the selection', async () => {
+    let selected: string[] = []
+    const isRowDisabled = (value: string) => selected.length >= 2 && !selected.includes(value)
+    const table = await render(
+      <Members
+        rootProps={{
+          grid: true,
+          selectable: true,
+          multiple: true,
+          rows: MEMBERS,
+          isRowDisabled,
+          onValueChange: (value: string[]) => {
+            selected = value
+          },
+        }}
+        options={{ checkbox: true }}
+      />,
+    )
+    await settle()
+    const here = (testId: string) => within(table.container, testId)!
+    const disabled = () => [
+      here('row-alan').getAttribute('aria-disabled'),
+      here('check-alan').hasAttribute('data-disabled'),
+    ]
+    const press = async (testId: string) => {
+      await act(async () => {
+        fireEvent.click(here(testId))
+      })
+      await settle()
+    }
+
+    await press('check-ada')
+    expect(disabled()).toEqual([null, false])
+    await press('check-grace')
+    expect(disabled()).toEqual(['true', true])
+    await press('check-grace')
+    expect(disabled()).toEqual([null, false])
+  })
 
   it('keeps a nested table and the one around it apart', async () => {
     const table = await render(
