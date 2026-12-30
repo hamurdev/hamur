@@ -1,6 +1,7 @@
 import { Component, signal } from '@angular/core'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { Autocomplete } from '../src/autocomplete'
+import type { AutocompleteRoot, AutocompleteValueChangeEvent } from '../src/autocomplete'
 import { flush, render, screen, waitFor } from './helpers'
 
 const FRUITS = ['apple', 'banana', 'cherry']
@@ -42,6 +43,53 @@ describe('Autocomplete smoke', () => {
     await user.click(screen.getByTestId('item-cherry'))
     await waitFor(() => expect(input).toHaveValue('cherry'))
   })
+
+  it('emits the input text and change source when an object is selected', async () => {
+    type Change = Parameters<AutocompleteRoot['valueChange']['emit']>[0]
+    expectTypeOf<Change['value']>().toEqualTypeOf<AutocompleteValueChangeEvent['value']>()
+    expectTypeOf<Change['value']>().not.toMatchTypeOf<number>()
+    expectTypeOf<Change['details']['source']>().toEqualTypeOf<'user' | 'agent'>()
+
+    const changed = vi.fn()
+    @Component({
+      imports: [Autocomplete],
+      template: `
+        <ng-container
+          hamurAutocompleteRoot
+          [items]="items"
+          [itemToStringValue]="toText"
+          (valueChange)="change($event.value, $event.details.source)"
+        >
+          <input hamurAutocompleteInput data-testid="input" />
+          <ng-template hamurAutocompletePortal>
+            <div hamurAutocompletePositioner>
+              <div hamurAutocompletePopup>
+                <div hamurAutocompleteList>
+                  <ng-template hamurAutocompleteCollection let-item>
+                    <div hamurAutocompleteItem [value]="item">{{ item.name }}</div>
+                  </ng-template>
+                </div>
+              </div>
+            </div>
+          </ng-template>
+        </ng-container>
+      `,
+    })
+    class Host {
+      items = [{ id: 1, name: 'Cherry' }]
+      toText = (item: { name: string }) => item.name
+      change(value: string, source: 'user' | 'agent') {
+        changed(value, source)
+      }
+    }
+    const { user } = await render(Host)
+    const input = screen.getByTestId('input')
+    await user.type(input, 'ch')
+    await user.click(await screen.findByText('Cherry'))
+    expect(input).toHaveValue('Cherry')
+    expect(changed).toHaveBeenLastCalledWith('Cherry', 'user')
+  })
+
   // Upstream's Autocomplete.Value renders its text without an element.
   it('renders the value on an ng-container as text, with no element around it', async () => {
     @Component({

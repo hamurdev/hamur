@@ -365,7 +365,7 @@ export const registry: RegistryEntry[] = [
     name: 'breadcrumb',
     title: 'Breadcrumb',
     // 0.1.1: the headless Breadcrumb; `BreadcrumbPage` drops `role` and `aria-disabled`.
-    version: '0.1.5',
+    version: '0.1.6',
     base: true,
     parts: ['ellipsis', 'item', 'link', 'list', 'page', 'separator'],
   }),
@@ -2053,6 +2053,7 @@ export const registry: RegistryEntry[] = [
   }),
   styleItem({
     name: 'bottom-navigation',
+    version: '0.1.1',
     title: 'Bottom Navigation',
     base: true,
     parts: ['list', 'item', 'link', 'icon', 'label', 'badge'],

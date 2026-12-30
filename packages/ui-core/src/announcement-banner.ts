@@ -70,12 +70,14 @@ export interface AnnouncementBannerCurrentInput {
 /** The value of the message to show, `null` for none. */
 export function getAnnouncementBannerCurrent(input: AnnouncementBannerCurrentInput): string | null {
   const { dismissed, rendered, held } = input
-  const waiting = getAnnouncementBannerQueue(input.items).filter(
-    ({ value, dismissible }) =>
-      (dismissible === false || !dismissed.includes(value)) && (!rendered || rendered.has(value)),
-  )
-  const kept = held != null && waiting.some((item) => item.value === held)
-  return kept ? held : (waiting[0]?.value ?? null)
+  let current: string | null = null
+  for (const { value, dismissible } of getAnnouncementBannerQueue(input.items)) {
+    if (rendered && !rendered.has(value)) continue
+    if (dismissible !== false && dismissed.includes(value)) continue
+    if (value === held) return value
+    current ??= value
+  }
+  return current
 }
 
 export const isAnnouncementBannerDismissible = (
@@ -164,7 +166,7 @@ export function isAnnouncementBannerArrival(
 ): boolean {
   const { current } = after
   if (current === null || current === before.current || known.has(current)) return false
-  if (before.dismissed.includes(current)) return false
+  if (before.dismissed.includes(current) && !after.dismissed.includes(current)) return false
   const isPromoted =
     before.current !== null &&
     after.dismissed.includes(before.current) &&

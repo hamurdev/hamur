@@ -20,7 +20,15 @@ import { chunkPrefix } from "../../shared/app-id.ts"
 import { addIslandKeys } from "../../shared/prerender.ts"
 import { chunkClosure, type IndexedManifest } from "../chunk-closure.ts"
 import type { WaitingChunks } from "../chunk-table.ts"
-import { assetTags, entryScript, modulePreloads, stylePreloads, importMapText, type Subresources } from "../document.ts"
+import {
+  assetTags,
+  entryScript,
+  LOW_PRIORITY,
+  modulePreloads,
+  stylePreloads,
+  importMapText,
+  type Subresources,
+} from "../document.ts"
 import type { PageView, RenderedPage } from "./render.ts"
 
 /**
@@ -108,11 +116,13 @@ export function routeAssetTags(
   {
     nonce,
     bare,
+    serverRendered = true,
     islands,
     islandPage,
   }: {
     nonce?: string | undefined
     bare: boolean
+    serverRendered?: boolean
     islands?: ReturnType<typeof islandAssets> | undefined
     islandPage?: boolean
   },
@@ -123,14 +133,15 @@ export function routeAssetTags(
     islandCss: islands?.css ?? [],
     ...(islandPage ? { held: manifest.islands?.held } : { keepIslandCss: true }),
   }
+  const priority = serverRendered ? LOW_PRIORITY : ""
   const modules = bare ? [] : [assets.entry, ...assets.js]
   if (islands) modules.push(islands.entry, ...islands.js)
   return {
     styles: importMap ? stylePreloads(assets, nonce, subresources) : [],
     assets: assetTags(assets, nonce, subresources),
     modules,
-    preloads: modulePreloads(modules, nonce, subresources),
-    entry: bare ? "" : entryScript(manifest.entry, nonce, subresources),
+    preloads: modulePreloads(modules, nonce, subresources, priority),
+    entry: bare ? "" : entryScript(manifest.entry, nonce, subresources, priority),
     islandEntry: islands?.entry ? entryScript(islands.entry, nonce, subresources) : "",
     register: entryScript(manifest.registerSW ?? "", nonce, subresources),
   }

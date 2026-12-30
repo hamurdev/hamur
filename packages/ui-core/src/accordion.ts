@@ -99,6 +99,7 @@ export function commitAccordionValue<Value>(options: {
   setValue(value: AccordionValue<Value>): void
 }) {
   const nextValue = getNextAccordionValue(options)
+  if (nextValue === options.value) return
 
   options.onValueChange?.(nextValue, options.details)
   if (options.details.isCanceled) {
@@ -140,7 +141,13 @@ export function getAccordionItemState<Value>(options: {
   disabled: boolean
 }): AccordionItemState {
   const { rootState, open, mounted, index, disabled } = options
-  return { ...rootState, hidden: !open && !mounted, index, disabled, open }
+  return {
+    ...rootState,
+    hidden: !open && !mounted,
+    index,
+    disabled: resolveAccordionItemDisabled(disabled, rootState.disabled),
+    open,
+  }
 }
 
 /** The props of an item's trigger. */

@@ -1,4 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { createChangeEventDetails } from '../../src/events'
+import type { ChangeDetails } from '../../src/primitive/options'
 import { loadKernel } from './kernel'
 
 describe('kernel state', () => {
@@ -23,6 +25,8 @@ describe('kernel state', () => {
       api: (context) => ({
         toggle: (event?: Event) =>
           context.change('checked', !context.state.checked, { reason: 'none', event }),
+        share: (shared: ChangeDetails) =>
+          context.change('checked', !context.state.checked, { reason: 'none', shared }),
         bump: () => context.set('count', context.state.count + 1),
         highlight: (key: number | undefined) => context.set('highlighted', key),
         bumpTwice: () => {
@@ -59,6 +63,31 @@ describe('kernel state', () => {
     expect(value).toBe(true)
     expect(details.reason).toBe('none')
     expect(details.source).toBe('user')
+  })
+
+  it('attributes shared event details to the original change and keeps cancellation shared', () => {
+    const onCheckedChange = vi.fn()
+    const instance = create({ onCheckedChange })
+    const shared = createChangeEventDetails('none') as ChangeDetails
+    expect(instance.as('agent').share(shared)).toBe(true)
+    expect(onCheckedChange.mock.calls[0][1]).toBe(shared)
+    expect(shared.source).toBe('agent')
+    Object.freeze(shared)
+    onCheckedChange.mockImplementationOnce((_, details) => details.cancel())
+    expect(instance.api.share(shared)).toBe(false)
+    expect(onCheckedChange.mock.calls[1][1]).toBe(shared)
+    expect(shared.source).toBe('agent')
+    expect(shared.isCanceled).toBe(true)
+    expect(instance.state.checked).toBe(true)
+  })
+
+  it('delivers frozen shared details even when they have no source', () => {
+    const onCheckedChange = vi.fn()
+    const instance = create({ onCheckedChange })
+    const shared = Object.freeze(createChangeEventDetails('none')) as ChangeDetails
+    expect(instance.api.share(shared)).toBe(true)
+    expect(onCheckedChange.mock.calls[0][1]).toBe(shared)
+    expect(instance.state.checked).toBe(true)
   })
 
   it('does not write a controlled key; the prop decides', () => {

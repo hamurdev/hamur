@@ -25,7 +25,7 @@ const EXTENSION = /\.[A-Za-z0-9]+$/
 interface AssetUrlScope {
   hamur: HamurContext
   /** The asset URL of a file, which the writer may emit. */
-  url: (file: string) => Promise<string>
+  url: (file: string, source?: string, importer?: string) => Promise<string>
   warn: (message: string) => void
 }
 
@@ -140,7 +140,7 @@ export async function rewriteAssetUrls(
       edits.push({
         start: call.start,
         end: call.close + 1,
-        text: `new URL(${JSON.stringify(await url(target))}, __hamurAssetBase())`,
+        text: `new URL(${JSON.stringify(await url(target, target, file))}, __hamurAssetBase())`,
       })
       names.add("__hamurAssetBase")
       continue
@@ -168,7 +168,7 @@ export async function rewriteAssetUrls(
         .sort()
         .map(
           async (name) =>
-            `${JSON.stringify(`${pattern.slice(0, slash)}/${name}`)}: ${JSON.stringify(await url(join(directory, name)))}`,
+            `${JSON.stringify(`${pattern.slice(0, slash)}/${name}`)}: ${JSON.stringify(await url(join(directory, name), undefined, file))}`,
         ),
     )
     edits.push({
@@ -194,7 +194,7 @@ const warned = new WeakMap<HamurContext, Set<string>>()
 export function assetUrlStep(
   hamur: HamurContext,
   target: BuildTarget,
-  url: (file: string) => Promise<string>,
+  url: (file: string, source?: string, importer?: string) => Promise<string>,
 ): ChainStep {
   const serverOnly = target === "server" ? serverOnlyFile(hamur) : undefined
   const seen = warned.get(hamur) ?? new Set<string>()

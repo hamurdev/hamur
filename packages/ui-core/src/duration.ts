@@ -199,8 +199,19 @@ export function getDurationSeparator(locale: string) {
   const formatter = cached('time', locale, options, (l) => new Intl.DateTimeFormat(l, options))
   const parts = formatter.formatToParts(new Date(Date.UTC(2000, 0, 1, 1, 4, 5)))
   const hour = parts.findIndex((part) => part.type === 'hour')
-  const literal = parts[hour + 1]
-  return literal?.type === 'literal' ? literal.value : ':'
+  const hourSeparator = parts[hour + 1]
+  const minuteSeparator = parts[hour + 3]
+  if (
+    hour >= 0 &&
+    hourSeparator?.type === 'literal' &&
+    parts[hour + 2]?.type === 'minute' &&
+    minuteSeparator?.type === 'literal' &&
+    parts[hour + 4]?.type === 'second' &&
+    hourSeparator.value === minuteSeparator.value
+  ) {
+    return hourSeparator.value
+  }
+  return ':'
 }
 
 /** The locale's decimal separator, between the seconds and their fraction. */

@@ -5,6 +5,7 @@ import {
   resolveAutocompleteInputValue,
   resolveAutocompleteQuery,
   resolveInlineCompletion,
+  shouldDropInlineCompletion,
 } from '@hamur/ui-core'
 import type { AutocompleteMode } from '@hamur/ui-core'
 import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
@@ -120,7 +121,15 @@ export const autocompleteKind: ComboboxKind = {
       last = next
       if (!changed || (!controlled && inline)) return
       runtime.afterEffects(() => {
-        if ((kernel.instance.state as AutocompleteView).inlineValue !== '') {
+        // A later render can enable inline completion again before this commit.
+        const current = kernel.options
+        if (
+          shouldDropInlineCompletion({
+            isControlled: current.value !== undefined,
+            enableInline: behaviorOf(current).enableInline,
+            pendingInlineInputValue: (kernel.instance.state as AutocompleteView).inlineValue,
+          })
+        ) {
           kernel.set('inlineValue', '')
         }
       })

@@ -11,6 +11,7 @@ export function syncImplicitActiveTrigger(
   open: boolean,
   resolvedActiveTriggerIdRef: RefLike<string | null>,
   closeOnActiveTriggerUnmount: boolean,
+  instance?: { readonly destroyed: boolean },
 ) {
   if (!open) {
     resolvedActiveTriggerIdRef.current = null
@@ -94,6 +95,7 @@ export function syncImplicitActiveTrigger(
       // Defer so a same-tick replacement trigger with the same id can register first.
       queueMicrotask(() => {
         if (
+          !instance?.destroyed &&
           store.select('open') &&
           store.select('activeTriggerId') === lostActiveTriggerId &&
           !store.context.triggerElements.getById(lostActiveTriggerId)

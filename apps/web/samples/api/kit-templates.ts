@@ -4,13 +4,13 @@ import type { TemplateInput } from "hamur/kit"
 export default defineModule({
   setup() {
     const template: TemplateInput = {
-      filename: "theme.js",
+      filename: "theme.js", // A restored copy can be regenerated here.
       write: true,
       getContents: () => `export const useTheme = () => "dark";\n`,
     }
     addTemplate(template)
     addTypeTemplate({
-      filename: "theme.d.ts",
+      filename: "theme/index.d.ts",
       getContents: () => `declare module "#hamur/theme.js" {\n  export function useTheme(): string;\n}\n`,
     })
     addBunPlugin({ name: "noop", setup() {} }, { server: false })

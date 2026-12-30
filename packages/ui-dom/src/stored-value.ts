@@ -7,11 +7,11 @@ export interface StoredValueOptions {
   storage: 'local' | 'cookie'
 }
 
-export interface StoredValue<T> {
+export interface StoredValue<T, Result = void> {
   /** The value kept in this browser, `null` for none. */
   read(): T | null
-  /** Keeps the value's text and sends it to the other tabs. */
-  write(raw: string): void
+  /** Sends the text to other tabs and reports whether storage kept it. */
+  write(raw: string): Result
   /**
    * `onReceive` gets what another tab wrote, `null` for one it removed, and what storage holds when
    * the page comes back from the back/forward cache, unless this tab could not keep its own value.
@@ -25,7 +25,7 @@ export function createStoredValue<T>(
   { storageKey, storage }: StoredValueOptions,
   /** A stored text, or what another tab sent, read back; `null` when it is absent or malformed. */
   parse: (raw: unknown) => T | null,
-): StoredValue<T> {
+): StoredValue<T, boolean> {
   const isCookie = storage === 'cookie'
   let kept = true
   let channel: BroadcastChannel | undefined
@@ -44,7 +44,7 @@ export function createStoredValue<T>(
   return {
     read: () => parse(readRaw()),
     write(raw) {
-      if (storageKey === null) return
+      if (storageKey === null) return false
       try {
         if (isCookie) win.document.cookie = createCookie(storageKey, raw)
         else win.localStorage.setItem(storageKey, raw)
@@ -53,6 +53,7 @@ export function createStoredValue<T>(
       }
       kept = readRaw() === raw
       channel?.postMessage(raw)
+      return kept
     },
     watch(onReceive) {
       if (storageKey === null) return () => {}

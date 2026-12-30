@@ -117,7 +117,10 @@ test("a page with meta.ssr false that reads window at import answers its shell, 
   const { base, root } = await start("{}")
   const response = await fetch(`${base}/editor`, { headers: { accept: "text/html" } })
   expect(response.status).toBe(200)
-  expect(await response.text()).toContain("<title>Editor</title>")
+  const shell = await response.text()
+  expect(shell).toContain("<title>Editor</title>")
+  expect(shell).toMatch(/<script[^>]+src="\/_bun\/client\//)
+  expect(shell).not.toContain('fetchpriority="low"')
   await writeFile(join(root, "app/pages/editor.ts"), EDITOR("Draft"))
   let html = ""
   for (let i = 0; i < 100 && !html.includes("<title>Draft</title>"); i++) {

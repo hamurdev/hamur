@@ -4452,14 +4452,12 @@ async function touchSwipe(page: Page, target: Scope, dx: number, dy: number) {
   await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: false })
   await cdp.detach()
 }
-/** Opens the viewer from the Trigger named `name` and checks the dialog, its focus and its Value. */
-async function lightboxOpen(page: Page, name: string, value: string) {
-  const trigger = lightboxTrigger(page, name)
-  await trigger.click()
+/** Keyboard events reach the Popup only after its opening focus has moved there. */
+async function openedLightbox(page: Page, value: string, step: string) {
   const box = lightboxOf(page)
   await box.dialog.waitFor({ timeout: 3000 })
-  await attributeIs(box.dialog, 'aria-modal', 'true', `open from ${name}`)
-  await textIs(box.value, value, `open from ${name}`)
+  await attributeIs(box.dialog, 'aria-modal', 'true', step)
+  await textIs(box.value, value, step)
   await until(
     page,
     () => isFocused(box.dialog),
@@ -4467,6 +4465,12 @@ async function lightboxOpen(page: Page, name: string, value: string) {
     () => 'the Popup does not have focus on open',
   )
   return box
+}
+/** Opens the viewer from the Trigger named `name` and checks the dialog, its focus and its Value. */
+async function lightboxOpen(page: Page, name: string, value: string) {
+  const trigger = lightboxTrigger(page, name)
+  await trigger.click()
+  return openedLightbox(page, value, `open from ${name}`)
 }
 /** Closes the viewer with `close` and checks focus went back to the Trigger named `name`. */
 async function lightboxClosed(page: Page, name: string, step: string) {
@@ -14575,9 +14579,7 @@ const interactions: Record<string, (page: Page) => Promise<string>> = {
     const state = page.locator('.host p.muted').last()
     await textIs(state, 'Closed, photo 1 of 3: Lake at dawn', 'on mount')
     await page.locator('.host').getByRole('button', { name: 'Show the last photo' }).click()
-    const box = lightboxOf(page)
-    await box.dialog.waitFor({ timeout: 3000 })
-    await textIs(box.value, '3 of 3', 'Show the last photo')
+    const box = await openedLightbox(page, '3 of 3', 'Show the last photo')
     await textIs(state, 'Open, photo 3 of 3: Hills at dusk', 'Show the last photo')
     await page.keyboard.press('ArrowRight')
     await textIs(box.value, '1 of 3', 'ArrowRight at the last photo with loop')
