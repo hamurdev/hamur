@@ -15,8 +15,10 @@ test("an asset with a space and a percent sign in its name is served at its URL"
     const hamur = await createContext({ rootDir: app.root, dev: true })
     const assets = createDevAssets(hamur)
     const url = await assets.url(checkBrowserFile(hamur, join(app.root, "app/assets/50% a%20b.txt")))
-    expect(url).toMatch(/\/50%25%20a%2520b-[0-9a-f]+\.txt$/)
-    const response = await assets.serve(new Request(new URL(url, "http://localhost")))
+    expect(url).toMatch(/\/50%25 a%2520b-[0-9a-f]+\.txt$/)
+    const request = new Request(new URL(url, "http://localhost"))
+    expect(request.url).toMatch(/\/50%25%20a%2520b-[0-9a-f]+\.txt$/)
+    const response = await assets.serve(request)
     expect(await response?.text()).toBe("asset")
   } finally {
     await app.cleanup()
