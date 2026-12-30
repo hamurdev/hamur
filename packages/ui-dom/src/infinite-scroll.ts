@@ -110,8 +110,8 @@ interface SideRuntime {
   pending: boolean
   promiseError: boolean
   autoLoads: number
-  /** A call started a load that no render has shown yet. */
-  calling: boolean
+  /** A callback on the stack, then a request that no render has shown yet. */
+  calling: AbortController | boolean
   /** The status of the last render, `null` before the first. */
   status: InfiniteScrollSideStatus | null
   /** A call started a load whose end no render has shown yet. */
@@ -121,8 +121,9 @@ interface SideRuntime {
   /** `reset()` ended the load: its end says nothing. */
   silenced: boolean
   /** The Trigger a press loaded from, with the Articles mounted then. */
-  pressed: { trigger: Element; articles: Set<HTMLElement> } | null
-  sentinel: HTMLElement | null
+  pressed: { trigger: Element; articles: Set<HTMLElement>; focused: boolean } | null
+  readonly sentinels: HTMLElement[]
+  readonly sentinel: HTMLElement | null
   slots?: MutationObserver | undefined
   observer: IntersectionObserver | null
   observerKey: string
@@ -146,11 +147,30 @@ function createSideRuntime(threshold: number): SideRuntime {
     boundary: null,
     silenced: false,
     pressed: null,
-    sentinel: null,
+    sentinels: [],
+    get sentinel() {
+      return this.sentinels.at(-1) ?? null
+    },
     observer: null,
     observerKey: '',
     triggers: new Set(),
   }
+}
+
+function resetSide(runtime: SideRuntime) {
+  if (typeof runtime.calling !== 'boolean') runtime.calling.abort()
+  runtime.abort?.abort()
+  runtime.abort = null
+  runtime.pending = false
+  runtime.promiseError = false
+  runtime.autoLoads = 0
+  runtime.calling = false
+  runtime.pressed = null
+  runtime.started = false
+  runtime.boundary = null
+  runtime.loadingTimeout.clear()
+  runtime.recheckFrame.cancel()
+  runtime.edge.reset()
 }
 
 function getSideSnapshot(runtime: SideRuntime): InfiniteScrollSideSnapshot {
@@ -258,19 +278,13 @@ export class InfiniteScrollController {
     this.mounted = false
     INFINITE_SCROLL_SIDES.forEach((side) => {
       const runtime = this.sides[side]
-      runtime.abort?.abort()
-      runtime.abort = null
-      runtime.pending = false
-      runtime.calling = false
-      runtime.started = false
+      resetSide(runtime)
       runtime.status = null
-      runtime.pressed = null
-      runtime.boundary = null
-      runtime.loadingTimeout.clear()
-      runtime.recheckFrame.cancel()
       this.#disconnect(runtime)
     })
     this.pendingTriggerFocus = null
+    this.#focusedArticle = null
+    this.lastCount = -1
     this.snapshot = this.createSnapshot(this.snapshot.version + 1)
     this.checkTimeout.clear()
     this.focusFrame.cancel()
@@ -364,18 +378,32 @@ export class InfiniteScrollController {
       side,
       signal: abort.signal,
     }) as InfiniteScrollLoadDetails
-    const articlesBefore = new Set(this.articles.keys())
+    const pressed =
+      reason === 'trigger-press' && trigger
+        ? {
+            trigger,
+            articles: new Set(this.articles.keys()),
+            focused: activeElement(ownerDocument(trigger)) === trigger,
+          }
+        : null
     const countBefore = this.getCount()
     const boundary = this.#getOrdered().at(side === 'start' ? 0 : -1) ?? null
     if (side === 'start') this.#recordStart()
+    runtime.calling = abort
     let result
     try {
       result = params.onLoadMore?.(details)
     } catch (error) {
+      if (runtime.calling === abort) runtime.calling = false
       if (side === 'start') this.#clearStartRecord()
       throw error
     }
+    if (abort.signal.aborted) {
+      if (isThenable(result)) result.then(undefined, () => {})
+      return false
+    }
     if (details.isCanceled) {
+      runtime.calling = false
       if (side === 'start') this.#clearStartRecord()
       return false
     }
@@ -391,8 +419,7 @@ export class InfiniteScrollController {
     if (isInfiniteScrollAutomaticReason(reason)) {
       runtime.autoLoads += 1
     }
-    runtime.pressed =
-      reason === 'trigger-press' && trigger ? { trigger, articles: articlesBefore } : null
+    runtime.pressed = pressed
     if (isThenable(result)) {
       runtime.pending = true
       const settle = (failed: boolean) => {
@@ -416,17 +443,8 @@ export class InfiniteScrollController {
   reset() {
     INFINITE_SCROLL_SIDES.forEach((side) => {
       const runtime = this.sides[side]
-      runtime.abort?.abort()
-      runtime.abort = null
-      runtime.pending = false
-      runtime.promiseError = false
-      runtime.autoLoads = 0
-      runtime.calling = false
-      runtime.pressed = null
-      runtime.started = false
+      resetSide(runtime)
       runtime.silenced = true
-      runtime.loadingTimeout.clear()
-      runtime.edge.reset()
     })
     this.#clearStartRecord()
     this.notify()
@@ -567,13 +585,16 @@ export class InfiniteScrollController {
 
   registerSentinel(side: InfiniteScrollSide, element: HTMLElement) {
     const runtime = this.sides[side]
-    runtime.sentinel = element
+    runtime.sentinels.push(element)
     runtime.observerKey = ''
     this.#observe(side)
     return () => {
-      if (runtime.sentinel === element) {
-        runtime.sentinel = null
+      const index = runtime.sentinels.indexOf(element)
+      if (index < 0) return
+      runtime.sentinels.splice(index, 1)
+      if (index === runtime.sentinels.length) {
         this.#disconnect(runtime)
+        if (this.mounted) this.#observe(side)
       }
     }
   }
@@ -583,7 +604,17 @@ export class InfiniteScrollController {
     runtime.triggers.add(element)
     return () => {
       runtime.triggers.delete(element)
-      if (this.mounted && activeElement(ownerDocument(element)) === element) {
+      if (!this.mounted) return
+      const doc = ownerDocument(element)
+      const active = activeElement(doc)
+      const { pressed } = runtime
+      if (
+        active === element ||
+        (pressed?.trigger === element &&
+          pressed.focused &&
+          !element.isConnected &&
+          active === doc.body)
+      ) {
         this.pendingTriggerFocus = side
       }
     }
@@ -659,6 +690,8 @@ export class InfiniteScrollController {
     const stop = this.#getTabStop()
     const setSize = this.#getSetSize()
     this.articles.forEach((_, element) => this.syncArticle(element, stop, setSize))
+    const index = this.current ? this.getArticleIndex(this.current) : null
+    if (this.mounted && !Object.is(this.snapshot.currentIndex, index)) this.notify()
   }
 
   #scheduleSync() {
@@ -785,7 +818,7 @@ export class InfiniteScrollController {
     const side = (which: InfiniteScrollSide) => ({
       status: this.getStatus(which),
       automatic: params.mode === 'auto' && !this.isPaused(which) && !params.disabled,
-      hasTrigger: this.#getTrigger(which) != null,
+      hasTrigger: !params.disabled && this.#getTrigger(which) != null,
     })
     const action = getInfiniteScrollKeyAction({
       key: native.key,
@@ -898,7 +931,7 @@ export class InfiniteScrollController {
     this.#syncArticles()
     INFINITE_SCROLL_SIDES.forEach((side) => {
       const runtime = this.sides[side]
-      runtime.calling = false
+      if (runtime.calling === true) runtime.calling = false
       if (grew) {
         runtime.edge.reset()
       }
@@ -925,9 +958,6 @@ export class InfiniteScrollController {
     const status = this.getStatus(side)
     const previous = runtime.status
     runtime.status = status
-    if (previous === null) {
-      return
-    }
     if (status === 'loading') {
       // A controlled loading flag can arrive one render after the request, before the frame.
       if (side === 'start') this.startFrame.cancel()
@@ -945,6 +975,7 @@ export class InfiniteScrollController {
       }
       return
     }
+    if (previous === null) return
     const labels = this.getLabels()
     if (previous !== 'loading' && !runtime.started) {
       if (status === 'error' && previous !== 'error') {
@@ -969,7 +1000,8 @@ export class InfiniteScrollController {
       other.boundary = ordered.at(otherSide === 'start' ? 0 : -1) ?? null
     }
     const pressed = runtime.pressed
-    runtime.pressed = null
+    // A renderer can commit the request before the app sets its controlled loading flag.
+    if (previous === 'loading' || status !== 'idle' || added > 0) runtime.pressed = null
     if (!runtime.pending) {
       runtime.abort = null
     }
@@ -992,7 +1024,11 @@ export class InfiniteScrollController {
     }
     if (pressed && added > 0) {
       const doc = ownerDocument(pressed.trigger)
-      if (activeElement(doc) === pressed.trigger) {
+      const active = activeElement(doc)
+      if (
+        active === pressed.trigger ||
+        (this.pendingTriggerFocus === side && active === doc.body)
+      ) {
         const fresh =
           count === ordered.length
             ? ordered[side === 'start' ? 0 : count - added]
@@ -1000,7 +1036,10 @@ export class InfiniteScrollController {
         fresh?.focus()
       }
     }
-    runtime.recheckFrame.request(() => this.checkSide(side))
+    runtime.recheckFrame.request(() => {
+      if (runtime.status !== 'loading' && runtime.pressed === pressed) runtime.pressed = null
+      this.checkSide(side)
+    })
   }
 
   // -------------------------------------------------------------------------------------------

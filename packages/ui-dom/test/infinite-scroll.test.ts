@@ -144,6 +144,154 @@ function setup(overrides: Partial<InfiniteScrollControllerParams> = {}) {
 }
 
 describe('InfiniteScrollController', () => {
+  it.each(['cancel', 'throw'])('blocks synchronous reentry and recovers after %s', (outcome) => {
+    const { controller, params } = setup()
+    const load = () => controller.loadMore('end', 'imperative-action')
+    const nested: boolean[] = []
+    const onLoadMore = vi.fn().mockImplementationOnce((details) => {
+      controller.afterRender()
+      nested.push(load())
+      if (outcome === 'throw') throw new Error('failed')
+      details.cancel()
+    })
+    params.onLoadMore = onLoadMore
+    if (outcome === 'throw') expect(load).toThrow('failed')
+    else expect(load()).toBe(false)
+    expect(nested).toEqual([false])
+    expect(load()).toBe(true)
+    expect(onLoadMore).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not resume a request reset synchronously inside onLoadMore', () => {
+    const { controller, params } = setup({ mode: 'manual' })
+    const aborted = vi.fn()
+    params.sides.end.loading = undefined
+    params.onLoadMore = ({ signal }) => {
+      signal.addEventListener('abort', aborted)
+      controller.reset()
+      return new Promise(() => {})
+    }
+    const started = controller.loadMore('end', 'trigger-press')
+    expect(aborted).toHaveBeenCalledTimes(1)
+    expect(started).toBe(false)
+    expect(controller.getSnapshot().end.pending).toBe(false)
+    params.onLoadMore = vi.fn()
+    expect(controller.loadMore('end', 'imperative-action')).toBe(true)
+  })
+
+  it('rearms the side and renews its automatic load allowance on remount', () => {
+    const { controller, root, observer, loads, place } = setup({ maxAutoLoads: 1 })
+    place(310)
+    observer().fire()
+    expect(loads).toHaveLength(1)
+    expect(controller.isPaused('end')).toBe(true)
+    controller.dispose()
+    controller.mount(root)
+    controller.afterRender()
+    observer().fire()
+    expect(loads).toHaveLength(2)
+  })
+
+  it('observes a surviving Sentinel after its replacement unmounts', () => {
+    const { controller, scroller, sentinel, observer, loads, place } = setup()
+    const replacement = document.createElement('div')
+    scroller.append(replacement)
+    const stop = controller.registerSentinel('end', replacement)
+    const previous = observer()
+    expect(previous.observed.has(replacement)).toBe(true)
+    stop()
+    replacement.remove()
+    place(310)
+    previous.fire()
+    expect(loads).toHaveLength(0)
+    expect(observer()?.observed.has(sentinel)).toBe(true)
+    observer().fire()
+    expect(loads).toHaveLength(1)
+  })
+
+  it.each(['before', 'after'])(
+    'focuses the first final-page item when unbound %s removal',
+    (order) => {
+      const { controller, root, params, articles, addArticles } = setup({ mode: 'manual' })
+      const trigger = document.createElement('button')
+      root.append(trigger)
+      const stop = controller.registerTrigger('end', trigger)
+      trigger.focus()
+      controller.pressTrigger('end', new Event('click'), trigger)
+      params.sides.end.loading = true
+      controller.afterRender()
+      expect(document.activeElement).toBe(trigger)
+      params.sides.end.loading = false
+      params.sides.end.hasMore = false
+      addArticles(3)
+      if (order === 'before') stop()
+      trigger.remove()
+      if (order === 'after') stop()
+      controller.afterRender()
+      expect(document.activeElement).toBe(articles[10])
+    },
+  )
+
+  it.each([
+    { side: 'start', key: 'PageUp', index: 0 },
+    { side: 'end', key: 'PageDown', index: 9 },
+  ] as const)('leaves $key to the browser at a disabled edge', ({ side, key, index }) => {
+    const { controller, root, params, articles } = setup({ disabled: true })
+    params.sides.start.hasMore = true
+    const trigger = document.createElement('button')
+    root.append(trigger)
+    cleanups.push(controller.registerTrigger(side, trigger))
+    const article = articles[index]
+    article.addEventListener('keydown', controller.getFeedProps().onKeyDown)
+    article.focus()
+    for (const disabled of [true, false]) {
+      trigger.disabled = disabled
+      const event = new KeyboardEvent('keydown', { key, cancelable: true })
+      expect(article.dispatchEvent(event)).toBe(true)
+      expect(document.activeElement).toBe(article)
+    }
+  })
+
+  it('publishes the roving index on focus and removal', async () => {
+    const { controller, feed, articles } = setup({ mode: 'manual' })
+    const extra = document.createElement('article')
+    feed.append(extra)
+    const stop = controller.registerArticle(extra, () => undefined)
+    const changed = vi.fn()
+    cleanups.push(controller.subscribe(changed))
+    feed.addEventListener('focusin', controller.getFeedProps().onFocus)
+    extra.focus()
+    expect(extra.tabIndex).toBe(0)
+    expect(controller.getSnapshot().currentIndex).toBe(10)
+    expect(changed).toHaveBeenCalledTimes(1)
+    stop()
+    extra.remove()
+    await Promise.resolve()
+    expect(articles[0].tabIndex).toBe(0)
+    expect(controller.getSnapshot().currentIndex).toBeNull()
+    expect(changed).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['start', 'end'] as const)(
+    'announces an initial %s load and only newly loaded items',
+    (side) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const { controller, params, status, articles, feed, addArticles } = setup({
+        sides: {
+          start: { hasMore: true, loading: side === 'start', error: false },
+          end: { hasMore: true, loading: side === 'end', error: false },
+        },
+      })
+      vi.advanceTimersByTime(INFINITE_SCROLL_LOADING_STATUS_DELAY)
+      expect(status.textContent).toBe('Loading more items')
+      addArticles(2)
+      if (side === 'start') feed.prepend(...articles.slice(-2))
+      params.sides[side].loading = false
+      controller.afterRender()
+      expect(status.textContent).toBe('Items loaded: 2')
+    },
+  )
+
   describe('observers', () => {
     it('observes the Sentinel from its scroll box with the threshold as the margin', () => {
       const { observer, sentinel, scroller } = setup()
