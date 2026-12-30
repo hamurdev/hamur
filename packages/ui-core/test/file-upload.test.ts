@@ -124,6 +124,51 @@ describe('isFileAccepted', () => {
     expect(isFileAccepted({ name: 'a.exe', type: 'application/x-msdownload' }, accept)).toBe(true)
   })
 
+  it('isolates cached accept rules from mutations of parsed results', () => {
+    const accept = '.pdf,image/*,text/plain'
+    const parsed = parseFileUploadAccept(accept)
+    parsed.extensions.push('.exe')
+    parsed.wildcards.push('video')
+    parsed.types.push('application/zip')
+    parsed.any = true
+
+    expect(parseFileUploadAccept(accept)).toEqual({
+      extensions: ['.pdf'],
+      wildcards: ['image'],
+      types: ['text/plain'],
+      any: false,
+    })
+    expect(isFileAccepted({ name: 'a.exe', type: '' }, accept)).toBe(false)
+    expect(isFileAccepted({ name: 'a.mp4', type: 'video/mp4' }, accept)).toBe(false)
+    expect(isFileAccepted({ name: 'a.zip', type: 'application/zip' }, accept)).toBe(false)
+    expect(isFileAccepted({ name: 'a.pdf', type: '' }, accept)).toBe(true)
+    expect(isFileAccepted({ name: 'a.exe', type: '' }, parsed)).toBe(true)
+    expect(
+      getFileUploadDragVerdict({
+        items: [{ kind: 'file', type: 'video/mp4' }],
+        accept,
+        multiple: true,
+        room: 1,
+      }),
+    ).toBe('unknown')
+  })
+
+  it('keeps MIME drag rejection intact after a cached parse result is mutated', () => {
+    const accept = 'image/*,application/pdf'
+    parseFileUploadAccept(accept)
+    const parsed = parseFileUploadAccept(accept)
+    parsed.extensions.push('.txt')
+    parsed.types.push('text/plain')
+    expect(
+      getFileUploadDragVerdict({
+        items: [{ kind: 'file', type: 'text/plain' }],
+        accept,
+        multiple: false,
+        room: 1,
+      }),
+    ).toBe('reject')
+  })
+
   it('parses the tokens into extensions, wildcards and types', () => {
     expect(parseFileUploadAccept('.PDF, image/*, Text/Plain;charset=utf-8')).toEqual({
       extensions: ['.pdf'],

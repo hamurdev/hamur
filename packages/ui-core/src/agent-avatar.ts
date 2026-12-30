@@ -99,12 +99,14 @@ export function getAgentAvatarLabels(
   return result
 }
 
+// `labels.name` names the agent, even when a custom state is called `name`.
+function ownLabel(key: string, labels: AgentAvatarLabelOverrides | undefined) {
+  return labels && Object.hasOwn(labels, key) ? labels[key] : undefined
+}
+
 /** Whether `labels` has a text for `state`: a state outside the eight needs one. */
 export function hasAgentAvatarLabel(state: string, labels: AgentAvatarLabelOverrides | undefined) {
-  return (
-    isAgentAvatarState(state) ||
-    (labels !== undefined && Object.hasOwn(labels, state) && labels[state] !== undefined)
-  )
+  return isAgentAvatarState(state) || (state !== 'name' && ownLabel(state, labels) !== undefined)
 }
 
 /**
@@ -116,9 +118,11 @@ export function getAgentAvatarName(options: {
   name: string | undefined
   labels: AgentAvatarLabelOverrides | undefined
 }) {
-  const labels = getAgentAvatarLabels(options.labels)
-  const agent = options.name === undefined || options.name === '' ? labels.name : options.name
-  const template = labels[options.state] ?? '{name}, ' + options.state
+  const { state, name, labels } = options
+  const agent = name || (ownLabel('name', labels) ?? DEFAULT_AGENT_AVATAR_LABELS.name)
+  const template =
+    (state !== 'name' ? ownLabel(state, labels) : undefined) ??
+    (isAgentAvatarState(state) ? DEFAULT_AGENT_AVATAR_LABELS[state] : '{name}, ' + state)
   return template.split('{name}').join(agent)
 }
 
@@ -191,9 +195,6 @@ export interface AgentAvatarAnnouncerStep {
   wakeAt: number | null
 }
 
-const IMMEDIATE_STATES = new Set<string>(['done', 'error'])
-const QUIET_STATES = new Set<string>(['idle', 'asleep'])
-
 /**
  * The announcement policy. The first state is never said. A state that holds for `delay`
  * milliseconds is said; `done` and `error` report a result and are said at once. A state that is
@@ -210,7 +211,7 @@ export function stepAgentAvatarAnnouncer(
   const { now, delay } = input
   if (!input.announce) {
     return {
-      announcer: { state: input.state, known: input.state, spoken: false, pending: null },
+      announcer: createAgentAvatarAnnouncer(input.state),
       say: null,
       wakeAt: null,
     }
@@ -223,17 +224,16 @@ export function stepAgentAvatarAnnouncer(
   let say: string | null = null
   if (pending) {
     const wait = Number.isFinite(delay) ? Math.max(0, delay) : AGENT_AVATAR_ANNOUNCE_DELAY
-    const wakeAt = pending.at + (IMMEDIATE_STATES.has(pending.state) ? 0 : wait)
+    const next = pending.state
+    const wakeAt = pending.at + (next === 'done' || next === 'error' ? 0 : wait)
     if (now < wakeAt) {
       return { announcer: { state, known, spoken, pending }, say: null, wakeAt }
     }
-    const next = pending.state
     pending = null
-    if (next !== known) {
-      const quiet = QUIET_STATES.has(next) && !spoken
+    if (next !== known && (spoken || (next !== 'idle' && next !== 'asleep'))) {
       known = next
-      spoken = !quiet
-      say = quiet ? null : next
+      spoken = true
+      say = next
     }
   }
   return {
