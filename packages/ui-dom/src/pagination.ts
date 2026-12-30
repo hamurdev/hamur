@@ -436,11 +436,9 @@ function controlOf(
   }
 }
 
-const named = (props: PaginationControlSlotProps) =>
-  props['aria-label'] ?? (props['aria-labelledby'] != null ? null : undefined)
 const labelOf = (props: PaginationControlSlotProps, label: () => string) => {
-  const own = named(props)
-  return own === undefined ? label() : (own ?? undefined)
+  const own = props['aria-label']
+  return own?.trim() ? own : props['aria-labelledby']?.trim() ? undefined : label()
 }
 const on = (flag: boolean) => (flag ? '' : undefined)
 

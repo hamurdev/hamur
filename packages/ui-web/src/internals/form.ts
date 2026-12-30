@@ -7,7 +7,7 @@
  */
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { FieldControlLink, fieldValueChanged } from '@hamur/ui-dom/primitive/fieldControl'
-import { flushFormReset, heldForms } from '@hamur/ui-dom/form-reset'
+import { flushFormReset, FormControlState, heldForms } from '@hamur/ui-dom/form-reset'
 import { Timeout } from '@hamur/ui-dom/popups/timeout'
 import { authoredAttributes, defineParts, writtenOf } from './primitive'
 import type { DefineOptions } from './primitive'
@@ -231,7 +231,7 @@ export type BindSlot = (
  * A control's root: binds the hidden input slots to detached inputs and writes their form value
  * and validity to `internals`; links the instance to its Field.
  */
-export class FormControl {
+export class FormControl extends FormControlState {
   /** The slots a control without `hiddenInput` keeps out of the document (`listForm`). */
   static hidden: readonly string[] | undefined
   /** The control puts its value back on a form reset itself (a tree's controller): the root resets no key. */
@@ -257,13 +257,12 @@ export class FormControl {
     protected readonly element: HTMLElement,
     /** The control's element: the root itself, or the native control it wraps (an Input's). */
     private readonly target: () => HTMLElement,
-    protected readonly instance: AnyInstance,
+    instance: AnyInstance,
     private readonly internals: ElementInternals | undefined,
     private readonly id: string,
-    /** The restore state: the controlled values, as `formStateRestoreCallback` gets them back. */
-    private readonly state: () => string,
     linked = true,
   ) {
+    super(instance)
     if (linked && (instance.primitive.capabilities as Record<string, unknown>).fieldControl)
       this.link = new FieldControlLink(instance)
   }
@@ -466,7 +465,7 @@ export class FormControl {
     const { ownReset, resetKeys } = this.constructor as typeof FormControl
     const isReset = [this.element, ...this.inputs.values()].some(flushFormReset)
     if (isReset) this.syncForm()
-    return isReset || ownReset ? resetKeys : undefined
+    return isReset || ownReset ? resetKeys : this.keys
   }
 
   /** The submitted entries, the restore state and the validity of the inputs. */
