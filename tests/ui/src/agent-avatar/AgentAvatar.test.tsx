@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createRenderer } from '#test-utils'
-import { screen } from '@mui/internal-test-utils'
+import { createRenderer, isJSDOM } from '#test-utils'
+import { screen, waitFor } from '@mui/internal-test-utils'
 import {
   Basic,
   Decorative,
@@ -16,6 +16,12 @@ import {
   tick,
   useAnnouncementTimers,
 } from './fixtures'
+
+async function facePixels() {
+  const canvas = root().querySelector('canvas')!
+  await waitFor(() => expect(canvas.width * canvas.height).toBeGreaterThan(0))
+  return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+}
 
 /**
  * The behavior tests of AgentAvatar. Upstream has no such component, so this file is the spec: it
@@ -131,6 +137,21 @@ describe('<AgentAvatar />', () => {
       expect(face()).toHaveAttribute('aria-hidden', 'true')
       expect(face()).not.toHaveAttribute('role')
       expect(face().parentElement).toBe(root())
+    })
+
+    it.skipIf(isJSDOM)('paints a different face when the state changes in still mode', async () => {
+      await render(
+        <Switch
+          states={['error']}
+          rootProps={{ motion: 'still', style: { width: '80px', height: '80px' } }}
+        />,
+      )
+      const idle = await facePixels()
+      expect(idle.some((value, i) => i % 4 === 3 && value > 0)).toBe(true)
+      await setState('error')
+      const error = await facePixels()
+      expect(error.length).toBe(idle.length)
+      expect(error.some((value, i) => i % 4 === 3 && value > 0 && value !== idle[i])).toBe(true)
     })
 
     it('writes data-state and data-motion', async () => {
