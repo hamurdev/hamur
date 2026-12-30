@@ -4,7 +4,8 @@ import type { ImageCropperShape } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { getImageCropperInstructionsText, imageCropperPrimitive } from '@hamur/ui-dom/image-cropper'
 import type { PartProps } from '../internals/Element'
-import { usePart, useRootInstance, useSelect, withTrailingParts } from '../internals/primitive'
+import { usePart, useRootInstance, useSelect } from '../internals/primitive'
+import { withTrailingParts } from '../internals/children'
 import type { UsePartProps } from '../internals/primitive'
 
 function Instructions(props: { instance: AnyInstance }) {

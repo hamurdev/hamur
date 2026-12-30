@@ -8,7 +8,8 @@ import type {
 } from '@hamur/ui-core'
 import { clipboardPrimitive, clipboardTags } from '@hamur/ui-dom/clipboard'
 import type { PartProps } from '../internals/Element'
-import { createParts, rootWithStatus } from '../internals/primitive'
+import { createParts } from '../internals/primitive'
+import { rootWithStatus } from '../internals/children'
 
 export const clipboardParts = createParts(clipboardPrimitive, clipboardTags)
 

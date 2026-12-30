@@ -8,7 +8,8 @@ import type {
 } from '@hamur/ui-core'
 import { agentAvatarPrimitive, agentAvatarTags } from '@hamur/ui-dom/agent-avatar'
 import type { PartProps } from '../internals/Element'
-import { createParts, rootWithStatus } from '../internals/primitive'
+import { createParts } from '../internals/primitive'
+import { rootWithStatus } from '../internals/children'
 
 export const agentAvatarParts = createParts(agentAvatarPrimitive, agentAvatarTags)
 

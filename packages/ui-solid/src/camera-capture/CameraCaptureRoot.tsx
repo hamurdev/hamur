@@ -20,7 +20,8 @@ import type {
   CameraCaptureStatusChangeEventDetails,
 } from '@hamur/ui-dom/camera-capture'
 import type { PartProps } from '../internals/Element'
-import { createParts, rootWithStatus, useRootInstance } from '../internals/primitive'
+import { createParts, useRootInstance } from '../internals/primitive'
+import { rootWithStatus } from '../internals/children'
 
 export const cameraCaptureParts = createParts(cameraCapturePrimitive, cameraCaptureTags)
 

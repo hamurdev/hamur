@@ -24,6 +24,7 @@ import {
   getStateAttributes,
   mergeClassNames,
   mergePropsN,
+  parseStyleText,
   styleToString,
 } from '@hamur/ui-core'
 import type { Props, PropsInput, StateAttributesMapping } from '@hamur/ui-core'
@@ -77,21 +78,6 @@ export interface ElementProps<State extends Record<string, any>> {
    * a consumer's `ref`) also write inline styles to, which a style text would wipe.
    */
   styleByProperty?: boolean | undefined
-}
-
-/** A style text (`a: 1; b: 2`) as an object of its declarations. */
-function parseStyleText(text: string | undefined) {
-  const out: Record<string, string> = {}
-  if (!text) {
-    return out
-  }
-  for (const declaration of text.split(';')) {
-    const colon = declaration.indexOf(':')
-    if (colon > 0) {
-      out[declaration.slice(0, colon).trim()] = declaration.slice(colon + 1).trim()
-    }
-  }
-  return out
 }
 
 /** A prop name's event (`onClickCapture` is `click` in the capture phase), or `null`. */
@@ -209,7 +195,8 @@ function computeOutput<State extends Record<string, any>>(
   const mergedClass = mergeClassNames(ownClass, className)
   // An object, which Solid applies a property at a time (only what changed); an empty one
   // removes what it applied before and leaves the rest of the inline style.
-  const finalStyle = props.styleByProperty && !isServer ? parseStyleText(styleText) : styleText
+  const finalStyle =
+    props.styleByProperty && !isServer ? parseStyleText(styleText ?? '') : styleText
 
   // One pass from `core`'s names to Solid's (`toSolidProps`), into a new object: deleting keys
   // turns an object into a slow dictionary for the spread that walks it. `class` and `style`
@@ -335,28 +322,11 @@ const RENDER_EFFECT = { sync: true, transparent: true } as const
 
 // The tags the direct path creates: HTML elements that `@solidjs/web` creates with
 // `document.createElement` and spreads without a link claim (`a` and `form` take part in one).
-const DIRECT_TAGS = new Set([
-  'button',
-  'div',
-  'fieldset',
-  'h1',
-  'h2',
-  'h3',
-  'h4',
-  'h5',
-  'h6',
-  'img',
-  'input',
-  'label',
-  'li',
-  'nav',
-  'ol',
-  'output',
-  'p',
-  'section',
-  'span',
-  'ul',
-])
+const DIRECT_TAGS = new Set(
+  'button div fieldset h1 h2 h3 h4 h5 h6 img input label li nav ol output p section span ul'.split(
+    ' ',
+  ),
+)
 
 /**
  * The part element of 02-adapters (Solid): merges the state's `data-*` attributes, the part's
