@@ -386,9 +386,11 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
     if (!focused || !level || closest(focused, LEVEL) !== level) return false
     const fromTitle = focused.matches(TITLE)
     if (!fromTitle && !focused.matches(ROW)) return false
+    // A disabled trigger can retain focus. Keep its position for arrows, never for Home or End.
+    const origin = VERTICAL_LIST_KEYS.includes(event.key) ? focused : null
     const rows = within(level, fromTitle ? `${ROW},${TITLE}` : ROW).filter(
       (each) =>
-        !each.matches(':disabled') &&
+        (each === origin || !each.matches(':disabled')) &&
         !closest(each, '[inert],[hidden]') &&
         (each.checkVisibility?.() ?? true),
     )
@@ -512,7 +514,7 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
         editable: isEditableTarget(target, element as HTMLElement, {
           allowInputTypes: NON_EDITABLE_INPUT_TYPES,
         }),
-        trigger: own !== null,
+        trigger: own !== null && !own.matches(':disabled'),
         rtl: isRtl(element),
         depth: state.path.length,
         navigationKeys: options.navigationKeys,
