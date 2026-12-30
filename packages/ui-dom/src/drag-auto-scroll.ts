@@ -1,5 +1,5 @@
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
-import { getComposedParent } from './surface-press'
+import { findScrollContainer } from './scroll-parent'
 
 /** How close to a scroll container's edge a drag scrolls it. */
 export const AUTO_SCROLL_EDGE = 24
@@ -9,32 +9,6 @@ export interface DragScrollport {
   /** The edges in viewport coordinates: the top and the bottom, or the left and the right. */
   start: number
   end: number
-}
-
-/** Scheduler can target an overflow container before it fills. Dragging needs room to scroll. */
-export function findScrollContainer(
-  element: HTMLElement,
-  axis: 'block' | 'inline',
-  requireOverflow = false,
-) {
-  const doc = ownerDocument(element)
-  const win = ownerWindow(element)
-  const inline = axis === 'inline'
-  for (
-    let node = getComposedParent(element);
-    node && node !== doc.body && node !== doc.documentElement;
-    node = getComposedParent(node)
-  ) {
-    const style = win.getComputedStyle(node)
-    if (!/(auto|scroll)/.test(inline ? style.overflowX : style.overflowY)) continue
-    if (
-      !requireOverflow ||
-      (inline ? node.scrollWidth > node.clientWidth : node.scrollHeight > node.clientHeight)
-    ) {
-      return node as HTMLElement
-    }
-  }
-  return null
 }
 
 /**
