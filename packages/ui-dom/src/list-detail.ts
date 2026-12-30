@@ -6,7 +6,6 @@ import {
   getListDetailFocusMove,
   getListDetailStacked,
   getListDetailView,
-  isModifiedClick,
 } from '@hamur/ui-core'
 import type {
   ListDetailBackState,
@@ -37,6 +36,7 @@ import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
+import { opensElsewhere } from './link-target'
 import { resolveFocusOption } from './popups/focusScope'
 import type { FocusOption } from './popups/focusScope'
 import { Frame, Timeout } from './popups/timeout'
@@ -523,16 +523,6 @@ const buttonAttrs = {
 
 const isLink = (element: Element) => element.tagName === 'A' && element.hasAttribute('href')
 
-/** Whether the browser opens the link elsewhere, so this page stays as it is. */
-const opensElsewhere = (link: HTMLAnchorElement, event: MouseEvent) =>
-  isModifiedClick(event) ||
-  link.hasAttribute('download') ||
-  !/^(?:_self)?$/i.test(
-    link.getAttribute('target') ??
-      ownerDocument(link).querySelector<HTMLBaseElement>('base[target]')?.target ??
-      '',
-  )
-
 /** Space scrolls from a link; the binding runtime would press it as a button. */
 function leaveSpaceToLink(event: KeyboardEvent, { el }: PartContext) {
   if (event.key === ' ' && isLink(el)) {
@@ -591,8 +581,8 @@ export const listDetailPrimitive = /* @__PURE__ */ definePrimitive({
     return {
       ...runtime,
       press(value, element, event) {
-        const link = isLink(element) ? (element as HTMLAnchorElement) : null
-        if (link && opensElsewhere(link, event as MouseEvent)) return
+        const link = isLink(element)
+        if (link && opensElsewhere(element, event as MouseEvent)) return
         if (value === context.state.value) return
         const init: ChangeInit<ListDetailValueChangeReason, {}> = {
           reason: value === null ? REASONS.closePress : REASONS.itemPress,
