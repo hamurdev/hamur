@@ -1,4 +1,5 @@
 import { onMount } from 'svelte'
+import { bindSaveBarActions, saveBarActions } from '@hamur/ui-dom/save-bar'
 import type { SaveBarActions } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { useIsHydrating } from '../internals/internals.svelte'
@@ -15,10 +16,9 @@ export function useSaveBarRootOptions(uid: string, _rest: Rest) {
 }
 
 export function useSaveBarRoot(instance: AnyInstance, _options: unknown, rest: Rest) {
-  const { save, discard, check, commit, isDirty } = instance.api as unknown as SaveBarActions
-  const actions = { save, discard, check, commit, isDirty }
+  const actions = saveBarActions(instance)
   $effect(() => {
     const ref = rest().actionsRef as { current: SaveBarActions | null } | undefined
-    if (ref) ref.current = actions
+    if (ref) return bindSaveBarActions(ref, actions)
   })
 }

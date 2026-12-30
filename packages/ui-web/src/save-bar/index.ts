@@ -1,6 +1,11 @@
 import { STICKY_CSS } from '@hamur/ui-core'
 import type { SaveBarActions } from '@hamur/ui-core'
-import { saveBarPrimitive, saveBarTags } from '@hamur/ui-dom/save-bar'
+import {
+  bindSaveBarActions,
+  saveBarActions,
+  saveBarPrimitive,
+  saveBarTags,
+} from '@hamur/ui-dom/save-bar'
 import { SERVER } from '@hamur/ui-dom/server-base'
 import { changeEvents } from '../internals/events'
 import { ELEMENT_PREFIX } from '../internals/prefix'
@@ -11,12 +16,18 @@ import { styleBefore } from '../internals/style'
 type ActionsRef = { current: SaveBarActions | null } | undefined
 
 const actionsRefs = new WeakMap<Element, ActionsRef>()
+const releases = new WeakMap<Element, () => void>()
+function releaseActions(host: Element) {
+  releases.get(host)?.()
+  releases.delete(host)
+}
 function giveActions(host: Element) {
+  releaseActions(host)
   const ref = actionsRefs.get(host)
-  const api = instanceOf(host)?.api as unknown as SaveBarActions | undefined
-  if (!ref || !api) return
-  const { save, discard, check, commit, isDirty } = api
-  ref.current = { save, discard, check, commit, isDirty }
+  const instance = instanceOf(host)
+  if (ref && instance && host.isConnected) {
+    releases.set(host, bindSaveBarActions(ref, saveBarActions(instance)))
+  }
 }
 
 const adopting = new WeakMap<Element, boolean>()
@@ -45,11 +56,13 @@ const parts: Elements<typeof saveBarPrimitive, typeof saveBarTags> = defineParts
             actionsRefs.set(host, given.value)
           }
           giveActions(host)
-          if (SERVER || !adopting.get(host)) return
-          setTimeout(() => {
-            adopting.set(host, false)
-            refresh()
-          })
+          if (!SERVER && adopting.get(host)) {
+            setTimeout(() => {
+              adopting.set(host, false)
+              refresh()
+            })
+          }
+          return () => releaseActions(host)
         },
       },
       bar: { bind: (element, _instance, { host }) => styleBefore(element, host, STICKY_CSS) },

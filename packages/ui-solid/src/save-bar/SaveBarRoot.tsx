@@ -1,7 +1,12 @@
 import { createComponent, createEffect, createSignal, isHydrating, onSettled } from 'solid-js'
 import { isServer } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
-import { saveBarPrimitive, saveBarTags } from '@hamur/ui-dom/save-bar'
+import {
+  bindSaveBarActions,
+  saveBarActions,
+  saveBarPrimitive,
+  saveBarTags,
+} from '@hamur/ui-dom/save-bar'
 import type { SaveBarForm } from '@hamur/ui-dom/save-bar'
 import type {
   SaveBarActionEventDetails,
@@ -20,9 +25,7 @@ const saveBarRoot: RootCapability = (instance, _options, props) => {
   createEffect(
     () => props.actionsRef as RefObject<SaveBarActions> | undefined,
     (actionsRef) => {
-      if (!actionsRef) return
-      const { save, discard, check, commit, isDirty } = instance.api as unknown as SaveBarActions
-      actionsRef.current = { save, discard, check, commit, isDirty }
+      if (actionsRef) return bindSaveBarActions(actionsRef, saveBarActions(instance))
     },
   )
   return { props }

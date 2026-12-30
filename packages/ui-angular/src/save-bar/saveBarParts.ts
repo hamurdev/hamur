@@ -6,10 +6,9 @@ import type {
   SaveBarDirtyChangeEventDetails,
   SaveBarSaveEventDetails,
 } from '@hamur/ui-core'
-import { saveBarPrimitive } from '@hamur/ui-dom/save-bar'
+import { bindSaveBarActions, saveBarPrimitive } from '@hamur/ui-dom/save-bar'
 import { injectRoot, instanceOf } from '../internals/primitive'
 import type { PartHooks } from '../internals/primitive'
-import { toRef } from '../internals/refs'
 import type { RefInput } from '../internals/refs'
 import { injectSsrState } from '../internals/ssr'
 import { injectLayerStyle } from '../sticky/stickyParts'
@@ -44,8 +43,9 @@ export function injectSaveBarRoot(owner: Owner): PartHooks {
   afterNextRender(() => {
     if (untracked(hydrating)) setTimeout(() => hydrating.set(false))
   })
-  effect(() => {
-    toRef(owner.actionsRef() as never)?.set(actions)
+  effect((cleanup) => {
+    const ref = owner.actionsRef()
+    if (ref) cleanup(bindSaveBarActions(ref, actions))
   })
   const onDiscard = (details: SaveBarActionEventDetails) => owner.discard.emit(details)
   const onDirtyChange = (dirty: boolean, details: SaveBarDirtyChangeEventDetails) =>

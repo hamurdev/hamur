@@ -10,7 +10,12 @@ import type {
   SaveBarSaveEventDetails,
   SaveBarSaveResult,
 } from '@hamur/ui-core'
-import { saveBarPrimitive, saveBarTags } from '@hamur/ui-dom/save-bar'
+import {
+  bindSaveBarActions,
+  saveBarActions,
+  saveBarPrimitive,
+  saveBarTags,
+} from '@hamur/ui-dom/save-bar'
 import type { SaveBarForm } from '@hamur/ui-dom/save-bar'
 import { useCSPContext } from '../csp-provider'
 import { createParts } from '../primitive'
@@ -68,12 +73,11 @@ const saveBarRoot: RootCapability<ActionsProp> = {
     return () => ({ hydrating: hydrating.value })
   },
   setup(instance, props, _attrs, expose) {
-    const { save, discard, check, commit, isDirty } = instance.api as unknown as SaveBarActions
-    const actions = { save, discard, check, commit, isDirty }
+    const actions = saveBarActions(instance)
     expose(actions)
-    watchEffect(() => {
+    watchEffect((cleanup) => {
       const ref = props.actionsRef as ActionsProp['actionsRef']
-      if (ref) ref.current = actions
+      if (ref) cleanup(bindSaveBarActions(ref, actions))
     })
     return { attrs: (rest) => rest, after: () => [] }
   },
