@@ -728,7 +728,7 @@ function pages(library: string) {
         const html = await response.text()
         expect(rootContent(html)).toBe("")
         expect(payload(html).serverRendered).toBe(false)
-        expect(html).toMatch(/<script type="module" src="\/_hamur\/[0-9a-f]{16}\.js" fetchpriority="low"><\/script>/)
+        expect(html).toMatch(/<script type="module" src="\/_hamur\/[0-9a-f]{16}\.js"><\/script>/)
       })
 
       for (const [path, title, by] of [
