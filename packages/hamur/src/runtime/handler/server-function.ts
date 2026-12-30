@@ -57,7 +57,7 @@ import { adoptSessionHeaderUse, withSessionHeaders, type SessionHeader } from ".
 import { taintCheck } from "../../server/taint.ts"
 import { addServerTiming } from "../../server/telemetry/server-timing.ts"
 import { inSpan, markStreamBody } from "../../server/telemetry/trace.ts"
-import { cacheSite, cdnMixesHosts } from "../../server/utils.ts"
+import { cacheSite } from "../../server/utils.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2105 } from "../../shared/diagnostics/server/HAMUR_E2105.ts"
 import { PRERENDER_INPUTS_HEADER, isPrerender } from "../../shared/prerender.ts"
@@ -84,6 +84,7 @@ import {
 } from "../function.ts"
 import { primedReads } from "../refresh.ts"
 import { fromOtherBuild } from "../skew.ts"
+import { cdnMixesAnswers } from "./cdn.ts"
 import { mergedVary, withHeaders } from "./response.ts"
 import { timed, sampledTrace } from "./tracing.ts"
 
@@ -730,12 +731,13 @@ async function cachedFunction(
   else if (!headers.has("content-type")) headers.set("content-type", HTML_TYPE)
   if (!route) headers.set("x-hamur-fn", "value")
   const settled = cache.settings()
-  const personal = varies.includes("cookie") || varies.includes("authorization") || cdnMixesHosts(event)
+  const isPrivate =
+    varies.includes("cookie") || varies.includes("authorization") || cdnMixesAnswers(event) !== undefined
   headers.set(
     "cache-control",
     dev && byBuild
       ? "no-store"
-      : `${personal ? "private" : "public"}, max-age=${answer.rescued ? 0 : (answer.life?.[0] ?? settled.maxAge)}${swr ? `, stale-while-revalidate=${answer.life?.[1] ?? settled.staleMaxAge ?? 31536000}` : ""}${settled.staleIfError === undefined ? "" : `, stale-if-error=${settled.staleIfError}`}`,
+      : `${isPrivate ? "private" : "public"}, max-age=${answer.rescued ? 0 : (answer.life?.[0] ?? settled.maxAge)}${swr ? `, stale-while-revalidate=${answer.life?.[1] ?? settled.staleMaxAge ?? 31536000}` : ""}${settled.staleIfError === undefined ? "" : `, stale-if-error=${settled.staleIfError}`}`,
   )
   if (!headers.has("etag")) headers.set("etag", await bodyETag(new TextEncoder().encode(filled.body)))
   const matched =
