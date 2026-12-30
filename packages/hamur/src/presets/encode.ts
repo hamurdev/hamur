@@ -1,5 +1,6 @@
-import { entityTags, matchesETag, validatorsMatch } from "../shared/validators.ts"
+import { entityTags, filePreconditionFailed, matchesETag, validatorsMatch } from "../shared/validators.ts"
 import { acceptedCodings } from "../shared/accept.ts"
+import type { FileTemplate } from "../shared/static.ts"
 import { hash } from "node:crypto"
 import { constants, createBrotliCompress, createDeflate, createGzip } from "node:zlib"
 import * as zlib from "node:zlib"
@@ -180,14 +181,17 @@ function codingOf({ method, headers }: Request, { encodings }: CompressOptions) 
   return negotiate(headers.get("accept-encoding"), encodings)
 }
 
-/** `request` with the handler's own ETag beside each tag of a compressed form in `if-none-match`; the same object when it has none. */
 function withOwnETags(request: Request, coding: CompressCoding): Request {
-  const ifNoneMatch = request.headers.get("if-none-match")
-  const stripped = ifNoneMatch === null ? [] : strippedETags(ifNoneMatch, coding)
-  if (!stripped.length) return request
-  const headers = new Headers(request.headers)
-  headers.set("if-none-match", [ifNoneMatch, ...stripped].join(", "))
-  return new Request(request, { headers })
+  let headers: Headers | undefined
+  for (const name of ["if-none-match", "if-match"]) {
+    const value = request.headers.get(name)
+    if (value === null) continue
+    const stripped = strippedETags(value, coding)
+    if (!stripped.length) continue
+    headers ??= new Headers(request.headers)
+    headers.set(name, [value, ...stripped].join(", "))
+  }
+  return headers ? new Request(request, { headers }) : request
 }
 
 /** `compressionSteps` around one `fetch`, for the files the bun preset holds in memory. */
@@ -221,7 +225,7 @@ export function compressionSteps(
         name: "coded etags",
         kind: "before",
         run(ctx) {
-          if (!ctx.request.headers.has("if-none-match")) return undefined
+          if (!ctx.request.headers.has("if-none-match") && !ctx.request.headers.has("if-match")) return undefined
           const coding = codingOf(ctx.request, options)
           if (coding !== undefined) ctx.request = withOwnETags(ctx.request, coding)
           return undefined
@@ -345,21 +349,21 @@ function suffixedNotModified(request: Request, response: Response, coding: Compr
   return new Response(null, { status: 304, statusText: response.statusText, headers })
 }
 
-const revalidates = (request: Request) =>
-  request.headers.has("if-none-match") || request.headers.has("if-modified-since")
-
 export function staticEncoder(compress: CompressOptions) {
-  return (bytes: Uint8Array<ArrayBuffer>, headers: Headers, plain: (request: Request) => Promise<Response>) => {
+  return (
+    bytes: Uint8Array<ArrayBuffer>,
+    { headers, body }: FileTemplate,
+    plain: (request: Request) => Promise<Response>,
+  ) => {
     if (bytes.length < compress.threshold || !mayCompress(headers)) return plain
     const slow = compressing({ fetch: plain }, compress)
     const variants = new Map<CompressCoding, { body: Uint8Array; headers: Headers }>()
     return (request: Request) => {
       const coding = request.method === "GET" ? codingOf(request, compress) : undefined
+      if (coding === undefined) return slow.fetch(request)
+      const asked = withOwnETags(request, coding)
       // A stale validator must get the same bytes as a plain GET. The stream encoder flushes between chunks.
-      if (
-        coding === undefined ||
-        (revalidates(request) && validatorsMatch(withOwnETags(request, coding).headers, headers))
-      )
+      if (filePreconditionFailed(asked.headers, headers, body) || validatorsMatch(asked.headers, headers))
         return slow.fetch(request)
       let variant = variants.get(coding)
       if (!variant) {

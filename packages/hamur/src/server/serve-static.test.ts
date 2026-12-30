@@ -26,7 +26,10 @@ function ask(path: string, options: ServeStaticOptions, headers: Record<string, 
   return serveStatic(event, options)
 }
 
-const failures = [[416, "range", "bytes=8-"]] as const
+const failures = [
+  [416, "range", "bytes=8-"],
+  [412, "if-match", '"other"'],
+] as const
 
 test.each(failures)("serveStatic keeps application headers on a %i", async (status, field, condition) => {
   const lifetimes = new Headers({ "x-accel-expires": "60", expires: "Thu, 01 Jan 2037 00:00:00 GMT" })
@@ -155,6 +158,7 @@ describe("over server assets", () => {
     const etag = first.headers.get("etag")!
     expect(etag).toMatch(/^"[0-9a-f]{32}"$/)
     expect(first.headers.get("last-modified")).toBeNull()
+    expect((await ask("/x", bare, { "if-unmodified-since": new Date(-1000).toUTCString() }))!.status).toBe(200)
     expect((await ask("/x", bare, { "if-none-match": etag }))!.status).toBe(304)
     contents = "bbbb"
     const stale = (await ask("/x", bare, { "if-none-match": etag, "if-modified-since": new Date().toUTCString() }))!
@@ -168,6 +172,11 @@ describe("over server assets", () => {
       getMeta: () => ({ size: 3, mtime: when, etag: '"v1"', type: "application/x-demo", encoding: "gzip" }),
       getContents: () => new Uint8Array([1, 2, 3]),
     }
+    const stale = {
+      "if-unmodified-since": new Date(when - 1000).toUTCString(),
+      "if-modified-since": new Date(when).toUTCString(),
+    }
+    expect((await ask("/x", custom, stale))!.status).toBe(412)
     const response = (await ask("/x", custom, { range: "bytes=0-0" }))!
     expect(response.status).toBe(200)
     expect(response.headers.get("content-type")).toBe("application/x-demo")

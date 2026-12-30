@@ -79,7 +79,7 @@ At startup the `bun` server reads shared client files into memory and registers 
 
 Only files listed in the public asset table under the build assets directory are eligible. Files with precompressed variants, files a route rule can match and page-specific chunks stay on the handler. So do requests for other methods. A registered route runs before hooks and server middleware. The build skips registration when `server.csp`, `server.requestLog`, `server.tracing`, `server.metrics` or `server.serverTiming` is on. The [Bun executable](/deploy/presets/bun-compile) uses the handler.
 
-Both paths use the same file reader for conditional requests and ranges. A full response carries the strong `ETag`, immutable `Cache-Control` and configured security headers. A matching `If-None-Match` gives a `304`, and `HEAD` sends no body. [`server.compress`](/deploy/presets/node#compression) can compress eligible files. A single satisfiable byte range on a `GET` without `If-Range` gives a `206` with the requested bytes uncompressed.
+Both paths use the same file reader for conditional requests and ranges. A full response carries the strong `ETag`, immutable `Cache-Control` and configured security headers. A failed precondition carries no cache lifetime. A matching `If-None-Match` gives a `304`, and `HEAD` sends no body. [`server.compress`](/deploy/presets/node#compression) can compress eligible files. A single satisfiable byte range on a `GET` without `If-Range` gives a `206` with the requested bytes uncompressed.
 
 ## Errors outside the handler
 
