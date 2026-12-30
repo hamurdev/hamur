@@ -228,6 +228,26 @@ describe('Combobox and Autocomplete through bindPart', () => {
     })
   })
 
+  async function deferredCompletion(initial: Record<string, unknown> = {}) {
+    let rendering = false
+    const renderer = { rendering: () => rendering, flushSync: (run: () => void) => run() }
+    const options = { defaultOpen: true, mode: 'both', renderer, ...initial } as const
+    const instance = create('autocompletePrimitive', options)
+    const { input, items } = setup(instance)
+    input.focus()
+    await flush()
+    return {
+      input,
+      items,
+      defer(...changes: Record<string, unknown>[]) {
+        rendering = true
+        for (const change of changes) instance.update({ ...options, ...change })
+        rendering = false
+      },
+      commit: () => api(instance).commit(),
+    }
+  }
+
   describe('Autocomplete', () => {
     it.each([
       { mode: 'list', filtered: ['apple'] },
@@ -245,29 +265,54 @@ describe('Combobox and Autocomplete through bindPart', () => {
       expect(api(instance).derived().filteredItems).toEqual(filtered)
     })
 
+    it('keeps a keyboard completion made after a pending controlled value update', async () => {
+      const { input, items, defer, commit } = await deferredCompletion({ value: 'a' })
+      defer({ value: 'ap' })
+      key(input, 'ArrowDown')
+      expect(input.value).toBe('apple')
+      commit()
+      expect(input.value).toBe('apple')
+      expect(items[0].hasAttribute('data-highlighted')).toBe(true)
+      expect(input.getAttribute('aria-activedescendant')).toBe(items[0].id)
+
+      defer({ value: 'app' })
+      key(input, 'ArrowDown')
+      expect(input.value).toBe('banana')
+      key(input, 'ArrowUp')
+      expect(input.value).toBe('apple')
+      commit()
+      expect(input.value).toBe('apple')
+
+      defer({ value: 'ap' })
+      commit()
+      expect(input.value).toBe('ap')
+    })
+
+    it.each([
+      { name: 'list mode', override: { mode: 'list' } },
+      { name: 'read-only mode', override: { readOnly: true } },
+    ])('drops an old completion after temporarily entering $name', async ({ override }) => {
+      const { input, defer, commit } = await deferredCompletion({ defaultValue: 'ap' })
+      key(input, 'ArrowDown')
+      expect(input.value).toBe('apple')
+
+      defer(override, {})
+      commit()
+      expect(input.value).toBe('ap')
+    })
+
     it('keeps a new completion when inline mode returns before the pending cleanup', async () => {
-      let rendering = false
-      const renderer = { rendering: () => rendering, flushSync: (run: () => void) => run() }
-      const options = { defaultOpen: true, mode: 'both', renderer } as const
-      const instance = create('autocompletePrimitive', options)
-      const { input } = setup(instance)
-      input.focus()
-      await flush()
-      const runtime = api(instance)
-      rendering = true
-      instance.update({ ...options, mode: 'list' })
-      instance.update(options)
-      rendering = false
+      const { input, defer, commit } = await deferredCompletion()
+      defer({ mode: 'list' }, {})
       key(input, 'ArrowDown')
       expect(input.getAttribute('value')).toBe('apple')
-      runtime.commit()
+      commit()
       expect(input.getAttribute('value')).toBe('apple')
 
-      rendering = true
-      instance.update({ ...options, readOnly: true })
-      rendering = false
-      runtime.commit()
-      instance.update(options)
+      defer({ readOnly: true })
+      commit()
+      defer({})
+      commit()
       expect(input.getAttribute('value')).toBe('')
     })
 
