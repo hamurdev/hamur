@@ -274,8 +274,8 @@ export const getRepeaterRemoveLabel = (labels: RepeaterLabels, name: string) =>
 export const getRepeaterLimitText = (
   kind: 'atMin' | 'atMax',
   labels: RepeaterLabels,
-  limits: { min: number; max: number | undefined },
-) => formatTagListLabel(labels[kind], limits)
+  { min, max }: { min: number; max: number | undefined },
+) => formatTagListLabel(labels[kind], { min, max })
 
 export function getRepeaterAnnouncement(
   kind: 'added' | 'removed' | 'undone',
