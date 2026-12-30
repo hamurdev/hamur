@@ -195,8 +195,8 @@ export function getCalendarHeatmapValue(
   data: CalendarHeatmapData | undefined,
   date: string,
 ): number | null {
-  const value = data && Object.prototype.hasOwnProperty.call(data, date) ? data[date] : undefined
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
+  const value = data && Object.hasOwn(data, date) ? data[date] : null
+  return Number.isFinite(value) ? value : null
 }
 
 /** The values inside the range: the largest, the sum, how many days have one, all integers. */
@@ -530,10 +530,14 @@ export function getCalendarHeatmapLegend(
   return getHeatLegend({ levels, max: stats.max, integer: stats.integer, getLevel }).map(
     (entry) => {
       const { level, min, max } = entry
-      if (level === 0) return { ...entry, text: labels.levelEmpty }
-      if (entry.empty) return { ...entry, text: '' }
-      if (min === null || max === null) return { ...entry, text: format(level) }
-      const text = labels.level.replace('{min}', format(min)).replace('{max}', format(max))
+      let text = ''
+      if (level === 0) text = labels.levelEmpty
+      else if (!entry.empty) {
+        text =
+          min === null || max === null
+            ? format(level)
+            : labels.level.replace('{min}', format(min)).replace('{max}', format(max))
+      }
       return { ...entry, text }
     },
   )

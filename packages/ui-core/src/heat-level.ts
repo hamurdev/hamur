@@ -83,30 +83,25 @@ export function getHeatLegend({
 }: HeatLegendInput): HeatLegendLevel[] {
   levels = getHeatLevelCount(levels)
   const known = !getLevel && top > 0 && (integer ? Number.isSafeInteger(top) : Number.isFinite(top))
-  let next = 1
-  return Array.from({ length: levels }, (_, index) => {
-    if (index === 0) return { level: 0, min: null, max: 0 }
-    if (!known) return { level: index, min: null, max: null }
+  let max = 0
+  return Array.from({ length: levels }, (_, level) => {
+    if (!level || !known) return { level, min: null, max: level ? null : 0 }
     if (!integer) {
       return {
-        level: index,
-        min: ((index - 1) / (levels - 1)) * top,
-        max: (index / (levels - 1)) * top,
+        level,
+        min: ((level - 1) / (levels - 1)) * top,
+        max: (level / (levels - 1)) * top,
       }
     }
-    const min = next
-    let max = top
-    if (index < levels - 1) {
-      // Binary search keeps the cost bounded even for the largest safe integer.
-      max = 0
-      next = top
-      while (next - max > 1) {
-        const mid = max + Math.floor((next - max) / 2)
-        if (getDefaultHeatLevel(mid, top, levels) <= index) max = mid
-        else next = mid
-      }
+    // Search only the remaining integers. The upper midpoint advances even for adjacent bounds.
+    const min = max + 1
+    let upper = top
+    while (max < upper) {
+      const mid = max + Math.ceil((upper - max) / 2)
+      if (getDefaultHeatLevel(mid, top, levels) <= level) max = mid
+      else upper = mid - 1
     }
-    if (min > max) return { level: index, min: null, max: null, empty: true }
-    return { level: index, min, max }
+    if (min > max) return { level, min: null, max: null, empty: true }
+    return { level, min, max }
   })
 }

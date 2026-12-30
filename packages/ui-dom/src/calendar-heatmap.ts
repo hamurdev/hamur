@@ -124,7 +124,7 @@ export class CalendarHeatmapController {
 
   model(): CalendarHeatmapModel {
     const params = this.getParams()
-    if (this.cache && this.cache.params === params && this.cache.interaction === this.interaction) {
+    if (this.cache?.params === params && this.cache.interaction === this.interaction) {
       return this.cache.model
     }
     const model = resolveCalendarHeatmapModel(params, this.interaction)
@@ -151,12 +151,9 @@ export class CalendarHeatmapController {
     this.onUpdate?.()
   }
 
-  private findCell(date: string): HTMLElement | null {
-    if (!this.grid) return null
-    for (const element of this.grid.querySelectorAll<HTMLElement>(CELL_SELECTOR)) {
-      if (element.getAttribute('data-date') === date) return element
-    }
-    return null
+  private findCell(date: DateString) {
+    // Both navigation and highlightDate supply validated ISO dates.
+    return this.grid?.querySelector<HTMLElement>(`${CELL_SELECTOR}[data-date="${date}"]`)
   }
 
   private cellDate(target: EventTarget | null): DateString | null {
@@ -165,9 +162,9 @@ export class CalendarHeatmapController {
   }
 
   onKeyDown = (event: CalendarKeyboardEvent) => {
-    const native = event.nativeEvent ?? (event as unknown as Event)
+    const { key } = event
     const model = this.model()
-    if (event.key === 'Escape') {
+    if (key === 'Escape') {
       if (model.calendar.anchor) {
         event.preventDefault()
         event.stopPropagation()
@@ -180,19 +177,28 @@ export class CalendarHeatmapController {
       return
     }
     const from = this.cellDate(event.target)
-    if (!from) return
-    if (event.key === 'Enter' || event.key === ' ') {
-      if (event.altKey || event.ctrlKey || event.metaKey) return
+    if (
+      !from ||
+      event.altKey ||
+      event.metaKey ||
+      (event.ctrlKey && key !== 'Home' && key !== 'End')
+    )
+      return
+    if (key === 'Enter' || key === ' ') {
       event.preventDefault()
-      this.press(from, native, REASONS.keyboard)
+      this.press(from, event.nativeEvent ?? (event as unknown as Event), REASONS.keyboard)
       return
     }
-    if (!isCalendarNavigationKey(event.key)) return
-    const edge = event.key === 'Home' || event.key === 'End'
-    if (event.altKey || event.metaKey || (event.ctrlKey && !edge)) return
+    if (!isCalendarNavigationKey(key)) return
     event.preventDefault()
-    const key = getCalendarHeatmapCalendarKey(event.key, model.orientation, model.rtl)
-    const target = getCalendarFocusTarget(model.calendar, from, key, event.shiftKey, event.ctrlKey)
+    const mapped = getCalendarHeatmapCalendarKey(key, model.orientation, model.rtl)
+    const target = getCalendarFocusTarget(
+      model.calendar,
+      from,
+      mapped,
+      event.shiftKey,
+      event.ctrlKey,
+    )
     if (!target) return
     this.update({ activeDate: target, hovered: null })
     this.findCell(target)?.focus()
@@ -470,6 +476,11 @@ interface CellProps {
   date?: string | undefined
 }
 
+function inRangeDate(state: unknown, options: unknown, props: CellProps) {
+  const { date } = props
+  return isCalendarHeatmapDayInRange(calendarHeatmapModel(state, options), date) ? date : null
+}
+
 function cellDay(state: unknown, options: unknown, props: CellProps) {
   const model = calendarHeatmapModel(state, options)
   // Padding can extend beyond the supported calendar. Keep its own date and leave it inert.
@@ -679,7 +690,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         'data-empty': (state, options) =>
           flag(calendarHeatmapModel(state, options).stats.count === 0),
       },
-      state: (state, options) => getCalendarHeatmapState(state, options),
+      state: getCalendarHeatmapState,
     }),
     viewport: slot({
       attrs: {
@@ -826,15 +837,12 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
           ;(api as CalendarHeatmapApi).controller.press(date, event, REASONS.pointer)
         },
         focus(_, { api, props, state, options }) {
-          const { date } = props as CellProps
-          if (!isValidDate(date) || cellDay(state, options, props as CellProps).day.padding) return
-          ;(api as CalendarHeatmapApi).controller.onCellFocus(date)
+          const date = inRangeDate(state, options, props as CellProps)
+          if (date) (api as CalendarHeatmapApi).controller.onCellFocus(date)
         },
         pointerenter(_, { api, props, state, options }) {
-          const { date } = props as CellProps
-          const padding =
-            !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
-          ;(api as CalendarHeatmapApi).controller.onCellHover(padding ? null : (date as DateString))
+          const date = inRangeDate(state, options, props as CellProps)
+          ;(api as CalendarHeatmapApi).controller.onCellHover(date)
         },
         pointerleave(event, { api }) {
           // A neighboring Cell takes over on entry. Leaving the Grid is handled by the Grid.

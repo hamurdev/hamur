@@ -83,6 +83,17 @@ describe('heat levels', () => {
     ])
   })
 
+  it('resumes integer bounds after gaps between populated levels', () => {
+    const legend = getHeatLegend({ levels: 8, max: 3, integer: true })
+    expect(legend.slice(3)).toEqual([
+      { level: 3, min: 1, max: 1 },
+      { level: 4, min: null, max: null, empty: true },
+      { level: 5, min: 2, max: 2 },
+      { level: 6, min: null, max: null, empty: true },
+      { level: 7, min: 3, max: 3 },
+    ])
+  })
+
   it('marks a level no integer reaches as empty', () => {
     expect(getHeatLegend({ levels: 5, max: 2, integer: true })).toEqual([
       { level: 0, min: null, max: 0 },
