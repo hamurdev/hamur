@@ -262,6 +262,21 @@ describe('getSplitterInitialLayout', () => {
 })
 
 describe('validateSplitterLayout', () => {
+  it('opens a collapsed panel to its minimum when no expanded panel can fill the gap', () => {
+    const list = panels({ maxSize: 90 }, { collapsible: true, minSize: 20 })
+    close(validateSplitterLayout([100, 0], constraintsOf(list)), [80, 20])
+  })
+
+  it('collapses a panel if expanded minima cannot fit', () => {
+    const list = panels({ minSize: 20, collapsible: true }, { minSize: 90 })
+    close(validateSplitterLayout([30, 70], constraintsOf(list)), [0, 100])
+  })
+
+  it('keeps the total at 100 when the deficit exceeds the last panel', () => {
+    const list = panels({ minSize: 60 }, { minSize: 60 }, { minSize: 60 })
+    close(validateSplitterLayout([34, 33, 33], constraintsOf(list)), [60, 40, 0])
+  })
+
   it('scales sizes that do not sum to 100 and shares evenly when they sum to 0', () => {
     close(validateSplitterLayout([10, 30], plain(2)), [25, 75])
     close(validateSplitterLayout([0, 0, 0], plain(3)), [100 / 3, 100 / 3, 100 / 3])
@@ -378,6 +393,13 @@ describe('moveSplitterSeparator', () => {
 })
 
 describe('resizeSplitterPanel', () => {
+  it('leaves siblings alone when a disabled panel is resized or collapsed', () => {
+    const sizes = [30, 30, 40]
+    const constraints = constraintsOf(panels({}, { disabled: true, collapsible: true }, {}))
+    close(resizeSplitterPanel(sizes, constraints, 1, 50), sizes)
+    close(toggleSplitterPanel({ sizes, constraints, panelIndex: 1, expandSize: 30 })!, sizes)
+  })
+
   it('moves the separator after the panel, or before the last one', () => {
     close(resizeSplitterPanel([30, 40, 30], plain(3), 0, 50), [50, 20, 30])
     close(resizeSplitterPanel([30, 40, 30], plain(3), 2, 50), [30, 20, 50])
@@ -433,6 +455,7 @@ describe('getSplitterSeparatorValues', () => {
     expect(roundSplitterSize(20.0461, 0.1)).toBe(20)
     expect(roundSplitterSize(20.0561, 0.01)).toBe(20.06)
     expect(roundSplitterSize(20.6, 0)).toBe(21)
+    expect(roundSplitterSize(20.6, 1e-101)).toBe(20.6)
     expect(roundSplitterSize(20.66, '0.5%')).toBe(20.7)
   })
 
@@ -512,6 +535,23 @@ describe('getSplitterKeyDownLayout', () => {
     index: 0,
     expandSize: 30,
   }
+
+  it.each([
+    { name: 'PageUp', index: 1, maxSize: 30, minSize: 0 },
+    { name: 'PageDown', index: 0, maxSize: 100, minSize: 30 },
+  ])('stops $name at the primary panel’s limit', ({ name, index, maxSize, minSize }) => {
+    const sizes = [30, 30, 40]
+    const constraints = constraintsOf(panels({}, { maxSize, minSize }, {}))
+    const result = getSplitterKeyDownLayout({
+      ...base,
+      key: name,
+      primaryPanel: index === 1 ? 'before' : 'after',
+      index,
+      sizes,
+      constraints,
+    })
+    close(result!, sizes)
+  })
 
   it.each([
     { name: 'ArrowRight', options: {}, expected: [51, 49] },
@@ -667,6 +707,29 @@ describe('getSplitterDragLayout', () => {
 })
 
 describe('reconcileSplitterLayout', () => {
+  it('remembers and restores a panel whose key matches an inherited property', () => {
+    const keys = ['__proto__', 'b']
+    const value = getSplitterValue(keys, [30, 70])
+    expect(getSplitterSizes(keys, value)).toEqual([30, 70])
+    const removed = reconcileSplitterLayout({
+      previousKeys: keys,
+      panels: panels({ key: 'b' }),
+      constraints: plain(1),
+      value,
+      remembered: {},
+      metrics: null,
+    })
+    const restored = reconcileSplitterLayout({
+      previousKeys: ['b'],
+      panels: panels({ key: '__proto__' }, {}),
+      constraints: plain(2),
+      value: removed.value,
+      remembered: removed.remembered,
+      metrics: null,
+    })
+    expect(getSplitterSizes(keys, restored.value)).toEqual([30, 70])
+  })
+
   const list = panels({}, {}, {})
 
   it('builds the initial layout when nothing was rendered', () => {
@@ -772,6 +835,20 @@ describe('reconcileSplitterLayout', () => {
 })
 
 describe('getSplitterLayoutAtSize', () => {
+  it('redistributes to flexible panels first when a minimum binds', () => {
+    const list = panels({ resizeBehavior: 'preserve-pixel-size' }, { minSize: 40 }, {})
+    const sizes = [20, 40, 40]
+    const at = (reverse: boolean) =>
+      getSplitterLayoutAtSize({
+        sizes: reverse ? sizes.toReversed() : sizes,
+        constraints: constraintsOf(reverse ? list.toReversed() : list),
+        requestedSize: 1000,
+        size: 500,
+      })
+    close(at(false), [40, 40, 20])
+    close(at(true), [20, 40, 40])
+  })
+
   it('keeps the requested layout where px constraints allow it and restores it when room comes back', () => {
     const list = panels({ minSize: '200px' }, {})
     const requested = [25, 75]

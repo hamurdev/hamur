@@ -15,6 +15,7 @@ import {
   getSplitterRootStyle,
   getSplitterSeparatorOrientation,
   getSplitterSeparatorValues,
+  getSplitterSize,
   getSplitterSizes,
   getSplitterValue,
   isSplitterPanelCollapsed,
@@ -152,7 +153,11 @@ export class SplitterController {
   private keys: string[] = []
   /** The value last applied or seen; a different `value` is a new one from the app. */
   private known: SplitterValue | null = null
-  private requested: { value: SplitterValue; size: number | null } | null = null
+  private requested: {
+    value: SplitterValue
+    size: number | null
+    constraints: readonly SplitterPanelConstraints[]
+  } | null = null
   /**
    * The value the adapter held when the controller reported another one, until it renders that
    * one: a sync in between (a layout effect, a `ResizeObserver` callback) would read it as stale.
@@ -371,11 +376,11 @@ export class SplitterController {
     const constraints = this.getConstraints()
 
     if (this.keys.length === 0 && keys.length > 0) {
-      this.syncFirst(keys)
+      this.syncFirst(keys, constraints)
       return
     }
 
-    if (!sameKeys(keys, this.keys) || keys.some((key) => value?.[key] == null)) {
+    if (!sameKeys(keys, this.keys) || keys.some((key) => getSplitterSize(value, key) == null)) {
       this.pendingKeys = this.pendingKeys.filter((key) => keys.includes(key))
       const result = reconcileSplitterLayout({
         previousKeys: this.keys,
@@ -388,7 +393,7 @@ export class SplitterController {
       })
       this.keys = keys
       this.remembered = result.remembered
-      this.requested = { value: result.value, size }
+      this.requested = { value: result.value, size, constraints }
       if (areSplitterValuesEqual(result.value, value)) {
         this.known = value
       } else {
@@ -397,16 +402,13 @@ export class SplitterController {
       return
     }
 
-    if (this.known && !areSplitterValuesEqual(value, this.known)) {
-      this.requested = { value, size }
-    }
-    this.known = value
-    if (!this.requested) {
-      this.requested = { value, size }
+    if (!this.requested || (this.known && !areSplitterValuesEqual(value, this.known))) {
+      this.requested = { value, size, constraints }
     } else if (this.requested.size == null && size != null) {
-      this.requested = { ...this.requested, size }
+      this.requested = { ...this.requested, size, constraints }
     }
 
+    this.known = value
     if (this.metrics && this.pendingKeys.length > 0) {
       const sizes = resolveSplitterPendingLayout({
         panels,
@@ -417,7 +419,7 @@ export class SplitterController {
       })
       this.pendingKeys = []
       const next = getSplitterValue(keys, sizes, value)
-      this.requested = { value: next, size }
+      this.requested = { value: next, size, constraints }
       if (!areSplitterValuesEqual(next, value)) {
         this.emit(next, REASONS.containerResize)
       }
@@ -428,6 +430,7 @@ export class SplitterController {
       sizes: getSplitterSizes(keys, this.requested.value).map((entry) => entry ?? 0),
       constraints,
       requestedSize: this.requested.size,
+      requestedConstraints: this.requested.constraints,
       size,
     })
     const next = getSplitterValue(keys, rendered, value)
@@ -440,7 +443,7 @@ export class SplitterController {
    * The first layout: the one the server renders (no metrics, so px sizes wait), set without a
    * report; then, once measured, the layout the container forces, as `container-resize`.
    */
-  private syncFirst(keys: string[]) {
+  private syncFirst(keys: string[], constraints: readonly SplitterPanelConstraints[]) {
     const params = this.getParams()
     const { panels, value } = params
     const metrics = this.metrics
@@ -460,7 +463,7 @@ export class SplitterController {
     })
     this.keys = keys
     this.remembered = result.remembered
-    const requested = (this.requested = { value: result.value, size: null })
+    const requested = (this.requested = { value: result.value, size: null, constraints })
     this.known = result.value
     if (!areSplitterValuesEqual(result.value, value)) {
       this.report(() => params.initialize(result.value))
@@ -473,16 +476,16 @@ export class SplitterController {
     if (this.pendingKeys.length > 0) {
       sizes = resolveSplitterPendingLayout({
         panels,
-        constraints: this.getConstraints(),
+        constraints,
         sizes,
         pendingKeys: this.pendingKeys,
         metrics,
       })
       this.pendingKeys = []
     }
-    const rendered = validateSplitterLayout(sizes, this.getConstraints())
+    const rendered = validateSplitterLayout(sizes, constraints)
     const next = getSplitterValue(keys, rendered, result.value)
-    this.requested = { value: next, size: metrics.size }
+    this.requested = { value: next, size: metrics.size, constraints }
     if (!areSplitterValuesEqual(next, result.value)) {
       this.emit(next, REASONS.containerResize)
     }
@@ -561,7 +564,8 @@ export class SplitterController {
     }
     const { known, requested } = this
     this.known = value
-    this.requested = { value, size: this.metrics?.size ?? null }
+    const constraints = this.getConstraints()
+    this.requested = { value, size: this.metrics?.size ?? null, constraints }
     const details = this.details(value, reason, options.event, options.trigger)
     this.report(() => params.change(value, details), details, requested)
     if (details.isCanceled) {
@@ -571,7 +575,7 @@ export class SplitterController {
     }
     this.expandSizes = rememberSplitterExpandSizes({
       keys,
-      constraints: this.getConstraints(),
+      constraints,
       previous: options.from ?? current,
       next: sizes,
       memory: this.expandSizes,
@@ -1040,8 +1044,9 @@ export function getSplitterFallbackShare(
   for (const panel of panels) {
     const key = panel.value
     const size =
-      (key != null ? (value?.[key] ?? defaultValue?.[key]) : undefined) ??
-      resolveSplitterSize(panel.defaultSize, null)
+      (key != null
+        ? (getSplitterSize(value, key) ?? getSplitterSize(defaultValue, key))
+        : undefined) ?? resolveSplitterSize(panel.defaultSize, null)
     if (size == null) {
       unknown += 1
     } else {
@@ -1451,9 +1456,9 @@ function panelModel(state: SplitterView, options: SplitterOptions, props: Splitt
       defaultValue: defaultValueOf(options),
     }).length > 0
   const size =
-    state.value[key] ??
-    options.value?.[key] ??
-    defaultValueOf(options)?.[key] ??
+    getSplitterSize(state.value, key) ??
+    getSplitterSize(options.value, key) ??
+    getSplitterSize(defaultValueOf(options), key) ??
     resolveSplitterSize(props.defaultSize, null) ??
     options.fallbackShare
   const metrics = state.measured ? (state.box.runtime?.controller.getMetrics() ?? null) : null

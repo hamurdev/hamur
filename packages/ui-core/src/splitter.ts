@@ -239,12 +239,15 @@ export function validateSplitterPanelSize(size: number, constraints: SplitterPan
 // Layouts
 // ---------------------------------------------------------------------------------------------
 
+/* A panel key can also be the name of a property inherited from Object.prototype. */
+export function getSplitterSize(value: SplitterValue | undefined, key: string) {
+  const size = value && Object.hasOwn(value, key) ? value[key] : null
+  return typeof size === 'number' && Number.isFinite(size) ? size : null
+}
+
 /** The sizes of `keys` in a value, `null` for a missing key. */
 export function getSplitterSizes(keys: readonly string[], value: SplitterValue | undefined) {
-  return keys.map((key) => {
-    const size = value?.[key]
-    return typeof size === 'number' && Number.isFinite(size) ? size : null
-  })
+  return keys.map((key) => getSplitterSize(value, key))
 }
 
 /** A value from sizes in the order of `keys`, after the keys of `extra` that are not in `keys`. */
@@ -253,18 +256,10 @@ export function getSplitterValue(
   sizes: readonly number[],
   extra?: SplitterValue | undefined,
 ): SplitterValue {
-  const value: SplitterValue = {}
-  if (extra) {
-    for (const key of Object.keys(extra)) {
-      if (!keys.includes(key)) {
-        value[key] = extra[key]
-      }
-    }
-  }
-  keys.forEach((key, index) => {
-    value[key] = sizes[index]
-  })
-  return value
+  return Object.fromEntries([
+    ...Object.entries(extra ?? {}).filter(([key]) => !keys.includes(key)),
+    ...keys.map((key, index) => [key, sizes[index]]),
+  ])
 }
 
 /** Whether two values have the same keys and sizes within a millionth of a percent. */
@@ -288,13 +283,21 @@ export function areSplitterValuesEqual(
 /**
  * Validates a layout: sizes that do not sum to 100 are scaled to it (an even share when they sum
  * to 0), each size is set within its panel's constraints, and the difference is spread over the
- * panels in order, each within its constraints (enabled, expanded panels first). What no panel can
- * take goes to the last one, so the sum is always 100.
+ * panels in order, each within its constraints (enabled, expanded panels first). Impossible
+ * constraints yield from the last panel back, so the sum is always 100.
  */
 export function validateSplitterLayout(
   sizes: readonly number[],
   constraints: readonly SplitterPanelConstraints[],
 ): number[] {
+  return validateLayout(sizes, constraints, false)
+}
+
+function validateLayout(
+  sizes: readonly number[],
+  constraints: readonly SplitterPanelConstraints[],
+  preservePixels: boolean,
+) {
   const count = Math.min(sizes.length, constraints.length)
   if (count === 0) {
     return []
@@ -321,13 +324,38 @@ export function validateSplitterLayout(
       next[index] = target
     }
   }
-  spread(
-    (index) =>
-      !constraints[index].disabled && !isSplitterPanelCollapsed(next[index], constraints[index]),
-  )
-  spread((index) => !isSplitterPanelCollapsed(next[index], constraints[index]))
-  if (Math.abs(remaining) > EPSILON) {
-    next[count - 1] = Math.max(next[count - 1] + remaining, 0)
+  const expanded = (i: number) => !isSplitterPanelCollapsed(next[i], constraints[i])
+  const distribute = () => {
+    if (preservePixels) {
+      spread(
+        (i) =>
+          expanded(i) &&
+          !constraints[i].disabled &&
+          constraints[i].resizeBehavior !== 'preserve-pixel-size',
+      )
+    }
+    spread((i) => expanded(i) && !constraints[i].disabled)
+    spread(expanded)
+  }
+  distribute()
+  // Only cross a collapse boundary if the expanded panels exhausted their range.
+  if (remaining < -EPSILON) {
+    for (let i = 0; i < count && remaining < -EPSILON; i += 1) {
+      if (constraints[i].collapsible) {
+        remaining += next[i] - constraints[i].collapsedSize
+        next[i] = constraints[i].collapsedSize
+      }
+    }
+    distribute()
+  }
+  if (remaining > EPSILON) {
+    spread(() => remaining > EPSILON)
+    distribute()
+  }
+  for (let i = count - 1; i >= 0 && Math.abs(remaining) > EPSILON; i -= 1) {
+    const delta = Math.max(remaining, -next[i])
+    next[i] += delta
+    remaining -= delta
   }
   return next.map(round)
 }
@@ -465,11 +493,15 @@ export function resizeSplitterPanel(
   separatorIndex?: number,
 ): number[] {
   const count = Math.min(sizes.length, constraints.length)
-  if (panelIndex < 0 || panelIndex >= count || !Number.isFinite(size)) {
+  const panel = constraints[panelIndex]
+  if (!panel || panel.disabled || panelIndex >= count || !Number.isFinite(size)) {
     return sizes.slice(0, count)
   }
   const separator = separatorIndex ?? (panelIndex < count - 1 ? panelIndex : panelIndex - 1)
-  const delta = size - sizes[panelIndex]
+  const current = sizes[panelIndex]
+  const target =
+    size < current ? validateSplitterPanelSize(size, panel) : Math.min(size, panel.maxSize)
+  const delta = target - current
   return moveSplitterSeparator(
     sizes,
     constraints,
@@ -524,7 +556,7 @@ export function getSplitterSeparatorValues(options: {
 export function roundSplitterSize(size: number, step: SplitterSize) {
   const parsed = parseSplitterSize(step)
   const decimals = parsed?.unit === '%' && parsed.value > 0 ? getDecimalPrecision(parsed.value) : 0
-  return Number(size.toFixed(decimals))
+  return decimals > 100 ? size : Number(size.toFixed(decimals))
 }
 
 /** `aria-valuetext`'s default: the size as a percent with no fraction digits. */
@@ -634,7 +666,6 @@ export function getSplitterKeyDownLayout(options: {
   const { key, orientation, sizes, constraints, index, primaryPanel } = options
   const vertical = orientation === 'vertical'
   const panel = getSplitterPrimaryPanelIndex(index, primaryPanel)
-  const grow = primaryPanel === 'after' ? -1 : 1
   const amount = options.shiftKey ? options.largeStep : options.step
   const forward = vertical || !options.rtl ? 1 : -1
   switch (key) {
@@ -662,11 +693,12 @@ export function getSplitterKeyDownLayout(options: {
       )
     case 'PageUp':
     case 'PageDown':
-      return moveSplitterSeparator(
+      return resizeSplitterPanel(
         sizes,
         constraints,
+        panel,
+        sizes[panel] + (key === 'PageUp' ? options.largeStep : -options.largeStep),
         index,
-        (key === 'PageUp' ? options.largeStep : -options.largeStep) * grow,
       )
     case 'Home':
     case 'End': {
@@ -725,8 +757,8 @@ export function getSplitterPendingKeys(options: {
   return options.panels
     .filter(
       (panel) =>
-        options.value?.[panel.key] == null &&
-        options.defaultValue?.[panel.key] == null &&
+        getSplitterSize(options.value, panel.key) == null &&
+        getSplitterSize(options.defaultValue, panel.key) == null &&
         isSplitterSizeAbsolute(panel.defaultSize),
     )
     .map((panel) => panel.key)
@@ -746,8 +778,8 @@ export function getSplitterInitialLayout(options: {
   const { panels, value, defaultValue, metrics } = options
   const known = panels.map(
     (panel) =>
-      value?.[panel.key] ??
-      defaultValue?.[panel.key] ??
+      getSplitterSize(value, panel.key) ??
+      getSplitterSize(defaultValue, panel.key) ??
       resolveSplitterSize(panel.defaultSize, metrics),
   )
   const unknown = known.filter((size) => size == null).length
@@ -771,6 +803,14 @@ export function resolveSplitterPendingLayout(options: {
   const resolved = panels.map((panel) =>
     pendingKeys.includes(panel.key) ? resolveSplitterSize(panel.defaultSize, metrics) : null,
   )
+  return distributeSizes(sizes, resolved, options.constraints)
+}
+
+function distributeSizes(
+  sizes: readonly number[],
+  resolved: readonly (number | null)[],
+  constraints: readonly SplitterPanelConstraints[],
+) {
   const fixed = sum(resolved.map((size) => size ?? 0))
   const rest = sum(sizes.filter((_, index) => resolved[index] == null))
   const free = resolved.filter((size) => size == null).length
@@ -782,7 +822,7 @@ export function resolveSplitterPendingLayout(options: {
     const share = Math.max(100 - fixed, 0)
     return rest > EPSILON ? (size / rest) * share : share / free
   })
-  return validateSplitterLayout(next, options.constraints)
+  return validateLayout(next, constraints, true)
 }
 
 /**
@@ -809,7 +849,7 @@ export function reconcileSplitterLayout(options: {
 } {
   const { previousKeys, panels, constraints, value, defaultValue, metrics } = options
   const keys = panels.map((panel) => panel.key)
-  const extra: SplitterValue = {}
+  const extra: SplitterValue = Object.create(null)
   for (const key of Object.keys(value ?? {})) {
     if (!previousKeys.includes(key) && !keys.includes(key)) {
       extra[key] = value![key]
@@ -826,12 +866,12 @@ export function reconcileSplitterLayout(options: {
     }
   }
 
-  const remembered = { ...options.remembered }
+  const remembered: SplitterValue = Object.assign(Object.create(null), options.remembered)
   const kept = previousKeys.filter((key) => keys.includes(key))
-  const keptSizes = new Map(kept.map((key) => [key, value?.[key] ?? 0]))
+  const keptSizes = new Map(kept.map((key) => [key, getSplitterSize(value, key) ?? 0]))
   const removed = previousKeys.filter((key) => !keys.includes(key))
   for (const key of removed) {
-    const size = value?.[key] ?? 0
+    const size = getSplitterSize(value, key) ?? 0
     remembered[key] = size
     const at = previousKeys.indexOf(key)
     let neighbour: string | undefined
@@ -849,9 +889,9 @@ export function reconcileSplitterLayout(options: {
   for (const key of added) {
     const panel = panels[keys.indexOf(key)]
     const size =
-      value?.[key] ??
+      getSplitterSize(value, key) ??
       remembered[key] ??
-      defaultValue?.[key] ??
+      getSplitterSize(defaultValue, key) ??
       resolveSplitterSize(panel.defaultSize, metrics) ??
       100 / keys.length
     addedSizes.set(key, Math.max(size, 0))
@@ -879,13 +919,15 @@ export function reconcileSplitterLayout(options: {
 
 /**
  * The layout to render at the current shared size from the layout last requested (by the user or
- * the app) at `requestedSize`: `preserve-pixel-size` panels keep their px size and the others
+ * the app) at `requestedSize`: collapsed panels stay at their resolved `collapsedSize`,
+ * `preserve-pixel-size` panels keep their px size and the others
  * share the rest in their proportions; then validated against constraints resolved at the current
  * size. At `requestedSize`, or without either size, it is the requested layout validated.
  */
 export function getSplitterLayoutAtSize(options: {
   sizes: readonly number[]
   constraints: readonly SplitterPanelConstraints[]
+  requestedConstraints?: readonly SplitterPanelConstraints[] | undefined
   requestedSize: number | null
   size: number | null
 }): number[] {
@@ -893,28 +935,20 @@ export function getSplitterLayoutAtSize(options: {
   if (!requestedSize || !size || Math.abs(requestedSize - size) < EPSILON) {
     return validateSplitterLayout(sizes, constraints)
   }
-  const pixel = constraints.map(
-    (panel, index) =>
-      panel.resizeBehavior === 'preserve-pixel-size' &&
-      !isSplitterPanelCollapsed(sizes[index], panel),
-  )
-  if (!pixel.some(Boolean)) {
-    return validateSplitterLayout(sizes, constraints)
-  }
-  const scaled = sizes.map((value, index) =>
-    pixel[index] ? (value * requestedSize) / size : value,
-  )
-  const fixed = sum(scaled.filter((_, index) => pixel[index]))
-  const rest = sum(sizes.filter((_, index) => !pixel[index]))
-  const free = pixel.filter((value) => !value).length
-  const share = Math.max(100 - fixed, 0)
-  const next = scaled.map((value, index) => {
-    if (pixel[index]) {
-      return value
+  const resolved = constraints.map((panel, index) => {
+    if (
+      panel.collapsible &&
+      isSplitterPanelCollapsed(sizes[index], options.requestedConstraints?.[index] ?? panel)
+    ) {
+      return panel.collapsedSize
     }
-    return rest > EPSILON ? (value / rest) * share : share / free
+    return panel.resizeBehavior === 'preserve-pixel-size'
+      ? (sizes[index] * requestedSize) / size
+      : null
   })
-  return validateSplitterLayout(next, constraints)
+  return resolved.some((value) => value != null)
+    ? distributeSizes(sizes, resolved, constraints)
+    : validateSplitterLayout(sizes, constraints)
 }
 
 // ---------------------------------------------------------------------------------------------
