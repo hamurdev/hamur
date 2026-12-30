@@ -7,8 +7,8 @@
  * `--changed <ref>` leaves the Vue examples a change since `ref` cannot affect out of the fixture
  * (`showcase-select.ts`); a change to the module, its data packages or this check keeps them all.
  *
- * 1. Builds `ui-core`, `ui-dom`, `ui-vue`, `ui-nuxt`, `ui-emoji-data` and `ui-phone-data` and packs them (`--tarballs` takes a folder that
- *    holds them packed). The apps install them with npm (`file:`, with `overrides`, as `release/smoke.ts`
+ * 1. Builds `ui-core`, `ui-dom`, `ui-vue` (these three without declarations), `ui-nuxt`, `ui-emoji-data` and `ui-phone-data` and
+ *    packs them (`--tarballs` takes a folder that holds them packed). The apps install them with npm (`file:`, with `overrides`, as `release/smoke.ts`
  *    does) and Nuxt from the registry, at the version their `package.json` names.
  * 2. The starter, `apps/ui-nuxt-starter`, built with `nuxt build` and served by its Node server: its page
  *    hydrates with no console warning or error, and its client bundle holds the ui-vue entry points of the
@@ -116,6 +116,8 @@ if (!arg('tarballs', '')) {
   for (const dir of PACKAGES) {
     const pkgDir = resolve(ROOT, 'packages', dir)
     run('bun', ['run', 'build'], pkgDir, {
+      // The apps read no declarations of these three, and UI verify's build job generates them.
+      ...(['ui-core', 'ui-dom', 'ui-vue'].includes(dir) ? { UI_BUILD_NO_DTS: '1' } : {}),
       NODE_ENV: 'production',
       NODE_OPTIONS: withTypescript6(),
     })
@@ -434,7 +436,7 @@ async function checkStarter(browser: Browser) {
   const app = install(STARTER, 'starter')
   cpSync(join(FIXTURE, 'modules'), join(app, 'modules'), { recursive: true })
   cpSync(join(FIXTURE, 'app/plugins'), join(app, 'app/plugins'), { recursive: true })
-  nuxt(app, 'build')
+  nuxt(app, 'build', { HAMUR_NUXT_SOURCEMAPS: '1' })
 
   const vue = join(app, 'node_modules/@hamur/ui-vue')
   const entries = readdirSync(vue).filter((name) => existsSync(join(vue, name, 'index.js')))
