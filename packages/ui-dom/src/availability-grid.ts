@@ -1092,9 +1092,9 @@ function headerPosition(model: AvailabilityGridModel, props: PositionProps) {
 
 const headerBand = ({ day, row }: AvailabilityPosition) => (day < 0 ? { row } : { day })
 
-function headerAttributes(state: unknown, options: unknown, props: PositionProps) {
+function headerAttributes(state: unknown, options: unknown, props: unknown) {
   const model = availabilityGridModel(state, options)
-  const position = headerPosition(model, props)
+  const position = headerPosition(model, props as PositionProps)
   if (!position) return {}
   const { day, row } = position
   const key = getAvailabilitySlotKey(position)
