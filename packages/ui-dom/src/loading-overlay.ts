@@ -303,9 +303,10 @@ function createLoadingOverlayRuntime(context: {
     else hide()
   }
 
-  const stop = () => {
-    for (const timer of [clock, speech, checks]) timer.clear()
-    frame.cancel()
+  // The Status and Overlay can stay bound across a Root rebind.
+  const stopRoot = () => {
+    clock.clear()
+    checks.clear()
     abort?.abort()
     exit.cancel()
   }
@@ -323,17 +324,17 @@ function createLoadingOverlayRuntime(context: {
       const before = getFocused(root)
       const target = resolveFocusOption(options.finalFocus ?? true, '')
       const isDone =
-        target === true
-          ? hold?.give()
-          : target
-            ? giveFocus(target)
-            : getFocused(root) !== before || isFocusLost(before)
+        target === true ? hold?.give() : target ? giveFocus(target) : getFocused(root) !== before
       return isDone || focusWithTabIndex(root)
     },
   }
 
   return {
-    stop,
+    stop() {
+      stopRoot()
+      speech.clear()
+      frame.cancel()
+    },
     attachRoot(element, watchProps) {
       root = element
       regionsByRoot.set(element, region)
@@ -343,7 +344,7 @@ function createLoadingOverlayRuntime(context: {
       if (state.visible) check()
       return () => {
         stopProps?.()
-        stop()
+        stopRoot()
         regionsByRoot.delete(element)
         if (root === element) root = null
       }
