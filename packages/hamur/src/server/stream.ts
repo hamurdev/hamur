@@ -161,8 +161,10 @@ export function pumpEventStream(
   const release = () => {
     if (finished || (!reader && !iterator)) return
     finished = true
-    if (reader) void reader.cancel().catch(() => {})
-    else
+    if (reader) {
+      void reader.cancel().catch(() => {})
+      reader.releaseLock()
+    } else
       void Promise.resolve()
         .then(() => iterator!.return?.())
         .catch((error: unknown) => reportError(event, error, "stream", { handled: false }))
