@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
 import { setRequestScopedFlights } from "../../../hamur/src/server/in-flight.ts"
 import type { OgImageRuntime } from "../build/templates.ts"
 import { defineOgTemplate, escapeHtml } from "../template.ts"
@@ -394,4 +394,58 @@ test("on Workers, where a request cannot await another request's promise, each r
   } finally {
     setRequestScopedFlights(false)
   }
+})
+
+test("a render that has run for the rasteriser's bound is joined no more: the next request renders anew, and later ones join that", async () => {
+  const url = await signedUrl({ title: "hung" })
+  let templates = 0
+  const hung = Promise.withResolvers<string>()
+  const fresh = Promise.withResolvers<string>()
+  const { ask, finish } = held({
+    template: async () => () => (++templates === 1 ? hung.promise : fresh.promise),
+  })
+  let now = 1000
+  const clock = spyOn(performance, "now").mockImplementation(() => now)
+  try {
+    const first = ask(url)
+    await arrived()
+    now += 9_999
+    const joined = ask(url)
+    await arrived()
+    expect(templates).toBe(1)
+    now += 1
+    const second = ask(url)
+    await arrived()
+    const third = ask(url)
+    await arrived()
+    expect(templates).toBe(2)
+    finish(PNG_BYTES)
+    fresh.resolve("<b>ok</b>")
+    expect((await Promise.all([second, third])).map((response) => response.status)).toEqual([200, 200])
+    hung.resolve("<b>late</b>")
+    expect((await Promise.all([first, joined])).map((response) => response.status)).toEqual([200, 200])
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+test("a failed cache write fails the request that rendered and no other, and is not remembered", async () => {
+  const url = await signedUrl({ title: "A" })
+  let writes = 0
+  let renders = 0
+  const { ask } = held({
+    rasterise: async () => (renders++, await arrived(), PNG_BYTES),
+    cache: {
+      get: async () => undefined,
+      set: async () => {
+        if (++writes === 1) throw new Error("store dropped")
+      },
+    },
+  })
+  const [starter, ...others] = await Promise.allSettled([ask(url), ask(url), ask(url)])
+  expect(starter!.status === "rejected" && starter!.reason.message).toBe("store dropped")
+  expect(others.map((answer) => answer.status === "fulfilled" && answer.value.status)).toEqual([200, 200])
+  expect(renders).toBe(1)
+  expect((await ask(url)).status).toBe(200)
+  expect(renders).toBe(2)
 })
