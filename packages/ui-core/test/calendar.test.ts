@@ -250,6 +250,26 @@ describe('calendar core', () => {
 
   describe('getCalendarGrid', () => {
     it.each([
+      { firstDayOfWeek: 0, leading: 1, next: '0001-01-07' },
+      { firstDayOfWeek: 2, leading: 6, next: '0001-01-02' },
+    ])(
+      'aligns January of year one with weekday $firstDayOfWeek',
+      ({ firstDayOfWeek, leading, next }) => {
+        const current = model({ visibleMonth: '0001-01', firstDayOfWeek })
+        const { weeks, month } = getCalendarGrid(current)
+        expect(weeks[0][leading].date).toBe('0001-01-01')
+        expect(weeks[1][0].date).toBe(next)
+        expect(new Set(weeks[0].map((day) => day.date)).size).toBe(7)
+        for (const cell of weeks[0].slice(0, leading)) {
+          expect(cell).toMatchObject({ day: '', hidden: true, outsideMonth: true })
+          const day = getCalendarDayState(current, cell.date, month)
+          expect(day).toMatchObject({ hidden: true, disabled: true, tabStop: false })
+          expect(getCalendarPress(current, cell.date)).toBeNull()
+        }
+      },
+    )
+
+    it.each([
       {
         name: 'November 2026, Sunday first',
         input: {},

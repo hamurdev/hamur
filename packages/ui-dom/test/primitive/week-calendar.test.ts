@@ -51,11 +51,21 @@ describe('the week primitives in the DOM', () => {
     const data = calendar.getWeekCalendarGridData(model)
     const rows = new Map<string, Element>()
     for (const week of data.weeks) {
-      const value = week.days[0].date
+      const value = week.week.start
       rows.set(value, render('row', 'tr', { key: value, value, gridMonth: data.month }, grid))
     }
     return { instance, root, prev, next, grid, rows }
   }
+
+  it('keeps the first partial week selectable and its leading cells blank', async () => {
+    const { instance, rows } = weekCalendar({ defaultValue: '0001-01-01', firstDayOfWeek: 0 })
+    await flush()
+    const model = calendar.weekCalendarModel(instance.state, instance.options)
+    const { weeks } = calendar.getWeekCalendarGridData(model)
+    expect(calendar.getWeekCalendarDayLabel(model, weeks[0].days[0].date)).toBe('')
+    expect(rows.get('0001-01-01')!.getAttribute('tabindex')).toBe('0')
+    expect(rows.get('0001-01-07')!.getAttribute('data-week')).toBe('2')
+  })
 
   it('renders a group, a grid and rows with a roving tab stop on the selected week', async () => {
     const { root, grid, rows } = weekCalendar({ defaultValue: '2026-11-11' })

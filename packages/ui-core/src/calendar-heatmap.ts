@@ -4,6 +4,7 @@ import {
   resolveCalendarModel,
 } from './calendar'
 import type { CalendarInteraction, CalendarModel } from './calendar'
+import { gridDate, gridWeekStart } from './calendar-grid'
 import {
   addDays,
   addYears,
@@ -407,16 +408,13 @@ export function getCalendarHeatmapWeeks(model: CalendarHeatmapModel): CalendarHe
   if (!range) return []
   const first = differenceInDays(MIN_DATE, range.start)
   const last = differenceInDays(MIN_DATE, range.end)
-  // 0001-01-01 was a Monday.
-  const leading = (first + 8 - model.firstDay) % 7
   const weeks: CalendarHeatmapWeek[] = []
-  for (let start = first - leading; start <= last; start += 7) {
+  for (let start = gridWeekStart(first, model.firstDay); start <= last; start += 7) {
     const days: CalendarHeatmapDay[] = []
     for (let offset = 0; offset < 7; offset += 1) {
       const day = start + offset
-      // Only padding can precede year one. addDays clamps those cells to January 1.
       days.push({
-        date: day < 0 ? `0000-12-${32 + day}` : addDays(MIN_DATE, day),
+        date: gridDate(day),
         weekday: ((model.firstDay + offset) % 7) as Weekday,
         padding: day < first || day > last,
       })

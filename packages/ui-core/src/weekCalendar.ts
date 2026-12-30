@@ -6,6 +6,7 @@ import {
   addMonthsToMonth,
   addYears,
   compareDates,
+  endOfWeek,
   formatDayNumber,
   formatFullDate,
   formatWeekRange,
@@ -15,6 +16,7 @@ import {
   getWeekRule,
   getWeekStart,
   isValidDate,
+  MIN_DATE,
   startOfMonth,
 } from './date'
 import type { DateString, MonthString, Week, WeekRule, WeekRuleName } from './date'
@@ -169,7 +171,9 @@ export function getWeekCalendarCalendarInput(
 
 function getGridRows(calendar: CalendarModel, month?: MonthString): DateString[] {
   const model = month ? { ...calendar, visibleMonth: month } : calendar
-  return getCalendarGrid(model).weeks.map((days) => days[0].date)
+  return getCalendarGrid(model).weeks.map((days) =>
+    days[0].date < MIN_DATE ? MIN_DATE : days[0].date,
+  )
 }
 
 function isRowDisabled(model: WeekCalendarModel, start: DateString) {
@@ -253,7 +257,7 @@ export function getWeekCalendarGrid(model: WeekCalendarModel): WeekCalendarGrid 
     label: grid.label,
     weekdays: grid.weekdays,
     weeks: grid.weeks.map((days) => {
-      const week = getWeekOfDate(days[0].date, model.rule)
+      const week = getWeekOfDate(days[6].date, model.rule)
       return {
         week,
         number: formatDayNumber(model.locale, week.week),
@@ -450,10 +454,15 @@ function isInBounds(model: WeekCalendarModel, start: DateString) {
   )
 }
 
+function moveWeek(model: WeekCalendarModel, start: DateString, step: number) {
+  if (start === MIN_DATE && step > 0) return addDays(endOfWeek(start, model.rule.firstDay), 1)
+  return addDays(start, step * 7)
+}
+
 function clampWeek(model: WeekCalendarModel, start: DateString): DateString {
   if (model.min && compareDates(start, model.min) < 0) {
     const first = getWeekStart(model.min, model.rule)
-    return first === model.min ? first : addDays(first, 7)
+    return first === model.min ? first : moveWeek(model, first, 1)
   }
   if (model.max && compareDates(start, model.max) > 0) {
     return getWeekStart(model.max, model.rule)
@@ -499,16 +508,16 @@ export function getWeekFocusTarget(
   let raw: DateString
   switch (key) {
     case 'ArrowUp':
-      raw = addDays(from, -7)
+      raw = moveWeek(model, from, -1)
       break
     case 'ArrowDown':
-      raw = addDays(from, 7)
+      raw = moveWeek(model, from, 1)
       break
     case 'ArrowLeft':
-      raw = addDays(from, -7 * horizontal)
+      raw = moveWeek(model, from, -horizontal)
       break
     case 'ArrowRight':
-      raw = addDays(from, 7 * horizontal)
+      raw = moveWeek(model, from, horizontal)
       break
     case 'PageUp':
     case 'PageDown': {
@@ -534,7 +543,7 @@ export function getWeekFocusTarget(
       if (!isRowDisabled(model, start)) {
         return start
       }
-      start = addDays(start, step * 7)
+      start = moveWeek(model, start, step)
     }
     return null
   }

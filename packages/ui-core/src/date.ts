@@ -633,6 +633,8 @@ export function getWeekStart(date: DateString, rule: WeekRule): DateString {
 }
 
 function getFirstWeekStart(weekYear: number, rule: WeekRule): DateString {
+  // The clipped first row belongs to year one even when it has fewer than minimalDays.
+  if (weekYear === 1) return MIN_DATE
   return getWeekStart(formatDate({ year: weekYear, month: 1, day: rule.minimalDays }), rule)
 }
 
@@ -641,15 +643,15 @@ export function getWeekOfDate(date: DateString, rule: WeekRule): Week {
   const weekYear = readDate(addDays(start, 7 - rule.minimalDays))?.year ?? 1
   return {
     start,
-    end: addDays(start, 6),
+    end: endOfWeek(start, rule.firstDay),
     weekYear,
-    week: Math.floor(differenceInDays(getFirstWeekStart(weekYear, rule), start) / 7) + 1,
+    week: Math.ceil(differenceInDays(getFirstWeekStart(weekYear, rule), start) / 7) + 1,
   }
 }
 
 export function getWeeksInWeekYear(weekYear: number, rule: WeekRule): number {
-  return (
-    differenceInDays(getFirstWeekStart(weekYear, rule), getFirstWeekStart(weekYear + 1, rule)) / 7
+  return Math.ceil(
+    differenceInDays(getFirstWeekStart(weekYear, rule), getFirstWeekStart(weekYear + 1, rule)) / 7,
   )
 }
 

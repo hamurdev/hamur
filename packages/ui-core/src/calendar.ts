@@ -1,3 +1,4 @@
+import { gridDate, gridWeekStart } from './calendar-grid'
 import {
   addDays,
   addMonths,
@@ -28,7 +29,7 @@ import {
   isValidMonth,
   isValidYear,
   MAX_YEAR,
-  parseDate,
+  MIN_DATE,
   parseMonth,
   parseYear,
   startOfMonth,
@@ -621,6 +622,7 @@ export function isCalendarDateDisabled(model: CalendarModel, date: DateString): 
   }
   return (
     model.disabled ||
+    date < MIN_DATE ||
     !isDateInRange(date, model.min, model.max) ||
     model.isDateDisabled?.(date) === true
   )
@@ -1065,6 +1067,13 @@ function getGridMonth(model: CalendarModel, offset: number) {
   return isValidMonth(month) ? month : null
 }
 
+function hiddenDay(model: CalendarModel, date: DateString, outsideMonth: boolean) {
+  return (
+    date < MIN_DATE ||
+    (outsideMonth && model.visibleMonths > 1 && isCalendarMonthVisible(model, date))
+  )
+}
+
 /** The weeks of a month. `offset` selects one of the visible months. */
 export function getCalendarGrid(model: CalendarModel, offset = 0): CalendarGrid {
   const month = getGridMonth(model, offset)
@@ -1072,22 +1081,20 @@ export function getCalendarGrid(model: CalendarModel, offset = 0): CalendarGrid 
   if (!month) {
     return { month: '' as MonthString, label: '', weeks: [], weekdays }
   }
-  const first = startOfWeek(startOfMonth(month), model.firstDay)
-  const lastOfMonth = endOfWeek(endOfMonth(month), model.firstDay)
-  const weekCount = model.fixedWeeks ? 6 : (differenceInDays(first, lastOfMonth) + 1) / 7
+  const first = gridWeekStart(differenceInDays(MIN_DATE, startOfMonth(month)), model.firstDay)
+  const last = model.fixedWeeks ? first + 41 : differenceInDays(MIN_DATE, endOfMonth(month))
   const weeks: CalendarGridDay[][] = []
-  let date = first
-  for (let week = 0; week < weekCount; week += 1) {
+  for (let week = first; week <= last; week += 7) {
     const days: CalendarGridDay[] = []
-    for (let day = 0; day < 7; day += 1) {
+    for (let day = week; day < week + 7; day += 1) {
+      const date = gridDate(day)
       const outsideMonth = getMonthOf(date) !== month
       days.push({
         date,
-        day: formatDayNumber(model.locale, parseDate(date)!.day),
+        day: day < 0 ? '' : formatDayNumber(model.locale, Number(date.slice(-2))),
         outsideMonth,
-        hidden: outsideMonth && model.visibleMonths > 1 && isCalendarMonthVisible(model, date),
+        hidden: hiddenDay(model, date, outsideMonth),
       })
-      date = addDays(date, 1)
     }
     weeks.push(days)
   }
@@ -1273,10 +1280,10 @@ export function getCalendarDayState(
   gridMonth?: string | null,
 ): CalendarDayState {
   const outsideMonth = gridMonth != null && gridMonth !== '' && getMonthOf(date) !== gridMonth
-  const hidden = outsideMonth && model.visibleMonths > 1 && isCalendarMonthVisible(model, date)
+  const hidden = hiddenDay(model, date, outsideMonth)
   const selection = getCalendarSelectionState(model, date)
   const today = model.today === date
-  const unavailable = isCalendarDateUnavailable(model, date)
+  const unavailable = date >= MIN_DATE && isCalendarDateUnavailable(model, date)
   const disabled = isCalendarDateDisabled(model, date)
 
   const parts = [formatFullDate(model.locale, date)]

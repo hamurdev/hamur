@@ -271,8 +271,10 @@ export const getWeekCalendarWeekdayLabel = (model: WeekCalendarModel, weekday: n
   getWeekdayName(model.locale, weekday, 'short')
 
 /** The text of a Day without children: the day number in the locale's digits. */
-export const getWeekCalendarDayLabel = (model: WeekCalendarModel, date: string) =>
-  formatDayNumber(model.locale, parseDate(date)?.day ?? 0)
+export function getWeekCalendarDayLabel(model: WeekCalendarModel, date: string) {
+  const parsed = parseDate(date)
+  return parsed ? formatDayNumber(model.locale, parsed.day) : ''
+}
 
 /** The text of a WeekNumber without children: the week number, `undefined` outside a Row. */
 export function getWeekCalendarWeekNumberLabel(model: WeekCalendarModel, rowValue?: string) {
