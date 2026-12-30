@@ -1043,6 +1043,25 @@ describe("useRuntimeConfig", () => {
 })
 
 describe("useAsyncData", () => {
+  test("a refresh during the first render puts the replacement in HTML and the payload", async () => {
+    const asyncData = createAsyncData({ ssr: true })
+    let runs = 0
+    const Page = () => {
+      const entry = useAsyncData<string>("k", async () => {
+        const run = ++runs
+        await Bun.sleep(run === 1 ? 30 : 10)
+        return `v${run}`
+      })
+      if (runs === 1) void entry.refresh()
+      return `<p>${entry.status} ${entry.data}</p>`
+    }
+    const app = { asyncData } as unknown as AppContext
+    const output = (await render(context([{ id: "p", component: Page }], { app }))).body
+    await asyncData.settled()
+    expect(asyncData.dump()).toEqual({ k: { data: "v2" } })
+    expect(output).toContain("success v2")
+  })
+
   test("the server renders again once the handler settled and runs it once", async () => {
     const calls: string[] = []
     const asyncData = createAsyncData({ ssr: true })
