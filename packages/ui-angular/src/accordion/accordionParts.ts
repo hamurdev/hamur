@@ -1,9 +1,10 @@
 import { booleanAttribute, computed, inject } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import type { AccordionChangeEventDetails } from '@hamur/ui-core'
+import { getAccordionValue, type AccordionChangeEventDetails } from '@hamur/ui-core'
 import {
   accordionItemPrimitive,
   accordionPrimitive,
+  type AccordionRootFlags,
   getAccordionPanelAnimationOverride,
 } from '@hamur/ui-dom/accordion'
 import type { AccordionApi, AccordionItemApi, AccordionView } from '@hamur/ui-dom/accordion'
@@ -33,26 +34,24 @@ export const provideAccordionItemContext: Provider = {
 export const injectAccordionRootValue = () => inject(ACCORDION_ROOT)
 export const injectAccordionItemValue = () => inject(ACCORDION_ITEM)
 
-interface RootView {
-  state: AccordionView
-  options: { disabled: boolean; hiddenUntilFound: boolean; keepMounted?: boolean; orientation: any }
-}
+type RootView = { state: AccordionView; options: AccordionRootFlags }
 
 export function injectAccordionRoot(owner: Owner): PartHooks {
   const root = injectRoot(accordionPrimitive)
   const seen = derived(root, (instance, tracker) => instance.view(tracker) as unknown as RootView)
   const view = computed(() => seen().value)
+  const value = computed(() => getAccordionValue(view().state.value, view().options.multiple))
   const api = () => instanceOf(root).api as unknown as AccordionApi
   Object.assign(inject(ACCORDION_ROOT), {
     disabled: computed(() => view().options.disabled),
     hiddenUntilFound: computed(() => view().options.hiddenUntilFound),
     keepMounted: computed(() => view().options.keepMounted ?? false),
     state: computed(() => ({
-      value: view().state.value,
+      value: value(),
       disabled: view().options.disabled,
       orientation: view().options.orientation,
     })),
-    value: computed(() => view().state.value),
+    value,
     handleValueChange: (
       itemValue: unknown,
       nextOpen: boolean,
