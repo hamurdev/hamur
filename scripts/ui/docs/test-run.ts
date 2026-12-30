@@ -53,8 +53,11 @@ const JOBS: Record<string, [string, string]> = {
   gate: ['Gate', 'What the change needs tested'],
   nuxt: ['Nuxt', 'The Nuxt module in built apps'],
   'site size': ['Size', 'The size of this site'],
+  'site types': ['Types', 'The shapes and types of this site'],
   'after merge (site)': ['Shapes', 'The shapes and types of this site'],
   'after merge (nuxt)': ['Nuxt modes', 'The Nuxt module without a server and generated'],
+  plan: ['Plan', 'The test files with a changed input'],
+  manifests: ['Results', 'The results later runs can reuse'],
   verified: ['Done', 'Every job passed'],
 }
 
@@ -75,6 +78,17 @@ const checksIn = (list = '') => list.split(',').filter(Boolean)
 const short = (names: string[]) =>
   names.length > 3 ? `${names[0]}, ${names.length - 1} more` : names.join(', ')
 
+/** The suites a `tests (...)` job names (`verify-plan.ts`): `jsdom a,b + chromium c`. */
+function suitesOf(name: string): MatrixEntry {
+  const of = (env: string) =>
+    name
+      .split(' + ')
+      .filter((part) => part.startsWith(`${env} `))
+      .map((part) => part.slice(env.length + 1))
+      .join(' ')
+  return { name, chromium: of('chromium'), jsdom: of('jsdom') }
+}
+
 /** What a job is called on its cap, and what it did, from the workflow the run used. */
 export function describe(name: string, workflow: Workflow): [label: string, does: string] {
   if (JOBS[name]) return JOBS[name]
@@ -84,9 +98,11 @@ export function describe(name: string, workflow: Workflow): [label: string, does
     return [`SSR ${names}`, `Server rendering and hydration: ${names}`]
   }
   const entry =
-    job === 'verify'
-      ? workflow.jobs.verify.strategy.matrix.include.find((one) => String(one.name) === of)
-      : undefined
+    job === 'tests'
+      ? suitesOf(of)
+      : job === 'verify'
+        ? workflow.jobs.verify.strategy.matrix.include.find((one) => String(one.name) === of)
+        : undefined
   if (!entry) throw new Error(`no name for the job "${name}": add it to ${import.meta.path}`)
   const chromium = librariesIn(entry.chromium)
   const jsdom = librariesIn(entry.jsdom)

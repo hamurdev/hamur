@@ -138,14 +138,34 @@ describe("ui verify", () => {
     }
   })
 
+  test("only main saves the results that later runs reuse, and the nightly run reuses none", () => {
+    const { plan, tests, manifests, verified } = workflow.jobs
+    expect(tests!.if).toBe(plan!.if!)
+    expect(tests!.needs).toEqual(["gate", "plan"])
+    expect(manifests!.if).toContain("github.event_name != 'pull_request' && github.ref == 'refs/heads/main'")
+    const saves = Object.entries(workflow.jobs).flatMap(([name, job]) =>
+      job.steps.filter(({ uses }) => uses?.startsWith("actions/cache/save@")).map(() => name),
+    )
+    expect(saves).toEqual(["manifests"])
+    const run = tests!.steps.find(({ name }) => name === "Run the tests")!
+    expect(run.env!.MANIFESTS).toBe(
+      "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--manifests-fresh' || '--manifests' }}",
+    )
+    expect(verified!.needs).toContain("tests")
+    expect(verified!.if).toContain("needs.tests.result == 'success'")
+  })
+
   test("what a pull request leaves out runs on every push that is not inert, also when the gate skips the rest", () => {
     const after = workflow.jobs["after-merge"]!
     expect(after.if).toBe(
       "${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && needs.gate.outputs.inert != 'true' }}",
     )
-    const left = [...workflow.jobs.verify!.steps, ...workflow.jobs["site-size"]!.steps].filter(({ if: when }) =>
-      when?.includes("needs.gate.outputs.site == 'true'"),
-    )
+    const types = workflow.jobs["site-types"]!
+    expect(types.if).toContain("needs.gate.outputs.site == 'true'")
+    const left = [
+      ...workflow.jobs.verify!.steps.filter(({ if: when }) => when?.includes("needs.gate.outputs.site == 'true'")),
+      ...types.steps.filter(({ run }) => /shapes\.ts|svelte-check|tsc/.test(run ?? "")),
+    ]
     expect(left).toHaveLength(5)
     for (const { run } of left) expect(after.steps.map((step) => step.run)).toContain(run)
     const modes = (steps: typeof after.steps) =>
