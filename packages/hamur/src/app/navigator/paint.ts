@@ -1,4 +1,7 @@
-import type { NavigatorHost } from "./index.ts"
+import type { Attempt, NavigatorHost } from "./index.ts"
+
+/** An on-screen tree finished after a newer run started but before it painted. */
+type Painted = "shown" | "onScreen" | "overtaken" | "failed"
 
 /** Only the update that still owns the screen may replace it with an error page. */
 export function paint(
@@ -6,20 +9,26 @@ export function paint(
   url: URL,
   stale: () => boolean,
   update: () => void | Promise<void>,
-  failed?: (error: unknown) => void,
-): boolean | Promise<boolean> {
+  record?: Attempt,
+  report?: (error: unknown, deliberate: boolean) => void,
+  reload = () => host.loadDocument(url.href),
+): Painted | Promise<Painted> {
   const { state } = host
-  const report = (error: unknown, deliberate = false) => {
+  const reportError = (error: unknown, deliberate = false) => {
     host.appError(error, "render")
     if (!deliberate) host.logRenderFailure(error)
   }
-  const fail = (error: unknown) => {
+  const fail = (error: unknown): Painted => {
     const deliberate = error === state.shownDuringUpdate
     state.shownDuringUpdate = undefined
-    failed?.(error)
-    report(error, deliberate)
-    if (!stale() && !host.showErrorPage(error, url)) host.loadDocument(url.href)
-    return false
+    if (record) record.error = host.toPageError(error)
+    if (report) report(error, deliberate)
+    else {
+      reportError(error, deliberate)
+      if (stale()) return "failed"
+    }
+    if (!host.showErrorPage(error, url)) reload()
+    return "failed"
   }
   state.shownDuringUpdate = undefined
   let pending
@@ -33,15 +42,15 @@ export function paint(
     pending?.catch(host.noop)
     return fail(state.shownDuringUpdate)
   }
-  if (!pending) return true
+  if (!pending) return "shown"
   const { renders } = state
+  const replaced = () => state.destroyed || state.renders !== renders
   return pending.then(
-    () => true,
+    () => (replaced() ? "overtaken" : stale() ? "onScreen" : "shown"),
     (error: unknown) => {
-      if (state.destroyed) return false
-      if (state.renders === renders) return fail(error)
-      if (!stale()) report(error)
-      return true
+      if (!replaced()) return report && stale() ? "failed" : fail(error)
+      if (!stale()) reportError(error)
+      return "overtaken"
     },
   )
 }

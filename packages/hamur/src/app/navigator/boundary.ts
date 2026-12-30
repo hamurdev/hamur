@@ -1,5 +1,6 @@
 import type { NavigatorHost } from "./index.ts"
-import type { AdapterClientEntry, ResolvedRoute } from "../../adapter/types.ts"
+import type { ResolvedRoute } from "../../adapter/types.ts"
+import { paint } from "./paint.ts"
 import type { ErrorPageProps } from "../error.ts"
 import type { Head } from "../head.ts"
 import type { Covering, PageModule, ResolvedLayout, TableMatch } from "../routes.ts"
@@ -19,8 +20,6 @@ export function createBoundary(context: NavigatorHost) {
     routeHooks,
     settleStyles,
     appError,
-    showErrorPage,
-    loadDocument,
     pageShown,
     toPageError,
     logClient,
@@ -60,13 +59,11 @@ export function createBoundary(context: NavigatorHost) {
       slotErrors: undefined,
     })
     const headChanged = syncHead(url, metaHeads(route), true, match.chain.at(-1)?.files)
-    state.shownDuringUpdate = undefined
     state.rendered = `${url.pathname}${url.search}`
     state.errorPageRendered = true
     state.slotLoading?.abort()
-    let painted: ReturnType<AdapterClientEntry["update"]>
-    try {
-      painted = runUpdate(
+    const update = () =>
+      runUpdate(
         updateContext(
           url,
           route,
@@ -75,38 +72,20 @@ export function createBoundary(context: NavigatorHost) {
         ),
         true,
       )
-      if (state.shownDuringUpdate) throw state.shownDuringUpdate
-    } catch (paintError) {
-      state.shownDuringUpdate = undefined
-      return boundaryFailed(paintError, url)
+    const report = (error: unknown) => {
+      appError(error, "render")
+      logRenderFailure(error)
     }
-    if (painted) {
-      const mine = state.renders
-      const superseded = () => id !== state.counter || state.renders !== mine
-      try {
-        await painted
-      } catch (paintError) {
-        if (!superseded()) boundaryFailed(paintError, url)
-        return
-      }
-      if (superseded()) {
-        if (state.renders === mine && !state.destroyed) pageShown()
-        return
-      }
-    }
+    const painted = paint(context, url, () => id !== state.counter, update, undefined, report)
+    const outcome = typeof painted === "string" ? painted : await painted
+    if (outcome === "onScreen") return pageShown()
+    if (outcome !== "shown") return
     if (headChanged) (app.head as Partial<Head> | undefined)?.apply?.()
     settleStyles(id, css)
     setError(undefined)
     dropErrorTitle()
     routeHooks(undefined)
     pageShown()
-  }
-
-  /** An error thrown while a boundary renders shows the app error page. */
-  function boundaryFailed(error: unknown, url: URL): void {
-    appError(error, "render")
-    logRenderFailure(error)
-    if (!showErrorPage(error, url)) loadDocument(url.href)
   }
 
   return { showBoundary }
