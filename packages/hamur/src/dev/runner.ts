@@ -389,6 +389,7 @@ async function startDev(
   const clientLoads = createClientLoads(
     () => virtual.tick(),
     (file) => pageFiles(hamur.routes).has(appPath(file)),
+    () => virtual.sendPolicyError(),
   )
   const expectLoads = (files: string[], eager = false): Promise<void> =>
     hamur.options.devServer.hmr ? clientLoads.expect(files, eager).catch(report) : Promise.resolve()
@@ -1242,7 +1243,7 @@ async function startDev(
       if (source !== undefined) Object.assign(info, { file, line, column, frame: codeFrame(source, line, column) })
     }
     virtual.policyError = JSON.stringify({ type: "overlay", error: { ...info, build: [...buildWarnings] } })
-    virtual.broadcast(virtual.policyError)
+    virtual.sendPolicyError()
   }
 
   /** With the saved `files`, the generation builds only what they reach when it can; see `SsrWorkers.rebuild`. */
