@@ -14,23 +14,15 @@ export interface ClientLoads {
 }
 
 const CHECK_MS = 100
-/** A wake-up can be held in its turn, and its bundle may load it before the file that waited. */
-const WAKES = 3
 /** Without `development.hmr`, or with no bundle yet, Bun loads nothing until a page asks. */
 const MAX_UNANSWERED = 50
 
 const stampOf = (info: BigIntStats) => `${info.ino}:${info.mtimeNs}:${info.size}`
 
-/**
- * Bun 1.4.5's dev bundler keeps one batch of file changes waiting while it bundles. When a second one comes, the first
- * stays unread until any watched file changes again, so the last save of a burst never reaches the page. `wake` writes a
- * module the bundle holds: that change makes Bun read the batch it kept.
- */
-export function createClientLoads(wake: () => Promise<string>, isPage?: (path: string) => boolean): ClientLoads {
+export function createClientLoads(writeTick: () => Promise<string>, isPage?: (path: string) => boolean): ClientLoads {
   const loaded = new Map<string, string>()
-  const pending = new Map<string, number>()
+  const pending = new Set<string>()
   let lastLoad = -Infinity
-  let wakes = 0
   let running: Promise<void> | undefined
   let tick: { file: string; notify: () => void } | undefined
 
@@ -53,35 +45,26 @@ export function createClientLoads(wake: () => Promise<string>, isPage?: (path: s
   }
 
   async function run(eager: boolean): Promise<void> {
-    let woken: string | undefined
     let unanswered = 0
     let read = false
     let first = eager
     while (pending.size) {
       // The client often loaded the save before the watcher delivered its batch.
       if (!first) await Bun.sleep(CHECK_MS)
-      if (woken !== undefined && (await isLoaded(woken))) {
-        wakes++
-        unanswered = 0
-      }
-      for (const [file, since] of pending) {
-        const current = await isLoaded(file)
-        if (current) read = true
-        if (current || wakes - since >= WAKES) pending.delete(file)
-        // The bundle no longer imports it.
-        if (!current && !pending.has(file)) loaded.delete(file)
+      for (const file of pending) {
+        if (!(await isLoaded(file))) continue
+        read = true
+        pending.delete(file)
       }
       if (first) {
         first = false
         if (pending.size) continue
       }
       if (unanswered++ >= MAX_UNANSWERED) pending.clear()
-      if (pending.size) woken = realPath(await wake())
-      else if (read) {
-        // A load starts the update; Bun reads the next batch once it sent this one, so the wake's load marks its end.
+      if (!pending.size && read) {
+        // Bun reads the next batch after sending this update, so the tick's load marks its end.
         read = false
-        woken = realPath(await wake())
-        await waitForTick(woken, eager)
+        await waitForTick(realPath(await writeTick()), eager)
       }
     }
   }
@@ -113,7 +96,7 @@ export function createClientLoads(wake: () => Promise<string>, isPage?: (path: s
         await Bun.sleep(wait)
     },
     expect(files, eager) {
-      for (const file of files.map(realPath)) if (loaded.has(file)) pending.set(file, wakes)
+      for (const file of files.map(realPath)) if (loaded.has(file)) pending.add(file)
       return (running ??= run(eager).finally(() => (running = undefined)))
     },
   }
