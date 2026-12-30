@@ -749,75 +749,54 @@ export function getScrollIntoViewOffsets(
   direction: TextDirection,
   orientation: CompositeOrientation,
 ) {
-  let targetX = scrollContainer.scrollLeft
-  let targetY = scrollContainer.scrollTop
+  let containerStyles: CSSStyleDeclaration | undefined
+  let elementStyles: CSSStyleDeclaration | undefined
 
-  const { clientWidth, clientHeight } = scrollContainer
-  const checkX = orientation !== 'vertical' && clientWidth < scrollContainer.scrollWidth
-  const checkY = orientation !== 'horizontal' && clientHeight < scrollContainer.scrollHeight
-  if (!checkX && !checkY) return { left: targetX, top: targetY }
+  function axis(
+    size: 'Width' | 'Height',
+    start: 'Left' | 'Top',
+    end: 'Right' | 'Bottom',
+    skip: boolean,
+  ) {
+    const current = scrollContainer[`scroll${start}`]
+    const viewport = scrollContainer[`client${size}`]
+    if (skip || viewport >= scrollContainer[`scroll${size}`]) return current
 
-  const containerStyles = getComputedStyle(scrollContainer)
-  const elementStyles = getComputedStyle(element)
-
-  if (checkX) {
-    const elementOffsetLeft = getOffset(scrollContainer, element, 'left')
-    const paddingLeft = resolveScrollPadding(containerStyles.scrollPaddingLeft, clientWidth)
-    const paddingRight = resolveScrollPadding(containerStyles.scrollPaddingRight, clientWidth)
-    const marginLeft = parseFloat(elementStyles.scrollMarginLeft) || 0
-    const marginRight = parseFloat(elementStyles.scrollMarginRight) || 0
-    const alignRight =
-      elementOffsetLeft + element.offsetWidth + marginRight - clientWidth + paddingRight
-    const alignLeft = elementOffsetLeft - marginLeft - paddingLeft
-    const overflowsRight = alignRight > targetX
-    const overflowsLeft = alignLeft < targetX
-
-    // Upstream checks the trailing edge first in LTR and the leading edge first in RTL.
-    if (direction === 'ltr') {
-      if (overflowsRight) {
-        targetX = alignRight
-      } else if (overflowsLeft) {
-        targetX = alignLeft
-      }
-    } else if (overflowsLeft) {
-      targetX = alignLeft
-    } else if (overflowsRight) {
-      targetX = alignRight
+    function inset(side: typeof start | typeof end) {
+      containerStyles ??= getComputedStyle(scrollContainer)
+      elementStyles ??= getComputedStyle(element)
+      return (
+        resolveScrollPadding(containerStyles[`scrollPadding${side}`], viewport) +
+        (parseFloat(elementStyles[`scrollMargin${side}`]) || 0)
+      )
     }
+
+    const offset = getOffset(scrollContainer, element, start)
+    const low = offset - inset(start)
+    const high = offset + element[`offset${size}`] - viewport + inset(end)
+    // Oversized items align right in LTR, left in RTL, and top vertically.
+    if (low < current && (start === 'Top' || direction === 'rtl' || high <= current)) return low
+    return Math.max(current, high)
   }
 
-  if (checkY) {
-    const elementOffsetTop = getOffset(scrollContainer, element, 'top')
-    const paddingTop = resolveScrollPadding(containerStyles.scrollPaddingTop, clientHeight)
-    const paddingBottom = resolveScrollPadding(containerStyles.scrollPaddingBottom, clientHeight)
-    const marginTop = parseFloat(elementStyles.scrollMarginTop) || 0
-    const marginBottom = parseFloat(elementStyles.scrollMarginBottom) || 0
-    const alignTop = elementOffsetTop - marginTop - paddingTop
-    const alignBottom =
-      elementOffsetTop + element.offsetHeight + marginBottom - clientHeight + paddingBottom
-    if (alignTop < targetY) {
-      targetY = alignTop
-    } else if (alignBottom > targetY) {
-      targetY = alignBottom
-    }
+  return {
+    left: axis('Width', 'Left', 'Right', orientation === 'vertical'),
+    top: axis('Height', 'Top', 'Bottom', orientation === 'horizontal'),
   }
-
-  return { left: targetX, top: targetY }
 }
 
-function getOffset(ancestor: HTMLElement, element: HTMLElement, side: 'left' | 'top') {
-  const propName = side === 'left' ? 'offsetLeft' : 'offsetTop'
+function getOffset(ancestor: HTMLElement, element: HTMLElement, side: 'Left' | 'Top') {
+  const propName = `offset${side}` as const
   let result = 0
-  while (element.offsetParent) {
+  for (;;) {
+    const parent = element.offsetParent
+    if (!parent) return result
     result += element[propName]
-    if (element.offsetParent === ancestor) {
-      break
-    }
+    if (parent === ancestor) return result
     // An ancestor with no position is no offset parent: both are measured from the one they share.
-    if (element.offsetParent === ancestor.offsetParent) {
-      return result - ancestor[propName] - ancestor[side === 'left' ? 'clientLeft' : 'clientTop']
+    if (parent === ancestor.offsetParent) {
+      return result - ancestor[propName] - ancestor[`client${side}`]
     }
-    element = element.offsetParent as HTMLElement
+    element = parent as HTMLElement
   }
-  return result
 }
