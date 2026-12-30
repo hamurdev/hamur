@@ -1,21 +1,29 @@
-import { extname, resolve } from "node:path"
+import { extname, join, resolve } from "node:path"
 import { importsPlugin } from "./imports.ts"
 import { preprocessorGuard } from "./assets.ts"
 import { loadStylePlugins } from "./context.ts"
 import { cssDirStep, restoreCssDir } from "./css-dir.ts"
 import { CSS_TARGET } from "./css-targets.ts"
-import { pageScriptGuard, type ScriptJob } from "./page-script.ts"
+import { checkBrowserFile } from "./import-guard.ts"
+import type { SubBuildJob } from "./query.ts"
+import { pageScriptGuard, scriptDeny } from "./page-script.ts"
 import { metafilePath, realPath } from "./paths.ts"
 import { withChain } from "./transform-chain.ts"
 
-const { file, rootDir, script, minify } = JSON.parse(process.argv[2]!) as {
-  file: string
-  rootDir: string
-  script?: ScriptJob
-  minify: boolean
+// Crossing the process boundary loses the parent's checked paths.
+const job = JSON.parse(process.argv[2]!) as Omit<SubBuildJob, "file" | "entry"> & { file: string; entry?: string }
+if (!job.roots || !Array.isArray(job.deny) || !job.specifier || !job.kind || !job.target) {
+  console.log(JSON.stringify({ error: "Missing browser build policy" }))
+  process.exit(1)
 }
+const { roots, minify, target } = job
+const { rootDir } = roots
+const hamur = { options: roots }
+const file = checkBrowserFile(hamur, job.file, { target, form: job.specifier, deny: scriptDeny(job) })
+const wrapper = job.entry && checkBrowserFile(hamur, job.entry, { publicDir: join(job.buildDir, "page-scripts") })
+const script = job.kind === "script" ? { ...job, entry: wrapper || undefined } : undefined
 const preprocessed = !script && extname(file).toLowerCase() !== ".css"
-const guard = script && pageScriptGuard(script)
+const guard = script ? pageScriptGuard(script) : undefined
 const result =
   script && guard
     ? await Bun.build({
@@ -43,7 +51,6 @@ const result =
       })
 const entry = result.outputs.find((output) => output.path.endsWith(script ? ".js" : ".css"))
 const errors = result.logs.filter((log) => log.level === "error").map((log) => log.message)
-const wrapper = script?.entry && realPath(script.entry)
 const inputs = Object.keys(result.metafile?.inputs ?? {})
   .map((input) => (script ? metafilePath(input) : resolve(input)))
   .filter((input) => wrapper === undefined || realPath(input) !== wrapper)

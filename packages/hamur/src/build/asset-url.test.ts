@@ -1,32 +1,40 @@
 import { afterEach, beforeAll, afterAll, expect, test } from "bun:test"
-import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { createApp, serveOutput, type ServedOutput, type FakeApp } from "../../../../tests/utils/app.ts"
 import { assetUrlStep, rewriteAssetUrls } from "./asset-url.ts"
 import { build } from "./build.ts"
 import { createContext } from "./context.ts"
 import type { HamurContext } from "./context.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
-import { importPath } from "./paths.ts"
+import { importPath, realPath } from "./paths.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
 
 const RUNTIME = join(import.meta.dir, "../runtime/asset-base.ts")
 const runtimeFrom = (file: string) => JSON.stringify(importPath(join(root, file), RUNTIME))
+let temp = ""
 let root = ""
 const messages: string[] = []
-const url = async (file: string) => `/_hamur/${file.slice(root.length + 1).replace(/[\\/.]/g, "-")}`
-const hamur = () => ({ options: { rootDir: root } }) as unknown as HamurContext
+const url = async (file: string) => `/_hamur/${relative(realPath(root), file).replace(/[\\/.]/g, "-")}`
+const hamur = () =>
+  ({
+    options: { rootDir: root, layers: [], srcDir: join(root, "app"), serverDir: join(root, "server") },
+  }) as unknown as HamurContext
 const rewrite = (code: string, file = "app/pages/x.ts") =>
   rewriteAssetUrls(code, join(root, file), false, {
     hamur: hamur(),
+    target: "client",
     url,
     warn: (message) => void messages.push(message),
   })
 
 beforeAll(async () => {
-  root = await mkdtemp(join(tmpdir(), "hamur-asset-url-"))
+  temp = await mkdtemp(join(tmpdir(), "hamur-asset-url-"))
+  root = join(temp, "link")
+  await mkdir(join(temp, "project"))
+  await symlink("project", root, "dir")
   await writeFile(join(root, "package.json"), JSON.stringify({ imports: { "#img/*": "./app/img/*" } }))
   for (const file of [
     "app/pages/a.svg",
@@ -40,7 +48,7 @@ beforeAll(async () => {
     await writeFile(join(root, file), "x")
   }
 })
-afterAll(() => rm(root, { recursive: true, force: true }))
+afterAll(() => rm(temp, { recursive: true, force: true }))
 afterEach(() => void (messages.length = 0))
 
 test("a relative literal becomes the asset URL over __hamurAssetBase(), with the import on the first line", async () => {
