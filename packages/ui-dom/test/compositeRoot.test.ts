@@ -180,6 +180,17 @@ function buttons(label: string) {
   return item
 }
 
+function nestedComposite() {
+  const outer = setup({ orientation: 'horizontal', enableHomeAndEndKeys: true })
+  const inner = setup({ orientation: 'vertical', enableHomeAndEndKeys: true })
+  outer.items[1].append(inner.root)
+  const child = document.createElement('button')
+  child.tabIndex = -1
+  inner.items[0].append(child)
+  child.focus()
+  return { outer, inner, child }
+}
+
 describe('CompositeRootController', () => {
   describe('keys', () => {
     it('moves with the arrows of its orientation and focuses the new tab stop', async () => {
@@ -912,6 +923,87 @@ describe('CompositeRootController', () => {
       remove(items[2])
       expect(state.highlightedIndex).toBe(0)
     })
+  })
+
+  it('only watches enclosing panels while a tab stop change awaits an available item', async () => {
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe')
+    const { ancestor, items, controller } = setup({
+      createItem(label) {
+        const button = buttons(label)
+        button.hidden = true
+        return button
+      },
+    })
+    await flushFocus()
+    controller.observeHidden()
+    await flushFocus()
+    const watching = () => observe.mock.calls.findIndex(([node]) => node === ancestor)
+    expect(watching()).toBe(-1)
+
+    items[1].hidden = false
+    await flushFocus()
+    expect(items[1].tabIndex).toBe(0)
+    ancestor.hidden = true
+    items[1].hidden = true
+    await flushFocus()
+    expect(watching()).toBeGreaterThanOrEqual(0)
+    const observer = observe.mock.contexts[watching()]
+    if (!(observer instanceof MutationObserver)) throw new Error('Missing ancestor observer')
+    const disconnect = vi.spyOn(observer, 'disconnect')
+    ancestor.hidden = false
+    items[2].hidden = false
+    await flushFocus()
+    expect(items[2].tabIndex).toBe(0)
+    expect(disconnect).toHaveBeenCalled()
+
+    items[2].hidden = true
+    await flushFocus()
+    disconnect.mockClear()
+    controller.dispose()
+    expect(disconnect).toHaveBeenCalled()
+    observe.mockClear()
+    controller.observeHidden()
+    await flushFocus()
+    expect(watching()).toBe(-1)
+  })
+
+  describe.skipIf(isJSDOM)('nested keyboard routing', () => {
+    it('sends shared navigation keys to the nested root before the outer one', async () => {
+      const { userEvent } = await import('vitest/browser')
+      const { outer, inner, child } = nestedComposite()
+      expect(document.activeElement).toBe(child)
+      expect(outer.items[1].tabIndex).toBe(0)
+      await userEvent.keyboard('{End}')
+      expect(document.activeElement).toBe(inner.items[2])
+      await userEvent.keyboard('{Home}')
+      expect(document.activeElement).toBe(inner.items[0])
+      await userEvent.keyboard('{ArrowDown}')
+      expect(document.activeElement).toBe(inner.items[1])
+      await userEvent.keyboard('{ArrowRight}')
+      expect(document.activeElement).toBe(outer.items[2])
+    })
+
+    it.each(['hidden', 'inert', 'style'])(
+      'restores tab access after a nested group changes inside an unavailable parent (%s)',
+      async (attribute) => {
+        const { userEvent } = await import('vitest/browser')
+        const { outer, inner, child } = nestedComposite()
+        expect(document.activeElement).toBe(child)
+        expect(outer.items[1].tabIndex).toBe(0)
+        outer.items[1].setAttribute(attribute, attribute === 'style' ? 'display: none' : '')
+        inner.items[0].hidden = true
+        await vi.waitFor(() => expect(document.activeElement).toBe(document.body))
+        expect(outer.items[0].tabIndex).toBe(0)
+        await flushFocus()
+        outer.items[1].removeAttribute(attribute)
+        await flushFocus()
+        outer.items[0].focus()
+        await userEvent.keyboard('{ArrowRight}')
+        expect(document.activeElement).toBe(outer.items[1])
+        await userEvent.keyboard('{Tab}')
+        expect(document.activeElement).toBe(inner.items[1])
+      },
+    )
   })
 
   describe('a hidden tab stop', () => {

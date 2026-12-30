@@ -83,14 +83,11 @@ export interface CompositeRootParams {
 export function isNativeInput(
   element: EventTarget,
 ): element is HTMLElement & (HTMLInputElement | HTMLTextAreaElement) {
-  if (
+  return (
     isHTMLElement(element) &&
-    element.tagName === 'INPUT' &&
-    (element as any).selectionStart != null
-  ) {
-    return true
-  }
-  return isHTMLElement(element) && element.tagName === 'TEXTAREA'
+    (element.tagName === 'TEXTAREA' ||
+      (element.tagName === 'INPUT' && (element as HTMLInputElement).selectionStart != null))
+  )
 }
 
 const KEY_OWNING_INPUT_TYPES = new Set([
@@ -170,6 +167,7 @@ export class CompositeRootController {
   #isPointerPressing = false
   #typeaheadInstance: Typeahead | null = null
   #stopObserving: (() => void) | null = null
+  #ancestors: MutationObserver | undefined
   #pendingHidden = false
   #observedRoot: HTMLElement | null = null
 
@@ -207,10 +205,12 @@ export class CompositeRootController {
     observer.observe(root, { attributes: true, subtree: true })
     // Chromium can release focus after the mutation callback.
     const stop = addEventListener(root, 'focusout', () => {
-      if (this.#pendingHidden) queueMicrotask(this.#moveHiddenStop)
+      if (this.#pendingHidden) queueMicrotask(() => this.#moveHiddenStop(null))
     })
     this.#stopObserving = () => {
       observer.disconnect()
+      this.#ancestors?.disconnect()
+      this.#ancestors = undefined
       stop()
     }
   }
@@ -219,7 +219,7 @@ export class CompositeRootController {
    * Once focus leaves the Root, move an unreachable tab stop to the first visible, enabled
    * item so the group stays in the tab order.
    */
-  #moveHiddenStop = (records?: MutationRecord[]) => {
+  #moveHiddenStop = (records?: MutationRecord[] | null) => {
     if (!this.#stopObserving) {
       return
     }
@@ -227,8 +227,8 @@ export class CompositeRootController {
     const root = getRootElement()
     const elements = this.elementsRef.current
     const element = elements[highlightedIndex]
-    if (!root || !element) return
     if (
+      element &&
       records &&
       !records.some(
         ({ attributeName, target }) =>
@@ -238,6 +238,8 @@ export class CompositeRootController {
     ) {
       return
     }
+    this.#ancestors?.disconnect()
+    if (!root || !element) return
     // A focusable aria-disabled item can still hold the stop. Avoid style reads on registration.
     this.#pendingHidden = isListIndexDisabled(
       elements,
@@ -249,7 +251,15 @@ export class CompositeRootController {
     const index = firstEnabled(elements, disabledIndices, true)
     // If everything is hidden, the first item to return might be a sibling.
     this.#pendingHidden = index === -1
-    if (index !== -1 && index !== highlightedIndex) {
+    if (index === -1) {
+      // Registration alone needs no outer watch. A deferred focusout passes null.
+      if (records === undefined && !this.#ancestors) return
+      // The stop may change while an enclosing panel is hidden and no sibling can take it.
+      const observer = (this.#ancestors ??= new MutationObserver(this.#moveHiddenStop))
+      for (let parent = root.parentElement; parent; parent = parent.parentElement) {
+        observer.observe(parent, { attributes: true })
+      }
+    } else if (index !== highlightedIndex) {
       this.onHighlightedIndexChange(index)
     }
   }
@@ -258,7 +268,7 @@ export class CompositeRootController {
    * Builds the change details, asks the adapter's callback when the index differs, and commits
    * unless the callback canceled. Returns the details, or `null` when canceled.
    */
-  private request(
+  #request(
     index: number,
     reason: CompositeChangeReason,
     event?: unknown,
@@ -283,7 +293,7 @@ export class CompositeRootController {
 
   /** Moves the tab stop from outside the key path (`none`). */
   onHighlightedIndexChange = (index: number, shouldScrollIntoView = false) => {
-    if (!this.request(index, 'none') || !shouldScrollIntoView) {
+    if (!this.#request(index, 'none') || !shouldScrollIntoView) {
       return
     }
     const params = this.getParams()
@@ -297,7 +307,7 @@ export class CompositeRootController {
     if (this.#isMovingFocus) {
       return
     }
-    this.request(index, 'focus-in', event)
+    this.#request(index, 'focus-in', event)
   }
 
   onMapChange = (map: Map<Element, CompositeMetadata<any>>) => {
@@ -379,7 +389,7 @@ export class CompositeRootController {
     }
   }
 
-  private eventRoot(event: { target?: EventTarget | null }) {
+  #eventRoot(event: { target?: EventTarget | null }) {
     const root = this.getParams().getRootElement()
     return root && contains(root, event.target as Element | null) ? root : null
   }
@@ -387,17 +397,17 @@ export class CompositeRootController {
   /** The Root's `keydown`: ignores a key whose target is outside the Root's element. */
   onKeyDown = (event: CompositeKeyboardEvent) => {
     if (composingKey(event)) return
-    if (this.eventRoot(event)) this.handleKeyDown(event)
+    if (this.#eventRoot(event)) this.#handleKeyDown(event)
   }
 
   /** A key relayed from outside the Root's element (Menubar's detached menus). */
   onRelayedKeyDown = (event: CompositeKeyboardEvent) => {
-    this.handleKeyDown(event)
+    this.#handleKeyDown(event)
   }
 
   /** The Root's focus within: selects the text of a text field that receives focus inside it. */
   onFocus = (event: CompositeFocusEvent) => {
-    if (!this.eventRoot(event)) return
+    if (!this.#eventRoot(event)) return
     const target = getTarget((event.nativeEvent ?? event) as Event)
     // A press places the caret after the focus, so its focus leaves the selection alone.
     if (
@@ -412,7 +422,7 @@ export class CompositeRootController {
 
   /** The Root's `pointerdown`: the focus the press makes is not a key move into a field. */
   onPointerDown = (event: { target?: EventTarget | null }) => {
-    const root = this.eventRoot(event)
+    const root = this.#eventRoot(event)
     if (!root) {
       return
     }
@@ -432,7 +442,7 @@ export class CompositeRootController {
     this.#typeaheadInstance?.onBlur(event)
   }
 
-  private getTypeahead() {
+  #getTypeahead() {
     if (!this.#typeaheadInstance) {
       this.#typeaheadInstance = new Typeahead(() => {
         const params = this.getParams()
@@ -445,7 +455,7 @@ export class CompositeRootController {
           activeIndex: params.highlightedIndex,
           selectedIndex: null,
           disabledIndices: params.disabledIndices,
-          onMatch: (index, event) => this.commitKeyboardMove(index, event),
+          onMatch: (index, event) => this.#commitKeyboardMove(index, event),
           onTyping: undefined,
           resetMs: TYPEAHEAD_RESET_MS,
           restarts: params.restartsTypeahead,
@@ -455,7 +465,7 @@ export class CompositeRootController {
     return this.#typeaheadInstance
   }
 
-  private handleKeyDown(event: CompositeKeyboardEvent) {
+  #handleKeyDown(event: CompositeKeyboardEvent) {
     const params = this.getParams()
     const {
       orientation = 'both',
@@ -478,7 +488,7 @@ export class CompositeRootController {
       params.typeahead &&
       !(isEnabledField && (isNativeInput(target) || isKeyOwningField(target)))
     ) {
-      this.getTypeahead().onKeyDown(event)
+      this.#getTypeahead().onKeyDown(event)
     }
 
     const isHomeOrEnd = event.key === HOME || event.key === END
@@ -572,12 +582,12 @@ export class CompositeRootController {
     }
 
     if (nextIndex !== highlightedIndex && !isIndexOutOfListBounds(elementsRef.current, nextIndex)) {
-      this.commitKeyboardMove(nextIndex, event)
+      this.#commitKeyboardMove(nextIndex, event)
     }
   }
 
-  private commitKeyboardMove(index: number, event: CompositeKeyboardEvent) {
-    const details = this.request(index, 'keyboard', event)
+  #commitKeyboardMove(index: number, event: CompositeKeyboardEvent) {
+    const details = this.#request(index, 'keyboard', event)
     if (!details) {
       return
     }
