@@ -1,4 +1,4 @@
-import { resolve, dirname } from 'node:path'
+import { resolve, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import solid from '@solidjs/vite-plugin'
 import { neutralProject } from '../../tests/ui/vitest.neutral.mts'
@@ -11,6 +11,7 @@ const OWN_TESTS = `${resolve(DIR, 'test/neutral')}/`
 // The layer's suites of components upstream does not have (Calendar, DateField, ...).
 const LAYER_TESTS = `${resolve(DIR, '../../tests/ui/src')}/`
 const SERVER_LAYER = resolve(DIR, 'test/neutral/server.ts')
+const COMPONENT_MODULE = /^(?:src\/[^/]+\/index\.ts|test\/neutral\/fixtures\/[^/]+\.tsx)$/
 
 export default neutralProject({
   name: 'neutral-solid',
@@ -29,6 +30,23 @@ export default neutralProject({
   plugins: [
     // The server copy of the package (`?bnssr`) is what `renderToString` renders with.
     solidServerGraph(),
+    {
+      // A component's module tells the layer's tree (`test/neutral/tree.ts`) what it exports when a test
+      // loads it, so a test file depends on the components it uses and not on all of them.
+      name: 'neutral-solid-register-components',
+      enforce: 'pre',
+      transform(code, id) {
+        const file = relative(DIR, id)
+        if (!COMPONENT_MODULE.test(file)) {
+          return undefined
+        }
+        const place = relative('test/neutral', file)
+        return {
+          code: `${code}\nimport * as layerModule from ${JSON.stringify(id)};\n;(globalThis[Symbol.for('hamur/solid-modules')] ??= []).push([${JSON.stringify(place.startsWith('.') ? place : `./${place}`)}, layerModule]);\n`,
+          map: null,
+        }
+      },
+    },
     {
       // Upstream's popup store tests import `@hamur/ui-utils/store`. Its dependencies, found late
       // by the browser optimizer, reloaded the page mid-run (the run's file order decides when).

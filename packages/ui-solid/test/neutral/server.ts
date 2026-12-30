@@ -4,15 +4,19 @@
  * server copy of the tree (`./tree.ts`) and renders it with `renderToString` of the server build
  * of `@solidjs/web`.
  *
- * Loading it loads the server copy of every part (the tree's registry imports them), so the tree
+ * Loading it loads the server copy of every part and registers them with the tree, so the tree
  * can swap the client part in a neutral element for its server copy. The Solid neutral config
  * imports it at the top of the test files that render on the server.
  */
 import { generateHydrationScript, renderToString as solidRenderToString } from '@solidjs/web'
 import type { NeutralElement } from '@hamur/ui-behavior-tests/neutral'
-import { converter, renderRoot } from './tree'
+import { converter, registerServerModules, renderRoot } from './tree'
 import { useMediaQuery } from '../../src/unstable-use-media-query'
 import { useDirection } from '../../src/direction-provider'
+
+registerServerModules(
+  import.meta.glob(['../../src/*/index.ts', './fixtures/*.tsx'], { eager: true }),
+)
 
 const registry = globalThis as Record<symbol, unknown>
 const RENDERING = Symbol.for('hamur/solid-ssr-rendering')
