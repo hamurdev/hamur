@@ -668,7 +668,7 @@ function addTypeTemplate(
 
 ### `importPath`
 
-`importPath(from, file)` is the specifier that imports `file` from the module at `from`: the path from `from`'s directory, with `./` before a path that does not start with `.` and `/` on every platform, both sides read through their real paths. A template's `module.importPath(file)` is `importPath(module.path, file)`.
+`importPath(from, file)` is the specifier that imports `file` from the module at `from`: the path from `from`'s directory, with `./` before a path that does not start with `.` and `/` on every platform, both sides read through their real paths. In a template, use `module.importPath(file)` so imports also work when the app is opened through a link.
 
 ```ts
 function importPath(from: string, file: string): string
