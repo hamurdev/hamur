@@ -95,8 +95,6 @@ export interface AnswerState extends RequestState, AnswerMarks, EventStage {
   warmup: boolean
   counted: ServerMetrics | undefined
   start: number
-  /** No cache outside the app may keep the answer, and its headers say so. */
-  keptByNone?: boolean
 }
 
 type Next = () => Promise<Response>
