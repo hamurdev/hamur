@@ -312,6 +312,33 @@ describe.skipIf(!isJSDOM)('searchHighlightPrimitive', () => {
     },
   )
 
+  it('does not step through detached matches while the Content is being replaced', () => {
+    const { type, press, instance, status, removeContent, addContent } = render('<p>cat cat</p>')
+    type('cat')
+    expect(instance.state.index).toBe(0)
+    removeContent()
+    press('Enter')
+    expect(instance.state.index).toBe(0)
+    expect(status.textContent).toBe('')
+    addContent()
+    press('Enter')
+    expect(status.textContent).toBe('2 of 2: cat cat')
+  })
+
+  it('clears a spoken result on Escape even when the Content is absent', () => {
+    const { type, press, status, removeContent, input } = render('<p>cat cat</p>')
+    input.focus()
+    type('cat')
+    vi.advanceTimersByTime(500)
+    expect(status.textContent).toBe('2 results')
+    removeContent()
+    vi.advanceTimersByTime(10)
+    press('Escape')
+    expect(input.value).toBe('')
+    expect(document.activeElement).toBe(input)
+    expect(status.textContent).toBe('')
+  })
+
   it('lets go of a Content that is taken away, and searches the next one', async () => {
     const onCountChange = vi.fn()
     const { type, press, instance, countText, status, content, removeContent, addContent } = render(

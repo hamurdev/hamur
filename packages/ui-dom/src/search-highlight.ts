@@ -688,7 +688,7 @@ function createSearchHighlightRuntime(context: {
   }
 
   const goTo = (index: number, reason: StepReason, event?: Event, trigger?: Element) => {
-    if (!Number.isInteger(index) || index < 0 || index >= matches.length) return
+    if (!attached || !content || !Number.isInteger(index) || !matches[index]) return
     instance.batch(() => {
       request = { index, kind: 'step' }
       if (!changeIndex(index, reason, event, trigger)) {
@@ -709,14 +709,14 @@ function createSearchHighlightRuntime(context: {
 
   /** After each commit of the Root: what the search reads may have changed, and the index. */
   const sync = () => {
-    if (!attached || !content) return
+    if (!attached) return
     const next = readInputs()
     const changed = next.findIndex((value, index) => !Object.is(value, inputs[index]))
     if (changed !== -1) {
       // The query and its eligibility come first. The source is last.
-      searchContent(changed === next.length - 1 ? 'content' : 'query')
+      if (content) searchContent(changed === next.length - 1 ? 'content' : 'query')
       if (changed < 2) {
-        if (next[1]) announceResults()
+        if (content && next[1]) announceResults()
         else {
           pause.clear()
           status.clear()
@@ -724,6 +724,7 @@ function createSearchHighlightRuntime(context: {
       }
       return
     }
+    if (!content) return
     if (marks && marks.name !== options.highlightName) paint()
     show()
   }
