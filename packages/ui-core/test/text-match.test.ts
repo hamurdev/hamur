@@ -92,6 +92,21 @@ describe('findTextMatches', () => {
     expect(findTextMatches('ex\u00adample', 'example')).toEqual([[0, 8]])
   })
 
+  it('ignores a zero width no-break space while preserving source offsets', () => {
+    expect(findTextMatches('ex\ufeffample', 'example')).toEqual([[0, 8]])
+    expect(findTextMatches('éx\ufeffample', 'ex ample')).toEqual([])
+    expect(findTextMatches('example', 'ex\ufeffample')).toEqual([[0, 7]])
+  })
+
+  it.each([
+    { name: 'zero width no-break space', separator: '\ufeff' },
+    { name: 'soft hyphen', separator: '\u00ad' },
+  ])('collapses spaces around a $name', ({ separator }) => {
+    const text = `foo ${separator} bar`
+    expect(findTextMatches(text, 'foo bar')).toEqual([[0, 9]])
+    expect(findTextMatches(text, ' ')).toEqual([[3, 6]])
+  })
+
   it('does not match across a break', () => {
     expect(found(`foo${TEXT_BREAK}bar`, 'foobar')).toEqual([])
     expect(found(`foo ${TEXT_BREAK} bar`, 'foo bar')).toEqual([])
@@ -149,6 +164,11 @@ describe('getTextMatchContext', () => {
   it('gives short text whole', () => {
     expect(getTextMatchContext('the  cat\n sat', [5, 8])).toBe('the cat sat')
     expect(getTextMatchContext('cat', [0, 3])).toBe('cat')
+  })
+
+  it('keeps words joined across a zero width no-break space', () => {
+    expect(getTextMatchContext('ex\ufeffample', [0, 8])).toBe('example')
+    expect(getTextMatchContext('a bc\ufeffdefgh', [0, 1], 6)).toBe('a')
   })
 
   it('cuts long text between words', () => {

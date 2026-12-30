@@ -336,7 +336,8 @@ test("hamur:css-imports rewrites #, bare and relative @imports, leaves url() alo
     await Bun.write(join(root, "app/local.css"), "b{}")
     await Bun.write(join(root, "node_modules/kit-css/package.json"), JSON.stringify({ name: "kit-css" }))
     await Bun.write(join(root, "node_modules/kit-css/reset.css"), "c{}")
-    const step = cssImportsStep(root)
+    const imports: string[] = []
+    const step = cssImportsStep((file) => void imports.push(file))
     const file = join(root, "app/a.css")
     const run = (code: string) =>
       step.transform(code, {
@@ -365,6 +366,11 @@ test("hamur:css-imports rewrites #, bare and relative @imports, leaves url() alo
         `.x { background: url("#app/theme/base.css"); }`,
         `/* @import "#app/theme/base.css"; */`,
       ].join("\n"),
+    )
+    expect(imports).toEqual(
+      ["app/theme/base.css", "node_modules/kit-css/reset.css", "app/local.css", "app/local.css"].map((name) =>
+        join(root, name),
+      ),
     )
     expect(await run(`@import "./local.css";\n`)).toBeUndefined()
     expect(() => run(`a{}\n\n@import "~pkg/x.css";`)).toThrow('app/a.css:3: HAMUR_E1388 remove the ~ from "~pkg/x.css"')

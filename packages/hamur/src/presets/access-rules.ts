@@ -121,7 +121,7 @@ const linkedFiles = (path: string, target: string, copy: string) => async (sourc
 }
 
 /** Replaces each link below `publicDir` with a copy of what it points to, so every file a platform would upload through one is in the directory itself; a link to nothing or to a directory that holds it goes. */
-async function replaceLinks(publicDir: string, dir = publicDir): Promise<void> {
+export async function replaceLinks(publicDir: string, dir = publicDir): Promise<void> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) await replaceLinks(publicDir, path)

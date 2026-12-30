@@ -233,6 +233,19 @@ describe('<SearchField.Clear />', () => {
       expect(screen.queryByRole('button', { name: 'Clear search' })).toBe(null)
     })
 
+    it.each([
+      { ref: '', labels: undefined, name: 'Clear search' },
+      { ref: '   ', labels: { clear: 'Suche löschen' }, name: 'Suche löschen' },
+    ])('keeps the name "$name" with a blank aria-labelledby', async ({ ref, labels, name }) => {
+      await render(
+        <Search
+          rootProps={{ defaultValue: 'cats', labels }}
+          clearProps={{ 'aria-labelledby': ref }}
+        />,
+      )
+      expect(screen.getByRole('button', { name })).toBe(clear())
+    })
+
     it('replaces the name with aria-labelledby and writes no aria-label beside it', async () => {
       await render(
         <div>

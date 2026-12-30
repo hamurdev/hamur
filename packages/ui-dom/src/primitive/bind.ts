@@ -1,6 +1,6 @@
 import { dispatchClickWithModifiers, makeEventPreventable, realm } from '@hamur/ui-core'
 import type { AnyInstance, BoundPart, PartHandle, SlotRecord } from '@hamur/ui-core'
-import { afterAnimations, onFrame } from '../popups/animations'
+import { afterCurrentAnimations, onFrame } from '../popups/animations'
 
 type Props = Record<string, unknown>
 
@@ -303,7 +303,7 @@ function bindPresence(handle: PartHandle, element: Element) {
       element.removeAttribute(STARTING)
       element.setAttribute(ENDING, '')
       abort = new AbortController()
-      afterAnimations(element as HTMLElement, false, () => handle.exited(), abort.signal)
+      afterCurrentAnimations(element, () => handle.exited(), abort.signal)
     },
     cancel() {
       abort?.abort()

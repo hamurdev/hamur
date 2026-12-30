@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test"
 import { existsSync } from "node:fs"
+import { createDevAssets } from "./assets.ts"
 import { writeDevBunfig } from "./bunfig.ts"
 import type { DevSocketData } from "./ssr.ts"
 import { join } from "node:path"
@@ -273,3 +274,33 @@ test("the dev worker serves public files for a relative proxy and a rewrite unde
     await hamur.hooks.callHook("close")
   }
 }, 30000)
+
+test("the dev worker reads public files and imports without a listening server", async () => {
+  const app = await createApp({
+    "app/pages/index.ts": 'export default () => "home"',
+    "public/hello world.txt": "public",
+    "server/mono.woff2": "font",
+    "/read": `import { readAsset } from "hamur/server"
+      import font from "../mono.woff2"
+      export default async () => Response.json(await Promise.all(
+        [font, "/docs/hello%20world.txt?q=1", "/docs/missing.txt"].map(async path => {
+          const response = await readAsset(path)
+          return response.ok ? response.text() : response.status
+        })
+      ))`,
+  })
+  apps.push(app)
+  const hamur = await createContext({ rootDir: app.root, dev: true, overrides: { app: { baseURL: "/docs/" } } })
+  const dir = join(app.root, ".hamur/dev")
+  await writeDevBunfig(app.root, dir)
+  const assets = createDevAssets(hamur)
+  const workers = createSsrWorkers(hamur, dir, [assets.serverPlugin], undefined, undefined, assets)
+  try {
+    expect(await workers.rebuild()).toBe(true)
+    const result = await workers.fetch(new Request("http://127.0.0.1:1/docs/read"), "")
+    expect(await result?.json()).toEqual(["font", "public", 404])
+  } finally {
+    await workers.close()
+    await hamur.hooks.callHook("close")
+  }
+}, 30_000)

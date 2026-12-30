@@ -402,7 +402,7 @@ export function createPopupRuntime<State extends AnyState>(
   // that a root's `disabled` closes and reopens while `open` stays true does not report again.
   let reported = false
   const committed = () => {
-    if (!openComplete) return
+    if (!openComplete || kernel.instance.destroyed) return
     openComplete = false
     if (isOpen() && !reported) {
       reported = true
@@ -539,6 +539,7 @@ export function createPopupRuntime<State extends AnyState>(
           store.select('open'),
           resolvedActiveTrigger,
           closeOnActiveTriggerUnmount,
+          kernel.instance,
         )
       },
     )

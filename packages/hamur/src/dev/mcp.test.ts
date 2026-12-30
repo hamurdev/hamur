@@ -214,7 +214,7 @@ test("get_config redacts logger keys at any depth, every private runtimeConfig v
     dbUrl: "[redacted]",
     nested: "[redacted]",
     public: { site: "shown", apiKey: "[redacted]" },
-    app: { baseURL: "/" },
+    app: "[redacted]",
   })
   expect(config.deep.a.b.c.d.e.f.g.h.i.password).toBe("[redacted]")
   expect(config.person.ssn).toBe("[redacted]")

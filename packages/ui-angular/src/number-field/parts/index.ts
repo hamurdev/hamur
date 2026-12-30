@@ -120,8 +120,8 @@ export class NumberFieldRoot {
   /** Identifies the form that owns the hidden input. */
   readonly form = input<string | undefined>(undefined)
   /** The raw numeric value of the field. */
-  readonly value = input<NonNullable<Options['value']> | undefined>(undefined)
-  readonly defaultValue = input<NonNullable<Options['value']> | undefined>(undefined)
+  readonly value = input<Exclude<Options['value'], undefined> | undefined>(undefined)
+  readonly defaultValue = input<Exclude<Options['value'], undefined> | undefined>(undefined)
   /** An async function run after `onValueCommitted` with the committed value and its details, which carry a `signal`. While its promise is pending, the parts of the field have `data-pending`; when it rejects, the field shows the last confirmed value again. */
   readonly valueCommittedAction = input<
     NonNullable<Options['valueCommittedAction']> | undefined,
@@ -142,7 +142,7 @@ export class NumberFieldRoot {
   /** Receives the hidden input element. */
   readonly inputRef = input<RefInput<HTMLInputElement>>(undefined)
   readonly valueChange = output<{
-    value: NonNullable<Options['value']>
+    value: Exclude<Options['value'], undefined>
     details: ChangeDetailsOf<PrimitiveOptions<typeof PRIMITIVE>['value']>
   }>()
   readonly valueCommitted = output<{

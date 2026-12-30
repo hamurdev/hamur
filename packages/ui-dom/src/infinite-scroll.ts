@@ -449,7 +449,8 @@ export class InfiniteScrollController {
       runtime.edgeThreshold = threshold
     }
     const key = sentinel ? `${threshold}|${orientation}` : ''
-    if (runtime.observer && runtime.observerKey === key) {
+    const root = sentinel ? this.getObserverRoot(sentinel) : null
+    if (runtime.observer && runtime.observerKey === key && runtime.observer.root === root) {
       return
     }
     runtime.observer?.disconnect()
@@ -463,7 +464,7 @@ export class InfiniteScrollController {
       return
     }
     runtime.observer = new Observer(() => this.checkSide(side), {
-      root: this.getObserverRoot(sentinel),
+      root,
       rootMargin: getInfiniteScrollRootMargin(orientation, threshold),
     })
     runtime.observerKey = key

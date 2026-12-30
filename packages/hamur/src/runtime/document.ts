@@ -88,8 +88,8 @@ function attributes(
     .join("")
 }
 
-// The client's scripts never hold back the stylesheets, fonts and images of the first paint.
-const LOW_PRIORITY = ' fetchpriority="low"'
+// Let stylesheets, fonts and images go first when the page is already in the document.
+export const LOW_PRIORITY = ' fetchpriority="low"'
 
 /** The `islandCss` a page links: none another list has, and none whose rules a stylesheet of the page holds. */
 const linkedIslandCss = ({ css, islandCss = [], routeCss = [], held = [] }: Omit<DocumentAssets, "entry" | "js">) => {
@@ -150,11 +150,16 @@ export function assetTags(
 }
 
 /** The `modulepreload` links of `urls`. They go behind the page's content, since a server or proxy may send every file at one priority, whatever `fetchpriority` says. */
-export function modulePreloads(urls: readonly string[], nonce?: string, subresources: Subresources = {}): string {
+export function modulePreloads(
+  urls: readonly string[],
+  nonce?: string,
+  subresources: Subresources = {},
+  priority: typeof LOW_PRIORITY | "" = LOW_PRIORITY,
+): string {
   const tags: string[] = []
   for (const url of new Set(urls)) {
     if (!url) continue
-    const link = `<link rel="modulepreload" href="${escapeHtml(url)}"${attributes("modulepreload", url, nonce, subresources)}${LOW_PRIORITY}>`
+    const link = `<link rel="modulepreload" href="${escapeHtml(url)}"${attributes("modulepreload", url, nonce, subresources)}${priority}>`
     tags.push(link)
   }
   return tags.join("")
@@ -469,9 +474,14 @@ export function modulesScript(
 /** The start of the tag `entryScript` writes for `entry`. */
 export const entryScriptOpen = (entry: string): string => `<script type="module" src="${escapeHtml(entry)}"`
 
-export function entryScript(entry: string, nonce?: string, subresources: Subresources = {}): string {
+export function entryScript(
+  entry: string,
+  nonce?: string,
+  subresources: Subresources = {},
+  priority: typeof LOW_PRIORITY | "" = LOW_PRIORITY,
+): string {
   return entry
-    ? `${entryScriptOpen(entry)}${attributes(undefined, entry, nonce, subresources)}${LOW_PRIORITY}></script>`
+    ? `${entryScriptOpen(entry)}${attributes(undefined, entry, nonce, subresources)}${priority}></script>`
     : ""
 }
 

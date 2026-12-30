@@ -160,8 +160,8 @@ export class PhoneInputRoot implements OnInit, AfterContentInit {
   readonly value = input<string | undefined>(undefined)
   readonly defaultValue = input<string | undefined>(undefined)
   /** The region of the number (`"TR"`), or `null`. */
-  readonly country = input<NonNullable<Options['country']> | undefined>(undefined)
-  readonly defaultCountry = input<NonNullable<Options['country']> | undefined>(undefined)
+  readonly country = input<Exclude<Options['country'], undefined> | undefined>(undefined)
+  readonly defaultCountry = input<Exclude<Options['country'], undefined> | undefined>(undefined)
   /** The numbering data: regions by code, from `@hamur/phone-data` or a merge of its modules. */
   readonly metadata = input<import('@hamur/ui-core').PhoneInputMetadata | undefined>(undefined)
   /** The regions offered, in order. Defaults to every region of `metadata`, sorted by name. */

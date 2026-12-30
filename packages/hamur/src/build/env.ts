@@ -1,3 +1,4 @@
+import { isReserved } from "../shared/reserved.ts"
 import { existsSync, readFileSync, statSync } from "node:fs"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { join } from "node:path"
@@ -86,7 +87,12 @@ function flag(code: string, key: string, name: string, shown: string): boolean {
 }
 
 /** The names, `public`, `static` and a literal `description` of `export default defineEnv({ … })`. */
-export function readEnvDeclarations(source: string, file: string, shown: string): EnvDeclaration[] {
+export function readEnvDeclarations(
+  source: string,
+  file: string,
+  shown: string,
+  warn?: (message: string) => void,
+): EnvDeclaration[] {
   const masked = mask(source, { jsx: jsxOf(file) })
   const literal = new ConfigError("HAMUR_E1136", diagnostic("HAMUR_E1136", { file: shown }))
   const head = /(?<![\w$.])export\s+default\s+/.exec(masked)
@@ -120,14 +126,27 @@ export function readEnvDeclarations(source: string, file: string, shown: string)
     const entryOpen = key.value + brace
     const entryClose = brace === -1 || value[brace] !== "{" ? -1 : closing(masked, entryOpen)
     if (entryClose === -1 || masked.slice(entryClose + 1, part.end).trim() !== "")
-      throw new ConfigError("HAMUR_E1137", diagnostic("HAMUR_E1137", { name }), { at: shown })
-    const declaration: EnvDeclaration = { name, public: false, static: false, file }
+      throw new ConfigError("HAMUR_E1137", diagnostic("HAMUR_E1137", { name }), {
+        at: shown,
+      })
+    const declaration: Pick<EnvDeclaration, "description" | "default" | "schema"> = {}
+    let visible: boolean | undefined = false
+    let fixed = false
     for (const field of members(masked, entryOpen, entryClose)) {
+      if (
+        /^\s*(?:\.\.\.|(?:(?:get|set|async)\s*)?\*?\s*\[|(?:public|static)\s*$)/.test(
+          masked.slice(field.start, field.end),
+        )
+      ) {
+        visible = undefined
+        fixed = false
+        continue
+      }
       const fieldKey = memberKey(source, masked, field)
       if (!fieldKey) continue
       const code = masked.slice(fieldKey.value, field.end).trim()
-      if (fieldKey.name === "public" || fieldKey.name === "static")
-        declaration[fieldKey.name] = flag(code, fieldKey.name, name, shown)
+      if (fieldKey.name === "public") visible = flag(code, "public", name, shown)
+      else if (fieldKey.name === "static") fixed = flag(code, "static", name, shown)
       else if (fieldKey.name === "description") {
         const start = fieldKey.value + masked.slice(fieldKey.value, field.end).search(/\S/)
         const description = stringLiteral(source.slice(start, start + code.length))
@@ -141,12 +160,17 @@ export function readEnvDeclarations(source: string, file: string, shown: string)
         declaration.schema = source.slice(start, start + code.length).replace(/\s+/g, " ")
       }
     }
-    if (declaration.static && !declaration.public) {
+    if (visible === undefined) {
+      warn?.(
+        `${shown}: ${name} stays private because it uses a spread or computed field. To share it with the browser, write public: true after the last such field.`,
+      )
+      fixed = false
+    } else if (fixed && !visible) {
       throw new ConfigError("HAMUR_E1142", diagnostic("HAMUR_E1142", { name }), { at: shown })
     }
-    if (declaration.static && BUILT_IN_KEYS.has(name))
+    if (fixed && BUILT_IN_KEYS.has(name))
       throw new ConfigError("HAMUR_E1143", diagnostic("HAMUR_E1143", { name }), { at: shown })
-    declarations.push(declaration)
+    declarations.push({ name, public: visible ?? false, static: fixed, file, ...declaration })
   }
   return declarations
 }
@@ -196,11 +220,17 @@ async function importEnv(file: string, shown: string): Promise<Record<string, En
 export async function loadEnv(
   options: ResolvedConfig,
   source: Record<string, string | undefined> = process.env,
+  warn?: (message: string) => void,
 ): Promise<EnvState> {
   const declarations: EnvDeclaration[] = []
   const seen = new Set<string>()
   for (const file of envFiles(options)) {
-    for (const declaration of readEnvDeclarations(readFileSync(file, "utf8"), file, shownPath(options.rootDir, file))) {
+    for (const declaration of readEnvDeclarations(
+      readFileSync(file, "utf8"),
+      file,
+      shownPath(options.rootDir, file),
+      warn,
+    )) {
       if (seen.has(declaration.name)) continue
       seen.add(declaration.name)
       declarations.push(declaration)
@@ -262,6 +292,10 @@ export function envRefErrors(options: object, declarations: readonly EnvDeclarat
         )
       else if (!declaration)
         errors.push(diagnostic("HAMUR_E1244", { path, name: q(name), reason: "app/env.ts does not declare" }))
+      else if (path === "tasks.http.token" && declaration.public)
+        errors.push(
+          diagnostic("HAMUR_E1244", { path, name: q(name), reason: "is public; use a private entry in app/env.ts" }),
+        )
       else if (keys[0] !== "runtimeConfig" || (keys.length > 1 && keys[1] !== "public")) continue
       else if (!declaration.public)
         errors.push(
@@ -306,6 +340,7 @@ export async function readEnvValues(
     await importEntries(hamur.options, declarations),
     declarations.map(({ name }) => name),
     source,
+    declarations.filter((entry) => entry.public).map((entry) => entry.name),
   )
 }
 
@@ -352,8 +387,10 @@ export function reactOptions(options: Pick<ResolvedConfig, "dev" | "react">): {
   }
 }
 
+const runtimePublic = ({ public: visible, static: fixed }: EnvDeclaration) => visible && !fixed
+
 export const publicNames = (env: EnvState | undefined) =>
-  (env?.declarations ?? []).filter((declaration) => declaration.public && !declaration.static).map(({ name }) => name)
+  (env?.declarations ?? []).filter(runtimePublic).map(({ name }) => name)
 
 export function exportLines(names: readonly string[], value: (name: string) => string): string[] {
   const lines = names.map((name, index) => `const env${index} = ${value(name)};`)
@@ -380,7 +417,7 @@ export function privateModule(env: EnvState, preset: string): string {
         `const entries = { ${read.map(({ name, file }) => `${q(name)}: schema${files.indexOf(file)}[${q(name)}]`).join(", ")} };`,
         "let values;",
         "try {",
-        `  values = readEnv(entries, ${q(read.map(({ name }) => name))}, source);`,
+        `  values = readEnv(entries, ${q(read.map(({ name }) => name))}, source, ${q(shared)});`,
         ...(shared.length ? [`  checkPublicEnv(values, ${q(shared)});`] : []),
         "} catch (error) {",
         ...(exits
@@ -409,7 +446,7 @@ export function privateModule(env: EnvState, preset: string): string {
   if (read.length)
     lines.push(
       `import { setEnvReader } from ${q(RUNTIME_ENV)};`,
-      `setEnvReader((from) => readEnv(entries, ${q(read.map(({ name }) => name))}, from));`,
+      `setEnvReader((from) => readEnv(entries, ${q(read.map(({ name }) => name))}, from, ${q(shared)}));`,
     )
   return `${lines.join("\n")}\n`
 }
@@ -500,9 +537,11 @@ export function envVarsDts(hamur: HamurContext): string {
     `import("hamur").EnvOutput<typeof import(${q(typeImportPath(dir, file))})["default"][${q(name)}]>`
   const module = (specifier: string, list: EnvDeclaration[]) => [
     `declare module ${q(specifier)} {`,
-    ...list.flatMap((declaration) => [
+    ...list.flatMap((declaration, index) => [
       ...jsdoc(declaration.description, "  "),
-      `  export const ${declaration.name}: ${type(declaration)};`,
+      ...(isReserved(declaration.name)
+        ? [`  const $env${index}: ${type(declaration)};`, `  export { $env${index} as ${declaration.name} };`]
+        : [`  export const ${declaration.name}: ${type(declaration)};`]),
     ]),
     "}",
   ]
@@ -511,10 +550,7 @@ export function envVarsDts(hamur: HamurContext): string {
     // A static member's type against Bun's `[key: string]: string | undefined` is TS2411 here, also with `skipLibCheck: false`.
     "// @ts-nocheck",
     ...module(ENV_PRIVATE, declarations),
-    ...module(
-      ENV_PUBLIC,
-      declarations.filter((declaration) => declaration.public && !declaration.static),
-    ),
+    ...module(ENV_PUBLIC, declarations.filter(runtimePublic)),
     "interface ImportMetaEnv {",
     ...statics.flatMap((declaration) => [
       ...jsdoc(declaration.description, "  "),

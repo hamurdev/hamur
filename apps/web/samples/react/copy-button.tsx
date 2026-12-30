@@ -1,4 +1,5 @@
 import { useHead } from "@hamur/adapter-react"
+// Keep browser scripts beside the component or in a shared browser folder.
 import copy from "./copy.ts?script"
 
 export default function CopyButton({ text }: { text: string }) {

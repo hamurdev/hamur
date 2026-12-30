@@ -47,7 +47,7 @@ import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/sha
 import { warn } from '@hamur/ui-utils/warn'
 import { NON_EDITABLE_INPUT_TYPES } from './cell-controls'
 import { isEditableTarget } from './editable-target'
-import { afterAnimations } from './popups/animations'
+import { afterCurrentAnimations } from './popups/animations'
 import { tabbable } from './popups/tabbable'
 import { Timeout } from './popups/timeout'
 import { focusWithTabIndex } from './temporary-focus'
@@ -281,10 +281,9 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
       if (contains(level, active)) reveal(active!)
       options.onPathChangeComplete?.(path.slice())
     }
-    afterAnimations(
+    afterCurrentAnimations(
       level,
-      false,
-      () => (leaving ? afterAnimations(leaving, false, done, signal) : done()),
+      () => (leaving ? afterCurrentAnimations(leaving, done, signal) : done()),
       signal,
     )
   }

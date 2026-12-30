@@ -3197,4 +3197,10 @@ export const DIAGNOSTICS = {
     cause: "A capped memory driver can evict a marker and expose a deleted value from a lower layer.",
     fix: "Use an uncapped writable first layer or a persistent driver such as fs. Keep capped memory in a lower layer.",
   },
+  HAMUR_E2494: {
+    title: "A local fetch waits for plugin startup",
+    message: "A local $fetch would wait for server plugin setup to finish. Call it after startup.",
+    cause: "A server plugin is still starting. An in-process request to a route must wait until all plugins finish.",
+    fix: "Share a server function with the route or call $fetch after setup. Without async context, this applies to every local call that would wait for the plugin.",
+  },
 } as const satisfies Record<string, DiagnosticRow>

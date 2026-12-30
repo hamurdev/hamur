@@ -1,7 +1,7 @@
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { REASONS } from '@hamur/ui-core'
 import type { Context } from '@hamur/ui-core'
-import { afterAnimations } from './animations'
+import { afterCurrentAnimations } from './animations'
 import { getInteractionType } from './focusScope'
 import { getLayers, popLayer, pushLayer } from './layers'
 import type { PopupLayer } from './layers'
@@ -284,7 +284,7 @@ export function popupLayer(
       const run = () => {
         current.wait = undefined
         if (current.element) {
-          afterAnimations(current.element, false, done, abort.signal)
+          afterCurrentAnimations(current.element, done, abort.signal)
         } else {
           done()
         }

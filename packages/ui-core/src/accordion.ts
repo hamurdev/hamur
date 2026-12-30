@@ -71,14 +71,18 @@ export function getNextAccordionValue<Value>(options: {
   nextOpen: boolean
 }): AccordionValue<Value> {
   const { multiple, value, itemValue, nextOpen } = options
+  if (value.includes(itemValue) === nextOpen) {
+    return value
+  }
   if (!multiple) {
-    return value[0] === itemValue ? [] : [itemValue]
+    return nextOpen ? [itemValue] : []
   }
   if (nextOpen) {
     // Not `concat`: an item value can itself be an array, which `concat` would flatten.
     return [...value, itemValue]
   }
-  return value.filter((v) => v !== itemValue)
+  // Match the SameValueZero equality used by `includes`, including for NaN.
+  return value.filter((v) => v !== itemValue && !Object.is(v, itemValue))
 }
 
 /** Reports the next value to `onValueChange` and commits it unless that cancels the change. */
@@ -95,6 +99,7 @@ export function commitAccordionValue<Value>(options: {
   setValue(value: AccordionValue<Value>): void
 }) {
   const nextValue = getNextAccordionValue(options)
+  if (nextValue === options.value) return
 
   options.onValueChange?.(nextValue, options.details)
   if (options.details.isCanceled) {
@@ -136,7 +141,13 @@ export function getAccordionItemState<Value>(options: {
   disabled: boolean
 }): AccordionItemState {
   const { rootState, open, mounted, index, disabled } = options
-  return { ...rootState, hidden: !open && !mounted, index, disabled, open }
+  return {
+    ...rootState,
+    hidden: !open && !mounted,
+    index,
+    disabled: resolveAccordionItemDisabled(disabled, rootState.disabled),
+    open,
+  }
 }
 
 /** The props of an item's trigger. */

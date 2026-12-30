@@ -382,7 +382,7 @@ test("a server-only file is not a page script", async () => {
     {},
     `import script from "../copy.server.ts?script";\nexport default () => String(script);\n`,
   )
-  expect(await failure(hamur)).toContain("copy.server.ts")
+  expect(await failure(hamur)).toMatch(/copy\.server\.ts.*move/i)
 })
 
 test("a page script is built from its imports, which a save in dev is compared with, and not from the module that wraps it", async () => {

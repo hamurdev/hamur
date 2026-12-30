@@ -2,6 +2,7 @@ import {
   AGENT_AVATAR_ANNOUNCE_DELAY,
   AGENT_AVATAR_COLUMNS,
   AGENT_AVATAR_MAX_FRAME_SECONDS,
+  AGENT_AVATAR_MAX_RATE_HZ,
   AGENT_AVATAR_ROWS,
   createAgentAvatarAnnouncer,
   getAgentAvatarFrame,
@@ -187,6 +188,23 @@ export function drawAgentAvatar(
   context.restore()
 }
 
+// The fastest repeating dot of each face that can exceed the limit at speed 4.
+// Cap the clock increment so changing speed preserves the phase of a pulse.
+function faceSpeed(state: string, speed: number) {
+  switch (state) {
+    case 'listening':
+      return Math.min(speed, AGENT_AVATAR_MAX_RATE_HZ / 1.3)
+    case 'speaking':
+      return Math.min(speed, AGENT_AVATAR_MAX_RATE_HZ / 1.5)
+    case 'thinking':
+      return Math.min(speed, AGENT_AVATAR_MAX_RATE_HZ * 1.4)
+    case 'error':
+      return Math.min(speed, AGENT_AVATAR_MAX_RATE_HZ / 1.2)
+    default:
+      return speed
+  }
+}
+
 export interface AgentAvatarControllerParams {
   state: string
   motion: AgentAvatarResolvedMotion
@@ -264,8 +282,8 @@ export class AgentAvatarController {
   }
 
   private readonly advance = (seconds: number) => {
-    const { speed } = this.getParams()
-    this.time += seconds * speed
+    const { state, speed } = this.getParams()
+    this.time += seconds * faceSpeed(state, speed)
     this.elapsed += seconds * speed
     this.frames += 1
     if (this.frames % COLOR_REFRESH_FRAMES === 0) {
@@ -497,10 +515,12 @@ export const agentAvatarPrimitive = /* @__PURE__ */ definePrimitive({
           cancel?.()
           cancel = null
           const current = options()
+          const announce = current.announce && !current.decorative
+          if (!announce) status.clear()
           const result = stepAgentAvatarAnnouncer(announcer, {
             state: current.state,
             now: Date.now(),
-            announce: current.announce && !current.decorative,
+            announce,
             delay: current.announceDelay,
           })
           announcer = result.announcer

@@ -6,6 +6,8 @@ import { startServerTiming } from "../../server/telemetry/server-timing.ts"
 import { startTrace, type TraceState } from "../../server/telemetry/trace.ts"
 import { linkRequest } from "../../server/telemetry/request-id.ts"
 import { clientOf, linkTenant } from "../../server/tenant-source.ts"
+import { DiagnosticError } from "../../shared/diagnostic-link.ts"
+import { HAMUR_E2494 } from "../../shared/diagnostics/server/HAMUR_E2494.ts"
 import { isFullRender, isMarkedNotFound, isPrerender, markFullRender } from "../../shared/prerender.ts"
 import { isWarmup } from "../../shared/warmup.ts"
 import { FALL_THROUGH } from "./errors.ts"
@@ -16,7 +18,7 @@ import { finishResponse } from "./answer-steps.ts"
 import { startedServer, type HandlerParts, type Mode, type Server } from "./server.ts"
 import { NO_RULE, createPass, type Pass, runPass, type AnswerState } from "./dispatch.ts"
 import { afterSent, type Platform } from "./response.ts"
-import { ready, setup } from "./setup.ts"
+import { inPlugin, ready, setup } from "./setup.ts"
 
 interface Call {
   request: Request
@@ -28,7 +30,7 @@ interface Call {
 
 export interface Serving {
   /** With `fallthrough` the answer is `undefined` where nothing matched; the type stays `Response` so no other caller changes. */
-  answer(request: Request, platform: Platform): Promise<Response>
+  answer(request: Request, platform: Platform, local?: boolean): Promise<Response>
   /** The `pages()` stage alone for a `GET` of `request`, its HTML read whole and the payload object the render built. */
   renderPage(request: Request, options?: RenderPageOptions): Promise<RenderedPage>
 }
@@ -53,7 +55,7 @@ export function createServing(parts: HandlerParts): Serving {
     return serve(callOf(request, { env, ctx, caches, waitUntil }, "request"))
   }
 
-  async function serve(call: Call): Promise<Response> {
+  async function serve(call: Call, local = false): Promise<Response> {
     // A worker can supply its first environment after the plugins have started.
     if (!server || !setupContext.originRead || setupContext.log.pending) {
       setup(setupContext, call.platform.env)
@@ -64,6 +66,7 @@ export function createServing(parts: HandlerParts): Serving {
       }
       const metrics = scraped(parts, call)
       if (metrics) return metrics
+      if (local && inPlugin(setupContext)) throw new DiagnosticError(HAMUR_E2494, {})
       // A startup failure still needs the request's rule headers and error hooks.
       await ready(setupContext).catch(() => {})
       server = startedServer(parts, await parts.buildId, serveProxy)
@@ -72,7 +75,7 @@ export function createServing(parts: HandlerParts): Serving {
   }
 
   return {
-    answer: (request, platform) => serve(callOf(request, platform, modeOf(request))),
+    answer: (request, platform, local) => serve(callOf(request, platform, modeOf(request)), local),
     renderPage: (request, options = {}) => renderedPage(serve, request, options),
   }
 }

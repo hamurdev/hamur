@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AGENT_AVATAR_COLUMNS } from '@hamur/ui-core'
 import { loadKernel } from '../../ui-core/test/primitive/kernel'
 import { mount } from './primitive/mount'
 
@@ -268,6 +269,27 @@ describe('AgentAvatarController', () => {
     expect(loop.size).toBe(0)
   })
 
+  it.each([
+    { state: 'error', column: 3, row: 2 },
+    { state: 'listening', column: 9, row: 8 },
+    { state: 'speaking', column: 7, row: 8 },
+    { state: 'thinking', column: 7, row: 7 },
+  ])('caps the $state pulse at two Hz at speed 4', ({ state, column, row }) => {
+    setup({ state, speed: 4 })
+    // The dot radius grows with its brightness. Count rising edges over several cycles.
+    const seconds = 3
+    const radii: number[] = []
+    for (let ms = 0; ms < seconds * 1000; ms += 25) {
+      context.arc.mockClear()
+      runFrame(ms)
+      radii.push(context.arc.mock.calls[row * AGENT_AVATAR_COLUMNS + column][2])
+    }
+    const middle = (Math.min(...radii) + Math.max(...radii)) / 2
+    const rises = radii.filter((radius, i) => i > 0 && radii[i - 1] <= middle && radius > middle)
+    expect(rises.length).toBeGreaterThan(0)
+    expect(rises.length).toBeLessThanOrEqual(seconds * 2)
+  })
+
   it('repaints when invalidated after a state change', () => {
     const { params, controller } = setup({ motion: 'still' })
     const before = context.clearRect.mock.calls.length
@@ -519,6 +541,24 @@ describe('agentAvatarPrimitive', () => {
       change(instance, { state: 'error' })
       vi.advanceTimersByTime(5000)
       expect(status.textContent).toBe('')
+    })
+
+    it.each([
+      { name: 'announcements are disabled', off: { announce: false }, on: { announce: true } },
+      { name: 'the avatar is decorative', off: { decorative: true }, on: { decorative: false } },
+    ])('forgets the previous status when $name', ({ off, on }) => {
+      const { instance, status } = setup()
+      change(instance, { state: 'error' })
+      expect(status.textContent).toBe('Agent had an error')
+
+      change(instance, { state: 'working', ...off })
+      expect(status.textContent).toBe('')
+      change(instance, on)
+      vi.advanceTimersByTime(5000)
+      expect(status.textContent).toBe('')
+
+      change(instance, { state: 'error' })
+      expect(status.textContent).toBe('Agent had an error')
     })
 
     it('writes the same text twice with the marker', () => {

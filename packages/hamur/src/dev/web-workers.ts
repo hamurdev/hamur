@@ -77,7 +77,10 @@ export function createBuildsUnderSaves() {
 }
 
 /** Builds a worker on its first request with the dev client plugins, until a file it read changes. */
-export function createDevWorkers(hamur: HamurContext, plugins: Bun.BunPlugin[]): DevWorkers {
+export function createDevWorkers(
+  hamur: HamurContext,
+  plugins: Bun.BunPlugin[],
+): DevWorkers & { has(pathname: string): boolean } {
   const { build, rootDir, buildDir } = hamur.options
   const prefix = `${publicPath(hamur)}worker/`
   const built = new Map<string, Promise<Built>>()
@@ -107,15 +110,21 @@ export function createDevWorkers(hamur: HamurContext, plugins: Bun.BunPlugin[]):
     }
   }
 
+  function lookup(pathname: string) {
+    if (!pathname.startsWith(prefix)) return
+    const match = /^([0-9a-f]{8})\.js(\.map)?$/.exec(pathname.slice(prefix.length))
+    if (!match) return
+    const hash = match[1]!
+    const file = devWorkerFile(hamur, hash)
+    if (file) return { hash, file, map: !!match[2] }
+  }
   return {
+    has: (path) => lookup(path) !== undefined,
     async serve(request) {
       if (request.method !== "GET" && request.method !== "HEAD") return undefined
-      const { pathname } = new URL(request.url)
-      if (!pathname.startsWith(prefix)) return undefined
-      const match = /^([0-9a-f]{8})\.js(\.map)?$/.exec(pathname.slice(prefix.length))
-      const file = match && devWorkerFile(hamur, match[1]!)
-      if (!match || !file) return undefined
-      const hash = match[1]!
+      const found = lookup(new URL(request.url).pathname)
+      if (!found) return undefined
+      const { hash, file, map } = found
       let pending = built.get(hash)
       if (!pending) {
         const current = builds.run(() => compile(hash, file))
@@ -141,12 +150,12 @@ export function createDevWorkers(hamur: HamurContext, plugins: Bun.BunPlugin[]):
           headers: { ...headers, "content-type": "text/plain; charset=utf-8" },
         })
       }
-      if (match[2] && !worker.map) return new Response("Not found", { status: 404 })
-      const body = match[2] ? worker.map! : worker.code
+      if (map && !worker.map) return new Response("Not found", { status: 404 })
+      const body = map ? worker.map! : worker.code
       return new Response(request.method === "HEAD" ? null : body, {
         headers: {
           ...headers,
-          "content-type": match[2] ? "application/json; charset=utf-8" : "text/javascript; charset=utf-8",
+          "content-type": map ? "application/json; charset=utf-8" : "text/javascript; charset=utf-8",
         },
       })
     },

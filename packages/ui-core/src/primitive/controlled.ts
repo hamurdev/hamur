@@ -42,6 +42,25 @@ export interface ControlledKey {
   ): ChangeDetails | undefined
 }
 
+// DOM details can predate the first controlled change. Preserve their identity, their original
+// source on subsequent changes and frozen callers (Reflect.set returns false for those).
+export function sharedDetails(shared: ChangeDetails | undefined, source: ChangeSource) {
+  if (shared && !('source' in shared)) Reflect.set(shared, 'source', source)
+  return shared
+}
+
+export const prepareChange: ControlledKey['change'] = (value, change, source, callback) => {
+  const details =
+    sharedDetails(change.shared, source) ??
+    (createChangeEventDetails(change.reason, change.event, change.trigger, {
+      source,
+      ...(change.details as object),
+    }) as ChangeDetails)
+  callback?.(value, details)
+  if (!details.isCanceled) change.beforeWrite?.(details)
+  return details.isCanceled ? undefined : details
+}
+
 /**
  * A controlled key (rule 1): the `x`, `defaultX` and `onXChange` triple on core's controllable
  * state, made on first read. Reached only through a descriptor built with `controlled: true`.
@@ -58,7 +77,8 @@ export function controlledKey(init: ControlledInit): ControlledKey {
   } = init
   const orDefault = (value: unknown) =>
     value === undefined || (value === null && descriptor.nullDefault) ? descriptor.default : value
-  const cells: ReactiveCell<unknown>[] = []
+  // createControllableState owns one cell for the internal value, created on first use.
+  let internal: ReactiveCell<unknown>
   let state: ControllableState<unknown> | undefined
   const controllable = () =>
     (state ??= createControllableState(
@@ -73,9 +93,7 @@ export function controlledKey(init: ControlledInit): ControlledKey {
           own()
         },
         cell(initial) {
-          const cell = reactivity.cell(initial)
-          cells.push(cell as ReactiveCell<unknown>)
-          return cell
+          return (internal = reactivity.cell(initial))
         },
       },
       {
@@ -89,6 +107,10 @@ export function controlledKey(init: ControlledInit): ControlledKey {
         state: key,
       },
     ))
+  const set = (value: unknown) => {
+    controllable().set(value)
+    init.wrote()
+  }
   return {
     view(tracker) {
       if (!init.awake()) {
@@ -98,28 +120,15 @@ export function controlledKey(init: ControlledInit): ControlledKey {
       if (tracker) {
         read(prop, tracker)
         read(fallback, tracker)
-        for (const cell of cells) tracker.read(cell)
+        tracker.read(internal)
       }
       return current.value
     },
-    set(value) {
-      controllable().set(value)
-      init.wrote()
-    },
+    set,
     change(value, change, source, callback) {
-      const details =
-        change.shared ??
-        (createChangeEventDetails(change.reason, change.event, change.trigger, {
-          source,
-          ...(change.details as object),
-        }) as ChangeDetails)
-      callback?.(value, details)
-      if (!details.isCanceled) change.beforeWrite?.(details)
-      if (!details.isCanceled) {
-        controllable().set(value)
-        init.wrote()
-        return details
-      }
+      const details = prepareChange(value, change, source, callback)
+      if (details) set(value)
+      return details
     },
   }
 }

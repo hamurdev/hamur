@@ -31,7 +31,6 @@ concurrency:
 
 jobs:
   build:
-    if: github.event_name == 'pull_request'
     runs-on:
       - nscloud-ubuntu-24.04-amd64-4x8
     timeout-minutes: 15
@@ -45,12 +44,22 @@ jobs:
           no-cache: true
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
+        if: github.event_name == 'pull_request'
         working-directory: apps/migrate
       - name: Build the site
         run: bun run build
         working-directory: apps/migrate
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: site
+          path: apps/migrate/.output
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
 
   deploy:
+    needs: build
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on:
       - nscloud-ubuntu-24.04-amd64-4x8
@@ -58,20 +67,19 @@ jobs:
     env:
       HAS_CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: 1.5.0
           no-cache: true
-      - run: bun install --frozen-lockfile
-      - name: Build the site
-        run: bun run build
-        working-directory: apps/migrate
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: site
+          path: apps/migrate/.output
+      - name: Check the built worker
+        run: jq -e '.build == null and .main == "server/index.mjs" and .no_bundle == true and .assets.directory == "public"' apps/migrate/.output/wrangler.json
       - name: Deploy to Cloudflare
         if: env.HAS_CLOUDFLARE == 'true'
-        run: bunx wrangler deploy --config .output/wrangler.json
+        run: bunx wrangler@4.156.2 deploy --config .output/wrangler.json
         working-directory: apps/migrate
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

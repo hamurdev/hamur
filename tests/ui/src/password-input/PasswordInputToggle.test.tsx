@@ -44,6 +44,14 @@ describe('<PasswordInput.Toggle />', () => {
       expect(screen.queryByRole('button', { name: 'Show password' })).toBe(null)
     })
 
+    it.each([
+      { ref: '', labels: undefined, name: 'Show password' },
+      { ref: '   ', labels: { toggle: 'Passwort anzeigen' }, name: 'Passwort anzeigen' },
+    ])('keeps the name "$name" with a blank aria-labelledby', async ({ ref, labels, name }) => {
+      await render(<Password rootProps={{ labels }} toggleProps={{ 'aria-labelledby': ref }} />)
+      expect(screen.getByRole('button', { name })).toBe(toggle())
+    })
+
     it('replaces the name with aria-labelledby and writes no aria-label beside it', async () => {
       await render(
         <div>
