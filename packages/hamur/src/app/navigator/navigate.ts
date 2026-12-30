@@ -22,6 +22,7 @@ import type {
 } from "../routes.ts"
 import type { Leaving } from "../swap-targets.ts"
 import type { Swap } from "../transition.ts"
+import { paint } from "./paint.ts"
 import type { ViewTransitionHandle } from "../view-transition-option.ts"
 
 /** What `navigate` tells `go` about the navigation it ran. */
@@ -474,7 +475,6 @@ export function createNavigate(context: EngineContext) {
           }
           return true
         },
-        (error) => void (record.error = toPageError(error)),
         () => settle(record, { commit: true }),
         undefined,
         record,
@@ -1231,7 +1231,6 @@ export function createNavigate(context: EngineContext) {
         app.asyncData.restore(data.async ?? {})
       }
     }
-    state.shownDuringUpdate = undefined
     state.shownPayload = withoutFormState({
       ...payload,
       route: route.name,
@@ -1249,7 +1248,7 @@ export function createNavigate(context: EngineContext) {
     const plan = view || options.uaTransition ? undefined : transitionFor(route, from)
     abortSwap()
     let before: Leaving[] | undefined
-    const paint = updateContext(
+    const tree = updateContext(
       url,
       route,
       outlets(
@@ -1355,51 +1354,26 @@ export function createNavigate(context: EngineContext) {
     }
     /** The update of a navigation: the tree, the head, the stylesheets, and inside a view transition the scroll; false when the navigation ended there. */
     const render = async (): Promise<boolean> => {
-      let painted: ReturnType<typeof adapter.update>
-      try {
+      const update = () => {
         if (watchLevel && adapter.transitionTargets)
-          before = leavingFrom(adapter.transitionTargets(paint)[watchLevel] ?? [])
+          before = leavingFrom(adapter.transitionTargets(tree)[watchLevel] ?? [])
         else if (watchLevel) watchRoot(id)
-        painted = runUpdate(paint, true)
-      } catch (error) {
-        const deliberate = error === state.shownDuringUpdate
-        state.shownDuringUpdate = undefined
-        record.error = toPageError(error)
+        return runUpdate(tree, true)
+      }
+      const report = (error: unknown, deliberate: boolean) => {
         navigationError(error, "render", target)
         if (!deliberate) logRenderFailure(error)
-        if (!showErrorPage(error, url)) fullLoad()
-        return false
       }
-      if (state.shownDuringUpdate) {
-        const shown = state.shownDuringUpdate
-        state.shownDuringUpdate = undefined
-        record.error = toPageError(shown)
-        navigationError(shown, "render", target)
-        if (!showErrorPage(shown, url)) fullLoad()
-        return false
-      }
+      const painted = paint(context, url, newer, update, record, report, fullLoad)
+      if (painted === "failed") return false
       state.rendered = state.loadedPage = `${url.pathname}${url.search}`
-      if (painted) {
-        const mine = state.renders
-        const superseded = () => newer() || state.renders !== mine
-        try {
-          await painted
-        } catch (error) {
-          if (superseded()) return false
-          record.error = toPageError(error)
-          navigationError(error, "render", target)
-          logRenderFailure(error)
-          if (!showErrorPage(error, url)) fullLoad()
-          return false
-        }
-        if (superseded()) {
-          // The newer navigation painted nothing yet, and may be cancelled: this page is the one on screen.
-          if (state.renders === mine && !state.destroyed) pageShown(`${url.pathname}${url.search}`)
-          return false
-        }
+      if (typeof painted !== "string") {
+        const outcome = await painted
+        if (outcome === "onScreen") pageShown(`${url.pathname}${url.search}`)
+        if (outcome !== "shown") return false
       }
       record.renderMs = now() - renderStart
-      const targets = watchLevel ? collectTargets(id, watchLevel, before, paint) : undefined
+      const targets = watchLevel ? collectTargets(id, watchLevel, before, tree) : undefined
       done.entering = targets?.entering
       done.swap = plan && beginSwap(plan, route, targets)
       if (headChanged) (app.head as Partial<Head> | undefined)?.apply?.()

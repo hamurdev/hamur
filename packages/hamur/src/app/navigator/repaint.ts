@@ -119,7 +119,7 @@ export function createRepaint(parent: NavigatorHost) {
       )
       return runUpdate(updateContext(url, route, tree, next), false)
     })
-    if (!(typeof painted === "boolean" ? painted : await painted)) return false
+    if ((typeof painted === "string" ? painted : await painted) === "failed") return false
     if (headChanged) (app.head as Partial<Head> | undefined)?.apply?.()
     return !stale()
   }
