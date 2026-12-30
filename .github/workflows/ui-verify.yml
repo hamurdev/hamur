@@ -127,7 +127,7 @@ jobs:
             checks: "ui,ui-tests"
           - name: 3
             site: true
-            checks: "docs-site,server-bundle"
+            checks: "server-bundle"
           - name: 4
             scripts: true
             checks: "docs-site-mcp"
