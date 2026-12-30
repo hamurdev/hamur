@@ -60,6 +60,8 @@ jobs:
       actions: read
     outputs:
       skip: ${{ steps.reuse.outputs.skip == 'true' || steps.inert.outputs.skip == 'true' }}
+      inert: ${{ steps.inert.outputs.skip }}
+      site: ${{ steps.site.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +73,13 @@ jobs:
           no-cache: true
       - id: inert
         run: echo "skip=$(bun scripts/ui-verify-inert.ts .github/workflows/ui-verify.yml HEAD^1 HEAD)" >> "$GITHUB_OUTPUT"
+      # Whether a pull request changes the site itself: any other one leaves the site's shapes and types to `after-merge`.
+      - id: site
+        if: github.event_name == 'pull_request'
+        run: |
+          changed=true
+          if git diff --quiet HEAD^1 HEAD -- apps/ui apps/ui-examples scripts/ui/docs package.json bun.lock tsconfig .github/workflows/ui-verify.yml; then changed=false; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       # A pull request from a fork can upload an artifact of any name, so only this repository's own runs count.
       - id: reuse
         if: github.event_name == 'push'
@@ -163,7 +172,7 @@ jobs:
         if: matrix.scripts
         run: bun scripts/ui/test-scripts.ts
       - name: Typecheck the UI site
-        if: matrix.site
+        if: matrix.site && needs.gate.outputs.site == 'true'
         working-directory: apps/ui
         run: bun run typecheck
       - name: Run the job
@@ -297,10 +306,14 @@ jobs:
       - run: bun run build --analyze=json
         working-directory: apps/ui
       - run: bun scripts/ui/check-site-size.ts
-      - run: bun scripts/ui/docs/shapes.ts --check
-      - run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
-      - run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
-      - run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
+      - if: needs.gate.outputs.site == 'true'
+        run: bun scripts/ui/docs/shapes.ts --check
+      - if: needs.gate.outputs.site == 'true'
+        run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
+      - if: needs.gate.outputs.site == 'true'
+        run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
+      - if: needs.gate.outputs.site == 'true'
+        run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
       - run: NODE_OPTIONS=--import=./scripts/ui/lib/typescript6.mjs bunx vitest run --config scripts/ui/vitest.own.config.mts
       - run: VITEST_ENV=chromium NODE_OPTIONS=--import=./scripts/ui/lib/typescript6.mjs bunx vitest run --config scripts/ui/vitest.own.config.mts
       - run: bun scripts/ui/docs/hold-check.ts
@@ -308,7 +321,7 @@ jobs:
 
   # `@hamur/ui-nuxt` in Nuxt apps that install the packed packages (`nuxt-check.ts`): the starter's page hydrates and its
   # client bundle holds only the entry points of the components it uses, and every Vue example renders and hydrates with
-  # no warning when built with `nuxt build`, with `ssr: false` and with `nuxt generate`. The module's generated exports,
+  # no warning when built with `nuxt build`; `after-merge` has the other two modes. The module's generated exports,
   # types, lint and format first.
   nuxt:
     name: nuxt
@@ -334,7 +347,48 @@ jobs:
           bunx oxlint -c scripts/ui/oxlint.config.json packages/ui-nuxt
           scripts/ui/node_modules/.bin/oxfmt -c scripts/ui/oxfmt.config.json --check packages/ui-nuxt apps/ui-nuxt-starter scripts/ui/nuxt scripts/ui/nuxt-check.ts scripts/ui/nuxt-exports.ts
         shell: bash
-      - run: bun scripts/ui/nuxt-check.ts
+      - run: bun scripts/ui/nuxt-check.ts --modes ssr
+
+  # What a pull request that does not change the site leaves out, on every push to main and every night, also when the
+  # gate leaves out the rest of a push: the shapes and types of the site, and the Nuxt examples with `ssr: false` and
+  # `nuxt generate`. Pushes that wait for a run share one. `ui-release.yml` needs this workflow green on its commit.
+  after-merge:
+    name: after merge (${{ matrix.name }})
+    needs: gate
+    if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && needs.gate.outputs.inert != 'true' }}
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host --init
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [site, nuxt]
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm install -g bun@1.5.0
+      - run: bun install --frozen-lockfile
+      - if: matrix.name == 'nuxt'
+        run: bun scripts/ui/nuxt-check.ts --modes spa,generate --no-starter
+      - if: matrix.name == 'site'
+        working-directory: apps/ui
+        run: bun run build
+      - if: matrix.name == 'site'
+        run: bun scripts/ui/docs/shapes.ts --check
+      - if: matrix.name == 'site'
+        working-directory: apps/ui
+        run: bun run typecheck
+      - if: matrix.name == 'site'
+        run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
+      - if: matrix.name == 'site'
+        run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
+      - if: matrix.name == 'site'
+        run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
 
   # The base a pull request's head passed on, for the gate of its push to main.
   verified:
