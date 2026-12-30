@@ -1,3 +1,4 @@
+import { getParentNode } from '@floating-ui/utils/dom'
 import {
   HEADER_DEFAULTS,
   HEADER_EXPANDED_HEIGHT,
@@ -104,11 +105,6 @@ interface Row {
   apply(view: HeaderRowView, change: Change): void
 }
 
-interface Root {
-  readonly element: HTMLElement
-  refresh(): void
-}
-
 interface ApiContext {
   instance: AnyInstance
   state: object
@@ -128,7 +124,22 @@ const OPEN_TRIGGER =
 const CURRENT_PAGE = '[aria-current="page"]'
 
 const rows = new Set<Row>()
-const roots = new Set<Root>()
+const roots = new Map<Node, () => void>()
+
+// Some renderers detach a Row before cleanup, so no Root contains it then.
+function refreshRoots() {
+  for (const refresh of roots.values()) refresh()
+}
+
+/** The nearest mounted Root, including across shadow boundaries. */
+function ownerOf(node: Node) {
+  while (!roots.has(node)) {
+    const parent = getParentNode(node)
+    if (parent === node) return
+    node = parent
+  }
+  return roots.get(node)
+}
 
 const on = (flag: unknown) => (flag ? '' : undefined)
 const px = (value: number) => `${Math.round(value * 100) / 100}px`
@@ -214,13 +225,14 @@ function createHeaderApi(context: ApiContext): HeaderApi {
       let own: Row[] = []
       let isStale = true
       let scroll: ScrollDirectionState | null = null
-      let current = element.querySelector(CURRENT_PAGE)
+      const pages = () => [...element.querySelectorAll(CURRENT_PAGE)]
+      let current = pages()
       /** The px of the Root that no Row fills. */
       let around = 0
       let isPressed = false
       /** Whether the static Rows stay, for the focus or the open popup in one of them. */
       let isStaticHeld = false
-      let focused: Change | null = null
+      let pending = NONE
 
       // On the element too: a renderer may write the state after the paint.
       const write = (name: string, value: number | null) => {
@@ -313,21 +325,21 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         layer.update({ reduced: hiddenHeight + Math.max(0, difference - (expanded - height)) })
       }
       const startJump = () => jump.start(JUMP_END, () => {})
-      const show = (change: Change) => {
-        if (scroll?.hidden) instance.batch(() => sync(change, true))
-      }
-      const holdStatic = () => {
-        if (!isPressed && holdsStatic() !== isStaticHeld) layer.refreshSoon()
+      const updateHold = () => {
+        if (isPressed) return
+        if (scroll?.hidden && (jump.isStarted() || isHeld(element))) {
+          instance.batch(() => sync(pending, true))
+        }
+        pending = NONE
+        if (holdsStatic() !== isStaticHeld) layer.refreshSoon()
       }
 
       const release = () => {
         if (!isPressed) return
-        isPressed = false
         // After the click, which a Row that moves under the pointer would lose.
         released.start(0, () => {
-          if (focused && contains(element, activeElement(doc))) show(focused)
-          focused = null
-          holdStatic()
+          isPressed = false
+          updateHold()
         })
       }
 
@@ -336,10 +348,15 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         : undefined
 
       const collect = () => {
+        const next = [...rows].filter((row) => ownerOf(row.element) === refresh)
+        next.sort(inOrder)
+        if (!isStale) {
+          if (own.length === next.length && own.every((row, i) => row === next[i])) return
+          layer.refreshSoon()
+        }
         isStale = false
         for (const row of own) observer?.unobserve(row.element)
-        own = Array.from(rows).filter((row) => contains(element, row.element))
-        own.sort(inOrder)
+        own = next
         for (const row of own) observer?.observe(row.element)
         if (process.env.NODE_ENV === 'production') return
         // A tick later, when what mounts with the Root is in the page.
@@ -374,25 +391,20 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         },
       )
 
-      const root: Root = {
-        element,
-        refresh() {
-          isStale = true
-          layer.refreshSoon()
-        },
+      const refresh = () => {
+        isStale = true
+        layer.refreshSoon()
       }
-      roots.add(root)
+      ownerOf(element)?.()
+      roots.set(element, refresh)
 
-      const changes = new win.MutationObserver(() => {
-        // Rows that swap places keep their instances, so none of them tells.
-        if (own.some((row, index) => index > 0 && inOrder(own[index - 1], row) > 0)) root.refresh()
-        const next = element.querySelector(CURRENT_PAGE)
-        if (next && next !== current) {
-          startJump()
-          show(NONE)
-        }
+      const changes = new win.MutationObserver((records) => {
+        // Moving a Row or its wrapper can change the order or the owner without a remount.
+        if (!isStale && records.some((record) => record.type === 'childList')) collect()
+        const next = pages()
+        if (next.some((link) => !current.includes(link))) startJump()
         current = next
-        holdStatic()
+        updateHold()
       })
       changes.observe(element, {
         subtree: true,
@@ -402,8 +414,8 @@ function createHeaderApi(context: ApiContext): HeaderApi {
       })
 
       const stops = [
-        watchLayers(doc, holdStatic),
-        addEventListener(element, 'toggle', holdStatic, true),
+        watchLayers(doc, updateHold),
+        addEventListener(element, 'toggle', updateHold, true),
         instance.watch((tracker) => {
           const { scrollPadding } = instance.view(tracker).options as HeaderOptions
           layer.update({ scrollPadding })
@@ -427,21 +439,25 @@ function createHeaderApi(context: ApiContext): HeaderApi {
           addEventListener(win, type, release, true),
         ),
         addEventListener(element, 'focusin', (event) => {
-          focused = { reason: REASONS.focusIn, event }
-          if (!isPressed) show(focused)
-          holdStatic()
+          pending = { reason: REASONS.focusIn, event }
+          updateHold()
         }),
         // A tick later, when the next element has the focus.
-        addEventListener(element, 'focusout', () => left.start(0, holdStatic)),
+        addEventListener(element, 'focusout', () => {
+          pending = NONE
+          left.start(0, updateHold)
+        }),
         addEventListener(element, 'transitionend', () => instance.batch(() => sync(NONE))),
         // The scroll of the jump comes after it, and would hide the Rows again.
         addEventListener(win, 'hashchange', (event) => {
           startJump()
-          show({ reason: REASONS.none, event })
+          pending = { reason: REASONS.none, event }
+          updateHold()
         }),
       ]
       return () => {
-        roots.delete(root)
+        roots.delete(element)
+        ownerOf(element)?.()
         for (const stop of stops) stop()
         changes.disconnect()
         observer?.disconnect()
@@ -528,21 +544,16 @@ function createHeaderRowApi(context: ApiContext): HeaderApi {
           })
         },
       }
-      // Every Root: some renderers have detached a Row before its cleanup, so none contains it.
-      const refresh = () => {
-        for (const root of roots) root.refresh()
-      }
       rows.add(row)
       const stop = instance.watch((tracker) => {
         // Read for the tracker: another policy lays the Rows out again.
         void (instance.view(tracker).options as HeaderRowOptions).scrollPolicy
-        refresh()
+        refreshRoots()
       })
       const checks = new Timeout()
       if (process.env.NODE_ENV !== 'production') {
         checks.start(0, () => {
-          const isInside = Array.from(roots).some((root) => contains(root.element, element))
-          if (!isInside) error(HEADER_ROW_ERROR)
+          if (!ownerOf(element)) error(HEADER_ROW_ERROR)
         })
       }
       return () => {
@@ -550,7 +561,7 @@ function createHeaderRowApi(context: ApiContext): HeaderApi {
         checks.clear()
         element.removeAttribute('data-header-static')
         rows.delete(row)
-        refresh()
+        refreshRoots()
       }
     },
   }
