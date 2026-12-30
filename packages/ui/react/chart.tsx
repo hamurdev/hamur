@@ -132,6 +132,10 @@ function ChartContainer({
   onLoadError?: (error: unknown) => void
 }) {
   const [state, setState] = React.useState<'loading' | 'ready' | 'failed'>()
+  const loadError = React.useRef(onLoadError)
+  React.useEffect(() => {
+    loadError.current = onLoadError
+  }, [onLoadError])
   React.useEffect(() => {
     let mounted = true
     setState('loading')
@@ -142,7 +146,7 @@ function ChartContainer({
       (error: unknown) => {
         if (!mounted) return
         setState('failed')
-        ;(onLoadError ?? reportError)(error)
+        ;(loadError.current ?? reportError)(error)
       },
     )
     return () => {

@@ -1095,7 +1095,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   },
   breadcrumb: {
     typedRef: true,
-    slotFromRest: ['aria-label', 'aria-labelledby'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     hooks: {
       list: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
       item: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
@@ -1112,7 +1112,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   },
   pagination: {
     typedRef: ['ellipsis', 'value', 'status', 'pageSize'],
-    slotFromRest: ['aria-label', 'aria-labelledby'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     tagged: ['item', 'first', 'previous', 'next', 'last'],
     hooks: {
       root: { from: '../paginationParts.svelte', name: 'usePaginationRoot' },

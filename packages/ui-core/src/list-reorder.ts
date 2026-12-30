@@ -48,9 +48,19 @@ export function getListMoveToIndex<Item>(options: {
   const { value, moving } = options
   const comparer = options.comparer ?? defaultItemEquality
   const index = Math.max(0, Math.min(options.index, value.length))
-  const before = value.slice(0, index).filter((item) => !includes(moving, item, comparer))
-  const after = value.slice(index).filter((item) => !includes(moving, item, comparer))
-  return [...before, ...moving, ...after]
+  const matched = new Set<number>()
+  const resolved = moving.map((item) => {
+    const sourceIndex = value.findIndex(
+      (entry, position) => !matched.has(position) && compareItemEquality(item, entry, comparer),
+    )
+    if (sourceIndex === -1) return item
+    matched.add(sourceIndex)
+    return value[sourceIndex]!
+  })
+  const prefix = value.slice(0, index)
+  const before = prefix.filter((_, position) => !matched.has(position))
+  const after = value.slice(index).filter((_, position) => !matched.has(prefix.length + position))
+  return [...before, ...resolved, ...after]
 }
 
 export function getListPosition(

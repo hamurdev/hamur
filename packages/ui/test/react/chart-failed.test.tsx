@@ -1,9 +1,17 @@
-import { act } from 'react'
+import { act, useState } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ChartContainer } from '../../react/chart.tsx'
 import { cleanup, render } from './render.tsx'
 
-vi.mock('../../react/chart-unovis.client', () => {
+const gate = vi.hoisted(() => {
+  let open!: () => void
+  const opened = new Promise<void>((resolve) => {
+    open = resolve
+  })
+  return { open: () => open(), opened }
+})
+vi.mock('../../react/chart-unovis.client', async () => {
+  await gate.opened
   throw new Error('offline')
 })
 
@@ -22,13 +30,27 @@ const element = (onLoadError?: (error: unknown) => void) => (
 /** Lets the load settle and React render what follows. */
 const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)))
 
-it('sets data-state failed and calls onLoadError, or reportError, without retrying', async () => {
+it('sets data-state failed and calls the latest onLoadError, or reportError, without retrying', async () => {
+  const previous = vi.fn()
   const onLoadError = vi.fn()
-  await render(element(onLoadError))
+  function Chart() {
+    const [updated, setUpdated] = useState(false)
+    return (
+      <>
+        <button onClick={() => setUpdated(true)}>Update</button>
+        {element(updated ? onLoadError : previous)}
+      </>
+    )
+  }
+  const container = await render(<Chart />)
+  expect(states()).toEqual(['loading'])
+  await act(async () => container.querySelector('button')!.click())
+  gate.open()
   await vi.waitFor(async () => {
     await settle()
     expect(states()).toEqual(['failed'])
   })
+  expect(previous).not.toHaveBeenCalled()
   expect(onLoadError).toHaveBeenCalledTimes(1)
   expect(onLoadError).toHaveBeenCalledWith(expect.any(Error))
 
