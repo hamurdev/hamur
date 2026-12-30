@@ -10,6 +10,7 @@ import { addBuildLogSink } from "../log/index.ts"
 import { DEV_PLUGINS_KEY } from "./bridge.ts"
 import { writeDevBunfig } from "./bunfig.ts"
 import { openDevConfig } from "./plan.ts"
+import * as rewrites from "./rewrite.ts"
 import { runDev, SHELL_ROUTE, type DevParts, type DevSocketsData } from "./runner.ts"
 import { baseline } from "./stamps.ts"
 import * as virtual from "./virtual.ts"
@@ -625,6 +626,27 @@ test("a policy error reaches reconnecting pages until the policy compiles", asyn
       expect(overlays(false)).toEqual([])
     },
     { sources, config },
+  )
+})
+
+test("a module event that completes a failed scan refreshes the entries stub", async () => {
+  await withRunner(
+    async ({ parts: { hamur }, save, write }) => {
+      const page = "app/pages/[shop].ts"
+      await save(page, clash)
+      await write(
+        page,
+        'import { listShops } from "#server"; export const entries = listShops; export default () => "shop"',
+      )
+      const rewrite = spyOn(rewrites, "rewriteInPlace")
+      try {
+        await save("shop/events.ts", sources["shop/events.ts"] + "\n")
+        expect(rewrite).toHaveBeenCalledWith(join(hamur.options.rootDir, handler))
+      } finally {
+        rewrite.mockRestore()
+      }
+    },
+    { sources: { ...sources, ...shops }, config },
   )
 })
 
