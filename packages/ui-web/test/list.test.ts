@@ -77,6 +77,28 @@ describe('Select', () => {
     expect(trigger).toHaveFocus()
   })
 
+  it('keeps Field.Label linked after changing and removing the native trigger id', async () => {
+    const page = await mount(`
+      <hamur-field>
+        <hamur-field-label><label>Fruit</label></hamur-field-label>
+        <hamur-select>
+          <hamur-select-trigger><button type="button" id="first"></button></hamur-select-trigger>
+        </hamur-select>
+      </hamur-field>`)
+    const label = page.querySelector('label')!
+    const trigger = page.querySelector('button')!
+    expect(label.htmlFor).toBe('first')
+    trigger.id = 'updated'
+    await tick()
+    expect(label.htmlFor).toBe('updated')
+    trigger.removeAttribute('id')
+    await tick()
+    expect(label.control).toBe(trigger)
+    trigger.removeAttribute('id')
+    await tick()
+    expect(label.control).toBe(trigger)
+  })
+
   it('keeps the root id distinct from the generated trigger id', async () => {
     const page = await mount(`
       <hamur-select id="fruit">

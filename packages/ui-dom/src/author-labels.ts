@@ -20,9 +20,13 @@ export function readAuthorLabels(host: Element, written?: ReadonlyMap<string, st
   return out
 }
 
-export function watchLabelAttributes(element: Element, refresh: () => void) {
+export function watchLabelAttributes(
+  element: Element,
+  refresh: () => void,
+  attributeFilter: string[] = [...AUTHOR_LABELS],
+) {
   const observer = new MutationObserver(refresh)
-  observer.observe(element, { attributeFilter: [...AUTHOR_LABELS] })
+  observer.observe(element, { attributeFilter })
   return () => observer.disconnect()
 }
 
@@ -36,7 +40,9 @@ export function controlLabelHooks(
       labelledBy: host.firstElementChild?.getAttribute('aria-labelledby'),
     }),
     attrs(attrs: Record<string, string | undefined>, _: unknown, target: Element) {
-      const { labelledBy } = readControlLabels(target, writtenOf(target))
+      const written = writtenOf(target)
+      if (!target.id) written?.delete('id')
+      const { labelledBy } = readControlLabels(target, written)
       return {
         ...attrs,
         // The root keeps its id. The Field's native label must point to the button instead.
@@ -48,7 +54,7 @@ export function controlLabelHooks(
     bind(element: Element, _: unknown, { refresh }: { refresh(): void }) {
       // Binding may have replaced a blank reference before the observer started.
       refresh()
-      const stop = watchLabelAttributes(element, refresh)
+      const stop = watchLabelAttributes(element, refresh, ['id', 'aria-labelledby'])
       const register = registerOf(element)
       const source = Symbol()
       register?.(source, element.id)
