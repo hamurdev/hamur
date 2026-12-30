@@ -315,6 +315,7 @@ describe("the aws-lambda preset, streaming", () => {
       {},
     )
     const { prelude, body, chunks } = received()
+    expect(stream.writableFinished).toBe(true)
     expect(prelude).toMatchObject({
       statusCode: 201,
       headers: { "content-type": "text/plain", "x-kind": "stream" },
@@ -345,6 +346,16 @@ describe("the aws-lambda preset, streaming", () => {
     })
     expect(prelude.headers).not.toHaveProperty("set-cookie")
     expect(body).toBe("ok")
+  })
+
+  test("a failed final write rejects a streamed 204", async () => {
+    const { stream } = collect()
+    const failure = new Error("final write")
+    stream._final = (done) => setImmediate(() => done(failure))
+    stream.on("error", () => {})
+    await expect(
+      handler({ version: "2.0", rawPath: "/api/nothing", requestContext: { http: { method: "GET" } } }, stream, {}),
+    ).rejects.toBe(failure)
   })
 
   test("a redirect, a 204, a HEAD and an empty stream send the prelude, with no body after it", async () => {
