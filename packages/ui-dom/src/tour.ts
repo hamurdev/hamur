@@ -942,7 +942,14 @@ export class TourController {
       this.handleTab(event, params)
       return
     }
-    if (!params.keyboardNavigation || params.view.resolving) {
+    if (
+      !params.keyboardNavigation ||
+      params.view.resolving ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return
     }
     const eventTarget = getTarget(event) as Element | null
