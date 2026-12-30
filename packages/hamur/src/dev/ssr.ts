@@ -26,7 +26,8 @@ import {
   webManifestOption,
   earlyTapsOption,
 } from "../build/modules/server-entry.ts"
-import { devAssetUrl, loaderGuard, preprocessorGuard } from "../build/assets.ts"
+import { createDevAssets } from "./assets.ts"
+import { loaderGuard, preprocessorGuard } from "../build/assets.ts"
 import { queryGuard } from "../build/query.ts"
 import { defines, plugins, runBuild } from "../build/shared.ts"
 import { scheduledTaskTable, taskRootId } from "../build/tasks.ts"
@@ -122,6 +123,7 @@ interface Starting {
 
 /** How the runner starts each SSR process. */
 export interface SsrProcessOptions {
+  readAsset?: (path: string) => Promise<Response | undefined>
   inspector?: DevInspector
   /** Called once the `--inspect-brk` process is spawned; later processes start with `--inspect`. */
   onBrkSpawned?: () => void
@@ -455,12 +457,30 @@ export function createSsrWorkers(
   first: Bun.BunPlugin[] = [],
   onLog: (record: WireLogRecord) => void = () => {},
   buildWarnings: () => readonly string[] = () => [],
-  assetUrl: (file: string) => Promise<string> = async (file) => devAssetUrl(hamur, file),
+  assets = createDevAssets(hamur),
   publicPatches: () => PatchSnapshot = () => ({ version: 0, entries: [] }),
   processOptions: SsrProcessOptions = {},
 ): SsrWorkers {
   registerEntry(hamur, devBindingsOptions(hamur))
   kitState(hamur).devSpans ??= createSpanRing()
+  async function readAsset(path: string) {
+    if (processOptions.readAsset) return processOptions.readAsset(path)
+    const request = new Request("http://asset.invalid" + path)
+    return (await assets.serve(request)) ?? (await assets.public(request))
+  }
+  async function sendAsset(generation: Generation, id: number, path: string) {
+    let reply: RunnerMessage = { asset: id }
+    try {
+      const file = await readAsset(path)
+      if (file) {
+        const body = file.body ? await file.arrayBuffer() : undefined
+        reply = { asset: id, body, headers: [...file.headers], status: file.status }
+      }
+    } catch {
+      reply = { asset: id, status: 500 }
+    }
+    if (!generation.exited) generation.process.send(reply)
+  }
   const taskRuns = createTaskRunHub<Generation>({
     send: (generation, id) => generation.process.send({ cancelTaskRun: id } satisfies RunnerMessage),
     alive: (generation) => !generation.exited,
@@ -494,7 +514,7 @@ export function createSsrWorkers(
         hamur,
         join(serverDir, "units"),
         ENTRY,
-        () => ssrBuildConfig(hamur, serverDir, first, assetUrl),
+        () => ssrBuildConfig(hamur, serverDir, first, assets.url),
         appPath,
         async () => {
           for (;;) {
@@ -596,7 +616,7 @@ export function createSsrWorkers(
         mapDir = dirname(store)
       } else {
         whole = true
-        const output = await runBuild(ssrBuildConfig(hamur, outdir, first, assetUrl), "server", hamur)
+        const output = await runBuild(ssrBuildConfig(hamur, outdir, first, assets.url), "server", hamur)
         const graph = output.metafile?.inputs ?? {}
         inputs.clear()
         for (const file of Object.keys(graph)) inputs.add(appPath(resolve(file)))
@@ -699,6 +719,10 @@ export function createSsrWorkers(
     const started = new Promise<void>((ready, fail) => {
       onExit = (code) => fail(new Error(`The server process exited with code ${code} before it was ready`))
       onMessage = (data) => {
+        if ("asset" in data) {
+          void sendAsset(generation, data.id, data.asset)
+          return
+        }
         if ("chunk" in data) {
           const body = generation.bodies.get(data.id)
           if (!body) return

@@ -3,7 +3,10 @@ import { assetPlugin, cssAssetUrl, devAssetUrl } from "../build/assets.ts"
 import type { HamurContext } from "../build/context.ts"
 import { queryPlugin } from "../build/query.ts"
 import { wasmPlugin } from "../build/wasm.ts"
-import { contentType, etagOf } from "../shared/static.ts"
+import { publicDirs } from "../build/layers.ts"
+import { readModuleAsset } from "../kit/assets.ts"
+import { publicFile } from "./public-guard.ts"
+import { contentType, etagOf, servePublic } from "../shared/static.ts"
 
 export interface DevAssets {
   /** The asset URL of a file, recorded for `serve`; `hamur-query` and the core transform `hamur:asset-url` write through it. */
@@ -18,12 +21,14 @@ export interface DevAssets {
   serverWasm: Bun.BunPlugin
   /** Registered in both dev builds, before the adapter plugins. */
   plugin: Bun.BunPlugin
+  public(request: Request): Promise<Response | undefined>
   /** Answers GET and HEAD of a URL the plugin recorded; undefined for any other request. */
   serve(request: Request): Promise<Response | undefined>
 }
 
 /** Bun's dev bundler names an imported file by a hash the SSR build cannot know, so both builds get this URL instead. */
 export function createDevAssets(hamur: HamurContext): DevAssets {
+  const folders = publicDirs(hamur.options)
   const files = new Map<string, string>()
   const url = async (file: string): Promise<string> => {
     const assetUrl = devAssetUrl(hamur, file)
@@ -38,6 +43,11 @@ export function createDevAssets(hamur: HamurContext): DevAssets {
     wasm: wasmPlugin(hamur, url, "client"),
     serverWasm: wasmPlugin(hamur, url, "server"),
     plugin: assetPlugin(hamur, "hamur-dev-assets", url, cssAssetUrl(hamur, url)),
+    public: (request) =>
+      servePublic(request, {
+        read: async (path) => (await publicFile(folders, path)) ?? (await readModuleAsset(hamur, path)),
+        baseURL: hamur.options.app.baseURL,
+      }),
     async serve(request) {
       if (request.method !== "GET" && request.method !== "HEAD") return undefined
       const path = files.get(new URL(request.url).pathname)

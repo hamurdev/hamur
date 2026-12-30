@@ -497,7 +497,7 @@ export function serverEntrySource(hamur: HamurContext, edge: boolean): string {
     ...(guarded ? [guardedReader(hamur, serverTargetOf(view))] : []),
     ...storageEntry(hamur, { edge: onEdge }),
     ...passwordEntry(view),
-    ...(preset.serveStatic || preset.prerender ? [`import "#hamur/asset-reader";`] : []),
+    `import "#hamur/asset-reader";`,
     ...(pages
       ? [
           `import routes, { notFound, notFoundHydrate } from "#hamur/routes";`,

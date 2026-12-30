@@ -4,6 +4,7 @@ import { AsyncLocalStorage } from "node:async_hooks"
 import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHooks } from "../hooks/index.ts"
+import { setAssetReader } from "../server/assets.ts"
 import { publicFile } from "./public-guard.ts"
 import { createHookStats } from "./hook-stats.ts"
 import { postingExporter } from "./spans.ts"
@@ -220,6 +221,15 @@ export function listen(
       })
     }
   }
+  let assetId = 0
+  const assets = new Map<number, (response?: Response) => void>()
+  setAssetReader({
+    serve: (url) =>
+      new Promise((resolve) => {
+        assets.set(++assetId, resolve)
+        post({ asset: url, id: assetId })
+      }),
+  })
   const handler: ReturnType<typeof createAppHandler> = createAppHandler({
     ...options,
     ...tracing,
@@ -399,6 +409,11 @@ export function listen(
   watchEnqueued((enqueued) => post({ enqueued }))
   const scheduler = devSchedules(schedules)
   process.on("message", async (data: RunnerMessage) => {
+    if ("asset" in data) {
+      assets.get(data.asset)?.(data.status ? new Response(data.body, data) : undefined)
+      assets.delete(data.asset)
+      return
+    }
     if ("stop" in data) return
     if ("pullResponse" in data) return bodies.get(data.pullResponse)?.pull()
     if ("cancelResponse" in data) {
