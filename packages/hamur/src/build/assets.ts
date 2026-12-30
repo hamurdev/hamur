@@ -1,5 +1,5 @@
-import { checkBrowserFile } from "./import-guard.ts"
-import { readFileSync, statSync } from "node:fs"
+import { browserFile, checkBrowserFile, type BrowserFile } from "./import-guard.ts"
+import { statSync } from "node:fs"
 import { mkdir, readFile, writeFile } from "node:fs/promises"
 import { basename, dirname, extname, join, relative } from "node:path"
 import { BUN_LOADER_EXTENSIONS } from "../shared/bun-loaders.ts"
@@ -16,7 +16,7 @@ import { publicFileAt } from "../kit/assets.ts"
 import { assetName, publicPath, sha256Hex } from "./asset-name.ts"
 import { parseSvg } from "./svg.ts"
 import type { ChainStep } from "./transform-chain.ts"
-import { relativeFileImports } from "./vfs.ts"
+import { relativeFileImports, type BuildTarget } from "./vfs.ts"
 import { replaceFile } from "../server/storage/replace-file.ts"
 
 export const ASSET_EXTENSIONS = [
@@ -102,9 +102,9 @@ function resolveCssUrl(hamur: HamurContext, path: string, resolveDir: string): {
 /** The SVG component modules of `?component`, by file; written under `<buildDir>/svg` so the adapter's compile plugin reads them as files. */
 export function svgModules(hamur: HamurContext) {
   const modules = new Map<string, { mtimeMs: number; path: Promise<string> }>()
-  const write = async (file: string): Promise<string> => {
+  const write = async (file: BrowserFile): Promise<string> => {
     const made = hamur.adapter.svgComponent!.module(
-      parseSvg(await readFile(file, "utf8"), file, shownPath(hamur.options.rootDir, file)),
+      parseSvg(await browserFile(file).text(), file, shownPath(hamur.options.rootDir, file)),
     )
     const dir = join(hamur.options.buildDir, "svg")
     const path = join(
@@ -122,7 +122,7 @@ export function svgModules(hamur: HamurContext) {
     }
     return path
   }
-  return (file: string): Promise<string> => {
+  return (file: BrowserFile): Promise<string> => {
     noteRead(hamur, file)
     const mtimeMs = statSync(file).mtimeMs
     const cached = modules.get(file)
@@ -139,14 +139,15 @@ export function svgModules(hamur: HamurContext) {
 /**
  * Loads a script import of an asset file as `export default "<url>"`, or, for the `hamur-asset` modules `hamur-query` resolves, as the `ImageMeta` of the file for `?meta`;
  * `url` names the file and may emit it. `?placeholder` loads the ThumbHash data URL of `Bun.Image#placeholder()`. A CSS
- * `url()` (kind `url-token`) keeps Bun's own handling unless `cssUrl` answers a URL for the file; `@import` keeps Bun's resolution.
+ * `url()` (kind `url-token`) stays with Bun up to the inline limit. Larger files get an asset URL.
  * An import with `with { type: "<t>" }`, `<t>` other than `"file"`, is Bun's.
  */
 export function assetPlugin(
   hamur: HamurContext,
   name: string,
-  url: (file: string) => Promise<string>,
-  cssUrl?: (file: string, importer: string) => Promise<string | undefined>,
+  url: AssetUrl,
+  target: BuildTarget = "client",
+  emitCss = false,
 ): Bun.BunPlugin {
   return {
     name,
@@ -162,10 +163,14 @@ export function assetPlugin(
             }
             const { file, bare } = resolveCssUrl(hamur, path, resolveDir)
             if (!file) return undefined
-            checkBrowserFile(hamur, file, importer, "url()")
-            const external = cssUrl && (await cssUrl(file, importer))
-            if (external !== undefined) return { path: external, external: true }
-            return bare ? { path: file } : undefined
+            const checked = checkBrowserFile(hamur, file, { importer, form: "url()" })
+            if (emitCss) {
+              noteRead(hamur, checked)
+              const limit = hamur.options.build.assetsInlineLimit
+              if (limit <= 0 || browserFile(checked).size > limit)
+                return { path: await url(checked, file, { importer }), external: true }
+            }
+            return bare || checked !== file ? { path: checked } : undefined
           }
           if (!SCRIPT_KINDS.has(kind) || isTyped(attributes)) return undefined
           const file = resolveAsset(hamur, path, resolveDir)
@@ -173,7 +178,7 @@ export function assetPlugin(
         },
       )
       const placeholders = new Map<string, { mtimeMs: number; url: Promise<string> }>()
-      const placeholder = (file: string): Promise<string> => {
+      const placeholder = (file: BrowserFile): Promise<string> => {
         const mtimeMs = statSync(file).mtimeMs
         const cached = placeholders.get(file)
         if (cached && cached.mtimeMs === mtimeMs) return cached.url
@@ -183,7 +188,7 @@ export function assetPlugin(
           url: (async () => {
             let data: string
             try {
-              data = await new Bun.Image(readFileSync(file)).placeholder()
+              data = await new Bun.Image(await browserFile(file).bytes()).placeholder()
             } catch (error) {
               const code = (error as { code?: string }).code
               throw new DiagnosticError("HAMUR_E1425", diagnostic("HAMUR_E1425", { code: code ? ` (${code})` : "" }), {
@@ -201,21 +206,25 @@ export function assetPlugin(
       }
       build.onLoad({ filter: /.*/, namespace: ASSET_NAMESPACE }, async (args) => {
         const path = namespaceFile(hamur.options.rootDir, args.path)
-        noteRead(hamur, path.replace(/\?(?:meta|placeholder)$/, ""))
+        const file = checkBrowserFile(hamur, path.replace(/\?(?:meta|placeholder)$/, ""), { target })
+        noteRead(hamur, file)
         if (path.endsWith("?placeholder"))
           return {
-            contents: `export default ${JSON.stringify(await placeholder(path.slice(0, -"?placeholder".length)))};`,
+            contents: `export default ${JSON.stringify(await placeholder(file))};`,
             loader: "js",
           }
         if (!path.endsWith("?meta"))
-          return { contents: `export default ${JSON.stringify(await url(path))};`, loader: "js" }
-        const file = path.slice(0, -"?meta".length)
+          return { contents: `export default ${JSON.stringify(await url(file))};`, loader: "js" }
         const mtimeMs = statSync(file).mtimeMs
         let cached = metas.get(file)
         if (!cached || cached.mtimeMs !== mtimeMs) {
           cached = {
             mtimeMs,
-            header: readImageMeta(readFileSync(file), extname(file).slice(1), shownPath(hamur.options.rootDir, file)),
+            header: readImageMeta(
+              await browserFile(file).bytes(),
+              extname(file).slice(1),
+              shownPath(hamur.options.rootDir, file),
+            ),
           }
           metas.set(file, cached)
         }
@@ -228,19 +237,21 @@ export function assetPlugin(
   }
 }
 
+export type AssetUrl = (
+  file: BrowserFile,
+  name?: string,
+  context?: { importer?: string; publicDir?: string },
+) => Promise<string>
+
 /**
  * Production: `<baseURL><buildAssetsDir><name>-<content hash>.<ext>`, written to the client output by whichever build
  * loads it first. A CSS `url()` file over `build.assetsInlineLimit` bytes gets the same URL; a smaller one stays Bun's
  * `data:` URI.
  */
-export function buildAssetUrl(
-  hamur: HamurContext,
-  target: "client" | "server" = "client",
-): (file: string, source?: string, importer?: string) => Promise<string> {
-  return async (file, source = file, importer) => {
+export function buildAssetUrl(hamur: HamurContext): AssetUrl {
+  return async (checked, file = checked) => {
     noteRead(hamur, file)
-    if (target === "client") checkBrowserFile(hamur, source, importer, "new URL")
-    const bytes = await Bun.file(file).bytes()
+    const bytes = await browserFile(checked).bytes()
     if (hamur.options.build.clientBundle === "inline") return dataURI(file, bytes)
     const fileName = assetName(file, sha256Hex(bytes))
     const sources = (hamur.assetSources ??= new Map())
@@ -256,20 +267,8 @@ export function dataURI(file: string, bytes: Uint8Array): string {
   return `data:${Bun.file(file).type};base64,${Buffer.from(bytes).toString("base64")}`
 }
 
-/** The `cssUrl` of `assetPlugin`: a file up to `build.assetsInlineLimit` bytes stays Bun's `data:` URI, a larger one gets `url`. */
-export function cssAssetUrl(
-  hamur: HamurContext,
-  url: (file: string, source?: string, importer?: string) => Promise<string>,
-): (file: string, importer: string) => Promise<string | undefined> {
-  const limit = hamur.options.build.assetsInlineLimit
-  return async (file, importer) => {
-    noteRead(hamur, file)
-    return limit > 0 && Bun.file(file).size <= limit ? undefined : url(file, file, importer)
-  }
-}
-
-export function buildAssetPlugin(hamur: HamurContext, emit = buildAssetUrl(hamur)): Bun.BunPlugin {
-  return assetPlugin(hamur, "hamur-assets", emit, cssAssetUrl(hamur, emit))
+export function buildAssetPlugin(hamur: HamurContext, emit = buildAssetUrl(hamur), target: BuildTarget = "client") {
+  return assetPlugin(hamur, "hamur-assets", emit, target, true)
 }
 
 /** Dev: `<baseURL><buildAssetsDir><name>-<hash of the path below rootDir>.<ext>`, stable across edits of the file. */
