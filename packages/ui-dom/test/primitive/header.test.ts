@@ -579,6 +579,27 @@ describe('headerPrimitive', () => {
       expect(shiftOf(rows[2].element)).toBe('')
     })
 
+    it('starts fresh when the whole header moves to an already scrolled container', async () => {
+      const first = page
+      const { element, rows } = await header([{ scrollPolicy: 'hide' }, {}])
+      expect(isHidden(rows[0].element)).toBe(false)
+      page = layout.container()
+      page.scrollTo(500)
+      page.place(element, { height: 80 })
+      page.scroller.append(element)
+      window.dispatchEvent(new Event('resize'))
+      await settle()
+      expect(read('--sticky-scroll-padding-top')).toBe('80px')
+      expect(isHidden(rows[0].element)).toBe(false)
+      await scrollTo(600)
+      expect(isHidden(rows[0].element)).toBe(true)
+      first.scrollTo(0)
+      await settle()
+      expect(isHidden(rows[0].element)).toBe(true)
+      await scrollTo(500)
+      expect(isHidden(rows[0].element)).toBe(false)
+    })
+
     it.each(['direct', 'wrapped', 'nested'])(
       'hands a mounted Row to the nearest Root when it moves (%s)',
       async (kind) => {

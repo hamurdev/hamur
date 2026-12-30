@@ -265,16 +265,16 @@ class Registry {
     }
     const stops = [
       addEventListener(element, 'transitionend', refresh),
-      addEventListener(element, 'focusin', () => this.enterFocus(entry)),
+      addEventListener(element, 'focusin', () => this.#enterFocus(entry)),
       addEventListener(element, 'focusout', (event) => {
-        if (!contains(element, event.relatedTarget as Element | null)) this.dropFocus()
+        if (!contains(element, event.relatedTarget as Element | null)) this.#dropFocus()
       }),
       // Before the browser scrolls to the element that gets the focus.
       addEventListener(element.getRootNode(), 'focusout', (event) => {
         const next = (event as FocusEvent).relatedTarget as Element | null
         // A move inside one shadow root is not seen on the window.
         this.endJump()
-        if (contains(element, next)) this.takeFocus(entry)
+        if (contains(element, next)) this.#takeFocus(entry)
       }),
     ]
     entry.stop = () => {
@@ -286,7 +286,7 @@ class Registry {
   remove(entry: Entry) {
     if (!this.entries.delete(entry)) return
     entry.stop()
-    if (this.needsScript(entry)) this.dropFocus()
+    if (this.#needsScript(entry)) this.#dropFocus()
     entry.element.style.removeProperty(STICKY_OFFSET)
     entry.element.style.removeProperty(STICKY_AVAILABLE_HEIGHT)
     entry.element.removeAttribute(STICKY_LAYER_ATTRIBUTE)
@@ -338,7 +338,7 @@ class Registry {
       }
     }
     this.measureFlow(entries, port)
-    this.writePadding(entries)
+    this.#writePadding(entries)
     this.locate(entries, port, reason, event)
   }
 
@@ -420,7 +420,7 @@ class Registry {
       return
     }
     this.isJumping = true
-    this.dropFocus()
+    this.#dropFocus()
     scroller.setAttribute(STICKY_SCROLLER_ATTRIBUTE, '')
     this.jumpStops = JUMP_ENDS.map((type) => addEventListener(win, type, this.endJump, true))
   }
@@ -431,7 +431,7 @@ class Registry {
     for (const stop of this.jumpStops.splice(0)) stop()
     this.scroller.setAttribute(STICKY_SCROLLER_ATTRIBUTE, String(this.depth))
     const focused = activeElement(ownerDocument(this.scroller))
-    for (const entry of this.entries) if (contains(entry.element, focused)) this.takeFocus(entry)
+    for (const entry of this.entries) if (contains(entry.element, focused)) this.#takeFocus(entry)
   }
 
   private disconnect() {
@@ -440,7 +440,7 @@ class Registry {
     this.observed = new Set()
     this.queued = false
     this.depth = 0
-    for (const side of SIDES) this.restorePadding(side)
+    for (const side of SIDES) this.#restorePadding(side)
     for (const name of this.variables.keys()) this.scroller.style.removeProperty(name)
     this.variables.clear()
     this.scroller.removeAttribute(STICKY_SCROLLER_ATTRIBUTE)
@@ -583,7 +583,7 @@ class Registry {
       entry.inView = isInView
       if (isInView) entry.element.setAttribute(STICKY_LAYER_ATTRIBUTE, String(this.depth))
       else entry.element.removeAttribute(STICKY_LAYER_ATTRIBUTE)
-      if (contains(entry.element, focused)) this.takeFocus(entry)
+      if (contains(entry.element, focused)) this.#takeFocus(entry)
     }
     const padding = (side: StickySide) => getReservedTotal(entries, side)
     this.publish({
@@ -621,12 +621,12 @@ class Registry {
     this.scroller.style.setProperty(name, value)
   }
 
-  private writePadding(entries: Entry[]) {
+  #writePadding(entries: Entry[]) {
     const isOurs = entries.every((entry) => entry.input.scrollPadding)
     const { style } = this.scroller
     for (const side of SIDES) {
       const name = `scroll-padding-${side}` as const
-      this.restorePadding(side)
+      this.#restorePadding(side)
       const total = getReservedTotal(entries, side)
       if (isOurs && total > 0) {
         const value = style.getPropertyValue(name)
@@ -642,7 +642,7 @@ class Registry {
     }
   }
 
-  private restorePadding(side: StickySide) {
+  #restorePadding(side: StickySide) {
     const record = this.padding[side]
     if (!record) return
     this.padding[side] = undefined
@@ -654,24 +654,24 @@ class Registry {
   }
 
   // `STICKY_CSS` does not see a layer in another tree, or one too deep.
-  private needsScript(entry: Entry) {
+  #needsScript(entry: Entry) {
     return (
       this.depth > STICKY_MAX_DEPTH || entry.element.getRootNode() !== this.scroller.getRootNode()
     )
   }
 
-  private takeFocus(entry: Entry) {
-    if (this.isJumping || !this.needsScript(entry) || !(this.padding.top || this.padding.bottom))
+  #takeFocus(entry: Entry) {
+    if (this.isJumping || !this.#needsScript(entry) || !(this.padding.top || this.padding.bottom))
       return
     if (entry.inView) this.scroller.style.setProperty(STICKY_FOCUS_PADDING, '0px')
-    else this.dropFocus()
+    else this.#dropFocus()
   }
 
   // With nothing focused before, `focusin` is the first to tell and Chromium has scrolled: undone.
-  private enterFocus(entry: Entry) {
+  #enterFocus(entry: Entry) {
     const { scroller } = this
     const isKnown = scroller.style.getPropertyValue(STICKY_FOCUS_PADDING) !== ''
-    this.takeFocus(entry)
+    this.#takeFocus(entry)
     if (isKnown || scroller.style.getPropertyValue(STICKY_FOCUS_PADDING) === '') return
     const { scrollTop } = this.getPort()
     // A smooth scroll has not moved yet: going where the container is ends it.
@@ -681,7 +681,7 @@ class Registry {
     }
   }
 
-  private dropFocus() {
+  #dropFocus() {
     this.scroller.style.removeProperty(STICKY_FOCUS_PADDING)
   }
 }

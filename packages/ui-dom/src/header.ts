@@ -225,6 +225,7 @@ function createHeaderApi(context: ApiContext): HeaderApi {
       let own: Row[] = []
       let isStale = true
       let scroll: ScrollDirectionState | null = null
+      let scroller: HTMLElement | undefined
       const pages = () => [...element.querySelectorAll(CURRENT_PAGE)]
       let current = pages()
       /** The px of the Root that no Row fills. */
@@ -280,7 +281,9 @@ function createHeaderApi(context: ApiContext): HeaderApi {
           return
         }
 
-        const { scrollTop, maxScroll } = readScroll(layer.scroller)
+        if (scroller !== layer.scroller) scroll = null
+        scroller = layer.scroller
+        const { scrollTop, maxScroll } = readScroll(scroller)
         const start = (layer.getPinStart() ?? 0) + staticHeight - leaving
         const distance = scrollTop - start
         const input = { distance, max: maxScroll - start, size, showAtEnd: false }
