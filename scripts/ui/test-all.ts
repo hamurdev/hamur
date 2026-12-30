@@ -261,7 +261,8 @@ const BUILDS: Record<string, Build> = {
     check: true,
     row: 'registry',
   },
-  // The items' tests in the five frameworks, in jsdom (about four minutes).
+  // The items' tests in the five frameworks and the package-wide tests (`ui-package`), in jsdom
+  // (about four minutes).
   'ui-tests': {
     cwd: '.',
     command: [
@@ -270,6 +271,8 @@ const BUILDS: Record<string, Build> = {
       'run',
       '--config',
       'scripts/ui/vitest.config.mts',
+      '--project',
+      'ui-package',
       '--project',
       'ui-react',
       '--project',
