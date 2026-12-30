@@ -949,7 +949,9 @@ function joinSafe(base: string, ...parts: string[]): string
 
 ### `serveStatic`, `StaticMeta`, `ServeStaticOptions`
 
-`serveStatic(event, options)` answers `GET` and `HEAD` for one file from any source, as public files are answered: an `ETag` (`meta.etag`, else the weak tag of `size` and `mtime`; with neither, a strong tag of the contents' SHA-256, so a changed file is never a 304), `Last-Modified` when `mtime` is given, `304` for `If-None-Match` or, without it, `If-Modified-Since`, `206` or `416` for one `Range` of a `GET` (`HEAD` ignores the header), `Accept-Ranges: bytes`, `Content-Length`, and `HEAD` with no body. The default `Cache-Control` is `max-age=0, must-revalidate`; set another on `event.response.headers`.
+`serveStatic(event, options)` answers `GET` and `HEAD` for one file from any source, as public files are answered: an `ETag` (`meta.etag`, else the weak tag of `size` and `mtime`; with neither, a strong tag of the contents' SHA-256, so a changed file is never a 304), `Last-Modified` for a valid `mtime` (a `Date` or milliseconds since the epoch), `304` for `If-None-Match` or, without it, `If-Modified-Since`, `206` or `416` for one `Range` of a `GET` (`HEAD` ignores the header), `Accept-Ranges: bytes`, `Content-Length`, and `HEAD` with no body. The default `Cache-Control` is `max-age=0, must-revalidate`; set another on `event.response.headers`.
+
+An invalid modification time counts as missing. Without a usable time or an explicit tag, Hamur reads the contents to compute the tag even if the size is known.
 
 The encoder reserves the suffixes `-gzip`, `-br`, `-zstd` and `-deflate`, so a tag you supply in `StaticMeta.etag` must not end in any of them.
 

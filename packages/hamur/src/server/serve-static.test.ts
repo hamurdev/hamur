@@ -166,6 +166,32 @@ describe("over server assets", () => {
     expect(await stale.text()).toBe("bbbb")
   })
 
+  test("Last-Modified accepts a Date or milliseconds, including the epoch", async () => {
+    for (const mtime of [0, new Date(0), new Date(12345), 12345]) {
+      const options = { getMeta: () => ({ size: 3, mtime }), getContents: () => "abc" }
+      const response = (await ask("/x", options))!
+      expect(response.headers.get("last-modified")).toBe(new Date(mtime).toUTCString())
+      expect(response.headers.get("etag")).toBeTruthy()
+    }
+  })
+
+  test("a driver returning an ISO timestamp produces a valid Last-Modified", async () => {
+    const options = {
+      getMeta: () => JSON.parse('{"size":3,"mtime":"2026-10-10T00:00:00.000Z"}'),
+      getContents: () => "abc",
+    }
+    expect((await ask("/x", options))!.headers.get("last-modified")).toBe("Sat, 10 Oct 2026 00:00:00 GMT")
+  })
+
+  test("unusable modification times fall back to the contents' tag", async () => {
+    for (const mtime of [new Date(NaN), NaN, Infinity, 1e20, "bad" as unknown as number]) {
+      const options = { getMeta: () => ({ size: 3, mtime }), getContents: () => "abc" }
+      const response = (await ask("/x", options))!
+      expect(response.headers.has("last-modified")).toBe(false)
+      expect(response.headers.get("etag")).toMatch(/^"[0-9a-f]{32}"$/)
+    }
+  })
+
   test("meta overrides the type, sets Last-Modified and sends stored-compressed contents whole", async () => {
     const when = Date.UTC(2026, 0, 2, 3, 4, 5)
     const custom: ServeStaticOptions = {
