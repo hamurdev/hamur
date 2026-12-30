@@ -71,9 +71,9 @@ export interface AvailabilityGridLabels {
   count: string
   /** Several days in a status text. */
   days: string
-  /** Status text after several slots were added. `{days}`, `{start}` and `{end}`. */
+  /** Status text for additions not conveyed by the focused slot. `{days}`, `{start}` and `{end}`. */
   added: string
-  /** Status text after several slots were removed. */
+  /** Status text for removals not conveyed by the focused slot. */
   removed: string
   /** Status text when a drag or a keyboard rectangle is undone. */
   canceled: string
@@ -756,13 +756,15 @@ export function getAvailabilityPaintResult(
   rectangle: AvailabilityRectangle,
   paint: AvailabilityPaint,
 ) {
-  const ranges = getAvailabilityRectangleSlots(model, rectangle).map((slot) => rangeOf(model, slot))
+  const slots = getAvailabilityRectangleSlots(model, rectangle)
+  const ranges = slots.map((slot) => rangeOf(model, slot))
   const add = paint === 'add'
   const next = add ? addAvailabilityRanges(value, ranges) : removeAvailabilityRanges(value, ranges)
   return {
     next,
-    status: () =>
-      ranges.length < 2
+    // A focused unavailable cell cannot announce the selection of its neighbor.
+    status: (focus?: AvailabilitySlot) =>
+      slots.length === 1 && (!focus || isSameAvailabilitySlot(slots[0], focus))
         ? ''
         : describePaint(model, paint, add ? subtract(next, value) : subtract(value, next)),
   }

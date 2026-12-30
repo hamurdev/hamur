@@ -585,7 +585,10 @@ describe('availabilityGridPrimitive', () => {
       cells[0][0].focus()
       key('ArrowDown', { shiftKey: true })
       flushStatus()
-      expect(status.textContent).toBe('')
+      expect(document.activeElement).toBe(cells[0][1])
+      expect(cells[0][0].getAttribute('aria-selected')).toBe('true')
+      expect(cells[0][1].hasAttribute('aria-selected')).toBe(false)
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe('Added Monday, 9:00 AM to 9:30 AM')
       key('ArrowDown', { shiftKey: true })
       flushStatus()
       expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(

@@ -387,7 +387,9 @@ export class AvailabilityGridController {
     if (isSameAvailability(next, model.value) || !setValue(next, reason, event)) return model.value
     if (extension) {
       this.statusTimeout.start(STEP_STATUS_DELAY, () => {
-        this.announce(isSameAvailability(next, this.getParams().model.value) ? status() : '')
+        this.announce(
+          isSameAvailability(next, this.getParams().model.value) ? status(extension.head) : '',
+        )
       })
     } else {
       this.announce(status())
