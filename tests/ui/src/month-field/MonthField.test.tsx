@@ -338,6 +338,32 @@ describe.skipIf(!ported)('<MonthField />', () => {
       expect(hidden().validity.valueMissing).toBe(false)
     })
 
+    it('keeps the first month digit when a form reset change is canceled', async () => {
+      const onValueChange = vi.fn((_, details) => {
+        if (details.reason === 'none') details.cancel()
+      })
+      const { user } = await render(
+        <form data-testid="form">
+          <Months rootProps={{ name: 'expiry', defaultValue: '2026-11', onValueChange }} />
+        </form>,
+      )
+      const form = screen.getByTestId('form') as HTMLFormElement
+      await focusSegment('month')
+      await user.keyboard('01')
+      expect(submitted(form)).toEqual([['expiry', '2026-01']])
+      await focusSegment('month')
+      await user.keyboard('1')
+      form.reset()
+      await realWait(0)
+      expect(calls(onValueChange)).toEqual([
+        ['2026-01', 'type'],
+        ['2026-11', 'none'],
+      ])
+      expect(submitted(form)).toEqual([['expiry', '2026-01']])
+      await user.keyboard('2')
+      expect(submitted(form)).toEqual([['expiry', '2026-12']])
+    })
+
     it('returns to defaultValue on a form reset', async () => {
       const { user } = await render(
         <form data-testid="form">

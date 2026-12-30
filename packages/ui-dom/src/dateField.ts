@@ -279,7 +279,9 @@ export class DateFieldController {
       }
       if (this.#synced === undefined || external !== this.#synced) {
         this.#synced = external
-        this.#restoreParts(config, external)
+        this.#parts = (external && partsFromValue(config, external)) || emptyFieldParts()
+        this.#typing = { type: null, buffer: '' }
+        this.#reported = ''
       }
     }
     const value = valueFromParts(config, this.#parts)
@@ -403,19 +405,18 @@ export class DateFieldController {
     this.#formReset.sync(element && (isFieldUnitKind(kind) || kind === 'duration') ? element : null)
   }
 
-  #restoreParts(config: FieldConfig, value: string | null) {
-    this.#parts = (value && partsFromValue(config, value)) || emptyFieldParts()
-    this.#typing = { type: null, buffer: '' }
-    this.#reported = ''
-  }
-
   #handleReset(event: Event) {
-    const params = this.#getParams()
     const initial = this.#initial ?? null
-    this.#restoreParts(this.#getConfig(params), initial)
-    this.#version += 1
-    this.#commit(params, initial, REASONS.none, event)
-    this.#changed()
+    // Ask before discarding the draft. A canceled reset must keep unfinished digits too.
+    if (
+      initial === this.#synced ||
+      this.#getParams().commit(initial, createDateFieldChangeDetails(REASONS.none, event))
+    ) {
+      this.resync()
+    } else {
+      // The browser has already reset the hidden input, even when the value change is vetoed.
+      this.syncHidden()
+    }
     for (const type of this.#elements.keys()) {
       this.#syncElement(type)
     }
@@ -576,7 +577,7 @@ export class DateFieldController {
   #commit(
     params: DateFieldControllerParams,
     value: string | null,
-    reason: FieldChangeReason | typeof REASONS.none,
+    reason: FieldChangeReason,
     event?: Event,
   ) {
     if (value === this.#synced) return true
