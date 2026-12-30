@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events"
 import { STATUS_CODES, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http"
 import { Readable, Writable } from "node:stream"
+import { onDispose } from "../server/after.ts"
+import { markStreamBody } from "../server/telemetry/trace.ts"
 import type { HamurEvent } from "../server/event.ts"
 import type { NodeHandler } from "../server/node-handler.ts"
 
@@ -98,7 +100,6 @@ class NodeRequest extends Readable {
   connection: NodeSocket
   res?: NodeResponse
   #body: () => ReadableStream<Uint8Array>
-  #bodyStream?: ReadableStream<Uint8Array>
   #reader?: ReadableStreamDefaultReader<Uint8Array>
 
   constructor(event: HamurEvent, socket: NodeSocket, body: () => ReadableStream<Uint8Array>) {
@@ -138,8 +139,7 @@ class NodeRequest extends Readable {
   }
 
   _read(): void {
-    this.#bodyStream ??= this.method === "GET" || this.method === "HEAD" ? undefined : this.#body()
-    this.#reader ??= this.#bodyStream?.getReader()
+    this.#reader ??= this.method === "GET" || this.method === "HEAD" ? undefined : this.#body().getReader()
     const reader = this.#reader
     if (!reader) {
       this.complete = true
@@ -156,22 +156,9 @@ class NodeRequest extends Readable {
     )
   }
 
-  cancelUnreadBody(): void {
-    if (this.complete) return
-    this.aborted = true
-    try {
-      const cancel = this.#reader
-        ? this.#reader.cancel()
-        : this.method === "GET" || this.method === "HEAD"
-          ? undefined
-          : (this.#bodyStream ??= this.#body()).cancel()
-      void cancel?.catch(() => {})
-    } catch {}
-  }
-
   _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
     if (!this.complete) this.aborted = true
-    this.cancelUnreadBody()
+    void this.#reader?.cancel(error ?? undefined).catch(() => {})
     callback(error)
   }
 }
@@ -403,7 +390,7 @@ class NodeResponse extends Writable {
         this.destroy()
       },
     })
-    this.#answered(new Response(body, init))
+    this.#answered(markStreamBody(new Response(body, init)))
     return this.#controller
   }
 
@@ -428,7 +415,14 @@ export function runNodeHandler(
     const answer = (response: Response) => {
       if (state !== "pending") return
       state = response.body ? "streaming" : "settled"
-      req.cancelUnreadBody()
+      // A response can start before the handler even begins reading the upload.
+      const upload = request.body
+      if (upload && !req.complete)
+        onDispose(event, (reason) => {
+          if (req.complete) return
+          if (!upload.locked) return upload.cancel(reason).catch(() => {})
+          req.destroy()
+        })
       resolve(response)
     }
     const fail = (error: unknown) => {

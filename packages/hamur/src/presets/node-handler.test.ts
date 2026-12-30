@@ -5,6 +5,8 @@ import { IncomingMessage, ServerResponse } from "node:http"
 import { createApp, serveOutput, type ServedOutput, type FakeApp } from "../../../../tests/utils/app.ts"
 import { build } from "../build/build.ts"
 import { createContext } from "../build/context.ts"
+import { afterSent } from "../runtime/handler/response.ts"
+import { endRequest } from "../server/after.ts"
 import { createEvent, eventInternals } from "../server/event.ts"
 import { fromNodeHandler, type NodeNext } from "../server/node-handler.ts"
 
@@ -116,38 +118,62 @@ describe("fromNodeHandler over a Hamur event", () => {
     expect(ran).toBe(false)
   })
 
-  test("cancels an unread request body after an early response", async () => {
-    let cancelled = 0
-    const body = new ReadableStream<Uint8Array>({
-      cancel() {
-        cancelled++
-      },
-    })
-    const answer = await fromNodeHandler((_req, res) => res.end("early"))(
-      event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit),
-    )
+  test("an early answer releases the unread upload only after it is sent", async () => {
+    const cancelled = Promise.withResolvers<unknown>()
+    const body = new ReadableStream<Uint8Array>({ cancel: (reason) => cancelled.resolve(reason) })
+    const upload = event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit)
+    const answer = await fromNodeHandler((_req, res) => res.end("early"))(upload)
     expect(await answer?.text()).toBe("early")
-    await new Promise((resolve) => setImmediate(resolve))
-    expect(cancelled).toBe(1)
+    expect(upload.request.bodyUsed).toBe(false)
+    endRequest(upload)
+    await expect(cancelled.promise).resolves.toBeUndefined()
   })
 
-  test("cancels an unread request body without closing a streaming response", async () => {
-    let cancelled = 0
+  test("a partially read upload also closes when the response ends", async () => {
+    const cancelled = Promise.withResolvers<void>()
     const body = new ReadableStream<Uint8Array>({
-      cancel() {
-        cancelled++
+      start: (controller) => controller.enqueue(new Uint8Array([1])),
+      cancel: () => cancelled.resolve(),
+    })
+    const upload = event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit)
+    const answer = await fromNodeHandler((req, res) => {
+      req.once("data", () => res.end("enough"))
+    })(upload)
+    expect(await answer?.text()).toBe("enough")
+    endRequest(upload)
+    await cancelled.promise
+  })
+
+  test("a handler can still pipe the upload after flushing its response headers", async () => {
+    const release = Promise.withResolvers<void>()
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new TextEncoder().encode("one"))
+        await release.promise
+        controller.enqueue(new TextEncoder().encode("two"))
+        controller.close()
       },
     })
-    const release = Promise.withResolvers<void>()
-    const answer = await fromNodeHandler(async (_req, res) => {
-      res.write("one")
-      await release.promise
-      res.end("two")
-    })(event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit))
-    await new Promise((resolve) => setImmediate(resolve))
-    expect(cancelled).toBe(1)
+    const upload = event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit)
+    const answer = await fromNodeHandler((req, res) => {
+      res.flushHeaders()
+      req.pipe(res)
+    })(upload)
+    const sent = afterSent(upload, upload.request, answer!, {})
+    const reader = sent.body!.getReader()
+    const decoder = new TextDecoder()
+    expect(decoder.decode((await reader.read()).value)).toBe("one")
+    await Bun.sleep(0)
     release.resolve()
-    expect(await answer?.text()).toBe("onetwo")
+    expect(decoder.decode((await reader.read()).value)).toBe("two")
+    expect((await reader.read()).done).toBe(true)
+  })
+
+  test("next leaves an unread upload for the next handler", async () => {
+    const upload = event("http://x/", { method: "POST", body: "untouched" })
+    await fromNodeHandler((_req, _res, next) => next())(upload)
+    endRequest(upload)
+    expect(await upload.request.text()).toBe("untouched")
   })
 
   test("next() resolves undefined and marks the event; next(error) rejects with it", async () => {
