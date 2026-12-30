@@ -152,7 +152,7 @@ const canSendOf = (state: PromptInputRootView, options: RootOptions, props?: Sub
   canPromptInputSend({
     disabled: options.disabled,
     submitDisabled: Boolean(props?.disabled),
-    busy: busyOf(state, options),
+    busy: state.pending || busyOf(state, options),
     empty: emptyOf(state),
     filesPending: state.filesPending,
   })
@@ -236,6 +236,7 @@ export class PromptInputController {
   /** A failed message the field could not take back: the newest entry to recall. */
   private kept: string | null = null
   private stopController: AbortController | null = null
+  private sending = false
   private writing = false
   private nextReason: PromptInputSubmitReason | null = null
   private runner: ActionRunner<PromptInputMessage> | null = null
@@ -371,10 +372,11 @@ export class PromptInputController {
   }
 
   private canSend() {
-    return canSendOf(this.state, this.options, this.submitProps)
+    return !this.sending && canSendOf(this.state, this.options, this.submitProps)
   }
 
   private canStop() {
+    if (this.sending && this.stopController) return !this.options.disabled
     return canStopOf(this.state, this.options)
   }
 
@@ -468,7 +470,13 @@ export class PromptInputController {
     }
     if (!onSubmit && !submitAction) return
     event.preventDefault()
-    this.send(reason, event)
+    // A callback can submit again before the runner has received the action's promise.
+    this.sending = true
+    try {
+      this.send(reason, event)
+    } finally {
+      this.sending = false
+    }
   }
 
   private send(reason: PromptInputSubmitReason, event: Event) {
@@ -519,6 +527,7 @@ export class PromptInputController {
       result = action(message, details as never)
     } catch (error) {
       settle()
+      if (controller.signal.aborted) return
       this.failed(message)
       throw error
     }
@@ -527,7 +536,8 @@ export class PromptInputController {
       return result
     }
     const stopped = new Promise<void>((resolve) => {
-      controller.signal.addEventListener('abort', () => resolve(), { once: true })
+      if (controller.signal.aborted) resolve()
+      else controller.signal.addEventListener('abort', () => resolve(), { once: true })
     })
     return Promise.race([
       Promise.resolve(result).then(

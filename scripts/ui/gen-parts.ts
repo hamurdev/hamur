@@ -94,6 +94,8 @@ export interface PartsSpec {
         }
         /** Internal slot props of the root that the author sets as attributes: read from the root's rest props. */
         slotFromRest?: string[]
+        /** Attributes the root slot writes itself. Bind them separately so rest cannot override its output. */
+        slotAttributes?: string[]
         /** Internal boolean slot props of the root that say whether the author named it (`aria-label` or `aria-labelledby` in its rest props). */
         slotNamed?: string[]
         /** Slots whose hook also gets the part's `$props.id()` (a part with no `key` prop that names its id). */
@@ -626,7 +628,10 @@ const WEB_NAMES: Record<string, { root: string; parts: string }> = {
   'wheel-picker-column': { root: 'hamur-wheel-picker-column', parts: 'hamur-wheel-picker' },
   'spotlight-command': { root: 'hamur-spotlight-command', parts: 'hamur-spotlight' },
   'transfer-list-list': { root: 'hamur-transfer-list-list', parts: 'hamur-transfer-list' },
-  'json-tree-view-group': { root: 'hamur-json-tree-view-group', parts: 'hamur-json-tree-view-group' },
+  'json-tree-view-group': {
+    root: 'hamur-json-tree-view-group',
+    parts: 'hamur-json-tree-view-group',
+  },
   'tree-select-group': { root: 'hamur-tree-select-group', parts: 'hamur-tree-select-group' },
   'announcement-banner-item': {
     root: 'hamur-announcement-banner-item',
@@ -1089,7 +1094,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   },
   breadcrumb: {
     typedRef: true,
-    slotFromRest: ['aria-label', 'aria-labelledby'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     hooks: {
       list: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
       item: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
@@ -1106,7 +1111,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   },
   pagination: {
     typedRef: ['ellipsis', 'value', 'status', 'pageSize'],
-    slotFromRest: ['aria-label', 'aria-labelledby'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     tagged: ['item', 'first', 'previous', 'next', 'last'],
     hooks: {
       root: { from: '../paginationParts.svelte', name: 'usePaginationRoot' },
@@ -5839,6 +5844,9 @@ const ANGULAR_NAMES: Record<
       exportAs: 'hamurDrillDownMenuTrigger',
     },
   },
+  'bottom-navigation': {
+    root: { types: { scrollContainer: "Options['scrollContainer']" } },
+  },
   'bottom-navigation-item': {
     root: {
       class: 'BottomNavigationItem',
@@ -7409,6 +7417,10 @@ const ANGULAR_NAMES: Record<
   autocomplete: {
     root: {
       hooks: fromCombobox('injectAutocompleteRoot'),
+      outputs: {
+        valueChange:
+          "{ value: Parameters<NonNullable<Options['onValueChange']>>[0]; details: ChangeDetailsOf<PrimitiveOptions<typeof PRIMITIVE>['value']> }",
+      },
       providers: [fromCombobox('provideComboboxRoot')],
       injected: {
         ɵdefaultInputs: { ...fromCombobox('injectAutocompleteDefaultInputs'), owner: true },

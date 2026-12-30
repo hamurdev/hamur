@@ -3,7 +3,7 @@ import type { HamurContext } from "../build/context.ts"
 import { buildLogger } from "../log/index.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 
-const FILE = "web.config"
+import { IIS_CONFIG as FILE } from "../build/paths.ts"
 const SHIM = "index.cjs"
 
 export type IisPreset = "iis-node" | "iis-handler"

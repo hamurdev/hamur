@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { join } from "node:path"
 import { createApp } from "../../../../tests/utils/app.ts"
 import { addBuildLogSink } from "../log/index.ts"
+import { DEV_PLUGINS_KEY } from "./bridge.ts"
 import { writeDevBunfig } from "./bunfig.ts"
 import { openDevConfig } from "./plan.ts"
 import { runDev, type DevParts } from "./runner.ts"
@@ -18,8 +19,11 @@ async function withRunner(
     reloadCount(): number
     effects: string[]
   }) => Promise<void>,
+  onArm?: () => void,
 ) {
   const cwd = process.cwd()
+  const host = globalThis as Record<string, unknown>
+  const plugins = host[DEV_PLUGINS_KEY]
   const app = await createApp({
     "app/pages/index.ts": 'export default () => "home"',
     "app/documents/note.txt": "first",
@@ -41,6 +45,7 @@ async function withRunner(
     },
     watched: () => [],
     async armed() {
+      onArm?.()
       return true
     },
   }))
@@ -68,10 +73,25 @@ async function withRunner(
     files.mockRestore()
     remove()
     await parts?.close()
-    process.chdir(cwd)
-    await app.cleanup()
+    try {
+      expect(process.cwd()).toBe(cwd)
+      expect(host[DEV_PLUGINS_KEY]).toBe(plugins)
+    } finally {
+      process.chdir(cwd)
+      await app.cleanup()
+    }
   }
 }
+
+test("a failed watcher start releases the host's working directory and plugin bridge", async () => {
+  const start = withRunner(
+    async () => {},
+    () => {
+      throw new Error("watcher failed to start")
+    },
+  )
+  await expect(start).rejects.toThrow("watcher failed to start")
+})
 
 test("a document takes precedence over an icon and a hook may request another reload", async () => {
   await withRunner(async ({ parts, notice, dispatch, settled, effects }) => {

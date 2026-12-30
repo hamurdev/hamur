@@ -170,27 +170,101 @@ describe('the prompt input primitive in the DOM', () => {
     expect(onStop.mock.calls[1]![0].reason).toBe('escape-key')
   })
 
-  it('runs submitAction as submitted, and a stop aborts its signal and ends it', async () => {
-    let signal: AbortSignal | undefined
-    const submitAction = vi.fn((_message: unknown, details: { signal: AbortSignal }) => {
-      signal = details.signal
-      return new Promise(() => {})
+  it.each([false, true])(
+    'runs submitAction and aborts its signal on stop (frozen submit details: %s)',
+    async (frozen) => {
+      let signal: AbortSignal | undefined
+      const submitAction = vi.fn((_message: unknown, details: { signal: AbortSignal }) => {
+        signal = details.signal
+        return new Promise(() => {})
+      })
+      const { form, field, submit } = render({
+        submitAction,
+        onSubmit: (_message: unknown, details: object) => {
+          if (frozen) Object.freeze(details)
+        },
+      })
+      await flush()
+      type(field, 'Hello')
+      await flush()
+      key(field, 'Enter')
+      await flush()
+      expect(submitAction).toHaveBeenCalledTimes(1)
+      expect(form.getAttribute('data-status')).toBe('submitted')
+      expect(form.hasAttribute('data-pending')).toBe(true)
+      expect(submit.getAttribute('data-action')).toBe('stop')
+      submit.click()
+      expect(signal!.aborted).toBe(true)
+      await flush()
+      expect(form.getAttribute('data-status')).toBe('ready')
+    },
+  )
+
+  it('keeps the next draft while a controlled ready status hides a pending action', async () => {
+    let finish!: () => void
+    const reply = new Promise<void>((resolve) => {
+      finish = resolve
     })
-    const { form, field, submit } = render({ submitAction })
+    const onSubmit = vi.fn()
+    const submitAction = vi.fn(() => reply)
+    const { field, form, submit } = render({ status: 'ready', onSubmit, submitAction })
     await flush()
-    type(field, 'Hello')
-    await flush()
+    type(field, 'First')
     key(field, 'Enter')
-    await flush()
-    expect(submitAction).toHaveBeenCalledTimes(1)
-    expect(form.getAttribute('data-status')).toBe('submitted')
-    expect(form.hasAttribute('data-pending')).toBe(true)
-    expect(submit.getAttribute('data-action')).toBe('stop')
-    submit.click()
-    expect(signal!.aborted).toBe(true)
+    type(field, 'Second')
     await flush()
     expect(form.getAttribute('data-status')).toBe('ready')
+    expect(form.hasAttribute('data-pending')).toBe(true)
+    key(field, 'Enter')
+    expect(field.value).toBe('Second')
+    expect(submit.getAttribute('aria-disabled')).toBe('true')
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+    finish()
+    await flush()
+    submit.click()
+    expect(submitAction).toHaveBeenCalledTimes(2)
+    expect(field.value).toBe('')
   })
+
+  it('keeps a draft submitted again before the first action returns', async () => {
+    const onSubmit = vi.fn()
+    const submitAction = vi.fn(() => {
+      type(field, 'Second')
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      return Promise.resolve()
+    })
+    const { form, field } = render({ onSubmit, submitAction })
+    await flush()
+    type(field, 'First')
+    key(field, 'Enter')
+    await flush()
+    expect(field.value).toBe('Second')
+    expect(submitAction).toHaveBeenCalledTimes(1)
+    expect(onSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['throws', 'stays pending'])(
+    'settles a synchronous stop even when the action %s',
+    async (outcome) => {
+      const actionsRef: { current: { stop(): void } | null } = { current: null }
+      const onActionError = vi.fn()
+      const submitAction = vi.fn((_: unknown, details: { signal: AbortSignal }) => {
+        actionsRef.current!.stop()
+        if (outcome === 'throws') details.signal.throwIfAborted()
+        return new Promise<void>(() => {})
+      })
+      const { form, field, status } = render({ submitAction, actionsRef, onActionError })
+      await flush()
+      type(field, 'First')
+      key(field, 'Enter')
+      await flush()
+      expect(submitAction.mock.calls[0][1].signal.aborted).toBe(true)
+      expect(form.hasAttribute('data-pending')).toBe(false)
+      expect(form.getAttribute('data-status')).toBe('ready')
+      expect(status.textContent).toBe('Stopped')
+      expect(onActionError).not.toHaveBeenCalled()
+    },
+  )
 
   it('puts a failed message back into an empty field, never over a newer draft', async () => {
     let fail!: (error: Error) => void

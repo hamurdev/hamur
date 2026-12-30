@@ -24,16 +24,11 @@ export const BREADCRUMB_SEPARATOR_TEXT = '/'
 /** The children an Ellipsis renders when it is given none. */
 export const BREADCRUMB_ELLIPSIS_TEXT = '…'
 
-const labelsCache = new WeakMap<object, BreadcrumbLabels>()
 const DEFAULT_LABELS = /* @__PURE__ */ getBreadcrumbLabels(undefined)
 
-/** The labels of the options, one object per `labels` value. */
+/** Read overrides on every evaluation so reactive label edits also reach the Collection. */
 export function getBreadcrumbOptionLabels(options: { labels?: Partial<BreadcrumbLabels> }) {
-  const { labels } = options
-  if (!labels) return DEFAULT_LABELS
-  let resolved = labelsCache.get(labels)
-  if (!resolved) labelsCache.set(labels, (resolved = getBreadcrumbLabels(labels)))
-  return resolved
+  return options.labels ? getBreadcrumbLabels(options.labels) : DEFAULT_LABELS
 }
 
 /** The entries a Collection renders, with the Root's labels. */
@@ -65,7 +60,7 @@ const items = new WeakMap<object, Set<Element>>()
 export interface BreadcrumbApi {
   /** An Item's element (its `bind`); returns the detach. */
   attachItem(element: Element): () => void
-  /** A Separator's element (its `bind`): warns, once bound parts settled, when it is an `li` in an Item. */
+  /** A Separator's element (its `bind`): warns about an `li` in an Item without its own list. */
   checkSeparator(element: Element): () => void
 }
 
@@ -79,7 +74,7 @@ export interface BreadcrumbLabelledProps {
  * `labels.root` unless given `aria-label` or `aria-labelledby`, the List and the Items are the
  * `ol` and its `li`s, a Link is the current page while `active`, the Page is the current page as
  * text, and the Separator and the Ellipsis are hidden from assistive technology. A Separator
- * rendered as an `li` inside an Item warns in development.
+ * rendered as an `li` inside an Item without a nested list warns in development.
  */
 export const breadcrumbPrimitive = /* @__PURE__ */ definePrimitive({
   name: 'breadcrumb',
@@ -99,6 +94,7 @@ export const breadcrumbPrimitive = /* @__PURE__ */ definePrimitive({
         let live = true
         queueMicrotask(() => {
           if (!live || element.tagName !== 'LI') return
+          if (element.parentElement?.matches('ol,ul,menu')) return
           for (const item of set) {
             if (item !== element && contains(item, element)) {
               warn(BREADCRUMB_SEPARATOR_IN_ITEM_WARNING)
@@ -120,8 +116,11 @@ export const breadcrumbPrimitive = /* @__PURE__ */ definePrimitive({
       },
       attrs: {
         'aria-label': (_, options: BreadcrumbOptions, props: BreadcrumbLabelledProps) =>
-          props['aria-label'] ??
-          (props['aria-labelledby'] != null ? undefined : getBreadcrumbOptionLabels(options).root),
+          props['aria-label']?.trim()
+            ? props['aria-label']
+            : props['aria-labelledby']?.trim()
+              ? undefined
+              : getBreadcrumbOptionLabels(options).root,
         'aria-labelledby': (_, __, props: BreadcrumbLabelledProps) => props['aria-labelledby'],
       },
     }),

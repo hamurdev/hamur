@@ -59,7 +59,8 @@ export function sharedClientFiles(manifest: Manifest, assetsPath: string): strin
  * the order of `files`; every other file stays on the handler. A file outside the assets directory or the table, a file with
  * precompressed variants, an audio or video file, a file a route rule can match, a file whose size is not the table's and a path
  * Bun would read as a pattern stay on the handler too, as does every method but `GET` and `HEAD`. With `compress`, a file the
- * handler would compress is compressed once per coding, on first use, and answered from memory; a `Range`, a revalidation and `HEAD` take the handler's own path over the file in memory.
+ * handler would compress is compressed once per coding, on first use, and answered from memory. A `Range`, a matching validator
+ * and `HEAD` take the handler's own path over the file in memory.
  */
 export function staticRoutes(
   option: StaticRoutesOption,

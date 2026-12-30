@@ -1,12 +1,12 @@
 /// <reference path="../env.d.ts" />
 import { accessTokens } from "#hamur/auth/access-tokens"
-import { createError, noStore, useSiteConfig, type FunctionMiddleware, type HamurEvent } from "hamur/server"
+import { createError, noStore, type FunctionMiddleware, type HamurEvent } from "hamur/server"
 import {
   assertStaticRead,
   isCacheFork,
   perCaller,
   requestHeaders,
-  servesTenants,
+  credentialTenant,
   sha256Hex,
   timingSafeEqual,
   toBase64Url,
@@ -99,9 +99,10 @@ export async function createAccessToken(
   const hash = await sha256Hex(secret)
   const now = Date.now()
   const expiresAt = expiresIn === undefined ? null : iso(now + expiresIn * 1000)
-  if (servesTenants())
+  const tenant = credentialTenant(event)
+  if (tenant !== undefined)
     await db.run`insert into access_tokens (id, user_id, name, token_hash, scopes, expires_at, last_used_at, created_at, tenant_id)
-      values (${id}, ${userId}, ${name}, ${hash}, ${JSON.stringify(scopes)}, ${expiresAt}, ${null}, ${iso(now)}, ${useSiteConfig(event).tenant})`
+      values (${id}, ${userId}, ${name}, ${hash}, ${JSON.stringify(scopes)}, ${expiresAt}, ${null}, ${iso(now)}, ${tenant})`
   else
     await db.run`insert into access_tokens (id, user_id, name, token_hash, scopes, expires_at, last_used_at, created_at)
       values (${id}, ${userId}, ${name}, ${hash}, ${JSON.stringify(scopes)}, ${expiresAt}, ${null}, ${iso(now)})`
@@ -134,7 +135,8 @@ async function authenticate(event: HamurEvent): Promise<RequiredAccessToken> {
   const matches = timingSafeEqual(hash, row?.token_hash ?? NO_HASH)
   const current = !row?.expires_at || new Date(row.expires_at).getTime() > now
   if (!row || !matches || !current) return refuse(event, 'Bearer error="invalid_token"')
-  if (servesTenants() && (row.tenant_id ?? null) !== useSiteConfig(event).tenant)
+  const tenant = credentialTenant(event)
+  if (tenant !== undefined && row.tenant_id !== tenant)
     return refuse(event, 'Bearer error="invalid_token"', "This token is not valid for this site")
   const { default: userOf } = await configured().loadUser()
   const user = await userOf(String(row.user_id))

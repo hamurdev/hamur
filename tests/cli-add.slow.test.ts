@@ -393,6 +393,27 @@ describe("hamur add in a hamur init app", () => {
     expect(await exists(dir, "modules/audit.ts")).toBe(false)
   })
 
+  for (const [message, escaped] of [
+    ["Not found", "Not found"],
+    ["<empty> & more", "&lt;empty&gt; &amp; more"],
+  ] as const) {
+    test(`html error renders the message as text for ${message}`, async () => {
+      const dir = await starter("html", message === "Not found" ? "simple-error" : "text-error")
+      const result = await hamur(dir, "add", "error")
+      expect(result.stdout).toBe("Wrote app/error.ts\n")
+      const shape = await read(dir, "app/error.ts")
+      await writeFile(
+        join(dir, "app/adapter.ts"),
+        `export const useError=()=>({status:404,message:${JSON.stringify(message)}})
+     export const Link=({to,children})=>'<a href="'+to+'">'+children+'</a>'`,
+      )
+      await writeFile(join(dir, "app/render.ts"), shape.replace("@hamur/adapter-html", "./adapter.ts"))
+      const page = (await import(join(dir, "app/render.ts"))).default()
+      expect(page).toContain("<h1>404</h1>")
+      expect(page).toContain(`<p>${escaped}</p>`)
+      expect(page).toContain('<a href="/">Back home</a>')
+    })
+  }
   test("[root] is the last argument", async () => {
     const dir = await starter("html", "root-app")
     const result = await hamur(parent, "add", "page", "faq", dir)

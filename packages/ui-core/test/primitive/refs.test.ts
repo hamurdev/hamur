@@ -18,6 +18,23 @@ describe('references', () => {
     expect(trigger.result.attrs['aria-controls']).toBe('author-popup')
   })
 
+  it('resolves a live reference that replaces a behavior attribute', () => {
+    const { definePrimitive, ref } = k.kernel
+    const primitive = definePrimitive({
+      name: 'live',
+      uses: [{ name: 'base', slots: { trigger: { attrs: { 'aria-controls': 'old' } } } }],
+      slots: (slot) => ({
+        trigger: slot({ live: { 'aria-controls': ref('popup') } }),
+        popup: slot({}),
+      }),
+    })
+    expect(primitive.slots.trigger.names).toEqual(['data-slot'])
+    expect(primitive.slots.trigger.liveNames).toEqual(['aria-controls'])
+    const instance = k.kernel.createInstance(primitive, { host: k.testHost.host() })
+    k.testHost.render(instance, 'popup', { id: 'target' })
+    expect(instance.part('trigger').live()).toEqual({ 'aria-controls': 'target' })
+  })
+
   it('leaves the attribute out while the target part is absent', () => {
     const instance = setup()
     const trigger = k.testHost.render(instance, 'trigger')

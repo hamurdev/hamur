@@ -8,7 +8,7 @@ import { track } from "../../../../tests/utils/processes.ts"
 import { build } from "../build/build.ts"
 import { createContext } from "../build/context.ts"
 import { aotTargetProblem, aotWarnings, compileBuildOptions } from "./bun-compile-output.ts"
-import { executableName } from "./built-paths.ts"
+import { executableName } from "../build/paths.ts"
 import { getPreset, resolveFeatures, selectPreset } from "./index.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../config/use.ts"))
@@ -18,6 +18,7 @@ const FILES = {
   "app/pages/index.ts": `import png from "../big.png";\nexport default () => "<h1>home</h1><img src=" + png + ">";`,
   "public/robots.txt": "User-agent: *\n",
   "public/img/a.txt": "a".repeat(4000),
+  "/api/read": 'import { readAsset } from "hamur/server"; export default () => readAsset("/robots.txt")',
   "/api/env": `export default () => Response.json({ probe: process.env.DOTENV_PROBE ?? null })`,
 }
 
@@ -130,6 +131,10 @@ describe("the bun-compile preset", () => {
     const robots = await answer(origin, "/robots.txt")
     expect(robots.status).toBe(200)
     expect(robots.etag).toMatch(/^"[0-9a-f]+-[0-9a-f]{16}"$/)
+  })
+
+  test("readAsset reads from the executable alone", async () => {
+    expect(await (await fetch(`${origin}/api/read`)).text()).toBe(FILES["public/robots.txt"])
   })
 
   test("the precompressed copies are embedded and chosen by Accept-Encoding", async () => {

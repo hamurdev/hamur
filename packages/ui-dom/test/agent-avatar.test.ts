@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { AGENT_AVATAR_COLUMNS } from '@hamur/ui-core'
 import { loadKernel } from '../../ui-core/test/primitive/kernel'
 import { mount } from './primitive/mount'
 
@@ -141,6 +142,56 @@ describe('AgentAvatarLoop', () => {
     expect(frames.size).toBe(1)
   })
 
+  it('reports a failed listener without starving the other avatars or losing the next frame', () => {
+    const loop = new s.AgentAvatarLoop(document)
+    const error = new Error('draw failed')
+    const report = vi.fn()
+    stubWindow('reportError', report)
+    join(loop, () => {
+      throw error
+    })
+    const healthy = vi.fn()
+    join(loop, healthy)
+    runFrame(1000)
+    expect(report).toHaveBeenCalledWith(error)
+    expect(healthy).toHaveBeenCalledOnce()
+    runFrame(1016)
+    expect(healthy).toHaveBeenLastCalledWith(0.016)
+    expect(frames.size).toBe(1)
+  })
+
+  it('keeps one frame when the last listener replaces itself during a tick', () => {
+    const loop = new s.AgentAvatarLoop(document)
+    const replacement = vi.fn()
+    const leave = join(loop, () => {
+      leave()
+      join(loop, replacement)
+    })
+    runFrame(1000)
+    expect(frames.size).toBe(1)
+    expect(replacement).not.toHaveBeenCalled()
+    runFrame(1016)
+    expect(replacement).toHaveBeenCalledExactlyOnceWith(0)
+  })
+
+  it('does not call an avatar removed by another listener in the same frame', () => {
+    const loop = new s.AgentAvatarLoop(document)
+    const removed = vi.fn()
+    join(loop, () => leave())
+    const leave = join(loop, removed)
+    runFrame(1000)
+    expect(removed).not.toHaveBeenCalled()
+  })
+
+  it('cancels a frame even when its request ID is zero', () => {
+    nextFrame = 0
+    const loop = new s.AgentAvatarLoop(document)
+    const leave = join(loop, vi.fn())
+    expect(loop.running).toBe(true)
+    leave()
+    expect(frames.size).toBe(0)
+  })
+
   it('passes the seconds since the last frame, at most 0.1', () => {
     const loop = new s.AgentAvatarLoop(document)
     const listener = vi.fn()
@@ -268,6 +319,27 @@ describe('AgentAvatarController', () => {
     expect(loop.size).toBe(0)
   })
 
+  it.each([
+    { state: 'error', column: 3, row: 2 },
+    { state: 'listening', column: 9, row: 8 },
+    { state: 'speaking', column: 7, row: 8 },
+    { state: 'thinking', column: 7, row: 7 },
+  ])('caps the $state pulse at two Hz at speed 4', ({ state, column, row }) => {
+    setup({ state, speed: 4 })
+    // The dot radius grows with its brightness. Count rising edges over several cycles.
+    const seconds = 3
+    const radii: number[] = []
+    for (let ms = 0; ms < seconds * 1000; ms += 25) {
+      context.arc.mockClear()
+      runFrame(ms)
+      radii.push(context.arc.mock.calls[row * AGENT_AVATAR_COLUMNS + column][2])
+    }
+    const middle = (Math.min(...radii) + Math.max(...radii)) / 2
+    const rises = radii.filter((radius, i) => i > 0 && radii[i - 1] <= middle && radius > middle)
+    expect(rises.length).toBeGreaterThan(0)
+    expect(rises.length).toBeLessThanOrEqual(seconds * 2)
+  })
+
   it('repaints when invalidated after a state change', () => {
     const { params, controller } = setup({ motion: 'still' })
     const before = context.clearRect.mock.calls.length
@@ -373,6 +445,23 @@ describe('agentAvatarPrimitive', () => {
     expect(face.hasAttribute('role')).toBe(false)
   })
 
+  it.each([
+    { props: { 'aria-label': '' }, label: 'Waiting for Ada', id: null },
+    { props: { 'aria-labelledby': '  ' }, label: 'Waiting for Ada', id: null },
+    { props: { 'aria-label': '  ', 'aria-labelledby': 'title' }, label: null, id: 'title' },
+    {
+      props: { 'aria-label': ' Assistant ', 'aria-labelledby': '' },
+      label: ' Assistant ',
+      id: null,
+    },
+  ])('resolves the Root name for $props', ({ props, label, id }) => {
+    stubMatchMedia(false)
+    const instance = create({ name: 'Ada', labels: { idle: 'Waiting for {name}' } })
+    const { element } = part(instance, 'root', { tag: 'div', props })
+    expect(element.getAttribute('aria-label')).toBe(label)
+    expect(element.getAttribute('aria-labelledby')).toBe(id)
+  })
+
   it('names the Root from the labels', () => {
     stubMatchMedia(false)
     const { root } = parts(
@@ -393,6 +482,18 @@ describe('agentAvatarPrimitive', () => {
     expect(status.getAttribute('aria-hidden')).toBe('true')
     expect(status.hasAttribute('hidden')).toBe(true)
     expect(document.querySelector('[role="status"]')).toBeNull()
+  })
+
+  it('keeps the exported decorative attribute in sync on the Root and Face', () => {
+    stubMatchMedia(false)
+    const instance = create()
+    const { root, face } = parts(instance)
+    expect(face.hasAttribute('data-decorative')).toBe(false)
+    change(instance, { decorative: true })
+    expect(root.hasAttribute('data-decorative')).toBe(true)
+    expect(face.hasAttribute('data-decorative')).toBe(true)
+    change(instance, { decorative: false })
+    expect(face.hasAttribute('data-decorative')).toBe(false)
   })
 
   it('makes the status region a polite, atomic live region', () => {
@@ -519,6 +620,24 @@ describe('agentAvatarPrimitive', () => {
       change(instance, { state: 'error' })
       vi.advanceTimersByTime(5000)
       expect(status.textContent).toBe('')
+    })
+
+    it.each([
+      { name: 'announcements are disabled', off: { announce: false }, on: { announce: true } },
+      { name: 'the avatar is decorative', off: { decorative: true }, on: { decorative: false } },
+    ])('forgets the previous status when $name', ({ off, on }) => {
+      const { instance, status } = setup()
+      change(instance, { state: 'error' })
+      expect(status.textContent).toBe('Agent had an error')
+
+      change(instance, { state: 'working', ...off })
+      expect(status.textContent).toBe('')
+      change(instance, on)
+      vi.advanceTimersByTime(5000)
+      expect(status.textContent).toBe('')
+
+      change(instance, { state: 'error' })
+      expect(status.textContent).toBe('Agent had an error')
     })
 
     it('writes the same text twice with the marker', () => {

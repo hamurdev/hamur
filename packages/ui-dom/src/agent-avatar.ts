@@ -2,6 +2,7 @@ import {
   AGENT_AVATAR_ANNOUNCE_DELAY,
   AGENT_AVATAR_COLUMNS,
   AGENT_AVATAR_MAX_FRAME_SECONDS,
+  AGENT_AVATAR_MAX_RATE_HZ,
   AGENT_AVATAR_ROWS,
   createAgentAvatarAnnouncer,
   getAgentAvatarFrame,
@@ -44,7 +45,7 @@ const MAX_PIXEL_RATIO = 2
  */
 export class AgentAvatarLoop {
   private readonly listeners = new Set<(seconds: number) => void>()
-  private frame = 0
+  private frame: number | undefined
   private last = -1
 
   constructor(private readonly doc: Document) {}
@@ -54,7 +55,7 @@ export class AgentAvatarLoop {
   }
 
   get running() {
-    return this.frame !== 0
+    return this.frame !== undefined
   }
 
   subscribe(listener: (seconds: number) => void) {
@@ -74,7 +75,7 @@ export class AgentAvatarLoop {
 
   private start() {
     const win = this.doc.defaultView
-    if (!win || this.frame !== 0 || this.doc.visibilityState === 'hidden') {
+    if (!win || this.frame !== undefined || this.doc.visibilityState === 'hidden') {
       return
     }
     this.last = -1
@@ -82,22 +83,27 @@ export class AgentAvatarLoop {
   }
 
   private stop() {
-    if (this.frame !== 0) {
+    if (this.frame !== undefined) {
       this.doc.defaultView?.cancelAnimationFrame(this.frame)
-      this.frame = 0
+      this.frame = undefined
     }
   }
 
   private readonly tick = (now: number) => {
-    this.frame = 0
+    const win = this.doc.defaultView!
+    // Reserve the next frame before callbacks can remove or replace the last listener.
+    this.frame = win.requestAnimationFrame(this.tick)
     const seconds =
       this.last < 0 ? 0 : Math.min((now - this.last) / 1000, AGENT_AVATAR_MAX_FRAME_SECONDS)
     this.last = now
     for (const listener of Array.from(this.listeners)) {
-      listener(seconds)
-    }
-    if (this.listeners.size > 0 && this.doc.visibilityState !== 'hidden') {
-      this.frame = this.doc.defaultView!.requestAnimationFrame(this.tick)
+      if (!this.listeners.has(listener)) continue
+      try {
+        listener(seconds)
+      } catch (error) {
+        if (win.reportError) win.reportError(error)
+        else console.error(error)
+      }
     }
   }
 
@@ -187,6 +193,23 @@ export function drawAgentAvatar(
   context.restore()
 }
 
+// The fastest repeating dot of each face that can exceed the limit at speed 4.
+// Cap the clock increment so changing speed preserves the phase of a pulse.
+function faceSpeed(state: string, speed: number) {
+  switch (state) {
+    case 'listening':
+      return Math.min(speed, AGENT_AVATAR_MAX_RATE_HZ / 1.3)
+    case 'speaking':
+      return Math.min(speed, AGENT_AVATAR_MAX_RATE_HZ / 1.5)
+    case 'thinking':
+      return Math.min(speed, AGENT_AVATAR_MAX_RATE_HZ * 1.4)
+    case 'error':
+      return Math.min(speed, AGENT_AVATAR_MAX_RATE_HZ / 1.2)
+    default:
+      return speed
+  }
+}
+
 export interface AgentAvatarControllerParams {
   state: string
   motion: AgentAvatarResolvedMotion
@@ -264,8 +287,8 @@ export class AgentAvatarController {
   }
 
   private readonly advance = (seconds: number) => {
-    const { speed } = this.getParams()
-    this.time += seconds * speed
+    const { state, speed } = this.getParams()
+    this.time += seconds * faceSpeed(state, speed)
     this.elapsed += seconds * speed
     this.frames += 1
     if (this.frames % COLOR_REFRESH_FRAMES === 0) {
@@ -384,8 +407,7 @@ const motionOf = (state: AgentAvatarView, options: AgentAvatarOptions) =>
     speed: options.speed,
   })
 
-const nameOf = (options: AgentAvatarOptions) =>
-  getAgentAvatarName({ state: options.state, name: options.name, labels: options.labels })
+const authoredName = (value: string | undefined) => (value?.trim() ? value : undefined)
 
 const partState = (state: AgentAvatarView, options: AgentAvatarOptions): AgentAvatarPartState => ({
   state: options.state,
@@ -394,6 +416,8 @@ const partState = (state: AgentAvatarView, options: AgentAvatarOptions): AgentAv
 })
 
 const stateAttrs = {
+  'data-decorative': (_: AgentAvatarView, options: AgentAvatarOptions) =>
+    options.decorative ? '' : undefined,
   'data-state': (_: AgentAvatarView, options: AgentAvatarOptions) => options.state,
   'data-motion': (state: AgentAvatarView, options: AgentAvatarOptions) => motionOf(state, options),
 }
@@ -447,7 +471,12 @@ export const agentAvatarPrimitive = /* @__PURE__ */ definePrimitive({
             : instance.watch((tracker) => {
                 const { options: view } = instance.view(tracker)
                 const { state, labels } = view as AgentAvatarOptions
-                if (!hasAgentAvatarLabel(state, labels)) {
+                if (state === 'name') {
+                  warn(
+                    'AgentAvatar reserves `labels.name` for the agent’s name. Choose a different ' +
+                      'state key to supply a custom label for this state.',
+                  )
+                } else if (!hasAgentAvatarLabel(state, labels)) {
                   warn(
                     `AgentAvatar has the state "${state}", which is none of idle, listening, ` +
                       'thinking, working, speaking, done, error and asleep, and no `labels` ' +
@@ -497,22 +526,16 @@ export const agentAvatarPrimitive = /* @__PURE__ */ definePrimitive({
           cancel?.()
           cancel = null
           const current = options()
+          const announce = current.announce && !current.decorative
+          if (!announce) status.clear()
           const result = stepAgentAvatarAnnouncer(announcer, {
             state: current.state,
             now: Date.now(),
-            announce: current.announce && !current.decorative,
+            announce,
             delay: current.announceDelay,
           })
           announcer = result.announcer
-          if (result.say !== null) {
-            status.announce(
-              getAgentAvatarName({
-                state: result.say,
-                name: current.name,
-                labels: current.labels,
-              }),
-            )
-          }
+          if (result.say !== null) status.announce(getAgentAvatarName(current))
           if (result.wakeAt !== null) {
             cancel = context.timeout(step, Math.max(0, result.wakeAt - Date.now()))
           }
@@ -545,11 +568,11 @@ export const agentAvatarPrimitive = /* @__PURE__ */ definePrimitive({
         'aria-label': (_, options, props) =>
           options.decorative
             ? undefined
-            : (props['aria-label'] ?? (props['aria-labelledby'] ? undefined : nameOf(options))),
+            : (authoredName(props['aria-label']) ??
+              (authoredName(props['aria-labelledby']) ? undefined : getAgentAvatarName(options))),
         'aria-labelledby': (_, options, props) =>
-          options.decorative ? undefined : props['aria-labelledby'],
+          options.decorative ? undefined : authoredName(props['aria-labelledby']),
         'aria-hidden': (_, options) => (options.decorative ? 'true' : undefined),
-        'data-decorative': (_, options) => (options.decorative ? '' : undefined),
         ...stateAttrs,
       },
       bind: (el, part) => part.api.attachRoot(el),
@@ -585,6 +608,7 @@ export const agentAvatarTags = {
 const ATTRIBUTES = {
   'data-state': 'The state as given.',
   'data-motion': 'The motion in use: `full`, `calm` or `still`.',
+  'data-decorative': 'Present when the avatar only decorates.',
 }
 
 /** The text of the docs data (`scripts/ui/docs/primitive.ts`): what the descriptors cannot hold. */
@@ -616,10 +640,7 @@ export const agentAvatarDocs = {
         labels: { type: 'AgentAvatarLabelOverrides' },
         look: { type: 'Partial<AgentAvatarLook>' },
       },
-      attributes: {
-        ...ATTRIBUTES,
-        'data-decorative': 'Present when the avatar only decorates.',
-      },
+      attributes: ATTRIBUTES,
       accepted: ['aria-label', 'aria-labelledby'],
     },
   },

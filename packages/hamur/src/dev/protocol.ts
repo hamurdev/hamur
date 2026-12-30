@@ -143,6 +143,7 @@ export interface ReadMessage {
 }
 
 export type WorkerMessage =
+  | { asset: string; id: number }
   | TaskRunsMessage
   | TaskRunCancelledMessage
   | { ready: true }
@@ -195,6 +196,7 @@ export interface CancelTaskRunRequest {
 }
 
 export type RunnerMessage =
+  | { asset: number; body?: ArrayBuffer; headers?: [string, string][]; status?: number }
   | CancelResponse
   | PullResponse
   | CancelTaskRunRequest

@@ -47,7 +47,7 @@ import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/sha
 import { warn } from '@hamur/ui-utils/warn'
 import { NON_EDITABLE_INPUT_TYPES } from './cell-controls'
 import { isEditableTarget } from './editable-target'
-import { afterAnimations } from './popups/animations'
+import { afterCurrentAnimations } from './popups/animations'
 import { tabbable } from './popups/tabbable'
 import { Timeout } from './popups/timeout'
 import { focusWithTabIndex } from './temporary-focus'
@@ -281,10 +281,9 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
       if (contains(level, active)) reveal(active!)
       options.onPathChangeComplete?.(path.slice())
     }
-    afterAnimations(
+    afterCurrentAnimations(
       level,
-      false,
-      () => (leaving ? afterAnimations(leaving, false, done, signal) : done()),
+      () => (leaving ? afterCurrentAnimations(leaving, done, signal) : done()),
       signal,
     )
   }
@@ -387,8 +386,13 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
     if (!focused || !level || closest(focused, LEVEL) !== level) return false
     const fromTitle = focused.matches(TITLE)
     if (!fromTitle && !focused.matches(ROW)) return false
+    // A disabled trigger can retain focus. Keep its position for arrows, never for Home or End.
+    const origin = VERTICAL_LIST_KEYS.includes(event.key) ? focused : null
     const rows = within(level, fromTitle ? `${ROW},${TITLE}` : ROW).filter(
-      (each) => !closest(each, '[inert],[hidden]') && (each.checkVisibility?.() ?? true),
+      (each) =>
+        (each === origin || !each.matches(':disabled')) &&
+        !closest(each, '[inert],[hidden]') &&
+        (each.checkVisibility?.() ?? true),
     )
     const next = getListKeyTarget(event.key, rows.indexOf(focused), rows.length, VERTICAL_LIST_KEYS)
     if (next !== null) rows[next].focus()
@@ -510,7 +514,7 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
         editable: isEditableTarget(target, element as HTMLElement, {
           allowInputTypes: NON_EDITABLE_INPUT_TYPES,
         }),
-        trigger: own !== null,
+        trigger: own !== null && !own.matches(':disabled'),
         rtl: isRtl(element),
         depth: state.path.length,
         navigationKeys: options.navigationKeys,

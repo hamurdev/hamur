@@ -86,7 +86,8 @@ export function getAgentAvatarFaceState(state: string): AgentAvatarState {
 export function getAgentAvatarLabels(
   labels: AgentAvatarLabelOverrides | undefined,
 ): Record<string, string> {
-  const result: Record<string, string> = { ...DEFAULT_AGENT_AVATAR_LABELS }
+  const result: Record<string, string> = Object.create(null)
+  Object.assign(result, DEFAULT_AGENT_AVATAR_LABELS)
   if (labels) {
     for (const key of Object.keys(labels)) {
       const value = labels[key]
@@ -98,9 +99,14 @@ export function getAgentAvatarLabels(
   return result
 }
 
+// `labels.name` names the agent, even when a custom state is called `name`.
+function ownLabel(key: string, labels: AgentAvatarLabelOverrides | undefined) {
+  return labels && Object.hasOwn(labels, key) ? labels[key] : undefined
+}
+
 /** Whether `labels` has a text for `state`: a state outside the eight needs one. */
 export function hasAgentAvatarLabel(state: string, labels: AgentAvatarLabelOverrides | undefined) {
-  return isAgentAvatarState(state) || labels?.[state] !== undefined
+  return isAgentAvatarState(state) || (state !== 'name' && ownLabel(state, labels) !== undefined)
 }
 
 /**
@@ -112,9 +118,11 @@ export function getAgentAvatarName(options: {
   name: string | undefined
   labels: AgentAvatarLabelOverrides | undefined
 }) {
-  const labels = getAgentAvatarLabels(options.labels)
-  const agent = options.name === undefined || options.name === '' ? labels.name : options.name
-  const template = labels[options.state] ?? '{name}, ' + options.state
+  const { state, name, labels } = options
+  const agent = name || (ownLabel('name', labels) ?? DEFAULT_AGENT_AVATAR_LABELS.name)
+  const template =
+    (state !== 'name' ? ownLabel(state, labels) : undefined) ??
+    (isAgentAvatarState(state) ? DEFAULT_AGENT_AVATAR_LABELS[state] : '{name}, ' + state)
   return template.split('{name}').join(agent)
 }
 
@@ -187,9 +195,6 @@ export interface AgentAvatarAnnouncerStep {
   wakeAt: number | null
 }
 
-const IMMEDIATE_STATES = new Set<string>(['done', 'error'])
-const QUIET_STATES = new Set<string>(['idle', 'asleep'])
-
 /**
  * The announcement policy. The first state is never said. A state that holds for `delay`
  * milliseconds is said; `done` and `error` report a result and are said at once. A state that is
@@ -206,30 +211,35 @@ export function stepAgentAvatarAnnouncer(
   const { now, delay } = input
   if (!input.announce) {
     return {
-      announcer: { state: input.state, known: input.state, spoken: false, pending: null },
+      announcer: createAgentAvatarAnnouncer(input.state),
       say: null,
       wakeAt: null,
     }
   }
   if (input.state !== state) {
     state = input.state
-    pending = { state, at: now + (IMMEDIATE_STATES.has(state) ? 0 : Math.max(0, delay)) }
+    // Measure a changed delay from when the state first appeared.
+    pending = { state, at: now }
   }
   let say: string | null = null
-  if (pending && now >= pending.at) {
+  if (pending) {
+    const wait = Number.isFinite(delay) ? Math.max(0, delay) : AGENT_AVATAR_ANNOUNCE_DELAY
     const next = pending.state
+    const wakeAt = pending.at + (next === 'done' || next === 'error' ? 0 : wait)
+    if (now < wakeAt) {
+      return { announcer: { state, known, spoken, pending }, say: null, wakeAt }
+    }
     pending = null
-    if (next !== known) {
-      const quiet = QUIET_STATES.has(next) && !spoken
+    if (next !== known && (spoken || (next !== 'idle' && next !== 'asleep'))) {
       known = next
-      spoken = !quiet
-      say = quiet ? null : next
+      spoken = true
+      say = next
     }
   }
   return {
     announcer: { state, known, spoken, pending },
     say,
-    wakeAt: pending ? pending.at : null,
+    wakeAt: null,
   }
 }
 

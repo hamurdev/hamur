@@ -71,7 +71,7 @@ export class AutocompleteRoot implements OnInit {
     details: Parameters<NonNullable<Options['onItemHighlighted']>>[1]
   }>()
   readonly valueChange = output<{
-    value: any
+    value: Parameters<NonNullable<Options['onValueChange']>>[0]
     details: ChangeDetailsOf<PrimitiveOptions<typeof PRIMITIVE>['value']>
   }>()
   protected readonly part = injectPopupPart(PRIMITIVE, null, this, injectAutocompleteRoot(this))

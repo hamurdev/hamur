@@ -1,3 +1,4 @@
+import { MOVING_PUBLIC } from "../build/paths.ts"
 import { existsSync, readdirSync, readFileSync, type Dirent } from "node:fs"
 import { cp, mkdir, readdir, rename, rm } from "node:fs/promises"
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
@@ -632,7 +633,7 @@ export async function movePublicBelowBase(hamur: HamurContext): Promise<void> {
   const publicDir = join(outputDir, "public")
   const below = belowBase(publicDir, app.baseURL)
   if (below === publicDir) return
-  const held = join(outputDir, "public-moving")
+  const held = join(outputDir, MOVING_PUBLIC)
   await rm(held, { recursive: true, force: true })
   await rename(publicDir, held)
   await mkdir(dirname(below), { recursive: true })

@@ -1,10 +1,9 @@
-import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import type { BunPlugin } from "bun"
 import { dirname, join, sep } from "node:path"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { importName } from "../config/imports.ts"
 import { buildLogger } from "../log/index.ts"
-import { importPath, importsFrom } from "./paths.ts"
+import { fromRealPath, realPathOf, assertId, VIRTUAL_PREFIX as PREFIX, importPath, importsFrom } from "./paths.ts"
 import { applyEdits, jsxOf, mask, scriptBlocks } from "./source-scan.ts"
 import type { HamurContext } from "./context.ts"
 
@@ -34,7 +33,6 @@ export interface VirtualModuleSpec {
 }
 
 export const VIRTUAL_NAMESPACE = "hamur-virtual"
-const PREFIX = "#hamur/"
 
 export interface Vfs {
   /** A module Hamur writes: a build loads it with each import of a file by its absolute path written through `importPath` from its path. */
@@ -200,9 +198,10 @@ export function createVfs(options: VfsOptions): Vfs {
   const dirOf = (target: BuildTarget) => {
     let dir = dirs.get(target)
     if (dir === undefined) {
-      const { rootDir: root, buildDir: build } = options
-      // As given, like the paths Hamur's resolvers return: from the real path an app file would load twice (macOS /tmp, /var).
-      const base = build === root || build.startsWith(root + sep) ? build : join(root, "node_modules", ".hamur")
+      const { rootDir: root, buildDir } = options
+      // Match the real depth used by importsFrom while keeping the app's spelling of its root.
+      const build = fromRealPath([root])(realPathOf(buildDir))
+      const base = build.startsWith(root + sep) ? build : join(root, "node_modules", ".hamur")
       dirs.set(target, (dir = join(base, "virtual", target)))
     }
     return dir
@@ -216,19 +215,6 @@ export function createVfs(options: VfsOptions): Vfs {
     buildLogger("hamur").warn(
       `${id} imports ${JSON.stringify(found)} by its absolute path, so the output depends on the build directory: write module.importPath(file) in its getContents`,
     )
-  }
-
-  function assertId(id: string): void {
-    if (!id.startsWith(PREFIX) || id.length === PREFIX.length) {
-      throw new DiagnosticError("HAMUR_E1443", diagnostic("HAMUR_E1443", { prefix: PREFIX, id }))
-    }
-    if (
-      id
-        .slice(PREFIX.length)
-        .split("/")
-        .some((segment) => segment === "" || segment === "." || segment === "..")
-    )
-      throw new DiagnosticError("HAMUR_E1444", diagnostic("HAMUR_E1444", { id }))
   }
 
   const vfs: Vfs = {

@@ -6,9 +6,12 @@ const port = (raw: string | undefined): number => {
   return value
 }
 
+const analytics = { description: "Analytics id" }
+
 export default defineEnv({
-  API_KEY: {},
+  API_KEY: { public: false },
+  TASKS_TOKEN: {},
   PORT: { schema: port, default: "3000", description: "Port of the HTTP server" },
-  GA_ID: { public: true, description: "Analytics id" },
+  GA_ID: { ...analytics, public: true },
   SHOW_DEBUG: { public: true, static: true, schema: (raw) => raw === "true", default: "false" },
 })

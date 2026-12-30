@@ -124,6 +124,12 @@ declare module "@hamur/auth/server" {
   export interface Auth0Config {
     domain?: string
   }
+  export interface AuthCodeOptions {
+    purpose: string
+    data: unknown
+    ttl?: number
+    tries?: number
+  }
   type AuthLinkPurpose = "magic-link" | "verify-email" | "password-reset"
   export interface AuthTokenOptions {
     purpose: string
@@ -142,6 +148,11 @@ declare module "@hamur/auth/server" {
   }
   export interface CognitoConfig {
     domain?: string
+  }
+  export interface ConsumeAuthCodeOptions {
+    id: string
+    code: string
+    purpose: string
   }
   export interface GitLabConfig {
     baseURL?: string
@@ -332,6 +343,7 @@ declare module "@hamur/auth/server" {
     domain?: string
   }
   export function clearUserSession(event: HamurEvent): Promise<void>
+  export function consumeAuthCode<T = unknown>(event: HamurEvent, options: ConsumeAuthCodeOptions): Promise<T>
   export function consumeAuthToken<T = unknown>(event: HamurEvent, token: string, purpose: string): Promise<T>
   export function createAccessToken(
     event: HamurEvent,
@@ -339,6 +351,13 @@ declare module "@hamur/auth/server" {
   ): Promise<{
     id: string
     token: string
+  }>
+  export function createAuthCode(
+    event: HamurEvent,
+    options: AuthCodeOptions,
+  ): Promise<{
+    id: string
+    code: string
   }>
   export function createAuthToken(event: HamurEvent, options: AuthTokenOptions): Promise<string>
   export function createRecoveryCodes(count?: number): Promise<{
@@ -468,6 +487,7 @@ declare module "@hamur/auth/server" {
       email: string
       data?: unknown
       next?: string
+      code?: string
     },
   ): Promise<void>
   export function setUserSession(event: HamurEvent, data: Partial<UserSessionData>): Promise<UserSessionData>
