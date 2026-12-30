@@ -741,10 +741,10 @@ export function createSelectRuntime(kernel: PopupKernel, host: SelectRuntimeHost
   }
 
   /** The hidden input or form-associated element supplies a value or a rendered label. */
-  let pendingAutofill: { next: string; event: Event } | null = null
+  let pendingAutofill: { next: string; event: Event; previous: unknown } | null = null
   const canAutofill = () => !host.disabled() && !options().readOnly && !options().multiple
   function autofill(next: string, event = new Event('input')) {
-    pendingAutofill = canAutofill() ? { next, event } : null
+    pendingAutofill = canAutofill() ? { next, event, previous: host.value() } : null
     if (!pendingAutofill) return
     store.set('forceMounted', true)
     queueMicrotask(applyAutofill)
@@ -758,9 +758,9 @@ export function createSelectRuntime(kernel: PopupKernel, host: SelectRuntimeHost
     if (!pendingAutofill) return
     const items = host.listbox().getOrderedItems()
     if (items.length === 0) return
-    const { next, event } = pendingAutofill
+    const { next, event, previous } = pendingAutofill
     pendingAutofill = null
-    if (!canAutofill()) return
+    if (!canAutofill() || !Object.is(previous, host.value())) return
     const values = items.map((item) => item.getMeta().value)
     const labels = items.map(
       (item) =>
@@ -770,7 +770,9 @@ export function createSelectRuntime(kernel: PopupKernel, host: SelectRuntimeHost
     )
     const { itemToStringValue, itemToStringLabel } = options()
     const index = findAutofillMatchIndex(values, labels, next, itemToStringValue, itemToStringLabel)
-    if (values[index] != null) host.setValue(values[index], REASONS.none, event)
+    if (values[index] != null && !items[index].element.hasAttribute('data-disabled')) {
+      host.setValue(values[index], REASONS.none, event)
+    }
   }
 
   function bindValue(element: HTMLElement) {

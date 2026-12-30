@@ -228,6 +228,7 @@ async function mountSelectForm(attributes = '', empty = false) {
     ? ''
     : `<hamur-select-item value="a">Apple</hamur-select-item>
        <hamur-select-item value="b">Banana</hamur-select-item>
+       <hamur-select-item value="d" disabled>Date</hamur-select-item>
        <hamur-select-item value="123">Cherry</hamur-select-item>`
   const page = await mount(`
     <form>
@@ -265,6 +266,17 @@ describe('Select form restoration', () => {
     expect(root.querySelector('button')).toHaveAttribute('aria-expanded', 'false')
   })
 
+  it('ignores a disabled autofill match while accepting an enabled match', async () => {
+    const { root, form } = await mountSelectForm()
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'b']])
+    expect(document.querySelector('hamur-select-item[value=d]')).toHaveAttribute('data-disabled')
+    root.formStateRestoreCallback('date', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'b']])
+  })
+
   it('drops pending autocomplete if the select becomes read-only before its items mount', async () => {
     const { root, form } = await mountSelectForm('', true)
     root.formStateRestoreCallback('banana', 'autocomplete')
@@ -283,20 +295,24 @@ describe('Select form restoration', () => {
     expect(entries(form)).toEqual([['fruit', 'b']])
   })
 
-  it.each(['reset', 'restore'])('discards pending autocomplete after a form %s', async (action) => {
-    const { root, form } = await mountSelectForm('', true)
-    root.formStateRestoreCallback('banana', 'autocomplete')
-    await tick()
-    if (action === 'reset') form.reset()
-    else root.formStateRestoreCallback('["a"]', 'restore')
-    await tick()
-    const expected = action === 'reset' ? '' : 'a'
-    expect(entries(form)).toEqual([['fruit', expected]])
-    document.querySelector('hamur-select-popup')!.innerHTML =
-      '<hamur-select-item value="a">Apple</hamur-select-item><hamur-select-item value="b">Banana</hamur-select-item>'
-    await tick()
-    expect(entries(form)).toEqual([['fruit', expected]])
-  })
+  it.each(['reset', 'restore', 'write'])(
+    'discards pending autocomplete after a form %s',
+    async (action) => {
+      const { root, form } = await mountSelectForm('', true)
+      root.formStateRestoreCallback('banana', 'autocomplete')
+      await tick()
+      if (action === 'reset') form.reset()
+      else if (action === 'write') root.value = 'a'
+      else root.formStateRestoreCallback('["a"]', 'restore')
+      await tick()
+      const expected = action === 'reset' ? '' : 'a'
+      expect(entries(form)).toEqual([['fruit', expected]])
+      document.querySelector('hamur-select-popup')!.innerHTML =
+        '<hamur-select-item value="a">Apple</hamur-select-item><hamur-select-item value="b">Banana</hamur-select-item>'
+      await tick()
+      expect(entries(form)).toEqual([['fruit', expected]])
+    },
+  )
 
   it('ignores malformed restores without losing the restored value', async () => {
     const { root, form } = await mountSelectForm()
