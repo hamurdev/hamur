@@ -132,6 +132,64 @@ describe('Lightbox through bindPart', () => {
     expect(popup.querySelector('[role="status"]')).not.toBeNull()
   })
 
+  it.each([
+    { slot: 'close', initial: 'Close', translated: 'Fermer' },
+    { slot: 'thumbnail', initial: 'Show image 2', translated: 'Image 2 sur 4' },
+  ])(
+    'keeps the $slot named across blank labels and locale changes',
+    async ({ slot, initial, translated }) => {
+      const { instance, popup, triggers } = setup()
+      click(triggers[0])
+      const { element } = render(instance, slot, {
+        tag: 'button',
+        container: () => popup,
+        props: { index: 1 },
+        attrs: { 'aria-label': '  ', 'aria-labelledby': ' ' },
+      })
+      expect(element.getAttribute('aria-label')).toBe(initial)
+      instance.update({
+        items: ITEMS,
+        labels: { close: 'Fermer', thumbnail: 'Image {index} sur {count}' },
+      })
+      await flush()
+      expect(element.getAttribute('aria-label')).toBe(translated)
+      element.setAttribute('aria-label', 'Custom')
+      instance.update({ items: ITEMS })
+      await flush()
+      expect(element.getAttribute('aria-label')).toBe('Custom')
+      element.removeAttribute('aria-label')
+      await flush()
+      expect(element.getAttribute('aria-label')).toBe(initial)
+    },
+  )
+
+  it('yields the thumbnail name to a caption, an image alt or a label reference', async () => {
+    const { instance, popup, triggers } = setup()
+    click(triggers[0])
+    const { element } = render(instance, 'thumbnail', {
+      tag: 'button',
+      container: () => popup,
+      props: { index: 0 },
+    })
+    expect(element.getAttribute('aria-label')).toBe('Show image 1')
+    element.textContent = 'Lake'
+    await flush()
+    expect(element.hasAttribute('aria-label')).toBe(false)
+    const image = document.createElement('img')
+    element.replaceChildren(image)
+    await flush()
+    expect(element.getAttribute('aria-label')).toBe('Show image 1')
+    image.alt = 'Lake'
+    await flush()
+    expect(element.hasAttribute('aria-label')).toBe(false)
+    image.alt = ''
+    await flush()
+    expect(element.getAttribute('aria-label')).toBe('Show image 1')
+    element.setAttribute('aria-labelledby', popup.id)
+    await flush()
+    expect(element.hasAttribute('aria-label')).toBe(false)
+  })
+
   it('makes every Slide but the current one inert and names it by its position', () => {
     const { triggers, slides } = setup()
     click(triggers[1])
