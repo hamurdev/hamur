@@ -201,21 +201,12 @@ export function getDurationSeparator(locale: string) {
         timeZone: 'UTC',
       }),
   )
-  const parts = formatter.formatToParts(new Date(Date.UTC(2000, 0, 1, 1, 4, 5)))
+  // The formatter requests only hour, minute and second, in a 24-hour cycle.
+  const parts = formatter.formatToParts(0)
   const hour = parts.findIndex((part) => part.type === 'hour')
-  const hourSeparator = parts[hour + 1]
-  const minuteSeparator = parts[hour + 3]
-  if (
-    hour >= 0 &&
-    hourSeparator?.type === 'literal' &&
-    parts[hour + 2]?.type === 'minute' &&
-    minuteSeparator?.type === 'literal' &&
-    parts[hour + 4]?.type === 'second' &&
-    hourSeparator.value === minuteSeparator.value
-  ) {
-    return hourSeparator.value
-  }
-  return ':'
+  const first = parts[hour + 1]
+  const second = parts[hour + 3]
+  return first?.type === 'literal' && first.value === second?.value ? first.value : ':'
 }
 
 /** The locale's decimal separator, between the seconds and their fraction. */
