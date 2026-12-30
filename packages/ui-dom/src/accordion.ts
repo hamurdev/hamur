@@ -143,6 +143,7 @@ export const accordionPrimitive = /* @__PURE__ */ definePrimitive({
           itemValue,
           nextOpen: open,
         })
+        if (next === value) return false
         return context.change('value', next, {
           reason: details.reason as Reason,
           shared: details as never,

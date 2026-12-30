@@ -260,6 +260,21 @@ describe('image-cropper', () => {
       expect(result.width / result.height).toBeCloseTo(1.5, 9)
     })
 
+    it('fits equal ratio bounds like a numeric ratio on a rotated image', () => {
+      const image = { width: 100, height: 100 }
+      const geometry = { imageSize: image, rotation: 45 }
+      const numeric = getImageCropperConstraints({ ...geometry, aspectRatio: 2 })
+      const bounded = getImageCropperConstraints({
+        ...geometry,
+        aspectRatio: { min: 2, max: 2 },
+      })
+      const settings = { ...geometry, initialCoverage: 1 }
+      const crop = getImageCropperInitialCrop({ ...settings, constraints: bounded })
+      expect(crop).toEqual(getImageCropperInitialCrop({ ...settings, constraints: numeric }))
+      expect(crop.width).toBeCloseTo(94.2809, 4)
+      expect(crop.height).toBeCloseTo(47.14045, 4)
+    })
+
     it('limits the ratio to a range', () => {
       const constraints = getImageCropperConstraints({
         imageSize,
@@ -409,6 +424,28 @@ describe('image-cropper', () => {
         type: 'none',
       })
     })
+
+    it.each(['ArrowRight', 'ArrowDown'])(
+      'resizes equal ratio bounds like a numeric ratio with Alt+%s',
+      (key) => {
+        const crop = { x: 300, y: 200, width: 400, height: 400 }
+        const bounded = getImageCropperConstraints({
+          imageSize,
+          rotation: 0,
+          aspectRatio: { min: 1, max: 1 },
+        })
+        const resize = (constraints: typeof square) => {
+          const action = keyAction({ key, altKey: true, ratio: constraints.ratio.lock })
+          if (action.type !== 'resize') {
+            throw new Error('Expected a keyboard resize action')
+          }
+          return resizeImageCropperCrop(crop, action.handle, action.dx, action.dy, constraints)
+        }
+        const result = resize(bounded)
+        expect(result).toEqual(resize(square))
+        expect(result).toEqual({ x: 300, y: 200, width: 401, height: 401 })
+      },
+    )
 
     it('zooms on + = - _ unless read-only in fixedArea', () => {
       expect(keyAction({ key: '+' })).toEqual({ type: 'zoom', direction: 1 })

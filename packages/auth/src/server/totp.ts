@@ -1,8 +1,7 @@
 /// <reference path="../env.d.ts" />
-import { singleUse } from "#hamur/auth/single-use"
 import { hashPassword, useSiteConfig, useStorage, verifyPassword, type HamurEvent } from "hamur/server"
-import { storageMountDriver, timingSafeEqual, toBase64Url, DiagnosticError } from "hamur/server/internal"
-import { singleUseProblem } from "../single-use.ts"
+import { timingSafeEqual, toBase64Url, DiagnosticError } from "hamur/server/internal"
+import { checkSingleUse } from "./single-use.ts"
 import { HAMUR_E5110 } from "../diagnostics/HAMUR_E5110.ts"
 import { HAMUR_E5130 } from "../diagnostics/HAMUR_E5130.ts"
 
@@ -83,20 +82,6 @@ async function hotp(key: CryptoKey, counter: number): Promise<string> {
   return String(binary % 10 ** DIGITS).padStart(DIGITS, "0")
 }
 
-let singleUseChecked = false
-
-/** At the first call the `session` mount must give an atomic increment. */
-async function checkSingleUse(): Promise<void> {
-  if (singleUseChecked) return
-  const problem = singleUseProblem(DiagnosticError, await storageMountDriver("session"), {
-    name: "verifyTotp",
-    preset: singleUse.preset,
-    dev: Boolean(import.meta.dev),
-  })
-  if (problem) throw problem
-  singleUseChecked = true
-}
-
 /** A new secret of 20 random bytes in base32, and the `otpauth://totp/…` URI an authenticator app reads from a QR code. Seal the secret before you store it. */
 export function createTotp(options: TotpOptions): { secret: string; uri: string } {
   const label = options?.label
@@ -142,7 +127,7 @@ export async function verifyTotp(
       subject: "verifyTotp secret",
       expected: "base32, as createTotp returns it",
     })
-  await checkSingleUse()
+  await checkSingleUse("verifyTotp")
   if (typeof code !== "string" || !CODE.test(code)) return false
   const key = await crypto.subtle.importKey("raw", keyBytes, { name: "HMAC", hash: "SHA-1" }, false, ["sign"])
   const now = Math.floor(Date.now() / 1000 / STEP)

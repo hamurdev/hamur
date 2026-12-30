@@ -2,6 +2,8 @@ export { clearUserSession, getUserSession, replaceUserSession, requireUserSessio
 export { createAccessToken, revokeAccessToken } from "./access-token.ts"
 export type { AccessTokenOptions } from "./access-token.ts"
 export { sendAuthLink } from "./auth-link.ts"
+export { consumeAuthCode, createAuthCode } from "./code.ts"
+export type { AuthCodeOptions, ConsumeAuthCodeOptions } from "./code.ts"
 export { consumeAuthToken, createAuthToken } from "./token.ts"
 export type { AuthTokenOptions } from "./token.ts"
 export { createRecoveryCodes, createTotp, matchRecoveryCode, verifyTotp } from "./totp.ts"

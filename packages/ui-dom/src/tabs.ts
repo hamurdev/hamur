@@ -330,7 +330,7 @@ function followActiveTab(roving: RovingFocus, list: HTMLElement, state: TabsView
   if (focused && contains(list, focused)) return
   // A tab hidden inside the list does not take the tab stop back from the rendered tab.
   const hidden = closest(element, '[hidden]')
-  if (hidden && contains(list, hidden)) return
+  if (element.style.display === 'none' || (hidden && contains(list, hidden))) return
   roving.highlight(metadata.index)
 }
 

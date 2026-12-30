@@ -1,5 +1,6 @@
 import { consumeAuthToken, createAuthToken, setUserSession } from "@hamur/auth/server"
-import { defineHandler, getQuery, getRequestURL, readFormData } from "hamur/server"
+import { defineHandler, getQuery, getRequestURL, readFormData, std } from "hamur/server"
+import { emailField } from "./email-input.ts"
 import { sendMail } from "./mailer.ts"
 import { totpTicket } from "./totp.ts"
 import { findUserByEmail, listUserRecords } from "./users.ts"
@@ -14,14 +15,19 @@ const TOKEN = /^[\w.-]{1,4096}$/
 export const sendLink = defineHandler({
   route: "/auth/link/send",
   method: "POST",
-  async handler({ email, next }: { email: string; next?: string }, { event }) {
+  input: std.object({ email: emailField, next: std.optional(std.string()) }),
+  async handler({ email, next }, { event }) {
     const user = await findUserByEmail(email)
     if (user) {
       const token = await createAuthToken(event, {
         purpose: "magic-link",
         data: { userId: user.id, next: isAppPath(next) ? next : "/" },
       })
-      await sendMail(user.email, "Your sign-in link", `Sign in: ${ORIGIN}/auth/link?token=${encodeURIComponent(token)}`)
+      await sendMail(
+        user.email.trim(),
+        "Your sign-in link",
+        `Sign in: ${ORIGIN}/auth/link?token=${encodeURIComponent(token)}`,
+      )
     }
     return { sent: true }
   },

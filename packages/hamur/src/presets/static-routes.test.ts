@@ -109,7 +109,23 @@ test("with server.compress, a file of the threshold or more is answered from mem
     "Accept-Encoding",
   ])
   expect(gzipped.headers.get("etag")).toBe(`${etag.slice(0, -1)}-gzip"`)
-  expect(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await gzipped.arrayBuffer())))).toBe("x".repeat(2000))
+  const bytes = new Uint8Array(await gzipped.arrayBuffer())
+  expect(new TextDecoder().decode(Bun.gunzipSync(bytes))).toBe("x".repeat(2000))
+  const stale = await ask("/_hamur/big-1.js", { "accept-encoding": "gzip", "if-none-match": '"old-gzip"' })
+  expect(stale.status).toBe(200)
+  expect(stale.headers.get("etag")).toBe(gzipped.headers.get("etag"))
+  expect(new Uint8Array(await stale.arrayBuffer())).toEqual(bytes)
+  for (const method of ["GET", "HEAD"]) {
+    const fresh = await ask(
+      "/_hamur/big-1.js",
+      { "accept-encoding": "gzip", "if-none-match": gzipped.headers.get("etag")! },
+      method,
+    )
+    expect(fresh.status).toBe(304)
+    expect(fresh.headers.get("etag")).toBe(gzipped.headers.get("etag"))
+    expect(fresh.headers.get("vary")).toBe("Accept-Encoding")
+    expect(fresh.body).toBeNull()
+  }
   const head = await ask("/_hamur/big-1.js", { "accept-encoding": "gzip" }, "HEAD")
   expect([head.headers.get("etag"), head.headers.get("content-length")]).toEqual([gzipped.headers.get("etag"), null])
   const refused = await ask("/_hamur/big-1.js", { "accept-encoding": "br" })

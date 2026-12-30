@@ -34,7 +34,8 @@ interface Folded {
 }
 
 const MARK = /\p{M}/u
-const WHITESPACE = /\s/
+// JavaScript counts U+FEFF as whitespace, but folding removes it as a word joiner.
+const WHITESPACE = /[^\S\ufeff]/
 // Accents of the alphabets that are read without them. The vowel signs of Indic scripts and the
 // voicing marks of kana are marks too, but another letter without them.
 const ACCENTS =
@@ -53,7 +54,7 @@ const lowerCaseIn = (locale: string | undefined) => {
 }
 
 // What folding may change the length of: all but ASCII, and a run of whitespace.
-const RESIZED = /[^\x21-\x7e\s]|\s\s/
+const RESIZED = /[^\x21-\x7e\s]|\ufeff|\s\s/
 /** How much folded text is kept for the next query, in characters. */
 const KEPT_LENGTH = 500_000
 
@@ -95,11 +96,15 @@ function createFold(options: TextMatchOptions) {
         }
         folded = foldCharacter(text.slice(at, end))
       }
+      if (folded === ' ' && parts[parts.length - 1] === ' ') {
+        ends[ends.length - 1] = end
+        folded = ''
+      }
       for (let unit = 0; unit < folded.length; unit += 1) {
         starts.push(unit === 0 ? at : -1)
         ends.push(unit === folded.length - 1 ? end : -1)
       }
-      parts.push(folded)
+      if (folded) parts.push(folded)
       at = end
     }
     return { text: parts.join(''), starts, ends }
@@ -237,9 +242,13 @@ export function getTextMatchContext(text: string, [start, end]: TextMatch, lengt
     if (isLowSurrogate(text.charCodeAt(from))) from += 1
   }
   if (to - end > length) {
-    const space = text.slice(end, end + length + 1).search(/\s\S*$/)
+    const space = text.slice(end, end + length + 1).search(/[^\S\ufeff][\S\ufeff]*$/)
     to = end + (space === -1 ? length : space)
     if (isLowSurrogate(text.charCodeAt(to))) to -= 1
   }
-  return text.slice(from, to).replace(/\s+/g, ' ').trim()
+  return text
+    .slice(from, to)
+    .replace(/\ufeff/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
 }

@@ -180,7 +180,12 @@ function buildConfig(hamur: HamurContext, target: LoaderTarget): Bun.BuildConfig
   const assets = createDevAssets(hamur)
   const outdir = join(hamur.options.buildDir, "test")
   if (target === "server") {
-    const config = ssrBuildConfig(hamur, outdir, [assets.serverQuery, assets.serverWasm, assets.plugin], assets.url)
+    const config = ssrBuildConfig(
+      hamur,
+      outdir,
+      [assets.serverQuery, assets.serverWasm, assets.serverPlugin],
+      assets.serverUrl,
+    )
     return { ...config, define: { ...config.define, ...TEST_DEFINES } }
   }
   return {

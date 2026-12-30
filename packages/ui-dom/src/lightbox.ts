@@ -52,7 +52,7 @@ import { createMediaQuerySource } from './media-query'
 import { DialogHandle, dialogPrimitive, dialogSlots, dialogState } from './dialog'
 import type { DialogRuntime } from './dialog'
 import { LiveStatus } from './live-status'
-import { afterAnimations } from './popups/animations'
+import { afterCurrentAnimations } from './popups/animations'
 import { on } from './popups/popupSlots'
 import type { PopupPart } from './popups/popupRuntime'
 import { Timeout } from './popups/timeout'
@@ -915,7 +915,7 @@ function createLightboxRuntime(runtime: DialogRuntime, context: Context<any, any
           }
           if (slide) {
             slideCompletion = new AbortController()
-            afterAnimations(slide, false, complete, slideCompletion.signal)
+            afterCurrentAnimations(slide, complete, slideCompletion.signal)
           } else {
             complete()
           }

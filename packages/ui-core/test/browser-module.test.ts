@@ -17,6 +17,26 @@ describe('browserModule', () => {
     expect(lazy.module).toBeUndefined()
   })
 
+  it('shares the cached promise during synchronous reentry and after success', async () => {
+    let nested: Promise<string> | undefined
+    let calls = 0
+    const lazy = browserModule((): Promise<string> => {
+      if (++calls === 1) nested = lazy.load()
+      return Promise.resolve('module')
+    })
+
+    const first = lazy.load()
+    expect(calls).toBe(1)
+    expect(nested).toBe(first)
+    expect(lazy.load()).toBe(first)
+    expect(lazy.state).toBe('loading')
+    await expect(first).resolves.toBe('module')
+    expect(lazy.load()).toBe(first)
+    expect(lazy.state).toBe('ready')
+    expect(lazy.module).toBe('module')
+    expect(calls).toBe(1)
+  })
+
   it('is ready with the module, loaded once', async () => {
     const load = vi.fn(async () => 'module')
     const lazy = browserModule(load)
@@ -33,7 +53,10 @@ describe('browserModule', () => {
       throw error
     })
     const lazy = browserModule(load)
-    await expect(lazy.load()).rejects.toBe(error)
+    const first = lazy.load()
+    expect(lazy.load()).toBe(first)
+    await expect(first).rejects.toBe(error)
+    expect(lazy.load()).toBe(first)
     await expect(lazy.load()).rejects.toBe(error)
     expect(lazy.state).toBe('failed')
     expect(lazy.module).toBeUndefined()
@@ -44,7 +67,10 @@ describe('browserModule', () => {
     const lazy = browserModule((): Promise<string> => {
       throw new Error('no import')
     })
-    await expect(lazy.load()).rejects.toThrow('no import')
+    const first = lazy.load()
+    expect(lazy.load()).toBe(first)
+    await expect(first).rejects.toThrow('no import')
+    expect(lazy.load()).toBe(first)
     expect(lazy.state).toBe('failed')
   })
 })

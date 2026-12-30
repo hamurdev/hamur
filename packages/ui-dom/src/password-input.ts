@@ -381,9 +381,9 @@ export const passwordInputPrimitive = /* @__PURE__ */ definePrimitive({
         'aria-controls': ref('input'),
         'aria-labelledby': (_, __, props) => props['aria-labelledby'],
         'aria-label': (_, options, props) =>
-          props['aria-labelledby'] == null
-            ? getPasswordInputLabels(options.labels).toggle
-            : undefined,
+          props['aria-labelledby']?.trim()
+            ? undefined
+            : getPasswordInputLabels(options.labels).toggle,
         // A native button is in the tab order by itself.
         tabindex: (_, options, props) =>
           props.nativeButton ? undefined : isRootDisabled(options) ? '-1' : '0',

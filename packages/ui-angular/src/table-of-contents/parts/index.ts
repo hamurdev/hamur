@@ -28,8 +28,8 @@ export type TableOfContentsRootState = SlotStateOf<typeof PRIMITIVE, 'root'>
 export class TableOfContentsRoot {
   /** The `id` of the current section, or `null` while no Link has a section in the page. The
 server marks the default one. */
-  readonly value = input<NonNullable<Options['value']> | undefined>(undefined)
-  readonly defaultValue = input<NonNullable<Options['value']> | undefined>(undefined)
+  readonly value = input<Exclude<Options['value'], undefined> | undefined>(undefined)
+  readonly defaultValue = input<Exclude<Options['value'], undefined> | undefined>(undefined)
   /** Whether a section that cannot take focus gets `tabindex="-1"` when its Link is pressed, until it
 loses focus, so the browser moves focus to it. */
   readonly focusTarget = input<boolean, unknown>(true, { transform: booleanAttribute })
@@ -37,7 +37,7 @@ loses focus, so the browser moves focus to it. */
 `aria-labelledby` ("On this page"). */
   readonly labels = input<NonNullable<Options['labels']> | undefined>(undefined)
   readonly valueChange = output<{
-    value: NonNullable<Options['value']>
+    value: Exclude<Options['value'], undefined>
     details: ChangeDetailsOf<PrimitiveOptions<typeof PRIMITIVE>['value']>
   }>()
   readonly className = input<ClassNameInput<TableOfContentsRootState>>(undefined)

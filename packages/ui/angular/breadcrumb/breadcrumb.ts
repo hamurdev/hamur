@@ -29,7 +29,7 @@ type ClassValue = Parameters<typeof cn>[number]
   hostDirectives: [
     { directive: BreadcrumbRootPrimitive, inputs: ['labels', 'className', 'styleFn'] },
   ],
-  host: { 'aria-label': 'breadcrumb', 'data-slot': 'breadcrumb', '[class]': 'computedClass()' },
+  host: { 'data-slot': 'breadcrumb', '[class]': 'computedClass()' },
 })
 class Breadcrumb {
   readonly userClass = input<ClassValue>('', { alias: 'class' })

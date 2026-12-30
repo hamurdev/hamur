@@ -15,7 +15,14 @@ import { clientOutDir } from "./client.ts"
 import type { HamurContext } from "./context.ts"
 import { targetDefines } from "./defines.ts"
 import { envReadMessage, leftEnvReads } from "./env-reads.ts"
-import { BUN_POLYFILLS, matches, serverOnlyFile } from "./import-guard.ts"
+import {
+  BUN_POLYFILLS,
+  clientSpecifierReason,
+  matches,
+  builtinStub,
+  sourceFiles,
+  serverOnlyFile,
+} from "./import-guard.ts"
 import { mapImport } from "./imports.ts"
 import type { SourceRoots } from "./layers.ts"
 import { fromRealPath, metafilePath, realPath } from "./paths.ts"
@@ -41,13 +48,13 @@ const CODE_ONLY = "it holds JavaScript, TypeScript and JSON only"
 type BuildSettings = Pick<Bun.BuildConfig, "define" | "conditions" | "features" | "drop" | "sourcemap">
 
 /** What the child process that bundles a page script is given, as JSON. */
-export interface PageScriptJob {
-  /** The module that wraps the page script, which the build starts from. */
-  entry: string
+export interface ScriptJob {
+  entry?: string
+  buildDir: string
   roots: SourceRoots
   /** `build.importProtection.client.deny`. */
   deny: Array<string | { source: string; flags: string }>
-  build: BuildSettings
+  build?: BuildSettings
 }
 
 /** An import a page script cannot hold, by the file that writes it. */
@@ -98,16 +105,11 @@ if ([...document.scripts].some((script) => script.src === ${OWN_URL})) {
 }
 `
 
-/** Writes the module that wraps the page script `file` and says how the child process builds it, by the client build's settings. */
-export function pageScriptJob(hamur: HamurContext, file: string): PageScriptJob {
-  const { dev, rootDir, buildDir, srcDir, serverDir, layers, build } = hamur.options
-  const conditions = [...(dev ? [] : ["browser", "production"]), ...(build.conditions.client ?? [])]
-  const drop = dev ? [] : (build.drop.client ?? [])
+export function scriptPolicy({
+  options: { rootDir, srcDir, serverDir, layers, build, buildDir },
+}: HamurContext): Pick<ScriptJob, "roots" | "deny" | "buildDir"> {
   return {
-    entry: writeGenerated(
-      join(buildDir, "page-scripts", sha256Hex(relative(rootDir, file)), `${basename(file, extname(file))}.js`),
-      wrapper(file, notFunction(shownPath(rootDir, file), dev)),
-    ),
+    buildDir,
     roots: {
       rootDir,
       srcDir,
@@ -121,6 +123,20 @@ export function pageScriptJob(hamur: HamurContext, file: string): PageScriptJob 
     deny: (build.importProtection?.client?.deny ?? []).map((entry) =>
       typeof entry === "string" ? entry : { source: entry.source, flags: entry.flags },
     ),
+  }
+}
+
+/** Writes the module that wraps the page script `file` and says how the child process builds it, by the client build's settings. */
+export function pageScriptJob(hamur: HamurContext, file: string): ScriptJob & { entry: string; build: BuildSettings } {
+  const { dev, rootDir, buildDir, build } = hamur.options
+  const conditions = [...(dev ? [] : ["browser", "production"]), ...(build.conditions.client ?? [])]
+  const drop = dev ? [] : (build.drop.client ?? [])
+  return {
+    entry: writeGenerated(
+      join(buildDir, "page-scripts", sha256Hex(relative(rootDir, file)), `${basename(file, extname(file))}.js`),
+      wrapper(file, notFunction(shownPath(rootDir, file), dev)),
+    ),
+    ...scriptPolicy(hamur),
     build: {
       define: targetDefines(hamur.options, hamur.env, "client"),
       sourcemap: clientSourcemap(hamur.options) === "none" ? "none" : "external",
@@ -132,7 +148,7 @@ export function pageScriptJob(hamur: HamurContext, file: string): PageScriptJob 
 }
 
 /** The child's plugin that notes each import the page script cannot hold and leaves it out of the bundle, and the check of the files its build read. */
-export function pageScriptGuard(job: PageScriptJob): {
+export function pageScriptGuard(job: ScriptJob): {
   plugin: Bun.BunPlugin
   /** Notes the refused files an import reached without naming them (a package's export, tsconfig `paths`). */
   inspect(metafile: Bun.BuildMetafile): void
@@ -141,12 +157,17 @@ export function pageScriptGuard(job: PageScriptJob): {
 } {
   const deny = job.deny.map((entry) => (typeof entry === "string" ? entry : new RegExp(entry.source, entry.flags)))
   const serverOnly = serverOnlyFile({ options: job.roots })
-  const entry = realPath(job.entry)
+  const stub = builtinStub(job.buildDir, deny, sourceFiles(job.roots).appModule)
+  const entry = job.entry && realPath(job.entry)
   const otherFile = `\\.(?:${[...OTHER_EXTENSIONS, ...ASSET_EXTENSIONS].join("|")})$`
   const otherSpecifier = new RegExp(otherFile, "i")
   const found = new Map<string, RefusedImport>()
 
   const specifierReason = (path: string): string | undefined => {
+    if (!entry) {
+      if (matches(deny, path) || /^(?:#server(?:\/|$)|server-only$|hamur\/server-only$)/.test(path)) return SERVER_CODE
+      return clientSpecifierReason(path, true)
+    }
     if (/^#?hamur(?:\/|$)|^@hamur\/adapter-/.test(path)) return NO_CLIENT
     if (/^#server(?:\/|$)|^server-only$/.test(path) || matches(deny, path)) return SERVER_CODE
     // `bun:bundle` is read by the bundler, which folds its `feature()` calls.
@@ -154,7 +175,7 @@ export function pageScriptGuard(job: PageScriptJob): {
     return QUERY.test(path) || otherSpecifier.test(path) ? CODE_ONLY : undefined
   }
   const fileReason = (file: string): string | undefined =>
-    serverOnly(file) ? SERVER_CODE : CODE_EXTENSIONS.has(extensionOf(file)) ? undefined : CODE_ONLY
+    serverOnly(file) ? SERVER_CODE : !entry || CODE_EXTENSIONS.has(extensionOf(file)) ? undefined : CODE_ONLY
   const namedFile = (path: string, from: string): string | undefined => {
     if (!/^[.#/]/.test(path) && !isAbsolute(path)) return undefined
     try {
@@ -169,6 +190,8 @@ export function pageScriptGuard(job: PageScriptJob): {
   const check = ({ path, importer, resolveDir, kind }: Bun.OnResolveArgs): Bun.OnResolveResult | undefined => {
     if (!SCRIPT_KINDS.has(kind) || REMOTE.test(path) || !isAbsolute(importer)) return undefined
     if (importer.startsWith(BUN_POLYFILLS) || realPath(importer) === entry) return undefined
+    const builtin = stub(path, importer, kind)
+    if (builtin) return builtin
     let reason = specifierReason(path)
     if (reason === undefined) {
       const file = namedFile(path, resolveDir || dirname(importer))
@@ -239,7 +262,10 @@ export class PageScriptImportError extends DiagnosticError {
       diagnostic("HAMUR_E1480", {
         importer: shownPath(rootDir, importer),
         specifier: JSON.stringify(specifier),
-        reason,
+        reason:
+          reason === SERVER_CODE
+            ? reason + "; move the shared part into a browser module outside server folders"
+            : reason,
         script: shownPath(rootDir, file),
       }),
     )

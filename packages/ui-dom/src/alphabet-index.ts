@@ -27,6 +27,7 @@ import { warn } from '@hamur/ui-utils/warn'
 import { trackActiveSection } from './active-section'
 import type { ActiveSectionTarget, ActiveSectionTracker } from './active-section'
 import { isVirtualClick, isVirtualPointerEvent, stopEvent } from './popups/event'
+import { isListIndexDisabled } from './popups/listIndex'
 import { Frame, Timeout } from './popups/timeout'
 import { rovingFocusRoot, rovingFocusSlots } from './roving-focus'
 import type { RovingFocusRootApi, RovingFocusSlotsApi } from './roving-focus'
@@ -284,7 +285,8 @@ function createApi(
     if (runtime.isItemFocused) return
     const index = getItems().findIndex((item) => item.value === state.value && !item.isDisabled)
     const roving = getRoving()
-    if (index !== -1 && index !== roving.highlightedIndex) roving.highlight(index)
+    if (index === -1 || index === roving.highlightedIndex) return
+    if (!isListIndexDisabled(roving.elements, index, state.disabledIndices)) roving.highlight(index)
   }
 
   return {
@@ -394,19 +396,16 @@ function createApi(
 
       const findItem = ({ clientY }: PointerEvent) => {
         const items = getItems()
-        const index = getAlphabetIndexItemAt(
-          clientY,
-          items.map((item) => item.element.getBoundingClientRect()),
-        )
+        const boxes = items.map((item) => item.element.getBoundingClientRect())
+        const index = getAlphabetIndexItemAt(clientY, boxes)
         const found = resolveAlphabetIndexItem(
           index,
-          items.map((item) => item.isDisabled),
+          items.map((item, at) => item.isDisabled || boxes[at].height <= 0),
         )
-        return items[found]
+        return found === -1 ? undefined : { ...items[found], rect: boxes[found] }
       }
-      const show = ({ element, value }: { element: HTMLElement; value: string }) => {
+      const show = ({ rect, value }: { rect: DOMRect; value: string }) => {
         const listRect = list.getBoundingClientRect()
-        const rect = element.getBoundingClientRect()
         const scale = (list.offsetHeight && listRect.height / list.offsetHeight) || 1
         const center = (rect.top + rect.height / 2 - listRect.top) / scale
         set('bubble', { value, center })
@@ -470,7 +469,9 @@ function createApi(
             press.end()
             if (press.isScrubbing) return
             const item = getItems().find((each) => each.value === press.value)
-            jump(press.value, REASONS.itemPress, up, item?.element)
+            if (!item || item.isDisabled || !item.element.isConnected) return
+            if (item.element.getBoundingClientRect().height <= 0) return
+            jump(press.value, REASONS.itemPress, up, item.element)
           }),
         ),
         addEventListener(

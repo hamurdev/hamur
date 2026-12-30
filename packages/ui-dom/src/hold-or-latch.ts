@@ -117,9 +117,9 @@ export class HoldOrLatchController {
 
   /** Whether a click toggles: not the one that ends a press which was already acted on. */
   click(event: MouseEvent): boolean {
-    const owned = this.ownsClick && event.detail !== 0
+    if (event.detail === 0 || !this.ownsClick) return true
     this.ownsClick = false
-    return !owned
+    return false
   }
 
   /** Ends the hold and does what the rule says for `cause`; whether there was one. */

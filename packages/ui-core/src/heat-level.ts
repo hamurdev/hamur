@@ -78,7 +78,7 @@ export function getHeatLegend({
   integer,
   getLevel,
 }: HeatLegendInput): HeatLegendLevel[] {
-  const known = !getLevel && top > 0
+  const known = !getLevel && top > 0 && (!integer || Number.isSafeInteger(top))
   const levelOf = (value: number) => getDefaultHeatLevel(value, top, levels)
   return Array.from({ length: levels }, (_, index) => {
     if (index === 0) return { level: 0, min: null, max: 0 }

@@ -239,9 +239,7 @@ export function matchesHotkeyChord(event: HotkeyKeyEvent, chord: HotkeyChord, ap
       if (ASCII_DIGIT.test(key)) {
         return key === chord.value
       }
-      return (
-        !altGraph && (event.code === `Digit${chord.value}` || event.code === `Numpad${chord.value}`)
-      )
+      return !altGraph && event.code === `Digit${chord.value}`
     case 'named':
       return modifiers.shift === event.shiftKey && key === chord.value
     default:

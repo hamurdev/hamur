@@ -22,6 +22,14 @@ import type { DevProcesses, DevProcessSpec } from "../dev/processes.ts"
 /** The tsconfig contexts that can see a type template. */
 export type TypeContext = "app" | "server" | "shared" | "node"
 
+export type TypeTemplate = KitState["typeTemplates"][number]
+
+export const sees = (template: TypeTemplate, context: TypeContext) =>
+  !template.context || template.context.includes(context)
+
+/** A template the app context does not see lives outside `types/`, which the app tsconfig includes whole. */
+export const templateDir = (template: TypeTemplate) => (sees(template, "app") ? "types" : "types-templates")
+
 export interface KitState {
   layouts: Layout[]
   middleware: MiddlewareEntry[]

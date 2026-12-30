@@ -20,7 +20,7 @@ import { envReadsStep } from "./env-reads.ts"
 import { featuresStep } from "./features.ts"
 import { globStep } from "./glob.ts"
 import { importCaseStep } from "./import-case.ts"
-import type { ImportGuard } from "./import-guard.ts"
+import { checkBrowserFile, type ImportGuard } from "./import-guard.ts"
 import { islandHotStep } from "./island-hot.ts"
 import { islandImportsStep } from "./island-imports.ts"
 import { islandOnlyStep } from "./island-only.ts"
@@ -227,7 +227,9 @@ export function withTransforms(
     callSiteStep(callSiteScope(hamur, target)),
     ...group("post"),
     importCaseStep(hamur, target),
-    ...(client ? [cssImportsStep(hamur.options.rootDir), cssDirStep] : []),
+    ...(client
+      ? [cssImportsStep((file, importer) => checkBrowserFile(hamur, file, importer, "@import")), cssDirStep]
+      : []),
     // Last, so no later step puts an import above the directive; the dev client is not compiled by the build's flag.
     ...(hamur.options.experimental.reactCompiler && hamur.islandLibraries?.length && !(client && hamur.options.dev)
       ? [reactCompilerOptOutStep(fileLibraries(hamur))]

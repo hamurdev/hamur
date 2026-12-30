@@ -1,3 +1,4 @@
+import { checkDirectories } from "./paths.ts"
 import { mainRecords } from "../scan/route-records.ts"
 import { basename, isAbsolute, join, relative } from "node:path"
 import { adapterLabel, loadAdapter, loadIslandLibraries } from "../adapter/load.ts"
@@ -367,6 +368,8 @@ export interface HamurContext {
 export interface CreateContextOptions extends ConfigFlags {
   /** The config `hamur dev` planned with, read once; the options that read one are then unused. */
   config?: OpenConfig
+  /** Lets the dev runner close modules even if setup fails before the context is returned. */
+  onHooks?: (hooks: Hooks<HamurHooks>) => void
   rootDir?: string
   dev?: boolean
   dotenv?: string
@@ -666,7 +669,9 @@ async function resolveConfig(options: CreateContextOptions, trace = createTrace(
     for (const [name, fn] of Object.entries(config.hooks)) hooks.hook(name as keyof HamurHooks, fn as never)
     if (config.hooks["prerender:page"]) kitState(hamur).prerenderPageBy.push("hamur.config.ts")
     hamur.options = config
+    options.onHooks?.(hooks)
     await hooks.callHook("config:resolved", config)
+    checkDirectories(config)
     await addConfigPublicAssets(hamur)
     const installed = await installModules(hamur)
     if (
@@ -838,7 +843,9 @@ export async function createContext(options: CreateContextOptions = {}): Promise
     const templates: Template[] = []
     await hooks.callHook("templates:extend", templates)
 
-    const env = await trace.step("scan/env", () => loadEnv(resolved))
+    const env = await trace.step("scan/env", () =>
+      loadEnv(resolved, process.env, (message) => buildLogger("hamur").warn(message)),
+    )
     Object.assign(hamur, {
       options: resolved,
       routes,

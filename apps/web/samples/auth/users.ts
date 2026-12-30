@@ -20,7 +20,11 @@ export const newHandle = (): string => Buffer.from(crypto.getRandomValues(new Ui
 
 export const normalizeEmail = (email: string): string => email.trim().toLowerCase()
 
-export const findUserByEmail = async (email: string) => records.get(normalizeEmail(email))
+export async function findUserByEmail(email: string) {
+  const address = normalizeEmail(email)
+  const user = records.get(address)
+  return user && normalizeEmail(user.email) === address ? user : undefined
+}
 
 export const findUserById = async (id: string) => [...records.values()].find((record) => record.id === id)
 

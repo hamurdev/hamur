@@ -1,3 +1,4 @@
+import { checkDirectories } from "../build/paths.ts"
 import { resolve } from "node:path"
 import { targetDefines } from "../build/defines.ts"
 import { loadEnv } from "../build/env.ts"
@@ -51,6 +52,7 @@ export async function openDevConfig(options: RunnerOptions, known: FileStamps): 
     debug: options.debug,
     command: options.command,
   })
+  checkDirectories(config.config)
   const named = [
     ...restartFiles(restartNames(options, rootDir, config.config), options, rootDir),
     ...moduleFiles(config.config.modules),
