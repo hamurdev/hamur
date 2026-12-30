@@ -1,4 +1,5 @@
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
+import { getComposedParent } from './surface-press'
 
 /** How close to a scroll container's edge a drag scrolls it. */
 export const AUTO_SCROLL_EDGE = 24
@@ -10,6 +11,32 @@ export interface DragScrollport {
   end: number
 }
 
+/** Scheduler can target an overflow container before it fills. Dragging needs room to scroll. */
+export function findScrollContainer(
+  element: HTMLElement,
+  axis: 'block' | 'inline',
+  requireOverflow = false,
+) {
+  const doc = ownerDocument(element)
+  const win = ownerWindow(element)
+  const inline = axis === 'inline'
+  for (
+    let node = getComposedParent(element);
+    node && node !== doc.body && node !== doc.documentElement;
+    node = getComposedParent(node)
+  ) {
+    const style = win.getComputedStyle(node)
+    if (!/(auto|scroll)/.test(inline ? style.overflowX : style.overflowY)) continue
+    if (
+      !requireOverflow ||
+      (inline ? node.scrollWidth > node.clientWidth : node.scrollHeight > node.clientHeight)
+    ) {
+      return node as HTMLElement
+    }
+  }
+  return null
+}
+
 /**
  * The nearest scroll container of `element` along `axis` and the edges it scrolls between; with
  * `document`, the page and the viewport's edges when there is none.
@@ -19,23 +46,11 @@ export function getDragScrollport(
   axis: 'block' | 'inline',
   options?: { document?: boolean | undefined },
 ): DragScrollport | null {
-  const doc = ownerDocument(element)
-  const win = ownerWindow(element)
   const inline = axis === 'inline'
-  let container: HTMLElement | null = element.parentElement
-  while (container && container !== doc.body) {
-    const style = win.getComputedStyle(container)
-    const overflow = inline ? style.overflowX : style.overflowY
-    const scrollable = inline
-      ? container.scrollWidth > container.clientWidth
-      : container.scrollHeight > container.clientHeight
-    if (/(auto|scroll)/.test(overflow) && scrollable) {
-      break
-    }
-    container = container.parentElement
-  }
-  if (!container || container === doc.body) {
-    const page = doc.scrollingElement as HTMLElement | null
+  const container = findScrollContainer(element, axis, true)
+  if (!container) {
+    const win = ownerWindow(element)
+    const page = ownerDocument(element).scrollingElement as HTMLElement | null
     if (!options?.document || !page) {
       return null
     }

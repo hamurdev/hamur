@@ -46,7 +46,7 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { getTodayDate } from './calendar'
-import { autoScrollOnDrag } from './drag-auto-scroll'
+import { autoScrollOnDrag, findScrollContainer } from './drag-auto-scroll'
 import { DragOwner, HoldDrag } from './hold-drag'
 import type { HoldDragGesture } from './hold-drag'
 import { INTERACTIVE_SELECTOR } from './interactive'
@@ -1554,22 +1554,6 @@ function hasModifier(event: KeyboardEvent) {
 
 function formatMinutes(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-}
-
-/** The nearest ancestor of `element` (the Grid included) that scrolls on an axis. */
-function findScrollContainer(element: HTMLElement, axis: 'block' | 'inline'): HTMLElement | null {
-  const doc = ownerDocument(element)
-  const win = ownerWindow(element)
-  let container = element.parentElement
-  while (container && container !== doc.body && container !== doc.documentElement) {
-    const style = win.getComputedStyle(container)
-    const overflow = axis === 'inline' ? style.overflowX : style.overflowY
-    if (/(auto|scroll)/.test(overflow)) {
-      return container
-    }
-    container = container.parentElement
-  }
-  return null
 }
 
 /** The wall-clock date and time now in a time zone (the runtime's when missing). */
