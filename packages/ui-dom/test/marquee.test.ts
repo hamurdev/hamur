@@ -338,6 +338,93 @@ describe('MarqueeController', () => {
       expect(params.playing).toBe(true)
     })
 
+    it.each([
+      { type: 'pointerdown', device: 'touch', hold: 'pressed' },
+      { type: 'pointerenter', device: 'mouse', hold: 'hovered' },
+    ] as const)('clears a stale $hold hold on remount', ({ type, device, hold }) => {
+      const { controller, root, resize } = setup()
+      resize(400, 312)
+      root.dispatchEvent(pointer(type, device))
+      expect(controller.getSnapshot().state[hold]).toBe(true)
+      controller.dispose()
+      controller.mount(root)
+      resize(400, 312)
+      expect(controller.getSnapshot().state[hold]).toBe(false)
+    })
+
+    it('does not exempt external playback from hover after a rejected start', () => {
+      const { controller, params, root, render } = setup({ controlled: true, playing: false })
+      controller.press()
+      render()
+      expect(controller.getSnapshot().state.userStarted).toBe(false)
+      params.playing = true
+      render()
+      root.dispatchEvent(pointer('pointerenter', 'mouse'))
+      expect(getMarqueeState(controller.getSnapshot(), params).paused).toBe(true)
+    })
+
+    it('forgets a rejected start even if the owner skipped its render', async () => {
+      const { controller, params, render } = setup({ controlled: true, playing: false })
+      controller.press()
+      await Promise.resolve()
+      params.playing = true
+      render()
+      expect(controller.getSnapshot().state.userStarted).toBe(false)
+    })
+
+    it('uses the owner’s latest playing value between two presses before render', () => {
+      const { controller, params, setPlaying } = setup({ controlled: true, playing: false })
+      controller.press()
+      params.playing = true
+      controller.press()
+      expect(setPlaying.mock.calls.map(([playing]) => playing)).toEqual([true, false])
+    })
+
+    it('preserves a user start when a controlled pause is ignored', () => {
+      const { controller, params, root, render } = setup({ controlled: true, playing: false })
+      controller.press()
+      params.playing = true
+      render()
+      expect(controller.getSnapshot().state.userStarted).toBe(true)
+      controller.press()
+      render()
+      root.dispatchEvent(pointer('pointerenter', 'mouse'))
+      expect(getMarqueeState(controller.getSnapshot(), params).paused).toBe(false)
+    })
+
+    it('does not seek a completed animation until a controlled restart is accepted', () => {
+      const { controller, contents, resize, params, render } = setup({
+        controlled: true,
+        loopCount: 1,
+      })
+      resize(400, 312)
+      const animation = stubAnimations(contents[0], 6720)
+      render()
+      animationEvent('animationend', contents[0])
+      params.playing = false
+      render()
+      expect(controller.getSnapshot().state.completed).toBe(true)
+      controller.press()
+      render()
+      expect(controller.getSnapshot().state.completed).toBe(true)
+      expect(animation.currentTime).toBe(6720)
+      controller.press()
+      params.playing = true
+      render()
+      expect(controller.getSnapshot().state.completed).toBe(false)
+      expect(animation.currentTime).toBe(0)
+    })
+
+    it('ignores presses when zero loops prevent motion', () => {
+      const { controller, params, resize, setPlaying } = setup({ loopCount: 0 })
+      resize(400, 312)
+      const props = getMarqueeContentProps(controller.getSnapshot(), { ...params, index: 0 })
+      expect(props.style).toMatchObject({ animationName: 'none' })
+      expect(controller.isPlayControlDisabled()).toBe(true)
+      controller.press()
+      expect(setPlaying).not.toHaveBeenCalled()
+    })
+
     it('plays and pauses imperatively', () => {
       const { controller, setPlaying } = setup()
       controller.actions.pause()
