@@ -82,6 +82,7 @@ export type AgentAvatarFaceState = SlotStateOf<typeof PRIMITIVE, 'face'>
   host: {
     '[attr.data-slot]': "part.attr('data-slot')",
     '[attr.aria-hidden]': "part.attr('aria-hidden')",
+    '[attr.data-decorative]': "part.attr('data-decorative')",
     '[attr.data-state]': "part.attr('data-state')",
     '[attr.data-motion]': "part.attr('data-motion')",
   },
