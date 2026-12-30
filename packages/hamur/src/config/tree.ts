@@ -23,6 +23,7 @@ import type { HamurModule, ModuleUse } from "../kit/module.ts"
 
 /** A layer of the tree: its config as its function returned it, and its root. */
 export interface TreeLayer {
+  file: string
   config: HamurConfig
   /** The folder of the `hamur.config.*` file that default-exports its config, or the root of the package it is in when that is not the app's. */
   root: string
@@ -248,7 +249,7 @@ async function visitLayer(walk: Walk, layer: unknown, list: List): Promise<void>
   }
   walk.problems.push(...removedKeyProblems(value, prefix))
   const config = withDriverPaths(value, dirname(file))
-  walk.layers.push({ config, root, shown })
+  walk.layers.push({ config, file, root, shown })
   walk.stack.push({ key: real, label: typeof config.name === "string" ? config.name : basename(root) })
   await visit(walk, [{ uses: config.use, at: "use", from: shown, prefix, file }])
   walk.stack.pop()

@@ -1,7 +1,4 @@
 import { createHmac, timingSafeEqual } from "node:crypto"
-import { stripBase } from "../shared/url.ts"
-import { isTaskPath } from "../server/task-endpoint.ts"
-import { matchesRoute } from "./dev-handlers.ts"
 import { bare, crossSiteResponse, isLoopback } from "./hosts.ts"
 
 export { createDevToken, DEV_TOKEN_ENV } from "./runner-protocol.ts"
@@ -29,54 +26,11 @@ export const devCookieName = (port: number): string => `hamur-dev-${port}`
 export const devCookieValue = (token: string, port: number): string =>
   createHmac("sha256", token).update(String(port)).digest("base64url")
 
-export interface DevDataPaths {
-  baseURL: string
-  production?: (pathname: string, path: string, method: string) => boolean
-  privateRoutes?: readonly string[]
-  asset?: (pathname: string, path: string) => boolean
-  /** `/_hamur/reload`, a dev data route only with `?devtools=1`. */
-  reload: string
-  /** The routes of the dev handlers, below `app.baseURL`; those under `/_hamur/` are dev data routes. */
-  handlerRoutes: readonly string[]
-}
+type DevAnswer = Response | null | undefined
 
-/** The path with each segment decoded as the router decodes it (`/_hamur/devtool%73` is `/_hamur/devtools`); `undefined` for a malformed escape. */
-export function decodedPath(pathname: string): string | undefined {
-  try {
-    return pathname
-      .split("/")
-      .map((segment) => (segment.includes("%") ? decodeURIComponent(segment) : segment))
-      .join("/")
-  } catch {
-    return undefined
-  }
-}
-
-/** The paths that take the dev data route rule, read as the router reads them; a malformed escape takes the rule too. */
-export function isDevDataRoute(url: URL, paths: DevDataPaths, method = "GET"): boolean {
-  const pathname = decodedPath(url.pathname)
-  if (pathname === undefined) return true
-  if (url.pathname === paths.reload) return url.searchParams.get("devtools") === "1"
-  const path = stripBase(pathname, paths.baseURL)
-  if (!path?.startsWith("/_hamur/")) return pathname.startsWith("/_hamur/")
-  const read = method === "GET" || method === "HEAD"
-  const name = path.slice("/_hamur/".length)
-  const handler = paths.handlerRoutes.some((route) => route.startsWith("/_hamur/") && matchesRoute(route, path))
-  if (
-    handler &&
-    read &&
-    (/^content\/dev\/(chunks|search)\/[^/]+\.json$/.test(name) ||
-      /^qwik\/\w+\.js$/.test(name) ||
-      name === "cms/extensions/dev.js")
-  )
-    return false
-  if (method === "POST" && path.endsWith("/_hamur/polar/fake/control")) return true
-  if (handler || /^(devtools|dev)(\/|$)/.test(name) || paths.privateRoutes?.includes(path) || isTaskPath(path))
-    return true
-  if (/^(fn|islands|components)\/[^/]+$/.test(name)) return false
-  if (paths.production?.(url.pathname, path, method)) return false
-  if (!read) return true
-  return !paths.asset?.(url.pathname, path)
+export interface DevSelection {
+  kind: "data" | "asset" | "reload" | "fn" | "islands" | "components" | "app"
+  handle(request: Request): DevAnswer | Promise<DevAnswer>
 }
 
 /** `Sec-Fetch-Site` absent, `same-origin` or `none`, and `Origin` absent or the request URL's own origin; another localhost port is another app. */
@@ -138,21 +92,25 @@ export function withoutDevCookie(request: Request): Request {
 }
 
 export interface DevDataGuard {
-  /** The answer to a `?hamur-dev-token=` GET, the refusal of a dev data route request, or `undefined` to go on. */
-  check(request: Request, peer: string | undefined, port: number): Response | undefined
+  /** Exchange the token, refuse the request, or return the handler that passed the check. */
+  check(
+    request: Request,
+    peer: string | undefined,
+    port: number,
+    selectDev: (request: Request) => Promise<DevSelection>,
+  ): Promise<Response | DevSelection["handle"]>
 }
 
 /** The one check of every dev data route, run by the runner right after the allowed-host check. */
 export function createDevDataGuard(options: {
   token: string
   secure: boolean
-  paths: () => DevDataPaths
   publicOrigin?: string
   warn: (line: string) => void
 }): DevDataGuard {
   const warned = new Set<string>()
   return {
-    check(request, peer, port) {
+    async check(request, peer, port, selectDev) {
       const url = new URL(request.url)
       const given = request.method === "GET" ? url.searchParams.get(DEV_TOKEN_PARAM) : null
       if (given !== null) {
@@ -168,13 +126,14 @@ export function createDevDataGuard(options: {
           },
         })
       }
-      if (!isDevDataRoute(url, options.paths(), request.method)) return undefined
+      const { kind = "data", handle } = await selectDev(request)
+      if (kind !== "data") return handle
       if (!isSameOrigin(request, options.publicOrigin)) return crossSiteResponse(url.pathname)
       if (
         isLocalRequest(request, peer) ||
         sameToken(cookieValue(request, devCookieName(port)) ?? "", devCookieValue(options.token, port))
       )
-        return undefined
+        return handle
       const from = peer ?? "an unknown address"
       if (!warned.has(from)) {
         warned.add(from)

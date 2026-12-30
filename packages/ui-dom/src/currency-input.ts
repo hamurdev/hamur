@@ -463,6 +463,8 @@ export class CurrencyInputController {
       text,
       caret: options.caret,
       typed: options.typed,
+      inputType: options.inputType,
+      negativesAllowed: settings.negativesAllowed,
       state,
       config,
       fixedDecimalEntry: settings.fixedDecimalEntry,

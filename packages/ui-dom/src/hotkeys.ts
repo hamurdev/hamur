@@ -163,34 +163,31 @@ export function getHotkeyKeyOwner(
   if (modifiers.control || modifiers.alt || modifiers.meta) {
     return null
   }
-  if (chord.token === 'Space' || chord.token === 'Enter') {
-    const pressable = closest(element, PRESSABLE_SELECTOR)
-    if (pressable) {
-      return pressable
-    }
-  }
-  if (chord.kind === 'named' && NAVIGATION_KEYS.has(chord.token)) {
-    return closest(element, NAVIGATION_SELECTOR)
-  }
   if (chord.kind !== 'named') {
     return closest(element, TYPEAHEAD_SELECTOR)
   }
-  return null
+  if (chord.token === 'Space' && element.getAttribute('role') === 'listbox') {
+    return element
+  }
+  if (chord.token === 'Space' || chord.token === 'Enter') {
+    return closest(element, PRESSABLE_SELECTOR)
+  }
+  return NAVIGATION_KEYS.has(chord.token) ? closest(element, NAVIGATION_SELECTOR) : null
 }
 
-function isOutsideNativeModal(control: Element) {
+function isOutsideNativeModal(control: Element, focused: Element | null) {
   try {
-    return (
-      control.ownerDocument.querySelector('dialog:modal') != null &&
-      closest(control, 'dialog:modal') == null
-    )
+    // All stacked dialogs match :modal. Only the top one contains the keyboard focus.
+    const selector = 'dialog:modal'
+    const modal = closest(focused, selector) ?? control.ownerDocument.querySelector(selector)
+    return modal != null && closest(control, selector) !== modal
   } catch {
     // An engine without `:modal` has no native modal dialog to look for.
     return false
   }
 }
 
-function isControlAvailable(control: Element | undefined) {
+function isControlAvailable(control: Element | undefined, focused: Element | null) {
   if (!control) {
     return true
   }
@@ -198,7 +195,7 @@ function isControlAvailable(control: Element | undefined) {
     control.isConnected &&
     !isElementDisabled(control as HTMLElement) &&
     closest(control, HIDDEN_SELECTOR) == null &&
-    !isOutsideNativeModal(control)
+    !isOutsideNativeModal(control, focused)
   )
 }
 
@@ -237,7 +234,7 @@ function handleKeyDown(registry: WindowRegistry, event: KeyboardEvent) {
       index === -1 ||
       index > chosenIndex ||
       !isRegistrationMatch(registration, event, focused, apple) ||
-      !isControlAvailable(registration.control)
+      !isControlAvailable(registration.control, focused)
     ) {
       continue
     }
@@ -260,6 +257,7 @@ function handleKeyDown(registry: WindowRegistry, event: KeyboardEvent) {
 function syncShortcuts(control: Element) {
   const current = control.getAttribute('aria-keyshortcuts')
   if (current !== null && current !== writtenShortcuts.get(control)) {
+    writtenShortcuts.delete(control)
     return
   }
   const apple = platform.os.apple

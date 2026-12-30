@@ -10,7 +10,14 @@ import { createLogger, type LogRecord } from "../log/index.ts"
 import { authorize, can, canEach, explain, redact } from "../server/authz/authorize.ts"
 import { defineEntities, setAuthz } from "../server/authz/define.ts"
 import type { RequestStore } from "../server/context.ts"
-import { createEvent, setServerLogger, type HamurEvent } from "../server/event.ts"
+import { readsOf } from "../../../../tests/utils/server-reads.ts"
+import { resolveCsp } from "../config/defaults.ts"
+import type { RouteRule } from "../config/types.ts"
+import { bypassCache, noStore } from "../server/cache.ts"
+import { useSession } from "../server/session.ts"
+import { csrf } from "../server/csrf.ts"
+import { setCookie } from "../server/cookie.ts"
+import { createEvent, eventInternals, setServerLogger, type HamurEvent } from "../server/event.ts"
 import { createPlanStore, execute } from "../server/graphql/execute.ts"
 import { parse } from "../server/graphql/parser.ts"
 import { buildSchema } from "../server/graphql/schema.ts"
@@ -545,5 +552,270 @@ describe("the server functions", () => {
       })
       await expect(fn(undefined, { event: request("ada") })).rejects.toThrow("edit is required")
     })
+  })
+})
+
+describe("cache headers on a page answer", () => {
+  const life = [
+    "cdn-cache-control",
+    "vercel-cdn-cache-control",
+    "netlify-cdn-cache-control",
+    "cloudflare-cdn-cache-control",
+    "surrogate-control",
+    "x-edge-life",
+    "x-accel-expires",
+  ]
+  const tags = ["cache-tag", "netlify-cache-tag", "vercel-cache-tag", "surrogate-key"]
+  const shared = "public, max-age=60"
+  const browser = "private, max-age=5"
+  const closed = "private, no-store"
+  const nonce = "no-store"
+  const headers = {
+    "cache-control": shared,
+    ...Object.fromEntries(life.map((name) => [name, name === "x-accel-expires" ? "60" : shared])),
+    ...Object.fromEntries(tags.map((name) => [name, "home"])),
+    "x-tags": "home",
+  }
+  const write = (target: Headers) => {
+    for (const [name, value] of Object.entries(headers)) target.set(name, value)
+  }
+
+  const future = new Date(Date.now() + 86400000).toUTCString()
+  const hookFields = new Map<string, [string, string]>([
+    ["public", ["cache-control", shared]],
+    ["private", ["cache-control", browser]],
+    ["expires", ["expires", future]],
+    ...life.map((name): [string, [string, string]] => [name, [name, name === "x-accel-expires" ? "60" : shared]]),
+  ])
+  const writers = ["none", "middleware", "rule", "hook", ...hookFields.keys()]
+  // Cache-Control without a writer and with a shared lifetime.
+  const rows = [
+    ["plain", null, shared],
+    ["cookie", null, shared],
+    ["shell", closed, closed],
+    ["draft", closed, closed],
+    ["authorize", closed, closed],
+    ["noStore", closed, closed],
+    ["bypassCache", closed, closed],
+    ["session header", closed, closed],
+    ["noStore with nonce", closed, closed],
+    ["read", closed, closed],
+    ["access rule", null, closed],
+    ["access rule with shared header", closed, closed],
+    ["nonce", nonce, nonce],
+    ["shell with nonce", nonce, nonce],
+    ["pending replacement", closed, closed],
+    ["settled replacement with cookie", closed, closed],
+  ] as const
+
+  for (const [reason, initial, withShared] of rows) {
+    for (const writer of writers) {
+      test(`${reason}, ${writer}`, async () => {
+        const pending = reason === "pending replacement"
+        const settled = reason === "settled replacement with cookie"
+        const release = Promise.withResolvers<void>()
+        let finished: Promise<unknown> | undefined
+        const step = defineMiddleware(async ({ event, next }) => {
+          if (writer === "middleware") write(event.response.headers)
+          if (reason.startsWith("noStore")) noStore(event)
+          if (reason === "bypassCache") bypassCache(event)
+          if (reason === "session header") {
+            const session = await useSession(event, { password: "p".repeat(32), header: "x-session" })
+            await session.update({ visit: 1 })
+          }
+          if (reason === "draft") eventInternals(event).draft = { buildId: "b", path: "/", dev: false, enabled: true }
+          if (reason === "authorize") await authorize(event, "view", doc("mine"))
+          if (reason === "cookie" || settled) setCookie(event, "item", "one")
+          if (!pending && !settled) return next()
+          finished = next()
+          if (settled) await finished
+          return new Response("replacement")
+        })
+        const wait = defineMiddleware(async ({ next }) => {
+          if (!pending) return next()
+          await release.promise
+          return new Response("done")
+        })
+        const rule: RouteRule = {}
+        if (writer === "rule") rule.headers = headers
+        if (reason.startsWith("shell")) rule.prerender = "shell"
+        if (reason === "authorize") rule.isr = 60
+        if (reason === "access rule with shared header") rule.headers = { ...rule.headers, "cache-control": shared }
+        if (reason.startsWith("access rule")) rule.ipRestriction = { allow: ["10.0.0.0/8"] }
+        const handler = app(
+          undefined,
+          [],
+          { "/home": rule },
+          {
+            runtime: { name: "netlify" },
+            cdnCacheHeader: "x-edge-life",
+            cdnTagHeader: "x-tags",
+            server: { logLevel: "silent", ...(reason.includes("nonce") ? { csp: resolveCsp({}) } : {}) },
+            serverRoot: [{ door: "server/index.ts", server: { middleware: [step, wait] } }],
+            routes: [
+              {
+                name: "home",
+                path: "/home",
+                children: [],
+                component: async () => ({ default: "home" }),
+                ...(reason === "read"
+                  ? readsOf({
+                      item: (_, { event }) => {
+                        noStore(event)
+                        return 1
+                      },
+                    })
+                  : {}),
+              },
+            ],
+          },
+        )
+        if (writer === "hook")
+          handler.hooks.hook("beforeResponse", (_, response) => {
+            write(response.headers)
+            if (settled) response.headers.delete("set-cookie")
+          })
+        const field = hookFields.get(writer)
+        if (field)
+          handler.hooks.hook("beforeResponse", (_, response) => {
+            response.headers.delete("cache-control")
+            response.headers.set(field[0], field[1])
+            response.headers.set("x-hook", "yes")
+          })
+        const request = new Request("http://localhost/home", { headers: as("ada", { accept: "text/html" }) })
+        const response = await handler.fetch(request, { address: "10.0.0.1" })
+        release.resolve()
+        await finished
+        const body = await response.text()
+        expect(response.status).toBe(200)
+        if (pending || settled) expect(body).toBe("replacement")
+        if (reason === "authorize") expect(batches).toEqual([["mine"]])
+        expect(response.headers.has("set-cookie")).toBe(reason === "cookie" || (settled && writer !== "hook"))
+        const open = withShared === shared || (reason === "access rule" && writer === "private")
+        const control =
+          writer === "none" ? initial : open && field ? (field[0] === "cache-control" ? field[1] : null) : withShared
+        if (field) {
+          expect(response.headers.get("x-hook")).toBe("yes")
+          if (open) expect(response.headers.get(field[0])).toBe(field[1])
+        }
+        expect(response.headers.get("cache-control")).toBe(control)
+        const present = (names: string[]) => names.filter((name) => response.headers.has(name))
+        if (reason === "session header") {
+          expect(response.headers.has("x-session")).toBe(true)
+          expect(response.headers.get("vary")?.toLowerCase()).toContain("x-session")
+        }
+        const tagged = writer === "rule" || writer === "middleware" || writer === "hook"
+        const sent = open && tagged ? [...life, "x-tags"] : open && life.includes(writer) ? [writer] : []
+        expect(present([...life, "x-tags"])).toEqual(sent)
+        expect(present(tags)).toEqual(tagged && !pending && !settled ? tags : [])
+      })
+    }
+  }
+
+  for (const writer of ["none", "rule", "hook", "hook removes cookie", "hook adds cookie", ...life]) {
+    test(`a cached page with a cookie, ${writer}`, async () => {
+      mountStorage("cache", memoryDriver())
+      try {
+        const visitor = eventHandler(async (event) => {
+          if (writer !== "hook adds cookie") await csrf(event, { secret: "s".repeat(32) })
+        })
+        const handler = app(
+          undefined,
+          [],
+          { "/home": { cache: { maxAge: 60, tags: ["home"] }, headers: writer === "rule" ? headers : undefined } },
+          {
+            server: { cache: { statusHeader: true } },
+            serverMiddleware: [{ name: "visitor", handler: async () => ({ default: visitor }) }],
+            cdnCacheHeader: "x-edge-life",
+            cdnTagHeader: "x-tags",
+          },
+        )
+        if (life.includes(writer))
+          handler.hooks.hook("beforeResponse", (_, response) => {
+            response.headers.set(writer, writer === "x-accel-expires" ? "60" : shared)
+          })
+        else if (writer.startsWith("hook"))
+          handler.hooks.hook("beforeResponse", (_, response) => {
+            if (writer === "hook removes cookie") response.headers.delete("set-cookie")
+            if (writer === "hook adds cookie") response.headers.set("set-cookie", "item=one")
+            write(response.headers)
+          })
+        const read = async () => {
+          const response = await handler.fetch(
+            new Request("https://localhost/home", { headers: { accept: "text/html" } }),
+          )
+          expect(response.status).toBe(200)
+          expect(await response.text()).toContain("<p>home</p>")
+          return response.headers
+        }
+        const first = await read()
+        const second = await read()
+        expect([first.get("x-hamur-cache"), second.get("x-hamur-cache")]).toEqual(["MISS", "HIT"])
+        if (writer !== "hook adds cookie" && writer !== "hook removes cookie")
+          expect(first.get("set-cookie")).not.toBe(second.get("set-cookie"))
+        for (const answer of [first, second]) {
+          if (writer === "hook removes cookie") expect(answer.has("set-cookie")).toBe(false)
+          else if (writer === "hook adds cookie") expect(answer.get("set-cookie")).toBe("item=one")
+          else expect(answer.get("set-cookie")).toContain("__Host-hamur-csrf=")
+          expect(answer.get("cache-control")).toBe(closed)
+          for (const name of [...life, ...tags, "x-tags"]) expect(answer.has(name), name).toBe(false)
+        }
+      } finally {
+        await unmountStorage("cache")
+      }
+    })
+  }
+
+  test("a session read before the hook leaves the hook its choice of cache headers", async () => {
+    const handler = app()
+    handler.hooks.hook("request", async (event) => {
+      await useSession(event, { password: "p".repeat(32) })
+    })
+    handler.hooks.hook("beforeResponse", (_, response) => write(response.headers))
+    const response = await handler.fetch(new Request("http://localhost/home", { headers: { accept: "text/html" } }))
+    await response.text()
+    expect(response.status).toBe(200)
+    for (const [name, value] of Object.entries(headers)) expect(response.headers.get(name)).toBe(value)
+  })
+
+  test("a session read in beforeResponse leaves cache headers unchanged", async () => {
+    const handler = app(
+      undefined,
+      [],
+      { "/home": { headers } },
+      { cdnCacheHeader: "x-edge-life", cdnTagHeader: "x-tags" },
+    )
+    let read = false
+    handler.hooks.hook("beforeResponse", async (event) => {
+      await useSession(event, { password: "p".repeat(32) })
+      read = true
+    })
+    const response = await handler.fetch(new Request("http://localhost/home", { headers: { accept: "text/html" } }))
+    await response.text()
+    expect(response.status).toBe(200)
+    expect(read).toBe(true)
+    for (const [name, value] of Object.entries(headers)) expect(response.headers.get(name)).toBe(value)
+  })
+
+  test("beforeResponse closes the answer on noStore", async () => {
+    const handler = app(
+      undefined,
+      [],
+      { "/home": { headers } },
+      { cdnCacheHeader: "x-edge-life", cdnTagHeader: "x-tags" },
+    )
+    const initial: (string | null)[] = []
+    handler.hooks.hook("beforeResponse", (event, response) => {
+      initial.push(response.headers.get("cache-control"))
+      noStore(event)
+      write(response.headers)
+      response.headers.set("x-hook", "yes")
+    })
+    const response = await handler.fetch(new Request("http://localhost/home", { headers: { accept: "text/html" } }))
+    await response.text()
+    expect(initial).toEqual([shared])
+    expect(response.headers.get("x-hook")).toBe("yes")
+    expect(response.headers.get("cache-control")).toBe(closed)
+    for (const name of [...life, "x-tags"]) expect(response.headers.has(name)).toBe(false)
   })
 })

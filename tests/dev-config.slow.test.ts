@@ -1816,3 +1816,33 @@ test.skipIf(process.platform === "win32")(
   },
   120_000,
 )
+
+test("an edit to a static import of the app or a layer config restarts dev", async () => {
+  const { root, base, output } = await start({
+    "hamur.config.ts": `import { defineConfig } from ${DEFINE_CONFIG}
+import { title } from "./settings"
+import layer from "./base/hamur.config.ts"
+export default defineConfig(() => ({ framework: "html", use: [layer()], runtimeConfig: { public: { title } } }))`,
+    "settings.ts": 'export const title = "first"',
+    "base/hamur.config.ts": `import { defineConfig } from ${DEFINE_CONFIG}
+import { color } from "./color.ts"
+export default defineConfig(() => ({ runtimeConfig: { public: { color } } }))`,
+    "base/color.ts": 'export const color = "blue"',
+    "/api/settings": `import { useRuntimeConfig } from "hamur/server"
+export default event => useRuntimeConfig(event).public`,
+  })
+  const read = async () => (await (await fetch(`${base}/api/settings`)).json()) as { title: string; color: string }
+  expect(await read()).toEqual({ title: "first", color: "blue" })
+  await writeFile(join(root, "settings.ts"), 'export const title = "second"')
+  await until(read, (body) => body.title === "second", "the app setting", output)
+  await writeFile(join(root, "base/color.ts"), "export const color =")
+  await until(
+    async () => output(),
+    (text) => text.includes("fix the error and save"),
+    "the layer import error",
+    output,
+  )
+  await writeFile(join(root, "base/color.ts"), 'export const color = "red"')
+  await until(read, (body) => body.color === "red", "the layer setting", output)
+  expect(await read()).toEqual({ title: "second", color: "red" })
+}, 60_000)

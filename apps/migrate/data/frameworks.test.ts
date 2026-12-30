@@ -35,6 +35,7 @@ const guides = readdirSync(inRoot(CONTENT))
   .map((name) => name.replace(/^[\d.]+-|\.md$/g, ""))
 const slugOf = (file: string) =>
   file
+    .replaceAll("\\", "/")
     .replace(/(\/index)?\.md$/, "")
     .split("/")
     .at(-1)!
@@ -87,6 +88,13 @@ describe("the order", () => {
 })
 
 describe("the repository", () => {
+  test("nested pages and index pages have the same slug with either path separator", () => {
+    for (const separator of ["/", "\\"]) {
+      expect(slugOf(["presets", "03-node.md"].join(separator))).toBe("node")
+      expect(slugOf(["presets", "03-node", "index.md"].join(separator))).toBe("node")
+    }
+  })
+
   test("every guide is in the table, and every guide of the table exists", () => {
     const listed = FRAMEWORKS.flatMap(({ guide }) => guide ?? [])
     expect(guides.filter((slug) => !NOT_A_MOVE.includes(slug)).sort()).toEqual(listed.sort())

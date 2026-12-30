@@ -53,7 +53,7 @@ import {
   unknownHookWarnings,
   validateConfig,
 } from "./validate.ts"
-import { EXPERIMENTAL_CONFIG, sectionProblems } from "./schema.ts"
+import { type ConfigProblems, EXPERIMENTAL_CONFIG, sectionProblems } from "./schema.ts"
 import { readImportSources } from "./imports.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 
@@ -132,11 +132,23 @@ function parseSet(raw: string): SetEntry {
 }
 
 /** The `--set` values as one source; an append adds to the array the lower sources hold at its path. */
-function setSource(entries: SetEntry[], lower: HamurConfig): HamurConfig | undefined {
+function setSource(entries: SetEntry[], lower: HamurConfig | undefined): HamurConfig | undefined {
   if (!entries.length) return undefined
   const source: Record<string, unknown> = {}
   for (const entry of entries) assign(source, entry, entry.append ? valueAt(lower, entry.path) : undefined)
   return source as HamurConfig
+}
+
+/** A scalar or list replaces the lower value. A merged object may have no single owner. */
+function layerFile(path: string[], sources: (HamurConfig | undefined)[], layers: Map<HamurConfig, string>) {
+  const source = sources.find((input) => valueAt(input, path) !== undefined)
+  if (!source || !layers.has(source)) return
+  if (
+    isPlainObject(valueAt(source, path)) &&
+    sources.some((input) => input !== source && isPlainObject(valueAt(input, path)))
+  )
+    return
+  return layers.get(source)
 }
 
 /** A check's line names the `--set` or rc line its key came from; `higher` are the sources above the rc files. */
@@ -274,6 +286,8 @@ function resolveOpenAPI(value: boolean | OpenAPIConfig | undefined): ResolvedCon
 
 /** A config read and resolved, not frozen yet: its modules may still change it. */
 export interface OpenConfig {
+  /** App and layer configs as loaded, including a custom --config file. */
+  files: string[]
   config: ResolvedConfig
   /** Runs `onResolved` on the config, then freezes it. Called once. */
   finish(onResolved?: LoadConfigOptions["onResolved"]): Promise<ResolvedConfig>
@@ -303,7 +317,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
   const dev = options.dev ?? false
   const mode = options.mode ?? (dev ? "development" : "production")
   const context: ConfigContext = { mode, command: options.command, dev, test: process.env.NODE_ENV === "test" }
-  const problems: string[] = []
+  const problems: ConfigProblems = []
   const userConfig = await appConfig(source, context, file, problems)
   const overrides = withDriverPaths(options.overrides, rootDir)
   problems.push(...removedKeyProblems(overrides, "overrides: ").filter((line) => !line.startsWith("overrides: dev ")))
@@ -313,13 +327,11 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
     if (moduleNames.has(entry.path[0]!) && !(CONFIG_KEYS as readonly string[]).includes(entry.path[0]!))
       throw new ConfigError("HAMUR_E0264", diagnostic("HAMUR_E0264", {}))
   const overridden = withoutUse(overrides)
-  const below = [
-    withoutUse(userConfig),
-    ...tree.layers.map((layer) => layerShared(layer.config)),
-    ...rcFiles.map((rc) => rc.config),
-  ]
+  const layerFiles = new Map(tree.layers.map(({ config, shown }) => [layerShared(config), shown]))
+  const below = [withoutUse(userConfig), ...layerFiles.keys(), ...rcFiles.map((rc) => rc.config)]
   const defaults = createDefaults(dev)
-  const fromSet = setSource(sets, merge<HamurConfig>(overridden, ...below, defaults))
+  const lower = sets.some((entry) => entry.append) ? merge<HamurConfig>(overridden, ...below, defaults) : undefined
+  const fromSet = setSource(sets, lower)
   const sources = [overridden, fromSet, ...below]
   const merged = merge<HamurConfig>(...sources, defaults)
   const root = resolve(rootDir, merged.rootDir ?? ".")
@@ -329,11 +341,11 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
   const movedWarnings = moveExperimentalKeys(merged, given)
   if (merged.app?.hydrate === "islands" && given.islands === undefined && given.experimental?.islands === undefined)
     merged.islands = true
-  problems.push(
-    ...[...removedKeyProblems(fromSet), ...validateConfig(merged)].map((line) =>
-      withSource(line, sets, rcFiles, aboveRc),
-    ),
-  )
+  const firstCheck = problems.length
+  if (layerFiles.size) problems.paths = []
+  problems.push(...removedKeyProblems(fromSet))
+  validateConfig(merged, problems)
+  const endChecks = problems.length
   if (merged.srcDir !== undefined && (await directoryProblem(srcDir))) problems.push(`srcDir does not exist: ${srcDir}`)
   if (!problems.length) {
     for (const [index, entry] of (merged.devServer?.handlers ?? []).entries()) {
@@ -341,15 +353,20 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
         problems.push(`devServer.handlers[${index}].handler ${JSON.stringify(entry.handler)} does not exist`)
     }
   }
-  const invalid = (lines: string[]) =>
-    new ConfigError(
-      "HAMUR_E0018",
-      diagnostic("HAMUR_E0018", {
-        file: file ? basename(file) : "overrides",
-        problems: lines.map((line) => `  ${line}`).join("\n"),
-      }),
-    )
-  if (problems.length) throw invalid(problems)
+  const invalid = (end: number) => {
+    const fallback = file ? basename(file) : "overrides"
+    const messages: string[] = []
+    let previous: string | undefined
+    for (const [index, line] of problems.entries()) {
+      const path = problems.paths?.[index]
+      const name = (path && layerFile(path, sources, layerFiles)) ?? fallback
+      const text = "  " + (index >= firstCheck && index < end ? withSource(line, sets, rcFiles, aboveRc) : line)
+      messages.push(name === previous ? text : diagnostic("HAMUR_E0018", { file: name, problems: text }))
+      previous = name
+    }
+    return new ConfigError("HAMUR_E0018", messages.join("\n"))
+  }
+  if (problems.length) throw invalid(endChecks)
   const keyLevel =
     !options.debug &&
     readLogEnv(process.env).level === undefined &&
@@ -396,7 +413,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
     cdnURL: cdnURLOf(merged.app!.cdnURL) ?? "",
     linkProtocols: merged.app!.linkProtocols!.map((scheme) => scheme.toLowerCase()),
   }
-  const configuredMeta = merge<HamurConfig>(...sources).app?.head?.meta
+  const configuredMeta = given.app?.head?.meta
   if (configuredMeta && merged.app?.head) {
     merged.app.head = { ...merged.app.head, meta: [...(defaults.app?.head?.meta ?? []), ...configuredMeta] }
   }
@@ -452,9 +469,8 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
   const framework = merged.framework ?? (await detectFramework(root))
   // the validation above had no framework to compare experimental.islandLibraries with
   if (merged.framework === undefined) {
-    const late: string[] = []
-    sectionProblems("experimental", EXPERIMENTAL_CONFIG, merged.experimental, { framework }, late)
-    if (late.length) throw invalid(late.map((line) => withSource(line, sets, rcFiles, aboveRc)))
+    sectionProblems("experimental", EXPERIMENTAL_CONFIG, merged.experimental, { framework }, problems)
+    if (problems.length) throw invalid(problems.length)
   }
   const libraries: unknown[] = Array.isArray(merged.experimental?.islandLibraries)
     ? merged.experimental.islandLibraries
@@ -463,7 +479,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
     throw new ConfigError("HAMUR_E0021", diagnostic("HAMUR_E0021", { framework }))
   if (merged.experimental?.reactCompiler && framework !== "react" && !libraries.includes("react"))
     throw new ConfigError("HAMUR_E0022", diagnostic("HAMUR_E0022", { framework }))
-  if (merge<HamurConfig>(...sources).react !== undefined && framework !== "react")
+  if (given.react !== undefined && framework !== "react")
     throw new ConfigError("HAMUR_E0023", diagnostic("HAMUR_E0023", { framework }))
   if (framework === "html" && merged.app?.keepalive) log.warn(diagnostic("HAMUR_W0197", diagnostic("HAMUR_W0197", {})))
 
@@ -521,7 +537,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
     site: siteBase(merged.site, mode),
     app: {
       ...merged.app,
-      rootId: merge<HamurConfig>(...sources).app?.rootId ?? defaultRootId(merged.appId!),
+      rootId: given.app?.rootId ?? defaultRootId(merged.appId!),
       spaLoader: { ...spaLoader, html: spaLoaderElement(spaTemplate, spaLoader.tag!, spaLoader.attrs!, merged.appId) },
       ...(merged.build?.clientBundle === "inline" ? { history: "hash" } : {}),
       crossOrigin: subresources.crossOrigin,
@@ -552,7 +568,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
   const bundle = resolved.build.clientBundle
   if (bundle === "inline" && (resolved.ssr !== false || (!dev && runtimeName(resolved.preset) !== "static")))
     throw new ConfigError("HAMUR_E0028", diagnostic("HAMUR_E0028", {}))
-  const configuredHistory = merge<HamurConfig>(...sources).app?.history
+  const configuredHistory = given.app?.history
   if (bundle === "inline" && configuredHistory !== undefined && configuredHistory !== "hash")
     throw new ConfigError("HAMUR_E0029", diagnostic("HAMUR_E0029", {}))
   if (bundle !== "split" && resolved.app.routeDiscovery === "lazy")
@@ -563,6 +579,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
   recordExplicit(resolved, sources)
   return {
     config: resolved,
+    files: [...(file ? [file] : []), ...tree.layers.map((layer) => layer.file)],
     async finish(onResolved) {
       const moduleHooks = await onResolved?.(resolved, {
         userKeys: sources.slice(1).flatMap((source) => Object.keys(source ?? {})),

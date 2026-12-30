@@ -3,7 +3,7 @@ import { dirname, relative, sep } from "node:path"
 import { buildLogger } from "../log/index.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 import { slashPath } from "../shared/slash-path.ts"
-import { IGNORED, isInside } from "./watch.ts"
+import { IGNORED, isInside } from "./watch-paths.ts"
 
 /** An `addWatchDir` call: `dir` is absolute; without `files` every file below it counts. */
 export interface WatchDir {
