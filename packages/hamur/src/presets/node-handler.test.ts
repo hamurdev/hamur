@@ -60,6 +60,29 @@ describe("fromNodeHandler over a Hamur event", () => {
     expect(answer?.headers.get("x-one")).toBe("1, 2")
   })
 
+  test("writeHead accepts headers with or without a status message", async () => {
+    for (const message of [undefined, "Ready"]) {
+      const answer = await fromNodeHandler((_req, res) => {
+        const headers = { "x-count": "object" }
+        if (message === undefined) res.writeHead(200, headers)
+        else res.writeHead(200, message, headers)
+        res.end()
+      })(event("http://x/"))
+      expect(answer?.headers.get("x-count")).toBe("object")
+      if (message) expect(answer?.statusText).toBe(message)
+    }
+  })
+
+  test("writeHead keeps third-argument headers when the status message is undefined", async () => {
+    for (const headers of [{ "Set-Cookie": ["a=1", "b=2"] }, ["Set-Cookie", "a=1", "Set-Cookie", "b=2"]]) {
+      const answer = await fromNodeHandler((_req, res) => {
+        res.writeHead(200, undefined, headers)
+        res.end()
+      })(event("http://x/"))
+      expect(answer?.headers.getSetCookie()).toEqual(["a=1", "b=2"])
+    }
+  })
+
   test("writeHead replaces earlier values only for the names in its header list", async () => {
     const answer = await fromNodeHandler((_req, res) => {
       res.setHeader("Set-Cookie", "old=1")
