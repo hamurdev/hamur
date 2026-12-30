@@ -4,15 +4,10 @@ import { join, relative, resolve, sep } from "node:path"
 import { loadedFromDotenv } from "../config/dotenv.ts"
 import type { DevMiddleware, DevMiddlewareOptions } from "../kit/programmatic.ts"
 import { createAppKey, DEV_KEY_ENV } from "../server/crypto/app-key.ts"
-import { createServerRouter, type LazyServerRoute } from "../server/routes.ts"
-import { stripBase } from "../shared/url.ts"
 import { holdsDevConfig, realPath, writeDevBunfig } from "./bunfig.ts"
 import { devBunfigDefines, openDevConfig } from "./plan.ts"
-import { matchDevRoute } from "./routes.ts"
-import { runDev, SHELL_ROUTE, STALE_MESSAGE, type DevParts, type DevSocketsData } from "./runner.ts"
+import { runDev, SHELL_ROUTE, type DevSocketsData } from "./runner.ts"
 import { devKeyWarnedFile } from "./runner-protocol.ts"
-
-const HAMUR_PATHS = "/_hamur/"
 
 /** The file of `--config=<file>`, `--config <file>`, `-c=<file>` or `-c <file>` in the flags Bun started with, resolved from `cwd`. */
 export function configFlag(execArgv: readonly string[], cwd: string): string | undefined {
@@ -40,22 +35,6 @@ async function startedWithDevConfig(
   if (flagged !== undefined) return !changed && realPath(flagged) === realPath(file)
   const own = Bun.file(join(cwd, "bunfig.toml"))
   return (await own.exists()) && holdsDevConfig(await own.text(), cwd, define)
-}
-
-/** `createDevMiddleware`: Hamur's whatever it answers, a 404 or an error page included: `/_hamur/*`, a server route's path (any method) and a path the page router matches. */
-export async function ownsPath(parts: Pick<DevParts, "hamur">, pathname: string): Promise<boolean> {
-  const { hamur } = parts
-  const { baseURL } = hamur.options.app
-  const path = stripBase(pathname, baseURL)
-  if (pathname.startsWith(HAMUR_PATHS) || path?.startsWith(HAMUR_PATHS)) return true
-  if (path === undefined) return false
-  try {
-    if (createServerRouter(hamur.serverRoutes as unknown as LazyServerRoute[], baseURL).at(pathname)) return true
-    return (await matchDevRoute(hamur, path)) !== undefined
-  } catch {
-    // A path the routers refuse (a bad escape) got Hamur's own answer for it.
-    return true
-  }
 }
 
 const isHamurSocket = (ws: Bun.ServerWebSocket<unknown>): boolean =>
@@ -92,18 +71,8 @@ export async function createDevMiddleware(options: DevMiddlewareOptions = {}): P
   return {
     routes: { [SHELL_ROUTE]: parts.shell },
     async fetch(request, server) {
-      const { pathname } = new URL(request.url)
-      if (
-        closed ||
-        (stripBase(pathname, parts.hamur.options.app.baseURL) === undefined && !pathname.startsWith(HAMUR_PATHS))
-      )
-        return undefined
-      if (parts.stale())
-        return new Response(STALE_MESSAGE, { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } })
-      const owned = await ownsPath(parts, pathname)
-      // A path Hamur may leave to the host is read from a clone, so the host can still read its body.
-      const readable = owned || request.body === null ? request : request.clone()
-      const answer = await parts.fetch(request, server as unknown as Bun.Server<DevSocketsData>, readable, owned)
+      if (closed) return undefined
+      const answer = await parts.fetch(request, server as unknown as Bun.Server<DevSocketsData>)
       return answer === undefined ? null : answer === null ? undefined : answer
     },
     websocket: {
