@@ -4,6 +4,7 @@ import { createApp } from "../../../../tests/utils/app.ts"
 import { globState } from "../build/glob.ts"
 import { kitState } from "../kit/context.ts"
 import { addWatchDir } from "../kit/dev.ts"
+import { addRouteRules } from "../kit/kit.ts"
 import { defineModule } from "../kit/module.ts"
 import { addBuildLogSink } from "../log/index.ts"
 import { DEV_PLUGINS_KEY } from "./bridge.ts"
@@ -17,8 +18,10 @@ import * as watch from "./watch.ts"
 async function withRunner(
   run: (runner: {
     parts: DevParts
+    get(path: string, headers?: HeadersInit): Promise<Response>
     home(onRequest?: () => void): Promise<string>
     client: virtual.DevVirtual
+    save(file: string, text: string): Promise<void>
     write(file: string, text: string): Promise<void>
     notice(file: string): void
     dispatch(...files: string[]): void
@@ -88,22 +91,34 @@ async function withRunner(
     parts.hamur.hooks.hook("dev:change", (change) => {
       effects.push(change.relative)
     })
+    function get(url: string, headers: HeadersInit = {}, onRequest?: () => void) {
+      server ??= Bun.serve<DevSocketsData>({
+        port: 0,
+        hostname: "127.0.0.1",
+        routes: { [SHELL_ROUTE]: new Response("<html></html>") },
+        async fetch(request, host) {
+          onRequest?.()
+          return (await parts!.fetch(request, host)) ?? new Response(null, { status: 404 })
+        },
+      })
+      return fetch(new URL(url, server.url), { headers })
+    }
     await run({
       parts,
+      get,
       async home(onRequest) {
-        server ??= Bun.serve<DevSocketsData>({
-          port: 0,
-          hostname: "127.0.0.1",
-          routes: { [SHELL_ROUTE]: new Response("<html></html>") },
-          async fetch(request, host) {
-            onRequest?.()
-            return (await parts!.fetch(request, host)) ?? new Response(null, { status: 404 })
-          },
-        })
-        return (await fetch(server.url, { headers: { accept: "text/html" } })).text()
+        return (await get("/", { accept: "text/html" }, onRequest)).text()
       },
       client: client.mock.results[0]!.value as virtual.DevVirtual,
       write: app.write,
+      async save(file, text) {
+        await app.write(file, text)
+        notice!(path(file))
+        // A policy or module file alone need not hold requests. Give this batch a waiter too.
+        notice!(path("app/pages/index.ts"))
+        dispatch([path(file)])
+        await current("client.js")
+      },
       notice: (file) => notice!(path(file)),
       dispatch: (...batch) => dispatch(batch.map(path)),
       settled: () => current("client.js"),
@@ -319,10 +334,11 @@ test("fixing a new page whose path clashed with another page gives it a route", 
     }
     await save('export const meta = { path: "/" }; export default () => "added"')
     expect(hamur.routes.map((route) => route.path)).toEqual(["/"])
-    expect(effects).toEqual([page])
+    expect(effects).toEqual([page, page, "reload"])
+    effects.length = 0
     await save('export default () => "added"')
     expect(hamur.routes.map((route) => route.path)).toContain("/added")
-    expect(effects).toEqual([page, page, "Files added or removed", "reload"])
+    expect(effects).toEqual([page, "Files added or removed", "reload"])
   })
 }, 30000)
 
@@ -344,6 +360,8 @@ export default defineConfig(() => ({ framework: "fake", redirects: "redirects.js
 test("a policy error leaves the last good set in use and shows the failing line", async () => {
   await withRunner(
     async ({ parts: { hamur }, client, write, notice, dispatch, settled }) => {
+      expect(kitState(hamur).appEvents.some((entry) => entry.module === "shop")).toBe(true)
+      expect(kitState(hamur).watchDirs).toHaveLength(2)
       const last = hamur.authz
       expect(last).toBeDefined()
       const broadcast = spyOn(client, "broadcast")
@@ -506,5 +524,296 @@ test("an existing page still rebuilds while a new page clashes", async () => {
     dispatch(page)
     await settled()
     expect(await home()).toContain("changed while broken")
+  })
+})
+
+test("a policy that compiled during a failed scan takes effect when the page is fixed", async () => {
+  await withRunner(
+    async ({ parts: { hamur }, save }) => {
+      await save(added, clash)
+      await save(policy, '@id("changed") forbid (principal, action, resource);')
+      await save(added, 'export default () => "added"')
+      expect(hamur.routes.map((route) => route.path)).toContain("/added")
+      expect(hamur.authz!.policies.map((p) => p.id)).toEqual(["changed"])
+    },
+    { sources, config },
+  )
+})
+
+test("a first failed scan still builds a component saved with the page and honors the hook", async () => {
+  const component = "app/card.ts"
+  await withRunner(
+    async ({ parts: { hamur }, write, notice, dispatch, settled, home, client }) => {
+      hamur.hooks.hook("dev:change", (change) => {
+        change.rebuildServer = true
+        change.reload = true
+      })
+      await write(added, clash)
+      await write(component, 'export default "edited card"')
+      notice(added)
+      notice(component)
+      dispatch(added, component)
+      await settled()
+      expect([client.reloadCount(), (await home()).includes("edited card")]).toEqual([1, true])
+    },
+    {
+      sources: {
+        "app/pages/index.ts": 'import card from "../card"; export default () => card',
+        [component]: 'export default "old card"',
+      },
+    },
+  )
+})
+
+const handler = "server/shops.ts"
+const shops = {
+  "server/index.ts": 'export { listShops } from "./shops"',
+  [handler]:
+    'import { defineHandler } from "hamur/server"; export const listShops = defineHandler({ method: "GET", handler: () => [{ shop: "old" }] })',
+}
+
+test("a door edit during a failed scan reports the clash once and rebuilds", async () => {
+  await withRunner(
+    async ({ save, effects }) => {
+      await save(added, clash)
+      effects.length = 0
+      const errors: string[] = []
+      const remove = addBuildLogSink({
+        write({ msg }) {
+          if (msg.includes("HAMUR_E1043")) errors.push(msg)
+        },
+      })
+      try {
+        await save(handler, shops[handler].replace("old", "new"))
+        expect([errors.length, effects]).toEqual([1, [handler, handler]])
+      } finally {
+        remove()
+      }
+    },
+    { sources: shops },
+  )
+})
+
+test("a policy error reaches reconnecting pages until the policy compiles", async () => {
+  await withRunner(
+    async ({ client, save, write, notice, dispatch, settled }) => {
+      const overlays = (bare: boolean) => {
+        const messages: string[] = []
+        const socket = {
+          data: { bare, reload: String(client.reloadCount()) },
+          send: (text: string) => messages.push(text),
+        }
+        client.open(socket)
+        client.close(socket)
+        return messages
+          .map((text) => JSON.parse(text))
+          .filter((message) => message.type === "overlay")
+          .map((message) => message.error.line)
+      }
+      const page = "app/pages/index.ts"
+      await write(policy, "permit (")
+      await write(page, 'export default () => "new"')
+      notice(policy)
+      notice(page)
+      dispatch(policy, page)
+      await settled()
+      expect(client.reloadCount()).toBe(1)
+      expect(overlays(false)).toEqual([1])
+      await save(page, 'export default () => "again"')
+      expect(overlays(true)).toEqual([1])
+      await save(policy, sources[policy])
+      expect(overlays(false)).toEqual([])
+    },
+    { sources, config },
+  )
+})
+
+const protectedFile = {
+  ...sources,
+  "server/policies/entities.ts": `import { defineEntities } from "hamur/server"
+const load = ids => ids.map(id => ({ id, attrs: {} }))
+export default defineEntities({ principal: () => ({ type: "User", id: "1" }), sources: { User: load, File: load } })`,
+  "server/index.ts": 'export { read } from "./read"',
+  "server/read.ts":
+    'import { defineHandler, authorize } from "hamur/server"; export const read = defineHandler({ route: "/read", method: "GET", handler: async (_, {event}) => { await authorize(event, "read", { type: "File", id: "1" }); return "allowed" } })',
+}
+const forbid = "forbid (principal, action, resource);"
+
+const brokenTemplate = {
+  filename: "broken.txt",
+  write: true,
+  getContents() {
+    throw new Error("template failed")
+  },
+}
+
+for (const failure of ["clash", "clash with another edit", "template"]) {
+  test(`a new forbid applies on the next request despite a ${failure}`, async () => {
+    await withRunner(
+      async ({ parts: { hamur }, get, save, write, notice, dispatch, settled, client }) => {
+        expect((await get("/read")).status).toBe(200)
+        if (failure === "template") hamur.templates.push(brokenTemplate)
+        else await save(added, clash)
+        const before = client.reloadCount()
+        if (failure === "clash with another edit") {
+          const record = "records/old.json"
+          await write(record, '{"id":1}')
+          await write(policy, forbid)
+          notice(record)
+          notice(policy)
+          dispatch(policy, record)
+          await settled()
+        } else await save(policy, forbid)
+        expect([(await get("/read")).status, client.reloadCount() - before]).toEqual([403, 1])
+      },
+      { sources: protectedFile, config },
+    )
+  })
+}
+
+test("a failed template leaves public files and app endpoints on the same rules as the scan", async () => {
+  await withRunner(
+    async ({ parts: { hamur }, get, save }) => {
+      expect((await get("/private.txt")).status).toBe(200)
+      hamur.hooks.hook("server:extend", () =>
+        addRouteRules({
+          "/private.txt": { basicAuth: { username: "u", password: "p" } },
+          "/notice.txt": { headers: { "x-version": "new" } },
+        }),
+      )
+      hamur.templates.push(brokenTemplate)
+      await save("server/index.ts", 'export { ping } from "./ping"')
+      expect(hamur.serverRoutes.map((route) => route.path)).toContain("/_hamur/ping")
+      expect([
+        (await get("/private.txt")).status,
+        (await get("/notice.txt")).headers.get("x-version"),
+        (await get("/_hamur/ping", { origin: "https://example.org" })).status,
+      ]).toEqual([401, "new", 200])
+    },
+    {
+      sources: {
+        "public/private.txt": "private",
+        "public/notice.txt": "notice",
+        "server/index.ts": "",
+        "server/ping.ts":
+          'import { defineHandler } from "hamur/server"; export const ping = defineHandler({ route: "/_hamur/ping", method: "GET", handler: () => "pong" })',
+      },
+    },
+  )
+})
+
+test("a module plugin still refuses the request after a page gets an invalid rule", async () => {
+  await withRunner(
+    async ({ parts: { hamur }, get, save }) => {
+      const status = async () => (await get("/", { accept: "text/html" })).status
+      expect(await status()).toBe(403)
+      const routes = hamur.routes
+      await save(added, 'export const meta = { rules: { nonsense: 1 } }; export default () => "added"')
+      expect(await status()).toBe(403)
+      expect(hamur.routes).toBe(routes)
+    },
+    {
+      sources: {
+        ...sources,
+        "shop/guard.ts":
+          'import { createError, definePlugin } from "hamur/app"; export default definePlugin(() => { throw createError({status:403, message:"refused"}) })',
+      },
+      config: config
+        .replace("addAppEvents,", "addAppPlugin, addAppEvents,")
+        .replace("setup() {", 'setup() { addAppPlugin(import.meta.dir + "/shop/guard.ts");'),
+    },
+  )
+})
+
+for (const event of [false, true]) {
+  test(`a type template failure does not delay a forbid saved ${event ? "with an event" : "alone"}`, async () => {
+    await withRunner(
+      async ({ parts: { hamur }, get, write, notice, dispatch, settled }) => {
+        expect((await get("/read")).status).toBe(200)
+        kitState(hamur).typeTemplates.push({
+          filename: "broken.d.ts",
+          getContents() {
+            throw new Error("type template failed")
+          },
+        })
+        const logs: string[] = []
+        const remove = addBuildLogSink({
+          write({ msg }) {
+            logs.push(msg)
+          },
+        })
+        try {
+          const events = "shop/events.ts"
+          if (event) await write(events, sources[events] + "\n")
+          await write(policy, forbid)
+          notice("app/pages/index.ts")
+          dispatch(...(event ? [events, policy] : [policy]))
+          await settled()
+          expect(logs.join("\n")).toContain("type template failed")
+          expect((await get("/read")).status).toBe(403)
+        } finally {
+          remove()
+        }
+      },
+      { sources: protectedFile, config },
+    )
+  })
+}
+
+test("an invalid page read keeps the last server until the read is fixed", async () => {
+  await withRunner(
+    async ({ save, home, write }) => {
+      const page = "app/pages/index.ts"
+      await write(page, 'export default () => "edited home"')
+      await save(
+        added,
+        'import { read, param } from "hamur/app"; import { listShops } from "#server"; export const reads = { shops: read(listShops, {id:param("missing")}) }; export default () => "added"',
+      )
+      expect(await home()).toContain(">home<")
+      await save(added, clash)
+      expect(await home()).toContain(">home<")
+      await save(added, 'export default () => "added"')
+      expect(await home()).toContain("edited home")
+    },
+    { sources: shops },
+  )
+})
+
+test("a failed written template used by the server keeps the previous answer", async () => {
+  await withRunner(
+    async ({ parts: { hamur }, home, save }) => {
+      const page = "app/pages/index.ts"
+      expect(await home()).toContain("first contents")
+      hamur.templates.push({ ...brokenTemplate, filename: "answer.json" })
+      await save(added, 'export default () => "added"')
+      await save(page, 'import answer from "../../.hamur/answer.json"; export default () => "edited " + answer.text')
+      expect(await home()).toContain(">first contents<")
+      hamur.templates.pop()
+      await save(page, 'import answer from "../../.hamur/answer.json"; export default () => "fixed " + answer.text')
+      expect(await home()).toContain("fixed first contents")
+    },
+    {
+      sources: {
+        ".hamur/answer.json": '{"text":"first contents"}',
+        "app/pages/index.ts": 'import answer from "../../.hamur/answer.json"; export default () => answer.text',
+      },
+    },
+  )
+})
+
+test("an unused template that failed is written again on the next save", async () => {
+  await withRunner(async ({ parts: { hamur }, save, home }) => {
+    let calls = 0
+    hamur.templates.push({
+      ...brokenTemplate,
+      getContents() {
+        if (++calls === 1) throw new Error("template failed")
+        return "fixed"
+      },
+    })
+    await save(added, 'export default () => "added"')
+    await save("app/pages/index.ts", 'export default () => "changed"')
+    expect(await home()).toContain(">changed<")
+    expect(calls).toBe(2)
   })
 })

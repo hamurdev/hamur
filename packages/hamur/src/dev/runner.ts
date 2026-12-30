@@ -713,7 +713,7 @@ async function startDev(
   const isErrorPage = (ws: { data: DevSocketData | ReloadSocketData }): boolean =>
     isReload(ws) && (ws.data as ReloadSocketData).reload === BUILD_ERROR_STAMP
   const accessPath = (path: string) => (app.caseSensitive ? path : path.toLowerCase())
-  const productionRoutes = () => {
+  const productionRoutes = (next: HamurContext) => {
     const { health, metrics, openapi, revalidate, syncedState, graphql, clientReports, csp } = hamur.options.server
     const endpoints = new Set([
       health && health.path,
@@ -724,11 +724,11 @@ async function startDev(
       revalidate && (revalidate.path ?? REVALIDATE_PATH),
       syncedState && (syncedState.path ?? SYNCED_PATH),
       clientReports ? clientReports.path : csp && csp.report && "/_hamur/reports",
-      cronSchedules(hamur).length > 0 && CRON_PATH,
+      cronSchedules(next).length > 0 && CRON_PATH,
     ])
     // Only an explicit path under this prefix counts. An app-wide catch-all grants nothing.
     const named = (route: string) => /^\/_hamur\/[\w.-]+(?:\/|$)/.test(accessPath(route))
-    const routes = hamur.serverRoutes.filter(({ path }) => named(path))
+    const routes = next.serverRoutes.filter(({ path }) => named(path))
     const router = createServerRouter(routes as unknown as LazyServerRoute[], app.baseURL)
     const middleware = serverRootOrder(doorTable(hamur)).flatMap(({ root }) =>
       root.middleware.filter(({ route }) => route && named(route)),
@@ -741,7 +741,6 @@ async function startDev(
       return middleware.some((entry) => matches(entry, method))
     }
   }
-  let production = productionRoutes()
   const devData = createDevDataGuard({
     token: devToken,
     secure: tls !== undefined,
@@ -753,8 +752,12 @@ async function startDev(
   } catch {
     // The server process reports an invalid app/env.ts value; a guard here then reads its entry as not set.
   }
-  let guardPublic = publicFileGuard(hamur.routeRules, app.baseURL, app.caseSensitive, hamur.options.server.requestIP)
-  let ruleHeaders = publicFileHeaders(hamur.routeRules, app.baseURL, app.caseSensitive)
+  const routeHandlers = (next: HamurContext) => ({
+    production: productionRoutes(next),
+    guardPublic: publicFileGuard(next.routeRules, app.baseURL, app.caseSensitive, hamur.options.server.requestIP),
+    ruleHeaders: publicFileHeaders(next.routeRules, app.baseURL, app.caseSensitive),
+  })
+  let routing = routeHandlers(hamur)
   const unusedWarned = new Set<string>()
   const warnUnusedLayouts = async () => {
     const rules = Object.values(hamur.routeRules).flatMap((value) => (Array.isArray(value) ? value : [value]))
@@ -773,19 +776,30 @@ async function startDev(
   }
   await warnUnusedLayouts()
   let watchOutside: (() => void) | undefined
+  let readyToBuild = true
+  function publishRoutes(next: HamurContext) {
+    routing = routeHandlers(next)
+    // The new routes still need their shell metadata, page reads and GraphQL.
+    readyToBuild = false
+  }
+  const generateTypes = () => typegen(hamur).catch(report)
   let scanOwed: string | undefined
   /** `files` are the saved ones the page stylesheets may depend on; without them, as when a file was added, every list is read again. */
   const rescan = async (reason: string, files?: string[]) => {
     if (scanOwed) files = undefined
     scanOwed = reason
-    await rescanSources(hamur)
-    production = productionRoutes()
-    watchOutside?.()
-    await pageStyles.refresh(files)
-    await warnUnusedLayouts()
-    guardPublic = publicFileGuard(hamur.routeRules, app.baseURL, app.caseSensitive, hamur.options.server.requestIP)
-    ruleHeaders = publicFileHeaders(hamur.routeRules, app.baseURL, app.caseSensitive)
-    scanOwed = undefined
+    try {
+      await rescanSources(hamur, publishRoutes, report)
+      readyToBuild = true
+      watchOutside?.()
+      await pageStyles.refresh(files)
+      await warnUnusedLayouts()
+      scanOwed = undefined
+      return true
+    } catch (error) {
+      report(error)
+      return false
+    }
   }
   const welcomeResponse = (request: Request, answered: Response): Response => {
     const policy = answered.headers.get("content-security-policy")
@@ -836,7 +850,7 @@ async function startDev(
 
   const publicFile: FileHandler = async (request, peer) => {
     const file = await assets.public(request)
-    if (file) return (await guardPublic(request, peer)) ?? ruleHeaders(request, file)
+    if (file) return (await routing.guardPublic(request, peer)) ?? routing.ruleHeaders(request, file)
   }
 
   function selectFile(request: Request, pathname: string): FileHandler | undefined {
@@ -845,7 +859,7 @@ async function startDev(
     if (assets.has(pathname))
       return async (request) => {
         const file = await assets.serve(request)
-        if (file) return ruleHeaders(request, file)
+        if (file) return routing.ruleHeaders(request, file)
       }
     const icon = serveIcon(hamur, request)
     if (icon) return async () => icon
@@ -1024,7 +1038,7 @@ async function startDev(
       }
       if (file) return select("asset")
       if (read && extname(path) && hasPublicFile(hamur, path)) return select("asset", publicFile)
-      return select(production(pathname, path, request.method) ? "app" : "data")
+      return select(routing.production(pathname, path, request.method) ? "app" : "data")
     }
 
     async function serveApp(request: Request, checksSources: boolean) {
@@ -1205,26 +1219,35 @@ async function startDev(
     virtual.broadcast(JSON.stringify({ type: "overlay", error: { ...info, build: [...buildWarnings] } }))
   }
 
+  async function updatePolicies(): Promise<boolean> {
+    try {
+      hamur.authz = await compileAuthz(hamur.options, kitState(hamur).policies)
+      virtual.policyError = undefined
+      return true
+    } catch (error) {
+      report(error)
+      await showPolicyError(error)
+      return false
+    }
+  }
+
   /** A policy error is shown over the page while the server keeps the last good policy set. */
   async function showPolicyError(error: unknown): Promise<void> {
     const info = await serverOverlayInfo(error)
     if (error instanceof PolicyError && error.file !== undefined && error.line !== undefined) {
-      const source = await Bun.file(error.file)
+      const { file, line, column } = error
+      const source = await Bun.file(file)
         .text()
         .catch(() => undefined)
-      if (source !== undefined)
-        Object.assign(info, {
-          file: error.file,
-          line: error.line,
-          column: error.column,
-          frame: codeFrame(source, error.line, error.column),
-        })
+      if (source !== undefined) Object.assign(info, { file, line, column, frame: codeFrame(source, line, column) })
     }
-    virtual.broadcast(JSON.stringify({ type: "overlay", error: { ...info, build: [...buildWarnings] } }))
+    virtual.policyError = JSON.stringify({ type: "overlay", error: { ...info, build: [...buildWarnings] } })
+    virtual.broadcast(virtual.policyError)
   }
 
   /** With the saved `files`, the generation builds only what they reach when it can; see `SsrWorkers.rebuild`. */
   async function rebuildServer(reason: string, files?: string[]): Promise<boolean> {
+    if (!readyToBuild) return false
     const time = performance.now()
     builtAt = Date.now()
     virtual.status("building")
@@ -1304,6 +1327,7 @@ async function startDev(
     const whole = changes.some((change) => change.rebuildServer) || templateWritten()
     const handled = await decide(written, await listedDependents(changes), whole)
     if (whole && !handled) await rebuildServer("dev:change")
+    if (kitState(hamur).failedTemplates?.size) scanOwed ??= "A template failed"
     if (
       changes.some((change) => change.reload) ||
       (!hmr && virtual.reloadCount() === reloadsBefore && written.some(forClient))
@@ -1371,14 +1395,11 @@ async function startDev(
 
   /** A hook's `updateTemplates` rewrites `.hamur/` files the server build read; they are newer than that build. */
   function templateWritten(): boolean {
-    const written = new Set(
-      (hamur.templates as { filename: string; write?: boolean }[])
-        .filter((template) => template.write)
-        .map((template) => join(buildDir, template.filename)),
-    )
-    return [...ssr.inputs].some(
-      (file) => written.has(file) && (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > builtAt,
-    )
+    return hamur.templates.some((template) => {
+      if (!("write" in template && template.write)) return false
+      const file = join(buildDir, template.filename)
+      return ssr.inputs.has(file) && (statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0) > builtAt
+    })
   }
 
   /** `whole`: a hook asked for a server rebuild or rewrote a template, which only a whole build reads again. Returns true on a restart or a build attempt. */
@@ -1431,9 +1452,8 @@ async function startDev(
     const events = files.filter((file) => moduleEventFiles.has(file))
     if (events.length) {
       const reason = `${events.map((file) => shownPath(rootDir, file)).join(", ")} changed`
-      await rescan(reason, files).catch(report)
-      if (!scanOwed) {
-        await typegen(hamur)
+      if (await rescan(reason, files)) {
+        await generateTypes()
         await rebuildServer(reason)
         attempted = true
       }
@@ -1442,20 +1462,9 @@ async function startDev(
 
     const policies = files.filter(touchesPolicies)
     if (policies.length) {
-      let valid = true
-      const last = hamur.authz
       const reason = `${policies.map((file) => slashPath(relative(rootDir, file))).join(", ")} changed`
-      try {
-        hamur.authz = await compileAuthz(hamur.options, kitState(hamur).policies)
-        await rescan(reason, files)
-      } catch (error) {
-        hamur.authz = last
-        report(error)
-        await showPolicyError(error)
-        valid = false
-      }
-      if (valid) {
-        await typegen(hamur)
+      if (await updatePolicies()) {
+        if (await rescan(reason, files)) await generateTypes()
         if (await rebuildServer(reason)) await virtual.reload()
         attempted = true
       }
@@ -1484,12 +1493,11 @@ async function startDev(
     if (publicOnly) await virtual.write()
     const reason = scanOwed ?? (publicOnly ? undefined : await rescanReason(files, structural, images))
     if (reason && images) await virtual.write()
-    if (scanOwed) {
-      // Try a failed scan once per save. Other edits can still build against the last good scan.
-      if (!events.length && !policies.length) await rescan(scanOwed).catch(report)
-    } else if (reason) await rescan(reason, structural.length ? undefined : [...files, ...globs])
+    // Don't repeat a failed scan in this batch. The remaining edits can still build.
+    if (reason && !(scanOwed && (events.length || policies.length)))
+      await rescan(reason, structural.length ? undefined : [...files, ...globs])
     if (reason && !scanOwed) {
-      await typegen(hamur)
+      await generateTypes()
       await rewriteStubs()
       await rebuildServer(reason)
       await reloadBrowser()
@@ -1503,20 +1511,21 @@ async function startDev(
 
     // A page's text gives its route types file `Errors` and, for the pages below it, the layout.
     const pages = pageFiles(hamur.routes)
-    if (files.some((file) => pages.has(file))) await writePageTypes(hamur)
+    if (files.some((file) => pages.has(file))) await writePageTypes(hamur).catch(report)
     await refreshServerOnlyPages(hamur, files)
     const restyled = await pageStyles.refresh([...files, ...globs])
 
     let namesChanged = false
     const doorEdit = files.some(isDoorSource)
-    if (doorEdit) {
+    if (doorEdit && !scanOwed) {
       const reads = resolvedReads(hamur)
-      await rescan("A door changed", [])
-      await typegen(hamur)
-      const names = doorNames()
-      namesChanged = names !== knownDoors || resolvedReads(hamur) !== reads
-      knownDoors = names
-      await rewriteStubs()
+      if (await rescan("A door changed", [])) {
+        await generateTypes()
+        const names = doorNames()
+        namesChanged = names !== knownDoors || resolvedReads(hamur) !== reads
+        knownDoors = names
+        await rewriteStubs()
+      }
     }
     const graphqlFile = (file: string, dir: "serverDir" | "srcDir") =>
       file.endsWith(".graphql") && layered.some((dirs) => isInside(file, join(dirs[dir], "graphql")))
@@ -1531,7 +1540,7 @@ async function startDev(
       await refreshGraphQL(hamur)
       for (const error of [...(hamur.graphql?.errors ?? []), ...(hamur.graphql?.operationErrors ?? [])])
         buildLogger("hamur").error(String(error))
-      await typegen(hamur)
+      await generateTypes()
     }
     if (!server.length) {
       if (workerEdit || pageScriptEdit || proseEdit) {
@@ -1549,13 +1558,8 @@ async function startDev(
     }
     const wholeReason = wholeBuildReason()
     if (wholeReason) buildLogger("hamur").debug(`${WHOLE_BUILD}: ${wholeReason}`)
-    if (
-      !(await rebuildServer(
-        server.map((file) => slashPath(relative(rootDir, file))).join(", "),
-        wholeReason ? undefined : server,
-      ))
-    )
-      return true
+    const edited = server.map((file) => slashPath(relative(rootDir, file))).join(", ")
+    if (!(await rebuildServer(edited, wholeReason ? undefined : server))) return true
     if (server.some((file) => changesData(file))) await virtual.refreshData()
     const dataEdit = server.some((file) => DATA_FILE.test(file) && !changesData(file))
     if (
