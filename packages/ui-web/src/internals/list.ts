@@ -11,13 +11,14 @@ import {
   stringifyAsValue,
 } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
+import { controlLabelHooks } from '@hamur/ui-dom/author-labels'
 import { interactWithLabel } from '@hamur/ui-dom/label'
 import { markInitialLiveRegionText } from '@hamur/ui-dom/popups/filterDropdown'
 import { keyOf } from './composite'
 import { FIELD, FIELDSET, LABELABLE, contextOf, followContext } from './form'
 import { labelRuns } from './field'
 import type { Labelable } from './field'
-import { hasChildren } from './primitive'
+import { hasChildren, writtenOf } from './primitive'
 import type { PartHooks } from './primitive'
 
 type Props = Record<string, any>
@@ -63,8 +64,9 @@ export const controlHooks = (rootTag: string): PartHooks => ({
   options(host) {
     const control = host.firstElementChild
     if (control && !control.id) control.id = controlIdOf(host, rootTag) ?? ''
-    return {}
+    return { labelledBy: control?.getAttribute('aria-labelledby') }
   },
+  ...controlLabelHooks(writtenOf),
 })
 
 /** An item's key, and its value: the `value` property, else the attribute (a string). */
@@ -219,8 +221,9 @@ export const labelHooks = (
   control?: (instance: AnyInstance) => HTMLElement | null | undefined,
 ): PartHooks => ({
   options(host) {
-    if (!host.id) host.id = `base-ui-${keyOf(host)}`
-    return {}
+    if (!host.id.trim()) host.id = `base-ui-${keyOf(host)}`
+    // Rebind the label registration when the part's id observer sees a new id.
+    return { key: host.id }
   },
   bind(_, instance, { host }) {
     const id = host.id
@@ -239,6 +242,7 @@ export const labelHooks = (
       host.removeEventListener('click', focus)
       scope?.setLabelId((current) => (current === id ? undefined : current))
       own?.(instance, undefined)
+      labelRuns.get(instance)?.()
     }
   },
 })

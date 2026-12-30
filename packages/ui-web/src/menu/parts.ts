@@ -8,7 +8,7 @@ import { withMenuFilter, type MenuParentLink } from '@hamur/ui-dom/popups/menuRu
 import { awakeApi } from '@hamur/ui-core/primitive/index'
 import { afterCurrentAnimations } from '@hamur/ui-dom/popups/animations'
 import type { MenubarApi } from '@hamur/ui-dom/menubar'
-import { readMenuLabels, watchLabelAttributes } from '@hamur/ui-dom/author-labels'
+import { readControlLabels, watchLabelAttributes } from '@hamur/ui-dom/author-labels'
 import { keyOf } from '../internals/composite'
 import { instanceOf, parentOf, stashes, writtenOf } from '../internals/primitive'
 import type { PartHooks } from '../internals/primitive'
@@ -260,7 +260,7 @@ const trigger: PartHooks = {
 }
 
 const labelled: PartHooks = {
-  options: (host) => readMenuLabels(host, writtenOf(host)),
+  options: (host) => readControlLabels(host, writtenOf(host)),
   bind: (element, _, { refresh }) => watchLabelAttributes(element, refresh),
 }
 

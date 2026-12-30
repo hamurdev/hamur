@@ -1,4 +1,4 @@
-import { AUTHOR_LABELS } from './server-base'
+import { AUTHOR_LABELS, SERVER } from './server-base'
 
 const authored = new WeakMap<Element, Map<string, string | null>>()
 
@@ -25,8 +25,23 @@ export function watchLabelAttributes(element: Element, refresh: () => void) {
   return () => observer.disconnect()
 }
 
-/** A menu writes its trigger id back to the same attribute the author can edit. */
-export function readMenuLabels(host: Element, written: Map<string, string> | undefined) {
+export function controlLabelHooks(writtenOf: (target: Element) => Map<string, string> | undefined) {
+  return {
+    attrs(attrs: Record<string, string | undefined>, _: unknown, target: Element) {
+      const { labelledBy } = readControlLabels(target, writtenOf(target))
+      // Preserve authored blanks on the server so the upgraded control follows its Label.
+      return SERVER || labelledBy?.trim() ? { ...attrs, 'aria-labelledby': labelledBy } : attrs
+    },
+    bind(element: Element, _: unknown, { refresh }: { refresh(): void }) {
+      // Binding may have replaced a blank reference before the observer started.
+      refresh()
+      return watchLabelAttributes(element, refresh)
+    },
+  }
+}
+
+/** A control writes its computed label reference back to the same attribute the author can edit. */
+export function readControlLabels(host: Element, written: Map<string, string> | undefined) {
   const labels = readAuthorLabels(host, written)
   const key = 'aria-labelledby'
   if (written?.has(key)) {

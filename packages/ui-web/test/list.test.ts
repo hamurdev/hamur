@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { userEvent } from 'vitest/browser'
+import { commands, userEvent } from 'vitest/browser'
 import '../src/listbox/index'
 import '../src/select/index'
 import '../src/combobox/index'
@@ -43,6 +43,76 @@ describe('Listbox', () => {
 })
 
 describe('Select', () => {
+  it('tracks a renamed or removed Label and focuses its trigger without opening', async () => {
+    const page = await mount(`
+      <hamur-select>
+        <hamur-select-label id="first">Fruit</hamur-select-label>
+        <hamur-select-trigger><button type="button"></button></hamur-select-trigger>
+      </hamur-select>`)
+    const label = page.querySelector('hamur-select-label')!
+    const trigger = page.querySelector('button')!
+    expect(trigger).toHaveAttribute('aria-labelledby', 'first')
+    label.id = 'second'
+    await tick()
+    expect(trigger).toHaveAttribute('aria-labelledby', 'second')
+    label.removeAttribute('id')
+    await tick()
+    expect(label.id).not.toBe('')
+    expect(trigger).toHaveAttribute('aria-labelledby', label.id)
+    await userEvent.click(label)
+    expect(trigger).toHaveFocus()
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    label.remove()
+    await tick()
+    expect(trigger).not.toHaveAttribute('aria-labelledby')
+  })
+
+  it('keeps following a Label after upgrading a blank reference from server markup', async () => {
+    const server = commands as unknown as {
+      renderFragment(html: string, entries: string[]): Promise<string>
+    }
+    const page = await mount(
+      await server.renderFragment(
+        `<hamur-select>
+          <hamur-select-label id="first">Fruit</hamur-select-label>
+          <hamur-select-trigger><button type="button" aria-labelledby="   "></button></hamur-select-trigger>
+        </hamur-select>`,
+        ['select'],
+      ),
+    )
+    const label = page.querySelector('hamur-select-label')!
+    const trigger = page.querySelector('button')!
+    expect(trigger).toHaveAttribute('aria-labelledby', 'first')
+    label.id = '   '
+    await tick()
+    expect(label.id.trim()).not.toBe('')
+    expect(trigger).toHaveAttribute('aria-labelledby', label.id)
+  })
+
+  it('restores the current Label after an authored reference is cleared', async () => {
+    const page = await mount(`
+      <div id="heading">Choose a fruit</div>
+      <hamur-select>
+        <hamur-select-label id="fruit">Fruit</hamur-select-label>
+        <hamur-select-trigger><button type="button" aria-labelledby="heading"></button></hamur-select-trigger>
+      </hamur-select>`)
+    const trigger = page.querySelector('button')!
+    expect(trigger).toHaveAttribute('aria-labelledby', 'heading')
+    trigger.setAttribute('aria-labelledby', '   ')
+    await tick()
+    expect(trigger).toHaveAttribute('aria-labelledby', 'fruit')
+    trigger.setAttribute('aria-labelledby', '   ')
+    await tick()
+    expect(trigger).toHaveAttribute('aria-labelledby', 'fruit')
+    trigger.setAttribute('aria-labelledby', 'heading')
+    page.querySelector('hamur-select-label')!.id = 'updated'
+    await tick()
+    expect(trigger).toHaveAttribute('aria-labelledby', 'heading')
+    trigger.removeAttribute('aria-labelledby')
+    await tick()
+    expect(trigger).toHaveAttribute('aria-labelledby', 'updated')
+  })
+
   it('shows the label of the selected item and submits its value under the name', async () => {
     const page = await mount(`
       <form>
