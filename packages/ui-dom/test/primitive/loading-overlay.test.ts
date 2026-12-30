@@ -355,6 +355,51 @@ describe('loadingOverlayPrimitive', () => {
       return { outer, inner }
     }
 
+    it('waits to announce an inner load until the outer Content is given back', () => {
+      const { outer, inner } = nest()
+      outer.update({ loading: true })
+      pass(200)
+      expect(isBlocked(outer)).toBe(true)
+      inner.update({ loading: true })
+      pass(700)
+      expect(isBlocked(inner)).toBe(true)
+      expect(inner.status.textContent).toBe('')
+      outer.update({ loading: false })
+      expect(inner.status.textContent).toBe('Loading')
+      inner.update({ loading: false })
+      expect(inner.status.textContent).toBe('Loading finished')
+    })
+
+    it('keeps waiting through an outer rebind and reads the latest label on release', async () => {
+      const { outer, inner } = nest()
+      outer.update({ loading: true })
+      pass(200)
+      inner.update({ loading: true })
+      pass(700)
+      expect(inner.status.textContent).toBe('')
+      outer.rebind()
+      await Promise.resolve()
+      expect(isBlocked(outer)).toBe(true)
+      expect(inner.status.textContent).toBe('')
+      inner.update({ labels: { loading: 'Saving' } })
+      outer.update({ loading: false })
+      expect(inner.status.textContent).toBe('Saving')
+    })
+
+    it('stays silent when an inner load ends before the outer Content is given back', () => {
+      const { outer, inner } = nest()
+      outer.update({ loading: true })
+      pass(200)
+      inner.update({ loading: true })
+      pass(700)
+      expect(isBlocked(inner)).toBe(true)
+      inner.update({ loading: false })
+      expect(inner.status.textContent).toBe('')
+      outer.update({ loading: false })
+      pass(200)
+      expect(inner.status.textContent).toBe('')
+    })
+
     it('returns to the element once both are given back, the inner one first', () => {
       const { outer, inner } = nest()
       block(inner)
@@ -587,6 +632,38 @@ describe('loadingOverlayPrimitive', () => {
   })
 
   describe('the announcements', () => {
+    it('keeps the replacement Status when the previous binding is released last', () => {
+      const rendered = render({ loading: true, delay: 0, minDuration: 0 })
+      const { api } = rendered.instance
+      const previous = document.createElement('div')
+      const next = document.createElement('div')
+      rendered.status.replaceWith(previous)
+      const release = api.attachStatus(previous)
+      pass(100)
+      previous.replaceWith(next)
+      unmounts.push(api.attachStatus(next))
+      release()
+      pass(199)
+      expect(next.textContent).toBe('')
+      pass(1)
+      expect(next.textContent).toBe('Loading')
+      rendered.update({ loading: false })
+      expect(next.textContent).toBe('Loading finished')
+    })
+
+    it('clears a pending completion when the next load has a silent start', () => {
+      const rendered = render({ loading: true, delay: 0, minDuration: 0 })
+      pass(200)
+      expect(rendered.status.textContent).toBe('Loading')
+      rendered.update({ loading: false })
+      expect(rendered.status.textContent).toBe('Loading finished')
+      rendered.update({ loading: true, labels: { loading: '' } })
+      expect(isBlocked(rendered)).toBe(true)
+      expect(rendered.status.textContent).toBe('')
+      rendered.update({ loading: false })
+      expect(rendered.status.textContent).toBe('')
+    })
+
     it('says the end after the start, and empties the region later', () => {
       const rendered = render()
       expect(rendered.status.getAttribute('role')).toBe('status')
@@ -680,6 +757,16 @@ describe('loadingOverlayPrimitive', () => {
       rendered.update({ loading: false })
       expect(rendered.status.textContent).toBe('Loading finished')
       rendered.rebindRoot()
+      pass(7000)
+      expect(rendered.status.textContent).toBe('')
+    })
+
+    it('does not leave the completion message behind after a full rebind', () => {
+      const rendered = render({ loading: true, delay: 0, minDuration: 0 })
+      pass(200)
+      rendered.update({ loading: false })
+      expect(rendered.status.textContent).toBe('Loading finished')
+      rendered.rebind()
       pass(7000)
       expect(rendered.status.textContent).toBe('')
     })
@@ -810,6 +897,25 @@ describe('loadingOverlayPrimitive', () => {
       expect(rendered.content.hasAttribute('inert')).toBe(false)
       pass(5000)
       expect(onBlockedChange).toHaveBeenCalledTimes(calls)
+    })
+
+    it('keeps the clock running when a previous Root detaches after its replacement', () => {
+      const rendered = render({ loading: true }, { overlayProps: { keepMounted: true } })
+      const { api } = rendered.instance
+      const previous = document.createElement('div')
+      const next = document.createElement('div')
+      rendered.root.append(previous)
+      previous.append(rendered.content, rendered.overlay, rendered.status)
+      const release = api.attachRoot(previous)
+      pass(100)
+      previous.replaceWith(next)
+      next.append(rendered.content, rendered.overlay, rendered.status)
+      unmounts.push(api.attachRoot(next))
+      release()
+      pass(99)
+      expect(isBlocked(rendered)).toBe(false)
+      pass(1)
+      expect(isBlocked(rendered)).toBe(true)
     })
 
     it('goes on when it is bound again on the same instance', () => {

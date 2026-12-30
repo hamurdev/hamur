@@ -93,6 +93,7 @@ interface Hold {
 }
 
 interface Region {
+  waiting?: Set<() => void> | undefined
   hold?: Hold | null
   isBlocked(): boolean
   /** Decides where `hold` goes; while the region or one around it is blocked, that one keeps it. */
@@ -151,13 +152,14 @@ function createLoadingOverlayRuntime(context: {
   let root: HTMLElement | null = null
   let content: HTMLElement | null = null
   let overlay: HTMLElement | null = null
-  let statusSince: number | null = null
+  let statusMount: { element: HTMLElement; since: number } | null = null
+  let waiting: Region['waiting']
   let timing = createLoadingOverlayTiming(state.visible)
   let announced = false
   const status = new LiveStatus()
   const clock = new Timeout()
   const speech = new Timeout()
-  const checks = new Timeout()
+  const checks = process.env.NODE_ENV !== 'production' ? new Timeout() : undefined
   const frame = new Frame()
   const exit = createAnimationsFinished({ getElement: () => overlay })
   let abort: AbortController | undefined
@@ -173,24 +175,45 @@ function createLoadingOverlayRuntime(context: {
       write({ transitionStatus: undefined })
     })
 
+  const stopSpeech = () => {
+    speech.clear()
+    waiting?.delete(say)
+    waiting = undefined
+  }
+
+  const say = () => {
+    waiting = undefined
+    if (!statusMount) return
+    const [around] = blockedAround(statusMount.element, regionsByContent)
+    if (around) {
+      // The status is inert. Retry only while this load and this binding are still active.
+      waiting = around.waiting ??= new Set()
+      waiting.add(say)
+      return
+    }
+    const text = getLoadingOverlayLabels(options.labels).loading
+    announced = text !== ''
+    if (announced) status.announce(text)
+    else status.clear()
+  }
+
+  const resume = () => {
+    const pending = region.waiting
+    region.waiting = undefined
+    pending?.forEach((retry) => retry())
+  }
+
   const announceLoading = () => {
-    if (announced || statusSince === null) return
+    if (announced || !statusMount) return
+    stopSpeech()
     // A region that was just added is not read yet.
-    const wait = statusSince + LIVE_ANNOUNCER_MOUNT_DELAY - performance.now()
-    const say = () => {
-      const text = getLoadingOverlayLabels(options.labels).loading
-      announced = text !== ''
-      status.announce(text)
-    }
+    const wait = statusMount.since + LIVE_ANNOUNCER_MOUNT_DELAY - performance.now()
     if (wait > 0) speech.start(wait, say)
-    else {
-      speech.clear()
-      say()
-    }
+    else say()
   }
 
   const announceLoaded = () => {
-    speech.clear()
+    stopSpeech()
     const text = getLoadingOverlayLabels(options.labels).loaded
     if (announced && text !== '') {
       status.announce(text)
@@ -206,7 +229,7 @@ function createLoadingOverlayRuntime(context: {
     )
 
   const check = () => {
-    if (process.env.NODE_ENV === 'production') return
+    if (!checks) return
     checks.start(0, () => {
       if (!root || !state.visible) return
       const facts = {
@@ -280,6 +303,7 @@ function createLoadingOverlayRuntime(context: {
     if (overlay) exit.run(leave, (abort = new AbortController()).signal)
     else leave()
     announceLoaded()
+    resume()
     report(false)
   }
 
@@ -306,7 +330,7 @@ function createLoadingOverlayRuntime(context: {
   // The Status and Overlay can stay bound across a Root rebind.
   const stopRoot = () => {
     clock.clear()
-    checks.clear()
+    checks?.clear()
     abort?.abort()
     exit.cancel()
   }
@@ -324,7 +348,11 @@ function createLoadingOverlayRuntime(context: {
       const before = getFocused(root)
       const target = resolveFocusOption(options.finalFocus ?? true, '')
       const isDone =
-        target === true ? hold?.give() : target ? giveFocus(target) : getFocused(root) !== before
+        target === true
+          ? hold?.give()
+          : target
+            ? !contains(overlay, target) && giveFocus(target)
+            : getFocused(root) !== before
       return isDone || focusWithTabIndex(root)
     },
   }
@@ -332,7 +360,7 @@ function createLoadingOverlayRuntime(context: {
   return {
     stop() {
       stopRoot()
-      speech.clear()
+      stopSpeech()
       frame.cancel()
     },
     attachRoot(element, watchProps) {
@@ -344,9 +372,11 @@ function createLoadingOverlayRuntime(context: {
       if (state.visible) check()
       return () => {
         stopProps?.()
-        stopRoot()
         regionsByRoot.delete(element)
-        if (root === element) root = null
+        if (root === element) {
+          stopRoot()
+          root = null
+        }
       }
     },
     attachContent(element) {
@@ -355,7 +385,11 @@ function createLoadingOverlayRuntime(context: {
       if (state.visible) block()
       return () => {
         regionsByContent.delete(element)
-        if (state.visible) element.removeAttribute('inert')
+        if (state.visible) {
+          element.removeAttribute('inert')
+          // A renderer may bind the same Content again before the end of this commit.
+          if (region.waiting) queueMicrotask(resume)
+        }
         if (content === element) content = null
       }
     },
@@ -368,12 +402,15 @@ function createLoadingOverlayRuntime(context: {
     },
     attachStatus(element) {
       status.setStatusElement(element)
-      statusSince = performance.now()
+      const mount = { element, since: performance.now() }
+      statusMount = mount
       if (state.visible) announceLoading()
       return () => {
-        speech.clear()
+        if (statusMount !== mount) return
+        stopSpeech()
+        if (!announced) status.clear()
         status.setStatusElement(null)
-        statusSince = null
+        statusMount = null
       }
     },
   }
