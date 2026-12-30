@@ -7,6 +7,7 @@ import { decodeInlineMap, splitInlineMap, type SourceMapV3 } from "../shared/sou
 import { runBuild } from "./shared.ts"
 import { withChain, type ChainStep } from "./transform-chain.ts"
 import { createVfs } from "./vfs.ts"
+import { checkBrowserFile } from "./import-guard.ts"
 import { runWorkerBuild } from "./workers.ts"
 
 const dirs: string[] = []
@@ -131,7 +132,12 @@ test("an inline client map, and a worker's map, hold no more", async () => {
   await runBuild({ ...config, outdir, sourcemap: "inline" }, "client", hamur)
   const { encoded } = splitInlineMap(await readFile(join(outdir, "entry.js"), "utf8"))
   expect(decodeInlineMap(encoded!)!.sourcesContent).toContain(PUBLISHED)
-  const worker = await runWorkerBuild(hamur, { ...config, sourcemap: "external" })
+  const options = { rootDir: root, srcDir: root, serverDir: join(root, "server"), layers: [] }
+  const worker = await runWorkerBuild(hamur, {
+    ...config,
+    entrypoints: [checkBrowserFile({ options }, join(root, "entry.ts"))],
+    sourcemap: "external",
+  })
   expect((JSON.parse(worker.map!) as SourceMapV3).sourcesContent).toContain(PUBLISHED)
 })
 
