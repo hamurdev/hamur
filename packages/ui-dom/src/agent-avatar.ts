@@ -409,9 +409,6 @@ const motionOf = (state: AgentAvatarView, options: AgentAvatarOptions) =>
 
 const authoredName = (value: string | undefined) => (value?.trim() ? value : undefined)
 
-const nameOf = (options: AgentAvatarOptions) =>
-  getAgentAvatarName({ state: options.state, name: options.name, labels: options.labels })
-
 const partState = (state: AgentAvatarView, options: AgentAvatarOptions): AgentAvatarPartState => ({
   state: options.state,
   motion: motionOf(state, options),
@@ -538,15 +535,7 @@ export const agentAvatarPrimitive = /* @__PURE__ */ definePrimitive({
             delay: current.announceDelay,
           })
           announcer = result.announcer
-          if (result.say !== null) {
-            status.announce(
-              getAgentAvatarName({
-                state: result.say,
-                name: current.name,
-                labels: current.labels,
-              }),
-            )
-          }
+          if (result.say !== null) status.announce(getAgentAvatarName(current))
           if (result.wakeAt !== null) {
             cancel = context.timeout(step, Math.max(0, result.wakeAt - Date.now()))
           }
@@ -580,7 +569,7 @@ export const agentAvatarPrimitive = /* @__PURE__ */ definePrimitive({
           options.decorative
             ? undefined
             : (authoredName(props['aria-label']) ??
-              (authoredName(props['aria-labelledby']) ? undefined : nameOf(options))),
+              (authoredName(props['aria-labelledby']) ? undefined : getAgentAvatarName(options))),
         'aria-labelledby': (_, options, props) =>
           options.decorative ? undefined : authoredName(props['aria-labelledby']),
         'aria-hidden': (_, options) => (options.decorative ? 'true' : undefined),

@@ -195,9 +195,6 @@ export interface AgentAvatarAnnouncerStep {
   wakeAt: number | null
 }
 
-const IMMEDIATE_STATES = new Set<string>(['done', 'error'])
-const QUIET_STATES = new Set<string>(['idle', 'asleep'])
-
 /**
  * The announcement policy. The first state is never said. A state that holds for `delay`
  * milliseconds is said; `done` and `error` report a result and are said at once. A state that is
@@ -214,7 +211,7 @@ export function stepAgentAvatarAnnouncer(
   const { now, delay } = input
   if (!input.announce) {
     return {
-      announcer: { state: input.state, known: input.state, spoken: false, pending: null },
+      announcer: createAgentAvatarAnnouncer(input.state),
       say: null,
       wakeAt: null,
     }
@@ -227,13 +224,13 @@ export function stepAgentAvatarAnnouncer(
   let say: string | null = null
   if (pending) {
     const wait = Number.isFinite(delay) ? Math.max(0, delay) : AGENT_AVATAR_ANNOUNCE_DELAY
-    const wakeAt = pending.at + (IMMEDIATE_STATES.has(pending.state) ? 0 : wait)
+    const next = pending.state
+    const wakeAt = pending.at + (next === 'done' || next === 'error' ? 0 : wait)
     if (now < wakeAt) {
       return { announcer: { state, known, spoken, pending }, say: null, wakeAt }
     }
-    const next = pending.state
     pending = null
-    if (next !== known && (spoken || !QUIET_STATES.has(next))) {
+    if (next !== known && (spoken || (next !== 'idle' && next !== 'asleep'))) {
       known = next
       spoken = true
       say = next
