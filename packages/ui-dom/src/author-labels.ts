@@ -79,3 +79,31 @@ export function readControlLabels(host: Element, written: Map<string, string> | 
   }
   return { named: labels['aria-label'], labelledBy: labels[key] }
 }
+
+/** A group renders its Field label on the same host as the author's editable reference. */
+export function groupLabelRef<Instance, Part extends { refresh(): void }>(
+  writtenOf: (host: Element) => Map<string, string> | undefined,
+  bind: ((host: HTMLElement, instance: Instance, part: Part) => (() => void) | void) | undefined,
+) {
+  const name = 'aria-labelledby'
+  return {
+    bind(host: HTMLElement, instance: Instance, part: Part) {
+      const stop = bind?.(host, instance, part)
+      const unwatch = watchLabelAttributes(host, part.refresh)
+      return () => {
+        unwatch()
+        stop?.()
+      }
+    },
+    liveProps: (host: Element, _: unknown, written: Map<string, string>) =>
+      host.getAttribute(name) !== written.get(name),
+    attrs(attrs: Record<string, string | undefined>, _: unknown, host: Element) {
+      const current = host.getAttribute(name)
+      const written = writtenOf(host)
+      if (current === written?.get(name)) return attrs
+      // An edited reference belongs to the author until cleared. Stop writing it.
+      written?.delete(name)
+      return current?.trim() ? { ...attrs, [name]: undefined } : attrs
+    },
+  }
+}

@@ -7,23 +7,17 @@ import {
   segmentGroupPrimitive,
   segmentGroupTags,
 } from '@hamur/ui-dom/segment-group'
-import { controlRoot, fieldOf, groupOf, groupRoot, itemDisabledOf } from '../internals/field'
+import { controlRoot, fieldOf, groupOf, radioGroupRoot, itemDisabledOf } from '../internals/field'
 import { DEFAULT_LABELABLE, LABELABLE, contextOf, defineControl, provide } from '../internals/form'
 import { attributeOption } from '../internals/own-parts'
 
-const group = groupRoot(RadioGroupFieldLink, {
-  legend: true,
-  scoped: false,
-  roving: true,
-  groupField: true,
-})
+const group = radioGroupRoot(RadioGroupFieldLink)
 
 // The root is defined first: an Item reads its group's instance when it upgrades.
 const root = defineControl(segmentGroupPrimitive, segmentGroupTags, {
   parts: {
     root: {
       ...group,
-      options: attributeOption('value', 'defaultValue'),
       // The Field's label names the group: an Item takes neither its control id nor its label id.
       bind(element, instance, part) {
         const stop = group.bind?.(element, instance, part)

@@ -18,7 +18,7 @@ import type { ModifierKey } from './popups/compositeRoot'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
 import type { GroupFieldKind } from './primitive/groupField'
-import { RadioGroupInputs } from './radioGroup'
+import { radioInputSelection } from './radioGroup'
 import { rovingFocusRoot } from './roving-focus'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 
@@ -96,42 +96,31 @@ const SHIFT: ModifierKey[] = ['Shift']
 
 type GroupField = Pick<FieldLike, 'setTouched' | 'setFocused' | 'validationMode' | 'validation'>
 
-const registries = new WeakMap<AnyInstance, RadioGroupInputs>()
-/** The group's input registry, kept per instance across a rebuilt api (StrictMode). */
+const registries = new WeakMap<AnyInstance, ReturnType<typeof radioInputSelection>>()
+
+/** Keep the input and its callback cleanup across a rebuilt api (StrictMode). */
 function inputsOf(instance: AnyInstance) {
-  let registry = registries.get(instance)
-  if (!registry) {
-    let current: HTMLInputElement | null = null
-    let forwarded: InputRef | undefined
-    let forward: ((input: HTMLInputElement | null) => void) | undefined
-    // The ref the input was given and what it returned, released as React releases a ref.
-    let applied: InputRef | undefined
-    let cleanup: unknown
-    const release = () => {
-      if (typeof cleanup === 'function') cleanup()
-      else if (typeof applied === 'function') applied(null)
-      else if (applied) applied.current = null
-      applied = undefined
-      cleanup = undefined
-    }
-    registry = new RadioGroupInputs(() => {
-      const ref = (instance.options as RadioGroupFlags).inputRef
-      if (!forward || forwarded !== ref) {
-        forwarded = ref
-        forward = (input) => {
-          current = input
-          release()
-          if (!input || !ref) return
-          applied = ref
-          if (typeof ref === 'function') cleanup = ref(input)
-          else ref.current = input
-        }
-      }
-      return { getCurrent: () => current, forward }
-    })
-    registries.set(instance, registry)
+  const registry = registries.get(instance)
+  if (registry) return registry
+  let current: HTMLInputElement | null = null
+  let applied: InputRef | undefined
+  let cleanup: unknown
+  const set = (ref: InputRef | undefined, input: HTMLInputElement | null) => {
+    if (typeof ref === 'function') return ref(input)
+    if (ref) ref.current = input
   }
-  return registry
+  const forward = (input: HTMLInputElement | null) => {
+    const ref = (instance.options as RadioGroupFlags).inputRef
+    if (input === current && applied === ref) return
+    current = input
+    if (typeof cleanup === 'function') cleanup()
+    else set(applied, null)
+    applied = input ? ref : undefined
+    cleanup = set(applied, input)
+  }
+  const inputs = radioInputSelection(() => current, forward)
+  registries.set(instance, inputs)
+  return inputs
 }
 
 const RADIO_GROUP_FIELD: GroupFieldKind = {
@@ -140,13 +129,15 @@ const RADIO_GROUP_FIELD: GroupFieldKind = {
     enabled: !disabled,
     name: (instance.options as RadioGroupFlags).name,
   }),
-  formValue: (value, form, registered) => getRadioGroupFormValue(value, form, registered),
+  formValue: getRadioGroupFormValue,
   filled: isRadioGroupFilled,
   dirty: isRadioGroupDirty,
   fillsOnMount: false,
   clearsControlId: false,
   errorsName: (instance, field) => field.name ?? (instance.options as RadioGroupFlags).name,
-  changed: (instance, value) => inputsOf(instance).forwardFallback(value),
+  changed(instance, value) {
+    if (value == null) inputsOf(instance).reset()
+  },
 }
 
 /** A RadioGroup's side of its Field (`GroupFieldLink`): the group is the Field's control. */
@@ -177,18 +168,19 @@ export const radioGroupPrimitive = /* @__PURE__ */ definePrimitive({
   state: () => ({ touched: false }),
   api: (context): RadioGroupApi => {
     const { instance } = context
+    const inputs = inputsOf(instance)
     // A new `inputRef` gets the forwarded input, and the one before it is released.
     context.own(
       instance.watch((tracker) => {
         void (instance.view(tracker).options as RadioGroupFlags).inputRef
-        inputsOf(instance).sync()
+        inputs.sync()
       }),
     )
     return {
       setValue: (value, details) =>
         void context.change('value', value, { reason: REASONS.none, shared: details as never }),
       setTouched: (touched) => context.set('touched', touched),
-      registerInput: (input) => inputsOf(instance).register(input),
+      registerInput: inputs.register,
     }
   },
   slots: (slot) => ({
