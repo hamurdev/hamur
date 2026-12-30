@@ -78,7 +78,7 @@ function setup(routeRules: Record<string, RouteRule>, options: Partial<Parameter
     expect(line).toBeDefined()
     return line!.split(";")[0]!
   }
-  return { get, enable, counts }
+  return { get, enable, counts, handler }
 }
 
 test("an swr page is cached; a draft request renders it fresh with useDraftMode(event).enabled in its read, payload draft and private, no-store, and stores nothing", async () => {
@@ -142,6 +142,29 @@ test("a forged or tampered draft cookie is ignored: the cached page answers", as
     expect(await answer.text()).toContain(`{"n":1,"draft":false}|false`)
     expect(answer.headers.get("cache-control")).toStartWith("public, s-maxage=3600")
   }
+})
+
+test.each([
+  ["if-none-match", '"current"', 304],
+  ["range", "bytes=8-", 416],
+  ["if-match", '"old"', 412],
+  ["if-unmodified-since", new Date(0).toUTCString(), 412],
+] as const)("a draft asks the ASSETS binding for the page without %s", async (name, value, status) => {
+  const { handler, enable } = setup({}, { assetsBinding: true, runtime: { name: "cloudflare" } })
+  const ASSETS = {
+    async fetch(request: Request) {
+      if (request.headers.has(name)) return new Response(null, { status })
+      return new Response("<p>published</p>", { headers: { "content-type": "text/html" } })
+    },
+  }
+  const ask = (cookie: string) =>
+    handler.fetch(new Request("http://localhost/post", { headers: { cookie, accept: "text/html", [name]: value } }), {
+      env: { ASSETS, HAMUR_KEY: KEY },
+    })
+  expect((await ask("")).status).toBe(status)
+  const draft = await ask(await enable())
+  expect(draft.status).toBe(200)
+  expect(await draft.text()).toContain("|true</p>")
 })
 
 test("on bun and node a draft request renders a prerendered page instead of its file; assets are still served", async () => {

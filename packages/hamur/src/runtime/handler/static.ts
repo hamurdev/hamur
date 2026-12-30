@@ -184,12 +184,16 @@ async function staticAnswer(
       Object.hasOwn(table, name) && HTML.test(contentType(name)) && pageMatches(context, url)
     return servePublic(request, withoutFiles(options, rendered))
   }
+  const probe = await servePublic(new Request(request.url, { method: "HEAD", headers: probeHeaders(request) }), options)
+  if (probe && HTML.test(probe.headers.get("content-type") ?? "") && pageMatches(context, url)) return undefined
+  return probe ? servePublic(request, options) : undefined
+}
+
+function probeHeaders(request: Request) {
   const headers = new Headers(request.headers)
   for (const name of ["if-match", "if-unmodified-since", "if-none-match", "if-modified-since", "if-range", "range"])
     headers.delete(name)
-  const probe = await servePublic(new Request(request.url, { method: "HEAD", headers }), options)
-  if (probe && HTML.test(probe.headers.get("content-type") ?? "") && pageMatches(context, url)) return undefined
-  return probe ? servePublic(request, options) : undefined
+  return headers
 }
 
 function withoutFiles(options: StaticOptions, skip: (name: string) => boolean): StaticOptions {
@@ -228,12 +232,7 @@ async function bindingAnswer(
   if (!isAssetBinding(binding)) return undefined
   const draft = skipsCaches(event) || context.forTenant(event)
   if (draft && PAYLOAD_FILE.test(url.pathname)) return undefined
-  let asked = request
-  if (draft) {
-    const headers = new Headers(request.headers)
-    for (const name of ["if-none-match", "if-modified-since", "if-range", "range"]) headers.delete(name)
-    asked = new Request(request, { headers })
-  }
+  const asked = draft ? new Request(request, { headers: probeHeaders(request) }) : request
   const answer = await binding.fetch(asked)
   if (
     answer.status === 404 ||
