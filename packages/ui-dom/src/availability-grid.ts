@@ -178,14 +178,14 @@ export class AvailabilityGridController {
   private readonly statusTimeout = new Timeout()
   private readonly formReset = new FormReset((event) => this.reset(event))
   readonly status = new LiveStatus()
-  private readonly drag = new HoldDrag<GestureData>({
+  readonly #drag = new HoldDrag<GestureData>({
     holdDelay: () => this.getParams().longPressDelay,
     threshold: 0,
     onStart: () => {
       this.rectangle = null
     },
     onMove: (gesture) => this.follow(gesture),
-    onFrame: (gesture) => this.scroll(gesture),
+    onFrame: (gesture) => this.#scroll(gesture),
     onEnd: (gesture) => {
       if (gesture.started) this.clearPreview()
     },
@@ -211,7 +211,7 @@ export class AvailabilityGridController {
   constructor(private readonly getParams: () => AvailabilityGridControllerParams) {}
 
   dispose() {
-    this.drag.end()
+    this.#drag.end()
     this.clickTimeout.clear()
     this.statusTimeout.clear()
     this.formReset.dispose()
@@ -236,10 +236,10 @@ export class AvailabilityGridController {
 
   attachGrid(element: HTMLElement) {
     this.grid = element
-    const stop = this.drag.watchTouch(element)
+    const stop = this.#drag.watchTouch(element)
     return () => {
       stop()
-      this.drag.end()
+      this.#drag.end()
       if (this.grid === element) this.grid = null
     }
   }
@@ -326,7 +326,7 @@ export class AvailabilityGridController {
     const { model } = this.getParams()
     const changed = this.layout !== null && this.layout !== model.layout
     this.layout = model.layout
-    if (this.drag.gesture && (changed || !model.editable)) this.drag.end()
+    if (this.#drag.gesture && (changed || !model.editable)) this.#drag.end()
     if (!changed) {
       const { current } = this
       if (current && !model.editable && isHeader(current)) {
@@ -350,7 +350,7 @@ export class AvailabilityGridController {
 
   private reset(event: Event) {
     const { model, defaultValue, setValue } = this.getParams()
-    this.drag.end()
+    this.#drag.end()
     this.rectangle = null
     if (!isSameAvailability(model.value, defaultValue)) {
       setValue(normalizeAvailabilityRanges(defaultValue), REASONS.formReset, event)
@@ -431,7 +431,7 @@ export class AvailabilityGridController {
       lines[at.row] ??= cell as HTMLElement
     }
     const { left, top } = capture.getBoundingClientRect()
-    this.drag.start(event, {
+    this.#drag.start(event, {
       capture,
       needsHold: touchMode === 'hold',
       data: { ...start, head: slot, columns, lines, left, top },
@@ -482,17 +482,17 @@ export class AvailabilityGridController {
     return { day: day < 0 ? head.day : day, row: row < 0 ? head.row : row }
   }
 
-  private scroll(gesture: Gesture) {
+  #scroll(gesture: Gesture) {
     const element = gesture.capture as HTMLElement
     // A click near an edge must not scroll another slot under the pointer.
     gesture.dragged ||=
       Math.hypot(gesture.lastX - gesture.startX, gesture.lastY - gesture.startY) >= DRAG_DISTANCE
-    if (gesture.dragged) this.autoScroll(element, gesture)
+    if (gesture.dragged) this.#autoScroll(element, gesture)
     const { left, top } = element.getBoundingClientRect()
     if (left !== gesture.left || top !== gesture.top) this.follow(gesture)
   }
 
-  private autoScroll(element: HTMLElement, gesture: Gesture) {
+  #autoScroll(element: HTMLElement, gesture: Gesture) {
     const point = { clientX: gesture.lastX, clientY: gesture.lastY }
     const insets = this.getInsets()
     autoScrollOnDrag(element, point, 'block', { document: true, inset: insets.block })
@@ -507,7 +507,7 @@ export class AvailabilityGridController {
   }
 
   hover(target: EventTarget | null) {
-    if (this.drag.gesture?.started) return
+    if (this.#drag.gesture?.started) return
     const position = target && this.positionOf(target)
     this.getParams().update({ hovered: position ? getAvailabilitySlotKey(position) : null })
   }
@@ -552,7 +552,7 @@ export class AvailabilityGridController {
 
   keydown(event: KeyboardEvent) {
     if (event.defaultPrevented || isComposingKeyEvent(event)) return
-    if (event.altKey || this.drag.gesture?.started) return
+    if (event.altKey || this.#drag.gesture?.started) return
     const from = this.positionOf(getTarget(event))
     if (!from) return
     const { model } = this.getParams()
