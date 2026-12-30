@@ -236,18 +236,18 @@ test("an early answer drains an uncapped upload before the next keep-alive reque
       if (next > count) {
         count = next
         if (count === 1) {
-          socket.write(Buffer.alloc(524_287, "a"))
+          socket.write(Buffer.alloc(8_372_223, "a"))
           socket.write("bGET /second HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
         }
       }
       if (count === 2 && text.includes("\r\n\r\nsecond")) answers.resolve(text)
     })
-    socket.write("POST /first HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1048576\r\nConnection: keep-alive\r\n\r\n")
-    socket.write(Buffer.alloc(524_288, "a"))
+    socket.write("POST /first HTTP/1.1\r\nHost: localhost\r\nContent-Length: 8388608\r\nConnection: keep-alive\r\n\r\n")
+    socket.write(Buffer.alloc(16_384, "a"))
     expect(
       await Promise.race([
         answers.promise,
-        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("timed out")), 5_000)),
+        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("timed out")), 15_000)),
       ]),
     ).toContain("second")
   } finally {
