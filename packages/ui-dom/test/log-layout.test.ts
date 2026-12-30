@@ -927,7 +927,7 @@ describe.skipIf(isJSDOM)('Log layout', () => {
         follow.update()
         await frames()
       }
-      return { viewport, show, onFollowingChange }
+      return { viewport, show, onFollowingChange, follow }
     }
 
     it('scrolls only when the element is not fully in view, under the scroll padding', async () => {
@@ -946,6 +946,65 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       await show(10)
       // The middle of the visible area is 50px + (200px - 50px - 30px) / 2 from the top.
       expect(viewport.scrollTop).toBe(390)
+    })
+
+    it('stays released while the target is missing and after it returns', async () => {
+      const { viewport, show, onFollowingChange, follow } = await setup({ reattach: true })
+      await show(10)
+      await scrollTo(viewport, 100)
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false])
+      const target = viewport.children[10]
+      const next = target.nextElementSibling
+      target.remove()
+      follow.update()
+      expect(follow.measure()).toBeNull()
+      viewport.insertBefore(target, next)
+      follow.update()
+      await frames()
+      expect(onFollowingChange).toHaveBeenCalledTimes(1)
+      expect(viewport.scrollTop).toBe(100)
+      await scrollTo(viewport, 460)
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false, true])
+    })
+
+    const smoothJump = async () => {
+      let following = false
+      const group = await setup({ threshold: 16, isFollowing: () => following })
+      await group.show(10)
+      group.viewport.style.scrollBehavior = 'smooth'
+      following = true
+      group.follow.sync()
+      expect(group.viewport.scrollTop).toBe(0)
+      return group
+    }
+
+    it('keeps following through a smooth jump and releases on the next reader scroll', async () => {
+      const { viewport, onFollowingChange } = await smoothJump()
+      await vi.waitFor(() => expect(viewport.scrollTop).toBe(460), { timeout: 2000 })
+      await frames()
+      expect(onFollowingChange).not.toHaveBeenCalled()
+      viewport.style.scrollBehavior = 'auto'
+      await scrollTo(viewport, 200)
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false])
+    })
+
+    it('keeps a smooth jump through a resize once the element is fully visible', async () => {
+      const { viewport, onFollowingChange, follow } = await smoothJump()
+      // Model two animation frames synchronously so the resize always lands between them.
+      viewport.scrollTo({ top: 380, behavior: 'instant' })
+      follow.update()
+      expect(viewport.scrollTop).toBe(380)
+      viewport.scrollTo({ top: 430, behavior: 'instant' })
+      follow.read()
+      expect(onFollowingChange).not.toHaveBeenCalled()
+    })
+
+    it('releases when the reader interrupts a smooth jump in its direction', async () => {
+      const { viewport, onFollowingChange } = await smoothJump()
+      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }))
+      viewport.scrollTo({ top: 100, behavior: 'instant' })
+      await frames()
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false])
     })
 
     it('is released by a scroll and not followed again at the element', async () => {
