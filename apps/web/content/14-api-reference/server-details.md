@@ -121,6 +121,7 @@ Return a `Response` to end the request early:
 - `req` is an `IncomingMessage`-shaped readable: `method`, `url` (the path and query, whole, not cut at the route), `headers` in lower case, `httpVersion` and `socket.remoteAddress`.
 - The body is streamed when the handler reads it, under `server.maxBodySize` (a `bodyLimit` rule raises it); a larger `content-length` is a 413 before the handler runs.
 - `res` is a `ServerResponse`-shaped writable with `statusCode`, `statusMessage`, `setHeader`, `getHeader`, `removeHeader`, `hasHeader`, `writeHead`, `write`, `end`, `headersSent`, `flushHeaders` and the `finish` and `close` events. The answer starts at the first `write`, `flushHeaders` or `end`, and later `res.write` chunks stream to the client in order, so a handler can stream.
+- `res.writeHead(200, undefined, headers)` sends the same headers as `res.writeHead(200, headers)`. Either form accepts an object or a flat list of names and values.
 - A header value with a line break throws, as in node.
 - `next()` hands the request to the stages after the route (the page, then the 404), as if the route had not matched.
 - `next(error)` fails the request with that error: a 500 unless it is a `createError`. Express would answer with its `status`.
