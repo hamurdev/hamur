@@ -118,6 +118,7 @@ class NodeRequest extends Readable {
     }
     this.socket = this.connection = socket
     this.#body = body
+    Object.defineProperty(this, "signal", { value: event.request.signal, writable: true, configurable: true })
     pin(this, [
       "_read",
       "_destroy",
@@ -457,7 +458,7 @@ export function runNodeHandler(
     }
     if (request.signal.aborted) return abort()
     request.signal.addEventListener("abort", abort, { once: true })
-    res.on("close", () => request.signal.removeEventListener("abort", abort))
+    res.once("close", () => request.signal.removeEventListener("abort", abort))
     try {
       Promise.resolve(handler(req as unknown as IncomingMessage, res as unknown as ServerResponse, next)).catch(fail)
     } catch (error) {
