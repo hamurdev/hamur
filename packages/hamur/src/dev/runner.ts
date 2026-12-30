@@ -1134,6 +1134,7 @@ async function startDev(
 
   const hmr = hamur.options.devServer.hmr
   const serverOnly = serverOnlyFile(hamur)
+  const forClient = (file: string) => !serverOnly(file) && (!named.counts(file) || clientLoads.has(file))
 
   /** One teardown for a restart, SIGINT, SIGTERM and a lost supervisor: a second call waits for the first. */
   function close(): Promise<void> {
@@ -1303,7 +1304,7 @@ async function startDev(
     if (rebuilds === before && whole) await rebuildServer("dev:change")
     if (
       changes.some((change) => change.reload) ||
-      (!hmr && virtual.reloadCount() === reloadsBefore && written.some((file) => !serverOnly(file)))
+      (!hmr && virtual.reloadCount() === reloadsBefore && written.some(forClient))
     ) {
       await reloadBrowser()
     }
@@ -1640,11 +1641,7 @@ async function startDev(
   /** Bun's dev bundler has its own fs.watch, which a poll does not reach: a touch gives it the event, and a refused touch reloads the page. */
   async function passOn(files: string[]): Promise<void> {
     if (poll === false || !watcher) return
-    const touched = await Promise.all(
-      files
-        .filter((file) => !serverOnly(file) && (!named.counts(file) || clientLoads.has(file)))
-        .map((file) => watcher!.touch(file)),
-    )
+    const touched = await Promise.all(files.filter(forClient).map((file) => watcher!.touch(file)))
     expectLoads(files)
     if (touched.includes(false)) {
       await reloadBrowser()
