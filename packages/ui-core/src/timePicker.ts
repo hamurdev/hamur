@@ -7,6 +7,7 @@ import {
   isWrappingRange,
   parseTime,
   timeToMilliseconds,
+  valueFromParts,
 } from './dateField'
 import type { FieldConfig, FieldParts, TimeGranularity, TimeString } from './dateField'
 import type { DatePickerKind, DatePickerLabels } from './datePicker'
@@ -207,10 +208,15 @@ const toTime = (milliseconds: number, granularity: TimeGranularity) => {
 
 const msOf = (time: string) => timeToMilliseconds(parseTime(time)!)
 
-/** The granularity a time string carries at least, by the field's and the step's. */
-function slotGranularity(granularity: TimeGranularity, step: number): TimeGranularity {
-  if (granularity === 'millisecond' || !Number.isInteger(step)) return 'millisecond'
-  if (granularity === 'second' || step % 60 !== 0) return 'second'
+function boundOf(time: string | undefined) {
+  const parsed = parseTime(time)
+  return parsed && timeToMilliseconds(parsed)
+}
+
+/** The List preserves the precision of the field, the step and its base. */
+function slotGranularity(granularity: TimeGranularity, step: number, min: number): TimeGranularity {
+  if (granularity === 'millisecond' || !Number.isInteger(step) || min % 1000) return 'millisecond'
+  if (granularity === 'second' || step % 60 || min % 60_000) return 'second'
   return 'minute'
 }
 
@@ -235,9 +241,9 @@ export function getTimeSlots(options: {
     Number.isFinite(requested) && Math.round(requested * 1000) > 0
       ? requested
       : DEFAULT_TIME_LIST_STEP
-  const granularity = slotGranularity(options.granularity ?? 'minute', step)
-  const min = options.min && parseTime(options.min) ? msOf(options.min) : 0
-  const max = options.max && parseTime(options.max) ? msOf(options.max) : null
+  const min = boundOf(options.min) ?? 0
+  const max = boundOf(options.max)
+  const granularity = slotGranularity(options.granularity ?? 'minute', step, min)
   const wraps = isWrappingRange('time', options.min, options.max)
   const end = max === null ? DAY - 1 : wraps ? max + DAY : max
   const slots: TimeString[] = []
@@ -258,12 +264,9 @@ export function getTimeRangeEndSlots(
   overnight: boolean,
 ): TimeString[] {
   const from = msOf(start)
-  const after = (time: string) => (msOf(time) - from + DAY) % DAY
-  const later = slots.filter((time) => after(time) > 0)
-  if (overnight) {
-    return [...later].sort((a, b) => after(a) - after(b))
-  }
-  return later.filter((time) => msOf(time) > from)
+  if (!overnight) return slots.filter((time) => msOf(time) > from)
+  const after = (time: string) => (msOf(time) - from + DAY) % DAY || DAY
+  return [...slots].sort((a, b) => after(a) - after(b))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -358,15 +361,18 @@ function hasAllowedIn(
   bounds: TimePickerBounds,
 ) {
   const unit = granularity === 'minute' ? 60_000 : granularity === 'second' ? 1000 : 1
-  // An hour or a half day is sampled by the minute: the app's callback runs for every option.
+  // Sample broad intervals by the minute to bound calls to the app's predicate.
+  // An isolated unselected second between samples can be missed.
   const sample = Math.max(unit, span > 60_000 ? 60_000 : span > 1000 ? 1000 : 1)
-  const min = bounds.min && parseTime(bounds.min) ? msOf(bounds.min) : 0
-  const max = bounds.max && parseTime(bounds.max) ? msOf(bounds.max) : DAY - 1
+  const min = boundOf(bounds.min) ?? 0
+  const max = boundOf(bounds.max) ?? DAY - 1
   const within = (lower: number, upper: number) => {
     const start = Math.ceil(Math.max(from, lower) / unit) * unit
     const end = Math.floor(Math.min(from + span - 1, upper) / unit) * unit
     if (start > end || !bounds.isTimeUnavailable) return start <= end
-    for (let at = start; at < end; at += sample - (at % sample)) {
+    // Check narrow windows exactly within the same 61-sample budget.
+    const step = end - start <= 60 * unit ? unit : sample
+    for (let at = start; at < end; at += step - (at % step)) {
       if (!bounds.isTimeUnavailable(toTime(at, granularity))) return true
     }
     return !bounds.isTimeUnavailable(toTime(end, granularity))
@@ -383,6 +389,11 @@ function isColumnOptionAllowed(
   bounds: TimePickerBounds,
 ) {
   if (!bounds.min && !bounds.max && !bounds.isTimeUnavailable) return true
+  // A selected instant can fall between the samples of a coarser column.
+  if (bounds.isTimeUnavailable && parts[type] === value && (parts.second || parts.millisecond)) {
+    const time = valueFromParts(config, parts)
+    if (time && isTimeAllowed(time, bounds)) return true
+  }
   const minute = 60_000
   const precision =
     config.granularity === 'second' || config.granularity === 'millisecond'
@@ -503,7 +514,7 @@ function referencePlace(type: TimePickerListboxType, time: string) {
 }
 
 /**
- * The key of the option a listbox focuses when the popup opens: the selected one, else the first
+ * The key of the option a listbox focuses when the popup opens: the selected one if available, else the first
  * allowed one at or after the field's time, else at or after `now`, else the first allowed one.
  */
 export function getTimePickerInitialKey(
@@ -511,7 +522,7 @@ export function getTimePickerInitialKey(
   options: readonly TimePickerOption[],
   reference: { time?: string | null | undefined; now?: string | null | undefined },
 ): string | null {
-  const selected = options.find((option) => option.selected)
+  const selected = options.find((option) => option.selected && !option.unavailable)
   if (selected) return selected.key
   const allowed = options.filter((option) => !option.unavailable)
   if (!allowed.length) return options[0]?.key ?? null
