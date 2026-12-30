@@ -253,8 +253,7 @@ const resolve = (value: unknown, state: unknown) =>
 export function normalizeProps(own: Props): Props {
   let out: Props | undefined
   for (const key of Reflect.ownKeys(own)) {
-    if (typeof key !== 'string' || key.charCodeAt(2) < 65 || key.charCodeAt(2) > 90) continue
-    if (!key.startsWith('on')) continue
+    if (typeof key !== 'string' || !/^on[A-Z]/.test(key)) continue
     if (!out) {
       out = {}
       for (const copied of Reflect.ownKeys(own)) out[copied] = own[copied]
@@ -420,7 +419,7 @@ export function usePart(
     if (next !== undefined && boundElement.value !== String(next)) boundElement.value = String(next)
   }
   const commitNow = () => untrack(() => unbind?.update(bound()))
-  const eagerPart = { write: () => writeShown(), commit: commitNow }
+  const eagerPart = { write: writeShown, commit: commitNow }
   const settled = () => {
     const soon = eager.get(current())
     if (soon?.on !== 'event') return
