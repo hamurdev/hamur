@@ -1,6 +1,6 @@
 import type { NavigatorHost } from "./index.ts"
 import type { ResolvedRoute } from "../../adapter/types.ts"
-import { paint } from "./paint.ts"
+import { paint } from "./repaint.ts"
 import type { ErrorPageProps } from "../error.ts"
 import type { Head } from "../head.ts"
 import type { Covering, PageModule, ResolvedLayout, TableMatch } from "../routes.ts"
