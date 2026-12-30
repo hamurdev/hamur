@@ -575,6 +575,38 @@ describe("the generator form of createEventStream", () => {
     expect([finallyRuns, signal?.aborted]).toEqual([1, true])
   })
 
+  test("cancelling an event stream releases its source even while cancellation is pending", async () => {
+    const cancelled = Promise.withResolvers<void>()
+    let calls = 0
+    const source = new ReadableStream<{ data: string }>({
+      start: (controller) => controller.enqueue({ data: "one" }),
+      cancel() {
+        calls++
+        return cancelled.promise
+      },
+    })
+    const response = createEventStream(createEvent(new Request("http://localhost/")), () => source)
+    const reader = response.body!.getReader()
+    expect(decoder.decode((await reader.read()).value)).toBe("data: one\n\n")
+    await reader.cancel()
+    cancelled.resolve()
+    expect(calls).toBe(1)
+    expect(source.locked).toBe(false)
+  })
+
+  test("an event that cannot be serialized cancels and releases the source", async () => {
+    const event = createEvent(new Request("http://localhost/"))
+    const reports: unknown[] = []
+    eventInternals(event).settings.telemetry = { report: async (error: unknown) => void reports.push(error) } as never
+    const source = new ReadableStream<{ data: bigint }>({
+      start: (controller) => controller.enqueue({ data: 1n }),
+    })
+    const response = createEventStream(event, () => source)
+    expect(await textOf(response)).toStartWith("event: error\n")
+    expect(reports[0]).toBeInstanceOf(TypeError)
+    expect(source.locked).toBe(false)
+  })
+
   test("a cancelled body runs finally once", async () => {
     let finallyRuns = 0
     let ended!: () => void
