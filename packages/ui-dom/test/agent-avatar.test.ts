@@ -296,6 +296,18 @@ describe('AgentAvatarController', () => {
     expect(canvas.height).toBe(120)
   })
 
+  it('samples the state once per paint so timing and pose share one snapshot', () => {
+    const read = vi.fn(defaultParams)
+    const controller = new s.AgentAvatarController(read)
+    const canvas = document.createElement('canvas')
+    stops.push(controller.attach(canvas))
+    expect(read).toHaveBeenCalledTimes(1)
+    controller.invalidate()
+    expect(read).toHaveBeenCalledTimes(2)
+    runFrame(1000)
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
   it('paints still once and subscribes to nothing', () => {
     const loop = s.getAgentAvatarLoop(document)
     const { controller } = setup({ motion: 'still' })
@@ -472,6 +484,25 @@ describe('agentAvatarPrimitive', () => {
     root: part(instance, 'root', { tag: 'div' }).element,
     face: part(instance, 'face', { tag: 'canvas' }).element,
     status: part(instance, 'status', { tag: 'div' }).element,
+  })
+
+  it('resolves gaze changes without reading the look object on every frame', () => {
+    stubMatchMedia(false)
+    const x = vi.fn(() => 0.5)
+    const gaze = () => ({
+      get x() {
+        return x()
+      },
+    })
+    const instance = create({ look: gaze() })
+    parts(instance)
+    expect(x).toHaveBeenCalled()
+    x.mockClear()
+    runFrame(1000)
+    runFrame(1016)
+    expect(x).not.toHaveBeenCalled()
+    change(instance, { look: gaze() })
+    expect(x).toHaveBeenCalled()
   })
 
   it('sets the attributes of the Root', () => {

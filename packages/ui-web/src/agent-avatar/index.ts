@@ -1,4 +1,5 @@
 import { agentAvatarPrimitive, agentAvatarTags } from '@hamur/ui-dom/agent-avatar'
+import { syncAuthorLabels } from '@hamur/ui-dom/server-base'
 import { defineParts } from '../internals/primitive'
 import { ownParts } from '../internals/own-parts'
 
@@ -12,15 +13,12 @@ export type {
   AgentAvatarState,
 } from '@hamur/ui-core'
 
-const parts = defineParts(agentAvatarPrimitive, agentAvatarTags, {
-  parts: { root: ownParts('agent-avatar', [], ['status']) },
+const { Root, Face } = defineParts(agentAvatarPrimitive, agentAvatarTags, {
+  parts: { root: { ...ownParts('agent-avatar', [], ['status']), liveProps: syncAuthorLabels } },
 })
 
 /**
  * An animated face for an agent's state: `<hamur-agent-avatar>` and its Face; it adds its status
  * region as its last child.
  */
-export const AgentAvatar = {
-  Root: parts.Root,
-  Face: parts.Face,
-}
+export const AgentAvatar = { Root, Face }

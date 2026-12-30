@@ -64,6 +64,8 @@ prints the state. */
   /** Whether the face only decorates a state the page says in text: no role, no name, no
 status region. */
   readonly decorative = input<boolean, unknown>(false, { transform: booleanAttribute })
+  readonly ariaLabel = input<string | undefined>(undefined, { alias: 'aria-label' })
+  readonly ariaLabelledBy = input<string | undefined>(undefined, { alias: 'aria-labelledby' })
   readonly className = input<ClassNameInput<AgentAvatarRootState>>(undefined)
   readonly styleFn = input<StyleInput<AgentAvatarRootState>>(undefined)
   protected readonly part = injectPart(PRIMITIVE, 'root', this, injectAgentAvatarRoot(this))

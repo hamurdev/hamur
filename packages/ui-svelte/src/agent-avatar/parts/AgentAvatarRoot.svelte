@@ -6,11 +6,11 @@
   import type { AgentAvatarRootProps } from '../types'
   import { agentAvatarPrimitive as primitive } from '@hamur/ui-dom/agent-avatar'
 
-  let { state, name, labels, motion, speed, seed, look, announce, announceDelay, decorative, ref = $bindable(null), children, ...rest }: AgentAvatarRootProps = $props()
+  let { state, name, labels, motion, speed, seed, look, announce, announceDelay, decorative, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby, ref = $bindable(null), children, ...rest }: AgentAvatarRootProps = $props()
   const uid = $props.id()
   const instance = usePrimitive(primitive, () => ({ state, name, labels, motion, speed, seed, look, announce, announceDelay, decorative }), uid)
   provideInstance(instance)
-  const part = usePart('agent-avatar', 'root', () => ({}), () => ({ ...rest, children: content }), { ref: (node) => (ref = node) })
+  const part = usePart('agent-avatar', 'root', () => ({ 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby }), () => ({ ...rest, children: content }), { ref: (node) => (ref = node) })
 </script>
 
 {#snippet content()}<AgentAvatarRootContent {children} />{/snippet}<Part {part} tag="div" />

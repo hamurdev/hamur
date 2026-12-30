@@ -44,60 +44,60 @@ const MAX_PIXEL_RATIO = 2
  * `AGENT_AVATAR_MAX_FRAME_SECONDS`), and removes its listener when the last one leaves.
  */
 export class AgentAvatarLoop {
-  private readonly listeners = new Set<(seconds: number) => void>()
-  private frame: number | undefined
-  private last = -1
+  readonly #listeners = new Set<(seconds: number) => void>()
+  #frame: number | undefined
+  #last = -1
 
   constructor(private readonly doc: Document) {}
 
   get size() {
-    return this.listeners.size
+    return this.#listeners.size
   }
 
   get running() {
-    return this.frame !== undefined
+    return this.#frame !== undefined
   }
 
   subscribe(listener: (seconds: number) => void) {
-    this.listeners.add(listener)
-    if (this.listeners.size === 1) {
-      this.doc.addEventListener('visibilitychange', this.handleVisibility)
-      this.start()
+    this.#listeners.add(listener)
+    if (this.#listeners.size === 1) {
+      this.doc.addEventListener('visibilitychange', this.#handleVisibility)
+      this.#start()
     }
     return () => {
-      if (!this.listeners.delete(listener) || this.listeners.size > 0) {
+      if (!this.#listeners.delete(listener) || this.#listeners.size > 0) {
         return
       }
-      this.doc.removeEventListener('visibilitychange', this.handleVisibility)
-      this.stop()
+      this.doc.removeEventListener('visibilitychange', this.#handleVisibility)
+      this.#stop()
     }
   }
 
-  private start() {
+  #start() {
     const win = this.doc.defaultView
-    if (!win || this.frame !== undefined || this.doc.visibilityState === 'hidden') {
+    if (!win || this.#frame !== undefined || this.doc.visibilityState === 'hidden') {
       return
     }
-    this.last = -1
-    this.frame = win.requestAnimationFrame(this.tick)
+    this.#last = -1
+    this.#frame = win.requestAnimationFrame(this.#tick)
   }
 
-  private stop() {
-    if (this.frame !== undefined) {
-      this.doc.defaultView?.cancelAnimationFrame(this.frame)
-      this.frame = undefined
+  #stop() {
+    if (this.#frame !== undefined) {
+      this.doc.defaultView?.cancelAnimationFrame(this.#frame)
+      this.#frame = undefined
     }
   }
 
-  private readonly tick = (now: number) => {
+  readonly #tick = (now: number) => {
     const win = this.doc.defaultView!
     // Reserve the next frame before callbacks can remove or replace the last listener.
-    this.frame = win.requestAnimationFrame(this.tick)
+    this.#frame = win.requestAnimationFrame(this.#tick)
     const seconds =
-      this.last < 0 ? 0 : Math.min((now - this.last) / 1000, AGENT_AVATAR_MAX_FRAME_SECONDS)
-    this.last = now
-    for (const listener of Array.from(this.listeners)) {
-      if (!this.listeners.has(listener)) continue
+      this.#last < 0 ? 0 : Math.min((now - this.#last) / 1000, AGENT_AVATAR_MAX_FRAME_SECONDS)
+    this.#last = now
+    for (const listener of Array.from(this.#listeners)) {
+      if (!this.#listeners.has(listener)) continue
       try {
         listener(seconds)
       } catch (error) {
@@ -107,11 +107,11 @@ export class AgentAvatarLoop {
     }
   }
 
-  private readonly handleVisibility = () => {
+  readonly #handleVisibility = () => {
     if (this.doc.visibilityState === 'hidden') {
-      this.stop()
+      this.#stop()
     } else {
-      this.start()
+      this.#start()
     }
   }
 }
@@ -225,91 +225,81 @@ export interface AgentAvatarControllerParams {
  * paints on a change only. `invalidate()` reads the params again.
  */
 export class AgentAvatarController {
-  private canvas: HTMLCanvasElement | null = null
-  private context: CanvasRenderingContext2D | null = null
-  private observer: ResizeObserver | null = null
-  private unsubscribe: (() => void) | null = null
-  private width = 0
-  private height = 0
-  private ratio = 1
-  private color = 'currentColor'
-  private time = 0
-  private elapsed = 0
-  private frames = 0
-  private state: string | null = null
+  #canvas: HTMLCanvasElement | null = null
+  #context: CanvasRenderingContext2D | null = null
+  #unsubscribe: (() => void) | null = null
+  #width = 0
+  #height = 0
+  #ratio = 1
+  #color = 'currentColor'
+  #time = 0
+  #elapsed = 0
+  #frames = 0
+  #state: string | null = null
 
   constructor(private readonly getParams: () => AgentAvatarControllerParams) {}
 
   /** Starts drawing on `canvas`; returns the stop. */
   attach(canvas: HTMLCanvasElement) {
-    this.canvas = canvas
-    this.context = canvas.getContext('2d')
-    this.measure()
-    const Observer = ownerWindow(canvas).ResizeObserver
-    if (typeof Observer === 'function') {
-      const observer = new Observer(() => {
-        this.measure()
-        this.invalidate()
-      })
-      this.observer = observer
-      observer.observe(canvas)
+    this.#canvas = canvas
+    this.#context = canvas.getContext('2d')
+    const resize = () => {
+      if (this.#canvas !== canvas) return
+      this.#measure(canvas)
+      this.invalidate()
     }
-    this.invalidate()
+    const Observer = ownerWindow(canvas).ResizeObserver
+    const observer = typeof Observer === 'function' ? new Observer(resize) : null
+    observer?.observe(canvas)
+    resize()
     return () => {
-      this.observer?.disconnect()
-      this.observer = null
-      this.unsubscribe?.()
-      this.unsubscribe = null
-      this.canvas = null
-      this.context = null
+      observer?.disconnect()
+      if (this.#canvas !== canvas) return
+      this.#unsubscribe?.()
+      this.#unsubscribe = null
+      this.#canvas = null
+      this.#context = null
     }
   }
 
   /** Reads the params again: the loop follows the motion, and the canvas is painted. */
   invalidate() {
-    const canvas = this.canvas
+    const canvas = this.#canvas
     if (!canvas) {
       return
     }
     const params = this.getParams()
-    if (params.state !== this.state) {
-      this.state = params.state
-      this.elapsed = 0
+    if (params.state !== this.#state) {
+      this.#state = params.state
+      this.#elapsed = 0
     }
-    this.readColor()
     if (params.motion === 'still') {
       // A settled result must not replay its hop or shake when motion resumes.
-      this.elapsed = Infinity
-      this.unsubscribe?.()
-      this.unsubscribe = null
-    } else if (!this.unsubscribe) {
-      this.unsubscribe = getAgentAvatarLoop(ownerDocument(canvas)).subscribe(this.advance)
+      this.#elapsed = Infinity
+      this.#unsubscribe?.()
+      this.#unsubscribe = null
+    } else if (!this.#unsubscribe) {
+      this.#unsubscribe = getAgentAvatarLoop(ownerDocument(canvas)).subscribe(this.#advance)
     }
-    this.paint()
+    this.#paint(params, true)
   }
 
-  private readonly advance = (seconds: number) => {
-    const { state, speed } = this.getParams()
-    this.time += seconds * faceSpeed(state, speed)
-    this.elapsed += seconds * speed
-    this.frames += 1
-    if (this.frames % COLOR_REFRESH_FRAMES === 0) {
-      this.readColor()
-    }
-    this.paint()
+  readonly #advance = (seconds: number) => {
+    const params = this.getParams()
+    const { state, speed } = params
+    this.#time += seconds * faceSpeed(state, speed)
+    this.#elapsed += seconds * speed
+    this.#frames += 1
+    this.#paint(params, this.#frames % COLOR_REFRESH_FRAMES === 0)
   }
 
-  private measure() {
-    const canvas = this.canvas
-    if (!canvas) {
-      return
-    }
+  #measure(canvas: HTMLCanvasElement) {
     const rect = canvas.getBoundingClientRect()
-    this.width = rect.width || canvas.clientWidth
-    this.height = rect.height || canvas.clientHeight
-    this.ratio = Math.min(ownerWindow(canvas).devicePixelRatio || 1, MAX_PIXEL_RATIO)
-    const pixelWidth = Math.round(this.width * this.ratio)
-    const pixelHeight = Math.round(this.height * this.ratio)
+    this.#width = rect.width || canvas.clientWidth
+    this.#height = rect.height || canvas.clientHeight
+    this.#ratio = Math.min(ownerWindow(canvas).devicePixelRatio || 1, MAX_PIXEL_RATIO)
+    const pixelWidth = Math.round(this.#width * this.#ratio)
+    const pixelHeight = Math.round(this.#height * this.#ratio)
     if (canvas.width !== pixelWidth) {
       canvas.width = pixelWidth
     }
@@ -318,37 +308,30 @@ export class AgentAvatarController {
     }
   }
 
-  private readColor() {
-    const canvas = this.canvas
-    if (!canvas) {
-      return
+  #paint(params: AgentAvatarControllerParams, refreshColor: boolean) {
+    const canvas = this.#canvas
+    const context = this.#context
+    if (!canvas || !context || this.#width === 0 || this.#height === 0) return
+    if (refreshColor) {
+      const style = ownerWindow(canvas).getComputedStyle(canvas)
+      this.#color = style.getPropertyValue(COLOR_PROPERTY).trim() || style.color || 'currentColor'
     }
-    const style = ownerWindow(canvas).getComputedStyle(canvas)
-    this.color = style.getPropertyValue(COLOR_PROPERTY).trim() || style.color || 'currentColor'
-  }
-
-  private paint() {
-    const context = this.context
-    if (!context || this.width === 0 || this.height === 0) {
-      return
-    }
-    const params = this.getParams()
     const input = {
-      time: this.time,
-      elapsed: this.elapsed,
+      time: this.#time,
+      elapsed: this.#elapsed,
       seed: params.seed,
       look: params.look,
       motion: params.motion,
     }
-    context.setTransform(this.ratio, 0, 0, this.ratio, 0, 0)
-    context.clearRect(0, 0, this.width, this.height)
+    context.setTransform(this.#ratio, 0, 0, this.#ratio, 0, 0)
+    context.clearRect(0, 0, this.#width, this.#height)
     drawAgentAvatar(
       context,
-      this.width,
-      this.height,
+      this.#width,
+      this.#height,
       getAgentAvatarFrame(params.state, input),
       getAgentAvatarPose(params.state, input),
-      this.color,
+      this.#color,
     )
   }
 }
@@ -451,13 +434,6 @@ export const agentAvatarPrimitive = /* @__PURE__ */ definePrimitive({
     const { instance } = context
     const options = () => context.options as AgentAvatarOptions
     const fallbackSeed = getAgentAvatarSeed(created++)
-    const params = (): AgentAvatarControllerParams => ({
-      state: options().state,
-      motion: motionOf(context.state, options()),
-      speed: resolveAgentAvatarSpeed(options().speed),
-      seed: resolveAgentAvatarSeed(options().seed, fallbackSeed),
-      look: resolveAgentAvatarLook(options().look),
-    })
     return {
       attachRoot(element) {
         const win = ownerWindow(element)
@@ -501,18 +477,21 @@ export const agentAvatarPrimitive = /* @__PURE__ */ definePrimitive({
           canvas.style.cssText = faceStyle
           element.append(canvas)
         }
-        const controller = new AgentAvatarController(params)
-        const stopDrawing = controller.attach(canvas)
+        let params: AgentAvatarControllerParams
+        const controller = new AgentAvatarController(() => params)
         const unwatch = instance.watch((tracker) => {
           const view = instance.view(tracker)
-          void view.options.state
-          void view.options.motion
-          void view.options.speed
-          void view.options.seed
-          void view.options.look
-          void view.state.reduced
+          const current = view.options as AgentAvatarOptions
+          params = {
+            state: current.state,
+            motion: motionOf({ reduced: view.state.reduced }, current),
+            speed: resolveAgentAvatarSpeed(current.speed),
+            seed: resolveAgentAvatarSeed(current.seed, fallbackSeed),
+            look: resolveAgentAvatarLook(current.look),
+          }
           controller.invalidate()
         })
+        const stopDrawing = controller.attach(canvas)
         return () => {
           unwatch()
           stopDrawing()

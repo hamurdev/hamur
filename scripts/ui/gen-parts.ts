@@ -94,6 +94,8 @@ export interface PartsSpec {
         }
         /** Internal slot props of the root that the author sets as attributes: read from the root's rest props. */
         slotFromRest?: string[]
+        /** Attributes the root slot writes itself. Bind them separately so rest cannot override its output. */
+        slotAttributes?: string[]
         /** Internal boolean slot props of the root that say whether the author named it (`aria-label` or `aria-labelledby` in its rest props). */
         slotNamed?: string[]
         /** Slots whose hook also gets the part's `$props.id()` (a part with no `key` prop that names its id). */
@@ -1079,6 +1081,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   'agent-avatar': {
     typedRef: ['face'],
     hidden: ['status'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     content: { root: { from: '../AgentAvatarRootContent.svelte', name: 'AgentAvatarRootContent' } },
   },
   'qr-code': {
@@ -5202,6 +5205,7 @@ const ANGULAR_NAMES: Record<
   },
   'agent-avatar': {
     root: {
+      inputs: ARIA_NAME_INPUTS,
       hooks: { from: '../agentAvatarParts', name: 'injectAgentAvatarRoot' },
       afterContent: { from: '../agentAvatarParts', name: 'appendAgentAvatarStatus' },
     },

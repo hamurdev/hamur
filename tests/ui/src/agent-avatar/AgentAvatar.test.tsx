@@ -82,6 +82,36 @@ describe('<AgentAvatar />', () => {
       expect(root()).toHaveAttribute('aria-label', 'Research assistant')
     })
 
+    it('follows the authored label from custom to blank and back', async () => {
+      const { setProps } = await render(<Named rootProps={{ 'aria-label': 'Writer' }} />)
+      expect(root()).toHaveAttribute('aria-label', 'Writer')
+      await setProps({ rootProps: { 'aria-label': '  ', state: 'done' } })
+      expect(root()).toHaveAttribute('aria-label', 'Researcher is done')
+      await setProps({ rootProps: { 'aria-label': 'New name' } })
+      expect(root()).toHaveAttribute('aria-label', 'New name')
+    })
+
+    it('follows a labelledby change through blank', async () => {
+      const { setProps } = await render(<Named rootProps={{ 'aria-labelledby': 'ref' }} />)
+      expect(root()).toHaveAttribute('aria-labelledby', 'ref')
+      expect(root()).not.toHaveAttribute('aria-label')
+      await setProps({ rootProps: { 'aria-labelledby': '  ' } })
+      expect(root()).toHaveAttribute('aria-label', 'Researcher is idle')
+      expect(root()).not.toHaveAttribute('aria-labelledby')
+    })
+
+    it('drops the status and restores it when decorative changes', async () => {
+      const { setProps } = await render(<Named />)
+      expect(region()).toHaveAttribute('role', 'status')
+      await setProps({ rootProps: { decorative: true } })
+      expect(root()).not.toHaveAttribute('aria-label')
+      expect(region()).toHaveAttribute('hidden')
+      expect(region()).not.toHaveAttribute('role')
+      await setProps({ rootProps: { decorative: false } })
+      expect(region()).not.toHaveAttribute('hidden')
+      expect(region()).toHaveAttribute('role', 'status')
+    })
+
     it('follows the state', async () => {
       await render(<Switch states={['idle', 'error']} rootProps={{ name: 'Ada' }} />)
 
@@ -284,7 +314,9 @@ describe('<AgentAvatar />', () => {
 
   describe('server rendering', () => {
     it('renders the Root, the Face and the empty status region', async () => {
-      const { container } = await renderToString(<Named rootProps={{ state: 'thinking' }} />)
+      const { container } = await renderToString(
+        <Named rootProps={{ state: 'thinking', 'aria-label': ' ' }} />,
+      )
       const server = (testId: string) =>
         container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!
 

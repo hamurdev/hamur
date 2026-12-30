@@ -32,7 +32,7 @@ export const AgentAvatarFaceDataAttributes = DATA_ATTRIBUTES
 
 const parts: Parts<typeof agentAvatarPrimitive, typeof agentAvatarTags> =
   /* @__PURE__ */ createBareParts(agentAvatarPrimitive, agentAvatarTags, {
-    props: {},
+    props: { ariaLabel: String, ariaLabelledby: String },
     setup: () => ({
       attrs: (attrs) => attrs,
       after: () => [],
