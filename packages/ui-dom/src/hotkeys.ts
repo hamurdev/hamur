@@ -260,6 +260,7 @@ function handleKeyDown(registry: WindowRegistry, event: KeyboardEvent) {
 function syncShortcuts(control: Element) {
   const current = control.getAttribute('aria-keyshortcuts')
   if (current !== null && current !== writtenShortcuts.get(control)) {
+    writtenShortcuts.delete(control)
     return
   }
   const apple = platform.os.apple
