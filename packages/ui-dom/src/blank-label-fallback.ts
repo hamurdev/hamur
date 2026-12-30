@@ -7,6 +7,10 @@ export function authoredLabels(
   return { 'aria-label': authored?.['aria-label'], 'aria-labelledby': labelledBy ?? undefined }
 }
 
+export function labelReference(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
+
 /** Let a computed accessible name replace a blank authored label on the server and client. */
 export function useBlankLabelFallback(element: HTMLElement) {
   const label = 'aria-label'

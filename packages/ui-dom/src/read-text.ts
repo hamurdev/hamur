@@ -1,6 +1,6 @@
 import { ownerWindow } from '@hamur/ui-utils/owner'
 
-const UNREAD_TAGS = new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT'])
+const UNREAD_TAGS = /* @__PURE__ */ new Set(['SCRIPT', 'STYLE', 'TEMPLATE', 'NOSCRIPT'])
 
 /**
  * The text of `nodes` as it is read out: what is rendered, with the `alt` of its images, a space
@@ -39,4 +39,44 @@ export function readText(
   }
   for (const node of nodes) walk(node)
   return text.replace(/\s+/g, ' ').trim()
+}
+
+function hasNameContent(element: Element, skipSlot: string | undefined, fromContent = true) {
+  if (element.getAttribute('aria-label')?.trim() || element.getAttribute('title')?.trim())
+    return true
+  if (element.tagName === 'IMG' && element.getAttribute('alt')?.trim()) return true
+  if (!fromContent) return false
+  // A referenced label can provide a name even if the label itself is hidden.
+  let named = false
+  const text = readText(element.childNodes, (child) => {
+    if (skipSlot && child.getAttribute('data-slot') === skipSlot) return true
+    if (child.getAttribute('aria-label')?.trim()) named = true
+    return false
+  })
+  return named || Boolean(text)
+}
+
+/**
+ * A development check for author labels and readable content. Groups need an explicit name,
+ * while an item can take its name from its children, excluding a decorative slot.
+ */
+export function hasAccessibleName(
+  element: Element,
+  {
+    fromContent = true,
+    skipSlot,
+    observe,
+  }: { fromContent?: boolean; skipSlot?: string; observe?: (node: Element) => void } = {},
+) {
+  const ids = element.getAttribute('aria-labelledby')?.trim()
+  if (ids) {
+    const root = element.getRootNode() as Document | ShadowRoot
+    for (const id of ids.split(/\s+/)) {
+      const label = root.getElementById?.(id)
+      if (!label) continue
+      observe?.(label)
+      if (hasNameContent(label, skipSlot)) return true
+    }
+  }
+  return hasNameContent(element, skipSlot, fromContent)
 }
