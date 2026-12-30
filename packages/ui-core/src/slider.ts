@@ -96,11 +96,14 @@ export function getDecimalPrecision(num: number) {
 
 function roundDecimal(value: number, precision: number) {
   // toFixed only supports up to 100 places. Capping precision would erase smaller steps.
-  return precision > 100 ? value : Number(value.toFixed(precision))
+  const result = precision > 100 ? value : Number(value.toFixed(precision))
+  return result === 0 ? 0 : result
 }
 
 export function roundValueToStep(value: number, step: number, min: number) {
-  const nearest = Math.round((value - min) / step) * step + min
+  const steps = (value - min) / step
+  // Subnormal steps can overflow the quotient while the thumb is still in range.
+  const nearest = Number.isFinite(steps) ? Math.round(steps) * step + min : value
   return roundDecimal(nearest, Math.max(getDecimalPrecision(step), getDecimalPrecision(min)))
 }
 

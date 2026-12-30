@@ -257,6 +257,33 @@ describe('sliderPrimitive', () => {
     expect(onValueCommitted).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { name: 'rounded zero', value: [0, 0.3], min: -1, step: 0.1, keyName: 'End' },
+    { name: 'overflowing step count', value: 1, min: 0, step: 1e-309, keyName: 'ArrowLeft' },
+  ])('does not change or commit a stationary thumb at $name', ({ value, min, step, keyName }) => {
+    const onValueChange = vi.fn()
+    const onValueCommitted = vi.fn()
+    const instance = create({
+      defaultValue: value,
+      min,
+      max: 10,
+      step,
+      minStepsBetweenValues: 3,
+      onValueChange,
+      onValueCommitted,
+    })
+    const { thumbs } = dom(
+      instance,
+      Array.isArray(value) ? [{ key: 'a' }, { key: 'b' }] : undefined,
+    )
+    const input = thumbs[0].input.element
+    expect(instance.state.value).toEqual(value)
+    input.dispatchEvent(key(keyName))
+    expect(instance.state.value).toEqual(value)
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(onValueCommitted).not.toHaveBeenCalled()
+  })
+
   it('keeps the value when `onValueChange` cancels, and ignores a key once prevented', () => {
     const onValueCommitted = vi.fn()
     const instance = create({
