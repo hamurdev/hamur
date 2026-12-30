@@ -9,12 +9,13 @@ import { getIndicatorPrehydrationScript } from './indicator-prehydration'
 export function getSectionNavPrehydrationScript(
   options: { scrollActiveIntoView?: boolean | undefined } = {},
 ) {
+  const scroll = options.scrollActiveIntoView ?? SECTION_NAV_DEFAULTS.scrollActiveIntoView
   return getIndicatorPrehydrationScript({
     container: 'ul,ol,[role="list"]',
     find: 'Array.prototype.find.call(e.querySelectorAll("[aria-current][data-active]"),function(o){return!o.closest("[hidden]")})',
     marker: 'data-active',
     prefix: '--active-link-',
     follow: true,
-    scroll: options.scrollActiveIntoView ?? SECTION_NAV_DEFAULTS.scrollActiveIntoView,
+    scroll,
   })
 }

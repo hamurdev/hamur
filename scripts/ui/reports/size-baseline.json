@@ -261,8 +261,8 @@
       "gzip": 14871
     },
     "log": {
-      "min": 63299,
-      "gzip": 20605
+      "min": 64638,
+      "gzip": 21143
     },
     "marquee": {
       "min": 69766,
@@ -293,8 +293,8 @@
       "gzip": 713
     },
     "message-thread": {
-      "min": 88388,
-      "gzip": 27798
+      "min": 89537,
+      "gzip": 28318
     },
     "meter": {
       "min": 37886,
@@ -441,8 +441,8 @@
       "gzip": 25702
     },
     "section-nav": {
-      "min": 56449,
-      "gzip": 18679
+      "min": 57044,
+      "gzip": 19063
     },
     "segment-group": {
       "min": 129047,
@@ -911,8 +911,8 @@
       "gzip": 15673
     },
     "log": {
-      "min": 64632,
-      "gzip": 21152
+      "min": 65978,
+      "gzip": 21675
     },
     "marquee": {
       "min": 71491,
@@ -939,8 +939,8 @@
       "gzip": 92673
     },
     "message-thread": {
-      "min": 90534,
-      "gzip": 28489
+      "min": 91699,
+      "gzip": 28982
     },
     "meter": {
       "min": 37955,
@@ -1087,8 +1087,8 @@
       "gzip": 32645
     },
     "section-nav": {
-      "min": 58138,
-      "gzip": 19342
+      "min": 58733,
+      "gzip": 19737
     },
     "segment-group": {
       "min": 131223,
@@ -1557,8 +1557,8 @@
       "gzip": 15870
     },
     "log": {
-      "min": 68968,
-      "gzip": 21516
+      "min": 70360,
+      "gzip": 22050
     },
     "marquee": {
       "min": 75385,
@@ -1585,8 +1585,8 @@
       "gzip": 25774
     },
     "message-thread": {
-      "min": 100930,
-      "gzip": 29169
+      "min": 102136,
+      "gzip": 29723
     },
     "meter": {
       "min": 43353,
@@ -1733,8 +1733,8 @@
       "gzip": 27310
     },
     "section-nav": {
-      "min": 61176,
-      "gzip": 19421
+      "min": 61772,
+      "gzip": 19819
     },
     "segment-group": {
       "min": 134389,
@@ -1841,8 +1841,8 @@
       "gzip": 15456
     },
     "toggle-group": {
-      "min": 69168,
-      "gzip": 21182
+      "min": 69267,
+      "gzip": 21401
     },
     "token-field": {
       "min": 386354,
@@ -2203,8 +2203,8 @@
       "gzip": 17819
     },
     "log": {
-      "min": 77602,
-      "gzip": 23820
+      "min": 78977,
+      "gzip": 24399
     },
     "marquee": {
       "min": 83166,
@@ -2231,8 +2231,8 @@
       "gzip": 27740
     },
     "message-thread": {
-      "min": 110902,
-      "gzip": 31597
+      "min": 112082,
+      "gzip": 32125
     },
     "meter": {
       "min": 48716,
@@ -2379,8 +2379,8 @@
       "gzip": 29955
     },
     "section-nav": {
-      "min": 66622,
-      "gzip": 20921
+      "min": 67216,
+      "gzip": 21323
     },
     "segment-group": {
       "min": 176381,
@@ -2483,8 +2483,8 @@
       "gzip": 44796
     },
     "toggle": {
-      "min": 80531,
-      "gzip": 24437
+      "min": 80629,
+      "gzip": 24687
     },
     "toggle-group": {
       "min": 83663,
@@ -2853,8 +2853,8 @@
       "gzip": 15464
     },
     "log": {
-      "min": 64944,
-      "gzip": 20996
+      "min": 66336,
+      "gzip": 21544
     },
     "marquee": {
       "min": 72787,
@@ -2881,8 +2881,8 @@
       "gzip": 87905
     },
     "message-thread": {
-      "min": 90320,
-      "gzip": 28286
+      "min": 91522,
+      "gzip": 28774
     },
     "meter": {
       "min": 39928,
@@ -3029,8 +3029,8 @@
       "gzip": 25907
     },
     "section-nav": {
-      "min": 58520,
-      "gzip": 19210
+      "min": 59112,
+      "gzip": 19595
     },
     "segment-group": {
       "min": 128286,
@@ -3503,8 +3503,8 @@
       "gzip": 16899
     },
     "log": {
-      "min": 69040,
-      "gzip": 21788
+      "min": 69722,
+      "gzip": 22070
     },
     "marquee": {
       "min": 75503,
