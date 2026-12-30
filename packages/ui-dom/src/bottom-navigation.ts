@@ -172,10 +172,8 @@ function createRootApi(context: {
           stopScroll?.()
           stopScroll = undefined
           scroll = null
-          if (mode === 'never') {
-            if (state.collapsed) set('collapsed', false)
-            return
-          }
+          if (state.collapsed) set('collapsed', false)
+          if (mode === 'never') return
           const container = typeof given === 'function' ? given() : given
           const scroller = container ?? doc.scrollingElement ?? html
           const input = (): BottomNavigationScrollInput => ({
@@ -184,7 +182,6 @@ function createRootApi(context: {
             ...readScroll(scroller),
           })
           scroll = createBottomNavigationScrollState(input())
-          if (state.collapsed) set('collapsed', false)
           stopScroll = watchScroll(scroller, () => {
             if (!scroll) return
             scroll = reduceBottomNavigationScroll(scroll, input())
@@ -200,29 +197,31 @@ function createRootApi(context: {
 
       let width = win.innerWidth
       let largest = win.innerHeight
-      const keyboard = (focused: EventTarget | null, geometryChanged = false) => {
-        if (win.innerWidth !== width) {
-          width = win.innerWidth
-          largest = win.innerHeight
-        }
-        largest = Math.max(largest, win.innerHeight)
+      const keyboard = (focused: EventTarget | null, event?: Event) => {
+        const field = resolveKeyboardInputTarget(focused)
+        const editable = field !== null && !field.matches('[readonly]')
+        // A window resize before focus is the new baseline, even at the same width.
+        largest =
+          win.innerWidth !== width || (!editable && event?.type === 'resize')
+            ? win.innerHeight
+            : Math.max(largest, win.innerHeight)
+        width = win.innerWidth
         const viewport = win.visualViewport
         const virtual = (
           win.navigator as { virtualKeyboard?: { boundingRect?: DOMRect | undefined } }
         ).virtualKeyboard
-        const field = resolveKeyboardInputTarget(focused)
         const open = isBottomNavigationKeyboardOpen({
-          editable: field !== null && !field.matches('[readonly]'),
+          editable,
           layoutHeight: win.innerHeight,
           largestLayoutHeight: largest,
           visualHeight: viewport ? viewport.height : null,
           scale: viewport ? viewport.scale : 1,
           keyboardHeight: virtual?.boundingRect?.height ?? 0,
         })
-        const next = open ?? (geometryChanged ? false : state.keyboardOpen)
+        const next = open ?? (event?.type === 'geometrychange' ? false : state.keyboardOpen)
         if (next !== state.keyboardOpen) set('keyboardOpen', next)
       }
-      const read = (event?: Event) => keyboard(activeElement(doc), event?.type === 'geometrychange')
+      const read = (event?: Event) => keyboard(activeElement(doc), event)
       stops.push(
         addEventListener(doc, 'focusin', (event) => keyboard(getTarget(event))),
         addEventListener(doc, 'focusout', (event) => keyboard(event.relatedTarget)),

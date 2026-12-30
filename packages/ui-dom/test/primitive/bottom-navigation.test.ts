@@ -28,12 +28,17 @@ const settle = async () => {
 
 /** A ResizeObserver the test calls by hand. */
 class Resizes {
-  static callbacks: (() => void)[] = []
+  static callbacks = new Set<() => void>()
+  readonly callback: () => void
   constructor(callback: () => void) {
-    Resizes.callbacks.push(callback)
+    this.callback = callback
   }
-  observe() {}
-  disconnect() {}
+  observe() {
+    Resizes.callbacks.add(this.callback)
+  }
+  disconnect() {
+    Resizes.callbacks.delete(this.callback)
+  }
   static fire() {
     for (const callback of Resizes.callbacks) callback()
   }
@@ -151,7 +156,7 @@ describe('bottomNavigationPrimitive', () => {
   })
   const restores: (() => void)[] = []
   beforeEach(() => {
-    Resizes.callbacks = []
+    Resizes.callbacks.clear()
     restores.push(stubWindow('ResizeObserver', Resizes))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -376,6 +381,7 @@ describe('bottomNavigationPrimitive', () => {
       Resizes.fire()
       expect(style()).toBe('40px')
       second.unmountAll()
+      Resizes.fire()
       expect(style()).toBe('64px')
       t.unmountAll()
       expect(style()).toBe('')

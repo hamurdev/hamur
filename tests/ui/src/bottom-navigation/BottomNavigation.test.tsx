@@ -874,6 +874,26 @@ describe('<BottomNavigation />', () => {
       expect(keyboardOpen()).toBe(false)
     })
 
+    it('uses the height at focus after the window was shortened without rotating', async () => {
+      const viewport = mockViewport({ visualHeight: null })
+      await render(
+        <div>
+          <Bar />
+          <Fields />
+        </div>,
+      )
+
+      await viewport.resize({ innerHeight: 700 })
+      await focus(byTestId('text'))
+      expect(keyboardOpen()).toBe(false)
+
+      await viewport.resize({ innerHeight: 450 })
+      expect(keyboardOpen()).toBe(true)
+
+      await viewport.resize({ innerHeight: 700 })
+      expect(keyboardOpen()).toBe(false)
+    })
+
     it('is not set by a rotation that shortens the layout viewport', async () => {
       const viewport = mockViewport({ visualHeight: null })
       await render(
