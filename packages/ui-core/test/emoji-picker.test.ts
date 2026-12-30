@@ -54,6 +54,14 @@ describe('searchEmoji', () => {
     expect(names(searchEmoji({ ...data, locale: 'bad_locale' }, 'istanbul'))).toEqual(['İstanbul'])
   })
 
+  it.each(['tr', 'az'])('matches canonically equivalent dotted and accented I in %s', (locale) => {
+    const name = 'MİLLÎ'
+    const entry = { emoji: '🏆', name, group: 'activities', version: 1 }
+    const data = { locale, emojis: [entry] }
+    expect(names(searchEmoji(data, name))).toEqual([name])
+    expect(names(searchEmoji(data, name.normalize('NFD')))).toEqual([name])
+  })
+
   it('keeps the data order and returns everything for an empty query', () => {
     expect(searchEmoji(emojiFixture, '   ')).toHaveLength(emojiFixture.emojis.length)
     const found = searchEmoji(emojiFixture, 'smile')

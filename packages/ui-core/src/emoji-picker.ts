@@ -240,12 +240,13 @@ const MARKS = /\p{M}/gu
 
 /** A text as search compares it: decomposed, without marks, lower case in the data's locale. */
 export function normalizeEmojiText(text: string, locale?: string | undefined) {
+  const canonical = text.normalize('NFC')
   // Turkish dotted I must still have its dot when lowercased.
   let lower: string
   try {
-    lower = text.toLocaleLowerCase(locale)
+    lower = canonical.toLocaleLowerCase(locale)
   } catch {
-    lower = text.toLowerCase()
+    lower = canonical.toLowerCase()
   }
   return lower.normalize('NFD').replace(MARKS, '')
 }
