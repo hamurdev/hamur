@@ -223,7 +223,7 @@ describe('Select', () => {
 })
 
 // Simulate the browser callback. A form-associated custom element has no hidden input to fill.
-async function mountSelectForm(attributes = '', empty = false) {
+async function mountSelectForm({ attributes = '', empty = false, field = false } = {}) {
   const items = empty
     ? ''
     : `<hamur-select-item value="a">Apple</hamur-select-item>
@@ -232,6 +232,7 @@ async function mountSelectForm(attributes = '', empty = false) {
        <hamur-select-item value="123">Cherry</hamur-select-item>`
   const page = await mount(`
     <form>
+      ${field ? '<hamur-field validation-mode="onChange">' : ''}
       <hamur-select name="fruit" ${attributes}>
         <hamur-select-trigger><button type="button"></button></hamur-select-trigger>
         <hamur-select-portal>
@@ -242,6 +243,7 @@ async function mountSelectForm(attributes = '', empty = false) {
           </hamur-select-positioner>
         </hamur-select-portal>
       </hamur-select>
+      ${field ? '</hamur-field>' : ''}
     </form>`)
   const root = page.querySelector('hamur-select')! as HTMLElement & {
     value: unknown
@@ -252,6 +254,40 @@ async function mountSelectForm(attributes = '', empty = false) {
 }
 
 describe('Select form restoration', () => {
+  it('marks a field dirty only for accepted autocomplete changes', async () => {
+    const { root, form } = await mountSelectForm({ field: true })
+    const trigger = root.querySelector('button')!
+    expect(trigger).not.toHaveAttribute('data-dirty')
+    const validated: unknown[] = []
+    const field = form.querySelector('hamur-field')!
+    Object.assign(field, {
+      validate: (value: unknown) => {
+        validated.push(value)
+        return null
+      },
+    })
+    await tick()
+    validated.length = 0
+    const values: string[] = []
+    root.addEventListener('valuechange', (event) => {
+      const { value, details } = (event as CustomEvent).detail
+      values.push(value)
+      if (value === 'a') details.cancel()
+    })
+    root.formStateRestoreCallback('apple', 'autocomplete')
+    await tick()
+    expect(values).toEqual(['a'])
+    expect(validated).toEqual([])
+    expect(entries(form)).toEqual([['fruit', '']])
+    expect(trigger).not.toHaveAttribute('data-dirty')
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(values).toEqual(['a', 'b'])
+    expect(validated.at(-1)).toBe('b')
+    expect(entries(form)).toEqual([['fruit', 'b']])
+    expect(trigger).toHaveAttribute('data-dirty')
+  })
+
   it('matches autocomplete labels and numeric strings before opening the popup', async () => {
     const { root, form } = await mountSelectForm()
     root.formStateRestoreCallback('banana', 'autocomplete')
@@ -278,7 +314,7 @@ describe('Select form restoration', () => {
   })
 
   it('drops pending autocomplete if the select becomes read-only before its items mount', async () => {
-    const { root, form } = await mountSelectForm('', true)
+    const { root, form } = await mountSelectForm({ empty: true })
     root.formStateRestoreCallback('banana', 'autocomplete')
     await tick()
     root.setAttribute('read-only', '')
@@ -298,7 +334,7 @@ describe('Select form restoration', () => {
   it.each(['reset', 'restore', 'write'])(
     'discards pending autocomplete after a form %s',
     async (action) => {
-      const { root, form } = await mountSelectForm('', true)
+      const { root, form } = await mountSelectForm({ empty: true })
       root.formStateRestoreCallback('banana', 'autocomplete')
       await tick()
       if (action === 'reset') form.reset()
@@ -327,7 +363,7 @@ describe('Select form restoration', () => {
   })
 
   it.each(['disabled', 'read-only', 'multiple'])('ignores autocomplete when %s', async (attr) => {
-    const { root } = await mountSelectForm(attr)
+    const { root } = await mountSelectForm({ attributes: attr })
     const previous = root.value
     root.formStateRestoreCallback('banana', 'autocomplete')
     await tick()
