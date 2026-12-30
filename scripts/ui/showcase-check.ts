@@ -21429,7 +21429,7 @@ const markHost = (controls: string) => {
 /** Keeps every pending timeout of the page with the time it is due, for `hydrated`. */
 const markTimers = () => {
   const due = new Map<number, number>()
-  const { setTimeout, clearTimeout } = window
+  const { setTimeout } = window
   window.setTimeout = ((handler: TimerHandler, ms = 0, ...args: unknown[]) => {
     if (typeof handler !== 'function') return setTimeout(handler, ms, ...args)
     const id: number = setTimeout(() => {
@@ -21439,9 +21439,13 @@ const markTimers = () => {
     due.set(id, performance.now() + ms)
     return id
   }) as typeof window.setTimeout
-  window.clearTimeout = (id) => {
-    due.delete(id as number)
-    clearTimeout(id as number)
+  // Either of the two clears a timeout.
+  for (const name of ['clearTimeout', 'clearInterval'] as const) {
+    const clear = window[name]
+    window[name] = (id) => {
+      due.delete(id as number)
+      clear(id as number)
+    }
   }
   ;(window as any).showcaseTimers = due
 }
@@ -21454,6 +21458,15 @@ const trackRequests = (page: Page) => {
   page.on('request', (request) => pending.add(request))
   page.on('requestfinished', (request) => pending.delete(request))
   page.on('requestfailed', (request) => pending.delete(request))
+}
+
+/** `work`, or a failure with `message` once `ms` passed: `page.evaluate` has no time limit. */
+async function orFail(work: Promise<unknown>, ms: number, message: string) {
+  const done = new AbortController()
+  const late = sleep(Math.max(0, ms), undefined, { signal: done.signal }).then(() => {
+    throw new Error(message)
+  })
+  await Promise.race([work, late]).finally(() => done.abort())
 }
 
 /** A problem that a timer brings this long after hydration still fails the example. */
@@ -21481,12 +21494,13 @@ async function hydrated(page: Page) {
       if (Date.now() > end) throw new Error(`a request never finished: ${[...pending][0].url()}`)
       await sleep(10)
     }
-    await page.evaluate(async (last) => {
+    const idle = page.evaluate(async (last) => {
       const due: Map<number, number> = (window as any).showcaseTimers
       do await new Promise((done) => requestAnimationFrame(done))
       while ([...due.values()].some((at) => at <= last))
       await new Promise((done) => requestIdleCallback(done))
     }, horizon)
+    await orFail(idle, end - Date.now(), 'the page never went idle: no frame or no idle time came')
   } while (pending.size)
 }
 
