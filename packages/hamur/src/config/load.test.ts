@@ -2499,3 +2499,19 @@ test("a non-object devServer fails config validation before host normalization",
   })
   await expect(loadConfig({ rootDir })).rejects.toThrow("devServer must be an object (got false)")
 })
+
+test("a layer supplies head tags while --set and overrides choose the app root", async () => {
+  const rootDir = await app({
+    "base/hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ app: { rootId: "base", head: { meta: [{ name: "theme-color", content: "red" }] } } }))`,
+    "hamur.config.ts": `import { defineConfig } from ${USE}
+import base from "./base/hamur.config.ts"
+export default defineConfig(() => ({ framework: "html", use: [base()], appId: "shop" }))`,
+  })
+  const set = ["app.rootId=shop"]
+  const config = await loadConfig({ rootDir, set })
+  expect(config.app.rootId).toBe("shop")
+  expect(config.app.head.meta?.at(-1)).toEqual({ name: "theme-color", content: "red" })
+  const override = await loadConfig({ rootDir, set, overrides: { app: { rootId: "override" } } })
+  expect(override.app.rootId).toBe("override")
+})
