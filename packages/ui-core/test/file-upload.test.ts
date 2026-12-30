@@ -301,6 +301,60 @@ describe('resolveFileUploadAdd', () => {
       ])
     })
 
+    it.each([false, true])(
+      'rejects only the repeated occurrence of a file reference with multiple=%s',
+      (multiple) => {
+        const a = file('a.pdf')
+        const options = rules({ multiple })
+        const result = resolveFileUploadAdd([], [a, a], options)
+        expect(result.value).toEqual([a])
+        expect(result.added).toEqual([a])
+        expect(result.removed).toEqual([])
+        expect(result.rejected).toEqual([
+          { file: a, errors: [{ code: 'duplicate', message: 'File already added' }] },
+        ])
+        expect(getFileUploadAnnouncement({ ...result, labels: options.labels })).toBe(
+          'a.pdf added. a.pdf was not added: File already added',
+        )
+      },
+    )
+
+    it('keeps built-in errors separate for repeated references', () => {
+      const a = file('a.pdf')
+      const result = resolveFileUploadAdd([], [a, a], rules({ accept: '.png' }))
+      expect(result.added).toEqual([])
+      expect(result.rejected.map(({ errors }) => codes(errors))).toEqual([
+        ['file-invalid-type'],
+        ['duplicate', 'file-invalid-type'],
+      ])
+    })
+
+    it('preserves custom errors on the first occurrence of a repeated reference', () => {
+      const a = file('a.pdf')
+      const result = resolveFileUploadAdd([], [a, a], {
+        ...rules({ multiple: true }),
+        customErrors: new Map([[a, getFileUploadCustomErrors('Invalid document')]]),
+      })
+      expect(result.added).toEqual([])
+      expect(result.rejected).toEqual([
+        { file: a, errors: [{ code: 'custom', message: 'Invalid document' }] },
+        { file: a, errors: [{ code: 'duplicate', message: 'File already added' }] },
+      ])
+    })
+
+    it('keeps overflow and duplicate errors in incoming order for repeated references', () => {
+      const a = file('a.pdf')
+      const b = file('b.pdf')
+      const result = resolveFileUploadAdd([], [a, b, a, b], rules({ multiple: true, maxFiles: 1 }))
+      expect(result.added).toEqual([a])
+      expect(result.rejected.map(({ file }) => file.name)).toEqual(['b.pdf', 'a.pdf', 'b.pdf'])
+      expect(result.rejected.map(({ errors }) => codes(errors))).toEqual([
+        ['too-many-files'],
+        ['duplicate'],
+        ['duplicate'],
+      ])
+    })
+
     it('rejects the second copy of a file within one batch, with or without multiple', () => {
       const first = file('a.pdf')
       const second = file('a.pdf')

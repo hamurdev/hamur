@@ -446,10 +446,10 @@ export function resolveFileUploadAdd(
     customErrors?: ReadonlyMap<File, readonly FileUploadError[]> | undefined
   },
 ): FileUploadAddResult {
-  const failed = new Map<File, FileUploadError[]>()
-  const passing: File[] = []
+  const failed = new Map<number, FileUploadError[]>()
+  const passing: number[] = []
   const seen = getValueKeys(value, rules)
-  for (const file of incoming) {
+  for (const [index, file] of incoming.entries()) {
     const key = getFileKey(file)
     const errors: FileUploadError[] = []
     if (seen.has(key)) {
@@ -461,27 +461,27 @@ export function resolveFileUploadAdd(
       errors.push(...(rules.customErrors?.get(file) ?? []))
     }
     if (errors.length > 0) {
-      failed.set(file, errors)
+      failed.set(index, errors)
     } else {
-      passing.push(file)
+      passing.push(index)
     }
   }
 
-  let accepted: File[]
-  if (!rules.multiple) {
-    accepted = passing.length === 1 ? passing : []
-  } else {
-    accepted = passing.slice(0, getFileUploadRoom(value, rules))
-  }
-  const tooMany = getTooManyError(rules)
-  for (const file of passing) {
-    if (!accepted.includes(file)) {
-      failed.set(file, [tooMany])
+  const room = rules.multiple ? getFileUploadRoom(value, rules) : passing.length === 1 ? 1 : 0
+  const accepted = passing.slice(0, room).map((index) => incoming[index])
+  if (accepted.length < passing.length) {
+    const tooMany = getTooManyError(rules)
+    for (let index = accepted.length; index < passing.length; index += 1) {
+      failed.set(passing[index], [tooMany])
     }
   }
-  const rejected = incoming
-    .filter((file) => failed.has(file))
-    .map((file) => ({ file, errors: failed.get(file)! }))
+  const rejected: FileUploadRejection[] = []
+  for (const [index, file] of incoming.entries()) {
+    const errors = failed.get(index)
+    if (errors) {
+      rejected.push({ file, errors })
+    }
+  }
 
   if (accepted.length === 0) {
     return { value: value as File[], added: [], removed: [], rejected }
