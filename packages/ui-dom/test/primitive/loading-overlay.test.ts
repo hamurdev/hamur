@@ -635,6 +635,30 @@ describe('loadingOverlayPrimitive', () => {
       },
     )
 
+    it.each([
+      { loading: 'Uploading', after: 'Loading finished' },
+      { loading: '', after: '' },
+    ])(
+      'uses the updated loading label "$loading" when the announcement is due',
+      ({ loading, after }) => {
+        const rendered = render({
+          loading: true,
+          delay: 0,
+          minDuration: 0,
+          labels: { loading: 'Saving' },
+        })
+        pass(100)
+        rendered.update({ labels: { loading } })
+        pass(99)
+        expect(rendered.status.textContent).toBe('')
+        pass(1)
+        expect(rendered.status.textContent).toBe(loading)
+        rendered.update({ loading: false })
+        expect(isBlocked(rendered)).toBe(false)
+        expect(rendered.status.textContent).toBe(after)
+      },
+    )
+
     it('says no end when the start was not said yet', () => {
       const rendered = render({ loading: true, delay: 0, minDuration: 0 })
       pass(100)

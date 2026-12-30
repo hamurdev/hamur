@@ -175,10 +175,10 @@ function createLoadingOverlayRuntime(context: {
 
   const announceLoading = () => {
     if (announced || statusSince === null) return
-    const text = getLoadingOverlayLabels(options.labels).loading
     // A region that was just added is not read yet.
     const wait = statusSince + LIVE_ANNOUNCER_MOUNT_DELAY - performance.now()
     const say = () => {
+      const text = getLoadingOverlayLabels(options.labels).loading
       announced = text !== ''
       status.announce(text)
     }
