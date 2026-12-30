@@ -106,9 +106,11 @@ export const DEFAULT_BREADCRUMB_LABELS: BreadcrumbLabels = {
 export function getBreadcrumbLabels(
   labels: Partial<BreadcrumbLabels> | undefined,
 ): BreadcrumbLabels {
+  const root = labels?.root
+  const ellipsis = labels?.ellipsis
   return {
-    root: labels?.root ?? DEFAULT_BREADCRUMB_LABELS.root,
-    ellipsis: labels?.ellipsis ?? DEFAULT_BREADCRUMB_LABELS.ellipsis,
+    root: root?.trim() ? root : DEFAULT_BREADCRUMB_LABELS.root,
+    ellipsis: ellipsis?.trim() ? ellipsis : DEFAULT_BREADCRUMB_LABELS.ellipsis,
   }
 }
 
