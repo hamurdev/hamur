@@ -212,6 +212,34 @@ describe('tableOfContentsPrimitive', () => {
     expect(heading.hasAttribute('tabindex')).toBe(false)
   })
 
+  it('leaves no temporary tabindex on a hidden target when the reader takes over', () => {
+    const { items } = setup()
+    frame()
+    layout.headings.two.checkVisibility = () => false
+    items[1].link.focus()
+    press(items[1].link)
+    layout.scroller.dispatchEvent(new Event('wheel', { bubbles: true }))
+    vi.advanceTimersByTime(QUIET)
+    expect(layout.headings.two.hasAttribute('tabindex')).toBe(false)
+  })
+
+  it('ignores a hidden target revealed after the fragment events of a press and a scroll', () => {
+    const { items } = setup()
+    frame()
+    layout.headings.four.checkVisibility = () => false
+    press(items[3].link)
+    history.replaceState(null, '', '#four')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    window.dispatchEvent(new HashChangeEvent('hashchange'))
+    vi.advanceTimersByTime(QUIET)
+    layout.scrollTo(700)
+    expect(current()).toEqual(['#two'])
+    layout.headings.four.checkVisibility = () => true
+    window.dispatchEvent(new Event('resize'))
+    frame()
+    expect(current()).toEqual(['#two'])
+  })
+
   it('takes the `tabindex` back from a section that got no focus', () => {
     const { items } = setup()
     frame()

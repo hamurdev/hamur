@@ -248,7 +248,12 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
       const id = getLinkValue(element)
       const target = id === null ? null : findSection(element, id)
       if (id === null || !target) return
-      if (options.focusTarget && !target.hasAttribute('tabindex') && !isFocusable(target)) {
+      if (
+        options.focusTarget &&
+        !target.hasAttribute('tabindex') &&
+        (target.checkVisibility?.() ?? true) &&
+        !isFocusable(target)
+      ) {
         runtime.releaseFocus?.()
         const remove = addTemporaryTabIndex(target as HTMLElement)
         runtime.releaseFocus = () => {
