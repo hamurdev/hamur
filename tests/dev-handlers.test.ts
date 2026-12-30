@@ -24,9 +24,9 @@ afterEach(async () => {
 
 const mock = (answer: string) =>
   `export default (request: Request): Response | undefined => (new URL(request.url).pathname.startsWith("/__mock/skip") ? undefined : new Response("${answer} ${MARKER}"));\n`
-const MODULE = `export default defineModule({ meta: { name: "dev-mock" }, setup(options, hamur) { addDevServerHandler({ route: "/__devtools/", handler: () => new Response("module ${MARKER}") }); addWatchFile("./data/watched.json"); } });\n`
+const MODULE = `export default defineModule({ meta: { name: "dev-mock" }, setup(options, hamur) { addServer("./endpoints/door.ts"); addDevServerHandler({ route: "/__devtools/", handler: () => new Response("module ${MARKER}") }); addWatchFile("./data/watched.json"); } });\n`
 
-async function app(): Promise<string> {
+async function app(vercel = false): Promise<string> {
   const root = await mkdtemp(join(tmpdir(), "hamur-dev-handlers-"))
   roots.push(root)
   await cp(join(import.meta.dir, "fixtures/dev-server"), root, { recursive: true })
@@ -34,12 +34,30 @@ async function app(): Promise<string> {
   await Bun.write(join(root, "data/watched.json"), "1")
   await Bun.write(
     join(root, "modules/mock.ts"),
-    `import { addDevServerHandler, addWatchFile, defineModule } from "hamur/kit";\n${MODULE}`,
+    `import { addServer, addDevServerHandler, addWatchFile, defineModule } from "hamur/kit";\n${MODULE}`,
   )
   await writeFile(
     join(root, "hamur.config.ts"),
     `import mock from "./modules/mock.ts";
-import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "html", use: [mock()], devServer: { handlers: [{ route: "/__mock/", handler: "./dev/mock.ts" }] } }));\n`,
+import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "html",${vercel ? `preset:"vercel",scheduledTasks:{"@daily":"tick"},` : ""} server:{health:true,openapi:{ui:"scalar"},metrics:{prometheus:{path:"/_hamur/stats",token:"test-metrics"}},revalidate:{token:"0123456789012345678901234567890123456789"}}, use: [mock()], devServer: { handlers: [{ route: "/__mock/", handler: "./dev/mock.ts" }] } }));\n`,
+  )
+  await Bun.write(
+    join(root, "endpoints/door.ts"),
+    `import {defineMiddleware,defineServer} from "hamur/server"
+export * from "./handlers.ts"
+export default defineServer({middleware:[{route:"/_hamur/vendor/**",handler:defineMiddleware(()=>new Response("ready"))}]})`,
+  )
+  await Bun.write(
+    join(root, "endpoints/handlers.ts"),
+    `import { defineHandler } from "hamur/server"
+export const hook=defineHandler({route:"/_hamur/webhook",method:"POST",raw:true,handler:()=>"ok"})
+export const read = defineHandler({route: "/_hamur/catalog/:item", method: "GET", raw: true, handler: () => "catalog"})
+export const upload = defineHandler({route: "/_hamur/cms/media/:file", method: "PUT", raw: true, handler: () => "upload"})
+export const panel = defineHandler({route: "/_hamur/devtools/api/catalog", method: "GET", raw: true, handler: () => "panel"})`,
+  )
+  await Bun.write(
+    join(root, "server/tasks/tick.ts"),
+    'import {defineTask} from "hamur/server"; export default defineTask({run:()=>{}})',
   )
   await linkPackages(root)
   return root
@@ -72,7 +90,7 @@ async function until<T>(
 }
 
 test("hamur dev answers a config and a module dev handler before the app, and a watched file restarts it once", async () => {
-  const root = await app()
+  const root = await app(true)
   const favicon = new Uint8Array(22)
   favicon.set([0, 0, 1, 0, 1, 0, 16, 16])
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ", "base64")
@@ -92,7 +110,7 @@ test("hamur dev answers a config and a module dev handler before the app, and a 
   const base = `http://127.0.0.1:${port}`
   const proc = Bun.spawn([process.execPath, CLI, "dev", root, "--port", String(port), "--host", "127.0.0.1"], {
     cwd: root,
-    env: process.env,
+    env: { ...process.env, CRON_SECRET: "test-cron" },
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
@@ -114,6 +132,26 @@ test("hamur dev answers a config and a module dev handler before the app, and a 
     30_000,
   )
 
+  const network = (path: string, method = "GET") =>
+    fetch(`${base}/_hamur/${path}`, { method, headers: { "x-forwarded-for": "192.168.1.30" } })
+  expect((await fetch(base + "/_hamur/vendor/status")).status, output).toBe(200)
+  expect([
+    (await network("webhook", "POST")).status,
+    (await network("vendor/status")).status,
+    (await network("stats")).status,
+    (await network("revalidate", "POST")).status,
+    (await network("cron")).status,
+    (await network("health")).status,
+    (await network("openapi.json")).status,
+    (await network("api-docs")).status,
+    (await network("catalog/a")).status,
+    (await network("cms/media/a", "PUT")).status,
+    (await network("catalog/a", "POST")).status,
+    (await network("devtools/api/catalog")).status,
+    (await network("content/dev/chunks/posts.json")).status,
+    (await network("cms/extensions/dev.js")).status,
+    (await network("qwik/abc.js")).status,
+  ]).toEqual([200, 200, 401, 401, 401, 200, 200, 200, 200, 200, 403, 403, 403, 403, 403])
   expect(await (await fetch(`${base}/__mock/a`)).text()).toBe(`config ${MARKER}`)
   expect(await (await fetch(`${base}/__devtools/`)).text()).toBe(`module ${MARKER}`)
   expect((await fetch(`${base}/__mock/skip`)).status).toBe(404)

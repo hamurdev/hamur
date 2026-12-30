@@ -97,6 +97,14 @@ test("the tasks tab's routes list the runs of the triggers hamur dev can start, 
   )
 
   expect(await (await fetch(`${base}/api/run`)).json()).toEqual({ result: { a: 1 } })
+  for (const [method, path] of [
+    ["GET", "tasks"],
+    ["POST", "tasks/echo"],
+  ] as const) {
+    const denied = await fetch(`${base}/_hamur/${path}`, { method, headers: { "x-forwarded-for": "192.168.1.30" } })
+    expect(denied.status).toBe(403)
+  }
+  expect((await runs()).some((run) => run.trigger === "http")).toBe(false)
   const http = await fetch(`${base}/_hamur/tasks/echo`, {
     method: "POST",
     headers: { "content-type": "application/json" },
