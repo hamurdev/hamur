@@ -262,6 +262,24 @@ describe('getSplitterInitialLayout', () => {
 })
 
 describe('validateSplitterLayout', () => {
+  it('crosses collapse boundaries on enabled panels first', () => {
+    const a = { disabled: true, minSize: 20, collapsible: true }
+    const c = { minSize: 20, collapsible: true }
+    const open = panels(a, { maxSize: 60 }, c)
+    close(validateSplitterLayout([0, 100, 0], constraintsOf(open)), [0, 60, 40])
+    const shrink = panels(a, { minSize: 80 }, c)
+    close(validateSplitterLayout([20, 60, 20], constraintsOf(shrink)), [20, 80, 0])
+  })
+
+  it('opens a panel that fits without violating an expanded minimum', () => {
+    const list = panels(
+      { minSize: 60, collapsible: true },
+      { minSize: 80, maxSize: 80 },
+      { minSize: 10, collapsible: true },
+    )
+    close(validateSplitterLayout([0, 100, 0], constraintsOf(list)), [0, 80, 20])
+  })
+
   it('opens a collapsed panel to its minimum when no expanded panel can fill the gap', () => {
     const list = panels({ maxSize: 90 }, { collapsible: true, minSize: 20 })
     close(validateSplitterLayout([100, 0], constraintsOf(list)), [80, 20])
@@ -775,6 +793,21 @@ describe('reconcileSplitterLayout', () => {
     expect(result.value).toEqual({ b: 50, c: 50 })
   })
 
+  it('redistributes multiple removals in the old order before sizing a new panel', () => {
+    const next = panels({ key: 'e' }, { key: 'b' }, { key: 'f', defaultSize: 20 })
+    const result = reconcileSplitterLayout({
+      previousKeys: ['a', 'b', 'c', 'd', 'e'],
+      panels: next,
+      constraints: constraintsOf(next),
+      value: { a: 10, b: 20, c: 10, d: 10, e: 50 },
+      remembered: {},
+      metrics: null,
+    })
+    expect(result.value).toEqual({ e: 40, b: 40, f: 20 })
+    expect(result.remembered).toEqual({ a: 10, c: 10, d: 10 })
+    expect(result.reason).toBe(REASONS.initial)
+  })
+
   it('gives a returning panel its remembered size back from the others', () => {
     const result = reconcileSplitterLayout({
       previousKeys: ['a', 'c'],
@@ -835,6 +868,23 @@ describe('reconcileSplitterLayout', () => {
 })
 
 describe('getSplitterLayoutAtSize', () => {
+  it('keeps collapsed pixels when all expanded siblings preserve their pixel sizes', () => {
+    const list = panels(
+      { minSize: '100px', collapsedSize: '40px', collapsible: true },
+      { resizeBehavior: 'preserve-pixel-size' },
+    )
+    close(
+      getSplitterLayoutAtSize({
+        sizes: [4, 96],
+        requestedConstraints: constraintsOf(list, metrics(1000)),
+        constraints: constraintsOf(list, metrics(2000)),
+        requestedSize: 1000,
+        size: 2000,
+      }),
+      [2, 98],
+    )
+  })
+
   it('redistributes to flexible panels first when a minimum binds', () => {
     const list = panels({ resizeBehavior: 'preserve-pixel-size' }, { minSize: 40 }, {})
     const sizes = [20, 40, 40]
