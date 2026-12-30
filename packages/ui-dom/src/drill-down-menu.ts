@@ -387,7 +387,10 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
     const fromTitle = focused.matches(TITLE)
     if (!fromTitle && !focused.matches(ROW)) return false
     const rows = within(level, fromTitle ? `${ROW},${TITLE}` : ROW).filter(
-      (each) => !closest(each, '[inert],[hidden]') && (each.checkVisibility?.() ?? true),
+      (each) =>
+        !each.matches(':disabled') &&
+        !closest(each, '[inert],[hidden]') &&
+        (each.checkVisibility?.() ?? true),
     )
     const next = getListKeyTarget(event.key, rows.indexOf(focused), rows.length, VERTICAL_LIST_KEYS)
     if (next !== null) rows[next].focus()

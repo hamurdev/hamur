@@ -511,6 +511,26 @@ describe('drillDownMenuPrimitive', () => {
       expect(go('Home')).toEqual(['back-men', false])
     })
 
+    it('skips disabled rows with ArrowDown, ArrowUp, Home and End', () => {
+      const { levels } = t.menu({}, { levels: [{}, { value: 'men' }] })
+      const { row } = levels[0]
+      row({ trigger: 'men' }, 'first').setAttribute('disabled', '')
+      row({ link: 'women' })
+      row({ trigger: 'men' }, 'middle').setAttribute('disabled', '')
+      row({ link: 'kids' })
+      row({ trigger: 'men' }, 'last').setAttribute('disabled', '')
+
+      byId('women').focus()
+      expect(key(document.activeElement!, 'ArrowDown')).toBe(false)
+      expect(focused()).toBe('kids')
+      expect(key(document.activeElement!, 'ArrowUp')).toBe(false)
+      expect(focused()).toBe('women')
+      expect(key(document.activeElement!, 'End')).toBe(false)
+      expect(focused()).toBe('kids')
+      expect(key(document.activeElement!, 'Home')).toBe(false)
+      expect(focused()).toBe('women')
+    })
+
     it('moves from the Title, where focus lands, to the rows around it', () => {
       t.menu({ defaultPath: ['men'] })
       byId('title-men').focus()
