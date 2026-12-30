@@ -178,6 +178,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   const options = context.options as MessageThreadOptions
 
   const entries = new Map<Element, Entry>()
+  const isMounted = (entry: Entry) => entries.get(entry.element) === entry
   const fresh = new Set<Entry>()
   /** The messages in document order; `null` before the first render. */
   let ordered: Entry[] | null = null
@@ -407,6 +408,10 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   /** The rows a Virtualizer has not mounted yet since they arrived. */
   const arriving = new Set<string>()
   const arrivingTimeout = new Timeout()
+  const clearArriving = () => {
+    arriving.clear()
+    arrivingTimeout.clear()
+  }
 
   const waits = new Map<Entry, Timeout>()
 
@@ -415,14 +420,17 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     waits.delete(entry)
   }
 
+  const shouldWait = (entry: Entry) =>
+    isMounted(entry) && isPending(entry) && isAnnounced(optionsOf(entry))
+
   const startWait = (entry: Entry) => {
     stopWait(entry)
-    if (!isPending(entry) || !isAnnounced(optionsOf(entry))) return
+    if (!shouldWait(entry)) return
     const timeout = new Timeout()
     waits.set(entry, timeout)
     timeout.start(options.announceDelay, () => {
       waits.delete(entry)
-      if (!isPending(entry) || !isAnnounced(optionsOf(entry))) return
+      if (!shouldWait(entry)) return
       base.announce(getMessageThreadReplying(options.labels, authorOf(entry)), true)
     })
   }
@@ -431,7 +439,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     if (optionsOf(entry).own && options.followOwn && !state.following) base.scrollToEnd()
     // After Log's own microtask, so a wait is said after the messages of the same moment.
     queueMicrotask(() => {
-      if (attached && entries.has(entry.element)) startWait(entry)
+      if (attached) startWait(entry)
     })
   }
 
@@ -498,7 +506,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     fresh.clear()
     const byElement = mergeInDocumentOrder(
       (previous ?? [])
-        .filter((entry) => entries.get(entry.element) === entry && !added.includes(entry))
+        .filter((entry) => isMounted(entry) && !added.includes(entry))
         .map((entry) => entry.element),
       added.map((entry) => entry.element),
     )
@@ -552,10 +560,16 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     const next = inside.find((each) => each.getScrollElement() === viewport) ?? null
     if (next === handle) return
     stopKeys?.()
+    clearArriving()
     handle = next
     next?.keepTail(NEWEST_ROWS)
     stopKeys =
       next?.subscribeKeys((previous, keys) => {
+        // A removed key may return as history before the pending arrival expires.
+        if (arriving.size) {
+          const present = new Set(keys)
+          for (const key of arriving) if (!present.has(key)) arriving.delete(key)
+        }
         if (!virtual()) return
         readChange<string>(
           previous.filter(isMessageThreadMessageKey),
@@ -647,8 +661,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
         emptied = false
         focused = null
         for (const entry of Array.from(waits.keys())) stopWait(entry)
-        arriving.clear()
-        arrivingTimeout.clear()
+        clearArriving()
         switchTimeout.clear()
         trimTimeout.clear()
         trimmed = undefined

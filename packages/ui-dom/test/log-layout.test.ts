@@ -719,6 +719,72 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       expect(rendered.said()).toEqual(row.expected)
     })
 
+    it.each(['before', 'after'])(
+      'keeps a queued virtual row silent when resync runs %s its completion',
+      async (order) => {
+        const rendered = await renderVirtual(
+          { options: { announceDelay: 500 } },
+          {},
+          { pending: true },
+        )
+        await rendered.add('reply')
+        expect(rendered.said()).toEqual([])
+        if (order === 'before') rendered.api.resync()
+        rendered.items.get('reply')!.update({ pending: false })
+        if (order === 'after') rendered.api.resync()
+        await wait(550)
+        expect(rendered.said()).toEqual([])
+        rendered.items.get('m299')!.update({ pending: false })
+        await wait(550)
+        expect(rendered.said()).toEqual(['Message m299'])
+      },
+    )
+
+    it('drops a queued completion when a later resync removes its virtual row', async () => {
+      const rendered = await renderVirtual(
+        { options: { announceDelay: 500 } },
+        {},
+        { pending: true },
+      )
+      rendered.items.get('m298')!.update({ pending: false })
+      rendered.items.get('m299')!.update({ pending: false })
+      await frames()
+      expect(rendered.said()).toEqual([])
+      rendered.params.collection = rendered.params.collection.slice(0, -1)
+      rendered.controller.sync()
+      rendered.api.resync()
+      await wait(550)
+      expect(rendered.said()).toEqual(['Message m298'])
+    })
+
+    it.each([
+      { action: 'replaces', next: ['history'] },
+      { action: 'empties', next: [] },
+    ])(
+      'clears trimmed unread rows and announcements when resync $action the virtual collection',
+      async ({ next }) => {
+        const rendered = await renderVirtual(
+          { options: { following: false, announce: 'count', announceDelay: 1000 } },
+          { collection: ['first'], estimatedItemSize: 20 },
+        )
+        await rendered.add('a', 'b')
+        expect(rendered.instance.state.unread).toBe(2)
+        rendered.params.collection = ['b']
+        rendered.controller.sync()
+        await frames()
+        expect(rendered.instance.state.unread).toBe(2)
+        expect(rendered.said()).toEqual([])
+        rendered.params.collection = next
+        rendered.controller.sync()
+        rendered.api.resync()
+        await frames()
+        expect(rendered.instance.state.unread).toBe(0)
+        expect(following(rendered)).toBe(false)
+        await wait(1050)
+        expect(rendered.said()).toEqual([])
+      },
+    )
+
     it('leaves a row retracted before its window ends out of the count and the Status', async () => {
       const rendered = await renderVirtual({
         options: { announceDelay: 1000, defaultFollowing: false },

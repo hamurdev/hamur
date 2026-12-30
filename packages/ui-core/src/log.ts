@@ -43,7 +43,7 @@ export const LOG_IGNORE_ATTRIBUTE = 'data-log-ignore'
 
 export function getLogLabels(labels: Partial<LogLabels> | undefined): LogLabels {
   return {
-    jumpToEnd: labels?.jumpToEnd ?? DEFAULT_LOG_LABELS.jumpToEnd,
+    jumpToEnd: labels?.jumpToEnd?.trim() ? labels.jumpToEnd : DEFAULT_LOG_LABELS.jumpToEnd,
     unread: labels?.unread ?? DEFAULT_LOG_LABELS.unread,
     added: labels?.added ?? DEFAULT_LOG_LABELS.added,
   }
@@ -52,7 +52,7 @@ export function getLogLabels(labels: Partial<LogLabels> | undefined): LogLabels 
 /** The JumpToEnd button's text, which is its name: how many are new, else where it goes. */
 export function getLogJumpLabel(labels: Partial<LogLabels> | undefined, unread: number) {
   const { jumpToEnd, unread: count } = getLogLabels(labels)
-  return unread > 0 && count ? formatPaginationLabel(count, { count: unread }) : jumpToEnd
+  return unread > 0 && count.trim() ? formatPaginationLabel(count, { count: unread }) : jumpToEnd
 }
 
 /** The announcement of `count` Items; `''` for an empty label. */

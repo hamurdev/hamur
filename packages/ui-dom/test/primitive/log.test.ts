@@ -12,12 +12,15 @@ const microtasks = async () => {
 describe.skipIf(!isJSDOM)('logPrimitive', () => {
   let k: Awaited<ReturnType<typeof loadKernel>>
   let log: typeof import('../../src/log')
+  let resetWarnings: () => void
   let unmount: (() => void) | undefined
   beforeAll(async () => {
     k = await loadKernel()
     log = await import('../../src/log')
+    resetWarnings = (await import('@hamur/ui-utils/warn')).reset
   })
   beforeEach(() => {
+    resetWarnings()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -214,6 +217,44 @@ describe.skipIf(!isJSDOM)('logPrimitive', () => {
       expect(said()).toEqual(['New'])
     })
 
+    it.each(['before', 'after'])(
+      'keeps a pending completion silent when resync runs %s it in the same commit',
+      async (order) => {
+        const { said, line, api } = await render({ lines: 1 })
+        const pending = line('Restored', { pending: true })
+        await microtasks()
+        if (order === 'before') api.resync()
+        pending.update({ pending: false })
+        if (order === 'after') api.resync()
+        await announced()
+        expect(said()).toEqual([])
+        line('Fresh')
+        await announced()
+        expect(said()).toEqual(['Fresh'])
+      },
+    )
+
+    it.each(['retraction', 'resync', 'reset'])(
+      'waits the full delay after a %s empties the previous batch',
+      async (reason) => {
+        const { said, line, lines, api } = await render({ lines: 1 })
+        const first = line('Withdrawn')
+        await announced(900)
+        first.remove()
+        if (reason === 'reset') {
+          lines[0].remove()
+          line('History')
+        }
+        if (reason === 'resync') api.resync()
+        await microtasks()
+        line('Fresh')
+        await announced(999)
+        expect(said()).toEqual([])
+        await announced(1)
+        expect(said()).toEqual(['Fresh'])
+      },
+    )
+
     it('takes the text from `getItemText`', async () => {
       const getItemText = (item: Element) => `Ada: ${item.textContent}`
       const { said, line } = await render({ lines: 1, options: { getItemText } })
@@ -299,6 +340,32 @@ describe.skipIf(!isJSDOM)('logPrimitive', () => {
       await microtasks()
       expect(instance.state.unread).toBe(0)
     })
+
+    it.each(['empties', 'replaces'])(
+      'clears trimmed unread counts when resync %s the log',
+      async (action) => {
+        const { instance, line, lines, root, api } = await render({
+          lines: 1,
+          options: { defaultFollowing: false },
+        })
+        const added = [line(), line(), line()]
+        await microtasks()
+        lines[0].remove()
+        added[0].remove()
+        await microtasks()
+        expect(instance.state.unread).toBe(3)
+        expect(root.hasAttribute('data-unread')).toBe(true)
+        added[1].remove()
+        added[2].remove()
+        if (action === 'replaces') line('Other branch')
+        api.resync()
+        await microtasks()
+        expect(instance.state.unread).toBe(0)
+        expect(root.hasAttribute('data-unread')).toBe(false)
+        expect(log.logJumpLabel(instance.state, instance.options)).toBe('Jump to latest')
+        expect(instance.state.following).toBe(false)
+      },
+    )
 
     it('counts nothing while following', async () => {
       const { instance, line } = await render({ lines: 1 })
@@ -511,6 +578,25 @@ describe.skipIf(!isJSDOM)('logPrimitive', () => {
       expect(viewport.hasAttribute('aria-label')).toBe(false)
       vi.advanceTimersByTime(0)
       expect(warnings()).toContain('no accessible name')
+    })
+
+    it.each([
+      { ids: 'missing', warning: true },
+      { ids: 'log-title', warning: false },
+      { ids: 'missing log-title', warning: false },
+    ])('checks the referenced viewport name for "$ids"', async ({ ids, warning }) => {
+      const { viewport } = await render({
+        before(element) {
+          element.removeAttribute('aria-label')
+          element.setAttribute('aria-labelledby', ids)
+        },
+      })
+      const title = viewport.ownerDocument.createElement('span')
+      title.id = 'log-title'
+      title.textContent = 'Updates'
+      viewport.before(title)
+      vi.advanceTimersByTime(0)
+      expect(warnings().includes('no accessible name')).toBe(warning)
     })
 
     it('asks for a Status when there is something to say', async () => {

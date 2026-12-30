@@ -167,6 +167,15 @@ export interface LogExtension {
   isItemKey?: ((key: string) => boolean) | undefined
 }
 
+function hasLogName(element: HTMLElement) {
+  if (element.getAttribute('aria-label')?.trim() || element.ariaLabelledByElements?.length) {
+    return true
+  }
+  const root = element.getRootNode() as Document | ShadowRoot
+  const ids = element.getAttribute('aria-labelledby')
+  return Boolean(ids?.split(/\s+/).some((id) => id && root.getElementById?.(id)))
+}
+
 /** Log's api over a primitive's context that has Log's options and state. */
 export function createLogApi(
   context: Context<any, any>,
@@ -206,7 +215,7 @@ export function createLogApi(
   /** The Items counted in `unread` that are still in the log. */
   const arrived = new Set<Entry>()
   /** What is announced next, with what identifies it: a row's key, else the Item. */
-  const batch = new Map<Entry, Entry>()
+  const batch = new Set<Entry>()
   /** What was still pending when its Item went, or when its batch was announced. */
   const unfinished = new Set<Entry>()
   const batchTimeout = new Timeout()
@@ -355,12 +364,9 @@ export function createLogApi(
     for (const entry of entries) {
       const props = typeof entry === 'string' ? undefined : items.get(entry)?.()
       if (props && (props.announce === false || props.pending)) continue
-      // A windowed row is in the batch by its key already.
-      if (props && virtual() && Array.from(batch.keys(), itemOf).includes(entry as Element))
-        continue
       const identity = identify(entry)
       unfinished.delete(identity)
-      batch.set(entry, identity)
+      batch.add(identity)
     }
     if (batch.size > 0 && !batchTimeout.isStarted()) {
       batchTimeout.start(options.announceDelay, announceBatch)
@@ -370,43 +376,47 @@ export function createLogApi(
   const applyChange = (previous: readonly Entry[], next: readonly Entry[], quiet: boolean) => {
     const { added, dropped, trimmed, replaced, reset } = diffLogItems(previous, next)
     for (const entry of [...dropped, ...trimmed]) unfinished.delete(entry)
+    const finished = replaced.filter(([entry]) => unfinished.delete(entry))
     if (next.length === 0 && previous.length > 0) cleared = true
     const refilled = cleared && next.length > 0
     if (refilled) cleared = false
+    // A previous batch may still contain rows trimmed before this change.
+    if (reset || refilled || !next.length) {
+      batch.clear()
+      batchTimeout.clear()
+      unfinished.clear()
+      arrived.clear()
+      set('unread', 0)
+      if (!quiet && next.length) {
+        change(true, REASONS.imperativeAction)
+        follow.sync()
+      }
+      return
+    }
     if (quiet) {
       const gone = [...dropped, ...trimmed, ...replaced.map(([entry]) => entry)]
       for (const entry of gone) batch.delete(entry)
+      if (!batch.size) batchTimeout.clear()
       const counted = gone.filter((entry) => arrived.delete(entry)).length
       if (counted > 0) set('unread', Math.max(0, state.unread - counted))
-      return
-    }
-    if (reset || refilled) {
-      batch.clear()
-      arrived.clear()
-      set('unread', 0)
-      change(true, REASONS.imperativeAction)
-      follow.sync()
       return
     }
     const retracted = new Set(dropped)
     const successors = new Map(replaced)
     const waiting = Array.from(batch)
     batch.clear()
-    for (const [entry, identity] of waiting) {
-      if (retracted.has(identity)) continue
-      const successor = successors.get(identity)
-      if (successor === undefined) batch.set(entry, identity)
-      else batch.set(successor, successor)
+    for (const entry of waiting) {
+      if (!retracted.has(entry)) batch.add(successors.get(entry) ?? entry)
     }
+    if (!batch.size) batchTimeout.clear()
     for (const [entry, successor] of replaced) if (arrived.delete(entry)) arrived.add(successor)
     if (!state.following) {
       const unread = state.unread - dropped.filter((entry) => arrived.delete(entry)).length
       // The oldest that were trimmed stay in the count.
       for (const entry of trimmed) arrived.delete(entry)
       for (const entry of added) arrived.add(entry)
-      set('unread', next.length === 0 ? 0 : unread + added.length)
+      set('unread', unread + added.length)
     }
-    const finished = replaced.filter(([entry]) => unfinished.delete(entry))
     enqueue([...finished.map(([, successor]) => successor), ...added])
   }
 
@@ -464,8 +474,8 @@ export function createLogApi(
   }
 
   const announceBatch = () => {
-    const identities = Array.from(batch.values())
-    const entries = Array.from(batch.keys(), itemOf).filter((item, index, all) => {
+    const identities = Array.from(batch)
+    const entries = identities.map(itemOf).filter((item, index, all) => {
       if (item && all.indexOf(item) !== index) return false
       const props = item && items.get(item)?.()
       if (props?.pending && virtual()) unfinished.add(identities[index])
@@ -535,10 +545,7 @@ export function createLogApi(
       if (!viewport) return
       const warnings = getLogWarnings({
         announce: options.announce as LogAnnounce,
-        named: Boolean(
-          viewport.getAttribute('aria-label')?.trim() ||
-          viewport.getAttribute('aria-labelledby')?.trim(),
-        ),
+        named: hasLogName(viewport),
         filled: content !== null && viewport.scrollHeight > viewport.clientHeight,
         items: items.size,
         virtual: virtual() !== null,
@@ -590,6 +597,8 @@ export function createLogApi(
         known = null
         cleared = false
         silent = false
+        unfinished.clear()
+        arrived.clear()
         batch.clear()
         batchTimeout.clear()
         emptyTimeout.clear()
@@ -630,11 +639,24 @@ export function createLogApi(
       const stop = part.watchProps?.(() => {
         const was = pending
         pending = Boolean(props().pending)
-        if (was && !pending && attached) enqueue([item])
+        // resync can run on either side of the update in the same commit.
+        if (was && !pending && attached) {
+          const identity = identify(item)
+          const cancel = () => {
+            if (batch.delete(identity) && !batch.size) batchTimeout.clear()
+          }
+          if (silent) cancel()
+          else {
+            enqueue([item])
+            queueMicrotask(() => {
+              if (silent) cancel()
+            })
+          }
+        }
       })
       return () => {
         stop?.()
-        if (props().pending && !virtual()) unfinished.add(item)
+        if (attached && props().pending && !virtual()) unfinished.add(item)
         items.delete(item)
         fresh.delete(item)
         schedule()
