@@ -383,6 +383,41 @@ describe('MarqueeController', () => {
   })
 
   describe('copies', () => {
+    it('removes focusable copy roots from the tab order and restores their tabindex on removal', () => {
+      const { contents, controller, resize } = setup()
+      contents[0].setAttribute('tabindex', '0')
+      resize(400, 312)
+      expect(contents).toHaveLength(3)
+      const firstCopy = contents[1]
+      const secondCopy = contents[2]
+      firstCopy.setAttribute('tabindex', '0')
+      secondCopy.setAttribute('tabindex', '2')
+      controller.sync()
+      expect(contents.map((element) => element.getAttribute('tabindex'))).toEqual(['0', '-1', '-1'])
+      controller.sync()
+      resize(200, 312)
+      expect(secondCopy.getAttribute('tabindex')).toBe('2')
+      expect(firstCopy.getAttribute('tabindex')).toBe('-1')
+      expect(contents[0].getAttribute('tabindex')).toBe('0')
+    })
+
+    it('handles a copy root that becomes a focusable anchor', async () => {
+      const { contents, controller, resize } = setup()
+      resize(200, 312)
+      const anchor = document.createElement('a')
+      contents[1].replaceWith(anchor)
+      contents[1] = anchor
+      controller.setContent(1, anchor)
+      controller.sync()
+      expect(anchor.hasAttribute('tabindex')).toBe(false)
+      anchor.href = '/copy'
+      await Promise.resolve()
+      expect(anchor.getAttribute('tabindex')).toBe('-1')
+      controller.setContent(1, null)
+      controller.sync()
+      expect(anchor.hasAttribute('tabindex')).toBe(false)
+    })
+
     it('takes the copies out of the tab order and restores a moved element', async () => {
       const { contents, resize, viewport } = setup()
       resize(400, 312)

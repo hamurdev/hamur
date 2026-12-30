@@ -585,19 +585,25 @@ export class MarqueeController {
   }
 
   private updateCopiesFocus() {
+    const removeFromTabOrder = (element: Element) => {
+      const tabIndex = element.getAttribute('tabindex')
+      if (tabIndex === '-1') {
+        return
+      }
+      if (!this.managedTabIndex.has(element)) {
+        this.managedTabIndex.set(element, tabIndex)
+      }
+      element.setAttribute('tabindex', '-1')
+    }
     this.contents.forEach((content, index) => {
       if (index === 0) {
         return
       }
+      if (content.matches(FOCUSABLE_SELECTOR)) {
+        removeFromTabOrder(content)
+      }
       for (const element of content.querySelectorAll(FOCUSABLE_SELECTOR)) {
-        const tabIndex = element.getAttribute('tabindex')
-        if (tabIndex === '-1') {
-          continue
-        }
-        if (!this.managedTabIndex.has(element)) {
-          this.managedTabIndex.set(element, tabIndex)
-        }
-        element.setAttribute('tabindex', '-1')
+        removeFromTabOrder(element)
       }
     })
     this.managedTabIndex.forEach((value, element) => {
