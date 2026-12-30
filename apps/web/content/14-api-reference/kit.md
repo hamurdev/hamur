@@ -501,7 +501,7 @@ function driverLabel(mount: { driver: string; builtIn?: string }, rootDir: strin
 
 ### `getLayerDirectories`, `LayerDirectories`
 
-The directories of the app and of each layer in the tree of `use`, highest priority first, the app first. Every path is absolute and ends in `/`. `name` is the layer's name and is absent for the app. `appPages` holds one path for each entry of `dir.pages`; `app` is the `srcDir`, and a layer's own `srcDir` changes `app` and the four `app*` entries. `shared` is `<root>/shared/`. It works anywhere a module runs.
+The directories of the app and of each layer in the tree of `use`, highest priority first, the app first. Every path is absolute and ends in `/`. If you open the app through a link, layers inside the app use that link too. Layers outside the app keep their own paths, including workspace packages linked from `node_modules`. `name` is the layer's name and is absent for the app. `appPages` holds one path for each entry of `dir.pages`; `app` is the `srcDir`, and a layer's own `srcDir` changes `app` and the four `app*` entries. `shared` is `<root>/shared/`. It works anywhere a module runs.
 
 ```ts
 interface LayerDirectories {
