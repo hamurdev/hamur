@@ -90,6 +90,69 @@ afterEach(() => {
 })
 
 describe('SchedulerController', () => {
+  describe('wall clock', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-11-10T23:59:30Z'))
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('updates both date and time immediately when the page becomes visible', () => {
+      const { controller, params, root } = setup()
+      Object.assign(params, { nowProp: false, todayProp: false, timeZone: 'UTC' })
+      controller.mount(root)
+      try {
+        expect(controller.getSnapshot().today).toBe('2026-11-10')
+        vi.setSystemTime(new Date('2026-11-11T08:03:00Z'))
+        document.dispatchEvent(new Event('visibilitychange'))
+        expect(controller.getSnapshot()).toMatchObject({
+          today: '2026-11-11',
+          now: '2026-11-11T08:03',
+        })
+      } finally {
+        controller.dispose()
+      }
+    })
+
+    it('keeps the automatic day current when only now is supplied', () => {
+      const { controller, params, root } = setup()
+      Object.assign(params, { todayProp: false, timeZone: 'UTC' })
+      controller.mount(root)
+      try {
+        expect(controller.getSnapshot().today).toBe('2026-11-10')
+        vi.advanceTimersByTime(30_000)
+        expect(controller.getSnapshot()).toMatchObject({ today: '2026-11-11', now: null })
+      } finally {
+        controller.dispose()
+      }
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('reflects a changed zone and clock overrides on sync', () => {
+      const { controller, params } = setup()
+      try {
+        Object.assign(params, { todayProp: false, nowProp: false, timeZone: 'UTC' })
+        controller.sync()
+        expect(controller.getSnapshot().today).toBe('2026-11-10')
+        params.timeZone = 'Asia/Tokyo'
+        controller.sync()
+        expect(controller.getSnapshot()).toMatchObject({
+          today: '2026-11-11',
+          now: '2026-11-11T08:59',
+        })
+        params.nowProp = true
+        params.todayProp = true
+        controller.sync()
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        controller.dispose()
+      }
+    })
+  })
+
   it('asks for the next and the previous day with the buttons’ reasons', () => {
     const { controller, params } = setup()
 
