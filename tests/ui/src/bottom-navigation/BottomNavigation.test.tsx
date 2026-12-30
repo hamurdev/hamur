@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { createRenderer } from '#test-utils'
+import { createRenderer, isJSDOM } from '#test-utils'
 import { fireEvent, screen } from '@mui/internal-test-utils'
 import { settle, tick, useWarningClock } from '../neutral/timing'
 import {
@@ -937,6 +937,16 @@ describe('<BottomNavigation />', () => {
       await render(<Bar />)
 
       expect(heightVariable()).toBe(`${HEIGHT}px`)
+    })
+
+    it.skipIf(isJSDOM)('tracks padding alone', async () => {
+      await render(<Bar />)
+      const bar = root()
+      bar.style.boxSizing = 'content-box'
+      await resizeRoot(96)
+      expect(heightVariable()).toBe('96px')
+      bar.style.paddingBottom = '12px'
+      await vi.waitFor(() => expect(heightVariable()).toBe('108px'))
     })
 
     it('follows the bar when it resizes', async () => {

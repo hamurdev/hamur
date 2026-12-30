@@ -369,6 +369,26 @@ describe('bottomNavigationPrimitive', () => {
   })
 
   describe('the height variable', () => {
+    it('caches an earlier Root’s resize without overwriting the later Root’s height', () => {
+      const first = scrolling('down')
+      const resizeFirst = Array.from(Resizes.callbacks)[0]!
+      const second = setup(() => s)
+      restores.push(() => second.unmountAll())
+      const { root } = second.navigation()
+      Object.defineProperty(root, 'offsetHeight', { value: 40 })
+      Resizes.fire()
+      expect(style()).toBe('40px')
+
+      Object.defineProperty(first.root, 'offsetHeight', { value: 80 })
+      resizeFirst()
+      expect(style()).toBe('40px')
+
+      second.unmountAll()
+      expect(style()).toBe('80px')
+      t.unmountAll()
+      expect(style()).toBe('')
+    })
+
     it('restores a collapsed Root’s expanded height when a later Root leaves', () => {
       const first = scrolling('down')
       first.scrollTo(300)
@@ -556,6 +576,21 @@ describe('bottom navigation warnings', () => {
     item({ href: '#profile' }, { label: '' }).anchor!.append(image)
     await settle()
     expect(warned('no accessible name')).toBe(false)
+  })
+
+  it('rechecks the current external label when its text changes', async () => {
+    const { item } = t.navigation()
+    const label = document.createElement('span')
+    label.id = 'destination'
+    label.textContent = 'Inbox'
+    document.body.append(label)
+    const { anchor } = item({ href: '#inbox' }, { label: '' })
+    anchor!.setAttribute('aria-labelledby', label.id)
+    await settle()
+    expect(warned('no accessible name')).toBe(false)
+    label.textContent = ' '
+    await settle()
+    expect(warned('no accessible name')).toBe(true)
   })
 
   it('checks again when the only Label unmounts and when it returns', async () => {

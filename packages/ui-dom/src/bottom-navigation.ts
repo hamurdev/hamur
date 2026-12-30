@@ -125,7 +125,9 @@ function createRootApi(context: {
         warn(BOTTOM_NAVIGATION_ROOTS_WARNING)
       }
 
-      const write = (value?: string) => {
+      const write = () => {
+        // Only the most recently attached Root owns the document variable.
+        const value = [...heights.values()].at(-1)
         if (
           shared.written &&
           (style.getPropertyValue(name) !== shared.written || style.getPropertyPriority(name))
@@ -142,14 +144,13 @@ function createRootApi(context: {
       const measure = () => {
         if (state.collapsed) return
         height = root.offsetHeight
-        const value = `${height}px`
-        heights.set(root, value)
-        write(value)
+        heights.set(root, `${height}px`)
+        write()
       }
       const Observer = (win as typeof globalThis).ResizeObserver
       if (Observer) {
         const observer = new Observer(measure)
-        observer.observe(root)
+        observer.observe(root, { box: 'border-box' })
         stops.push(() => observer.disconnect())
       }
       stops.push(
@@ -272,7 +273,7 @@ function createRootApi(context: {
         checks.clear()
         if (!heights.delete(root)) return
         if (!heights.size) roots.delete(doc)
-        write([...heights.values()].at(-1))
+        write()
       }
     },
     rootKeyDown(event, element) {
@@ -335,13 +336,15 @@ function hasNameContent(element: Element) {
   return named || Boolean(text)
 }
 
-function hasLinkName(element: Element) {
+function hasLinkName(element: Element, observe: (node: Element) => void) {
   const ids = element.getAttribute('aria-labelledby')?.trim()
   if (ids) {
     const root = element.getRootNode() as Document | ShadowRoot
     for (const id of ids.split(/\s+/)) {
       const label = root.getElementById?.(id)
-      if (label && hasNameContent(label)) return true
+      if (!label) continue
+      observe(label)
+      if (hasNameContent(label)) return true
     }
   }
   return hasNameContent(element)
@@ -352,22 +355,33 @@ function watchLinkWarnings(element: Element) {
   // The Label can bind after the Link, or change without a change to the Link's props.
   const check = () =>
     checks.start(0, () => {
+      observer?.disconnect()
       if (!element.isConnected) return
+      observe(element)
       const facts = {
         anchor: element.tagName === 'A',
         href: element.hasAttribute('href'),
-        named: hasLinkName(element),
+        named: hasLinkName(element, observe),
       }
       for (const message of getBottomNavigationLinkWarnings(facts)) warn(message)
     })
   const Mutations = (ownerWindow(element) as typeof globalThis).MutationObserver
   const observer = Mutations && new Mutations(check)
-  observer?.observe(element, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributeFilter: ['aria-label', 'aria-labelledby', 'aria-hidden', 'title', 'alt', 'href'],
-  })
+  const observe = (node: Element) =>
+    observer?.observe(node, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributeFilter: [
+        'id',
+        'aria-label',
+        'aria-labelledby',
+        'aria-hidden',
+        'title',
+        'alt',
+        'href',
+      ],
+    })
   check()
   return () => {
     observer?.disconnect()
