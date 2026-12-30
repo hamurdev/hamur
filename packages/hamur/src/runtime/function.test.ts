@@ -2583,6 +2583,40 @@ test("the cache key holds the host, so two hosts do not share an answer", async 
   expect([(await body(a)).value, (await body(b)).value]).toEqual(["a.localhost", "b.localhost"])
 })
 
+test("a cached GET handler with a variant answers private", async () => {
+  let runs = 0
+  const { handler, call } = app({
+    variant: defineHandler({
+      method: "GET",
+      cache: { maxAge: 60 },
+      handler: (_: unknown, { event }) => [event.context.cacheVariant ?? "", ++runs],
+    }),
+  })
+  handler.hooks.hook("request", (event) => {
+    event.context.cacheVariant = event.request.headers.get("x-variant") ?? ""
+  })
+  for (const [variant, count] of [
+    ["", 1],
+    ["a", 2],
+    ["b", 3],
+    ["a", 2],
+  ] as const) {
+    const headers = { "x-variant": variant }
+    const answer = await call("variant", { headers })
+    expect((await body(answer)).value).toEqual([variant, count])
+    const etag = answer.headers.get("etag")!
+    expect(etag).toBeTruthy()
+    const matched = await call("variant", { headers: { ...headers, "if-none-match": etag } })
+    expect(matched.status).toBe(304)
+    for (const response of [answer, matched]) {
+      expect(response.headers.get("etag")).toBe(etag)
+      expect(response.headers.get("vary")).toBe("x-hamur-context")
+      expect(response.headers.get("cache-control")).toBe(variant ? "private, max-age=60" : "public, max-age=60")
+    }
+  }
+  expect(runs).toBe(3)
+})
+
 test("varies naming cookie or authorization answers cache-control private, not public", async () => {
   const { call } = app({
     c309cookieVary: defineHandler({ method: "GET", cache: { maxAge: 30, varies: ["Cookie"] }, handler: () => 1 }),
