@@ -515,6 +515,32 @@ describe('<DrillDownMenu />', () => {
       expect(link('all-men')).toHaveFocus()
     })
 
+    it('skips rows hidden by visibility when moving with arrows and Home', async () => {
+      const hidden = { style: { visibility: 'hidden' } }
+      await render(<Menu linkProps={hidden} triggerProps={hidden} />)
+      await focus(trigger('men-again'))
+
+      await press(trigger('men-again'), 'ArrowDown')
+      expect(link('kids')).toHaveFocus()
+      await press(link('kids'), 'ArrowUp')
+      expect(trigger('men-again')).toHaveFocus()
+      await press(trigger('men-again'), 'Home')
+      expect(trigger('sale')).toHaveFocus()
+    })
+
+    it('moves past links without an href until they become focusable', async () => {
+      await render(<Menu />)
+      link('women').removeAttribute('href')
+      link('kids').removeAttribute('href')
+      await focus(trigger('men'))
+
+      await press(trigger('men'), 'End')
+      expect(trigger('men-again')).toHaveFocus()
+      link('women').tabIndex = -1
+      await press(trigger('men-again'), 'ArrowDown')
+      expect(link('women')).toHaveFocus()
+    })
+
     it('moves from the Title, where focus lands, to the rows around it', async () => {
       await render(<Menu rootProps={{ defaultPath: ['men'] }} />)
 

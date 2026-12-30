@@ -1,3 +1,4 @@
+import { isNamed } from './named-content'
 import { DragOwner, followDrag } from './hold-drag'
 import {
   isComposingKeyEvent,
@@ -165,20 +166,6 @@ function matchesWithin(target: Element | null, container: Element, selector: str
   }
   return false
 }
-
-const isNamed = (element: Element): boolean =>
-  ['aria-label', 'title', 'alt'].some((name) => element.getAttribute(name)?.trim()) ||
-  Boolean(
-    element
-      .getAttribute('aria-labelledby')
-      ?.split(/\s+/)
-      .some((id) => (element.getRootNode() as Document).getElementById?.(id)?.textContent?.trim()),
-  ) ||
-  Array.from(element.childNodes).some((child) =>
-    child.nodeType === 1
-      ? !(child as Element).matches('[hidden],[aria-hidden="true"]') && isNamed(child as Element)
-      : child.nodeType === 3 && Boolean(child.textContent?.trim()),
-  )
 
 let generatedIds = 0
 
