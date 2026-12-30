@@ -511,6 +511,66 @@ describe('drillDownMenuPrimitive', () => {
       expect(go('Home')).toEqual(['back-men', false])
     })
 
+    it('skips disabled rows with ArrowDown, ArrowUp, Home and End', () => {
+      const { levels } = t.menu({}, { levels: [{}, { value: 'men' }] })
+      const { row } = levels[0]
+      row({ trigger: 'men' }, 'first').setAttribute('disabled', '')
+      row({ link: 'women' })
+      row({ trigger: 'men' }, 'middle').setAttribute('disabled', '')
+      row({ link: 'kids' })
+      row({ trigger: 'men' }, 'last').setAttribute('disabled', '')
+
+      byId('women').focus()
+      expect(key(document.activeElement!, 'ArrowDown')).toBe(false)
+      expect(focused()).toBe('kids')
+      expect(key(document.activeElement!, 'ArrowUp')).toBe(false)
+      expect(focused()).toBe('women')
+      expect(key(document.activeElement!, 'End')).toBe(false)
+      expect(focused()).toBe('kids')
+      expect(key(document.activeElement!, 'Home')).toBe(false)
+      expect(focused()).toBe('women')
+    })
+
+    it.each([
+      { from: 'middle', name: 'ArrowDown', to: 'after' },
+      { from: 'middle', name: 'ArrowUp', to: 'before' },
+      { from: 'first', name: 'Home', to: 'start' },
+      { from: 'last', name: 'End', to: 'end' },
+      { from: 'first', name: 'ArrowUp', to: 'first' },
+      { from: 'last', name: 'ArrowDown', to: 'last' },
+    ])('handles $name when $from retains focus after being disabled', ({ from, name, to }) => {
+      const { levels } = t.menu({}, { levels: [{}, { value: 'men' }] })
+      const { row } = levels[0]
+      row({ trigger: 'men' }, 'first')
+      row({ link: 'start' })
+      row({ link: 'before' })
+      row({ trigger: 'men' }, 'above').setAttribute('disabled', '')
+      row({ trigger: 'men' }, 'middle')
+      row({ trigger: 'men' }, 'below').setAttribute('disabled', '')
+      row({ link: 'after' })
+      row({ link: 'end' })
+      row({ trigger: 'men' }, 'last')
+
+      const trigger = byId(from)
+      trigger.focus()
+      trigger.setAttribute('disabled', '')
+      expect(document.activeElement).toBe(trigger)
+      expect(key(trigger, name)).toBe(false)
+      expect(focused()).toBe(to)
+    })
+
+    it('does not open a disabled Trigger that retained focus', () => {
+      const onPathChange = vi.fn()
+      t.menu({ onPathChange })
+      const trigger = byId('open-men')
+      trigger.focus()
+      trigger.setAttribute('disabled', '')
+      expect(document.activeElement).toBe(trigger)
+      expect(key(trigger, 'ArrowRight')).toBe(true)
+      expect(onPathChange).not.toHaveBeenCalled()
+      expect(live()).toEqual(['level-root'])
+    })
+
     it('moves from the Title, where focus lands, to the rows around it', () => {
       t.menu({ defaultPath: ['men'] })
       byId('title-men').focus()
