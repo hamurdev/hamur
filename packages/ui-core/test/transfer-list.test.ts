@@ -75,6 +75,22 @@ describe('getTransferListMove', () => {
     expect(move({ cause: 'action', focused: 'c' })).toBeNull()
   })
 
+  it('checks the current shown item for disabled state when the focused item is a copy', () => {
+    const current = { id: 1, disabled: true }
+    const focused = { id: 1, disabled: false }
+    const options = {
+      cause: 'key' as const,
+      focused,
+      sourceShown: [current],
+      comparer: (a: typeof current, b: typeof current) => a.id === b.id,
+      isItemDisabled: (item: typeof current) => item.disabled,
+    }
+    expect(move(options)).toBeNull()
+    current.disabled = false
+    focused.disabled = true
+    expect(move(options)?.moved[0]).toBe(current)
+  })
+
   it('takes the double-clicked item alone', () => {
     expect(move({ cause: 'doubleClick', focused: 'c', sourceSelection: ['a'] })?.moved).toEqual([
       'c',

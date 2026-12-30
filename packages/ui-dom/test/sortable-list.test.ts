@@ -242,6 +242,57 @@ describe('SortableListController', () => {
     expect(document.activeElement).toBe(t.after)
   })
 
+  it('leaves focus outside when a controlled move does not rerender the items', () => {
+    const setValue = vi.fn()
+    const t = setup({ setValue })
+    t.handle('Bananas').focus()
+    t.key('Bananas', { key: 'ArrowDown', altKey: true })
+    expect(setValue).toHaveBeenCalledOnce()
+    t.after.focus()
+    vi.advanceTimersByTime(20)
+    expect(document.activeElement).toBe(t.after)
+  })
+
+  it('cancels the grab when the moving item becomes disabled', () => {
+    const t = setup()
+    t.handle('Apples').focus()
+    t.key('Apples', { key: 'Enter' })
+    t.key('Apples', { key: 'ArrowDown' })
+    expect(t.controller.getSnapshot().sorting).toBe(true)
+    const unregister = t.controller.registerItem(t.item('Apples'), 'Apples', () => true)
+    t.controller.afterRender(t.state.value)
+    vi.advanceTimersByTime(SORTABLE_LIST_STEP_STATUS_DELAY)
+    expect(t.controller.getSnapshot().sorting).toBe(false)
+    expect(t.status.textContent).toBe('Move canceled, Apples back at position 1 of 3')
+    expect(t.setValue).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(t.handle('Apples'))
+    unregister()
+  })
+
+  it('uses the current value for allowed steps and announcements during a grab', () => {
+    const t = setup({
+      comparer: (a, b) => (a.id ?? a) === (b.id ?? b),
+      itemToStringLabel: (item) => item.name ?? item,
+      canMove: ({ item, to }) => item !== 'Apples' || to !== 1,
+    })
+    t.handle('Apples').focus()
+    t.key('Apples', { key: 'Enter' })
+    expect(t.status.textContent).toContain('Apples picked up')
+    const update = (name: string) => {
+      t.state.value = [{ id: 'Apples', name }, 'Bananas', 'Cherries']
+      t.controller.afterRender(t.state.value)
+    }
+    update('Gala')
+    t.key('Apples', { key: 'ArrowDown' })
+    update('Pink Lady')
+    vi.advanceTimersByTime(SORTABLE_LIST_STEP_STATUS_DELAY)
+    expect(t.status.textContent).toBe('Pink Lady, position 2 of 3')
+    t.key('Apples', { key: 'Escape' })
+    expect(t.status.textContent).toBe('Move canceled, Pink Lady back at position 1 of 3')
+    expect(t.setValue).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(t.handle('Apples'))
+  })
+
   it('cancels a grab when the value changes from outside', () => {
     const t = setup()
     t.key('Apples', { key: 'Enter' })
