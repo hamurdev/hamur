@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getFileUploadId } from '@hamur/ui-core'
+  import type { FileUploadRejection } from '@hamur/ui-core'
+  import Rejection from './Rejection.svelte'
   import { requireRoot } from '../internals/options.svelte'
   import { useSelect } from '../internals/primitive.svelte'
 
@@ -12,13 +13,13 @@
   // svelte-ignore state_referenced_locally
   const instance = requireRoot('file-upload')
   const value = useSelect(instance, (state) => state.value as readonly File[])
-  const rejections = useSelect(
-    instance,
-    (state) => state.rejections as readonly { file: File }[],
-  )
-  const files = $derived(
-    rejected ? rejections.value.map((rejection) => rejection.file) : value.value,
-  )
+  const rejections = useSelect(instance, (state) => state.rejections as FileUploadRejection[])
 </script>
 
-{#each files as file, index (getFileUploadId(file))}{@render children?.(file, index)}{/each}
+{#if rejected}
+  {#each rejections.value as entry, index (entry)}
+    <Rejection {entry}>{@render children?.(entry.file, index)}</Rejection>
+  {/each}
+{:else}
+  {#each value.value as file, index (file)}{@render children?.(file, index)}{/each}
+{/if}

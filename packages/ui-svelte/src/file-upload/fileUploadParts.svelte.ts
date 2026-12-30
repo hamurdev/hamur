@@ -1,8 +1,8 @@
 import { createAttachmentKey } from 'svelte/attachments'
 import { getContext, setContext, untrack } from 'svelte'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { FileUploadFieldLink } from '@hamur/ui-dom/file-upload'
-import type { FileUploadApi, FileUploadPartItem } from '@hamur/ui-dom/file-upload'
+import { FileUploadFieldLink, fileUploadPartItem } from '@hamur/ui-dom/file-upload'
+import type { FileUploadApi, FileUploadListEntry } from '@hamur/ui-dom/file-upload'
 import { resolveFormatLocale } from '../internals/formatLocale'
 import {
   useFieldContext,
@@ -19,14 +19,14 @@ type Props = Record<string | symbol, any>
 type Hooked = { slot: () => Props; rest: () => Props }
 
 const zoneKey = Symbol('FileUploadDropzone')
-const listKey = Symbol('FileUploadList')
+export const listKey = Symbol('FileUploadList')
 const itemKey = Symbol('FileUploadItem')
 const inputRefKey = Symbol('FileUploadInputRef')
 
 const NAME = 'file-upload'
 
 interface ItemContext {
-  readonly item: FileUploadPartItem
+  readonly item: ReturnType<typeof fileUploadPartItem>
 }
 
 /** Sizes and counts are formatted with a fixed locale until the hydration is done, so the markup matches the server's. */
@@ -93,11 +93,7 @@ export function useFileUploadTrigger(
 
 /** The Items inside a List know whether it lists the rejections. */
 export function useFileUploadList(slotProps: () => Props, rest: () => Props): Hooked {
-  setContext(listKey, {
-    get rejected() {
-      return Boolean(slotProps().rejected)
-    },
-  })
+  setContext(listKey, () => Boolean(slotProps().rejected))
   return { slot: slotProps, rest }
 }
 
@@ -114,19 +110,14 @@ function requireRoot() {
 /** An Item is keyed by its part's id; the parts inside it read its `FileUploadPartItem` from the context. */
 export function useFileUploadItem(slotProps: () => Props, rest: () => Props, uid: string): Hooked {
   requireRoot()
-  const list = getContext<{ readonly rejected: boolean } | undefined>(listKey)
-  const rejected = () => list?.rejected ?? false
-  const item = $derived<FileUploadPartItem>({
-    key: uid,
-    file: slotProps().file as File,
-    rejected: rejected(),
-  })
+  const entry = getContext<() => FileUploadListEntry>(listKey)
+  const item = $derived(fileUploadPartItem(uid, slotProps().file as File, entry?.() ?? false))
   setContext(itemKey, {
     get item() {
       return item
     },
   } satisfies ItemContext)
-  return { slot: () => ({ ...slotProps(), key: uid, rejected: rejected() }), rest }
+  return { slot: () => ({ ...slotProps(), ...item }), rest }
 }
 
 /** The Item the part is placed in, which it passes to its slot as `item`. */

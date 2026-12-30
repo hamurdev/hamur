@@ -1100,11 +1100,28 @@ describe('<FileUpload />', () => {
     it('rejects the second copy of a file within one batch', async () => {
       const onValueChange = vi.fn()
       const a = makeFile('a.pdf')
-      await render(<Upload rootProps={{ multiple: true, onValueChange }} />)
+      const actionsRef = { current: null as { add(files: File[]): void } | null }
+      const { user } = await render(
+        <Upload rootProps={{ multiple: true, onValueChange, accept: '.pdf', actionsRef }} />,
+      )
       await pick([a, makeFile('a.pdf')])
       expect(onValueChange.mock.calls[0][0]).toEqual([a])
       expect(rejectedNames()).toEqual(['a.pdf'])
       expect(rejectedErrors()).toEqual(['File already added'])
+
+      const repeated = makeFile('b.txt')
+      await act(async () => actionsRef.current!.add([repeated, repeated]))
+      await settle()
+      expect(rejectedErrors()).toEqual([
+        'File type not accepted',
+        'File already added. File type not accepted',
+      ])
+      const [first, second] = screen.getAllByTestId('rejected-remove')
+      await user.click(first)
+      expect(rejectedErrors()).toEqual(['File already added. File type not accepted'])
+      expect(screen.getByTestId('rejected-remove')).toBe(second)
+      await user.click(second)
+      expect(rejectedNames()).toEqual([])
     })
 
     it.each([

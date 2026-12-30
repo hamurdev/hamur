@@ -8771,14 +8771,22 @@ const ANGULAR_NAMES: Record<
     },
     list: {
       providers: [fileUploadHook('provideFileUploadList')],
-      injected: { files: { ...fileUploadHook('injectFileUploadFiles'), owner: true } },
+      injected: {
+        files: { ...fileUploadHook('injectFileUploadFiles'), owner: true },
+        rejections: { ...fileUploadHook('injectFileUploadRejections'), owner: true },
+      },
     },
     item: {
       hooks: fileUploadHook('injectFileUploadItem'),
       providers: [fileUploadHook('provideFileUploadItem')],
-      own: ['file'],
+      own: ['file', 'rejection'],
       inputs: {
         file: { type: 'File', initial: '', required: true, doc: 'The file the item shows.' },
+        rejection: {
+          type: "import('@hamur/ui-core').FileUploadRejection | undefined",
+          initial: 'undefined',
+          doc: 'The record from a rejected list’s rejections() when the same file occurs more than once.',
+        },
       },
     },
     itemPreview: {

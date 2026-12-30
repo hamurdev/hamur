@@ -24,9 +24,10 @@ export function FileUploadItemError(props: FileUploadItemErrorProps): JSX.Elemen
   const instance = useRootInstance(fileUploadPrimitive, 'FileUpload')
   const model = useSelect(instance, selectModel as (state: any, options?: any) => any)
   return useFileUploadItemPart('itemError', props as UsePartProps, 'span', (context) => {
-    const errors = createMemo(
-      () => getFileUploadItemState(model(), context.item.file, context.item.rejected).errors,
-    )
+    const errors = createMemo(() => {
+      const { file, rejected, rejection } = context.item
+      return getFileUploadItemState(model(), file, rejected, rejection).errors
+    })
     return {
       get children() {
         const child = props.children

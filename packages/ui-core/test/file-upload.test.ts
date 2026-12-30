@@ -861,6 +861,27 @@ describe('getFileUploadModel', () => {
     expect(getFileUploadModel({ ...base, value: [], readOnly: true }).locked).toBe(true)
   })
 
+  it('keeps the identity and errors of each rejection of the same file', () => {
+    const a = file('a.pdf')
+    const { rejected } = resolveFileUploadAdd([], [a, a], rules({ accept: '.png' }))
+    const model = getFileUploadModel({ ...base, value: [], rejections: rejected })
+    const [first, second] = rejected
+    expect(getFileUploadId(first)).not.toBe(getFileUploadId(second))
+    expect(first.file).toBe(a)
+    expect(second.file).toBe(a)
+    expect(getFileUploadItemState(model, a, true, first)).toMatchObject({
+      index: 0,
+      errors: first.errors,
+    })
+    expect(getFileUploadItemState(model, a, true, second)).toMatchObject({
+      index: 1,
+      errors: second.errors,
+    })
+    expect(removeFileUploadRejection(rejected, a, second)).toEqual([first])
+    expect(removeFileUploadRejection(rejected, a)).toEqual([second])
+    expect(removeFileUploadRejection([first], a, second)).toEqual([first])
+  })
+
   it('gives an item its index, path and errors', () => {
     const a = file('a.png', { type: 'image/png' })
     const b = file('b.pdf', { type: 'application/pdf' })

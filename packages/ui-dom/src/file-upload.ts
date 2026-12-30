@@ -554,7 +554,13 @@ export class FileUploadController {
    * Removes `file` from the value, or dismisses its rejection, then moves focus from `source` to
    * the next remove button of its list, else the previous one, else the Dropzone or Trigger.
    */
-  remove(file: File, rejected: boolean, event?: Event, source?: HTMLElement | null) {
+  remove(
+    file: File,
+    rejected: boolean,
+    event?: Event,
+    source?: HTMLElement | null,
+    rejection?: FileUploadRejection,
+  ) {
     const params = this.getParams()
     const { model } = params
     if (model.locked) {
@@ -562,10 +568,9 @@ export class FileUploadController {
     }
     const focusTarget = this.getFocusAfterRemoval(source ?? null, rejected)
     if (rejected) {
-      if (!model.rejections.some((rejection) => rejection.file === file)) {
-        return
-      }
-      params.setRejections(removeFileUploadRejection(model.rejections, file))
+      const next = removeFileUploadRejection(model.rejections, file, rejection)
+      if (next.length === model.rejections.length) return
+      params.setRejections(next)
     } else {
       const next = removeFileUploadFile(model.value, file)
       if (next.length === model.value.length) {
@@ -1081,6 +1086,7 @@ export function getFileUploadItemRemove(options: {
   controller: FileUploadController
   file: File
   rejected: boolean
+  rejection?: FileUploadRejection | undefined
   named: boolean
   /** The id of the item's ItemError, which describes the button of a rejection. */
   errorId: string | undefined
@@ -1092,7 +1098,13 @@ export function getFileUploadItemRemove(options: {
       'aria-label': options.named ? undefined : getFileUploadRemoveLabel(model, file, rejected),
       'aria-describedby': options.errorId,
       onClick(event: any) {
-        controller.remove(file, rejected, toNativeEvent(event), event.currentTarget)
+        controller.remove(
+          file,
+          rejected,
+          toNativeEvent(event),
+          event.currentTarget,
+          options.rejection,
+        )
       },
     },
   }
@@ -1602,6 +1614,23 @@ export interface FileUploadPartItem {
   readonly key: string
   readonly file: File
   readonly rejected: boolean
+  readonly rejection?: FileUploadRejection | undefined
+}
+
+export type FileUploadListEntry = boolean | FileUploadRejection
+
+/** A templated rejection carries its occurrence. Static Items may have only the List flag. */
+export function fileUploadPartItem(
+  key: string,
+  file: File,
+  entry: FileUploadListEntry,
+): FileUploadPartItem {
+  return {
+    key,
+    file,
+    rejected: Boolean(entry),
+    rejection: typeof entry === 'object' ? entry : undefined,
+  }
 }
 
 const isDisabled = (state: FileUploadView, options: FileUploadOptions) =>
@@ -1611,6 +1640,15 @@ const isLocked = (state: FileUploadView, options: FileUploadOptions) =>
 /** Read-only buttons stay focusable, so their name and state stay reachable. */
 const focusableLocked = (state: FileUploadView, options: FileUploadOptions) =>
   options.readOnly && !isDisabled(state, options)
+
+export const getFileUploadControlState = (state: FileUploadView, options: FileUploadOptions) => ({
+  locked: isLocked(state, options),
+  focusable: focusableLocked(state, options),
+})
+
+export const selectFileUploadValue = (state: Pick<FileUploadView, 'value'>) => state.value
+export const selectFileUploadRejections = (state: Pick<FileUploadView, 'rejections'>) =>
+  state.rejections
 
 /** The model of the files and the rules, kept while its inputs are the same. */
 export function fileUploadModel(state: FileUploadView, options: FileUploadOptions) {
@@ -1659,7 +1697,8 @@ export const getFileUploadPartItemState = (
   state: FileUploadView,
   options: FileUploadOptions,
   item: FileUploadPartItem,
-) => getFileUploadItemState(fileUploadModel(state, options), item.file, item.rejected)
+) =>
+  getFileUploadItemState(fileUploadModel(state, options), item.file, item.rejected, item.rejection)
 
 /** The size an ItemSize shows, formatted with the Root's locale. */
 export const getFileUploadItemSize = (options: FileUploadOptions, file: File) =>
@@ -2019,7 +2058,7 @@ const itemOf = (props: AnyProps) => props.item as FileUploadPartItem | undefined
 const clearFocusable = (props: AnyProps) =>
   (props.focusableWhenDisabled as boolean | undefined) ?? true
 
-function isClearDisabled(state: FileUploadView, options: FileUploadOptions) {
+export function isFileUploadClearDisabled(state: FileUploadView, options: FileUploadOptions) {
   return isLocked(state, options) || (state.value.length === 0 && state.rejections.length === 0)
 }
 
@@ -2097,7 +2136,7 @@ export const fileUploadPrimitive = /* @__PURE__ */ definePrimitive({
     }),
     /* @__PURE__ */ pressable({
       slot: 'clear',
-      disabled: isClearDisabled,
+      disabled: isFileUploadClearDisabled,
       native: (_: FileUploadOptions, props: AnyProps) => nativeOf(props, true),
       focusableWhenDisabled: (_: FileUploadOptions, props: AnyProps) => clearFocusable(props),
     }),
@@ -2248,11 +2287,11 @@ export const fileUploadPrimitive = /* @__PURE__ */ definePrimitive({
       attrs: {
         'data-rejected': (_, __, props) => flag(props.rejected),
         'data-empty': (state, _, props) =>
-          flag(getFileUploadListFiles(state, props.rejected).length === 0),
+          flag((props.rejected ? state.rejections : state.value).length === 0),
       },
       state: (state, _, props) => ({
         rejected: props.rejected,
-        empty: getFileUploadListFiles(state, props.rejected).length === 0,
+        empty: (props.rejected ? state.rejections : state.value).length === 0,
       }),
     }),
     item: slot({
@@ -2261,6 +2300,7 @@ export const fileUploadPrimitive = /* @__PURE__ */ definePrimitive({
         file: /* @__PURE__ */ opt.value<File>(),
         status: /* @__PURE__ */ opt.string(),
         rejected: /* @__PURE__ */ opt.boolean({ internal: true }),
+        rejection: /* @__PURE__ */ opt.value<FileUploadRejection>({ internal: true }),
       },
       attrs: {
         'data-rejected': (_, __, props) => flag(props.rejected),
@@ -2273,6 +2313,7 @@ export const fileUploadPrimitive = /* @__PURE__ */ definePrimitive({
           fileUploadModel(state, options),
           props.file as File,
           Boolean(props.rejected),
+          props.rejection,
         ),
         status: props.status,
         ...partState(state, options),
@@ -2348,7 +2389,13 @@ export const fileUploadPrimitive = /* @__PURE__ */ definePrimitive({
       press: (part, event) => {
         const item = itemOf(part.props)
         if (item && !isLocked(part.state, part.options)) {
-          apiOf(part).controller.remove(item.file, item.rejected, event, part.el as HTMLElement)
+          apiOf(part).controller.remove(
+            item.file,
+            item.rejected,
+            event,
+            part.el as HTMLElement,
+            item.rejection,
+          )
         }
       },
       bind: (el, part) => apiOf(part).attachRemove(el as HTMLElement, part),
@@ -2369,15 +2416,17 @@ export const fileUploadPrimitive = /* @__PURE__ */ definePrimitive({
         'aria-labelledby': (_, __, props) => props['aria-labelledby'],
         // `aria-disabled` only while it is: a focusable native button would get `false`.
         'aria-disabled': (state, options, props) =>
-          isClearDisabled(state, options) && (clearFocusable(props) || !nativeOf(props, true))
+          isFileUploadClearDisabled(state, options) &&
+          (clearFocusable(props) || !nativeOf(props, true))
             ? 'true'
             : undefined,
-        'data-disabled': (state, options) => flag(isClearDisabled(state, options)),
+        'data-disabled': (state, options) => flag(isFileUploadClearDisabled(state, options)),
       },
       press: (part, event) => {
-        if (!isClearDisabled(part.state, part.options)) apiOf(part).controller.clear(event)
+        if (!isFileUploadClearDisabled(part.state, part.options))
+          apiOf(part).controller.clear(event)
       },
-      state: (state, options) => ({ disabled: isClearDisabled(state, options) }),
+      state: (state, options) => ({ disabled: isFileUploadClearDisabled(state, options) }),
     }),
     input: slot({
       attrs: {

@@ -1,17 +1,17 @@
 import {
   Fragment,
+  defineComponent,
   computed,
   createTextVNode,
   getCurrentInstance,
   h,
   inject,
-  onUnmounted,
   onMounted,
   onUpdated,
   provide,
   shallowRef,
   useId,
-  watch,
+  watchPostEffect,
 } from 'vue'
 import type { ComputedRef, InjectionKey, VNode } from 'vue'
 import { getFileUploadErrorText, getFileUploadId } from '@hamur/ui-core'
@@ -26,14 +26,18 @@ import type {
 } from '@hamur/ui-core'
 import {
   FileUploadFieldLink,
+  fileUploadPartItem,
   fileUploadPrimitive,
   fileUploadTags,
   getFileUploadItemSize,
   getFileUploadPartItemState,
+  selectFileUploadRejections,
+  selectFileUploadValue,
 } from '@hamur/ui-dom/file-upload'
 import type {
   FileUploadActions,
   FileUploadApi,
+  FileUploadListEntry,
   FileUploadOptions,
   FileUploadPartItem,
   FileUploadValidate,
@@ -198,7 +202,14 @@ const MISSING_ITEM =
   'Base UI: FileUploadItemContext is missing. FileUpload item parts must be placed within <FileUpload.Item>.'
 
 const ZoneKey: InjectionKey<string> = Symbol('FileUploadDropzone')
-const ListKey: InjectionKey<() => boolean> = Symbol('FileUploadList')
+const ListKey: InjectionKey<() => FileUploadListEntry> = Symbol('FileUploadList')
+const Rejection = defineComponent(
+  (props: { entry: FileUploadRejection }, { slots }) => {
+    provide(ListKey, () => props.entry)
+    return () => slots.default?.()
+  },
+  { props: ['entry'] },
+)
 interface ItemContext {
   readonly item: ComputedRef<FileUploadPartItem>
   /** Whether the Item's element is bound, which its ItemPreview waits for. */
@@ -256,7 +267,7 @@ const apiOf = (instance: Parameters<PartLife>[0]) => instance.api as unknown as 
 /**
  * The List renders its Items for the files of the value, or with `rejected` of the rejections: a
  * function child (the `item` slot, or a default slot that declares a parameter) is called with
- * `(file, index)` for each, keyed by the file. Vue wraps the slot it hands to a part, so the arity
+ * `(file, index)` for each, keyed by the file or rejection. Vue wraps the slot it hands to a part, so the arity
  * is read from the function the consumer passed.
  */
 const listLife: PartLife<
@@ -268,11 +279,8 @@ const listLife: PartLife<
 > = (instance, props) => {
   provide(ListKey, () => Boolean(props.rejected))
   const internal = getCurrentInstance()!
-  const value = useState(instance, (state: { value: readonly File[] }) => state.value)
-  const rejections = useState(
-    instance,
-    (state: { rejections: readonly { file: File }[] }) => state.rejections,
-  )
+  const value = useState(instance, selectFileUploadValue)
+  const rejections = useState(instance, selectFileUploadRejections)
   return {
     children: (slot) => {
       const raw = internal.vnode.children as { default?: (...args: unknown[]) => unknown } | null
@@ -282,9 +290,13 @@ const listLife: PartLife<
         (typeof rawSlot === 'function' && rawSlot.length > 0 ? slot : null)
       if (!template) return slot
       return () => {
-        const files = props.rejected ? rejections.value.map((entry) => entry.file) : value.value
-        return files.map((file, index) =>
-          h(Fragment, { key: getFileUploadId(file) }, (template as Function)(file, index)),
+        if (props.rejected) {
+          return rejections.value.map((entry, index) =>
+            h(Rejection, { entry, key: getFileUploadId(entry) }, () => template(entry.file, index)),
+          )
+        }
+        return value.value.map((file, index) =>
+          h(Fragment, { key: getFileUploadId(file) }, template(file, index)),
         )
       }
     },
@@ -293,16 +305,8 @@ const listLife: PartLife<
 
 const itemLife: PartLife = (_instance, props) => {
   const key = useId()
-  const rejected = inject(ListKey, () => false)
-  let last: FileUploadPartItem | undefined
-  const item = computed(() => {
-    const file = props.file as File
-    const isRejected = rejected()
-    if (!last || last.file !== file || last.rejected !== isRejected) {
-      last = { key, file, rejected: isRejected }
-    }
-    return last
-  })
+  const entry = inject(ListKey, () => false)
+  const item = computed(() => fileUploadPartItem(key, props.file as File, entry()))
   const bound = shallowRef(false)
   // The Item binds in its own `onMounted`, after the parts inside it have mounted.
   onMounted(() => {
@@ -311,7 +315,11 @@ const itemLife: PartLife = (_instance, props) => {
   })
   provide(ItemKey, { item, bound })
   return {
-    props: withProps(props, { partKey: () => key, rejected: () => rejected() }),
+    props: withProps(props, {
+      partKey: () => key,
+      rejected: () => item.value.rejected,
+      rejection: () => item.value.rejection,
+    }),
     children: (slot) => slot && withState(slot),
   }
 }
@@ -341,18 +349,9 @@ const itemPartLife =
   }
 
 const previewLife = itemPartLife((context, instance) => {
-  let release: (() => void) | undefined
-  let mounted = false
-  const attach = () => {
-    release?.()
-    release = context.bound.value ? apiOf(instance).attachPreview(context.item.value) : undefined
-  }
-  onMounted(() => {
-    mounted = true
-    attach()
+  watchPostEffect((cleanup) => {
+    if (context.bound.value) cleanup(apiOf(instance).attachPreview(context.item.value))
   })
-  watch([() => context.bound.value, context.item], () => mounted && attach(), { flush: 'post' })
-  onUnmounted(() => release?.())
 })
 
 const nameLife = itemPartLife((context) => ({
@@ -404,15 +403,9 @@ const namedLife =
     const base = labelledLife({ slot })(instance, props, attrs, element, expose)!
     const context = withItem ? useItem() : undefined
     const key = withItem ? useId() : undefined
-    const own = new Proxy(base.props!, {
-      get: (target, name, receiver) =>
-        name === 'text' && rendered.value !== null
-          ? rendered.value
-          : name === 'partKey' && key !== undefined
-            ? key
-            : name === 'item' && context
-              ? context.item.value
-              : Reflect.get(target, name, receiver),
+    const own = withProps(base.props!, {
+      text: () => rendered.value ?? base.props!.text,
+      ...(context && { partKey: () => key, item: () => context.item.value }),
     })
     return {
       ...base,
@@ -457,7 +450,7 @@ export const FileUploadTrigger = parts.Trigger
 /**
  * The files of the value, or with `rejected` the files of the last attempt that were not added.
  * Its `item` slot, or a default slot passed as a function that declares a parameter, is called
- * with `(file, index)` for each file, keyed by the file. The element stays when the list is empty.
+ * with `(file, index)` for each file, keyed by the file or rejection. The element stays when the list is empty.
  * Renders a `<ul>` element.
  */
 export const FileUploadList = parts.List

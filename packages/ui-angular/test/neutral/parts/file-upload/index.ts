@@ -2,6 +2,7 @@ import { computed, effect, signal, untracked } from '@angular/core'
 import type { Injector, Signal } from '@angular/core'
 import { useRef, useState } from 'react'
 import { getFileUploadId } from '@hamur/ui-core'
+import type { FileUploadRejection } from '@hamur/ui-core'
 import { Fragment, createElement } from '@hamur/ui-behavior-tests/neutral'
 import {
   FileUploadClear,
@@ -18,12 +19,14 @@ import {
 } from '../../../../src/file-upload'
 import { FILE_UPLOAD_LIST } from '../../../../src/file-upload/context'
 import { converter, currentHostInjector } from '../../adapter'
-import type { HostDef, PartDef } from '../../renderer'
+import type { ANode, HostDef, PartDef } from '../../renderer'
 
 const part = (directive: PartDef['directive'], tag: string, outputs: PartDef['outputs'] = {}) =>
   ({ kind: 'part', directive, tag, outputs }) satisfies PartDef
 
 const LIST = part(FileUploadList, 'ul')
+
+type Rows = readonly File[] | readonly FileUploadRejection[]
 
 /**
  * The list's files once its inputs are bound: read earlier, `rejected` has its default. An Angular
@@ -31,12 +34,15 @@ const LIST = part(FileUploadList, 'ul')
  * and a function component's effects do not run there), and renders the host again.
  */
 function useFiles(injector: Injector) {
-  const state = useRef<{ files: Signal<readonly File[]>; rendered: readonly File[] } | null>(null)
+  const state = useRef<{ files: Signal<Rows>; rendered: Rows } | null>(null)
   const [, rerender] = useState(0)
   if (!state.current) {
     const bound = signal(false)
-    const { files } = injector.get(FILE_UPLOAD_LIST)
-    const read = computed(() => (bound() ? files() : []))
+    const { files, rejected, rejections } = injector.get(FILE_UPLOAD_LIST)
+    const read = computed(() => {
+      if (!bound()) return []
+      return rejected() ? rejections() : files()
+    })
     const current = { files: read, rendered: read() }
     state.current = current
     effect(
@@ -56,12 +62,20 @@ function useFiles(injector: Injector) {
   return state.current.rendered
 }
 
-/** The template's `@for (file of list.files(); track file)`: the item of each file, keyed by it. */
-function ItemsHost(props: { render: (file: File, index: number) => unknown }) {
-  const files = useFiles(currentHostInjector())
-  return files.map((file, index) =>
-    createElement(Fragment, { key: getFileUploadId(file) }, props.render(file, index)),
-  )
+/** Track rejected rows by their record and pass that record to the Item input. */
+function ItemsHost(props: { render: (file: File, index: number) => ANode | null }) {
+  const rows = useFiles(currentHostInjector())
+  return rows.map((row, index) => {
+    const rejected = 'errors' in row
+    const child = props.render(rejected ? row.file : row, index)
+    return createElement(
+      Fragment,
+      { key: getFileUploadId(row) },
+      rejected && child?.t === 'part' && child.def.directive === FileUploadItem
+        ? { ...child, props: { ...child.props, rejection: row } }
+        : child,
+    )
+  })
 }
 
 /** `List` with a function child renders it for each file, as the template's `@for` does. */

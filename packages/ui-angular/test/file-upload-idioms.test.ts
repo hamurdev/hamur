@@ -386,6 +386,40 @@ describe('FileUpload idioms', () => {
     expect(screen.queryByTestId('item')).toBe(null)
   })
 
+  it('tracks separate rejections of the same File and dismisses only the chosen row', async () => {
+    @Component({
+      imports: [FileUpload],
+      template: `<div hamurFileUploadRoot multiple maxSize="5" [labels]="labels">
+        <ul hamurFileUploadList #list="hamurFileUploadList" rejected>
+          @for (record of list.rejections(); track record) {
+            <li hamurFileUploadItem [file]="record.file" [rejection]="record">
+              <span hamurFileUploadItemError data-testid="error"></span>
+              <button hamurFileUploadItemRemove data-testid="dismiss"></button>
+            </li>
+          }
+        </ul>
+      </div>`,
+    })
+    class Host {
+      labels = { duplicate: 'Duplicate upload' }
+    }
+    const { user } = await render(Host)
+    const file = pdf('big.pdf', 50)
+    await user.upload(fileInput(), [file, file])
+    const [first, second] = screen.getAllByTestId('error')
+    expect(first.textContent).toContain('smaller than')
+    expect(first.textContent).not.toContain('Duplicate upload')
+    expect(second.textContent).toContain('Duplicate upload')
+    expect(first.id).not.toBe(second.id)
+    const [keep, dismiss] = screen.getAllByTestId('dismiss')
+    expect(keep).toHaveAttribute('aria-describedby', first.id)
+    expect(dismiss).toHaveAttribute('aria-describedby', second.id)
+    await user.click(dismiss)
+    expect(screen.getByTestId('error')).toBe(first)
+    expect(screen.getByTestId('dismiss')).toBe(keep)
+    expect(keep).toHaveFocus()
+  })
+
   describe('preview', () => {
     beforeEach(() => {
       URL.createObjectURL = vi.fn(() => 'blob:preview')

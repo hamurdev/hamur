@@ -60,8 +60,8 @@ const ids = new WeakMap<object, string>()
 const paths = new WeakMap<object, string>()
 let nextId = 0
 
-/** A stable id of `file` for its whole life, used as a key. */
-export function getFileUploadId(file: File) {
+/** A stable key for an accepted file or an individual rejection. */
+export function getFileUploadId(file: File | FileUploadRejection) {
   let id = ids.get(file)
   if (id === undefined) {
     nextId += 1
@@ -511,12 +511,23 @@ export function removeFileUploadFile(value: readonly File[], file: File): File[]
   return value.filter((item) => item !== file)
 }
 
-/** The rejections without the one of `file`. */
+/** Match a rendered occurrence, or the first rejection for a file-only Item. */
+function rejectionIndex(
+  rejections: readonly FileUploadRejection[],
+  file: File,
+  rejection?: FileUploadRejection,
+) {
+  return rejections.findIndex((entry) => entry.file === file && (!rejection || entry === rejection))
+}
+
+/** Dismiss one occurrence, leaving the other rejections in order. */
 export function removeFileUploadRejection(
   rejections: readonly FileUploadRejection[],
   file: File,
+  rejection?: FileUploadRejection,
 ): FileUploadRejection[] {
-  return rejections.filter((rejection) => rejection.file !== file)
+  const index = rejectionIndex(rejections, file, rejection)
+  return rejections.filter((_, position) => position !== index)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -751,20 +762,20 @@ export function getFileUploadItemState(
   model: FileUploadModel,
   file: File,
   rejected: boolean,
+  rejection?: FileUploadRejection,
 ): FileUploadItemState {
-  const list = rejected ? model.rejections.map((rejection) => rejection.file) : model.value
-  const errors = rejected
-    ? (model.rejections.find((rejection) => rejection.file === file)?.errors ?? NO_ERRORS)
-    : NO_ERRORS
+  const index = rejected
+    ? rejectionIndex(model.rejections, file, rejection)
+    : model.value.indexOf(file)
   return {
     file,
     name: file.name,
     size: file.size,
     type: file.type,
     path: getFileUploadPath(file),
-    index: list.indexOf(file),
+    index,
     rejected,
-    errors,
+    errors: (rejected && model.rejections[index]?.errors) || NO_ERRORS,
   }
 }
 

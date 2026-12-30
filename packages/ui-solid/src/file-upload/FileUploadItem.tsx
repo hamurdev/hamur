@@ -1,8 +1,7 @@
 import { createComponent, createMemo, createUniqueId, merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type { FileUploadError } from '@hamur/ui-core'
-import { fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
-import type { FileUploadPartItem } from '@hamur/ui-dom/file-upload'
+import { fileUploadPartItem, fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
 import type { PartProps } from '../internals/Element'
 import { usePart, useRootInstance } from '../internals/primitive'
 import type { UsePartProps } from '../internals/primitive'
@@ -18,10 +17,7 @@ export function FileUploadItem(props: FileUploadItemProps): JSX.Element {
   const instance = useRootInstance(fileUploadPrimitive, 'FileUpload')
   const list = useFileUploadListContext()
   const key = createUniqueId()
-  const item = createMemo<FileUploadPartItem>(
-    () => ({ key, file: props.file, rejected: list.rejected }),
-    { equals: (a, b) => a.file === b.file && a.rejected === b.rejected },
-  )
+  const item = createMemo(() => fileUploadPartItem(key, props.file, list()))
   return createComponent(itemContext.Context, {
     value: {
       get item() {
@@ -35,7 +31,10 @@ export function FileUploadItem(props: FileUploadItemProps): JSX.Element {
         merge(props, {
           key,
           get rejected() {
-            return list.rejected
+            return item().rejected
+          },
+          get rejection() {
+            return item().rejection
           },
         }) as UsePartProps,
         'li',
