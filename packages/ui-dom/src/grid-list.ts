@@ -188,8 +188,8 @@ const NO_STORE = { select: () => null }
 const NON_EDITABLE_INPUT_TYPES = ['checkbox', 'button', 'submit', 'reset', 'image', 'file', 'color']
 
 export class GridListController {
-  private registrations = new Map<HTMLElement, Registration>()
-  private order = new RegistrationOrder(this.registrations, () => this.notify())
+  #registrations = new Map<HTMLElement, Registration>()
+  private order = new RegistrationOrder(this.#registrations, () => this.notify())
   #stateRevision = 0
   #tabStopCache: { key: unknown[]; value: unknown } | null = null
   private typeahead: Typeahead
@@ -221,7 +221,7 @@ export class GridListController {
   #refocusTimeout = new Timeout()
   private status = new LiveStatus()
   private root: HTMLElement | null = null
-  #tabEntry = new TabEntry((target, backward) => this.getEntryTarget(target, backward))
+  #tabEntry = new TabEntry((target, backward) => this.#getEntryTarget(target, backward))
   /** Focus is inside the list but in no row (`Empty`). */
   #focusOutsideRows = false
 
@@ -253,38 +253,29 @@ export class GridListController {
 
   /** Registers a mounted row; returns the cleanup for when it unmounts. */
   registerItem = (element: HTMLElement, getMeta: () => GridListItemMeta) => {
-    const wasEmpty = this.registrations.size === 0
-    this.registrations.set(element, { element, getMeta })
+    const wasEmpty = this.#registrations.size === 0
+    this.#registrations.set(element, { element, getMeta })
     this.invalidate()
     if (this.#pending) {
-      this.#pendingTimeout.start(0, () => this.flushPending())
+      this.#pendingTimeout.start(0, () => this.#flushPending())
     }
     if (wasEmpty && this.#focusOutsideRows) {
-      queueMicrotask(() => this.focusFirstAfterEmpty())
+      queueMicrotask(() => this.#focusFirstAfterEmpty())
     }
     return () => {
       const doc = ownerDocument(element)
       const wasFocused = contains(element, activeElement(doc))
       const previousOrder = this.order.beforeRemoval(element)
       const meta = getMeta()
-      this.registrations.delete(element)
+      this.#registrations.delete(element)
       this.invalidate()
       const holdsStop = this.matches(this.#focusedValue, meta.value)
       if (!wasFocused && !holdsStop) {
         return
       }
-      if (this.isVirtual()) {
-        if ((wasFocused || this.#hasFocus) && !this.#pending) {
-          const index = this.resolveIndex({ element, getMeta })
-          if (index !== -1) {
-            this.#pending = { value: meta.value, restore: true }
-          }
-        }
-        return
-      }
       const position = previousOrder.findIndex((entry) => entry.element === element)
       const focus = wasFocused || this.#hasFocus
-      queueMicrotask(() => this.focusAfterRemoval(previousOrder, position, meta.value, focus))
+      queueMicrotask(() => this.#focusAfterRemoval(previousOrder, position, meta, focus))
     }
   }
 
@@ -295,12 +286,12 @@ export class GridListController {
 
   /** The number of registered rows. */
   get size() {
-    return this.registrations.size
+    return this.#registrations.size
   }
 
   /** The values of the registered rows. */
   getRegisteredValues() {
-    return Array.from(this.registrations.values(), (entry) => entry.getMeta().value)
+    return Array.from(this.#registrations.values(), (entry) => entry.getMeta().value)
   }
 
   /** Whether the list has no rows: `items` when virtualized, else the registry (`false` before it). */
@@ -308,7 +299,7 @@ export class GridListController {
     if (this.isVirtual()) {
       return this.getParams().items!.length === 0
     }
-    return registered ? this.registrations.size === 0 : false
+    return registered ? this.#registrations.size === 0 : false
   }
 
   private matches(a: unknown, b: unknown) {
@@ -338,19 +329,19 @@ export class GridListController {
     return Boolean(params.virtualized) && params.items != null
   }
 
-  private getRegistration(value: unknown): Registration | undefined {
+  #getRegistration(value: unknown): Registration | undefined {
     if (value === undefined) return undefined
     return registeredByValue(
-      this.registrations.values(),
+      this.#registrations.values(),
       value,
       this.getParams().isItemEqualToValue,
     )
   }
 
-  private findRegistration(target: EventTarget | null): Registration | undefined {
+  #findRegistration(target: EventTarget | null): Registration | undefined {
     let node = target as Node | null
     while (node && node !== this.root) {
-      const entry = this.registrations.get(node as HTMLElement)
+      const entry = this.#registrations.get(node as HTMLElement)
       if (entry) {
         return entry
       }
@@ -393,7 +384,7 @@ export class GridListController {
     }
     const items = params.items!
     const mounted = new Map<number, Registration>()
-    for (const entry of this.registrations.values()) {
+    for (const entry of this.#registrations.values()) {
       if (entry.element.isConnected) {
         mounted.set(this.resolveIndex(entry), entry)
       }
@@ -432,7 +423,7 @@ export class GridListController {
 
   /** The name of a row, as the announcements read it. */
   getItemName(value: unknown) {
-    const meta = this.getRegistration(value)?.getMeta()
+    const meta = this.#getRegistration(value)?.getMeta()
     if (meta) {
       return this.getMetaText(meta)
     }
@@ -453,7 +444,7 @@ export class GridListController {
    * The row holding the tab stop: the last focused one, else the first selected, else the first.
    * Before any row registered (server markup), only a row matching the selected value has it.
    */
-  private getTabStopValue(): { value: unknown } | { ssr: unknown } | null {
+  #getTabStopValue(): { value: unknown } | { ssr: unknown } | null {
     const params = this.getParams()
     if (params.disabled) {
       return null
@@ -476,7 +467,7 @@ export class GridListController {
       return this.#tabStopCache.value as { value: unknown } | null
     }
     let result: { value: unknown } | { ssr: unknown } | null = null
-    if (!this.isVirtual() && this.registrations.size === 0) {
+    if (!this.isVirtual() && this.#registrations.size === 0) {
       const value = params.getValue()
       const first = params.multiple ? (Array.isArray(value) ? value[0] : undefined) : value
       result = params.selectable && first != null ? { ssr: first } : null
@@ -513,7 +504,7 @@ export class GridListController {
     const params = this.getParams()
     const disabled =
       params.disabled || own.disabled || Boolean(this.isVirtual() && params.isItemDisabled?.(value))
-    const stop = this.getTabStopValue()
+    const stop = this.#getTabStopValue()
     const tabStop =
       stop != null &&
       ('value' in stop ? this.matches(stop.value, value) : this.matches(stop.ssr, value))
@@ -539,8 +530,8 @@ export class GridListController {
 
   /** The element of the row holding the tab stop. */
   getTabStopElement() {
-    const stop = this.getTabStopValue()
-    return stop && 'value' in stop ? (this.getRegistration(stop.value)?.element ?? null) : null
+    const stop = this.#getTabStopValue()
+    return stop && 'value' in stop ? (this.#getRegistration(stop.value)?.element ?? null) : null
   }
 
   /** Stops the typing session and the timers. `setRootElement(null)` removes the listeners. */
@@ -560,22 +551,22 @@ export class GridListController {
       return
     }
     if (this.root) {
-      this.root.removeEventListener('focusin', this.handleFocusIn)
-      this.root.removeEventListener('focusout', this.handleFocusOut)
+      this.root.removeEventListener('focusin', this.#handleFocusIn)
+      this.root.removeEventListener('focusout', this.#handleFocusOut)
     }
     this.order.invalidate()
     this.root = element
     if (element) {
-      element.addEventListener('focusin', this.handleFocusIn)
-      element.addEventListener('focusout', this.handleFocusOut)
+      element.addEventListener('focusin', this.#handleFocusIn)
+      element.addEventListener('focusout', this.#handleFocusOut)
     }
     this.#tabEntry.setRoot(element)
   }
 
   /** Where a Tab entry onto `target` lands: the tab stop row, or past a disabled list. */
-  private getEntryTarget(target: Element, backward: boolean): HTMLElement | null {
+  #getEntryTarget(target: Element, backward: boolean): HTMLElement | null {
     if (this.getParams().disabled) {
-      return this.findRegistration(target)
+      return this.#findRegistration(target)
         ? getTabbableOutside(this.root!, backward ? -1 : 1)
         : null
     }
@@ -585,7 +576,7 @@ export class GridListController {
     return this.getTabStopElement()
   }
 
-  private handleFocusIn = (event: FocusEvent) => {
+  #handleFocusIn = (event: FocusEvent) => {
     const target = getTarget(event) as Element | null
     if (this.#tabEntry.isRedirected(target)) {
       return
@@ -593,7 +584,7 @@ export class GridListController {
     if (!target || this.isInNestedGrid(target)) {
       return
     }
-    const entry = this.findRegistration(target)
+    const entry = this.#findRegistration(target)
     if (!entry) {
       this.#focusOutsideRows = true
       return
@@ -606,11 +597,11 @@ export class GridListController {
       return
     }
     this.#focusedValue = value
-    this.setHighlighted(value)
+    this.#setHighlighted(value)
     this.touch()
   }
 
-  private handleFocusOut = (event: FocusEvent) => {
+  #handleFocusOut = (event: FocusEvent) => {
     const related = event.relatedTarget as Element | null
     if (contains(this.root, related)) {
       return
@@ -644,10 +635,10 @@ export class GridListController {
     this.selection.clearAnchor()
     this.#pending = null
     this.#hasFocus = false
-    this.setHighlighted(undefined)
+    this.#setHighlighted(undefined)
   }
 
-  private setHighlighted(value: unknown) {
+  #setHighlighted(value: unknown) {
     if (
       this.matches(this.#highlightedValue, value) ||
       (value === undefined && this.#highlightedValue === undefined)
@@ -664,7 +655,7 @@ export class GridListController {
     return grid != null && grid !== this.root
   }
 
-  private isFocusFree(element: HTMLElement) {
+  #isFocusFree(element: HTMLElement) {
     const doc = ownerDocument(element)
     const active = activeElement(doc)
     return !active || active === doc.body || (this.root != null && contains(this.root, active))
@@ -681,36 +672,47 @@ export class GridListController {
     element?.focus()
   }
 
-  private flushPending() {
+  #flushPending() {
     const pending = this.#pending
     if (!pending) {
       return
     }
-    const entry = this.getRegistration(pending.value)
+    const entry = this.#getRegistration(pending.value)
     if (!entry) {
       return
     }
     this.#pending = null
-    if (this.isFocusFree(entry.element)) {
+    if (this.#isFocusFree(entry.element)) {
       entry.element.focus({ preventScroll: pending.restore })
     }
   }
 
-  private focusAfterRemoval(
+  #focusAfterRemoval(
     previousOrder: Registration[],
     position: number,
-    removedValue: unknown,
+    removed: GridListItemMeta,
     focus: boolean,
   ) {
-    if (this.getRegistration(removedValue)) {
-      return
+    if (this.#getRegistration(removed.value)) return
+    let target: Registration | undefined
+    const { virtualized, items, isItemEqualToValue } = this.getParams()
+    if (virtualized && items) {
+      if (this.#pending) return
+      // Only a row still in the data can return when the window scrolls back.
+      const same = (value: unknown) => compareItemEquality(value, removed.value, isItemEqualToValue)
+      if ((removed.index != null && same(items[removed.index])) || items.some(same)) {
+        if (focus) this.#pending = { value: removed.value, restore: true }
+        return
+      }
+      if (position === -1 && removed.index != null) {
+        target = this.#getRegistration(items[Math.min(removed.index, items.length - 1)])
+      }
     }
     // A framework that mounts the following rows again hands over new elements: found by value.
     const alive = (entry: Registration) =>
-      this.registrations.has(entry.element) && entry.element.isConnected
+      this.#registrations.has(entry.element) && entry.element.isConnected
         ? entry
-        : this.getRegistration(entry.getMeta().value)
-    let target: Registration | undefined
+        : this.#getRegistration(entry.getMeta().value)
     if (position !== -1) {
       for (let index = position + 1; index < previousOrder.length && !target; index += 1) {
         target = alive(previousOrder[index])
@@ -719,14 +721,11 @@ export class GridListController {
         target = alive(previousOrder[index])
       }
     }
-    if (!target) {
-      target = this.order.read()[0]
-    }
-    this.#focusedValue = target ? target.getMeta().value : undefined
+    target ??= this.order.read()[0]
+    this.#focusedValue = target?.getMeta().value
     this.touch()
-    if (!focus || !target) {
-      return
-    }
+    if (!target && virtualized && this.root) this.leave()
+    if (!focus || !target) return
     const doc = ownerDocument(target.element)
     const active = activeElement(doc)
     if (!active || active === doc.body) {
@@ -734,7 +733,7 @@ export class GridListController {
     }
   }
 
-  private focusFirstAfterEmpty() {
+  #focusFirstAfterEmpty() {
     if (!this.#focusOutsideRows) {
       return
     }
@@ -826,7 +825,7 @@ export class GridListController {
   /** A click on a row: focus it, then select (with `selectOnPress`) or run `onAction`. */
   onItemClick(element: HTMLElement, rawEvent: any) {
     const event = toNativeEvent(rawEvent) as MouseEvent
-    const entry = this.registrations.get(element)
+    const entry = this.#registrations.get(element)
     const target = (getTarget(event) ?? rawEvent.target) as Element | null
     if (!entry || !target || !contains(element, target) || this.isInNestedGrid(target)) {
       return
@@ -864,7 +863,7 @@ export class GridListController {
   onIndicatorPress(itemElement: HTMLElement | null, rawEvent: any) {
     const event = toNativeEvent(rawEvent)
     rawEvent.stopPropagation?.()
-    const entry = itemElement ? this.registrations.get(itemElement) : undefined
+    const entry = itemElement ? this.#registrations.get(itemElement) : undefined
     if (!entry || this.getParams().disabled) {
       return
     }
@@ -889,7 +888,7 @@ export class GridListController {
     if (this.isInNestedGrid(target)) {
       return
     }
-    const entry = this.findRegistration(target)
+    const entry = this.#findRegistration(target)
     if (!entry) {
       return
     }
@@ -1260,15 +1259,15 @@ export class GridListController {
       target: this.getItemName(details.target),
       position: details.position,
     })
-    this.keepFocusOn(details.items[0])
+    this.#keepFocusOn(details.items[0])
     return true
   }
 
   /** After the app reorders, focus stays on the first moved row, found again by its value. */
-  private keepFocusOn(value: unknown) {
+  #keepFocusOn(value: unknown) {
     this.#focusedValue = value
     this.#refocusTimeout.start(0, () => {
-      const element = this.getRegistration(value)?.element
+      const element = this.#getRegistration(value)?.element
       if (!element || !this.root) {
         return
       }
@@ -1294,7 +1293,7 @@ export class GridListController {
       onDragOver: (raw: any) => {
         const event = toNativeEvent(raw) as DragEvent
         const element = getItemElement()
-        const meta = element ? this.registrations.get(element)?.getMeta() : undefined
+        const meta = element ? this.#registrations.get(element)?.getMeta() : undefined
         if (!element || !meta || !this.dragging) {
           return
         }
@@ -1329,7 +1328,7 @@ export class GridListController {
         if (!element || (related && contains(element, related))) {
           return
         }
-        const meta = this.registrations.get(element)?.getMeta()
+        const meta = this.#registrations.get(element)?.getMeta()
         if (meta && this.dropTarget && this.matches(this.dropTarget.value, meta.value)) {
           this.setDropTarget(null)
         }
@@ -1337,7 +1336,7 @@ export class GridListController {
       onDrop: (raw: any) => {
         const event = toNativeEvent(raw) as DragEvent
         const element = getItemElement()
-        const meta = element ? this.registrations.get(element)?.getMeta() : undefined
+        const meta = element ? this.#registrations.get(element)?.getMeta() : undefined
         const items = this.dragging
         if (!element || !meta || !items) {
           return
@@ -1366,7 +1365,7 @@ export class GridListController {
       onDragStart: (raw: any) => {
         const event = toNativeEvent(raw) as DragEvent
         const element = getItemElement()
-        const meta = element ? this.registrations.get(element)?.getMeta() : undefined
+        const meta = element ? this.#registrations.get(element)?.getMeta() : undefined
         if (!element || !meta || this.isRowDisabled(meta)) {
           event.preventDefault()
           return
