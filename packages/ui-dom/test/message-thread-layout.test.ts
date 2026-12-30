@@ -115,6 +115,24 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
     })
 
     it.each([
+      { name: 'percentage', padding: '10%', offset: 26 },
+      { name: 'calculated', padding: 'calc(10% + 6px)', offset: 32 },
+    ])('opens at the marker below $name scroll padding', async ({ padding, offset }) => {
+      const { state, unread, viewport } = await render({
+        unreadId: '35',
+        style: `height:240px;scroll-padding-top:${padding}`,
+        wrap(element) {
+          const marker = Array.from(element.querySelectorAll('div')).find(
+            (part) => part.textContent === 'New messages',
+          )!
+          marker.style.cssText = 'height:20px;scroll-margin-top:2px'
+        },
+      })
+      expect(state.following).toBe(false)
+      expect(topIn(unread!, viewport)).toBeCloseTo(offset, 0)
+    })
+
+    it.each([
       { name: 'the marker once a controlled `following` answers', answers: true },
       { name: 'the end while it does not', answers: false },
     ])('is $name', async ({ answers }) => {
@@ -171,6 +189,18 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
 
     it.each([
       { name: 'the marker', unreadId: '20', position: 'unread' as const },
+      {
+        name: 'the marker with mixed scroll padding',
+        unreadId: '20',
+        position: 'unread' as const,
+        padding: 'max(15px, 10% + 6px)',
+      },
+      {
+        name: 'the marker with scroll padding clamped at zero',
+        unreadId: '20',
+        position: 'unread' as const,
+        padding: 'calc(10% - 50px)',
+      },
       { name: 'the end', unreadId: undefined, position: 'unread' as const },
       { name: 'the end by choice', unreadId: '20', position: 'end' as const },
       {
@@ -191,7 +221,7 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
       const { viewport } = await render({
         unreadId,
         options: { initialPosition: position, defaultFollowing, endThreshold },
-        style: 'scroll-padding-top:10px',
+        style: `scroll-padding-top:${row.padding ?? '10px'}`,
         wrap(element) {
           const parts = element.querySelectorAll('div')
           for (const part of parts) {
@@ -405,6 +435,7 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
       const { content, viewport, message, marker } = rendered
       const root = document.createElement('div')
       const inner = document.createElement('div')
+      root.style.height = '0'
       inner.style.position = 'relative'
       root.append(inner)
       content.append(root)
@@ -454,6 +485,7 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
       const draw = () => {
         const snapshot = controller.getRenderSnapshot()
         inner.style.height = `${snapshot.spacerSize}px`
+        root.style.marginBottom = inner.style.height
         const seen = new Set<string>()
         for (const row of snapshot.sections.flatMap((section) => section.rows)) {
           seen.add(row.key)

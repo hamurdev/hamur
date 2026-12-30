@@ -50,6 +50,7 @@ import { autoScrollOnDrag } from './drag-auto-scroll'
 import { DragOwner, HoldDrag } from './hold-drag'
 import type { HoldDragGesture } from './hold-drag'
 import { INTERACTIVE_SELECTOR } from './interactive'
+import { getScrollAlignmentTop } from './scroll-anchoring'
 import { LiveStatus } from './live-status'
 import { Frame, Timeout } from './popups/timeout'
 
@@ -591,10 +592,7 @@ export class SchedulerController {
     if (!container) {
       return
     }
-    const padding =
-      Number.parseFloat(ownerWindow(container).getComputedStyle(container).scrollPaddingTop) || 0
-    const offset =
-      element.getBoundingClientRect().top - container.getBoundingClientRect().top - padding
+    const offset = element.getBoundingClientRect().top - getScrollAlignmentTop(container, element)
     container.scrollTop += offset
   }
 

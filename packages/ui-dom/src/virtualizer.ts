@@ -39,6 +39,7 @@ import type {
   VirtualizerSizeEstimate,
   VirtualizerSnapshot,
 } from '@hamur/ui-core'
+import { resolveScrollPadding } from './scroll-anchoring'
 import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { findScrollableAncestor } from './scrollable'
@@ -352,7 +353,6 @@ export class VirtualizerController {
   private listeners = new Set<() => void>()
   private element: HTMLElement | null = null
   private scroller: HTMLElement | null = null
-  private listenTarget: EventTarget | null = null
   private isWindow = false
   private selfScroll = true
   private model: Model | null = null
@@ -365,9 +365,9 @@ export class VirtualizerController {
   private elementOfKey = new Map<string, Element>()
   private refs = new Map<string, (element: Element | null) => void>()
   private resizeObserver: ResizeObserver | null = null
-  private viewportObserver: ResizeObserver | null = null
+  private detachScroller: (() => void) | null = null
   private mutationObserver: MutationObserver | null = null
-  private cleanups: Array<() => void> = []
+  private stopFocus: (() => void) | null = null
   private offset = 0
   private viewport = 0
   private crossOffset = 0
@@ -390,7 +390,7 @@ export class VirtualizerController {
     options: VirtualizerScrollToIndexOptions
     passes: number
     /** A jump to the header of a group: at once, and as far as the scroller goes. */
-    isGroup?: boolean
+    isGroup: boolean
   } | null = null
   private pendingScroll: { index: number; options: VirtualizerScrollToIndexOptions } | null = null
   private endTrigger = createEdgeTrigger(0)
@@ -615,9 +615,7 @@ export class VirtualizerController {
     const entry = this.model?.keyToEntry.get(HEADER_PREFIX + key)
     const { enabled, orientation } = this.getParams()
     if (entry === undefined || !this.mounted || !enabled || orientation !== 'vertical') return false
-    this.reconcile = { entry, options: { align: 'start', paddingStart }, passes: 0, isGroup: true }
-    this.stepReconcile()
-    this.publish()
+    this.scrollToEntry(entry, { paddingStart }, true)
     return true
   }
 
@@ -668,14 +666,14 @@ export class VirtualizerController {
     const onFocusOut = (event: Event) => this.onFocusOut(event as FocusEvent)
     element.addEventListener('focusin', onFocusIn)
     element.addEventListener('focusout', onFocusOut)
-    this.cleanups.push(() => {
+    this.stopFocus = () => {
       element.removeEventListener('focusin', onFocusIn)
       element.removeEventListener('focusout', onFocusOut)
-    })
+    }
     if (typeof win.MutationObserver === 'function') {
       const html = ownerDocument(element).documentElement
       this.mutationObserver = new win.MutationObserver(() => {
-        this.detachScroller()
+        this.detachScroller?.()
         this.attachScroller()
         this.update()
       })
@@ -740,11 +738,18 @@ export class VirtualizerController {
     if (scroller === doc.scrollingElement || scroller === doc.documentElement) {
       isWindow = true
     }
+    // A touch on the previous scroller may end outside the new one.
+    if (this.scroller !== scroller || this.isWindow !== isWindow) {
+      this.settleTimeout.clear()
+      this.direction = 'none'
+      this.touching = false
+      this.momentum = false
+      this.queuedCorrection = 0
+    }
     this.scroller = scroller
     this.isWindow = isWindow
     this.selfScroll = scroller === element
     const target: EventTarget = isWindow ? win : scroller
-    this.listenTarget = target
     const onScroll = () => this.onScroll()
     const onScrollEnd = () => this.onSettle()
     const onTouchStart = () => {
@@ -776,30 +781,25 @@ export class VirtualizerController {
     if (isWindow) {
       win.addEventListener('resize', onViewportResize)
     }
+    let viewportObserver: ResizeObserver | undefined
     if (typeof win.ResizeObserver === 'function') {
-      this.viewportObserver = new win.ResizeObserver(onViewportResize)
+      viewportObserver = new win.ResizeObserver(onViewportResize)
       if (!isWindow) {
-        this.viewportObserver.observe(scroller)
+        viewportObserver.observe(scroller)
       }
       if (scroller !== element) {
-        this.viewportObserver.observe(element)
+        viewportObserver.observe(element)
       }
     }
-    this.cleanups.push(() => {
+    this.detachScroller = () => {
+      viewportObserver?.disconnect()
       win.removeEventListener('resize', onViewportResize)
       target.removeEventListener('scroll', onScroll)
       target.removeEventListener('scrollend', onScrollEnd)
       target.removeEventListener('touchstart', onTouchStart)
       target.removeEventListener('touchend', onTouchEnd)
       target.removeEventListener('touchcancel', onTouchEnd)
-    })
-  }
-
-  private detachScroller() {
-    this.viewportObserver?.disconnect()
-    this.viewportObserver = null
-    const scrollCleanup = this.cleanups.pop()
-    scrollCleanup?.()
+    }
   }
 
   private onFrame = () => {
@@ -811,20 +811,20 @@ export class VirtualizerController {
     this.frame.cancel()
     this.holdRange = false
     this.settleTimeout.clear()
-    this.viewportObserver?.disconnect()
-    this.viewportObserver = null
+    this.detachScroller?.()
+    this.detachScroller = null
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
     this.mutationObserver?.disconnect()
     this.mutationObserver = null
-    this.cleanups.splice(0).forEach((cleanup) => cleanup())
+    this.stopFocus?.()
+    this.stopFocus = null
     if (this.element) {
       setVirtualizerElement(this.element, null)
       publishVirtualizer(this.element)
     }
     this.element = null
     this.scroller = null
-    this.listenTarget = null
     this.mounted = false
   }
 
@@ -1165,28 +1165,22 @@ export class VirtualizerController {
     const vertical = params.orientation === 'vertical'
     const style = win.getComputedStyle(scroller)
     this.rtl = this.isWindow ? params.direction === 'rtl' : style.direction === 'rtl'
-    this.scrollPaddingStart = readPx(vertical ? style.scrollPaddingTop : style.scrollPaddingLeft)
-    this.scrollPaddingEnd = readPx(vertical ? style.scrollPaddingBottom : style.scrollPaddingRight)
-    if (!vertical && this.rtl) {
-      ;[this.scrollPaddingStart, this.scrollPaddingEnd] = [
-        readPx(style.scrollPaddingRight),
-        readPx(style.scrollPaddingLeft),
-      ]
-    }
-    this.viewport = this.isWindow
-      ? vertical
-        ? win.innerHeight
-        : win.innerWidth
-      : vertical
-        ? scroller.clientHeight
-        : scroller.clientWidth
-    this.crossViewport = this.isWindow
-      ? vertical
-        ? win.innerWidth
-        : win.innerHeight
-      : vertical
-        ? scroller.clientWidth
-        : scroller.clientHeight
+    const height = this.isWindow ? win.innerHeight : scroller.clientHeight
+    const width = this.isWindow ? win.innerWidth : scroller.clientWidth
+    this.viewport = vertical ? height : width
+    this.crossViewport = vertical ? width : height
+    const paddingStart = vertical
+      ? style.scrollPaddingTop
+      : this.rtl
+        ? style.scrollPaddingRight
+        : style.scrollPaddingLeft
+    const paddingEnd = vertical
+      ? style.scrollPaddingBottom
+      : this.rtl
+        ? style.scrollPaddingLeft
+        : style.scrollPaddingRight
+    this.scrollPaddingStart = resolveScrollPadding(paddingStart, this.viewport)
+    this.scrollPaddingEnd = resolveScrollPadding(paddingEnd, this.viewport)
     if (this.selfScroll) {
       const start = vertical ? style.paddingTop : this.rtl ? style.paddingRight : style.paddingLeft
       this.listOffset = readPx(start)
@@ -1220,22 +1214,17 @@ export class VirtualizerController {
 
   private readRawScroll() {
     const scroller = this.scroller!
-    const vertical = this.getParams().orientation === 'vertical'
-    if (this.isWindow) {
-      const win = ownerWindow(scroller)
-      return vertical
-        ? { main: win.scrollY, cross: win.scrollX }
-        : { main: win.scrollX, cross: win.scrollY }
-    }
-    return vertical
-      ? { main: scroller.scrollTop, cross: scroller.scrollLeft }
-      : { main: scroller.scrollLeft, cross: scroller.scrollTop }
+    const win = this.isWindow ? ownerWindow(scroller) : null
+    const top = win ? win.scrollY : scroller.scrollTop
+    const left = win ? win.scrollX : scroller.scrollLeft
+    return this.getParams().orientation === 'vertical'
+      ? { main: top, cross: left }
+      : { main: left, cross: top }
   }
 
   /** The scroll position in the rows' space, read now. */
-  private measureOffset() {
+  private measureOffset(main = this.readRawScroll().main) {
     const scroller = this.scroller!
-    const { main } = this.readRawScroll()
     return (
       (this.getParams().orientation === 'vertical'
         ? main
@@ -1250,7 +1239,7 @@ export class VirtualizerController {
     }
     const vertical = this.getParams().orientation === 'vertical'
     const raw = this.readRawScroll()
-    this.offset = this.measureOffset()
+    this.offset = this.measureOffset(raw.main)
     const cross = vertical
       ? toLogicalOffset(raw.cross, this.scroller.scrollWidth, this.scroller.clientWidth, this.rtl)
       : raw.cross
@@ -1707,7 +1696,14 @@ export class VirtualizerController {
       this.pendingScroll = { index, options }
       return
     }
-    this.reconcile = { entry: model.entryOfItem(index), options, passes: 0 }
+    this.scrollToEntry(model.entryOfItem(index), options)
+  }
+
+  private scrollToEntry(entry: number, options: VirtualizerScrollToIndexOptions, isGroup = false) {
+    // Sticky layers can change scroll padding without resizing the viewport. Read it once per
+    // request, outside the measurement passes that reconcile the target.
+    this.readGeometry()
+    this.reconcile = { entry, options, passes: 0, isGroup }
     this.stepReconcile()
     this.publish()
   }
@@ -1763,17 +1759,19 @@ export class VirtualizerController {
     const { entry, options } = reconcile
     const offset = this.ledger.offsetOf(entry)
     const paddingStart = options.paddingStart ?? this.scrollPaddingStart
-    const target = reconcile.isGroup
-      ? Math.max(-this.listOffset, offset - paddingStart)
-      : getAlignedOffset(
-          { offset, size: this.ledger.sizeOf(entry) },
-          options.align ?? 'auto',
-          this.viewport,
-          paddingStart,
-          options.paddingEnd ?? this.scrollPaddingEnd,
-          this.offset,
-          this.totalSize(),
-        )
+    // External scrollers can use the space before and after the list to expose edge rows.
+    const inList = this.selfScroll && !reconcile.isGroup
+    const origin = inList ? 0 : this.listOffset
+    const target =
+      getAlignedOffset(
+        { offset: offset + origin, size: this.ledger.sizeOf(entry) },
+        reconcile.isGroup ? 'start' : (options.align ?? 'auto'),
+        this.viewport,
+        paddingStart,
+        options.paddingEnd ?? this.scrollPaddingEnd,
+        this.offset + origin,
+        inList ? this.totalSize() : undefined,
+      ) - origin
     if (Math.abs(target - this.offset) >= 1) {
       reconcile.passes += 1
       this.writeScroll(target, reconcile.isGroup)
