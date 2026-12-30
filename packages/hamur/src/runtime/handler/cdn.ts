@@ -66,7 +66,7 @@ const ASKS_FIRST = /(^|[\s,])no-cache\s*(?=,|$)/i
  * Whether the request met an access rule and a header of `response` lets a shared cache answer the next visitor with it, whoever wrote
  * that header. An answer without one, a `private` one and a `no-cache` one, which a cache may not give out unasked, do not.
  */
-export function sharedPastRule({ cdnCacheHeader }: CdnContext, { headers }: Response, event: HamurEvent): boolean {
+function sharedPastRule({ cdnCacheHeader }: CdnContext, { headers }: Response, event: HamurEvent): boolean {
   if (!eventInternals(event).answer.guarded) return false
   const names = ["cache-control", ...CDN_CACHE_HEADERS, ...(cdnCacheHeader ? [cdnCacheHeader] : [])]
   const shares = names.some((name) => {
@@ -78,41 +78,45 @@ export function sharedPastRule({ cdnCacheHeader }: CdnContext, { headers }: Resp
   return shares || (!headers.has("cache-control") && Date.parse(headers.get("expires") ?? "") > Date.now())
 }
 
-export function keptByNone(
+const CACHE_TAG_HEADERS = ["cache-tag", "netlify-cache-tag", "vercel-cache-tag", "surrogate-key"]
+
+export type KeptBack = "replaced" | "personal" | "nonce" | "shell"
+
+/** Why an outside cache cannot keep the answer. `before` is the reason used for its initial headers. */
+export function keptBack(
   context: CdnContext,
   response: Response,
   event: HamurEvent,
-  extraTags: string[] = [],
-): Response {
+  before?: KeptBack,
+): KeptBack | undefined {
+  const { replacedNext, readNoStore } = eventInternals(event).answer
+  if (
+    before === "replaced" ||
+    replacedNext === "pending" ||
+    (replacedNext === "settled" && response.headers.has("set-cookie"))
+  )
+    return "replaced"
+  const nonce = hasNonce(response)
+  if (before !== "personal" || readNoStore || nonce) {
+    if (isDraftRequest(event) || calledNoStore(event) || keptFromCdn(context, event)) return "personal"
+    if (nonce) return "nonce"
+    if (sessionHeaderUse(event).sent.length) return "personal"
+    const { shell, file } = requestState(event)
+    if (shell && !file && !before) return "shell"
+  }
+  return sharedPastRule(context, response, event) ? "personal" : undefined
+}
+
+export function keptByNone(context: CdnContext, response: Response, why: KeptBack): Response {
   const { cdnCacheHeader, cdnTagHeader } = context
-  const remove = new Set([...CDN_CACHE_HEADERS, "x-accel-expires", ...extraTags])
+  const remove = new Set([...CDN_CACHE_HEADERS, "x-accel-expires"])
+  if (why === "replaced") for (const name of CACHE_TAG_HEADERS) remove.add(name)
   if (cdnCacheHeader) remove.add(cdnCacheHeader.toLowerCase())
   if (cdnTagHeader) remove.add(cdnTagHeader)
   return context.withHeaders(response, [
-    ["cache-control", hasNonce(response) && !personal(context, response, event) ? "no-store" : "private, no-store"],
+    ["cache-control", why === "nonce" ? "no-store" : "private, no-store"],
     ...Array.from(remove, (name): [string, false] => [name, false]),
   ])
-}
-
-export function privateReplacement(event: HamurEvent, response: Response): boolean {
-  const { replacedNext } = eventInternals(event).answer
-  return replacedNext === "pending" || (replacedNext === "settled" && response.headers.has("set-cookie"))
-}
-
-function personal(context: CdnContext, response: Response, event: HamurEvent): boolean {
-  return (
-    privateReplacement(event, response) || isDraftRequest(event) || calledNoStore(event) || keptFromCdn(context, event)
-  )
-}
-
-/** Whether a cache outside the app may keep the answer. Asked before the headers of a platform's cache are set, and once more before the answer goes out. */
-export function cdnMayKeep(context: CdnContext, response: Response, event: HamurEvent): boolean {
-  return (
-    !hasNonce(response) &&
-    !personal(context, response, event) &&
-    !sessionHeaderUse(event).sent.length &&
-    !sharedPastRule(context, response, event)
-  )
 }
 
 /** Whether one URL has answers that Vary cannot tell apart. A tenant can still give the browser a lifetime. */
@@ -134,10 +138,12 @@ export function cdnCacheControl(
   rule: RouteRule,
 ): Response {
   const { runtime, cdnCacheHeader, withHeaders } = context
-  if (answerTags(event) !== undefined && response.headers.has("set-cookie")) return keptByNone(context, response, event)
+  const why = keptBack(context, response, event)
+  if (answerTags(event) !== undefined && response.headers.has("set-cookie"))
+    return keptByNone(context, response, why === "nonce" ? why : "personal")
   const { pageRender, keptByCdnAlone: cdnOnly } = requestState(event)
   // a renderPage answer may hold the caller's context, so no shared cache may keep it
-  if (pageRender || !cdnMayKeep(context, response, event)) return response
+  if (pageRender || (why && why !== "shell")) return response
   if (!cdnOnly && !answeredByCache(event)) return response
   if (request.method !== "GET" && request.method !== "HEAD") return response
   const options = cacheOptions(rule, request) ?? sentControl(event, request)
