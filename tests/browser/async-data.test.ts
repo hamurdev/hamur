@@ -26,7 +26,7 @@ const statuses = (page: Page) => page.evaluate<string[]>("window.__statuses.spli
 
 browserDescribe("component data", () => {
   eachPreview((library, target) => {
-    if (pageFile(library, "watch-search"))
+    if (["angular", "preact", "react", "solid", "svelte", "vue"].includes(library))
       browserTest("a new search key and watch value start one read", target, async (page) => {
         await page.goto("/watch-search")
         await page.click("Search again")
@@ -35,6 +35,28 @@ browserDescribe("component data", () => {
         expect(await page.text()).toContain("b1")
         expect(page.problems()).toEqual([])
       })
+
+    if (library === "angular") {
+      for (const [action, result] of [
+        ["Append in place", "List reads 1"],
+        ["Replace items", "Length reads 1"],
+        ["Change key", "Deferred reads 0"],
+      ] as const)
+        browserTest(`Angular watch notifications on ${action}`, target, async (page) => {
+          await page.goto("/watch-search")
+          await page.click(action)
+          await page.settle()
+          expect(await page.text()).toContain(result)
+          expect(page.problems()).toEqual([])
+        })
+
+      browserTest("a watch change alone refreshes the current search", target, async (page) => {
+        await page.goto("/watch-search")
+        await page.click("Refresh filters")
+        await page.waitForLines(["a1"])
+        expect(page.problems()).toEqual([])
+      })
+    }
 
     if (library === "svelte")
       browserTest("reevaluating the same search key leaves unrelated watch sources alone", target, async (page) => {
