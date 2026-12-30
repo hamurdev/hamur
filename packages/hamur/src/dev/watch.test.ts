@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, mock, test } from "bun:test"
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test"
+import * as fs from "node:fs"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { chmod, mkdtemp, mkdir, rename, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -143,6 +144,103 @@ describe("watchFiles", () => {
     watcher.notify(page)
     expect(noticed).toEqual([page])
   })
+
+  test("a scan finishing after close cannot open a named watch", async () => {
+    dir = await mkdtemp(join(tmpdir(), "hamur-watch-"))
+    const late = join(dir, "late")
+    const named = namedDirs([{ dir: late }], [])
+    watcher = watchFiles([], () => {}, undefined, undefined, undefined, { named })
+    watcher.close()
+    await mkdir(late)
+    const file = join(late, "one.sql")
+    await writeFile(file, "select 1")
+    watcher.notify(file)
+    expect(watcher.watched()).toEqual([])
+  })
+
+  test("a scan opening a late named watch recovers a save in another directory", async () => {
+    dir = await mkdtemp(join(tmpdir(), "hamur-watch-"))
+    const late = join(dir, "late")
+    const other = join(dir, "other")
+    const sql = join(late, "one.sql")
+    const lost = join(other, "lost.json")
+    await mkdir(other)
+    await writeFile(lost, "{}")
+    const named = namedDirs([{ dir: other }, { dir: late }], [])
+    const first = Promise.withResolvers<void>()
+    const saved = Promise.withResolvers<void>()
+    const events = new Set<string>()
+    const native = spyOn(fs, "watch")
+    try {
+      watcher = watchFiles(
+        [],
+        (files) => {
+          for (const file of files) events.add(file)
+          if (events.has(lost)) first.resolve()
+          if (events.has(lost) && events.has(sql)) saved.resolve()
+        },
+        undefined,
+        undefined,
+        undefined,
+        { named },
+      )
+      expect(await watcher.armed(5_000)).toBe(true)
+      // Suppress the native event lost when Bun restarts FSEvents.
+      if (process.platform === "darwin") (native.mock.results[0]!.value as fs.FSWatcher).close()
+      watcher.notify(lost)
+      await first.promise
+      events.clear()
+      fs.mkdirSync(late)
+      fs.writeFileSync(sql, "select 1")
+      watcher.notify(sql)
+      fs.writeFileSync(lost, '{"saved":true}')
+      await saved.promise
+      expect(events).toEqual(new Set([sql, lost]))
+    } finally {
+      native.mockRestore()
+    }
+  })
+
+  test.each([".", "sub"])(
+    "a named file found before its native event still reports its removal in %s",
+    async (folder) => {
+      dir = await mkdtemp(join(tmpdir(), "hamur-named-"))
+      const file = join(dir, folder, "one.json")
+      const events: string[] = []
+      const native = spyOn(fs, "watch")
+      try {
+        watcher = watchFiles(
+          [],
+          () => {},
+          (path) => events.push(path),
+          undefined,
+          undefined,
+          {
+            named: namedDirs([{ dir, files: ["**/*.json"] }], []),
+          },
+        )
+        // Deliver only the removal through fs.watch. The scan found the addition.
+        if (folder !== ".") fs.mkdirSync(dirname(file))
+        fs.writeFileSync(file, "{}")
+        watcher.notify(file)
+        expect(events).toEqual([file])
+        fs.unlinkSync(file)
+        const report = native.mock.calls[0]!.at(-1) as fs.WatchListener<string>
+        const name = join(folder, "one.json")
+        report("rename", name)
+        report("rename", name)
+        expect(events).toEqual([file, file])
+        const other = join(dir, folder, "two.json")
+        fs.writeFileSync(other, "{}")
+        report("rename", join(folder, "two.json"))
+        fs.unlinkSync(other)
+        report("rename", join(folder, "two.json"))
+        expect(events).toEqual([file, file, other, other])
+      } finally {
+        native.mockRestore()
+      }
+    },
+  )
 
   test("editor and tool temp files trigger no change, a page does", async () => {
     dir = await mkdtemp(join(tmpdir(), "hamur-watch-"))
