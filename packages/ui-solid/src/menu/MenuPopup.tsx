@@ -44,7 +44,7 @@ export function MenuPopup(props: MenuPopupProps): JSX.Element {
     parts.Popup,
     merge(props, {
       get named() {
-        return Boolean(props['aria-label'] || props['aria-labelledby'])
+        return props['aria-labelledby']?.trim() || props['aria-label']
       },
     }) as never,
   )

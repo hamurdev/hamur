@@ -8,7 +8,7 @@ import type { Side, Align } from '../../internals/useAnchorPositioning'
 import type { TransitionStatus } from '../../internals/useTransitionStatus'
 
 function MenuPopupPart(props: MenuPopup.Props & React.RefAttributes<HTMLDivElement>) {
-  const named = Boolean(resolveRenderedAriaLabel(props as never))
+  const named = resolveRenderedAriaLabel(props as never)
   return <menuParts.Popup {...props} named={named} />
 }
 

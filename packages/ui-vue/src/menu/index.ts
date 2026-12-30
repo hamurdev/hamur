@@ -241,7 +241,7 @@ const inner = (render: unknown) => (render as { props?: Props } | undefined)?.pr
 /** Whether the consumer's `aria-label` names the element: a render element's own prop wins. */
 function named(attrs: Props, render: unknown) {
   const own = inner(render)
-  return Boolean(own && Object.hasOwn(own, 'aria-label') ? own['aria-label'] : attrs['aria-label'])
+  return (own && Object.hasOwn(own, 'aria-label') ? own : attrs)['aria-label']
 }
 
 const triggerLife: PartLife = (_instance, props, attrs) => {

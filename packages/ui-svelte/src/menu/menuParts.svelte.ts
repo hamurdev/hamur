@@ -273,7 +273,7 @@ export function useMenuSubmenuTrigger(slotProps: () => Props, rest: () => Props,
 
 /** The popup and the list are named by an `aria-label` of the author's, not by the trigger. */
 export function useMenuPopup(slotProps: () => Props, rest: () => Props): Hooked {
-  return { slot: () => ({ ...slotProps(), named: Boolean(rest()['aria-label']) }), rest }
+  return { slot: () => ({ ...slotProps(), named: rest()['aria-label'] }), rest }
 }
 export const useMenuList = useMenuPopup
 

@@ -6,7 +6,7 @@ import { addStatus, afterCommit } from '../internals/commit'
 import { keyOf } from '../internals/composite'
 import { changeEvents } from '../internals/events'
 import { isRtl } from '../internals/field'
-import { authorLabels } from '../internals/labels'
+import { tableLabels, watchLabelAttributes } from '../internals/labels'
 import { ELEMENT_PREFIX } from '../internals/prefix'
 import { defineParts } from '../internals/primitive'
 import type { Elements, PartHooks } from '../internals/primitive'
@@ -56,18 +56,6 @@ function rowOf(row: HTMLElement): DataTableRowPart {
 
 const keyed: PartHooks = { options: (host) => ({ key: keyOf(host) }) }
 
-/**
- * The author's `aria-label` and `aria-labelledby` on the table, read once it is there; a name set
- * on the Root element itself, its own slot prop, stays.
- */
-function tableLabels(host: HTMLElement) {
-  const table = host.firstElementChild
-  if (!table) return {}
-  return Object.fromEntries(
-    Object.entries(authorLabels(table)).filter(([, value]) => value !== undefined),
-  )
-}
-
 const parts: Elements<typeof dataTablePrimitive, typeof dataTableTags> = defineParts(
   dataTablePrimitive,
   dataTableTags,
@@ -84,18 +72,14 @@ const parts: Elements<typeof dataTablePrimitive, typeof dataTableTags> = defineP
         bind(element, instance, { host, refresh, bindPart }) {
           const removeStatus = addStatus(host, `${ROOT}-status`, 'append')
           const bindings = bindNative(element, host, instance, bindPart)
-          const labels = new MutationObserver(refresh)
-          labels.observe(element, {
-            attributes: true,
-            attributeFilter: ['aria-label', 'aria-labelledby'],
-          })
+          const stopLabels = watchLabelAttributes(element, refresh)
           const sync = () => (instance.api as unknown as DataTableApi).sync()
           const stop = afterCommit(host, instance, sync)
           queueMicrotask(() => {
             if (!instance.destroyed && host.isConnected) sync()
           })
           return () => {
-            labels.disconnect()
+            stopLabels()
             stop()
             bindings.stop()
             removeStatus()

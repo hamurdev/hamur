@@ -12,13 +12,13 @@ import {
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
 import { getCompositeItemProps } from '@hamur/ui-dom/popups/compositeRoot'
-import { menuPrimitive } from '@hamur/ui-dom/menu-base'
-import type { MenuParentLink } from '@hamur/ui-dom/menu-base'
+import { menuPrimitive, type MenuParentLink } from '@hamur/ui-dom/menu-base'
 import type { MenuRuntime } from '@hamur/ui-dom/popups/menuRuntime'
 import { applyProps, createAppliedProps, removeListeners } from '../internals/applyProps'
 import { COMPOSITE_ROOT, useCompositeListItem } from '../internals/composite'
 import { useEffectOn } from '../internals/effects'
 import { createBaseUiId } from '../internals/ids'
+import { useObservedAttribute } from '../internals/labelableHooks'
 import { createRoot, derived, injectRoot, instanceOf, tokenOf } from '../internals/primitive'
 import type { PartHooks } from '../internals/primitive'
 import { useTransitionStatus } from '../internals/transition'
@@ -50,9 +50,6 @@ export const toOptionalBoolean = (value: unknown) =>
 
 const MISSING_ROOT =
   'Base UI: MenuRootContext is missing. Menu parts must be placed within <Menu.Root>.'
-
-const hasName = (host: HTMLElement) =>
-  host.hasAttribute('aria-label') || host.hasAttribute('aria-labelledby')
 
 const apiOf = (root: ReturnType<typeof injectRoot>) => () =>
   instanceOf(root).api as unknown as MenuRuntime
@@ -218,14 +215,14 @@ export function injectMenuPositionerNode() {
   }
 }
 
-export function injectMenuPopup(_owner?: object): PartHooks {
+export function injectMenuName(_owner?: object): PartHooks {
   const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
-  return { props: () => ({ named: hasName(host) }) }
-}
-
-export function injectMenuList(_owner?: object): PartHooks {
-  const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
-  return { props: () => ({ named: hasName(host) }) }
+  const label = useObservedAttribute(host, 'aria-label')
+  // Read only the authored label. The host writes aria-labelledby itself.
+  return {
+    replaced: ['aria-labelledby'],
+    props: () => ({ named: label() ?? host.getAttribute('aria-label') }),
+  }
 }
 
 /** A group part renders alone as well: it then reads an instance no root wakes. */
