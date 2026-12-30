@@ -21,7 +21,8 @@ const stampOf = (info: BigIntStats) => `${info.ino}:${info.mtimeNs}:${info.size}
 
 export function createClientLoads(writeTick: () => Promise<string>, isPage?: (path: string) => boolean): ClientLoads {
   const loaded = new Map<string, string>()
-  const pending = new Set<string>()
+  // True only for saves that preceded the tick in flight.
+  const pending = new Map<string, boolean>()
   let lastLoad = -Infinity
   let running: Promise<void> | undefined
   let tick: { file: string; notify: () => void } | undefined
@@ -45,15 +46,23 @@ export function createClientLoads(writeTick: () => Promise<string>, isPage?: (pa
   }
 
   async function run(eager: boolean): Promise<void> {
+    let probe: string | undefined
     let unanswered = 0
     let read = false
     let first = eager
     while (pending.size) {
       // The client often loaded the save before the watcher delivered its batch.
       if (!first) await Bun.sleep(CHECK_MS)
-      for (const file of pending) {
-        if (!(await isLoaded(file))) continue
-        read = true
+      const checked = probe && (await isLoaded(probe))
+      if (checked) {
+        probe = undefined
+        await Bun.sleep(CHECK_MS)
+      }
+      for (const file of pending.keys()) {
+        if (await isLoaded(file)) read = true
+        // Bun read a later batch without this file. It has left the client graph.
+        else if (checked && pending.get(file)) loaded.delete(file)
+        else continue
         pending.delete(file)
       }
       if (first) {
@@ -61,7 +70,10 @@ export function createClientLoads(writeTick: () => Promise<string>, isPage?: (pa
         if (pending.size) continue
       }
       if (unanswered++ >= MAX_UNANSWERED) pending.clear()
-      if (!pending.size && read) {
+      if (pending.size && !probe) {
+        for (const file of pending.keys()) pending.set(file, true)
+        probe = realPath(await writeTick())
+      } else if (!pending.size && read) {
         // Bun reads the next batch after sending this update, so the tick's load marks its end.
         read = false
         await waitForTick(realPath(await writeTick()), eager)
@@ -96,7 +108,7 @@ export function createClientLoads(writeTick: () => Promise<string>, isPage?: (pa
         await Bun.sleep(wait)
     },
     expect(files, eager) {
-      for (const file of files.map(realPath)) if (loaded.has(file)) pending.add(file)
+      for (const file of files.map(realPath)) if (loaded.has(file)) pending.set(file, false)
       return (running ??= run(eager).finally(() => (running = undefined)))
     },
   }
