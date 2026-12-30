@@ -54,7 +54,6 @@ export async function mount(ctx: ClientContext): Promise<void> {
     import("@qwik.dev/core/qwikloader.js"),
   ])
   follow(ctx)
-  ctx.setRootHTML("")
   await render(ctx.root, jsx(HamurQwikApp, {}), { serverData: { hamur: ctx } })
   connectWidgets(ctx)
   watchWidgets(ctx)

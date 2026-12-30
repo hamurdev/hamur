@@ -19,12 +19,13 @@ export { installKeepAlive } from "../context.ts"
 
 let root: Root | undefined
 let starting: Promise<void> | undefined
+let mounting = false
 let hydrating = false
 const painting: Array<() => void> = []
 
 export const hydrationCanBeAborted = true
 
-/** A commit shows the newest tree, so it also ends every update rendered before it; an uncaught error ends them all. */
+/** A commit shows the newest tree, so it also ends every update rendered before it; an unrecovered error ends them all. */
 function painted(done?: () => void): void {
   hydrating = false
   const upTo = done ? painting.indexOf(done) : painting.length - 1
@@ -52,8 +53,11 @@ function rootOptions(ctx: ClientContext, settled?: () => void, watch?: Hydration
     ...(import.meta.dev ? {} : { onCaughtError: () => {} }),
     onUncaughtError: (error) => {
       settled?.()
-      painted()
+      if (!mounting) painted()
+      // The navigator can queue the error page synchronously. Its commit then completes the first mount.
+      const pending = painting.length
       reportClientError(ctx.app, error, { render: true })
+      if (mounting && painting.length === pending) painted()
     },
     onRecoverableError: (error, info) => {
       // React reports each Suspense boundary the server could not finish; one inside a boundary that showed the server's error is handled.
@@ -134,7 +138,12 @@ export async function hydrate(ctx: ClientContext): Promise<void> {
 export async function mount(ctx: ClientContext): Promise<void> {
   await (starting = setAdapterInstance(ctx.app, null))
   root = createRoot(ctx.root, rootOptions(ctx))
-  root.render(element(ctx))
+  mounting = true
+  try {
+    await update(ctx)
+  } finally {
+    mounting = false
+  }
 }
 
 /** Resolves once React commits the new tree: a page that suspends without a boundary keeps the old one on screen until then. */
