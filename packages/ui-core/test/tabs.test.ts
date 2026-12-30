@@ -48,6 +48,25 @@ describe('tab lookups', () => {
     { value: 'c', disabled: false, id: 'tc' },
   ]
 
+  it('treats null as no selection even when a null-valued tab is registered', () => {
+    const items = [
+      { value: null, disabled: false },
+      { value: 0, disabled: false },
+    ]
+    const map = new Map(items.map((tab, index) => [`el${index}`, tab]))
+    expect(findTabKey(map, null)).toBeNull()
+    expect(findSelectedTab(items, null)).toBeUndefined()
+    expect(findTabKey(map, 0)).toBe('el1')
+    expect(findSelectedTab(items, 0)).toBe(items[1])
+  })
+
+  it('skips null-valued tabs when choosing an enabled fallback', () => {
+    const empty = { value: null, disabled: false }
+    const disabled = { value: 'a', disabled: true }
+    expect(findFirstEnabledTabValue([empty, disabled])).toBeUndefined()
+    expect(findFirstEnabledTabValue([empty, disabled, { value: 0, disabled: false }])).toBe(0)
+  })
+
   it('finds the key, selected tab, panel tab id and first enabled value', () => {
     const map = new Map(tabs.map((tab, index) => [`el${index}`, tab]))
     expect(findTabKey(map, 'c')).toBe('el2')
@@ -217,6 +236,52 @@ describe('TabsValueReconciler', () => {
       handlers,
     )
     expect(calls).toEqual([])
+  })
+
+  it('automatically selects the first enabled non-null value when the default is missing', () => {
+    const { reconciler, calls, handlers } = setup({ explicit: false })
+    const items = [
+      { value: null, disabled: false },
+      { value: 'a', disabled: false },
+    ]
+    reconciler.reconcile(
+      {
+        value: 0,
+        tabCount: items.length,
+        firstTab: connected,
+        selected: findSelectedTab(items, 0),
+        firstEnabledValue: findFirstEnabledTabValue(items),
+      },
+      handlers,
+    )
+    expect(calls).toEqual([
+      ['commit', 'a'],
+      ['notify', 'a', 'initial'],
+    ])
+  })
+
+  it('preserves an explicit null selection when a null-valued tab is disabled', () => {
+    const reconciler = new TabsValueReconciler(null, true)
+    const handlers = { commit: vi.fn(), notify: vi.fn() }
+    const items = [
+      { value: null, disabled: false },
+      { value: 'a', disabled: false },
+    ]
+    for (const disabled of [false, true]) {
+      items[0].disabled = disabled
+      reconciler.reconcile(
+        {
+          value: null,
+          tabCount: items.length,
+          firstTab: connected,
+          selected: findSelectedTab(items, null),
+          firstEnabledValue: findFirstEnabledTabValue(items),
+        },
+        handlers,
+      )
+    }
+    expect(handlers.commit).not.toHaveBeenCalled()
+    expect(handlers.notify).not.toHaveBeenCalled()
   })
 
   it('falls back from a disabled implicit default with the initial reason', () => {
