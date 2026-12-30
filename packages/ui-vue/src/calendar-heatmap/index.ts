@@ -14,7 +14,7 @@ import type {
   MonthString,
 } from '@hamur/ui-core'
 import {
-  calendarHeatmapModel,
+  calendarHeatmapModel as selectModel,
   calendarHeatmapPrimitive,
   calendarHeatmapStatus,
   calendarHeatmapTags,
@@ -70,9 +70,6 @@ export interface CalendarHeatmapActiveDayState {
   day: CalendarHeatmapActiveDayData | null
 }
 
-const selectModel = (state: unknown, options: unknown) => calendarHeatmapModel(state, options)
-const selectStatus = (state: unknown, options: unknown) => calendarHeatmapStatus(state, options)
-
 const text = (value: string | null | undefined) =>
   (value ? [createTextVNode(value)] : []) as unknown as VNode[]
 
@@ -85,7 +82,7 @@ const root: RootCapability = {
   },
   setup(instance) {
     const status = usePart(instance, 'status', 'span')
-    const statusText = useOption(instance, selectStatus)
+    const statusText = useOption(instance, calendarHeatmapStatus)
     return {
       attrs: (rest) => rest,
       after: () => [],
@@ -94,17 +91,12 @@ const root: RootCapability = {
   },
 }
 
-const gridLife: PartLife<{}, { default?: (layout: CalendarHeatmapLayout) => VNode[] }> = (
-  instance,
-) => {
+type GridSlot = (layout: CalendarHeatmapLayout) => VNode[]
+const gridLife: PartLife<{}, { default?: GridSlot }> = (instance) => {
   const model = useOption(instance, selectModel)
   return {
     children: (slot) =>
-      slot &&
-      (() =>
-        (slot as unknown as (layout: CalendarHeatmapLayout) => VNode[])(
-          getCalendarHeatmapLayout(model.value),
-        )),
+      slot && (() => (slot as unknown as GridSlot)(getCalendarHeatmapLayout(model.value))),
   }
 }
 
@@ -127,16 +119,12 @@ const textLife =
     }
   }
 
-const activeDayLife: PartLife<
-  {},
-  { default?: (day: CalendarHeatmapActiveDayData | null) => VNode[] }
-> = (instance) => {
+type DaySlot = (day: CalendarHeatmapActiveDayData | null) => VNode[]
+const activeDayLife: PartLife<{}, { default?: DaySlot }> = (instance) => {
   const day = useOption(instance, getCalendarHeatmapActiveDayData)
   return {
     children: (slot) => () =>
-      slot
-        ? (slot as unknown as (day: CalendarHeatmapActiveDayData | null) => VNode[])(day.value)
-        : text(day.value?.text),
+      slot ? (slot as unknown as DaySlot)(day.value) : text(day.value?.text),
   }
 }
 

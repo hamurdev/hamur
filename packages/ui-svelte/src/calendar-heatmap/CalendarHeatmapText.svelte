@@ -22,9 +22,7 @@
       ? getCalendarHeatmapMonthText(model.value, month)
       : weekday !== undefined
         ? getCalendarHeatmapWeekdayText(model.value, weekday)
-        : level !== undefined
-          ? getCalendarHeatmapLevelText(model.value, level)
-          : '',
+        : getCalendarHeatmapLevelText(model.value, level),
   )
 </script>
 
