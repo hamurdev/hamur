@@ -860,6 +860,49 @@ describe("retry", () => {
     expect(await pending).toEqual({ calls: 2 })
   })
 
+  test.each([false, true])("retry cleanup waits only while the caller is listening (abort: %s)", async (abort) => {
+    const controller = new AbortController()
+    const started = Promise.withResolvers<void>()
+    const release = Promise.withResolvers<void>()
+    const order: string[] = []
+    const body = new ReadableStream({
+      async cancel() {
+        order.push("cancel")
+        started.resolve()
+        await release.promise
+        order.push("finished")
+        throw new Error("cleanup failed")
+      },
+    })
+    let calls = 0
+    const send = local(async () => {
+      order.push("send")
+      return calls++ === 0 ? new Response(body, { status: 503 }) : new Response("ok")
+    })
+    const note = (name: string) => () => {
+      order.push(name)
+    }
+    const pending = send("/x", {
+      signal: controller.signal,
+      onRequest: note("request"),
+      onRequestError: note("request error"),
+      onResponse: note("response"),
+      onResponseError: note("response error"),
+      retryDelay: (ctx) => (order.push(`delay ${ctx.response?.status}`), 0),
+    }).catch((error) => error)
+    await started.promise
+    if (abort) controller.abort(new Error("stop"))
+    const before = await Promise.race([pending, Bun.sleep(0)])
+    const waiting = [...order]
+    release.resolve()
+    const result = await pending
+    await Bun.sleep(0)
+    expect(waiting).toEqual(["request", "send", "cancel"])
+    expect(before).toBe(abort ? controller.signal.reason : undefined)
+    expect(result).toBe(abort ? controller.signal.reason : "ok")
+    expect(order).toEqual([...waiting, "finished", ...(abort ? [] : ["delay 503", "send", "response"])])
+  })
+
   test("an abort during the delay rejects with the reason and does not retry", async () => {
     jest.useFakeTimers()
     const { fn, calls } = flaky([503, 200])

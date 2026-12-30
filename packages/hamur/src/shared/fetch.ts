@@ -607,7 +607,8 @@ export function createFetchLoop({ baseURL, run }: FetchSeam = {}): $Fetch {
           attempts--
           ctx.response = response
           ctx.error = undefined
-          await response.body?.cancel().catch(() => {})
+          const cleanup = response.body?.cancel().catch(() => {})
+          if (cleanup) await abortable(cleanup, signal)
           await sleep(asked ?? delayOf(), signal)
           ctx.response = undefined
           continue
