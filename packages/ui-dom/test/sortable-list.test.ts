@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { reset as resetWarnings } from '@hamur/ui-utils/warn'
 import { SORTABLE_LIST_STEP_STATUS_DELAY } from '@hamur/ui-core'
 import { SortableListController } from '../src/sortable-list'
@@ -268,6 +268,53 @@ describe('SortableListController', () => {
     expect(document.activeElement).toBe(t.handle('Apples'))
     unregister()
   })
+
+  it.each([
+    { kind: 'keyboard', disabled: true },
+    { kind: 'pointer', disabled: true },
+    { kind: 'keyboard', disabled: false },
+  ])(
+    'rechecks a $kind move after the old registration leaves (replacement disabled: $disabled)',
+    async ({ kind, disabled }) => {
+      const t = setup({
+        comparer: (a, b) => (a.id ?? a) === (b.id ?? b),
+        itemToStringLabel: (item) => item.name ?? item,
+      })
+      onTestFinished(() => t.controller.dispose())
+      const old = { id: 1, name: 'Apples' }
+      const next = { id: 1, name: 'Gala' }
+      t.state.value = [old, 'Bananas', 'Cherries']
+      t.render()
+      const element = t.item(old)
+      const unregister = t.controller.registerItem(element, old, () => false)
+      if (kind === 'keyboard') {
+        t.key(old, { key: 'Enter' })
+        t.key(old, { key: 'ArrowDown' })
+      } else {
+        const handle = t.handle(old)
+        const props = t.controller.getHandleProps(old, { disabled: false })
+        handle.addEventListener('pointerdown', props.onPointerDown)
+        const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true }
+        handle.dispatchEvent(new PointerEvent('pointerdown', pointer))
+        document.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientY: 10 }))
+      }
+      expect(t.controller.getSnapshot().sorting).toBe(true)
+      const replacement = document.createElement('li')
+      element.after(replacement)
+      t.controller.registerItem(replacement, next, () => disabled)
+      t.state.value = [next, 'Bananas', 'Cherries']
+      t.controller.afterRender(t.state.value)
+      unregister()
+      element.remove()
+      await Promise.resolve()
+      expect(t.controller.getSnapshot().sorting).toBe(!disabled)
+      expect(t.setValue).not.toHaveBeenCalled()
+      if (disabled) {
+        expect(t.status.textContent).toBe('Move canceled, Gala back at position 1 of 3')
+        expect(element.style.getPropertyValue('--sortable-item-translate-y')).toBe('')
+      }
+    },
+  )
 
   it('uses the current value for allowed steps and announcements during a grab', () => {
     const t = setup({

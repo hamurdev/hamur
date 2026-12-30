@@ -404,7 +404,11 @@ export class SortableListController {
       if (moving !== undefined && this.matches(moving, value)) {
         queueMicrotask(() => {
           const current = this.session?.item ?? this.gesture?.item
-          if (current !== undefined && this.matches(current, value) && !this.findItem(value)) {
+          if (
+            current !== undefined &&
+            this.matches(current, value) &&
+            this.isItemDisabled(current, true)
+          ) {
             this.cancel()
           }
         })
@@ -1331,13 +1335,9 @@ export class SortableListController {
     return compareItemEquality(a, b, this.getParams().comparer)
   }
 
-  private isItemDisabled(item: unknown) {
-    for (const [element, entry] of this.items) {
-      if (element.isConnected && this.matches(entry.value, item)) {
-        return entry.getDisabled()
-      }
-    }
-    return false
+  private isItemDisabled(item: unknown, missing = false) {
+    const element = this.findItem(item)
+    return element ? this.items.get(element)!.getDisabled() : missing
   }
 
   private findItem(item: unknown): HTMLElement | null {
