@@ -153,6 +153,36 @@ describe("options", () => {
     await expect(flaky("/x", { retry: 0 })).rejects.toThrow("connection reset")
   })
 
+  test("an already aborted local call keeps the reason and never starts the handler", async () => {
+    const reason = new Error("cancelled")
+    const calls: string[] = []
+    const send = local(async (request) => {
+      calls.push(request.method)
+      return new Response(null)
+    })
+    await expect(send("/save", { method: "POST", signal: AbortSignal.abort(reason), retry: 1 })).rejects.toBe(reason)
+    expect(calls).toEqual([])
+  })
+
+  test("an abort in fetch:request stops local dispatch after the request hooks", async () => {
+    const controller = new AbortController()
+    const hooks = createHooks<ServerHooks>()
+    const order: string[] = []
+    hooks.hook("fetch:request", () => {
+      order.push("hook")
+      controller.abort(new Error("stop"))
+    })
+    const send = createFetch({
+      hooks: () => hooks,
+      local: () => async () => {
+        order.push("handler")
+        return new Response(null)
+      },
+    })
+    await expect(send("/x", { signal: controller.signal })).rejects.toThrow("stop")
+    expect(order).toEqual(["hook"])
+  })
+
   test("timeout and signal abort the call", async () => {
     const slow = local(() => new Promise<Response>(() => {}))
     const timedOut = await slow("/x", { timeout: 10 }).catch((e) => e)
@@ -442,6 +472,36 @@ describe("the request abort", () => {
     }
     return { seen, app, started: started.promise, settled: settled.promise }
   }
+
+  test("a visitor who left before a local POST stops it even without a call signal", async () => {
+    const visitor = new AbortController()
+    const event = createEvent(new Request("http://localhost/page", { signal: visitor.signal }))
+    let calls = 0
+    const send = createFetch({
+      event,
+      local: () => async () => {
+        calls++
+        return new Response(null)
+      },
+    })
+    visitor.abort(new Error("visitor left"))
+    await expect(send("/audit", { method: "POST" })).rejects.toThrow("visitor left")
+    expect(calls).toBe(0)
+  })
+
+  test("a local upload cancelled before dispatch releases the stream with the abort reason", async () => {
+    const reason = new Error("cancelled")
+    const cancelled: unknown[] = []
+    const body = new ReadableStream({
+      cancel(error) {
+        cancelled.push(error)
+        throw new Error("cleanup failed")
+      },
+    })
+    const send = local(async () => new Response(null))
+    await expect(send("/upload", { method: "POST", body, signal: AbortSignal.abort(reason) })).rejects.toBe(reason)
+    expect(cancelled).toEqual([reason])
+  })
 
   test("an in-process call aborts with the event's request: the route sees the abort and the call rejects with its reason", async () => {
     const { seen, app, started, settled } = slowRoute(10_000)
