@@ -234,15 +234,17 @@ describe('<Stories />', () => {
       expect(Number(bar(2))).toBeLessThan(0.6)
     })
 
-    it('starts the last item over when stopped and played again after its end', async () => {
+    it('replays the last item with one press after its end', async () => {
       await show(<Viewer rootProps={{ defaultValue: 2 }} />)
       await tick(DURATION)
       expect(bar(2)).toBe('1')
 
+      expect(playControl()).toHaveAttribute('aria-label', 'Play')
       await click(playControl())
-      await click(playControl())
-
+      expect(playControl()).toHaveAttribute('aria-label', 'Pause')
       expect(bar(2)).toBe('0')
+      await tick(DURATION / 2)
+      expect(Number(bar(2))).toBeGreaterThan(0)
     })
 
     it('restarts the first item and calls onStartReached for Previous on it', async () => {

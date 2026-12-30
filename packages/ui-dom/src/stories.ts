@@ -135,6 +135,7 @@ export interface StoriesView {
 }
 
 const isPlaying = (state: StoriesView) => state.playing && !state.blocked
+const canPause = (state: StoriesView) => isPlaying(state) && !state.ended
 const isMuted = (state: StoriesView) => state.muted || state.silenced
 const statusOf = (state: StoriesView) =>
   getStoriesStatus(state.rotation, isPlaying(state), state.ended)
@@ -398,6 +399,17 @@ function createStoriesRuntime(context: {
     })
     listen(['loadstart', 'loadeddata', 'durationchange', 'suspend', 'ended', 'error'], sync)
     listen(['pause'], handleMediaPause)
+    next.addEventListener(
+      'volumechange',
+      (event) => {
+        if (next.muted === isMuted(state)) return
+        if (context.change('muted', next.muted, { reason: REASONS.triggerPress, event })) {
+          context.set('silenced', false)
+        }
+        next.muted = isMuted(state)
+      },
+      { signal },
+    )
     return true
   }
 
@@ -483,7 +495,6 @@ function createStoriesRuntime(context: {
   // Reactions to the state
   // -------------------------------------------------------------------------------------------
 
-  let contents: MutationObserver | undefined
   const settled = new Timeout()
 
   /**
@@ -506,7 +517,6 @@ function createStoriesRuntime(context: {
     if (last && isMoved && viewport && contains(last, activeElement(ownerDocument(last)))) {
       focusWithTabIndex(viewport)
     }
-    contents?.disconnect()
     shownIndex = index
     shown = element
     elapsed = 0
@@ -517,20 +527,6 @@ function createStoriesRuntime(context: {
     draw(0)
     if (state.ended) context.set('ended', false)
     adoptMedia()
-    if (!element) return
-    const Mutations = (ownerWindow(element) as typeof globalThis).MutationObserver
-    if (!Mutations) return
-    contents ??= new Mutations(() => {
-      mutedApplied = undefined
-      if (adoptMedia()) elapsed = 0
-      sync()
-      settle()
-    })
-    contents.observe(element, {
-      childList: true,
-      subtree: true,
-      attributeFilter: ['src', 'srcset'],
-    })
   }
 
   const report = () => {
@@ -661,6 +657,25 @@ function createStoriesRuntime(context: {
       const win = ownerWindow(element) as Window & typeof globalThis
       root = element
       const stops: (() => void)[] = []
+      // Muting covers the entire group, including media inserted into a hidden item.
+      if (win.MutationObserver) {
+        const contents = new win.MutationObserver(() => {
+          mutedApplied = undefined
+          const changed = adoptMedia()
+          if (changed && media) restart()
+          else {
+            if (changed) elapsed = 0
+            sync()
+          }
+          settle()
+        })
+        contents.observe(element, {
+          childList: true,
+          subtree: true,
+          attributeFilter: ['src', 'srcset'],
+        })
+        stops.push(() => contents.disconnect())
+      }
 
       if (!reducedMotionRead) {
         reducedMotionRead = true
@@ -715,8 +730,9 @@ function createStoriesRuntime(context: {
           'play',
           (event) => {
             const target = getTarget(event) as HTMLMediaElement
-            const isOther = target !== media && !contains(shown, target)
-            if (isOther || (target === media && !isActive())) target.pause()
+            if (target === media ? !isActive() : !canPause(state) || !contains(shown, target)) {
+              target.pause()
+            }
           },
           true,
         ),
@@ -766,8 +782,6 @@ function createStoriesRuntime(context: {
         stopClock()
         settled.clear()
         pauseContent()
-        contents?.disconnect()
-        contents = undefined
         mediaEvents?.abort()
         mediaEvents = undefined
         media = null
@@ -857,7 +871,10 @@ function createStoriesRuntime(context: {
         trigger,
       )
     },
-    togglePlaying: (event) => play({ type: 'control-press' }, event),
+    togglePlaying(event) {
+      if (state.ended && isPlaying(state)) restart()
+      else play({ type: 'control-press' }, event)
+    },
     toggleMuted(event) {
       const muted = !isMuted(state)
       if (context.change('muted', muted, { reason: REASONS.triggerPress, event })) {
@@ -986,13 +1003,13 @@ export const storiesPrimitive = /* @__PURE__ */ definePrimitive({
         'aria-controls': /* @__PURE__ */ ref('viewport'),
         'aria-label': (state, options) => {
           const labels = getStoriesLabels(options.labels)
-          return text(isPlaying(state) ? labels.pause : labels.play)
+          return text(canPause(state) ? labels.pause : labels.play)
         },
-        'data-playing': (state) => on(isPlaying(state)),
+        'data-playing': (state) => on(canPause(state)),
       },
       press: ({ api }, event) => api.togglePlaying(event),
       bind: (_, part) => part.api.attachControl(),
-      state: (state) => ({ playing: isPlaying(state) }),
+      state: (state) => ({ playing: canPause(state) }),
     }),
     muteButton: slot({
       props: { nativeButton: nativeButton() },
