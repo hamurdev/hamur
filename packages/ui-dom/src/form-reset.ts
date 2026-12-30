@@ -1,5 +1,35 @@
+import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { closest, getTarget } from '@hamur/ui-utils/shadowDom'
+
+/** Controlled values in the order used by form reset and browser state restoration. */
+export class FormControlState {
+  protected readonly keys: string[]
+
+  constructor(protected readonly instance: AnyInstance) {
+    const { options } = instance.primitive
+    this.keys = Object.keys(options).filter((key) => options[key].controlled)
+  }
+
+  protected state() {
+    const state = this.instance.state as Record<string, unknown>
+    return JSON.stringify(this.keys.map((key) => state[key]))
+  }
+
+  /** Read the values in the same order as the state passed to setFormValue. */
+  restore(state: unknown, pending: Record<string, unknown> = {}) {
+    if (typeof state !== 'string') return
+    let values: unknown
+    try {
+      values = JSON.parse(state)
+    } catch {
+      return
+    }
+    if (!Array.isArray(values) || values.length !== this.keys.length) return
+    this.keys.forEach((key, index) => (pending[key] = values[index]))
+    return pending
+  }
+}
 
 /** The forms whose controls a Save Bar resets: a custom element does not reset itself there. */
 export const heldForms = new WeakMap<object, number>()
