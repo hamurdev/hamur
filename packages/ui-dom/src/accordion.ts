@@ -2,6 +2,7 @@ import { warn } from '@hamur/ui-utils/warn'
 import {
   ACCORDION_PANEL_HEIGHT_VAR,
   ACCORDION_PANEL_WIDTH_VAR,
+  getAccordionValue,
   getNextAccordionValue,
   isKeepMountedIgnored,
 } from '@hamur/ui-core/accordion'
@@ -63,6 +64,8 @@ const accordionOptions = /* @__PURE__ */ defineOptions({
     doc: 'Deprecated: no longer affects keyboard focus behavior.',
   }),
 })
+
+export type AccordionRootFlags = ResolvedOptions<typeof accordionOptions>
 
 export interface AccordionView {
   readonly value: AccordionValue
@@ -177,7 +180,7 @@ export const accordionPrimitive = /* @__PURE__ */ definePrimitive({
         return api.attachRoot()
       },
       state: (state, options) => ({
-        value: state.value,
+        value: getAccordionValue(state.value, options.multiple),
         disabled: options.disabled,
         orientation: options.orientation,
       }),
@@ -216,7 +219,7 @@ interface ItemProps {
 }
 
 const rootValue = (root: RootLink | undefined) =>
-  (root?.state as AccordionView | undefined)?.value ?? EMPTY_VALUE
+  root ? getAccordionValue((root.state as AccordionView).value, root.options.multiple) : EMPTY_VALUE
 const isOpen = (state: ItemView, options: ItemFlags) =>
   rootValue(state.root).includes(options.value)
 const isItemDisabled = (state: ItemView, options: ItemFlags) =>
@@ -267,14 +270,18 @@ const itemAttrs = {
   'data-open': (state: ItemView, options: ItemFlags) => on(isOpen(state, options)),
   'data-closed': (state: ItemView, options: ItemFlags) => on(!isOpen(state, options)),
 }
-const itemState = (state: ItemView, options: ItemFlags) => ({
-  value: rootValue(state.root),
-  disabled: isItemDisabled(state, options),
-  orientation: state.root?.options.orientation,
-  hidden: !isOpen(state, options) && !state.mounted,
-  index: itemIndex(state),
-  open: isOpen(state, options),
-})
+export function accordionItemState(state: ItemView, options: ItemFlags) {
+  const value = rootValue(state.root)
+  const open = value.includes(options.value)
+  return {
+    value,
+    disabled: isItemDisabled(state, options),
+    orientation: state.root?.options.orientation ?? 'vertical',
+    hidden: !open && !state.mounted,
+    index: itemIndex(state),
+    open,
+  }
+}
 
 export interface AccordionItemApi extends CollapsibleApi {
   /** The item's element (its `bind`): registers it with the root; returns the detach. */
@@ -338,9 +345,9 @@ export const accordionItemPrimitive = /* @__PURE__ */ definePrimitive({
     root: slot({
       attrs: itemAttrs,
       bind: (el, part) => part.api.attachItem(el, part),
-      state: itemState,
+      state: accordionItemState,
     }),
-    header: slot({ attrs: itemAttrs, state: itemState }),
+    header: slot({ attrs: itemAttrs, state: accordionItemState }),
     trigger: slot({
       props: {
         disabled: /* @__PURE__ */ opt.boolean({
@@ -366,7 +373,7 @@ export const accordionItemPrimitive = /* @__PURE__ */ definePrimitive({
         if (!isTriggerDisabled(state, options, props)) api.toggle(event)
       },
       state: (state, options, props) => ({
-        ...itemState(state, options),
+        ...accordionItemState(state, options),
         disabled: isTriggerDisabled(state, options, props),
       }),
     }),
@@ -404,7 +411,7 @@ export const accordionItemPrimitive = /* @__PURE__ */ definePrimitive({
       present: (state, options, props) => panelRenderOf(ITEM, state, options, props).shouldRender,
       bind: (el, part) => part.api.attachPanel(el as HTMLElement, part),
       state: (state, options, props) => ({
-        ...itemState(state, options),
+        ...accordionItemState(state, options),
         transitionStatus: panelRenderOf(ITEM, state, options, props).transitionStatus,
       }),
     }),

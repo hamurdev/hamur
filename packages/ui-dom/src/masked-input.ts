@@ -8,13 +8,11 @@ import {
   createMaskedInputInvalidDetails,
   fitMaskedInputValue,
   formatMaskedInputValue,
-  getMaskedInputAutoCapitalize,
   getMaskedInputEdit,
   getMaskedInputFallback,
   getMaskedInputGuide,
   getMaskedInputMisplacedProps,
   getMaskedInputInputPropWarning,
-  getMaskedInputMode,
   getMaskedInputPattern,
   getMaskedInputPlaceholderChar,
   getMaskedInputPlaceholderCharWarning,
@@ -36,6 +34,7 @@ import type {
   MaskedInputMaskProp,
   MaskedInputParsedMask,
   MaskedInputPart,
+  MaskedInputToken,
   MaskedInputTokens,
 } from '@hamur/ui-core'
 import { warn } from '@hamur/ui-utils/warn'
@@ -95,12 +94,18 @@ export interface MaskedInputModel {
 
 const RESOLUTION_LIMIT = 64
 
-function tokensSignature(tokens: MaskedInputTokens | undefined) {
+type Transforms = MaskedInputToken['transform'][]
+
+function tokensSignature(tokens: MaskedInputTokens | undefined, transforms: Transforms) {
   if (!tokens) {
     return ''
   }
   return Object.keys(tokens)
-    .map((key) => `${key}:${tokens[key] ? String(tokens[key]!.pattern) : '-'}`)
+    .map((key) => {
+      const token = tokens[key]
+      transforms.push(token?.transform)
+      return `${key}:${token ? String(token.pattern) : '-'}`
+    })
     .join('|')
 }
 
@@ -118,7 +123,11 @@ export function warnMaskedInputInputProps(props: Record<string, unknown>) {
 
 export class MaskedInputController {
   private resolutions = new Map<string, MaskedInputParsedMask>()
-  private resolutionSource: { mask: MaskedInputMaskProp; tokens: string } | null = null
+  private resolutionSource: {
+    mask: MaskedInputMaskProp
+    tokens: string
+    transforms: Transforms
+  } | null = null
   private configSignature: string | null = null
   private placeholderSignature: string | null = null
   private fitted: { source: string; params: MaskedInputControllerParams; value: string } | null =
@@ -198,7 +207,6 @@ export class MaskedInputController {
     const formatted = formatMaskedInputValue(value, mask.parts)
     const focused = this.engine.focused
     const showRaw = params.formatOnBlur && focused
-    const keyboardMask = typeof params.mask === 'function' ? this.resolve('') : mask
     const placeholderChar = getMaskedInputPlaceholderChar(params.placeholderChar)
     const model: MaskedInputModel = {
       value,
@@ -209,8 +217,8 @@ export class MaskedInputController {
       focused,
       formValue: params.formValue === 'formatted' ? formatted.text : value,
       pattern: getMaskedInputPattern(mask.parts, params.formValue),
-      inputMode: getMaskedInputMode(keyboardMask.parts),
-      autoCapitalize: getMaskedInputAutoCapitalize(keyboardMask.parts),
+      inputMode: mask.digitOnly ? 'numeric' : 'text',
+      autoCapitalize: mask.upperOnly ? 'characters' : 'off',
       guide: getMaskedInputGuide(value, mask.parts, placeholderChar, showRaw),
       mask,
     }
@@ -219,10 +227,18 @@ export class MaskedInputController {
   }
 
   private syncConfig(params: MaskedInputControllerParams) {
-    const tokens = tokensSignature(params.tokens)
+    // A replacement transform changes the fitted value. Keep the history signature
+    // structural so passing an inline transform on each render doesn't erase undo.
+    const transforms: Transforms = []
+    const tokens = tokensSignature(params.tokens, transforms)
     const source = this.resolutionSource
-    if (!source || source.mask !== params.mask || source.tokens !== tokens) {
-      this.resolutionSource = { mask: params.mask, tokens }
+    if (
+      !source ||
+      source.mask !== params.mask ||
+      source.tokens !== tokens ||
+      transforms.some((transform, index) => transform !== source.transforms[index])
+    ) {
+      this.resolutionSource = { mask: params.mask, tokens, transforms }
       this.resolutions.clear()
       this.fitted = null
     }
@@ -347,6 +363,7 @@ export class MaskedInputController {
           inputType,
           data,
           parts,
+          inputParts: mask.parts,
           overwrite: params.overwrite,
           normalizeValue: params.normalizeValue,
         }) ?? {
@@ -381,6 +398,7 @@ export class MaskedInputController {
         caret,
         typed,
         parts: this.editParts(mask),
+        inputParts: mask.parts,
         normalizeValue: params.normalizeValue,
       })
       return { ...fallback, selectionStart: fallback.caret, selectionEnd: fallback.caret }

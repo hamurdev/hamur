@@ -96,6 +96,7 @@ export function renderLoadingOverlay(
     part('status', parts.root),
     part('root', container),
   ]
+  const root = rendered.at(-1)!
   const order = rootFirst ? rendered.toReversed() : rendered
   for (const each of order) each.bind()
 
@@ -106,6 +107,10 @@ export function renderLoadingOverlay(
     update(next: Options) {
       current = { ...current, ...next }
       instance.update(current)
+    },
+    rebindRoot() {
+      root.unbind()
+      root.bind()
     },
     /** Unbinds and binds again on the same instance, as StrictMode does. */
     rebind() {
