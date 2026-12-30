@@ -260,10 +260,10 @@ export function writeClassAndStyle(
   classes: string[],
   style: Record<string, string>,
 ) {
+  // Even a no-op add or remove notifies observers of visibility changes.
   for (const name of added.classes) {
-    if (!classes.includes(name)) element.classList.remove(name)
+    if (!classes.includes(name) && element.classList.contains(name)) element.classList.remove(name)
   }
-  // Adding a token already present still notifies observers of visibility changes.
   if (classes.some((name) => !element.classList.contains(name))) element.classList.add(...classes)
   for (const name in added.styles) if (style[name] == null) element.style.removeProperty(name)
   for (const [name, value] of Object.entries(style)) {
