@@ -107,7 +107,12 @@ function personal(context: CdnContext, response: Response, event: HamurEvent): b
 
 /** Whether a cache outside the app may keep the answer. Asked before the headers of a platform's cache are set, and once more before the answer goes out. */
 export function cdnMayKeep(context: CdnContext, response: Response, event: HamurEvent): boolean {
-  return !hasNonce(response) && !personal(context, response, event) && !sharedPastRule(context, response, event)
+  return (
+    !hasNonce(response) &&
+    !personal(context, response, event) &&
+    !sessionHeaderUse(event).sent.length &&
+    !sharedPastRule(context, response, event)
+  )
 }
 
 /**
@@ -134,12 +139,7 @@ export function cdnCacheControl(
   if (response.status !== 304 || !answeredNotModified(event)) {
     if (response.status < 200 || response.status > 299 || response.status === 206) return response
   }
-  if (
-    response.headers.has("set-cookie") ||
-    response.headers.has("cache-control") ||
-    sessionHeaderUse(event).sent.length
-  )
-    return response
+  if (response.headers.has("set-cookie") || response.headers.has("cache-control")) return response
   if (/^\s*text\/event-stream/i.test(response.headers.get("content-type") ?? "")) return response
   // A CDN cannot see the key part a cacheVariant adds, and some ignore Vary on HTML
   if (cacheVariantOf(event.context) !== undefined) return withHeaders(response, [["cache-control", "private"]])
