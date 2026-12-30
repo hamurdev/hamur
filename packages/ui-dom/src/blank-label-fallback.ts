@@ -7,9 +7,22 @@ export function authoredLabels(
   return { 'aria-label': authored?.['aria-label'], 'aria-labelledby': labelledBy ?? undefined }
 }
 
+export function labelReference(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value : undefined
+}
+
+/** Preserve the Field label when the author's attributes are merged after the part's own. */
+export function withoutBlankLabelRef<T extends Record<string, unknown>>(props: T) {
+  const name = 'aria-labelledby'
+  const value = props[name]
+  if (value == null || labelReference(value)) return props
+  const rest = { ...props }
+  delete rest[name]
+  return rest
+}
+
 /** Let a computed accessible name replace a blank authored label on the server and client. */
-export function useBlankLabelFallback(element: HTMLElement) {
-  const label = 'aria-label'
+export function useBlankLabelFallback(element: HTMLElement, label = 'aria-label') {
   const clearBlankLabel = () => {
     if (element.getAttribute(label)?.trim() !== '') return false
     element.removeAttribute(label)

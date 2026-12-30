@@ -1,4 +1,5 @@
-import { Show, createComponent, merge } from 'solid-js'
+import { Show, createComponent, merge, omit } from 'solid-js'
+import { labelReference } from '@hamur/ui-dom/blank-label-fallback'
 import type { JSX } from '@solidjs/web'
 import type {
   ActionDetails,
@@ -38,23 +39,17 @@ const RadioGroupInstance = instanceContext(radioGroupPrimitive)
 
 // The group is the Field's control: an Item takes neither its control id nor its label.
 function itemLabelable(labelable: LabelableContext): LabelableContext {
-  return {
+  return merge(omit(labelable, 'controlId', 'labelId'), {
     controlId: undefined,
     registerControlId() {},
     resetControlId() {},
     labelId: undefined,
     setLabelId() {},
     setMessageIds() {},
-    get messageIds() {
-      return labelable.messageIds
-    },
-    getDescriptionProps: (descriptionProps) => labelable.getDescriptionProps(descriptionProps),
-    addMessageId: (id) => labelable.addMessageId(id),
-    subscribeUpdated: (listener) => labelable.subscribeUpdated(listener),
-    get provided() {
-      return labelable.provided
-    },
-  }
+    getDescriptionProps: labelable.getDescriptionProps.bind(labelable),
+    addMessageId: labelable.addMessageId.bind(labelable),
+    subscribeUpdated: labelable.subscribeUpdated.bind(labelable),
+  })
 }
 
 const parts = createParts(segmentGroupPrimitive, segmentGroupTags, radioGroupField)
@@ -69,7 +64,10 @@ const itemParts = createParts(segmentGroupItemPrimitive, segmentGroupItemTags, r
 export function SegmentGroupRoot<Value = any>(props: SegmentGroupRootProps<Value>): JSX.Element {
   return createComponent(
     parts.Root,
-    merge(props, {
+    merge(omit(props, 'aria-labelledby'), {
+      get 'aria-labelledby'() {
+        return labelReference(props['aria-labelledby'])
+      },
       get hasValueChangeHandler() {
         return props.onValueChange !== undefined
       },
