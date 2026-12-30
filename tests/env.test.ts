@@ -593,3 +593,43 @@ describe("#1943 · env references in runtimeConfig", () => {
     TIMEOUT,
   )
 })
+
+test.each([false, true])(
+  "a request cannot change the next request's list from an env schema (frozen parent %s)",
+  async (frozen) => {
+    const app = await createApp(
+      {
+        "app/env.ts": `import { defineEnv } from "hamur"
+export default defineEnv({
+  LABELS: { default: "one", schema: raw => {
+    const value = { names: [raw] }
+    return ${frozen ? "Object.freeze(value)" : "value"}
+  } },
+})`,
+        "/api/labels": `import { useRuntimeConfig } from "hamur/server"
+export default event => {
+  const { names } = useRuntimeConfig(event).labels
+  const before = names.slice()
+  Reflect.set(names, names.length, "two")
+  return before
+}`,
+      },
+      `import { defineConfig, env } from "hamur"
+export default defineConfig(() => ({ framework: "fake", runtimeConfig: { labels: env("LABELS") } }))`,
+    )
+    try {
+      await buildWith(app)
+      const server = await serveOutput(app.root, "bun", { LABELS: "one" })
+      try {
+        const read = async () => (await fetch(server.origin + "/api/labels")).json()
+        expect(await read()).toEqual(["one"])
+        expect(await read()).toEqual(["one"])
+      } finally {
+        await server.stop()
+      }
+    } finally {
+      await app.cleanup()
+    }
+  },
+  TIMEOUT,
+)
