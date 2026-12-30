@@ -158,7 +158,9 @@ export const DEFAULT_EMOJI_PICKER_LABELS: EmojiPickerLabels = {
 }
 
 /** The texts with the given ones replacing the defaults; an `undefined` override is ignored. */
-export function getEmojiPickerLabels(labels: EmojiPickerLabelsInput | undefined): EmojiPickerLabels {
+export function getEmojiPickerLabels(
+  labels: EmojiPickerLabelsInput | undefined,
+): EmojiPickerLabels {
   const result: EmojiPickerLabels = {
     ...DEFAULT_EMOJI_PICKER_LABELS,
     skinTones: { ...DEFAULT_EMOJI_PICKER_LABELS.skinTones },
@@ -869,6 +871,9 @@ export function getEmojiPickerCellAriaProps(options: {
   }
 }
 
-export function getEmojiPickerSkinToneAriaProps(tone: EmojiPickerSkinTone, labels: EmojiPickerLabels) {
+export function getEmojiPickerSkinToneAriaProps(
+  tone: EmojiPickerSkinTone,
+  labels: EmojiPickerLabels,
+) {
   return { role: 'radio', 'aria-label': labels.skinTones[tone] }
 }
