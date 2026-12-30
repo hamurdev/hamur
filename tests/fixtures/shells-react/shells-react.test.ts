@@ -45,6 +45,8 @@ test("the build stores the shells of meta.rules and routeRules pages in the serv
   expect(product.holes.map((hole) => hole.kind)).toEqual(["deferred", "server-island"])
   expect(product.holes[0]).toMatchObject({ kind: "deferred", id: 0, level: "product", read: "greeting" })
   expect(product.html).toContain("<h1>Lamp</h1>")
+  expect(product.html).toMatch(/<script type="module" src="[^"]+" fetchpriority="low">/)
+  expect(product.html).toMatch(/<link rel="modulepreload" href="[^"]+" fetchpriority="low">/)
   expect(product.html).toContain('<p id="greeting-fallback">Loading the greeting</p>')
   expect(product.html).toContain('<p id="user-fallback">Loading the user</p>')
   expect(product.html).toContain('"greeting":["$Q",0]')
