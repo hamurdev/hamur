@@ -773,8 +773,11 @@ async function startDev(
   }
   await warnUnusedLayouts()
   let watchOutside: (() => void) | undefined
+  let scanOwed: string | undefined
   /** `files` are the saved ones the page stylesheets may depend on; without them, as when a file was added, every list is read again. */
-  const rescan = async (files?: string[]) => {
+  const rescan = async (reason: string, files?: string[]) => {
+    if (scanOwed) files = undefined
+    scanOwed = reason
     await rescanSources(hamur)
     production = productionRoutes()
     watchOutside?.()
@@ -782,6 +785,7 @@ async function startDev(
     await warnUnusedLayouts()
     guardPublic = publicFileGuard(hamur.routeRules, app.baseURL, app.caseSensitive, hamur.options.server.requestIP)
     ruleHeaders = publicFileHeaders(hamur.routeRules, app.baseURL, app.caseSensitive)
+    scanOwed = undefined
   }
   const welcomeResponse = (request: Request, answered: Response): Response => {
     const policy = answered.headers.get("content-security-policy")
@@ -1410,57 +1414,55 @@ async function startDev(
 
     const redirects = redirectsFile(hamur.options)
     if (redirects !== undefined && files.includes(redirects)) {
-      try {
-        await loadRedirects(hamur.options)
-      } catch (error) {
-        report(error)
-        return
-      }
-      await rebuildServer(`${shownPath(rootDir, redirects)} changed`)
-      if (files.every((file) => file === redirects)) return
+      if (await loadRedirects(hamur.options).catch(report))
+        await rebuildServer(`${shownPath(rootDir, redirects)} changed`)
+      if (!scanOwed && files.every((file) => file === redirects)) return
     }
 
     if (files.some(inTools)) {
-      try {
-        Object.assign(hamur, await scanTools(hamur, hamur.routes))
-      } catch (error) {
-        report(error)
-        return
+      const tools = await scanTools(hamur, hamur.routes).catch(report)
+      if (tools) {
+        Object.assign(hamur, tools)
+        await virtual.refreshTools()
       }
-      await virtual.refreshTools()
-      if (files.every(inTools)) return
+      if (!scanOwed && files.every(inTools)) return
     }
 
-    if (files.some((file) => moduleEventFiles.has(file))) {
-      try {
-        await rescan(files)
-      } catch (error) {
-        report(error)
-        return
+    const events = files.filter((file) => moduleEventFiles.has(file))
+    if (events.length) {
+      const reason = `${events.map((file) => shownPath(rootDir, file)).join(", ")} changed`
+      await rescan(reason, files).catch(report)
+      if (!scanOwed) {
+        await typegen(hamur)
+        await rebuildServer(reason)
       }
-      await typegen(hamur)
-      const edited = files.filter((file) => moduleEventFiles.has(file)).map((file) => shownPath(rootDir, file))
-      await rebuildServer(`${edited.join(", ")} changed`)
-      if (files.every((file) => moduleEventFiles.has(file))) return
+      if (events.length === files.length) return
     }
 
-    if (files.some(touchesPolicies)) {
+    const policies = files.filter(touchesPolicies)
+    if (policies.length) {
+      let valid = true
       const last = hamur.authz
+      const reason = `${policies.map((file) => slashPath(relative(rootDir, file))).join(", ")} changed`
       try {
         hamur.authz = await compileAuthz(hamur.options, kitState(hamur).policies)
-        await rescan(files)
+        await rescan(reason, files)
       } catch (error) {
         hamur.authz = last
         report(error)
         await showPolicyError(error)
-        return
+        valid = false
       }
-      await typegen(hamur)
-      const edited = files.filter(touchesPolicies).map((file) => slashPath(relative(rootDir, file)))
-      if (await rebuildServer(`${edited.join(", ")} changed`)) await virtual.reload()
+      if (valid) {
+        await typegen(hamur)
+        if (await rebuildServer(reason)) await virtual.reload()
+      }
       if (files.every(inPolicies)) return
     }
 
+    const workerEdit = [webWorkers, serviceWorker].map((workers) => workers.changed(files)).includes(true)
+    const globs = await refreshGlobs(hamur, files)
+    const structural = (await structure.update(files)).filter((path) => !unscanned(path))
     const appPages = pagesDirs(hamur.options, srcDir)
     const images = files.filter(
       (file) =>
@@ -1468,23 +1470,23 @@ async function startDev(
         (appPages.some((dir) => isInside(file, dir)) && isMetadataImageName(basename(file))),
     ).length
     // with other files in the batch, the images are part of the full rescan below
-    if (images && images === files.length) {
+    if (!scanOwed && images && images === files.length) {
       await virtual.write()
       await rebuildServer("Icon or image files changed")
       await virtual.reload()
       return
     }
 
-    const workerEdit = [webWorkers, serviceWorker].map((workers) => workers.changed(files)).includes(true)
-    const globs = await refreshGlobs(hamur, files)
-    const structural = (await structure.update(files)).filter((path) => !unscanned(path))
     const publicOnly =
       !images && structural.length && structural.every((path) => publicFolders.some((dir) => isInside(path, dir)))
     if (publicOnly) await virtual.write()
-    const reason = publicOnly ? undefined : await rescanReason(files, structural, images)
-    if (reason) {
-      if (images) await virtual.write()
-      await rescan(structural.length ? undefined : [...files, ...globs])
+    const reason = scanOwed ?? (publicOnly ? undefined : await rescanReason(files, structural, images))
+    if (reason && images) await virtual.write()
+    if (scanOwed) {
+      // Try a failed scan once per save. Other edits can still build against the last good scan.
+      if (!events.length && !policies.length) await rescan(scanOwed).catch(report)
+    } else if (reason) await rescan(reason, structural.length ? undefined : [...files, ...globs])
+    if (reason && !scanOwed) {
       await typegen(hamur)
       await rewriteStubs()
       await rebuildServer(reason)
@@ -1507,7 +1509,7 @@ async function startDev(
     const doorEdit = files.some(isDoorSource)
     if (doorEdit) {
       const reads = resolvedReads(hamur)
-      await rescan([])
+      await rescan("A door changed", [])
       await typegen(hamur)
       const names = doorNames()
       namesChanged = names !== knownDoors || resolvedReads(hamur) !== reads

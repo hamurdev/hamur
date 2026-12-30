@@ -1,13 +1,14 @@
 import { expect, spyOn, test } from "bun:test"
 import { join } from "node:path"
 import { createApp } from "../../../../tests/utils/app.ts"
+import { globState } from "../build/glob.ts"
 import { addWatchDir } from "../kit/dev.ts"
 import { defineModule } from "../kit/module.ts"
 import { addBuildLogSink } from "../log/index.ts"
 import { DEV_PLUGINS_KEY } from "./bridge.ts"
 import { writeDevBunfig } from "./bunfig.ts"
 import { openDevConfig } from "./plan.ts"
-import { runDev, type DevParts } from "./runner.ts"
+import { runDev, SHELL_ROUTE, type DevParts, type DevSocketsData } from "./runner.ts"
 import { baseline } from "./stamps.ts"
 import * as virtual from "./virtual.ts"
 import * as watch from "./watch.ts"
@@ -15,28 +16,38 @@ import * as watch from "./watch.ts"
 async function withRunner(
   run: (runner: {
     parts: DevParts
+    home(): Promise<string>
+    client: virtual.DevVirtual
+    write(file: string, text: string): Promise<void>
     notice(file: string): void
     dispatch(...files: string[]): void
     settled(): Promise<boolean>
-    reloadCount(): number
     effects: string[]
   }) => Promise<void>,
-  onArm?: () => void,
-  srcDir = "app",
+  {
+    onArm,
+    sources,
+    config,
+    srcDir = "app",
+  }: { onArm?: () => void; sources?: Record<string, string>; config?: string; srcDir?: string } = {},
 ) {
   const cwd = process.cwd()
   const host = globalThis as Record<string, unknown>
   const plugins = host[DEV_PLUGINS_KEY]
-  const app = await createApp({
-    [`${srcDir}/pages/index.ts`]:
-      srcDir === "."
-        ? 'import record from "../records/old.json"; export default () => JSON.stringify(record)'
-        : 'export default () => "home"',
-    "app/documents/note.txt": "first",
-    "app/icon.svg": "<svg></svg>",
-    ".hamur/mail/old.json": "{}",
-    "records/old.json": "{}",
-  })
+  const app = await createApp(
+    {
+      [`${srcDir}/pages/index.ts`]:
+        srcDir === "."
+          ? 'import record from "../records/old.json"; export default () => JSON.stringify(record)'
+          : 'export default () => "home"',
+      "app/documents/note.txt": "first",
+      "app/icon.svg": "<svg></svg>",
+      ".hamur/mail/old.json": "{}",
+      "records/old.json": "{}",
+      ...sources,
+    },
+    config,
+  )
   const mail = defineModule({
     meta: { name: "mail" },
     setup() {
@@ -65,6 +76,7 @@ async function withRunner(
     },
   }))
   const client = spyOn(virtual, "createDevVirtual")
+  let server: Bun.Server<DevSocketsData> | undefined
   let parts: DevParts | undefined
   try {
     await writeDevBunfig(app.root, join(app.root, ".hamur/dev"))
@@ -77,16 +89,27 @@ async function withRunner(
     })
     await run({
       parts,
+      async home() {
+        server ??= Bun.serve<DevSocketsData>({
+          port: 0,
+          hostname: "127.0.0.1",
+          routes: { [SHELL_ROUTE]: new Response("<html></html>") },
+          fetch: async (request, host) => (await parts!.fetch(request, host)) ?? new Response(null, { status: 404 }),
+        })
+        return (await fetch(server.url, { headers: { accept: "text/html" } })).text()
+      },
+      client: client.mock.results[0]!.value as virtual.DevVirtual,
+      write: app.write,
       notice: (file) => notice!(path(file)),
       dispatch: (...batch) => dispatch(batch.map(path)),
       settled: () => current("client.js"),
-      reloadCount: (client.mock.results[0]!.value as virtual.DevVirtual).reloadCount,
       effects,
     })
   } finally {
     client.mockRestore()
     files.mockRestore()
     remove()
+    await server?.stop(true)
     await parts?.close()
     try {
       expect(process.cwd()).toBe(cwd)
@@ -99,12 +122,11 @@ async function withRunner(
 }
 
 test("a failed watcher start releases the host's working directory and plugin bridge", async () => {
-  const start = withRunner(
-    async () => {},
-    () => {
+  const start = withRunner(async () => {}, {
+    onArm() {
       throw new Error("watcher failed to start")
     },
-  )
+  })
   await expect(start).rejects.toThrow("watcher failed to start")
 })
 
@@ -129,8 +151,7 @@ test("with srcDir at the root an outbox record only calls dev:change", async () 
       await settled()
       expect(effects).toEqual([file])
     },
-    undefined,
-    ".",
+    { srcDir: "." },
   )
 })
 
@@ -165,8 +186,7 @@ test("adding a missing import in a named source folder repairs a failed server b
       await settled()
       expect(effects).toEqual([file, file, "reload"])
     },
-    undefined,
-    ".",
+    { srcDir: "." },
   )
 })
 
@@ -180,8 +200,7 @@ test("a named file imported by a page still feeds the server", async () => {
       await settled()
       expect(effects).toEqual([file, file, "reload"])
     },
-    undefined,
-    ".",
+    { srcDir: "." },
   )
 })
 
@@ -211,7 +230,7 @@ test("adding a page wins over a document edit and HMR off adds no extra reload",
 }, 30000)
 
 test("the client waits for the saves noticed before it connected, even before debounce", async () => {
-  await withRunner(async ({ parts, notice, dispatch, settled, effects, reloadCount }) => {
+  await withRunner(async ({ parts, notice, dispatch, settled, effects, client }) => {
     const first = "app/documents/note.txt"
     const second = "app/icon.svg"
     const started = Promise.withResolvers<void>()
@@ -249,7 +268,7 @@ test("the client waits for the saves noticed before it connected, even before de
       await b
       expect(done).toEqual(["first", "second"])
       expect(effects.slice(-2)).toEqual([second, "Icon or image files changed"])
-      expect(reloadCount()).toBe(3)
+      expect(client.reloadCount()).toBe(3)
     } finally {
       release.resolve()
       finish.resolve()
@@ -266,20 +285,175 @@ test("closing before debounce releases a client waiting for the save", async () 
   })
 }, 30000)
 
-test("a failed rescan releases its waiters and the next save still runs", async () => {
-  await withRunner(async ({ notice, dispatch, settled, effects, reloadCount }) => {
+test("a failed structure update releases its waiters and the next save still runs", async () => {
+  await withRunner(async ({ notice, dispatch, settled, effects, client }) => {
     const update = spyOn(watch.FileSet.prototype, "update").mockRejectedValueOnce(new Error("rescan failed"))
     try {
-      for (const file of ["app/documents/note.txt", "app/icon.svg"]) {
-        notice(file)
-        dispatch(file)
-        await settled()
-      }
+      notice("app/documents/note.txt")
+      dispatch("app/documents/note.txt")
+      await settled()
       expect(update).toHaveBeenCalledTimes(1)
+      notice("app/icon.svg")
+      dispatch("app/icon.svg")
+      await settled()
       expect(effects).toEqual(["app/documents/note.txt", "app/icon.svg", "Icon or image files changed"])
-      expect(reloadCount()).toBe(1)
+      expect(client.reloadCount()).toBe(1)
     } finally {
       update.mockRestore()
     }
   })
 }, 30000)
+
+test("fixing a new page whose path clashed with another page gives it a route", async () => {
+  await withRunner(async ({ parts: { hamur }, notice, dispatch, settled, effects }) => {
+    const page = "app/pages/added.ts"
+    const save = async (source: string) => {
+      await Bun.write(join(hamur.options.rootDir, page), source)
+      notice(page)
+      dispatch(page)
+      await settled()
+    }
+    await save('export const meta = { path: "/" }; export default () => "added"')
+    expect(hamur.routes.map((route) => route.path)).toEqual(["/"])
+    expect(effects).toEqual([page])
+    await save('export default () => "added"')
+    expect(hamur.routes.map((route) => route.path)).toContain("/added")
+    expect(effects).toEqual([page, page, "Files added or removed", "reload"])
+  })
+}, 30000)
+
+const policy = "server/policies/read.cedar"
+const sources = {
+  "redirects.json": "[]",
+  "server/policies/schema.cedarschema":
+    "entity User; entity File; action read appliesTo { principal: [User], resource: [File] };",
+  "server/policies/entities.ts":
+    'import { defineEntities } from "hamur/server"; export default defineEntities({ principal: () => null, sources: { User: () => [], File: () => [] } })',
+  [policy]: "permit (principal, action, resource);",
+  "shop/events.ts": 'import { defineAppEvents } from "hamur/server"; export default defineAppEvents({})',
+}
+const config = `import { addAppEvents, defineModule } from "hamur/kit"
+import { defineConfig } from ${JSON.stringify(join(import.meta.dir, "../config/use.ts"))}
+const shop = defineModule({ meta: { name: "shop" }, setup() { addAppEvents(import.meta.dir + "/shop/events.ts") } })
+export default defineConfig(() => ({ framework: "fake", redirects: "redirects.json", experimental: { webmcp: true }, use: [shop()] }))`
+
+test("a policy error leaves the last good set in use and shows the failing line", async () => {
+  await withRunner(
+    async ({ parts: { hamur }, client, write, notice, dispatch, settled }) => {
+      const last = hamur.authz
+      expect(last).toBeDefined()
+      const broadcast = spyOn(client, "broadcast")
+      await write(policy, "permit (")
+      notice(policy)
+      notice("app/pages/index.ts")
+      dispatch(policy, "app/pages/index.ts")
+      await settled()
+      expect(hamur.authz).toBe(last)
+      expect(JSON.parse(broadcast.mock.calls[0]![0])).toMatchObject({ type: "overlay", error: { line: 1 } })
+    },
+    { sources, config },
+  )
+}, 30000)
+
+for (const file of ["redirects.json", "app/tools/bad.ts", "shop/events.ts", policy]) {
+  test(`an invalid ${file} still lets the page saved with it rebuild`, async () => {
+    await withRunner(
+      async ({ home, write, notice, dispatch, settled }) => {
+        const page = "app/pages/index.ts"
+        await write(file, "export default {}")
+        await write(page, 'export default () => "edited"')
+        notice(file)
+        notice(page)
+        dispatch(file, page)
+        await settled()
+        expect(await home()).toContain("edited")
+        await write(page, 'export default () => "another edit"')
+        notice(page)
+        dispatch(page)
+        await settled()
+        expect(await home()).toContain("another edit")
+      },
+      { sources, config },
+    )
+  }, 30000)
+}
+
+test("an image added on its own refreshes a glob and counts as an edit next time", async () => {
+  await withRunner(
+    async ({ parts: { hamur }, write, notice, dispatch, settled, effects }) => {
+      const image = "app/pages/opengraph-image.gif"
+      const state = globState(hamur)
+      expect(state.records.size).toBe(1)
+      const version = state.version
+      await write(image, "GIF89a\x01\0\x01\0")
+      notice(image)
+      dispatch(image)
+      await settled()
+      const after = state.version
+      await write(image, "GIF89a\x02\0\x01\0")
+      notice(image)
+      dispatch(image, "notes.md")
+      await settled()
+      expect({ after, effects }).toEqual({
+        after: version + 1,
+        effects: [image, "Icon or image files changed", image, "notes.md", "Icon or image files changed", "reload"],
+      })
+    },
+    {
+      sources: {
+        "app/pages/index.ts":
+          'const images = import.meta.glob("./*.gif", { query: "?raw", eager: true }); export default () => Object.keys(images).join(",")',
+      },
+    },
+  )
+}, 30000)
+
+test("data is refreshed before a reload requested by a hook", async () => {
+  await withRunner(
+    async ({ parts, client, notice, dispatch, settled, effects }) => {
+      const file = "app/value.server.ts"
+      const refresh = client.refreshData
+      client.refreshData = async () => {
+        await refresh()
+        effects.push("data")
+      }
+      parts.hamur.hooks.hook("dev:change", (change) => {
+        change.reload = true
+      })
+      notice(file)
+      dispatch(file)
+      await settled()
+      expect(effects).toEqual([file, file, "data", "reload"])
+    },
+    { sources: { "app/value.server.ts": "export default 1" } },
+  )
+}, 30000)
+
+test("a restart ends the batch before a document rebuild", async () => {
+  await withRunner(async ({ write, notice, dispatch, settled, effects }) => {
+    await write("hamur.config.ts", "export default {}")
+    const batch = ["hamur.config.ts", "app/documents/note.txt"]
+    batch.forEach(notice)
+    dispatch(...batch)
+    await settled()
+    expect(effects).toEqual([...batch, "reload"])
+  })
+}, 30000)
+
+const added = "app/pages/added.ts"
+const clash = 'export const meta = { path: "/" }; export default () => "added"'
+
+test("an existing page still rebuilds while a new page clashes", async () => {
+  await withRunner(async ({ write, notice, dispatch, settled, home }) => {
+    await write(added, clash)
+    notice(added)
+    dispatch(added)
+    await settled()
+    const page = "app/pages/index.ts"
+    await write(page, 'export default () => "changed while broken"')
+    notice(page)
+    dispatch(page)
+    await settled()
+    expect(await home()).toContain("changed while broken")
+  })
+})
