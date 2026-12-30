@@ -94,7 +94,7 @@ export function injectAccordionItem(owner: Owner): PartHooks {
     open: computed(() => Boolean(owner.state().open)),
     state: computed(() => owner.state()),
     setTriggerId: injectRegistrar('trigger'),
-    triggerId: computed(() => (triggerId().value as string | undefined) ?? defaultTriggerId),
+    triggerId: computed(() => triggerId().value),
   } satisfies Partial<AccordionItemContextValue>)
   return {
     root,
@@ -164,11 +164,13 @@ function injectRegistrar(slot: 'trigger' | 'panel') {
   return (update: (current: string | null | undefined) => string | null | undefined) => {
     off?.()
     current = update(current)
-    off = current
-      ? instanceOf(root)
-          .part(slot as never, {})
-          .register(current)
-      : undefined
+    // An explicitly empty id suppresses the primitive's generated fallback after unmount.
+    off =
+      current === undefined
+        ? undefined
+        : instanceOf(root)
+            .part(slot as never, {})
+            .register(current ?? '')
   }
 }
 

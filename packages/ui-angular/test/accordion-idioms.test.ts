@@ -1,6 +1,11 @@
-import { Component, signal } from '@angular/core'
+import { Component, signal, viewChild } from '@angular/core'
 import { describe, expect, it } from 'vitest'
-import { Accordion, injectAccordionItemContext, injectAccordionRootContext } from '../src/accordion'
+import {
+  Accordion,
+  AccordionItem,
+  injectAccordionItemContext,
+  injectAccordionRootContext,
+} from '../src/accordion'
 import { render, screen } from './helpers'
 
 describe('Accordion idioms', () => {
@@ -134,6 +139,77 @@ describe('Accordion idioms', () => {
     expect(screen.getByTestId('pb')).toHaveAttribute('id', 'panel-b')
     expect(screen.getByTestId('pb')).toHaveAttribute('aria-labelledby', screen.getByTestId('tb').id)
     expect(screen.getByTestId('tb')).not.toHaveAttribute('aria-controls')
+  })
+
+  it('exposes the trigger id to custom parts until the trigger unmounts', async () => {
+    const id = signal<string | undefined>(undefined)
+    const visible = signal(true)
+    @Component({
+      selector: 'accordion-trigger-host',
+      imports: [Accordion],
+      template: `<div hamurAccordionRoot [defaultValue]="['a']">
+        <div hamurAccordionItem value="a" #item="hamurAccordionItem">
+          <span data-testid="reader" [attr.aria-labelledby]="item.triggerId()"></span>
+          @if (visible()) {
+            <button hamurAccordionTrigger [id]="id()" data-testid="trigger">A</button>
+          }
+          <div hamurAccordionPanel data-testid="panel">Panel</div>
+        </div>
+      </div>`,
+    })
+    class Host {
+      id = id
+      visible = visible
+    }
+    const { flush } = await render(Host)
+    const trigger = screen.getByTestId('trigger')
+    const reader = screen.getByTestId('reader')
+    const panel = screen.getByTestId('panel')
+    expect(trigger.id).toBeTruthy()
+    expect(reader).toHaveAttribute('aria-labelledby', trigger.id)
+    id.set('billing')
+    await flush()
+    expect(reader).toHaveAttribute('aria-labelledby', 'billing')
+    expect(panel).toHaveAttribute('aria-labelledby', 'billing')
+    visible.set(false)
+    await flush()
+    expect(panel).not.toHaveAttribute('aria-labelledby')
+    expect(reader).not.toHaveAttribute('aria-labelledby')
+    visible.set(true)
+    await flush()
+    expect(reader).toHaveAttribute('aria-labelledby', 'billing')
+  })
+
+  it('distinguishes an unmounted custom trigger from its initial generated id', async () => {
+    @Component({
+      selector: 'accordion-custom-trigger-host',
+      imports: [Accordion],
+      template: `<div hamurAccordionRoot [defaultValue]="['a']">
+        <div hamurAccordionItem value="a" #item="hamurAccordionItem">
+          <span data-testid="reader" [attr.aria-labelledby]="item.triggerId()"></span>
+          <div hamurAccordionPanel data-testid="panel">Panel</div>
+        </div>
+      </div>`,
+    })
+    class Host {
+      readonly item = viewChild.required(AccordionItem)
+    }
+    const { component, flush } = await render(Host)
+    const item = component.item().context
+    const reader = screen.getByTestId('reader')
+    const panel = screen.getByTestId('panel')
+    expect(reader).toHaveAttribute('aria-labelledby', item.defaultTriggerId)
+    item.setTriggerId(() => 'custom')
+    await flush()
+    expect(reader).toHaveAttribute('aria-labelledby', 'custom')
+    expect(panel).toHaveAttribute('aria-labelledby', 'custom')
+    item.setTriggerId(() => null)
+    await flush()
+    expect(reader).not.toHaveAttribute('aria-labelledby')
+    expect(panel).not.toHaveAttribute('aria-labelledby')
+    item.setTriggerId(() => undefined)
+    await flush()
+    expect(reader).toHaveAttribute('aria-labelledby', item.defaultTriggerId)
   })
 
   it('shares the root and item state through the context hooks', async () => {
