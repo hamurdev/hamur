@@ -50,18 +50,17 @@ export const BOOLEAN_ATTRIBUTES = new Set([
   'open',
 ])
 
-const EVENT_TYPES: Record<string, string> = { onDoubleClick: 'dblclick' }
-
 const UNITLESS = new Set(['opacity', 'zIndex', 'flex', 'flexGrow', 'flexShrink', 'order', 'zoom'])
 
 export function getEventType(propName: string) {
   const base = propName.replace(/Capture$/, '')
-  return EVENT_TYPES[base] ?? base.slice(2).toLowerCase()
+  return base === 'onDoubleClick' ? 'dblclick' : base.slice(2).toLowerCase()
 }
 
 /** The key a handler is stored under: the event type, and `:capture` for a capture handler (`onPointerDownCapture`). */
 function handlerKey(propName: string) {
-  return propName.endsWith('Capture') ? `${getEventType(propName)}:capture` : getEventType(propName)
+  const type = getEventType(propName)
+  return propName.endsWith('Capture') ? `${type}:capture` : type
 }
 
 function isHandlerName(name: string) {

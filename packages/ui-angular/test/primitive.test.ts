@@ -3,7 +3,15 @@
  * primitive: what is Angular's about it (host bindings, the consumer's own attributes, zoneless
  * change detection, outputs, DI, hydration). The conformance suite runs in `primitive-conformance`.
  */
-import { Component, Directive, computed, signal } from '@angular/core'
+import {
+  Component,
+  Directive,
+  ElementRef,
+  PendingTasks,
+  computed,
+  inject,
+  signal,
+} from '@angular/core'
 import type { Type } from '@angular/core'
 import { describe, expect, it, vi } from 'vitest'
 import { defineConformancePrimitive } from '../../../tests/ui/src/primitive/fixture'
@@ -409,6 +417,48 @@ describe('Angular renderer', () => {
       const item = root.querySelector('[data-key], span')!
       expect(item.id).not.toBe('')
       w.stop()
+    })
+
+    it('keeps static tokens and releases only dynamic classes after hydration', async () => {
+      const w = await world()
+      const markup = '<span hamurConformanceRoot class="own shared" [className]="token()"></span>'
+      const token = signal('shared loading')
+      let initial: string | null = null
+      @Directive({ selector: '[hamurConformanceRoot]' })
+      class ResolveToken {
+        private readonly element = inject(ElementRef<HTMLElement>)
+        private readonly pending = inject(PendingTasks)
+
+        ngAfterViewInit() {
+          this.pending.run(async () => {
+            await Promise.resolve()
+            initial = this.element.nativeElement.getAttribute('class')
+            token.set('shared idle idle')
+          })
+        }
+      }
+      const App = w.host(markup, { token }, [ResolveToken])
+      const { html, messages } = await serverRender(App)
+      expect(messages).toEqual([])
+      expect(initial).toBe('own shared loading')
+      const parsed = new DOMParser().parseFromString(html, 'text/html')
+      expect(parsed.querySelector('span')!.getAttribute('class')).toBe('own shared idle')
+      const hydrated = await hydrate(w.host(markup, { token }), html)
+      try {
+        expect(hydrated.messages).toEqual([])
+        expect(hydrated.stats).toMatch(/Angular hydrated \d+ component/)
+        const root = document.querySelector('[role="switch"]')!
+        expect(root.getAttribute('class')).toBe('own shared idle')
+        token.set('active')
+        await hydrated.app.whenStable()
+        expect(root.getAttribute('class')).toBe('own shared active')
+        token.set('')
+        await hydrated.app.whenStable()
+        expect(root.getAttribute('class')).toBe('own shared')
+      } finally {
+        hydrated.destroy()
+        w.stop()
+      }
     })
 
     it('hydrates with no NG0500, then applies the client key', async () => {
