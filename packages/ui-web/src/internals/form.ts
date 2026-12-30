@@ -7,7 +7,7 @@
  */
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { FieldControlLink, fieldValueChanged } from '@hamur/ui-dom/primitive/fieldControl'
-import { flushFormReset, FormControlState, heldForms } from '@hamur/ui-dom/form-reset'
+import { FormControlState, heldForms } from '@hamur/ui-dom/form-reset'
 import { Timeout } from '@hamur/ui-dom/popups/timeout'
 import { authoredAttributes, defineParts, writtenOf } from './primitive'
 import type { DefineOptions } from './primitive'
@@ -463,7 +463,7 @@ export class FormControl extends FormControlState {
   /** The keys the element still has to reset, when the control resets the others itself. */
   reset() {
     const { ownReset, resetKeys } = this.constructor as typeof FormControl
-    const isReset = [this.element, ...this.inputs.values()].some(flushFormReset)
+    const isReset = this.flushReset([this.element, ...this.inputs.values()])
     if (isReset) this.syncForm()
     return isReset || ownReset ? resetKeys : this.keys
   }

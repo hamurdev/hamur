@@ -283,6 +283,21 @@ describe('Select form restoration', () => {
     expect(entries(form)).toEqual([['fruit', 'b']])
   })
 
+  it.each(['reset', 'restore'])('discards pending autocomplete after a form %s', async (action) => {
+    const { root, form } = await mountSelectForm('', true)
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    if (action === 'reset') form.reset()
+    else root.formStateRestoreCallback('["a"]', 'restore')
+    await tick()
+    const expected = action === 'reset' ? '' : 'a'
+    expect(entries(form)).toEqual([['fruit', expected]])
+    document.querySelector('hamur-select-popup')!.innerHTML =
+      '<hamur-select-item value="a">Apple</hamur-select-item><hamur-select-item value="b">Banana</hamur-select-item>'
+    await tick()
+    expect(entries(form)).toEqual([['fruit', expected]])
+  })
+
   it('ignores malformed restores without losing the restored value', async () => {
     const { root, form } = await mountSelectForm()
     root.formStateRestoreCallback('["a"]', 'restore')

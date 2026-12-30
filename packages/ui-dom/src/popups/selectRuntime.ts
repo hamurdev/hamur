@@ -748,6 +748,10 @@ export function createSelectRuntime(kernel: PopupKernel, host: SelectRuntimeHost
     if (!pendingAutofill) return
     store.set('forceMounted', true)
     queueMicrotask(applyAutofill)
+    return cancelAutofill
+  }
+  function cancelAutofill() {
+    pendingAutofill = null
   }
   /** Waits for the items: before a first open they mount only once `forceMounted` renders. */
   function applyAutofill() {
