@@ -88,6 +88,7 @@ import { cacheSite } from "./utils.ts"
 import { resolveKeyTenant, runningAppTenants, unownedRequestHost, type TenantResolver } from "./tenant-source.ts"
 import { requestHeaders } from "./static-guard.ts"
 import { inFlight, LiveSet, perOwner } from "./in-flight.ts"
+import { mapLimited } from "../shared/map-limited.ts"
 import { DiagnosticError, diagnostic } from "../shared/diagnostic-link.ts"
 
 export interface CacheOptions<Args extends unknown[] = unknown[], T = unknown> {
@@ -618,30 +619,34 @@ function createCounter(key: string): Promise<number> {
   })
 }
 
-/** `versions` of `tag` with each counter read as absent created. */
-async function withCounters(tag: string, versions: TagVersions): Promise<TagVersions> {
-  if (!versions.includes(ABSENT)) return versions
-  const made: TagVersions = [...versions]
-  for (const i of [0, 1] as const) {
-    if (made[i] === ABSENT) made[i] = await createCounter(await counterKey(tag, i === 1))
-  }
+/**
+ * The versions of each tag in `read` with every counter read as absent created, a bounded number at once: a page can carry thousands
+ * of tags. Each counter is still read again right before its own increment, so one made meanwhile is taken and not moved. A
+ * revalidation of this process during the fill is caught after the creation, whatever the order; after a failure nothing new starts.
+ */
+async function withCounters(read: [string, TagVersions][]): Promise<TagVersions[]> {
+  const made = read.map(([, versions]): TagVersions => [...versions])
+  const missing = read.flatMap(([tag], at) =>
+    ([0, 1] as const).filter((i) => made[at]![i] === ABSENT).map((i) => ({ tag, at, i })),
+  )
+  await mapLimited(missing, async ({ tag, at, i }) => {
+    made[at]![i] = await createCounter(await counterKey(tag, i === 1))
+  })
   return made
 }
 
 async function createCounters(fill: CacheFill): Promise<void> {
-  // Recheck each missing counter immediately before creating it, in tag order.
-  for (const [tag, versions] of [...fill.tags]) {
-    if (!versions?.includes(ABSENT)) continue
-    const made = await withCounters(tag, versions)
-    if (fill.tags.get(tag) === versions) fill.tags.set(tag, made)
-  }
+  const absent = [...fill.tags].filter((tag): tag is [string, TagVersions] => tag[1]?.includes(ABSENT) === true)
+  const made = await withCounters(absent)
+  absent.forEach(([tag, versions], i) => {
+    if (fill.tags.get(tag) === versions) fill.tags.set(tag, made[i]!)
+  })
 }
 
 /** Reads the versions of `tags` for the fill now, creating a counter read as absent, so a revalidation after this read reaches the entry. */
 async function readTags(fill: CacheFill, tags: string[]): Promise<void> {
   const read = await tagVersions(tags)
-  const made: TagVersions[] = []
-  for (const [i, tag] of tags.entries()) made.push(await withCounters(tag, read[i]!))
+  const made = await withCounters(tags.map((tag, i) => [tag, read[i]!]))
   tags.forEach((tag, i) => addTag(fill, tag, made[i]))
 }
 
