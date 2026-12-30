@@ -495,7 +495,9 @@ export class SchedulerController {
 
   private getCurrentHour(): string | undefined {
     const now = this.getParams().model.now ?? this.snapshot.now
-    return now ? `${now.slice(11, 13)}:00` : undefined
+    if (!now) return undefined
+    const colon = now.indexOf(':')
+    return `${now.slice(colon - 2, colon)}:00`
   }
 
   // -------------------------------------------------------------------------------------------

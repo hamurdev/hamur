@@ -4,17 +4,21 @@ import {
   REASONS,
   addMinutes,
   extendSchedulerSelection,
+  formatSchedulerDay,
   formatSchedulerMinutes,
+  fromSchedulerMinutes,
   getSchedulerEventLabel,
   getSchedulerGridData,
   getSchedulerKeyTarget,
   getSchedulerMoreLabel,
   getSchedulerNavigation,
   getSchedulerRange,
+  getSchedulerRangeSlots,
   getSchedulerSegments,
   getSchedulerSlotLabel,
   getSchedulerSlots,
   getSchedulerTabStop,
+  isSchedulerDateOnly,
   isSchedulerEmpty,
   isSchedulerRangeAvailable,
   layoutSchedulerSegments,
@@ -23,6 +27,7 @@ import {
   resizeSchedulerEvent,
   resolveSchedulerModel,
   snapSchedulerMinutes,
+  toSchedulerMinutes,
 } from '../src'
 import type { DateString, DateTimeString, SchedulerEvent, SchedulerModelInput } from '../src'
 
@@ -86,6 +91,24 @@ describe('scheduler', () => {
       expect(addMinutes('2026-11-10T23:30' as DateTimeString, 60)).toBe('2026-11-11T00:30')
       expect(addMinutes('2026-12-31T23:00' as DateTimeString, 120)).toBe('2027-01-01T01:00')
       expect(addMinutes('2026-11-10T00:15' as DateTimeString, -30)).toBe('2026-11-09T23:45')
+    })
+
+    it('keeps the first minute of year 10000 reversible across the year boundary', () => {
+      const midnight = toSchedulerMinutes('9999-12-31T23:59')! + 1
+      expect(fromSchedulerMinutes(midnight)).toBe('10000-01-01T00:00')
+      expect(toSchedulerMinutes('10000-01-01')).toBe(midnight)
+      expect(toSchedulerMinutes('10000-01-01 09:30')).toBe(midnight + 570)
+      expect(addMinutes('10000-01-01T00:00', -1)).toBe('9999-12-31T23:59')
+      expect(toSchedulerMinutes('275760-09-13')).toBe(100_000_000 * 1440)
+      expect(toSchedulerMinutes('275760-09-14')).toBeNull()
+      expect(toSchedulerMinutes('10000-01-01X09:30')).toBeNull()
+    })
+
+    it('excludes the midnight ending a month selection across year 10000', () => {
+      const month = model({ view: 'month', date: '10000-01-01' })
+      expect(
+        getSchedulerRangeSlots(month, { start: '9999-12-31T23:00', end: '10000-01-02T00:00' }),
+      ).toEqual(['9999-12-31', '10000-01-01'])
     })
 
     it('snaps to the nearest step', () => {
@@ -262,6 +285,29 @@ describe('scheduler', () => {
   })
 
   describe('model', () => {
+    it('keeps timed and all-day slots, navigation and labels on a six-digit year', () => {
+      const date = '100000-01-01'
+      const day = model({
+        view: 'day',
+        date,
+        today: date,
+        now: '100000-01-01T09:10',
+        events: [
+          event('meeting', '100000-01-01T09:00', '100000-01-01T10:00'),
+          event('holiday', date, '100000-01-02'),
+        ],
+      })
+      expect(isSchedulerDateOnly(date)).toBe(true)
+      expect(day.slotSegments.get(date)?.[0].id).toBe('holiday')
+      expect(day.slotSegments.get('100000-01-01T09:00')?.[0].id).toBe('meeting')
+      expect(getSchedulerTabStop(day, null)).toBe('100000-01-01T09:00')
+      expect(getSchedulerGridData(day).now?.date).toBe(date)
+      expect(getSchedulerKeyTarget(day, '100000-01-01T09:00', 'ArrowDown')).toEqual({
+        slot: '100000-01-01T09:30',
+      })
+      expect(formatSchedulerDay('en-US', '100000-01-01T09:00')).toBe('Saturday, January 1')
+    })
+
     it('puts the tab stop on today’s slot holding now, else today’s first slot', () => {
       expect(getSchedulerTabStop(model({ now: '2026-11-10T09:10' as DateTimeString }), null)).toBe(
         '2026-11-10T09:00',

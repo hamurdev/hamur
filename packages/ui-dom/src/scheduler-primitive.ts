@@ -25,6 +25,7 @@ import {
   resolveSchedulerModel,
   styleToString,
 } from '@hamur/ui-core'
+import { wallClockDate } from '@hamur/ui-core/time-of-day'
 import type {
   ChangeEventDetails,
   DateString,
@@ -345,7 +346,7 @@ export const schedulerEventElementId = (
   getSchedulerEventElementId(
     (options as O).idPrefix,
     event.id,
-    segment?.date ?? event.start.slice(0, 10),
+    segment?.date ?? wallClockDate(event.start),
   )
 
 const apiOf = (part: { api: unknown }) => part.api as SchedulerApi
