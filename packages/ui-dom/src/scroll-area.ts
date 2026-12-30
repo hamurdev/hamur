@@ -1,4 +1,5 @@
 import { DragOwner } from './hold-drag'
+import { temporaryScrollStyle } from './scroll-anchoring'
 import {
   computeScrollAreaLayout,
   DEFAULT_HIDDEN_STATE,
@@ -6,6 +7,7 @@ import {
   DEFAULT_SIZE,
   getCornerStyle,
   getMaxThumbOffset,
+  getPanZoomWheelDistance,
   getScrollAreaRootState,
   getScrollAreaRootStyle,
   getScrollbarStyle,
@@ -41,27 +43,27 @@ import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/in
 import type { AnyInstance, Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 
-/** The sum of an element's margin or padding at both ends of an axis (0 without an element). */
+/** An element's margin or padding along an axis, optionally just its top or left. */
 export function getOffset(
   element: Element | null,
   prop: 'margin' | 'padding',
   axis: 'x' | 'y',
+  startOnly = false,
 ): number {
   if (!element) {
     return 0
   }
 
   const styles = getComputedStyle(element)
-  const key = `${prop}${axis === 'x' ? 'Inline' : 'Block'}` as const
-  const start = parseFloat(styles[`${key}Start`])
-
-  // Safari misreports `marginInlineEnd` in RTL.
-  // We have to assume the start/end values are symmetrical, which is likely.
-  if (axis === 'x' && prop === 'margin') {
-    return start * 2
-  }
-
-  return start + parseFloat(styles[`${key}End`])
+  // WebKit can include all the remaining track space in an RTL thumb's used left margin.
+  // Read its computed value instead, falling back to symmetric margins on older engines.
+  const leading =
+    axis === 'x' && prop === 'margin' && platform.engine.webkit && styles.direction === 'rtl'
+      ? String(element.computedStyleMap?.().get('margin-left') ?? styles.marginRight)
+      : styles[`${prop}${axis === 'x' ? 'Left' : 'Top'}`]
+  const start = parseFloat(leading) || 0
+  if (startOnly) return start
+  return start + (parseFloat(styles[`${prop}${axis === 'x' ? 'Right' : 'Bottom'}`]) || 0)
 }
 
 /** Excludes infinite animations, whose finished promises never resolve while they run. */
@@ -152,7 +154,7 @@ export class ScrollAreaRootController {
   private startScrollLeft = 0
   private currentOrientation: ScrollAreaOrientation = 'vertical'
   private scrollPosition: Coords = { x: 0, y: 0 }
-  private savedSnapType: string | null = null
+  private snap: ((value?: string) => void) | undefined
   private readonly scrollYTimeout = new Timeout()
   private readonly scrollXTimeout = new Timeout()
 
@@ -161,6 +163,7 @@ export class ScrollAreaRootController {
   dispose = () => {
     this.drag?.abort()
     this.drag = null
+    this.restoreSnap()
     this.scrollYTimeout.clear()
     this.scrollXTimeout.clear()
   }
@@ -197,10 +200,15 @@ export class ScrollAreaRootController {
   // is guarded so a second pointer during an active drag can't clobber the saved value with `none`.
   disableViewportSnap = () => {
     const viewportEl = this.getParams().getViewport()
-    if (viewportEl && this.savedSnapType === null) {
-      this.savedSnapType = viewportEl.style.scrollSnapType
-      viewportEl.style.scrollSnapType = 'none'
+    if (viewportEl && !this.snap) {
+      this.snap = temporaryScrollStyle(viewportEl, 'scroll-snap-type')
+      this.snap('none')
     }
+  }
+
+  private restoreSnap() {
+    this.snap?.()
+    this.snap = undefined
   }
 
   private getCurrentThumb() {
@@ -255,13 +263,7 @@ export class ScrollAreaRootController {
     // missed-release fallback) behaves the same.
     ;(this.currentOrientation === 'vertical' ? params.setScrollingY : params.setScrollingX)(false)
 
-    if (this.savedSnapType !== null) {
-      const viewportEl = params.getViewport()
-      if (viewportEl) {
-        viewportEl.style.scrollSnapType = this.savedSnapType
-      }
-      this.savedSnapType = null
-    }
+    this.restoreSnap()
   }
 
   handlePointerMove = (event: ScrollAreaPointerEvent) => {
@@ -359,7 +361,6 @@ export interface ScrollAreaViewportParams {
  * scroll attribution.
  */
 export class ScrollAreaViewportController {
-  private programmaticScroll = true
   private lastMeasuredViewportMetrics: [number, number, number, number] = [NaN, NaN, NaN, NaN]
   private readonly scrollEndTimeout = new Timeout()
   private readonly waitForAnimationsTimeout = new Timeout()
@@ -397,10 +398,6 @@ export class ScrollAreaViewportController {
       params.setHasMeasuredScrollbar(true)
     }
 
-    if (scrollableContentHeight === 0 || scrollableContentWidth === 0) {
-      return
-    }
-
     const layout = computeScrollAreaLayout({
       scrollHeight: scrollableContentHeight,
       scrollWidth: scrollableContentWidth,
@@ -409,7 +406,7 @@ export class ScrollAreaViewportController {
       scrollTop: viewportEl.scrollTop,
       scrollLeft: viewportEl.scrollLeft,
       rtl: params.isRtl(),
-      cornerSize: params.getCornerSize(),
+      cornerSize: cornerEl ? params.getCornerSize() : null,
       scrollbarX: scrollbarXEl
         ? {
             offsetWidth: scrollbarXEl.offsetWidth,
@@ -523,7 +520,7 @@ export class ScrollAreaViewportController {
   }
 
   handleUserInteraction = () => {
-    this.programmaticScroll = false
+    this.scrollEndTimeout.start(SCROLL_END_TIMEOUT, NOOP)
   }
 
   handleScrollEvent = () => {
@@ -539,18 +536,11 @@ export class ScrollAreaViewportController {
     // without dispatching any DOM events for the whole gesture (not even `touchstart`), so scrolls
     // cannot be attributed to the user through events. Treat every scroll in touch modality as
     // user-driven instead.
-    if (params.isTouchModality() || !this.programmaticScroll) {
+    if (params.isTouchModality() || this.scrollEndTimeout.isStarted()) {
       params.handleScroll({ x: viewport.scrollLeft, y: viewport.scrollTop })
+      // Continue attributing momentum until the scroll pauses.
+      this.handleUserInteraction()
     }
-
-    // Debounce the restoration of the programmatic flag so that it only flips back to `true` once
-    // scrolling has come to a rest. This ensures that momentum scrolling (where no further
-    // user-interaction events fire) is still treated as user-driven. 100 ms without scroll events
-    // is about scroll end.
-    // https://developer.mozilla.org/en-US/docs/Web/API/Element/scrollend_event
-    this.scrollEndTimeout.start(SCROLL_END_TIMEOUT, () => {
-      this.programmaticScroll = true
-    })
   }
 }
 
@@ -627,6 +617,8 @@ export function handleScrollbarTrackPress(event: ScrollbarPressEvent, params: Sc
   const scrollPosition = getTrackPressScrollPosition({
     pointerPosition: vertical ? event.clientY - trackRect.top : event.clientX - trackRect.left,
     thumbSize: vertical ? thumbEl.offsetHeight : thumbEl.offsetWidth,
+    startOffset:
+      getOffset(scrollbarEl, 'padding', axis, true) + getOffset(thumbEl, 'margin', axis, true),
     thumbOffset: getOffset(thumbEl, 'margin', axis),
     scrollbarOffset: getOffset(scrollbarEl, 'padding', axis),
     trackSize: vertical ? scrollbarEl.offsetHeight : scrollbarEl.offsetWidth,
@@ -672,15 +664,15 @@ export function listenToScrollbarWheel(
 
     const horizontal = !options.vertical
     const scrollProperty = horizontal ? 'scrollLeft' : 'scrollTop'
-    const maxScroll = horizontal
-      ? viewportEl.scrollWidth - viewportEl.clientWidth
-      : viewportEl.scrollHeight - viewportEl.clientHeight
+    const page = horizontal ? viewportEl.clientWidth : viewportEl.clientHeight
+    const maxScroll = (horizontal ? viewportEl.scrollWidth : viewportEl.scrollHeight) - page
+    const mode = event.deltaMode
 
     const next = getScrollbarWheelScrollPosition({
       horizontal,
       rtl: options.rtl,
       ctrlKey: event.ctrlKey,
-      delta: horizontal ? event.deltaX : event.deltaY,
+      delta: getPanZoomWheelDistance(horizontal ? event.deltaX : event.deltaY, mode, page),
       scrollValue: viewportEl[scrollProperty],
       maxScroll,
     })
@@ -1134,7 +1126,7 @@ export const scrollAreaTags = {
 } as const
 
 const OVERFLOW = {
-  'data-scrolling': 'Present when the user scrolls inside the scroll area.',
+  'data-scrolling': 'Present during user scrolling, including all scrolling in touch mode.',
   'data-has-overflow-x': 'Present when the scroll area content is wider than the viewport.',
   'data-has-overflow-y': 'Present when the scroll area content is taller than the viewport.',
   'data-overflow-x-start': 'Present when there is overflow on the horizontal start side.',
