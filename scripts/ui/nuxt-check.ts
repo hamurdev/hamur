@@ -299,6 +299,30 @@ const sameUrl = (message: string, origin: string) => {
 /** The pages whose only mismatch is `sameUrl`'s. */
 const assetUrlPages = new Set<string>()
 
+/** What a tab hands to its next document: a new document gets it empty, as in a new tab. */
+const emptyTab = () => {
+  if (window !== window.top || !location.protocol.startsWith('http')) return
+  const [navigation] = performance.getEntriesByType('navigation') as PerformanceNavigationTiming[]
+  if (navigation?.type !== 'navigate') return
+  sessionStorage.clear()
+  window.name = ''
+}
+
+/** Takes a tab back to a new tab's `about:blank`; false when it cannot be used again. */
+async function leave(page: Page): Promise<boolean> {
+  page.removeAllListeners('console')
+  page.removeAllListeners('pageerror')
+  try {
+    await page.goto('about:blank')
+    const session = await page.context().newCDPSession(page)
+    await session.send('Page.resetNavigationHistory')
+    await session.detach()
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** Loads `url`, waits for Nuxt to be ready, and says what went wrong, or nothing. */
 async function checkPage(page: Page, url: string, serverRendered: boolean): Promise<string[]> {
   const errors: string[] = []
@@ -369,21 +393,27 @@ async function checkPages(
     viewport: { width: 1280, height: 800 },
     colorScheme: 'dark',
   })
+  await context.addInitScript(emptyTab)
   await context.addInitScript(markServer)
   let next = 0
   let passed = 0
   await Promise.all(
     Array.from({ length: Math.min(jobs, paths.length) }, async () => {
+      // A tab keeps its renderer process from one page to the next; a new tab starts one.
+      let tab: Page | undefined
       while (next < paths.length) {
         const path = paths[next++]
-        const page = await context.newPage()
+        const page = (tab ??= await context.newPage())
         let problems: string[]
         try {
           problems = await checkPage(page, `${base}${path}`, serverRendered)
         } catch (error) {
           problems = [(error as Error).message.split('\n')[0]]
         }
-        await page.close()
+        if (problems.length > 0 || !(await leave(page))) {
+          await page.close()
+          tab = undefined
+        }
         if (problems.length === 0) {
           passed++
           continue
