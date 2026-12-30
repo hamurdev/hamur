@@ -2,11 +2,18 @@ import { afterEach, expect, spyOn, test } from "bun:test"
 import { existsSync } from "node:fs"
 import { join } from "node:path"
 import { Database as SQLite } from "bun:sqlite"
+import { writeDevBunfig } from "../../../hamur/src/dev/bunfig.ts"
+import { openDevConfig } from "../../../hamur/src/dev/plan.ts"
+import { runDev } from "../../../hamur/src/dev/runner.ts"
+import { baseline } from "../../../hamur/src/dev/stamps.ts"
+import * as watch from "../../../hamur/src/dev/watch.ts"
+import { addBuildLogSink } from "../../../hamur/src/log/index.ts"
+import * as databases from "./databases.ts"
 import { build } from "../../../hamur/src/build/build.ts"
 import { createContext } from "../../../hamur/src/build/context.ts"
 import { createApp, freePort, linkPackages, serveOutput, type FakeApp } from "../../../../tests/utils/app.ts"
 import { resolvedOptions } from "../module.ts"
-import { loadMigrations } from "./migrations.ts"
+import { loadMigrations, migrationDirs } from "./migrations.ts"
 import { diagnostic } from "hamur/kit"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../../../hamur/src/config/use.ts"))
@@ -302,6 +309,98 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
   TIMEOUT,
 )
 
+test("module migration folders resolve from the app root and drop trailing slashes", async () => {
+  const app = await appOf({ "extra/0001_init.sql": INIT }, "{}")
+  const hamur = await createContext({ rootDir: app.root })
+  hamur.hooks.hook("db:migrations:dirs", (dirs) => {
+    dirs.push({ connection: "default", dir: "./extra/" }, { connection: "default", dir: join(app.root, "other/") })
+  })
+  const options = resolvedOptions.get(hamur)!
+  const dirs = await migrationDirs(hamur, options)
+  expect(dirs.slice(-2).map(({ dir }) => dir)).toEqual([join(app.root, "extra"), join(app.root, "other")])
+  expect((await loadMigrations(hamur, options)).default!.map(({ file }) => file)).toEqual(["0001_init.sql"])
+})
+
+test("dev:ready finishes while the migration database is still busy", async () => {
+  const app = await appOf({}, "{}")
+  const hamur = await createContext({ rootDir: app.root, dev: true })
+  const busy = Promise.withResolvers<void>()
+  const release = Promise.withResolvers<void>()
+  const logged = Promise.withResolvers<void>()
+  const remove = addBuildLogSink({
+    write({ msg }) {
+      if (msg === "database unavailable") logged.resolve()
+    },
+  })
+  const open = spyOn(databases, "openDatabases").mockReturnValue({
+    use() {
+      throw new Error("database unavailable")
+    },
+    close() {
+      busy.resolve()
+      return release.promise
+    },
+  })
+  let ready = false
+  const start = hamur.hooks.callHook("dev:ready", { url: "http://localhost/" }).then(() => {
+    ready = true
+  })
+  try {
+    await busy.promise
+    expect(ready).toBe(true)
+  } finally {
+    release.resolve()
+    await start
+    await logged.promise
+    open.mockRestore()
+    remove()
+    await hamur.hooks.callHook("close")
+  }
+})
+
+test("three SQL files in one save batch report a migration error once", async () => {
+  const app = await appOf({}, "{}")
+  const files = spyOn(watch, "watchFiles")
+  const options = { rootDir: app.root }
+  await writeDevBunfig(app.root, join(app.root, ".hamur/dev"))
+  const dev = await runDev(options, await openDevConfig(options, await baseline(options)), { embedded: true })
+  const errors: string[] = []
+  const logged = Promise.withResolvers<void>()
+  const remove = addBuildLogSink({
+    write({ msg }) {
+      if (msg === "bad migration") {
+        errors.push(msg)
+        logged.resolve()
+      }
+    },
+  })
+  const order: string[] = []
+  const open = spyOn(databases, "openDatabases").mockImplementation(() => {
+    order.push("open")
+    throw new Error("bad migration")
+  })
+  try {
+    const [, dispatch] = files.mock.calls[0]!
+    const paths = ["0003", "0004", "0005"].map((id) => join(app.root, "server/db/migrations", `${id}_add.sql`))
+    const last = Promise.withResolvers<void>()
+    dev.hamur.hooks.hook("dev:change", ({ file }) => {
+      if (paths.includes(file)) order.push(file)
+      if (file === paths[2]) last.resolve()
+    })
+    dispatch(paths)
+    await last.promise
+    await logged.promise
+    expect(order).toEqual([...paths, "open"])
+    expect(open).toHaveBeenCalledTimes(1)
+    expect(errors).toEqual(["bad migration"])
+  } finally {
+    open.mockRestore()
+    remove()
+    files.mockRestore()
+    await dev.close()
+  }
+})
+
 test(
   "hamur dev applies the migrations at start and a file added while it runs; a changed applied file is reported",
   async () => {
@@ -311,7 +410,7 @@ test(
         "server/rows.ts": ROWS,
         "server/db/migrations/0001_init.sql": INIT,
       },
-      `{ preset: "bun" }`,
+      `{ preset: "bun", hooks: { "db:migrations:dirs": (dirs) => void dirs.push({ connection: "default", dir: Bun.fileURLToPath(new URL("./node_modules/extra/migrations/", import.meta.url)) }) } }`,
     )
     const port = freePort()
     const child = Bun.spawn(
@@ -360,6 +459,9 @@ test(
       await app.write("server/db/migrations/0002_add.sql", ADD)
       await until(() => (applied().includes("0002") ? true : undefined), "applied 0002_add.sql")
       expect(applied()).toEqual(["0001", "0002"])
+      await app.write("node_modules/extra/migrations/0003_module.sql", ADD)
+      await until(() => (applied().includes("0003") ? true : undefined), "applied the module's first migration")
+      expect(applied()).toEqual(["0001", "0002", "0003"])
       await app.write("server/db/migrations/0001_init.sql", `${INIT}-- edited\n`)
       await until(
         () => (output.includes("Migration 0001_init.sql changed after it was applied") ? true : undefined),
