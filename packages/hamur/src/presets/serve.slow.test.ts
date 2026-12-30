@@ -1358,6 +1358,19 @@ describe("hashed assets as Bun.serve routes", () => {
     expect((await seen("handler"))[entry("routed")]).toBeGreaterThan(0)
   })
 
+  test.each(["routed", "handler"])("%s: an unsatisfiable range of the client entry", async (name) => {
+    const path = entry(name)
+    const full = await answer(name, path)
+    const size = full.body.length
+    const short = await answer(name, path, { headers: { range: `bytes=${size}-` } })
+    const headers = Object.fromEntries(short.headers)
+    expect([short.status, short.body.length, headers["content-range"]]).toEqual([416, 0, `bytes */${size}`])
+    expect(headers["x-content-type-options"]).toBe("nosniff")
+    expect(headers["cache-control"]).toBeUndefined()
+    expect(headers.etag).toBeUndefined()
+    expect(await answer(name, path)).toEqual(full)
+  })
+
   test("HEAD matches the handler's HEAD", async () => {
     for (const path of [entry("routed"), routeChunk("routed")]) {
       const routed = await answer("routed", path, { method: "HEAD" })

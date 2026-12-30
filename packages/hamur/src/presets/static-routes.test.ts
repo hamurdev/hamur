@@ -207,7 +207,7 @@ test.each([
   expect(response.status).toBe(status)
   expect(response.headers.get("content-range")).toBe(interval)
   expect(response.headers.get("content-encoding")).toBeNull()
-  expect(response.headers.get("etag")).toBe(paths.table![path]!.etag)
+  expect(response.headers.get("etag")).toBe(status === 416 ? null : paths.table![path]!.etag)
   expect(response.headers.get("content-length")).toBe(body ? String(body.length) : null)
   expect(await response.text()).toBe(body)
 })

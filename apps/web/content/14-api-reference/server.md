@@ -953,6 +953,8 @@ function joinSafe(base: string, ...parts: string[]): string
 
 The `id` given to `getMeta` and `getContents` is the path the route's catch-all param (`**:path`) captured, joined with `/`, with no leading slash; a route without one has the id `""`. An id `isSafePath` refuses is a miss. When no file has the id, `id + indexName` is tried for each of `indexNames`, and an empty id tries each index name alone. A miss returns `undefined` when `fallthrough` is `true` (the default) and throws a 404 when it is `false`; with `false` another method than `GET` and `HEAD` throws a 405 with `Allow: GET, HEAD`, and with `true` it returns `undefined`. Contents of unknown `size` are read whole once to measure them, before any conditional check. A `range` of a file with a `size` is cut from the contents, which are read whole for it. With `meta.encoding` the contents are stored compressed: the answer carries `Content-Encoding` and is sent whole, with no `Range`.
 
+An unsatisfiable range (416) carries no cache lifetime, even when a route rule or `event.response.headers` sets one for the file. Other application headers still apply.
+
 ```ts
 function serveStatic(event: HamurEvent, options: ServeStaticOptions): Promise<Response | undefined>
 interface ServeStaticOptions {
