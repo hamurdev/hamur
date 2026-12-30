@@ -50,6 +50,8 @@ No `hamur deploy` command: it exits 1 for this preset. Upload `.output/public/` 
 
 The levels are the `features` of the preset: `hamur build` warns or fails when the app uses a feature the preset does not run (see [Preset features](/deploy#preset-features)).
 
+To check the first ten bytes of a generated page, start `hamur preview` and request a single byte range. A `GET` returns `206 Partial Content` with those bytes. `HEAD` ignores the range.
+
 @include samples/deploy-static.sh
 
 @include samples/prerender-config.ts
