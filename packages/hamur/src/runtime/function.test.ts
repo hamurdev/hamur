@@ -2505,6 +2505,25 @@ test("a cached GET finishes signed cookies and storage sessions for each caller"
   }
 })
 
+test("an answer with a session header carries no CDN lifetime", async () => {
+  const { call } = app({
+    token: defineHandler({
+      method: "GET",
+      handler: async (_: unknown, { event }) => {
+        const session = await useSession(event, { password: "p".repeat(32), header: "x-session" })
+        await session.update({ visit: 1 })
+        event.response.headers.set("cdn-cache-control", "max-age=60")
+        event.response.headers.set("x-accel-expires", "60")
+        return "ok"
+      },
+    }),
+  })
+  const { headers } = await call("token")
+  expect(headers.has("x-session")).toBe(true)
+  expect(headers.get("cache-control")).toBe("private, no-store")
+  expect([headers.get("cdn-cache-control"), headers.get("x-accel-expires")]).toEqual([null, null])
+})
+
 test("writing a storage session header prevents a cached GET from sharing the answer", async () => {
   const storage = "cached-header-visits"
   mountStorage(storage, memoryDriver())

@@ -8,7 +8,7 @@ import { hasFetchRecord } from "../../server/fetch-log.ts"
 import { markProxyAnswer } from "../../server/fetch.ts"
 import { SAFE_METHODS } from "../../server/origin.ts"
 import { callerOf, peekRequestId } from "../../server/telemetry/request-id.ts"
-import { endSessions } from "../../server/session.ts"
+import { endSessions, sessionHeaderUse } from "../../server/session.ts"
 import { isStreamBody } from "../../server/telemetry/trace.ts"
 import { withoutFileLifetime } from "../../shared/file-error.ts"
 import { hasNonce } from "../../shared/prerender.ts"
@@ -33,7 +33,7 @@ import {
   withSecurityHeaders,
   mergedVary,
   ruleHeaders,
-  withSessionHeaderUse,
+  withSessionVary,
   warnNonceCache,
   withETag,
   timedBody,
@@ -96,7 +96,7 @@ async function applyHeaders(pass: Pass, response: Response): Promise<Response> {
     response = withHeaders(response, [[BUILD_HEADER, context.build]])
   if (state.negotiated) response = withHeaders(response, [["vary", varyAccept(response.headers.get("vary"))]])
   response = policyHeaders(pass, response)
-  response = withSessionHeaderUse(response, event)
+  response = withSessionVary(response, event)
   if (hasNonce(response)) warnNonceCache(context.delivery.responseContext, rule, url.pathname)
   const replacement = privateReplacement(event, response)
   if (state.shell && !state.file) response = keptByNone(context.delivery.cdnContext, response, event)
@@ -105,6 +105,7 @@ async function applyHeaders(pass: Pass, response: Response): Promise<Response> {
     context.delivery.cdnContext.cdnTagHeader !== undefined ||
     replacement ||
     state.noStore ||
+    sessionHeaderUse(event).sent.length ||
     state.checked ||
     eventInternals(event).draft?.enabled ||
     callerOf(request)

@@ -684,7 +684,7 @@ describe("cache headers on a page answer", () => {
           expect(response.headers.get("vary")?.toLowerCase()).toContain("x-session")
         }
         const tagged = writer === "rule" || writer === "middleware" || writer === "hook"
-        const sent = control === shared || (reason === "session header" && tagged)
+        const sent = control === shared
         expect(present([...life, "x-tags"])).toEqual(sent ? [...life, "x-tags"] : [])
         expect(present(tags)).toEqual(tagged && !pending && !settled ? tags : [])
       })
