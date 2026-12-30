@@ -170,7 +170,7 @@ export function resolveSidebarLength(
   if (typeof length !== 'string') return fallback
   const trimmed = length.trim()
   if (/^-?\d*\.?\d+%$/.test(trimmed)) {
-    return metrics ? (parseFloat(trimmed) / 100) * metrics.viewportWidth : fallback
+    return metrics ? (parseFloat(trimmed) * metrics.viewportWidth) / 100 : fallback
   }
   if (/^-?\d*\.?\d+(px)?$/.test(trimmed)) return parseFloat(trimmed)
   if (!metrics) return fallback
@@ -190,10 +190,11 @@ export function getSidebarWidthBounds(options: {
   metrics: SidebarMetrics | null
 }): SidebarWidthBounds {
   const { metrics } = options
-  const min = Math.max(0, resolveSidebarLength(options.minWidth, metrics, 192))
+  // Widths are stored in whole pixels. Round inward so the handle and the layout agree.
+  const min = Math.max(0, Math.ceil(resolveSidebarLength(options.minWidth, metrics, 192)))
   let max = resolveSidebarLength(options.maxWidth, metrics, 480)
   if (metrics && metrics.viewportWidth > 0) max = Math.min(max, metrics.viewportWidth)
-  return { min, max: Math.max(min, max) }
+  return { min, max: Math.max(min, Math.floor(max)) }
 }
 
 /** A width inside its bounds, rounded to the pixel. */
@@ -235,7 +236,12 @@ export function getSidebarSeparatorValues(options: {
     return { now, min: bounds.min, max: bounds.max, text: formatSidebarWidth(labels, now) }
   }
   const now = options.collapsedTo === 'rail' ? Math.round(options.railWidth) : 0
-  return { now, min: Math.min(now, bounds.min), max: bounds.max, text: labels.collapsed }
+  return {
+    now,
+    min: Math.min(now, bounds.min),
+    max: Math.max(now, bounds.max),
+    text: labels.collapsed,
+  }
 }
 
 export function formatSidebarWidth(labels: SidebarLabels, width: number) {
@@ -289,9 +295,12 @@ export function getSidebarResizeKeyAction(options: {
     default:
       return null
   }
+  if (!delta || !Number.isFinite(delta)) return null
   if (!open) return delta > 0 ? { type: 'toggle' } : null
-  const width = clampSidebarWidth(options.width + delta, bounds)
-  return width === clampSidebarWidth(options.width, bounds) ? null : { type: 'width', width }
+  const current = clampSidebarWidth(options.width, bounds)
+  const amount = Math.max(1, Math.round(Math.abs(delta)))
+  const width = clampSidebarWidth(current + Math.sign(delta) * amount, bounds)
+  return width === current ? null : { type: 'width', width }
 }
 
 /**
@@ -307,7 +316,7 @@ export function getSidebarDragWidth(options: {
   collapseThreshold: number | null
 }): { width: number; collapse: boolean } {
   const grow = isSidebarOnLeft(options.side, options.rtl) ? 1 : -1
-  const raw = options.startWidth + grow * options.deltaX
+  const raw = clampSidebarWidth(options.startWidth, options.bounds) + grow * options.deltaX
   const collapse = options.collapseThreshold != null && raw < options.collapseThreshold
   return { width: clampSidebarWidth(raw, options.bounds), collapse }
 }
