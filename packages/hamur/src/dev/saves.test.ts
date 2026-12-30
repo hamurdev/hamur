@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import { join } from "node:path"
 import { createApp } from "../../../../tests/utils/app.ts"
 import { globState } from "../build/glob.ts"
+import { kitState } from "../kit/context.ts"
 import { addWatchDir } from "../kit/dev.ts"
 import { defineModule } from "../kit/module.ts"
 import { addBuildLogSink } from "../log/index.ts"
@@ -16,7 +17,7 @@ import * as watch from "./watch.ts"
 async function withRunner(
   run: (runner: {
     parts: DevParts
-    home(): Promise<string>
+    home(onRequest?: () => void): Promise<string>
     client: virtual.DevVirtual
     write(file: string, text: string): Promise<void>
     notice(file: string): void
@@ -89,12 +90,15 @@ async function withRunner(
     })
     await run({
       parts,
-      async home() {
+      async home(onRequest) {
         server ??= Bun.serve<DevSocketsData>({
           port: 0,
           hostname: "127.0.0.1",
           routes: { [SHELL_ROUTE]: new Response("<html></html>") },
-          fetch: async (request, host) => (await parts!.fetch(request, host)) ?? new Response(null, { status: 404 }),
+          async fetch(request, host) {
+            onRequest?.()
+            return (await parts!.fetch(request, host)) ?? new Response(null, { status: 404 })
+          },
         })
         return (await fetch(server.url, { headers: { accept: "text/html" } })).text()
       },
@@ -437,6 +441,53 @@ test("a restart ends the batch before a document rebuild", async () => {
     dispatch(...batch)
     await settled()
     expect(effects).toEqual([...batch, "reload"])
+  })
+}, 30000)
+
+test("a request waits for a followed module outside the app", async () => {
+  const events = "shop/events.ts"
+  const shop = await createApp({ [events]: sources[events] })
+  const file = join(shop.root, events)
+  const update = spyOn(watch, "watchFileList").mockImplementation(() => ({ update() {}, close() {} }))
+  try {
+    await withRunner(
+      async ({ parts, write, home, notice, dispatch, settled }) => {
+        const requested = Promise.withResolvers<void>()
+        parts.hamur.hooks.hook("dev:change", async (change) => {
+          if (change.file !== file) return
+          await requested.promise
+          await write("app/pages/index.ts", 'export default () => "updated by the module"')
+        })
+        await shop.write(events, sources[events] + "\n")
+        update.mock.calls[0]![0](file)
+        const html = await home(requested.resolve)
+        notice("app/icon.svg")
+        dispatch("app/icon.svg")
+        await settled()
+        expect(html).toContain("updated by the module")
+      },
+      { sources, config: config.replace('import.meta.dir + "/shop/events.ts"', JSON.stringify(file)) },
+    )
+  } finally {
+    update.mockRestore()
+    await shop.cleanup()
+  }
+}, 30000)
+
+test("a public config edit during a hook does not count as the rebuild it asks for", async () => {
+  await withRunner(async ({ parts: { hamur }, write, notice, dispatch, settled, effects }) => {
+    const file = "notes.md"
+    hamur.hooks.hook("dev:change", async (change) => {
+      if (change.relative !== file) return
+      await kitState(hamur).devServerConfig!.patchPublic(["name"], "demo")
+      change.rebuildServer = true
+    })
+    await write(file, "edited")
+    dispatch(file)
+    notice("app/icon.svg")
+    dispatch("app/icon.svg")
+    await settled()
+    expect(effects.slice(0, 4)).toEqual([file, "runtime config edited", "dev:change", "reload"])
   })
 }, 30000)
 

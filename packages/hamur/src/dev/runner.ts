@@ -1223,10 +1223,8 @@ async function startDev(
     virtual.broadcast(JSON.stringify({ type: "overlay", error: { ...info, build: [...buildWarnings] } }))
   }
 
-  let rebuilds = 0
   /** With the saved `files`, the generation builds only what they reach when it can; see `SsrWorkers.rebuild`. */
   async function rebuildServer(reason: string, files?: string[]): Promise<boolean> {
-    rebuilds++
     const time = performance.now()
     builtAt = Date.now()
     virtual.status("building")
@@ -1301,12 +1299,11 @@ async function startDev(
     const fresh = await Promise.all(saved.map((file) => taken.isNew(file)))
     const written = saved.filter((_, index) => fresh[index])
     if (!written.length) return
-    const before = rebuilds
     const reloadsBefore = virtual.reloadCount()
     const changes = await callChangeHooks(written)
     const whole = changes.some((change) => change.rebuildServer) || templateWritten()
-    await decide(written, await listedDependents(changes), whole)
-    if (rebuilds === before && whole) await rebuildServer("dev:change")
+    const handled = await decide(written, await listedDependents(changes), whole)
+    if (whole && !handled) await rebuildServer("dev:change")
     if (
       changes.some((change) => change.reload) ||
       (!hmr && virtual.reloadCount() === reloadsBefore && written.some(forClient))
@@ -1384,8 +1381,8 @@ async function startDev(
     )
   }
 
-  /** `whole`: a hook asked for a server rebuild or rewrote a template, which only a whole build reads again. */
-  async function decide(written: string[], dependents: string[] = [], whole = false): Promise<void> {
+  /** `whole`: a hook asked for a server rebuild or rewrote a template, which only a whole build reads again. Returns true on a restart or a build attempt. */
+  async function decide(written: string[], dependents: string[] = [], whole = false): Promise<boolean> {
     for (const file of dependents) dropCachedTransforms(hamur, file)
     const pageScriptEdit = pageScriptChanged(hamur, written)
     const importers = [...new Set([...dependents, ...queryDependents(hamur, written)])].filter(
@@ -1409,14 +1406,17 @@ async function startDev(
         : slashPath(relative(rootDir, restartFile))
       log(embedded ? `${shown} changed` : `${shown} changed${watchedFiles.has(restartFile) ? ";" : ","} restarting`)
       await restart()
-      return
+      return true
     }
 
+    let attempted = false
     const redirects = redirectsFile(hamur.options)
     if (redirects !== undefined && files.includes(redirects)) {
-      if (await loadRedirects(hamur.options).catch(report))
+      if (await loadRedirects(hamur.options).catch(report)) {
         await rebuildServer(`${shownPath(rootDir, redirects)} changed`)
-      if (!scanOwed && files.every((file) => file === redirects)) return
+        attempted = true
+      }
+      if (!scanOwed && files.every((file) => file === redirects)) return attempted
     }
 
     if (files.some(inTools)) {
@@ -1425,7 +1425,7 @@ async function startDev(
         Object.assign(hamur, tools)
         await virtual.refreshTools()
       }
-      if (!scanOwed && files.every(inTools)) return
+      if (!scanOwed && files.every(inTools)) return attempted
     }
 
     const events = files.filter((file) => moduleEventFiles.has(file))
@@ -1435,8 +1435,9 @@ async function startDev(
       if (!scanOwed) {
         await typegen(hamur)
         await rebuildServer(reason)
+        attempted = true
       }
-      if (events.length === files.length) return
+      if (events.length === files.length) return attempted
     }
 
     const policies = files.filter(touchesPolicies)
@@ -1456,8 +1457,9 @@ async function startDev(
       if (valid) {
         await typegen(hamur)
         if (await rebuildServer(reason)) await virtual.reload()
+        attempted = true
       }
-      if (files.every(inPolicies)) return
+      if (files.every(inPolicies)) return attempted
     }
 
     const workerEdit = [webWorkers, serviceWorker].map((workers) => workers.changed(files)).includes(true)
@@ -1474,7 +1476,7 @@ async function startDev(
       await virtual.write()
       await rebuildServer("Icon or image files changed")
       await virtual.reload()
-      return
+      return true
     }
 
     const publicOnly =
@@ -1491,7 +1493,7 @@ async function startDev(
       await rewriteStubs()
       await rebuildServer(reason)
       await reloadBrowser()
-      return
+      return true
     }
 
     const proseEdit = await virtual.refreshProse(files).catch((error) => {
@@ -1535,7 +1537,7 @@ async function startDev(
       if (workerEdit || pageScriptEdit || proseEdit) {
         await reloadBrowser()
       }
-      return
+      return attempted
     }
     // What a door or a glob reaches, a GraphQL schema and a worker are read when the whole graph is built.
     function wholeBuildReason(): string | undefined {
@@ -1553,7 +1555,7 @@ async function startDev(
         wholeReason ? undefined : server,
       ))
     )
-      return
+      return true
     if (server.some((file) => changesData(file))) await virtual.refreshData()
     const dataEdit = server.some((file) => DATA_FILE.test(file) && !changesData(file))
     if (
@@ -1579,6 +1581,7 @@ async function startDev(
       const { folderOf } = fileLibraries(hamur)
       virtual.reloadBare(files.every((file) => (folderOf(file) ?? islandOfFile(hamur, file)) !== undefined))
     }
+    return true
   }
 
   let knownDoors = doorNames()
@@ -1699,7 +1702,16 @@ async function startDev(
   const envFile = options.dotenv === undefined ? [] : [resolve(rootDir, options.dotenv)]
   const outside = [...watchedFiles, ...moduleEventFiles, ...envFile].filter((file) => !isWatched(file, rootDirs))
   const outsideChanged = (file: string) => {
-    queue = queue.then(() => handle([file])).catch(report)
+    const batch = { files: [file], done: Promise.withResolvers<void>() }
+    // This save runs before any batch still waiting for debounce. Keep pending in queue order.
+    pending.splice(collecting ? pending.length - 1 : pending.length, 0, batch)
+    queue = queue
+      .then(() => handle(batch.files))
+      .catch(report)
+      .finally(() => {
+        pending.shift()
+        batch.done.resolve()
+      })
   }
   outsideWatchers = watchFileList(outsideChanged, poll === false ? undefined : poll)
   // A rescan may follow a page's middleware into another package.
