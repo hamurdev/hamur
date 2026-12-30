@@ -777,11 +777,10 @@ async function startDev(
   }
   await warnUnusedLayouts()
   let watchOutside: (() => void) | undefined
-  let readyToBuild = true
   function publishRoutes(next: HamurContext) {
     routing = routeHandlers(next)
     // The new routes still need their shell metadata, page reads and GraphQL.
-    readyToBuild = false
+    ssr.scanError = new Error("The new routes are still being scanned")
   }
   const generateTypes = () => typegen(hamur).catch(report)
   let scanOwed: string | undefined
@@ -791,13 +790,14 @@ async function startDev(
     scanOwed = reason
     try {
       await rescanSources(hamur, publishRoutes, report)
-      readyToBuild = true
+      ssr.scanError = undefined
       watchOutside?.()
       await pageStyles.refresh(files)
       await warnUnusedLayouts()
       scanOwed = undefined
       return true
     } catch (error) {
+      if (ssr.scanError) ssr.scanError = error instanceof Error ? error : new Error(String(error))
       report(error)
       return false
     }
@@ -1248,7 +1248,6 @@ async function startDev(
 
   /** With the saved `files`, the generation builds only what they reach when it can; see `SsrWorkers.rebuild`. */
   async function rebuildServer(reason: string, files?: string[]): Promise<boolean> {
-    if (!readyToBuild) return false
     const time = performance.now()
     builtAt = Date.now()
     virtual.status("building")
@@ -1272,7 +1271,7 @@ async function startDev(
       if (error instanceof DoorImportError) doorFailure = error
       rebuildFailure = error instanceof Error ? error : new Error(String(error))
       virtual.status("failed")
-      report(error)
+      if (error !== ssr.scanError) report(error)
       await showStartupError()
       return false
     }
