@@ -1,7 +1,7 @@
 import {
   LIVE_ANNOUNCER_CLEAR_DELAY,
   ROLLING_NUMBER_DEFAULTS,
-  finishRollingNumberDigit,
+  finishRollingNumberDigits,
   getFormatter,
   getRangeLocale,
   getRollingNumberDirection,
@@ -24,7 +24,11 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { AnimationFrame } from '@hamur/ui-utils/useAnimationFrame'
 import { LiveStatus } from './live-status'
 import { createMediaQuerySource } from './media-query'
-import { getAnimationsBatched, isFinite as isFiniteAnimation } from './popups/animations'
+import {
+  createMicrotaskQueue,
+  getAnimationsBatched,
+  isFinite as isFiniteAnimation,
+} from './popups/animations'
 import { Timeout, flushStyles } from './popups/timeout'
 
 const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
@@ -158,7 +162,8 @@ function createRollingNumberRuntime(context: {
   let isStarting = false
   const digits = new Map<string, HTMLElement>()
   /** What cancels the wait of each digit for its animations. */
-  const waits = new Set<() => void>()
+  const waits = new Map<RollingNumberDigit['glyphs'], () => void>()
+  let statusElement: HTMLElement | null = null
   const frame = new AnimationFrame()
   const speech = new Timeout()
   const silence = new Timeout()
@@ -167,7 +172,7 @@ function createRollingNumberRuntime(context: {
   const draw = (view: RollingNumberView) => context.set('drawn', { ...state.drawn, view })
 
   const cancelWaits = () => {
-    for (const cancelWait of waits) cancelWait()
+    for (const cancelWait of waits.values()) cancelWait()
     waits.clear()
   }
 
@@ -182,7 +187,14 @@ function createRollingNumberRuntime(context: {
     context.set('drawn', drawAtRest(options, getRangeLocale(options.locale, state.hydrated)))
   }
 
-  const wait = (key: string) => {
+  const settle = createMicrotaskQueue<RollingNumberDigit['glyphs']>((items) => {
+    // A new roll may have replaced a digit since the animation finished.
+    const done = new Set(items.filter((glyphs) => waits.delete(glyphs)))
+    if (done.size)
+      draw(finishRollingNumberDigits(state.drawn.view, (digit) => done.has(digit.glyphs)))
+  })
+
+  const wait = ({ key, glyphs }: RollingNumberDigit) => {
     const poll = new AnimationFrame()
     const still = new Timeout()
     let looks = 0
@@ -194,11 +206,10 @@ function createRollingNumberRuntime(context: {
       poll.cancel()
       still.clear()
     }
-    waits.add(cancelWait)
+    waits.set(glyphs, cancelWait)
     const finish = () => {
-      waits.delete(cancelWait)
       cancelWait()
-      draw(finishRollingNumberDigit(state.drawn.view, key))
+      settle(glyphs)
     }
     const check = () => {
       cancelWait()
@@ -237,19 +248,28 @@ function createRollingNumberRuntime(context: {
 
   const start = () => {
     isStarting = false
-    const { number } = state.drawn.view
-    const changing = number.filter((place) => place.kind === 'digit' && place.changing)
+    const view = startRollingNumber(state.drawn.view)
+    const changing = view.number.filter(
+      (place): place is RollingNumberDigit =>
+        place.kind === 'digit' && place.changing && !waits.has(place.glyphs),
+    )
     for (const { key } of changing) flushStyles(digits.get(key)?.lastElementChild)
-    draw(startRollingNumber(state.drawn.view))
-    for (const { key } of changing) wait(key)
+    draw(view)
+    for (const digit of changing) wait(digit)
   }
 
   const roll = (next: RollingNumberDrawn) => {
     const { value, view } = state.drawn
     const direction = getRollingNumberDirection(value, next.value, options.trend)
     const rolled = rollRollingNumber(view, next.view, direction)
-    // The start waits for every digit that is still changing.
-    cancelWaits()
+    // A position change preserves the glyphs and their original animation deadline.
+    const active = new Set(rolled.number.map((place) => place.kind === 'digit' && place.glyphs))
+    for (const [glyphs, stop] of waits) {
+      if (!active.has(glyphs)) {
+        stop()
+        waits.delete(glyphs)
+      }
+    }
     context.set('drawn', { ...next, view: rolled })
     // An app that sets a value in every frame would otherwise put the start off for good.
     if (rolled.changing && !isStarting) {
@@ -280,6 +300,7 @@ function createRollingNumberRuntime(context: {
     }
     const isChanged = next.view.text !== drawn.view.text
     if (isChanged && options.announce && !Object.is(next.value, drawn.value)) announce()
+    else if (next.formatter !== drawn.formatter) speech.clear()
     if (next.formatter !== drawn.formatter || !options.animated) rest()
     else if (!isChanged) context.set('drawn', { ...next, view: drawn.view })
     else if (
@@ -319,8 +340,9 @@ function createRollingNumberRuntime(context: {
       return () => {
         stopProps?.()
         stopMotion()
+        if (root !== element) return
         stop()
-        if (root === element) root = null
+        root = null
       }
     },
     attachDigit(key, element) {
@@ -330,8 +352,11 @@ function createRollingNumberRuntime(context: {
       }
     },
     attachStatus(element) {
+      statusElement = element
       status.setStatusElement(element)
       return () => {
+        if (statusElement !== element) return
+        statusElement = null
         hush()
         status.clear()
         status.setStatusElement(null)
