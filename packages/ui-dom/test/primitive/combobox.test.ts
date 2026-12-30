@@ -249,6 +249,38 @@ describe('Combobox and Autocomplete through bindPart', () => {
   }
 
   describe('Autocomplete', () => {
+    it('drops a suggestion only after an accepted value write', async () => {
+      const onValueChange = vi.fn()
+      const { defineBehavior, defineOptions, extend, opt } = s.kernel
+      const tracked = defineBehavior({
+        name: 'tracked',
+        options: defineOptions({ pinned: opt.boolean({ controlled: true }) }),
+        slots: () => ({}),
+      })
+      const instance = s.kernel.createInstance(extend(s.autocompletePrimitive, [tracked]), {
+        host: s.testHost.host(),
+        options: { defaultOpen: true, mode: 'both', onValueChange },
+      })
+      const { input } = setup(instance)
+      input.focus()
+      await flush()
+      key(input, 'ArrowDown')
+      expect(input.value).toBe('apple')
+      expect(api(instance)['~change']('pinned', true, { reason: 'none' })).toBe(true)
+      expect(instance.state.pinned).toBe(true)
+      expect(input.value).toBe('apple')
+      const agent = instance.as('agent') as unknown as {
+        '~change'(key: string, value: string, details: object): boolean
+      }
+      onValueChange.mockImplementationOnce((_, details) => details.cancel())
+      expect(agent['~change']('value', 'a', { reason: 'none' })).toBe(false)
+      expect(input.value).toBe('apple')
+      expect(api(instance)['~change']('value', 'a', { reason: 'none' })).toBe(true)
+      expect(input.value).toBe('a')
+      const sources = onValueChange.mock.calls.map(([, details]) => details.source)
+      expect(sources).toEqual(['agent', 'user'])
+    })
+
     it.each([
       { mode: 'list', filtered: ['apple'] },
       { mode: 'both', filtered: ['apple'] },

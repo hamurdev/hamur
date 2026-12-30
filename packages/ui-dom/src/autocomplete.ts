@@ -147,6 +147,8 @@ export const autocompleteKind: ComboboxKind = {
   },
 }
 
+const makeRuntime = /* @__PURE__ */ comboboxApi(autocompleteKind)
+
 /**
  * Autocomplete as a primitive (BN-490): the Combobox's runtime and parts without a selection, the
  * input value as its `value`, with inline completion over it in the `inline` and `both` modes.
@@ -157,7 +159,17 @@ export const autocompletePrimitive = /* @__PURE__ */ definePrimitive({
   uses: /* @__PURE__ */ comboboxUses(autocompleteKind),
   state: (options: Flags) => ({ ...comboboxState(options), inlineValue: '' }),
   asleep: popupPrimitiveAsleep,
-  api: /* @__PURE__ */ comboboxApi(autocompleteKind),
+  api(context) {
+    const runtime = makeRuntime(context)
+    // An external write bypasses changeInput, even when it restores the same typed value.
+    const change: typeof context.change = (key, value, init) => {
+      const accepted = context.change(key, value, init)
+      if (accepted && key === 'value') context.set('inlineValue', '')
+      return accepted
+    }
+    Object.assign(runtime, { '~change': change })
+    return runtime
+  },
   slots: (slot) => ({
     ...comboboxSlots(slot, autocompleteKind),
     value: slot({
