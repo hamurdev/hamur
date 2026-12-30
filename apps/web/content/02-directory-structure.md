@@ -79,6 +79,8 @@ Importing a `.scss`, `.sass`, `.less` or `.styl` file fails the build with `app/
 
 An image, font, audio, video or PDF file that app code imports becomes a hashed **asset URL**. `import logo from "./logo.png"` gives a string such as `/_hamur/logo-49779094.png`, the same in the server HTML and in the browser, under `app.buildAssetsDir` and `app.baseURL`. The build copies the file into `.output/public/`. Files in `public/` are not imported: they are served as they are, at the path they have in the folder.
 
+A link in `public/` can point outside the folder. If it points to a server-only file or a directory containing server code, the build stops with [HAMUR_E1371](/errors/HAMUR_E1371) and names the public path. In `hamur dev`, a request for a server-only target returns HTTP 403. The build checks names throughout linked directories. A file such as `photos/banner.server.jpg` anywhere below a link can stop the build, as can a file in a `server/` folder under `shared/`. Put files you want to share in a browser-readable folder such as `shared/images/`. A dangling link is copied as a link and serves no file while its target is absent.
+
 ### Import queries: `?raw`, `?url` and `?inline`
 
 A `?` suffix on an import asks for something other than the module itself. One plugin, `hamur-query`, reads it, so the value is the same in the server HTML, the browser and `hamur dev`.

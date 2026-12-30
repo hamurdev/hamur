@@ -343,7 +343,12 @@ export function checkBrowserFile(
   const path = named ? file : realpathSync(file)
   if (publicDir && (file === publicDir || inside(path, realpathSync(publicDir)) !== undefined))
     return path as BrowserFile
-  const reason = named ?? classify(path)
+  const containsServer =
+    publicDir &&
+    sourceDirs(hamur.options).some(
+      ({ serverDir }) => path === realPath(serverDir) || inside(realPath(serverDir), path) !== undefined,
+    )
+  const reason = named ?? classify(path) ?? (containsServer ? "server/" : undefined)
   if (adjacent || !reason) return path as BrowserFile
   const label = shownPath(hamur.options.rootDir, name)
   throw new ImportGuardError(
@@ -361,6 +366,10 @@ export function checkBrowserFile(
 
 export function browserFile(file: BrowserFile) {
   return Bun.file(file)
+}
+
+export function publicBrowserFile(options: SourceRoots, publicDir: string, file: string) {
+  return existsSync(file) ? browserFile(checkBrowserFile({ options }, file, { publicDir })) : undefined
 }
 
 export function browserBytes(hamur: HamurContext, file: string, target: BuildTarget = "client") {

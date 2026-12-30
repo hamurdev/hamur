@@ -1,5 +1,5 @@
 import { matchesETag } from "../shared/validators.ts"
-import { browserFile, checkBrowserFile } from "../build/import-guard.ts"
+import { browserFile, checkBrowserFile, ImportGuardError } from "../build/import-guard.ts"
 import { type AssetUrl, assetPlugin, devAssetUrl } from "../build/assets.ts"
 import type { HamurContext } from "../build/context.ts"
 import { queryPlugin } from "../build/query.ts"
@@ -57,8 +57,11 @@ export function createDevAssets(hamur: HamurContext): DevAssets {
     plugin: assetPlugin(hamur, "hamur-dev-assets", url, "client", true),
     public: (request) =>
       servePublic(request, {
-        read: async (path) => (await publicFile(folders, path)) ?? (await readModuleAsset(hamur, path)),
+        read: async (path) => (await publicFile(hamur.options, folders, path)) ?? (await readModuleAsset(hamur, path)),
         baseURL: hamur.options.app.baseURL,
+      }).catch((error) => {
+        if (!(error instanceof ImportGuardError)) throw error
+        return new Response(request.method === "HEAD" ? null : error.message, { status: 403 })
       }),
     async serve(request) {
       if (request.method !== "GET" && request.method !== "HEAD") return undefined
