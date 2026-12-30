@@ -1835,11 +1835,17 @@ describe("a route with shellMeta", () => {
     ["a route rule", {}, { routeRules: { "/spa": { ssr: false } } }],
     ["its meta", { ssr: false }, {}],
   ] as const)("is answered without its module when %s says ssr: false", async (_, own, options) => {
-    const response = await answer(spa({ ...own, head: { title: "Editor" } }), options)
+    const response = await answer(spa({ ...own, head: { title: "Editor" } }), {
+      ...options,
+      manifest: { entry: "/entry.js", css: [], routes: { spa: { js: ["/spa.js"], css: [] } } },
+    })
     expect(response.status).toBe(200)
     const html = await response.text()
     expect(html).toContain("<title>Editor</title>")
     expect(payloadOf(html)).toMatchObject({ route: "spa", serverRendered: false })
+    expect(html).toContain('<script type="module" src="/entry.js"></script>')
+    expect(html).toContain('<link rel="modulepreload" href="/entry.js">')
+    expect(html).toContain('<link rel="modulepreload" href="/spa.js">')
   })
 
   test("is loaded when the server renders it, and when meta.ssr is a function", async () => {
@@ -7387,7 +7393,7 @@ describe("a resumable adapter's document", () => {
 
   test("a page the server did not render keeps the entry script and writes the route's name", async () => {
     const text = await (await resumedHandler({ ssr: false }).fetch(html())).text()
-    expect(text).toContain('<script type="module" src="/_hamur/e.js" fetchpriority="low"></script>')
+    expect(text).toContain('<script type="module" src="/_hamur/e.js"></script>')
     expect(text).not.toContain("__hamur_start")
     expect(payloadOf(text).route).toBe("index")
   })

@@ -2169,25 +2169,27 @@ test("with ssr: false the listed paths hold markup, every other path is the 200.
   expect(shell).not.toContain("<h1>")
 })
 
-test("200.html preloads the entry and what every page starts with, not the page of /", async () => {
-  for (const ssr of [false, true]) {
-    const { root } = await app(
-      { ...listPages, "app/app.ts": `export default () => "<div>root</div>";` },
-      `import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "static", ssr: ${ssr} }));`,
-    )
-    const hamur = await createContext({ rootDir: root })
-    await build(hamur)
-    const { entry, app: modules, root: appRoot, routes } = hamur.manifest
-    const home = await outFile(root, "public/index.html").text()
-    const shell = await outFile(root, "public/200.html").text()
-    const preload = (url: string) => `<link rel="modulepreload" href="${url}"`
-    expect(routes.index!.js.length).toBeGreaterThan(0)
-    for (const url of routes.index!.js) {
-      expect(home).toContain(preload(url))
-      expect(shell).not.toContain(preload(url))
-    }
-    for (const url of [entry, ...modules!.js, ...appRoot!.js]) expect(shell).toContain(preload(url))
+test.each([false, true])("200.html preloads only shared scripts at default priority with ssr: %s", async (ssr) => {
+  const { root } = await app(
+    { ...listPages, "app/app.ts": `export default () => "<div>root</div>";` },
+    `import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "static", ssr: ${ssr} }));`,
+  )
+  const hamur = await createContext({ rootDir: root })
+  await build(hamur)
+  const { entry, app: modules, root: appRoot, routes } = hamur.manifest
+  const home = await outFile(root, "public/index.html").text()
+  const shell = await outFile(root, "public/200.html").text()
+  const preload = (url: string) => `<link rel="modulepreload" href="${url}"`
+  expect(routes.index!.js.length).toBeGreaterThan(0)
+  for (const url of routes.index!.js) {
+    expect(home).toContain(preload(url))
+    expect(shell).not.toContain(preload(url))
   }
+  const hint = ssr ? ' fetchpriority="low"' : ""
+  expect(home).toContain(`<script type="module" src="${entry}"${hint}></script>`)
+  expect(home).toContain(`${preload(entry)}${hint}>`)
+  expect(shell).toContain(`<script type="module" src="${entry}"></script>`)
+  for (const url of [entry, ...modules!.js, ...appRoot!.js]) expect(shell).toContain(`${preload(url)}>`)
 })
 
 test("withoutPagePreloads drops the files and the page scripts of a page, and keeps shared chunks and what is not the build's", () => {
@@ -2217,11 +2219,12 @@ test("withoutPagePreloads drops the files and the page scripts of a page, and ke
   const kept = ["entry", "app", "plugin", "ui", "root"].map((name) => `/_hamur/${name}.js`)
   const page = ["home", "only", "menu"].map((name) => `/_hamur/${name}.js`)
   const low = ' fetchpriority="low"'
-  const html = (urls: string[]) => `<head>${urls.map((url) => link(url, low)).join("")}${link("/mine.js")}</head>`
-  expect(withoutPagePreloads(html([...kept, ...page]), manifest)).toBe(html(kept))
+  const html = (urls: string[], hint = low) =>
+    `<head>${urls.map((url) => link(url, hint)).join("")}${link("/mine.js", low)}</head><script type="module" src="${urls[0]}" crossorigin="anonymous"${hint}></script><script type="module" src="/mine.js"${low}></script>`
+  expect(withoutPagePreloads(html([...kept, ...page]), manifest)).toBe(html(kept, ""))
   const pin = (urls: string[]) => urls.map((url) => `${url}?dpl=dpl_1`)
   expect(withoutPagePreloads(html(pin([...kept, ...page])), { ...manifest, deploymentId: "dpl_1" })).toBe(
-    html(pin(kept)),
+    html(pin(kept), ""),
   )
 })
 
@@ -2262,17 +2265,29 @@ test("with ssr: false _payloads.json names a page whose file holds the value of 
 test("the loading template is in 200.html and in a shell page, and not in a page that holds markup", async () => {
   const loader = '<div id="__hamur_loader"><p>wait</p></div>'
   const { root } = await app(
-    { ...listPages, "app/spa-loading-template.html": "<p>wait</p>" },
+    {
+      ...listPages,
+      "app/pages/_not-found.ts": `export default () => "<h1>Missing</h1>"`,
+      "app/spa-loading-template.html": "<p>wait</p>",
+    },
     `import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "static", ssr: false, routeRules: { "/about": { ssr: false } }, prerender: { crawl: false, routes: ["/about", "/team"] } }));`,
   )
   await quietBuild(root)
   expect(await outFile(root, "public/200.html").text()).toContain(
     `</div>${loader}<script type="application/json" id="__hamur_payload">`,
   )
-  expect(await outFile(root, "public/about/index.html").text()).toContain(
-    `</div>${loader}<script type="application/json" id="__hamur_payload">`,
-  )
-  expect(await outFile(root, "public/team/index.html").text()).not.toContain('id="__hamur_loader"')
+  const missing = await outFile(root, "public/404.html").text()
+  expect(missing).toContain('"serverRendered":false')
+  expect(missing).toContain(loader)
+  expect(missing).toMatch(/<script type="module" src="[^"]+">/)
+  expect(missing).not.toContain('fetchpriority="low"')
+  const about = await outFile(root, "public/about/index.html").text()
+  const team = await outFile(root, "public/team/index.html").text()
+  expect(team).not.toContain('id="__hamur_loader"')
+  expect(team).toMatch(/<script type="module" src="[^"]+" fetchpriority="low">/)
+  expect(about).toContain(`</div>${loader}<script type="application/json" id="__hamur_payload">`)
+  expect(about).toMatch(/<script type="module" src="[^"]+">/)
+  expect(about).not.toContain('fetchpriority="low"')
 })
 
 test("a page that reads window at import is written as a shell with its title under meta.ssr: false, and fails where it is rendered", async () => {
@@ -2442,7 +2457,10 @@ test("errorPages writes each status through the app error page and leaves out on
     `import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "static", prerender: { errorPages: [500, 404, 302, 500] } }));`,
   )
   const lines = await buildLines(root)
-  expect(await outFile(root, "public/404.html").text()).toContain("error 404")
+  const missing = await outFile(root, "public/404.html").text()
+  expect(missing).toContain("error 404")
+  expect(missing).toMatch(/<script type="module" src="[^"]+" fetchpriority="low">/)
+  expect(missing).toMatch(/<link rel="modulepreload" href="[^"]+" fetchpriority="low">/)
   expect(await outFile(root, "public/500.html").text()).toContain("error 500")
   expect(await outFile(root, "public/302.html").exists()).toBe(false)
   expect(lines.filter((line) => line.includes("prerender.errorPages"))).toEqual([
