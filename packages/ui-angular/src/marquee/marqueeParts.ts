@@ -17,6 +17,7 @@ import {
 } from '@angular/core'
 import type { EmbeddedViewRef, Provider, Signal, WritableSignal } from '@angular/core'
 import { MARQUEE_CSS } from '@hamur/ui-core'
+import { authoredLabels, useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
 import { getMarqueeCopies, marqueePrimitive } from '@hamur/ui-dom/marquee'
 import type { MarqueeApi, MarqueeView } from '@hamur/ui-dom/marquee'
 import { useDisabledGuard } from '../internals/disabledGuard'
@@ -273,10 +274,7 @@ export function injectMarqueePlayControl(owner: Owner): PartHooks {
   )
   return {
     ...outside,
-    props: (authored) => ({
-      'aria-label': authored?.['aria-label'],
-      'aria-labelledby': authored?.['aria-labelledby'],
-      text: text(),
-    }),
+    wrapAttr: useBlankLabelFallback(host),
+    props: (authored) => ({ ...authoredLabels(authored), text: text() }),
   }
 }

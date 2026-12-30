@@ -178,7 +178,13 @@ describe.skipIf(!ported)('<Marquee />', () => {
     })
 
     it('names an icon control even with blank label attributes', async () => {
-      await render(<Basic playControlProps={{ 'aria-label': '', 'aria-labelledby': '  ' }} />)
+      await render(
+        <Basic
+          count={0}
+          contentProps={{ render: undefined }}
+          playControlProps={{ 'aria-label': '', 'aria-labelledby': '  ' }}
+        />,
+      )
       expect(playControl()).toHaveAccessibleName(PAUSE)
     })
 
@@ -482,7 +488,7 @@ describe.skipIf(!ported)('<Marquee />', () => {
     })
 
     it('ignores hover after the owner accepts a PlayControl start', async () => {
-      await render(<Controlled initial={false} />)
+      await render(<Controlled initial={false} count={0} contentProps={{ render: undefined }} />)
       await press(playControl())
       expect(root()).toHaveAttribute('data-playing')
       await holdWithMouse(root())
