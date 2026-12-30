@@ -224,6 +224,10 @@ export function removeAvailabilityRanges(
   value: readonly AvailabilityRange[],
   ranges: readonly AvailabilityRange[],
 ): AvailabilityRange[] {
+  return toRanges(subtract(value, ranges))
+}
+
+function subtract(value: readonly AvailabilityRange[], ranges: readonly AvailabilityRange[]) {
   const days = toDays(value)
   for (const [day, holes] of toDays(ranges)) {
     let left = days.get(day)
@@ -240,7 +244,7 @@ export function removeAvailabilityRanges(
     }
     days.set(day, left)
   }
-  return toRanges(days)
+  return days
 }
 
 /** Whether two values cover the same minutes. */
@@ -742,10 +746,26 @@ export function paintAvailability(
   rectangle: AvailabilityRectangle,
   paint: AvailabilityPaint,
 ): AvailabilityRange[] {
+  return getAvailabilityPaintResult(model, value, rectangle, paint).next
+}
+
+/** Use the same paintable slots for the value and, after a successful commit, the announcement. */
+export function getAvailabilityPaintResult(
+  model: AvailabilityGridModel,
+  value: readonly AvailabilityRange[],
+  rectangle: AvailabilityRectangle,
+  paint: AvailabilityPaint,
+) {
   const ranges = getAvailabilityRectangleSlots(model, rectangle).map((slot) => rangeOf(model, slot))
-  return paint === 'add'
-    ? addAvailabilityRanges(value, ranges)
-    : removeAvailabilityRanges(value, ranges)
+  const add = paint === 'add'
+  const next = add ? addAvailabilityRanges(value, ranges) : removeAvailabilityRanges(value, ranges)
+  return {
+    next,
+    status: () =>
+      ranges.length < 2
+        ? ''
+        : describePaint(model, paint, add ? subtract(next, value) : subtract(value, next)),
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -803,12 +823,10 @@ export function getAvailabilityKeyTarget(
 // Texts
 // ---------------------------------------------------------------------------------------------
 
-function timeLabels(model: AvailabilityGridModel, firstRow: number, lastRow: number) {
+function timeLabels(model: AvailabilityGridModel, row: number) {
   return {
-    start: model.rows[firstRow].label,
-    end:
-      model.rows[lastRow + 1]?.label ??
-      formatTimeOfDay(model.input.locale, model.rows[lastRow].end),
+    start: model.rows[row].label,
+    end: model.rows[row + 1]?.label ?? formatTimeOfDay(model.input.locale, model.rows[row].end),
   }
 }
 
@@ -829,7 +847,7 @@ function slotLabel(
   return joinTexts([
     formatPaginationLabel(labels.cell, {
       day: model.days[slot.day].long,
-      ...timeLabels(model, slot.row, slot.row),
+      ...timeLabels(model, slot.row),
     }),
     model.responses
       ? formatPaginationLabel(labels.count, {
@@ -867,43 +885,61 @@ export function getAvailabilitySlotDescription(
   )
 }
 
-/** The status text of a painted rectangle; `''` for one slot, whose own state says it. */
+function consecutive(a: AvailabilityDay, b: AvailabilityDay) {
+  return typeof a === 'number'
+    ? (a + 1) % 7 === b
+    : typeof b === 'string' && toWallClock(b).getTime() - toWallClock(a).getTime() === 86_400_000
+}
+
+/** The status text of a painted rectangle; a single slot speaks for itself. */
 export function getAvailabilityPaintStatus(
   model: AvailabilityGridModel,
   rectangle: AvailabilityRectangle,
   paint: AvailabilityPaint,
 ) {
-  const { labels, days } = model
+  const slots = getAvailabilityRectangleSlots(model, rectangle)
+  return slots.length < 2
+    ? ''
+    : describePaint(model, paint, toDays(slots.map((slot) => rangeOf(model, slot))))
+}
+
+function describePaint(model: AvailabilityGridModel, paint: AvailabilityPaint, changes: Days) {
+  const { labels, days, input } = model
   const template = paint === 'add' ? labels.added : labels.removed
   if (!template) return ''
-  const describe = ({ firstDay, lastDay, firstRow, lastRow }: AvailabilityRectangle) => {
-    const first = days[firstDay].long
-    const last = days[lastDay].long
-    return formatPaginationLabel(template, {
-      days:
-        first === last ? first : formatPaginationLabel(labels.days, { start: first, end: last }),
-      ...timeLabels(model, firstRow, lastRow),
-    })
-  }
-  const slots = getAvailabilityRectangleSlots(model, rectangle)
-  if (slots.length < 2) return ''
-
-  // Slots are in day order. Extend a run across days only when both times match.
-  const spans: AvailabilityRectangle[] = []
-  const latest: AvailabilityRectangle[] = []
-  for (let i = 0; i < slots.length; i += 1) {
-    const start = slots[i]
-    while (slots[i + 1]?.day === start.day && slots[i + 1].row === slots[i].row + 1) i += 1
-    const previous = latest[start.row]
-    if (previous && previous.lastRow === slots[i].row && previous.lastDay + 1 === start.day) {
-      previous.lastDay = start.day
-    } else {
-      const span = getAvailabilityRectangle(start, slots[i])
-      spans.push(span)
-      latest[start.row] = span
+  // Keep the displayed order, grouping equal time spans only across consecutive days.
+  type Span = Interval & { first: string; last: AvailabilityGridDay }
+  const spans: Span[] = []
+  const latest: Span[] = []
+  for (const day of days) {
+    for (const { start, end } of changes.get(day.day) ?? []) {
+      const previous = latest[start]
+      if (
+        previous?.end === end &&
+        previous.last.index + 1 === day.index &&
+        consecutive(previous.last.day, day.day)
+      ) {
+        previous.last = day
+      } else {
+        const span = { first: day.long, last: day, start, end }
+        spans.push(span)
+        latest[start] = span
+      }
     }
   }
-  return spans.map(describe).filter(Boolean).join('. ')
+  return spans
+    .map(({ first, last, start, end }) =>
+      formatPaginationLabel(template, {
+        days:
+          first === last.long
+            ? first
+            : formatPaginationLabel(labels.days, { start: first, end: last.long }),
+        start: formatTimeOfDay(input.locale, start),
+        end: formatTimeOfDay(input.locale, end),
+      }),
+    )
+    .filter(Boolean)
+    .join('. ')
 }
 
 /** What ActiveCell shows: the slot under the pointer or with focus. */

@@ -443,6 +443,24 @@ describe('texts', () => {
     ).toBe('')
   })
 
+  it.each([
+    { days: [1, 3], text: 'Monday. Wednesday' },
+    { days: [3, 1], text: 'Wednesday. Monday' },
+    { days: [6, 0], text: 'Saturday to Sunday' },
+    { days: [1, '2026-12-22'], text: 'Monday. Tuesday, December 22, 2026' },
+    {
+      days: ['2026-12-21', '2026-12-23'],
+      text: 'Monday, December 21, 2026. Wednesday, December 23, 2026',
+    },
+    {
+      days: ['2026-12-31', '2027-01-01'],
+      text: 'Thursday, December 31, 2026 to Friday, January 1, 2027',
+    },
+  ] as const)('announces only consecutive days together for $text', ({ days, text }) => {
+    const grid = model({ days, labels: { added: '{days}' } })
+    expect(getAvailabilityPaintStatus(grid, getAvailabilityBand(grid, {}), 'add')).toBe(text)
+  })
+
   it('groups matching spans on adjacent days and skips blocked rows and days', () => {
     const grid = model({
       isSlotUnavailable: (day, time) => day === 3 || time === '10:00' || time === '11:30',

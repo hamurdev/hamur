@@ -12,7 +12,7 @@ import {
   getAvailabilityKeyTarget,
   getAvailabilityLegend,
   getAvailabilityPaint,
-  getAvailabilityPaintStatus,
+  getAvailabilityPaintResult,
   getAvailabilityRectangle,
   getAvailabilityRectangleSelection,
   getAvailabilityRectangleSlots,
@@ -24,7 +24,6 @@ import {
   isSameAvailability,
   isSameAvailabilitySlot,
   normalizeAvailabilityRanges,
-  paintAvailability,
   resolveAvailabilityGridModel,
   styleToString,
   toNativeEvent,
@@ -157,6 +156,8 @@ interface PositionProps {
   day?: AvailabilityDay | undefined
   time?: string | undefined
 }
+
+const isHeader = ({ day, row }: AvailabilityPosition) => day < 0 || row < 0
 
 const distanceTo = (point: number, start: number, end: number) =>
   Math.max(start - point, point - end, 0)
@@ -301,21 +302,17 @@ export class AvailabilityGridController {
     const cell = this.cells.get(element)?.()
     if (cell) return getAvailabilitySlot(model, cell.day, cell.time)
     const button = this.buttons.get(element)?.()
-    if (!button) return null
-    const day = button.day === undefined ? -1 : (model.dayIndex.get(button.day) ?? null)
-    const row = button.time === undefined ? -1 : (model.rowIndex.get(button.time) ?? null)
-    return day === null || row === null ? null : { day, row }
+    return button ? headerPosition(model, button) : null
   }
 
   /** Where the tab stop follows focus: not to a header that cannot act, which has none. */
   private stopAt(target: EventTarget | null) {
     const position = this.positionOf(target)
-    const isHeader = position && (position.day < 0 || position.row < 0)
-    return isHeader && !this.getParams().model.editable ? null : position
+    return position && isHeader(position) && !this.getParams().model.editable ? null : position
   }
 
   private find(position: AvailabilityPosition): HTMLElement | null {
-    const elements = position.day < 0 || position.row < 0 ? this.buttons : this.cells
+    const elements = isHeader(position) ? this.buttons : this.cells
     for (const element of elements.keys()) {
       if (isSameAvailabilitySlot(this.positionOf(element), position)) return element as HTMLElement
     }
@@ -332,7 +329,7 @@ export class AvailabilityGridController {
     if (this.drag.gesture && (changed || !model.editable)) this.drag.end()
     if (!changed) {
       const { current } = this
-      if (current && !model.editable && (current.day < 0 || current.row < 0)) {
+      if (current && !model.editable && isHeader(current)) {
         this.current = null
         this.getParams().update({ active: null, focused: null })
       }
@@ -364,7 +361,8 @@ export class AvailabilityGridController {
 
   private announce(text: string) {
     this.statusTimeout.clear()
-    this.status.announce(text)
+    if (text) this.status.announce(text)
+    else this.status.clear()
   }
 
   private clearPreview() {
@@ -381,18 +379,27 @@ export class AvailabilityGridController {
     paint: AvailabilityPaint,
     reason: AvailabilityGridChangeReason,
     event: Event,
+    extension?: KeyboardRectangle,
   ) {
     const { model, setValue } = this.getParams()
-    const next = paintAvailability(model, model.value, rectangle, paint)
-    if (isSameAvailability(next, model.value) || !setValue(next, reason, event)) return
-    this.announce(getAvailabilityPaintStatus(model, rectangle, paint))
+    const base = extension?.base ?? model.value
+    const { next, status } = getAvailabilityPaintResult(model, base, rectangle, paint)
+    if (isSameAvailability(next, model.value) || !setValue(next, reason, event)) return model.value
+    if (extension) {
+      this.statusTimeout.start(STEP_STATUS_DELAY, () => {
+        this.announce(isSameAvailability(next, this.getParams().model.value) ? status() : '')
+      })
+    } else {
+      this.announce(status())
+    }
+    return next
   }
 
   /** A press or a click with Shift paints from the last painted slot, in its direction. */
   private startOf(slot: AvailabilitySlot, shift: boolean) {
     const { model, paintMode } = this.getParams()
     const { current } = this
-    const focused = current && current.day >= 0 && current.row >= 0 ? current : slot
+    const focused = current && !isHeader(current) ? current : slot
     const anchor = shift ? (this.anchor?.slot ?? focused) : slot
     const paint =
       shift && this.anchor && paintMode === 'auto'
@@ -523,7 +530,7 @@ export class AvailabilityGridController {
     const position = this.positionOf(element)
     if (!position || !model.editable) return
     this.paintBand(
-      position.day < 0 ? { row: position.row } : { day: position.day },
+      headerBand(position),
       event.detail === 0 ? REASONS.keyboard : REASONS.pointer,
       event,
     )
@@ -557,22 +564,20 @@ export class AvailabilityGridController {
       event.preventDefault()
       return
     }
-    const isCell = from.day >= 0 && from.row >= 0
-    if (shiftKey && model.editable && isCell) {
-      const target = getAvailabilityKeyTarget(model, from, key, { ctrlKey })
-      if (!target || key === 'Home' || key === 'End') return
-      event.preventDefault()
-      if (!isSameAvailabilitySlot(target, from)) this.extend(from, target, event)
-      return
-    }
+    const extend = shiftKey && model.editable && !isHeader(from)
+    if (extend && (key === 'Home' || key === 'End')) return
     const target = getAvailabilityKeyTarget(model, from, key, {
       ctrlKey,
-      headers: model.editable,
+      headers: model.editable && !extend,
     })
     if (!target) return
     event.preventDefault()
-    this.rectangle = null
-    this.focus(target)
+    if (extend) {
+      if (!isSameAvailabilitySlot(target, from)) this.extend(from, target, event)
+    } else {
+      this.rectangle = null
+      this.focus(target)
+    }
   }
 
   private paintKey(event: KeyboardEvent, from: AvailabilityPosition, ctrlKey: boolean) {
@@ -581,7 +586,7 @@ export class AvailabilityGridController {
       if (!repeat) this.paintBand({}, REASONS.keyboard, event)
       return true
     }
-    if (from.day < 0 || from.row < 0) return false
+    if (isHeader(from)) return false
     if (key === 'Delete' || key === 'Backspace') {
       if (ctrlKey || shiftKey) return false
       const anchor = this.rectangleAt(from)?.anchor ?? from
@@ -593,21 +598,21 @@ export class AvailabilityGridController {
     if (repeat || (ctrlKey && shiftKey)) return true
     if (shiftKey) this.paintBand({ row: from.row }, REASONS.keyboard, event)
     else if (ctrlKey) this.paintBand({ day: from.day }, REASONS.keyboard, event)
-    else this.toggle(from, event)
+    else if (!isAvailabilitySlotUnavailable(this.getParams().model, from)) {
+      this.beginRectangle(from, event)
+    }
     return true
   }
 
-  private toggle(slot: AvailabilitySlot, event: KeyboardEvent) {
-    const { model, setValue } = this.getParams()
-    if (isAvailabilitySlotUnavailable(model, slot)) return
-    const rectangle = getAvailabilityRectangle(slot, slot)
-    const paint = this.paintFor(rectangle)
-    const base = model.value
-    const next = paintAvailability(model, base, rectangle, paint)
-    const changed = !isSameAvailability(next, base) && setValue(next, REASONS.keyboard, event)
-    const last = changed ? next : base
+  /** Space toggles the anchor first; Shift movement paints it along with the other slots. */
+  private beginRectangle(slot: AvailabilitySlot, toggle?: KeyboardEvent) {
+    const { value: base } = this.getParams().model
+    const area = getAvailabilityRectangle(slot, slot)
+    const paint = this.paintFor(area)
+    const last = toggle ? this.paint(area, paint, REASONS.keyboard, toggle) : base
     this.anchor = { slot, paint }
     this.rectangle = { anchor: slot, head: slot, paint, base, restore: last, last }
+    return this.rectangle
   }
 
   /** The rectangle that ends at the slot, while what it made is still the value. */
@@ -623,24 +628,10 @@ export class AvailabilityGridController {
   }
 
   private extend(from: AvailabilitySlot, target: AvailabilitySlot, event: KeyboardEvent) {
-    const { model, setValue } = this.getParams()
-    const { value } = model
-    let rectangle = this.rectangleAt(from)
-    if (!rectangle) {
-      const paint = this.paintFor(getAvailabilityRectangle(from, from))
-      rectangle = { anchor: from, head: from, paint, base: value, restore: value, last: value }
-      this.rectangle = rectangle
-      this.anchor = { slot: from, paint }
-    }
+    const rectangle = this.rectangleAt(from) ?? this.beginRectangle(from)
     rectangle.head = target
-    const { anchor, paint, base } = rectangle
-    const area = getAvailabilityRectangle(anchor, target)
-    const next = paintAvailability(model, base, area, paint)
-    if (!isSameAvailability(next, value) && setValue(next, REASONS.keyboard, event)) {
-      rectangle.last = next
-      const text = getAvailabilityPaintStatus(model, area, paint)
-      this.statusTimeout.start(STEP_STATUS_DELAY, () => this.status.announce(text))
-    }
+    const area = getAvailabilityRectangle(rectangle.anchor, target)
+    rectangle.last = this.paint(area, rectangle.paint, REASONS.keyboard, event, rectangle)
     this.focus(target)
   }
 
@@ -1057,12 +1048,7 @@ const gridLabelledBy = {
   },
 } as unknown as AttrNames<any, any, object>
 
-interface CellProps {
-  day?: AvailabilityDay | undefined
-  time?: string | undefined
-}
-
-function readCell(state: unknown, options: unknown, props: CellProps) {
+function readCell(state: unknown, options: unknown, props: PositionProps) {
   const current = state as AvailabilityGridView
   const model = availabilityGridModel(state, options)
   const slot = getAvailabilitySlot(model, props.day, props.time)
@@ -1096,20 +1082,28 @@ const timeOption = () =>
 const HEADER_ATTRIBUTES = ['type', 'tabindex', 'aria-label', 'aria-pressed', 'aria-disabled']
 const PRESSED = { all: 'true', some: 'mixed', none: 'false' } as const
 
-function headerAttributes(
-  state: unknown,
-  options: unknown,
-  band: { day?: number | undefined; row?: number | undefined },
-  label: string | undefined,
-) {
+function headerPosition(model: AvailabilityGridModel, props: PositionProps) {
+  const day = props.day === undefined ? -1 : model.dayIndex.get(props.day)
+  const row = props.time === undefined ? -1 : model.rowIndex.get(props.time)
+  return day === undefined || row === undefined || (day < 0 && row < 0) ? null : { day, row }
+}
+
+const headerBand = ({ day, row }: AvailabilityPosition) => (day < 0 ? { row } : { day })
+
+function headerAttributes(state: unknown, options: unknown, props: PositionProps) {
   const model = availabilityGridModel(state, options)
-  const key = getAvailabilitySlotKey({ day: band.day ?? -1, row: band.row ?? -1 })
+  const position = headerPosition(model, props)
+  if (!position) return {}
+  const { day, row } = position
+  const key = getAvailabilitySlotKey(position)
   return {
     type: 'button',
     tabindex: model.editable && (state as AvailabilityGridView).active.is(key) ? '0' : '-1',
-    'aria-label': label,
+    'aria-label': day < 0 ? model.rows[row].label : model.days[day].long,
     'aria-pressed': model.editable
-      ? PRESSED[getAvailabilityRectangleSelection(model, getAvailabilityBand(model, band))]
+      ? PRESSED[
+          getAvailabilityRectangleSelection(model, getAvailabilityBand(model, headerBand(position)))
+        ]
       : undefined,
     'aria-disabled': model.editable ? undefined : 'true',
   }
@@ -1286,20 +1280,10 @@ export const availabilityGridPrimitive = /* @__PURE__ */ definePrimitive({
     }),
     dayButton: slot({
       props: { ...keyOption(), day: dayOption() },
-      attrs: {
-        button: /* @__PURE__ */ names(HEADER_ATTRIBUTES, (state, options, props) => {
-          const model = availabilityGridModel(state, options)
-          const day = model.dayIndex.get((props as CellProps).day as AvailabilityDay)
-          return day === undefined
-            ? {}
-            : headerAttributes(state, options, { day }, model.days[day].long)
-        }),
-      },
+      attrs: { button: /* @__PURE__ */ names(HEADER_ATTRIBUTES, headerAttributes) },
       on: headerEvents,
       bind: (el, part) =>
-        (part.api as unknown as AvailabilityGridApi).controller.attachButton(el, () => ({
-          day: part.props.day as AvailabilityDay,
-        })),
+        (part.api as unknown as AvailabilityGridApi).controller.attachButton(el, () => part.props),
     }),
     timeHeader: slot({
       props: { ...keyOption(), time: timeOption() },
@@ -1315,26 +1299,16 @@ export const availabilityGridPrimitive = /* @__PURE__ */ definePrimitive({
     }),
     timeButton: slot({
       props: { ...keyOption(), time: timeOption() },
-      attrs: {
-        button: /* @__PURE__ */ names(HEADER_ATTRIBUTES, (state, options, props) => {
-          const model = availabilityGridModel(state, options)
-          const row = model.rowIndex.get((props as CellProps).time as string)
-          return row === undefined
-            ? {}
-            : headerAttributes(state, options, { row }, model.rows[row].label)
-        }),
-      },
+      attrs: { button: /* @__PURE__ */ names(HEADER_ATTRIBUTES, headerAttributes) },
       on: headerEvents,
       bind: (el, part) =>
-        (part.api as unknown as AvailabilityGridApi).controller.attachButton(el, () => ({
-          time: part.props.time,
-        })),
+        (part.api as unknown as AvailabilityGridApi).controller.attachButton(el, () => part.props),
     }),
     cell: slot({
       props: { ...keyOption(), day: dayOption(), time: timeOption() },
       attrs: {
         cell: /* @__PURE__ */ names(AVAILABILITY_CELL_ATTRIBUTES, (state, options, props) => {
-          const cell = readCell(state, options, props as CellProps)
+          const cell = readCell(state, options, props as PositionProps)
           return cell
             ? getAvailabilityCellAttributes(cell.model, cell.slot, cell.interaction)
             : { role: 'gridcell' }
@@ -1361,7 +1335,7 @@ export const availabilityGridPrimitive = /* @__PURE__ */ definePrimitive({
           time: part.props.time,
         })),
       state: (state, options, props): Partial<AvailabilityGridCellState> => {
-        const cell = readCell(state, options, props as CellProps)
+        const cell = readCell(state, options, props as PositionProps)
         if (!cell) return {}
         const { highlighted, preview } = cell.interaction
         return { ...getAvailabilitySlotState(cell.model, cell.slot), highlighted, preview }
