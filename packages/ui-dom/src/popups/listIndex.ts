@@ -523,6 +523,8 @@ export function isListIndexDisabled(
   list: ReadonlyArray<HTMLElement | null>,
   index: number,
   disabledIndices?: DisabledIndices,
+  // Registration must not force a style recalculation.
+  readStyles = true,
 ) {
   const isExplicitlyDisabled =
     typeof disabledIndices === 'function'
@@ -538,7 +540,9 @@ export function isListIndexDisabled(
     return false
   }
 
-  if (!isElementVisible(element)) {
+  if (
+    readStyles ? !isElementVisible(element) : element.hidden || element.style.display === 'none'
+  ) {
     return true
   }
 

@@ -4,6 +4,10 @@ import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { createSections } from '../section-layout'
 import { mount } from './mount'
 
+const conceal = (item: HTMLElement) => {
+  item.style.visibility = 'hidden'
+}
+
 async function loadAlphabetIndex() {
   const k = await loadKernel()
   const kernel = await import('@hamur/ui-core/primitive/index')
@@ -427,10 +431,6 @@ describe('alphabetIndexPrimitive', () => {
       pointer('pointerup', items.G, { clientY: middleOf('G') })
       expect(changes.at(-1)).toEqual(['F', 'item-press'])
     })
-
-    const conceal = (item: HTMLElement) => {
-      item.style.visibility = 'hidden'
-    }
 
     it.each([
       { name: 'forward', pressed: 'B', hidden: 'C' },

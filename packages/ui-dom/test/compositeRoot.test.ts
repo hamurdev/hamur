@@ -755,8 +755,18 @@ describe('CompositeRootController', () => {
       expect(state.highlightedIndex).toBe(0)
     })
 
-    it('skips an item the disabled indices skip', () => {
+    it('skips an explicitly disabled item without reading its styles', () => {
       const { items, state } = setup({ items: fruits, typeahead: true, disabledIndices: [1] })
+      const read = vi.spyOn(window, 'getComputedStyle')
+      press(items[0], 'b')
+      expect(state.highlightedIndex).toBe(2)
+      expect(read.mock.calls.some(([element]) => element === items[1])).toBe(false)
+    })
+
+    it('includes focusable aria-disabled items but skips native disabled buttons', () => {
+      const { items, state } = setup({ items: fruits, typeahead: true, createItem: buttons })
+      items[1].setAttribute('disabled', '')
+      items[2].setAttribute('aria-disabled', 'true')
       press(items[0], 'b')
       expect(state.highlightedIndex).toBe(2)
     })
@@ -981,6 +991,19 @@ describe('CompositeRootController', () => {
       await flushFocus()
       expect(read).not.toHaveBeenCalled()
     })
+
+    it.skipIf(isJSDOM)(
+      'recovers after the browser drops focus when an item disappears',
+      async () => {
+        const { items, state } = setup({ createItem: buttons })
+        await flushFocus()
+        items[0].focus()
+        expect(document.activeElement).toBe(items[0])
+        items[0].style.display = 'none'
+        await vi.waitFor(() => expect(document.activeElement).toBe(document.body))
+        expect(state.highlightedIndex).toBe(1)
+      },
+    )
 
     // A browser takes the focus from an element that gets hidden.
     it.skipIf(!isJSDOM)('stays on the item that holds focus when it gets hidden', async () => {
