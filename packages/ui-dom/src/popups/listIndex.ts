@@ -546,10 +546,10 @@ export function isListIndexDisabled(
     return true
   }
 
-  // A natively disabled element can never receive focus, so it must always be
+  // Native disabled controls and inert subtrees cannot receive focus, so they must be
   // skipped, even when `disabledIndices` marks it as enabled. Only
   // `aria-disabled` items can be focusable-while-disabled.
-  if (element.matches(':disabled')) {
+  if (element.matches(':disabled') || closest(element, '[inert]')) {
     return true
   }
 

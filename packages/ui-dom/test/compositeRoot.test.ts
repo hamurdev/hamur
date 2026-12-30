@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { activeElement } from '@hamur/ui-utils/shadowDom'
 import type { CompositeChangeEventDetails } from '@hamur/ui-core'
 import { getCompositeDisabledIndices } from '@hamur/ui-core'
 import {
@@ -980,6 +981,62 @@ describe('CompositeRootController', () => {
         await flushFocus()
         await userEvent.keyboard('{Tab}')
         expect(document.activeElement).toBe(items[1])
+      },
+    )
+
+    it.each(['inert', 'disabled'])(
+      'recovers when the first available button loses %s',
+      async (attribute) => {
+        const { items } = setup({
+          createItem(label) {
+            const button = buttons(label)
+            button.setAttribute(attribute, '')
+            return button
+          },
+        })
+        await flushFocus()
+        expect(items[2].tabIndex).toBe(-1)
+        items[2].removeAttribute(attribute)
+        await flushFocus()
+        expect(items.map((item) => item.tabIndex)).toEqual([-1, -1, 0])
+      },
+    )
+
+    it.skipIf(isJSDOM).each([
+      { attribute: 'hidden', wrap: 'item' },
+      { attribute: 'hidden', wrap: 'fieldset' },
+      { attribute: 'inert', wrap: 'item' },
+      { attribute: 'inert', wrap: 'fieldset' },
+      { attribute: 'inert', wrap: 'shadow host' },
+      { attribute: 'disabled', wrap: 'item' },
+      { attribute: 'disabled', wrap: 'fieldset' },
+    ])(
+      'restores keyboard access when $attribute changes on the $wrap',
+      async ({ attribute, wrap }) => {
+        const { userEvent } = await import('vitest/browser')
+        const { root, items } = setup({ createItem: buttons, disabledIndices: [] })
+        const before = document.createElement('button')
+        root.before(before)
+        let target = items[0]
+        if (wrap !== 'item') {
+          target = document.createElement(wrap === 'shadow host' ? 'div' : 'fieldset')
+          items[0].before(target)
+          const parent = wrap === 'shadow host' ? target.attachShadow({ mode: 'open' }) : target
+          parent.append(items[0])
+        }
+        before.focus()
+        await userEvent.keyboard('{Tab}')
+        expect(activeElement(document)).toBe(items[0])
+        target.setAttribute(attribute, '')
+        await vi.waitFor(() => expect(activeElement(document)).toBe(document.body))
+        before.focus()
+        await userEvent.keyboard('{Tab}')
+        expect(activeElement(document)).toBe(items[1])
+        await userEvent.keyboard('{ArrowLeft}')
+        expect(activeElement(document)).toBe(items[2])
+        target.removeAttribute(attribute)
+        await userEvent.keyboard('{ArrowRight}')
+        expect(activeElement(document)).toBe(items[0])
       },
     )
 
