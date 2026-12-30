@@ -347,6 +347,39 @@ describe("push fields, backpressure and onClosed", () => {
   })
 })
 
+test("stream cleanup reports rejected callbacks without delaying the next callback", async () => {
+  const event = createEvent(new Request("http://localhost/"))
+  const reports: unknown[] = []
+  eventInternals(event).settings.telemetry = {
+    report: async (error: unknown, _event: unknown, phase: string) => void reports.push([phase, error]),
+  } as never
+  const closed = new Error("close failed")
+  const aborted = new Error("abort failed")
+  const stream = createEventStream(event)
+  const calls: string[] = []
+  stream.onClosed(async () => {
+    calls.push("first")
+    throw closed
+  })
+  stream.onClosed(() => calls.push("second"))
+  stream.close()
+  expect(calls).toEqual(["first", "second"])
+
+  const response = createStream(event, async (writer) => {
+    writer.onAbort(() => ({ then: (_resolve: unknown, reject: (error: Error) => void) => reject(aborted) }))
+    await writer.write("one")
+    await writer.write("two")
+  })
+  const reader = response.body!.getReader()
+  await reader.read()
+  await reader.cancel()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  expect(reports).toEqual([
+    ["stream", closed],
+    ["stream", aborted],
+  ])
+})
+
 describe("createStream", () => {
   const eventOf = (init?: RequestInit) => createEvent(new Request("http://localhost/", init))
   const textOf = async (response: Response) => decoder.decode(await response.arrayBuffer())
