@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promis
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { linkPackages, writeDoorFiles } from "./utils/app.ts"
-import { track } from "./utils/processes.ts"
+import { stopProcess, track } from "./utils/processes.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../packages/hamur/src/config/use.ts"))
 
@@ -54,8 +54,7 @@ const roots: string[] = []
 const hosts: Bun.Subprocess[] = []
 afterEach(async () => {
   for (const host of hosts.splice(0)) {
-    host.kill("SIGKILL")
-    await host.exited
+    await stopProcess(host)
   }
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })))
 })
@@ -112,7 +111,7 @@ async function hostApp(home = HOME): Promise<string> {
 
 function start(root: string, args: string[], marker: string) {
   const host = track(
-    Bun.spawn([process.execPath, ...args, "host.ts"], {
+    Bun.spawn([process.execPath, ...args], {
       cwd: root,
       env: { ...process.env, HAMUR_TEST_MARKER: marker },
       stdin: "ignore",
@@ -135,7 +134,7 @@ const linux = existsSync("/proc/self/environ")
 
 /** The first start without `--config` writes the generated file and stops with the message. */
 async function configWritten(root: string): Promise<void> {
-  const first = start(root, [], "first")
+  const first = start(root, ["host.ts"], "first")
   expect(await Promise.race([first.host.exited, Bun.sleep(60_000).then(() => "still running")])).not.toBe(
     "still running",
   )
@@ -149,7 +148,7 @@ async function configWritten(root: string): Promise<void> {
 }
 
 async function startHost(root: string, marker: string) {
-  const started = start(root, ["--config=.hamur/dev/bunfig.toml"], marker)
+  const started = start(root, ["--config=.hamur/dev/bunfig.toml", "host.ts"], marker)
   const origin = (await until(
     async () => started.output().match(/host listening (\S+)/)?.[1],
     (value) => value !== undefined,
@@ -172,7 +171,7 @@ function openSocket(url: string, origin: string, output: () => string): Promise<
 
 test("a host started without the generated config gets the exact message, and the file is written for the next start", async () => {
   const root = await hostApp()
-  const { host, output } = start(root, [], "none")
+  const { host, output } = start(root, ["host.ts"], "none")
   const code = await Promise.race([host.exited, Bun.sleep(60_000).then(() => "still running")])
   expect(code).not.toBe("still running")
   await until(
@@ -319,3 +318,249 @@ test("during a Hamur build error a host path stays the host's, and Hamur's page 
   await home.body?.cancel()
   expect(home.status, output()).toBeGreaterThanOrEqual(500)
 }, 180_000)
+
+const upgrade = {
+  upgrade: "websocket",
+  connection: "Upgrade",
+  "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+  "sec-websocket-version": "13",
+}
+
+async function startCli(root: string) {
+  const cli = join(import.meta.dir, "../packages/hamur/bin/hamur.ts")
+  const { output } = start(root, [cli, "dev", "--host", "0.0.0.0", "--port", "0"], "dev")
+  return (await until(
+    async () => output().match(/Local: (\S+)\/\n/)?.[1],
+    (value) => value !== undefined,
+    "hamur dev",
+    output,
+  ))!
+}
+
+for (const baseURL of ["/", "/docs/"]) {
+  for (const mode of ["hamur dev", "createDevMiddleware"]) {
+    test(`${mode} selects the same handler for HTTP and upgrades below ${baseURL}`, async () => {
+      const root = await hostApp()
+      await Bun.write(
+        join(root, "hamur.config.ts"),
+        `
+        import { defineConfig } from ${DEFINE_CONFIG}
+        export default defineConfig(() => ({
+          framework: "html", app: { baseURL: "${baseURL}" },
+          devServer: { handlers: [
+            { route: "/_hamur/content/dev", handler: "./chunks.ts" },
+            { route: "/", handler: "./other.ts" },
+          ] },
+        }))
+      `,
+      )
+      await Bun.write(
+        join(root, "chunks.ts"),
+        `export default request =>
+        request.url.endsWith("/posts.json") ? new Response("posts") : undefined`,
+      )
+      await Bun.write(
+        join(root, "other.ts"),
+        `export default request =>
+        request.url.endsWith("/missing.json") ? new Response("next handler") : undefined`,
+      )
+      await Bun.write(join(root, "public/_hamur/logo.svg"), "logo")
+      await Bun.write(join(root, "public/_hamur/content/dev/chunks/missing.json"), "public fallback")
+      for (const path of ["fn/missing", "islands/Missing", "components/Missing"])
+        await Bun.write(join(root, "public/_hamur", path), "public fallback")
+      if (mode === "createDevMiddleware") await configWritten(root)
+      const origin = mode === "hamur dev" ? await startCli(root) : (await startHost(root, "embedded")).origin
+      const prefix = baseURL + "_hamur/"
+      const local = await fetch(origin + prefix + "routes", { headers: { accept: "application/json" } })
+      expect(await local.json()).toHaveProperty("pages")
+      const cases = [
+        ["app", baseURL, 200, "home from hamur"],
+        ["asset", prefix + "logo.svg", 200, "logo"],
+        ["asset", prefix + "content/dev/chunks/posts.json", 200, "posts"],
+        ["reload", "/_hamur/reload", 400, "WebSocket upgrade failed"],
+        ["islands", prefix + "islands/Missing", 404, "Unknown server island Missing"],
+        ["components", prefix + "components/Missing", 404, "Unknown server-only component Missing"],
+        ["data", "/_hamur/reload?devtools=1", 403, "needs the dev token"],
+        ["data", prefix + "routes", 403, "needs the dev token"],
+        ["data", prefix + "unknown", 403, "needs the dev token"],
+        ["data", prefix + "devtool%73/panel", 403, "needs the dev token"],
+        ["data", prefix + "fn/name/", 403, "needs the dev token"],
+        ["data", prefix + "fn//name", 403, "needs the dev token"],
+        ["data", prefix + "%ZZ", 403, "needs the dev token"],
+        ["asset", prefix + "content/dev/chunks/missing.json", 404, "Not found"],
+        ["fn", prefix + "fn/missing", 404, "x-hamur-fn"],
+        ["data", baseURL + "%5Fhamur/fn/name", 403, "needs the dev token"],
+        ["data", prefix + "fn%2Fname", 403, "needs the dev token"],
+        ["data", prefix + "fn/a%2Fb", 403, "needs the dev token"],
+        ["data", prefix + "content/dev/chunks/a%2Fb.json", 403, "needs the dev token"],
+        ["data", baseURL + "/_hamur/routes", 403, "needs the dev token"],
+        ["data", "/%5fhamur/routes", 403, "needs the dev token"],
+      ] as const
+      for (const [kind, path, status, marker] of cases) {
+        for (const socket of [false, true]) {
+          const label = `${kind} ${path} ${socket ? "upgrade" : "HTTP"}`
+          const answer = await fetch(origin + path, {
+            headers: { "x-forwarded-for": "192.168.1.30", ...(socket ? upgrade : {}) },
+            redirect: "manual",
+          })
+          if (socket && kind === "reload") {
+            expect(answer.status, label).toBe(101)
+            await answer.body?.cancel()
+            continue
+          }
+          const body = await answer.text()
+          expect(answer.status, label + " " + body.slice(0, 100)).toBe(status)
+          if (kind === "fn") expect(answer.headers.has(marker), label).toBe(true)
+          else expect(body, label).toContain(marker)
+        }
+      }
+    }, 60_000)
+  }
+}
+
+test("a device reaches the methods and middleware named by addServer under the base", async () => {
+  const root = await hostApp()
+  const routes = [
+    ["GET", "synced"],
+    ["GET", "cms/search/**:path"],
+    ["GET", "polar/return"],
+    ["GET", "polar/download/**:path"],
+    ["GET", "polar/invoice/**:path"],
+    ["GET", "polar/fake/checkout/:id"],
+    ["POST", "polar/fake/control"],
+    ["POST", "reports"],
+    ["POST", "polar/webhook"],
+    ["GET", "auth/session"],
+    ["DELETE", "auth/session"],
+    ["GET", "auth/atproto/client-metadata.json"],
+    ["GET", "cms/media/:file"],
+    ["PUT", "cms/media/:file"],
+    ["POST", "content/query"],
+    ["GET", "icons/**:path"],
+    ["GET", "image/**:path"],
+    ["GET", "og/**:path"],
+    ["GET", "i18n/:code"],
+    ["POST", "scripts/p/**:path"],
+  ]
+  await Bun.write(
+    join(root, "module.ts"),
+    `
+    import { addServer, addDevServerHandler, defineModule } from "hamur/kit"
+    export default defineModule({meta:{name:"example"},setup(){
+      addServer("./door.ts")
+      for (const route of ["/_hamur/content/dev", "/_hamur/qwik", "/_hamur/cms/extensions/dev.js"])
+        addDevServerHandler({route, handler: () => new Response("asset")})
+      addDevServerHandler({route:"/",handler: () => undefined})
+    }})
+  `,
+  )
+  await Bun.write(
+    join(root, "door.ts"),
+    `
+    import { defineMiddleware, defineServer } from "hamur/server"
+    export * from "./handlers.ts"
+    export default defineServer({middleware:[{route:"/_hamur/vendor/**",handler:defineMiddleware(()=>new Response("ready"))}]})
+  `,
+  )
+  await Bun.write(
+    join(root, "handlers.ts"),
+    'import { defineHandler } from "hamur/server"\n' +
+      routes
+        .map(
+          ([method, path], index) =>
+            `export const route${index} = defineHandler({route:"/_hamur/${path}", method:"${method}",raw:true,handler:()=>"ok"})`,
+        )
+        .join("\n"),
+  )
+  await Bun.write(
+    join(root, "hamur.config.ts"),
+    `
+    import { defineConfig } from ${DEFINE_CONFIG}
+    import example from "./module.ts"
+    export default defineConfig(() => ({framework:"html", app:{baseURL:"/base/"}, use:[example()]}))
+  `,
+  )
+  for (const path of ["body-a1b2c3d4.woff2", "cms/admin/index.js"])
+    await Bun.write(join(root, "public/_hamur", path), "file")
+  const origin = await startCli(root)
+  const status = async (path: string, method = "GET") => {
+    const response = await fetch(origin + path, { method, headers: { via: "proxy" } })
+    await response.body?.cancel()
+    return response.status
+  }
+  const check = (path: string, method = "GET") => status("/base/_hamur/" + path, method)
+  for (const path of [
+    "/base/_hamur/devtoolsx",
+    "/base/_hamur/routes-x",
+    "/_hamur/devtools/",
+    "/_hamur/dev/mcp",
+    "/base/_hamur/tasks",
+    "/base/_hamur/tasks/seed",
+    "/base/_hamur/devtools/",
+    "/base/_hamur/devtools",
+    "/base/_hamur/devtools/api/tabs",
+    "/base/_hamur/open-in-editor",
+    "/base/_hamur/routes",
+    "/base/_hamur/inspect",
+    "/base/_hamur/dev/mcp",
+    "/_hamur/logs",
+    "/_hamur/overlay",
+    "/_hamur/reload?devtools=1",
+    "/base/_hamur/content/dev/errors.json",
+    "/base/_hamur/devtool%73/api/db/query",
+    "/base/%5Fhamur/devtools/api/storage/item",
+    "/base/_hamur/devtools%2Fapi/storage/mounts",
+    "/%5Fhamur/logs",
+    "/_hamur/reloa%64?devtools=1",
+    "/base/_hamur/%6Fpen-in-editor",
+    "/base/%E0%A4%A/x",
+  ])
+    expect(await status(path), path).toBe(403)
+  expect(await check("tasks/seed", "POST")).toBe(403)
+  expect(await check("ta%73ks/echo", "POST")).toBe(403)
+  expect(await check("vendor/status")).toBe(200)
+  expect(await check("cms/media/a%2Fb")).toBe(200)
+  expect(await check("cms/media/item/")).toBe(200)
+  expect(await check("cms/med%69a/item")).toBe(200)
+  expect(await check("cms/admin/index.js", "POST")).toBe(403)
+  expect(await check("auth/session", "HEAD")).toBe(200)
+  expect(await check("auth/session", "PATCH")).toBe(403)
+  for (const path of [
+    "body-a1b2c3d4.woff2",
+    "synced",
+    "auth/session",
+    "auth/atproto/client-metadata.json",
+    "cms/media/42.png",
+    "cms/search/news.a.json",
+    "cms/admin/index.js",
+    "cms/extensions/dev.js",
+    "content/dev/chunks/posts.json",
+    "content/dev/search/pages.json",
+    "icons/tabler.json",
+    "image/w_32/photo.webp",
+    "og/post.a.png",
+    "i18n/tr",
+    "qwik/abc.js",
+    "polar/return",
+    "polar/download/a",
+    "polar/invoice/a",
+    "polar/fake/checkout/123",
+  ])
+    expect(await check(path), path).toBe(200)
+  for (const path of ["reports", "content/query", "scripts/p/ga/collect", "polar/webhook"])
+    expect(await check(path, "POST"), path).toBe(200)
+  expect(await check("polar/fake/control", "POST")).toBe(403)
+  expect(await check("cms/media/a", "PUT")).toBe(200)
+  expect(await check("auth/session", "DELETE")).toBe(200)
+  for (const path of [
+    "tasks",
+    "content/dev/errors.json",
+    "content/refresh",
+    "devtools/api/mail/render",
+    "polar/fake/control",
+    "cms/other",
+    "unregistered.js",
+  ])
+    expect(await check(path), path).toBe(403)
+  expect(await check("content/dev/chunks/posts.json", "POST")).toBe(403)
+}, 60_000)

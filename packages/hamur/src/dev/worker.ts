@@ -330,6 +330,7 @@ export function listen(
     let upgrade: WorkerResponse["upgrade"]
     const platform = {
       address: data.address,
+      devEndpoint: data.devEndpoint,
       ...(proxy ? { env: proxy.env, ctx: proxy.ctx, caches: proxy.caches } : {}),
       upgrade: (binding: unknown, headers: Headers) => {
         sockets.set(data.id, relayed(data.id, binding as SocketBinding))

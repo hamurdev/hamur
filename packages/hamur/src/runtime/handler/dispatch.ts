@@ -109,6 +109,7 @@ export interface Pass {
   state: AnswerState
   found: Found
   rewrite?: Rewrite
+  devEndpoint?: Platform["devEndpoint"]
   below: string | undefined
   enteredMiddleware: Set<object>
   rule: RouteRule
@@ -136,6 +137,7 @@ export function createPass(
     event,
     state,
     rewrite,
+    devEndpoint: rewrite ? undefined : state.platform.devEndpoint,
     found: context.matchContext.find(url.pathname, request.method),
     below: stripBase(url.pathname, context.setupContext.baseURL),
     progress: "running",
@@ -428,6 +430,7 @@ async function serverRoutes(pass: Pass, next: Next): Promise<Response> {
   }
   pass.errorFormat = "api"
   eventStage(event).phase = "route"
+  if (pass.devEndpoint?.kind === "fn") return renderCall(pass, pass.devEndpoint.name, next)
   const endpoint = endpointResponse(pass)
   if (endpoint) return endpoint
   const terminal = found.selectRoute()
@@ -451,19 +454,23 @@ async function serverRoutes(pass: Pass, next: Next): Promise<Response> {
     throw createError({ status: 405 })
   }
   const id = functionIdOf(context.matchContext, pass.url.pathname)
+  return renderCall(pass, id, next)
+}
+
+function renderCall(pass: Pass, id: string | undefined, next: Next) {
   pass.errorFormat = "page"
-  eventStage(event).phase = "render"
-  if (id === undefined) return next()
-  return serverFunction(context.serverFunctionContext, event, id)
+  eventStage(pass.event).phase = "render"
+  return id === undefined ? next() : serverFunction(pass.context.serverFunctionContext, pass.event, id)
 }
 
 function endpointResponse(pass: Pass) {
   const { context, event, rule, below, request } = pass
   const { serverComponentContext } = context.endpoints
   const { baseURL, webManifest, openapi, graphql, synced } = context.setupContext
-  const component = serverComponentNameOf(below)
+  const selected = pass.devEndpoint
+  const component = selected?.kind === "components" ? selected.name : serverComponentNameOf(below)
   if (component !== undefined) return serverComponentRoute(serverComponentContext, event, request, component, rule)
-  const island = serverIslandNameOf(below)
+  const island = selected?.kind === "islands" ? selected.name : serverIslandNameOf(below)
   if (island !== undefined) return serverIslandRoute(serverComponentContext, event, request, island, rule)
   const reads = request.method === "GET" || request.method === "HEAD"
   if (webManifest && reads && below === `/${MANIFEST_FILE}`) {

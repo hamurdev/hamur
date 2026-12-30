@@ -212,7 +212,13 @@ export interface SsrWorkers {
   /** Resolves once a generation serves, as the runner swaps in one that got ready after 10 s; rejects when that one fails. */
   serving(): Promise<void>
   /** `undefined` after the request was upgraded to a WebSocket through `upgrade`. */
-  fetch(request: Request, clientTags: string, upgrade?: DevUpgrade, address?: string): Promise<Response | undefined>
+  fetch(
+    request: Request,
+    clientTags: string,
+    upgrade?: DevUpgrade,
+    address?: string,
+    devEndpoint?: WorkerRequest["devEndpoint"],
+  ): Promise<Response | undefined>
   /** `Bun.serve` socket callbacks that relay a WebSocket to the worker that upgraded it. */
   websocket: {
     open(ws: DevSocket): void
@@ -1022,7 +1028,7 @@ export function createSsrWorkers(
     startupError: () => (current ? undefined : failure),
     serving: () =>
       current ? Promise.resolve() : new Promise<void>((resolve, reject) => servingWaiters.push({ resolve, reject })),
-    async fetch(request, clientTags, upgrade, address) {
+    async fetch(request, clientTags, upgrade, address, devEndpoint) {
       const body = request.body ? await request.arrayBuffer() : null
       if (!current) await inflight
       const generation = current
@@ -1039,6 +1045,7 @@ export function createSsrWorkers(
         headers: [...request.headers],
         body,
         clientTags,
+        devEndpoint,
         build: [...buildWarnings()],
         ...(address === undefined ? {} : { address }),
       }

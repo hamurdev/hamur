@@ -24,7 +24,10 @@ interface Built {
  * Answers `<baseURL>sw.js` when the app has `app/sw.ts` or `serviceWorker.generate`. With `serviceWorker.dev` it builds the entry on the first request
  * and keeps the text until a file the build read changes; without it, the unregistering worker.
  */
-export function createDevServiceWorker(hamur: HamurContext, plugins: Bun.BunPlugin[]): DevWorkers {
+export function createDevServiceWorker(
+  hamur: HamurContext,
+  plugins: Bun.BunPlugin[],
+): DevWorkers & { select(path: string | undefined): ((request: Request) => Promise<Response>) | undefined } {
   const { build, serviceWorker, app } = hamur.options
   let built: Promise<Built> | undefined
   let reads = new Set<string>()
@@ -46,13 +49,11 @@ export function createDevServiceWorker(hamur: HamurContext, plugins: Bun.BunPlug
     return { code: worker.code, inputs: new Set([realPath(entry), ...worker.inputs]) }
   }
 
-  return {
-    async serve(request) {
-      if (request.method !== "GET" && request.method !== "HEAD") return undefined
-      if (stripBase(new URL(request.url).pathname, app.baseURL) !== `/${SERVICE_WORKER_FILE}`) return undefined
-      const entry = serviceWorkerOf(hamur)
-      const unregisters = unregistersServiceWorker(hamur)
-      if (entry === undefined && !unregisters) return undefined
+  function select(path: string | undefined) {
+    if (path !== `/${SERVICE_WORKER_FILE}`) return
+    const entry = serviceWorkerOf(hamur)
+    if (entry === undefined && !unregistersServiceWorker(hamur)) return
+    return async (request: Request) => {
       const headers = { "cache-control": "no-cache", "content-type": "text/javascript; charset=utf-8" }
       const answer = (body: string, status = 200) =>
         new Response(request.method === "HEAD" ? null : body, {
@@ -79,6 +80,14 @@ export function createDevServiceWorker(hamur: HamurContext, plugins: Bun.BunPlug
       } catch (error) {
         return answer(error instanceof Error ? error.message : String(error), 500)
       }
+    }
+  }
+
+  return {
+    select,
+    async serve(request) {
+      if (request.method !== "GET" && request.method !== "HEAD") return undefined
+      return select(stripBase(new URL(request.url).pathname, app.baseURL))?.(request)
     },
     changed(files) {
       const changed = new Set(files.map(realPath))

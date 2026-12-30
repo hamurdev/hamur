@@ -213,6 +213,8 @@ export type Platform = Pick<CreateEventOptions, "upgrade" | "waitUntil" | "addre
   disableTimeout?: (request: Request) => void
   earlyHints?: (link: string[]) => void
   fallthrough?: boolean
+  /** A browser call selected by the dev runner before the request reached the worker. */
+  devEndpoint?: { kind: "fn" | "components" | "islands"; name: string }
 }
 
 /** A `HEAD` answer has `GET`'s status and headers and no body; a streamed body is cancelled, not read. */

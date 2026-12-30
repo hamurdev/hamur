@@ -81,7 +81,9 @@ export async function lookUpFile({
   rule,
   rewrite,
   guardsFile,
+  devEndpoint,
 }: Pass): Promise<Response | undefined> {
+  if (devEndpoint) return undefined
   const answer =
     (rewrite ? undefined : slashAnswer(context, request, event, url)) ??
     (await fileAnswer(context, request, event, url, guardsFile))

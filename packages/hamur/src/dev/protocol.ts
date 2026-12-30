@@ -1,4 +1,5 @@
 import type { WireLogRecord } from "../log/wire.ts"
+import type { Platform } from "../runtime/handler/response.ts"
 import type { ReadRun } from "../runtime/handler/reads.ts"
 import type { ReadonlySpan } from "../server/telemetry/trace.ts"
 import type { TaskRunRecord } from "../server/task.ts"
@@ -12,6 +13,7 @@ export interface WorkerRequest {
   headers: [string, string][]
   body: ArrayBuffer | null
   clientTags: string
+  devEndpoint?: Platform["devEndpoint"]
   /** The client's socket address, as the bun preset passes it. */
   address?: string
   /** The runner's build warnings, shown by the overlay of an error page. */
