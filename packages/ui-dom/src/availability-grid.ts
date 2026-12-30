@@ -184,14 +184,14 @@ export class AvailabilityGridController {
     onStart: () => {
       this.rectangle = null
     },
-    onMove: (gesture) => this.follow(gesture),
+    onMove: (gesture) => this.#follow(gesture),
     onFrame: (gesture) => this.#scroll(gesture),
     onEnd: (gesture) => {
-      if (gesture.started) this.clearPreview()
+      if (gesture.started) this.#clearPreview()
     },
     onRelease: (gesture, event) => {
       if (!gesture.started) return
-      this.holdClick(gesture)
+      this.#holdClick(gesture)
       if (gesture.canceled) return
       const { anchor, head, paint } = gesture
       this.anchor = { slot: anchor, paint }
@@ -199,11 +199,11 @@ export class AvailabilityGridController {
     },
     onCancel: (gesture) => {
       if (!gesture.started) return
-      this.holdClick(gesture)
+      this.#holdClick(gesture)
       if (!gesture.canceled) this.announce(this.getParams().model.labels.canceled)
     },
     onEscape: () => {
-      this.clearPreview()
+      this.#clearPreview()
       this.announce(this.getParams().model.labels.canceled)
     },
   })
@@ -365,11 +365,11 @@ export class AvailabilityGridController {
     else this.status.clear()
   }
 
-  private clearPreview() {
+  #clearPreview() {
     this.getParams().update({ preview: NO_SLOTS, painting: null })
   }
 
-  private paintFor(rectangle: AvailabilityRectangle) {
+  #paintFor(rectangle: AvailabilityRectangle) {
     const { model, paintMode } = this.getParams()
     return getAvailabilityPaint(model, paintMode, rectangle)
   }
@@ -398,7 +398,7 @@ export class AvailabilityGridController {
   }
 
   /** A press or a click with Shift paints from the last painted slot, in its direction. */
-  private startOf(slot: AvailabilitySlot, shift: boolean) {
+  #startOf(slot: AvailabilitySlot, shift: boolean) {
     const { model, paintMode } = this.getParams()
     const { current } = this
     const focused = current && !isHeader(current) ? current : slot
@@ -406,7 +406,7 @@ export class AvailabilityGridController {
     const paint =
       shift && this.anchor && paintMode === 'auto'
         ? this.anchor.paint
-        : this.paintFor(getAvailabilityRectangle(anchor, anchor))
+        : this.#paintFor(getAvailabilityRectangle(anchor, anchor))
     return shift || !isAvailabilitySlotUnavailable(model, slot) ? { anchor, paint } : null
   }
 
@@ -420,7 +420,7 @@ export class AvailabilityGridController {
     if (!model.editable) return
     const capture = closest(getTarget(event) as Node, '[role="gridcell"]')
     const slot = capture && this.positionOf(capture)
-    const start = slot && this.startOf(slot, event.shiftKey)
+    const start = slot && this.#startOf(slot, event.shiftKey)
     if (!start) return
     const columns: HTMLElement[] = []
     const lines: HTMLElement[] = []
@@ -438,7 +438,7 @@ export class AvailabilityGridController {
     })
   }
 
-  private follow(gesture: Gesture) {
+  #follow(gesture: Gesture) {
     const { model, update } = this.getParams()
     const { left, top } = gesture.capture.getBoundingClientRect()
     const scrolled = left !== gesture.left || top !== gesture.top
@@ -446,7 +446,7 @@ export class AvailabilityGridController {
     gesture.top = top
     gesture.moved ||=
       scrolled || gesture.lastX !== gesture.startX || gesture.lastY !== gesture.startY
-    const head = gesture.moved ? this.slotAt(gesture) : gesture.head
+    const head = gesture.moved ? this.#slotAt(gesture) : gesture.head
     if (gesture.painted && isSameAvailabilitySlot(head, gesture.head)) return
     gesture.painted = true
     gesture.head = head
@@ -462,7 +462,7 @@ export class AvailabilityGridController {
   }
 
   /** The slot nearest to the pointer, so one that left the grid still paints to its edge. */
-  private slotAt({ columns, lines, lastX, lastY, head }: Gesture): AvailabilitySlot {
+  #slotAt({ columns, lines, lastX, lastY, head }: Gesture): AvailabilitySlot {
     const nearest = (elements: HTMLElement[], measure: (rect: DOMRect) => number) => {
       let best = -1
       let least = Infinity
@@ -489,7 +489,7 @@ export class AvailabilityGridController {
       Math.hypot(gesture.lastX - gesture.startX, gesture.lastY - gesture.startY) >= DRAG_DISTANCE
     if (gesture.dragged) this.#autoScroll(element, gesture)
     const { left, top } = element.getBoundingClientRect()
-    if (left !== gesture.left || top !== gesture.top) this.follow(gesture)
+    if (left !== gesture.left || top !== gesture.top) this.#follow(gesture)
   }
 
   #autoScroll(element: HTMLElement, gesture: Gesture) {
@@ -499,7 +499,7 @@ export class AvailabilityGridController {
     autoScrollOnDrag(element, point, 'inline', { document: true, inset: insets.inline })
   }
 
-  private holdClick(gesture: Gesture) {
+  #holdClick(gesture: Gesture) {
     this.suppressClick = true
     this.clickTimeout.start(gesture.touch ? TOUCH_CLICK_DELAY : 0, () => {
       this.suppressClick = false
@@ -520,7 +520,7 @@ export class AvailabilityGridController {
     }
     const slot = this.positionOf(element)
     if (!slot || !this.getParams().model.editable) return
-    const start = this.startOf(slot, event.shiftKey)
+    const start = this.#startOf(slot, event.shiftKey)
     if (!start) return
     this.rectangle = null
     this.anchor = { slot: start.anchor, paint: start.paint }
@@ -531,21 +531,21 @@ export class AvailabilityGridController {
     const { model } = this.getParams()
     const position = this.positionOf(element)
     if (!position || !model.editable) return
-    this.paintBand(
+    this.#paintBand(
       headerBand(position),
       event.detail === 0 ? REASONS.keyboard : REASONS.pointer,
       event,
     )
   }
 
-  private paintBand(
+  #paintBand(
     band: { day?: number; row?: number },
     reason: AvailabilityGridChangeReason,
     event: Event,
   ) {
     const rectangle = getAvailabilityBand(this.getParams().model, band)
     this.rectangle = null
-    this.paint(rectangle, this.paintFor(rectangle), reason, event)
+    this.paint(rectangle, this.#paintFor(rectangle), reason, event)
   }
 
   // Keys
@@ -585,7 +585,7 @@ export class AvailabilityGridController {
   private paintKey(event: KeyboardEvent, from: AvailabilityPosition, ctrlKey: boolean) {
     const { key, shiftKey, repeat } = event
     if (ctrlKey && !shiftKey && key.toLowerCase() === 'a') {
-      if (!repeat) this.paintBand({}, REASONS.keyboard, event)
+      if (!repeat) this.#paintBand({}, REASONS.keyboard, event)
       return true
     }
     if (isHeader(from)) return false
@@ -598,8 +598,8 @@ export class AvailabilityGridController {
     }
     if (key !== ' ' && (key !== 'Enter' || ctrlKey || shiftKey)) return false
     if (repeat || (ctrlKey && shiftKey)) return true
-    if (shiftKey) this.paintBand({ row: from.row }, REASONS.keyboard, event)
-    else if (ctrlKey) this.paintBand({ day: from.day }, REASONS.keyboard, event)
+    if (shiftKey) this.#paintBand({ row: from.row }, REASONS.keyboard, event)
+    else if (ctrlKey) this.#paintBand({ day: from.day }, REASONS.keyboard, event)
     else if (!isAvailabilitySlotUnavailable(this.getParams().model, from)) {
       this.beginRectangle(from, event)
     }
@@ -610,7 +610,7 @@ export class AvailabilityGridController {
   private beginRectangle(slot: AvailabilitySlot, toggle?: KeyboardEvent) {
     const { value: base } = this.getParams().model
     const area = getAvailabilityRectangle(slot, slot)
-    const paint = this.paintFor(area)
+    const paint = this.#paintFor(area)
     const last = toggle ? this.paint(area, paint, REASONS.keyboard, toggle) : base
     this.anchor = { slot, paint }
     this.rectangle = { anchor: slot, head: slot, paint, base, restore: last, last }
