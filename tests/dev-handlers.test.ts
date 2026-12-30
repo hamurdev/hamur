@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { assetName, sha256Hex } from "../packages/hamur/src/build/asset-name.ts"
 import { build } from "../packages/hamur/src/build/build.ts"
 import { createContext } from "../packages/hamur/src/build/context.ts"
+import { clientBundle } from "./utils/dev.ts"
 import { linkPackages } from "./utils/app.ts"
 import { stopProcess } from "./utils/processes.ts"
 
@@ -50,6 +51,7 @@ export default defineServer({middleware:[{route:"/_hamur/vendor/**",handler:defi
   await Bun.write(
     join(root, "endpoints/handlers.ts"),
     `import { defineHandler } from "hamur/server"
+export const covered=defineHandler({route:"/api/covered",method:"GET",raw:true,handler:()=>"app"})
 export const hook=defineHandler({route:"/_hamur/webhook",method:"POST",raw:true,handler:()=>"ok"})
 export const read = defineHandler({route: "/_hamur/catalog/:item", method: "GET", raw: true, handler: () => "catalog"})
 export const upload = defineHandler({route: "/_hamur/cms/media/:file", method: "PUT", raw: true, handler: () => "upload"})
@@ -96,6 +98,24 @@ test("hamur dev answers a config and a module dev handler before the app, and a 
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJ", "base64")
   await writeFile(join(root, "app/favicon.ico"), favicon)
   for (const name of ["icon.png", "opengraph-image.png"]) await writeFile(join(root, "app", name), png)
+  const icon = "/_hamur/" + assetName("icon.png", sha256Hex(png))
+  const worker = "/_hamur/worker/" + sha256Hex("app/work.ts") + ".js"
+  const asset = "/_hamur/" + assetName("sample.png", sha256Hex(join("app", "sample.png")))
+  await Bun.write(join(root, "app/work.ts"), 'postMessage("worker answer")')
+  await Bun.write(join(root, "app/sw.ts"), 'console.log("service worker")')
+  await Bun.write(join(root, "app/sample.png"), png)
+  const home = join(root, "app/pages/index.ts")
+  await writeFile(
+    home,
+    (await readFile(home, "utf8")) +
+      `
+    import work from "../work.ts?worker&url"
+    import image from "../sample.png?url"
+    console.log("page files", work, image)
+  `,
+  )
+  for (const path of [worker, "/sw.js", asset, icon, "/api/covered"])
+    await Bun.write(join(root, "public", path), "public answer")
   const door = join(root, "server/index.ts")
   await writeFile(door, (await readFile(door, "utf8")) + '\nexport { file } from "./file.ts"\n')
   await writeFile(
@@ -156,6 +176,14 @@ test("hamur dev answers a config and a module dev handler before the app, and a 
   expect(await (await fetch(`${base}/__devtools/`)).text()).toBe(`module ${MARKER}`)
   expect((await fetch(`${base}/__mock/skip`)).status).toBe(404)
   expect((await fetch(`${base}/__mockery`)).status).toBe(404)
+  await clientBundle(base, "page files")
+  const device = (path: string) => fetch(base + path, { headers: { via: "proxy" } })
+  const text = async (path: string) => (await device(path)).text()
+  expect(await text(worker)).toContain("worker answer")
+  expect(await text("/sw.js")).toContain("unregister")
+  expect(await (await device(asset)).bytes()).toEqual(new Uint8Array(png))
+  expect(await (await device(icon)).bytes()).toEqual(new Uint8Array(png))
+  expect(await text("/api/covered")).toBe("public answer")
   expect(await (await fetch(`${base}/api/hello`)).json()).toEqual({ hello: "route-1" })
   const read = (url: string) => fetch(base + "/file?url=" + encodeURIComponent(url))
   expect(await (await read("/__mock/a")).text()).toBe(`config ${MARKER}`)
