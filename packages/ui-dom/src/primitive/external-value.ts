@@ -8,6 +8,7 @@ export function syncExternalValue<Api extends object, Key extends string, Args e
   sync: () => void,
 ): Api {
   return Object.assign(api, {
+    '~resetDraft': sync,
     '~change'(key: Key, ...args: Args) {
       const accepted = change(key, ...args)
       if (accepted && key === 'value') sync()

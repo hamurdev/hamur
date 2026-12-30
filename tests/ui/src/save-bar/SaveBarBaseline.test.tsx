@@ -207,6 +207,56 @@ describe('<SaveBar /> baseline of a Form', () => {
     expect(count.value).toBe('1')
   })
 
+  it('drops a partial number draft when the value is still the baseline', async () => {
+    const onValueChange = vi.fn()
+    await render(
+      <Watched>
+        <NumberField.Root name="count" defaultValue={1} onValueChange={onValueChange}>
+          <NumberField.Input data-testid="count" />
+        </NumberField.Root>
+      </Watched>,
+    )
+    const count = screen.getByTestId<HTMLInputElement>('count')
+    count.focus()
+    fireEvent.change(count, { target: { value: '-' } })
+    await settle()
+    expect(count.value).toBe('-')
+    expect(values()).toEqual({ count: '1' })
+    await reset()
+    expect(count.value).toBe('1')
+    expect(onValueChange).not.toHaveBeenCalled()
+  })
+
+  it('preserves a number draft when the baseline reset is canceled', async () => {
+    const cancel = vi.fn()
+    await render(
+      <Watched>
+        <NumberField.Root
+          name="count"
+          defaultValue={1}
+          onValueChange={(value, details) => {
+            if (value === 1) {
+              cancel()
+              details.cancel()
+            }
+          }}
+        >
+          <NumberField.Input data-testid="count" />
+        </NumberField.Root>
+      </Watched>,
+    )
+    const count = screen.getByTestId<HTMLInputElement>('count')
+    count.focus()
+    fireEvent.change(count, { target: { value: '005' } })
+    await settle()
+    expect(count.value).toBe('005')
+    expect(values()).toEqual({ count: '5' })
+    await reset()
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(values()).toEqual({ count: '5' })
+    expect(count.value).toBe('005')
+  })
+
   it('takes the choice of a combobox and a select back on a reset', async () => {
     const { user } = await render(
       <Watched>
@@ -438,10 +488,13 @@ describe('<SaveBar /> baseline of a Form', () => {
       const [isWatched, setWatched] = React.useState(true)
       return (
         <div>
-          <Form id="form" data-testid="form">
-            <NumberField.Root name="count" defaultValue={1}>
-              <NumberField.Input aria-label="Count" />
-            </NumberField.Root>
+          <Form id="form" data-testid="form" submitAction={() => Promise.resolve()}>
+            <Field.Root name="count">
+              <NumberField.Root defaultValue={1}>
+                <NumberField.Input aria-label="Count" />
+              </NumberField.Root>
+            </Field.Root>
+            <button type="submit">Send</button>
           </Form>
           <button type="button" onClick={() => setWatched(false)}>
             Remove
@@ -457,15 +510,21 @@ describe('<SaveBar /> baseline of a Form', () => {
       await settle()
     }
     await change('5')
-    await reset()
+    send()
+    await settle()
+    await change('1')
     expect(values()).toEqual({ count: '1' })
+    await reset()
+    expect(values()).toEqual({ count: '5' })
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     await settle()
-    await change('5')
+    // Once unwatched, resetting the initial value must no longer restore the saved one.
+    await change('1')
+    expect(values()).toEqual({ count: '1' })
     await reset()
     fireEvent.blur(count())
     await settle()
-    expect(values()).toEqual({ count: '5' })
+    expect(values()).toEqual({ count: '1' })
   })
 
   it('keeps what was changed right after the reset', async () => {
