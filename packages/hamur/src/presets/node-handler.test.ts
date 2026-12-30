@@ -116,6 +116,40 @@ describe("fromNodeHandler over a Hamur event", () => {
     expect(ran).toBe(false)
   })
 
+  test("cancels an unread request body after an early response", async () => {
+    let cancelled = 0
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled++
+      },
+    })
+    const answer = await fromNodeHandler((_req, res) => res.end("early"))(
+      event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit),
+    )
+    expect(await answer?.text()).toBe("early")
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(cancelled).toBe(1)
+  })
+
+  test("cancels an unread request body without closing a streaming response", async () => {
+    let cancelled = 0
+    const body = new ReadableStream<Uint8Array>({
+      cancel() {
+        cancelled++
+      },
+    })
+    const release = Promise.withResolvers<void>()
+    const answer = await fromNodeHandler(async (_req, res) => {
+      res.write("one")
+      await release.promise
+      res.end("two")
+    })(event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit))
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(cancelled).toBe(1)
+    release.resolve()
+    expect(await answer?.text()).toBe("onetwo")
+  })
+
   test("next() resolves undefined and marks the event; next(error) rejects with it", async () => {
     const passed = event("http://x/")
     expect(await fromNodeHandler((_req, _res, next) => next())(passed)).toBeUndefined()

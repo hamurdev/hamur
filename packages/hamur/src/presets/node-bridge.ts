@@ -98,6 +98,7 @@ class NodeRequest extends Readable {
   connection: NodeSocket
   res?: NodeResponse
   #body: () => ReadableStream<Uint8Array>
+  #bodyStream?: ReadableStream<Uint8Array>
   #reader?: ReadableStreamDefaultReader<Uint8Array>
 
   constructor(event: HamurEvent, socket: NodeSocket, body: () => ReadableStream<Uint8Array>) {
@@ -137,7 +138,8 @@ class NodeRequest extends Readable {
   }
 
   _read(): void {
-    this.#reader ??= this.method === "GET" || this.method === "HEAD" ? undefined : this.#body().getReader()
+    this.#bodyStream ??= this.method === "GET" || this.method === "HEAD" ? undefined : this.#body()
+    this.#reader ??= this.#bodyStream?.getReader()
     const reader = this.#reader
     if (!reader) {
       this.complete = true
@@ -154,9 +156,22 @@ class NodeRequest extends Readable {
     )
   }
 
+  cancelUnreadBody(): void {
+    if (this.complete) return
+    this.aborted = true
+    try {
+      const cancel = this.#reader
+        ? this.#reader.cancel()
+        : this.method === "GET" || this.method === "HEAD"
+          ? undefined
+          : (this.#bodyStream ??= this.#body()).cancel()
+      void cancel?.catch(() => {})
+    } catch {}
+  }
+
   _destroy(error: Error | null, callback: (error?: Error | null) => void): void {
     if (!this.complete) this.aborted = true
-    void this.#reader?.cancel(error ?? undefined).catch(() => {})
+    this.cancelUnreadBody()
     callback(error)
   }
 }
@@ -413,6 +428,7 @@ export function runNodeHandler(
     const answer = (response: Response) => {
       if (state !== "pending") return
       state = response.body ? "streaming" : "settled"
+      req.cancelUnreadBody()
       resolve(response)
     }
     const fail = (error: unknown) => {
