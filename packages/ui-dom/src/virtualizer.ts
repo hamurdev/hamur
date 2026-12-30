@@ -42,7 +42,8 @@ import type {
 import { resolveScrollPadding } from './scroll-anchoring'
 import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
-import { findScrollableAncestor } from './scrollable'
+import { findListScrollParent } from './scroll-parent'
+import { isPageScroller } from './scroll-direction'
 import { focusable, isFocusable } from './popups/tabbable'
 import { Frame, Timeout } from './popups/timeout'
 import { scrollToInstantly } from './follow'
@@ -365,7 +366,7 @@ export class VirtualizerController {
   private elementOfKey = new Map<string, Element>()
   private refs = new Map<string, (element: Element | null) => void>()
   private resizeObserver: ResizeObserver | null = null
-  private detachScroller: (() => void) | null = null
+  #detachScroller: (() => void) | null = null
   private mutationObserver: MutationObserver | null = null
   private stopFocus: (() => void) | null = null
   private offset = 0
@@ -661,7 +662,7 @@ export class VirtualizerController {
       this.resizeObserver = new win.ResizeObserver((entries) => this.onResize(entries))
       this.elementOfKey.forEach((observed) => this.resizeObserver!.observe(observed))
     }
-    this.attachScroller()
+    this.#attachScroller()
     const onFocusIn = (event: Event) => this.onFocusIn(event)
     const onFocusOut = (event: Event) => this.onFocusOut(event as FocusEvent)
     element.addEventListener('focusin', onFocusIn)
@@ -673,8 +674,8 @@ export class VirtualizerController {
     if (typeof win.MutationObserver === 'function') {
       const html = ownerDocument(element).documentElement
       this.mutationObserver = new win.MutationObserver(() => {
-        this.detachScroller?.()
-        this.attachScroller()
+        this.#detachScroller?.()
+        this.#attachScroller()
         this.update()
       })
       this.mutationObserver.observe(html, {
@@ -710,34 +711,24 @@ export class VirtualizerController {
     }
   }
 
-  private attachScroller() {
+  #attachScroller() {
     const element = this.element
     if (!element) {
       return
     }
-    const params = this.getParams()
+    const { scrollElement, orientation, layout } = this.getParams()
     const win = ownerWindow(element)
     const doc = ownerDocument(element)
-    let scroller: HTMLElement | null
-    let isWindow = false
-    if (params.scrollElement === 'window') {
-      isWindow = true
-      scroller = (doc.scrollingElement as HTMLElement | null) ?? doc.documentElement
-    } else if (params.scrollElement === 'self' && params.layout !== 'table') {
+    let scroller: HTMLElement | null = null
+    if (scrollElement === 'self' && layout !== 'table') {
       scroller = element
-    } else if (params.scrollElement && params.scrollElement !== 'self') {
-      scroller = params.scrollElement as HTMLElement
-    } else {
-      const axis = params.orientation === 'vertical' ? 'vertical' : 'horizontal'
-      scroller = findScrollableAncestor(element.parentElement, doc.documentElement, axis, true)
-      if (!scroller) {
-        isWindow = true
-        scroller = (doc.scrollingElement as HTMLElement | null) ?? doc.documentElement
-      }
+    } else if (!scrollElement || scrollElement === 'self') {
+      scroller = findListScrollParent(element, orientation)
+    } else if (scrollElement !== 'window') {
+      scroller = scrollElement as HTMLElement
     }
-    if (scroller === doc.scrollingElement || scroller === doc.documentElement) {
-      isWindow = true
-    }
+    scroller ??= (doc.scrollingElement as HTMLElement | null) ?? doc.documentElement
+    const isWindow = isPageScroller(scroller)
     // A touch on the previous scroller may end outside the new one.
     if (this.scroller !== scroller || this.isWindow !== isWindow) {
       this.settleTimeout.clear()
@@ -791,7 +782,7 @@ export class VirtualizerController {
         viewportObserver.observe(element)
       }
     }
-    this.detachScroller = () => {
+    this.#detachScroller = () => {
       viewportObserver?.disconnect()
       win.removeEventListener('resize', onViewportResize)
       target.removeEventListener('scroll', onScroll)
@@ -811,8 +802,8 @@ export class VirtualizerController {
     this.frame.cancel()
     this.holdRange = false
     this.settleTimeout.clear()
-    this.detachScroller?.()
-    this.detachScroller = null
+    this.#detachScroller?.()
+    this.#detachScroller = null
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
     this.mutationObserver?.disconnect()

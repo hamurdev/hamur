@@ -50,7 +50,8 @@ import { getTabbableNearElement } from './popups/tabbable'
 import { Frame, Timeout } from './popups/timeout'
 import { correctScrollAnchor, recordScrollAnchor, refreshScrollAnchor } from './scroll-anchor'
 import { suspendScrollAnchoring } from './scroll-anchoring'
-import { findScrollableAncestor } from './scrollable'
+import { findListScrollParent } from './scroll-parent'
+import { isPageScroller } from './scroll-direction'
 import { findVirtualizerHandle } from './virtualizer-host'
 import type { VirtualizerHandle } from './virtualizer-host'
 
@@ -431,13 +432,8 @@ export class InfiniteScrollController {
   // The edge: observers, distance, arming
 
   private getObserverRoot(sentinel: HTMLElement): HTMLElement | null {
-    const doc = ownerDocument(sentinel)
-    const axis = this.getParams().orientation === 'vertical' ? 'vertical' : 'horizontal'
-    const scroller = findScrollableAncestor(sentinel.parentElement, doc.documentElement, axis, true)
-    if (!scroller || scroller === doc.scrollingElement || scroller === doc.documentElement) {
-      return null
-    }
-    return scroller
+    const scroller = findListScrollParent(sentinel, this.getParams().orientation)
+    return scroller && !isPageScroller(scroller) ? scroller : null
   }
 
   private observe(side: InfiniteScrollSide) {

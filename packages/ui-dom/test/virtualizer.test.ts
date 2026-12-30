@@ -262,6 +262,28 @@ describe('VirtualizerController', () => {
     })
   })
 
+  it.each(['shadow root', 'slot'])('aligns in the nearest scroller across a %s', (kind) => {
+    const { controller, element, mount } = setup({ scrollElement: null })
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const scroller = kind === 'slot' ? document.createElement('div') : host
+    if (kind === 'slot') {
+      shadow.append(scroller)
+      scroller.append(document.createElement('slot'))
+      host.append(element)
+    } else {
+      shadow.append(element)
+    }
+    scroller.style.overflowY = 'auto'
+    scroller.style.scrollPaddingTop = '10%'
+    Object.defineProperty(scroller, 'clientHeight', { value: 200 })
+    mount()
+    expect(controller.handle.getScrollElement()).toBe(scroller)
+    controller.scrollToIndex(100, { align: 'start' })
+    expect(scroller.scrollTop).toBe(3180)
+  })
+
   describe('when the page scroll lock changes', () => {
     it('keeps tracking the focused row after the scroller is rebound', async () => {
       const { controller, mount, rows, scrollTo } = setup()

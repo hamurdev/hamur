@@ -180,6 +180,17 @@ describe('InfiniteScrollController', () => {
       controller.dispose()
     })
 
+    it('observes a slotted Sentinel from the scroll box around the slot', () => {
+      const { controller, observer, root, scroller, sentinel } = setup()
+      const host = document.createElement('div')
+      root.append(host)
+      host.append(sentinel)
+      host.attachShadow({ mode: 'open' }).append(scroller)
+      scroller.append(document.createElement('slot'))
+      controller.afterRender()
+      expect(observer().root).toBe(scroller)
+    })
+
     it('rebinds the same Sentinel only when its scroll box changes', () => {
       const { controller, observer, root, scroller, sentinel } = setup()
       const initial = observer()
