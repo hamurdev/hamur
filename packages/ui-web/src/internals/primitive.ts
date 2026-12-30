@@ -859,7 +859,7 @@ class PartElement extends Base {
 
   /** A controller reports the reset itself. Other controls restore their defaults silently. */
   formResetCallback() {
-    if (this.#pending) this.#settle()
+    this.#settle()
     if (!this.#instance || !this.#form || this.#form.held) return
     const { primitive, hooks } = this.#config
     const keys = this.#form.reset()

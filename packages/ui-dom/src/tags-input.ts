@@ -60,7 +60,7 @@ import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/sha
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
 import { INTERACTIVE_SELECTOR } from './interactive'
-import { RootFormReset } from './form-reset'
+import { DynamicFormReset, formOwner } from './form-reset'
 import { Frame, Timeout } from './popups/timeout'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
@@ -149,8 +149,7 @@ export class TagsInputController {
   private root: HTMLElement | null = null
   private input: HTMLInputElement | null = null
   private editInput: HTMLInputElement | null = null
-  private formId: string | undefined
-  private readonly formReset = new RootFormReset(() => this.handleReset())
+  private readonly formReset = new DynamicFormReset(() => this.handleReset())
   private editing: EditSession | null = null
   private rejected: TagsInputError | null = null
   /** The input a composition runs in: a removed one ends without `compositionend` in Chromium. */
@@ -222,11 +221,7 @@ export class TagsInputController {
   // -------------------------------------------------------------------------------------------
 
   /** Registers the Root: its focus is tracked, a press on its empty area focuses the Input. */
-  setRootElement(element: HTMLElement | null, form?: string) {
-    if (element !== this.root || form !== this.formId) {
-      this.formId = form
-      this.formReset.bind(element, form, this.input)
-    }
+  setRootElement(element: HTMLElement | null, form?: () => string | undefined) {
     if (element === this.root) {
       return
     }
@@ -235,6 +230,7 @@ export class TagsInputController {
       this.root.removeEventListener('focusout', this.handleFocusOut)
     }
     this.root = element
+    this.formReset.follow(element, () => element && formOwner(element, form?.(), this.input))
     if (element) {
       element.addEventListener('focusin', this.handleFocusIn)
       element.addEventListener('focusout', this.handleFocusOut)
@@ -251,7 +247,6 @@ export class TagsInputController {
 
   setInputElement(element: HTMLInputElement | null) {
     this.input = element
-    this.formReset.bind(this.root, this.formId, element)
   }
 
   getInputElement() {
@@ -1428,9 +1423,9 @@ function createApi(context: {
       const checks = new Timeout()
       let actions: TagsInputOptions['actionsRef']
       let disabled = isDisabled(view(), options())
+      controller.setRootElement(element, () => options().form)
       const sync = () => {
         const current = options()
-        controller.setRootElement(element, current.form)
         controller.list.syncOrder()
         if (actions !== current.actionsRef) {
           if (actions) actions.current = null

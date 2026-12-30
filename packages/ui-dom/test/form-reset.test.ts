@@ -136,6 +136,25 @@ describe('FormReset', () => {
     watcher.dispose()
   })
 
+  it('resets with the explicit owner when a fieldset root belongs to the ancestor', () => {
+    const { form } = createForm()
+    const root = form.appendChild(document.createElement('fieldset'))
+    const other = createForm().form
+    other.id = 'other'
+    const onReset = vi.fn()
+    const watcher = new RootFormReset(onReset)
+    watcher.bind(root, other.id)
+    expect(root.form).toBe(form)
+    form.reset()
+    vi.advanceTimersByTime(0)
+    expect(onReset).not.toHaveBeenCalled()
+
+    other.reset()
+    vi.advanceTimersByTime(0)
+    expect(onReset).toHaveBeenCalledTimes(1)
+    watcher.dispose()
+  })
+
   it('rechecks the live owner before committing an accepted reset in the same task', () => {
     const { form, input } = createForm()
     const other = createForm().form

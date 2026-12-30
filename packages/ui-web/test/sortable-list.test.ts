@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { changesOnReset } from './reset-events'
 import { userEvent } from 'vitest/browser'
 import '../src/sortable-list/index'
 
@@ -70,6 +71,23 @@ describe('SortableList form association', () => {
       ['order', 'alpha'],
       ['order', 'gamma'],
     ])
+  })
+
+  it('reports the reset when moved to an external form in the same task', async () => {
+    const container = mount(VALUES)
+    await tick()
+    const form = container.querySelector('form')!
+    down(container, 'beta').click()
+    await tick()
+    expect(order(container)).toEqual(['alpha', 'gamma', 'beta'])
+    const owner = container.appendChild(document.createElement('form'))
+    owner.id = 'external'
+    const changes = changesOnReset(form, 'sortable-list')
+    container.querySelector('hamur-sortable-list')!.setAttribute('form', owner.id)
+    owner.reset()
+    await tick()
+    expect(changes).toEqual([VALUES])
+    expect(submitted(owner)).toEqual(VALUES.map((item) => ['order', item]))
   })
 
   it('goes back to its first order on reset', async () => {

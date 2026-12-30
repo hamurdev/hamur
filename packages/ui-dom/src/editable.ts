@@ -46,7 +46,7 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import { RootFormReset } from './form-reset'
+import { DynamicFormReset, formOwner } from './form-reset'
 import { getControlById } from './label'
 import { LiveStatus } from './live-status'
 import { Timeout } from './popups/timeout'
@@ -111,8 +111,7 @@ export class EditableController {
   private preview: HTMLElement | null = null
   private input: EditableInputElement | null = null
   private label: HTMLElement | null = null
-  private formId: string | undefined
-  private readonly formReset = new RootFormReset(() => this.handleReset())
+  private readonly formReset = new DynamicFormReset(() => this.handleReset())
   private readonly editTriggers = new Set<HTMLElement>()
   private readonly session = new EditSession()
   private readonly status = new LiveStatus()
@@ -141,11 +140,7 @@ export class EditableController {
   // -------------------------------------------------------------------------------------------
 
   /** Registers the Root: focus inside it is tracked, and leaving it is a blur. */
-  setRootElement(element: HTMLElement | null, form?: string) {
-    if (element !== this.root || form !== this.formId) {
-      this.formId = form
-      this.formReset.bind(element, form)
-    }
+  setRootElement(element: HTMLElement | null, form?: () => string | undefined) {
     if (element === this.root) {
       return
     }
@@ -154,6 +149,7 @@ export class EditableController {
       this.root.removeEventListener('focusout', this.handleFocusOut)
     }
     this.root = element
+    this.formReset.follow(element, () => element && formOwner(element, form?.()))
     if (element) {
       element.addEventListener('focusin', this.handleFocusIn)
       element.addEventListener('focusout', this.handleFocusOut)
@@ -1341,9 +1337,9 @@ export const editablePrimitive = /* @__PURE__ */ definePrimitive({
         const checks = new Timeout()
         let actions: EditableFlags['actionsRef']
         let disabled = isDisabled(part.state as EditableView, part.options as EditableFlags)
+        controller.setRootElement(el as HTMLElement, () => (part.options as EditableFlags).form)
         const sync = () => {
           const options = part.options as EditableFlags
-          controller.setRootElement(el as HTMLElement, options.form)
           controller.sync()
           if (actions !== options.actionsRef) {
             if (actions) actions.current = null

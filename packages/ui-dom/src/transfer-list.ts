@@ -42,7 +42,7 @@ import { warn } from '@hamur/ui-utils/warn'
 import { autoScrollOnDrag } from './drag-auto-scroll'
 import { isEditableTarget } from './editable-target'
 import { getFilter } from './filter'
-import { RootFormReset } from './form-reset'
+import { DynamicFormReset, formOwner } from './form-reset'
 import { LiveStatus } from './live-status'
 import { Timeout } from './popups/timeout'
 
@@ -182,7 +182,7 @@ export class TransferListController {
   }
   private readonly sideCounts: Record<TransferListSide, number> = { source: 0, target: 0 }
   private readonly warned = new Set<string>()
-  private readonly formReset = new RootFormReset((event) => this.handleReset(event))
+  private readonly formReset = new DynamicFormReset((event) => this.handleReset(event))
   private readonly warningTimeout = new Timeout()
   private readonly filterStatusTimeout = new Timeout()
   private readonly pendingTimeout = new Timeout()
@@ -195,7 +195,6 @@ export class TransferListController {
   private actionCount = 0
   private root: HTMLElement | null = null
   private mounted = false
-  private formId: string | undefined
   private pending: PendingMove | null = null
   private pendingFocus: PendingFocus | null = null
   private clickRecord: { side: TransferListSide; item: unknown; selection: unknown[] } | null = null
@@ -301,7 +300,7 @@ export class TransferListController {
   mount(root: HTMLElement | null) {
     this.root = root
     this.mounted = true
-    this.attachForm()
+    this.formReset.follow(root, () => root && formOwner(root, this.getParams().form))
     const params = this.getParams()
     if (params.controlled && !params.hasValueChangeHandler && !params.readOnly) {
       this.warnOnce('controlled', CONTROLLED_WARNING)
@@ -349,9 +348,6 @@ export class TransferListController {
 
   sync() {
     const params = this.getParams()
-    if (this.mounted && params.form !== this.formId) {
-      this.attachForm()
-    }
     const snapshot = this.getSnapshot()
     const pending = this.pending
     this.pending = null
@@ -1087,11 +1083,6 @@ export class TransferListController {
       return
     }
     this.move(action, REASONS.triggerPress, toNativeEvent(raw as never), { cause: 'action' })
-  }
-
-  private attachForm() {
-    this.formId = this.getParams().form
-    this.formReset.bind(this.root, this.formId)
   }
 
   private handleReset(event: Event) {

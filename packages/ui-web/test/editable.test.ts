@@ -65,6 +65,40 @@ describe('Editable form association', () => {
     expect(preview(container).textContent).toBe('Ada')
   })
 
+  it('follows changes of form owner before the next render', async () => {
+    const container = mount()
+    const form = container.querySelector('form')!
+    const root = container.querySelector('hamur-editable')!
+    const sibling = container.appendChild(document.createElement('form'))
+    sibling.id = 'external'
+    await tick()
+    await userEvent.click(preview(container))
+    await userEvent.keyboard('Ada{Enter}')
+    await tick()
+    expect(submitted(form)).toEqual([['displayName', 'Ada']])
+    const changes = changesOnReset(form, 'editable')
+
+    root.setAttribute('form', sibling.id)
+    form.reset()
+    await resetCancelled(sibling)
+    expect(submitted(sibling)).toEqual([['displayName', 'Ada']])
+    expect(changes).toEqual([])
+
+    root.setAttribute('form', '')
+    sibling.reset()
+    form.reset()
+    await tick()
+    expect(submitted(form)).toEqual([])
+    expect(submitted(sibling)).toEqual([])
+    expect(changes).toEqual([])
+
+    root.removeAttribute('form')
+    form.reset()
+    await tick()
+    expect(submitted(form)).toEqual([['displayName', 'Jane']])
+    expect(changes).toEqual(['Jane'])
+  })
+
   it('goes back to its default on reset', async () => {
     const container = mount()
     await tick()

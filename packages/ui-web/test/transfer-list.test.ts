@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { changesOnReset } from './reset-events'
 import { userEvent } from 'vitest/browser'
 import '../src/transfer-list/index'
 
@@ -71,6 +72,23 @@ describe('TransferList form association', () => {
         .map(([, value]) => value)
         .sort(),
     ).toEqual(ITEMS)
+  })
+
+  it('reports the reset when moved to an external form in the same task', async () => {
+    const container = mount(['beta'])
+    await tick()
+    const form = container.querySelector('form')!
+    moveAll(container).click()
+    await tick()
+    expect(shown(container, 'source')).toEqual([])
+    const owner = container.appendChild(document.createElement('form'))
+    owner.id = 'external'
+    const changes = changesOnReset(form, 'transfer-list')
+    container.querySelector('hamur-transfer-list')!.setAttribute('form', owner.id)
+    owner.reset()
+    await tick()
+    expect(changes).toEqual([['beta']])
+    expect(submitted(owner)).toEqual([['chosen', 'beta']])
   })
 
   it('goes back to its first value on reset', async () => {
