@@ -2911,7 +2911,11 @@ export const draft = defineHandler({
 })
 ```
 
-On `netlify` and `cloudflare`, and on `vercel` for a prerendered page without an `isr` rule, the platform answers a prerendered page before the function, so draft mode reaches only pages that are not prerendered there. The `static` preset has no server: a build whose server code calls `useDraftMode` warns `useDraftMode needs a server preset; the static preset supports preview mode only`, and only `usePreviewMode` works there.
+On `netlify`, on `cloudflare` when assets run first and on `vercel` for a page without an `isr` rule, the platform serves a prerendered page before the function can check the draft cookie. When a draft request reaches a Cloudflare Worker first, Hamur asks `ASSETS` for the whole file without conditions or ranges. If the file is HTML at a page route, Hamur renders the draft even when the editor sent a tag for the published page.
+
+@include samples/draft-assets.sh
+
+The `static` preset has no server: a build whose server code calls `useDraftMode` warns `useDraftMode needs a server preset; the static preset supports preview mode only`, and only `usePreviewMode` works there.
 
 ### `prerenderRoutes`
 
