@@ -12,21 +12,33 @@ export function registeredByValue<
   return undefined
 }
 
+/** A mounted row can be the registered item itself, or a wrapper around it. */
+export function registeredInRow(
+  row: Element | null | undefined,
+  items: ReadonlyMap<Element, unknown>,
+) {
+  if (!row?.isConnected) return undefined
+  if (items.has(row)) return row
+  for (const element of items.keys()) if (row.contains(element)) return element
+  return undefined
+}
+
 const follows = (a: Element, b: Element) =>
   (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+export const sortInDocumentOrder = <T extends Element>(items: T[]) =>
+  items.sort((a, b) => (follows(a, b) ? -1 : 1))
 
 /**
  * The elements of `list`, in document order already, with the ones of `added` in their places. What
  * was added at either end is not compared with the rest.
  */
 export function mergeInDocumentOrder<T extends Element>(list: T[], added: T[]): T[] {
-  added.sort((a, b) => (follows(a, b) ? -1 : 1))
+  sortInDocumentOrder(added)
   if (added.length === 0) return list
   if (list.length === 0 || follows(list[list.length - 1], added[0])) return list.concat(added)
   if (follows(added[added.length - 1], list[0])) return added.concat(list)
-  const all = list.concat(added)
-  all.sort((a, b) => (follows(a, b) ? -1 : 1))
-  return all
+  return sortInDocumentOrder(list.concat(added))
 }
 
 function observe(root: Node, moved: (node: Node) => boolean, change: () => void) {

@@ -318,6 +318,53 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
     })
   })
 
+  it('keeps the editor focused when only its message moves', async () => {
+    const { content, messages } = await render({ messages: many(3) })
+    const editor = document.createElement('textarea')
+    messages[1].element.append(editor)
+    editor.focus()
+    content.prepend(messages[1].element)
+    await frames()
+    expect(document.activeElement).toBe(editor)
+  })
+
+  it('moves the initial tab stop when a bound message is moved to the end', async () => {
+    const { content, messages } = await render({ messages: many(3) })
+    expect(messages[2].element.tabIndex).toBe(0)
+    content.append(messages[0].element)
+    await frames()
+    expect(messages.map(({ element }) => element.tabIndex)).toEqual([0, -1, -1])
+  })
+
+  it('uses the new neighbor when focus leaves a removed message after a reorder', async () => {
+    const { content, messages } = await render({ messages: many(3) })
+    const [a, b, c] = messages
+    content.insertBefore(c.element, b.element)
+    await frames()
+    a.actions.focus()
+    a.remove()
+    await frames()
+    expect(document.activeElement).toBe(c.element)
+  })
+
+  it('does not undo a blur when the focused row changes style', async () => {
+    const { messages } = await render({ messages: many(3) })
+    const { element, actions } = messages[1]
+    actions.focus()
+    element.className = 'edited'
+    actions.blur()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('keeps focus in the thread when the focused message becomes hidden', async () => {
+    const { messages } = await render({ messages: many(3) })
+    messages[1].actions.focus()
+    messages[1].element.hidden = true
+    await frames()
+    expect(document.activeElement).toBe(messages[2].element)
+  })
+
   it('restores a focused editor when the renderer moves its message', async () => {
     const { message, content, messages } = await render()
     const editor = document.createElement('textarea')

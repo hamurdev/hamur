@@ -108,6 +108,22 @@ describe.skipIf(!isJSDOM)('messageThreadPrimitive', () => {
       expect(said()).toEqual(['Grace: Done.'])
     })
 
+    it('does not announce an older message inserted after a reorder', async () => {
+      const { messages, content, message, said, state } = await render({
+        messages: [{}, {}, {}],
+        options: { defaultFollowing: false },
+      })
+      content.prepend(messages[2].element)
+      await microtasks()
+      message('older', { before: messages[1].element })
+      await announced()
+      expect(said()).toEqual([])
+      expect(state.unread).toBe(0)
+      message('new')
+      await announced()
+      expect(said()).toEqual(['Grace: Text new'])
+    })
+
     it('is silent for the first, the own and the older messages', async () => {
       const { message, messages, said } = await render()
       message('own', { own: true })

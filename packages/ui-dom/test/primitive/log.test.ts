@@ -158,6 +158,18 @@ describe.skipIf(!isJSDOM)('logPrimitive', () => {
       expect(said()).toEqual(['Kept', 'New'])
     })
 
+    it('keeps the announcement deadline when the last queued item is replaced in one update', async () => {
+      const { said, line } = await render({ lines: 1 })
+      const first = line('Withdrawn')
+      await announced(500)
+      first.remove()
+      line('New')
+      await announced(499)
+      expect(said()).toEqual([])
+      await announced(1)
+      expect(said()).toEqual(['New'])
+    })
+
     it('is silent for an Item retracted while a newer one stays', async () => {
       const { said, line } = await render({ lines: 2 })
       const retracted = line('Typo')

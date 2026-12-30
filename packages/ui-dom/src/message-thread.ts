@@ -43,7 +43,7 @@ import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { mergeInDocumentOrder } from './document-order'
+import { registeredInRow, sortInDocumentOrder } from './document-order'
 import { createLogApi, getLogItemText, logJumpLabel, logPrimitive } from './log'
 import type { LogActions, LogApi, LogView } from './log'
 import { Frame, Timeout } from './popups/timeout'
@@ -179,11 +179,8 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
 
   const entries = new Map<Element, Entry>()
   const isMounted = (entry: Entry) => entries.get(entry.element) === entry
-  const fresh = new Set<HTMLElement>()
-  /** The messages in document order; `null` before the first render. */
-  let ordered: HTMLElement[] | null = null
+  let ordered: HTMLElement[] = []
   let attached = false
-  let scheduled = false
   let cleared = false
 
   let viewport: HTMLElement | null = null
@@ -225,6 +222,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
         scrollToMessage,
         scrollToUnread,
       }),
+      onItems: flush,
       warning: getMessageThreadLogWarning,
       isItemKey: isMessageThreadMessageKey,
     },
@@ -362,10 +360,12 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   let moved: HTMLElement | null = null
   let focused: HTMLElement | null = null
 
+  const remains = (item: HTMLElement) => entries.has(item) && visible(item)
+
   const syncCurrent = () => {
     let next = moved && visible(moved) ? entries.get(moved) : undefined
-    for (let i = ordered?.length ?? 0; !next && i;) {
-      const item = ordered![--i]
+    for (let i = ordered.length; !next && i;) {
+      const item = ordered[--i]
       if (visible(item)) next = entries.get(item)
     }
     if (next === current) return
@@ -375,25 +375,31 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   }
 
   /** The page has the focus when the message that held it is gone: its neighbor takes it. */
-  const restoreFocus = (previous: readonly HTMLElement[]) => {
+  const restoreFocus = (previous: readonly HTMLElement[], reordered = true) => {
     const lost = moved
     if (!lost) return
     const target = focused
-    if (!entries.has(lost)) {
+    if (!entries.has(lost) || (target && !visible(lost))) {
       moved = null
       focused = null
     }
-    if (!target) return
+    if (!target || (!reordered && moved)) return
     const doc = ownerDocument(lost)
     const active = activeElement(doc)
-    if (active && active !== doc.body && active !== doc.documentElement) return
+    if (
+      active &&
+      active !== doc.body &&
+      active !== doc.documentElement &&
+      (active !== target || moved)
+    ) {
+      return
+    }
     // Without `moveBefore` an element that is moved loses the focus and says nothing of it.
     let next = moved
     if (next) {
       if (contains(next, target)) next = target
     } else {
       const index = previous.indexOf(lost)
-      const remains = (item: HTMLElement) => entries.has(item) && visible(item)
       next =
         index < 0
           ? viewport
@@ -510,16 +516,8 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     }
   }
 
-  const flush = () => {
-    scheduled = false
-    if (!attached) return
-    const previous = ordered
-    const added = Array.from(fresh)
-    ordered = mergeInDocumentOrder(
-      (previous ?? []).filter((item) => entries.has(item) && !fresh.has(item)),
-      added,
-    )
-    fresh.clear()
+  function flush(previous: HTMLElement[] | null, next: HTMLElement[], added: HTMLElement[]) {
+    ordered = next
     const rows = virtual()
     if (rows) {
       for (const item of added) {
@@ -542,21 +540,12 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     check()
   }
 
-  const schedule = () => {
-    if (scheduled) return
-    scheduled = true
-    queueMicrotask(flush)
-  }
-
   // -------------------------------------------------------------------------------------------
   // The Virtualizer
 
   const entryOfRow = (key: string) => {
-    const row = handle?.getRowElement(key)
-    if (!row?.isConnected) return undefined
-    return (
-      entries.get(row) ?? Array.from(entries.values()).find((each) => row.contains(each.element))
-    )
+    const item = registeredInRow(handle?.getRowElement(key), entries)
+    return item && entries.get(item)
   }
 
   const connect = (inside: readonly VirtualizerHandle[]) => {
@@ -608,7 +597,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     if (process.env.NODE_ENV === 'production') return
     checkTimeout.start(0, () => {
       const warnings = getMessageThreadWarnings(
-        (ordered ?? [])
+        ordered
           .filter((item) => entries.has(item))
           .map((item) => {
             const entry = entries.get(item)!
@@ -636,8 +625,6 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     ...base,
     attachRoot(...args) {
       attached = true
-      // Before Log's own microtask is queued: it reads what this one decides.
-      schedule()
       const detach = base.attachRoot(...args)
       const stopVisibility = addEventListener(ownerDocument(viewport), 'visibilitychange', readDay)
       let zone = options.timeZone
@@ -659,7 +646,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
         dayTimeout.clear()
         detach()
         attached = false
-        ordered = null
+        ordered = []
         cleared = false
         openWhenReleased = false
         answerTimeout.clear()
@@ -679,8 +666,26 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       viewport = element as HTMLElement
       // Before Log watches them: it hears of new rows after this did.
       const stop = watchVirtualizers(element, connect)
-      const observer = new MutationObserver(syncCurrent)
-      observer.observe(element, { subtree: true, attributeFilter: ['class', 'style', 'hidden'] })
+      const observer = new MutationObserver((records) => {
+        if (!ordered.length) return
+        const movedRow = records.some(({ removedNodes }) => {
+          for (const node of removedNodes) {
+            if (node.nodeType === 1 && element.contains(node)) return true
+          }
+          return false
+        })
+        // Reorder Log's shared list in place so later history inserts stay silent.
+        if (movedRow) sortInDocumentOrder(ordered)
+        if (movedRow || records.some((record) => record.attributeName)) {
+          restoreFocus(ordered, movedRow)
+          syncCurrent()
+        }
+      })
+      observer.observe(element, {
+        subtree: true,
+        childList: true,
+        attributeFilter: ['class', 'style', 'hidden'],
+      })
       const detach = base.attachViewport(element)
       open()
       return () => {
@@ -694,8 +699,6 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     attachMessage(element, message) {
       const entry: Entry = { element: element as HTMLElement, instance: message }
       entries.set(element, entry)
-      fresh.add(entry.element)
-      schedule()
       const detach = base.attachItem(element, {
         el: element,
         get props() {
@@ -718,8 +721,6 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       return () => {
         stopWait(entry)
         entries.delete(element)
-        fresh.delete(entry.element)
-        schedule()
         detach()
       }
     },
@@ -775,11 +776,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
         return
       }
       // The app may have moved messages without binding them again.
-      ordered = mergeInDocumentOrder(
-        [],
-        (ordered ?? []).filter((item) => entries.has(item)),
-      )
-      const shown = ordered.filter(visible)
+      const shown = sortInDocumentOrder(ordered.filter(remains))
       const target = getMessageThreadKeyTarget(
         event.key,
         shown.indexOf(element as HTMLElement),
@@ -799,7 +796,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       const rows = virtual()
       const last = rows
         ? rows.getKeys().at(-1) === rows.getRowKey(element)
-        : ordered?.at(-1) === element
+        : ordered.at(-1) === element
       // With replies after it the switch waits for them to go; without, only for this commit.
       if (last && !emptied) {
         switchTimeout.start(SWITCH_WINDOW, () => {

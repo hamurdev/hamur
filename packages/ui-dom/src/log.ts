@@ -27,7 +27,7 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { mergeInDocumentOrder } from './document-order'
+import { mergeInDocumentOrder, registeredInRow } from './document-order'
 import { FollowController, scrollToInstantly } from './follow'
 import { Timeout } from './popups/timeout'
 import { readText } from './read-text'
@@ -163,6 +163,8 @@ export interface LogExtension {
   actions?: ((actions: LogActions) => LogActions) | undefined
   /** A development warning in the component's words. */
   warning?: ((message: string) => string) | undefined
+  /** Shares the mounted order before unread counts and announcements are decided. */
+  onItems?: (previous: HTMLElement[] | null, ordered: HTMLElement[], added: HTMLElement[]) => void
   /** Whether a Virtualizer's row is an Item; every row is by default. */
   isItemKey?: ((key: string) => boolean) | undefined
 }
@@ -181,6 +183,7 @@ export function createLogApi(
   context: Context<any, any>,
   {
     actions: extendActions,
+    onItems,
     warning = (message) => message,
     isItemKey = () => true,
   }: LogExtension = {},
@@ -349,13 +352,6 @@ export function createLogApi(
   // -------------------------------------------------------------------------------------------
   // The Items
 
-  const order = () => {
-    const list = (known ?? []).filter((each) => items.has(each) && !fresh.has(each))
-    const added = Array.from(fresh).filter((each) => items.has(each))
-    fresh.clear()
-    return mergeInDocumentOrder(list, added)
-  }
-
   const identify = (entry: Entry) =>
     typeof entry === 'string' ? entry : (virtual()?.getRowKey(entry) ?? entry)
 
@@ -408,7 +404,6 @@ export function createLogApi(
     for (const entry of waiting) {
       if (!retracted.has(entry)) batch.add(successors.get(entry) ?? entry)
     }
-    if (!batch.size) batchTimeout.clear()
     for (const [entry, successor] of replaced) if (arrived.delete(entry)) arrived.add(successor)
     if (!state.following) {
       const unread = state.unread - dropped.filter((entry) => arrived.delete(entry)).length
@@ -417,12 +412,18 @@ export function createLogApi(
       for (const entry of added) arrived.add(entry)
       set('unread', unread + added.length)
     }
+    // A renderer may rebind the last queued item in the same update. Keep its deadline.
     enqueue([...finished.map(([, successor]) => successor), ...added])
+    if (!batch.size) batchTimeout.clear()
   }
 
   const readItems = () => {
     const previous = known
-    known = order()
+    const list = (previous ?? []).filter((each) => items.has(each) && !fresh.has(each))
+    const added = Array.from(fresh)
+    fresh.clear()
+    known = mergeInDocumentOrder(list, added)
+    onItems?.(previous, known, added)
     if (previous === null || virtual()) return
     const appended =
       known.length >= previous.length && previous.every((each, index) => known![index] === each)
@@ -466,12 +467,8 @@ export function createLogApi(
   }
 
   /** The Item an entry is, `undefined` for a row that is not mounted. */
-  const itemOf = (entry: Entry) => {
-    if (typeof entry !== 'string') return entry
-    const row = handle?.getRowElement(entry)
-    if (!row?.isConnected) return undefined
-    return items.has(row) ? row : Array.from(items.keys()).find((each) => row.contains(each))
-  }
+  const itemOf = (entry: Entry) =>
+    typeof entry === 'string' ? registeredInRow(handle?.getRowElement(entry), items) : entry
 
   const announceBatch = () => {
     const identities = Array.from(batch)
