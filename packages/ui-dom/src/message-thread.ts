@@ -147,8 +147,8 @@ interface Entry {
 const optionsOf = (entry: Entry) => entry.instance.options as unknown as MessageThreadMessageOptions
 const partsOf = (entry: Entry) => entry.instance.state as unknown as MessageThreadMessageView
 const isAnnounced = (options: MessageThreadMessageOptions) => options.announce ?? !options.own
-const isLeft = (entries: ReadonlyMap<Element, Entry>) => (entry: Entry) =>
-  entries.has(entry.element)
+const visible = (element: HTMLElement) =>
+  element.checkVisibility?.({ visibilityProperty: true }) ?? !element.hidden
 const isPending = (entry: Entry) => Boolean(optionsOf(entry).pending)
 const authorOf = (entry: Entry) => {
   const { authorElement } = partsOf(entry)
@@ -179,9 +179,9 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
 
   const entries = new Map<Element, Entry>()
   const isMounted = (entry: Entry) => entries.get(entry.element) === entry
-  const fresh = new Set<Entry>()
+  const fresh = new Set<HTMLElement>()
   /** The messages in document order; `null` before the first render. */
-  let ordered: Entry[] | null = null
+  let ordered: HTMLElement[] | null = null
   let attached = false
   let scheduled = false
   let cleared = false
@@ -327,7 +327,8 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     if (rows) {
       const keys = rows.getKeys()
       const keyed = keys.indexOf(getMessageThreadRowKey(messageId))
-      const index = keyed === -1 ? keys.indexOf(messageId) : keyed
+      const index =
+        keyed === -1 && isMessageThreadMessageKey(messageId) ? keys.indexOf(messageId) : keyed
       if (index < 0) return
       release(REASONS.imperativeAction)
       revealRow(index, 'start', focus)
@@ -356,14 +357,17 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   // -------------------------------------------------------------------------------------------
   // The current message and the focus
 
-  let current: Entry | null = null
+  let current: Entry | undefined
   /** The message the reader moved to; the newest one is current before. */
-  let moved: Entry | null = null
-  let focused: Entry | null = null
+  let moved: HTMLElement | null = null
+  let focused: HTMLElement | null = null
 
   const syncCurrent = () => {
-    if (moved) moved = entries.get(moved.element) ?? null
-    const next = moved ?? ordered?.[ordered.length - 1] ?? null
+    let next = moved && visible(moved) ? entries.get(moved) : undefined
+    for (let i = ordered?.length ?? 0; !next && i;) {
+      const item = ordered![--i]
+      if (visible(item)) next = entries.get(item)
+    }
     if (next === current) return
     if (current) setMessageCurrent(current.instance, false)
     if (next) setMessageCurrent(next.instance, true)
@@ -371,26 +375,33 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   }
 
   /** The page has the focus when the message that held it is gone: its neighbor takes it. */
-  const restoreFocus = (previous: readonly Entry[]) => {
-    const lost = focused
+  const restoreFocus = (previous: readonly HTMLElement[]) => {
+    const lost = moved
     if (!lost) return
-    const stays = entries.has(lost.element)
-    if (!stays) focused = null
-    const doc = ownerDocument(viewport ?? lost.element)
+    const target = focused
+    if (!entries.has(lost)) {
+      moved = null
+      focused = null
+    }
+    if (!target) return
+    const doc = ownerDocument(lost)
     const active = activeElement(doc)
     if (active && active !== doc.body && active !== doc.documentElement) return
     // Without `moveBefore` an element that is moved loses the focus and says nothing of it.
-    if (stays) {
-      lost.element.focus({ preventScroll: true })
-      return
+    let next = moved
+    if (next) {
+      if (contains(next, target)) next = target
+    } else {
+      const index = previous.indexOf(lost)
+      const remains = (item: HTMLElement) => entries.has(item) && visible(item)
+      next =
+        index < 0
+          ? viewport
+          : (previous.slice(index + 1).find(remains) ??
+            previous.slice(0, index).reverse().find(remains) ??
+            viewport)
     }
-    const index = previous.indexOf(lost)
-    const neighbor =
-      index < 0
-        ? undefined
-        : (previous.slice(index + 1).find(isLeft(entries)) ??
-          previous.slice(0, index).reverse().find(isLeft(entries)))
-    ;(neighbor?.element ?? viewport)?.focus({ preventScroll: true })
+    next?.focus({ preventScroll: true })
   }
 
   // -------------------------------------------------------------------------------------------
@@ -444,9 +455,11 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   }
 
   /** Whether the messages that fill an empty place were written now: else they were loaded. */
-  const isStart = (count: number, last: Entry | undefined, own: boolean) => {
-    const pending = last !== undefined && isPending(last)
-    return count === 1 ? !emptied || own || pending : count === 2 && pending
+  const isStart = (count: number, last: Entry | undefined) => {
+    const message = last && optionsOf(last)
+    return count === 1
+      ? !emptied || message?.own || message?.pending
+      : count === 2 && message?.pending
   }
 
   const readChange = <T extends Element | string>(
@@ -458,11 +471,10 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   ) => {
     const turn = switched && identify(switched)
     const replaced = turn != null && isMessageThreadTailReplaced(previous, next, turn)
-    const last = next.length > 0 ? find(next[next.length - 1]) : undefined
+    const last = next.length > 0 ? find(next.at(-1)!) : undefined
     const count = next.length - (replaced ? next.indexOf(turn) + 1 : 0)
-    const own = last !== undefined && Boolean(optionsOf(last).own)
     const fills = replaced ? emptied : previous.length === 0 && count > 0 && !cleared
-    const started = fills && isStart(count, last, own)
+    const started = fills && isStart(count, last)
     if (replaced) {
       emptied = reloads && count === 0
       if (!emptied) switched = null
@@ -472,7 +484,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       base.resync()
       return
     }
-    if (next.length < previous.length && previous[next.length - 1] === next[next.length - 1]) {
+    if (next.length < previous.length && previous[next.length - 1] === next.at(-1)) {
       trimmed = last
       trimTimeout.start(0, () => {
         trimmed = undefined
@@ -503,27 +515,24 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     if (!attached) return
     const previous = ordered
     const added = Array.from(fresh)
-    fresh.clear()
-    const byElement = mergeInDocumentOrder(
-      (previous ?? [])
-        .filter((entry) => isMounted(entry) && !added.includes(entry))
-        .map((entry) => entry.element),
-      added.map((entry) => entry.element),
+    ordered = mergeInDocumentOrder(
+      (previous ?? []).filter((item) => entries.has(item) && !fresh.has(item)),
+      added,
     )
-    ordered = byElement.map((element) => entries.get(element)!)
+    fresh.clear()
     const rows = virtual()
     if (rows) {
-      for (const entry of added) {
-        const key = rows.getRowKey(entry.element)
-        if (key !== undefined && arriving.delete(key)) arrive(entry)
+      for (const item of added) {
+        const key = rows.getRowKey(item)
+        if (key !== undefined && arriving.delete(key)) arrive(entries.get(item)!)
       }
     } else if (previous) {
-      readChange<Element>(
-        previous.map((entry) => entry.element),
-        byElement,
+      readChange(
+        previous,
+        ordered,
         (entry) => entry.element,
-        (element) => entries.get(element),
-        (element) => arrive(entries.get(element)!),
+        (item) => entries.get(item),
+        (item) => arrive(entries.get(item)!),
       )
     }
     restoreFocus(previous ?? [])
@@ -531,12 +540,6 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     open()
     readDay()
     check()
-  }
-
-  /** The app may have moved them since: that binds nothing again. */
-  const sortMessages = () => {
-    const elements = (ordered ?? []).map((entry) => entry.element)
-    ordered = mergeInDocumentOrder([], elements).flatMap((each) => entries.get(each) ?? [])
   }
 
   const schedule = () => {
@@ -605,18 +608,21 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     if (process.env.NODE_ENV === 'production') return
     checkTimeout.start(0, () => {
       const warnings = getMessageThreadWarnings(
-        (ordered ?? []).map((entry) => {
-          const { messageId } = optionsOf(entry)
-          const { authorElement, timeElement, bodyElement } = partsOf(entry)
-          return {
-            id: messageId,
-            named: Boolean(
-              authorElement || timeElement || entry.element.getAttribute('aria-label')?.trim(),
-            ),
-            body: bodyElement !== undefined,
-            announced: isAnnounced(optionsOf(entry)),
-          }
-        }),
+        (ordered ?? [])
+          .filter((item) => entries.has(item))
+          .map((item) => {
+            const entry = entries.get(item)!
+            const { messageId } = optionsOf(entry)
+            const { authorElement, timeElement, bodyElement } = partsOf(entry)
+            return {
+              id: messageId,
+              named: Boolean(
+                authorElement || timeElement || entry.element.getAttribute('aria-label')?.trim(),
+              ),
+              body: bodyElement !== undefined,
+              announced: isAnnounced(optionsOf(entry)),
+            }
+          }),
       )
       for (const message of warnings) {
         if (warned.has(message)) continue
@@ -673,11 +679,14 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       viewport = element as HTMLElement
       // Before Log watches them: it hears of new rows after this did.
       const stop = watchVirtualizers(element, connect)
+      const observer = new MutationObserver(syncCurrent)
+      observer.observe(element, { subtree: true, attributeFilter: ['class', 'style', 'hidden'] })
       const detach = base.attachViewport(element)
       open()
       return () => {
         stop()
         connect([])
+        observer.disconnect()
         detach()
         viewport = null
       }
@@ -685,7 +694,7 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     attachMessage(element, message) {
       const entry: Entry = { element: element as HTMLElement, instance: message }
       entries.set(element, entry)
-      fresh.add(entry)
+      fresh.add(entry.element)
       schedule()
       const detach = base.attachItem(element, {
         el: element,
@@ -694,30 +703,22 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
           return { pending: own.pending, announce: isAnnounced(own) }
         },
         watchProps(fn: () => void) {
-          let first = true
+          let pending: boolean | undefined
           return message.watch((tracker) => {
             const view = message.view(tracker).options as unknown as MessageThreadMessageOptions
-            void view.pending
-            void view.announce
-            void view.own
-            if (!first) fn()
-            first = false
+            const was = pending
+            pending = Boolean(view.pending)
+            if (was === undefined || was === pending) return
+            fn()
+            if (!pending) stopWait(entry)
+            else if (attached) startWait(entry)
           })
         },
       } as unknown as PartContext)
-      let pending = isPending(entry)
-      const stop = message.watch((tracker) => {
-        const view = message.view(tracker).options as unknown as MessageThreadMessageOptions
-        const was = pending
-        pending = Boolean(view.pending)
-        if (pending && !was && attached) startWait(entry)
-        else if (!pending) stopWait(entry)
-      })
       return () => {
-        stop()
         stopWait(entry)
         entries.delete(element)
-        fresh.delete(entry)
+        fresh.delete(entry.element)
         schedule()
         detach()
       }
@@ -735,14 +736,14 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
     messageFocusIn(element) {
       const entry = entries.get(element)
       if (!entry) return
-      focused = entry
-      moved = entry
+      focused = activeElement(ownerDocument(element)) as HTMLElement | null
+      moved = entry.element
       syncCurrent()
     },
     messageFocusOut(element) {
       // A message that is taken away loses the focus too: only one that stays was left.
       queueMicrotask(() => {
-        if (focused?.element !== element || !element.isConnected) return
+        if (moved !== element || !element.isConnected) return
         if (!contains(element, activeElement(ownerDocument(element)))) focused = null
       })
     },
@@ -773,15 +774,20 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
         revealRow(index, 'auto', true)
         return
       }
-      sortMessages()
-      const shown = (ordered ?? []).filter(
-        (entry) => entry.element === element || (entry.element.checkVisibility?.() ?? true),
+      // The app may have moved messages without binding them again.
+      ordered = mergeInDocumentOrder(
+        [],
+        (ordered ?? []).filter((item) => entries.has(item)),
       )
-      const index = shown.findIndex((entry) => entry.element === element)
-      const target = getMessageThreadKeyTarget(event.key, index, shown.length)
+      const shown = ordered.filter(visible)
+      const target = getMessageThreadKeyTarget(
+        event.key,
+        shown.indexOf(element as HTMLElement),
+        shown.length,
+      )
       if (target === null) return
       event.preventDefault()
-      shown[target].element.focus()
+      shown[target].focus()
     },
     branchSwitched(element, branch, count, added = false) {
       const entry = element && entries.get(element)
@@ -791,10 +797,9 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       reloads = !added
       switchTimeout.clear()
       const rows = virtual()
-      const key = rows?.getRowKey(entry.element)
       const last = rows
-        ? rows.getKeys()[rows.getKeys().length - 1] === key
-        : ordered?.[ordered.length - 1] === entry
+        ? rows.getKeys().at(-1) === rows.getRowKey(element)
+        : ordered?.at(-1) === element
       // With replies after it the switch waits for them to go; without, only for this commit.
       if (last && !emptied) {
         switchTimeout.start(SWITCH_WINDOW, () => {
@@ -1113,6 +1118,11 @@ const labelsOf = (state: { readonly message: unknown }) =>
     )?.labels,
   )
 
+const branchPosition = (state: BranchesState, options: MessageThreadBranchesOptions) => ({
+  branch: shownBranch(state, options),
+  branchCount: options.branchCount,
+})
+
 const branchButtonProps = () => ({
   nativeButton: /* @__PURE__ */ opt.boolean({
     default: true,
@@ -1140,7 +1150,7 @@ export const messageThreadBranchesPrimitive = /* @__PURE__ */ definePrimitive({
         initial: options.message,
       } as unknown as ReturnType<typeof linked<typeof messageThreadMessagePrimitive>>,
       /** What was shown before the group was in the page: it is not rendered for one branch. */
-      first: { branch: given.branch ?? given.defaultBranch ?? 0, count: given.branchCount },
+      first: branchPosition({ branch: given.branch ?? given.defaultBranch ?? 0 }, options),
     }
   },
   api: (context): MessageThreadBranchesApi => {
@@ -1152,23 +1162,28 @@ export const messageThreadBranchesPrimitive = /* @__PURE__ */ definePrimitive({
       attachBranches() {
         return instance.watch((tracker) => {
           const view = instance.view(tracker)
-          const flags = view.options as unknown as MessageThreadBranchesOptions
-          const branch = shownBranch(view.state as unknown as BranchesState, flags)
-          const count = flags.branchCount
           const before = shown
-          shown = { branch, count }
-          if (before.branch === branch && before.count === count) return
-          thread()?.branchSwitched(
-            state.message?.state.element,
-            branch,
-            count,
-            count > before.count,
+          shown = branchPosition(
+            view.state as unknown as BranchesState,
+            view.options as unknown as MessageThreadBranchesOptions,
           )
+          const { branch, branchCount: count } = shown
+          if (before.branch !== branch) {
+            thread()?.branchSwitched(
+              state.message?.state.element,
+              branch,
+              count,
+              count > before.branchCount,
+            )
+          } else if (count > 1 && count !== before.branchCount) {
+            thread()?.announce(getMessageThreadBranchLabel(labelsOf(state), branch, count))
+          }
         })
       },
       step(by, event, trigger) {
-        const next = clampMessageThreadBranch(shownBranch(state, options) + by, options.branchCount)
-        if (next === shownBranch(state, options)) return
+        const current = shownBranch(state, options)
+        const next = clampMessageThreadBranch(current + by, options.branchCount)
+        if (next === current) return
         thread()?.keepElement(trigger)
         context.change('branch', next, {
           reason: by === -1 ? REASONS.previousPress : REASONS.nextPress,
@@ -1178,42 +1193,33 @@ export const messageThreadBranchesPrimitive = /* @__PURE__ */ definePrimitive({
       },
     }
   },
-  slots: (slot) => ({
-    root: slot({
-      attrs: { role: 'group', 'aria-label': (state) => labelsOf(state).branches || undefined },
-      present: (_, options) => options.branchCount > 1,
-      instant: true,
-      bind: (_, part) => part.api.attachBranches(),
-      state: (state, options) => ({
-        branch: shownBranch(state, options),
-        branchCount: options.branchCount,
+  slots: (slot) => {
+    const button = (step: -1 | 1) => {
+      const disabled = isBranchEdge(step)
+      return slot({
+        props: branchButtonProps(),
+        attrs: {
+          'aria-label': (state) =>
+            labelsOf(state)[step === -1 ? 'previousBranch' : 'nextBranch'] || undefined,
+          'data-disabled': (state, options) => on(disabled(state, options)),
+        },
+        press: (part, event) => part.api.step(step, event, part.el),
+        state: (state, options) => ({ disabled: disabled(state, options) }),
+      })
+    }
+    return {
+      root: slot({
+        attrs: { role: 'group', 'aria-label': (state) => labelsOf(state).branches || undefined },
+        present: (_, options) => options.branchCount > 1,
+        instant: true,
+        bind: (_, part) => part.api.attachBranches(),
+        state: branchPosition,
       }),
-    }),
-    previous: slot({
-      props: branchButtonProps(),
-      attrs: {
-        'aria-label': (state) => labelsOf(state).previousBranch || undefined,
-        'data-disabled': (state, options) => on(isBranchEdge(-1)(state, options)),
-      },
-      press: (part, event) => part.api.step(-1, event, part.el),
-      state: (state, options) => ({ disabled: isBranchEdge(-1)(state, options) }),
-    }),
-    next: slot({
-      props: branchButtonProps(),
-      attrs: {
-        'aria-label': (state) => labelsOf(state).nextBranch || undefined,
-        'data-disabled': (state, options) => on(isBranchEdge(1)(state, options)),
-      },
-      press: (part, event) => part.api.step(1, event, part.el),
-      state: (state, options) => ({ disabled: isBranchEdge(1)(state, options) }),
-    }),
-    count: slot({
-      state: (state, options) => ({
-        branch: shownBranch(state, options),
-        branchCount: options.branchCount,
-      }),
-    }),
-  }),
+      previous: button(-1),
+      next: button(1),
+      count: slot({ state: branchPosition }),
+    }
+  },
 })
 
 export const messageThreadBranchesTags = {

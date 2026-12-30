@@ -474,6 +474,19 @@ describe.skipIf(!isJSDOM)('messageThreadPrimitive', () => {
       })
     })
 
+    it.each([false, true])('handles arrivals after a count-only change (own: %s)', async (own) => {
+      const { messages, message, said, state } = await render({
+        messages: [{}, { branches: { branch: 0, branchCount: 2 } }],
+        options: { defaultFollowing: false },
+      })
+      messages[1].updateBranches({ branchCount: 3 })
+      message('new', { own })
+      await announced()
+      expect(state.following).toBe(own)
+      expect(state.unread).toBe(own ? 0 : 1)
+      if (!own) expect(said()).toContain('Grace: Text new')
+    })
+
     it('says the reply that is written for a branch that was added', async () => {
       const branches = { branch: 0, branchCount: 1 }
       const { messages, message, said } = await render({
@@ -618,7 +631,7 @@ describe.skipIf(!isJSDOM)('messageThreadPrimitive', () => {
       content.insertBefore(messages[1].element, messages[0].element)
       expect(document.activeElement).toBe(document.body)
       await microtasks()
-      expect(document.activeElement).toBe(messages[1].element)
+      expect(document.activeElement).toBe(messages[1].actions)
     })
 
     it('leaves the focus alone that had left the message before', async () => {

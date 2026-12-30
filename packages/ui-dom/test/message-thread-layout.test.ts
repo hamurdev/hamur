@@ -318,6 +318,32 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
     })
   })
 
+  it('restores a focused editor when the renderer moves its message', async () => {
+    const { message, content, messages } = await render()
+    const editor = document.createElement('textarea')
+    messages[1].element.append(editor)
+    editor.focus()
+    message('new')
+    content.insertBefore(messages[1].element, messages[0].element)
+    await frames()
+    expect(document.activeElement).toBe(editor)
+  })
+
+  it('keeps the tab stop on the newest visible message', async () => {
+    const { message, messages } = await render({ messages: many(2) })
+    const last = message('last')
+    last.element.style.display = 'none'
+    const stops = () => [...messages, last].map(({ element }) => element.tabIndex)
+    await frames()
+    expect(stops()).toEqual([-1, 0, -1])
+    last.element.style.display = ''
+    await frames()
+    expect(stops()).toEqual([-1, -1, 0])
+    last.element.hidden = true
+    await frames()
+    expect(stops()).toEqual([-1, 0, -1])
+  })
+
   it('moves by keys and leaves the Page keys to the browser', async () => {
     const { userEvent } = await import('vitest/browser')
     const { messages, viewport, state } = await render()
@@ -541,6 +567,21 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
       expect(distance()).toBeLessThan(1)
       expect(state.following).toBe(false)
     })
+
+    it.each(['unread', 'date-2026-01-05'])(
+      'ignores a structural key as a message id: %s',
+      async (id) => {
+        const { api, state, distance } = await renderVirtual({
+          unreadId: '150',
+          options: { initialPosition: 'end' },
+        })
+        expect(state.following).toBe(true)
+        api.scrollToMessage(id, { focus: true })
+        await frames()
+        expect(state.following).toBe(true)
+        expect(distance()).toBeLessThan(1)
+      },
+    )
 
     it('scrolls to a message that is not mounted, and focuses it when asked', async () => {
       const { api, find, viewport, state } = await renderVirtual()
