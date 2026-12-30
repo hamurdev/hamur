@@ -1,5 +1,5 @@
 import { ApplicationRef, DestroyRef, effect, inject, signal, untracked } from '@angular/core'
-import { whenAnimationsFinished } from '@hamur/ui-dom'
+import { whenAnimationsFinished } from '@hamur/ui-dom/animations-finished'
 import { flushStyles } from '@hamur/ui-dom/popups/timeout'
 
 export type TransitionStatus = 'starting' | 'ending' | undefined

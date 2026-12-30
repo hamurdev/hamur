@@ -9,8 +9,8 @@ import {
   untracked,
 } from '@angular/core'
 import type { Type, WritableSignal } from '@angular/core'
-import { prepareEvent } from '@hamur/ui-core'
-import { sliderThumbPrehydrationScript } from '@hamur/ui-dom'
+import { prepareEvent } from '@hamur/ui-core/props'
+import { sliderThumbPrehydrationScript } from '@hamur/ui-dom/slider-prehydration'
 import type { BindOptions } from '@hamur/ui-dom/primitive/index'
 import {
   getSliderThumbIndex,

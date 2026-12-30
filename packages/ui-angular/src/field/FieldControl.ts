@@ -13,10 +13,11 @@ import {
   untracked,
 } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { createChangeEventDetails, fieldValidityMapping, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { fieldValidityMapping } from '@hamur/ui-core/field'
 import type { ChangeEventDetails, FieldRootState, Props } from '@hamur/ui-core'
 import { FieldEnter } from '@hamur/ui-dom/primitive/fieldControl'
-import { slotMark } from '@hamur/ui-core/primitive/index'
+import { slotMark } from '@hamur/ui-core/primitive/define'
 import { primitive as INPUT } from '@hamur/ui-core/input/primitive'
 import { useValueChanged } from '../internals/reactiveHost'
 import { injectFieldContext, useFieldFocus } from '../internals/fieldContext'

@@ -1,4 +1,4 @@
-import { getRangeLocale } from '@hamur/ui-core'
+import { getRangeLocale } from '@hamur/ui-core/range'
 import {
   getSliderValueText,
   getSliderViewValues,

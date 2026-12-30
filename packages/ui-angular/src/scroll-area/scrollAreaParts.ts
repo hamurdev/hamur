@@ -4,7 +4,7 @@ import {
   DISABLE_SCROLLBAR_CLASS_NAME,
   DISABLE_SCROLLBAR_CSS,
   normalizeOverflowEdgeThreshold,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/scroll-area'
 import type { ScrollAreaOrientation } from '@hamur/ui-core'
 import { scrollAreaPrimitive } from '@hamur/ui-dom/scroll-area'
 import type { ScrollAreaApi } from '@hamur/ui-dom/scroll-area'

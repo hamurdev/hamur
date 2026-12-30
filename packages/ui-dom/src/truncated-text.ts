@@ -4,16 +4,17 @@ import {
   TRUNCATED_TEXT_MIDDLE_WARNING,
   TRUNCATED_TEXT_STYLE_WARNING,
   canTruncateText,
-  createChangeEventDetails,
   getTruncatedTextLines,
   getTruncatedTextStyle,
   isBlockOverflowing,
   isInlineOverflowing,
   splitTruncatedText,
   truncatedTextRunStyles,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/truncated-text'
+import { createChangeEventDetails } from '@hamur/ui-core/events'
 import type { TruncatedTextChangeEventDetails, TruncatedTextChangeReason } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { mergeCleanups } from '@hamur/ui-utils/mergeCleanups'

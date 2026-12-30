@@ -3,7 +3,6 @@ import {
   clampFieldDay,
   clearSegment,
   compareFieldValues,
-  createChangeEventDetails,
   DEFAULT_FIELD_LABELS,
   dropHiddenParts,
   emptyFieldParts,
@@ -16,18 +15,14 @@ import {
   getPlaceholderParts,
   getRangeError,
   getSegmentText,
-  isComposingKeyEvent,
   isFieldComplete,
   isFieldSeparator,
   isFieldStarted,
-  isLocaleRtl,
-  isValidDate,
   isWrappingRange,
   isFieldUnitKind,
   normalizeFieldBound,
   normalizeFieldValue,
   PAGE_AMOUNT,
-  REASONS,
   parsePastedValue,
   partsFromValue,
   resolveFieldConfig,
@@ -36,7 +31,10 @@ import {
   toAsciiDigits,
   typeCharacter,
   valueFromParts,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/dateField'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { isLocaleRtl, isValidDate } from '@hamur/ui-core/date'
 import type {
   DateFieldAutoComplete,
   DateFieldKind,

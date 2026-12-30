@@ -1,6 +1,5 @@
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
 import {
-  REASONS,
-  createChangeEventDetails,
   formatRatingItemFill,
   getRatingCheckedItem,
   getRatingFormValue,
@@ -12,8 +11,7 @@ import {
   getRatingValueAtFraction,
   isRatingItemDisabled,
   normalizeRatingValue,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/rating'
 import type {
   ChangeAction,
   ChangeEventDetails,
@@ -24,21 +22,14 @@ import type {
   RatingOrientation,
   RatingPreviewChangeReason,
 } from '@hamur/ui-core'
-import {
-  getRatingModel,
-  isRadioGroupDirty,
-  isRadioGroupFilled,
-  styleToString,
-} from '@hamur/ui-core'
+import { getRatingModel } from '@hamur/ui-core/rating'
+import { isRadioGroupDirty, isRadioGroupFilled } from '@hamur/ui-core/radio-group'
+import { styleToString } from '@hamur/ui-core/props'
 import type { RatingLabels } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInputStyle,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInputStyle } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   FieldState,

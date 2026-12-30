@@ -93,7 +93,11 @@ let broken = false
 const breakSource: Plugin = {
   name: 'prebuilt-break',
   transform(code, id) {
-    if (!toBreak || id.split('?')[0] !== resolve(ROOT, toBreak.source)) return undefined
+    if (!toBreak) return undefined
+    const file = id.split('?')[0]
+    if (toBreak.loadedBy && file === resolve(ROOT, toBreak.loadedBy))
+      return { code: `import ${JSON.stringify(resolve(ROOT, toBreak.source))}\n${code}`, map: null }
+    if (file !== resolve(ROOT, toBreak.source)) return undefined
     const changed = toBreak.change(code)
     broken ||= changed !== code
     return { code: changed, map: null }

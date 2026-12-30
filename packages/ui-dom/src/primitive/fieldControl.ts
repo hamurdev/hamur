@@ -1,4 +1,5 @@
-import { createFieldFocusTracker, getAriaLabelledBy } from '@hamur/ui-core'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
+import { getAriaLabelledBy } from '@hamur/ui-core/labelable'
 import type { AnyInstance, FieldControlRegistration } from '@hamur/ui-core'
 import type { FieldState } from '@hamur/ui-core/primitive/index'
 import { Timeout } from '../popups/timeout'

@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { HEADER_CSS } from '@hamur/ui-core'
+import { HEADER_CSS } from '@hamur/ui-core/header'
 import { headerPrimitive, headerTags } from '@hamur/ui-dom/header'
 import type { HeaderStuckChangeDetails } from '@hamur/ui-dom/header'
 import { useCSPContext } from '../../internals/csp-context/CSPContext'

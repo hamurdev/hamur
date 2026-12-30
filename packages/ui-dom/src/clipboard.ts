@@ -1,10 +1,9 @@
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
-  createGenericEventDetails,
   getClipboardAnnouncement,
   getClipboardFailure,
   getClipboardTimeoutDelay,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/clipboard'
 import type {
   ClipboardFailure,
   ClipboardLabels,
@@ -19,7 +18,9 @@ import {
   getClipboardLabels,
   isClipboardTriggerNamed,
 } from '@hamur/ui-core/clipboard'
-import { definePrimitive, defineOptions, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerWindow } from '@hamur/ui-utils/owner'

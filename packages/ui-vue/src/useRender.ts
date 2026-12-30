@@ -6,7 +6,7 @@ import {
   getStateAttributes,
   mergeClassNames,
   mergeProps,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/props'
 import type { Props, PropsInput, StateAttributesMapping } from '@hamur/ui-core'
 import { isHydrating, isServerRendering } from './server'
 import { resolveElementTarget, toElement } from './primitive'

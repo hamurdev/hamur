@@ -1,19 +1,14 @@
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import { compareItemEquality, defaultItemEquality } from '@hamur/ui-core/item-equality'
 import {
-  REASONS,
-  compareItemEquality,
-  defaultItemEquality,
   getTreeItemState,
   getTreeLabels,
   isTreeDirty,
   isTreeFilled,
-  styleToString,
-  createChangeEventDetails,
   createTreeModel,
   createTreeModelFromItems,
   createTreeValueMatcher,
-  getListboxRangeValue,
-  getListboxToggleAllValue,
   getTreeAnnouncement,
   getTreeAriaProps,
   getTreeCascadeChanges,
@@ -27,16 +22,17 @@ import {
   getTreeMoveValidity,
   getTreeRemovalTarget,
   getTreeRowSelectionData,
-  getTreeSelectFilter,
   getTreeSelectedValues,
   getTreeSiblingsToExpand,
   getTreeTabStop,
   isTreeExpandSiblingsKey,
   normalizeTreeCascadeValue,
   projectTreeCascadeValue,
-  stringifyAsLabel,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tree'
+import { styleToString } from '@hamur/ui-core/props'
+import { getListboxRangeValue, getListboxToggleAllValue } from '@hamur/ui-core/listbox'
+import { getTreeSelectFilter } from '@hamur/ui-core/tree-select'
+import { stringifyAsLabel } from '@hamur/ui-core/value-label'
 import type {
   ChangeEventDetails,
   ItemEqualityComparer,
@@ -74,13 +70,9 @@ import {
   toggleBranch,
 } from './child-loader'
 import { autoScrollOnDrag } from './drag-auto-scroll'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  linked,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   Context,

@@ -1,16 +1,18 @@
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   getTextareaAutosizeInitialRows,
   getTextareaAutosizeBounds,
   getTextareaAutosizeExtra,
   getTextareaAutosizeMeasureText,
   getTextareaAutosizeOwnedStyle,
   normalizeTextareaAutosizeRows,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/textarea-autosize'
 import type { TextareaAutosizeActions } from '@hamur/ui-core'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { warn } from '@hamur/ui-utils/warn'
-import { defineOptions, definePrimitive, fieldControl, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type { AnyInstance, ResolvedOptions, PartTree } from '@hamur/ui-core/primitive/index'
 import { Frame, Timeout } from './popups/timeout'
 import { TEXT_STYLE_PROPERTIES, copyStyle } from './text-style'

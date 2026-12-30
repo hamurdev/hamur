@@ -9,7 +9,10 @@ import type {
 export { MaskedInputRoot as Root } from './root/MaskedInputRoot'
 export { MaskedInputInput as Input } from './input/MaskedInputInput'
 export { MaskedInputGuide as Guide } from './guide/MaskedInputGuide'
-export { formatMaskedInput as format, conformMaskedInput as conform } from '@hamur/ui-core'
+export {
+  formatMaskedInput as format,
+  conformMaskedInput as conform,
+} from '@hamur/ui-core/masked-input'
 
 export type Mask = MaskedInputMask
 export type MaskProp = MaskedInputMaskProp

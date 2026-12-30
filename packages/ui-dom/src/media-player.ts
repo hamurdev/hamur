@@ -1,5 +1,5 @@
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   clampMediaPlayerTime,
   clampMediaPlayerVolume,
   createMediaPlayerChangeDetails,
@@ -15,7 +15,7 @@ import {
   isMediaPlayerCaptionKind,
   isMediaPlayerLive,
   isMediaPlayerSeekable,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/media-player'
 import type {
   MediaPlayerActions,
   MediaPlayerChangeEventDetails,

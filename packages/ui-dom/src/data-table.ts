@@ -1,18 +1,20 @@
 import { RegistrationOrder, sectionOf } from './document-order'
 import {
   REASONS,
-  compareItemEquality,
   createChangeEventDetails,
   createGenericEventDetails,
+  toNativeEvent,
+} from '@hamur/ui-core/events'
+import { compareItemEquality } from '@hamur/ui-core/item-equality'
+import {
   getDataTableAnnouncement,
   getDataTableKeyMove,
   getDataTableNextSort,
   getDataTableSelectAllState,
   getDataTableTargetCell,
-  isListboxItemSelected,
-  stringifyAsLabel,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/data-table'
+import { isListboxItemSelected } from '@hamur/ui-core/listbox'
+import { stringifyAsLabel } from '@hamur/ui-core/value-label'
 import type {
   DataTableAnnouncement,
   DataTableLabels,

@@ -3,10 +3,7 @@
     "correctness": "error",
     "suspicious": "warn"
   },
-  "ignorePatterns": [
-    "**/build/**",
-    "**/dist/**"
-  ],
+  "ignorePatterns": ["**/build/**", "**/dist/**"],
   "rules": {
     "no-unused-vars": [
       "error",
@@ -15,5 +12,104 @@
         "argsIgnorePattern": "^_"
       }
     ]
-  }
+  },
+  "overrides": [
+    {
+      "files": ["**/packages/ui-*/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@hamur/ui-core",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-core/index",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-core/primitive",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-core/primitive/index",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-dom",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-dom/index",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/packages/ui-core/src/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "@hamur/ui-core",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-core/index",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-core/primitive",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-core/primitive/index",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-dom",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              },
+              {
+                "name": "@hamur/ui-dom/index",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              }
+            ],
+            "patterns": [
+              {
+                "regex": "^(\\.\\.?/)+(primitive|primitive/index|index)$|^\\.\\.?$",
+                "message": "Import from the module that defines it, so that a change reaches only the tests that load it.",
+                "allowTypeImports": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["**/packages/ui-core/src/index.ts"],
+      "rules": {
+        "no-restricted-imports": "off"
+      }
+    }
+  ]
 }

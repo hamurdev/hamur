@@ -6,7 +6,7 @@ import {
   matchesHotkeyChord,
   parseHotkey,
   resolveHotkeyChord,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/hotkeys'
 import type {
   HotkeyCallback,
   HotkeyChord,

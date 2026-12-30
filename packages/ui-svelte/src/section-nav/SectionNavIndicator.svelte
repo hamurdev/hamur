@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getSectionNavPrehydrationScript } from '@hamur/ui-dom'
+  import { getSectionNavPrehydrationScript } from '@hamur/ui-dom/section-nav-prehydration'
   import type { SectionNavOptions } from '@hamur/ui-dom/section-nav'
   import { useCSPContext } from '../internals/csp.svelte'
   import { useIsHydrating } from '../internals/internals.svelte'

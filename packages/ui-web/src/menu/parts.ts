@@ -5,7 +5,7 @@
  * filter of the provider around a root, and a menubar's roving focus for its triggers.
  */
 import { withMenuFilter, type MenuParentLink } from '@hamur/ui-dom/popups/menuRuntime'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import { afterCurrentAnimations } from '@hamur/ui-dom/popups/animations'
 import type { MenubarApi } from '@hamur/ui-dom/menubar'
 import { keyOf } from '../internals/composite'

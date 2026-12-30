@@ -1,5 +1,6 @@
 import { defaultItemEquality } from '@hamur/ui-core/item-equality'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { isElementDisabled } from '@hamur/ui-utils/isElementDisabled'
 import { contains } from '@hamur/ui-utils/shadowDom'

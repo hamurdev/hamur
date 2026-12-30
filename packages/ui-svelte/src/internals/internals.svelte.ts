@@ -1,17 +1,15 @@
 import { getContext, onDestroy, onMount, setContext, tick, untrack } from 'svelte'
 import { BROWSER } from 'esm-env'
+import { createControllableState } from '@hamur/ui-core/controllable-state'
 import {
-  createControllableState,
   createFieldFocusTracker,
   DEFAULT_VALIDITY_STATE,
   FieldValidation,
-  getAriaLabelledBy,
   getCombinedFieldValidityData,
   getFormError,
   hasFormError,
-  mergeDescribedBy,
-  pickControlId,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/field'
+import { getAriaLabelledBy, mergeDescribedBy, pickControlId } from '@hamur/ui-core/labelable'
 import type {
   ControllableState,
   ControllableStateOptions,
@@ -24,7 +22,7 @@ import type {
   ReactiveHost,
   Ref as CoreRef,
 } from '@hamur/ui-core'
-import { whenAnimationsFinished } from '@hamur/ui-dom'
+import { whenAnimationsFinished } from '@hamur/ui-dom/animations-finished'
 import type { FieldApi, FieldScope } from '@hamur/ui-dom/field'
 import type { FieldsetApi } from '@hamur/ui-core/fieldset'
 import type { FormApi, FormContextValue } from '@hamur/ui-core/form'

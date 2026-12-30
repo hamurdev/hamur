@@ -19,7 +19,7 @@ import {
   useId,
 } from 'vue'
 import type { InjectionKey } from 'vue'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import { navigationMenuPrimitive, navigationMenuTags } from '@hamur/ui-dom/navigation-menu'
 import type { NavigationMenuRuntime } from '@hamur/ui-dom/navigation-menu'
 import { withState } from '../listbox/lives'

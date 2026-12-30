@@ -1,6 +1,6 @@
 import { Show } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom'
+import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom/tabs-prehydration'
 import { useCSPContext } from '../csp-provider'
 import type { PartProps } from '../internals/Element'
 import { useIsHydrating } from '../internals/hydration'

@@ -1,7 +1,7 @@
 import { createEffect, Show } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type { JsonTreeViewNode, JsonTreeViewType, Props as CoreProps } from '@hamur/ui-core'
-import { checkJsonTreeViewParts } from '@hamur/ui-dom'
+import { checkJsonTreeViewParts } from '@hamur/ui-dom/json-tree-view'
 import { useTreeItemElement } from '../tree/TreeItem'
 import { useJsonTreeViewRootContext } from './context'
 import type { TreeItemProps, TreeItemState } from '../tree/TreeItem'

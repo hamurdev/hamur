@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { getMediaPlayerVolumeValueText } from '@hamur/ui-core'
+import { getMediaPlayerVolumeValueText } from '@hamur/ui-core/media-player'
 import { SliderThumb } from '../../slider/thumb/SliderThumb'
 import { useMediaPlayerView } from '../root/MediaPlayerRoot'
 

@@ -1,10 +1,6 @@
 <script lang="ts">
-  import {
-    hasComboboxValue,
-    hasNullItemLabel,
-    resolveSelectedLabel,
-    resolveSelectedLabels,
-  } from '@hamur/ui-core'
+  import { hasComboboxValue } from '@hamur/ui-core/combobox'
+  import { hasNullItemLabel, resolveSelectedLabel, resolveSelectedLabels } from '@hamur/ui-core/value-label'
   import { comboboxKind } from '@hamur/ui-dom/combobox-primitive'
   import type { ComboboxRuntime } from '@hamur/ui-dom/popups/comboboxRuntime'
   import ValueLabel from '../internals/ValueLabel.svelte'
