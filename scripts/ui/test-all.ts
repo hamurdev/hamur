@@ -771,6 +771,8 @@ async function vitest(job: Job, files: string[], tag: string): Promise<Outcome> 
     // A gap suite's known failures mostly time out; at 10s each, one file took 12 minutes.
     `--testTimeout=${job.suite.gaps ? 4000 : 10000}`,
     '--hookTimeout=10000',
+    // A `vmThreads` worker keeps every file's modules; recycling it at this size lets eight workers fit in 16 GB.
+    ...(job.env === 'jsdom' ? ['--vmMemoryLimit=1000MB'] : []),
     ...(job.shard ? [`--shard=${job.shard}`] : []),
   ]
   const started = Date.now()

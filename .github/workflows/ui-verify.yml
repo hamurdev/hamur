@@ -95,12 +95,12 @@ jobs:
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
   # Each heavy suite's Chromium run has a job of its own and the jsdom runs share a few. Within a job the jsdom runs go
-  # one at a time with the builds and checks beside them (four workers for one suite, three for a group's suites, two for
-  # neutral-angular, whose three were killed for memory on 8x16, as neutral-svelte's four and two suites of a group at
-  # once were), then Chromium
+  # one at a time with the builds and checks beside them, eight workers each: `test-all.ts` recycles a worker at 1000 MB,
+  # and without that limit seven were killed for memory on 8x16. Then Chromium
   # alone in four shards at once, which keeps the CPU busy where two left it idle; the single-frame tests do not survive
   # a browser sharing CPU with a build. The neutral suites run from a bundle in Chromium, in two processes of seven
-  # workers; `prebuilt/check.ts` breaks a source to prove that the bundle's tests still fail, and the nightly run compares
+  # workers (twelve for neutral-vue; with twelve neutral-angular was slower and a neutral-solid file failed);
+  # `prebuilt/check.ts` breaks a source to prove that the bundle's tests still fail, and the nightly run compares
   # the names with a run on the dev server. The styled
   # layer's checks (a Vitest process over five projects beside five type checks), the site's build and the MCP test's own
   # build of it each take 4 to 9 GB, and together more than the 16 GB of the runner, so each of the three has a job.
@@ -131,13 +131,11 @@ jobs:
           - name: 5
             chromium: "neutral-vue vue,dom"
           - name: 6
-            jsdom: "neutral-solid neutral-svelte"
-            workers: 3
+            jsdom: "neutral-svelte react-next-upstream neutral-web"
           - name: 7
-            jsdom: "neutral-angular react-next-upstream"
-            workers: 2
+            jsdom: "neutral-angular neutral-solid neutral-vue"
           - name: 8
-            jsdom: "neutral-vue neutral-web"
+            jsdom: "vue,svelte,solid,angular,core,dom"
             checks: "docs,surface,agent-coverage,contracts,logic-budget,gen-parts"
           - name: 9
             checks: "ui,ui-tests"
@@ -148,8 +146,6 @@ jobs:
           - name: 11
             scripts: true
             checks: "docs-site-mcp"
-          - name: 12
-            jsdom: "vue,svelte,solid,angular,core,dom"
     steps:
       - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -176,7 +172,6 @@ jobs:
           CHROMIUM: ${{ matrix.chromium }}
           PREBUILT_NAMES: ${{ github.event_name == 'schedule' }}
           CHROMIUM_JOBS: ${{ matrix.jobs }}
-          JSDOM_WORKERS: ${{ matrix.workers }}
           BUILDS: ${{ matrix.builds }}
           CHECKS: ${{ matrix.checks }}
         run: |
@@ -193,9 +188,10 @@ jobs:
             for only in "$@"; do
               extra=()
               case "$env $only" in
-                jsdom*,*) extra=(--workers 3 --jobs 1) ;;
-                jsdom*) extra=(--workers "${JSDOM_WORKERS:-4}") ;;
+                jsdom*) extra=(--workers 8 --jobs 1) ;;
+                "chromium neutral-vue") extra=(--prebuilt --jobs 2 --workers 12) ;;
                 "chromium neutral-"*) extra=(--prebuilt --jobs 2 --workers 7) ;;
+                "chromium react-next-upstream") extra=(--shards 4 --jobs 4 --workers 6) ;;
                 *) extra=(--shards 4 --jobs "${CHROMIUM_JOBS:-4}") ;;
               esac
               bun scripts/ui/test-all.ts --only "$only" --env "$env" --no-builds --max-reruns 2 "${extra[@]}" || { status=1; continue; }
