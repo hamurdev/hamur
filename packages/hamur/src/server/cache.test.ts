@@ -312,6 +312,35 @@ describe("cachedHandler", () => {
     expect(await (await runHandler(handler, event("/", { waits }))).text()).toBe("2")
   })
 
+  test("only the caller that starts a stale refresh discards its live answer", async () => {
+    at(0)
+    const cache = createCache(
+      "handlers",
+      function refresh() {},
+      { maxAge: 1, base: freshBase() },
+      (value): value is string => typeof value === "string",
+    )
+    const gate = Promise.withResolvers<string>()
+    const waits: Promise<unknown>[] = []
+    const discarded: string[] = []
+    const read = (caller: string) =>
+      cache.get(
+        ["key"],
+        async () => (caller === "first" ? "stored" : gate.promise),
+        (promise) => void waits.push(promise),
+        () => {},
+        (value) => (value === "stored" ? "store" : "own"),
+        () => void discarded.push(caller),
+      )
+    expect(await read("first")).toBe("stored")
+    at(2)
+    expect(await read("owner")).toBe("stored")
+    expect(await read("waiter")).toBe("stored")
+    gate.resolve("live")
+    await Promise.all(waits)
+    expect(discarded).toEqual(["owner"])
+  })
+
   test("a stale read that began while a refresh ran starts no second refresh when that refresh ends before it decides", async () => {
     const index = memoryDriver()
     let pause: { reached: () => void; go: Promise<void> } | undefined
