@@ -1,3 +1,4 @@
+import { syncExternalValue } from './primitive/external-value'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
@@ -160,15 +161,9 @@ export const autocompletePrimitive = /* @__PURE__ */ definePrimitive({
   state: (options: Flags) => ({ ...comboboxState(options), inlineValue: '' }),
   asleep: popupPrimitiveAsleep,
   api(context) {
-    const runtime = makeRuntime(context)
-    // An external write bypasses changeInput, even when it restores the same typed value.
-    const change: typeof context.change = (key, value, init) => {
-      const accepted = context.change(key, value, init)
-      if (accepted && key === 'value') context.set('inlineValue', '')
-      return accepted
-    }
-    Object.assign(runtime, { '~change': change })
-    return runtime
+    return syncExternalValue(makeRuntime(context), context.change, () => {
+      context.set('inlineValue', '')
+    })
   },
   slots: (slot) => ({
     ...comboboxSlots(slot, autocompleteKind),
