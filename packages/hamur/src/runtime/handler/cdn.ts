@@ -115,9 +115,15 @@ export function cdnMayKeep(context: CdnContext, response: Response, event: Hamur
   )
 }
 
+/** Whether one URL has answers that Vary cannot tell apart. A tenant can still give the browser a lifetime. */
+export function cdnMixesAnswers(event: HamurEvent): "variant" | "hosts" | undefined {
+  if (cacheVariantOf(event.context) !== undefined) return "variant"
+  return cdnMixesHosts(event) ? "hosts" : undefined
+}
+
 /**
  * `Cache-Control: public, s-maxage=…` for a cached 2xx answer that sets no cookie and has no `cache-control` of its own; `private` where
- * a CDN may mix the hosts of an app with tenants. No entry holds a cookie, so one on the answer of a cache was set for this visitor
+ * a CDN may mix answers. No entry holds a cookie, so one on the answer of a cache was set for this visitor
  * outside it, by middleware or a session: that answer is `private, no-store`, whatever the cache or its entry said.
  */
 export function cdnCacheControl(
@@ -141,8 +147,8 @@ export function cdnCacheControl(
   }
   if (response.headers.has("set-cookie") || response.headers.has("cache-control")) return response
   if (/^\s*text\/event-stream/i.test(response.headers.get("content-type") ?? "")) return response
-  // A CDN cannot see the key part a cacheVariant adds, and some ignore Vary on HTML
-  if (cacheVariantOf(event.context) !== undefined) return withHeaders(response, [["cache-control", "private"]])
+  const mixed = cdnMixesAnswers(event)
+  if (mixed === "variant") return withHeaders(response, [["cache-control", "private"]])
   const added: Array<[string, string]> = []
   if (cdnOnly && runtime.name === "netlify") {
     added.push(
@@ -161,7 +167,7 @@ export function cdnCacheControl(
     const clientMaxAge = life ? life[2] : options.clientMaxAge
     const staleMaxAge = life?.[1] ?? options.staleMaxAge ?? 31536000
     const rescued = answerRescued(event)
-    const shared = !cdnMixesHosts(event)
+    const shared = !mixed
     const value = `public, ${clientMaxAge === null || clientMaxAge === undefined ? "" : `max-age=${rescued ? 0 : clientMaxAge}, `}s-maxage=${rescued ? 0 : (life?.[0] ?? options.maxAge)}${swr ? `, stale-while-revalidate=${staleMaxAge}` : ""}${options.staleIfError === undefined ? "" : `, stale-if-error=${options.staleIfError}`}`
     added.push([
       "cache-control",
