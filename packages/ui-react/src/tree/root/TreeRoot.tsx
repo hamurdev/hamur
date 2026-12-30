@@ -19,7 +19,6 @@ import {
 } from '@hamur/ui-dom/tree'
 import type { TreeApi, TreeItemRow, TreeOptions, TreeView } from '@hamur/ui-dom/tree'
 import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
-import { nameSource } from '@hamur/ui-dom/name-check'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
 import { useMergedRefs } from '@hamur/ui-utils/useMergedRefs'
 import { EMPTY_ARRAY } from '@hamur/ui-utils/empty'
@@ -133,9 +132,7 @@ const treeRoot: RootCapability = (instance, options, props) => {
     required,
     itemToStringValue,
   })
-  const accessibleName =
-    process.env.NODE_ENV !== 'production' &&
-    nameSource(labelable.labelId, fieldset?.legendId, props['aria-labelledby'], props['aria-label'])
+  const accessibleName = TreeNameCheck.source(props, labelable.labelId, fieldset?.legendId)
   const rows = useTreeRows(instance, items)
   const state = React.useMemo(
     () => ({ collection: rows, groups: null, activeItem: null, columns: null }),

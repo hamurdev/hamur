@@ -22,7 +22,6 @@ import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
 import type { JsonTreeViewTextPiece } from '@hamur/ui-dom'
 import { jsonTreeViewPrimitive } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewApi, JsonTreeViewView } from '@hamur/ui-dom/json-tree-view'
-import { nameSource } from '@hamur/ui-dom/name-check'
 import { injectDirection } from '../internals/direction'
 import { injectModel } from '../internals/instanceModel'
 import { injectOptimistic } from '../internals/optimistic'
@@ -280,9 +279,7 @@ export function injectJsonTreeViewRoot(owner: Owner): PartHooks {
     const nameCheck = new TreeNameCheck()
     afterRenderEffect(() => {
       void model()
-      nameCheck.check(
-        nameSource(host.getAttribute('aria-labelledby'), host.getAttribute('aria-label')),
-      )
+      nameCheck.checkElement(host)
     })
     inject(DestroyRef).onDestroy(() => nameCheck.dispose())
   }

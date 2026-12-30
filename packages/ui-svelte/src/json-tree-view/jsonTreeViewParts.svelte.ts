@@ -1,16 +1,13 @@
-import { getContext, onDestroy, setContext } from 'svelte'
+import { getContext, setContext } from 'svelte'
 import type { Snippet } from 'svelte'
 import type { JsonTreeViewNode } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
 import type { JsonTreeViewApi } from '@hamur/ui-dom/json-tree-view'
-import { nameSource } from '@hamur/ui-dom/name-check'
-import { isDevelopment } from '../internals/dev'
 import { useDirection } from '../internals/direction.svelte'
 import { useIdScope } from '../internals/internals.svelte'
-import { attachRootAfterParts } from '../internals/lateRoot.svelte'
 import { provideInstance, useSelect } from '../internals/primitive.svelte'
-import { requireRoot, requireRow, useTreeHost, useTreeItemRow } from '../tree/treeParts.svelte'
+import { requireRoot, requireRow, useTreeRootParts, useTreeItemRow } from '../tree/treeParts.svelte'
 
 type Props = Record<string | symbol, any>
 type Hooked = { slot: () => Props; rest: () => Props }
@@ -59,16 +56,12 @@ export function useJsonTreeViewRoot(
 ) {
   provideInstance(instance, 'tree')
   const api = instance.api as unknown as JsonTreeViewApi
-  if (isDevelopment()) {
-    const check = new TreeNameCheck()
-    onDestroy(() => check.dispose())
-    $effect(() => {
-      const rest = restProps()
-      check.check(nameSource(rest['aria-labelledby'], rest['aria-label']))
-    })
-  }
-  useTreeHost(instance, 'JsonTreeView', () => api.json.getTreeParams().items)
-  attachRootAfterParts(instance)
+  useTreeRootParts(
+    instance,
+    'JsonTreeView',
+    () => api.json.getTreeParams().items,
+    () => TreeNameCheck.source(restProps()),
+  )
   return restProps
 }
 

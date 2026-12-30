@@ -16,6 +16,24 @@ export class NameCheck<Args extends unknown[] = []> {
 
   constructor(private readonly message: string | ((...args: Args) => string)) {}
 
+  static source(props: object, ...labels: unknown[]) {
+    if (process.env.NODE_ENV === 'production') return undefined
+    const attrs = props as Record<string, unknown>
+    return nameSource(...labels, attrs['aria-labelledby'], attrs['aria-label'])
+  }
+
+  checkElement(this: NameCheck, host: Element, ...labels: unknown[]) {
+    if (process.env.NODE_ENV !== 'production') {
+      this.check(
+        nameSource(
+          ...labels,
+          host.getAttribute('aria-labelledby'),
+          host.getAttribute('aria-label'),
+        ),
+      )
+    }
+  }
+
   check(accessibleName: unknown, ...args: Args) {
     if (process.env.NODE_ENV === 'production') return
     if (hasName(accessibleName)) {

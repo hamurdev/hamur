@@ -6,8 +6,6 @@ import {
   h,
   inject,
   onMounted,
-  onScopeDispose,
-  onUpdated,
   provide,
   useId,
   watch,
@@ -27,7 +25,6 @@ import { jsonTreeViewPrimitive, jsonTreeViewTags } from '@hamur/ui-dom/json-tree
 import type { JsonTreeViewApi } from '@hamur/ui-dom/json-tree-view'
 import { getTreeRowInfo, treePrimitive } from '@hamur/ui-dom/tree'
 import type { TreeOptions, TreeView } from '@hamur/ui-dom/tree'
-import { nameSource } from '@hamur/ui-dom/name-check'
 import { useBaseUiId } from '../internals'
 import { useDirection } from '../direction'
 import { createParts, injectInstance, instanceKey, usePart, usePrimitive } from '../primitive'
@@ -49,7 +46,7 @@ import type {
   TreeRootExpandedChangeEventDetails,
   TreeRootHighlightEventDetails,
 } from '../tree/index'
-import { treeHostOf, useTreeRows } from '../tree/shared'
+import { treeHostOf, useTreeName, useTreeRows } from '../tree/shared'
 
 export type {
   TreeItemContentState as JsonTreeViewItemContentState,
@@ -268,13 +265,7 @@ export const JsonTreeViewRoot = /* @__PURE__ */ defineComponent({
 
     onMounted(() => checkJsonTreeViewParts({ part: 'Root', value: slots.default }))
 
-    if (process.env.NODE_ENV !== 'production') {
-      const nameCheck = new TreeNameCheck()
-      const check = () => nameCheck.check(nameSource(attrs['aria-labelledby'], attrs['aria-label']))
-      onMounted(check)
-      onUpdated(check)
-      onScopeDispose(() => nameCheck.dispose())
-    }
+    useTreeName(() => TreeNameCheck.source(attrs))
 
     const template = (node: JsonTreeViewNode): VNodeChild =>
       (slots.default?.(node) ?? null) as VNodeChild

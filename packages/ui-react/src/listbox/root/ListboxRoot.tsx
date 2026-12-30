@@ -11,7 +11,6 @@ import {
 } from '@hamur/ui-dom/listbox'
 import type { ListboxApi, ListboxFlags, ListboxView } from '@hamur/ui-dom/listbox'
 import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
-import { nameSource } from '@hamur/ui-dom/name-check'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
 import { useMergedRefs } from '@hamur/ui-utils/useMergedRefs'
 import {
@@ -87,9 +86,7 @@ const listboxRoot: RootCapability = (instance, options, props) => {
     required: required as boolean,
     itemToStringValue,
   })
-  const accessibleName =
-    process.env.NODE_ENV !== 'production' &&
-    nameSource(labelable.labelId, fieldset?.legendId, props['aria-labelledby'], props['aria-label'])
+  const accessibleName = ListboxNameCheck.source(props, labelable.labelId, fieldset?.legendId)
   const state = React.useMemo(
     () => ({ collection: items ?? [], groups: null, activeItem: null, columns: null }),
     [items],

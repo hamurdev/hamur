@@ -30,7 +30,6 @@ import {
 import type { TreeApi, TreeItemRow, TreeOptions, TreeView } from '@hamur/ui-dom/tree'
 import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import type { VirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
-import { nameSource } from '@hamur/ui-dom/name-check'
 import { injectDirection } from '../internals/direction'
 import { injectFieldContext } from '../internals/fieldContext'
 import { injectFormContext } from '../internals/formContext'
@@ -211,14 +210,7 @@ export function injectTreeRoot(owner: Owner): PartHooks {
     const nameCheck = new TreeNameCheck()
     afterRenderEffect(() => {
       void model()
-      nameCheck.check(
-        nameSource(
-          labelable.labelId(),
-          fieldset?.legendId(),
-          host.getAttribute('aria-labelledby'),
-          host.getAttribute('aria-label'),
-        ),
-      )
+      nameCheck.checkElement(host, labelable.labelId(), fieldset?.legendId())
     })
     inject(DestroyRef).onDestroy(() => nameCheck.dispose())
   }

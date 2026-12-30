@@ -26,7 +26,6 @@ import {
 } from '@hamur/ui-dom/listbox'
 import type { ListboxApi } from '@hamur/ui-dom/listbox'
 import { fieldStateOf } from '@hamur/ui-dom/primitive/fieldControl'
-import { nameSource } from '@hamur/ui-dom/name-check'
 import type { PartProps } from '../internals/Element'
 import { useDirection } from '../internals/direction'
 import { useFieldContext, useFormContext, useLabelableContext } from '../internals/field'
@@ -104,16 +103,8 @@ const listboxRoot: RootCapability = (instance, options, props) => {
   if (process.env.NODE_ENV !== 'production') {
     const nameCheck = new ListboxNameCheck()
     onCleanup(() => nameCheck.dispose())
-    createEffect(
-      () =>
-        nameSource(
-          labelable.labelId,
-          fieldset?.legendId,
-          props['aria-labelledby'],
-          props['aria-label'],
-        ),
-      (accessibleName) => nameCheck.check(accessibleName),
-    )
+    const name = () => ListboxNameCheck.source(props, labelable.labelId, fieldset?.legendId)
+    createEffect(name, (value) => nameCheck.check(value))
   }
 
   const disabled = () => Boolean(field.disabled || options.disabled)

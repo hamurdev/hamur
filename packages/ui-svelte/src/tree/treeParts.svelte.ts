@@ -9,7 +9,6 @@ import {
   treeValueOf,
 } from '@hamur/ui-dom/tree'
 import type { TreeApi, TreeItemRow, TreeOptions, TreeView } from '@hamur/ui-dom/tree'
-import { nameSource } from '@hamur/ui-dom/name-check'
 import { isDevelopment } from '../internals/dev'
 import { useDirection } from '../internals/direction.svelte'
 import {
@@ -72,11 +71,17 @@ export function useTreeRootOptions(_uid: string) {
  * Shares the tree's Virtualizer registry with a `Virtualizer` among the Root's children: its
  * collection is the visible rows while one is active and `items` are given.
  */
-export function useTreeHost(
+export function useTreeRootParts(
   instance: AnyInstance,
   componentName: string,
   items: () => readonly unknown[] | undefined,
+  source: () => unknown,
 ) {
+  if (isDevelopment()) {
+    const check = new TreeNameCheck()
+    onDestroy(() => check.dispose())
+    $effect(() => check.check(source()))
+  }
   const api = instance.api as unknown as TreeApi
   const revision = useSelect(instance, (state: TreeView) => state.revision)
   const expanded = useSelect(instance, (state: TreeView) => state.expanded)
@@ -99,6 +104,7 @@ export function useTreeHost(
     }),
     () => state,
   )
+  attachRootAfterParts(instance)
 }
 
 /**
@@ -130,32 +136,20 @@ export function useTreeRoot(
     scope: undefined,
     legendId: fieldset?.legendId,
   })
-  const name = $derived(
-    isDevelopment() &&
-      nameSource(
-        labelable.labelId,
-        fieldset?.legendId,
-        restProps()['aria-labelledby'],
-        restProps()['aria-label'],
-      ),
-  )
   const view = new TreeFieldView(field, () => id)
   fields.set(instance, view)
-  const check = new TreeNameCheck()
-  onDestroy(() => check.dispose())
-  useTreeHost(instance, 'Tree', () => options().items)
-  attachRootAfterParts(instance)
+  const name = () => TreeNameCheck.source(restProps(), labelable.labelId, fieldset?.legendId)
+  useTreeRootParts(instance, 'Tree', () => options().items, name)
   if (instance.host.env === 'server') link.write(untrack(() => input) as never)
   else {
     $effect.pre(() => link.write(input as never))
     $effect(() => {
-      void [value.value, revision.value, options(), labelable.labelId, labelable.messageIds, name]
+      void [value.value, revision.value, options(), labelable.labelId, labelable.messageIds]
       void view.input
       untrack(() => {
         link.write(input as never)
         link.sync(input as never)
         api.controller.syncForm(view.input)
-        check.check(name)
       })
     })
   }

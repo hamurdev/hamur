@@ -15,7 +15,6 @@ import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
 import { jsonTreeViewPrimitive } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewApi, JsonTreeViewView } from '@hamur/ui-dom/json-tree-view'
 import { treePrimitive } from '@hamur/ui-dom/tree'
-import { nameSource } from '@hamur/ui-dom/name-check'
 import { useRefWithInit } from '@hamur/ui-utils/useRefWithInit'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { useBaseUiId } from '../../internals/useBaseUiId'
@@ -98,16 +97,9 @@ export function JsonTreeViewRoot(
     checkJsonTreeViewParts({ part: 'Root', value: children })
   }, [children])
 
-  const accessibleName =
-    process.env.NODE_ENV !== 'production' &&
-    nameSource(
-      (elementProps as Record<string, unknown>)['aria-labelledby'],
-      (elementProps as Record<string, unknown>)['aria-label'],
-    )
+  const accessibleName = TreeNameCheck.source(elementProps)
   const nameCheck = useRefWithInit(() => new TreeNameCheck()).current
-  React.useEffect(() => {
-    nameCheck.check(accessibleName)
-  }, [nameCheck, accessibleName])
+  React.useEffect(() => nameCheck.check(accessibleName), [nameCheck, accessibleName])
   React.useEffect(() => () => nameCheck.dispose(), [nameCheck])
 
   const template = typeof children === 'function' ? children : renderNothing
