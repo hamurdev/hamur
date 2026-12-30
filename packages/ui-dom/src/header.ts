@@ -29,7 +29,7 @@ import { error } from '@hamur/ui-utils/error'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { getLayers } from './popups/layers'
+import { getLayers, watchLayers } from './popups/layers'
 import type { PopupLayer } from './popups/layers'
 import { Timeout } from './popups/timeout'
 import { readScroll } from './scroll-direction'
@@ -123,7 +123,8 @@ const JUMP_END = 150
 const TAP_END = 500
 const SECTIONS = 'article,aside,main,nav,section'
 // The trigger of a Sidebar's drawer has no mark but these, and is no trigger of its layer.
-const OPEN_TRIGGER = '[data-popup-open],[aria-haspopup][aria-expanded="true"]'
+const OPEN_TRIGGER =
+  '[data-popup-open],[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]'
 const CURRENT_PAGE = '[aria-current="page"]'
 
 const rows = new Set<Row>()
@@ -244,12 +245,20 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         return { height, current: now }
       }
 
+      const holdsStatic = () =>
+        own.some((row) => row.element.hasAttribute('data-header-static') && isHeld(row.element))
+
       const sync = (change: Change, isShown = false) => {
         const position = getPosition(element)
         const policies = getHeaderPolicies(
           own.map((row) => row.policy),
           position,
         )
+        // CSS needs the effective policy before focusin, including for Rows in wrappers.
+        own.forEach((row, index) =>
+          row.element.toggleAttribute('data-header-static', policies[index] === 'static'),
+        )
+        if (!isPressed) isStaticHeld = holdsStatic()
         const sizes = own.map((row, index) => ({ policy: policies[index], ...measureRow(row) }))
         const { staticHeight, size, difference } = getHeaderLayout(sizes, false)
         const leaving = isStaticHeld ? 0 : staticHeight
@@ -265,8 +274,12 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         const distance = scrollTop - start
         const input = { distance, max: maxScroll - start, size, showAtEnd: false }
         if (!policies.includes('hide')) scroll = null
-        else if (!scroll || isShown || isHeld(element)) scroll = createScrollDirectionState(input)
-        else scroll = reduceScrollDirection(scroll, input)
+        else if (!scroll || !isPressed) {
+          scroll =
+            !scroll || isShown || isHeld(element)
+              ? createScrollDirectionState(input)
+              : reduceScrollDirection(scroll, input)
+        }
 
         const hidden = scroll?.hidden ?? false
         const { hiddenHeight, shifts } = getHeaderLayout(sizes, hidden)
@@ -304,12 +317,7 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         if (scroll?.hidden) instance.batch(() => sync(change, true))
       }
       const holdStatic = () => {
-        // Not during a press, which would lose its click to a Row that moves.
-        if (isPressed) return
-        const next = own.some((row) => row.policy === 'static' && isHeld(row.element))
-        if (next === isStaticHeld) return
-        isStaticHeld = next
-        layer.refreshSoon()
+        if (!isPressed && holdsStatic() !== isStaticHeld) layer.refreshSoon()
       }
 
       const release = () => {
@@ -358,7 +366,6 @@ function createHeaderApi(context: ApiContext): HeaderApi {
               options.onStuckChange?.(facts.stuck, createChangeEventDetails(reason, event, element))
             }
             if (isStale) collect()
-            holdStatic()
             const isScroll = reason === REASONS.scroll
             const isJump = jump.isStarted()
             if (isJump && isScroll) startJump()
@@ -385,15 +392,18 @@ function createHeaderApi(context: ApiContext): HeaderApi {
           show(NONE)
         }
         current = next
+        holdStatic()
       })
       changes.observe(element, {
         subtree: true,
         childList: true,
         attributes: true,
-        attributeFilter: ['aria-current'],
+        attributeFilter: ['aria-current', 'data-popup-open', 'aria-haspopup', 'aria-expanded'],
       })
 
       const stops = [
+        watchLayers(doc, holdStatic),
+        addEventListener(element, 'toggle', holdStatic, true),
         instance.watch((tracker) => {
           const { scrollPadding } = instance.view(tracker).options as HeaderOptions
           layer.update({ scrollPadding })
@@ -538,6 +548,7 @@ function createHeaderRowApi(context: ApiContext): HeaderApi {
       return () => {
         stop()
         checks.clear()
+        element.removeAttribute('data-header-static')
         rows.delete(row)
         refresh()
       }
