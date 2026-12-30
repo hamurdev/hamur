@@ -15,10 +15,27 @@ export function findListScrollParent(element: HTMLElement, axis: ScrollAxis) {
 }
 
 /** A list or one of its wrappers can switch slots without another render. */
-export function observeScrollSlots(observer: MutationObserver, element: HTMLElement) {
-  for (let node: Node = element; !isLastTraversableNode(node); node = getParentNode(node)) {
-    if (node.parentElement?.shadowRoot) observer.observe(node, { attributeFilter: ['slot'] })
+export function observeScrollSlots(element: HTMLElement, changed: () => void, watchLock = false) {
+  const Mutation = ownerWindow(element).MutationObserver
+  if (!Mutation) return null
+  const observer = new Mutation(() => {
+    // A forwarding slot can change without changing the scroll parent itself.
+    observer.disconnect()
+    watch()
+    changed()
+  })
+  function watch() {
+    for (let node: Node = element; !isLastTraversableNode(node); node = getParentNode(node)) {
+      if (node.parentElement?.shadowRoot) observer.observe(node, { attributeFilter: ['slot'] })
+    }
+    if (watchLock) {
+      observer.observe(ownerDocument(element).documentElement, {
+        attributeFilter: ['data-base-ui-scroll-locked'],
+      })
+    }
   }
+  watch()
+  return observer
 }
 
 /** Scheduler can target an overflow container before it fills. Dragging needs room to scroll. */

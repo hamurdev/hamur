@@ -191,22 +191,29 @@ describe('InfiniteScrollController', () => {
       expect(observer().root).toBe(scroller)
     })
 
-    it.skipIf(typeof IntersectionObserver === 'undefined')(
-      'loads after slot reassignment changes the scroll box without rendering the Root',
-      async () => {
+    it.skipIf(typeof IntersectionObserver === 'undefined').each(['direct', 'forwarded'])(
+      'loads after %s slot reassignment changes the scroll box without rendering the Root',
+      async (kind) => {
         vi.unstubAllGlobals()
         const { controller, feed, loads, root, sentinel } = setup({ threshold: 0 })
         const host = document.createElement('div')
         root.append(host)
         host.append(feed, sentinel)
         const shadow = host.attachShadow({ mode: 'open' })
+        const nested = document.createElement('div')
+        if (kind === 'forwarded') shadow.append(nested)
+        const inner = kind === 'direct' ? shadow : nested.attachShadow({ mode: 'open' })
+        const a = document.createElement('slot')
+        const b = document.createElement('slot')
+        b.name = 'forward'
+        nested.append(a, b)
         const box = (name: string) => {
           const scroller = document.createElement('div')
           scroller.style.cssText = 'height: 200px; overflow: auto'
           const slot = document.createElement('slot')
           slot.name = name
           scroller.append(slot)
-          shadow.append(scroller)
+          inner.append(scroller)
           return scroller
         }
         const first = box('')
@@ -219,8 +226,16 @@ describe('InfiniteScrollController', () => {
         expect(first.scrollHeight).toBeGreaterThan(first.clientHeight)
         expect(loads).toHaveLength(0)
 
-        feed.slot = 'next'
-        sentinel.slot = 'next'
+        if (kind === 'forwarded') {
+          feed.slot = 'forward'
+          sentinel.slot = 'forward'
+          await frame()
+          expect(first.scrollHeight).toBeGreaterThan(first.clientHeight)
+          b.slot = 'next'
+        } else {
+          feed.slot = 'next'
+          sentinel.slot = 'next'
+        }
         await frame()
         await frame()
         expect(next.scrollHeight).toBeGreaterThan(next.clientHeight)

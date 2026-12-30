@@ -284,11 +284,20 @@ describe('VirtualizerController', () => {
     expect(scroller.scrollTop).toBe(3180)
   })
 
-  it('switches scroll containers when the list is assigned to another slot', async () => {
+  it.each(['direct', 'forwarded'])('tracks %s slot reassignment', async (kind) => {
     const { controller, element, mount } = setup({ scrollElement: null })
     const host = document.createElement('div')
     document.body.append(host)
     const shadow = host.attachShadow({ mode: 'open' })
+    const nested = document.createElement('div')
+    if (kind === 'forwarded') shadow.append(nested)
+    const inner = kind === 'direct' ? shadow : nested.attachShadow({ mode: 'open' })
+    const a = document.createElement('slot')
+    const b = document.createElement('slot')
+    a.name = 'first'
+    b.name = 'second'
+    a.slot = b.slot = 'first'
+    nested.append(a, b)
     const port = (name: string) => {
       const scroller = document.createElement('div')
       scroller.style.overflowY = 'auto'
@@ -296,7 +305,7 @@ describe('VirtualizerController', () => {
       const slot = document.createElement('slot')
       slot.name = name
       scroller.append(slot)
-      shadow.append(scroller)
+      inner.append(scroller)
       return scroller
     }
     const first = port('first')
@@ -307,6 +316,11 @@ describe('VirtualizerController', () => {
     expect(controller.handle.getScrollElement()).toBe(first)
     const end = controller.getRenderSnapshot().range.end
     element.slot = 'second'
+    if (kind === 'forwarded') {
+      await frame()
+      expect(controller.handle.getScrollElement()).toBe(first)
+      b.slot = 'second'
+    }
     await frame()
     expect(controller.getRenderSnapshot().range.end).toBeGreaterThan(end)
     controller.scrollToIndex(100, { align: 'start' })

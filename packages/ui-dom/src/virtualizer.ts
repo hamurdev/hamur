@@ -671,20 +671,16 @@ export class VirtualizerController {
       element.removeEventListener('focusin', onFocusIn)
       element.removeEventListener('focusout', onFocusOut)
     }
-    if (typeof win.MutationObserver === 'function') {
-      const html = ownerDocument(element).documentElement
-      this.#mutationObserver = new win.MutationObserver(() => {
+    this.#mutationObserver = observeScrollSlots(
+      element,
+      () => {
         this.#detachScroller?.()
         this.#attachScroller()
         this.#readGeometry()
         this.update()
-      })
-      observeScrollSlots(this.#mutationObserver, element)
-      this.#mutationObserver.observe(html, {
-        attributes: true,
-        attributeFilter: ['data-base-ui-scroll-locked'],
-      })
-    }
+      },
+      true,
+    )
     this.mounted = true
     this.ensureModel()
     this.#readGeometry()
