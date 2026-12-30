@@ -274,7 +274,7 @@ export async function runDev(options: RunnerOptions, start: DevStart, hooks: Run
 
 async function startDev(
   options: RunnerOptions,
-  { config, files: restartFiles }: DevStart,
+  { config, imports, files: restartFiles }: DevStart,
   { embedded = false, onSignals }: RunDevHooks,
   added: (() => void)[],
   release: () => void,
@@ -586,7 +586,7 @@ async function startDev(
   // A request can arrive before debounce. Later batches must not extend its wait.
   const settled = () => pending.at(-1)?.done.promise
 
-  const modules = new Set(moduleFiles(hamur.options.modules))
+  const configSources = new Set([...imports, ...moduleFiles(hamur.options.modules)])
   const watchedFiles = new Set([
     ...devHandlerFiles(hamur),
     ...kitState(hamur).watchFiles,
@@ -621,7 +621,7 @@ async function startDev(
           doorRoots(hamur).some(({ door }) => door === file) ||
           watchedFiles.has(file) ||
           named.counts(file) ||
-          modules.has(file) ||
+          configSources.has(file) ||
           envFiles.has(file),
       )
     )
@@ -1391,7 +1391,7 @@ async function startDev(
     const candidates = files.filter(
       (file) =>
         isRestartFile(file, rootDir, rootDirs, configDir) ||
-        modules.has(file) ||
+        configSources.has(file) ||
         watchedFiles.has(file) ||
         dotenv.has(file) ||
         envFiles.has(file),

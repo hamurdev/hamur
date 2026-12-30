@@ -286,6 +286,8 @@ function resolveOpenAPI(value: boolean | OpenAPIConfig | undefined): ResolvedCon
 
 /** A config read and resolved, not frozen yet: its modules may still change it. */
 export interface OpenConfig {
+  /** App and layer configs as loaded, including a custom --config file. */
+  files: string[]
   config: ResolvedConfig
   /** Runs `onResolved` on the config, then freezes it. Called once. */
   finish(onResolved?: LoadConfigOptions["onResolved"]): Promise<ResolvedConfig>
@@ -577,6 +579,7 @@ export async function openConfig(options: Omit<LoadConfigOptions, "onResolved"> 
   recordExplicit(resolved, sources)
   return {
     config: resolved,
+    files: [...(file ? [file] : []), ...tree.layers.map((layer) => layer.file)],
     async finish(onResolved) {
       const moduleHooks = await onResolved?.(resolved, {
         userKeys: sources.slice(1).flatMap((source) => Object.keys(source ?? {})),
