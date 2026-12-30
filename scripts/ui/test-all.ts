@@ -112,9 +112,10 @@ import {
 } from './lib/reuse'
 import {
   createManifestKeys,
-  shadow,
+  saveGreen,
   type SavedManifests,
   type TestManifests,
+  unchangedFiles,
 } from './lib/test-manifest'
 
 const ROOT = resolve(import.meta.dirname, '../..')
@@ -326,7 +327,12 @@ const buildsOnly = flag('builds-only')
 const failFast = flag('fail-fast')
 const maxReruns = arg('max-reruns') === undefined ? Infinity : Number(arg('max-reruns'))
 const reuse = flag('reuse')
-const manifests = flag('manifests')
+const manifestsShadow = flag('manifests-shadow')
+/** `--manifests-fresh`: every file runs, whatever is saved, and its result is saved (the nightly run). */
+const manifestsFresh = flag('manifests-fresh')
+/** `--manifests-plan`: prints the share of each suite's files that would run, and runs nothing. */
+const manifestsPlan = flag('manifests-plan')
+const manifests = manifestsShadow || manifestsFresh || manifestsPlan || flag('manifests')
 const prebuilt = flag('prebuilt')
 if (prebuilt && reuse) {
   console.error(
@@ -735,7 +741,12 @@ function buildBundle(job: Job): Promise<string | undefined> {
     const config = `packages/${packageDir(suite.slice('neutral-'.length))}/vitest.neutral.config.mts`
     const child = spawn('node', ['scripts/ui/prebuilt/build.mts', config, out], {
       cwd: ROOT,
-      env: { ...process.env, ...job.suite.env, ...job.vars },
+      env: {
+        ...process.env,
+        ...job.suite.env,
+        ...job.vars,
+        UI_PREBUILT_FILES: taken.has(suiteId(job)) ? JSON.stringify(job.list) : '',
+      },
       stdio: ['ignore', 'pipe', 'pipe'],
     })
     let log = ''
@@ -1054,42 +1065,89 @@ function saveResult(job: Job, outcome: Outcome) {
 }
 
 let manifestKeys: ReturnType<typeof createManifestKeys> | undefined
-/**
- * `--manifests`: says which test files have the inputs of their last green result, and whether one of
- * them failed all the same, then saves this run's. Every file still runs.
- */
-function compareManifests(job: Job, outcome: Outcome) {
-  const file = resolve(WORK, job.id.replace(/\W+/g, '_'), 'manifest.json')
-  if (!manifests || job.quarantine || outcome.error || !existsSync(file)) return
-  manifestKeys ??= createManifestKeys(
+const keyOf: ReturnType<typeof createManifestKeys> = (shared, inputs) =>
+  (manifestKeys ??= createManifestKeys(
     ROOT,
     listTracked(ROOT, ['packages', 'tests', 'scripts/ui', 'apps']),
-  )
-  const { configs, shared, lockfiles, env, runtime, version } = resultKey(job)
-  const { report, next } = shadow(
-    manifestKeys,
-    (config) =>
-      sha(
-        configs,
-        shared,
-        lockfiles,
-        env,
-        runtime,
-        version,
-        pathsHash(
-          ROOT,
-          config.filter((path) => existsSync(resolve(ROOT, path))),
-        ),
+  ))(shared, inputs)
+const suiteId = (job: Job) => `${job.suite.name}/${job.env}`
+const sharedKeys = new Map<string, Record<string, string>>()
+/** What every test file of the process depends on besides the files it loads. */
+const sharedOf = (job: Job) => (config: string[]) => {
+  const id = suiteId(job)
+  if (!sharedKeys.has(id)) sharedKeys.set(id, resultKey(job))
+  const { configs, shared, lockfiles, env, runtime, version } = sharedKeys.get(id)!
+  const present = config.filter((path) => existsSync(resolve(ROOT, path)))
+  return sha(configs, shared, lockfiles, env, runtime, version, pathsHash(ROOT, present))
+}
+const savedOf = (job: Job) => readEntry<SavedManifests>('manifests', suiteId(job))?.value
+
+/** `--manifests`: the green results this run took over, by suite and env. */
+const taken = new Map<string, Record<string, Counts>>()
+
+/**
+ * `--manifests`: leaves out the test files whose inputs are those of their last green result, and
+ * says which with `--manifests-shadow`, which still runs them.
+ */
+function selectByManifest(all: Job[]): Job[] {
+  if (!manifests || manifestsFresh) return all
+  const groups = Map.groupBy(all, suiteId)
+  return [...groups].flatMap(([id, group]) => {
+    const [first] = group
+    const saved = savedOf(first)
+    const same = new Set(first.files ? [] : unchangedFiles(keyOf, sharedOf(first), saved))
+    if (!same.size) return group
+    const files = first.list ?? projectFiles(first.suite, first.env, first.vars)
+    const left = files.filter((file) => !same.has(relative(ROOT, file)))
+    console.log(
+      `manifests ${id}: ${files.length - left.length} of ${files.length} test files unchanged`,
+    )
+    if (manifestsShadow) {
+      unchangedInShadow.set(id, same)
+      return group
+    }
+    taken.set(
+      id,
+      Object.fromEntries(
+        files
+          .map((file) => relative(ROOT, file))
+          .filter((file) => same.has(file))
+          .map((file) => [file, saved!.files[file].counts]),
       ),
-    readEntry<SavedManifests>('manifests', job.id)?.value,
-    JSON.parse(readFileSync(file, 'utf8')) as TestManifests,
-    new Set([...outcome.failedFiles, ...outcome.unhandledFiles, ...outcome.flaky]),
-  )
-  writeEntry('manifests', job.id, version, next)
-  console.log(
-    `manifests ${job.id}: ${report.same.length} of ${report.total} test files unchanged, ${Object.keys(next.files).length} saved`,
-  )
-  for (const missed of report.missed) console.log(`MANIFEST MISSED ${job.id}: ${missed}`)
+    )
+    const count = Math.min(group.length, left.length)
+    return group.slice(0, count).map((job, i) => ({
+      ...job,
+      list: left,
+      shard: count > 1 ? `${i + 1}/${count}` : undefined,
+    }))
+  })
+}
+const unchangedInShadow = new Map<string, Set<string>>()
+
+/** Saves the green files of a process for the next run's `selectByManifest`. */
+function saveManifests(job: Job, outcome: Outcome) {
+  const file = resolve(WORK, job.id.replace(/\W+/g, '_'), 'manifest.json')
+  if (!manifests || job.quarantine || !existsSync(file)) return
+  const failed = new Set([...outcome.failedFiles, ...outcome.unhandledFiles, ...outcome.flaky])
+  for (const missed of failed)
+    if (unchangedInShadow.get(suiteId(job))?.has(missed))
+      console.log(`MANIFEST MISSED ${job.id}: ${missed}`)
+  if (outcome.error || (outcome.unhandled && !outcome.unhandledFiles.length)) return
+  const now = JSON.parse(readFileSync(file, 'utf8')) as TestManifests
+  if (bundles(job.suite.name, job.env)) {
+    // The dev server's graph of a bundled test file ends at its bundle.
+    const bundle = JSON.parse(
+      readFileSync(resolve(bundleDir(job.suite.name), 'manifest.json'), 'utf8'),
+    )
+    for (const entry of Object.keys(bundle.entries)) {
+      const path = relative(ROOT, entry)
+      now.files[path] = bundle.inputs[path] ?? []
+    }
+    now.config = [...new Set([...now.config, ...bundle.config])].toSorted()
+  }
+  const next = saveGreen(keyOf, sharedOf(job), savedOf(job), now, outcome.files, failed)
+  writeEntry('manifests', suiteId(job), 'saved', next)
 }
 
 /** A Chromium process takes a browser slot (`scripts/ui/lib/lock.ts`) for its run and its rerun. */
@@ -1420,6 +1478,18 @@ const jobsList: Job[] = (buildsOnly ? [] : envs).flatMap((env) =>
 const maxWorkers = Number(
   arg('workers', String(Math.max(2, Math.floor((availableParallelism() - 2) / 2)))),
 )
+if (manifestsPlan) {
+  const left: Record<string, number> = {}
+  for (const job of jobsList) {
+    const saved = savedOf(job)
+    const total = Object.keys(saved?.files ?? {}).length
+    left[suiteId(job)] = total ? 1 - unchangedFiles(keyOf, sharedOf(job), saved).length / total : 1
+  }
+  console.log(`MANIFEST PLAN ${JSON.stringify(left)}`)
+  process.exit(0)
+}
+const selected = selectByManifest(jobsList)
+jobsList.splice(0, jobsList.length, ...selected)
 // Gap suites and browser runs are the long ones; start them first so they do not end the run alone.
 const weight = (job: Job) => Number(!!job.suite.gaps) * 2 + Number(job.env !== 'jsdom')
 jobsList.sort((a, b) => weight(b) - weight(a))
@@ -1594,7 +1664,7 @@ const toRun = jobsList.filter((job) => !hits.has(job))
 const runOutcomes = await pool(toRun, jobs, async (job) => {
   const outcome = await runJob(job)
   report(job, outcome)
-  compareManifests(job, outcome)
+  saveManifests(job, outcome)
   if (failFast && !stoppedBy && failing(job, outcome)) stopAll(job.id)
   else if (!stoppedBy && !failing(job, outcome)) saveResult(job, outcome)
   return outcome
@@ -1613,6 +1683,19 @@ for (const job of stoppedBy ? [] : quarantineJobs) {
   } finally {
     lease.release()
   }
+}
+
+for (const [id, files] of taken) {
+  const counts = Object.values(files)
+  const sum = (name: keyof Counts) => counts.reduce((n, file) => n + file[name], 0)
+  outcomes.push({
+    ...blank(id),
+    files,
+    passed: sum('passed'),
+    failed: 0,
+    skipped: sum('skipped'),
+    note: `${counts.length} files unchanged`,
+  })
 }
 
 // Shards of one suite add up to the suite.

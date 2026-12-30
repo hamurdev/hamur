@@ -19,7 +19,13 @@ export interface TestManifests {
 /** What a process leaves for the next one: per test file, what its last green result came from. */
 export interface SavedManifests {
   config: string[]
-  files: Record<string, { key: string; inputs: string[] }>
+  files: Record<string, { key: string; inputs: string[]; counts: TestCounts }>
+}
+
+export interface TestCounts {
+  passed: number
+  failed: number
+  skipped: number
 }
 
 export type ManifestKey = { key: string } | { unkeyed: string }
@@ -73,39 +79,39 @@ export function createManifestKeys(root: string, tracked: string[]) {
   }
 }
 
-export interface ShadowReport {
-  /** Test files whose key is the one of their last green result. */
-  same: string[]
-  /** Those of them that failed all the same: an input the key does not hold, or a flaky test. */
-  missed: string[]
-  total: number
+type KeyOf = (shared: string, inputs: string[]) => ManifestKey
+
+/** The files of `saved` whose key is still the one of their last green result. */
+export function unchangedFiles(
+  keyOf: KeyOf,
+  sharedOf: (config: string[]) => string,
+  saved: SavedManifests | undefined,
+): string[] {
+  if (!saved) return []
+  const shared = sharedOf(saved.config)
+  return Object.entries(saved.files).flatMap(([file, last]) => {
+    const key = keyOf(shared, last.inputs)
+    return 'key' in key && key.key === last.key ? [file] : []
+  })
 }
 
-/** Compares this run with `saved` as if its unchanged results had been reused; nothing is skipped. */
-export function shadow(
-  keyOf: (shared: string, inputs: string[]) => ManifestKey,
+/** `saved` with this run's green results; a file that failed, or has no key now, loses its entry. */
+export function saveGreen(
+  keyOf: KeyOf,
   sharedOf: (config: string[]) => string,
   saved: SavedManifests | undefined,
   now: TestManifests,
+  counts: Record<string, TestCounts>,
   failed: Set<string>,
-): { report: ShadowReport; next: SavedManifests } {
-  const files = Object.keys(now.files)
-  const before = saved && sharedOf(saved.config)
-  const same = files.filter((file) => {
-    const last = saved?.files[file]
-    if (!last || before === undefined) return false
-    const key = keyOf(before, last.inputs)
-    return 'key' in key && key.key === last.key
-  })
+): SavedManifests {
   const shared = sharedOf(now.config)
-  const next: SavedManifests = { config: now.config, files: {} }
-  for (const file of files) {
-    const key = keyOf(shared, now.files[file])
-    if ('key' in key && !failed.has(file))
-      next.files[file] = { key: key.key, inputs: now.files[file] }
+  const files = { ...saved?.files }
+  for (const file of Object.keys(counts)) {
+    delete files[file]
+    const inputs = now.files[file]
+    if (!inputs || failed.has(file) || counts[file].failed) continue
+    const key = keyOf(shared, inputs)
+    if ('key' in key) files[file] = { key: key.key, inputs, counts: counts[file] }
   }
-  return {
-    report: { same, missed: same.filter((file) => failed.has(file)), total: files.length },
-    next,
-  }
+  return { config: now.config, files }
 }

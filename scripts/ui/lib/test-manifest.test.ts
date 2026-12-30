@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from 'bun:test'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, resolve } from 'node:path'
-import { createManifestKeys, shadow, type SavedManifests } from './test-manifest'
+import { createManifestKeys, saveGreen, type SavedManifests, unchangedFiles } from './test-manifest'
 
 let root: string
 const put = (file: string, text: string) => {
@@ -58,25 +58,34 @@ test('a deleted input and an empty manifest have no key', () => {
   expect(keyOf(FILES, 's', [])).toHaveProperty('unkeyed')
 })
 
-const runShadow = (saved: SavedManifests | undefined, failed: string[] = [], config = 'c') =>
-  shadow(
+const TEST = 'a/thing.test.ts'
+const save = (saved?: SavedManifests, failed: string[] = []) =>
+  saveGreen(
     createManifestKeys(root, FILES),
-    () => config,
+    () => 'c',
     saved,
-    { config: ['vitest.config.mts'], files: { 'a/thing.test.ts': INPUTS } },
+    { config: ['vitest.config.mts'], files: { [TEST]: INPUTS } },
+    { [TEST]: { passed: 1, failed: 0, skipped: 0 } },
     new Set(failed),
   )
+const unchanged = (saved: SavedManifests, config = 'c') =>
+  unchangedFiles(createManifestKeys(root, FILES), () => config, saved)
 
-test('the shadow run names the unchanged results, and the ones that failed all the same', () => {
-  const first = runShadow(undefined)
-  expect(first.report).toEqual({ same: [], missed: [], total: 1 })
-  expect(runShadow(first.next).report.same).toEqual(['a/thing.test.ts'])
-  expect(runShadow(first.next, ['a/thing.test.ts']).report.missed).toEqual(['a/thing.test.ts'])
-  expect(runShadow(first.next, [], 'changed').report.same).toEqual([])
+test('a green result is unchanged until an input or the config changes', () => {
+  const saved = save()
+  expect(unchanged(saved)).toEqual([TEST])
+  expect(unchanged(saved, 'changed')).toEqual([])
   put('a/thing.ts', 'export const a = 2')
-  expect(runShadow(first.next).report.same).toEqual([])
+  expect(unchanged(saved)).toEqual([])
 })
 
-test('a failed result is not saved', () => {
-  expect(runShadow(undefined, ['a/thing.test.ts']).next.files).toEqual({})
+test('a failed result is not saved and drops the one before it', () => {
+  expect(save(undefined, [TEST]).files).toEqual({})
+  expect(save(save(), [TEST]).files).toEqual({})
+})
+
+test('a file that did not run keeps its result', () => {
+  const saved = save()
+  saved.files['a/other.test.ts'] = saved.files[TEST]
+  expect(Object.keys(save(saved).files).toSorted()).toEqual(['a/other.test.ts', TEST])
 })

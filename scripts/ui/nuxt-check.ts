@@ -2,7 +2,10 @@
  * Checks `@hamur/ui-nuxt` in Nuxt apps that hold nothing from this workspace but its packed packages:
  *
  *   bun scripts/ui/nuxt-check.ts [--modes ssr,spa,generate] [--only Dialog,Menu] [--no-starter]
- *     [--tarballs <dir>] [--jobs 4] [--keep]
+ *     [--tarballs <dir>] [--jobs 4] [--keep] [--changed <ref>]
+ *
+ * `--changed <ref>` leaves the Vue examples a change since `ref` cannot affect out of the fixture
+ * (`showcase-select.ts`); a change to the module, its data packages or this check keeps them all.
  *
  * 1. Builds `ui-core`, `ui-dom`, `ui-vue`, `ui-nuxt`, `ui-emoji-data` and `ui-phone-data` and packs them (`--tarballs` takes a folder that
  *    holds them packed). The apps install them with npm (`file:`, with `overrides`, as `release/smoke.ts`
@@ -38,7 +41,9 @@ import { createServer as createHttpServer } from 'node:http'
 import { createServer, type AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, extname, join, resolve } from 'node:path'
+import { changedFiles } from './affected'
 import { withTypescript6 } from './lib/sources'
+import { selectionSince } from './showcase-select'
 
 const ROOT = resolve(import.meta.dirname, '../..')
 const FIXTURE = resolve(ROOT, 'scripts/ui/nuxt/fixture')
@@ -558,6 +563,17 @@ function checkImports(app: string) {
   }
 }
 
+/** What the fixture holds beside the examples and the packages they import. */
+const FIXTURE_FILES =
+  /^(packages\/ui-(nuxt|emoji-data|phone-data)\/|scripts\/ui\/nuxt|apps\/ui-examples\/app\/(assets\/|play\.ts|examples\.css)|package\.json$)/
+
+function changedNames(names: string[]) {
+  const ref = arg('changed', '')
+  if (!ref || changedFiles(ref).some((file) => FIXTURE_FILES.test(file))) return names
+  const picked = selectionSince(ref, names, ['vue'])?.get('vue')
+  return picked ? names.filter((name) => picked.has(name)) : names
+}
+
 async function checkFixture(browser: Browser) {
   const app = install(FIXTURE, 'fixture')
   const examples = join(app, 'app/examples')
@@ -567,13 +583,14 @@ async function checkFixture(browser: Browser) {
   cpSync(join(EXAMPLES, 'examples.css'), join(examples, 'examples.css'))
   cpSync(join(EXAMPLES, 'styles'), join(examples, 'styles'), { recursive: true })
   // The compare page's dialog takes the page's props, so it has no page alone.
-  const names = readdirSync(join(examples, 'islands/vue'))
+  const all = readdirSync(join(examples, 'islands/vue'))
     .filter(
       (file) => file.endsWith('.vue') && !file.startsWith('_') && file !== 'CompareDialog.vue',
     )
     .map((file) => file.slice(0, -'.vue'.length))
     .filter((name) => !only.length || only.includes(name))
     .sort()
+  const names = changedNames(all)
   mkdirSync(join(app, 'app/pages/vue'), { recursive: true })
   for (const name of names) {
     writeFileSync(
@@ -586,7 +603,7 @@ async function checkFixture(browser: Browser) {
     `<template>\n  <ul>\n${names.map((name) => `    <li><a href="/vue/${name}">${name}</a></li>`).join('\n')}\n  </ul>\n</template>\n`,
   )
   const paths = names.map((name) => `/vue/${name}`)
-  console.log(`fixture: ${names.length} examples`)
+  console.log(`fixture: ${names.length} of ${all.length} examples`)
   checkImports(app)
 
   for (const mode of modes) {

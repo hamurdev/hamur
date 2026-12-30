@@ -8,7 +8,7 @@
  * `needsDevServer` and `ALONE` stay on the dev server.
  */
 import { createRequire } from 'node:module'
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import type { Plugin } from 'vitest/config'
 import { BREAKS } from './breaks.ts'
@@ -32,7 +32,10 @@ const vitestRequire = createRequire(createRequire(import.meta.url).resolve('vite
 const viteFile = vitestRequire.resolve('vite')
 const { build, loadConfigFromFile } = (await import(viteFile)) as {
   build: (config: object) => Promise<unknown>
-  loadConfigFromFile: (env: object, file: string) => Promise<{ config: any } | null>
+  loadConfigFromFile: (
+    env: object,
+    file: string,
+  ) => Promise<{ config: any; dependencies: string[] } | null>
 }
 const { glob } = await import(createRequire(viteFile).resolve('tinyglobby'))
 
@@ -51,8 +54,14 @@ const files: string[] = (
   })
 ).toSorted()
 const alone = new Set(ALONE.map((file) => resolve(ROOT, file)))
+const wanted = process.env.UI_PREBUILT_FILES
+  ? new Set<string>(JSON.parse(process.env.UI_PREBUILT_FILES))
+  : undefined
 const bundled = files.filter(
-  (file) => !alone.has(file) && !needsDevServer(readFileSync(file, 'utf8')),
+  (file) =>
+    (!wanted || wanted.has(file)) &&
+    !alone.has(file) &&
+    !needsDevServer(readFileSync(file, 'utf8')),
 )
 const slug = (file: string) => relative(ROOT, file).replace(/[^\w]+/g, '_')
 const entries = Object.fromEntries(bundled.map((file) => [file, `t/${slug(file)}`]))
@@ -104,6 +113,34 @@ const breakSource: Plugin = {
   },
 }
 
+const inRepository = (id: string) => {
+  const path = relative(ROOT, id.replace(/^\0/, '').replace(/[?#].*$/, ''))
+  return path.startsWith('..') || path.includes('node_modules/') || !existsSync(resolve(ROOT, path))
+    ? undefined
+    : path
+}
+/** The repository files each bundled test file loads, for `test-all --manifests`. */
+const inputs: Record<string, string[]> = {}
+const recordInputs: Plugin = {
+  name: 'prebuilt-inputs',
+  buildEnd() {
+    for (const file of bundled) {
+      const seen = new Set<string>()
+      const found = new Set<string>()
+      const stack = [file, ...Object.keys(setup)]
+      for (let id = stack.pop(); id; id = stack.pop()) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        const path = inRepository(id)
+        if (path) found.add(path)
+        const info = this.getModuleInfo(id)
+        if (info) stack.push(...info.importedIds, ...info.dynamicallyImportedIds)
+      }
+      inputs[relative(ROOT, file)] = [...found].toSorted()
+    }
+  },
+}
+
 function chunkOf(id: string) {
   if (id.startsWith('\0') && !id.includes('/packages/')) return 'lib'
   const path = id.split('?')[0]
@@ -125,7 +162,7 @@ await build({
   mode: 'test',
   base: BASE,
   logLevel: 'warn',
-  plugins: [externalVitest, ...(config.plugins ?? []), breakSource, keepCompiled],
+  plugins: [externalVitest, ...(config.plugins ?? []), breakSource, keepCompiled, recordInputs],
   resolve: config.resolve,
   oxc: config.oxc,
   define: {
@@ -179,7 +216,13 @@ if (toBreak && !broken) throw new Error(`${toBreak.source} has nothing to break 
 
 const withExtension = (names: Record<string, string>) =>
   Object.fromEntries(Object.entries(names).map(([file, name]) => [file, `${name}.js`]))
-const manifest: Manifest = { files, entries: withExtension(entries), setup: withExtension(setup) }
+const manifest: Manifest = {
+  files,
+  entries: withExtension(entries),
+  setup: withExtension(setup),
+  inputs,
+  config: loaded!.dependencies.flatMap((path) => inRepository(resolve(ROOT, path)) ?? []),
+}
 writeFileSync(join(dir, 'compiled.json'), JSON.stringify(Object.fromEntries(compiled)))
 writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest))
 console.log(`${bundled.length} of ${files.length} test files bundled`)
