@@ -1,4 +1,3 @@
-import { getParentNode } from '@floating-ui/utils/dom'
 import {
   SCROLL_EDGE_TOLERANCE_PX,
   SECTION_NAV_DEFAULTS,
@@ -26,8 +25,9 @@ import { getMeasuredGeometry, isSameGeometry } from './indicator-geometry'
 import { INDICATOR_BOUND_EVENT } from './indicator-prehydration'
 import { isRtl, moveLinkRowFocus } from './link-row'
 import { getScrollIntoViewOffsets, scrollIntoViewIfNeeded } from './popups/compositeRoot'
-import { tabbable } from './popups/tabbable'
+import { getParentElement, tabbable } from './popups/tabbable'
 import { Frame, Timeout } from './popups/timeout'
+import { hasAccessibleName } from './read-text'
 import { watchScroll } from './scroll-direction'
 import { isScrollableX } from './scrollable'
 
@@ -61,7 +61,7 @@ export interface SectionNavItemView {
 }
 
 export interface SectionNavApi {
-  /** The Root's element: the development checks. */
+  /** The Root's element: the boundary for its Items and the development checks. */
   attachRoot(element: Element): () => void
   /** The List's element: the Indicator's place, the edges and the scroll to the active Link. */
   attachList(element: Element): () => void
@@ -85,37 +85,47 @@ interface Link {
 
 const links = new Set<Link>()
 const items = new Set<Element>()
-const indicators = new Set<Element>()
-const watchers = new Set<() => void>()
-const lists = new WeakMap<AnyInstance, Element>()
+const indicators = new WeakSet<Node>()
+const roots = new WeakMap<Element, () => void>()
 
-const notify = () => {
-  for (const watcher of Array.from(watchers)) watcher()
+/** Stop at a nested Root, even for an Item inside a wrapper or a shadow tree. */
+function boundary(element: Element | null, stop?: Element) {
+  while (element && element !== stop && !roots.has(element)) element = getParentElement(element)
+  return element
+}
+
+const notify = (element: Element) => {
+  const root = boundary(element)
+  if (root) roots.get(root)?.()
 }
 
 const on = (flag: unknown) => (flag ? '' : undefined)
 
-const isHidden = (element: Element) => closest(element, '[hidden]') !== null
-
 const activeLinksOf = (element: Element) =>
   Array.from(links).filter(
-    (link) => link.active && contains(element, link.element) && !isHidden(link.element),
+    (link) =>
+      link.active &&
+      boundary(link.element, element) === element &&
+      !closest(link.element, '[hidden]'),
   )
 
 /** The Items and what stands beside them (a More trigger), also when an element wraps the Items. */
 const entriesOf = (parent: Element): Element[] =>
   Array.from(parent.children).flatMap((child) =>
-    !items.has(child) && Array.from(items).some((item) => contains(child, item))
-      ? entriesOf(child)
-      : [child],
+    roots.has(child) || indicators.has(child)
+      ? []
+      : !items.has(child) && Array.from(items).some((item) => boundary(item, child) === child)
+        ? entriesOf(child)
+        : [child],
   )
 
 /** What the keys focus in an entry: an Item's Link, else its first tabbable element. */
 const targetOf = (entry: Element) => {
-  const link = items.has(entry)
-    ? Array.from(links).find(({ element }) => contains(entry, element))
-    : undefined
-  return link?.element ?? (tabbable(entry)[0] as HTMLElement | undefined) ?? null
+  if (items.has(entry)) {
+    for (const { element } of links) if (boundary(element, entry) === entry) return element
+  }
+  for (const el of tabbable(entry)) if (boundary(el, entry) === entry) return el as HTMLElement
+  return null
 }
 
 const directionOf = (list: Element) => (isRtl(list) ? 'rtl' : 'ltr')
@@ -133,22 +143,14 @@ const isInView = (list: HTMLElement, link: HTMLElement) => {
 /** What has focus in the row, a More trigger included, unless it is the active Link. */
 const focusedBeside = (list: Element, link: Element) => {
   const focused = activeElement(ownerDocument(list)) as HTMLElement | null
-  return focused !== list && contains(list, focused) && !contains(link, focused) ? focused : null
+  return focused !== list && boundary(focused, list) === list && !contains(link, focused)
+    ? focused
+    : null
 }
-
-const hasLabel = (element: Element) =>
-  Boolean(
-    element.getAttribute('aria-label')?.trim() || element.getAttribute('aria-labelledby')?.trim(),
-  )
-
-const hasContentName = (element: Element) =>
-  Boolean(element.textContent?.trim() || element.getAttribute('title')?.trim()) ||
-  Array.from(element.querySelectorAll('[aria-label],[aria-labelledby],img[alt]')).some(
-    (each) => hasLabel(each) || each.getAttribute('alt')?.trim(),
-  )
 
 function createRootApi(context: ApiContext): SectionNavApi {
   const { instance } = context
+  let row: { list: Element; schedule: () => void } | undefined
   const state = context.state as SectionNavView
   const options = context.options as SectionNavOptions
   const set = (key: keyof SectionNavView, value: unknown) => {
@@ -161,27 +163,31 @@ function createRootApi(context: ApiContext): SectionNavApi {
   }
   return {
     attachRoot(root) {
-      if (process.env.NODE_ENV === 'production') return () => {}
-      const checks = new Timeout()
-      // A tick later, when what mounts with the Root is in the page.
-      const check = () =>
-        checks.start(0, () => {
-          const facts = { active: activeLinksOf(root).length, named: hasLabel(root) }
-          for (const message of getSectionNavWarnings(facts)) warn(message)
-        })
-      watchers.add(check)
-      check()
+      const checks = process.env.NODE_ENV !== 'production' ? new Timeout() : undefined
+      const refresh = () => {
+        row?.schedule()
+        if (process.env.NODE_ENV !== 'production') {
+          checks?.start(0, () => {
+            const facts = {
+              active: activeLinksOf(root).length,
+              named: hasAccessibleName(root, { fromContent: false }),
+            }
+            for (const message of getSectionNavWarnings(facts)) warn(message)
+          })
+        }
+      }
+      roots.set(root, refresh)
+      refresh()
       return () => {
-        watchers.delete(check)
-        checks.clear()
+        roots.delete(root)
+        checks?.clear()
       }
     },
-    attachList(element) {
-      const list = element as HTMLElement
+    attachList(node) {
+      const list = node as HTMLElement
       const win = ownerWindow(list) as Window & typeof globalThis
       const frame = new Frame()
-      const observed = new Set<Element>()
-      let isLive = true
+      let observed = new Set<Element>()
       let isQueued = false
       let shown: HTMLElement | null = null
       let width = list.clientWidth
@@ -201,13 +207,18 @@ function createRootApi(context: ApiContext): SectionNavApi {
         // A pending Suspense branch can bind the List before it has its final ancestors.
         if (!watchingDirection && list.isConnected) {
           watchingDirection = true
-          let ancestor: Node = list
-          while (ancestor !== (ancestor = getParentNode(ancestor))) {
-            changes.observe(ancestor, { attributeFilter: ['dir', 'style', 'class'] })
+          let ancestor: Element | null = list
+          while ((ancestor = getParentElement(ancestor))) {
+            changes.observe(ancestor, { attributeFilter })
           }
         }
 
-        const link = activeLinksOf(list)[0]?.element ?? null
+        // An Item can move without rebinding its Link.
+        const link = activeLinksOf(list).reduce<HTMLElement | null>(
+          (first, { element }) =>
+            first && first.compareDocumentPosition(element) & 4 ? first : element,
+          null,
+        )
         const geometry = link && getMeasuredGeometry(link, list)
         const isChanged = link !== shown
         const isResized = list.clientWidth !== width
@@ -242,20 +253,14 @@ function createRootApi(context: ApiContext): SectionNavApi {
         ? new win.ResizeObserver(() => instance.batch(update))
         : undefined
       const observe = () => {
-        // Not the Indicator: placed in the observer's own callback, it would be reported too late.
-        const entries = entriesOf(list).filter((entry) => !indicators.has(entry))
-        const next = new Set<Element>([list, ...entries])
-        for (const link of links) if (contains(list, link.element)) next.add(link.element)
-        for (const each of Array.from(observed)) {
-          if (next.has(each)) continue
-          observed.delete(each)
-          observer?.unobserve(each)
+        // Keep the Indicator out of the callback that places it.
+        const next = new Set<Element>([list, ...entriesOf(list)])
+        for (const { element } of links) {
+          if (boundary(element, list) === list) next.add(element)
         }
-        for (const each of next) {
-          if (observed.has(each)) continue
-          observed.add(each)
-          observer?.observe(each)
-        }
+        for (const each of observed) if (!next.has(each)) observer?.unobserve(each)
+        for (const each of next) if (!observed.has(each)) observer?.observe(each)
+        observed = next
       }
 
       // A microtask later: between the two Links of one change none is active, and the slide would end.
@@ -264,16 +269,18 @@ function createRootApi(context: ApiContext): SectionNavApi {
         isQueued = true
         queueMicrotask(() => {
           isQueued = false
-          if (!isLive || instance.destroyed) return
+          if (row?.schedule !== schedule || instance.destroyed) return
           observe()
           instance.batch(update)
         })
       }
 
-      lists.set(instance, list)
-      watchers.add(schedule)
-      const changes = new win.MutationObserver(schedule)
-      changes.observe(list, { childList: true, subtree: true, attributeFilter: ['dir'] })
+      row = { list, schedule }
+      const attributeFilter = ['dir', 'style', 'class']
+      const changes = new win.MutationObserver((records) => {
+        if (records.some(({ target }) => !indicators.has(target))) schedule()
+      })
+      changes.observe(list, { childList: true, subtree: true, attributeFilter })
       const stops = [
         instance.watch((tracker) => {
           // Read for the tracker: turned on, it scrolls to the Link at once.
@@ -287,13 +294,11 @@ function createRootApi(context: ApiContext): SectionNavApi {
         }),
       ]
       return () => {
-        isLive = false
         for (const stop of stops) stop()
-        watchers.delete(schedule)
         changes.disconnect()
         observer?.disconnect()
         frame.cancel()
-        if (lists.get(instance) === list) lists.delete(instance)
+        if (row?.schedule === schedule) row = undefined
       }
     },
     attachIndicator(element) {
@@ -306,7 +311,7 @@ function createRootApi(context: ApiContext): SectionNavApi {
     },
     rootKeyDown(event, root) {
       if (!options.navigationKeys) return
-      moveLinkRowFocus(event, root, () => entriesOf(lists.get(instance) ?? root).map(targetOf))
+      moveLinkRowFocus(event, root, () => entriesOf(row?.list ?? root).map(targetOf))
     },
   }
 }
@@ -393,10 +398,10 @@ function createItemApi(context: {
   return {
     attachItem(element) {
       items.add(element)
-      notify()
+      notify(element)
       return () => {
         items.delete(element)
-        notify()
+        notify(element)
       }
     },
     attachLink(element, part) {
@@ -408,26 +413,26 @@ function createItemApi(context: {
         if (active !== state.active) context.set('active', active)
         if (active !== link.active) {
           link.active = active
-          notify()
+          notify(element)
         }
         if (process.env.NODE_ENV === 'production') return
         checks.start(0, () => {
           const facts = {
             anchor: element.tagName === 'A',
             href: element.hasAttribute('href'),
-            named: hasLabel(element) || hasContentName(element),
+            named: hasAccessibleName(element),
           }
           for (const message of getSectionNavLinkWarnings(facts)) warn(message)
         })
       }
       sync()
-      notify()
+      notify(element)
       const stop = part.watchProps?.(sync)
       return () => {
         stop?.()
         checks.clear()
         links.delete(link)
-        notify()
+        notify(element)
         if (state.active) context.set('active', false)
       }
     },
