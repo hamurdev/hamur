@@ -13,6 +13,7 @@ import {
   getEmojiPickerModel,
   getEmojiPickerRowAriaProps,
   getEmojiPickerRowOffset,
+  getEmojiPickerSearchKeyAction,
   getEmojiPickerStatusText,
   getEmojiPickerTarget,
   getEmojiPickerWindow,
@@ -36,6 +37,21 @@ describe('searchEmoji', () => {
   it('folds case and marks, so "turkiye" finds a name written with a dot or a diaeresis', () => {
     expect(names(searchEmoji(emojiFixture, 'TÜRKIYE'))).toEqual(['flag: Türkiye'])
     expect(names(searchEmoji(emojiFixture, 'turkiye'))).toEqual(['flag: Türkiye'])
+  })
+
+  it('preserves dotted and dotless I when folding Turkish names', () => {
+    const data = {
+      locale: 'tr',
+      emojis: ['İstanbul', 'Isparta'].map((name) => ({
+        emoji: name,
+        name,
+        group: 'places',
+        version: 1,
+      })),
+    }
+    expect(names(searchEmoji(data, 'i'))).toEqual(['İstanbul'])
+    expect(names(searchEmoji(data, 'ı'))).toEqual(['Isparta'])
+    expect(names(searchEmoji({ ...data, locale: 'bad_locale' }, 'istanbul'))).toEqual(['İstanbul'])
   })
 
   it('keeps the data order and returns everything for an empty query', () => {
@@ -155,10 +171,22 @@ describe('addRecent', () => {
     expect(addRecent([], 'a', 0)).toEqual([])
   })
 
+  it('removes earlier duplicates before limiting the list', () => {
+    expect(addRecent(['a', 'a', 'b', 'c'], 'c', 3)).toEqual(['c', 'a', 'b'])
+  })
+
   it('does not change the list it is given', () => {
     const list = ['a', 'b']
     addRecent(list, 'b', 5)
     expect(list).toEqual(['a', 'b'])
+  })
+})
+
+describe('getEmojiPickerSearchKeyAction', () => {
+  it('allows Down from a read-only field and ignores it from a disabled field', () => {
+    const field = { key: 'ArrowDown', value: '', readOnly: true, composing: false }
+    expect(getEmojiPickerSearchKeyAction({ ...field, disabled: false })).toBe('enter-grid')
+    expect(getEmojiPickerSearchKeyAction({ ...field, disabled: true })).toBe('none')
   })
 })
 
@@ -205,6 +233,22 @@ describe('getEmojiPickerModel', () => {
   it('limits and orders the groups with `groups`', () => {
     const model = getEmojiPickerModel({ data: emojiFixture, columns: 8, groups: ['food', 'smileys', 'nope'] })
     expect(model.groups.map((group) => group.id)).toEqual(['food', 'smileys'])
+  })
+
+  it('uses the first occurrence of each requested group and recent value', () => {
+    const options = {
+      data: emojiFixture,
+      columns: 8,
+      groups: ['food', 'food', 'custom'],
+      recent: ['🍕', '🍕', 'party-parrot'],
+    }
+    const model = getEmojiPickerModel(options)
+    expect(model.groups.map((group) => group.id)).toEqual(['recent', 'food', 'custom'])
+    const categories = getEmojiPickerCategories(options)
+    expect(categories.map((group) => group.id)).toEqual(['recent', 'food', 'custom'])
+    expect(model.groups[0]!.count).toBe(2)
+    expect(model.rows[0]!.cells.map((cell) => cell.value)).toEqual(['🍕', 'party-parrot'])
+    expect(new Set(model.cells.map((cell) => cell.key)).size).toBe(model.cells.length)
   })
 
   it('puts a recent group first, without a query, from the values it can find', () => {
@@ -313,6 +357,43 @@ describe('getEmojiPickerWindow', () => {
     const window = getEmojiPickerWindow({ model, offset: 0, viewport: 300, ...heights, keepRow: 120 })
     expect(window.groups.flatMap((group) => group.rows).some((row) => row.index === 120)).toBe(true)
   })
+
+  it.each([
+    { visibleRow: 900, keepRow: 0 },
+    { visibleRow: 0, keepRow: 999 },
+  ])(
+    'keeps row $keepRow without rendering the gap to row $visibleRow in the same group',
+    ({ visibleRow, keepRow }) => {
+      const large = getEmojiPickerModel({ data: createLargeEmojiFixture(1, 8000), columns: 8 })
+      const offset = getEmojiPickerRowOffset(
+        large,
+        visibleRow,
+        heights.rowHeight,
+        heights.labelHeight,
+      )
+      const options = { model: large, offset, viewport: 300, ...heights }
+      const regular = getEmojiPickerWindow(options)
+      const window = getEmojiPickerWindow({ ...options, keepRow })
+      const rows = window.groups[0]!.rows
+      const indices = rows.map((row) => row.index)
+      const expected = regular.groups[0]!.rows.map((row) => row.index)
+      expect(indices).toEqual([...expected, keepRow].toSorted((a, b) => a - b))
+      expect(indices).toContain(visibleRow)
+      expect(indices).toContain(keepRow)
+      expect(indices).not.toContain(500)
+      expect(rows.length).toBeLessThan(30)
+      expect(window.total).toBe(heights.labelHeight + 1000 * heights.rowHeight)
+      let top = window.before + heights.labelHeight
+      for (const row of rows) {
+        top += row.before ?? 0
+        expect(top).toBe(
+          getEmojiPickerRowOffset(large, row.index, heights.rowHeight, heights.labelHeight),
+        )
+        top += heights.rowHeight + (row.after ?? 0)
+      }
+      expect(top + window.after).toBe(window.total)
+    },
+  )
 
   it('places the rows of the window where they are when a kept row is groups away', () => {
     const offset = getEmojiPickerRowOffset(model, 160, heights.rowHeight, heights.labelHeight)
