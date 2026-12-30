@@ -199,9 +199,9 @@ export class TransferListController {
   private pending: PendingMove | null = null
   private pendingFocus: PendingFocus | null = null
   private clickRecord: { side: TransferListSide; item: unknown; selection: unknown[] } | null = null
-  private drag: DragSession | null = null
-  private dropTarget: TransferListDropTarget | null = null
-  private dragVersion = 0
+  #drag: DragSession | null = null
+  #dropTarget: TransferListDropTarget | null = null
+  #dragVersion = 0
   private snapshot: TransferListSnapshot | null = null
   private snapshotKeys: unknown[] = []
   private notifiedVersion = 0
@@ -234,7 +234,7 @@ export class TransferListController {
       params.getQuery('target'),
       params.getSelection('source'),
       params.getSelection('target'),
-      this.dragVersion,
+      this.#dragVersion,
     ]
     if (
       this.snapshot &&
@@ -284,9 +284,9 @@ export class TransferListController {
       empty: { source: shown.source.length === 0, target: shown.target.length === 0 },
       filtered: { source: queries.source !== '', target: queries.target !== '' },
       applicable,
-      dragging: this.drag !== null,
-      draggingItems: this.drag?.items ?? [],
-      dropTarget: this.dropTarget,
+      dragging: this.#drag !== null,
+      draggingItems: this.#drag?.items ?? [],
+      dropTarget: this.#dropTarget,
     }
   }
 
@@ -336,10 +336,10 @@ export class TransferListController {
     this.pending = null
     this.pendingFocus = null
     this.clickRecord = null
-    if (this.drag || this.dropTarget) {
-      this.drag = null
-      this.dropTarget = null
-      this.dragVersion += 1
+    if (this.#drag || this.#dropTarget) {
+      this.#drag = null
+      this.#dropTarget = null
+      this.#dragVersion += 1
     }
     SIDES.forEach((side) => {
       this.lists[side]?.removeListener()
@@ -871,7 +871,7 @@ export class TransferListController {
       event.preventDefault()
       return
     }
-    this.drag = { side, item, items, element: found.element, dropped: false }
+    this.#drag = { side, item, items, element: found.element, dropped: false }
     if (activeElement(ownerDocument(found.element)) !== found.element) {
       found.element.focus({ preventScroll: true })
     }
@@ -886,12 +886,12 @@ export class TransferListController {
         // Some environments keep the data store read-only.
       }
     }
-    this.touchDrag()
+    this.#touchDrag()
   }
 
   itemDragEnd() {
-    const drag = this.drag
-    this.endDrag()
+    const drag = this.#drag
+    this.#endDrag()
     if (drag && !drag.dropped) {
       this.status.announce(this.getLabels().dragCanceled)
       if (drag.element.isConnected) {
@@ -906,14 +906,14 @@ export class TransferListController {
     }
     const event = toNativeEvent(raw as never) as DragEvent
     const list = this.lists[side]?.element
-    const drag = this.drag
+    const drag = this.#drag
     if (!list || !drag) {
       if (event.dataTransfer) {
         event.dataTransfer.dropEffect = 'none'
       }
       return
     }
-    const target = this.getDropTarget(side, event)
+    const target = this.#getDropTarget(side, event)
     const scrollFrom =
       getTarget(event) === list
         ? ((list.firstElementChild as HTMLElement | null) ?? list)
@@ -923,14 +923,14 @@ export class TransferListController {
       if (event.dataTransfer) {
         event.dataTransfer.dropEffect = 'none'
       }
-      this.setDropTarget(null)
+      this.#setDropTarget(null)
       return
     }
     event.preventDefault()
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = 'move'
     }
-    this.setDropTarget(target)
+    this.#setDropTarget(target)
   }
 
   listDragLeave(side: TransferListSide, raw: unknown) {
@@ -942,8 +942,8 @@ export class TransferListController {
     if (!list || (related && contains(list, related))) {
       return
     }
-    if (this.dropTarget?.side === side) {
-      this.setDropTarget(null)
+    if (this.#dropTarget?.side === side) {
+      this.#setDropTarget(null)
     }
   }
 
@@ -952,8 +952,8 @@ export class TransferListController {
       return
     }
     const event = toNativeEvent(raw as never) as DragEvent
-    const drag = this.drag
-    const target = drag ? this.getDropTarget(side, event) : null
+    const drag = this.#drag
+    const target = drag ? this.#getDropTarget(side, event) : null
     if (!drag || !target) {
       return
     }
@@ -970,15 +970,15 @@ export class TransferListController {
     const action: TransferListActionName =
       drag.side === 'source' ? 'moveToTarget' : side === 'source' ? 'moveToSource' : 'moveDown'
     this.move(action, REASONS.drop, event, { cause: 'drop', focused: drag.item, dropIndex })
-    this.endDrag()
+    this.#endDrag()
   }
 
   private getAxis(side: TransferListSide): 'block' | 'inline' {
     return this.lists[side]?.getOptions().orientation === 'horizontal' ? 'inline' : 'block'
   }
 
-  private getDropTarget(side: TransferListSide, event: DragEvent): TransferListDropTarget | null {
-    const drag = this.drag
+  #getDropTarget(side: TransferListSide, event: DragEvent): TransferListDropTarget | null {
+    const drag = this.#drag
     const params = this.getParams()
     if (!drag) {
       return null
@@ -989,13 +989,13 @@ export class TransferListController {
     if (side === 'target' && params.reorderable) {
       const found = this.findItem(side, getTarget(event))
       if (found) {
-        return { side, item: found.item, position: this.measureDrop(side, found.element, event) }
+        return { side, item: found.item, position: this.#measureDrop(side, found.element, event) }
       }
     }
     return { side, item: null, position: null }
   }
 
-  private measureDrop(side: TransferListSide, element: HTMLElement, event: DragEvent) {
+  #measureDrop(side: TransferListSide, element: HTMLElement, event: DragEvent) {
     const rect = element.getBoundingClientRect()
     const inline = this.getAxis(side) === 'inline'
     const size = inline ? rect.width : rect.height
@@ -1007,8 +1007,8 @@ export class TransferListController {
     return getTreeDropPosition({ offset, size, acceptsInside: false }) as TransferListDropPosition
   }
 
-  private setDropTarget(target: TransferListDropTarget | null) {
-    const current = this.dropTarget
+  #setDropTarget(target: TransferListDropTarget | null) {
+    const current = this.#dropTarget
     const same =
       (target === null && current === null) ||
       (target !== null &&
@@ -1019,22 +1019,22 @@ export class TransferListController {
           ? current.item === null
           : current.item !== null && this.matches(target.item, current.item)))
     if (!same) {
-      this.dropTarget = target
-      this.touchDrag()
+      this.#dropTarget = target
+      this.#touchDrag()
     }
   }
 
-  private endDrag() {
-    if (!this.drag && !this.dropTarget) {
+  #endDrag() {
+    if (!this.#drag && !this.#dropTarget) {
       return
     }
-    this.drag = null
-    this.dropTarget = null
-    this.touchDrag()
+    this.#drag = null
+    this.#dropTarget = null
+    this.#touchDrag()
   }
 
-  private touchDrag() {
-    this.dragVersion += 1
+  #touchDrag() {
+    this.#dragVersion += 1
     this.notify()
   }
 
