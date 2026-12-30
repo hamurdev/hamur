@@ -761,7 +761,7 @@ export function getFileUploadItemState(
 /** The `aria-label` of an ItemRemove: `labels.remove`, or `labels.dismiss` for a rejection. */
 export function getFileUploadRemoveLabel(model: FileUploadModel, file: File, rejected: boolean) {
   return formatFileUploadLabel(rejected ? model.labels.dismiss : model.labels.remove, {
-    name: file.name,
+    name: getFileUploadPath(file) || file.name,
   })
 }
 

@@ -694,6 +694,24 @@ describe('texts', () => {
     expect(getFileUploadRemoveLabel(model, file('a.pdf'), true)).toBe('Dismiss a.pdf')
   })
 
+  it('distinguishes same-named files in different folders on remove and dismiss buttons', () => {
+    const work = file('report.pdf')
+    const personal = file('report.pdf')
+    setFileUploadPath(work, 'work/report.pdf')
+    Object.defineProperty(personal, 'webkitRelativePath', { value: 'personal/report.pdf' })
+    const model = getFileUploadModel({
+      value: [work, personal],
+      multiple: true,
+      disabled: false,
+      readOnly: false,
+      required: false,
+    })
+    expect(getFileUploadRemoveLabel(model, work, false)).toBe('Remove work/report.pdf')
+    expect(getFileUploadRemoveLabel(model, personal, false)).toBe('Remove personal/report.pdf')
+    expect(getFileUploadRemoveLabel(model, work, true)).toBe('Dismiss work/report.pdf')
+    expect(getFileUploadRemoveLabel(model, personal, true)).toBe('Dismiss personal/report.pdf')
+  })
+
   it('joins the messages of a rejection', () => {
     expect(
       getFileUploadErrorText([
