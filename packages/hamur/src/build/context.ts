@@ -843,7 +843,9 @@ export async function createContext(options: CreateContextOptions = {}): Promise
     const templates: Template[] = []
     await hooks.callHook("templates:extend", templates)
 
-    const env = await trace.step("scan/env", () => loadEnv(resolved))
+    const env = await trace.step("scan/env", () =>
+      loadEnv(resolved, process.env, (message) => buildLogger("hamur").warn(message)),
+    )
     Object.assign(hamur, {
       options: resolved,
       routes,

@@ -1,3 +1,4 @@
+import { isReserved } from "../../shared/reserved.ts"
 import { lstat } from "node:fs/promises"
 import { dirname, join, relative, resolve, sep } from "node:path"
 import { readDoor } from "../../build/door.ts"
@@ -15,7 +16,6 @@ import {
   EXTENSIONS,
   handlerSource,
   isPageName,
-  isReserved,
   layerSource,
   layoutSource,
   middlewareSource,

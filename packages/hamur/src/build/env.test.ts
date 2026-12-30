@@ -11,6 +11,7 @@ import { redis } from "../storage/index.ts"
 import {
   envDefines,
   envExample,
+  envVarsDts,
   envNamesDts,
   envRefErrors,
   loadEnv,
@@ -332,4 +333,63 @@ test("typegen overwrites a hand-edited .hamur/.env.example, writes no value of t
     else process.env.API_KEY = previous
     await app.cleanup()
   }
+})
+
+for (const [field, visible, fixed, warning] of [
+  ["...required", false, false, true],
+  ['["description"]: "x"', false, false, true],
+  ["...flags, public:true", true, false, false],
+  ['["description"]: "x", public:true', true, false, false],
+  ["public:true, ...flags", false, false, true],
+  ["public:true, static:true, ...flags", false, false, true],
+  ['public:true, static:true, ["public"]: false', false, false, true],
+  ['public:false, ...flags, "public":true', true, false, false],
+  ["public:true, ...flags, public:false", false, false, false],
+  ["static:true, ...flags, public:true", true, false, false],
+  ["...flags, static:true, public:true", true, true, false],
+  ['static:false, ["x"]:1, public:true, "static":true', true, true, false],
+  ["public:true, ...flags, static:true", false, false, true],
+] as const)
+  test("declaration order with " + field, () => {
+    const lines: string[] = []
+    const declarations = readEnvDeclarations(
+      `export default defineEnv({KEY:{${field}}})`,
+      "/app/env.ts",
+      "app/env.ts",
+      (message) => lines.push(message),
+    )
+    expect(declarations[0]).toMatchObject({ public: visible, static: fixed })
+    expect(lines).toHaveLength(warning ? 1 : 0)
+    if (warning) expect(lines[0]).toMatch(/KEY.*write.*public: true/i)
+  })
+test("validation uses the visibility read from the declaration", async () => {
+  await withEnvApp(async (root) => {
+    await writeFile(
+      join(root, "app/env.ts"),
+      `const defineEnv = (entries) => entries;
+const common = { public: true };
+export default defineEnv({ KEY: { ...common, schema(raw) { throw new Error("bad " + raw) } } })`,
+    )
+    const config = options(root)
+    const env = await loadEnv(config, {})
+    expect(env.declarations[0]?.public).toBe(false)
+    await expect(readEnvValues({ options: config, env }, { KEY: "sample" })).rejects.toThrow(
+      "bad *** (got a value of 6 characters)",
+    )
+  })
+})
+test("task credentials accept private entries", () => {
+  expect(envRefErrors({ tasks: { http: { token: env("KEY") } } }, entries("{KEY:{}}"))).toEqual([])
+})
+for (const field of ["public:true", "public:true, static:true"])
+  test(`task credentials require private entries for ${field}`, () => {
+    expect(envRefErrors({ tasks: { http: { token: env("KEY") } } }, entries(`{KEY:{${field}}}`)).join("")).toContain(
+      "tasks.http.token",
+    )
+  })
+test("keyword env names are exported through local declarations", () => {
+  const declarations = entries("{class:{public:true}}")
+  const text = envVarsDts({ options: { buildDir: "/app/.hamur" }, env: { declarations } } as HamurContext)
+  expect(text).toContain(" as class }")
+  expect(text).not.toContain("const class:")
 })
