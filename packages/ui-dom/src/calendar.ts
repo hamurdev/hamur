@@ -174,31 +174,31 @@ export class CalendarController {
   } | null = null
   private root: HTMLElement | null = null
   private lastView: CalendarView | null = null
-  private typeaheadList: string[] = []
-  private typeaheadValues: string[] = []
-  private typeaheadActive = -1
-  private typeahead = new Typeahead(
+  #typeaheadList: string[] = []
+  #typeaheadValues: string[] = []
+  #typeaheadActive = -1
+  #typeahead = new Typeahead(
     () => ({
       store: { select: () => null },
       open: false,
-      listRef: { current: this.typeaheadList },
+      listRef: { current: this.#typeaheadList },
       elementsRef: undefined,
-      activeIndex: this.typeaheadActive,
+      activeIndex: this.#typeaheadActive,
       selectedIndex: null,
       disabledIndices: (index: number) => {
         const model = this.model()
-        return isCalendarPeriodDisabled(model, model.view, this.typeaheadValues[index])
+        return isCalendarPeriodDisabled(model, model.view, this.#typeaheadValues[index])
       },
       onMatch: (index: number, event: any) => {
-        this.moveTo(this.typeaheadValues[index], 'keyboard', event.nativeEvent ?? event)
+        this.moveTo(this.#typeaheadValues[index], 'keyboard', event.nativeEvent ?? event)
       },
       onTyping: undefined,
       resetMs: TYPEAHEAD_RESET_MS,
     }),
     -1,
   )
-  private yearDigits = ''
-  private yearTimeout = new Timeout()
+  #yearDigits = ''
+  #yearTimeout = new Timeout()
   private readonly formReset = new FormReset((event) => this.getParams().onFormReset?.(event))
 
   /** Called after the interaction state changed. */
@@ -436,12 +436,12 @@ export class CalendarController {
     if (model.view !== 'day') {
       const from = this.getCellValue(event.target)
       if (from) {
-        this.typeAhead(model, from, event)
+        this.#typeAhead(model, from, event)
       }
     }
   }
 
-  private typeAhead(model: CalendarModel, from: string, event: CalendarKeyboardEvent) {
+  #typeAhead(model: CalendarModel, from: string, event: CalendarKeyboardEvent) {
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) {
       return
     }
@@ -450,17 +450,17 @@ export class CalendarController {
       if (!/^\d$/.test(digit)) {
         return
       }
-      this.yearDigits += digit
+      this.#yearDigits += digit
       const last = getCalendarYearGrid(model).last
-      if (this.yearDigits.length < Math.max(last.length, 4)) {
-        this.yearTimeout.start(TYPEAHEAD_RESET_MS, () => {
-          this.yearDigits = ''
+      if (this.#yearDigits.length < Math.max(last.length, 4)) {
+        this.#yearTimeout.start(TYPEAHEAD_RESET_MS, () => {
+          this.#yearDigits = ''
         })
         return
       }
-      const year = Number(this.yearDigits)
-      this.yearDigits = ''
-      this.yearTimeout.clear()
+      const year = Number(this.#yearDigits)
+      this.#yearDigits = ''
+      this.#yearTimeout.clear()
       const target = readCalendarUnitValue('year', year)
       if (target && !isCalendarPeriodDisabled(model, 'year', target)) {
         this.moveTo(target, 'keyboard', event.nativeEvent ?? (event as unknown as Event))
@@ -482,11 +482,11 @@ export class CalendarController {
         )
       }
     }
-    this.typeaheadValues = values
-    this.typeaheadList = names
-    this.typeaheadActive = values.indexOf(from)
+    this.#typeaheadValues = values
+    this.#typeaheadList = names
+    this.#typeaheadActive = values.indexOf(from)
     const key = toAsciiDigits(event.key).toLocaleLowerCase(model.locale)
-    this.typeahead.onKeyDown({
+    this.#typeahead.onKeyDown({
       key,
       ctrlKey: false,
       metaKey: false,
@@ -662,9 +662,9 @@ export class CalendarController {
 
   /** Focus left the calendar. */
   onBlur() {
-    this.typeahead.sync()
-    this.yearDigits = ''
-    this.yearTimeout.clear()
+    this.#typeahead.sync()
+    this.#yearDigits = ''
+    this.#yearTimeout.clear()
     if (this.interaction.navFocused != null) {
       this.update({ navFocused: null })
     }
@@ -727,9 +727,9 @@ export class CalendarController {
     this.formReset.dispose()
     this.root = null
     this.pendingFocus = null
-    this.typeahead.dispose()
-    this.yearTimeout.clear()
-    this.yearDigits = ''
+    this.#typeahead.dispose()
+    this.#yearTimeout.clear()
+    this.#yearDigits = ''
   }
 }
 
