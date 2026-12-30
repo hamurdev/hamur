@@ -585,7 +585,7 @@ async function startDev(
   // A request can arrive before debounce. Later batches must not extend its wait.
   const settled = () => pending.at(-1)?.done.promise
 
-  const configSources = new Set([...imports, ...moduleFiles(hamur.options.modules)])
+  const configSources = new Set([...imports, ...moduleFiles(hamur.options.modules).map(appPath)])
   const watchedFiles = new Set([
     ...devHandlerFiles(hamur),
     ...kitState(hamur).watchFiles,
