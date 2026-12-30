@@ -66,6 +66,44 @@ describe('a committed action', () => {
   const create = (options: Record<string, unknown> = {}) =>
     s.kernel.createInstance(s.amount, { host: s.testHost.host(), options }) as any
 
+  it.each(['none', 'first', 'second'] as const)(
+    'calls merged change listeners in order with shared details when cancellation comes from %s',
+    (cancelAt) => {
+      const calls: string[] = []
+      const listener = (name: string) =>
+        vi.fn((value: number, details: { cancel(): void }) => {
+          calls.push(name)
+          if (cancelAt === name) details.cancel()
+        })
+      const first = listener('first')
+      const second = listener('second')
+      const instance = create({ onValueChange: [first, second] })
+
+      expect(instance.api.move(3)).toBe(cancelAt === 'none')
+      expect(calls).toEqual(['first', 'second'])
+      expect(first.mock.calls[0][0]).toBe(3)
+      expect(second.mock.calls[0][0]).toBe(3)
+      expect(second.mock.calls[0][1]).toBe(first.mock.calls[0][1])
+      expect(instance.state.value).toBe(cancelAt === 'none' ? 3 : 0)
+    },
+  )
+
+  it('replaces merged change listeners when options are updated', () => {
+    const first = vi.fn()
+    const second = vi.fn()
+    const replacement = vi.fn()
+    const instance = create({ onValueChange: [first, second] })
+    instance.api.move(1)
+    instance.update({ onValueChange: [first, replacement] })
+    instance.api.move(2)
+    expect(first).toHaveBeenCalledTimes(2)
+    expect(second).toHaveBeenCalledTimes(1)
+    expect(replacement).toHaveBeenCalledTimes(1)
+    expect(replacement.mock.calls[0][0]).toBe(2)
+    expect(replacement.mock.calls[0][1]).toBe(first.mock.calls[1][1])
+    expect(instance.state.value).toBe(2)
+  })
+
   it('writes the value as it changes and is pending from the commit until the promise resolves', async () => {
     const run = deferred()
     const instance = create({ valueCommittedAction: () => run.promise })
