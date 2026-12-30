@@ -633,6 +633,21 @@ describe('storiesPrimitive', () => {
   })
 
   describe('starting and stopping', () => {
+    it('stops on focus after an ignored control press and an external start', async () => {
+      const onPlayingChange = vi.fn()
+      const t = render({ playing: false, onPlayingChange })
+      click(t.control)
+      await Promise.resolve()
+      expect(t.instance.state.playing).toBe(false)
+      t.instance.update({ count: 3, playing: true, onPlayingChange } as never)
+      expect(t.instance.state.playing).toBe(true)
+      t.next.focus()
+      expect(onPlayingChange.mock.calls.map((call) => call[1].reason)).toEqual([
+        'autoplay-press',
+        'focus-in',
+      ])
+    })
+
     it('stops for keyboard focus, until the control starts it', () => {
       const onPlayingChange = vi.fn()
       const t = render({ duration: 1000, onPlayingChange })

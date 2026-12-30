@@ -242,7 +242,16 @@ function createStoriesRuntime(context: {
     else if (isMade) rotation.userStarted = next.userStarted
     const keys = Object.keys(rotation) as (keyof StoriesRotation)[]
     if (keys.some((key) => rotation[key] !== state.rotation[key])) context.set('rotation', rotation)
+    if (event.type === 'control-press' && rotation.userStarted && !state.playing) {
+      // Let the parent accept a controlled start before clearing the focus exception.
+      queueMicrotask(resetStart)
+    }
     return isMade
+  }
+  const resetStart = () => {
+    if (root && !state.playing && state.rotation.userStarted) {
+      context.set('rotation', { ...state.rotation, userStarted: false })
+    }
   }
   const hold = (name: StoriesHold, held: boolean) => {
     if (state.rotation[name] !== held) dispatch({ type: 'hold', hold: name, held })
@@ -543,6 +552,7 @@ function createStoriesRuntime(context: {
     if (index !== shownIndex || element !== shown) show(index, element)
     if (state.playing !== wasPlaying) {
       wasPlaying = state.playing
+      resetStart()
       context.set('blocked', false)
       if (wasPlaying && finished) restart()
     }
