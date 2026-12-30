@@ -684,6 +684,29 @@ describe.skipIf(!ported)('<CameraCapture />', () => {
       expect(select().options).toHaveLength(2)
     })
 
+    it('keeps focus on the camera choice when an older device list arrives late', async () => {
+      const camera = installCamera()
+      await render(<Camera />)
+      await goLive(camera)
+      const offered = camera.devices.cameras
+      const first = offered.slice(0, 1)
+      const pending = Promise.withResolvers<typeof offered>()
+      camera.devices.enumerateDevices.mockReturnValueOnce(pending.promise)
+      const choice = select()
+      await focus(choice)
+      await camera.changeDevices(first)
+      await camera.changeDevices(offered)
+      expect(select()).toHaveFocus()
+      await act(async () => pending.resolve(first))
+      await flush()
+      expect(query('device')).toBe(choice)
+      expect(select()).toHaveFocus()
+      expect(select().options).toHaveLength(2)
+      await camera.changeDevices(first)
+      expect(choice).not.toBeVisible()
+      expect(get('capture')).toHaveFocus()
+    })
+
     it('stops the old track before it asks for the chosen camera, and announces it', async () => {
       const camera = installCamera()
       const onDeviceIdChange = vi.fn()

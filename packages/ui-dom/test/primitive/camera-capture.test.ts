@@ -808,6 +808,32 @@ describe('cameraCapturePrimitive', () => {
       expect((rendered.get('deviceSelect') as HTMLSelectElement).value).toBe('a')
     })
 
+    it.each([
+      { name: 'accepted', update: { deviceId: 'b' }, reason: 'input-change' },
+      { name: 'ignored', update: { facingMode: 'environment' }, reason: 'none' },
+      {
+        name: 'canceled',
+        onDeviceIdChange: (_: string, details: { cancel(): void }) => details.cancel(),
+        update: { deviceId: 'b' },
+        reason: 'none',
+      },
+    ])('reports a restart after a controlled device choice is $name', async (entry) => {
+      const onStatusChange = vi.fn()
+      const { rendered } = await live({
+        deviceId: null,
+        onDeviceIdChange: entry.onDeviceIdChange,
+        onStatusChange,
+      })
+      onStatusChange.mockClear()
+      choose(rendered, 'b')
+      expect(devices.calls).toHaveLength(1)
+      rendered.update(entry.update)
+      expect(onStatusChange).toHaveBeenCalledWith(
+        'starting',
+        expect.objectContaining({ reason: entry.reason }),
+      )
+    })
+
     it('follows a controlled `deviceId` and `facingMode`, not an equal `constraints`', async () => {
       const { rendered } = await live({ deviceId: null, constraints: { width: 640 } })
       rendered.update({ constraints: { width: 640 } })
@@ -1017,6 +1043,17 @@ describe('cameraCapturePrimitive', () => {
       expect(document.activeElement).toBe(document.body)
       await last().grant()
       expect(document.activeElement).toBe(rendered.get('captureTrigger'))
+    })
+
+    it('ignores a pending device list after remounting the same root', async () => {
+      const pending = Promise.withResolvers<typeof devices.cameras>()
+      devices.enumerateDevices.mockReturnValueOnce(pending.promise)
+      const { rendered } = await live()
+      expect(rendered.get('deviceSelect')).toBeNull()
+      rendered.rebind()
+      pending.resolve(devices.cameras)
+      await flush()
+      expect(rendered.get('deviceSelect')).toBeNull()
     })
 
     it('leaves a DeviceSelect that goes', async () => {
