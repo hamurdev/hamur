@@ -244,10 +244,11 @@ export const liveAnnouncerPrimitive = /* @__PURE__ */ definePrimitive({
     return {
       attach(slot, element) {
         const { elements } = parts
+        const changed = elements[slot]?.element !== element
         const binding = { element }
         elements[slot] = binding
         const { root, polite, assertive } = elements
-        if (root && polite && assertive) {
+        if (root && polite && assertive && (changed || !parts.release)) {
           parts.release?.()
           parts.release = registerLiveAnnouncer(root.element, polite.element, assertive.element)
         }

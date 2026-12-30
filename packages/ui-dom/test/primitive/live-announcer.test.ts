@@ -43,6 +43,46 @@ describe('LiveAnnouncer registration', () => {
     expect(node.textContent).toBe('Saved')
   })
 
+  it.each(['root', 'polite', 'assertive'] as const)(
+    'preserves both pending queues and the original mount deadline when rebinding %s',
+    async (slot) => {
+      const mounted = mount()
+      announce('Saved')
+      announce('Failed', { politeness: 'assertive' })
+      await vi.advanceTimersByTimeAsync(100)
+      cleanups.push(mounted.attach(slot, mounted[slot]))
+      if (slot === 'polite') mounted.detach()
+
+      await vi.advanceTimersByTimeAsync(99)
+      expect(mounted.polite.textContent).toBe('')
+      expect(mounted.assertive.textContent).toBe('')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(mounted.polite.textContent).toBe('Saved')
+      expect(mounted.assertive.textContent).toBe('Failed')
+    },
+  )
+
+  it.each(['root', 'polite', 'assertive'] as const)(
+    'preserves both original clear deadlines when rebinding %s',
+    async (slot) => {
+      const mounted = mount()
+      announce('Saved')
+      announce('Failed', { politeness: 'assertive' })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(mounted.polite.textContent).toBe('Saved')
+      expect(mounted.assertive.textContent).toBe('Failed')
+
+      await vi.advanceTimersByTimeAsync(1000)
+      cleanups.push(mounted.attach(slot, mounted[slot]))
+      await vi.advanceTimersByTimeAsync(5999)
+      expect(mounted.polite.textContent).toBe('Saved')
+      expect(mounted.assertive.textContent).toBe('Failed')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(mounted.polite.textContent).toBe('')
+      expect(mounted.assertive.textContent).toBe('')
+    },
+  )
+
   it.each(['inert', 'hidden', 'aria-hidden'])(
     'moves held assertive messages out of a subtree that becomes %s',
     async (attribute) => {
