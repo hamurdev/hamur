@@ -80,6 +80,22 @@ describe('HoldOrLatchController', () => {
     expect(click(0)).toBe(true)
   })
 
+  it('preserves pointer click suppression across a zero-detail click during a hold', () => {
+    pointer('pointerdown', button)
+    expect(click(0)).toBe(true)
+    pointer('pointerup', document)
+    expect(click(1)).toBe(false)
+    expect(click(1)).toBe(true)
+  })
+
+  it('preserves pointer click suppression across a zero-detail click after release', () => {
+    pointer('pointerdown', button)
+    pointer('pointerup', document)
+    expect(click(0)).toBe(true)
+    expect(click(1)).toBe(false)
+    expect(click(1)).toBe(true)
+  })
+
   it('leaves a press that cannot start to its click', () => {
     params.canStart = false
     pointer('pointerdown', button)
