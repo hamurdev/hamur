@@ -4,7 +4,7 @@ import { dirname, join, sep } from "node:path"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { importName } from "../config/imports.ts"
 import { buildLogger } from "../log/index.ts"
-import { importPath, importsFrom } from "./paths.ts"
+import { fromRealPath, realPathOf, importPath, importsFrom } from "./paths.ts"
 import { applyEdits, jsxOf, mask, scriptBlocks } from "./source-scan.ts"
 import type { HamurContext } from "./context.ts"
 
@@ -200,9 +200,10 @@ export function createVfs(options: VfsOptions): Vfs {
   const dirOf = (target: BuildTarget) => {
     let dir = dirs.get(target)
     if (dir === undefined) {
-      const { rootDir: root, buildDir: build } = options
-      // As given, like the paths Hamur's resolvers return: from the real path an app file would load twice (macOS /tmp, /var).
-      const base = build === root || build.startsWith(root + sep) ? build : join(root, "node_modules", ".hamur")
+      const { rootDir: root, buildDir } = options
+      // Match the real depth used by importsFrom while keeping the app's spelling of its root.
+      const build = fromRealPath([root])(realPathOf(buildDir))
+      const base = build.startsWith(root + sep) ? build : join(root, "node_modules", ".hamur")
       dirs.set(target, (dir = join(base, "virtual", target)))
     }
     return dir

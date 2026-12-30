@@ -1,4 +1,6 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs"
+import type { ResolvedConfig } from "../config/types.ts"
+import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
+import { statSync, lstatSync, existsSync, readFileSync, realpathSync } from "node:fs"
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from "node:path"
 import { slashPath } from "../shared/slash-path.ts"
 import { SOURCE_CONDITION } from "./source-condition.ts"
@@ -203,4 +205,106 @@ export function shownPath(rootDir: string, path: string): string {
     if (found) return `${found.name}/${relative(found.dir, file).split(sep).join("/")}`
   }
   return fromRoot
+}
+
+export const IIS_CONFIG = "web.config"
+export const MOVING_PUBLIC = "public-moving"
+
+/** The executable's file name below `.output/`: `bunCompile.name`, with `.exe` added for a Windows target, the machine's own when none is set. */
+export function executableName({ name = "app", target }: ResolvedConfig["bunCompile"]): string {
+  const windows = target === undefined ? process.platform === "win32" : target.startsWith("bun-windows-")
+  return windows && !name.endsWith(".exe") ? `${name}.exe` : name
+}
+
+/** What the build writes before prerendering, relative to outputDir. */
+export const CACHED_OUTPUTS = ["public", "server", "server-edge", ".hamur-license.md"]
+export const BUILD_OUTPUTS = [
+  ...CACHED_OUTPUTS,
+  "server-untrimmed",
+  "hamur.json",
+  "report.json",
+  "trace.json",
+  "wrangler.json",
+]
+
+export class DirectoryError extends DiagnosticError {
+  static invalid(key: string, dir: string, reason: string, configFile: string | null = null) {
+    return new DirectoryError(
+      "HAMUR_E0018",
+      diagnostic("HAMUR_E0018", {
+        file: configFile ? basename(configFile) : "overrides",
+        problems: `  Cannot use ${dir} as ${key}: ${reason}`,
+      }),
+    )
+  }
+}
+
+type Directories = Pick<
+  ResolvedConfig,
+  "rootDir" | "srcDir" | "serverDir" | "publicDir" | "configFile" | "layers" | "buildDir" | "outputDir" | "cacheDir"
+>
+export function checkDirectories(
+  config: Directories & Partial<Pick<ResolvedConfig, "preset" | "bunCompile">>,
+  targets: string[] = [],
+) {
+  const { rootDir, outputDir, preset } = config
+  const names = [...BUILD_OUTPUTS]
+  if (preset === "bun-compile") names.push(executableName(config.bunCompile ?? {}))
+  if (preset === "iis-node" || preset === "iis-handler") names.push(IIS_CONFIG)
+  if (preset?.startsWith("cloudflare")) names.push(MOVING_PUBLIC)
+  const shown = (path: string) => slashPath(relative(rootDir, path)) || path
+  const paths = (file: string) => [file, realPathOf(file)]
+  const holds = (dir: string, file: string) => {
+    const rel = relative(dir, file)
+    return !isAbsolute(rel) && rel !== ".." && !rel.startsWith(".." + sep)
+  }
+  const sources = [config, ...config.layers].flatMap(({ rootDir, srcDir, serverDir, publicDir }) => {
+    const project = realPathOf(rootDir)
+    return [rootDir, srcDir, serverDir, publicDir, join(rootDir, "shared"), join(rootDir, "modules")].map((source) => ({
+      source,
+      paths: paths(source),
+      publicSource: source === publicDir,
+      root: source !== publicDir && realPathOf(source) === project,
+    }))
+  })
+  const appRoots = paths(rootDir)
+  const checkSource = (target: string, key?: string) => {
+    for (const dir of paths(target)) {
+      const conflict = sources.find(({ paths, root, publicSource }) =>
+        paths.some((path) => {
+          if (holds(dir, path)) return true
+          if (root || !holds(path, dir)) return false
+          // A public directory cannot be copied into itself.
+          if (publicSource && target === join(outputDir, "public")) return true
+          // A layer can hold the whole app. Only the app's own subtree gets that exception.
+          return !appRoots.some((app) => path !== app && holds(path, app) && holds(app, dir))
+        }),
+      )
+      if (conflict)
+        throw new DirectoryError("HAMUR_E1511", diagnostic("HAMUR_E1511", { target, source: conflict.source }), {
+          at: key,
+        })
+    }
+  }
+  // Hooks may have changed a link since the configuration was read.
+  for (const target of targets) checkSource(target)
+  const kept = [config, ...config.layers]
+    .flatMap(({ rootDir }) => ["package.json", "node_modules", ".git"].map((name) => join(rootDir, name)))
+    .concat(config.configFile ?? [])
+  for (const key of ["buildDir", "outputDir", "cacheDir"] as const) {
+    const dir = config[key]
+    const info = lstatSync(dir, { throwIfNoEntry: false })
+    if (info && !statSync(dir, { throwIfNoEntry: false })?.isDirectory())
+      throw DirectoryError.invalid(key, shown(dir), "it is not a directory", config.configFile)
+    checkSource(dir, key)
+    for (const path of [(s: string) => s, realPathOf]) {
+      const target = path(dir)
+      const held = kept.find((file) => holds(target, path(file)))
+      if (held) throw DirectoryError.invalid(key, shown(dir), `it holds ${shown(held)}`, config.configFile)
+      const output = path(outputDir)
+      if (key !== "outputDir" && (holds(target, output) || names.some((name) => holds(join(output, name), target))))
+        throw DirectoryError.invalid("outputDir", shown(outputDir), `it overlaps ${shown(dir)}`, config.configFile)
+    }
+  }
+  return names
 }
