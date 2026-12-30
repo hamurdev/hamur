@@ -73,6 +73,11 @@ describe("events and results", () => {
     expect(await request.text()).toBe("Hello from Lambda")
   })
 
+  test("a v2 query keeps a question mark in the first name", () => {
+    const { request } = toRequest({ version: "2.0", rawQueryString: "?q=a%2Bb&q=b" })
+    expect(request.url).toBe("https://localhost/??q=a%2Bb&q=b")
+  })
+
   test("a Function URL event with isBase64Encoded decodes the body", async () => {
     const { request, version, address } = toRequest(functionUrl as LambdaEvent)
     expect(version).toBe("2.0")
