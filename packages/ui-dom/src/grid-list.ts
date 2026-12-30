@@ -190,16 +190,16 @@ const NON_EDITABLE_INPUT_TYPES = ['checkbox', 'button', 'submit', 'reset', 'imag
 export class GridListController {
   private registrations = new Map<HTMLElement, Registration>()
   private order = new RegistrationOrder(this.registrations, () => this.notify())
-  private stateRevision = 0
-  private tabStopCache: { key: unknown[]; value: unknown } | null = null
+  #stateRevision = 0
+  #tabStopCache: { key: unknown[]; value: unknown } | null = null
   private typeahead: Typeahead
   private labelsList: Array<string | null> = []
   private typeaheadIndex = -1
   private typeaheadView: View | null = null
   /** The last focused row: it keeps the tab stop after focus leaves. */
-  private focusedValue: unknown = undefined
-  private hasFocus = false
-  private highlightedValue: unknown = undefined
+  #focusedValue: unknown = undefined
+  #hasFocus = false
+  #highlightedValue: unknown = undefined
   private selection = new RowSelection<GridListCommitReason>(() => {
     const params = this.getParams()
     return {
@@ -216,14 +216,14 @@ export class GridListController {
   private dragSource: HTMLElement | null = null
   private dropped = false
   private dropTarget: { value: unknown; position: GridListDropPosition } | null = null
-  private pending: { value: unknown; restore: boolean } | null = null
-  private pendingTimeout = new Timeout()
-  private refocusTimeout = new Timeout()
+  #pending: { value: unknown; restore: boolean } | null = null
+  #pendingTimeout = new Timeout()
+  #refocusTimeout = new Timeout()
   private status = new LiveStatus()
   private root: HTMLElement | null = null
-  private tabEntry = new TabEntry((target, backward) => this.getEntryTarget(target, backward))
+  #tabEntry = new TabEntry((target, backward) => this.getEntryTarget(target, backward))
   /** Focus is inside the list but in no row (`Empty`). */
-  private focusOutsideRows = false
+  #focusOutsideRows = false
 
   constructor(private readonly getParams: () => GridListControllerParams) {
     this.typeahead = new Typeahead(
@@ -256,10 +256,10 @@ export class GridListController {
     const wasEmpty = this.registrations.size === 0
     this.registrations.set(element, { element, getMeta })
     this.invalidate()
-    if (this.pending) {
-      this.pendingTimeout.start(0, () => this.flushPending())
+    if (this.#pending) {
+      this.#pendingTimeout.start(0, () => this.flushPending())
     }
-    if (wasEmpty && this.focusOutsideRows) {
+    if (wasEmpty && this.#focusOutsideRows) {
       queueMicrotask(() => this.focusFirstAfterEmpty())
     }
     return () => {
@@ -269,21 +269,21 @@ export class GridListController {
       const meta = getMeta()
       this.registrations.delete(element)
       this.invalidate()
-      const holdsStop = this.matches(this.focusedValue, meta.value)
+      const holdsStop = this.matches(this.#focusedValue, meta.value)
       if (!wasFocused && !holdsStop) {
         return
       }
       if (this.isVirtual()) {
-        if ((wasFocused || this.hasFocus) && !this.pending) {
+        if ((wasFocused || this.#hasFocus) && !this.#pending) {
           const index = this.resolveIndex({ element, getMeta })
           if (index !== -1) {
-            this.pending = { value: meta.value, restore: true }
+            this.#pending = { value: meta.value, restore: true }
           }
         }
         return
       }
       const position = previousOrder.findIndex((entry) => entry.element === element)
-      const focus = wasFocused || this.hasFocus
+      const focus = wasFocused || this.#hasFocus
       queueMicrotask(() => this.focusAfterRemoval(previousOrder, position, meta.value, focus))
     }
   }
@@ -325,7 +325,7 @@ export class GridListController {
   }
 
   private touch() {
-    this.stateRevision += 1
+    this.#stateRevision += 1
     this.notify()
   }
 
@@ -460,7 +460,7 @@ export class GridListController {
     }
     const key = [
       this.order.revision,
-      this.stateRevision,
+      this.#stateRevision,
       params.getValue(),
       params.items,
       params.virtualized,
@@ -470,10 +470,10 @@ export class GridListController {
       params.firstEnabledTabStop,
     ]
     if (
-      this.tabStopCache &&
-      key.every((entry, index) => Object.is(entry, this.tabStopCache!.key[index]))
+      this.#tabStopCache &&
+      key.every((entry, index) => Object.is(entry, this.#tabStopCache!.key[index]))
     ) {
-      return this.tabStopCache.value as { value: unknown } | null
+      return this.#tabStopCache.value as { value: unknown } | null
     }
     let result: { value: unknown } | { ssr: unknown } | null = null
     if (!this.isVirtual() && this.registrations.size === 0) {
@@ -482,7 +482,7 @@ export class GridListController {
       result = params.selectable && first != null ? { ssr: first } : null
     } else {
       const view = this.createView()
-      let index = this.focusedValue === undefined ? -1 : view.indexOf(this.focusedValue)
+      let index = this.#focusedValue === undefined ? -1 : view.indexOf(this.#focusedValue)
       if (index === -1 && params.selectable) {
         for (let current = 0; current < view.count; current += 1) {
           if (this.isSelected(view.value(current))) {
@@ -504,7 +504,7 @@ export class GridListController {
       }
       result = index === -1 ? null : { value: view.value(index) }
     }
-    this.tabStopCache = { key, value: result }
+    this.#tabStopCache = { key, value: result }
     return result
   }
 
@@ -522,7 +522,7 @@ export class GridListController {
       selected: params.selectable && own.selectable && this.isSelected(value),
       disabled,
       tabStop,
-      highlighted: this.matches(this.highlightedValue, value),
+      highlighted: this.matches(this.#highlightedValue, value),
       moving: Boolean(this.moving?.some((entry) => this.matches(entry, value))),
       dropTarget:
         this.dropTarget && this.matches(this.dropTarget.value, value)
@@ -546,8 +546,8 @@ export class GridListController {
   /** Stops the typing session and the timers. `setRootElement(null)` removes the listeners. */
   dispose() {
     this.typeahead.dispose()
-    this.pendingTimeout.clear()
-    this.refocusTimeout.clear()
+    this.#pendingTimeout.clear()
+    this.#refocusTimeout.clear()
   }
 
   // -------------------------------------------------------------------------------------------
@@ -569,7 +569,7 @@ export class GridListController {
       element.addEventListener('focusin', this.handleFocusIn)
       element.addEventListener('focusout', this.handleFocusOut)
     }
-    this.tabEntry.setRoot(element)
+    this.#tabEntry.setRoot(element)
   }
 
   /** Where a Tab entry onto `target` lands: the tab stop row, or past a disabled list. */
@@ -587,7 +587,7 @@ export class GridListController {
 
   private handleFocusIn = (event: FocusEvent) => {
     const target = getTarget(event) as Element | null
-    if (this.tabEntry.isRedirected(target)) {
+    if (this.#tabEntry.isRedirected(target)) {
       return
     }
     if (!target || this.isInNestedGrid(target)) {
@@ -595,17 +595,17 @@ export class GridListController {
     }
     const entry = this.findRegistration(target)
     if (!entry) {
-      this.focusOutsideRows = true
+      this.#focusOutsideRows = true
       return
     }
-    this.focusOutsideRows = false
-    this.pending = null
-    this.hasFocus = true
+    this.#focusOutsideRows = false
+    this.#pending = null
+    this.#hasFocus = true
     const value = entry.getMeta().value
-    if (this.matches(this.focusedValue, value) && this.matches(this.highlightedValue, value)) {
+    if (this.matches(this.#focusedValue, value) && this.matches(this.#highlightedValue, value)) {
       return
     }
-    this.focusedValue = value
+    this.#focusedValue = value
     this.setHighlighted(value)
     this.touch()
   }
@@ -616,7 +616,7 @@ export class GridListController {
       return
     }
     if (related) {
-      this.focusOutsideRows = false
+      this.#focusOutsideRows = false
     }
     const target = getTarget(event) as Element | null
     if (related == null && target) {
@@ -642,19 +642,19 @@ export class GridListController {
   private leave() {
     this.typeahead.sync()
     this.selection.clearAnchor()
-    this.pending = null
-    this.hasFocus = false
+    this.#pending = null
+    this.#hasFocus = false
     this.setHighlighted(undefined)
   }
 
   private setHighlighted(value: unknown) {
     if (
-      this.matches(this.highlightedValue, value) ||
-      (value === undefined && this.highlightedValue === undefined)
+      this.matches(this.#highlightedValue, value) ||
+      (value === undefined && this.#highlightedValue === undefined)
     ) {
       return
     }
-    this.highlightedValue = value
+    this.#highlightedValue = value
     this.getParams().onHighlightChange?.(value === undefined ? null : value)
     this.touch()
   }
@@ -673,16 +673,16 @@ export class GridListController {
   private goTo(view: View, index: number, reason: 'keyboard' | 'none', event?: Event) {
     const element = view.element(index)
     if (!element && this.isVirtual()) {
-      this.pending = { value: view.value(index), restore: false }
+      this.#pending = { value: view.value(index), restore: false }
       this.getParams().onItemHighlighted?.(view.value(index), { reason, index, event })
       return
     }
-    this.pending = null
+    this.#pending = null
     element?.focus()
   }
 
   private flushPending() {
-    const pending = this.pending
+    const pending = this.#pending
     if (!pending) {
       return
     }
@@ -690,7 +690,7 @@ export class GridListController {
     if (!entry) {
       return
     }
-    this.pending = null
+    this.#pending = null
     if (this.isFocusFree(entry.element)) {
       entry.element.focus({ preventScroll: pending.restore })
     }
@@ -722,7 +722,7 @@ export class GridListController {
     if (!target) {
       target = this.order.read()[0]
     }
-    this.focusedValue = target ? target.getMeta().value : undefined
+    this.#focusedValue = target ? target.getMeta().value : undefined
     this.touch()
     if (!focus || !target) {
       return
@@ -735,7 +735,7 @@ export class GridListController {
   }
 
   private focusFirstAfterEmpty() {
-    if (!this.focusOutsideRows) {
+    if (!this.#focusOutsideRows) {
       return
     }
     const first = this.order.read()[0]
@@ -745,7 +745,7 @@ export class GridListController {
     const doc = ownerDocument(first.element)
     const active = activeElement(doc)
     if (!active || active === doc.body || (this.root && contains(this.root, active))) {
-      this.focusOutsideRows = false
+      this.#focusOutsideRows = false
       first.element.focus()
     }
   }
@@ -755,7 +755,7 @@ export class GridListController {
    * is inside the list: it never takes focus from the rest of the page.
    */
   highlightValue(value: unknown) {
-    if (value == null || !this.hasFocus || this.matches(this.highlightedValue, value)) {
+    if (value == null || !this.#hasFocus || this.matches(this.#highlightedValue, value)) {
       return
     }
     const view = this.createView()
@@ -1176,7 +1176,7 @@ export class GridListController {
     if (!params.allowMove || params.disabled) {
       return
     }
-    const started = value ?? this.focusedValue
+    const started = value ?? this.#focusedValue
     if (started === undefined) {
       return
     }
@@ -1266,8 +1266,8 @@ export class GridListController {
 
   /** After the app reorders, focus stays on the first moved row, found again by its value. */
   private keepFocusOn(value: unknown) {
-    this.focusedValue = value
-    this.refocusTimeout.start(0, () => {
+    this.#focusedValue = value
+    this.#refocusTimeout.start(0, () => {
       const element = this.getRegistration(value)?.element
       if (!element || !this.root) {
         return
