@@ -60,9 +60,9 @@ export class DurationFieldRoot {
   readonly max = input<string | undefined>(undefined)
   /** The unit of the first segment. Values are written with it as their largest unit. */
   readonly largestUnit = input<'days' | 'hours' | 'minutes' | 'seconds'>('hours')
-  /** The finest segment shown: the minute, or finer when `step` needs it. */
+  /** The finest segment shown. By default, the field infers it from `step` or uses minutes. */
   readonly granularity = input<'hour' | 'minute' | 'second' | 'millisecond' | undefined>(undefined)
-  /** How far an arrow key moves, in seconds: a whole number of one segment's unit, within it. */
+  /** The arrow key increment in seconds. It must fit one visible segment in whole units. */
   readonly step = input<number | undefined, unknown>(undefined, { transform: toOptionalNumber })
   /** How the unit words are written; `none` separates the numbers with the time separator. */
   readonly unitDisplay = input<'short' | 'narrow' | 'none'>('short')
