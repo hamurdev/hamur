@@ -59,6 +59,23 @@ describe('getSortableListMove', () => {
     expect(getSortableListMove({ value: ABCDE, item: 'b', to: 5 })).toBeNull()
   })
 
+  it.each([1.5, NaN, Infinity, -Infinity])('rejects a noninteger destination of %s', (to) => {
+    expect(getSortableListMove({ value: ABCDE, item: 'a', to })).toBeNull()
+  })
+
+  it('moves the committed object while retaining the other entries by identity', () => {
+    const value = [{ id: 1 }, { id: 2 }, { id: 3 }]
+    const result = getSortableListMove({
+      value,
+      item: { id: 2 },
+      to: 0,
+      comparer: (entry, item) => entry.id === item.id,
+    })
+    expect(result?.[0]).toBe(value[1])
+    expect(result?.[1]).toBe(value[0])
+    expect(result?.[2]).toBe(value[2])
+  })
+
   it('finds the item with the comparer', () => {
     const value = [{ id: 1 }, { id: 2 }, { id: 3 }]
     expect(
@@ -72,7 +89,26 @@ describe('getSortableListMove', () => {
   })
 })
 
+const rejectInvalidMove = () => {
+  throw new Error('Invalid indices must not reach canMove')
+}
+
 describe('canMove targets', () => {
+  it.each([1.5, Number.MIN_VALUE])(
+    'rejects a noninteger step of %s before asking canMove',
+    (step) => {
+      expect(
+        getSortableListAllowedTarget({
+          value: ABCDE,
+          item: 'b',
+          from: 1,
+          step,
+          canMove: rejectInvalidMove,
+        }),
+      ).toBeNull()
+    },
+  )
+
   it('steps over refused places and stops at an end', () => {
     const canMove = notTwo
     expect(
@@ -106,6 +142,39 @@ describe('canMove targets', () => {
     const args = { value: ABCDE, item: 'c', from: 2, canMove: notZero }
     expect(getSortableListEdgeTarget({ ...args, edge: 'start' })).toBe(1)
     expect(getSortableListEdgeTarget({ ...args, edge: 'end' })).toBe(4)
+  })
+
+  it.each([1.5, NaN, Infinity, -Infinity])(
+    'keeps the starting index for an invalid projection of %s',
+    (to) => {
+      expect(
+        getSortableListAllowedProjection({
+          value: ABCDE,
+          item: 'a',
+          from: 0,
+          to,
+          canMove: rejectInvalidMove,
+        }),
+      ).toBe(0)
+    },
+  )
+
+  it.each([1.5, NaN, -1, 5])('skips projection for an invalid starting index of %s', (from) => {
+    expect(
+      getSortableListAllowedProjection({
+        value: ABCDE,
+        item: 'a',
+        from,
+        to: 2,
+        canMove: rejectInvalidMove,
+      }),
+    ).toBe(from)
+  })
+
+  it('returns to the starting index when every integer projection is refused', () => {
+    const args = { value: ABCDE, item: 'c', from: 2, canMove: () => false }
+    expect(getSortableListAllowedProjection({ ...args, to: 0 })).toBe(2)
+    expect(getSortableListAllowedProjection({ ...args, to: 4 })).toBe(2)
   })
 
   it('steps a refused projection back toward the start', () => {
@@ -267,6 +336,30 @@ describe('geometry', () => {
 
 describe('labels', () => {
   const labels = DEFAULT_SORTABLE_LIST_LABELS
+
+  it('describes the shortcut when a refused position is skipped', () => {
+    expect(
+      getSortableListAllowedTarget({ value: ABCDE, item: 'b', from: 1, step: 1, canMove: notTwo }),
+    ).toBe(3)
+    expect(labels.instructions).toContain('previous or next allowed position')
+  })
+
+  it.each(['ltr', 'rtl'] as const)('uses list order at grid row boundaries in %s', (direction) => {
+    expect(getSortableListMoveLabel('next', 'grid', direction, labels, 'C')).toBe('Move C later')
+    expect(getSortableListMoveLabel('previous', 'grid', direction, labels, 'D')).toBe(
+      'Move D earlier',
+    )
+  })
+
+  it('preserves translated horizontal labels unless a grid override is supplied', () => {
+    const custom = { ...labels, moveLeft: 'Avant {name}' }
+    expect(getSortableListMoveLabel('previous', 'grid', 'ltr', custom, 'A')).toBe('Avant A')
+    expect(getSortableListMoveLabel('next', 'grid', 'rtl', custom, 'A')).toBe('Avant A')
+    const grid = { ...custom, moveEarlier: 'Antes {name}', moveLater: 'Después {name}' }
+    expect(getSortableListMoveLabel('previous', 'grid', 'ltr', grid, 'A')).toBe('Antes A')
+    expect(getSortableListMoveLabel('next', 'grid', 'rtl', grid, 'A')).toBe('Después A')
+    expect(getSortableListMoveLabel('previous', 'horizontal', 'ltr', grid, 'A')).toBe('Avant A')
+  })
 
   it('names a MoveButton by orientation and direction', () => {
     expect(getSortableListMoveLabel('previous', 'vertical', 'ltr', labels, 'Apples')).toBe(

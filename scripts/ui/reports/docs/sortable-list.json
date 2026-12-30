@@ -861,7 +861,7 @@
           "type": "SortableListMoveTarget",
           "default": null,
           "required": true,
-          "description": "Where the button moves its Item: one place back or forward, or to the start or the end.",
+          "description": "Moves the Item to the previous or next allowed position, or to the first or last allowed position.",
           "kind": "prop",
           "frameworks": {
             "react": {
@@ -1378,7 +1378,7 @@
           "type": "((details: SortableListCanMoveDetails<Item>) => boolean)",
           "default": null,
           "required": false,
-          "description": "Whether an item may be moved to a place. A refused place is never a target: keys and\nMoveButtons pass over it, and a drag keeps the last allowed place.",
+          "description": "Whether a position is allowed. Keys and MoveButtons skip refused positions.\nA drag searches back toward its starting position for the nearest allowed one.",
           "kind": "prop",
           "frameworks": {
             "react": {
@@ -1650,7 +1650,7 @@
           "type": "Partial<SortableListLabels>",
           "default": null,
           "required": false,
-          "description": "The texts of the names, the instructions and the announcements. `{name}`, `{position}` and\n`{count}` are filled in; an empty string turns a text off.",
+          "description": "Names, instructions and announcements with `{name}`, `{position}` and `{count}` placeholders.\nAn empty string turns a text off. Grids use `moveEarlier` and `moveLater` for row wraps too.",
           "kind": "prop",
           "frameworks": {
             "react": {

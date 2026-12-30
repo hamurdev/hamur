@@ -29,7 +29,7 @@ export interface SortableListMoveButtonProps
   'aria-label'?: string | undefined
   'aria-labelledby'?: string | undefined
   /**
-   * Where the button moves its Item: one place back or forward, or to the start or the end.
+   * Moves the Item to the previous or next allowed position, or to the first or last allowed position.
    */
   to: SortableListMoveTarget
   /**
