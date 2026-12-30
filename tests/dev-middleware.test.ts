@@ -396,6 +396,7 @@ test("dev mocks run before named app routes and functions with the access of the
   for (const path of ["auth/session", "fn/mock", "fn/other"]) answers.push(await (await device(path)).text())
   expect(answers).toEqual(["auth mock", "function mock", "server route"])
   expect((await device("private")).status).toBe(403)
+  expect(await (await fetch(origin + "/_Hamur/other", { headers: { via: "proxy" } })).text()).toBe("server route")
 }, 60_000)
 
 test("compile_route keeps a missing page's 404 in a mounted host", async () => {
@@ -417,14 +418,15 @@ test("compile_route keeps a missing page's 404 in a mounted host", async () => {
 
 for (const baseURL of ["/", "/docs/"]) {
   for (const mode of ["hamur dev", "createDevMiddleware"]) {
-    test(`${mode} selects the same handler for HTTP and upgrades below ${baseURL}`, async () => {
-      const root = await hostApp()
-      await Bun.write(
-        join(root, "hamur.config.ts"),
-        `
+    for (const insensitive of [false, true]) {
+      test(`${mode} selects the same handler for HTTP and upgrades below ${baseURL} (${insensitive ? "case insensitive" : "default"})`, async () => {
+        const root = await hostApp()
+        await Bun.write(
+          join(root, "hamur.config.ts"),
+          `
         import { defineConfig } from ${DEFINE_CONFIG}
         export default defineConfig(() => ({
-          framework: "html", app: { baseURL: "${baseURL}" },
+          framework: "html", app: { baseURL: "${baseURL}"${insensitive ? ", caseSensitive: false" : ""} },
           devServer: { handlers: [
             { route: "/_hamur/content/dev", handler: "./chunks.ts" },
             { route: "/", handler: "./other.ts" },
@@ -435,83 +437,91 @@ for (const baseURL of ["/", "/docs/"]) {
           ] },
         }))
       `,
-      )
-      await Bun.write(
-        join(root, "chunks.ts"),
-        `export default request =>
+        )
+        await Bun.write(
+          join(root, "chunks.ts"),
+          `export default request =>
         request.url.endsWith("/posts.json") ? new Response("posts") : undefined`,
-      )
-      await Bun.write(
-        join(root, "other.ts"),
-        `export default request =>
+        )
+        await Bun.write(
+          join(root, "other.ts"),
+          `export default request =>
         request.url.endsWith("/next.json") ? new Response("next handler") : undefined`,
-      )
-      await Bun.write(join(root, "public/_hamur/logo.svg"), "logo")
-      await Bun.write(join(root, "public/_hamur/private.svg"), "private")
-      await Bun.write(join(root, "public/_hamur/100%.svg"), "percent")
-      await Bun.write(join(root, "public/_hamur/content/dev/chunks/missing.json"), "public fallback")
-      for (const path of ["fn/missing", "islands/Missing", "components/Missing"])
-        await Bun.write(join(root, "public/_hamur", path), "public fallback")
-      if (mode === "createDevMiddleware") await configWritten(root)
-      const origin = mode === "hamur dev" ? await startCli(root) : (await startHost(root, "embedded")).origin
-      const prefix = baseURL + "_hamur/"
-      const local = await fetch(origin + prefix + "routes", { headers: { accept: "application/json" } })
-      expect(await local.json()).toHaveProperty("pages")
-      const outside = mode === "createDevMiddleware" && baseURL !== "/"
-      const cases = [
-        ["app", baseURL, 200, "home from hamur"],
-        ["asset", prefix + "logo.svg", 200, "logo"],
-        ["data", prefix + "private.svg", 403, "needs the dev token"],
-        ["data", prefix + "privat%65.svg", 403, "needs the dev token"],
-        ["data", prefix + "fn/private", 403, "needs the dev token"],
-        ["data", prefix + "components/private", 403, "needs the dev token"],
-        ["data", prefix + "islands/private", 403, "needs the dev token"],
-        ["asset", prefix + "content/dev/chunks/posts.json", 200, "posts"],
-        ["reload", "/_hamur/reload", 400, "WebSocket upgrade failed"],
-        ["islands", prefix + "islands/Missing", 200, "public fallback"],
-        ["components", prefix + "components/Missing", 200, "public fallback"],
-        ["fn", prefix + "fn/missing", 200, "public fallback"],
-        ["asset", prefix + "content/dev/chunks/next.json", 200, "next handler"],
-        ["data", "/_hamur/reload?devtools=1", 403, "needs the dev token"],
-        ["data", prefix + "routes", 403, "needs the dev token"],
-        ["data", prefix + "unknown", 403, "needs the dev token"],
-        ["data", prefix + "devtool%73/panel", 403, "needs the dev token"],
-        ["data", prefix + "fn/name/", 403, "needs the dev token"],
-        ["data", prefix + "fn//name", 403, "needs the dev token"],
-        ["data", prefix + "%ZZ", 403, "needs the dev token"],
-        [
-          outside ? "host" : "data",
-          "/files/%ZZ",
-          outside ? 200 : 403,
-          outside ? "host /files/%ZZ" : "needs the dev token",
-        ],
-        ["asset", prefix + "content/dev/chunks/missing.json", 404, "Not found"],
-        ["asset", prefix + "100%25.svg", 200, "percent"],
-        ["data", baseURL + "%5Fhamur/fn/name", 403, "needs the dev token"],
-        ["data", prefix + "fn%2Fname", 403, "needs the dev token"],
-        ["data", prefix + "fn/a%2Fb", 403, "needs the dev token"],
-        ["data", prefix + "content/dev/chunks/a%2Fb.json", 403, "needs the dev token"],
-        ["data", baseURL + "/_hamur/routes", 403, "needs the dev token"],
-        ["data", "/%5fhamur/routes", 403, "needs the dev token"],
-      ] as const
-      for (const [kind, path, status, marker] of cases) {
-        for (const socket of [false, true]) {
-          const label = `${kind} ${path} ${socket ? "upgrade" : "HTTP"}`
-          const answer = await fetch(origin + path, {
-            headers: { "x-forwarded-for": "192.168.1.30", ...(socket ? upgrade : {}) },
-            redirect: "manual",
-          })
-          if (socket && kind === "reload") {
-            expect(answer.status, label).toBe(101)
-            await answer.body?.cancel()
-            continue
+        )
+        await Bun.write(join(root, "public/_hamur/logo.svg"), "logo")
+        await Bun.write(join(root, "public/_hamur/private.svg"), "private")
+        await Bun.write(join(root, "public/_hamur/100%.svg"), "percent")
+        await Bun.write(join(root, "public/_hamur/content/dev/chunks/missing.json"), "public fallback")
+        for (const path of ["fn/missing", "islands/Missing", "components/Missing"])
+          await Bun.write(join(root, "public/_hamur", path), "public fallback")
+        if (mode === "createDevMiddleware") await configWritten(root)
+        const origin = mode === "hamur dev" ? await startCli(root) : (await startHost(root, "embedded")).origin
+        const prefix = baseURL + "_hamur/"
+        const local = await fetch(origin + prefix + "routes", { headers: { accept: "application/json" } })
+        expect(await local.json()).toHaveProperty("pages")
+        const outside = mode === "createDevMiddleware" && baseURL !== "/"
+        const cases = [
+          ["app", baseURL, 200, "home from hamur"],
+          ["asset", prefix + "logo.svg", 200, "logo"],
+          ["data", prefix + "private.svg", 403, "needs the dev token"],
+          ["data", prefix + "privat%65.svg", 403, "needs the dev token"],
+          ["data", prefix + "fn/private", 403, "needs the dev token"],
+          ["data", prefix + "components/private", 403, "needs the dev token"],
+          ["data", prefix + "islands/private", 403, "needs the dev token"],
+          ["asset", prefix + "content/dev/chunks/posts.json", 200, "posts"],
+          ["reload", "/_hamur/reload", 400, "WebSocket upgrade failed"],
+          ["islands", prefix + "islands/Missing", 200, "public fallback"],
+          ["components", prefix + "components/Missing", 200, "public fallback"],
+          ["fn", prefix + "fn/missing", 200, "public fallback"],
+          ["asset", prefix + "content/dev/chunks/next.json", 200, "next handler"],
+          ["data", "/_hamur/reload?devtools=1", 403, "needs the dev token"],
+          ["data", prefix + "routes", 403, "needs the dev token"],
+          ["data", prefix + "unknown", 403, "needs the dev token"],
+          ...(insensitive
+            ? ([
+                ["data", baseURL + "_Hamur/unknown", 403, "needs the dev token"],
+                ["data", baseURL + "%5FHAMUR/routes", 403, "needs the dev token"],
+                ["data", prefix + "privat%45.svg", 403, "needs the dev token"],
+              ] as const)
+            : []),
+          ["data", prefix + "devtool%73/panel", 403, "needs the dev token"],
+          ["data", prefix + "fn/name/", 403, "needs the dev token"],
+          ["data", prefix + "fn//name", 403, "needs the dev token"],
+          ["data", prefix + "%ZZ", 403, "needs the dev token"],
+          [
+            outside ? "host" : "data",
+            "/files/%ZZ",
+            outside ? 200 : 403,
+            outside ? "host /files/%ZZ" : "needs the dev token",
+          ],
+          ["asset", prefix + "content/dev/chunks/missing.json", 404, "Not found"],
+          ["asset", prefix + "100%25.svg", 200, "percent"],
+          ["data", baseURL + "%5Fhamur/fn/name", 403, "needs the dev token"],
+          ["data", prefix + "fn%2Fname", 403, "needs the dev token"],
+          ["data", prefix + "fn/a%2Fb", 403, "needs the dev token"],
+          ["data", prefix + "content/dev/chunks/a%2Fb.json", 403, "needs the dev token"],
+          ["data", baseURL + "/_hamur/routes", 403, "needs the dev token"],
+          ["data", "/%5fhamur/routes", 403, "needs the dev token"],
+        ] as const
+        for (const [kind, path, status, marker] of cases) {
+          for (const socket of [false, true]) {
+            const label = `${kind} ${path} ${socket ? "upgrade" : "HTTP"}`
+            const answer = await fetch(origin + path, {
+              headers: { "x-forwarded-for": "192.168.1.30", ...(socket ? upgrade : {}) },
+              redirect: "manual",
+            })
+            if (socket && kind === "reload") {
+              expect(answer.status, label).toBe(101)
+              await answer.body?.cancel()
+              continue
+            }
+            const body = await answer.text()
+            expect(answer.status, label + " " + body.slice(0, 100)).toBe(status)
+            expect(body, label).toContain(marker)
           }
-          const body = await answer.text()
-          expect(answer.status, label + " " + body.slice(0, 100)).toBe(status)
-          expect(body, label).toContain(marker)
         }
-      }
-    }, 60_000)
+      }, 60_000)
+    }
   }
 }
 
@@ -545,6 +555,7 @@ test("a device reaches the methods and middleware named by addServer under the b
     import { addServer, addDevServerHandler, defineModule } from "hamur/kit"
     export default defineModule({meta:{name:"example"},setup(){
       addServer("./door.ts")
+      addDevServerHandler({route:"/_Hamur/Vendor/Shared", handler: () => undefined})
       addDevServerHandler({route:"/_hamur/vendor/private", handler: () => undefined})
       addDevServerHandler({route:"/_hamur/vendor/enc%6Fded", handler: () => undefined})
       for (const route of ["/_hamur/content/dev", "/_hamur/qwik", "/_hamur/cms/extensions/dev.js"])
@@ -576,7 +587,7 @@ test("a device reaches the methods and middleware named by addServer under the b
     `
     import { defineConfig } from ${DEFINE_CONFIG}
     import example from "./module.ts"
-    export default defineConfig(() => ({framework:"html", app:{baseURL:"/base/"}, use:[example()]}))
+    export default defineConfig(() => ({framework:"html", app:{baseURL:"/base/", caseSensitive:false}, use:[example()]}))
   `,
   )
   for (const path of ["body-a1b2c3d4.woff2", "cms/admin/index.js"])
@@ -618,6 +629,10 @@ test("a device reaches the methods and middleware named by addServer under the b
   expect(await check("tasks/seed", "POST")).toBe(403)
   expect(await check("ta%73ks/echo", "POST")).toBe(403)
   expect(await check("vendor/status")).toBe(200)
+  expect(await status("/base/_Hamur/Vendor/Status")).toBe(200)
+  expect(await status("/base/_Hamur/Vendor/Private")).toBe(403)
+  expect(await check("vendor/privat%45")).toBe(403)
+  expect(await check("vendor/shared")).toBe(403)
   expect(await check("vendor/private")).toBe(403)
   expect(await check("vendor/priva%74e")).toBe(403)
   expect(await check("vendor/enc%6Fded")).toBe(403)
@@ -877,3 +892,38 @@ for (const mode of ["hamur dev", "createDevMiddleware"]) {
     }
   }, 90_000)
 }
+
+test("dev access follows case-insensitive middleware under the app base", async () => {
+  const root = await hostApp()
+  await Bun.write(join(root, "server/customer.ts"), 'export default () => ({ id: "reader" })')
+  await Bun.write(
+    join(root, "hamur.config.ts"),
+    `
+    import { defineConfig } from ${DEFINE_CONFIG}
+    import db from "@hamur/db"
+    import polar from "@hamur/polar"
+    export default defineConfig(() => ({
+      framework: "html",
+      app: { caseSensitive: false, baseURL: "/shop/" },
+      use: [db({ migrate: "start" }), polar({ customer: "server/customer.ts", products: { book: { benefits: ["book"] } } })],
+    }))
+  `,
+  )
+  const origin = await startCli(root)
+  const control = (path: string, remote = true) =>
+    fetch(origin + "/shop/" + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(remote ? { via: "proxy" } : {}) },
+      body: JSON.stringify({ method: "reset", args: [] }),
+    })
+  const canonical = "_hamur/polar/fake/control"
+  expect((await control(canonical, false)).status).toBe(200)
+  for (const path of [canonical, "_Hamur/polar/fake/x/" + canonical, "_hamur/Polar/fake/Control"]) {
+    const response = await control(path)
+    expect(response.status, path + " " + (await response.text())).toBe(403)
+  }
+  for (const path of ["_Hamur/unknown", "%5FHAMUR/routes", "_hamur/DevTools/panel"]) {
+    const response = await fetch(origin + "/shop/" + path, { headers: { via: "proxy" } })
+    expect(response.status, path).toBe(403)
+  }
+}, 60_000)
