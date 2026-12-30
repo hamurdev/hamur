@@ -1,4 +1,5 @@
 import type { NavigatorHost } from "./index.ts"
+import { paint } from "./paint.ts"
 import type { Payload, ResolvedRoute } from "../../adapter/types.ts"
 import type { Head } from "../head.ts"
 import type { Attempt } from "./types.ts"
@@ -18,11 +19,8 @@ export function createRepaint(parent: NavigatorHost) {
     syncHead,
     outlets,
     runUpdate,
-    appError,
     showErrorPage,
-    loadDocument,
     navigationError,
-    logRenderFailure,
     logShownError,
     setRouteHeads,
     toPageError,
@@ -111,8 +109,7 @@ export function createRepaint(parent: NavigatorHost) {
     state.shownPayload = next
     committed?.()
     const headChanged = syncHead(url, metaHeads(route), next.boundary !== undefined, match.chain.at(-1)?.files)
-    state.shownDuringUpdate = undefined
-    try {
+    const painted = paint(parent, url, stale, () => {
       const tree = outlets(
         renderTree(match, modules, extras[0], extras[1], extras[2], extras[3], route),
         match,
@@ -120,17 +117,9 @@ export function createRepaint(parent: NavigatorHost) {
         route,
         next,
       )
-      const painted = runUpdate(updateContext(url, route, tree, next), false)
-      if (state.shownDuringUpdate) throw state.shownDuringUpdate
-      if (painted) await painted
-    } catch (error) {
-      const deliberate = error === state.shownDuringUpdate
-      state.shownDuringUpdate = undefined
-      appError(error, "render")
-      if (!deliberate) logRenderFailure(error)
-      if (!showErrorPage(error, url)) loadDocument(url.href)
-      return false
-    }
+      return runUpdate(updateContext(url, route, tree, next), false)
+    })
+    if (!(typeof painted === "boolean" ? painted : await painted)) return false
     if (headChanged) (app.head as Partial<Head> | undefined)?.apply?.()
     return !stale()
   }
