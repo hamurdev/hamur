@@ -91,8 +91,9 @@ export interface ReloadSocket {
 }
 
 export interface DevVirtual {
-  /** Sent again on connection until the policies compile, even across a successful server rebuild. */
   policyError?: string | undefined
+  /** A hot update closes the overlay even when the policy still fails. */
+  sendPolicyError(socket?: ReloadSocket): void
   dir: string
   plugin: BunPlugin
   /** Writes every client virtual module whose source changed; returns the ids written. */
@@ -113,7 +114,7 @@ export interface DevVirtual {
   /** Tells every open page whether the server is rebuilding or failed to, for the badge. */
   status(state: "ok" | "building" | "failed"): void
   /** Sends a `{ type: "custom" }` message text to every page that loaded the client entry, or with `"devtools"` to every devtools socket. */
-  broadcast(text: string, to?: DevChannelTarget): void
+  broadcast(text: string, to?: DevChannelTarget | "all"): void
   /** Handles a message a page sent on the reload socket: a `custom` one goes to the handlers of `useDevChannel().on`, a `console` one of at most `CONSOLE_MAX_BYTES` to `onConsole`, a `bundle` one is answered `stale` when the page runs an older client bundle, a `hydration` one of at most `HYDRATION_MAX_BYTES` to `onHydration` unless `devServer.hydrationMismatch` is `false`. */
   message(socket: ReloadSocket, raw: string | Uint8Array): void
   /** Makes the browser send the reads of the current page again and update the page without a reload. */
@@ -606,7 +607,7 @@ export function createDevVirtual(
     },
     broadcast(text, to = "pages") {
       if (to === "devtools") for (const socket of devtoolsSockets) socket.send(text)
-      else for (const socket of sockets) if (!socket.data.bare) socket.send(text)
+      else for (const socket of sockets) if (to === "all" || !socket.data.bare) socket.send(text)
     },
     message(socket, raw) {
       if (socket.data.devtools) return
@@ -658,7 +659,12 @@ export function createDevVirtual(
       if (socket.data.devtools) return void devtoolsSockets.add(socket)
       sockets.add(socket)
       socket.send(reloadMessage(String(reloads)))
-      if (this.policyError) socket.send(this.policyError)
+      this.sendPolicyError(socket)
+    },
+    sendPolicyError(socket) {
+      if (!this.policyError) return
+      if (socket) socket.send(this.policyError)
+      else this.broadcast(this.policyError, "all")
     },
     close(socket) {
       devtoolsSockets.delete(socket)

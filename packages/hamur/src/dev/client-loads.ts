@@ -19,7 +19,11 @@ const MAX_UNANSWERED = 50
 
 const stampOf = (info: BigIntStats) => `${info.ino}:${info.mtimeNs}:${info.size}`
 
-export function createClientLoads(writeTick: () => Promise<string>, isPage?: (path: string) => boolean): ClientLoads {
+export function createClientLoads(
+  writeTick: () => Promise<string>,
+  isPage?: (path: string) => boolean,
+  onUpdate?: () => void,
+): ClientLoads {
   const loaded = new Map<string, string>()
   // True only for saves that preceded the tick in flight.
   const pending = new Map<string, boolean>()
@@ -77,6 +81,7 @@ export function createClientLoads(writeTick: () => Promise<string>, isPage?: (pa
         // Bun reads the next batch after sending this update, so the tick's load marks its end.
         read = false
         await waitForTick(realPath(await writeTick()), eager)
+        onUpdate?.()
       }
     }
   }
