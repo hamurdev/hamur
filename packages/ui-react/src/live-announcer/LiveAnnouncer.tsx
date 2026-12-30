@@ -1,5 +1,6 @@
 'use client'
 import type * as React from 'react'
+import type { LiveAnnouncerState } from '@hamur/ui-core'
 import { liveAnnouncerPrimitive, liveAnnouncerTags } from '@hamur/ui-dom/live-announcer'
 import { createParts } from '../internals/primitive'
 import type { BaseUIComponentProps } from '../internals/types'
@@ -17,7 +18,7 @@ export function LiveAnnouncer(componentProps: LiveAnnouncer.Props) {
   )
 }
 
-export interface LiveAnnouncerState {}
+export type { LiveAnnouncerState }
 
 export interface LiveAnnouncerProps extends BaseUIComponentProps<'div', LiveAnnouncerState> {}
 

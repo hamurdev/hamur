@@ -1,8 +1,9 @@
-import { getComputedStyle, isShadowRoot } from '@floating-ui/utils/dom'
+import { getComputedStyle } from '@floating-ui/utils/dom'
 import {
   LIVE_ANNOUNCER_CLEAR_DELAY,
   LIVE_ANNOUNCER_MOUNT_DELAY,
   getLiveAnnouncerMissingWarning,
+  getLiveRegionProps,
 } from '@hamur/ui-core'
 import type { AnnounceOptions, LiveAnnouncerPoliteness, LiveAnnouncerState } from '@hamur/ui-core'
 import { definePrimitive } from '@hamur/ui-core/primitive/index'
@@ -63,9 +64,8 @@ export function registerLiveAnnouncer(
   return () => {
     if (!announcers.delete(announcer)) return
     for (const region of Object.values(announcer.regions)) {
-      region.queue.clear()
-      region.timer.clear()
-      if (region.lastText) region.element.replaceChildren()
+      discard(region)
+      if (region.lastText) clear(region)
     }
   }
 }
@@ -92,14 +92,14 @@ function enqueue(priority: LiveAnnouncerPoliteness, messages: Iterable<[string, 
     return
   }
 
-  const region = announcer.regions[priority]
-  const scheduled = region.queue.size
-  mergeQueue(region.queue, messages)
+  const { queue, timer } = announcer.regions[priority]
+  const scheduled = queue.size
+  mergeQueue(queue, messages)
   if (scheduled) return
 
   const hold = announcer.mountedAt + LIVE_ANNOUNCER_MOUNT_DELAY - Date.now()
   const flush = () => write(announcer, priority)
-  if (hold > 0) region.timer.start(hold, flush)
+  if (hold > 0) timer.start(hold, flush)
   else queueMicrotask(flush)
 }
 
@@ -145,38 +145,45 @@ function write(announcer: Announcer, priority: LiveAnnouncerPoliteness) {
       !available(pending)
     ) {
       mergeQueue(queue, pending.queue)
-      pending.queue.clear()
-      pending.timer.clear()
+      discard(pending)
     }
   }
   // A fallback may already hold newer messages. Sort only this private copy.
   const messages = [...queue.keys()].sort((a, b) => queue.get(a)! - queue.get(b)!)
   const text = messages.join('\n')
-  const marked = getLiveRegionText(text, region.lastText, element.textContent) !== text
+  if (getLiveRegionText(text, region.lastText, element.textContent) !== text) {
+    messages[messages.length - 1] += LIVE_REGION_MARKER
+  }
   region.lastText = text
 
   element.replaceChildren(
-    ...messages.map((item, index) => {
+    ...messages.map((item) => {
       const child = element.ownerDocument.createElement('div')
-      child.textContent =
-        marked && index === messages.length - 1 ? `${item}${LIVE_REGION_MARKER}` : item
+      child.textContent = item
       return child
     }),
   )
 
-  region.timer.start(LIVE_ANNOUNCER_CLEAR_DELAY, () => {
-    element.replaceChildren()
-    region.lastText = ''
-  })
+  region.timer.start(LIVE_ANNOUNCER_CLEAR_DELAY, () => clear(region))
+}
+
+function discard(region: Region) {
+  region.queue.clear()
+  region.timer.clear()
+}
+
+function clear(region: Region) {
+  region.element.replaceChildren()
+  region.lastText = ''
 }
 
 function findAnnouncer(priority: LiveAnnouncerPoliteness) {
   let best: Announcer | undefined
-  let bestDepth = 0
+  let bestDepth = Infinity
   let doc = document
-  if (!doc.hasFocus()) {
-    const other = [...announcers].find(({ element }) => element.ownerDocument.hasFocus())
-    if (other) doc = other.element.ownerDocument
+  for (const { element } of announcers) {
+    if (doc.hasFocus()) break
+    if (element.ownerDocument.hasFocus()) doc = element.ownerDocument
   }
   let focused = activeElement(doc)
   while (focused?.localName === 'iframe') {
@@ -191,13 +198,11 @@ function findAnnouncer(priority: LiveAnnouncerPoliteness) {
   }
   for (const announcer of announcers) {
     const { element } = announcer
-    if (!depths.has(element.ownerDocument) || !available(announcer.regions[priority])) {
-      continue
-    }
+    if (!depths.has(element.ownerDocument) || !available(announcer.regions[priority])) continue
     let node: Node | null = element
     while (node && !depths.has(node)) node = parent(node)
-    const depth = node ? depths.size - depths.get(node)! : 0
-    if (depth >= bestDepth) {
+    const depth = depths.get(node ?? doc)!
+    if (depth <= bestDepth) {
       best = announcer
       bestDepth = depth
     }
@@ -206,7 +211,7 @@ function findAnnouncer(priority: LiveAnnouncerPoliteness) {
 }
 
 function parent(node: Node) {
-  if (isShadowRoot(node)) return node.host
+  if (node.nodeType === 11) return (node as ShadowRoot).host ?? null
   return (
     (node as Element).assignedSlot ??
     node.parentNode ??
@@ -220,23 +225,13 @@ type LiveAnnouncerSlot = 'root' | LiveAnnouncerPoliteness
 const noState = (): LiveAnnouncerState => ({})
 
 const region = (politeness: LiveAnnouncerPoliteness) => ({
-  attrs: {
-    role: politeness === 'assertive' ? 'alert' : 'status',
-    'aria-live': politeness,
-    'aria-atomic': 'true',
-  },
+  attrs: { ...getLiveRegionProps(politeness), 'aria-atomic': 'true' },
   bind: (el: Element, part: { api: LiveAnnouncerApi }) =>
     part.api.attach(politeness, el as HTMLElement),
   state: noState,
 })
 
-const boundParts = new WeakMap<
-  object,
-  {
-    elements: Partial<Record<LiveAnnouncerSlot, { element: HTMLElement }>>
-    release: (() => void) | undefined
-  }
->()
+const apis = new WeakMap<object, LiveAnnouncerApi>()
 
 export interface LiveAnnouncerApi {
   /** A part's element (its `bind`); the three registered register the announcer. Returns the detach. */
@@ -253,28 +248,30 @@ export const liveAnnouncerPrimitive = /* @__PURE__ */ definePrimitive({
   api: (context): LiveAnnouncerApi => {
     // One per instance: a renderer that keeps a destroyed instance (StrictMode) builds the api
     // again, while the parts stay bound.
-    let bound = boundParts.get(context.instance)
-    if (!bound) boundParts.set(context.instance, (bound = { elements: {}, release: undefined }))
-    const parts = bound
-    return {
+    const previous = apis.get(context.instance)
+    if (previous) return previous
+    const elements: Partial<Record<LiveAnnouncerSlot, { element: HTMLElement }>> = {}
+    let release: (() => void) | undefined
+    const api: LiveAnnouncerApi = {
       attach(slot, element) {
-        const { elements } = parts
         const changed = elements[slot]?.element !== element
         const binding = { element }
         elements[slot] = binding
         const { root, polite, assertive } = elements
         if (changed && root && polite && assertive) {
-          parts.release?.()
-          parts.release = registerLiveAnnouncer(root.element, polite.element, assertive.element)
+          release?.()
+          release = registerLiveAnnouncer(root.element, polite.element, assertive.element)
         }
         return () => {
           if (elements[slot] !== binding) return
           delete elements[slot]
-          parts.release?.()
-          parts.release = undefined
+          release?.()
+          release = undefined
         }
       },
     }
+    apis.set(context.instance, api)
+    return api
   },
   slots: (slot) => ({
     root: slot({
