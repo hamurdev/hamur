@@ -396,6 +396,7 @@ test("dev mocks run before named app routes and functions with the access of the
   for (const path of ["auth/session", "fn/mock", "fn/other"]) answers.push(await (await device(path)).text())
   expect(answers).toEqual(["auth mock", "function mock", "server route"])
   expect((await device("private")).status).toBe(403)
+  expect(await (await fetch(origin + "/_Hamur/other", { headers: { via: "proxy" } })).text()).toBe("server route")
 }, 60_000)
 
 test("compile_route keeps a missing page's 404 in a mounted host", async () => {
@@ -424,7 +425,7 @@ for (const baseURL of ["/", "/docs/"]) {
         `
         import { defineConfig } from ${DEFINE_CONFIG}
         export default defineConfig(() => ({
-          framework: "html", app: { baseURL: "${baseURL}" },
+          framework: "html", app: { baseURL: "${baseURL}", caseSensitive: false },
           devServer: { handlers: [
             { route: "/_hamur/content/dev", handler: "./chunks.ts" },
             { route: "/", handler: "./other.ts" },
@@ -465,6 +466,8 @@ for (const baseURL of ["/", "/docs/"]) {
         ["data", "/_hamur/reload?devtools=1", 403, "needs the dev token"],
         ["data", prefix + "routes", 403, "needs the dev token"],
         ["data", prefix + "unknown", 403, "needs the dev token"],
+        ["data", baseURL + "_Hamur/unknown", 403, "needs the dev token"],
+        ["data", baseURL + "%5FHAMUR/routes", 403, "needs the dev token"],
         ["data", prefix + "devtool%73/panel", 403, "needs the dev token"],
         ["data", prefix + "fn/name/", 403, "needs the dev token"],
         ["data", prefix + "fn//name", 403, "needs the dev token"],
@@ -564,7 +567,7 @@ test("a device reaches the methods and middleware named by addServer under the b
     `
     import { defineConfig } from ${DEFINE_CONFIG}
     import example from "./module.ts"
-    export default defineConfig(() => ({framework:"html", app:{baseURL:"/base/"}, use:[example()]}))
+    export default defineConfig(() => ({framework:"html", app:{baseURL:"/base/", caseSensitive:false}, use:[example()]}))
   `,
   )
   for (const path of ["body-a1b2c3d4.woff2", "cms/admin/index.js"])
@@ -606,6 +609,7 @@ test("a device reaches the methods and middleware named by addServer under the b
   expect(await check("tasks/seed", "POST")).toBe(403)
   expect(await check("ta%73ks/echo", "POST")).toBe(403)
   expect(await check("vendor/status")).toBe(200)
+  expect(await status("/base/_Hamur/Vendor/Status")).toBe(200)
   expect(await check("cms/media/a%2Fb")).toBe(200)
   expect(await check("cms/media/item/")).toBe(200)
   expect(await check("cms/med%69a/item")).toBe(200)
@@ -650,4 +654,39 @@ test("a device reaches the methods and middleware named by addServer under the b
   ])
     expect(await check(path), path).toBe(403)
   expect(await check("content/dev/chunks/posts.json", "POST")).toBe(403)
+}, 60_000)
+
+test("dev access follows case-insensitive middleware under the app base", async () => {
+  const root = await hostApp()
+  await Bun.write(join(root, "server/customer.ts"), 'export default () => ({ id: "reader" })')
+  await Bun.write(
+    join(root, "hamur.config.ts"),
+    `
+    import { defineConfig } from ${DEFINE_CONFIG}
+    import db from "@hamur/db"
+    import polar from "@hamur/polar"
+    export default defineConfig(() => ({
+      framework: "html",
+      app: { caseSensitive: false, baseURL: "/shop/" },
+      use: [db({ migrate: "start" }), polar({ customer: "server/customer.ts", products: { book: { benefits: ["book"] } } })],
+    }))
+  `,
+  )
+  const origin = await startCli(root)
+  const control = (path: string, remote = true) =>
+    fetch(origin + "/shop/" + path, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(remote ? { via: "proxy" } : {}) },
+      body: JSON.stringify({ method: "reset", args: [] }),
+    })
+  const canonical = "_hamur/polar/fake/control"
+  expect((await control(canonical, false)).status).toBe(200)
+  for (const path of [canonical, "_Hamur/polar/fake/x/" + canonical, "_hamur/Polar/fake/Control"]) {
+    const response = await control(path)
+    expect(response.status, path + " " + (await response.text())).toBe(403)
+  }
+  for (const path of ["_Hamur/unknown", "%5FHAMUR/routes", "_hamur/DevTools/panel"]) {
+    const response = await fetch(origin + "/shop/" + path, { headers: { via: "proxy" } })
+    expect(response.status, path).toBe(403)
+  }
 }, 60_000)

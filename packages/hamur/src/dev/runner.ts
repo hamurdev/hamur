@@ -711,6 +711,7 @@ async function startDev(
   const errorPages = new Set<ReloadSocket>()
   const isErrorPage = (ws: { data: DevSocketData | ReloadSocketData }): boolean =>
     isReload(ws) && (ws.data as ReloadSocketData).reload === BUILD_ERROR_STAMP
+  const accessPath = (path: string) => (app.caseSensitive ? path : path.toLowerCase())
   const productionRoutes = () => {
     const { health, metrics, openapi, revalidate, syncedState, graphql, clientReports, csp } = hamur.options.server
     const endpoints = new Set([
@@ -725,7 +726,7 @@ async function startDev(
       cronSchedules(hamur).length > 0 && CRON_PATH,
     ])
     // Only an explicit path under this prefix counts. An app-wide catch-all grants nothing.
-    const named = (route: string) => /^\/_hamur\/[\w.-]+(?:\/|$)/.test(route)
+    const named = (route: string) => /^\/_hamur\/[\w.-]+(?:\/|$)/.test(accessPath(route))
     const routes = hamur.serverRoutes.filter(({ path }) => named(path))
     const router = createServerRouter(routes as unknown as LazyServerRoute[], app.baseURL)
     const middleware = serverRootOrder(doorTable(hamur)).flatMap(({ root }) =>
@@ -893,7 +894,8 @@ async function startDev(
     // A decoded alias can reserve a path. Only the original URL can select a public endpoint.
     let decoded = tryDecodeSegment(path ?? pathname)
     if (path === undefined && decoded) decoded = stripBase(decoded, app.baseURL) ?? decoded
-    const reserved = /^\/+_hamur\//.test(decoded ?? "") || pathname.startsWith("/_hamur/")
+    if (decoded) decoded = accessPath(decoded)
+    const reserved = /^\/+_hamur\//.test(decoded ?? "") || accessPath(pathname).startsWith("/_hamur/")
     if (mounted && path === undefined && !reserved) return null
     if (mounted && stale)
       return new Response(STALE_MESSAGE, { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } })
@@ -992,7 +994,8 @@ async function startDev(
       if (decoded === undefined) return select("data")
       if (!reserved) return select(file ? "asset" : "app")
       if (
-        !path?.startsWith("/_hamur/") ||
+        !path ||
+        !accessPath(path).startsWith("/_hamur/") ||
         /^\/_hamur\/(devtools|dev)(\/|$)/.test(decoded) ||
         [ROUTES_PATH, INSPECT_PATH, OPEN_IN_EDITOR_PATH, LOGS_ENDPOINT, OVERLAY_ENDPOINT].includes(decoded) ||
         (request.method === "POST" && decoded.endsWith("/_hamur/polar/fake/control")) ||
