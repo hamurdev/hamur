@@ -359,6 +359,34 @@ describe('bottomNavigationPrimitive', () => {
       expect(root.getAttribute('data-collapsed')).toBe('')
     })
 
+    it('stops following the previous container when the scroller changes', () => {
+      const { root, instance, scrollTo } = scrolling('down')
+      scrollTo(300)
+      expect(root.hasAttribute('data-collapsed')).toBe(true)
+      const next = document.createElement('div')
+      document.body.append(next)
+      const move = scrollable(next, 2000, 600, 500)
+      instance.update({ collapseOnScroll: 'down', scrollContainer: next })
+      expect(root.hasAttribute('data-collapsed')).toBe(false)
+      scrollTo(700)
+      expect(root.hasAttribute('data-collapsed')).toBe(false)
+      move(540)
+      expect(root.hasAttribute('data-collapsed')).toBe(false)
+      move(600)
+      expect(root.hasAttribute('data-collapsed')).toBe(true)
+      scrollTo(0)
+      expect(root.hasAttribute('data-collapsed')).toBe(true)
+      move(500)
+      expect(root.hasAttribute('data-collapsed')).toBe(false)
+    })
+
+    it('ignores a column-reverse declaration on a non-flex scroll container', () => {
+      const { root, container, scrollTo } = scrolling('down')
+      container.style.cssText = 'display: block; flex-direction: column-reverse'
+      scrollTo(300)
+      expect(root.hasAttribute('data-collapsed')).toBe(true)
+    })
+
     it('expands when `collapseOnScroll` becomes "never"', () => {
       const { root, instance, container, scrollTo } = scrolling('down')
       scrollTo(300)

@@ -238,9 +238,9 @@ function createRootApi(context: {
       if (virtual) stops.push(addEventListener(virtual, 'geometrychange', read))
       read()
 
-      const checks = new Timeout()
+      const checks = process.env.NODE_ENV !== 'production' ? new Timeout() : undefined
       const check = () => {
-        if (process.env.NODE_ENV === 'production') return
+        if (!checks) return
         checks.start(0, () => {
           const items = itemsOf(root)
           const active = items.filter((item) => item.querySelector(ACTIVE_LINK)).length
@@ -270,7 +270,7 @@ function createRootApi(context: {
 
       return () => {
         for (const stop of stops) stop()
-        checks.clear()
+        checks?.clear()
         if (!heights.delete(root)) return
         if (!heights.size) roots.delete(doc)
         write()
