@@ -11,6 +11,7 @@ import type { SubBuildJob } from "./query.ts"
 import { runWorkerBuild, workerBuildConfig } from "./workers.ts"
 import { serviceWorkerConfig } from "./service-worker.ts"
 import type { ServiceWorkerManifest } from "./service-worker-types.ts"
+import { copyBrowserFile } from "../kit/assets.ts"
 import type { DevAssets } from "../dev/assets.ts"
 
 export function unchecked(
@@ -22,6 +23,8 @@ export function unchecked(
 ) {
   // @ts-expect-error Only the checked path can be opened.
   browserFile(path)
+  // @ts-expect-error Public folders and module assets copy checked files.
+  copyBrowserFile(path, "public/file")
   // @ts-expect-error The client writer needs a checked file.
   buildAssetUrl(hamur)(path)
   // @ts-expect-error CSS asset URLs use the checked path.
