@@ -1,22 +1,14 @@
 import { afterEach, describe, expect, mock, test } from "bun:test"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
-import { chmod, mkdtemp, mkdir, rename, rm, unlink, utimes, writeFile } from "node:fs/promises"
+import { chmod, mkdtemp, mkdir, rename, rm, symlink, unlink, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { dirname, join, relative, sep } from "node:path"
 import { createIgnore } from "../scan/ignore.ts"
 import { parseRules } from "../shared/glob.ts"
 import { validateConfig } from "../config/validate.ts"
 import { namedDirs, type WatchDir } from "./named-dirs.ts"
-import {
-  batchScans,
-  changedBetween,
-  FileSet,
-  isIgnored,
-  snapshotFiles,
-  watchFiles,
-  wslPollNotice,
-  type Watcher,
-} from "./watch.ts"
+import { batchScans, changedBetween, FileSet, snapshotFiles, watchFiles, wslPollNotice, type Watcher } from "./watch.ts"
+import { isIgnored, isWatched } from "./watch-paths.ts"
 
 describe("batchScans", () => {
   test("with the watcher late, requests after each save wait for a fresh scan", async () => {
@@ -69,6 +61,17 @@ describe("batchScans", () => {
     await check()
     expect(scans).toBe(3)
   })
+})
+
+test("a watch covers its root and respects ignored paths relative to each root", () => {
+  const root = join(tmpdir(), "app")
+  const layer = join(root, "node_modules", "layer")
+  const file = join(layer, "settings.ts")
+  expect(isWatched(root, [root])).toBe(true)
+  expect(isWatched(root + "-other", [root])).toBe(false)
+  expect(isWatched(file, [root])).toBe(false)
+  expect(isWatched(file, [root, layer])).toBe(true)
+  expect(isWatched(file + ".tmp", [layer])).toBe(false)
 })
 
 describe("isIgnored", () => {
@@ -617,6 +620,82 @@ describe("FileSet", () => {
     }
   })
 
+  test("file and directory events name a component once in either order", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hamur-fileset-"))
+    try {
+      const file = join(root, "Button.tsx")
+      const set = new FileSet([root])
+      await set.scan()
+      for (const events of [
+        [file, root],
+        [root, file],
+      ]) {
+        await writeFile(file, "x")
+        expect(await set.update(events)).toEqual([file])
+        await unlink(file)
+        expect(await set.update(events)).toEqual([file])
+        expect(await set.update(events)).toEqual([])
+      }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test.skipIf(process.platform === "win32")(
+    "directory events keep a linked file reported by name (skipped on Windows: creating symlinks may require elevated privileges)",
+    async () => {
+      const root = await mkdtemp(join(tmpdir(), "hamur-fileset-"))
+      try {
+        const page = join(root, "index.ts")
+        const link = join(root, "alias.ts")
+        await writeFile(page, "x")
+        const set = new FileSet([root])
+        await set.scan()
+        await symlink(page, link)
+        expect(await set.update([link])).toEqual([link])
+        expect(await set.update([root, link])).toEqual([])
+      } finally {
+        await rm(root, { recursive: true, force: true })
+      }
+    },
+  )
+
+  test("directory events ignore probes and editor files", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hamur-fileset-"))
+    try {
+      const set = new FileSet([root])
+      await set.scan()
+      await writeFile(join(root, ".hamur-probe-" + crypto.randomUUID()), "")
+      await writeFile(join(root, "page.ts.swp"), "")
+      expect(await set.update([root])).toEqual([])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
+  test("a directory event detects missing pages and lets them be added again", async () => {
+    const root = await mkdtemp(join(tmpdir(), "hamur-fileset-"))
+    try {
+      const pages = join(root, "pages")
+      const page = join(pages, "about.ts")
+      await mkdir(pages)
+      await writeFile(page, "x")
+      const set = new FileSet([pages])
+      await set.scan()
+      await unlink(page)
+      expect(await set.update([pages])).toEqual([page])
+      expect(await set.update([pages])).toEqual([])
+      await writeFile(page, "y")
+      expect(await set.update([page])).toEqual([page])
+      const other = join(pages, "contact.ts")
+      await rename(page, other)
+      expect(await set.update([pages])).toEqual([page, other])
+      expect(await set.update([page, other])).toEqual([])
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   test("a new directory above a tracked one counts the files below it, and its removal drops them", async () => {
     const root = await mkdtemp(join(tmpdir(), "hamur-fileset-"))
     try {
@@ -626,10 +705,10 @@ describe("FileSet", () => {
       await mkdir(join(app, "pages"), { recursive: true })
       await writeFile(join(app, "pages/index.ts"), "x")
       await writeFile(join(app, "other.ts"), "x")
-      expect(await set.update([app])).toEqual([app])
+      expect(await set.update([app])).toEqual([join(app, "pages/index.ts")])
       expect(await set.update([app, join(app, "pages"), join(app, "pages/index.ts")])).toEqual([])
       await rm(app, { recursive: true })
-      expect(await set.update([app])).toEqual([app])
+      expect(await set.update([app])).toEqual([join(app, "pages/index.ts")])
       expect(await set.update([join(root, "server")])).toEqual([])
     } finally {
       await rm(root, { recursive: true, force: true })

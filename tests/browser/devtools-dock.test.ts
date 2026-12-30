@@ -109,14 +109,23 @@ browserDescribe("devtools dock", () => {
       )
       expect(await page.evaluate("location.pathname")).toBe("/")
       await panel("window.first = document.querySelector('[data-view=pages]'); void 0")
-      await toolbar(app)
-      await app.waitFor(() => panel(`!first.isConnected && !!${about}`), Boolean, "reconnected Pages")
+      // Let the detached panel redraw while the opening page has no router.
+      const client = await app.holdRequests(new URL(app.clientScripts[0]!).pathname)
+      const reload = toolbar(app)
+      try {
+        await app.waitFor(() => panel(`!first.isConnected && !!${about}`), Boolean, "Pages during reload")
+      } finally {
+        await client.release()
+      }
+      await reload
+      await app.waitFor(() => panel(`!!${about}`), Boolean, "the About row")
       await panel(`${about}.click()`)
       await app.waitFor(
         () => app.evaluate<string>("location.pathname"),
         (path) => path === "/about",
         "app navigation",
       )
+      await app.waitFor(() => panel(`${about}?.hasAttribute("data-current")`), Boolean, "the current page highlighted")
       expect(await page.evaluate("location.pathname")).toBe("/")
     })
 

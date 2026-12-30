@@ -118,6 +118,7 @@ class NodeRequest extends Readable {
     }
     this.socket = this.connection = socket
     this.#body = body
+    Object.defineProperty(this, "signal", { value: event.request.signal, writable: true, configurable: true })
     pin(this, [
       "_read",
       "_destroy",
@@ -276,8 +277,9 @@ class NodeResponse extends Writable {
     const [message, extra] = typeof rest[0] === "string" ? [rest[0], rest[1]] : [undefined, rest[0]]
     if (message !== undefined) this.statusMessage = message
     if (Array.isArray(extra)) {
+      for (let index = 0; index < extra.length; index += 2) this.removeHeader(extra[index] as string)
       for (let index = 0; index < extra.length; index += 2)
-        this.setHeader(extra[index] as string, extra[index + 1] as string)
+        this.appendHeader(extra[index] as string, extra[index + 1] as string)
     } else if (extra && typeof extra === "object") {
       for (const [name, value] of Object.entries(extra)) this.setHeader(name, value as HeaderValue)
     }
@@ -457,7 +459,7 @@ export function runNodeHandler(
     }
     if (request.signal.aborted) return abort()
     request.signal.addEventListener("abort", abort, { once: true })
-    res.on("close", () => request.signal.removeEventListener("abort", abort))
+    res.once("close", () => request.signal.removeEventListener("abort", abort))
     try {
       Promise.resolve(handler(req as unknown as IncomingMessage, res as unknown as ServerResponse, next)).catch(fail)
     } catch (error) {

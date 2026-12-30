@@ -68,9 +68,10 @@ import { startOrigin } from "../runtime/public-path.ts"
 import { qrLines } from "../cli/qr.ts"
 import { serveError } from "../presets/bun-error.ts"
 import { welcomePage } from "./welcome.ts"
+import { tryDecodeSegment } from "../router/pattern.ts"
 import { stripBase } from "../shared/url.ts"
 import { inspectResponse } from "./inspect.ts"
-import { devRouteTable, rendersNone, routesResponse } from "./routes.ts"
+import { devRouteTable, matchDevRoute, rendersNone, routesResponse } from "./routes.ts"
 import { openInEditorResponse } from "./editor.ts"
 import { cronSchedules } from "../build/modules/server-entry.ts"
 import { CRON_PATH } from "../server/cron-endpoint.ts"
@@ -82,7 +83,14 @@ import { isTaskPath } from "../server/task-endpoint.ts"
 import { createNonce } from "../server/csp.ts"
 import { createDevAssets } from "./assets.ts"
 import { hasPublicFile, publicSources } from "../kit/assets.ts"
-import { devHandlerFiles, loadDevHandlers, matchesRoute, serveDevHandler } from "./dev-handlers.ts"
+import {
+  devHandlerFiles,
+  loadDevHandlers,
+  matchesRoute,
+  matchingHandlers,
+  serveDevHandler,
+  type DevHandlerEntry,
+} from "./dev-handlers.ts"
 import { serveIcon } from "./icons.ts"
 import { importMapExternals } from "../build/import-map.ts"
 import { DEV_PLUGINS_KEY } from "./bridge.ts"
@@ -114,7 +122,14 @@ import {
   isLoopback,
   type HostOptions,
 } from "./hosts.ts"
-import { createDevDataGuard, createDevToken, DEV_TOKEN_ENV, DEV_TOKEN_PARAM, withoutDevCookie } from "./dev-data.ts"
+import {
+  createDevDataGuard,
+  createDevToken,
+  DEV_TOKEN_ENV,
+  DEV_TOKEN_PARAM,
+  withoutDevCookie,
+  type DevSelection,
+} from "./dev-data.ts"
 import { devCertDir, devTls, usesDevCertificate } from "./tls.ts"
 import { createSeen, rewriteInPlace } from "./rewrite.ts"
 import { warmup } from "./warmup.ts"
@@ -134,21 +149,20 @@ import {
   changedBetween,
   existingDirs,
   FileSet,
-  isInside,
-  isWatched,
   snapshotFiles,
   watchFileList,
   watchFiles,
   wslPollNotice,
   type Watcher,
 } from "./watch.ts"
+import { isInside, isWatched } from "./watch-paths.ts"
 import { cssModulesPlugin } from "../build/css-modules.ts"
 import { markdownPagePlugin } from "../build/markdown-pages.ts"
 import { slashPath } from "../shared/slash-path.ts"
 
 const ROUTES_PATH = "/_hamur/routes"
 /** `createDevMiddleware`: what `fetch` answers, with 503, once a restart file changed. */
-export const STALE_MESSAGE = "The Hamur config changed; restart the host"
+const STALE_MESSAGE = "The Hamur config changed; restart the host"
 const INSPECT_PATH = "/_hamur/inspect"
 
 export const SHELL_ROUTE = "/_hamur/shell"
@@ -215,20 +229,9 @@ export type DevSocketsData = (DevSocketData | ReloadSocketData) & { hamur: true 
 export interface DevParts {
   hamur: HamurContext
   shell: Bun.HTMLBundle
-  /**
-   * `readable` is the request whose body is read; the Bun calls (`upgrade`, `requestIP`, `timeout`) take `incoming`. `undefined` after
-   * an upgrade. With `owned` false (a path that is not `/_hamur/*`, a server route or a page), `null` is "not Hamur's": a blocked host,
-   * an error overlay, a startup error or a 404 then leave the request to the host.
-   */
-  fetch(
-    incoming: Request,
-    server: Bun.Server<DevSocketsData>,
-    readable?: Request,
-    owned?: boolean,
-  ): Promise<Response | null | undefined>
+  /** `undefined` after an upgrade, `null` to leave the request to the host. */
+  fetch(incoming: Request, server: Bun.Server<DevSocketsData>): Promise<Response | null | undefined>
   websocket: Bun.WebSocketHandler<DevSocketsData>
-  /** True once a file that needs a restart changed while embedded: the host must restart. */
-  stale(): boolean
   close(): Promise<void>
 }
 
@@ -270,7 +273,7 @@ export async function runDev(options: RunnerOptions, start: DevStart, hooks: Run
 
 async function startDev(
   options: RunnerOptions,
-  { config, files: restartFiles }: DevStart,
+  { config, imports, files: restartFiles }: DevStart,
   { embedded = false, onSignals }: RunDevHooks,
   added: (() => void)[],
   release: () => void,
@@ -508,7 +511,11 @@ async function startDev(
       onBrkSpawned: () => void tellSupervisor({ brkSpawned: true }),
       readAsset(path) {
         const base = origin?.origin ?? "http://localhost"
-        return serveFile(new Request(base + path), "127.0.0.1")
+        const request = new Request(base + path)
+        const { pathname } = new URL(request.url)
+        const below = stripBase(pathname, app.baseURL)
+        const handlers = matchingHandlers(devHandlers, below)
+        return serveFile(request, handlers, selectFile(request, pathname), "127.0.0.1")
       },
       onRender: devErrors.ssr,
       onRead: devReads.add,
@@ -578,7 +585,7 @@ async function startDev(
   // A request can arrive before debounce. Later batches must not extend its wait.
   const settled = () => pending.at(-1)?.done.promise
 
-  const modules = new Set(moduleFiles(hamur.options.modules))
+  const configSources = new Set([...imports, ...moduleFiles(hamur.options.modules)])
   const watchedFiles = new Set([
     ...devHandlerFiles(hamur),
     ...kitState(hamur).watchFiles,
@@ -613,7 +620,7 @@ async function startDev(
           doorRoots(hamur).some(({ door }) => door === file) ||
           watchedFiles.has(file) ||
           named.counts(file) ||
-          modules.has(file) ||
+          configSources.has(file) ||
           envFiles.has(file),
       )
     )
@@ -704,6 +711,7 @@ async function startDev(
   const errorPages = new Set<ReloadSocket>()
   const isErrorPage = (ws: { data: DevSocketData | ReloadSocketData }): boolean =>
     isReload(ws) && (ws.data as ReloadSocketData).reload === BUILD_ERROR_STAMP
+  const accessPath = (path: string) => (app.caseSensitive ? path : path.toLowerCase())
   const productionRoutes = () => {
     const { health, metrics, openapi, revalidate, syncedState, graphql, clientReports, csp } = hamur.options.server
     const endpoints = new Set([
@@ -718,7 +726,7 @@ async function startDev(
       cronSchedules(hamur).length > 0 && CRON_PATH,
     ])
     // Only an explicit path under this prefix counts. An app-wide catch-all grants nothing.
-    const named = (route: string) => /^\/_hamur\/[\w.-]+(?:\/|$)/.test(route)
+    const named = (route: string) => /^\/_hamur\/[\w.-]+(?:\/|$)/.test(accessPath(route))
     const routes = hamur.serverRoutes.filter(({ path }) => named(path))
     const router = createServerRouter(routes as unknown as LazyServerRoute[], app.baseURL)
     const middleware = serverRootOrder(doorTable(hamur)).flatMap(({ root }) =>
@@ -737,15 +745,6 @@ async function startDev(
     token: devToken,
     secure: tls !== undefined,
     publicOrigin,
-    paths: () => ({
-      baseURL: app.baseURL,
-      production,
-      privateRoutes: [ROUTES_PATH, INSPECT_PATH, OPEN_IN_EDITOR_PATH, LOGS_ENDPOINT, OVERLAY_ENDPOINT],
-      asset: (pathname, path) =>
-        assets.has(pathname) || webWorkers.has(pathname) || (extname(path) !== "" && hasPublicFile(hamur, path)),
-      reload: RELOAD_ENDPOINT,
-      handlerRoutes: devHandlers.map(({ route }) => route),
-    }),
     warn: (line) => buildLogger("hamur").warn(line),
   })
   try {
@@ -823,32 +822,86 @@ async function startDev(
         errors: devErrors,
         reads: devReads,
         compile: async (path, headers) =>
-          compileServer && origin ? respond(new Request(new URL(path, origin), { headers }), compileServer) : undefined,
+          compileServer && origin
+            ? respond(new Request(new URL(path, origin), { headers }), compileServer, false)
+            : undefined,
       })
     : undefined
-  async function serveFile(request: Request, peer?: string) {
-    const devAnswer = await serveDevHandler(devHandlers, request, app.baseURL, (own) =>
-      isCrossSite(own, devServerHosts, publicOrigin),
-    )
-    if (devAnswer) return devAnswer
-    const webWorker = await webWorkers.serve(request)
-    if (webWorker) return webWorker
-    const worker = await serviceWorker.serve(request)
-    if (worker) return worker
-    const asset = await assets.serve(request)
-    if (asset) return ruleHeaders(request, asset)
-    const icon = serveIcon(hamur, request)
-    if (icon) return icon
+  type FileHandler = (request: Request, peer?: string) => Promise<Response | undefined>
+
+  const publicFile: FileHandler = async (request, peer) => {
     const file = await assets.public(request)
     if (file) return (await guardPublic(request, peer)) ?? ruleHeaders(request, file)
+  }
+
+  function selectFile(request: Request, pathname: string): FileHandler | undefined {
+    if (request.method !== "GET" && request.method !== "HEAD") return
+    if (webWorkers.has(pathname)) return webWorkers.serve
+    if (assets.has(pathname))
+      return async (request) => {
+        const file = await assets.serve(request)
+        if (file) return ruleHeaders(request, file)
+      }
+    const icon = serveIcon(hamur, request)
+    if (icon) return async () => icon
+  }
+
+  const missingFile = async () => new Response("Not found", { status: 404 })
+  const crossSite = (request: Request) => isCrossSite(request, devServerHosts, publicOrigin)
+
+  async function serveFile(
+    request: Request,
+    handlers: DevHandlerEntry[],
+    file: FileHandler | undefined,
+    peer?: string,
+  ) {
+    const answer = await serveDevHandler(handlers, request, app.baseURL, crossSite)
+    if (answer) return answer
+    // A registered web worker has priority over the service worker and the remaining files.
+    if (file !== webWorkers.serve) {
+      const worker = await serviceWorker.serve(request)
+      if (worker) return worker
+    }
+    if (!file) return publicFile(request, peer)
+    return (await file(request, peer)) ?? missingFile()
+  }
+
+  function browserAsset(route: string, path: string): boolean {
+    const prefix = route.replace(/\/+$/, "")
+    const name = path.slice(prefix.length)
+    return (
+      (prefix === "/_hamur/content/dev" && /^\/(chunks|search)\/[^/]+\.json$/.test(name)) ||
+      (prefix === "/_hamur/qwik" && /^\/\w+\.js$/.test(name)) ||
+      (prefix === "/_hamur/cms/extensions/dev.js" && !name)
+    )
+  }
+
+  async function ownsPath(pathname: string, path: string): Promise<boolean> {
+    try {
+      if (createServerRouter(hamur.serverRoutes as unknown as LazyServerRoute[], app.baseURL).at(pathname)) return true
+      return (await matchDevRoute(hamur, path)) !== undefined
+    } catch {
+      return true
+    }
   }
 
   async function respond(
     incoming: Request,
     server: Bun.Server<DevSocketsData>,
-    readable: Request = incoming,
-    owned = true,
+    mounted = embedded,
   ): Promise<Response | null | undefined> {
+    const { pathname, searchParams } = new URL(incoming.url)
+    const path = stripBase(pathname, app.baseURL)
+    // A decoded alias can reserve a path. Only the original URL can select a public endpoint.
+    let decoded = tryDecodeSegment(path ?? pathname)
+    if (path === undefined && decoded) decoded = stripBase(decoded, app.baseURL) ?? decoded
+    if (decoded) decoded = accessPath(decoded)
+    const reserved = /^\/+_hamur\//.test(decoded ?? "") || accessPath(pathname).startsWith("/_hamur/")
+    if (mounted && path === undefined && !reserved) return null
+    if (mounted && stale)
+      return new Response(STALE_MESSAGE, { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } })
+    const owned =
+      !mounted || reserved || decoded === undefined || (path !== undefined && (await ownsPath(pathname, path)))
     compileServer = server
     if (firstRequest) {
       firstRequest = false
@@ -866,129 +919,171 @@ async function startDev(
       return blockedHostResponse(blocked)
     }
     const peer = server.requestIP(incoming)?.address
-    const refused = devData.check(incoming, peer, server.port!)
-    if (refused) return refused
-    const request = withoutDevCookie(readable)
-    const { pathname, searchParams } = new URL(request.url)
-    const path = stripBase(pathname, app.baseURL)
-    if (isTaskPath(path)) {
-      // A task may outlast Bun's idle timeout.
+    const read = incoming.method === "GET" || incoming.method === "HEAD"
+    const checked = await devData.check(incoming, peer, server.port!, selectDev)
+    if (checked instanceof Response) return checked
+    // A middleware host may still need the body after a miss.
+    const readable = owned || incoming.body === null ? incoming : incoming.clone()
+    return checked(withoutDevCookie(readable))
+
+    async function selectDev(request: Request): Promise<DevSelection> {
+      const data = (handle: DevSelection["handle"]): DevSelection => ({ kind: "data", handle })
+      if (isTaskPath(path ?? ""))
+        return data(async (request) => {
+          server.timeout(incoming, 0)
+          await catchUp()
+          return ssr.fetch(request, "", undefined, peer)
+        })
+      if (pathname === RELOAD_ENDPOINT) {
+        const devtools = searchParams.get("devtools") === "1"
+        return {
+          kind: devtools ? "data" : "reload",
+          handle: (request) => {
+            if (!devtools && crossSite(request)) return crossSiteResponse(pathname)
+            return server.upgrade(incoming, {
+              data: {
+                hamur: true,
+                reload: searchParams.get("stamp"),
+                bare: searchParams.get("bare") === "1",
+                islands: searchParams.get("islands") === "1",
+                devtools,
+              },
+            })
+              ? undefined
+              : new Response("WebSocket upgrade failed", { status: 400 })
+          },
+        }
+      }
+      if (request.method === "GET" && pathname === LOGS_ENDPOINT)
+        return data(() => {
+          server.timeout(incoming, 0)
+          return logsResponse(logs, incoming)
+        })
+      if (request.method === "POST" && pathname === OVERLAY_ENDPOINT)
+        return data((request) =>
+          overlayResponse(
+            request,
+            server.url,
+            own,
+            appPath,
+            buildWarnings,
+            `${publicPath(hamur)}worker/`,
+            (info, page) => devErrors.client(info, page),
+          ),
+        )
+      if (read && path === ROUTES_PATH) return data((request) => routesResponse(devRouteTable(hamur), request))
+      if (read && path === INSPECT_PATH)
+        return data((request) => inspectResponse(inspectStoreOf(hamur), request, rootDir))
+      if (mcpTools && path === DEV_MCP_PATH) return data((request) => devMcpResponse(request, mcpTools, report))
+      if (path === OPEN_IN_EDITOR_PATH)
+        return data((request) => openInEditorResponse(request, { rootDir, roots: [...rootDirs] }))
+
+      const handlers = matchingHandlers(devHandlers, path)
+      const checksSources = named.dirs.length > 0 && handlers.length > 0
+      if (checksSources) await catchUp()
+      const file = selectFile(request, pathname)
+      function select(kind: DevSelection["kind"], selected = file): DevSelection {
+        return {
+          kind,
+          async handle(request) {
+            const answer = await serveFile(request, handlers, selected, peer)
+            return answer ?? serveApp(request, checksSources)
+          },
+        }
+      }
+
+      if (decoded === undefined) return select("data")
+      if (!reserved) return select(file ? "asset" : "app")
+      if (!path) return select("data")
+      const raw = accessPath(path)
+      if (
+        !raw.startsWith("/_hamur/") ||
+        /^\/_hamur\/(devtools|dev)(\/|$)/.test(decoded) ||
+        [ROUTES_PATH, INSPECT_PATH, OPEN_IN_EDITOR_PATH, LOGS_ENDPOINT, OVERLAY_ENDPOINT].includes(decoded) ||
+        (request.method === "POST" && decoded.endsWith("/_hamur/polar/fake/control")) ||
+        isTaskPath(decoded)
+      )
+        return select("data")
+
+      const encodedSlash = /%2f/i.test(path)
+      if (read && !encodedSlash && handlers.some(({ route }) => browserAsset(route, path)))
+        return select("asset", missingFile)
+      for (const { route } of devHandlers) {
+        const prefix = accessPath(route)
+        if (!prefix.startsWith("/_hamur/")) continue
+        if (matchesRoute(prefix, decoded) || (raw !== decoded && matchesRoute(prefix, raw))) return select("data")
+      }
+      if (!encodedSlash) {
+        const kind = /^\/_hamur\/([^/]+)\/[^/]+$/.exec(path)?.[1]
+        if (kind === "fn" || kind === "islands" || kind === "components") return select(kind)
+      }
+      if (file) return select("asset")
+      if (read && extname(path) && hasPublicFile(hamur, path)) return select("asset", publicFile)
+      return select(production(pathname, path, request.method) ? "app" : "data")
+    }
+
+    async function serveApp(request: Request, checksSources: boolean) {
+      // Bun's HMR can reload the page before the server rebuild for the same edit is done; answer from the new worker.
+      // The wait can outlast Bun's idle timeout, which would close the connection instead of answering.
       server.timeout(incoming, 0)
-      await catchUp()
-      return ssr.fetch(request, "", undefined, peer)
-    }
-    if (pathname === RELOAD_ENDPOINT) {
-      if (searchParams.get("devtools") !== "1" && isCrossSite(request, devServerHosts, publicOrigin))
-        return crossSiteResponse(pathname)
-      return server.upgrade(incoming, {
-        data: {
-          hamur: true,
-          reload: searchParams.get("stamp"),
-          bare: searchParams.get("bare") === "1",
-          islands: searchParams.get("islands") === "1",
-          devtools: searchParams.get("devtools") === "1",
-        },
-      })
-        ? undefined
-        : new Response("WebSocket upgrade failed", { status: 400 })
-    }
-    if (request.method === "GET" && pathname === LOGS_ENDPOINT) {
-      server.timeout(incoming, 0)
-      return logsResponse(logs, incoming)
-    }
-    if (request.method === "POST" && pathname === OVERLAY_ENDPOINT)
-      return overlayResponse(
+      const page = read ? path : undefined
+      if (!checksSources) await catchUp(page)
+      if (!owned && (doorFailure || ssr.startupError())) return null
+      if (doorFailure && request.headers.get("accept")?.includes("text/html"))
+        return withOverlay(
+          new Response("<!doctype html><html><body></body></html>", {
+            status: 500,
+            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+          }),
+          doorFailure,
+          undefined,
+          [],
+          [...buildWarnings],
+          openInEditorEndpoint(app.baseURL),
+        )
+      const shellAnswer = shellUrl ? await fetch(shellUrl, own) : undefined
+      // Bun's build-error script throws inside SSR HTML; on its own page it shows the overlay.
+      if (shellAnswer && !shellAnswer.ok && read && request.headers.get("accept")?.includes("text/html")) {
+        if (!owned) {
+          await shellAnswer.body?.cancel()
+          return null
+        }
+        const page = (await shellAnswer.text()).replace(/<\/body>|$/, (end) => ERROR_PAGE_RELOAD + end)
+        return new Response(page, {
+          status: shellAnswer.status,
+          headers: {
+            "content-type": shellAnswer.headers.get("content-type") ?? "text/html",
+            "cache-control": "no-store",
+          },
+        })
+      }
+      const startup = ssr.startupError()
+      if (startup && request.headers.get("accept")?.includes("text/html"))
+        return withOverlay(
+          new Response("<!doctype html><html><body></body></html>", {
+            status: 500,
+            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
+          }),
+          startup,
+          undefined,
+          [],
+          [...buildWarnings],
+          openInEditorEndpoint(app.baseURL),
+        )
+      const html: string = shellAnswer ? await shellAnswer.text() : ""
+      const answer = await ssr.fetch(
         request,
-        server.url,
-        own,
-        appPath,
-        buildWarnings,
-        `${publicPath(hamur)}worker/`,
-        (info, page) => devErrors.client(info, page),
+        OVERLAY_HOOK_SCRIPT + (html.match(CLIENT_TAGS)?.join("") ?? ""),
+        (data, headers) => server.upgrade(incoming, { data: { ...data, hamur: true }, headers: new Headers(headers) }),
+        peer,
       )
-    if ((request.method === "GET" || request.method === "HEAD") && path === ROUTES_PATH)
-      return routesResponse(devRouteTable(hamur), request)
-    if ((request.method === "GET" || request.method === "HEAD") && path === INSPECT_PATH)
-      return inspectResponse(inspectStoreOf(hamur), request, rootDir)
-    if (mcpTools && path === DEV_MCP_PATH) return devMcpResponse(request, mcpTools, report)
-    if (path === OPEN_IN_EDITOR_PATH) return openInEditorResponse(request, { rootDir, roots: [...rootDirs] })
-    // Module handlers also serve the browser's content chunks and search indexes.
-    const checksSources =
-      named.dirs.length > 0 && path !== undefined && devHandlers.some(({ route }) => matchesRoute(route, path))
-    if (checksSources) await catchUp()
-    const file = await serveFile(request, peer)
-    if (file) return file
-    // Bun's HMR can reload the page before the server rebuild for the same edit is done; answer from the new worker.
-    // The wait can outlast Bun's idle timeout, which would close the connection instead of answering.
-    server.timeout(incoming, 0)
-    const page = request.method === "GET" || request.method === "HEAD" ? path : undefined
-    if (!checksSources) await catchUp(page)
-    if (!owned && (doorFailure || ssr.startupError())) return null
-    if (doorFailure && request.headers.get("accept")?.includes("text/html"))
-      return withOverlay(
-        new Response("<!doctype html><html><body></body></html>", {
-          status: 500,
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-        }),
-        doorFailure,
-        undefined,
-        [],
-        [...buildWarnings],
-        openInEditorEndpoint(app.baseURL),
-      )
-    const shellAnswer = shellUrl ? await fetch(shellUrl, own) : undefined
-    // Bun's build-error script throws inside SSR HTML; on its own page it shows the overlay.
-    if (
-      shellAnswer &&
-      !shellAnswer.ok &&
-      (request.method === "GET" || request.method === "HEAD") &&
-      request.headers.get("accept")?.includes("text/html")
-    ) {
-      if (!owned) {
-        await shellAnswer.body?.cancel()
+      if (answer?.status === 404 && read && path === "/" && hasNoPages(hamur)) return welcomeResponse(request, answer)
+      if (!owned && answer?.status === 404) {
+        await answer.body?.cancel()
         return null
       }
-      const page = (await shellAnswer.text()).replace(/<\/body>|$/, (end) => ERROR_PAGE_RELOAD + end)
-      return new Response(page, {
-        status: shellAnswer.status,
-        headers: {
-          "content-type": shellAnswer.headers.get("content-type") ?? "text/html",
-          "cache-control": "no-store",
-        },
-      })
+      return answer
     }
-    const startup = ssr.startupError()
-    if (startup && request.headers.get("accept")?.includes("text/html"))
-      return withOverlay(
-        new Response("<!doctype html><html><body></body></html>", {
-          status: 500,
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" },
-        }),
-        startup,
-        undefined,
-        [],
-        [...buildWarnings],
-        openInEditorEndpoint(app.baseURL),
-      )
-    const html: string = shellAnswer ? await shellAnswer.text() : ""
-    const answer = await ssr.fetch(
-      request,
-      OVERLAY_HOOK_SCRIPT + (html.match(CLIENT_TAGS)?.join("") ?? ""),
-      (data, headers) => server.upgrade(incoming, { data: { ...data, hamur: true }, headers: new Headers(headers) }),
-      peer,
-    )
-    if (
-      answer?.status === 404 &&
-      (request.method === "GET" || request.method === "HEAD") &&
-      stripBase(pathname, app.baseURL) === "/" &&
-      hasNoPages(hamur)
-    )
-      return welcomeResponse(request, answer)
-    if (!owned && answer?.status === 404) {
-      await answer.body?.cancel()
-      return null
-    }
-    return answer
   }
   const forwardConsole = createConsoleForwarder({
     mode: devServer.console,
@@ -1295,7 +1390,7 @@ async function startDev(
     const candidates = files.filter(
       (file) =>
         isRestartFile(file, rootDir, rootDirs, configDir) ||
-        modules.has(file) ||
+        configSources.has(file) ||
         watchedFiles.has(file) ||
         dotenv.has(file) ||
         envFiles.has(file),
@@ -1622,7 +1717,7 @@ async function startDev(
     if (outside.includes(file)) outsideChanged(file)
     else watcher.notify(file)
   }
-  const parts: DevParts = { hamur, shell, fetch: respond, websocket, stale: () => stale, close }
+  const parts: DevParts = { hamur, shell, fetch: respond, websocket, close }
   if (embedded || !server) {
     if (kitState(hamur).restartRequested && !stale) await kitState(hamur).restart!()
     return parts

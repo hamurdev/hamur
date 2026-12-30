@@ -274,6 +274,58 @@ describe('InfiniteScrollController', () => {
       },
     )
 
+    it('ignores a queued callback from the previous scroll box', () => {
+      const { controller, observer, root, sentinel, loads, place } = setup()
+      const initial = observer()
+      root.append(sentinel)
+      controller.afterRender()
+      expect(initial.disconnected).toBe(true)
+      place(100)
+      initial.fire()
+      expect(loads).toHaveLength(0)
+      observer().fire()
+      expect(loads).toHaveLength(1)
+    })
+
+    it.each([
+      { when: 'during', loading: true },
+      { when: 'just after', loading: false },
+    ])('moves only a pending anchor when the feed moves $when a prepend', async ({ loading }) => {
+      const { controller, params, root, scroller, feed, articles } = setup()
+      const start = document.createElement('div')
+      scroller.prepend(start)
+      cleanups.push(controller.registerSentinel('start', start))
+      params.sides.start.hasMore = true
+      Object.defineProperty(scroller, 'offsetHeight', { value: 300 })
+      setRect(articles[0], 10, 50)
+      scroller.scrollBy = vi.fn()
+      controller.loadMore('start', 'imperative-action')
+      params.sides.start.loading = loading
+      controller.afterRender()
+      expect(scroller.style.getPropertyValue('overflow-anchor')).toBe('none')
+
+      const next = document.createElement('div')
+      next.style.overflow = 'auto'
+      Object.defineProperty(next, 'clientHeight', { value: 300 })
+      Object.defineProperty(next, 'offsetHeight', { value: 300 })
+      setRect(next, 400, 700)
+      next.scrollBy = vi.fn()
+      root.append(next)
+      next.append(start, feed)
+      setRect(articles[0], 410, 450)
+      controller.afterRender()
+      expect(scroller.scrollBy).not.toHaveBeenCalled()
+      expect(scroller.style.getPropertyValue('overflow-anchor')).toBe('')
+      expect(next.style.getPropertyValue('overflow-anchor')).toBe(loading ? 'none' : '')
+
+      setRect(articles[0], 460, 500)
+      params.sides.start.loading = false
+      controller.afterRender()
+      expect(next.scrollBy).toHaveBeenCalledTimes(loading ? 1 : 0)
+      await frame()
+      expect(next.style.getPropertyValue('overflow-anchor')).toBe('')
+    })
+
     it('creates a new observer when the threshold changes', () => {
       const { controller, params } = setup()
       expect(RecordedObserver.instances).toHaveLength(1)
@@ -439,6 +491,37 @@ describe('InfiniteScrollController', () => {
       expect(controller.getStatus('end')).toBe('idle')
     })
 
+    it('drops the aborted request from the snapshot on remount', () => {
+      const { controller, params, root } = setup()
+      params.sides.end.loading = undefined
+      params.onLoadMore = () => new Promise(() => {})
+      controller.loadMore('end', 'imperative-action')
+      controller.afterRender()
+      expect(controller.getSnapshot().end.pending).toBe(true)
+      controller.dispose()
+      controller.mount(root)
+      controller.afterRender()
+      expect(controller.getSnapshot().end.pending).toBe(false)
+    })
+
+    it('does not announce or focus additions on remount for an aborted Trigger request', () => {
+      const { controller, params, root, status, addArticles } = setup()
+      const trigger = document.createElement('button')
+      root.append(trigger)
+      trigger.focus()
+      params.sides.end.loading = undefined
+      params.onLoadMore = () => new Promise(() => {})
+      controller.loadMore('end', 'trigger-press', undefined, trigger)
+      controller.afterRender()
+      expect(controller.getStatus('end')).toBe('loading')
+      controller.dispose()
+      addArticles(1)
+      controller.mount(root)
+      controller.afterRender()
+      expect(document.activeElement).toBe(trigger)
+      expect(status.textContent).toBe('')
+    })
+
     it('aborts the pending signal on dispose()', () => {
       const { controller, params, loads } = setup()
       params.sides.end = { hasMore: true, loading: undefined, error: undefined }
@@ -475,6 +558,19 @@ describe('InfiniteScrollController', () => {
 
       controller.dispose()
       expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it.each(['Fetching', ''])('uses the latest delayed loading label "%s"', (loading) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      const { controller, params, status } = setup()
+      params.sides.end.loading = true
+      controller.afterRender()
+      vi.advanceTimersByTime(INFINITE_SCROLL_LOADING_STATUS_DELAY - 1)
+      expect(status.textContent).toBe('')
+      params.labels = { loading }
+      controller.afterRender()
+      vi.advanceTimersByTime(1)
+      expect(status.textContent).toBe(loading)
     })
 
     it('announces the count of new Articles when a load ends', () => {

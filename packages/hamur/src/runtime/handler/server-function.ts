@@ -118,7 +118,6 @@ export interface ServerFunctionContext extends FunctionInstallers {
   functionTerminals: WeakMap<ServerFunctionEntry, Promise<FunctionTerminal>>
   routeHandlers: WeakMap<LazyServerRoute, EventHandler<Response>>
   functionCaches: WeakMap<object, ReturnType<typeof createCache<FilledAnswer | LiveAnswer>>>
-  liveOwners: WeakMap<LiveAnswer, HamurEvent>
   leftOut: (raw: unknown, event: HamurEvent) => boolean
   report: (raw: unknown, event: HamurEvent, phase: ErrorPhase, options?: Parameters<ErrorReporter>[3]) => Promise<void>
   normalizeError: (raw: unknown) => HamurError
@@ -615,7 +614,7 @@ async function cachedFunction(
   byBuild = false,
   route?: { encode(value: unknown, on: HamurEvent): string; status(current: number): number },
 ): Promise<Response | undefined> {
-  const { functionCaches, liveOwners, buildId, serverTiming, dev } = context
+  const { functionCaches, buildId, serverTiming, dev } = context
   const { request } = event
   const hooks = cacheHooks(options, "defineHandler cache")
   if (request.headers.has("range") || skipsCaches(event) || (await hooks.bypass([input, event]))) return undefined
@@ -674,9 +673,7 @@ async function cachedFunction(
         ...(markup === undefined ? {} : { html: true }),
       }
     }
-    const live: LiveAnswer = { live: value, status: answered, headers, sent }
-    liveOwners.set(live, event)
-    return live
+    return { live: value, status: answered, headers, sent }
   }
   const release = (value: FilledAnswer | LiveAnswer) => {
     if (isLiveAnswer(value)) releaseBody(value.live)
@@ -702,12 +699,12 @@ async function cachedFunction(
   const answer: { life?: CacheLife; tags?: string[]; rescued?: boolean } = {}
   let status: CacheStatus = "MISS"
   const statusName = statusHeaderName(options.statusHeader)
-  const found = await cache.get(
+  const filled = await cache.get(
     key,
     produce,
     (promise) => event.waitUntil(promise),
     (error) => void reportError(event, error, "cache", { handled: false }),
-    (value) => !isLiveAnswer(value),
+    (value) => (isLiveAnswer(value) ? "own" : "store"),
     release,
     serverTiming ? (stale) => addServerTiming(event, "cache", undefined, stale ? "stale" : "hit") : undefined,
     tags,
@@ -718,15 +715,7 @@ async function cachedFunction(
     undefined,
     event,
   )
-  if (found === SKIPPED) return undefined
-  let filled = found
-  if (isLiveAnswer(filled) && liveOwners.get(filled) !== event) {
-    filled = await produce()
-    if (skipsCaches(event)) {
-      release(filled)
-      return undefined
-    }
-  }
+  if (filled === SKIPPED) return undefined
   if (isLiveAnswer(filled)) status = "MISS"
   noteCacheState(request, status === "MISS" ? "miss" : status === "STALE" ? "stale" : "hit")
   const headers = new Headers(event.response.headers)

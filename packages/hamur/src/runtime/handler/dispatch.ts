@@ -399,7 +399,7 @@ async function middleware(pass: Pass, next: Next): Promise<Response> {
   pass.errorFormat = "api"
   eventStage(event).phase = "middleware"
   if (context.setupContext.serverMiddleware.length || context.setupContext.serverTiming) {
-    const answer = await runServerMiddleware(pass)
+    const answer = await runServerMiddleware(pass, () => requireOpenPass(pass, "middleware"))
     if (answer) return answer
   }
   if (!context.setupContext.steps.length) return next()

@@ -5,7 +5,7 @@ import { join } from "node:path"
 import { getPreset, runtimeName, serverTargetOf } from "../presets/index.ts"
 import { withholdsGuardedFiles, writeGuardedModule } from "../presets/access-rules.ts"
 import { removedAliasPlugin } from "./imports.ts"
-import { buildAssetPlugin, buildAssetUrl, loaderGuard, preprocessorGuard } from "./assets.ts"
+import { type AssetUrl, buildAssetPlugin, buildAssetUrl, loaderGuard, preprocessorGuard } from "./assets.ts"
 import { queryGuard, queryPlugin } from "./query.ts"
 import { relinkWasm, wasmPlugin } from "./wasm.ts"
 import type { HamurContext } from "./context.ts"
@@ -87,7 +87,7 @@ export const serverConditions = (hamur: HamurContext, target: Bun.Target): strin
 /** The plugins of a build of the server's graph, with `styles` for its stylesheets; `completeServerConfig` adds the guards. */
 export const serverPlugins = (
   hamur: HamurContext,
-  assetUrl: (file: string) => Promise<string>,
+  assetUrl: AssetUrl,
   assets: Bun.BunPlugin,
   styles: Bun.BunPlugin[],
   styleMarks = false,
@@ -170,10 +170,13 @@ export async function buildServer(hamur: HamurContext, edge = false, metafile = 
   const maps = resolveSourcemap(options)
   if (edge) warnEdgeSourcemap(hamur)
   else warnSourcemap(hamur)
-  const assetUrl = buildAssetUrl(hamur, "server")
+  const assetUrl = buildAssetUrl(hamur)
   const config = serverConfig(
     hamur,
-    serverPlugins(hamur, assetUrl, buildAssetPlugin(hamur, assetUrl), [cssModulesPlugin(hamur, "server"), dropCss]),
+    serverPlugins(hamur, assetUrl, buildAssetPlugin(hamur, assetUrl, "server"), [
+      cssModulesPlugin(hamur, "server"),
+      dropCss,
+    ]),
     { edge, branched },
   )
 

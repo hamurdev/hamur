@@ -504,6 +504,17 @@ async function recordOf(driver: StorageDriver, key: string): Promise<MetaRecord 
   return bytes === undefined ? undefined : (parse(decoder.decode(bytes)) as MetaRecord)
 }
 
+/** Keep the driver in use until both reads finish, preserving the first error to arrive. */
+async function readWithRecord<T>(driver: StorageDriver, key: string, item: Promise<T>) {
+  const reads = [item, recordOf(driver, key)] as const
+  try {
+    return await Promise.all(reads)
+  } catch (error) {
+    await Promise.allSettled(reads)
+    throw error
+  }
+}
+
 const recordBytes = (key: string, record: MetaRecord) => encoder.encode(stringify(record, key + META))
 
 const putRecord = (driver: StorageDriver, key: string, record: MetaRecord) =>
@@ -596,7 +607,7 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
       const meta = await driver.getMeta(key)
       return meta === undefined ? null : meta.expires
     }
-    const [found, record] = await Promise.all([driver.hasItem(key), recordOf(driver, key)])
+    const [found, record] = await readWithRecord(driver, key, driver.hasItem(key))
     return found ? record?.expires : null
   }
 
@@ -736,12 +747,13 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
     getMeta: (key) =>
       traced(mount, "getMeta", async () => {
         const normalized = itemKey(key)
-        const [native, record] = await Promise.all([
+        const [native, record] = await readWithRecord(
+          driver,
+          normalized,
           driver.getMeta
             ? driver.getMeta(normalized)
             : driver.hasItem(normalized).then((found) => (found ? {} : undefined)),
-          recordOf(driver, normalized),
-        ])
+        )
         if (native === undefined) return {}
         return { ...record?.fields, ...(driver.getMeta ? {} : withExpiry(record?.expires)), ...native }
       }),

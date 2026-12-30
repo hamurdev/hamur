@@ -1,13 +1,10 @@
 import { lstatSync, readFileSync, readdirSync, rmSync, statSync, watch, type FSWatcher, type Stats } from "node:fs"
 import { readdir, rm, stat, utimes, writeFile } from "node:fs/promises"
-import { basename, dirname, join, relative, sep } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 import type { NamedDirs } from "./named-dirs.ts"
+import { IGNORED, isIgnored, isInside, isWatched, isWatchedBy } from "./watch-paths.ts"
 
-export const IGNORED = new Set(["node_modules", ".hamur", ".output", ".git", ".data"])
 const DEBOUNCE_MS = 50
-const TEMP_NAME = /^(\..*|sed[A-Za-z0-9]{6})$/
-const TEMP_SUFFIX = /(~|\.swp|\.swx|\.tmp)$/
-const DOTENV = /^\.env(\..+)?$|^\.hamurignore$/
 /** Written by `Watcher.armed` into each watched directory; never copied into a build. */
 export const isProbeFile = (name: string) => name === ".hamur-probe" || /^\.hamur-probe-[\da-f-]{36}$/.test(name)
 const PROBE_EVERY_MS = 100
@@ -36,24 +33,6 @@ export function batchScans(scan: () => Promise<void>): () => Promise<void> {
   }
 
   return () => (running ? (waiting ??= Promise.withResolvers<void>()).promise : run())
-}
-
-export function isIgnored(relative: string): boolean {
-  const name = basename(relative)
-  return (
-    relative.split(/[\\/]/).some((segment) => IGNORED.has(segment)) ||
-    TEMP_SUFFIX.test(name) ||
-    (TEMP_NAME.test(name) && !DOTENV.test(name))
-  )
-}
-
-export function isInside(file: string, dir: string): boolean {
-  return file === dir || file.startsWith(dir.endsWith(sep) ? dir : dir + sep)
-}
-
-/** Whether a watch of `dirs` reports `path`: it is below one of them and no ignored folder hides it there. */
-export function isWatched(path: string, dirs: Iterable<string>): boolean {
-  return [...dirs].some((dir) => isInside(path, dir) && !isIgnored(relative(dir, path)))
 }
 
 export async function existingDirs(dirs: string[]): Promise<string[]> {
@@ -100,9 +79,8 @@ const stamp = (info: { mtimeMs: number; size: number }) => info.mtimeMs + ":" + 
 
 /** `dirs` without those inside another one, unless an ignored folder (`node_modules`) hides them there. */
 function watchRoots(dirs: string[]): string[] {
-  const covered = (dir: string, other: string) => isInside(dir, other) && !isIgnored(relative(other, dir))
   return dirs.filter(
-    (dir, index) => !dirs.some((other, at) => at !== index && covered(dir, other) && (dir !== other || at < index)),
+    (dir, index) => !dirs.some((other, at) => at !== index && isWatchedBy(dir, other) && (dir !== other || at < index)),
   )
 }
 
@@ -316,7 +294,7 @@ export function watchFiles(
 
   function notify(file: string): void {
     if (
-      roots.some((dir) => isInside(file, dir) && file !== dir && !isIgnored(relative(dir, file))) ||
+      roots.some((dir) => file !== dir && isWatchedBy(file, dir)) ||
       (named?.counts(file) && !isIgnored(basename(file)))
     )
       record(file)
@@ -637,15 +615,23 @@ export class FileSet {
     for (const dir of this.dirs) await this.add(dir)
   }
 
-  private async add(dir: string): Promise<void> {
+  private async add(dir: string, files = this.files): Promise<void> {
     const type = await kind(dir)
-    if (type === "file") this.files.add(dir)
-    if (type !== "dir") return
-    for await (const file of new Bun.Glob("**/*").scan({ cwd: dir, absolute: true, dot: true })) this.files.add(file)
+    if (type === "file") files.add(dir)
+    if (type === "dir") await this.walk(dir, files)
+  }
+
+  private async walk(dir: string, files: Set<string>): Promise<void> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (isIgnored(entry.name)) continue
+      const file = join(dir, entry.name)
+      if (entry.isDirectory()) await this.walk(file, files)
+      else if (entry.isFile() || (entry.isSymbolicLink() && (await kind(file)) === "file")) files.add(file)
+    }
   }
 
   /**
-   * Updates the set for the changed paths; returns those under which a file was added or removed. A new directory that
+   * Returns each added or removed file, even when only its directory was reported. A new directory that
    * holds a tracked one (`app/` made with `app/pages/` in one `mkdir -p`) counts with what that one holds now.
    */
   async update(paths: string[]): Promise<string[]> {
@@ -658,14 +644,21 @@ export class FileSet {
       if (type === "file") {
         if (!this.files.has(path)) changed.push(path)
         this.files.add(path)
-      } else if (type === "dir") {
-        const before = this.files.size
-        for (const dir of within ? [path] : holds) await this.add(dir)
-        if (this.files.size !== before) changed.push(path)
-      } else {
-        const before = this.files.size
-        for (const file of this.files) if (isInside(file, path)) this.files.delete(file)
-        if (this.files.size !== before) changed.push(path)
+        continue
+      }
+      const next = new Set<string>()
+      if (type === "dir") {
+        if (within) await this.walk(path, next)
+        else for (const dir of holds) await this.add(dir, next)
+      }
+      for (const file of this.files) {
+        if (!isInside(file, path) || next.has(file)) continue
+        this.files.delete(file)
+        changed.push(file)
+      }
+      for (const file of next) {
+        if (!this.files.has(file)) changed.push(file)
+        this.files.add(file)
       }
     }
     return changed

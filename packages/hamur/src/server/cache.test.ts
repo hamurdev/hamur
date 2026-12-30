@@ -312,6 +312,35 @@ describe("cachedHandler", () => {
     expect(await (await runHandler(handler, event("/", { waits }))).text()).toBe("2")
   })
 
+  test("only the caller that starts a stale refresh discards its live answer", async () => {
+    at(0)
+    const cache = createCache(
+      "handlers",
+      function refresh() {},
+      { maxAge: 1, base: freshBase() },
+      (value): value is string => typeof value === "string",
+    )
+    const gate = Promise.withResolvers<string>()
+    const waits: Promise<unknown>[] = []
+    const discarded: string[] = []
+    const read = (caller: string) =>
+      cache.get(
+        ["key"],
+        async () => (caller === "first" ? "stored" : gate.promise),
+        (promise) => void waits.push(promise),
+        () => {},
+        (value) => (value === "stored" ? "store" : "own"),
+        () => void discarded.push(caller),
+      )
+    expect(await read("first")).toBe("stored")
+    at(2)
+    expect(await read("owner")).toBe("stored")
+    expect(await read("waiter")).toBe("stored")
+    gate.resolve("live")
+    await Promise.all(waits)
+    expect(discarded).toEqual(["owner"])
+  })
+
   test("a stale read that began while a refresh ran starts no second refresh when that refresh ends before it decides", async () => {
     const index = memoryDriver()
     let pause: { reached: () => void; go: Promise<void> } | undefined
@@ -5241,6 +5270,39 @@ describe("staleIfError", () => {
     await revalidateTag("prices")
     release.open()
     await expect(waiter).rejects.toThrow("down")
+  })
+
+  test("marking a tag stale during a failed fill keeps the old answer for waiters and later requests", async () => {
+    at(0)
+    const { request } = watched()
+    const started = gate()
+    const release = gate()
+    let calls = 0
+    const handler = cachedHandler(
+      async () => {
+        if (++calls === 1) return "first"
+        started.open()
+        await release.opened
+        throw new Error("down")
+      },
+      { maxAge: 1, swr: false, staleIfError: 600, base: freshBase(), tags: ["prices"], statusHeader: true },
+    )
+    const waits: Promise<unknown>[] = []
+    const read = () => runHandler(handler, request("/p", waits)).then(answer)
+    expect(await read()).toEqual([200, "first", "MISS"])
+    at(5)
+    const leader = read()
+    await started.opened
+    const follower = read()
+    await Bun.sleep(0)
+    expect(calls).toBe(2)
+    await revalidateTag("prices", { mode: "stale" })
+    const stale = [200, "first", "STALE"]
+    expect(await read()).toEqual(stale)
+    release.open()
+    expect(await Promise.all([leader, follower])).toEqual([stale, stale])
+    await Promise.all(waits)
+    expect(await read()).toEqual(stale)
   })
 
   test("the pause after a failed refresh is dropped once it has run out, so a key never asked again does not stay", async () => {

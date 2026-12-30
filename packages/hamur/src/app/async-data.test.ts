@@ -404,6 +404,66 @@ describe("createAsyncData", () => {
     expect(calls).toBe(2)
   })
 
+  test("settled lets go of a cleared run even when the handler ignores its signal", async () => {
+    const store = createAsyncData({ ssr: true })
+    const entry = store.fetch("k", () => new Promise<never>(() => {}))
+    const waiting = store.settled()
+    store.clear("k")
+    expect(await Promise.race([Promise.all([waiting, entry.promise]).then(() => "done"), tick()])).toBe("done")
+    expect(store.dump()).toEqual({})
+  })
+
+  test("a refresh releases the old run and settled waits for the replacement", async () => {
+    const store = createAsyncData()
+    const old = store.fetch("k", () => new Promise<never>(() => {}))
+    const waiting = store.settled()
+    const next = Promise.withResolvers<string>()
+    const refreshed = store.refresh("k", () => next.promise)
+    expect(await Promise.race([old.promise!.then(() => "done"), tick()])).toBe("done")
+    expect(await Promise.race([waiting.then(() => "done"), tick()])).toBeUndefined()
+    next.resolve("new")
+    await Promise.all([waiting, refreshed])
+    expect(store.get("k")?.data).toBe("new")
+  })
+
+  test("a replacement can wait for the previous run of its own key", async () => {
+    const store = createAsyncData()
+    const first = Promise.withResolvers<string>()
+    const old = store.fetch("k", () => first.promise).promise!
+    const next = store.refresh("k", async () => {
+      await old
+      return "new"
+    })
+    first.resolve("old")
+    await Promise.race([next, tick()])
+    expect(store.get("k")).toMatchObject({ status: "success", data: "new" })
+  })
+
+  for (const ssr of [false, true]) {
+    test(`subscribers and waiters hear the two runs in order when the old work ends first (ssr: ${ssr})`, async () => {
+      const store = createAsyncData({ ssr })
+      const first = Promise.withResolvers<string>()
+      const second = Promise.withResolvers<string>()
+      const events: string[] = []
+      const record = (who: string) => events.push(`${who} ${store.get("k")?.status}`)
+      store.subscribe("k", () => record("subscriber"))
+      const old = store.fetch("k", () => first.promise).promise!.then(() => record("old waiter"))
+      await tick()
+      const next = store.refresh("k", () => second.promise).then(() => record("new waiter"))
+      first.resolve("old")
+      await tick()
+      second.resolve("new")
+      await Promise.all([old, next])
+      expect(events).toEqual([
+        "subscriber pending",
+        "subscriber pending",
+        "old waiter pending",
+        "subscriber success",
+        "new waiter success",
+      ])
+    })
+  }
+
   test("the handler's signal aborts when the run is superseded", async () => {
     const store = createAsyncData()
     const signals: AbortSignal[] = []
