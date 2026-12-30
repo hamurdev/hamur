@@ -39,9 +39,9 @@ const WHITESPACE = /[^\S\ufeff]/
 // Accents of the alphabets that are read without them. The vowel signs of Indic scripts and the
 // voicing marks of kana are marks too, but another letter without them.
 const ACCENTS =
-  /(?!\u20e3|\u3099|\u309a)(?=\p{M})[\p{Script=Inherited}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Cyrillic}]/gu
+  /(?![\u20e3\u3099\u309a])(?=\p{M})[\p{Script=Inherited}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Cyrillic}]/gu
 // Not seen: the soft hyphen, zero width spaces and joins of words, and variation selectors.
-const INVISIBLE = /\u00ad|\u200b|\u2060|\ufeff|\p{Variation_Selector}/gu
+const INVISIBLE = /[\u00ad\u200b\u2060\ufeff\p{Variation_Selector}]/gu
 
 const lowerCaseIn = (locale: string | undefined) => {
   if (!locale) return (text: string) => text.toLowerCase()
