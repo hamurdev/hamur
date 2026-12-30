@@ -275,6 +275,36 @@ describe('image-cropper', () => {
       expect(crop.height).toBeCloseTo(47.14045, 4)
     })
 
+    it.each([
+      { aspectRatio: { min: 2, max: 3 }, boundary: 2 },
+      { aspectRatio: { min: 0.25, max: 0.5 }, boundary: 0.5 },
+    ])('fits the largest rotated initial crop at ratio $boundary', ({ aspectRatio, boundary }) => {
+      const geometry = { imageSize: { width: 100, height: 100 }, rotation: 45 }
+      const settings = { ...geometry, initialCoverage: 1 }
+      const bounded = getImageCropperConstraints({ ...geometry, aspectRatio })
+      const locked = getImageCropperConstraints({ ...geometry, aspectRatio: boundary })
+      const crop = getImageCropperInitialCrop({ ...settings, constraints: bounded })
+      const expected = getImageCropperInitialCrop({ ...settings, constraints: locked })
+      expect(crop.width).toBeCloseTo(expected.width, 6)
+      expect(crop.height).toBeCloseTo(expected.height, 6)
+      expect(crop.x).toBeCloseTo(expected.x, 6)
+      expect(crop.y).toBeCloseTo(expected.y, 6)
+      expect(crop.width + crop.height).toBeCloseTo(100 * Math.SQRT2, 6)
+      expect(crop.width / crop.height).toBeCloseTo(boundary, 6)
+    })
+
+    it('preserves the unconstrained initial crop when its ratio is within the bounds', () => {
+      const geometry = { imageSize: { width: 100, height: 100 }, rotation: 45 }
+      const bounded = getImageCropperConstraints({
+        ...geometry,
+        aspectRatio: { min: 0.5, max: 2 },
+      })
+      const unconstrained = getImageCropperConstraints(geometry)
+      expect(getImageCropperInitialCrop({ ...geometry, constraints: bounded })).toEqual(
+        getImageCropperInitialCrop({ ...geometry, constraints: unconstrained }),
+      )
+    })
+
     it('limits the ratio to a range', () => {
       const constraints = getImageCropperConstraints({
         imageSize,

@@ -844,16 +844,19 @@ export function getImageCropperInitialCrop(
   const c = Math.abs(cos)
   const s = Math.abs(sin)
   const { lock, min, max } = constraints.ratio
+  const fitRatio = (ratio: number): ImageCropperSize => {
+    const width = Math.min(imageSize.width / (c + s / ratio), imageSize.height / (s + c / ratio))
+    return { width, height: width / ratio }
+  }
   let size: ImageCropperSize
   if (lock !== undefined) {
-    const width = Math.min(imageSize.width / (c + s / lock), imageSize.height / (s + c / lock))
-    size = { width, height: width / lock }
+    size = fitRatio(lock)
   } else {
     size = getLargestInscribed(imageSize.width, imageSize.height, cos, sin)
     if (size.width > size.height * max) {
-      size = { width: size.height * max, height: size.height }
+      size = fitRatio(max)
     } else if (size.width < size.height * min) {
-      size = { width: size.width, height: size.width / min }
+      size = fitRatio(min)
     }
   }
   const width = size.width * coverage
