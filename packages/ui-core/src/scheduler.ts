@@ -1410,34 +1410,25 @@ export function getSchedulerTabStop(
   if (model.view === 'agenda' || model.days.length === 0) {
     return null
   }
-  if (
-    activeSlot &&
-    hasSchedulerSlot(model, activeSlot) &&
-    !isSchedulerSlotUnavailable(model, activeSlot)
-  ) {
-    return activeSlot
-  }
-  const firstAvailable = (candidates: string[]) =>
-    candidates.find((slot) => !isSchedulerSlotUnavailable(model, slot)) ?? candidates[0] ?? null
+  const active = activeSlot && hasSchedulerSlot(model, activeSlot) ? activeSlot : null
+  const available = (slot: string) => !isSchedulerSlotUnavailable(model, slot)
+  if (active && available(active)) return active
   const today = model.today && model.dayIndex.has(model.today) ? model.today : null
-  if (!model.timeGrid) {
-    return firstAvailable([...(today ? [today] : []), ...model.days.map((day) => day.date)])
+  const date = active ? wallClockDate(active) : (today ?? model.days[0].date)
+  if (!model.timeGrid || active === date) {
+    if (available(date)) return date
+    return model.days.find((day) => available(day.date))?.date ?? date
   }
-  const daySlots = (date: DateString) =>
-    model.slots.starts.map((start) => joinSchedulerDateTime(date, start))
-  if (today) {
-    const slots = daySlots(today)
-    const now = model.now && wallClockDate(model.now) === today ? timeOfValue(model.now) : null
-    if (now !== null && now >= model.slots.min && now < model.slots.max) {
-      const row = Math.floor((now - model.slots.min) / model.slotDuration)
-      const fromNow = firstAvailable(slots.slice(row))
-      if (fromNow) {
-        return fromNow
-      }
-    }
-    return firstAvailable(slots)
+  const time = active ?? (today && model.now)
+  const minutes = time && wallClockDate(time) === date ? timeOfValue(time) : -1
+  const { min, max, starts } = model.slots
+  const row = minutes >= min && minutes < max ? Math.floor((minutes - min) / model.slotDuration) : 0
+  // Try the same day, then the whole grid. Even a fully booked grid needs a tab stop.
+  for (let i = row; i < row + starts.length; i++) {
+    const slot = joinSchedulerDateTime(date, starts[i % starts.length])
+    if (available(slot)) return slot
   }
-  return firstAvailable(daySlots(model.days[0].date))
+  return searchGrid(model) ?? joinSchedulerDateTime(date, starts[row])
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1608,26 +1599,21 @@ export function getSchedulerKeyTarget(
   if (model.view === 'agenda' || model.days.length === 0 || !model.date || modifiers.altKey) {
     return null
   }
-  const ctrl = modifiers.ctrlKey === true || modifiers.metaKey === true
-  const isEdgeKey = key === 'Home' || key === 'End'
-  if (ctrl && !isEdgeKey) {
-    return null
+  if (modifiers.ctrlKey || modifiers.metaKey) {
+    if (key !== 'Home' && key !== 'End') return null
+    const slot = searchGrid(model, key === 'End')
+    return slot && slot !== from ? { slot } : null
   }
-  const available = (slot: string) => !isSchedulerSlotUnavailable(model, slot)
-
-  if (key === 'PageUp' || key === 'PageDown') {
+  const page = key === 'PageUp' || key === 'PageDown'
+  if (!model.timeGrid) {
+    const slot = getMonthKeyTarget(model, from, key, modifiers.shiftKey === true)
+    if (!slot) return null
+    return page || !model.dayIndex.has(slot) ? { slot, date: slot } : { slot }
+  }
+  if (page) {
     const direction = key === 'PageUp' ? -1 : 1
-    if (!model.timeGrid) {
-      const target = getMonthKeyTarget(model, from, key, modifiers.shiftKey === true)
-      return target ? { slot: target, date: target } : null
-    }
     const date = getSchedulerNavigation(model.view, model.date, direction, model.agendaDays)
-    const range = getSchedulerRange(model.view, date, {
-      firstDay: model.firstDay,
-      weekend: model.weekend,
-      agendaDays: model.agendaDays,
-      fixedWeeks: model.fixedWeeks,
-    })
+    const range = getSchedulerRange(model.view, date, model)
     const shift = differenceInDays(model.range!.start, range.start)
     let slot = shiftSlotDays(from, shift)
     if (!range.days.includes(wallClockDate(slot))) {
@@ -1636,20 +1622,6 @@ export function getSchedulerKeyTarget(
         : joinSchedulerDateTime(range.days[0], timeOfValue(from))
     }
     return { slot, date }
-  }
-
-  if (!model.timeGrid) {
-    if (ctrl) {
-      const dates = model.days.map((day) => day.date)
-      const ordered = key === 'Home' ? dates : [...dates].reverse()
-      const target = ordered.find(available)
-      return target && target !== from ? { slot: target } : null
-    }
-    const target = getMonthKeyTarget(model, from, key, modifiers.shiftKey === true)
-    if (!target) {
-      return null
-    }
-    return model.dayIndex.has(target) ? { slot: target } : { slot: target, date: target }
   }
 
   // The time grid: column `day`, row `row` (-1 is the all-day row).
@@ -1668,7 +1640,7 @@ export function getSchedulerKeyTarget(
     let r = startRow
     while (d >= 0 && d < dayCount && r >= -1 && r < rowCount) {
       const slot = slotAt(d, r)
-      if (available(slot)) {
+      if (!isSchedulerSlotUnavailable(model, slot)) {
         return slot === from ? null : slot
       }
       d += dDay
@@ -1692,18 +1664,10 @@ export function getSchedulerKeyTarget(
       target = search(day, row + 1, 0, 1)
       break
     case 'Home':
-      if (ctrl) {
-        target = searchGrid(model, available, 1, from)
-      } else {
-        target = search(0, row, 1, 0)
-      }
+      target = search(0, row, 1, 0)
       break
     case 'End':
-      if (ctrl) {
-        target = searchGrid(model, available, -1, from)
-      } else {
-        target = search(dayCount - 1, row, -1, 0)
-      }
+      target = search(dayCount - 1, row, -1, 0)
       break
     default:
       return null
@@ -1711,30 +1675,19 @@ export function getSchedulerKeyTarget(
   return target ? { slot: target } : null
 }
 
-function searchGrid(
-  model: SchedulerModel,
-  available: (slot: string) => boolean,
-  direction: 1 | -1,
-  from: string,
-) {
-  const slots: string[] = []
-  for (const day of model.days) {
-    for (const start of model.slots.starts) {
-      slots.push(joinSchedulerDateTime(day.date, start))
-    }
+function searchGrid(model: SchedulerModel, backwards = false) {
+  // A month already lists its days in row order. Timed grids share each row across the days.
+  const { days, slots, timeGrid } = model
+  const size = days.length * (timeGrid ? slots.rowCount : 1)
+  for (let i = 0; i < size; i++) {
+    const index = backwards ? size - i - 1 : i
+    const day = days[index % days.length].date
+    const slot = timeGrid
+      ? joinSchedulerDateTime(day, slots.starts[Math.floor(index / days.length)])
+      : day
+    if (!isSchedulerSlotUnavailable(model, slot)) return slot
   }
-  // Row-major order: the first row of the first day is first.
-  slots.sort((a, b) => {
-    const rowA = timeOfValue(a)
-    const rowB = timeOfValue(b)
-    if (rowA !== rowB) {
-      return rowA - rowB
-    }
-    return (model.dayIndex.get(wallClockDate(a)) ?? 0) - (model.dayIndex.get(wallClockDate(b)) ?? 0)
-  })
-  const ordered = direction > 0 ? slots : slots.reverse()
-  const target = ordered.find(available) ?? null
-  return target === from ? null : target
+  return null
 }
 
 function getMonthKeyTarget(

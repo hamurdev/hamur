@@ -318,6 +318,29 @@ describe('scheduler', () => {
       )
     })
 
+    it('finds an open time on another day and keeps an entry point when fully booked', () => {
+      const now = '2026-11-10T09:10'
+      const open = '2026-11-11T09:30'
+      const week = model({ now, isSlotUnavailable: (start) => start !== open })
+      expect(getSchedulerTabStop(week, null)).toBe(open)
+      expect(getSchedulerTabStop(model({ now, isSlotUnavailable: () => true }), null)).toBe(
+        '2026-11-10T09:00',
+      )
+    })
+
+    it('skips unavailable times in row order from both ends of a week', () => {
+      const week = model({
+        isSlotUnavailable: (start) => start === '2026-11-08T08:00' || start === '2026-11-14T13:30',
+      })
+      const from = '2026-11-10T09:00'
+      expect(getSchedulerKeyTarget(week, from, 'Home', { ctrlKey: true })?.slot).toBe(
+        '2026-11-09T08:00',
+      )
+      expect(getSchedulerKeyTarget(week, from, 'End', { ctrlKey: true })?.slot).toBe(
+        '2026-11-13T13:30',
+      )
+    })
+
     it('gives the grid model rows, all-day cells and now', () => {
       const grid = getSchedulerGridData(model({ now: '2026-11-10T09:10' as DateTimeString }))
       expect(grid.days).toHaveLength(7)

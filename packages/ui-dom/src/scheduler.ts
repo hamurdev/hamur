@@ -15,6 +15,7 @@ import {
   getSchedulerKeyTarget,
   getSchedulerNavigation,
   getSchedulerSegmentSlot,
+  getSchedulerTabStop,
   isSameSchedulerRange,
   isSchedulerDateOnly,
   isSchedulerRangeAvailable,
@@ -1191,7 +1192,8 @@ export class SchedulerController {
     if (!slot) {
       return
     }
-    if (this.focusSlot(slot) || final) {
+    const target = this.slots.has(slot) && getSchedulerTabStop(this.getParams().model, slot)
+    if ((target && this.focusSlot(target)) || final) {
       this.pendingFocus = null
     }
   }
