@@ -47,25 +47,28 @@ export function reduceScrollDirection(
   const at = distanceOf(input)
   const max = rangeOf(input)
   const atEdge = at <= 0 || (input.showAtEnd !== false && at >= max)
+  // Reset travel when an edge reveals the bar, including after a range change.
+  if (atEdge) {
+    if (at === state.last && max === state.max && !state.hidden && !state.direction) return state
+    return createScrollDirectionState(input)
+  }
   const grown = max - state.max
   // Scroll anchoring moves the position by what was added or removed before the reader.
   if (grown !== 0 && Math.abs(at - state.last - grown) <= 1) {
     const anchor = state.anchor + at - state.last
-    return { ...state, hidden: state.hidden && !atEdge, anchor, last: at, max }
+    return { ...state, anchor, last: at, max }
   }
   // A range that shrank under the reader moved them to its end: that is not a scroll back.
   const last = Math.min(state.last, max)
   if (at === last) {
-    const hidden = state.hidden && !atEdge
-    if (max === state.max && hidden === state.hidden) return state
-    return { ...state, hidden, anchor: Math.min(state.anchor, max), last, max }
+    if (max === state.max) return state
+    return { ...state, anchor: Math.min(state.anchor, max), last, max }
   }
   const direction = at > last ? 1 : -1
   const anchor = direction === state.direction ? Math.min(state.anchor, max) : last
   const threshold = input.showThreshold ?? SCROLL_DIRECTION_SHOW_THRESHOLD
   let hidden = state.hidden
-  if (atEdge) hidden = false
-  else if (direction > 0 && at - anchor > input.size && at > input.size) hidden = true
+  if (direction > 0 && at - anchor > input.size && at > input.size) hidden = true
   else if (direction < 0 && anchor - at > threshold) hidden = false
   return { hidden, anchor, last: at, direction, max }
 }
