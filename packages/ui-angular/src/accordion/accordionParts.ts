@@ -10,6 +10,7 @@ import {
 import type { AccordionApi, AccordionItemApi, AccordionView } from '@hamur/ui-dom/accordion'
 import { createBaseUiId } from '../internals/ids'
 import { injectOptimistic } from '../internals/optimistic'
+import { panelId, registrar, type PanelIdOwner } from '../internals/panelIds'
 import { derived, injectRoot, instanceOf, tokenOf } from '../internals/primitive'
 import type { PartHooks, Root } from '../internals/primitive'
 import { ACCORDION_ITEM, ACCORDION_ROOT } from './context'
@@ -93,7 +94,7 @@ export function injectAccordionItem(owner: Owner): PartHooks {
     defaultTriggerId,
     open: computed(() => Boolean(owner.state().open)),
     state: computed(() => owner.state()),
-    setTriggerId: injectRegistrar('trigger'),
+    setTriggerId: registrar(root, 'trigger'),
     triggerId: computed(() => triggerId().value),
   } satisfies Partial<AccordionItemContextValue>)
   return {
@@ -145,35 +146,11 @@ export function injectItemTransitionStatus() {
 
 export const injectDefaultPanelId = () => `${injectRoot(accordionItemPrimitive).id}-panel`
 
-export function injectPanelId(owner: Owner) {
-  const controls = derived(
-    injectRoot(accordionItemPrimitive),
-    (instance, tracker) =>
-      instance.part('trigger' as never, {}).evaluate({}, tracker).attrs['aria-controls'],
-  )
-  return computed(() => (controls().value as string | undefined) ?? owner.defaultPanelId)
-}
+export const injectPanelId = (owner: PanelIdOwner) =>
+  panelId(owner, injectRoot(accordionItemPrimitive))
 
 export const injectItemTriggerId = () => inject(ACCORDION_ITEM).triggerId
 
-/** Registers the id of a trigger or a panel the author wrote; `null` means it unmounted. */
-function injectRegistrar(slot: 'trigger' | 'panel') {
-  const root = injectRoot(accordionItemPrimitive)
-  let current: string | null | undefined
-  let off: (() => void) | undefined
-  return (update: (current: string | null | undefined) => string | null | undefined) => {
-    off?.()
-    current = update(current)
-    // An explicitly empty id suppresses the primitive's generated fallback after unmount.
-    off =
-      current === undefined
-        ? undefined
-        : instanceOf(root)
-            .part(slot as never, {})
-            .register(current ?? '')
-  }
-}
-
-export const injectSetPanelIdState = () => injectRegistrar('panel')
+export const injectSetPanelIdState = () => registrar(injectRoot(accordionItemPrimitive))
 
 export const injectItemState = (owner: Owner) => owner.state

@@ -141,6 +141,37 @@ describe('Accordion idioms', () => {
     expect(screen.getByTestId('tb')).not.toHaveAttribute('aria-controls')
   })
 
+  it('exposes a panel id only while the open item retains its panel', async () => {
+    const visible = signal(true)
+    @Component({
+      selector: 'accordion-panel-host',
+      imports: [Accordion],
+      template: `<div hamurAccordionRoot [defaultValue]="['a']">
+        <div hamurAccordionItem value="a" #item="hamurAccordionItem">
+          <button hamurAccordionTrigger data-testid="trigger">A</button>
+          <span data-testid="reader" [attr.aria-controls]="item.panelId()"></span>
+          @if (visible()) {
+            <div hamurAccordionPanel id="billing">Panel</div>
+          }
+        </div>
+      </div>`,
+    })
+    class Host {
+      visible = visible
+    }
+    const { flush } = await render(Host)
+    const reader = screen.getByTestId('reader')
+    const trigger = screen.getByTestId('trigger')
+    expect(reader).toHaveAttribute('aria-controls', 'billing')
+    visible.set(false)
+    await flush()
+    expect(trigger).not.toHaveAttribute('aria-controls')
+    expect(reader).not.toHaveAttribute('aria-controls')
+    visible.set(true)
+    await flush()
+    expect(reader).toHaveAttribute('aria-controls', 'billing')
+  })
+
   it('exposes the trigger id to custom parts until the trigger unmounts', async () => {
     const id = signal<string | undefined>(undefined)
     const visible = signal(true)
