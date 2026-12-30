@@ -111,6 +111,16 @@ const acceptCache = new Map<string, FileUploadAccept>()
 
 /** Splits HTML's `accept` token string on commas, trimmed and lowercase. */
 export function parseFileUploadAccept(accept: string | null | undefined): FileUploadAccept {
+  const { extensions, wildcards, types, any } = getCachedAccept(accept)
+  return {
+    extensions: [...extensions],
+    wildcards: [...wildcards],
+    types: [...types],
+    any,
+  }
+}
+
+function getCachedAccept(accept: string | null | undefined): FileUploadAccept {
   const source = accept ?? ''
   const cached = acceptCache.get(source)
   if (cached) {
@@ -140,7 +150,7 @@ function stripParameters(type: string) {
 }
 
 function getAccept(accept: string | FileUploadAccept | null | undefined) {
-  return typeof accept === 'object' && accept !== null ? accept : parseFileUploadAccept(accept)
+  return typeof accept === 'object' && accept !== null ? accept : getCachedAccept(accept)
 }
 
 /** Whether a MIME type matches one of the MIME tokens (`type/*` or exact). */
@@ -544,7 +554,7 @@ export function getFileUploadDragVerdict(options: {
   if ((!options.multiple && files.length > 1) || options.room <= 0) {
     return 'reject'
   }
-  const accept = parseFileUploadAccept(options.accept)
+  const accept = getCachedAccept(options.accept)
   if (accept.any) {
     return 'accept'
   }
