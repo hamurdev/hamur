@@ -2331,6 +2331,10 @@ export interface TreeParts {
   readonly texts: Map<string, HTMLElement>
   readonly contents: Map<string, HTMLElement>
   readonly groups: Map<string, number>
+  /** The Items whose Group's panel is attached. */
+  readonly panels: Set<string>
+  /** The Items whose Group rendered a panel that has not attached yet. */
+  readonly awaited: Set<string>
 }
 
 /** The instance's controller, made with the state so the server renders from the options. */
@@ -2557,7 +2561,11 @@ export function createTreeApi(context: Context<any, any>): TreeApi {
   box.bumpItems = () => {
     if (pendingItems.has(controller)) return
     pendingItems.add(controller)
-    queueMicrotask(() => box.flushItems?.())
+    queueMicrotask(() => {
+      // A discarded render leaves a panel that never attaches.
+      box.parts.awaited.clear()
+      box.flushItems?.()
+    })
   }
   const change = context.change as (key: string, value: unknown, init: object) => unknown
   box.commit = (next, reason, event, extra) => {
@@ -3145,7 +3153,14 @@ export const treeState = (options: TreeOptions) => ({
     controller: undefined,
     view: undefined as never,
     live: false,
-    parts: { items: new Map(), texts: new Map(), contents: new Map(), groups: new Map() },
+    parts: {
+      items: new Map(),
+      texts: new Map(),
+      contents: new Map(),
+      groups: new Map(),
+      panels: new Set(),
+      awaited: new Set(),
+    },
     registry: undefined,
     commit: undefined,
     commitExpanded: undefined,
@@ -3241,6 +3256,23 @@ const GROUP: CollapsibleKind = {
 
 const groupApi = /* @__PURE__ */ collapsibleApi(GROUP)
 
+const groupTarget = (state: TreeGroupView, options: { row?: TreeItemRow | undefined }) => {
+  const box = (state.root?.state as TreeView | undefined)?.box
+  const key = options.row?.key
+  return box && key !== undefined ? { box, key } : undefined
+}
+
+/**
+ * The groups of one commit all render before the first of them attaches: the last to attach raises
+ * the items once for all, still inside the commit.
+ */
+const awaitGroupPanel = (target: ReturnType<typeof groupTarget>, shown: boolean) => {
+  if (!target) return
+  const { panels, awaited } = target.box.parts
+  if (shown && !panels.has(target.key)) awaited.add(target.key)
+  else awaited.delete(target.key)
+}
+
 /**
  * A Tree.Group as a primitive: the group element of one item (`panel`, the `collapsible`
  * capability's slot, Collapsible's runtime), open while the item is expanded. Its size is
@@ -3275,9 +3307,16 @@ export const treeGroupPrimitive = /* @__PURE__ */ definePrimitive({
       attachPanel(el, part) {
         groupElements.set(context.instance, el)
         const stop = api.attachPanel(el, part)
-        ;((context.state as TreeGroupView).root?.state as TreeView | undefined)?.box.flushItems?.()
+        const target = groupTarget(context.state as TreeGroupView, context.options as never)
+        if (target) {
+          const { panels, awaited } = target.box.parts
+          panels.add(target.key)
+          awaited.delete(target.key)
+          if (!awaited.size) target.box.flushItems?.()
+        }
         return () => {
           stop()
+          target?.box.parts.panels.delete(target.key)
           if (groupElements.get(context.instance) === el) groupElements.delete(context.instance)
         }
       },
@@ -3313,7 +3352,11 @@ export const treeGroupPrimitive = /* @__PURE__ */ definePrimitive({
           )
         },
       },
-      present: (state, options, props) => panelRenderOf(GROUP, state, options, props).shouldRender,
+      present: (state, options, props) => {
+        const { shouldRender } = panelRenderOf(GROUP, state, options, props)
+        awaitGroupPanel(groupTarget(state as never, options as never), shouldRender)
+        return shouldRender
+      },
       bind: (el, part) => (part.api as CollapsibleApi).attachPanel(el as HTMLElement, part),
       state: (state, options, props) => ({
         open: isGroupOpen(state as never, options),
