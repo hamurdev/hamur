@@ -132,7 +132,7 @@ export function toRequest(event: CloudFrontEvent): { request: Request; address?:
   }
   const method = (source.method ?? "GET").toUpperCase()
   const path = source.uri || "/"
-  const query = source.querystring ? `?${source.querystring.replace(/^\?/, "")}` : ""
+  const query = source.querystring ? `?${source.querystring}` : ""
   const url = `https://${headers.get("host") ?? "localhost"}${path.startsWith("/") ? path : `/${path}`}${query}`
   const init: RequestInit = { method, headers }
   const body = source.body
