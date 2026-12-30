@@ -22,7 +22,7 @@ import type {
 } from "../routes.ts"
 import type { Leaving } from "../swap-targets.ts"
 import type { Swap } from "../transition.ts"
-import { paint } from "./paint.ts"
+import { paint } from "./repaint.ts"
 import type { ViewTransitionHandle } from "../view-transition-option.ts"
 
 /** What `navigate` tells `go` about the navigation it ran. */
