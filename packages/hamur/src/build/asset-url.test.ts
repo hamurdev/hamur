@@ -17,10 +17,14 @@ const runtimeFrom = (file: string) => JSON.stringify(importPath(join(root, file)
 let root = ""
 const messages: string[] = []
 const url = async (file: string) => `/_hamur/${file.slice(root.length + 1).replace(/[\\/.]/g, "-")}`
-const hamur = () => ({ options: { rootDir: root } }) as unknown as HamurContext
+const hamur = () =>
+  ({
+    options: { rootDir: root, layers: [], srcDir: join(root, "app"), serverDir: join(root, "server") },
+  }) as unknown as HamurContext
 const rewrite = (code: string, file = "app/pages/x.ts") =>
   rewriteAssetUrls(code, join(root, file), false, {
     hamur: hamur(),
+    target: "client",
     url,
     warn: (message) => void messages.push(message),
   })

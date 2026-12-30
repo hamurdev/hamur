@@ -22,6 +22,9 @@ import {
   builtinStub,
   sourceFiles,
   serverOnlyFile,
+  checkBrowserFile,
+  ImportGuardError,
+  type BrowserFile,
 } from "./import-guard.ts"
 import { mapImport } from "./imports.ts"
 import type { SourceRoots } from "./layers.ts"
@@ -49,7 +52,7 @@ type BuildSettings = Pick<Bun.BuildConfig, "define" | "conditions" | "features" 
 
 /** What the child process that bundles a page script is given, as JSON. */
 export interface ScriptJob {
-  entry?: string
+  entry?: BrowserFile
   buildDir: string
   roots: SourceRoots
   /** `build.importProtection.client.deny`. */
@@ -127,15 +130,15 @@ export function scriptPolicy({
 }
 
 /** Writes the module that wraps the page script `file` and says how the child process builds it, by the client build's settings. */
-export function pageScriptJob(hamur: HamurContext, file: string): ScriptJob & { entry: string; build: BuildSettings } {
+export function pageScriptJob(hamur: HamurContext, file: BrowserFile) {
   const { dev, rootDir, buildDir, build } = hamur.options
   const conditions = [...(dev ? [] : ["browser", "production"]), ...(build.conditions.client ?? [])]
   const drop = dev ? [] : (build.drop.client ?? [])
+  const publicDir = join(buildDir, "page-scripts")
+  const path = join(publicDir, sha256Hex(relative(rootDir, file)), `${basename(file, extname(file))}.js`)
+  const code = wrapper(file, notFunction(shownPath(rootDir, file), dev))
   return {
-    entry: writeGenerated(
-      join(buildDir, "page-scripts", sha256Hex(relative(rootDir, file)), `${basename(file, extname(file))}.js`),
-      wrapper(file, notFunction(shownPath(rootDir, file), dev)),
-    ),
+    entry: checkBrowserFile(hamur, writeGenerated(path, code), { publicDir }),
     ...scriptPolicy(hamur),
     build: {
       define: targetDefines(hamur.options, hamur.env, "client"),
@@ -144,7 +147,11 @@ export function pageScriptJob(hamur: HamurContext, file: string): ScriptJob & { 
       ...(build.features.length ? { features: build.features } : {}),
       ...(drop.length ? { drop } : {}),
     },
-  }
+  } satisfies ScriptJob
+}
+
+export function scriptDeny(job: Pick<ScriptJob, "deny">) {
+  return job.deny.map((entry) => (typeof entry === "string" ? entry : new RegExp(entry.source, entry.flags)))
 }
 
 /** The child's plugin that notes each import the page script cannot hold and leaves it out of the bundle, and the check of the files its build read. */
@@ -155,7 +162,7 @@ export function pageScriptGuard(job: ScriptJob): {
   /** By importer, then by specifier. */
   refused(): RefusedImport[]
 } {
-  const deny = job.deny.map((entry) => (typeof entry === "string" ? entry : new RegExp(entry.source, entry.flags)))
+  const deny = scriptDeny(job)
   const serverOnly = serverOnlyFile({ options: job.roots })
   const stub = builtinStub(job.buildDir, deny, sourceFiles(job.roots).appModule)
   const entry = job.entry && realPath(job.entry)
@@ -274,14 +281,19 @@ export class PageScriptImportError extends DiagnosticError {
 }
 
 /** The page script `file`, named by `importer`, must not be server code itself. */
-export function checkPageScriptFile(hamur: HamurContext, file: string, importer: string, specifier: string): void {
-  if (serverOnlyFile(hamur)(file))
-    throw new PageScriptImportError(
-      hamur.options.rootDir,
-      file,
-      { importer: importer || file, specifier, reason: SERVER_CODE },
-      [],
-    )
+export function checkPageScriptFile(
+  hamur: HamurContext,
+  file: string,
+  importer: string,
+  specifier: string,
+): BrowserFile {
+  try {
+    return checkBrowserFile(hamur, file)
+  } catch (error) {
+    if (!(error instanceof ImportGuardError)) throw error
+    const refused = { importer: importer || file, specifier, reason: SERVER_CODE }
+    throw new PageScriptImportError(hamur.options.rootDir, file, refused, [])
+  }
 }
 
 const warned = new Set<string>()
