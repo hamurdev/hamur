@@ -1,3 +1,4 @@
+import { syncExternalValue } from './primitive/external-value'
 import { nameSource } from './name-check'
 import {
   DEFAULT_FIELD_LABELS,
@@ -641,9 +642,9 @@ export function defineSegmentField<
       controller.onUpdate = () =>
         context.set('revision' as never, (viewOf(instance)[0].revision + 1) as never)
       context.own(() => controller.dispose())
-      return {
+      const api = {
         controller,
-        setNames(next) {
+        setNames(next: SegmentFieldNames) {
           const current = viewOf(instance)[0].names
           if (
             current.labelledBy !== next.labelledBy ||
@@ -654,6 +655,7 @@ export function defineSegmentField<
           }
         },
       }
+      return syncExternalValue(api, context.change, () => controller.resync())
     },
     slots: (slot) => ({
       root: slot({

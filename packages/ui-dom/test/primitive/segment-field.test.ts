@@ -107,6 +107,26 @@ describe('the segment field primitives in the DOM', () => {
     expect(root.hasAttribute('data-filled')).toBe(true)
   })
 
+  it('keeps the typed digits when an external write is canceled', async () => {
+    const onValueChange = vi.fn()
+    const { instance, segments, hidden } = field(dom.date.dateFieldPrimitive, {
+      defaultValue: '2026-11-07',
+      locale: 'en-US',
+      onValueChange,
+    })
+    await flush()
+    const [month] = editable(segments)
+    type(month, '1')
+    expect(hidden.getAttribute('value')).toBe('2026-01-07')
+    onValueChange.mockImplementationOnce((_, details) => details.cancel())
+    const api = instance.api as unknown as {
+      '~change'(key: string, value: string, details: object): boolean
+    }
+    expect(api['~change']('value', '2027-01-01', { reason: 'none' })).toBe(false)
+    type(month, '2')
+    expect(hidden.getAttribute('value')).toBe('2026-12-07')
+  })
+
   it('clears the value from Clear with reason clear, and not while readOnly', async () => {
     const onValueChange = vi.fn()
     const { clear } = field(dom.time.timeFieldPrimitive, {

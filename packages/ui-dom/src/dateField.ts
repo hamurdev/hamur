@@ -200,9 +200,9 @@ export function checkDateFieldControlled(options: {
  * Every state change calls `onUpdate`, the adapter's signal to render again.
  */
 export class DateFieldController {
-  private parts: FieldParts = emptyFieldParts()
-  private typing: Typing = { type: null, buffer: '' }
-  private focused: FieldEditableType | null = null
+  #parts: FieldParts = emptyFieldParts()
+  #typing: Typing = { type: null, buffer: '' }
+  #focused: FieldEditableType | null = null
   /** The value the application last had: what a new value from outside is compared with. */
   #synced: string | null | undefined = undefined
   #lastParams: DateFieldControllerParams | null = null
@@ -217,16 +217,20 @@ export class DateFieldController {
     model: DateFieldModel
   } | null = null
   #elements = new Map<FieldEditableType, { element: HTMLInputElement; off: () => void }>()
-  private hidden: HTMLInputElement | null = null
-  private initial: string | null | undefined = undefined
-  private readonly formReset = new FormReset((event) => this.handleReset(event))
+  #hidden: HTMLInputElement | null = null
+  #initial: string | null | undefined = undefined
+  #formReset = new FormReset((event) => this.#handleReset(event))
   #pendingFocus: FieldEditableType | null = null
-  private composing = false
+  #composing = false
 
   /** Called after the state changed. */
   onUpdate: (() => void) | undefined
 
-  constructor(private readonly getParams: () => DateFieldControllerParams) {}
+  readonly #getParams: () => DateFieldControllerParams
+
+  constructor(getParams: () => DateFieldControllerParams) {
+    this.#getParams = getParams
+  }
 
   #getConfig(params: DateFieldControllerParams) {
     const key = [
@@ -256,7 +260,7 @@ export class DateFieldController {
 
   /** The resolved model of the current params and state. */
   model(): DateFieldModel {
-    const params = this.getParams()
+    const params = this.#getParams()
     if (this.#cache && this.#cache.params === params && this.#cache.version === this.#version) {
       return this.#cache.model
     }
@@ -270,19 +274,17 @@ export class DateFieldController {
       if (process.env.NODE_ENV !== 'production') {
         this.#checkParams(params, config, external)
       }
-      if (this.initial === undefined) {
-        this.initial = external
+      if (this.#initial === undefined) {
+        this.#initial = external
       }
       if (this.#synced === undefined || external !== this.#synced) {
         this.#synced = external
-        this.parts = (external && partsFromValue(config, external)) || emptyFieldParts()
-        this.typing = { type: null, buffer: '' }
-        this.#reported = ''
+        this.#restoreParts(config, external)
       }
     }
-    const value = valueFromParts(config, this.parts)
-    const complete = isFieldComplete(config, this.parts)
-    const started = isFieldStarted(config, this.parts)
+    const value = valueFromParts(config, this.#parts)
+    const complete = isFieldComplete(config, this.#parts)
+    const started = isFieldStarted(config, this.#parts)
     const outOfRange = getRangeError(config.kind, value, params.min, params.max)
     const unavailable =
       value !== null &&
@@ -291,12 +293,12 @@ export class DateFieldController {
       params.isDateUnavailable(value.slice(0, 10) as DateString)
     const model: DateFieldModel = {
       config,
-      parts: this.parts,
+      parts: this.#parts,
       value,
       complete,
       incomplete: started && !complete,
       empty: !started,
-      segments: getFieldSegments(config, this.parts, this.typing),
+      segments: getFieldSegments(config, this.#parts, this.#typing),
       outOfRange,
       unavailable,
       invalid: params.invalid || outOfRange !== null || unavailable,
@@ -309,7 +311,7 @@ export class DateFieldController {
         max: params.max,
         labels: params.labels,
       }),
-      focused: this.focused,
+      focused: this.#focused,
     }
     this.#cache = { params, version: this.#version, model }
     return model
@@ -353,7 +355,7 @@ export class DateFieldController {
     }
   }
 
-  private changed() {
+  #changed() {
     this.#version += 1
     this.onUpdate?.()
   }
@@ -378,17 +380,17 @@ export class DateFieldController {
       return () => element.removeEventListener(name, handler as EventListener)
     }
     const offs = [
-      on<KeyboardEvent>('keydown', (event) => this.onKeyDown(type, event)),
-      on<InputEvent>('beforeinput', (event) => this.onBeforeInput(type, event)),
-      on<InputEvent>('input', (event) => this.onInput(type, event)),
+      on<KeyboardEvent>('keydown', (event) => this.#onKeyDown(type, event)),
+      on<InputEvent>('beforeinput', (event) => this.#onBeforeInput(type, event)),
+      on<InputEvent>('input', (event) => this.#onInput(type, event)),
       on<CompositionEvent>('compositionstart', () => {
-        this.composing = true
+        this.#composing = true
       }),
-      on<CompositionEvent>('compositionend', (event) => this.onCompositionEnd(type, event)),
-      on<ClipboardEvent>('paste', (event) => this.onPaste(type, event)),
-      on<ClipboardEvent>('cut', (event) => this.onCut(type, event)),
-      on<FocusEvent>('focus', () => this.onFocus(type, element)),
-      on<FocusEvent>('blur', (event) => this.onBlur(type, event)),
+      on<CompositionEvent>('compositionend', (event) => this.#onCompositionEnd(type, event)),
+      on<ClipboardEvent>('paste', (event) => this.#onPaste(type, event)),
+      on<ClipboardEvent>('cut', (event) => this.#onCut(type, event)),
+      on<FocusEvent>('focus', () => this.#onFocus(type, element)),
+      on<FocusEvent>('blur', (event) => this.#onBlur(type, event)),
       on<MouseEvent>('click', () => element.select()),
     ]
     this.#elements.set(type, { element, off: () => offs.forEach((off) => off()) })
@@ -396,27 +398,24 @@ export class DateFieldController {
 
   /** Registers the hidden native input, which carries the validity. */
   registerHidden = (element: HTMLInputElement | null) => {
-    this.hidden = element
-    const { kind } = this.getParams()
-    this.formReset.sync(element && (isFieldUnitKind(kind) || kind === 'duration') ? element : null)
+    this.#hidden = element
+    const { kind } = this.#getParams()
+    this.#formReset.sync(element && (isFieldUnitKind(kind) || kind === 'duration') ? element : null)
   }
 
-  private handleReset(event: Event) {
-    const params = this.getParams()
-    const config = this.#getConfig(params)
-    const initial = this.initial ?? null
-    this.parts = (initial && partsFromValue(config, initial)) || emptyFieldParts()
-    this.typing = { type: null, buffer: '' }
+  #restoreParts(config: FieldConfig, value: string | null) {
+    this.#parts = (value && partsFromValue(config, value)) || emptyFieldParts()
+    this.#typing = { type: null, buffer: '' }
     this.#reported = ''
+  }
+
+  #handleReset(event: Event) {
+    const params = this.#getParams()
+    const initial = this.#initial ?? null
+    this.#restoreParts(this.#getConfig(params), initial)
     this.#version += 1
-    if (initial !== this.#synced) {
-      this.#synced = initial
-      if (!params.commit(initial, createDateFieldChangeDetails(REASONS.none, event))) {
-        this.#synced = undefined
-        this.#lastParams = null
-      }
-    }
-    this.changed()
+    this.#commit(params, initial, REASONS.none, event)
+    this.#changed()
     for (const type of this.#elements.keys()) {
       this.#syncElement(type)
     }
@@ -427,23 +426,23 @@ export class DateFieldController {
    * reads it. The Field validates the committed value, which the model's typing can be ahead of.
    */
   syncHidden(committed?: string | null) {
-    if (this.hidden) {
+    if (this.#hidden) {
       const model = this.model()
       const value = committed === undefined ? model.hidden.value : (committed ?? '')
-      if (this.hidden.value !== value) {
-        this.hidden.value = value
+      if (this.#hidden.value !== value) {
+        this.#hidden.value = value
       }
       const fallback =
-        model.config.kind === 'month' && this.hidden.type === 'text' && model.outOfRange
-          ? (this.getParams().labels?.outOfRange ?? DEFAULT_FIELD_LABELS.outOfRange)
+        model.config.kind === 'month' && this.#hidden.type === 'text' && model.outOfRange
+          ? (this.#getParams().labels?.outOfRange ?? DEFAULT_FIELD_LABELS.outOfRange)
           : ''
-      const labels = this.getParams().labels as
+      const labels = this.#getParams().labels as
         | (Partial<DateFieldLabels> & { unavailableTime?: string })
         | undefined
       const unavailable = model.unavailable
         ? (labels?.outOfRange ?? DEFAULT_FIELD_LABELS.outOfRange)
         : labels?.unavailableTime
-      this.hidden.setCustomValidity(model.hidden.message || fallback || unavailable || '')
+      this.#hidden.setCustomValidity(model.hidden.message || fallback || unavailable || '')
     }
   }
 
@@ -462,8 +461,8 @@ export class DateFieldController {
       off()
     }
     this.#elements.clear()
-    this.hidden = null
-    this.formReset.dispose()
+    this.#hidden = null
+    this.#formReset.dispose()
     this.#pendingFocus = null
   }
 
@@ -491,39 +490,39 @@ export class DateFieldController {
     return types[index]
   }
 
-  private onFocus(type: FieldEditableType, element: HTMLInputElement) {
+  #onFocus(type: FieldEditableType, element: HTMLInputElement) {
     this.#pendingFocus = null
-    if (this.typing.type !== type) {
-      this.typing = { type, buffer: '' }
+    if (this.#typing.type !== type) {
+      this.#typing = { type, buffer: '' }
     }
-    this.focused = type
+    this.#focused = type
     try {
       element.select()
     } catch {
       // Some input types do not select.
     }
-    this.changed()
+    this.#changed()
   }
 
-  private onBlur(type: FieldEditableType, event: FocusEvent) {
-    const pending = this.typing.buffer !== ''
-    this.typing = { type: null, buffer: '' }
-    if (this.focused === type) {
-      this.focused = null
+  #onBlur(type: FieldEditableType, event: FocusEvent) {
+    const pending = this.#typing.buffer !== ''
+    this.#typing = { type: null, buffer: '' }
+    if (this.#focused === type) {
+      this.#focused = null
     }
     const zeroed = !this.#isSegment(event.relatedTarget) && this.model().config.rules !== undefined
     if (zeroed) {
-      this.parts = fillFieldParts(this.model().config, this.parts)
+      this.#parts = fillFieldParts(this.model().config, this.#parts)
       this.#version += 1
     }
     if (pending) {
       // What was being typed counts now (a year of fewer than four digits is that year), and a
       // day the finished year or month cannot hold is clamped (Feb 29 with the year 202).
-      this.parts = clampFieldDay(this.model().config, this.parts)
+      this.#parts = clampFieldDay(this.model().config, this.#parts)
       this.#version += 1
-      this.emit('blur')
+      this.#emit('blur')
     }
-    this.changed()
+    this.#changed()
     for (const each of zeroed ? this.#elements.keys() : [type]) {
       this.#syncElement(each)
     }
@@ -542,7 +541,7 @@ export class DateFieldController {
         config,
         parts,
         type,
-        this.typing.type === type ? this.typing.buffer : '',
+        this.#typing.type === type ? this.#typing.buffer : '',
       )
       if (element.value !== text) {
         element.value = text
@@ -554,61 +553,54 @@ export class DateFieldController {
   // Editing
   // -------------------------------------------------------------------------------------------
 
-  private canEdit() {
-    const params = this.getParams()
+  #canEdit() {
+    const params = this.#getParams()
     return !params.disabled && !params.readOnly
   }
 
   /** Stores new numbers and reports them, unless a segment is still being typed. */
-  private set(
-    parts: FieldParts,
-    type: FieldEditableType,
-    buffer: string,
-    reason: FieldChangeReason,
-  ) {
-    if (parts !== this.parts) {
-      this.parts = dropHiddenParts(this.model().config, parts)
+  #set(parts: FieldParts, type: FieldEditableType, buffer: string, reason: FieldChangeReason) {
+    if (parts !== this.#parts) {
+      this.#parts = dropHiddenParts(this.model().config, parts)
     }
-    this.typing = { type, buffer }
+    this.#typing = { type, buffer }
     this.#version += 1
     this.model()
     if (buffer === '') {
-      this.emit(reason)
+      this.#emit(reason)
     }
-    this.changed()
+    this.#changed()
     this.#syncElement(type)
   }
 
+  #commit(
+    params: DateFieldControllerParams,
+    value: string | null,
+    reason: FieldChangeReason | typeof REASONS.none,
+    event?: Event,
+  ) {
+    if (value === this.#synced) return true
+    this.#synced = value
+    if (params.commit(value, createDateFieldChangeDetails(reason, event))) return true
+    this.#synced = undefined
+    this.#lastParams = null
+    return false
+  }
+
   /** Tells the application the value (or the numbers) changed since it last heard. */
-  private emit(reason: FieldChangeReason, event?: Event) {
-    const params = this.getParams()
-    const config = this.#getConfig(params)
-    const value = valueFromParts(config, this.parts)
+  #emit(reason: FieldChangeReason, event?: Event) {
+    const params = this.#getParams()
+    const value = valueFromParts(this.#getConfig(params), this.#parts)
     if (value !== null) {
       this.#reported = ''
-      if (value !== this.#synced) {
-        const previous = this.#synced
-        this.#synced = value
-        if (!params.commit(value, createDateFieldChangeDetails(reason, event))) {
-          this.#synced = undefined
-          void previous
-          this.#lastParams = null
-        }
-      }
+      this.#commit(params, value, reason, event)
       return
     }
-    if (this.#synced !== null) {
-      this.#synced = null
-      if (!params.commit(null, createDateFieldChangeDetails('clear', event))) {
-        this.#synced = undefined
-        this.#lastParams = null
-        return
-      }
-    }
-    const key = JSON.stringify(this.parts)
+    if (!this.#commit(params, null, 'clear', event)) return
+    const key = JSON.stringify(this.#parts)
     if (key !== this.#reported) {
       this.#reported = key
-      params.onIncompleteChange?.(this.parts, createDateFieldChangeDetails(reason, event))
+      params.onIncompleteChange?.(this.#parts, createDateFieldChangeDetails(reason, event))
     }
   }
 
@@ -621,35 +613,35 @@ export class DateFieldController {
     return getPlaceholderParts(config, params.placeholderValue, today)
   }
 
-  private step(type: FieldEditableType, amount: number, event: Event) {
-    const params = this.getParams()
+  #step(type: FieldEditableType, amount: number, event: Event) {
+    const params = this.#getParams()
     const { config, parts } = this.model()
     const next = stepSegment(config, parts, type, amount, this.#placeholderParts(params, config))
-    this.set(next, type, '', 'step')
+    this.#set(next, type, '', 'step')
     void event
   }
 
   /** Types text into a segment, moving on to the next ones as they fill. */
-  private insertText(type: FieldEditableType, text: string, event: Event) {
+  #insertText(type: FieldEditableType, text: string, event: Event) {
     let current = type
     for (const character of Array.from(toAsciiDigits(text))) {
-      const params = this.getParams()
+      const params = this.#getParams()
       const { config, parts } = this.model()
       const separator = isFieldSeparator(character)
-      if (separator && this.typing.type === current && this.typing.advanced) {
+      if (separator && this.#typing.type === current && this.#typing.advanced) {
         continue
       }
-      const buffer = this.typing.type === current ? this.typing.buffer : ''
+      const buffer = this.#typing.type === current ? this.#typing.buffer : ''
       const edit = typeCharacter(config, parts, current, buffer, character)
-      this.set(edit.parts, current, edit.buffer, 'type')
+      this.#set(edit.parts, current, edit.buffer, 'type')
       if (!edit.advance) {
         continue
       }
-      if (this.typing.buffer !== '') {
+      if (this.#typing.buffer !== '') {
         // A separator on a half-typed segment: what is there counts.
-        this.typing = { type: current, buffer: '' }
-        this.emit('type', event)
-        this.changed()
+        this.#typing = { type: current, buffer: '' }
+        this.#emit('type', event)
+        this.#changed()
         this.#syncElement(current)
       }
       if (!params.autoAdvance) {
@@ -661,11 +653,11 @@ export class DateFieldController {
       }
       current = next
       this.focusSegment(next)
-      this.typing = { type: next, buffer: '', advanced: !separator }
+      this.#typing = { type: next, buffer: '', advanced: !separator }
     }
   }
 
-  private backspace(type: FieldEditableType) {
+  #backspace(type: FieldEditableType) {
     const { config, parts } = this.model()
     if (parts[type] === null) {
       const previous = this.#neighbor(type, -1)
@@ -675,11 +667,11 @@ export class DateFieldController {
       return
     }
     const edit = backspaceSegment(config, parts, type)
-    this.set(edit.parts, type, edit.buffer, 'type')
+    this.#set(edit.parts, type, edit.buffer, 'type')
   }
 
-  private clearOne(type: FieldEditableType) {
-    this.set(clearSegment(this.model().parts, type), type, '', 'clear')
+  #clearOne(type: FieldEditableType) {
+    this.#set(clearSegment(this.model().parts, type), type, '', 'clear')
   }
 
   /**
@@ -687,11 +679,11 @@ export class DateFieldController {
    * the value or the partial numbers as an edit does, with `reason`.
    */
   setParts(parts: FieldParts, reason: 'item-press' | 'keyboard', event?: Event) {
-    if (!this.canEdit()) {
+    if (!this.#canEdit()) {
       return
     }
-    this.parts = parts
-    this.typing = { type: null, buffer: '' }
+    this.#parts = parts
+    this.#typing = { type: null, buffer: '' }
     this.#version += 1
     this.model()
     // Before the change goes out: a controlled value lags behind it, and a sync after would write
@@ -699,8 +691,8 @@ export class DateFieldController {
     for (const type of this.#elements.keys()) {
       this.#syncElement(type)
     }
-    this.emit(reason as FieldChangeReason, event)
-    this.changed()
+    this.#emit(reason as FieldChangeReason, event)
+    this.#changed()
   }
 
   /**
@@ -708,33 +700,33 @@ export class DateFieldController {
    * `focus` is `false` (the range picker clears two fields and focuses only the first).
    */
   clear(event?: Event, options?: { focus?: boolean | undefined }) {
-    if (!this.canEdit()) {
+    if (!this.#canEdit()) {
       return
     }
-    this.parts = emptyFieldParts()
-    this.typing = { type: null, buffer: '' }
+    this.#parts = emptyFieldParts()
+    this.#typing = { type: null, buffer: '' }
     this.#version += 1
     this.model()
-    this.emit('clear', event)
-    this.changed()
+    this.#emit('clear', event)
+    this.#changed()
     const first = this.model().config.types[0]
     if (first && options?.focus !== false) {
       this.#pendingFocus = first
     }
   }
 
-  private onKeyDown(type: FieldEditableType, event: KeyboardEvent) {
+  #onKeyDown(type: FieldEditableType, event: KeyboardEvent) {
     if (
       event.defaultPrevented ||
       event.ctrlKey ||
       event.metaKey ||
       event.altKey ||
-      this.composing ||
+      this.#composing ||
       isComposingKeyEvent(event)
     ) {
       return
     }
-    const params = this.getParams()
+    const params = this.#getParams()
     if (params.disabled) {
       return
     }
@@ -765,21 +757,21 @@ export class DateFieldController {
       return
     }
     event.preventDefault()
-    if (!this.canEdit()) {
+    if (!this.#canEdit()) {
       return
     }
     switch (key) {
       case 'ArrowUp':
       case 'ArrowDown':
-        this.step(type, (key === 'ArrowUp' ? 1 : -1) * config.increments[type], event)
+        this.#step(type, (key === 'ArrowUp' ? 1 : -1) * config.increments[type], event)
         break
       case 'PageUp':
       case 'PageDown':
-        this.step(type, (key === 'PageUp' ? 1 : -1) * PAGE_AMOUNT[type], event)
+        this.#step(type, (key === 'PageUp' ? 1 : -1) * PAGE_AMOUNT[type], event)
         break
       case 'Home':
       case 'End':
-        this.set(
+        this.#set(
           setSegmentToBound(config, this.model().parts, type, key === 'Home' ? 'min' : 'max'),
           type,
           '',
@@ -787,37 +779,37 @@ export class DateFieldController {
         )
         break
       case 'Backspace':
-        this.backspace(type)
+        this.#backspace(type)
         break
       default:
-        this.clearOne(type)
+        this.#clearOne(type)
     }
   }
 
-  private onBeforeInput(type: FieldEditableType, event: InputEvent) {
-    if (this.composing || event.inputType === 'insertCompositionText') {
+  #onBeforeInput(type: FieldEditableType, event: InputEvent) {
+    if (this.#composing || event.inputType === 'insertCompositionText') {
       return
     }
     // Everything the browser would put into the input is ours to interpret.
     event.preventDefault()
-    if (!this.canEdit()) {
+    if (!this.#canEdit()) {
       return
     }
     switch (event.inputType) {
       case 'insertText':
       case 'insertReplacementText':
         if (event.data) {
-          this.insertText(type, event.data, event)
+          this.#insertText(type, event.data, event)
         }
         break
       case 'deleteContentBackward':
       case 'deleteWordBackward':
-        this.backspace(type)
+        this.#backspace(type)
         break
       case 'deleteContentForward':
       case 'deleteByCut':
       case 'deleteWordForward':
-        this.clearOne(type)
+        this.#clearOne(type)
         break
       default:
         break
@@ -825,8 +817,8 @@ export class DateFieldController {
   }
 
   /** The fallback for a browser that edited the input without a cancelable `beforeinput`. */
-  private onInput(type: FieldEditableType, event: Event) {
-    if (this.composing) {
+  #onInput(type: FieldEditableType, event: Event) {
+    if (this.#composing) {
       return
     }
     const element = event.target as HTMLInputElement
@@ -835,30 +827,30 @@ export class DateFieldController {
       config,
       parts,
       type,
-      this.typing.type === type ? this.typing.buffer : '',
+      this.#typing.type === type ? this.#typing.buffer : '',
     )
     const text = element.value
     if (text === expected) {
       return
     }
     element.value = expected
-    if (!this.canEdit()) {
+    if (!this.#canEdit()) {
       return
     }
     const inputType = (event as InputEvent).inputType
     if (inputType?.startsWith('delete') || (!inputType && text.length < expected.length)) {
       if (text === '') {
-        this.clearOne(type)
+        this.#clearOne(type)
       } else {
-        this.backspace(type)
+        this.#backspace(type)
       }
     } else {
-      this.insertText(type, text.startsWith(expected) ? text.slice(expected.length) : text, event)
+      this.#insertText(type, text.startsWith(expected) ? text.slice(expected.length) : text, event)
     }
   }
 
-  private onCompositionEnd(type: FieldEditableType, event: CompositionEvent) {
-    this.composing = false
+  #onCompositionEnd(type: FieldEditableType, event: CompositionEvent) {
+    this.#composing = false
     const element = this.#elements.get(type)?.element
     const { config, parts } = this.model()
     if (element) {
@@ -866,17 +858,17 @@ export class DateFieldController {
         config,
         parts,
         type,
-        this.typing.type === type ? this.typing.buffer : '',
+        this.#typing.type === type ? this.#typing.buffer : '',
       )
     }
-    if (event.data && this.canEdit()) {
-      this.insertText(type, event.data, event)
+    if (event.data && this.#canEdit()) {
+      this.#insertText(type, event.data, event)
     }
   }
 
-  private onPaste(type: FieldEditableType, event: ClipboardEvent) {
+  #onPaste(type: FieldEditableType, event: ClipboardEvent) {
     event.preventDefault()
-    if (!this.canEdit()) {
+    if (!this.#canEdit()) {
       return
     }
     // `text/plain` is the type clipboards fill; `text` is the legacy alias some engines map.
@@ -885,12 +877,12 @@ export class DateFieldController {
     const { config } = this.model()
     const pasted = parsePastedValue(config, text)
     if (pasted) {
-      this.parts = pasted
-      this.typing = { type, buffer: '' }
+      this.#parts = pasted
+      this.#typing = { type, buffer: '' }
       this.#version += 1
       this.model()
-      this.emit('paste', event)
-      this.changed()
+      this.#emit('paste', event)
+      this.#changed()
       this.#syncElement(type)
       return
     }
@@ -898,16 +890,16 @@ export class DateFieldController {
     const refused = config.rules !== undefined && config.types.length === 1
     const digits = toAsciiDigits(text).trim()
     if (!refused && /^\d+$/.test(digits)) {
-      this.insertText(type, digits, event)
+      this.#insertText(type, digits, event)
     }
   }
 
-  private onCut(type: FieldEditableType, event: ClipboardEvent) {
+  #onCut(type: FieldEditableType, event: ClipboardEvent) {
     event.preventDefault()
     const { config, parts } = this.model()
     event.clipboardData?.setData('text/plain', getSegmentText(config, parts, type))
-    if (this.canEdit()) {
-      this.clearOne(type)
+    if (this.#canEdit()) {
+      this.#clearOne(type)
     }
   }
 
@@ -915,7 +907,7 @@ export class DateFieldController {
   resync() {
     this.#synced = undefined
     this.#lastParams = null
-    this.changed()
+    this.#changed()
   }
 }
 

@@ -43,6 +43,8 @@ export function describeSegmentFieldForm({
     return {
       form: container.querySelector('form')!,
       root: container.querySelector(tag) as HTMLElement & {
+        value: string | null
+        formStateRestoreCallback(state: string, mode: 'restore'): void
         readonly validity: ValidityState
         checkValidity(): boolean
       },
@@ -89,6 +91,37 @@ export function describeSegmentFieldForm({
       await tick()
       expect(submitted(form)).toEqual([['when', initial]])
     })
+
+    it.each(['reset', 'history', 'property'])(
+      'drops a partial edit when %s restores the same value',
+      async (action) => {
+        const { form, root, segments } = mount({ required: true })
+        await tick()
+        const first = segments()[0]
+        const shown = first.value
+        await userEvent.click(first)
+        await userEvent.keyboard('0')
+        await tick()
+        expect(root.value).toBe(initial)
+        expect(first.value).not.toBe(shown)
+        expect(submitted(form)).not.toEqual([['when', initial]])
+        const changes: string[] = []
+        root.addEventListener('valuechange', () => changes.push('value'))
+        if (action === 'reset') form.reset()
+        else if (action === 'history') {
+          root.formStateRestoreCallback(JSON.stringify([initial]), 'restore')
+        } else root.value = initial
+        await tick()
+        expect(submitted(form)).toEqual([['when', initial]])
+        expect(first.value).toBe(shown)
+        expect(root.validity.valid).toBe(true)
+        first.blur()
+        await tick()
+        expect(root.value).toBe(initial)
+        expect(submitted(form)).toEqual([['when', initial]])
+        expect(changes).toEqual([])
+      },
+    )
 
     it('is disabled and not submitted inside a disabled fieldset', async () => {
       const { form, segments } = mount({ around: '<fieldset disabled>$</fieldset>' })
