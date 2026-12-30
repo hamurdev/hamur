@@ -58,6 +58,7 @@ describe('markup-check', () => {
     { fw: 'svelte' as const, call: 'let library = $state.raw()' },
     { fw: 'angular' as const, call: 'afterNextRender(() => {})' },
     { fw: 'solid' as const, call: 'const [state, setState] = createSignal()' },
+    { fw: 'solid' as const, call: 'createEffect(plot, draw)' },
   ])('passes a $fw part that holds the state of an import() of a client module', ({ fw, call }) => {
     const load = "const unovis = () => import('./chart-unovis.client')"
     expect(plant(fw, `${load}\n${call}\n`)).toEqual([])
@@ -68,6 +69,7 @@ describe('markup-check', () => {
     { fw: 'react' as const, call: 'useLayoutEffect(() => {})' },
     { fw: 'vue' as const, call: 'watchEffect(() => {})' },
     { fw: 'solid' as const, call: 'createRenderEffect(() => {})' },
+    { fw: 'solid' as const, call: 'createEffect(plot, draw)' },
     { fw: 'svelte' as const, call: '$effect.pre(() => {})' },
   ])('fails a $fw part that calls $call', ({ fw, call }) => {
     expect(plant(fw, `export function part() {\n  ${call}\n}\n`)).toEqual([

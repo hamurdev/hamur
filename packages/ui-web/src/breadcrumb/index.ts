@@ -5,11 +5,11 @@ import {
   breadcrumbTags,
 } from '@hamur/ui-dom/breadcrumb'
 import { defineParts } from '../internals/primitive'
-import { defaultText, tagRole } from '../internals/text'
+import { defaultText, navigationLandmark, tagRole } from '../internals/text'
 
 const parts = defineParts(breadcrumbPrimitive, breadcrumbTags, {
   parts: {
-    root: tagRole('navigation'),
+    root: navigationLandmark,
     list: tagRole('list'),
     item: tagRole('listitem'),
     separator: defaultText(BREADCRUMB_SEPARATOR_TEXT),

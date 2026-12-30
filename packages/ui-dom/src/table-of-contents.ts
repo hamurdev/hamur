@@ -7,9 +7,9 @@ import {
   getTableOfContentsTargetWarning,
   getTableOfContentsValue,
   isSkipNavLinkActivation,
-  resolveScrollInset,
 } from '@hamur/ui-core'
 import type { TableOfContentsLabels } from '@hamur/ui-core'
+import { resolveScrollPadding } from './scroll-anchoring'
 import { defineOptions, definePrimitive, linked, opt } from '@hamur/ui-core/primitive/index'
 import type {
   AnyInstance,
@@ -174,8 +174,8 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
         const size = root.clientHeight
         const start = root.getBoundingClientRect().top + root.clientTop
         const { top, bottom } = link.getBoundingClientRect()
-        const before = top - start - resolveScrollInset(style.scrollPaddingTop, size)
-        const after = bottom - start - size + resolveScrollInset(style.scrollPaddingBottom, size)
+        const before = top - start - resolveScrollPadding(style.scrollPaddingTop, size)
+        const after = bottom - start - size + resolveScrollPadding(style.scrollPaddingBottom, size)
         if (before < 0) root.scrollTop += before
         else if (after > 0) root.scrollTop += Math.min(after, before)
       }

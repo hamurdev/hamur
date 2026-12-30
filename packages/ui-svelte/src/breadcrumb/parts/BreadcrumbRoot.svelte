@@ -5,11 +5,11 @@
   import type { BreadcrumbRootProps } from '../types'
   import { breadcrumbPrimitive as primitive } from '@hamur/ui-dom/breadcrumb'
 
-  let { labels, ref = $bindable(null), ...rest }: BreadcrumbRootProps & { ref?: HTMLElementTagNameMap['nav'] | null | undefined } = $props()
+  let { labels, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby, ref = $bindable(null), ...rest }: BreadcrumbRootProps & { ref?: HTMLElementTagNameMap['nav'] | null | undefined } = $props()
   const uid = $props.id()
   const instance = usePrimitive(primitive, () => ({ labels }), uid)
   provideInstance(instance)
-  const part = usePart('breadcrumb', 'root', () => ({ 'aria-label': rest['aria-label'], 'aria-labelledby': rest['aria-labelledby'] }), () => rest, { ref: (node) => (ref = node as typeof ref) })
+  const part = usePart('breadcrumb', 'root', () => ({ 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby }), () => rest, { ref: (node) => (ref = node as typeof ref) })
 </script>
 
 <Part {part} tag="nav" />

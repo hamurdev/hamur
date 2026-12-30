@@ -256,6 +256,7 @@ function rootFile(spec: PartsSpec, internals: string) {
   const content = hasRoot ? spec.svelte?.content?.root : undefined
   const generics = spec.svelte?.generics
   const slotProps = hasRoot ? authorProps(primitive, 'root').map(field) : []
+  const attributes = (spec.svelte?.slotAttributes ?? []).map(field)
   const before = hasRoot || provider ? spec.svelte?.before : undefined
   const rootProps = hasRoot ? spec.svelte?.rootProps : undefined
   const internalOptions = Object.entries(primitive.options).some(
@@ -276,6 +277,7 @@ function rootFile(spec: PartsSpec, internals: string) {
   const props = [
     ...destructured,
     ...slotProps,
+    ...attributes,
     ...(control && inputs.length && spec.svelte?.inputRef !== false ? ['inputRef'] : []),
     ...(hasRoot ? ['ref = $bindable(null)'] : []),
     ...(content ? ['children', ...(content.props ?? [])] : []),
@@ -298,10 +300,8 @@ function rootFile(spec: PartsSpec, internals: string) {
         (key) => `${key}: rest['aria-label'] != null || rest['aria-labelledby'] != null`,
       )
     : []
-  const slotValues = `() => ({ ${[...slotProps, ...fromRest, ...fromNamed].join(', ')} })`.replace(
-    '({  })',
-    '({})',
-  )
+  const fields = [...slotProps, ...attributes, ...fromRest, ...fromNamed]
+  const slotValues = fields.length ? `() => ({ ${fields.join(', ')} })` : '() => ({})'
   const setup =
     hook && !formRoot
       ? `  const options = ()${spec.svelte?.anyOptions ? ': any' : ''} => ({ ${values.join(', ')} })

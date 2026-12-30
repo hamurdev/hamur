@@ -1,3 +1,4 @@
+import { getEventListeners, once } from "node:events"
 import { readdir, readFile } from "node:fs/promises"
 import { join } from "node:path"
 import { afterAll, beforeAll, describe, expect, test } from "bun:test"
@@ -5,6 +6,8 @@ import { IncomingMessage, ServerResponse } from "node:http"
 import { createApp, serveOutput, type ServedOutput, type FakeApp } from "../../../../tests/utils/app.ts"
 import { build } from "../build/build.ts"
 import { createContext } from "../build/context.ts"
+import { afterSent } from "../runtime/handler/response.ts"
+import { endRequest } from "../server/after.ts"
 import { createEvent, eventInternals } from "../server/event.ts"
 import { fromNodeHandler, type NodeNext } from "../server/node-handler.ts"
 
@@ -116,6 +119,126 @@ describe("fromNodeHandler over a Hamur event", () => {
     expect(ran).toBe(false)
   })
 
+  test("an early answer releases the unread upload only after it is sent", async () => {
+    const cancelled = Promise.withResolvers<unknown>()
+    const body = new ReadableStream<Uint8Array>({ cancel: (reason) => cancelled.resolve(reason) })
+    const upload = event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit)
+    const answer = await fromNodeHandler((_req, res) => res.end("early"))(upload)
+    expect(await answer?.text()).toBe("early")
+    expect(upload.request.bodyUsed).toBe(false)
+    endRequest(upload)
+    await expect(cancelled.promise).resolves.toBeUndefined()
+  })
+
+  test("a partially read upload also closes when the response ends", async () => {
+    const cancelled = Promise.withResolvers<void>()
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => controller.enqueue(new Uint8Array([1])),
+      cancel: () => cancelled.resolve(),
+    })
+    const upload = event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit)
+    const answer = await fromNodeHandler((req, res) => {
+      req.once("data", () => res.end("enough"))
+    })(upload)
+    expect(await answer?.text()).toBe("enough")
+    endRequest(upload)
+    await cancelled.promise
+  })
+
+  test("a handler can still pipe the upload after flushing its response headers", async () => {
+    const release = Promise.withResolvers<void>()
+    const body = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        controller.enqueue(new TextEncoder().encode("one"))
+        await release.promise
+        controller.enqueue(new TextEncoder().encode("two"))
+        controller.close()
+      },
+    })
+    const upload = event("http://x/", { method: "POST", body, duplex: "half" } as RequestInit)
+    const answer = await fromNodeHandler((req, res) => {
+      res.flushHeaders()
+      req.pipe(res)
+    })(upload)
+    const sent = afterSent(upload, upload.request, answer!, {})
+    const reader = sent.body!.getReader()
+    const decoder = new TextDecoder()
+    expect(decoder.decode((await reader.read()).value)).toBe("one")
+    await Bun.sleep(0)
+    release.resolve()
+    expect(decoder.decode((await reader.read()).value)).toBe("two")
+    expect((await reader.read()).done).toBe(true)
+  })
+
+  test("next leaves an unread upload for the next handler", async () => {
+    const upload = event("http://x/", { method: "POST", body: "untouched" })
+    await fromNodeHandler((_req, _res, next) => next())(upload)
+    endRequest(upload)
+    expect(await upload.request.text()).toBe("untouched")
+  })
+
+  test("a disconnect after next still reaches earlier middleware in registration order", async () => {
+    const client = new AbortController()
+    const call = event("http://x/", { signal: client.signal })
+    const seen: string[] = []
+    let closed!: Promise<unknown>
+    const first = fromNodeHandler((req, res, next) => {
+      req.socket.on("close", () => seen.push("first"))
+      closed = Promise.all([once(req, "close"), once(res, "close")])
+      next()
+    })
+    await first(call)
+    call.request.signal.addEventListener("abort", () => seen.push("between"))
+    const pending = fromNodeHandler((req) => {
+      req.socket.on("close", () => seen.push("second"))
+    })(call)
+    client.abort()
+    await expect(pending).rejects.toBe(call.request.signal.reason)
+    await closed
+    expect(seen).toEqual(["first", "between", "second"])
+  })
+
+  test("middleware can assign its own req.signal", async () => {
+    const call = event("http://x/")
+    const original = call.request.signal
+    const signal = AbortSignal.timeout(1000)
+    await fromNodeHandler((req, _res, next) => {
+      Object.assign(req, { signal })
+      expect(req.signal).toBe(signal)
+      next()
+    })(call)
+    expect(call.request.signal).toBe(original)
+  })
+
+  test("closing the middleware response releases its disconnect listener", async () => {
+    const call = event("http://x/")
+    const before = getEventListeners(call.request.signal, "abort")
+    let closed!: Promise<unknown>
+    const answer = await fromNodeHandler((_req, res) => {
+      closed = once(res, "close")
+      res.end("done")
+    })(call)
+    expect(await answer?.text()).toBe("done")
+    await closed
+    expect(getEventListeners(call.request.signal, "abort")).toEqual(before)
+  })
+
+  test("req.signal follows a disconnect even after the upload finishes", async () => {
+    const client = new AbortController()
+    const call = event("http://x/", { method: "POST", body: "hello", signal: client.signal })
+    let signal!: AbortSignal
+    await fromNodeHandler(async (req, _res, next) => {
+      Object.setPrototypeOf(req, Object.create(IncomingMessage.prototype))
+      signal = req.signal
+      req.resume()
+      await once(req, "end")
+      next()
+    })(call)
+    expect(signal.aborted).toBe(false)
+    client.abort()
+    expect(signal.aborted).toBe(true)
+  })
+
   test("next() resolves undefined and marks the event; next(error) rejects with it", async () => {
     const passed = event("http://x/")
     expect(await fromNodeHandler((_req, _res, next) => next())(passed)).toBeUndefined()
@@ -225,9 +348,36 @@ const FILES = {
   "server/legacy.ts": CONNECT,
 }
 
+const DISCONNECT = {
+  "middleware watch": `import { fromNodeHandler } from "hamur/server";
+let closes = 0;
+const left = Promise.withResolvers();
+const watch = fromNodeHandler((req, res, next) => {
+  req.socket.on("close", () => closes++);
+  next();
+});
+export default async (event) => {
+  if (event.url.pathname === "/noticed") {
+    await left.promise;
+    return { closes };
+  }
+  if (event.url.pathname !== "/later") return;
+  await watch(event);
+  event.request.signal.addEventListener("abort", () => left.resolve());
+};`,
+  "middleware later": `export default (event) => {
+  if (event.url.pathname !== "/later") return;
+  return new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("first"));
+    }
+  }));
+};`,
+}
+
 async function created(preset: string): Promise<FakeApp> {
   const app = await createApp(
-    FILES,
+    preset === "bun" || preset === "node" ? { ...FILES, ...DISCONNECT } : FILES,
     `import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: ${JSON.stringify(preset)}, server: { maxBodySize: 1000 } }));`,
   )
   apps.push(app)
@@ -285,6 +435,20 @@ for (const runtime of ["bun", "node"] as const) {
         all += decoder.decode(value)
       }
       expect(all).toBe("one\ntwo\nthree\ndone\n")
+    })
+
+    test("middleware hears the client leave during a later handler's response body", async () => {
+      const client = new AbortController()
+      const answer = await get("/later", { signal: client.signal })
+      const reader = answer.body!.getReader()
+      try {
+        expect(new TextDecoder().decode((await reader.read()).value)).toBe("first")
+        await Bun.sleep(40)
+      } finally {
+        client.abort()
+        await reader.cancel().catch(() => {})
+      }
+      expect(await (await get("/noticed", { signal: AbortSignal.timeout(3000) })).json()).toEqual({ closes: 1 })
     })
 
     test("next() reaches the page, and next(error) is a 500", async () => {

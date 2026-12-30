@@ -123,6 +123,11 @@ describe('getBreadcrumbCollapseWarning', () => {
     expect(getBreadcrumbCollapseWarning({ itemsBeforeCollapse: 5 })).toBe(null)
   })
 
+  it('neither collapses nor warns when maxItems is NaN', () => {
+    expect(getBreadcrumbCollapse(7, NaN)).toBe(null)
+    expect(getBreadcrumbCollapseWarning({ maxItems: NaN })).toBe(null)
+  })
+
   it('counts itemsAfterCollapse as at least 1', () => {
     expect(
       getBreadcrumbCollapseWarning({ maxItems: 2, itemsBeforeCollapse: 1, itemsAfterCollapse: 0 }),

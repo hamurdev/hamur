@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   addAvailabilityRanges,
   getAvailabilityActiveCell,
@@ -134,6 +134,13 @@ describe('layout', () => {
       false,
     ])
     expect(plain(model().rows[0].label)).toBe('9:00 AM')
+  })
+
+  it('falls back to half-hour slots and warns about an infinite duration', () => {
+    const grid = model({ slotDuration: Infinity })
+    expect(grid.rows).toHaveLength(6)
+    expect(grid.rows).toEqual(model().rows)
+    expect(getAvailabilityGridWarnings(grid)).toEqual([expect.stringContaining('Infinity')])
   })
 
   it('keeps the layout object while the days and times are the same', () => {
@@ -334,6 +341,62 @@ describe('texts', () => {
     expect(plain(active.text)).toBe('Monday, 9:00 AM to 9:30 AM, 2 of 3 available: Ada, Ben')
   })
 
+  it('skips missing responses in the slot count, active cell and legend', () => {
+    const answers: typeof responses = []
+    answers[1] = responses[0]
+    const grid = model({ responses: answers })
+    const slot = { day: 1, row: 0 }
+    expect(getAvailabilitySlotLabel(grid, slot)).toMatch(/1 of 1 available$/)
+    expect(getAvailabilitySlotDescription(grid, slot)).toBe('Ada')
+    expect(getAvailabilityActiveCell(grid, slot)).toMatchObject({ count: 1, total: 1, level: 4 })
+    const dense = model({ responses: [responses[0]] })
+    expect(getAvailabilityLegend(grid)).toEqual(getAvailabilityLegend(dense))
+  })
+
+  it('refreshes changed answers and keeps the layout and unchanged intervals', () => {
+    const answers = [
+      { id: 'a', label: 'Ada', value: [range(1, '09:00', '09:30')] },
+      { id: 'b', label: 'Ben', value: [range(1, '10:00', '11:00')] },
+    ]
+    const first = model({ responses: answers })
+    const slot = { day: 1, row: 0 }
+    expect(getAvailabilitySlotDescription(first, slot)).toBe('Ada')
+    answers[0].value = []
+    const next = resolveAvailabilityGridModel(first.input, first)
+    expect(next.layout).toBe(first.layout)
+    expect(next.responses![1].days).toBe(first.responses![1].days)
+    expect(getAvailabilitySlotState(next, slot)).toMatchObject({ count: 0, level: 0 })
+    expect(getAvailabilitySlotDescription(next, slot)).toBeUndefined()
+    const active = getAvailabilityActiveCell(next, slot)!
+    expect(active).toMatchObject({ count: 0, total: 2, level: 0, available: [] })
+    expect(plain(active.text)).toBe('Monday, 9:00 AM to 9:30 AM, 0 of 2 available')
+  })
+
+  it('refreshes intervals when the same range is edited in place', () => {
+    const answer = range(1, '09:00', '09:30')
+    const first = model({ responses: [{ id: 'a', label: 'Ada', value: [answer] }] })
+    const slot = { day: 1, row: 1 }
+    expect(getAvailabilitySlotDescription(first, slot)).toBeUndefined()
+    answer.end = '10:00'
+    const next = resolveAvailabilityGridModel(first.input, first)
+    expect(getAvailabilitySlotDescription(next, slot)).toBe('Ada')
+  })
+
+  it('describes a partial selection beside the names of respondents', () => {
+    const value = [range(1, '09:00', '09:15')]
+    const slot = { day: 1, row: 0 }
+    const grid = model({ value, responses, labels: { partial: 'Partly free' } })
+    expect(getAvailabilitySlotDescription(grid, slot)).toBe('Partly free, Ada, Ben')
+    expect(plain(getAvailabilityActiveCell(grid, slot)!.text)).toBe(
+      'Monday, 9:00 AM to 9:30 AM, 2 of 3 available, Partly free: Ada, Ben',
+    )
+    const silent = model({ value, responses, labels: { partial: '' } })
+    expect(getAvailabilitySlotDescription(silent, slot)).toBe('Ada, Ben')
+    const poll = model({ value, responses, readOnly: true })
+    expect(getAvailabilitySlotDescription(poll, slot)).toBe('Ada, Ben')
+    expect(getAvailabilityActiveCell(poll, slot)!.text).not.toContain('Partially selected')
+  })
+
   it('says that a slot is unavailable in ActiveCell, not in the name', () => {
     const grid = model({ isSlotUnavailable: () => true })
     const slot = { day: 1, row: 0 }
@@ -356,6 +419,21 @@ describe('texts', () => {
     expect(
       getAvailabilityPaintStatus(grid, getAvailabilityRectangle(at(1, 0), at(1, 0)), 'add'),
     ).toBe('')
+  })
+
+  it('groups matching spans on adjacent days and skips blocked rows and days', () => {
+    const grid = model({
+      isSlotUnavailable: (day, time) => day === 3 || time === '10:00' || time === '11:30',
+      labels: { added: '{days} + {start}–{end}', days: '{start}/{end}', removed: '' },
+    })
+    const area = getAvailabilityRectangle({ day: 1, row: 0 }, { day: 4, row: 5 })
+    expect(plain(getAvailabilityPaintStatus(grid, area, 'add'))).toBe(
+      'Monday/Tuesday + 9:00 AM–10:00 AM. Monday/Tuesday + 10:30 AM–11:30 AM. ' +
+        'Thursday + 9:00 AM–10:00 AM. Thursday + 10:30 AM–11:30 AM',
+    )
+    expect(getAvailabilityPaintStatus(grid, area, 'remove')).toBe('')
+    const single = getAvailabilityRectangle({ day: 2, row: 4 }, { day: 3, row: 5 })
+    expect(getAvailabilityPaintStatus(grid, single, 'add')).toBe('')
   })
 
   it('gives each level of the legend the counts it covers', () => {
@@ -384,6 +462,31 @@ describe('texts', () => {
 describe('cell attributes', () => {
   const idle = { tabStop: false, highlighted: false, preview: null }
   const slot = { day: 1, row: 0 }
+
+  it('checks each answer once for the cell attributes and once for the active cell', () => {
+    const grid = model({
+      responses: [
+        { id: 'a', label: 'Ada', value: [range(1, '09:00', '09:30')] },
+        { id: 'b', label: 'Ben', value: [] },
+      ],
+    })
+    const [ada, ben] = grid.responses!.map(({ days }) => vi.spyOn(days, 'get'))
+    expect(getAvailabilityCellAttributes(grid, slot, idle)).toMatchObject({
+      'aria-label': expect.stringMatching(/1 of 2 available$/),
+      'aria-description': 'Ada',
+      'data-level': '3',
+    })
+    expect(ada).toHaveBeenCalledTimes(1)
+    expect(ben).toHaveBeenCalledTimes(1)
+    expect(getAvailabilityActiveCell(grid, slot)).toMatchObject({
+      count: 1,
+      level: 3,
+      available: [grid.responses![0].source],
+      text: expect.stringMatching(/1 of 2 available: Ada$/),
+    })
+    expect(ada).toHaveBeenCalledTimes(2)
+    expect(ben).toHaveBeenCalledTimes(2)
+  })
 
   it('says whether a slot is selected', () => {
     const grid = model({ value: [range(1, '09:00', '09:30')] })

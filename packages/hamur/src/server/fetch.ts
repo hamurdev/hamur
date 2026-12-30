@@ -465,12 +465,18 @@ export function createFetch<R = HamurFetchRoutes>({
       const settled = request
       if (app && settled) noteSentRequest(call, settled)
       return {
-        fetch: () =>
-          app
-            ? abortable(app(settled!), signal)
-            : settled
-              ? globalThis.fetch(settled)
-              : globalThis.fetch(target, { method, headers, body: body ?? null, signal }),
+        fetch: () => {
+          if (app) {
+            if (signal?.aborted) {
+              void settled!.body?.cancel(signal.reason).catch(() => {})
+              throw signal.reason
+            }
+            return abortable(app(settled!), signal)
+          }
+          return settled
+            ? globalThis.fetch(settled)
+            : globalThis.fetch(target, { method, headers, body: body ?? null, signal })
+        },
         answered:
           settled && serverHooks
             ? (response: Response) =>

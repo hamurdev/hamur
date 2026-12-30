@@ -3,6 +3,7 @@ import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import type { PaginationEntry } from '@hamur/ui-core'
 import { getPaginationControlTag } from '@hamur/ui-dom/pagination'
 import type { PaginationApi } from '@hamur/ui-dom/pagination'
+import { useLabelled } from '../clipboard/labelled'
 import { useDirection } from '../internals/direction.svelte'
 import { useInstance, useSelect } from '../internals/primitive.svelte'
 
@@ -32,17 +33,11 @@ export function usePaginationRoot(
   return restProps
 }
 
-const labelling = (restProps: () => Props) => ({
-  'aria-label': restProps()['aria-label'],
-  'aria-labelledby': restProps()['aria-labelledby'],
-})
-
 /** A control: a link with `getPageHref`, a button otherwise, keyed for the roving focus. */
 export function usePaginationControl(slotProps: () => Props, restProps: () => Props, uid: string) {
   const tag = useSelect(usePaginationInstance(), (_, options) => getPaginationControlTag(options))
   return {
-    slot: () => ({ ...slotProps(), key: uid, ...labelling(restProps) }),
-    rest: restProps,
+    ...useLabelled(() => ({ ...slotProps(), key: uid }), restProps),
     get tag() {
       return tag.value
     },
@@ -52,7 +47,7 @@ export function usePaginationControl(slotProps: () => Props, restProps: () => Pr
 /** A part that takes `aria-label` and `aria-labelledby` as the author's names (PageSize). */
 export function usePaginationLabelled(slotProps: () => Props, restProps: () => Props) {
   usePaginationInstance()
-  return { slot: () => ({ ...slotProps(), ...labelling(restProps) }), rest: restProps }
+  return useLabelled(slotProps, restProps)
 }
 
 const entryKey = Symbol('PaginationEntry')
