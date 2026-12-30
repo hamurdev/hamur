@@ -346,6 +346,8 @@ type RenderHandler = (event: HamurEvent, ctx: { render(): Promise<Response> }) =
 
 A server plugin in the `plugins` list of `defineServer` runs once when the server starts and receives `{ hooks, runtimeConfig, log, addLogSink, addSpanExporter, addMetricExporter }`.
 
+When a local `$fetch("/api/…")` from plugin setup would wait for that plugin to finish, Hamur rejects the call. Share a server function with the route or make the request after startup. Without async context, Hamur cannot identify the caller and rejects any local `$fetch` that would wait for plugins while they run. Incoming HTTP requests still wait for startup, and external URLs remain available.
+
 ```ts
 function definePlugin(plugin: ServerPlugin): ServerPlugin
 type ServerPlugin = (server: HamurServer) => void | Promise<void>
