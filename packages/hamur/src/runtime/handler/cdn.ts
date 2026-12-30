@@ -75,35 +75,26 @@ function sharedPastRule({ cdnCacheHeader }: CdnContext, { headers }: Response, e
       value !== null && value.trim() !== "" && !FOR_ONE.test(value) && !(ASKS_FIRST.test(value) && !SHARED.test(value))
     )
   })
-  return shares || (!headers.has("cache-control") && Date.parse(headers.get("expires") ?? "") > Date.now())
+  if (shares) return true
+  const accel = headers.get("x-accel-expires")
+  if (accel && (accel.startsWith("@") ? Number(accel.slice(1)) * 1000 > Date.now() : Number(accel) > 0)) return true
+  return !headers.has("cache-control") && Date.parse(headers.get("expires") ?? "") > Date.now()
 }
 
 const CACHE_TAG_HEADERS = ["cache-tag", "netlify-cache-tag", "vercel-cache-tag", "surrogate-key"]
 
-export type KeptBack = "replaced" | "personal" | "nonce" | "shell"
+type KeptBack = "replaced" | "personal" | "nonce" | "shell"
 
-/** Why an outside cache cannot keep the answer. `before` is the reason used for its initial headers. */
-export function keptBack(
-  context: CdnContext,
-  response: Response,
-  event: HamurEvent,
-  before?: KeptBack,
-): KeptBack | undefined {
-  const { replacedNext, readNoStore } = eventInternals(event).answer
-  if (
-    before === "replaced" ||
-    replacedNext === "pending" ||
-    (replacedNext === "settled" && response.headers.has("set-cookie"))
-  )
+/** Why an outside cache cannot keep the answer. */
+export function keptBack(context: CdnContext, response: Response, event: HamurEvent): KeptBack | undefined {
+  const { replacedNext } = eventInternals(event).answer
+  if (replacedNext === "pending" || (replacedNext === "settled" && response.headers.has("set-cookie")))
     return "replaced"
-  const nonce = hasNonce(response)
-  if (before !== "personal" || readNoStore || nonce) {
-    if (isDraftRequest(event) || calledNoStore(event) || keptFromCdn(context, event)) return "personal"
-    if (nonce) return "nonce"
-    if (sessionHeaderUse(event).sent.length) return "personal"
-    const { shell, file } = requestState(event)
-    if (shell && !file && !before) return "shell"
-  }
+  if (isDraftRequest(event) || calledNoStore(event) || keptFromCdn(context, event)) return "personal"
+  if (hasNonce(response)) return "nonce"
+  if (sessionHeaderUse(event).sent.length) return "personal"
+  const { shell, file } = requestState(event)
+  if (shell && !file) return "shell"
   return sharedPastRule(context, response, event) ? "personal" : undefined
 }
 

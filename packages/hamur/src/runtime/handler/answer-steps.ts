@@ -12,7 +12,7 @@ import { endSessions } from "../../server/session.ts"
 import { isStreamBody } from "../../server/telemetry/trace.ts"
 import { withoutFileLifetime } from "../../shared/file-error.ts"
 import { hasNonce } from "../../shared/prerender.ts"
-import { cdnCacheControl, keptBack, keptByNone, isStorable, withCdnTags, type KeptBack } from "./cdn.ts"
+import { cdnCacheControl, keptBack, keptByNone, isStorable, withCdnTags } from "./cdn.ts"
 import { NOINDEX_VALUE } from "./document.ts"
 import { withSessionsWritten, report } from "./errors.ts"
 import { runsCode, functionLabelOf, routeOf } from "./match.ts"
@@ -91,22 +91,6 @@ function applyHeaders(pass: Pass, response: Response): Response {
   return response
 }
 
-async function beforeResponse(
-  { context, event }: Pass,
-  response: Response,
-  before: KeptBack | undefined,
-): Promise<Response> {
-  if (!mayRunHook(context.setupContext.hooks, "beforeResponse")) return response
-  try {
-    await context.setupContext.hooks.callHook("beforeResponse", event, response)
-  } catch (error) {
-    await report(context.errorsContext, error, event, "hook", { handled: false })
-  }
-  const { cdnContext } = context.delivery
-  const why = keptBack(cdnContext, response, event, before)
-  return why ? keptByNone(cdnContext, response, why) : response
-}
-
 function recordRequest({ context, event, request, url, state }: Pass, response: Response): Response {
   const { log, lifetime } = context.setupContext
   const { devFetchLog } = context.delivery
@@ -172,6 +156,15 @@ export async function finishResponse(pass: Pass, response: Response): Promise<Re
   const why = keptBack(cdnContext, response, event)
   response = why ? keptByNone(cdnContext, response, why) : withCdnTags(cdnContext, response, event, request)
   response = await withETag(responseContext, response, event, request)
-  response = await beforeResponse(pass, response, why)
+  if (mayRunHook(context.setupContext.hooks, "beforeResponse")) {
+    try {
+      await context.setupContext.hooks.callHook("beforeResponse", event, response)
+    } catch (error) {
+      await report(context.errorsContext, error, event, "hook", { handled: false })
+    }
+    // The hook can remove a replacement's cookie or the sharing header on a guarded answer.
+    const after = why === "replaced" ? why : (keptBack(cdnContext, response, event) ?? why)
+    if (after) response = keptByNone(cdnContext, response, after)
+  }
   return finish(pass, response)
 }
