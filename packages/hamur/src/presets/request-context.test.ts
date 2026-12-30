@@ -52,6 +52,25 @@ export default definePlugin(() => {
 });`,
   "/api/who/:id": `import { currentPath } from "../utils/user.ts";
 export default async (event) => ({ path: await currentPath(), own: event.url.pathname });`,
+  "public/source.txt": "one",
+  "/api/disconnect": `import { createEventStream } from "hamur/server";
+export default async (event) => {
+  const client = new AbortController();
+  event.request = new Request(event.request, { signal: client.signal });
+  const file = await event.runtime.env.ASSETS.fetch(new URL("/source.txt", event.url));
+  if (!file.ok) throw new Error("Missing source");
+  const source = file.body;
+  const reader = source.getReader();
+  source.getReader = () => reader;
+  const read = reader.read.bind(reader);
+  reader.read = () => {
+    const pending = read();
+    client.abort();
+    return pending;
+  };
+  const response = createEventStream(event, () => source);
+  return { body: await response.text(), aborted: client.signal.aborted, locked: source.locked };
+};`,
   "/api/outside": `import { attempt, probe } from "../utils/user.ts";
 export default () => ({ start: probe.start, timer: probe.timer, now: attempt() });`,
   "server/cached.ts": `import { defineHandler, getCookie } from "hamur/server";
@@ -265,6 +284,19 @@ describe.skipIf(!findWorkerd())("cloudflare in workerd", () => {
           ORIGIN: served.origin,
         }),
       ).toEqual(ON_WORKERS)
+    } finally {
+      await served.stop()
+    }
+  }, 60_000)
+
+  test("a disconnect during a fetch body read closes the event stream and releases the reader", async () => {
+    const served = await serveWorkerd(root)
+    try {
+      expect(await (await fetch(`${served.origin}/api/disconnect`)).json()).toEqual({
+        body: "",
+        aborted: true,
+        locked: false,
+      })
     } finally {
       await served.stop()
     }
