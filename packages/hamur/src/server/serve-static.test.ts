@@ -1,3 +1,4 @@
+import { CDN_CACHE_HEADERS } from "../shared/shells.ts"
 import { afterAll, describe, expect, test } from "bun:test"
 import { isHamurError } from "../app/error.ts"
 import { createEvent } from "./event.ts"
@@ -24,6 +25,35 @@ function ask(path: string, options: ServeStaticOptions, headers: Record<string, 
   })
   return serveStatic(event, options)
 }
+
+const failures = [[416, "range", "bytes=8-"]] as const
+
+test.each(failures)("serveStatic keeps application headers on a %i", async (status, field, condition) => {
+  const lifetimes = new Headers({ "x-accel-expires": "60", expires: "Thu, 01 Jan 2037 00:00:00 GMT" })
+  for (const name of ["cache-control", ...CDN_CACHE_HEADERS]) lifetimes.set(name, "public, max-age=60")
+  const ask = (own: boolean) =>
+    runHandler(
+      eventHandler((event) => {
+        for (const [name, value] of lifetimes) event.response.headers.set(name, value)
+        event.response.headers.set("x-site", "one")
+        event.response.headers.append("set-cookie", "a=1")
+        event.response.headers.append("set-cookie", "b=2")
+        if (own) return new Response(null, { status })
+        return serveStatic(event, { getMeta: () => ({ size: 4, etag: '"file"' }), getContents: () => "file" })
+      }),
+      createEvent(new Request("http://localhost/files/a", { headers: { [field]: condition } }), {
+        params: { path: ["a"] },
+      }),
+    )
+  const own = await ask(true)
+  expect(own.status).toBe(status)
+  for (const [name, value] of lifetimes) expect(own.headers.get(name)).toBe(value)
+  const file = await ask(false)
+  expect(file.status).toBe(status)
+  expect(file.headers.get("x-site")).toBe("one")
+  expect(file.headers.getSetCookie()).toEqual(["a=1", "b=2"])
+  for (const name of lifetimes.keys()) expect(file.headers.has(name), name).toBe(false)
+})
 
 afterAll(() => unmountStorage("serve-static-memory"))
 

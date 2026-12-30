@@ -404,6 +404,9 @@ describe("servePublic byte ranges", () => {
     const response = await get({ range })
     expect(response.status).toBe(416)
     expect(response.headers.get("content-range")).toBe("bytes */10")
+    expect([response.headers.get("cache-control"), response.headers.get("etag")]).toEqual([null, null])
+    expect(response.body).toBeNull()
+    expect(response.headers.has("content-type")).toBe(false)
   })
 
   test.each(["bytes=0-1,3-4", "bytes=a-b", "bytes=5-2", "items=0-1", "bytes=-"])(

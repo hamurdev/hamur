@@ -1,3 +1,6 @@
+import { rawRoutes } from "../../../../../tests/utils/route.ts"
+import { eventHandler } from "../../server/handler.ts"
+import { CDN_CACHE_HEADERS } from "../../shared/shells.ts"
 import { expect, test } from "bun:test"
 import { siteBase } from "../../shared/site.ts"
 import type { LazyRoute } from "../../app/routes.ts"
@@ -192,6 +195,45 @@ test("a public file the server serves under an access rule is private too; one u
   ])
   const open = await get("/open.txt")
   expect([await open.text(), open.headers.get("cache-control")]).toEqual(["open", "max-age=0, must-revalidate"])
+})
+
+const lifetime = {
+  "Cache-Control": "public, max-age=60",
+  Expires: "Thu, 01 Jan 2037 00:00:00 GMT",
+  "X-Accel-Expires": "60",
+  "acme-cdn-cache": "max-age=60",
+  ...Object.fromEntries(CDN_CACHE_HEADERS.map((name) => [name, "max-age=60"])),
+}
+
+const failures = [[416, "range", "bytes=8-"]] as const
+
+test.each(failures)("a file %i keeps the other headers of the rule", async (status, field, condition) => {
+  const origin = "https://app.test"
+  const headers = { ...lifetime, "x-site": "one" }
+  const get = setup(
+    { "/**": { headers, cors: { origin: [origin] } } },
+    {
+      cdnCacheHeader: "acme-cdn-cache",
+      serverRoutes: rawRoutes([
+        {
+          name: "own",
+          path: "/own",
+          handler: async () => ({ default: eventHandler(() => new Response(null, { status })) }),
+        },
+      ]),
+    },
+  )
+  const own = await get("/own")
+  expect(own.status).toBe(status)
+  for (const [name, value] of Object.entries(lifetime)) expect(own.headers.get(name)).toBe(value)
+  const response = await get("/open.txt", { origin, [field]: condition })
+  expect(response.status).toBe(status)
+  expect(response.headers.get("x-site")).toBe("one")
+  expect(response.headers.get("access-control-allow-origin")).toBe(origin)
+  expect(response.headers.get("vary")).toContain("Origin")
+  for (const name of Object.keys(lifetime)) expect(response.headers.has(name), name).toBe(false)
+  const full = await get("/open.txt")
+  for (const [name, value] of Object.entries(lifetime)) expect(full.headers.get(name)).toBe(value)
 })
 
 test("a public file under a cors rule carries its headers and answers its preflight; one under no rule has none", async () => {
