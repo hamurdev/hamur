@@ -77,3 +77,17 @@ it.each([
   await tick()
   expect(root.getAttribute('aria-label')).toBe(translated)
 })
+
+it('remembers an explicit default written while detached', async () => {
+  const root = document.createElement('hamur-breadcrumb')
+  document.body.append(root)
+  await tick()
+  expect(root.getAttribute('aria-label')).toBe('Breadcrumb')
+  root.remove()
+  root.setAttribute('aria-label', 'Breadcrumb')
+  await tick()
+  document.body.append(root)
+  root.labels = { root: 'Trail' }
+  await tick()
+  expect(root.getAttribute('aria-label')).toBe('Breadcrumb')
+})

@@ -9,10 +9,9 @@ import {
 import type { PaginationApi } from '@hamur/ui-dom/pagination'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { keyOf, watchRtl } from '../internals/composite'
-import { syncAuthorLabels } from '../internals/labels'
 import { defineParts } from '../internals/primitive'
 import type { PartHooks } from '../internals/primitive'
-import { defaultText, fallbackText, tagRole } from '../internals/text'
+import { defaultText, fallbackText, navigationLandmark } from '../internals/text'
 
 const modelOf = (instance: AnyInstance, tracker?: Parameters<AnyInstance['view']>[0]) => {
   const { state, options } = instance.view(tracker)
@@ -25,8 +24,7 @@ const control: PartHooks = { options: (host) => ({ key: keyOf(host) }) }
 const parts = defineParts(paginationPrimitive, paginationTags, {
   parts: {
     root: {
-      ...tagRole('navigation'),
-      liveProps: syncAuthorLabels,
+      ...navigationLandmark,
       bind(_, instance, { host }) {
         return watchRtl(host, instance.api as PaginationApi)
       },

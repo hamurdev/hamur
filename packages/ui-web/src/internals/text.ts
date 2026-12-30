@@ -1,6 +1,8 @@
 import { writeShownValue } from '@hamur/ui-dom/primitive/attributes'
 import type { PartHooks } from './primitive'
 
+export { navigationLandmark } from '@hamur/ui-dom/server-base'
+
 const AFTER = ['input', 'change', 'keydown', 'paste', 'blur']
 
 /**

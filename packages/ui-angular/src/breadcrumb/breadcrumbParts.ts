@@ -4,7 +4,7 @@ import {
   BREADCRUMB_SEPARATOR_TEXT,
   breadcrumbPrimitive,
 } from '@hamur/ui-dom/breadcrumb'
-import { useBlankLabelFallback } from '../internals/blankLabelFallback'
+import { authoredLabels, useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
 import { useContent } from '../internals/content'
 import { useObservedAttribute } from '../internals/labelableHooks'
 import { createRoot, tokenOf } from '../internals/primitive'
@@ -27,11 +27,9 @@ export function injectBreadcrumbRoot(_owner?: object): PartHooks {
   const labelledBy = useObservedAttribute(element, 'aria-labelledby')
   return {
     wrapAttr: useBlankLabelFallback(element),
-    props: (authored = {}) => ({
-      'aria-label': authored['aria-label'],
-      // A server-side attribute binding runs after construction without a MutationObserver.
-      'aria-labelledby': labelledBy() ?? element.getAttribute('aria-labelledby') ?? undefined,
-    }),
+    // On the server, attribute bindings run after construction without a MutationObserver.
+    props: (authored) =>
+      authoredLabels(authored, labelledBy() ?? element.getAttribute('aria-labelledby')),
   }
 }
 

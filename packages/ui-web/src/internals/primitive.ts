@@ -400,8 +400,11 @@ class PartElement extends Base {
     })
   }
 
-  attributeChangedCallback(_name: string, before: string | null, after: string | null) {
+  attributeChangedCallback(name: string, before: string | null, after: string | null) {
     if (before !== after) this.#schedule()
+    // An author can explicitly set the name that the part generated.
+    else if (this.#props && this.#config.hooks?.liveProps && name in this.#props)
+      this.#props[name] = after
   }
 
   /** A part's own element took an `id` its binding did not write: the part's id follows it. */
@@ -850,7 +853,8 @@ class PartElement extends Base {
   }
 
   formDisabledCallback() {
-    if (!this.#config.hooks?.disabledByItems) this.#flush()
+    // The host's own disabled attribute follows the usual option update after descendant refs.
+    if (!this.hasAttribute('disabled') && !this.#config.hooks?.disabledByItems) this.#flush()
   }
 
   /** A controller reports the reset itself. Other controls restore their defaults silently. */
