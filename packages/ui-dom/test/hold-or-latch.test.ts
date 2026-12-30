@@ -118,6 +118,52 @@ describe('HoldOrLatchController', () => {
     expect(params.onStart).toHaveBeenCalledTimes(1)
   })
 
+  it.each([0, 2])('keeps the first hold when a second pointer presses button %s', (which) => {
+    pointer('pointerdown', button)
+    pointer('pointerdown', button, { pointerId: 2, button: which })
+    pointer('pointerup', button, { pointerId: 2, button: which })
+    if (which === 0) {
+      expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 2 }))).toBe(false)
+    }
+    expect(controller.isHeld()).toBe(true)
+    expect(params.onStart).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(500)
+    pointer('pointerup', button)
+    expect(params.onEnd.mock.calls[0].slice(0, 2)).toEqual(['stop', 'release'])
+    expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 1 }))).toBe(false)
+    expect(click(1)).toBe(true)
+  })
+
+  it('does not consume the release click for a different pointer', () => {
+    pointer('pointerdown', button)
+    pointer('pointerup', button)
+    expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 2 }))).toBe(true)
+    expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 1 }))).toBe(false)
+  })
+
+  it('preserves suppression across a mouse click while the pointer is still held', () => {
+    pointer('pointerdown', button)
+    expect(click(1)).toBe(false)
+    pointer('pointerup', button)
+    expect(click(1)).toBe(false)
+    expect(click(1)).toBe(true)
+  })
+
+  it('allows the context menu on other elements during a hold', () => {
+    pointer('pointerdown', button)
+    expect(pointer('contextmenu', other)).toBe(true)
+    expect(pointer('contextmenu', button)).toBe(false)
+  })
+
+  it('ends a canceled hold before the target stops propagation', () => {
+    pointer('pointerdown', button)
+    button.addEventListener('pointercancel', (event) => event.stopPropagation())
+    pointer('pointercancel', button)
+    expect(controller.isHeld()).toBe(false)
+    expect(params.onEnd.mock.calls[0].slice(0, 2)).toEqual(['abort', 'pointercancel'])
+    expect(click(1)).toBe(true)
+  })
+
   it('gives the movement since the press', () => {
     pointer('pointerdown', button, { clientX: 100, clientY: 50 })
     pointer('pointermove', document, { clientX: 70, clientY: 60 })
