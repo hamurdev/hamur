@@ -282,8 +282,8 @@ export function getRepeaterAnnouncement(
   labels: RepeaterLabels,
   values: { name: string; position: number; count: number; undo?: boolean | undefined },
 ) {
-  const { undo, ...rest } = values
-  const text = formatTagListLabel(labels[kind], rest)
+  const { name, position, count, undo } = values
+  const text = formatTagListLabel(labels[kind], { name, position, count })
   return kind === 'removed' && text && undo ? `${text} ${labels.undoAvailable}`.trim() : text
 }
 
