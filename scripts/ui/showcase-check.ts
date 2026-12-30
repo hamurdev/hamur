@@ -14105,7 +14105,10 @@ const interactions: Record<string, (page: Page) => Promise<string>> = {
     const errors = await page
       .locator('.host .file-upload-list[data-rejected] .file-upload-error')
       .evaluateAll((els) => (els as unknown as SegmentNode[]).map((el) => el.textContent ?? ''))
-    if (!/smaller than 1\sMB/.test(errors[0] ?? '') || errors[1] !== 'File type not accepted')
+    if (
+      !/^File must be at most 1\sMB$/.test(errors[0] ?? '') ||
+      errors[1] !== 'File type not accepted'
+    )
       throw new Error(`the rejections read ${errors.join(' | ')}`)
     const preview = page.locator('.host .file-upload-tile .file-upload-preview')
     await until(
