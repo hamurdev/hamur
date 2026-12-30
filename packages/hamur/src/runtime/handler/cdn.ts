@@ -83,13 +83,13 @@ function sharedPastRule({ cdnCacheHeader }: CdnContext, { headers }: Response, e
 
 const CACHE_TAG_HEADERS = ["cache-tag", "netlify-cache-tag", "vercel-cache-tag", "surrogate-key"]
 
-type KeptBack = "replaced" | "personal" | "nonce" | "shell"
+type KeptBack = "visitor" | "personal" | "nonce" | "shell"
 
 /** Why an outside cache cannot keep the answer. */
 export function keptBack(context: CdnContext, response: Response, event: HamurEvent): KeptBack | undefined {
   const { replacedNext } = eventInternals(event).answer
-  if (replacedNext === "pending" || (replacedNext === "settled" && response.headers.has("set-cookie")))
-    return "replaced"
+  const given = replacedNext === "settled" || answerTags(event) !== undefined
+  if (replacedNext === "pending" || (given && response.headers.has("set-cookie"))) return "visitor"
   if (isDraftRequest(event) || calledNoStore(event) || keptFromCdn(context, event)) return "personal"
   if (hasNonce(response)) return "nonce"
   if (sessionHeaderUse(event).sent.length) return "personal"
@@ -101,7 +101,7 @@ export function keptBack(context: CdnContext, response: Response, event: HamurEv
 export function keptByNone(context: CdnContext, response: Response, why: KeptBack): Response {
   const { cdnCacheHeader, cdnTagHeader } = context
   const remove = new Set([...CDN_CACHE_HEADERS, "x-accel-expires"])
-  if (why === "replaced") for (const name of CACHE_TAG_HEADERS) remove.add(name)
+  if (why === "visitor") for (const name of CACHE_TAG_HEADERS) remove.add(name)
   if (cdnCacheHeader) remove.add(cdnCacheHeader.toLowerCase())
   if (cdnTagHeader) remove.add(cdnTagHeader)
   return context.withHeaders(response, [
@@ -118,8 +118,7 @@ export function cdnMixesAnswers(event: HamurEvent): "variant" | "hosts" | undefi
 
 /**
  * `Cache-Control: public, s-maxage=…` for a cached 2xx answer that sets no cookie and has no `cache-control` of its own; `private` where
- * a CDN may mix answers. No entry holds a cookie, so one on the answer of a cache was set for this visitor
- * outside it, by middleware or a session: that answer is `private, no-store`, whatever the cache or its entry said.
+ * a CDN may mix answers.
  */
 export function cdnCacheControl(
   context: CdnContext,
@@ -130,8 +129,6 @@ export function cdnCacheControl(
 ): Response {
   const { runtime, cdnCacheHeader, withHeaders } = context
   const why = keptBack(context, response, event)
-  if (answerTags(event) !== undefined && response.headers.has("set-cookie"))
-    return keptByNone(context, response, why === "nonce" ? why : "personal")
   const { pageRender, keptByCdnAlone: cdnOnly } = requestState(event)
   // a renderPage answer may hold the caller's context, so no shared cache may keep it
   if (pageRender || (why && why !== "shell")) return response
