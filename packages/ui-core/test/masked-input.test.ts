@@ -419,6 +419,25 @@ describe('getMaskedInputGuide', () => {
     })
   })
 
+  it('omits trailing literals that the formatter never displays', () => {
+    const mask = parts('99%')
+    expect(getMaskedInputGuide('', mask, '_')).toEqual({ typed: '', remaining: '__' })
+    expect(getMaskedInputGuide('1', mask, '_')).toEqual({ typed: '1', remaining: '_' })
+    expect(getMaskedInputGuide('12', mask, '_')).toEqual({ typed: '12', remaining: '' })
+    expect(formatMaskedInputValue('12', mask)).toMatchObject({ text: '12', complete: true })
+  })
+
+  it('preserves leading and intermediate literals while omitting the suffix', () => {
+    expect(getMaskedInputGuide('1', parts('(9) 9%%'), '_')).toEqual({
+      typed: '(1',
+      remaining: ') _',
+    })
+  })
+
+  it('draws an empty guide when the mask has no slots', () => {
+    expect(getMaskedInputGuide('', parts('---'), '_')).toEqual({ typed: '', remaining: '' })
+  })
+
   it('mirrors the raw text without literals', () => {
     expect(getMaskedInputGuide('555', parts(PHONE), '_', true)).toEqual({
       typed: '555',

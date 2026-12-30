@@ -867,8 +867,9 @@ export function getMaskedInputGuide(
   }
   const typed = formatMaskedInputValue(value, parts).text
   const from = count === 0 ? 0 : (partIndexes[count - 1] ?? parts.length - 1) + 1
+  const end = (partIndexes[partIndexes.length - 1] ?? -1) + 1
   const remaining = parts
-    .slice(from)
+    .slice(from, end)
     .map((part) => (part.type === 'literal' ? part.char : placeholderChar))
     .join('')
   return { typed, remaining }
