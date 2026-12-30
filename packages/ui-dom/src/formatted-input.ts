@@ -141,8 +141,10 @@ export class FormattedInputController<
   /** The input a composition runs in: a removed one ends without `compositionend` in Chromium. */
   #composingInput: HTMLInputElement | null = null
   #compositionBase: FormattedInputSnapshot<Value> | null = null
-  #pending: { inputType: string; selectionStart: number; selectionEnd: number } | null = null
-  #uncanceled: Uncanceled<Value> | null = null
+  #pending:
+    | Uncanceled<Value>
+    | { inputType: string; selectionStart: number; selectionEnd: number }
+    | null = null
   #written: { text: string; selectionStart: number; selectionEnd: number } | null = null
   #current: { value: Value } | null = null
   #expected: Expected<Value> | null = null
@@ -211,6 +213,7 @@ export class FormattedInputController<
     if (element === this.input) {
       return
     }
+    this.#pending = null
     this.input = element
     if (this.connected) {
       this.#bindInput()
@@ -236,7 +239,6 @@ export class FormattedInputController<
     this.#composingInput = null
     this.#compositionBase = null
     this.#pending = null
-    this.#uncanceled = null
     this.#expected = null
     this.#current = null
     this.#history.clear()
@@ -390,10 +392,10 @@ export class FormattedInputController<
 
   #handleBeforeInput = (event: InputEvent) => {
     const { input } = this
-    if (!input || !this.connected) {
+    if (!input || !this.connected || this.composing) {
       return
     }
-    this.#uncanceled = null
+    this.#pending = null
     const type = event.inputType
     if (type === 'historyUndo' || type === 'historyRedo') {
       event.preventDefault()
@@ -402,16 +404,12 @@ export class FormattedInputController<
       }
       return
     }
-    if (this.composing) {
-      return
-    }
     if (!MASKED_INPUT_INSERT_TYPES.has(type) && !MASKED_INPUT_DELETE_TYPES.has(type)) {
       return
     }
     if (!this.#canEdit()) {
       return
     }
-    this.#pending = null
     const data = event.data ?? event.dataTransfer?.getData('text/plain') ?? null
     const reason: FormattedInputChangeReason = MASKED_INPUT_INSERT_TYPES.has(type)
       ? type === 'insertFromPaste'
@@ -421,7 +419,7 @@ export class FormattedInputController<
     if (!event.cancelable) {
       // A replacement's range is not the selection: the `input` is read for it.
       if (reason === REASONS.inputClear || (data !== null && type !== 'insertReplacementText')) {
-        this.#uncanceled = { base: this.#snapshot(), inputType: type, data, reason }
+        this.#pending = { base: this.#snapshot(), inputType: type, data, reason }
       }
       return
     }
@@ -441,10 +439,10 @@ export class FormattedInputController<
     if (!input || !this.connected || this.composing) {
       return
     }
-    const pending = this.#pending
-    const uncanceled = this.#uncanceled
+    // A canceled edit can have no matching input event before a later autofill.
+    const { inputType } = event as InputEvent
+    const pending = this.#pending?.inputType === inputType ? this.#pending : null
     this.#pending = null
-    this.#uncanceled = null
     const written = this.#written
     if (written && input.value === written.text) {
       return
@@ -455,22 +453,19 @@ export class FormattedInputController<
       }
       return
     }
-    if (pending && pending.inputType === 'deleteContentBackward' && written) {
+    if (pending && 'base' in pending) {
+      this.#runEdit(pending.base, inputType, pending.data, pending.reason, event)
+      return
+    }
+    if (pending && inputType === 'deleteContentBackward' && written) {
       this.write(written.text, pending.selectionStart, pending.selectionEnd)
       return
     }
-    if (uncanceled) {
-      const { base, inputType, data, reason } = uncanceled
-      this.#runEdit(base, inputType, data, reason, event)
-      return
-    }
-    const { inputType } = event as InputEvent
     this.#runFallback(event, pending !== null || isTypedInput(event.type, inputType), false)
   }
 
   #handleKeyDown = (event: KeyboardEvent) => {
     this.#pending = null
-    this.#uncanceled = null
     const action = getMaskedInputHistoryAction({
       code: event.code,
       ctrlKey: event.ctrlKey,

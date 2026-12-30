@@ -413,6 +413,67 @@ describe('MaskedInputController', () => {
     )
   })
 
+  it('accepts a native replacement after a prevented Backspace and undoes it once', () => {
+    const { input, state, beforeInput, nativeInput, typeText } = setup({ mask: '9999' })
+    typeText('123')
+    expect(beforeInput('deleteContentBackward')).toBe(true)
+    expect(input.value).toBe('12')
+    nativeInput('456', 'insertReplacementText')
+    expect(state.value).toBe('456')
+    expect(input.value).toBe('456')
+    beforeInput('historyUndo')
+    expect(input.value).toBe('12')
+    beforeInput('historyRedo')
+    expect(input.value).toBe('456')
+  })
+
+  it('leaves native undo to an active composition without consuming edit history', () => {
+    const { input, state, beforeInput, typeText, render } = setup({ mask: '9999' })
+    typeText('12')
+    input.dispatchEvent(new CompositionEvent('compositionstart'))
+    input.value = '12３'
+    const prevented = beforeInput('historyUndo')
+    expect(state.value).toBe('12')
+    expect(prevented).toBe(false)
+    input.dispatchEvent(new CompositionEvent('compositionend', { data: '' }))
+    render()
+    expect(input.value).toBe('12')
+    beforeInput('historyUndo')
+    expect(input.value).toBe('1')
+  })
+
+  it('accepts a plain input event from autofill after a prevented Backspace', () => {
+    const { input, state, beforeInput, render, typeText } = setup({ mask: '9999' })
+    typeText('123')
+    beforeInput('deleteContentBackward')
+    expect(input.value).toBe('12')
+    input.value = '456'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    render()
+    expect(state.value).toBe('456')
+    expect(input.value).toBe('456')
+  })
+
+  it('does not replay an uncancelable edit over an unrelated replacement', () => {
+    const { input, state, beforeInput, nativeInput, typeText } = setup({ mask: '9999' })
+    typeText('12')
+    expect(beforeInput('insertText', '3', false)).toBe(false)
+    nativeInput('456', 'insertReplacementText')
+    expect(state.value).toBe('456')
+    expect(input.value).toBe('456')
+  })
+
+  it('drops an uncancelable edit when composition starts', () => {
+    const { input, state, beforeInput, nativeInput, typeText } = setup({ mask: '9999' })
+    typeText('12')
+    expect(beforeInput('insertText', '3', false)).toBe(false)
+    input.dispatchEvent(new CompositionEvent('compositionstart'))
+    input.dispatchEvent(new CompositionEvent('compositionend', { data: '' }))
+    nativeInput('124', 'insertText')
+    expect(state.value).toBe('124')
+    expect(input.value).toBe('124')
+  })
+
   it('conforms an autofill without beforeinput and puts the caret at the end', () => {
     const { input, state, request, nativeInput } = setup({ mask: '+1 (999) 999-9999' })
     nativeInput('+1 617 253 5702')
