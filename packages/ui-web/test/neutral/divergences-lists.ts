@@ -612,10 +612,6 @@ const notYetMatched = [
   '<Select.Portal /> > Base UI component API > ref > attaches the ref',
   // AssertionError: expected <hamur-select-positioner …(6)></hamur-select-positioner> to be an instance of HTMLDiv
   '<Select.Positioner /> > Base UI component API > ref > attaches the ref',
-  // Error: expect(element).toHaveAttribute("for", "base-ui-w260") // element.getAttribute("for") === "base-ui-w260
-  '<Select.Root /> > Field > Field.Label links to trigger and focuses it',
-  // Error: expect(element).toHaveAttribute("id", "x-id") // element.getAttribute("id") === "x-id" |  | Expected th
-  '<Select.Root /> > Field > Field.Label links to trigger when trigger has an explicit id',
   // Error: expect(element).toHaveAttribute("aria-labelledby", "base-ui-base-ui-w-k1050") // element.getAttribute("
   '<Select.Root /> > Field > Select.Label',
   // Error: expect(element).toHaveAttribute("aria-labelledby", "second-label") // element.getAttribute("aria-labell

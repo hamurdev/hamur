@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { commands, userEvent } from 'vitest/browser'
+import '../src/field/index'
 import '../src/listbox/index'
 import '../src/select/index'
 import '../src/combobox/index'
@@ -43,6 +44,57 @@ describe('Listbox', () => {
 })
 
 describe('Select', () => {
+  it.each([
+    { name: 'generated', id: '' },
+    { name: 'authored', id: 'fruit-control' },
+  ])('links Field.Label to the $name trigger id and opens on click', async ({ id }) => {
+    const page = await mount(`
+      <hamur-field>
+        <hamur-field-label><label>Fruit</label></hamur-field-label>
+        <hamur-select>
+          <hamur-select-trigger><button type="button" id="${id}"></button></hamur-select-trigger>
+          <hamur-select-portal>
+            <hamur-select-positioner>
+              <hamur-select-popup>
+                <hamur-select-item value="apple">Apple</hamur-select-item>
+              </hamur-select-popup>
+            </hamur-select-positioner>
+          </hamur-select-portal>
+        </hamur-select>
+      </hamur-field>`)
+    const label = page.querySelector('label')!
+    const trigger = page.querySelector('button')!
+    expect(trigger.id).not.toBe('')
+    expect(trigger.id).toBe(id || label.htmlFor)
+    expect(label.control).toBe(trigger)
+    expect(trigger).toHaveAttribute('aria-labelledby', label.id)
+    await userEvent.click(label)
+    await tick()
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+    expect(document.querySelector('[role="listbox"]')).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    await tick()
+    expect(trigger).toHaveFocus()
+  })
+
+  it('keeps the root id distinct from the generated trigger id', async () => {
+    const page = await mount(`
+      <hamur-select id="fruit">
+        <hamur-select-label>Fruit</hamur-select-label>
+        <hamur-select-trigger><button type="button"></button></hamur-select-trigger>
+      </hamur-select>`)
+    const root = page.querySelector('hamur-select')!
+    const trigger = page.querySelector('button')!
+    expect(root.id).toBe('fruit')
+    expect(trigger.id).not.toBe('')
+    expect(document.getElementById(trigger.id)).toBe(trigger)
+    root.id = 'updated'
+    await tick()
+    expect(document.getElementById(trigger.id)).toBe(trigger)
+    await userEvent.click(page.querySelector('hamur-select-label')!)
+    expect(trigger).toHaveFocus()
+  })
+
   it('tracks a renamed or removed Label and focuses its trigger without opening', async () => {
     const page = await mount(`
       <hamur-select>

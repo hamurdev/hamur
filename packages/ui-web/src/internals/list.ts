@@ -59,15 +59,11 @@ export const withRootOptions = (hooks: PartHooks, rootTag?: string): PartHooks =
   },
 })
 
-/** A trigger or input with no `id` of its own is the root's control: it takes the control's id. */
-export const controlHooks = (rootTag: string): PartHooks => ({
-  options(host) {
-    const control = host.firstElementChild
-    if (control && !control.id) control.id = controlIdOf(host, rootTag) ?? ''
-    return { labelledBy: control?.getAttribute('aria-labelledby') }
-  },
-  ...controlLabelHooks(writtenOf),
-})
+export const controlHooks: PartHooks = /* @__PURE__ */ controlLabelHooks(
+  writtenOf,
+  keyOf,
+  (element) => (contextOf(element, LABELABLE)?.value as Labelable | undefined)?.registerControlId,
+)
 
 /** An item's key, and its value: the `value` property, else the attribute (a string). */
 export const itemHooks: PartHooks = {

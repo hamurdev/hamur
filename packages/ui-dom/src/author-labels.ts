@@ -1,3 +1,4 @@
+import type { LabelableLike } from './primitive/fieldControl'
 import { AUTHOR_LABELS, SERVER } from './server-base'
 
 const authored = new WeakMap<Element, Map<string, string | null>>()
@@ -25,17 +26,36 @@ export function watchLabelAttributes(element: Element, refresh: () => void) {
   return () => observer.disconnect()
 }
 
-export function controlLabelHooks(writtenOf: (target: Element) => Map<string, string> | undefined) {
+export function controlLabelHooks(
+  writtenOf: (target: Element) => Map<string, string> | undefined,
+  keyOf: (element: Element) => string,
+  registerOf: (element: Element) => LabelableLike['registerControlId'],
+) {
   return {
+    options: (host: HTMLElement) => ({
+      labelledBy: host.firstElementChild?.getAttribute('aria-labelledby'),
+    }),
     attrs(attrs: Record<string, string | undefined>, _: unknown, target: Element) {
       const { labelledBy } = readControlLabels(target, writtenOf(target))
-      // Preserve authored blanks on the server so the upgraded control follows its Label.
-      return SERVER || labelledBy?.trim() ? { ...attrs, 'aria-labelledby': labelledBy } : attrs
+      return {
+        ...attrs,
+        // The root keeps its id. The Field's native label must point to the button instead.
+        id: target.id || keyOf(target),
+        // Preserve authored blanks on the server so the upgraded control follows its Label.
+        'aria-labelledby': SERVER || labelledBy?.trim() ? labelledBy : attrs['aria-labelledby'],
+      }
     },
     bind(element: Element, _: unknown, { refresh }: { refresh(): void }) {
       // Binding may have replaced a blank reference before the observer started.
       refresh()
-      return watchLabelAttributes(element, refresh)
+      const stop = watchLabelAttributes(element, refresh)
+      const register = registerOf(element)
+      const source = Symbol()
+      register?.(source, element.id)
+      return () => {
+        stop()
+        register?.(source, undefined)
+      }
     },
   }
 }
