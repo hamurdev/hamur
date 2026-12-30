@@ -61,7 +61,7 @@ import {
 } from "./protocol.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 import { askToStop } from "./stop.ts"
-import { createUnitStore } from "./units.ts"
+import { createUnitStore, inputPath } from "./units.ts"
 
 const ENTRY = "#hamur/dev-server-entry"
 const QUIET_CHECK_MS = 100
@@ -191,6 +191,8 @@ export interface DevSocket {
 export type DevUpgrade = (data: DevSocketData, headers: [string, string][]) => boolean
 
 export interface SsrWorkers {
+  /** Blocks every build, including crash recovery, while published routes lack their inputs. */
+  scanError: Error | undefined
   /** Files in the last server bundle's graph. */
   inputs: Set<string>
   unitsReady(): boolean
@@ -606,6 +608,7 @@ export function createSsrWorkers(
 
   /** `undefined` when the generation is dropped before its process starts: `close()` ran, or a newer one took or wants the inspector port. */
   async function spawn(afterQuickCrash = false, files?: string[]): Promise<Starting | undefined> {
+    if (workers.scanError) throw workers.scanError
     const number = ++count
     const outdir = join(serverDir, String(number))
     const entryFile = join(outdir, "index.mjs")
@@ -625,10 +628,18 @@ export function createSsrWorkers(
         const output = await runBuild(ssrBuildConfig(hamur, outdir, first, assets.serverUrl), "server", hamur)
         const graph = output.metafile?.inputs ?? {}
         // A failed write can leave a readable, stale file. Check the new graph before adopting it.
-        const paths = Object.keys(graph).map((file) => appPath(resolve(file)))
-        for (const [file, error] of failed ?? []) if (paths.includes(file)) throw error
+        const keys = Object.keys(graph)
+        if (failed?.size) {
+          const root = realPath(hamur.options.rootDir)
+          for (const key of keys) {
+            const path = inputPath(key, root)
+            if (!path) continue
+            const file = appPath(path)
+            if (failed.has(file)) throw failed.get(file)
+          }
+        }
         inputs.clear()
-        for (const file of paths) inputs.add(file)
+        for (const key of keys) inputs.add(appPath(resolve(key)))
         units?.adopt(graph)
       }
     } catch (error) {
@@ -979,7 +990,8 @@ export function createSsrWorkers(
     if (!generation.exited) generation.process.send(event)
   }
 
-  return {
+  const workers: SsrWorkers = {
+    scanError: undefined,
     inputs,
     unitsReady: () => units?.ready() ?? false,
     lazyRoots: (files) => units?.lazyRoots(files),
@@ -1110,4 +1122,5 @@ export function createSsrWorkers(
       await rm(serverDir, { recursive: true, force: true })
     },
   }
+  return workers
 }

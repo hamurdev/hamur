@@ -9,6 +9,7 @@ import { defineModule } from "../kit/module.ts"
 import { addBuildLogSink } from "../log/index.ts"
 import { DEV_PLUGINS_KEY } from "./bridge.ts"
 import { writeDevBunfig } from "./bunfig.ts"
+import * as mcp from "./mcp.ts"
 import { openDevConfig } from "./plan.ts"
 import * as rewrites from "./rewrite.ts"
 import { runDev, SHELL_ROUTE, type DevParts, type DevSocketsData } from "./runner.ts"
@@ -831,15 +832,15 @@ test("a policy error reaches a connected script-free page immediately", async ()
   )
 })
 
+const invalidRead =
+  'import { read, param } from "hamur/app"; import { listShops } from "#server"; export const reads = { shops: read(listShops, {id:param("missing")}) }; export default () => "added"'
+
 test("an invalid page read keeps the last server until the read is fixed", async () => {
   await withRunner(
     async ({ save, home, write }) => {
       const page = "app/pages/index.ts"
       await write(page, 'export default () => "edited home"')
-      await save(
-        added,
-        'import { read, param } from "hamur/app"; import { listShops } from "#server"; export const reads = { shops: read(listShops, {id:param("missing")}) }; export default () => "added"',
-      )
+      await save(added, invalidRead)
       expect(await home()).toContain(">home<")
       await save(added, clash)
       expect(await home()).toContain(">home<")
@@ -887,4 +888,63 @@ test("an unused template that failed is written again on the next save", async (
     expect(await home()).toContain(">changed<")
     expect(calls).toBe(2)
   })
+})
+
+test("a server crash cannot restart with incomplete page reads", async () => {
+  await withRunner(
+    async ({ get, save, home }) => {
+      expect(await home()).toContain(">home<")
+      await save(added, invalidRead)
+      expect((await get("/crash")).status).toBe(500)
+      const response = await get("/")
+      expect(response.status).toBe(500)
+      expect(await response.text()).toContain("HAMUR_E1500")
+      await save(added, 'export default () => "added"')
+      expect(await home()).toContain(">home<")
+    },
+    {
+      sources: {
+        ...shops,
+        "server/index.ts": shops["server/index.ts"] + '\nexport { crash } from "./crash"',
+        "server/crash.ts":
+          'import { defineHandler } from "hamur/server"; export const crash = defineHandler({ route: "/crash", method: "GET", handler: () => process.exit(3) })',
+      },
+    },
+  )
+})
+
+test("a failed template imported with ?raw keeps the previous server", async () => {
+  const page = 'import answer from "../../.hamur/answer.txt?raw"; export default () => '
+  await withRunner(
+    async ({ parts: { hamur }, home, save, write }) => {
+      expect(await home()).toContain(">first contents<")
+      hamur.templates.push({ ...brokenTemplate, filename: "answer.txt" })
+      await write("app/pages/index.ts", page + '"edited " + answer')
+      await save(added, 'export default () => "added"')
+      expect(await home()).toContain(">first contents<")
+    },
+    { sources: { ".hamur/answer.txt": "first contents", "app/pages/index.ts": page + "answer" } },
+  )
+})
+
+test("the badge and get_errors report an incomplete scan until repair", async () => {
+  const errors = spyOn(mcp, "createDevErrors")
+  try {
+    await withRunner(
+      async ({ client, save }) => {
+        const status = spyOn(client, "status")
+        const store = errors.mock.results[0]!.value as ReturnType<typeof mcp.createDevErrors>
+        await save(added, invalidRead)
+        expect([status.mock.calls.at(-1)?.[0], (await store.list())[0]?.message]).toEqual([
+          "failed",
+          expect.stringContaining("HAMUR_E1500"),
+        ])
+        await save(added, 'export default () => "added"')
+        expect([status.mock.calls.at(-1)?.[0], await store.list()]).toEqual(["ok", []])
+      },
+      { sources: shops },
+    )
+  } finally {
+    errors.mockRestore()
+  }
 })
