@@ -12,17 +12,6 @@ export function registeredByValue<
   return undefined
 }
 
-/** A mounted row can be the registered item itself, or a wrapper around it. */
-export function registeredInRow(
-  row: Element | null | undefined,
-  items: ReadonlyMap<Element, unknown>,
-) {
-  if (!row?.isConnected) return undefined
-  if (items.has(row)) return row
-  for (const element of items.keys()) if (row.contains(element)) return element
-  return undefined
-}
-
 const follows = (a: Element, b: Element) =>
   (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
 

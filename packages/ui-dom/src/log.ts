@@ -27,7 +27,7 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { mergeInDocumentOrder, registeredInRow } from './document-order'
+import { mergeInDocumentOrder } from './document-order'
 import { FollowController, scrollToInstantly } from './follow'
 import { Timeout } from './popups/timeout'
 import { readText } from './read-text'
@@ -105,6 +105,17 @@ const on = (flag: unknown) => (flag ? '' : undefined)
 const setRef = (ref: ActionsRef, value: LogActions | null) => {
   if (typeof ref === 'function') ref(value)
   else if (ref) ref.current = value
+}
+
+/** A mounted row can be the registered item itself, or a wrapper around it. */
+export function registeredInRow(
+  row: Element | null | undefined,
+  items: ReadonlyMap<Element, unknown>,
+) {
+  if (!row?.isConnected) return undefined
+  if (items.has(row)) return row
+  for (const element of items.keys()) if (contains(row, element)) return element
+  return undefined
 }
 
 /** The text of an Item as it is announced (`readText`), without what `data-log-ignore` marks. */
