@@ -198,7 +198,7 @@ interface Slot {
   handler?: (ctx: ReadContext) => unknown
   options: AsyncDataOptions<any, any>
   run: number
-  controller?: AbortController
+  cancel?: () => void
   /** When what it shows or waits for was asked. */
   sent?: number | undefined
   /** What the handler or a read of the page gave, and the data `transform` and `pick` made of it. */
@@ -272,8 +272,8 @@ export function createAsyncData({
 
   const stop = (slot: Slot) => {
     slot.run++
-    slot.controller?.abort()
-    slot.controller = undefined
+    slot.cancel?.()
+    slot.cancel = undefined
     unfollow(slot)
   }
 
@@ -390,14 +390,17 @@ export function createAsyncData({
   /** Runs the handler of `key`, or stores what `held`, a value of the page, ends with. */
   function start(key: string, slot: Slot, soon = false, held?: PageValue): Promise<void> {
     unfollow(slot)
-    slot.controller?.abort()
-    const controller = (slot.controller = new AbortController())
+    slot.cancel?.()
+    const controller = new AbortController()
     const run = ++slot.run
     const current = () => slots.get(key) === slot && slot.run === run
     let asked: ReturnType<PageValues["asks"]>
     let sent = (slot.sent = held ? held.sent : clock())
-    let finish!: () => void
-    const promise = new Promise<void>((resolve) => (finish = resolve))
+    const { promise, resolve: finish } = Promise.withResolvers<void>()
+    slot.cancel = () => {
+      controller.abort()
+      finish()
+    }
     let sync = true
     update(
       key,
@@ -434,12 +437,9 @@ export function createAsyncData({
         const ofPage = async (value: PageValue): Promise<PageValue> => {
           if (!value.join) return value
           const { signal } = controller
-          const left = new Promise<undefined>((resolve) =>
-            signal.addEventListener("abort", () => resolve(undefined), { once: true }),
-          )
-          const given = await Promise.race([value.join(signal), left]).catch(() => undefined)
-          if (given) return given
+          const given = await value.join(signal).catch(() => undefined)
           signal.throwIfAborted()
+          if (given) return given
           const sent = (slot.sent = clock())
           return { sent, data: await own() }
         }
@@ -452,7 +452,7 @@ export function createAsyncData({
         } else raw = await own()
         const value = picked(slot.options.transform ? await slot.options.transform(raw) : raw, slot.options.pick)
         if (!current()) return
-        slot.controller = undefined
+        slot.cancel = undefined
         slot.sent = sent
         slot.from = store.page && { raw, made: value }
         update(key, slot, { data: value as never, error: undefined, status: "success", promise: undefined })
@@ -460,7 +460,7 @@ export function createAsyncData({
         following?.open(raw)
       } catch (error) {
         if (!current()) return
-        slot.controller = undefined
+        slot.cancel = undefined
         slot.from = undefined
         asked?.failed(error)
         let failure = error

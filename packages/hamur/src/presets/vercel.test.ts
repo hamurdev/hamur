@@ -1406,6 +1406,12 @@ describe("isr query handling on vercel", () => {
     setFileAccess(undefined)
   })
 
+  test("removing the ISR path keeps a question mark in the first query name", () => {
+    setRules({ "/news": { isr: 60 } })
+    const restored = restore(new Request("http://x/news-isr?__isr_route=%2Fnews&?q=a%2Bb&q=b"))
+    expect(restored.url).toBe("http://x/news??q=a%2Bb&q=b")
+  })
+
   test("the query form of __isr_route is decoded once, as Vercel encodes it, so %2F and + reach the app as the visitor sent them", () => {
     setRules({ "/blog/**": { isr: 60 }, "/news": { isr: 60 } })
     const restored = restore(new Request("http://x/blog/[...]-isr?__isr_route=%2Fblog%2Fa%252Fb%2Bc&q=1+2"))

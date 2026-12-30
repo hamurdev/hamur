@@ -181,7 +181,15 @@ function keyedAsyncData<T, R, K extends keyof T & string, D>(
   const shown = useRef(false)
   if (!shown.current) {
     if (entry.status === "pending" && entry.promise && (isServer || (!lazy && server !== false)))
-      pending.set(key, entry.promise)
+      pending.set(
+        key,
+        import.meta.server !== false && isServer
+          ? entry.promise.then(async () => {
+              let run
+              while ((run = store.get(key)?.promise)) await run
+            })
+          : entry.promise,
+      )
     const suspended = pending.get(key)
     if (suspended) {
       if (inLazyPart && isServer) lazyWaiting.add(store)
