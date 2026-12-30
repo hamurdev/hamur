@@ -217,14 +217,15 @@ function withWorkerPlugins(
     : [...clientPlugins.slice(0, at), ...extra, ...clientPlugins.slice(at)]
 }
 
+export type WorkerConfig = Bun.BuildConfig & { entrypoints: [BrowserFile] }
+
 /** The worker build's options from the client build's: one ES module, the client's `minify`, `define`, plugins and conditions, then `build.worker.plugins`. */
 export function workerBuildConfig(
   hamur: HamurContext,
-  file: string,
+  entry: BrowserFile,
   client: Bun.BuildConfig,
   sourcemap: boolean,
-  entry = file,
-): Bun.BuildConfig {
+): WorkerConfig {
   const given =
     client.conditions === undefined ? [] : Array.isArray(client.conditions) ? client.conditions : [client.conditions]
   const conditions = [...new Set([...given, ...(hamur.options.build.conditions.client ?? [])])]
@@ -256,8 +257,8 @@ export interface BuiltWorker {
 /** Runs one worker build; fails when it emits CSS, which a worker has no document for. */
 export async function runWorkerBuild(
   hamur: HamurContext,
-  config: Bun.BuildConfig,
-  file = config.entrypoints[0]!,
+  config: WorkerConfig,
+  file: BrowserFile = config.entrypoints[0],
   kind = "a worker",
 ): Promise<BuiltWorker> {
   const { rootDir } = hamur.options
