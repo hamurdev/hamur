@@ -22,6 +22,14 @@ const LOADERS: Record<string, Bun.JavaScriptLoader> = {
   ".jsx": "jsx",
 }
 
+export async function scanImports(file: string): Promise<Bun.Import[]> {
+  try {
+    return new Bun.Transpiler({ loader: LOADERS[extname(file)] ?? "ts" }).scanImports(await Bun.file(file).text())
+  } catch {
+    return []
+  }
+}
+
 /**
  * Records each value that the modules `file` imports export, by the specifier of its import statement. `file` has been
  * imported already, so each import resolves to the module instance it holds and importing it again runs nothing.
@@ -29,12 +37,8 @@ const LOADERS: Record<string, Bun.JavaScriptLoader> = {
 export async function readImportSources(file: string): Promise<void> {
   if (read.has(file)) return
   read.add(file)
-  let imports: Bun.Import[]
-  try {
-    imports = new Bun.Transpiler({ loader: LOADERS[extname(file)] ?? "ts" }).scanImports(await Bun.file(file).text())
-  } catch {
-    return
-  }
+  const imports = await scanImports(file)
+  if (!imports.length) return
   const dir = dirname(file)
   const realDir = realpathSync(dir)
   for (const { path: specifier, kind } of imports) {

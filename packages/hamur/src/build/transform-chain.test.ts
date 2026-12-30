@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { throughInlineMap, type SourceMapV3 } from "../shared/sourcemap.ts"
+import { checkBrowserFile } from "./import-guard.ts"
 import { addBuildLogSink, setBuildLogLevel } from "../log/index.ts"
 import {
   createChainCache,
@@ -337,7 +338,11 @@ test("hamur:css-imports rewrites #, bare and relative @imports, leaves url() alo
     await Bun.write(join(root, "node_modules/kit-css/package.json"), JSON.stringify({ name: "kit-css" }))
     await Bun.write(join(root, "node_modules/kit-css/reset.css"), "c{}")
     const imports: string[] = []
-    const step = cssImportsStep((file) => void imports.push(file))
+    const options = { rootDir: root, layers: [], srcDir: join(root, "app"), serverDir: join(root, "server") }
+    const step = cssImportsStep((file) => {
+      imports.push(file)
+      return checkBrowserFile({ options }, file)
+    })
     const file = join(root, "app/a.css")
     const run = (code: string) =>
       step.transform(code, {
@@ -373,6 +378,7 @@ test("hamur:css-imports rewrites #, bare and relative @imports, leaves url() alo
       ),
     )
     expect(await run(`@import "./local.css";\n`)).toBeUndefined()
+    expect(await run(`@import "kit-css";`)).toBeUndefined()
     expect(() => run(`a{}\n\n@import "~pkg/x.css";`)).toThrow('app/a.css:3: HAMUR_E1388 remove the ~ from "~pkg/x.css"')
   } finally {
     await rm(root, { recursive: true, force: true })
