@@ -15,6 +15,34 @@ export const HTMLBase: object = SERVER ? ServerElementBase : HTMLElement
 /** The names a part reads as its author's when it binds, which a server leaves to the author. */
 export const AUTHOR_LABELS = ['aria-label', 'aria-labelledby'] as const
 
+function syncAuthorLabels(
+  host: HTMLElement,
+  props: Record<string, unknown>,
+  written: Map<string, string>,
+) {
+  // Compare with the last DOM write, since a blank can replace the same fallback twice.
+  let changed = false
+  for (const name of AUTHOR_LABELS) {
+    const label = host.getAttribute(name)
+    if (label === (written.get(name) ?? null)) continue
+    props[name] = label ?? undefined
+    if (label === null) written.delete(name)
+    else written.set(name, label)
+    changed = true
+  }
+  return changed
+}
+
+/** A navigation landmark keeps the author's original label until the browser upgrades it. */
+export const navigationLandmark = {
+  attrs: (attrs: Record<string, string | undefined>) => ({
+    ...attrs,
+    role: 'navigation',
+    ...(SERVER && { 'aria-label': undefined }),
+  }),
+  liveProps: syncAuthorLabels,
+}
+
 /** Each element class a renderer made, by its tag, the first one of a tag kept: what the server renders with. */
 const definitions = new Map<string, new () => object>()
 

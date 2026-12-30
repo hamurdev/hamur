@@ -4,6 +4,7 @@ import {
   BREADCRUMB_SEPARATOR_TEXT,
   breadcrumbPrimitive,
 } from '@hamur/ui-dom/breadcrumb'
+import { authoredLabels, useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
 import { useContent } from '../internals/content'
 import { useObservedAttribute } from '../internals/labelableHooks'
 import { createRoot, tokenOf } from '../internals/primitive'
@@ -22,15 +23,13 @@ export function useDefaultContent(text: string) {
 
 /** The landmark takes no default name while the template names it (`aria-labelledby` may be bound). */
 export function injectBreadcrumbRoot(_owner?: object): PartHooks {
-  const labelledBy = useObservedAttribute(
-    inject<ElementRef<HTMLElement>>(ElementRef).nativeElement,
-    'aria-labelledby',
-  )
+  const element = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
+  const labelledBy = useObservedAttribute(element, 'aria-labelledby')
   return {
-    props: (authored = {}) => ({
-      'aria-label': authored['aria-label'],
-      'aria-labelledby': labelledBy() ?? authored['aria-labelledby'],
-    }),
+    wrapAttr: useBlankLabelFallback(element),
+    // On the server, attribute bindings run after construction without a MutationObserver.
+    props: (authored) =>
+      authoredLabels(authored, labelledBy() ?? element.getAttribute('aria-labelledby')),
   }
 }
 
