@@ -637,15 +637,23 @@ export class FileSet {
     for (const dir of this.dirs) await this.add(dir)
   }
 
-  private async add(dir: string): Promise<void> {
+  private async add(dir: string, files = this.files): Promise<void> {
     const type = await kind(dir)
-    if (type === "file") this.files.add(dir)
-    if (type !== "dir") return
-    for await (const file of new Bun.Glob("**/*").scan({ cwd: dir, absolute: true, dot: true })) this.files.add(file)
+    if (type === "file") files.add(dir)
+    if (type === "dir") await this.walk(dir, files)
+  }
+
+  private async walk(dir: string, files: Set<string>): Promise<void> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (isIgnored(entry.name)) continue
+      const file = join(dir, entry.name)
+      if (entry.isDirectory()) await this.walk(file, files)
+      else if (entry.isFile() || (entry.isSymbolicLink() && (await kind(file)) === "file")) files.add(file)
+    }
   }
 
   /**
-   * Updates the set for the changed paths; returns those under which a file was added or removed. A new directory that
+   * Returns each added or removed file, even when only its directory was reported. A new directory that
    * holds a tracked one (`app/` made with `app/pages/` in one `mkdir -p`) counts with what that one holds now.
    */
   async update(paths: string[]): Promise<string[]> {
@@ -658,14 +666,21 @@ export class FileSet {
       if (type === "file") {
         if (!this.files.has(path)) changed.push(path)
         this.files.add(path)
-      } else if (type === "dir") {
-        const before = this.files.size
-        for (const dir of within ? [path] : holds) await this.add(dir)
-        if (this.files.size !== before) changed.push(path)
-      } else {
-        const before = this.files.size
-        for (const file of this.files) if (isInside(file, path)) this.files.delete(file)
-        if (this.files.size !== before) changed.push(path)
+        continue
+      }
+      const next = new Set<string>()
+      if (type === "dir") {
+        if (within) await this.walk(path, next)
+        else for (const dir of holds) await this.add(dir, next)
+      }
+      for (const file of this.files) {
+        if (!isInside(file, path) || next.has(file)) continue
+        this.files.delete(file)
+        changed.push(file)
+      }
+      for (const file of next) {
+        if (!this.files.has(file)) changed.push(file)
+        this.files.add(file)
       }
     }
     return changed

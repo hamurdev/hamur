@@ -222,11 +222,6 @@ function keyedAsyncData<T, R, K extends keyof T & string = never, D = T>(
     void changes.value
     return store.get<T>(active.value) ?? entry
   })
-  // Vue starts a new useId() prefix below a component with this hook, so the browser needs it too, pending or not.
-  if (getCurrentInstance()) {
-    const { promise } = entry
-    onServerPrefetch(() => promise)
-  }
   const again = async (cause: GetCachedDataCause) => {
     const name = active.value
     // A disposed instance holds the key only for the run, so the purge rule removes an entry nobody reads.
@@ -273,9 +268,12 @@ function keyedAsyncData<T, R, K extends keyof T & string = never, D = T>(
   // The server renders the data of a lazy call too, so only the browser goes on without it.
   const ended = async () => {
     if (lazy && typeof document !== "undefined") return result
-    for (let run = entry.promise; run; run = store.get(active.value)?.promise) await run
+    let run
+    while ((run = store.get(active.value)?.promise)) await run
     return result
   }
+  // Vue starts a new useId() prefix below a component with this hook, so the browser needs it too, pending or not.
+  if (getCurrentInstance()) onServerPrefetch(ended)
   // Not enumerable, so a copy of the values (`{ ...useFetch(url) }`) is no promise.
   return Object.defineProperty({ ...result }, "then", {
     value: (...then: Parameters<Promise<typeof result>["then"]>) => ended().then(...then),
