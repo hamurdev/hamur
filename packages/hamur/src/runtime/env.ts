@@ -39,14 +39,14 @@ function check(entry: EnvEntry, value: string | undefined): Checked {
   return result.issues ? { issue: result.issues[0]?.message ?? "is invalid" } : { value: result.value }
 }
 
-function got(entry: EnvEntry, value: string): string {
-  if (entry.public) return `(got ${JSON.stringify(value)})`
+function got(visible: boolean, value: string): string {
+  if (visible) return `(got ${JSON.stringify(value)})`
   return `(got a value of ${value.length} character${value.length === 1 ? "" : "s"})`
 }
 
 /** A schema's message often repeats its input (`JSON.parse`, valibot's `Received "…"`); a private value never reaches the line. */
-function redact(issue: string, entry: EnvEntry, value: string): string {
-  if (entry.public || value === "") return issue
+function redact(issue: string, visible: boolean, value: string): string {
+  if (visible || value === "") return issue
   return issue.replaceAll(JSON.stringify(value).slice(1, -1), "***").replaceAll(value, "***")
 }
 
@@ -58,6 +58,7 @@ export function readEnv(
   entries: Record<string, EnvEntry>,
   names: readonly string[],
   source: Record<string, string | undefined>,
+  publicNames?: readonly string[],
 ): Record<string, unknown> {
   const values: Record<string, unknown> = {}
   const problems: string[] = []
@@ -68,7 +69,10 @@ export function readEnv(
     const checked = check(entry, value)
     if ("value" in checked) values[name] = checked.value
     else if (value === undefined) problems.push(`${name} is required`)
-    else problems.push(`${name} ${redact(checked.issue, entry, value)} ${got(entry, value)}`)
+    else {
+      const visible = publicNames ? publicNames.includes(name) : !!entry.public
+      problems.push(`${name} ${redact(checked.issue, visible, value)} ${got(visible, value)}`)
+    }
   }
   if (problems.length) throw invalid(problems)
   return values

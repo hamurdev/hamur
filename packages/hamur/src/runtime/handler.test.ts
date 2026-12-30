@@ -1835,11 +1835,17 @@ describe("a route with shellMeta", () => {
     ["a route rule", {}, { routeRules: { "/spa": { ssr: false } } }],
     ["its meta", { ssr: false }, {}],
   ] as const)("is answered without its module when %s says ssr: false", async (_, own, options) => {
-    const response = await answer(spa({ ...own, head: { title: "Editor" } }), options)
+    const response = await answer(spa({ ...own, head: { title: "Editor" } }), {
+      ...options,
+      manifest: { entry: "/entry.js", css: [], routes: { spa: { js: ["/spa.js"], css: [] } } },
+    })
     expect(response.status).toBe(200)
     const html = await response.text()
     expect(html).toContain("<title>Editor</title>")
     expect(payloadOf(html)).toMatchObject({ route: "spa", serverRendered: false })
+    expect(html).toContain('<script type="module" src="/entry.js"></script>')
+    expect(html).toContain('<link rel="modulepreload" href="/entry.js">')
+    expect(html).toContain('<link rel="modulepreload" href="/spa.js">')
   })
 
   test("is loaded when the server renders it, and when meta.ssr is a function", async () => {
@@ -6493,6 +6499,7 @@ describe("server.etag and validators", () => {
           }),
       ),
       serverRoute("cookie", "/api/cookie", (event) => (setHeader(event, "set-cookie", "a=1"), { n: 1 })),
+      serverRoute("private", "/api/private", (event) => (setHeader(event, "cache-control", "private"), { n: 1 })),
       serverRoute("nostore", "/api/nostore", (event) => (setHeader(event, "cache-control", "no-store"), { n: 1 })),
       serverRoute("own", "/api/own", (event) =>
         handleCacheHeaders(event, { etag: '"v1"', modifiedTime: 0, maxAge: 5 }) ? null : { n: 1 },
@@ -6523,6 +6530,31 @@ describe("server.etag and validators", () => {
     expect(strong.headers.get("etag")).toMatch(/^"[0-9a-f]{32}"$/)
     expect(await strong.text()).toBe("plain text")
     expect((await hardened({ serverRoutes: routes() }).get("/api/data")).headers.has("etag")).toBe(false)
+  })
+
+  test("If-None-Match * matches an existing public answer without a validator", async () => {
+    const { get } = hardened({ serverRoutes: routes() })
+    const headers = { "if-none-match": "*" }
+    for (const method of ["GET", "HEAD"]) {
+      const response = await get("/api/data", { method, headers })
+      expect([response.status, response.body, response.headers.has("etag")]).toEqual([304, null, false])
+    }
+    expect((await get("/api/stream", { headers })).status).toBe(304)
+    for (const path of ["/api/cookie", "/api/nostore", "/api/private"])
+      expect((await get(path, { headers })).status).toBe(200)
+    expect((await get("/api/missing", { headers })).status).toBe(404)
+  })
+
+  test("the wildcard keeps a private answer too large to hash", async () => {
+    const serverRoutes = rawRoutes([
+      serverRoute("big", "/api/big", (event) => {
+        setHeader(event, "cache-control", "private")
+        return "x".repeat(1024 * 1024 + 1)
+      }),
+    ])
+    const { get } = hardened({ serverRoutes, server: { etag: "weak" } })
+    const response = await get("/api/big", { headers: { "if-none-match": "*" } })
+    expect([response.status, response.headers.has("etag")]).toEqual([200, false])
   })
 
   test("a stream, a cookie, no-store and a body over 1 MiB get no etag", async () => {
@@ -7387,7 +7419,7 @@ describe("a resumable adapter's document", () => {
 
   test("a page the server did not render keeps the entry script and writes the route's name", async () => {
     const text = await (await resumedHandler({ ssr: false }).fetch(html())).text()
-    expect(text).toContain('<script type="module" src="/_hamur/e.js" fetchpriority="low"></script>')
+    expect(text).toContain('<script type="module" src="/_hamur/e.js"></script>')
     expect(text).not.toContain("__hamur_start")
     expect(payloadOf(text).route).toBe("index")
   })

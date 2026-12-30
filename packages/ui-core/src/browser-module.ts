@@ -21,7 +21,16 @@ export function browserModule<T>(load: () => Promise<T>): BrowserModule<T> {
     load() {
       if (!loaded) {
         state = 'loading'
-        loaded = new Promise<T>((resolve) => resolve(load())).then(
+        let start!: () => void
+        loaded = new Promise<T>((resolve, reject) => {
+          start = () => {
+            try {
+              resolve(load())
+            } catch (error) {
+              reject(error)
+            }
+          }
+        }).then(
           (value) => {
             module = value
             state = 'ready'
@@ -32,6 +41,7 @@ export function browserModule<T>(load: () => Promise<T>): BrowserModule<T> {
             throw error
           },
         )
+        start()
       }
       return loaded
     },

@@ -26,7 +26,7 @@ focus enters it, on a press inside it and when the active Link changes. */
   readonly collapseOnScroll = input<'never' | 'down' | 'up'>('never')
   /** The element whose scroll `collapseOnScroll` follows, or a function returning it. The
 document's scrolling element by default. */
-  readonly scrollContainer = input<NonNullable<Options['scrollContainer']> | undefined>(undefined)
+  readonly scrollContainer = input<Options['scrollContainer'] | undefined>(undefined)
   /** Whether Left, Right, Home and End move focus between the Items: to the Link, or to the first
 focusable element of an Item without one. */
   readonly navigationKeys = input<boolean, unknown>(true, { transform: booleanAttribute })

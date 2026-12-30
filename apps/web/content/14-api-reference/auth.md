@@ -123,7 +123,7 @@ A build hook, typed on `HamurHooks` when the module is installed:
 "auth:singleUse": (uses: string[]) => void | Promise<void>;
 ```
 
-The build finds `consumeAuthToken`, `verifyTotp` and the passkey handlers in the server files of the app and its layers, not in a module. A module that spends a token itself adds the option of its own that brings the use, the one a person finds in the config, so the build checks the `session` mount for it and names that option:
+The build finds `createAuthCode`, `consumeAuthCode`, `consumeAuthToken`, `verifyTotp` and the passkey handlers in the server files of the app and its layers, not in a module. A module that spends a token itself adds the option of its own that brings the use, the one a person finds in the config, so the build checks the `session` mount for it and names that option:
 
 ```ts
 import { defineModule } from "hamur/kit"
@@ -203,6 +203,19 @@ export const login = defineHandler({
 })
 ```
 
+### `createAuthCode`, `consumeAuthCode`, `AuthCodeOptions`, `ConsumeAuthCodeOptions`
+
+```ts
+function createAuthCode(event: HamurEvent, options: AuthCodeOptions): Promise<{ id: string; code: string }>
+function consumeAuthCode<T = unknown>(event: HamurEvent, options: ConsumeAuthCodeOptions): Promise<T>
+```
+
+`AuthCodeOptions` takes `{ purpose: string, data: unknown, ttl?: number, tries?: number }`. The purpose is 1 to 111 visible ASCII characters. The lifetime is a positive integer in seconds (default 900). The number of tries is an integer from 1 to 10 (default 5). These checks raise `HAMUR_E5110`. If the expiry time in milliseconds exceeds the safe integer range, sealing raises `HAMUR_E2270`. Return `id` to the page and mail the six-digit `code` as text. Use only visitor input for `data`. See [Sign in with an emailed code](/auth#sign-in-with-an-emailed-code) for the two required sending limits and a working example.
+
+`ConsumeAuthCodeOptions` takes `{ id: string, code: string, purpose: string }`. Use the same purpose and tenant. A successful POST returns the sealed `data` once. Spaces and dashes are removed before counting a guess. Malformed input, a changed id, a different purpose or another tenant uses no try. All of these, a wrong or expired code, a repeat and an exhausted try limit give 400 `Invalid or expired code`. An invalid purpose argument raises `HAMUR_E5110`. A token and a code id cannot open each other.
+
+Both functions require the same atomic `session` mount as `consumeAuthToken`. The build checks both imports and each function checks at first use. A missing mount raises `HAMUR_E5122` and an unsuitable one raises `HAMUR_E5103`. Only the expiring counter lives in storage. The page's sealed id holds the rest.
+
 ### `createAuthToken`, `consumeAuthToken`, `AuthTokenOptions`
 
 ```ts
@@ -214,7 +227,7 @@ Tokens for email verification and magic links. `createAuthToken` seals `data` (w
 
 Single use counts on the `session` storage mount (`increment` of `auth-token:<id>`), under the same rule as the passkey handlers: `redis`, `db`, `planetscale` or `sqlite` without `encrypt`, or `memory` without `max` and `maxBytes` or `fs` on bun and node, where the server logs the one-process warning at start. An app with a server file that imports `consumeAuthToken` from `@hamur/auth/server` fails the build otherwise: `@hamur/auth: consumeAuthToken needs an atomic increment for single-use tokens; the "session" mount uses cloudflare-kv on the cloudflare preset; set storage.session to dbStorage({}) of @hamur/db/storage, or to redis, planetscale or sqlite of hamur/storage` (`…; the "session" mount has encrypt, whose increment is not atomic; …`), and without a mount `@hamur/auth: consumeAuthToken needs the session storage mount for single-use tokens; set storage.session`. A mount made at run time is checked at the first call (a 500 with the same message). On cloudflare, mount `storage.session` on `db` over D1.
 
-[`sendAuthLink`](#sendauthlink) mails such a token through `@hamur/mail`. A magic link with your own mailer:
+[`sendAuthLink`](#sendauthlink) mails such a token through `@hamur/mail`. With your own mailer, use the [address check and input field](/auth#passwords) from the login example.
 
 ```ts
 // server/magic-link.ts, exported from server/index.ts
@@ -223,14 +236,15 @@ const isAppPath = (path: unknown): path is string =>
 
 export const sendLink = defineHandler({
   method: "POST",
-  async handler({ email, next }: { email: string; next?: string }, { event }) {
-    const user = await users.byEmail(email)
+  input: std.object({ email: emailField, next: std.optional(std.string()) }),
+  async handler({ email, next }, { event }) {
+    const user = await findUserByEmail(email)
     if (user) {
       const token = await createAuthToken(event, {
         purpose: "magic-link",
         data: { userId: user.id, next: isAppPath(next) ? next : "/" },
       })
-      await mailer.send(user.email, `https://app.example/auth/link?token=${encodeURIComponent(token)}`)
+      await mailer.send(user.email.trim(), `https://app.example/auth/link?token=${encodeURIComponent(token)}`)
     }
     return { sent: true } // the same answer whether or not the address has an account
   },
@@ -337,6 +351,7 @@ function sendAuthLink(
     email: string // one bare address
     data?: unknown
     next?: string // an app path
+    code?: string // the six digits from createAuthCode
   },
 ): Promise<void>
 ```
@@ -349,7 +364,11 @@ Mails a link with a single-use token through `@hamur/mail`. The link opens a pag
 | `verify-email`   | `/auth/verify-email`   | `AuthVerifyEmail`   | `Confirm your email`     | 86400           |
 | `password-reset` | `/auth/reset-password` | `AuthPasswordReset` | `Reset your password`    | 3600            |
 
-These are the defaults of `auth.email.<purpose>`. A component named `template` in `app/mail/` is sent with the props `{ url: string; email: string; expiresAt: Date }`; without it the mail is a short English text. Without `site.name` the subject names the host of `site.url`. `page` is a path without a query or a hash: `auth.email.magic-link.page must be an app path such as "/auth/magic-link" (got "https://x")`.
+These are the defaults of `auth.email.<purpose>`. A component named `template` in `app/mail/` is sent with the props `{ url: string; email: string; expiresAt: Date; code?: string }`; without it the mail is a short English text. Without `site.name` the subject names the host of `site.url`. `page` is a path without a query or a hash: `auth.email.magic-link.page must be an app path such as "/auth/magic-link" (got "https://x")`.
+
+Pass the six digits from `createAuthCode` as `code` to [send a link and a code together](/auth#send-a-link-and-a-code-together). The default body shows the digits below the link. A custom template must display the `code` prop itself. Keep it out of the subject. Anything other than six digits as text raises `HAMUR_E5130` before sending, with the message `sendAuthLink code must be six digits, as createAuthCode returns it`. Send errors redact the code too.
+
+Each credential works once and expires independently. The link uses the configured lifetime above and the code uses the lifetime passed to `createAuthCode`. Both default to 900 seconds for magic-link sign-in. `sendAuthLink` returns no id. Create the code for every address before the lookup in `after`, so every valid request gets an id.
 
 The link is `site.url`, `app.baseURL`, the page and `?token=<token>`. It is never built from the request's host, so `site.url` must be set under `hamur dev` too: `@hamur/auth: sendAuthLink needs site.url: a mail holds absolute links`. An `email` that is not one bare address is a `TypeError`, `sendAuthLink email must be one bare address`, and no error of the call quotes the address or the token. A `next` that is not an app path is a `TypeError`: `sendAuthLink next must be an app path such as "/account" (got "https://evil.example")`.
 

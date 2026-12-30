@@ -3424,10 +3424,35 @@
     "from": 49256,
     "to": 49804
   },
+  "next-react/announcement-banner": {
+    "decision": "1600",
+    "from": 18988,
+    "to": 19258
+  },
   "vue/announcement-banner": {
-    "decision": "819",
-    "from": 19722,
-    "to": 19933
+    "decision": "1600",
+    "from": 19382,
+    "to": 19666
+  },
+  "svelte/announcement-banner": {
+    "decision": "1600",
+    "from": 19870,
+    "to": 20124
+  },
+  "angular/announcement-banner": {
+    "decision": "1600",
+    "from": 21361,
+    "to": 21638
+  },
+  "solid/announcement-banner": {
+    "decision": "1600",
+    "from": 19346,
+    "to": 19610
+  },
+  "web/announcement-banner": {
+    "decision": "1600",
+    "from": 20229,
+    "to": 20514
   },
   "vue/drill-down-menu": {
     "decision": "819",

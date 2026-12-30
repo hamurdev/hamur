@@ -19019,6 +19019,12 @@ declare module "hamur/kit" {
       readonly cause: "A capped memory driver can evict a marker and expose a deleted value from a lower layer."
       readonly fix: "Use an uncapped writable first layer or a persistent driver such as fs. Keep capped memory in a lower layer."
     }
+    readonly HAMUR_E2494: {
+      readonly title: "A local fetch waits for plugin startup"
+      readonly message: "A local $fetch would wait for server plugin setup to finish. Call it after startup."
+      readonly cause: "A server plugin is still starting. An in-process request to a route must wait until all plugins finish."
+      readonly fix: "Share a server function with the route or call $fetch after setup. Without async context, this applies to every local call that would wait for the plugin."
+    }
   }
   const DIR_CONFIG: {
     readonly pages: ConfigKey<string | string[], string[], false>
@@ -32100,6 +32106,12 @@ declare module "hamur/adapter" {
       readonly message: "{at} can evict deletion markers. Use memory() without max or maxBytes or a persistent writable driver first"
       readonly cause: "A capped memory driver can evict a marker and expose a deleted value from a lower layer."
       readonly fix: "Use an uncapped writable first layer or a persistent driver such as fs. Keep capped memory in a lower layer."
+    }
+    readonly HAMUR_E2494: {
+      readonly title: "A local fetch waits for plugin startup"
+      readonly message: "A local $fetch would wait for server plugin setup to finish. Call it after startup."
+      readonly cause: "A server plugin is still starting. An in-process request to a route must wait until all plugins finish."
+      readonly fix: "Share a server function with the route or call $fetch after setup. Without async context, this applies to every local call that would wait for the plugin."
     }
   }
   const DIR_CONFIG: {

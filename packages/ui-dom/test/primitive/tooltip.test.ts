@@ -30,6 +30,40 @@ describe('Tooltip through bindPart', () => {
     return part
   }
 
+  it.each([
+    { root: 'mounted', destroy: false, revive: false },
+    { root: 'destroyed', destroy: true, revive: false },
+    { root: 'revived in the same task', destroy: true, revive: true },
+  ])('handles trigger removal with the root $root', async ({ destroy, revive }) => {
+    const onOpenChange = vi.fn()
+    const onOpenChangeComplete = vi.fn()
+    const instance = create({ onOpenChange, onOpenChangeComplete })
+    instance.keep()
+    unmounts.push(() => instance.destroy())
+    const trigger = mount(instance, 'trigger', {
+      tag: 'button',
+      props: { id: 'trigger', key: 'trigger', delay: 0 },
+    })
+    render(instance, 'portal')
+    render(instance, 'positioner')
+    render(instance, 'popup')
+    trigger.element.dispatchEvent(new MouseEvent('mouseenter'))
+    expect(instance.state.open).toBe(true)
+    trigger.unmount()
+    if (destroy) instance.destroy()
+    if (revive) {
+      instance.keep()
+      void instance.api
+    }
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    const alive = !destroy || revive
+    expect(onOpenChange.mock.calls.map(([open]) => open)).toEqual(alive ? [true, false] : [true])
+    // A real browser may still be opening when the trigger leaves.
+    if (alive) await vi.waitFor(() => expect(onOpenChangeComplete).toHaveBeenCalledWith(false))
+    else expect(onOpenChangeComplete).not.toHaveBeenCalled()
+  })
+
   describe('asleep', () => {
     it('adds no document listener for 100 closed tooltips, and the first hover opens one', () => {
       const added = vi.spyOn(document, 'addEventListener')

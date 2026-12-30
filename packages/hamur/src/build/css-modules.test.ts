@@ -221,6 +221,18 @@ test("both builds export the full chain through a second CSS module", async () =
   }
 })
 
+test("composes names the importing stylesheet and the server file", async () => {
+  const app = await createApp({
+    "app/pages/index.ts": 'import styles from "../a.module.css"; export default () => styles.a',
+    "app/a.module.css": '.a { composes: b from "../server/b.module.css" }',
+    "server/b.module.css": ".b { color: red }",
+  })
+  apps.push(app)
+  await expect(buildClient(await createContext({ rootDir: app.root }))).rejects.toThrow(
+    /a\.module\.css.*composes.*server\/b\.module\.css/,
+  )
+})
+
 test("composes from a package path fails the client build with a code", async () => {
   const app = await createApp({
     "app/pages/index.ts": `import styles from "../a.module.css";\nexport default () => styles.a;`,

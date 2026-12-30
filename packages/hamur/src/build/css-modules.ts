@@ -1,5 +1,6 @@
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import { basename, dirname, relative, resolve, sep } from "node:path"
+import { checkBrowserFile } from "./import-guard.ts"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { shownPath } from "../config/errors.ts"
 import type { CssModulesConfig } from "../config/types.ts"
@@ -411,6 +412,7 @@ export function cssModulesPlugin(
     if (SHEET.test(loaded)) return sheet
     for (const from of sheet.composed) {
       const other = resolve(dirname(file), from)
+      if (target === "client") checkBrowserFile(hamur, other, file, "composes")
       if (MODULE.test(other)) await scope(other, loaded, classes, seen)
     }
     return sheet

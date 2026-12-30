@@ -409,15 +409,15 @@ export function runNodeHandler(
   const socket = new NodeSocket(address, secure)
   const req = new NodeRequest(event, socket, body)
   return new Promise<Response | undefined>((resolve, reject) => {
-    let settled = false
+    let state: "pending" | "streaming" | "settled" = "pending"
     const answer = (response: Response) => {
-      if (settled) return
-      settled = true
+      if (state !== "pending") return
+      state = response.body ? "streaming" : "settled"
       resolve(response)
     }
     const fail = (error: unknown) => {
-      if (!settled) {
-        settled = true
+      if (state === "pending") {
+        state = "settled"
         reject(error)
       } else {
         event.log.child({ name: "hamur" }).error(error)
@@ -428,14 +428,17 @@ export function runNodeHandler(
     req.on("error", fail)
     res.on("error", () => {})
     const next = (error?: unknown) => {
-      if (settled) return
-      settled = true
-      if (error === undefined || error === null) resolve(undefined)
-      else reject(error)
+      if (error !== undefined && error !== null) {
+        if (state === "pending" || (state === "streaming" && !res.writableEnded && !res.destroyed)) fail(error)
+        return
+      }
+      if (state !== "pending") return
+      state = "settled"
+      resolve(undefined)
     }
     const abort = () => {
-      if (!settled) {
-        settled = true
+      if (state === "pending") {
+        state = "settled"
         reject(request.signal.reason)
       }
       req.destroy()

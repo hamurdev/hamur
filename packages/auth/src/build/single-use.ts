@@ -28,7 +28,12 @@ const TRANSPILERS = {
 }
 
 /** The server names whose import the build looks for, after the passkey handlers it finds by their handler files. */
-const IMPORTED = ["consumeAuthToken", "verifyTotp"] as const satisfies readonly SingleUseName[]
+const IMPORTED = [
+  "consumeAuthToken",
+  "verifyTotp",
+  "createAuthCode",
+  "consumeAuthCode",
+] as const satisfies readonly SingleUseName[]
 
 /** `text` imports `name` from `@hamur/auth/server` as a value: by name, or through a namespace it reads it from; comments and strings do not count. `kind` is the file's loader. */
 export function importsAuthName(name: string, text: string, kind: keyof typeof TRANSPILERS = "ts"): boolean {
@@ -63,7 +68,7 @@ export function serverImports(hamur: HamurContext): (name: string) => boolean {
   return (name) => files.some((file) => importsAuthName(name, file.text, file.kind))
 }
 
-/** The single-use names the app uses: the passkey handlers, then `consumeAuthToken` and `verifyTotp` imported in a server file. */
+/** The single-use names the app uses: the passkey handlers, then the names imported in server files. */
 function usedNames(hamur: HamurContext): SingleUseName[] {
   return [...usedHandlers(hamur), ...IMPORTED.filter(serverImports(hamur))]
 }

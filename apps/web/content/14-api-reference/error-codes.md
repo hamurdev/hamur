@@ -1310,6 +1310,7 @@ Every error and warning that Hamur writes for the app's config, files or command
 | [HAMUR_E2491](/errors/HAMUR_E2491) | A handler comes from another copy of Hamur |  |
 | [HAMUR_W2492](/errors/HAMUR_W2492) | Two metrics have the same Prometheus name |  |
 | [HAMUR_E2493](/errors/HAMUR_E2493) | An overlay can lose deletion markers |  |
+| [HAMUR_E2494](/errors/HAMUR_E2494) | A local fetch waits for plugin startup |  |
 
 ## Client and shared app code (3001 – 3999)
 

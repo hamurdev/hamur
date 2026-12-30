@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   balanceDuration,
   durationFromMilliseconds,
@@ -91,6 +91,23 @@ describe('duration: texts', () => {
     const zero = balanceDuration(0, 'hours')
     expect(formatDurationLong(zero, 'en-US')).toBe('0 seconds')
     expect(formatDurationLong(zero, 'en-US', { zeroUnit: 'minutes' })).toBe('0 minutes')
+  })
+
+  it('uses a colon when the hour and minute separators contain different unit labels', () => {
+    const formatToParts = vi.spyOn(Intl.DateTimeFormat.prototype, 'formatToParts')
+    try {
+      formatToParts.mockReturnValueOnce([
+        { type: 'hour', value: '01' },
+        { type: 'literal', value: ' h ' },
+        { type: 'minute', value: '04' },
+        { type: 'literal', value: ' min ' },
+        { type: 'second', value: '05' },
+        { type: 'literal', value: ' s' },
+      ])
+      expect(getDurationSeparator('fr-CA')).toBe(':')
+    } finally {
+      formatToParts.mockRestore()
+    }
   })
 
   it('takes the time separator of the locale, and the English one for a locale it cannot read', () => {

@@ -30,7 +30,14 @@ import { deferredIds } from "../shared/deferred.ts"
 import { locationValue, stripBase } from "../shared/url.ts"
 import { DEFAULT_APP_ID, payloadId } from "../shared/app-id.ts"
 import { wasSet } from "../config/explicit.ts"
-import { inlineScript, DEFAULT_ROOT, entryScriptOpen, rootOpen, type RootElement } from "../runtime/document.ts"
+import {
+  inlineScript,
+  DEFAULT_ROOT,
+  LOW_PRIORITY,
+  entryScriptOpen,
+  rootOpen,
+  type RootElement,
+} from "../runtime/document.ts"
 import { ConfigError } from "../config/errors.ts"
 import type { EnvError } from "../runtime/env.ts"
 import { show } from "../config/checks.ts"
@@ -546,18 +553,24 @@ function isFeedRoute({ path, method, fn }: ServerRouteRecord): boolean {
 
 /**
  * `html` without the `modulepreload` of each build script that only some pages load: what stays is the entry and what every page
- * starts with, the app modules, the plugins and the app root. The fallback document is cut from one page and answers every address.
+ * starts with, the app modules, the plugins and the app root. The fallback has no rendered page even when copied from one.
  */
 export function withoutPagePreloads(html: string, built: Manifest): string {
   const manifest = built.deploymentId ? pinManifest(built, built.deploymentId) : built
-  const shared = new Set(chunkClosure(indexChunks(manifest), routeRoots(manifest, []).roots))
+  const entry = escapeHtml(manifest.entry)
+  const shared = new Set(chunkClosure(indexChunks(manifest), routeRoots(manifest, []).roots).map(escapeHtml))
   const scripts = [
     ...(manifest.chunks?.urls ?? []),
     ...Object.values(manifest.pageScripts ?? {}).flatMap((found) => found.flatMap(({ url }) => url ?? [])),
   ]
-  const own = new Set(scripts.filter((url) => !shared.has(url)).map(escapeHtml))
-  return html.replace(/<link rel="modulepreload" href="([^"]*)"[^>]*>/g, (tag, href: string) =>
-    own.has(href) ? "" : tag,
+  const own = new Set(scripts.map(escapeHtml))
+  return html.replace(
+    /<(?:link rel="modulepreload" href|script type="module" src)="([^"]*)"[^>]*>/g,
+    (tag, url: string) => {
+      const preload = tag.startsWith("<link")
+      if (url === entry || (preload && shared.has(url))) return tag.replace(LOW_PRIORITY, "")
+      return preload && own.has(url) ? "" : tag
+    },
   )
 }
 

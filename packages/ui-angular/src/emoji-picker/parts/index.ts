@@ -112,8 +112,8 @@ export class EmojiPickerRoot {
   /** Whether the chosen emoji is the picker's value: turns on `value`, `aria-selected` and the form value. */
   readonly selectable = input<boolean, unknown>(false, { transform: booleanAttribute })
   /** The chosen emoji: its glyph, or a custom emoji's `id`. Use when controlled; only with `selectable`. */
-  readonly value = input<NonNullable<Options['value']> | undefined>(undefined)
-  readonly defaultValue = input<NonNullable<Options['value']> | undefined>(undefined)
+  readonly value = input<Exclude<Options['value'], undefined> | undefined>(undefined)
+  readonly defaultValue = input<Exclude<Options['value'], undefined> | undefined>(undefined)
   /** Identifies the field when a form is submitted. */
   readonly name = input<string | undefined>(undefined)
   /** The id of the form the hidden input belongs to. */
@@ -155,7 +155,7 @@ export class EmojiPickerRoot {
     details: Parameters<NonNullable<Options['onEmojiSelect']>>[1]
   }>()
   readonly valueChange = output<{
-    value: NonNullable<Options['value']>
+    value: Exclude<Options['value'], undefined>
     details: ChangeDetailsOf<PrimitiveOptions<typeof PRIMITIVE>['value']>
   }>()
   readonly className = input<ClassNameInput<EmojiPickerRootState>>(undefined)

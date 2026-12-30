@@ -1,3 +1,4 @@
+import { checkDirectories, DirectoryError } from "../../build/paths.ts"
 import { randomUUID } from "node:crypto"
 import { closeSync, mkdirSync, openSync, renameSync, rmSync } from "node:fs"
 import { stat } from "node:fs/promises"
@@ -54,6 +55,7 @@ async function buildDirOf(
     mode: values.mode,
     ...config,
   })
+  checkDirectories(loaded)
   return { rootDir: loaded.rootDir, buildDir: loaded.buildDir }
 }
 
@@ -164,7 +166,10 @@ async function background(root: string, config: ConfigFlags, values: Values, out
   // A config that does not load still starts the server, whose log then shows the error.
   const buildDir = await buildDirOf(root, config, values).then(
     ({ buildDir }) => buildDir,
-    () => join(rootDir, ".hamur"),
+    (error) => {
+      if (error instanceof DirectoryError) throw error
+      return join(rootDir, ".hamur")
+    },
   )
   const running = await liveDevLock(buildDir)
   if (running) {

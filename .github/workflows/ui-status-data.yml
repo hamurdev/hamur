@@ -19,8 +19,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  actions: write
+  contents: read
+  actions: read
 
 concurrency:
   group: ui-status-data
@@ -28,9 +28,19 @@ concurrency:
 
 env:
   TZ: UTC
+  REPORTS: |
+    scripts/ui/reports/tests-by-component.json
+    scripts/ui/reports/test-run.json
+    scripts/ui/reports/perf.json
+    scripts/ui/reports/perf.md
+    apps/web/data/ci-run.json
 
 jobs:
   refresh:
+    outputs:
+      tests: ${{ steps.tests.outcome }}
+      run: ${{ steps.run.outcome }}
+      perf: ${{ steps.perf.outcome }}
     runs-on:
       - nscloud-ubuntu-24.04-amd64-8x16
     timeout-minutes: 60
@@ -64,10 +74,58 @@ jobs:
         name: Runtime measurements
         continue-on-error: true
         run: bun --preload ./scripts/ui/lib/typescript6.bun.ts scripts/ui/perf/index.ts runtime report --loads 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: status
+          path: ${{ env.REPORTS }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: status
+          path: ${{ runner.temp }}/status
+      - name: Check and copy reports
+        run: |
+          node --input-type=module <<'JS'
+          import { copyFileSync, lstatSync, readFileSync, readdirSync } from "node:fs"
+          const reports = process.env.REPORTS.trim().split("\n")
+          const root = process.env.RUNNER_TEMP + "/status/"
+          for (const name of readdirSync(root, { recursive: true })) {
+            const item = lstatSync(root + name)
+            if (item.isDirectory() && reports.some(path => path.startsWith(name + "/"))) continue
+            if (!item.isFile() || !reports.includes(name)) throw Error("Unexpected report " + name)
+          }
+          for (const name of reports) {
+            const file = root + name
+            const { size } = lstatSync(file)
+            if (!size || size > 4 * 1024 * 1024) throw Error("Invalid report size for " + name)
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(readFileSync(file))
+            if (name.endsWith(".json")) {
+              const data = JSON.parse(text)
+              if (!data || typeof data !== "object" || Array.isArray(data)) throw Error("Expected an object in " + name)
+            } else if (!name.endsWith(".md") || !text.startsWith("# Performance report\n") || text.includes("\0")) {
+              throw Error("Expected a Markdown report in " + name)
+            }
+          }
+          for (const name of reports) copyFileSync(root + name, name)
+          JS
       - id: commit
         name: Commit to main
         run: |
-          git add scripts/ui/reports/tests-by-component.json scripts/ui/reports/test-run.json scripts/ui/reports/perf.json scripts/ui/reports/perf.md apps/web/data/ci-run.json
+          printf '%s' "$REPORTS" | git add --pathspec-from-file=-
           if git diff --cached --quiet; then
             echo "nothing changed"
             exit 0
@@ -93,11 +151,11 @@ jobs:
           done
         env:
           GH_TOKEN: ${{ github.token }}
-      - if: steps.tests.outcome == 'failure' || steps.run.outcome == 'failure' || steps.perf.outcome == 'failure'
+      - if: needs.refresh.outputs.tests == 'failure' || needs.refresh.outputs.run == 'failure' || needs.refresh.outputs.perf == 'failure'
         run: |
           echo "::error::a step failed: tests $TESTS, run $RUN, perf $PERF"
           exit 1
         env:
-          TESTS: ${{ steps.tests.outcome }}
-          RUN: ${{ steps.run.outcome }}
-          PERF: ${{ steps.perf.outcome }}
+          TESTS: ${{ needs.refresh.outputs.tests }}
+          RUN: ${{ needs.refresh.outputs.run }}
+          PERF: ${{ needs.refresh.outputs.perf }}
