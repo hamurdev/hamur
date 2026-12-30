@@ -10,6 +10,7 @@ import { SAFE_METHODS } from "../../server/origin.ts"
 import { callerOf, peekRequestId } from "../../server/telemetry/request-id.ts"
 import { endSessions } from "../../server/session.ts"
 import { isStreamBody } from "../../server/telemetry/trace.ts"
+import { withoutFileLifetime } from "../../shared/file-error.ts"
 import { hasNonce } from "../../shared/prerender.ts"
 import {
   keptByNone,
@@ -79,7 +80,7 @@ function policyHeaders({ context, state, event, url }: Pass, response: Response)
   ) {
     response = withHeaders(response, [["x-robots-tag", NOINDEX_VALUE]])
   }
-  return response
+  return withoutFileLifetime(response, context.delivery.cdnContext.cdnCacheHeader)
 }
 
 async function applyHeaders(pass: Pass, response: Response): Promise<Response> {

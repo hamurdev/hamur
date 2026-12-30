@@ -1,3 +1,4 @@
+import { fileError } from "./file-error.ts"
 import { validatorsMatch } from "./validators.ts"
 import { tryDecodeSegment } from "../router/pattern.ts"
 import { acceptedCodings } from "./accept.ts"
@@ -291,7 +292,7 @@ export async function answerFile(request: Request, file: StaticFile, init: Heade
   if (range === "unsatisfiable") {
     headers.delete("content-type")
     headers.set("content-range", `bytes */${file.size}`)
-    return new Response(null, { status: 416, headers })
+    return fileError(416, headers)
   }
   if (range) {
     headers.set("content-range", `bytes ${range.start}-${range.end}/${file.size}`)
