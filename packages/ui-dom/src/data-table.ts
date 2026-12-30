@@ -111,6 +111,8 @@ export interface DataTableControllerParams {
   /** The total columns when they are windowed or sparse (`columnCount`): rows may differ then. */
   getColumnCount?: (() => number | undefined) | undefined
   getValue(): unknown
+  /** Called when the focused cell changes, in place of notifying the subscribers. */
+  onFocusChange?: (() => void) | undefined
   /** Reports a new value; returns whether it was applied (not canceled). */
   commit(value: unknown, reason: DataTableCommitReason, event: Event): boolean
   getSort(): DataTableSort
@@ -256,9 +258,9 @@ export class DataTableController {
   }
 
   /**
-   * Raised each time the registry, a cell's measure or the focused cell changes: what the parts
-   * render besides the props, so a renderer that re-renders on a notification can skip one that
-   * comes after it already rendered the change.
+   * Raised each time the registry, a cell's measure or (without `onFocusChange`) the focused cell
+   * changes: what the parts render besides the props, so a renderer that re-renders on a
+   * notification can skip one that comes after it already rendered the change.
    */
   get changes() {
     return this.changeCount
@@ -715,6 +717,28 @@ export class DataTableController {
     return at(first, 0)
   }
 
+  /** The focused cell, its row and the cell holding the tab stop. */
+  getMarkedElements(): (HTMLElement | null | undefined)[] {
+    const stop = this.getTabStop()
+    return [this.focusedCell, this.focusedRow, stop && getDataTableRowCells(stop.row)[stop.column]]
+  }
+
+  /** The mounted rows whose selection differs between two values. */
+  getSelectionChanges(previous: unknown, next: unknown): HTMLElement[] {
+    const { multiple, isRowEqualToValue } = this.getParams()
+    const changed: HTMLElement[] = []
+    for (const { element, getMeta } of this.rowRegistrations.values()) {
+      const { value } = getMeta()
+      if (
+        isListboxItemSelected(previous, value, multiple, isRowEqualToValue) !==
+        isListboxItemSelected(next, value, multiple, isRowEqualToValue)
+      ) {
+        changed.push(element)
+      }
+    }
+    return changed
+  }
+
   /** The element that takes focus for the tab stop: the cell's target. */
   getTabStopTarget(): HTMLElement | null {
     const stop = this.getTabStop()
@@ -909,8 +933,13 @@ export class DataTableController {
     }
     this.focusedCell = cell
     this.focusedRow = cell?.parentElement ?? null
-    this.changeCount += 1
-    this.notify()
+    const { onFocusChange } = this.getParams()
+    if (onFocusChange) {
+      onFocusChange()
+    } else {
+      this.changeCount += 1
+      this.notify()
+    }
   }
 
   private focusElement(element: HTMLElement) {

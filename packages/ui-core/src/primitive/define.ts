@@ -1,5 +1,5 @@
 import { devError } from './dev'
-import { keyedStore, linkedStore } from './keyed'
+import { keyedStore, linkedStore, signalStore } from './keyed'
 import { evaluateNames } from './names'
 import { createIds, evaluateRef } from './refs'
 import type { OptionDescriptor, OptionDescriptors } from './options'
@@ -19,6 +19,7 @@ import type {
   KeyedInit,
   LinkedInit,
   Primitive,
+  SignalInit,
   PrimitiveApi,
   PrimitiveOptions,
   PrimitiveSlots,
@@ -31,6 +32,16 @@ import type {
 /** A state key read through `.is(key)` and `.has(key)` (rule 5). */
 export function keyed<T>(initial: T): KeyedInit<T> {
   return { '~keyed': true, initial, '~store': keyedStore } as KeyedInit<T>
+}
+
+/** A state key written with keys and read through `.at(key)`, which only their readers see. */
+export function signal(): SignalInit {
+  return {
+    '~keyed': true,
+    '~signal': true,
+    initial: undefined,
+    '~store': signalStore,
+  } as SignalInit
 }
 
 /** A state key holding another instance, read as its view (`Linked`), `undefined` until written. */
