@@ -3,23 +3,36 @@ import {
   DEFAULT_SCHEDULER_LABELS,
   REASONS,
   addMinutes,
+  applySchedulerGrabKey,
+  applySchedulerPointerDelta,
   extendSchedulerSelection,
+  formatSchedulerDay,
   formatSchedulerMinutes,
+  getSchedulerAnnouncement,
+  getSchedulerDefaultSelection,
+  getSchedulerEventElementId,
   getSchedulerEventLabel,
   getSchedulerGridData,
   getSchedulerKeyTarget,
   getSchedulerMoreLabel,
   getSchedulerNavigation,
   getSchedulerRange,
+  getSchedulerRangeSlots,
   getSchedulerSegments,
+  getSchedulerSlotEnd,
   getSchedulerSlotLabel,
   getSchedulerSlots,
   getSchedulerTabStop,
+  isSameSchedulerRange,
   isSchedulerEmpty,
   isSchedulerRangeAvailable,
+  isSchedulerRangeInView,
+  isSchedulerSlotInRange,
+  isSchedulerSlotUnavailable,
   layoutSchedulerSegments,
   moveSchedulerEvent,
   parseSchedulerTime,
+  placeSchedulerEvent,
   resizeSchedulerEvent,
   resolveSchedulerModel,
   snapSchedulerMinutes,
@@ -59,6 +72,70 @@ const event = (id: string, start: string, end: string, extra: Partial<SchedulerE
 describe('scheduler', () => {
   it('adds the today-press reason', () => {
     expect(REASONS.todayPress).toBe('today-press')
+  })
+
+  it('moves a timed event by whole dates in month view, preserving hours outside the week window', () => {
+    const range = { start: '2026-11-10T18:00', end: '2026-11-10T19:00' }
+    const next = { start: '2026-11-11T18:00', end: '2026-11-11T19:00' }
+    const month = model({ view: 'month', events: [event('late', range.start, range.end)] })
+    expect(month.segments).toHaveLength(1)
+    expect(applySchedulerPointerDelta(month, range, 'move', 1, 0)).toEqual(next)
+    expect(applySchedulerGrabKey(month, range, 'move', { type: 'days', delta: 1 })).toEqual(next)
+    expect(placeSchedulerEvent(month, range, 'move', '2026-11-11')).toEqual(next)
+    expect(placeSchedulerEvent(month, range, 'resize-end', '2026-11-11')).toBeNull()
+    expect(applySchedulerPointerDelta(month, range, 'move', 0, 5)).toBeNull()
+    expect(isSchedulerRangeInView(model(), next)).toBe(false)
+    expect(placeSchedulerEvent(model(), range, 'move', '2026-11-11')).toBeNull()
+  })
+
+  it('bounds the last slot for selection, availability, overlap and end resizing', () => {
+    const start = '2026-11-10T14:00'
+    const end = '2026-11-10T14:15'
+    const week = model({ maxTime: '14:15', isSlotUnavailable: (_, to) => to > end })
+    const selection = getSchedulerDefaultSelection(week, start)
+    expect(selection).toEqual({ start, end })
+    expect(isSchedulerRangeInView(week, selection)).toBe(true)
+    expect(getSchedulerSlotEnd(week, start)).toBe(end)
+    expect(isSchedulerSlotUnavailable(week, start)).toBe(false)
+    const outside = { start: end, end: '2026-11-10T14:20' }
+    expect(isSchedulerSlotInRange(week, start, outside)).toBe(false)
+    expect(getSchedulerRangeSlots(week, outside)).toEqual([])
+    const range = { start: '2026-11-10T13:00', end: start }
+    expect(placeSchedulerEvent(week, range, 'resize-end', start)).toEqual({
+      start: range.start,
+      end,
+    })
+  })
+
+  it('distinguishes all-day ranges from timed midnight ranges', () => {
+    const days = { start: '2026-11-10', end: '2026-11-11' }
+    const timed = { start: '2026-11-10T00:00', end: '2026-11-11T00:00' }
+    expect(isSameSchedulerRange(days, timed)).toBe(false)
+    expect(isSameSchedulerRange(timed, { ...timed, end: '2026-11-10T24:00' })).toBe(true)
+  })
+
+  it('generates distinct event references for punctuation and literal escapes', () => {
+    const ids = ['a:b', 'a/b', 'a_b', 'a_3a_b'].map((id) =>
+      getSchedulerEventElementId('cal', id, '2026-11-10'),
+    )
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('announces the end date overnight and distinguishes moves a week apart', () => {
+    const range = { start: '2026-11-10T22:00', end: '2026-11-11T02:00' }
+    const labels = DEFAULT_SCHEDULER_LABELS
+    const locale = 'en-US'
+    const selected = getSchedulerAnnouncement({ type: 'selected', range }, labels, locale)
+    expect(selected).toContain(formatSchedulerDay(locale, range.start))
+    expect(selected).toContain(formatSchedulerDay(locale, range.end))
+    const previous = moveSchedulerEvent(range, 0, -7)
+    const moved = getSchedulerAnnouncement(
+      { type: 'moved', title: 'Call', previous, range },
+      labels,
+      locale,
+    )
+    expect(moved).toContain(formatSchedulerDay(locale, previous.start))
+    expect(moved).toContain(formatSchedulerDay(locale, range.start))
   })
 
   it('checks timed month drops against occupied days up to the exclusive end', () => {

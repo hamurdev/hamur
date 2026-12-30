@@ -749,6 +749,21 @@ describe.skipIf(!ported)('<Scheduler />', () => {
       expect(heading().textContent).toBe(monthText(date))
     })
 
+    it('releases the previous actions ref on replacement and unmount', async () => {
+      const first: ActionsRef = { current: null }
+      const second: ActionsRef = { current: null }
+      const { setProps, unmount } = await render(<Week rootProps={{ actionsRef: first }} />)
+      await settle()
+      expect(first.current?.next).toBeTypeOf('function')
+      await setProps({ rootProps: { actionsRef: second } })
+      await settle()
+      expect(second.current?.next).toBeTypeOf('function')
+      expect(first.current).toBeNull()
+      await act(async () => unmount())
+      await settle()
+      expect(second.current).toBeNull()
+    })
+
     it('changes the date with actionsRef’s next, previous, today and goTo with imperative-action', async () => {
       const actionsRef: ActionsRef = { current: null }
       const onDateChange = vi.fn()

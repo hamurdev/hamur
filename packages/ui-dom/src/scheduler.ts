@@ -116,7 +116,7 @@ export interface SchedulerHandleEntry {
 }
 
 type Part =
-  | { type: 'handle'; element: HTMLElement; entry: SchedulerHandleEntry }
+  | { type: 'handle'; element: HTMLElement; entry: SchedulerHandleEntry; interactive?: false }
   | { type: 'event'; element: HTMLElement; entry: SchedulerEventEntry; interactive: boolean }
   | { type: 'slot'; element: HTMLElement; slot: string; interactive: boolean }
 
@@ -172,20 +172,20 @@ export class SchedulerController {
     holdDelay: () => this.getParams().longPressDelay,
     threshold: SCHEDULER_DRAG_THRESHOLD,
     holdDistance: SCHEDULER_HOLD_DISTANCE,
-    onMove: () => this.updateGesture(),
-    onFrame: (gesture) => this.autoScroll(gesture),
+    onMove: () => this.#updateGesture(),
+    onFrame: (gesture) => this.#autoScroll(gesture),
     onEnd: (gesture) => {
       if (gesture.started || gesture.range) {
         this.emit()
       }
     },
-    onRelease: (gesture, event) => this.releaseGesture(gesture, event),
+    onRelease: (gesture, event) => this.#releaseGesture(gesture, event),
     onCancel: (gesture) => {
       if (gesture.started) {
-        this.suppressClick = true
+        this.#suppressClick = true
       }
     },
-    onEscape: () => this.cancelGesture(),
+    onEscape: () => this.#cancelGesture(),
   })
   private readonly retryFrame = new Frame()
   private readonly warned = new Set<string>()
@@ -199,19 +199,19 @@ export class SchedulerController {
   private root: HTMLElement | null = null
   private grid: HTMLElement | null = null
   private mounted = false
-  private mountListeners: AbortController | null = null
+  #mountListeners: AbortController | null = null
 
-  private activeSlot: string | null = null
-  private hoveredEvent: string | null = null
-  private focusedEvent: string | null = null
-  private selection: { anchor: string; head: string } | null = null
+  #activeSlot: string | null = null
+  #hoveredEvent: string | null = null
+  #focusedEvent: string | null = null
+  #selection: { anchor: string; head: string } | null = null
   private grab: Grab | null = null
   /** A pointer press on the Grid during a grab: it places or cancels on release (row 54). */
-  private placing: { owner: DragOwner; x: number; y: number } | null = null
-  private suppressClick = false
-  private restore: Restore | null = null
-  private pendingFocus: string | null = null
-  private initialScroll = true
+  #placing: { owner: DragOwner; x: number; y: number } | null = null
+  #suppressClick = false
+  #restore: Restore | null = null
+  #pendingFocus: string | null = null
+  #initialScroll = true
 
   constructor(private readonly getParams: () => SchedulerControllerParams) {}
 
@@ -233,12 +233,12 @@ export class SchedulerController {
 
   private emit(patch: Partial<Omit<SchedulerSnapshot, 'version' | 'interaction'>> = {}) {
     const interaction: SchedulerInteraction = {
-      activeSlot: this.activeSlot,
-      preview: this.getPreview(),
+      activeSlot: this.#activeSlot,
+      preview: this.#getPreview(),
       grabbed: this.grab ? { eventId: this.grab.event.id, handle: this.grab.handle } : null,
-      hoveredEvent: this.hoveredEvent,
-      focusedEvent: this.focusedEvent,
-      disabledEvents: this.getDisabledEvents(),
+      hoveredEvent: this.#hoveredEvent,
+      focusedEvent: this.#focusedEvent,
+      disabledEvents: this.#getDisabledEvents(),
     }
     this.snapshot = {
       ...this.snapshot,
@@ -251,21 +251,20 @@ export class SchedulerController {
     }
   }
 
-  private disabledCache: { key: string; set: ReadonlySet<string> } = {
-    key: '',
-    set: new Set(),
-  }
-
-  private getDisabledEvents(): ReadonlySet<string> {
-    const ids = Array.from(this.disabledEvents.keys()).sort()
-    const key = ids.join('\u0000')
-    if (key !== this.disabledCache.key) {
-      this.disabledCache = { key, set: new Set(ids) }
+  #getDisabledEvents(): ReadonlySet<string> {
+    const previous = this.snapshot.interaction.disabledEvents
+    const ids = this.disabledEvents
+    // Rebinding the same events should keep the published set stable.
+    if (previous.size === ids.size) {
+      for (const id of previous) {
+        if (!ids.has(id)) return new Set(ids.keys())
+      }
+      return previous
     }
-    return this.disabledCache.set
+    return new Set(ids.keys())
   }
 
-  private getPreview(): SchedulerPreview | null {
+  #getPreview(): SchedulerPreview | null {
     const model = this.getParams().model
     const gesture = this.gesture
     if (gesture?.started && !gesture.canceled && gesture.range) {
@@ -284,11 +283,12 @@ export class SchedulerController {
         eventId: this.grab.event.id,
       }
     }
-    if (this.selection) {
+    if (this.#selection) {
       const range = extendSchedulerSelection(
-        this.selection.anchor,
-        this.selection.head,
+        this.#selection.anchor,
+        this.#selection.head,
         model.slotDuration,
+        model.slots.max,
       )
       return { kind: 'select', range, invalid: !isSchedulerRangeAvailable(model, range) }
     }
@@ -340,28 +340,28 @@ export class SchedulerController {
     }
     this.disabledEvents.set(id, count + 1)
     if (count === 0) {
-      this.queueEmit()
+      this.#queueEmit()
     }
     return () => {
       const current = this.disabledEvents.get(id) ?? 0
       if (current <= 1) {
         this.disabledEvents.delete(id)
-        this.queueEmit()
+        this.#queueEmit()
       } else {
         this.disabledEvents.set(id, current - 1)
       }
     }
   }
 
-  private emitQueued = false
+  #emitQueued = false
 
-  private queueEmit() {
-    if (this.emitQueued) {
+  #queueEmit() {
+    if (this.#emitQueued) {
       return
     }
-    this.emitQueued = true
+    this.#emitQueued = true
     queueMicrotask(() => {
-      this.emitQueued = false
+      this.#emitQueued = false
       this.emit()
     })
   }
@@ -386,9 +386,9 @@ export class SchedulerController {
   mount(root: HTMLElement | null) {
     this.root = root
     this.mounted = true
-    this.mountListeners?.abort()
+    this.#mountListeners?.abort()
     const listeners = new AbortController()
-    this.mountListeners = listeners
+    this.#mountListeners = listeners
     if (root) {
       const doc = ownerDocument(root)
       doc.addEventListener('visibilitychange', this.refreshClock, {
@@ -416,19 +416,19 @@ export class SchedulerController {
       this.refreshClock()
     }
     const gesture = this.gesture
-    if (gesture && !gesture.canceled && !this.canContinue(gesture.event)) {
-      this.cancelGesture()
+    if (gesture && !gesture.canceled && !this.#canContinue(gesture.event)) {
+      this.#cancelGesture()
     }
-    if (this.grab && !this.canContinue(this.grab.event)) {
-      this.cancelGrab()
+    if (this.grab && !this.#canContinue(this.grab.event)) {
+      this.#cancelGrab()
     }
-    this.tryRestore(false)
-    this.tryPendingFocus(false)
-    if (this.initialScroll && this.slots.size > 0) {
+    this.#tryRestore(false)
+    this.#tryPendingFocus(false)
+    if (this.#initialScroll && this.slots.size > 0) {
       const params = this.getParams()
       const time = params.scrollToTime ?? this.getCurrentHour()
       if (time) {
-        this.initialScroll = false
+        this.#initialScroll = false
         this.scrollToTime(time)
       }
     }
@@ -437,17 +437,17 @@ export class SchedulerController {
 
   dispose() {
     this.drag.end()
-    this.endGrab(false)
-    this.selection = null
+    this.#endGrab(false)
+    this.#selection = null
     this.mounted = false
-    this.mountListeners?.abort()
-    this.mountListeners = null
+    this.#mountListeners?.abort()
+    this.#mountListeners = null
     this.statusTimeout.clear()
     this.nowTimeout.clear()
     this.retryFrame.cancel()
-    this.restore = null
-    this.pendingFocus = null
-    this.initialScroll = true
+    this.#restore = null
+    this.#pendingFocus = null
+    this.#initialScroll = true
   }
 
   // -------------------------------------------------------------------------------------------
@@ -492,7 +492,7 @@ export class SchedulerController {
       if (!event) {
         return
       }
-      this.commitEventChange(
+      this.#commitEventChange(
         event,
         'move',
         getSchedulerEventRange(event),
@@ -505,7 +505,7 @@ export class SchedulerController {
       this.getParams().setValue(range, createChangeEventDetails(REASONS.imperativeAction))
     },
     clearSelection: () => {
-      this.selection = null
+      this.#clearKeyboardSelection()
       this.getParams().setValue(null, createChangeEventDetails(REASONS.imperativeAction))
     },
     scrollToTime: (time: string) => this.scrollToTime(time),
@@ -617,8 +617,8 @@ export class SchedulerController {
   }
 
   private setActiveSlot(slot: string | null) {
-    if (this.activeSlot !== slot) {
-      this.activeSlot = slot
+    if (this.#activeSlot !== slot) {
+      this.#activeSlot = slot
       this.emit()
     }
   }
@@ -627,8 +627,9 @@ export class SchedulerController {
   // Focus and hover (rows 36, 57)
 
   handleFocusIn(event: FocusEvent) {
+    this.#pendingFocus = null
     const part = this.findPart(getTarget(event))
-    const restore = this.restore
+    const restore = this.#restore
     if (
       restore &&
       !(
@@ -638,27 +639,27 @@ export class SchedulerController {
       )
     ) {
       // Focus moved on by the user: a later retry must not take it back.
-      this.restore = null
+      this.#restore = null
     }
     if (!part) {
       return
     }
     let changed = false
     if (part.type === 'slot' && !part.interactive) {
-      if (this.activeSlot !== part.slot) {
-        this.activeSlot = part.slot
+      if (this.#activeSlot !== part.slot) {
+        this.#activeSlot = part.slot
         changed = true
       }
     } else if (part.type === 'event' || part.type === 'handle') {
       const id = part.entry.event.id
-      if (this.focusedEvent !== id) {
-        this.focusedEvent = id
+      if (this.#focusedEvent !== id) {
+        this.#focusedEvent = id
         changed = true
       }
       if (part.type === 'event' && !part.interactive && !part.entry.inAgenda) {
         const slot = this.slotOfSegment(part.entry.segment)
-        if (slot && this.activeSlot !== slot) {
-          this.activeSlot = slot
+        if (slot && this.#activeSlot !== slot) {
+          this.#activeSlot = slot
           changed = true
         }
       }
@@ -675,12 +676,12 @@ export class SchedulerController {
       this.grab &&
       getTarget(event) === this.grab.element &&
       event.relatedTarget !== this.grab.element &&
-      !this.placing
+      !this.#placing
     ) {
-      this.cancelGrab()
+      this.#cancelGrab()
     }
-    if (this.focusedEvent !== nextId) {
-      this.focusedEvent = nextId
+    if (this.#focusedEvent !== nextId) {
+      this.#focusedEvent = nextId
       this.emit()
     }
   }
@@ -688,8 +689,8 @@ export class SchedulerController {
   handlePointerOver(event: PointerEvent | MouseEvent) {
     const part = this.findPart(getTarget(event))
     const id = part && part.type !== 'slot' ? part.entry.event.id : null
-    if (id !== null && this.hoveredEvent !== id) {
-      this.hoveredEvent = id
+    if (id !== null && this.#hoveredEvent !== id) {
+      this.#hoveredEvent = id
       this.emit()
     }
   }
@@ -697,8 +698,8 @@ export class SchedulerController {
   handlePointerOut(event: PointerEvent | MouseEvent) {
     const part = this.findPart(event.relatedTarget)
     const id = part && part.type !== 'slot' ? part.entry.event.id : null
-    if (this.hoveredEvent !== id) {
-      this.hoveredEvent = id
+    if (this.#hoveredEvent !== id) {
+      this.#hoveredEvent = id
       this.emit()
     }
   }
@@ -717,7 +718,7 @@ export class SchedulerController {
     const { model } = this.getParams()
 
     if (this.gesture?.started && event.key === 'Escape') {
-      this.cancelGesture()
+      this.#cancelGesture()
       event.preventDefault()
       event.stopPropagation()
       return
@@ -725,7 +726,7 @@ export class SchedulerController {
 
     const part = this.findPart(target)
     if (this.grab && part?.type === 'handle' && part.element === this.grab.element) {
-      this.handleGrabKey(event)
+      this.#handleGrabKey(event)
       return
     }
     if (!part) {
@@ -741,7 +742,7 @@ export class SchedulerController {
       }
       const slot = this.slotOfSegment(part.entry.segment)
       if (slot) {
-        this.handleGridKey(event, slot, false)
+        this.#handleGridKey(event, slot, false)
       }
       return
     }
@@ -760,7 +761,7 @@ export class SchedulerController {
       }
       const slot = this.slotOfSegment(part.entry.segment)
       if (slot) {
-        this.handleGridKey(event, slot, false)
+        this.#handleGridKey(event, slot, false)
       }
       return
     }
@@ -768,20 +769,26 @@ export class SchedulerController {
     if (part.interactive || model.view === 'agenda') {
       return
     }
-    this.handleGridKey(event, part.slot, true)
+    this.#handleGridKey(event, part.slot, true)
   }
 
-  private handleGridKey(event: KeyboardEvent, from: string, onSlot: boolean) {
+  #clearKeyboardSelection() {
+    if (this.#selection) {
+      this.#selection = null
+      this.emit()
+    }
+  }
+
+  #handleGridKey(event: KeyboardEvent, from: string, onSlot: boolean) {
     const { model } = this.getParams()
     const key = event.key
     const canSelect = !model.readOnly && !model.disabled
 
     if (onSlot && key === 'Escape') {
-      if (this.selection) {
-        this.selection = null
+      if (this.#selection) {
         event.preventDefault()
         event.stopPropagation()
-        this.emit()
+        this.#clearKeyboardSelection()
       }
       return
     }
@@ -791,11 +798,16 @@ export class SchedulerController {
       if (!canSelect) {
         return
       }
-      const range = this.selection
-        ? extendSchedulerSelection(this.selection.anchor, this.selection.head, model.slotDuration)
+      const range = this.#selection
+        ? extendSchedulerSelection(
+            this.#selection.anchor,
+            this.#selection.head,
+            model.slotDuration,
+            model.slots.max,
+          )
         : getSchedulerDefaultSelection(model, from)
-      this.selection = null
-      this.commitSelection(range, event, REASONS.keyboard)
+      this.#selection = null
+      this.#commitSelection(range, event, REASONS.keyboard)
       this.emit()
       return
     }
@@ -813,13 +825,13 @@ export class SchedulerController {
           if (!canSelect) {
             return
           }
-          const selection = this.selection ?? { anchor: from, head: from }
+          const selection = this.#selection ?? { anchor: from, head: from }
           const head = getSchedulerExtendTarget(model, selection.head, key)
           if (head) {
-            this.selection = { anchor: selection.anchor, head }
+            this.#selection = { anchor: selection.anchor, head }
             this.focusSlot(head)
           } else {
-            this.selection = selection
+            this.#selection = selection
           }
           this.emit()
           return
@@ -853,10 +865,7 @@ export class SchedulerController {
     if (!target) {
       return
     }
-    if (this.selection) {
-      this.selection = null
-      this.emit()
-    }
+    this.#clearKeyboardSelection()
     if (target.date) {
       if (model.disabled) {
         return
@@ -866,16 +875,16 @@ export class SchedulerController {
       if (details.isCanceled) {
         return
       }
-      this.pendingFocus = target.slot
-      this.activeSlot = target.slot
+      this.#pendingFocus = target.slot
+      this.#activeSlot = target.slot
       this.emit()
-      this.scheduleRetries()
+      this.#scheduleRetries()
       return
     }
     this.focusSlot(target.slot)
   }
 
-  private handleGrabKey(event: KeyboardEvent) {
+  #handleGrabKey(event: KeyboardEvent) {
     const grab = this.grab!
     const { model } = this.getParams()
     const action = getSchedulerGrabKeyAction(event.key, event, {
@@ -890,7 +899,7 @@ export class SchedulerController {
     event.preventDefault()
     if (action.type === 'cancel') {
       event.stopPropagation()
-      this.cancelGrab()
+      this.#cancelGrab()
       return
     }
     if (action.type === 'drop') {
@@ -906,7 +915,7 @@ export class SchedulerController {
     }
     grab.range = next
     this.emit()
-    this.announceLater({ type: 'step', range: next })
+    this.#announce({ type: 'step', range: next }, true)
   }
 
   // -------------------------------------------------------------------------------------------
@@ -915,22 +924,22 @@ export class SchedulerController {
   private pickUp(element: HTMLElement, entry: SchedulerHandleEntry, pointer: boolean) {
     const { model } = this.getParams()
     const event = model.eventsById.get(entry.event.id) ?? entry.event
-    if (!canMoveSchedulerEvent(model, event, this.getDisabledEvents())) {
+    if (!canMoveSchedulerEvent(model, event, this.#getDisabledEvents())) {
       return false
     }
     if (this.grab) {
-      this.endGrab(false)
+      this.#endGrab(false)
     }
-    this.selection = null
+    this.#selection = null
     const range = getSchedulerEventRange(event)
     const listeners = new AbortController()
     const doc = ownerDocument(element)
-    doc.addEventListener('pointerdown', this.handleGrabOutsidePress, {
+    doc.addEventListener('pointerdown', this.#handleGrabOutsidePress, {
       capture: true,
       signal: listeners.signal,
     })
     if (pointer) {
-      doc.addEventListener('pointermove', this.handleGrabPointerMove, { signal: listeners.signal })
+      doc.addEventListener('pointermove', this.#handleGrabPointerMove, { signal: listeners.signal })
     }
     this.grab = {
       event,
@@ -946,7 +955,7 @@ export class SchedulerController {
       element.focus()
     }
     this.emit()
-    this.announceNow({
+    this.#announce({
       type: 'pickedUp',
       kind: entry.handle === 'move' ? 'move' : 'resize',
       title: event.title,
@@ -955,23 +964,24 @@ export class SchedulerController {
     return true
   }
 
-  private endGrab(announceCancel: boolean) {
+  #endGrab(announceCancel: boolean) {
     const grab = this.grab
     if (!grab) {
       return
     }
+    this.statusTimeout.clear()
     grab.listeners.abort()
     this.grab = null
-    this.placing?.owner.abort()
-    this.placing = null
+    this.#placing?.owner.abort()
+    this.#placing = null
     this.emit()
     if (announceCancel) {
-      this.announceNow({ type: grab.handle === 'move' ? 'moveCanceled' : 'resizeCanceled' })
+      this.#announce({ type: grab.handle === 'move' ? 'moveCanceled' : 'resizeCanceled' })
     }
   }
 
-  private cancelGrab() {
-    this.endGrab(true)
+  #cancelGrab() {
+    this.#endGrab(true)
   }
 
   private drop(event: Event, reason: SchedulerEventChangeReason) {
@@ -981,12 +991,12 @@ export class SchedulerController {
     }
     const { model } = this.getParams()
     const range = grab.range
-    this.endGrab(false)
+    this.#endGrab(false)
     if (!isSchedulerRangeAvailable(model, range)) {
-      this.announceNow({ type: 'unavailable' })
+      this.#announce({ type: 'unavailable' })
       return
     }
-    const committed = this.commitEventChange(
+    const committed = this.#commitEventChange(
       grab.event,
       grab.handle,
       grab.original,
@@ -995,44 +1005,45 @@ export class SchedulerController {
       event,
     )
     if (committed) {
-      this.restore = { eventId: grab.event.id, handle: grab.handle, slot: grab.slot }
-      this.scheduleRetries()
-      this.tryRestore(false)
+      this.#restore = { eventId: grab.event.id, handle: grab.handle, slot: grab.slot }
+      this.#scheduleRetries()
+      this.#tryRestore(false)
     }
   }
 
-  private handleGrabOutsidePress = (event: PointerEvent) => {
+  #handleGrabOutsidePress = (event: PointerEvent) => {
     const grid = this.grid ?? this.root
     if (this.grab && grid && !contains(grid, getTarget(event) as Element | null)) {
-      this.cancelGrab()
+      this.#cancelGrab()
     }
   }
 
   /** The release of a press made during a grab: on the handle it cancels, on a Slot it drops. */
-  private handleGrabPointerUp = (event: PointerEvent) => {
-    const press = this.placing
+  #handleGrabPointerUp = (event: PointerEvent) => {
+    const press = this.#placing
     const grab = this.grab
     if (!grab || !press?.owner.owns(event)) return
     press.owner.abort()
-    this.placing = null
+    this.#placing = null
     if (event.type === 'pointercancel') return
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= SCHEDULER_DRAG_THRESHOLD) {
       return
     }
     const part = this.findPart(getTarget(event))
     if (part?.type === 'handle' && part.element === grab.element) {
-      this.suppressClick = true
-      this.cancelGrab()
+      this.#suppressClick = true
+      this.#cancelGrab()
       return
     }
-    const slot = this.getPlacementSlot(part)
+    const slot = this.#getPlacementSlot(part)
     if (slot) {
-      this.suppressClick = true
+      this.#suppressClick = true
       this.place(slot, event)
     }
   }
 
-  private getPlacementSlot(part: Part | null) {
+  #getPlacementSlot(part: Part | null) {
+    if (part?.interactive) return null
     if (part?.type === 'slot') {
       return part.slot
     }
@@ -1055,12 +1066,12 @@ export class SchedulerController {
     }
   }
 
-  private handleGrabPointerMove = (event: PointerEvent) => {
+  #handleGrabPointerMove = (event: PointerEvent) => {
     const grab = this.grab
     if (!grab || !grab.pointer) {
       return
     }
-    const slot = this.getPlacementSlot(this.findPart(getTarget(event)))
+    const slot = this.#getPlacementSlot(this.findPart(getTarget(event)))
     if (!slot) {
       return
     }
@@ -1071,7 +1082,7 @@ export class SchedulerController {
     }
   }
 
-  private commitEventChange(
+  #commitEventChange(
     event: SchedulerEvent,
     handle: SchedulerHandleKind,
     previous: SchedulerRange,
@@ -1095,7 +1106,7 @@ export class SchedulerController {
       return false
     }
     if (reason !== REASONS.imperativeAction) {
-      this.announceLater(
+      this.#announce(
         handle === 'move'
           ? { type: 'moved', title: event.title, previous, range }
           : {
@@ -1103,6 +1114,7 @@ export class SchedulerController {
               title: event.title,
               range,
             },
+        true,
       )
     }
     return true
@@ -1111,22 +1123,22 @@ export class SchedulerController {
   // -------------------------------------------------------------------------------------------
   // Focus after a commit (row 57)
 
-  private scheduleRetries() {
+  #scheduleRetries() {
     const win = this.root ? ownerWindow(this.root) : null
     queueMicrotask(() => {
-      this.tryRestore(false)
-      this.tryPendingFocus(false)
+      this.#tryRestore(false)
+      this.#tryPendingFocus(false)
     })
     if (win) {
       this.retryFrame.request(() => {
-        this.tryRestore(true)
-        this.tryPendingFocus(true)
+        this.#tryRestore(true)
+        this.#tryPendingFocus(true)
       })
     }
   }
 
-  private tryRestore(final: boolean) {
-    const restore = this.restore
+  #tryRestore(final: boolean) {
+    const restore = this.#restore
     if (!restore) {
       return
     }
@@ -1146,24 +1158,24 @@ export class SchedulerController {
           this.setActiveSlot(slot)
         }
         if (final) {
-          this.restore = null
+          this.#restore = null
         }
         return
       }
     }
     if (final) {
-      this.restore = null
+      this.#restore = null
       this.focusSlot(restore.slot)
     }
   }
 
-  private tryPendingFocus(final: boolean) {
-    const slot = this.pendingFocus
+  #tryPendingFocus(final: boolean) {
+    const slot = this.#pendingFocus
     if (!slot) {
       return
     }
     if (this.focusSlot(slot) || final) {
-      this.pendingFocus = null
+      this.#pendingFocus = null
     }
   }
 
@@ -1178,7 +1190,7 @@ export class SchedulerController {
     entry.onAction?.(createChangeEventDetails(reason, event))
   }
 
-  private commitSelection(range: SchedulerRange, event: Event, reason: SchedulerValueChangeReason) {
+  #commitSelection(range: SchedulerRange, event: Event, reason: SchedulerValueChangeReason) {
     const { model, setValue } = this.getParams()
     if (!isSchedulerRangeAvailable(model, range)) {
       return
@@ -1186,13 +1198,13 @@ export class SchedulerController {
     const details = createChangeEventDetails(reason, event)
     setValue(range, details)
     if (!details.isCanceled) {
-      this.announceNow({ type: 'selected', range })
+      this.#announce({ type: 'selected', range })
     }
   }
 
   handleClick(event: MouseEvent) {
-    if (this.suppressClick) {
-      this.suppressClick = false
+    if (this.#suppressClick) {
+      this.#suppressClick = false
       return
     }
     const part = this.findPart(getTarget(event))
@@ -1202,10 +1214,10 @@ export class SchedulerController {
     const grab = this.grab
     if (grab) {
       if (part.type === 'handle' && part.element === grab.element) {
-        this.cancelGrab()
+        this.#cancelGrab()
         return
       }
-      const slot = this.getPlacementSlot(part)
+      const slot = this.#getPlacementSlot(part)
       if (slot) {
         this.place(slot, event)
         return
@@ -1231,23 +1243,23 @@ export class SchedulerController {
   // Pointer gestures (rows 19, 53 to 56)
 
   handlePointerDown(event: PointerEvent) {
-    this.suppressClick = false
+    this.#suppressClick = false
     if (event.defaultPrevented || event.button !== 0 || this.gesture) {
       return
     }
     const part = this.findPart(getTarget(event))
-    if (!part) {
+    if (!part || part.interactive) {
       return
     }
     if (this.grab) {
       // A press during a grab places or cancels it on release; focus stays on the handle, so
       // the handle's blur is not a cancel (rows 52, 54).
-      if (this.placing) return
+      if (this.#placing) return
       const owner = new DragOwner(event.pointerId)
-      this.placing = { owner, x: event.clientX, y: event.clientY }
+      this.#placing = { owner, x: event.clientX, y: event.clientY }
       const doc = ownerDocument(this.grab.element)
-      doc.addEventListener('pointerup', this.handleGrabPointerUp, { signal: owner.signal })
-      doc.addEventListener('pointercancel', this.handleGrabPointerUp, { signal: owner.signal })
+      doc.addEventListener('pointerup', this.#handleGrabPointerUp, { signal: owner.signal })
+      doc.addEventListener('pointercancel', this.#handleGrabPointerUp, { signal: owner.signal })
       event.preventDefault()
       return
     }
@@ -1260,18 +1272,18 @@ export class SchedulerController {
     let origin: string | null
     if (part.type === 'handle') {
       schedulerEvent = model.eventsById.get(part.entry.event.id) ?? part.entry.event
-      if (!canMoveSchedulerEvent(model, schedulerEvent, this.getDisabledEvents())) {
+      if (!canMoveSchedulerEvent(model, schedulerEvent, this.#getDisabledEvents())) {
         return
       }
       kind = part.entry.handle
       origin = this.slotOfSegment(part.entry.segment)
     } else if (part.type === 'event') {
-      if (part.interactive || part.entry.inAgenda) {
+      if (part.entry.inAgenda) {
         return
       }
       schedulerEvent = model.eventsById.get(part.entry.event.id) ?? part.entry.event
       if (
-        !canMoveSchedulerEvent(model, schedulerEvent, this.getDisabledEvents()) ||
+        !canMoveSchedulerEvent(model, schedulerEvent, this.#getDisabledEvents()) ||
         part.entry.disabled
       ) {
         return
@@ -1279,7 +1291,7 @@ export class SchedulerController {
       kind = 'move'
       origin = this.slotOfSegment(part.entry.segment)
     } else {
-      if (part.interactive || model.readOnly) {
+      if (model.readOnly) {
         return
       }
       kind = 'select'
@@ -1289,6 +1301,7 @@ export class SchedulerController {
     if (!origin || !originElement) {
       return
     }
+    if (kind === 'select') this.#clearKeyboardSelection()
     const scroll = findScrollContainer(originElement, 'block')
     this.drag.start(event, {
       capture: part.element,
@@ -1308,7 +1321,7 @@ export class SchedulerController {
     })
   }
 
-  private autoScroll(gesture: Gesture) {
+  #autoScroll(gesture: Gesture) {
     const top = gesture.scroll?.scrollTop
     const left = gesture.scroll?.scrollLeft
     const point = { clientX: gesture.lastX, clientY: gesture.lastY }
@@ -1318,11 +1331,11 @@ export class SchedulerController {
       gesture.scroll &&
       (gesture.scroll.scrollTop !== top || gesture.scroll.scrollLeft !== left)
     ) {
-      this.updateGesture()
+      this.#updateGesture()
     }
   }
 
-  private updateGesture() {
+  #updateGesture() {
     const gesture = this.gesture
     if (!gesture?.started || gesture.canceled) {
       return
@@ -1346,7 +1359,7 @@ export class SchedulerController {
       const head = isSchedulerDateOnly(gesture.origin)
         ? offsetSchedulerSlot(model, gesture.origin, columns, model.timeGrid ? 0 : rows)
         : offsetSchedulerSlot(model, gesture.origin, 0, rows)
-      next = extendSchedulerSelection(gesture.origin, head, model.slotDuration)
+      next = extendSchedulerSelection(gesture.origin, head, model.slotDuration, model.slots.max)
     } else {
       next = applySchedulerPointerDelta(
         model,
@@ -1368,30 +1381,30 @@ export class SchedulerController {
     }
   }
 
-  private canContinue(event: SchedulerEvent | null) {
+  #canContinue(event: SchedulerEvent | null) {
     const { model } = this.getParams()
     if (!event) return !model.disabled && !model.readOnly
     const current = model.eventsById.get(event.id)
-    return Boolean(current && canMoveSchedulerEvent(model, current, this.getDisabledEvents()))
+    return Boolean(current && canMoveSchedulerEvent(model, current, this.#getDisabledEvents()))
   }
 
-  private releaseGesture(gesture: Gesture, event: PointerEvent) {
-    if (gesture.canceled || !this.canContinue(gesture.event)) {
+  #releaseGesture(gesture: Gesture, event: PointerEvent) {
+    if (gesture.canceled || !this.#canContinue(gesture.event)) {
       return
     }
     const { model } = this.getParams()
     if (gesture.started && gesture.range) {
       const range = gesture.range
-      this.suppressClick = true
+      this.#suppressClick = true
       if (gesture.kind === 'select') {
-        this.commitSelection(range, event, REASONS.drag)
+        this.#commitSelection(range, event, REASONS.drag)
         return
       }
       if (!isSchedulerRangeAvailable(model, range)) {
-        this.announceNow({ type: 'unavailable' })
+        this.#announce({ type: 'unavailable' })
         return
       }
-      this.commitEventChange(
+      this.#commitEventChange(
         gesture.event!,
         gesture.kind,
         gesture.original!,
@@ -1403,11 +1416,11 @@ export class SchedulerController {
     }
     if (gesture.held) {
       // A long press without a drag does nothing, and its click is not an action (row 19).
-      this.suppressClick = true
+      this.#suppressClick = true
       return
     }
     if (gesture.kind === 'select') {
-      this.commitSelection(
+      this.#commitSelection(
         getSchedulerDefaultSelection(model, gesture.origin),
         event,
         REASONS.pointer,
@@ -1416,32 +1429,29 @@ export class SchedulerController {
   }
 
   /** Escape during a gesture: restores and ignores the rest of the pointer's moves. */
-  private cancelGesture() {
+  #cancelGesture() {
     const gesture = this.gesture
     if (!gesture) {
       return
     }
     this.drag.cancel()
     gesture.range = null
-    this.suppressClick = true
+    this.#suppressClick = true
     this.emit()
   }
 
   // -------------------------------------------------------------------------------------------
   // Status (row 67)
 
-  private announceNow(announcement: SchedulerAnnouncement) {
-    this.statusTimeout.clear()
-    const { model } = this.getParams()
-    this.status.announce(getSchedulerAnnouncement(announcement, model.labels, model.locale))
-  }
-
-  private announceLater(announcement: SchedulerAnnouncement) {
+  #announce(announcement: SchedulerAnnouncement, delay = false) {
     const { model } = this.getParams()
     const text = getSchedulerAnnouncement(announcement, model.labels, model.locale)
-    this.statusTimeout.start(SCHEDULER_STATUS_DELAY, () => {
+    if (delay) {
+      this.statusTimeout.start(SCHEDULER_STATUS_DELAY, () => this.status.announce(text))
+    } else {
+      this.statusTimeout.clear()
       this.status.announce(text)
-    })
+    }
   }
 
   // -------------------------------------------------------------------------------------------

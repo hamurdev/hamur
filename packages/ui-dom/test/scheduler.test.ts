@@ -19,8 +19,8 @@ const STANDUP: SchedulerEvent = {
   end: '2026-11-10T10:00',
 }
 
-function setup(input: Partial<SchedulerModelInput> = {}) {
-  const model = resolveSchedulerModel({
+function makeModel(input: Partial<SchedulerModelInput>) {
+  return resolveSchedulerModel({
     view: 'day',
     date: '2026-11-10' as DateString,
     events: [STANDUP],
@@ -42,8 +42,11 @@ function setup(input: Partial<SchedulerModelInput> = {}) {
     labels: DEFAULT_SCHEDULER_LABELS,
     ...input,
   })
+}
+
+function setup(input: Partial<SchedulerModelInput> = {}) {
   const params: SchedulerControllerParams = {
-    model,
+    model: makeModel(input),
     todayProp: true,
     nowProp: true,
     timeZone: undefined,
@@ -74,7 +77,17 @@ function setup(input: Partial<SchedulerModelInput> = {}) {
   grid.addEventListener('focusin', (event) => controller.handleFocusIn(event))
   grid.addEventListener('focusout', (event) => controller.handleFocusOut(event))
   controller.mount(root)
-  return { controller, params, slots, root, grid }
+  function moveHandle() {
+    const handle = document.createElement('button')
+    grid.append(handle)
+    controller.registerHandle(handle, () => ({
+      event: STANDUP,
+      segment: params.model.segments[0],
+      handle: 'move',
+    }))
+    return handle
+  }
+  return { controller, params, slots, root, grid, moveHandle }
 }
 
 let warnSpy: ReturnType<typeof vi.spyOn>
@@ -145,6 +158,167 @@ describe('SchedulerController', () => {
 
     expect(document.activeElement).toBe(slots.get('2026-11-10T09:30'))
     controller.dispose()
+  })
+
+  it('keeps disabled event ids distinct even when an id contains a separator', async () => {
+    const { controller } = setup()
+    try {
+      const first = controller.setEventDisabled('a\0b', true)
+      await Promise.resolve()
+      expect(controller.getSnapshot().interaction.disabledEvents).toEqual(new Set(['a\0b']))
+      first()
+      controller.setEventDisabled('a', true)
+      controller.setEventDisabled('b', true)
+      await Promise.resolve()
+      expect(controller.getSnapshot().interaction.disabledEvents).toEqual(new Set(['a', 'b']))
+    } finally {
+      controller.dispose()
+    }
+  })
+
+  it('clips keyboard previews and commits to the partial final slot', () => {
+    const { controller, params, slots } = setup({ maxTime: '10:45' })
+    try {
+      const slot = slots.get('2026-11-10T10:00')!
+      slot.focus()
+      slot.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }),
+      )
+      const range = { start: '2026-11-10T10:00', end: '2026-11-10T10:45' }
+      expect(controller.getSnapshot().interaction.preview?.range).toEqual(range)
+      slots
+        .get('2026-11-10T10:30')!
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      expect(params.setValue).toHaveBeenCalledWith(range, expect.anything())
+    } finally {
+      controller.dispose()
+    }
+  })
+
+  it('discards the keyboard preview when selecting a different slot with the pointer', () => {
+    const { controller, slots, grid, params } = setup()
+    try {
+      grid.addEventListener('pointerdown', (event) => controller.handlePointerDown(event))
+      const first = slots.get('2026-11-10T09:00')!
+      first.focus()
+      first.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }),
+      )
+      expect(controller.getSnapshot().interaction.preview?.kind).toBe('select')
+      const next = slots.get('2026-11-10T10:00')!
+      next.focus()
+      next.dispatchEvent(
+        new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'mouse' }),
+      )
+      next.dispatchEvent(
+        new PointerEvent('pointerup', { bubbles: true, pointerId: 1, pointerType: 'mouse' }),
+      )
+      expect(params.setValue).toHaveBeenCalledTimes(1)
+      expect(controller.getSnapshot().interaction.preview).toBeNull()
+      next.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+      expect(params.setValue).toHaveBeenLastCalledWith(
+        { start: '2026-11-10T10:00', end: '2026-11-10T11:00' },
+        expect.anything(),
+      )
+    } finally {
+      controller.dispose()
+    }
+  })
+
+  it('does not place a grabbed event on an interactive child of a slot', () => {
+    const { controller, grid, params, slots, moveHandle } = setup()
+    try {
+      grid.addEventListener('click', (event) => controller.handleClick(event))
+      const handle = moveHandle()
+      const button = document.createElement('button')
+      const slot = slots.get('2026-11-10T10:00')!
+      slot.append(button)
+      const action = vi.fn()
+      button.addEventListener('click', action)
+      handle.click()
+      button.click()
+      expect(action).toHaveBeenCalledOnce()
+      expect(params.onEventChange).not.toHaveBeenCalled()
+      slot.click()
+      expect(params.onEventChange).toHaveBeenCalledOnce()
+    } finally {
+      controller.dispose()
+    }
+  })
+
+  it('keeps focus on a new choice while a page change is pending', () => {
+    const { controller, slots, params, grid } = setup()
+    try {
+      const first = slots.get('2026-11-10T09:00')!
+      first.focus()
+      first.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }))
+      expect(params.setDate).toHaveBeenCalledOnce()
+      const chosen = slots.get('2026-11-10T10:00')!
+      chosen.focus()
+      const next = document.createElement('div')
+      next.tabIndex = -1
+      grid.append(next)
+      params.model = makeModel({ date: '2026-11-11' })
+      controller.registerSlot('2026-11-11T09:00', next)
+      controller.sync()
+      expect(document.activeElement).toBe(chosen)
+    } finally {
+      controller.dispose()
+    }
+  })
+
+  it('drops the pending step announcement when the application cancels a move', () => {
+    vi.useFakeTimers()
+    const { controller, params, moveHandle } = setup()
+    try {
+      const status = document.createElement('div')
+      controller.setStatusElement(status)
+      const handle = moveHandle()
+      vi.mocked(params.onEventChange).mockImplementation((_, details) => details.cancel())
+      handle.focus()
+      for (const key of ['Enter', 'ArrowDown', 'Enter']) {
+        handle.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      }
+      expect(params.onEventChange).toHaveBeenCalledOnce()
+      const text = status.textContent
+      expect(text).toContain('picked up')
+      vi.advanceTimersByTime(350)
+      expect(status.textContent).toBe(text)
+    } finally {
+      controller.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears the keyboard preview immediately when the committed value is already null', () => {
+    const { controller, params, slots } = setup()
+    try {
+      const slot = slots.get('2026-11-10T09:00')!
+      slot.focus()
+      slot.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ArrowDown', shiftKey: true, bubbles: true }),
+      )
+      expect(controller.getSnapshot().interaction.preview?.kind).toBe('select')
+      expect(params.setValue).not.toHaveBeenCalled()
+
+      const listener = vi.fn()
+      const unsubscribe = controller.subscribe(listener)
+      controller.actions.clearSelection()
+
+      expect(controller.getSnapshot().interaction.preview).toBeNull()
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(params.setValue).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ reason: 'imperative-action' }),
+      )
+
+      controller.actions.clearSelection()
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(params.setValue).toHaveBeenCalledTimes(2)
+      unsubscribe()
+    } finally {
+      controller.dispose()
+    }
   })
 
   it('requests a move through actionsRef and leaves the events untouched', () => {
