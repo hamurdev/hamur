@@ -91,6 +91,8 @@ export interface ReloadSocket {
 }
 
 export interface DevVirtual {
+  /** Sent again on connection until the policies compile, even across a successful server rebuild. */
+  policyError?: string | undefined
   dir: string
   plugin: BunPlugin
   /** Writes every client virtual module whose source changed; returns the ids written. */
@@ -656,6 +658,7 @@ export function createDevVirtual(
       if (socket.data.devtools) return void devtoolsSockets.add(socket)
       sockets.add(socket)
       socket.send(reloadMessage(String(reloads)))
+      if (this.policyError) socket.send(this.policyError)
     },
     close(socket) {
       devtoolsSockets.delete(socket)

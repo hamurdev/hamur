@@ -614,7 +614,8 @@ export function createSsrWorkers(
     let whole = false
     building++
     try {
-      const store = files && (await units?.patch(files, outdir))
+      const failed = kitState(hamur).failedTemplates
+      const store = files && !failed?.size && (await units?.patch(files, outdir))
       if (store) {
         await mkdir(outdir, { recursive: true })
         await Bun.write(entryFile, `import ${q(store)}\n`)
@@ -623,8 +624,11 @@ export function createSsrWorkers(
         whole = true
         const output = await runBuild(ssrBuildConfig(hamur, outdir, first, assets.serverUrl), "server", hamur)
         const graph = output.metafile?.inputs ?? {}
+        // A failed write can leave a readable, stale file. Check the new graph before adopting it.
+        const paths = Object.keys(graph).map((file) => appPath(resolve(file)))
+        for (const [file, error] of failed ?? []) if (paths.includes(file)) throw error
         inputs.clear()
-        for (const file of Object.keys(graph)) inputs.add(appPath(resolve(file)))
+        for (const file of paths) inputs.add(file)
         units?.adopt(graph)
       }
     } catch (error) {
