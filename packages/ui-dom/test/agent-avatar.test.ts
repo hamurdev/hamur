@@ -577,6 +577,26 @@ describe('agentAvatarPrimitive', () => {
       expect(status.textContent).toBe('Ada is thinking')
     })
 
+    it.each([
+      { state: 'error', label: '', text: 'Ada had an error', delay: 0 },
+      { state: 'error', label: '  ', text: 'Ada had an error', delay: 0 },
+      { state: 'reviewing', label: '', text: 'Ada, reviewing', delay: 1000 },
+      { state: 'reviewing', label: '  ', text: 'Ada, reviewing', delay: 1000 },
+    ])(
+      'names and announces $state with a blank label "$label"',
+      ({ state, label, text, delay }) => {
+        const instance = create({ name: 'Ada', labels: { [state]: label } })
+        const { root, status } = parts(instance)
+        change(instance, { state })
+        expect(root.getAttribute('aria-label')).toBe(text)
+        if (delay > 0) {
+          expect(status.textContent).toBe('')
+          vi.advanceTimersByTime(delay)
+        }
+        expect(status.textContent).toBe(text)
+      },
+    )
+
     it('uses announceDelay', () => {
       const { instance, status } = setup({ announceDelay: 200 })
       change(instance, { state: 'working' })
