@@ -7,6 +7,7 @@ import type { ChunkGraph } from "../runtime/preload.ts"
 import { addBuildLogSink, setBuildLogLevel } from "../log/index.ts"
 import { build } from "./build.ts"
 import { createContext } from "./context.ts"
+import { checkBrowserFile } from "./import-guard.ts"
 import { runServiceWorkerBuild, serviceWorkerConfig, serviceWorkerOf } from "./service-worker.ts"
 import { devServiceWorkerManifest, type ServiceWorkerFile, type ServiceWorkerManifest } from "./service-worker-types.ts"
 
@@ -495,11 +496,10 @@ describe("hamur dev", () => {
       prerendered: [],
       assets: "/base/_hamur/",
     })
-    const entry = serviceWorkerOf(hamur)!
+    const entry = checkBrowserFile(hamur, serviceWorkerOf(hamur)!)
     const worker = await runServiceWorkerBuild(
       hamur,
       serviceWorkerConfig(hamur, entry, { entrypoints: [entry] }, false, devServiceWorkerManifest(hamur)),
-      entry,
     )
     const { assets, ...exported } = devServiceWorkerManifest(hamur)
     expect(evaluate(worker.code)).toEqual(exported)

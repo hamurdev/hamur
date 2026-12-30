@@ -1,4 +1,5 @@
 import type { HamurContext } from "../build/context.ts"
+import { checkBrowserFile } from "../build/import-guard.ts"
 import { envDefines } from "../build/env.ts"
 import { realPath } from "../build/paths.ts"
 import {
@@ -30,8 +31,9 @@ export function createDevServiceWorker(hamur: HamurContext, plugins: Bun.BunPlug
   let reads = new Set<string>()
   const builds = createBuildsUnderSaves()
 
-  const compile = async (entry: string): Promise<Built> => {
+  const compile = async (source: string): Promise<Built> => {
     await writeGeneratedEntry(hamur)
+    const entry = checkBrowserFile(hamur, source)
     const client: Bun.BuildConfig = {
       entrypoints: [entry],
       define: { ...envDefines(hamur.options, hamur.env, "client"), ...build.define },
@@ -41,7 +43,6 @@ export function createDevServiceWorker(hamur: HamurContext, plugins: Bun.BunPlug
     const worker = await runServiceWorkerBuild(
       hamur,
       serviceWorkerConfig(hamur, entry, client, false, devServiceWorkerManifest(hamur)),
-      entry,
     )
     return { code: worker.code, inputs: new Set([realPath(entry), ...worker.inputs]) }
   }
@@ -60,21 +61,21 @@ export function createDevServiceWorker(hamur: HamurContext, plugins: Bun.BunPlug
           headers: status === 200 ? headers : { ...headers, "content-type": "text/plain; charset=utf-8" },
         })
       if (entry === undefined || !serviceWorker.dev) return answer(unregisterWorker(hamur))
-      if (!built) {
-        const current = builds.run(() => compile(entry))
-        built = current
-        reads = new Set([realPath(entry)])
-        current.then(
-          (worker) => {
-            if (built === current) reads = worker.inputs
-          },
-          (error: unknown) => {
-            if (built === current) built = undefined
-            buildLogger("hamur").error(error instanceof Error ? error.message : String(error))
-          },
-        )
-      }
       try {
+        if (!built || !reads.has(checkBrowserFile(hamur, entry))) {
+          const current = builds.run(() => compile(entry))
+          built = current
+          reads = new Set([realPath(entry)])
+          current.then(
+            (worker) => {
+              if (built === current) reads = worker.inputs
+            },
+            (error: unknown) => {
+              if (built === current) built = undefined
+              buildLogger("hamur").error(error instanceof Error ? error.message : String(error))
+            },
+          )
+        }
         return answer((await built).code)
       } catch (error) {
         return answer(error instanceof Error ? error.message : String(error), 500)

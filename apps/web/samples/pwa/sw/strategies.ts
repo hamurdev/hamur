@@ -22,6 +22,7 @@ self.addEventListener("fetch", (event) => {
 
 precache()
 
+// To reuse this helper, put it in app/sw/cache.ts or shared/cache.ts.
 async function staleWhileRevalidate(event: FetchEvent, request: Request): Promise<Response> {
   const cache = await caches.open(IMAGES)
   const cached = await cache.match(request)

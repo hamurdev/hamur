@@ -1,8 +1,9 @@
-import { checkDirectories } from "../build/paths.ts"
-import { resolve } from "node:path"
+import { checkDirectories, fromRealPath } from "../build/paths.ts"
+import { basename, dirname, resolve, sep } from "node:path"
 import { targetDefines } from "../build/defines.ts"
 import { loadEnv } from "../build/env.ts"
 import { sourceDirs } from "../build/layers.ts"
+import { isPackageSpecifier, scanImports } from "../config/imports.ts"
 import { openConfig, type OpenConfig } from "../config/load.ts"
 import type { ResolvedConfig } from "../config/types.ts"
 import { moduleFiles } from "../kit/module.ts"
@@ -10,6 +11,7 @@ import { buildLogger } from "../log/index.ts"
 import { devBunfigText } from "./bunfig.ts"
 import type { DevPlan, RunnerOptions } from "./runner-protocol.ts"
 import { addNames, fileStamps, knownNames, restartFiles, rootRestartNames, type FileStamps } from "./stamps.ts"
+import { isWatched } from "./watch-paths.ts"
 import { usesDevCertificate } from "./tls.ts"
 
 /** The `[serve.static] define` of the dev bunfig: what the dev client bundle inlines, read from `source` as the env. */
@@ -20,16 +22,30 @@ export async function devBunfigDefines(
   return targetDefines(config, await loadEnv(config, source), "client")
 }
 
-function restartNames(options: RunnerOptions, rootDir: string, config: ResolvedConfig): Map<string, Set<string>> {
-  const names = knownNames(options, rootDir)
-  for (const layer of config.layers) addNames(names, layer.rootDir, rootRestartNames())
-  for (const { srcDir } of sourceDirs(config)) addNames(names, srcDir, ["env.ts"])
-  return names
+async function configImports({ config, files }: OpenConfig): Promise<string[]> {
+  const roots = [config.rootDir, ...config.layers.map((layer) => layer.rootDir)]
+  const appPath = fromRealPath(roots)
+  const imports = new Set<string>()
+  for (const file of files) {
+    if (file.split(sep).includes("node_modules")) continue
+    for (const { kind, path } of await scanImports(file)) {
+      if (kind !== "import-statement" || (isPackageSpecifier(path) && !path.startsWith("#"))) continue
+      try {
+        const target = appPath(Bun.resolveSync(path, dirname(file)))
+        if (isWatched(target, roots)) imports.add(target)
+      } catch {
+        // A type-only import can be absent at runtime.
+      }
+    }
+  }
+  return [...imports]
 }
 
 /** A dev start's config, read once: the plan is made of it, then the runner's context. */
 export interface DevStart {
   config: OpenConfig
+  imports: string[]
+  names: Map<string, Set<string>>
   /** The files that restart the runner, as they were before it read them. */
   files: FileStamps
 }
@@ -53,21 +69,27 @@ export async function openDevConfig(options: RunnerOptions, known: FileStamps): 
     command: options.command,
   })
   checkDirectories(config.config)
-  const named = [
-    ...restartFiles(restartNames(options, rootDir, config.config), options, rootDir),
-    ...moduleFiles(config.config.modules),
-  ]
+  const imports = await configImports(config)
+  const names = knownNames(options, rootDir)
+  for (const layer of config.config.layers) addNames(names, layer.rootDir, rootRestartNames())
+  for (const { srcDir } of sourceDirs(config.config)) addNames(names, srcDir, ["env.ts"])
+  for (const file of imports) addNames(names, dirname(file), [basename(file)])
+  const named = [...restartFiles(names, options, rootDir), ...moduleFiles(config.config.modules)]
   const met = await fileStamps(named.filter((file) => !Object.hasOwn(known, file)))
-  return { config, files: Object.fromEntries(named.map((file) => [file, known[file] ?? met[file]!])) }
+  const files = Object.fromEntries(named.map((file) => [file, known[file] ?? met[file]!]))
+  return { config, imports, names, files }
 }
 
-export async function devPlan(options: RunnerOptions, { config: { config }, files }: DevStart): Promise<DevPlan> {
+export async function devPlan(
+  options: RunnerOptions,
+  { config: { config }, names, files }: DevStart,
+): Promise<DevPlan> {
   const rootDir = resolve(options.rootDir)
   const { devServer, server } = config
   return {
     buildDir: config.buildDir,
     bunfig: await devBunfigText(rootDir, await devBunfigDefines(config, process.env)),
-    restartOn: Object.fromEntries([...restartNames(options, rootDir, config)].map(([dir, names]) => [dir, [...names]])),
+    restartOn: Object.fromEntries([...names].map(([dir, files]) => [dir, [...files]])),
     files,
     baseURL: config.app.baseURL,
     host: options.host ?? devServer.host,
