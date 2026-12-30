@@ -1,13 +1,10 @@
 import { lstatSync, readFileSync, readdirSync, rmSync, statSync, watch, type FSWatcher, type Stats } from "node:fs"
 import { readdir, rm, stat, utimes, writeFile } from "node:fs/promises"
-import { basename, dirname, join, relative, sep } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 import type { NamedDirs } from "./named-dirs.ts"
+import { IGNORED, isIgnored, isInside, isWatched, isWatchedBy } from "./watch-paths.ts"
 
-export const IGNORED = new Set(["node_modules", ".hamur", ".output", ".git", ".data"])
 const DEBOUNCE_MS = 50
-const TEMP_NAME = /^(\..*|sed[A-Za-z0-9]{6})$/
-const TEMP_SUFFIX = /(~|\.swp|\.swx|\.tmp)$/
-const DOTENV = /^\.env(\..+)?$|^\.hamurignore$/
 /** Written by `Watcher.armed` into each watched directory; never copied into a build. */
 export const isProbeFile = (name: string) => name === ".hamur-probe" || /^\.hamur-probe-[\da-f-]{36}$/.test(name)
 const PROBE_EVERY_MS = 100
@@ -36,24 +33,6 @@ export function batchScans(scan: () => Promise<void>): () => Promise<void> {
   }
 
   return () => (running ? (waiting ??= Promise.withResolvers<void>()).promise : run())
-}
-
-export function isIgnored(relative: string): boolean {
-  const name = basename(relative)
-  return (
-    relative.split(/[\\/]/).some((segment) => IGNORED.has(segment)) ||
-    TEMP_SUFFIX.test(name) ||
-    (TEMP_NAME.test(name) && !DOTENV.test(name))
-  )
-}
-
-export function isInside(file: string, dir: string): boolean {
-  return file === dir || file.startsWith(dir.endsWith(sep) ? dir : dir + sep)
-}
-
-/** Whether a watch of `dirs` reports `path`: it is below one of them and no ignored folder hides it there. */
-export function isWatched(path: string, dirs: Iterable<string>): boolean {
-  return [...dirs].some((dir) => isInside(path, dir) && !isIgnored(relative(dir, path)))
 }
 
 export async function existingDirs(dirs: string[]): Promise<string[]> {
@@ -100,9 +79,8 @@ const stamp = (info: { mtimeMs: number; size: number }) => info.mtimeMs + ":" + 
 
 /** `dirs` without those inside another one, unless an ignored folder (`node_modules`) hides them there. */
 function watchRoots(dirs: string[]): string[] {
-  const covered = (dir: string, other: string) => isInside(dir, other) && !isIgnored(relative(other, dir))
   return dirs.filter(
-    (dir, index) => !dirs.some((other, at) => at !== index && covered(dir, other) && (dir !== other || at < index)),
+    (dir, index) => !dirs.some((other, at) => at !== index && isWatchedBy(dir, other) && (dir !== other || at < index)),
   )
 }
 
@@ -316,7 +294,7 @@ export function watchFiles(
 
   function notify(file: string): void {
     if (
-      roots.some((dir) => isInside(file, dir) && file !== dir && !isIgnored(relative(dir, file))) ||
+      roots.some((dir) => file !== dir && isWatchedBy(file, dir)) ||
       (named?.counts(file) && !isIgnored(basename(file)))
     )
       record(file)
