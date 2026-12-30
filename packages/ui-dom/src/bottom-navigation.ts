@@ -29,7 +29,7 @@ import { resolveKeyboardInputTarget } from './drawer-touch'
 import { moveLinkRowFocus } from './link-row'
 import { tabbable } from './popups/tabbable'
 import { Timeout } from './popups/timeout'
-import { readText } from './read-text'
+import { hasAccessibleName } from './read-text'
 import { readScroll, watchScroll } from './scroll-direction'
 
 export type BottomNavigationScrollContainer = Element | null | (() => Element | null)
@@ -322,34 +322,6 @@ export interface BottomNavigationItemApi {
   attachText(key: 'labels' | 'badges'): () => void
 }
 
-function hasNameContent(element: Element) {
-  if (element.getAttribute('aria-label')?.trim() || element.getAttribute('title')?.trim())
-    return true
-  if (element.tagName === 'IMG' && element.getAttribute('alt')?.trim()) return true
-  // Start at the children: a referenced Label names the Link even when hidden itself.
-  let named = false
-  const text = readText(element.childNodes, (child) => {
-    if (child.getAttribute('data-slot') === 'bottom-navigation-item-badge') return true
-    if (child.getAttribute('aria-label')?.trim()) named = true
-    return false
-  })
-  return named || Boolean(text)
-}
-
-function hasLinkName(element: Element, observe: (node: Element) => void) {
-  const ids = element.getAttribute('aria-labelledby')?.trim()
-  if (ids) {
-    const root = element.getRootNode() as Document | ShadowRoot
-    for (const id of ids.split(/\s+/)) {
-      const label = root.getElementById?.(id)
-      if (!label) continue
-      observe(label)
-      if (hasNameContent(label)) return true
-    }
-  }
-  return hasNameContent(element)
-}
-
 function watchLinkWarnings(element: Element) {
   const checks = new Timeout()
   // The Label can bind after the Link, or change without a change to the Link's props.
@@ -361,7 +333,7 @@ function watchLinkWarnings(element: Element) {
       const facts = {
         anchor: element.tagName === 'A',
         href: element.hasAttribute('href'),
-        named: hasLinkName(element, observe),
+        named: hasAccessibleName(element, { skipSlot: 'bottom-navigation-item-badge', observe }),
       }
       for (const message of getBottomNavigationLinkWarnings(facts)) warn(message)
     })
