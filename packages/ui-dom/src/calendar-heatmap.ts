@@ -96,20 +96,20 @@ const CELL_SELECTOR = '[role="gridcell"][data-date]:not([data-padding])'
  * `getParams`. `onUpdate` signals a change every Cell reads; `onHover` one only ActiveDay reads.
  */
 export class CalendarHeatmapController {
-  private interaction: CalendarInteraction = {
+  #interaction: CalendarInteraction = {
     anchor: null,
     hovered: null,
     activeDate: null,
     focusedDate: null,
     status: '',
   }
-  private pointer: DateString | null = null
-  private cache: {
+  #pointer: DateString | null = null
+  #cache: {
     params: CalendarHeatmapControllerParams
     interaction: CalendarInteraction
     model: CalendarHeatmapModel
   } | null = null
-  private grid: HTMLElement | null = null
+  #grid: HTMLElement | null = null
 
   /** Called after a change the Cells read: the selection, the preview, the focus, the status. */
   onUpdate: (() => void) | undefined
@@ -119,44 +119,44 @@ export class CalendarHeatmapController {
   constructor(private readonly getParams: () => CalendarHeatmapControllerParams) {}
 
   setGrid(element: HTMLElement | null) {
-    this.grid = element
+    this.#grid = element
   }
 
   model(): CalendarHeatmapModel {
     const params = this.getParams()
-    if (this.cache?.params === params && this.cache.interaction === this.interaction) {
-      return this.cache.model
+    if (this.#cache?.params === params && this.#cache.interaction === this.#interaction) {
+      return this.#cache.model
     }
-    const model = resolveCalendarHeatmapModel(params, this.interaction)
-    const { anchor, status } = this.interaction
+    const model = resolveCalendarHeatmapModel(params, this.#interaction)
+    const { anchor, status } = this.#interaction
     if ((status && model.selectionMode !== 'range') || (anchor && !model.calendar.anchor)) {
-      this.interaction = { ...this.interaction, anchor: null, hovered: null, status: '' }
+      this.#interaction = { ...this.#interaction, anchor: null, hovered: null, status: '' }
     }
-    this.cache = { params, interaction: this.interaction, model }
+    this.#cache = { params, interaction: this.#interaction, model }
     return model
   }
 
   /** The day the pointer is over, `null` when it is over none. */
   get hovered() {
-    return this.pointer
+    return this.#pointer
   }
 
   /** The text of the range status region. */
   get status() {
-    return this.interaction.status
+    return this.#interaction.status
   }
 
-  private update(next: Partial<CalendarInteraction>) {
-    this.interaction = { ...this.interaction, ...next }
+  #update(next: Partial<CalendarInteraction>) {
+    this.#interaction = { ...this.#interaction, ...next }
     this.onUpdate?.()
   }
 
-  private findCell(date: DateString) {
+  #findCell(date: DateString) {
     // Both navigation and highlightDate supply validated ISO dates.
-    return this.grid?.querySelector<HTMLElement>(`${CELL_SELECTOR}[data-date="${date}"]`)
+    return this.#grid?.querySelector<HTMLElement>(`${CELL_SELECTOR}[data-date="${date}"]`)
   }
 
-  private cellDate(target: EventTarget | null): DateString | null {
+  #cellDate(target: EventTarget | null): DateString | null {
     const date = closest(target as Node | null, CELL_SELECTOR)?.getAttribute('data-date')
     return isValidDate(date) ? date : null
   }
@@ -168,7 +168,7 @@ export class CalendarHeatmapController {
       if (model.calendar.anchor) {
         event.preventDefault()
         event.stopPropagation()
-        this.update({
+        this.#update({
           anchor: null,
           hovered: null,
           status: getCalendarStatusMessage(model.calendar, { type: 'cancel' }),
@@ -176,7 +176,7 @@ export class CalendarHeatmapController {
       }
       return
     }
-    const from = this.cellDate(event.target)
+    const from = this.#cellDate(event.target)
     if (
       !from ||
       event.altKey ||
@@ -200,8 +200,8 @@ export class CalendarHeatmapController {
       event.ctrlKey,
     )
     if (!target) return
-    this.update({ activeDate: target, hovered: null })
-    this.findCell(target)?.focus()
+    this.#update({ activeDate: target, hovered: null })
+    this.#findCell(target)?.focus()
   }
 
   /** A day was pressed: a click (`pointer`) or Enter and Space on it (`keyboard`). */
@@ -222,29 +222,29 @@ export class CalendarHeatmapController {
             type: 'commit',
             value: press.value as { start: string; end: string },
           })
-        : this.interaction.status
-    this.update({ anchor: press.anchor, hovered: null, activeDate: date, status })
+        : this.#interaction.status
+    this.#update({ anchor: press.anchor, hovered: null, activeDate: date, status })
   }
 
   onCellFocus(date: DateString) {
-    const changed = this.interaction.focusedDate !== date
-    this.update({ activeDate: date, focusedDate: date })
+    const changed = this.#interaction.focusedDate !== date
+    this.#update({ activeDate: date, focusedDate: date })
     if (changed) this.getParams().onHighlightChange?.(date)
   }
 
   onCellHover(date: DateString | null) {
-    if (this.pointer === date) return
-    this.pointer = date
+    if (this.#pointer === date) return
+    this.#pointer = date
     this.onHover?.()
-    if (this.interaction.anchor && this.interaction.hovered !== date) {
-      this.update({ hovered: date })
+    if (this.#interaction.anchor && this.#interaction.hovered !== date) {
+      this.#update({ hovered: date })
     }
   }
 
   /** Focus left the grid. */
   onBlur() {
-    if (this.interaction.focusedDate != null) {
-      this.update({ focusedDate: null })
+    if (this.#interaction.focusedDate != null) {
+      this.#update({ focusedDate: null })
       this.getParams().onHighlightChange?.(null)
     }
   }
@@ -252,14 +252,14 @@ export class CalendarHeatmapController {
   /** Moves the tab stop to `date`, and focus with it while focus is inside the grid (`highlightedDate`). */
   highlightDate(date: string | null | undefined) {
     if (!isValidDate(date)) return
-    if (this.interaction.activeDate !== date) this.update({ activeDate: date })
-    if (this.interaction.focusedDate != null && this.interaction.focusedDate !== date) {
-      this.findCell(date)?.focus()
+    if (this.#interaction.activeDate !== date) this.#update({ activeDate: date })
+    if (this.#interaction.focusedDate != null && this.#interaction.focusedDate !== date) {
+      this.#findCell(date)?.focus()
     }
   }
 
   dispose() {
-    this.grid = null
+    this.#grid = null
     this.onUpdate = undefined
     this.onHover = undefined
   }
