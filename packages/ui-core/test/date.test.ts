@@ -91,6 +91,9 @@ describe('date engine', () => {
       { name: 'one-digit month and day', value: '2026-1-1' },
       { name: 'a leading space', value: ' 2026-01-01' },
       { name: 'a trailing space', value: '2026-01-01 ' },
+      { name: 'the first day beyond the UTC date limit', value: '275760-09-14' },
+      { name: 'a year that loses precision', value: '99999999999999999999-01-01' },
+      { name: 'an unnecessary leading zero', value: '00001-01-01' },
       { name: 'year 0', value: '0000-01-01' },
       { name: 'a three-digit year', value: '999-01-01' },
       { name: 'a negative year', value: '-2026-01-01' },
@@ -250,6 +253,11 @@ describe('date engine', () => {
     it('crosses a year boundary for a week', () => {
       expect(startOfWeek(d('2027-01-01'), 1)).toBe('2026-12-28')
       expect(endOfWeek(d('2026-12-31'), 0)).toBe('2027-01-02')
+    })
+
+    it('does not count missing days before year one twice', () => {
+      expect(endOfWeek(d('0001-01-01'), 0)).toBe('0001-01-06')
+      expect(endOfWeek(d('0001-01-01'), 2)).toBe('0001-01-01')
     })
   })
 
@@ -411,6 +419,17 @@ describe('date engine', () => {
     it('returns an empty string for an invalid date or month', () => {
       expect(formatFullDate('en-US', d('2026-02-30'))).toBe('')
       expect(formatMonthName('en-US', '2026-13' as any)).toBe('')
+    })
+
+    it('formats the last UTC day but rejects unrepresentable dates before calling Intl', () => {
+      const last = d('275760-09-13')
+      const beyond = d('275760-09-14')
+      expect(formatFullDate('en-US', last)).toContain('September 13')
+      expect(formatFullDate('en-US', beyond)).toBe('')
+      expect(formatDayRange('en-US', { start: last, end: beyond })).toBe('')
+      expect(formatMonthName('en-US', '275760-10')).toBe('')
+      expect(formatMonthRange('en-US', '275760-09', '275761-01')).toBe('')
+      expect(addDays(beyond, -1)).toBe(last)
     })
 
     it('falls back to en-US for an invalid locale', () => {

@@ -1060,8 +1060,8 @@ export function getCalendarWeekdays(locale: string, firstDay: number): CalendarW
 }
 
 function getGridMonth(model: CalendarModel, offset: number) {
-  if (!model.visibleMonth || offset === 0) return model.visibleMonth
-  const month = addMonthsToMonth(model.visibleMonth, offset)
+  if (!model.visibleMonth) return null
+  const month = offset ? addMonthsToMonth(model.visibleMonth, offset) : model.visibleMonth
   return isValidMonth(month) ? month : null
 }
 

@@ -156,6 +156,21 @@ describe('the calendar heatmap primitive in the DOM', () => {
     expect(document.activeElement).toBe(cells.get('2026-03-31'))
   })
 
+  it('keeps padding before the first calendar day inert and distinct from that day', async () => {
+    const date = '0001-01-01'
+    const { grid, cells } = render({ start: date, end: date, firstDayOfWeek: 5, locale: 'en-US' })
+    await flush()
+    const first = grid.querySelector('[role="gridcell"]')!
+    expect(first.hasAttribute('data-padding')).toBe(true)
+    expect(cells.get('0000-12-29')!.hasAttribute('data-weekend')).toBe(false)
+    expect(cells.get('0000-12-30')!.hasAttribute('data-weekend')).toBe(true)
+    expect(cells.get('0000-12-31')!.hasAttribute('data-weekend')).toBe(true)
+    expect(first.hasAttribute('aria-label')).toBe(false)
+    expect(first.hasAttribute('tabindex')).toBe(false)
+    expect(grid.querySelectorAll('[tabindex="0"]')).toHaveLength(1)
+    expect(cells.get(date)!.getAttribute('tabindex')).toBe('0')
+  })
+
   it('keeps arrows inside the range', async () => {
     const { cells } = render()
     await flush()

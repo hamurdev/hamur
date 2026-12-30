@@ -659,6 +659,12 @@ describe('calendar core', () => {
       expect(state('2026-11-07')).toMatchObject({ selected: false, inRange: false })
     })
 
+    it('rejects a range with redundant leading zeros in the years', () => {
+      const result = model({ mode: 'range', value: { start: '02026-11-03', end: '02026-11-06' } })
+      expect(result.range).toBeNull()
+      expect(getCalendarDayState(result, d('2026-11-04')).selected).toBe(false)
+    })
+
     it('flags the pending range from the anchor to the preview end, either way', () => {
       const result = model({ mode: 'range' }, { anchor: d('2026-11-10'), hovered: d('2026-11-07') })
       const state = (date: string) => getCalendarDayState(result, d(date))

@@ -8,10 +8,13 @@ export const HEAT_LEVELS = 5
 /** Maps a value to its level, `0` to `levels - 1`; `max` is the largest value of the scale. */
 export type GetHeatLevel = (value: number, context: { max: number; levels: number }) => number
 
-/** `levels` read as an integer of at least 2. */
+/**
+ * Defaults to 5. The legend creates an entry per level, so a rounded-down count outside
+ * 2 through 65535 falls back to the smallest usable scale of 2.
+ */
 export function getHeatLevelCount(levels: number | undefined) {
-  const count = Math.floor(Number(levels ?? HEAT_LEVELS))
-  return Number.isFinite(count) && count >= 2 ? count : 2
+  const count = Math.floor(levels ?? HEAT_LEVELS)
+  return count >= 2 && count <= 65535 ? count : 2
 }
 
 /** The default mapping: 0 at or below 0, else linear to the largest value. */
@@ -78,7 +81,8 @@ export function getHeatLegend({
   integer,
   getLevel,
 }: HeatLegendInput): HeatLegendLevel[] {
-  const known = !getLevel && top > 0 && Number.isFinite(top)
+  levels = getHeatLevelCount(levels)
+  const known = !getLevel && top > 0 && (integer ? Number.isSafeInteger(top) : Number.isFinite(top))
   let next = 1
   return Array.from({ length: levels }, (_, index) => {
     if (index === 0) return { level: 0, min: null, max: 0 }
@@ -93,13 +97,11 @@ export function getHeatLegend({
     const min = next
     let max = top
     if (index < levels - 1) {
-      // Find adjacent representable integers on either side of the boundary. Above the
-      // safe integer range, adding or subtracting one can leave the number unchanged.
+      // Binary search keeps the cost bounded even for the largest safe integer.
       max = 0
       next = top
-      for (;;) {
-        const mid = Math.floor(max + (next - max) / 2)
-        if (mid <= max || mid >= next) break
+      while (next - max > 1) {
+        const mid = max + Math.floor((next - max) / 2)
         if (getDefaultHeatLevel(mid, top, levels) <= index) max = mid
         else next = mid
       }

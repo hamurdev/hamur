@@ -1169,6 +1169,13 @@ const NAME_WARNING =
   'A Calendar has no accessible name. Add `aria-label` or `aria-labelledby` to the root, ' +
   'or render it inside <Field.Root> with a <Field.Label>, so screen readers can announce it.'
 
+function hasCalendarName(value: unknown) {
+  const name = isElement(value)
+    ? value.getAttribute('aria-labelledby')?.trim() || value.getAttribute('aria-label')
+    : value
+  return typeof name === 'string' ? name.trim() : name
+}
+
 /**
  * The development warning for a calendar without an accessible name. A Field.Label registers its
  * id after the first commit, so the warning waits a tick and is dropped if a name shows up.
@@ -1183,15 +1190,14 @@ export class CalendarNameCheck {
     if (process.env.NODE_ENV === 'production') {
       return
     }
-    const name = isElement(accessibleName)
-      ? accessibleName.getAttribute('aria-labelledby')?.trim() ||
-        accessibleName.getAttribute('aria-label')
-      : accessibleName
-    if (typeof name === 'string' ? name.trim() : name) {
+    if (hasCalendarName(accessibleName)) {
       this.timeout.clear()
       return
     }
-    this.timeout.start(0, () => warn(this.message))
+    this.timeout.start(0, () => {
+      // A picker can label its calendar after binding without another props commit.
+      if (!hasCalendarName(accessibleName)) warn(this.message)
+    })
   }
 
   dispose() {

@@ -8,8 +8,8 @@ import {
   addDays,
   addYears,
   compareDates,
+  differenceInDays,
   differenceInMonths,
-  endOfWeek,
   formatDayRange as formatCalendarHeatmapRange,
   formatFullDate,
   formatMonthCell,
@@ -18,7 +18,7 @@ import {
   getMonthOf,
   getWeekdayName,
   isValidDate,
-  startOfWeek,
+  MIN_DATE,
 } from './date'
 import type { DateRange, DateString, MonthString, Weekday } from './date'
 import {
@@ -115,10 +115,12 @@ export const CALENDAR_HEATMAP_WARNINGS = {
     'CalendarHeatmap ignores the `data` entries {keys}: a key must be a date ' +
     '`YYYY-MM-DD` and a value a finite number. Bucket timestamps into calendar days in the ' +
     "application's time zone before passing them.",
+  invalidRange:
+    'CalendarHeatmap cannot show this range. Use valid dates and show at most 65,535 days at a time.',
   invertedRange:
     'CalendarHeatmap got a `start` after its `end`, so it renders no weeks. ' +
     'Pass a `start` on or before the `end`.',
-  levels: 'CalendarHeatmap needs at least 2 `levels`, so it uses 2. Pass an integer of 2 or more.',
+  levels: 'CalendarHeatmap needs at least 2 and at most 65535 `levels`, so it uses 2.',
   getLevel:
     'CalendarHeatmap `getLevel` returned {level} for {value}, outside 0 to {top}, so ' +
     'the level was clamped. Return an integer from 0 to `levels - 1`.',
@@ -154,17 +156,21 @@ export interface CalendarHeatmapRange {
 /**
  * The range: `end` defaults to today and `start` to the day after `end` minus one year. `null`
  * while neither `end` nor today is known (the server render before mount), or when `start` is
- * after `end`.
+ * after `end`, either bound is invalid, or the grid would exceed 65,535 days.
  */
 export function getCalendarHeatmapRange(
   start: string | null | undefined,
   end: string | null | undefined,
   today: string | null | undefined,
 ): CalendarHeatmapRange | null {
-  const last = isValidDate(end) ? end : isValidDate(today) ? today : null
-  if (!last) return null
-  const first = isValidDate(start) ? start : addDays(addYears(last, -1), 1)
-  return compareDates(first, last) > 0 ? null : { start: first, end: last }
+  const last = end ?? today
+  if (!isValidDate(last)) return null
+  const first =
+    start ?? (Number(last.slice(0, -6)) === 1 ? MIN_DATE : addDays(addYears(last, -1), 1))
+  if (!isValidDate(first)) return null
+  // Every day becomes a cell. Reject excessive ranges before allocating any weeks.
+  const span = differenceInDays(first, last)
+  return span >= 0 && span < 65535 ? { start: first, end: last } : null
 }
 
 /** Whether `start` and `end` are both given and `start` is after `end`. */
@@ -210,8 +216,7 @@ export function getCalendarHeatmapStats(
   let integer = true
   if (data && range) {
     for (const key of Object.keys(data)) {
-      if (!isValidDate(key)) continue
-      if (compareDates(key, range.start) < 0 || compareDates(key, range.end) > 0) continue
+      if (!inRange(range, key)) continue
       const value = getCalendarHeatmapValue(data, key)
       if (value === null) continue
       count += 1
@@ -325,25 +330,23 @@ export function resolveCalendarHeatmapModel(
       mode: selectionMode === 'range' ? 'range' : 'single',
       // Calendar validates and orders range endpoints. Single mode accepts only a scalar here.
       value: mode === 'range' || (mode === 'single' && isValidDate(value)) ? value : null,
+      visibleMonth: range?.start,
       min: range?.start,
       max: range?.end,
       locale: input.locale,
       firstDayOfWeek: input.firstDayOfWeek,
-      visibleMonth: range ? getMonthOf(range.start) : null,
-      visibleMonths: range ? differenceInMonths(range.start, range.end) + 1 : 1,
       today: input.today,
       readOnly: selectionMode === 'none',
       rtl: input.rtl,
-      labels: {
-        today: labels.today,
-        selected: labels.selected,
-        rangeStart: labels.rangeStart,
-        rangeSelected: labels.rangeSelected,
-        rangeCanceled: labels.rangeCanceled,
-      },
+      labels,
     },
     range || !interaction ? interaction : { ...interaction, anchor: null },
   )
+  // Ctrl+Home/End span the heatmap, including the partial year beyond Calendar's last full year.
+  if (range) {
+    calendar.visibleMonth ??= getMonthOf(range.start)
+    calendar.visibleMonths = differenceInMonths(range.start, range.end) + 1
+  }
   const model: CalendarHeatmapModel = {
     range,
     locale: input.locale,
@@ -361,17 +364,26 @@ export function resolveCalendarHeatmapModel(
     tabStop: null,
   }
   model.tabStop = getCalendarHeatmapTabStop(model)
+  calendar.tabStop = model.tabStop
   return model
 }
 
 export const isCalendarHeatmapDayInRange = (
   model: CalendarHeatmapModel,
   date: string | null | undefined,
-): date is DateString =>
-  model.range != null &&
-  isValidDate(date) &&
-  compareDates(date, model.range.start) >= 0 &&
-  compareDates(date, model.range.end) <= 0
+): date is DateString => inRange(model.range, date)
+
+function inRange(
+  range: CalendarHeatmapRange | null,
+  date: string | null | undefined,
+): date is DateString {
+  return (
+    range != null &&
+    isValidDate(date) &&
+    compareDates(date, range.start) >= 0 &&
+    compareDates(date, range.end) <= 0
+  )
+}
 
 /**
  * The day that holds the tab stop: the last focused day in the range, else the selected day (a
@@ -393,30 +405,30 @@ export function getCalendarHeatmapTabStop(model: CalendarHeatmapModel): DateStri
 export function getCalendarHeatmapWeeks(model: CalendarHeatmapModel): CalendarHeatmapWeek[] {
   const { range } = model
   if (!range) return []
+  const first = differenceInDays(MIN_DATE, range.start)
+  const last = differenceInDays(MIN_DATE, range.end)
+  // 0001-01-01 was a Monday.
+  const leading = (first + 8 - model.firstDay) % 7
   const weeks: CalendarHeatmapWeek[] = []
-  const last = endOfWeek(range.end, model.firstDay)
-  for (
-    let start = startOfWeek(range.start, model.firstDay);
-    compareDates(start, last) <= 0;
-    start = addDays(start, 7)
-  ) {
+  for (let start = first - leading; start <= last; start += 7) {
     const days: CalendarHeatmapDay[] = []
     for (let offset = 0; offset < 7; offset += 1) {
-      const date = addDays(start, offset)
+      const day = start + offset
+      // Only padding can precede year one. addDays clamps those cells to January 1.
       days.push({
-        date,
-        weekday: getDayOfWeek(date),
-        padding: !isCalendarHeatmapDayInRange(model, date),
+        date: day < 0 ? `0000-12-${32 + day}` : addDays(MIN_DATE, day),
+        weekday: ((model.firstDay + offset) % 7) as Weekday,
+        padding: day < first || day > last,
       })
     }
-    weeks.push({ start, days })
+    weeks.push({ start: days[0].date, days })
   }
   return weeks
 }
 
 /** Whether the range's first and last days are in different years. */
 const spansYears = (model: CalendarHeatmapModel) =>
-  model.range != null && model.range.start.slice(0, 4) !== model.range.end.slice(0, 4)
+  model.range != null && model.range.start.slice(0, -6) !== model.range.end.slice(0, -6)
 
 /** The month of a week: the month of its first day inside the range. */
 export function getCalendarHeatmapWeekMonth(
@@ -483,13 +495,14 @@ export function getCalendarHeatmapLayout(model: CalendarHeatmapModel): CalendarH
     model.range?.end,
     model.firstDay,
     model.locale,
-    model.calendar.weekend.join(','),
+    model.calendar.weekend,
   ].join('|')
   const cached = layouts.get(key)
   if (cached) return cached
   const weeks = getCalendarHeatmapWeeks(model)
   const months = getCalendarHeatmapMonths(model, weeks)
   const weekdays = getCalendarHeatmapWeekdays(model)
+  let monthIndex = 0
   const rows: CalendarHeatmapRow[] =
     model.orientation === 'horizontal'
       ? weekdays.map((weekday, index) => ({
@@ -501,7 +514,7 @@ export function getCalendarHeatmapLayout(model: CalendarHeatmapModel): CalendarH
       : weeks.map((week, index) => ({
           key: week.start,
           weekday: null,
-          month: months.find((month) => month.start === index) ?? null,
+          month: months[monthIndex]?.start === index ? months[monthIndex++] : null,
           days: week.days,
         }))
   const layout = { orientation: model.orientation, weeks, months, weekdays, rows }
@@ -593,8 +606,8 @@ export function getCalendarHeatmapDayState(
   date: DateString,
 ): CalendarHeatmapDayState {
   const day = getCalendarSelectionState(model.calendar, date)
-  const padding = !isCalendarHeatmapDayInRange(model, date)
   const { value, level } = getCalendarHeatmapDayLevel(model, date)
+  const padding = value === null && !isCalendarHeatmapDayInRange(model, date)
   const selectable = model.selectionMode !== 'none' && !padding
   const selected = selectable && day.selected
   const today = !padding && model.calendar.today === date

@@ -12,6 +12,20 @@ describe('heat levels', () => {
     expect([undefined, 4.9, 1, Number.NaN].map(getHeatLevelCount)).toEqual([5, 4, 2, 2])
   })
 
+  it('keeps the largest supported level count and falls back for larger counts', () => {
+    expect(getHeatLevelCount(65535)).toBe(65535)
+    expect(getHeatLevelCount(65536)).toBe(2)
+    expect(getHeatLevelCount(Number.MAX_VALUE)).toBe(2)
+    expect(getHeatLevelCount(Infinity)).toBe(2)
+  })
+
+  it('normalizes the count before allocating a standalone legend', () => {
+    expect(getHeatLegend({ levels: 2 ** 32, max: 10, integer: true })).toEqual([
+      { level: 0, min: null, max: 0 },
+      { level: 1, min: 1, max: 10 },
+    ])
+  })
+
   it('keeps 0 at level 0 and the largest value at the top', () => {
     expect([0, 1, 5, 9, 10, 20].map((value) => getDefaultHeatLevel(value, 10, 5))).toEqual([
       0, 1, 3, 4, 4, 4,
@@ -39,7 +53,7 @@ describe('heat levels', () => {
     }
   })
 
-  it.each([Number.MAX_SAFE_INTEGER, 1e20, Number.MAX_VALUE])(
+  it.each([2 ** 48, Number.MAX_SAFE_INTEGER])(
     'keeps integer legend endpoints in their level up to %s',
     (max) => {
       const legend = getHeatLegend({ levels: 5, max, integer: true })
@@ -51,6 +65,23 @@ describe('heat levels', () => {
       }
     },
   )
+
+  it('reports unknown positive bounds for unsafe integer maxima', () => {
+    expect(getHeatLegend({ levels: 3, max: 2 ** 53, integer: true })).toEqual([
+      { level: 0, min: null, max: 0 },
+      { level: 1, min: null, max: null },
+      { level: 2, min: null, max: null },
+    ])
+  })
+
+  it('preserves integer bounds at the largest safe integer', () => {
+    const max = Number.MAX_SAFE_INTEGER
+    expect(getHeatLegend({ levels: 3, max, integer: true })).toEqual([
+      { level: 0, min: null, max: 0 },
+      { level: 1, min: 1, max: 2 ** 52 - 1 },
+      { level: 2, min: 2 ** 52, max },
+    ])
+  })
 
   it('marks a level no integer reaches as empty', () => {
     expect(getHeatLegend({ levels: 5, max: 2, integer: true })).toEqual([

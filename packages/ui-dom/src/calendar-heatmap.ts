@@ -13,6 +13,8 @@ import {
   getCalendarHeatmapGridLabel,
   getCalendarHeatmapInvalidKeys,
   getCalendarHeatmapLayout,
+  getCalendarHeatmapRange,
+  getCalendarHeatmapLevelCount,
   getCalendarHeatmapLegend,
   getCalendarHeatmapMonthHeaderAttributes,
   getCalendarHeatmapMonthText,
@@ -322,36 +324,14 @@ const flag = (value: unknown) => (value ? '' : undefined)
 /** The controller's params, the same object while what they read holds. */
 function paramsOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) {
   const { box } = state
-  checkOptions(options, box)
   const today = calendarToday(state, options)
-  const key = [
-    state.revision,
-    state.value,
+  checkOptions(options, box, today)
+  const params = {
+    value: state.value,
     today,
-    options.data,
-    options.start,
-    options.end,
-    options.locale,
-    options.firstDayOfWeek,
-    options.orientation,
-    options.levels,
-    options.getLevel,
-    options.getAriaValueText,
-    options.selectionMode,
-    options.labels,
-    options.direction,
-    // Not a param: a new one makes the Root evaluate again and move the tab stop.
-    options.highlightedDate,
-  ]
-  if (box.params && box.key?.every((part, index) => Object.is(part, key[index]))) {
-    return box.params
-  }
-  box.key = key
-  box.params = {
     data: options.data,
     start: options.start,
     end: options.end,
-    today,
     locale: options.locale,
     firstDayOfWeek: options.firstDayOfWeek,
     orientation: options.orientation,
@@ -359,9 +339,18 @@ function paramsOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) 
     getLevel: options.getLevel,
     getAriaValueText: options.getAriaValueText,
     selectionMode: options.selectionMode,
-    value: state.value,
     labels: options.labels,
     rtl: options.direction === 'rtl',
+  }
+  const key: unknown[] = Object.values(params)
+  // A new highlightedDate makes the Root evaluate again and move the tab stop.
+  key.push(state.revision, options.highlightedDate)
+  if (box.params && box.key?.every((part, index) => Object.is(part, key[index]))) {
+    return box.params
+  }
+  box.key = key
+  box.params = {
+    ...params,
     commit: (value, reason, event) => box.commit?.(value, reason, event),
     onHighlightChange: (date) => box.highlight?.(date),
   }
@@ -447,9 +436,13 @@ export function calendarHeatmapStatus(state: unknown, options: unknown) {
 }
 
 /** Development checks of the options: invalid data, an inverted range, too few levels. */
-function checkOptions(options: CalendarHeatmapOptions, box: CalendarHeatmapBox) {
+function checkOptions(
+  options: CalendarHeatmapOptions,
+  box: CalendarHeatmapBox,
+  today: string | null | undefined,
+) {
   if (process.env.NODE_ENV === 'production') return
-  const key = [options.data, options.start, options.end, options.levels]
+  const key = [options.data, options.start, options.end, options.levels, today]
   if (box.checked?.every((part, index) => Object.is(part, key[index]))) return
   box.checked = key
   const invalid = getCalendarHeatmapInvalidKeys(options.data)
@@ -461,10 +454,16 @@ function checkOptions(options: CalendarHeatmapOptions, box: CalendarHeatmapBox) 
       ),
     )
   }
-  if (isCalendarHeatmapRangeInverted(options.start, options.end)) {
+  if (isCalendarHeatmapRangeInverted(options.start, options.end ?? today)) {
     warn(CALENDAR_HEATMAP_WARNINGS.invertedRange)
+  } else if (
+    (options.end ?? today) != null &&
+    !getCalendarHeatmapRange(options.start, options.end, today)
+  ) {
+    warn(CALENDAR_HEATMAP_WARNINGS.invalidRange)
   }
-  if (!(Math.floor(Number(options.levels)) >= 2)) warn(CALENDAR_HEATMAP_WARNINGS.levels)
+  if (Math.floor(options.levels) !== getCalendarHeatmapLevelCount(options.levels))
+    warn(CALENDAR_HEATMAP_WARNINGS.levels)
 }
 
 interface CellProps {
@@ -473,7 +472,8 @@ interface CellProps {
 
 function cellDay(state: unknown, options: unknown, props: CellProps) {
   const model = calendarHeatmapModel(state, options)
-  const date = (isValidDate(props.date) ? props.date : '0001-01-01') as DateString
+  // Padding can extend beyond the supported calendar. Keep its own date and leave it inert.
+  const date = (typeof props.date === 'string' ? props.date : '') as DateString
   return { model, day: getCalendarHeatmapDayState(model, date) }
 }
 

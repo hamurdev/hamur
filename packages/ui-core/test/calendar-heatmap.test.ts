@@ -20,7 +20,7 @@ import {
   resolveCalendarHeatmapModel,
 } from '../src/calendar-heatmap'
 import type { CalendarHeatmapInput } from '../src/calendar-heatmap'
-import { getCalendarFocusTarget } from '../src/calendar'
+import { getCalendarFocusTarget, getCalendarGrid } from '../src/calendar'
 import type { DateString } from '../src/date'
 
 const model = (input: Partial<CalendarHeatmapInput> = {}, interaction?: object) =>
@@ -70,6 +70,40 @@ describe('getCalendarHeatmapRange', () => {
   ])('$name', ({ start, end, today, expected }) => {
     expect(getCalendarHeatmapRange(start, end, today)).toEqual(expected)
   })
+
+  it.each(['0001-01-01', '0001-12-31'])(
+    'defaults to the first calendar day for an end of %s',
+    (end) => {
+      expect(getCalendarHeatmapRange(null, end, null)).toEqual({ start: '0001-01-01', end })
+    },
+  )
+
+  it('does not expose the last partial month as a full calendar grid', () => {
+    const result = model({ start: '275760-09-13', end: '275760-09-13' })
+    expect(result.tabStop).toBe('275760-09-13')
+    expect(getCalendarGrid(result.calendar).weeks).toEqual([])
+  })
+
+  it('rejects noncanonical years in both range bounds and data keys', () => {
+    const date = '02026-03-01'
+    expect(getCalendarHeatmapRange(date, date, null)).toBeNull()
+    expect(model({ data: { [date]: 42 } }).stats.total).toBe(0)
+  })
+
+  it('rejects an unrepresentable end before building any weeks', () => {
+    expect(getCalendarHeatmapRange('2026-01-01', '99999999999999999999-01-01', null)).toBe(null)
+  })
+
+  it.each([
+    { start: '0001-01-01', end: '275760-09-14' },
+    { start: '0001-01-01', end: '275760-09-13' },
+    { start: '2026-02-29', end: '2026-03-01' },
+  ])(
+    'rejects invalid or oversized explicit bounds $start to $end after mount',
+    ({ start, end }) => {
+      expect(getCalendarHeatmapRange(start, end, '2026-03-01')).toBeNull()
+    },
+  )
 
   it('tells an inverted range apart from a missing one', () => {
     expect(isCalendarHeatmapRangeInverted('2026-03-01', '2026-02-01')).toBe(true)
@@ -171,6 +205,23 @@ describe('getCalendarHeatmapLayout', () => {
     expect(layout.weeks[2].days.at(-1)).toEqual({ date: '2026-03-21', weekday: 6, padding: true })
   })
 
+  it.each([
+    { date: '0001-01-01', firstDayOfWeek: 0, index: 1 },
+    { date: '275760-09-13', firstDayOfWeek: 2, index: 4 },
+  ])(
+    'aligns the partial week at $date with its weekday headers',
+    ({ date, firstDayOfWeek, index }) => {
+      const heatmap = model({ start: date, end: date, firstDayOfWeek })
+      const { weeks, weekdays } = getCalendarHeatmapLayout(heatmap)
+      expect(weeks).toHaveLength(1)
+      const days = weeks[0].days
+      expect(days.map((day) => day.weekday)).toEqual(weekdays.map((day) => day.weekday))
+      expect(days.filter((day) => !day.padding)).toEqual([days[index]])
+      expect(days[index].date).toBe(date)
+      expect(getCalendarHeatmapGridLabel(heatmap)).toContain('Activity')
+    },
+  )
+
   it('starts the week on firstDayOfWeek', () => {
     const layout = getCalendarHeatmapLayout(model({ firstDayOfWeek: 1 }))
     expect(layout.weeks[0].start).toBe('2026-02-23')
@@ -215,6 +266,14 @@ describe('getCalendarHeatmapLayout', () => {
     expect(layout.months[0].long).toBe('December 2025')
     expect(layout.months.at(-1)?.long).toBe('December 2026')
     expect(layout.months).toHaveLength(13)
+  })
+
+  it('distinguishes years with the same four leading digits in month names', () => {
+    const heatmap = model({ start: '10000-12-01', end: '10001-01-31' })
+    expect(getCalendarHeatmapLayout(heatmap).months.map((month) => month.long)).toEqual([
+      'December 10000',
+      'January 10001',
+    ])
   })
 
   it('renders a range of one week and no weeks before the range is known', () => {
@@ -507,6 +566,30 @@ describe('keys', () => {
     for (const key of ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']) {
       expect(getCalendarHeatmapCalendarKey(key, 'vertical', true)).toBe(key)
     }
+  })
+
+  it.each([
+    { start: '275760-09-10', end: '275760-09-13' },
+    { start: '275759-12-30', end: '275760-01-02' },
+  ] as const)(
+    'uses the entire $start to $end range for Ctrl+Home and Ctrl+End',
+    ({ start, end }) => {
+      const { calendar } = model({ start, end })
+      expect(getCalendarFocusTarget(calendar, end, 'Home', false, true)).toBe(start)
+      expect(getCalendarFocusTarget(calendar, start, 'End', false, true)).toBe(end)
+      expect(getCalendarFocusTarget(calendar, end, 'End', false, true)).toBeNull()
+    },
+  )
+
+  it('moves End to the last day of the first partial week', () => {
+    const { calendar } = model({ start: '0001-01-01', end: '0001-01-14', firstDayOfWeek: 0 })
+    expect(getCalendarFocusTarget(calendar, '0001-01-01', 'End')).toBe('0001-01-06')
+  })
+
+  it('keeps the calendar view aligned with the grid across years', () => {
+    const heatmap = model({ start: '2025-12-01', end: '2026-02-01', today: '2026-01-01' })
+    expect(heatmap.calendar.visibleYear).toBe('2025')
+    expect(heatmap.calendar.tabStop).toBe(heatmap.tabStop)
   })
 
   it('goes to the range ends with Ctrl+Home and Ctrl+End, by month with Page, never outside', () => {
