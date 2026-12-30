@@ -1067,7 +1067,7 @@ describe('<FileUpload />', () => {
       await render(<Upload rootProps={{ multiple: true, maxSize: 5_000_000, minSize: 1000 }} />)
       await pick([makeFile('big.pdf', { size: 5_000_001 }), makeFile('tiny.pdf', { size: 999 })])
       expect(rejectedErrors()).toEqual([
-        `File must be smaller than ${formatSize(5, 'megabyte')}`,
+        `File must be at most ${formatSize(5, 'megabyte')}`,
         `File must be at least ${formatSize(1, 'kilobyte')}`,
       ])
     })
@@ -1076,7 +1076,7 @@ describe('<FileUpload />', () => {
       await render(<Upload rootProps={{ maxSize: 2_500_000, locale: 'de-DE' }} />)
       await pick([makeFile('big.pdf', { size: 3_000_000 })])
       expect(rejectedErrors()).toEqual([
-        `File must be smaller than ${formatSize(2.5, 'megabyte', 'de-DE')}`,
+        `File must be at most ${formatSize(2.5, 'megabyte', 'de-DE')}`,
       ])
     })
   })
