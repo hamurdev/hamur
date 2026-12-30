@@ -392,6 +392,26 @@ describe('MarqueeController', () => {
       expect(getMarqueeState(controller.getSnapshot(), params).paused).toBe(false)
     })
 
+    it.each([
+      { name: 'accepts after a delay', decline: false, time: 0 },
+      { name: 'renders the paused value first', decline: true, time: 3000 },
+    ])('handles a controlled restart when the owner $name', async ({ decline, time }) => {
+      const { controller, contents, resize, params, render } = setup({
+        controlled: true,
+        playing: false,
+      })
+      resize(400, 312)
+      const animation = stubAnimations(contents[0], 3000)
+      render()
+      controller.actions.restart()
+      await Promise.resolve()
+      expect(animation.currentTime).toBe(3000)
+      if (decline) render()
+      params.playing = true
+      render()
+      expect(animation.currentTime).toBe(time)
+    })
+
     it('does not seek a completed animation until a controlled restart is accepted', () => {
       const { controller, contents, resize, params, render } = setup({
         controlled: true,

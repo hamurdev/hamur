@@ -321,15 +321,16 @@ export class MarqueeController {
       if (details.isCanceled) {
         this.pending = null
         this.playback = previous
-      } else if (this.pending === result) {
-        // An ignored request may never cause a render. Don't attribute a later
-        // unrelated change to this press.
+      } else if (this.pending === result && event.type !== 'restart') {
+        // Preserve a restart seek until the owner renders. An ignored play
+        // must not grant an unrelated start a reduced-motion exemption.
         queueMicrotask(() => {
           if (this.pending === result && this.getParams().playing !== result.state.playing)
             this.pending = null
         })
       }
     } else {
+      if (event.type === 'pause') this.pending = null
       this.playback = result.state
     }
     if (result.restart && this.playback === result.state) this.seekAll(0)
