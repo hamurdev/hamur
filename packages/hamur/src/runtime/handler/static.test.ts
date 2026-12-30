@@ -1,4 +1,5 @@
-import { rawRoutes } from "../../../../../tests/utils/route.ts"
+import { noStore } from "../../server/cache.ts"
+import { rawRoutes, rootPlugins } from "../../../../../tests/utils/route.ts"
 import { eventHandler } from "../../server/handler.ts"
 import { CDN_CACHE_HEADERS } from "../../shared/shells.ts"
 import { expect, test } from "bun:test"
@@ -237,6 +238,22 @@ test.each(failures)("a file %i keeps the other headers of the rule", async (stat
   for (const name of Object.keys(lifetime)) expect(response.headers.has(name), name).toBe(false)
   const full = await get("/open.txt")
   for (const [name, value] of Object.entries(lifetime)) expect(full.headers.get(name)).toBe(value)
+})
+
+test("a public file range error drops the rule lifetime and keeps a request's noStore", async () => {
+  const get = setup(
+    { "/open.txt": { headers: lifetime } },
+    {
+      cdnCacheHeader: "acme-cdn-cache",
+      serverRoot: rootPlugins([
+        { load: async () => ({ default: ({ hooks }) => hooks.hook("request", (event) => noStore(event)) }) },
+      ]),
+    },
+  )
+  const response = await get("/open.txt", { range: "bytes=8-" })
+  expect(response.status).toBe(416)
+  for (const name of Object.keys(lifetime))
+    expect(response.headers.get(name), name).toBe(name === "Cache-Control" ? "private, no-store" : null)
 })
 
 test("a public file under a cors rule carries its headers and answers its preflight; one under no rule has none", async () => {
