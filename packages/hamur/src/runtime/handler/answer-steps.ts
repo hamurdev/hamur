@@ -162,8 +162,8 @@ export async function finishResponse(pass: Pass, response: Response): Promise<Re
     } catch (error) {
       await report(context.errorsContext, error, event, "hook", { handled: false })
     }
-    // The hook can remove a replacement's cookie or the sharing header on a guarded answer.
-    const after = why === "replaced" ? why : (keptBack(cdnContext, response, event) ?? why)
+    // The hook can remove a cookie or the sharing header on a guarded answer.
+    const after = why === "visitor" ? why : (keptBack(cdnContext, response, event) ?? why)
     if (after) response = keptByNone(cdnContext, response, after)
   }
   return finish(pass, response)
