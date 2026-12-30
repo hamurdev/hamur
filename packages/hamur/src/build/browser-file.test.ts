@@ -6,6 +6,8 @@ import { createContext } from "./context.ts"
 import type { HamurContext } from "./context.ts"
 import { buildAssetUrl, cssAssetUrl, svgModules } from "./assets.ts"
 import { browserFile, checkBrowserFile } from "./import-guard.ts"
+import { pageScriptJob } from "./page-script.ts"
+import type { SubBuildJob } from "./query.ts"
 import type { DevAssets } from "../dev/assets.ts"
 
 export function unchecked(hamur: HamurContext, dev: DevAssets, path: string) {
@@ -19,6 +21,11 @@ export function unchecked(hamur: HamurContext, dev: DevAssets, path: string) {
   svgModules(hamur)(path)
   // @ts-expect-error Dev records checked files.
   dev.url(path)
+  // @ts-expect-error A page script wrapper must import a checked file.
+  pageScriptJob(hamur, path)
+  // @ts-expect-error The child build cannot start from an unchecked entry.
+  const entry: SubBuildJob["file"] = path
+  return entry
 }
 
 test("replacing a link leaves a checked path pointing at the original file", async () => {

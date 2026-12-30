@@ -4,18 +4,32 @@ import { preprocessorGuard } from "./assets.ts"
 import { loadStylePlugins } from "./context.ts"
 import { cssDirStep, restoreCssDir } from "./css-dir.ts"
 import { CSS_TARGET } from "./css-targets.ts"
-import { pageScriptGuard, type ScriptJob } from "./page-script.ts"
+import { checkBrowserFile } from "./import-guard.ts"
+import type { SubBuildJob } from "./query.ts"
+import { pageScriptGuard, scriptDeny } from "./page-script.ts"
 import { metafilePath, realPath } from "./paths.ts"
 import { withChain } from "./transform-chain.ts"
 
-const { file, rootDir, script, minify } = JSON.parse(process.argv[2]!) as {
-  file: string
-  rootDir: string
-  script?: ScriptJob
-  minify: boolean
-}
+// Crossing the process boundary loses the parent's checked paths.
+const job = JSON.parse(process.argv[2]!) as Omit<SubBuildJob, "file" | "entry"> & { file: string; entry?: string }
+if (
+  !job.roots ||
+  !Array.isArray(job.deny) ||
+  !job.specifier ||
+  !["client", "server"].includes(job.target) ||
+  !["script", "css"].includes(job.kind)
+)
+  throw new Error("Missing browser build policy")
+const { roots, minify, target } = job
+const { rootDir } = roots
+const hamur = { options: { ...roots, buildDir: job.buildDir } }
+const file = checkBrowserFile(hamur, job.file, { target, form: job.specifier, deny: scriptDeny(job) })
+const script =
+  job.kind === "script"
+    ? { ...job, entry: job.entry === undefined ? undefined : checkBrowserFile(hamur, job.entry) }
+    : undefined
 const preprocessed = !script && extname(file).toLowerCase() !== ".css"
-const guard = script && pageScriptGuard(script)
+const guard = script ? pageScriptGuard(script) : undefined
 const result =
   script && guard
     ? await Bun.build({

@@ -317,8 +317,20 @@ export type BrowserFile = string & { readonly [browser]: true }
 export function checkBrowserFile(
   hamur: { options: SourceRoots & { buildDir?: string } },
   file: string,
-  { target = "client", importer, form }: { target?: BuildTarget; importer?: string; form?: string } = {},
+  {
+    target = "client",
+    importer,
+    form,
+    deny,
+  }: { target?: BuildTarget; importer?: string; form?: string; deny?: ReadonlyArray<string | RegExp> } = {},
 ): BrowserFile {
+  if (target === "client" && deny && matches(deny, form ?? file)) {
+    const label = form ?? file
+    throw new ImportGuardError(
+      "HAMUR_E1370",
+      diagnostic("HAMUR_E1370", { label, target, rule: "importProtection.client.deny", chain: label }),
+    )
+  }
   const { reason: classify } = sourceFiles(hamur.options)
   const path = realpathSync(file)
   const named = classify(file)
@@ -326,7 +338,9 @@ export function checkBrowserFile(
   // A package's a.server.ts?url keeps its basename in the generated query output.
   const { buildDir } = hamur.options
   const generated =
-    reason === ".server file" && buildDir && dirname(dirname(path)) === join(realPath(buildDir), "query")
+    reason === ".server file" &&
+    buildDir &&
+    /^(?:query|page-scripts)[\\/][a-f0-9]{8}[\\/][^\\/]+$/.test(relative(realPath(buildDir), path))
   // Server components can publish adjacent assets, including a server stylesheet's own imports.
   if (
     !reason ||
