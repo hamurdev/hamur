@@ -76,10 +76,30 @@ describe("sendAuthLink in a built app", () => {
   beforeAll(async () => {
     const sample = (name: string) => Bun.file(new URL(name, SAMPLES)).text()
     app = await appOf("auth, mail", {
-      "server/index.ts": `export { openLink, sendLink } from "./links.ts";\nexport { setUser } from "./seed.ts";\nexport { requestReset, resetPassword } from "./password-reset.ts";\n`,
+      "server/index.ts": `export { openLink, sendLink } from "./links.ts";
+export { setUser } from "./seed.ts";
+export { login, register } from "./login.ts";
+export { verifyEmail } from "./verify-email.ts";
+export { sendLink as sendCustomLink } from "./magic-link.ts";
+export { requestReset, resetPassword } from "./password-reset.ts";
+export { requestSignInLink, signInWithLink } from "./sign-in-link.ts";
+`,
+      "server/sign-in-link.ts": await sample("sign-in-link.ts"),
+      "server/totp.ts": await sample("totp.ts"),
+      "server/login.ts": await sample("login.ts"),
+      "forms/server/utils/schema.ts": await sample("../forms/server/utils/schema.ts"),
+      "server/verify-email.ts": await sample("verify-email.ts"),
+      "server/magic-link.ts": await sample("magic-link.ts"),
+      "server/mailer.ts": await sample("mailer.ts"),
       "server/links.ts": LINKS,
       "server/seed.ts": USERS,
-      "server/users.ts": await sample("users.ts"),
+      "server/users.ts":
+        (await sample("users.ts")) +
+        `
+const fold = (text) => text.normalize("NFKD").replace(/\\p{M}/gu, "");
+records.get = (address) => [...records.values()].find(user => fold(normalizeEmail(user.email)) === fold(address));
+`,
+      "server/email-input.ts": await sample("email-input.ts"),
       "server/attempts.ts": await sample("attempts.ts"),
       "server/password-reset.ts": await sample("password-reset.ts"),
     })
@@ -138,6 +158,67 @@ describe("sendAuthLink in a built app", () => {
     expect((await post("/link/send", { ...options, next: "https://evil.example" })).status).toBe(500)
     expect((await post("/link/send", { ...options, email: ["ada@example.com", "eve@evil.example"] })).status).toBe(500)
     expect(await sentMail(outbox)).toEqual([])
+  })
+
+  test("login and registration use the normalized address even if the store ignores accents and width", async () => {
+    const password = "a long password"
+    const register = (email: string) => post("/auth/register", { email, password })
+    expect((await register("Jo@Example.com")).status).toBe(200)
+    expect((await register(" jo@example.com ")).status).toBe(409)
+    for (const email of ["jo@exämple.com", "jo@ｅxample.com"]) {
+      const response = await post("/auth/login", { email, password })
+      expect(response.status).toBe(401)
+      expect(response.headers.has("set-cookie")).toBe(false)
+    }
+    expect((await post("/auth/login", { email: " jo@example.com ", password })).status).toBe(200)
+  })
+
+  const ada = { id: "ada", email: " Ada@Example.com ", name: "Ada", role: "member", handle: "ada" }
+
+  for (const [purpose, route] of [
+    ["magic-link", "/auth/sign-in-link/consume"],
+    ["verify-email", "/auth/verify"],
+  ] as const)
+    test(`${purpose} checks both the normalized address and the original user id`, async () => {
+      await post("/user", ada)
+      for (const [email, data, status] of [
+        ["ada@example.com", "ada", 200],
+        ["ada@example.com", "another", 400],
+        ["ada@exämple.com", "ada", 400],
+      ] as const) {
+        await clearSentMail(outbox)
+        await post("/link/send", { email, purpose, data })
+        const token = linkOf(await nextMail()).searchParams.get("token")
+        expect((await post(route, { token })).status).toBe(status)
+      }
+    })
+
+  for (const route of ["/auth/sign-in-link", "/auth/reset/send"]) {
+    test(`${route} sends only to the stored address`, async () => {
+      await post("/user", ada)
+      for (const email of ["ada@exämple.com", "ada@ｅxample.com", " ada@example.com "])
+        expect((await post(route, { email })).status).toBe(200)
+      expect((await nextMail()).to).toEqual(["Ada@example.com"])
+      expect(await sentMail(outbox)).toHaveLength(1)
+    })
+  }
+
+  for (const route of ["/auth/sign-in-link", "/auth/reset/send", "/auth/link/send"]) {
+    test(`${route} requires a text address of at most 254 characters`, async () => {
+      for (const body of [null, {}, { email: { toString: 1 } }, { email: "x".repeat(255) }]) {
+        const response = await post(route, body)
+        expect(response.status).toBe(400)
+        expect(await response.json()).toMatchObject({ message: "Validation failed" })
+      }
+      expect((await post(route, { email: "x".repeat(254) })).status).toBe(200)
+    })
+  }
+
+  test("a reset link cannot change the password of a different spelling returned by the store", async () => {
+    await post("/user", { id: "eli", email: "eli@example.com", passwordHash: "original" })
+    await post("/link/send", { purpose: "password-reset", email: "eli@exämple.com", data: "original" })
+    const token = linkOf(await nextMail()).searchParams.get("token")
+    expect((await post("/auth/reset", { token, password: "another password" })).status).toBe(400)
   })
 
   test("the password-reset recipe sets a password once, and refuses a link after the password changed", async () => {

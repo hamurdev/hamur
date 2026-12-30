@@ -3,8 +3,11 @@ import { normalizeEmail } from "./utils/email.ts"
 
 export type Account = Row<"users">
 
-export const findByEmail = (email: string) =>
-  useDatabase().first<Account>`select * from users where email = ${normalizeEmail(email)}`
+export async function findByEmail(email: string) {
+  const address = normalizeEmail(email)
+  const account = await useDatabase().first<Account>`select * from users where email = ${address}`
+  return account && normalizeEmail(account.email) === address ? account : undefined
+}
 
 /** The new account, or `undefined` when the address has one already. */
 export async function createAccount(
