@@ -356,6 +356,7 @@ function createListDetailRuntime(context: {
 
   const syncOnce = () => {
     if (settled !== state.value) sync(REASONS.none)
+    else before = undefined
   }
 
   const watchElement = (element: HTMLElement) => {
