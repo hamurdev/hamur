@@ -1165,13 +1165,10 @@ export class VirtualizerController {
     const vertical = params.orientation === 'vertical'
     const style = win.getComputedStyle(scroller)
     this.rtl = this.isWindow ? params.direction === 'rtl' : style.direction === 'rtl'
-    this.viewport = this.isWindow
-      ? vertical
-        ? win.innerHeight
-        : win.innerWidth
-      : vertical
-        ? scroller.clientHeight
-        : scroller.clientWidth
+    const height = this.isWindow ? win.innerHeight : scroller.clientHeight
+    const width = this.isWindow ? win.innerWidth : scroller.clientWidth
+    this.viewport = vertical ? height : width
+    this.crossViewport = vertical ? width : height
     const paddingStart = vertical
       ? style.scrollPaddingTop
       : this.rtl
@@ -1182,15 +1179,8 @@ export class VirtualizerController {
       : this.rtl
         ? style.scrollPaddingLeft
         : style.scrollPaddingRight
-    this.scrollPaddingStart = resolveScrollPadding(paddingStart ?? '', this.viewport)
-    this.scrollPaddingEnd = resolveScrollPadding(paddingEnd ?? '', this.viewport)
-    this.crossViewport = this.isWindow
-      ? vertical
-        ? win.innerWidth
-        : win.innerHeight
-      : vertical
-        ? scroller.clientWidth
-        : scroller.clientHeight
+    this.scrollPaddingStart = resolveScrollPadding(paddingStart, this.viewport)
+    this.scrollPaddingEnd = resolveScrollPadding(paddingEnd, this.viewport)
     if (this.selfScroll) {
       const start = vertical ? style.paddingTop : this.rtl ? style.paddingRight : style.paddingLeft
       this.listOffset = readPx(start)
@@ -1769,17 +1759,19 @@ export class VirtualizerController {
     const { entry, options } = reconcile
     const offset = this.ledger.offsetOf(entry)
     const paddingStart = options.paddingStart ?? this.scrollPaddingStart
-    const target = reconcile.isGroup
-      ? Math.max(-this.listOffset, offset - paddingStart)
-      : getAlignedOffset(
-          { offset, size: this.ledger.sizeOf(entry) },
-          options.align ?? 'auto',
-          this.viewport,
-          paddingStart,
-          options.paddingEnd ?? this.scrollPaddingEnd,
-          this.offset,
-          this.totalSize(),
-        )
+    // External scrollers can use the space before and after the list to expose edge rows.
+    const inList = this.selfScroll && !reconcile.isGroup
+    const origin = inList ? 0 : this.listOffset
+    const target =
+      getAlignedOffset(
+        { offset: offset + origin, size: this.ledger.sizeOf(entry) },
+        reconcile.isGroup ? 'start' : (options.align ?? 'auto'),
+        this.viewport,
+        paddingStart,
+        options.paddingEnd ?? this.scrollPaddingEnd,
+        this.offset + origin,
+        inList ? this.totalSize() : undefined,
+      ) - origin
     if (Math.abs(target - this.offset) >= 1) {
       reconcile.passes += 1
       this.writeScroll(target, reconcile.isGroup)

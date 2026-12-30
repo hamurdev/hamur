@@ -155,8 +155,8 @@ export function resolveScrollInset(value: string, size: number) {
   if (!value || value === 'auto') return 0
   if (value.endsWith('px')) return parseFloat(value) || 0
   // Each nested function consumes its own arguments, including complete sums inside max().
-  const tokens = value.matchAll(/(-\s*)?(?:(\w*)\(|([\d.]+)(px|%))|[,)]/g)
-  function read(name = ''): number {
+  const tokens = value.matchAll(/(-\s*)?(?:(\w*)\(|([\d.eE+-]+)(px|%))|[,)]/g)
+  function read(name?: string): number {
     const args = []
     let sum = 0
     for (const [token, minus, fn, number, unit] of tokens) {
@@ -165,12 +165,7 @@ export function resolveScrollInset(value: string, size: number) {
         args.push(sum)
         sum = 0
       } else {
-        const px =
-          fn !== undefined
-            ? read(fn)
-            : unit === '%'
-              ? (Number(number) * size) / 100
-              : Number(number)
+        const px = fn != null ? read(fn) : unit === '%' ? (+number * size) / 100 : +number
         sum += minus ? -px : px
       }
     }

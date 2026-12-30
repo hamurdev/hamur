@@ -181,6 +181,8 @@ describe('resolveScrollInset', () => {
     { value: 'auto', px: 0 },
     { value: '', px: 0 },
     { value: '-8px', px: -8 },
+    { value: 'calc(1e-07% + 24px)', px: 24.0000005 },
+    { value: 'calc(20% - 1e-07px)', px: 99.9999999 },
     { value: 'calc(10% + 20px)', px: 70 },
     { value: 'calc(10% - 20px)', px: 30 },
     { value: 'max(5%, 60px)', px: 60 },

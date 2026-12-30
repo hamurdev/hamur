@@ -415,6 +415,45 @@ describe('VirtualizerController', () => {
     })
 
     it.each([
+      { orientation: 'vertical', rtl: false },
+      { orientation: 'horizontal', rtl: false },
+      { orientation: 'horizontal', rtl: true },
+    ] as const)(
+      'uses the space outside a $orientation list for edge padding (rtl $rtl)',
+      ({ orientation, rtl }) => {
+        const outer = document.createElement('div')
+        document.body.append(outer)
+        Object.defineProperties(outer, {
+          clientHeight: { value: 200 },
+          clientWidth: { value: 200 },
+          scrollHeight: { value: 32_200 },
+          scrollWidth: { value: 32_200 },
+        })
+        outer.style.direction = rtl ? 'rtl' : 'ltr'
+        outer.style.scrollPaddingTop = outer.style.scrollPaddingBottom = '20%'
+        outer.style.scrollPaddingLeft = outer.style.scrollPaddingRight = '20%'
+        const { controller, element, mount } = setup({ orientation, scrollElement: outer })
+        outer.append(element)
+        vi.spyOn(element, 'getBoundingClientRect').mockImplementation(
+          () =>
+            new DOMRect(
+              -outer.scrollLeft + (rtl ? -32_100 : 100),
+              100 - outer.scrollTop,
+              32_000,
+              32_000,
+            ),
+        )
+        mount()
+        const axis = orientation === 'vertical' ? 'scrollTop' : 'scrollLeft'
+        const sign = rtl ? -1 : 1
+        controller.scrollToIndex(0, { align: 'start' })
+        expect(outer[axis]).toBe(sign * 60)
+        controller.scrollToIndex(999, { align: 'end' })
+        expect(outer[axis]).toBe(sign * 31_940)
+      },
+    )
+
+    it.each([
       { edge: 'top', horizontal: false, rtl: false, index: 100, offset: 3136 },
       { edge: 'bottom', horizontal: false, rtl: false, index: 107, offset: 3264 },
       { edge: 'left', horizontal: true, rtl: false, index: 100, offset: 3136 },
