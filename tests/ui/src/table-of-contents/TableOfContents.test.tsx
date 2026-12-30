@@ -1066,6 +1066,23 @@ describe('<TableOfContents />', () => {
       expect(item('two')).not.toHaveAttribute('data-active')
     })
 
+    it('leaves a link to another page inactive even when its fragment matches defaultValue', async () => {
+      const { container, hydrate } = await renderToString(
+        <Doc
+          ids={['one']}
+          rootProps={{ defaultValue: 'one' }}
+          linkProps={{ href: '/elsewhere#one' }}
+        />,
+      )
+
+      expect(current(container)).toEqual([])
+      expect(container.querySelector('a')).not.toHaveAttribute('data-active')
+      await hydrate()
+      await laidOut()
+      expect(current()).toEqual([])
+      expect(link('one')).not.toHaveAttribute('data-active')
+    })
+
     it('marks nothing without a defaultValue', async () => {
       const { container } = await renderToString(<Doc />)
 

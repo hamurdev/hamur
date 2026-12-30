@@ -340,6 +340,71 @@ describe('tableOfContentsPrimitive', () => {
     expect(changes.at(-1)).toEqual(['two', 'scroll'])
   })
 
+  it('inherits the base target unless the link opens in this window explicitly', () => {
+    const base = document.createElement('base')
+    base.target = '_blank'
+    document.head.append(base)
+    try {
+      const { items } = setup([{ href: '#one' }, { href: '#two' }])
+      frame()
+      expect(current()).toEqual(['#one'])
+      expect(press(items[1].link)).toBe(true)
+      expect(layout.headings.two.hasAttribute('tabindex')).toBe(false)
+      expect(current()).toEqual(['#one'])
+      expect(changes).toEqual([['one', 'initial']])
+
+      items[1].link.target = '_self'
+      expect(press(items[1].link)).toBe(true)
+      expect(current()).toEqual(['#two'])
+      expect(layout.headings.two.getAttribute('tabindex')).toBe('-1')
+    } finally {
+      base.remove()
+    }
+  })
+
+  it('ignores bare fragments when the document base points to another page', () => {
+    history.replaceState(null, '', '/docs')
+    const base = document.createElement('base')
+    base.href = '/other'
+    document.head.append(base)
+    try {
+      const { items } = setup([{ href: '/docs#one' }, { href: '#two' }])
+      frame()
+      expect(current()).toEqual(['/docs#one'])
+      expect(press(items[1].link)).toBe(true)
+      expect(layout.headings.two.hasAttribute('tabindex')).toBe(false)
+      expect(current()).toEqual(['/docs#one'])
+      expect(items[1].link.hasAttribute('data-active')).toBe(false)
+      expect(items[1].li.hasAttribute('data-active')).toBe(false)
+      layout.scrollTo(700)
+      expect(current()).toEqual(['/docs#one'])
+      expect(changes).toEqual([['one', 'initial']])
+    } finally {
+      base.remove()
+    }
+  })
+
+  it('follows bare fragments when the document base points to this page', () => {
+    history.replaceState(null, '', '/docs')
+    const base = document.createElement('base')
+    base.href = '/docs'
+    document.head.append(base)
+    try {
+      const { items } = setup([{ href: '#one' }, { href: '#two' }])
+      frame()
+      expect(current()).toEqual(['#one'])
+      expect(press(items[1].link)).toBe(true)
+      expect(current()).toEqual(['#two'])
+      expect(layout.headings.two.getAttribute('tabindex')).toBe('-1')
+      expect(changes).toEqual([
+        ['one', 'initial'],
+        ['two', 'link-press'],
+      ])
+    } finally {
+      base.remove()
+    }
+  })
+
   it('follows a Link that is added or removed', () => {
     const { items, add } = setup([{ href: '#one' }, { href: '#two' }])
     frame()
@@ -406,7 +471,13 @@ describe('tableOfContentsPrimitive', () => {
   })
 
   it('warns once for a missing section and for two Links to one', () => {
-    setup([{ href: '#one' }, { href: '#one' }, { href: '#gone' }, { href: '/other#there' }])
+    setup([
+      { href: '#one' },
+      { href: '#one' },
+      { href: '#one' },
+      { href: '#gone' },
+      { href: '/other#there' },
+    ])
     vi.advanceTimersByTime(FRAME)
     expect(console.warn).not.toHaveBeenCalled()
     vi.advanceTimersByTime(MISSING)

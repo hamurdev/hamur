@@ -6,7 +6,6 @@ import {
   getTableOfContentsLabels,
   getTableOfContentsTargetWarning,
   getTableOfContentsValue,
-  isSkipNavLinkActivation,
 } from '@hamur/ui-core'
 import type { TableOfContentsLabels } from '@hamur/ui-core'
 import { resolveScrollPadding } from './scroll-anchoring'
@@ -27,6 +26,7 @@ import { AnimationFrame } from '@hamur/ui-utils/useAnimationFrame'
 import { warn } from '@hamur/ui-utils/warn'
 import { trackActiveSection } from './active-section'
 import type { ActiveSectionTarget, ActiveSectionTracker } from './active-section'
+import { opensElsewhere } from './link-target'
 import { isFocusable } from './popups/tabbable'
 import { Timeout } from './popups/timeout'
 import { isScrollableY } from './scrollable'
@@ -90,9 +90,9 @@ function findSection(link: Element, id: string) {
 function getLinkValue(link: Element) {
   const href = link.getAttribute('href')
   const value = getTableOfContentsValue(href)
-  // A bare fragment is this page's, also under a `<base href>` that sends the browser elsewhere.
-  if (value === null || href!.startsWith('#')) return value
+  if (value === null) return null
   const doc = ownerDocument(link)
+  if (href!.startsWith('#') && doc.baseURI === doc.URL) return value
   const page = doc.URL.split('#')[0]
   try {
     return new URL(href!, doc.baseURI).href.split('#')[0] === page ? value : null
@@ -100,9 +100,6 @@ function getLinkValue(link: Element) {
     return null
   }
 }
-
-const opensElsewhere = (link: Element) =>
-  link.hasAttribute('download') || !/^(?:_self)?$/i.test(link.getAttribute('target') ?? '')
 
 interface TableOfContentsRuntime {
   readonly links: Set<Element>
@@ -244,7 +241,7 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
     },
     pressLink(event, element) {
       const { tracker } = runtime
-      if (!tracker || !isSkipNavLinkActivation(event) || opensElsewhere(element)) return
+      if (!tracker || event.defaultPrevented || opensElsewhere(element, event)) return
       const id = getLinkValue(element)
       const target = id === null ? null : findSection(element, id)
       if (id === null || !target) return
@@ -320,7 +317,12 @@ const isCurrent = (state: TableOfContentsItemView, target = state.target) =>
   target != null && state.root?.state.value === target
 
 const isLinkCurrent = (state: TableOfContentsItemView, { href }: { href?: string | undefined }) =>
-  isCurrent(state, state.target === undefined ? getTableOfContentsValue(href) : state.target)
+  isCurrent(
+    state,
+    state.target === undefined && href?.startsWith('#')
+      ? getTableOfContentsValue(href)
+      : state.target,
+  )
 
 const viewOf = (state: unknown) => state as TableOfContentsItemView
 
