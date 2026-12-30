@@ -732,6 +732,22 @@ describe('<TableOfContents />', () => {
   })
 
   describe('prop: focusTarget', () => {
+    it.skipIf(!isChromium())('focuses a section revealed by fragment navigation', async () => {
+      await show(<Doc />)
+      const target = heading('two')
+      const details = document.createElement('details')
+      target.before(details)
+      details.append(target)
+      try {
+        expect(target.checkVisibility()).toBe(false)
+        await follow(link('two'))
+        await waitFor(() => expect(details.open).toBe(true))
+        await waitFor(() => expect(target).toHaveFocus())
+      } finally {
+        details.replaceWith(target)
+      }
+    })
+
     it('makes the section focusable until it loses focus', async () => {
       await show(<Doc />)
       expect(heading('two')).not.toHaveAttribute('tabindex')

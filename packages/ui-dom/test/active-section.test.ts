@@ -212,6 +212,37 @@ describe('trackActiveSection', () => {
     },
   )
 
+  it.each([{ held: true }, { held: false }])(
+    'restores a pending request for a hidden section (held: $held)',
+    ({ held }) => {
+      const active = track()
+      layout.headings.four.checkVisibility = () => false
+      active.pin('four', { reason: 'link-press' }, held)
+      const restore = active.save(() => {})
+      active.release({ reason: 'scroll' })
+      restore({ reason: 'link-press' })
+      expect(changes.at(-1)).toEqual(['one', 'initial'])
+      layout.headings.four.checkVisibility = () => true
+      active.refresh()
+      expect(changes.at(-1)).toEqual(['four', 'link-press'])
+      vi.advanceTimersByTime(QUIET)
+      expect(changes.at(-1)).toEqual(held ? ['four', 'link-press'] : ['one', 'scroll'])
+    },
+  )
+
+  it('keeps waiting through a scroll anchored by new content', () => {
+    const active = track()
+    layout.scrollTo(700)
+    ids.push('late')
+    press('late')
+    expect(changes.at(-1)).toEqual(['two', 'scroll'])
+    layout.size.content += 100
+    layout.scrollTo(800)
+    layout.add('late', 1990)
+    active.refresh()
+    expect(changes.at(-1)).toEqual(['late', 'link-press'])
+  })
+
   it('notices a scroll read before its event while a pressed target is hidden', () => {
     const active = track()
     layout.headings.four.checkVisibility = () => false

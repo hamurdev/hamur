@@ -248,7 +248,7 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
       if (
         options.focusTarget &&
         !target.hasAttribute('tabindex') &&
-        (target.checkVisibility?.() ?? true) &&
+        (target.checkVisibility?.() !== false || target.closest('details:not([open])')) &&
         !isFocusable(target)
       ) {
         runtime.releaseFocus?.()
