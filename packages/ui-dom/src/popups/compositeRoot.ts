@@ -16,6 +16,7 @@ import {
 import type { CompositeMetadata } from './compositeList'
 import type { CompositeGridNavigator } from './gridNavigation'
 import { Typeahead } from './typeahead'
+import { getParentElement } from './tabbable'
 import { ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, TYPEAHEAD_RESET_MS } from './constants'
 
 export const HOME = 'Home'
@@ -256,7 +257,7 @@ export class CompositeRootController {
       if (records === undefined && !this.#ancestors) return
       // The stop may change while an enclosing panel is hidden and no sibling can take it.
       const observer = (this.#ancestors ??= new MutationObserver(this.#moveHiddenStop))
-      for (let parent = root.parentElement; parent; parent = parent.parentElement) {
+      for (let parent = getParentElement(root); parent; parent = getParentElement(parent)) {
         observer.observe(parent, { attributes: true })
       }
     } else if (index !== highlightedIndex) {

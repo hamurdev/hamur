@@ -983,6 +983,36 @@ describe('CompositeRootController', () => {
       expect(document.activeElement).toBe(outer.items[2])
     })
 
+    it.each(['shadow host', 'slot wrapper'])(
+      'restores the nested tab stop when a hidden %s returns',
+      async (kind) => {
+        const { userEvent } = await import('vitest/browser')
+        const { outer, inner, child } = nestedComposite()
+        const host = outer.items[1]
+        const shadow = host.attachShadow({ mode: 'open' })
+        let panel = host
+        if (kind === 'shadow host') {
+          shadow.append(inner.root)
+        } else {
+          panel = document.createElement('div')
+          shadow.append(panel)
+          panel.append(document.createElement('slot'))
+        }
+        child.focus()
+        expect(activeElement(document)).toBe(child)
+        panel.hidden = true
+        inner.items[0].hidden = true
+        await vi.waitFor(() => expect(activeElement(document)).toBe(document.body))
+        await flushFocus()
+        panel.hidden = false
+        await flushFocus()
+        expect(inner.items[1].tabIndex).toBe(0)
+        host.focus()
+        await userEvent.keyboard('{Tab}')
+        expect(activeElement(document)).toBe(inner.items[1])
+      },
+    )
+
     it.each(['hidden', 'inert', 'style'])(
       'restores tab access after a nested group changes inside an unavailable parent (%s)',
       async (attribute) => {
