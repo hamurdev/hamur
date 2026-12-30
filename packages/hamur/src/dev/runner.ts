@@ -1454,6 +1454,7 @@ async function startDev(
       const reason = `${events.map((file) => shownPath(rootDir, file)).join(", ")} changed`
       if (await rescan(reason, files)) {
         await generateTypes()
+        await rewriteStubs()
         await rebuildServer(reason)
         attempted = true
       }
