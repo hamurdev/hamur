@@ -346,6 +346,94 @@ describe('Accordion: the idioms of the Accordion before the primitive', () => {
     for (const log of logs) log.mock.calls.length = 0
   })
 
+  it('only opens the first default value until a suppressed item is selected', async () => {
+    const defaultValue = ['a', 'b']
+    const onValueChange = vi.fn()
+    const container = mount(() => accordion({ defaultValue, onValueChange }))
+    await settle()
+    const a = byId(container, 'trigger-a')
+    const b = byId(container, 'trigger-b')
+    expect(a.getAttribute('aria-expanded')).toBe('true')
+    expect(b.getAttribute('aria-expanded')).toBe('false')
+    expect(byId(container, 'panel-b')).toBeNull()
+    await press(b)
+    expect(onValueChange).toHaveBeenCalledExactlyOnceWith(['b'], expect.anything())
+    expect(a.getAttribute('aria-expanded')).toBe('false')
+    expect(b.getAttribute('aria-expanded')).toBe('true')
+    expect(defaultValue).toEqual(['a', 'b'])
+  })
+
+  it('keeps context and trigger in sync as controlled selection and multiple change', async () => {
+    const value = ref(['a', 'b'])
+    const multiple = ref(true)
+    const Reader = {
+      setup() {
+        const root = useAccordionRootContext()
+        const context = useAccordionItemContext()
+        return () =>
+          h(
+            'span',
+            { 'data-testid': 'reader' },
+            [root.value, root.state.value, context.state.value, context.open].join('/'),
+          )
+      },
+    }
+    const container = mount(() =>
+      h(Accordion.Root, { value: value.value, multiple: multiple.value }, () =>
+        h(Accordion.Item, { value: 'b' }, () => [
+          h(Reader),
+          h(Accordion.Trigger, { 'data-testid': 'trigger' }),
+        ]),
+      ),
+    )
+    await settle()
+    const trigger = byId(container, 'trigger')
+    const reader = byId(container, 'reader')
+    expect(reader.textContent).toBe('a,b/a,b/a,b/true')
+    multiple.value = false
+    await settle()
+    expect(reader.textContent).toBe('a/a/a/false')
+    expect(trigger.getAttribute('aria-expanded')).toBe('false')
+    value.value = ['b', 'a']
+    await settle()
+    expect(reader.textContent).toBe('b/b/b/true')
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
+    multiple.value = true
+    await settle()
+    expect(reader.textContent).toBe('b,a/b,a/b,a/true')
+  })
+
+  it('exposes the registered trigger id to custom parts until the trigger unmounts', async () => {
+    const id = ref<string>()
+    const visible = ref(true)
+    const Reader = {
+      setup() {
+        const context = useAccordionItemContext()
+        return () => h('span', { 'data-testid': 'reader', 'aria-labelledby': context.triggerId })
+      },
+    }
+    const container = mount(() =>
+      h(Accordion.Root, null, () =>
+        h(Accordion.Item, { value: 'b' }, () => [
+          h(Reader),
+          visible.value && h(Accordion.Trigger, { id: id.value, 'data-testid': 'trigger' }),
+        ]),
+      ),
+    )
+    await settle()
+    const reader = byId(container, 'reader')
+    const trigger = byId(container, 'trigger')
+    expect(trigger.id).toBeTruthy()
+    expect(reader.getAttribute('aria-labelledby')).toBe(trigger.id)
+    id.value = 'billing'
+    await settle()
+    expect(trigger.id).toBe('billing')
+    expect(reader.getAttribute('aria-labelledby')).toBe(trigger.id)
+    visible.value = false
+    await settle()
+    expect(reader.hasAttribute('aria-labelledby')).toBe(false)
+  })
+
   it('renders on the server and hydrates with no warning', async () => {
     const html = await renderToString(createSSRApp({ render: serverTree }))
     expect(html).toContain('role="region"')
