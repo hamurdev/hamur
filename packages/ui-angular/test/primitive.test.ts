@@ -83,6 +83,35 @@ describe('Angular renderer', () => {
       w.stop()
     })
 
+    it('replaces dynamic classes on an SVG host while keeping authored tokens', async () => {
+      const w = await world()
+      const App = w.host(
+        '<svg><g hamurConformanceRoot class="own" [className]="token"></g></svg>',
+        { token: (state: { checked: boolean }) => (state.checked ? 'active' : 'idle') },
+      )
+      const { container, flush: settle } = await render(App)
+      const group = container.querySelector('g')!
+      expect(group.getAttribute('class')).toBe('own idle')
+      w.instance().api.toggle()
+      await settle()
+      expect(group.getAttribute('class')).toBe('own active')
+      w.stop()
+    })
+
+    it('retains a static class after a matching dynamic token is removed', async () => {
+      const w = await world()
+      const App = w.host('<span hamurConformanceRoot class="own" [className]="token"></span>', {
+        token: (state: { checked: boolean }) => (state.checked ? 'active' : 'own idle'),
+      })
+      const { container, flush: settle } = await render(App)
+      const group = container.querySelector('span')!
+      expect(group.getAttribute('class')).toBe('own idle')
+      w.instance().api.toggle()
+      await settle()
+      expect(group.getAttribute('class')).toBe('own active')
+      w.stop()
+    })
+
     it('leaves unchanged class tokens alone and restores a missing token on a state change', async () => {
       const w = await world()
       const App = w.host('<span hamurConformanceRoot class="static" className="part"></span>', {})

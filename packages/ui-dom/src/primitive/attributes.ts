@@ -214,15 +214,20 @@ export interface AddedStyle {
  * consumer's, whatever a script made of their values since. The `styles` of the applied props then
  * answer the names written, so the server can record them.
  */
-export function registerAddedStyle<E, T, A extends { styles: Map<string, string> }>(
-  ssr: { registerPart(element: E, applied: A): T },
-  element: E,
-  create: () => A,
-) {
+export function registerAddedStyle<
+  E,
+  T,
+  A extends { styles: Map<string, string>; classes?: Set<string> },
+>(ssr: { registerPart(element: E, applied: A): T }, element: E, create: () => A) {
   const applied = create()
   const template = ssr.registerPart(element, applied)
   const added: AddedStyle = {
-    classes: [],
+    get classes() {
+      return Array.from(applied.classes ?? [])
+    },
+    set classes(value) {
+      applied.classes = new Set(value)
+    },
     styles: Object.fromEntries([...applied.styles.keys()].map((name) => [name, ''])),
   }
   Object.defineProperty(applied, 'styles', {
@@ -253,6 +258,19 @@ export function keepAuthoredStyles(
   }
 }
 
+/** Replace only tokens the part added, retaining their position among authored classes. */
+export function writeClassTokens(element: HTMLElement, previous: string[], classes: string[]) {
+  if (!previous.length && !classes.length) return classes
+  const tokens = Array.from(element.classList)
+  const result = tokens.filter((name) => !previous.includes(name))
+  const next = [...new Set(classes.filter((name) => !result.includes(name)))]
+  const at = tokens.findIndex((name) => previous.includes(name))
+  result.splice(at < 0 ? result.length : at, 0, ...next)
+  const value = result.join(' ')
+  if (tokens.join(' ') !== value) element.setAttribute('class', value)
+  return next
+}
+
 /** Writes the class names and the style entries, removing what the last call added and these do not hold. */
 export function writeClassAndStyle(
   element: HTMLElement,
@@ -260,16 +278,11 @@ export function writeClassAndStyle(
   classes: string[],
   style: Record<string, string>,
 ) {
-  // Even a no-op add or remove notifies observers of visibility changes.
-  for (const name of added.classes) {
-    if (!classes.includes(name) && element.classList.contains(name)) element.classList.remove(name)
-  }
-  if (classes.some((name) => !element.classList.contains(name))) element.classList.add(...classes)
+  added.classes = writeClassTokens(element, added.classes, classes)
   for (const name in added.styles) if (style[name] == null) element.style.removeProperty(name)
   for (const [name, value] of Object.entries(style)) {
     if (added.styles[name] !== value) element.style.setProperty(name, value)
   }
-  added.classes = classes
   added.styles = style
 }
 
