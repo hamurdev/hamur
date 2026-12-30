@@ -42,7 +42,7 @@ import type {
 import { resolveScrollPadding } from './scroll-anchoring'
 import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
-import { findListScrollParent } from './scroll-parent'
+import { findListScrollParent, observeScrollSlots } from './scroll-parent'
 import { isPageScroller } from './scroll-direction'
 import { focusable, isFocusable } from './popups/tabbable'
 import { Frame, Timeout } from './popups/timeout'
@@ -355,7 +355,7 @@ export class VirtualizerController {
   private element: HTMLElement | null = null
   private scroller: HTMLElement | null = null
   private isWindow = false
-  private selfScroll = true
+  #selfScroll = true
   private model: Model | null = null
   private collection: readonly unknown[] | null = null
   private structure = ''
@@ -365,10 +365,10 @@ export class VirtualizerController {
   private keyOfElement = new Map<Element, string>()
   private elementOfKey = new Map<string, Element>()
   private refs = new Map<string, (element: Element | null) => void>()
-  private resizeObserver: ResizeObserver | null = null
+  #resizeObserver: ResizeObserver | null = null
   #detachScroller: (() => void) | null = null
-  private mutationObserver: MutationObserver | null = null
-  private stopFocus: (() => void) | null = null
+  #mutationObserver: MutationObserver | null = null
+  #stopFocus: (() => void) | null = null
   private offset = 0
   private viewport = 0
   private crossOffset = 0
@@ -380,7 +380,7 @@ export class VirtualizerController {
   private rtl = false
   private direction: VirtualizerScrollDirection = 'none'
   private frame = new Frame()
-  private settleTimeout = new Timeout()
+  #settleTimeout = new Timeout()
   private touching = false
   private momentum = false
   private queuedCorrection = 0
@@ -506,7 +506,7 @@ export class VirtualizerController {
       ref = (element: Element | null) => {
         const previous = this.elementOfKey.get(key)
         if (previous && previous !== element) {
-          this.resizeObserver?.unobserve(previous)
+          this.#resizeObserver?.unobserve(previous)
           this.keyOfElement.delete(previous)
           this.elementOfKey.delete(key)
         }
@@ -520,7 +520,7 @@ export class VirtualizerController {
           this.focusedKey = this.findRowKey(element)
           this.resolveFocusedEntry()
         }
-        this.resizeObserver?.observe(element)
+        this.#resizeObserver?.observe(element)
       }
       this.refs.set(key, ref)
     }
@@ -642,7 +642,7 @@ export class VirtualizerController {
       if (!this.mounted) return
       this.reconcile = null
       const entry = anchor ? this.model?.keyToEntry.get(anchor.key) : undefined
-      this.writeScroll(
+      this.#writeScroll(
         anchor && entry !== undefined ? this.ledger.offsetOf(entry) + anchor.within : offset,
         true,
       )
@@ -659,33 +659,35 @@ export class VirtualizerController {
     setVirtualizerElement(element, this.handle)
     const win = ownerWindow(element)
     if (typeof win.ResizeObserver === 'function') {
-      this.resizeObserver = new win.ResizeObserver((entries) => this.onResize(entries))
-      this.elementOfKey.forEach((observed) => this.resizeObserver!.observe(observed))
+      this.#resizeObserver = new win.ResizeObserver((entries) => this.#onResize(entries))
+      this.elementOfKey.forEach((observed) => this.#resizeObserver!.observe(observed))
     }
     this.#attachScroller()
     const onFocusIn = (event: Event) => this.onFocusIn(event)
     const onFocusOut = (event: Event) => this.onFocusOut(event as FocusEvent)
     element.addEventListener('focusin', onFocusIn)
     element.addEventListener('focusout', onFocusOut)
-    this.stopFocus = () => {
+    this.#stopFocus = () => {
       element.removeEventListener('focusin', onFocusIn)
       element.removeEventListener('focusout', onFocusOut)
     }
     if (typeof win.MutationObserver === 'function') {
       const html = ownerDocument(element).documentElement
-      this.mutationObserver = new win.MutationObserver(() => {
+      this.#mutationObserver = new win.MutationObserver(() => {
         this.#detachScroller?.()
         this.#attachScroller()
+        this.#readGeometry()
         this.update()
       })
-      this.mutationObserver.observe(html, {
+      observeScrollSlots(this.#mutationObserver, element)
+      this.#mutationObserver.observe(html, {
         attributes: true,
         attributeFilter: ['data-base-ui-scroll-locked'],
       })
     }
     this.mounted = true
     this.ensureModel()
-    this.readGeometry()
+    this.#readGeometry()
     this.startTrigger.update(this.offset)
     this.applyInitialPosition()
     this.update()
@@ -698,11 +700,11 @@ export class VirtualizerController {
       return
     }
     if (params.initialSnapshot) {
-      this.writeScroll(params.initialSnapshot.offset)
+      this.#writeScroll(params.initialSnapshot.offset)
     } else if (params.initialIndex != null) {
       this.scrollToIndex(params.initialIndex, { align: params.anchor === 'end' ? 'end' : 'start' })
     } else if (params.anchor === 'end') {
-      this.writeScroll(this.totalSize() - this.viewport)
+      this.#writeScroll(this.totalSize() - this.viewport)
     }
     if (this.pendingScroll) {
       const pending = this.pendingScroll
@@ -731,7 +733,7 @@ export class VirtualizerController {
     const isWindow = isPageScroller(scroller)
     // A touch on the previous scroller may end outside the new one.
     if (this.scroller !== scroller || this.isWindow !== isWindow) {
-      this.settleTimeout.clear()
+      this.#settleTimeout.clear()
       this.direction = 'none'
       this.touching = false
       this.momentum = false
@@ -739,17 +741,17 @@ export class VirtualizerController {
     }
     this.scroller = scroller
     this.isWindow = isWindow
-    this.selfScroll = scroller === element
+    this.#selfScroll = scroller === element
     const target: EventTarget = isWindow ? win : scroller
-    const onScroll = () => this.onScroll()
-    const onScrollEnd = () => this.onSettle()
+    const onScroll = () => this.#onScroll()
+    const onScrollEnd = () => this.#onSettle()
     const onTouchStart = () => {
       this.touching = true
     }
     const onTouchEnd = () => {
       this.touching = false
       this.momentum = true
-      this.settleTimeout.start(SETTLE_MS, () => this.onSettle())
+      this.#settleTimeout.start(SETTLE_MS, () => this.#onSettle())
     }
     target.addEventListener('scroll', onScroll, { passive: true })
     target.addEventListener('scrollend', onScrollEnd)
@@ -759,7 +761,7 @@ export class VirtualizerController {
     const onViewportResize = () => {
       const keeps = this.keepsEndOnResize()
       const before = this.offset + this.listOffset
-      this.readGeometry()
+      this.#readGeometry()
       const moved = this.offset + this.listOffset - before
       // A position that moved back was scrolled, or the browser clamped it to the end already.
       if (keeps && moved >= -1 && (this.follower || (moved <= 1 && !this.isPastEndOfSelf()))) {
@@ -801,15 +803,15 @@ export class VirtualizerController {
   unmount() {
     this.frame.cancel()
     this.holdRange = false
-    this.settleTimeout.clear()
+    this.#settleTimeout.clear()
     this.#detachScroller?.()
     this.#detachScroller = null
-    this.resizeObserver?.disconnect()
-    this.resizeObserver = null
-    this.mutationObserver?.disconnect()
-    this.mutationObserver = null
-    this.stopFocus?.()
-    this.stopFocus = null
+    this.#resizeObserver?.disconnect()
+    this.#resizeObserver = null
+    this.#mutationObserver?.disconnect()
+    this.#mutationObserver = null
+    this.#stopFocus?.()
+    this.#stopFocus = null
     if (this.element) {
       setVirtualizerElement(this.element, null)
       publishVirtualizer(this.element)
@@ -864,7 +866,7 @@ export class VirtualizerController {
       const target = this.pendingEdgeWrite
       this.pendingEdgeWrite = null
       if (target !== this.endOffset) {
-        this.writeScroll(target())
+        this.#writeScroll(target())
       } else {
         this.writeEnd()
       }
@@ -1110,7 +1112,7 @@ export class VirtualizerController {
       !this.reconcile &&
       this.followsEnd() &&
       (this.follower !== null ||
-        this.selfScroll ||
+        this.#selfScroll ||
         this.pendingEdgeWrite === this.endOffset ||
         this.offset - this.endOffset() <= 1)
     )
@@ -1118,12 +1120,12 @@ export class VirtualizerController {
 
   /** Only padding follows the rows of a list that scrolls itself: past them is still its end. */
   private isPastEndOfSelf() {
-    return this.selfScroll && this.isAtEnd()
+    return this.#selfScroll && this.isAtEnd()
   }
 
   private writeEnd() {
     if (!this.follower || this.follower(true)) {
-      this.writeScroll(this.endOffset(), !!this.follower)
+      this.#writeScroll(this.endOffset(), !!this.follower)
     }
   }
 
@@ -1132,7 +1134,7 @@ export class VirtualizerController {
       return null
     }
     const max = Math.max(0, this.endOffset())
-    const position = Math.min(max, Math.max(0, this.measureOffset()))
+    const position = Math.min(max, Math.max(0, this.#measureOffset()))
     return { position, target: max, max }
   }
 
@@ -1145,7 +1147,7 @@ export class VirtualizerController {
     return { index, offset, key: this.model.entryKeys[index], within: this.offset - offset }
   }
 
-  private readGeometry() {
+  #readGeometry() {
     const element = this.element
     const scroller = this.scroller
     if (!element || !scroller) {
@@ -1172,7 +1174,7 @@ export class VirtualizerController {
         : style.scrollPaddingRight
     this.scrollPaddingStart = resolveScrollPadding(paddingStart, this.viewport)
     this.scrollPaddingEnd = resolveScrollPadding(paddingEnd, this.viewport)
-    if (this.selfScroll) {
+    if (this.#selfScroll) {
       const start = vertical ? style.paddingTop : this.rtl ? style.paddingRight : style.paddingLeft
       this.listOffset = readPx(start)
       this.crossListOffset = readPx(vertical ? style.paddingLeft : style.paddingTop)
@@ -1183,7 +1185,7 @@ export class VirtualizerController {
       const scrollerRect = this.isWindow
         ? { top: 0, left: 0, right: win.innerWidth }
         : scroller.getBoundingClientRect()
-      const rawScroll = this.readRawScroll()
+      const rawScroll = this.#readRawScroll()
       if (vertical) {
         this.listOffset =
           rect.top - scrollerRect.top - (this.isWindow ? 0 : scroller.clientTop) + rawScroll.main
@@ -1200,10 +1202,10 @@ export class VirtualizerController {
         this.crossListOffset = rect.top - scrollerRect.top + rawScroll.cross
       }
     }
-    this.readScroll()
+    this.#readScroll()
   }
 
-  private readRawScroll() {
+  #readRawScroll() {
     const scroller = this.scroller!
     const win = this.isWindow ? ownerWindow(scroller) : null
     const top = win ? win.scrollY : scroller.scrollTop
@@ -1214,7 +1216,7 @@ export class VirtualizerController {
   }
 
   /** The scroll position in the rows' space, read now. */
-  private measureOffset(main = this.readRawScroll().main) {
+  #measureOffset(main = this.#readRawScroll().main) {
     const scroller = this.scroller!
     return (
       (this.getParams().orientation === 'vertical'
@@ -1224,20 +1226,20 @@ export class VirtualizerController {
     )
   }
 
-  private readScroll() {
+  #readScroll() {
     if (!this.scroller) {
       return
     }
     const vertical = this.getParams().orientation === 'vertical'
-    const raw = this.readRawScroll()
-    this.offset = this.measureOffset(raw.main)
+    const raw = this.#readRawScroll()
+    this.offset = this.#measureOffset(raw.main)
     const cross = vertical
       ? toLogicalOffset(raw.cross, this.scroller.scrollWidth, this.scroller.clientWidth, this.rtl)
       : raw.cross
     this.crossOffset = cross - this.crossListOffset
   }
 
-  private writeScroll(offset: number, instant = false) {
+  #writeScroll(offset: number, instant = false) {
     const scroller = this.scroller
     if (!scroller) {
       return
@@ -1260,33 +1262,33 @@ export class VirtualizerController {
     } else {
       scroller.scrollLeft = fromLogicalOffset(raw, this.rtl)
     }
-    this.readScroll()
+    this.#readScroll()
   }
 
-  private onScroll() {
+  #onScroll() {
     this.holdRange = false
     const previous = this.offset
-    this.readScroll()
+    this.#readScroll()
     if (this.reconcile && Math.abs(this.offset - this.lastWrite) > 1) {
       this.reconcile = null
     }
     if (this.offset !== previous) {
       this.direction = this.offset > previous ? 'forward' : 'backward'
     }
-    this.settleTimeout.start(SETTLE_MS, () => this.onSettle())
+    this.#settleTimeout.start(SETTLE_MS, () => this.#onSettle())
     this.frame.request(this.onFrame)
   }
 
-  private onSettle() {
+  #onSettle() {
     this.holdRange = false
-    this.settleTimeout.clear()
+    this.#settleTimeout.clear()
     const wasMoving = this.direction !== 'none' || this.momentum
     this.direction = 'none'
     this.momentum = false
     if (this.queuedCorrection !== 0 && !this.touching) {
       const correction = this.queuedCorrection
       this.queuedCorrection = 0
-      this.writeScroll(this.offset + correction)
+      this.#writeScroll(this.offset + correction)
     }
     this.update()
     if (wasMoving) {
@@ -1298,7 +1300,7 @@ export class VirtualizerController {
     return this.touching || this.momentum
   }
 
-  private onResize(entries: ResizeObserverEntry[]) {
+  #onResize(entries: ResizeObserverEntry[]) {
     if (!this.model) {
       return
     }
@@ -1356,7 +1358,7 @@ export class VirtualizerController {
         if (this.isGesture()) {
           this.queuedCorrection += correction
         } else {
-          this.writeScroll(this.offset + correction)
+          this.#writeScroll(this.offset + correction)
         }
       }
     }
@@ -1508,7 +1510,7 @@ export class VirtualizerController {
       (leadingHeader >= 0 ? this.ledger.sizeOf(leadingHeader) : 0)
     const windowOffset = !this.mounted
       ? 0
-      : this.selfScroll && params.orientation === 'horizontal'
+      : this.#selfScroll && params.orientation === 'horizontal'
         ? startOffset - Math.max(0, this.offset)
         : startOffset
     const itemRange = this.toItemRange(entryRange)
@@ -1693,7 +1695,7 @@ export class VirtualizerController {
   private scrollToEntry(entry: number, options: VirtualizerScrollToIndexOptions, isGroup = false) {
     // Sticky layers can change scroll padding without resizing the viewport. Read it once per
     // request, outside the measurement passes that reconcile the target.
-    this.readGeometry()
+    this.#readGeometry()
     this.reconcile = { entry, options, passes: 0, isGroup }
     this.stepReconcile()
     this.publish()
@@ -1717,13 +1719,13 @@ export class VirtualizerController {
       ledger.total(),
     )
     if (Math.abs(target - this.crossOffset) >= 1) {
-      this.writeCrossScroll(target)
+      this.#writeCrossScroll(target)
       this.publish()
     }
     return true
   }
 
-  private writeCrossScroll(offset: number) {
+  #writeCrossScroll(offset: number) {
     const scroller = this.scroller!
     const vertical = this.getParams().orientation === 'vertical'
     const raw = Math.max(0, offset + this.crossListOffset)
@@ -1739,7 +1741,7 @@ export class VirtualizerController {
     } else {
       scroller.scrollTop = raw
     }
-    this.readScroll()
+    this.#readScroll()
   }
 
   private stepReconcile() {
@@ -1751,7 +1753,7 @@ export class VirtualizerController {
     const offset = this.ledger.offsetOf(entry)
     const paddingStart = options.paddingStart ?? this.scrollPaddingStart
     // External scrollers can use the space before and after the list to expose edge rows.
-    const inList = this.selfScroll && !reconcile.isGroup
+    const inList = this.#selfScroll && !reconcile.isGroup
     const origin = inList ? 0 : this.listOffset
     const target =
       getAlignedOffset(
@@ -1765,7 +1767,7 @@ export class VirtualizerController {
       ) - origin
     if (Math.abs(target - this.offset) >= 1) {
       reconcile.passes += 1
-      this.writeScroll(target, reconcile.isGroup)
+      this.#writeScroll(target, reconcile.isGroup)
       this.lastWrite = this.offset
     }
     const measured = this.ledger.isMeasured(entry)
@@ -1827,7 +1829,7 @@ export class VirtualizerController {
       }
     })
     if (anchor && this.mounted) {
-      this.writeScroll(this.ledger.offsetOf(anchor.index) + anchor.within)
+      this.#writeScroll(this.ledger.offsetOf(anchor.index) + anchor.within)
     }
     this.update()
   }
@@ -1835,7 +1837,7 @@ export class VirtualizerController {
   resetScroll() {
     this.reconcile = null
     if (this.mounted) {
-      this.writeScroll(0)
+      this.#writeScroll(0)
       this.update()
     }
   }

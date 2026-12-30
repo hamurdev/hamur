@@ -191,6 +191,46 @@ describe('InfiniteScrollController', () => {
       expect(observer().root).toBe(scroller)
     })
 
+    it.skipIf(typeof IntersectionObserver === 'undefined')(
+      'loads after slot reassignment changes the scroll box without rendering the Root',
+      async () => {
+        vi.unstubAllGlobals()
+        const { controller, feed, loads, root, sentinel } = setup({ threshold: 0 })
+        const host = document.createElement('div')
+        root.append(host)
+        host.append(feed, sentinel)
+        const shadow = host.attachShadow({ mode: 'open' })
+        const box = (name: string) => {
+          const scroller = document.createElement('div')
+          scroller.style.cssText = 'height: 200px; overflow: auto'
+          const slot = document.createElement('slot')
+          slot.name = name
+          scroller.append(slot)
+          shadow.append(scroller)
+          return scroller
+        }
+        const first = box('')
+        const next = box('next')
+        feed.style.height = '600px'
+        sentinel.style.height = '20px'
+        controller.afterRender()
+        await frame()
+        await frame()
+        expect(first.scrollHeight).toBeGreaterThan(first.clientHeight)
+        expect(loads).toHaveLength(0)
+
+        feed.slot = 'next'
+        sentinel.slot = 'next'
+        await frame()
+        await frame()
+        expect(next.scrollHeight).toBeGreaterThan(next.clientHeight)
+        expect(loads).toHaveLength(0)
+        next.scrollTop = next.scrollHeight
+        await vi.waitFor(() => expect(loads).toHaveLength(1))
+        expect(loads[0].reason).toBe('scroll')
+      },
+    )
+
     it('rebinds the same Sentinel only when its scroll box changes', () => {
       const { controller, observer, root, scroller, sentinel } = setup()
       const initial = observer()

@@ -284,6 +284,37 @@ describe('VirtualizerController', () => {
     expect(scroller.scrollTop).toBe(3180)
   })
 
+  it('switches scroll containers when the list is assigned to another slot', async () => {
+    const { controller, element, mount } = setup({ scrollElement: null })
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const port = (name: string) => {
+      const scroller = document.createElement('div')
+      scroller.style.overflowY = 'auto'
+      Object.defineProperty(scroller, 'clientHeight', { value: name === 'first' ? 200 : 800 })
+      const slot = document.createElement('slot')
+      slot.name = name
+      scroller.append(slot)
+      shadow.append(scroller)
+      return scroller
+    }
+    const first = port('first')
+    const second = port('second')
+    element.slot = 'first'
+    host.append(element)
+    mount()
+    expect(controller.handle.getScrollElement()).toBe(first)
+    const end = controller.getRenderSnapshot().range.end
+    element.slot = 'second'
+    await frame()
+    expect(controller.getRenderSnapshot().range.end).toBeGreaterThan(end)
+    controller.scrollToIndex(100, { align: 'start' })
+    expect(controller.handle.getScrollElement()).toBe(second)
+    expect(first.scrollTop).toBe(0)
+    expect(second.scrollTop).toBe(3200)
+  })
+
   describe('when the page scroll lock changes', () => {
     it('keeps tracking the focused row after the scroller is rebound', async () => {
       const { controller, mount, rows, scrollTo } = setup()
