@@ -5243,6 +5243,39 @@ describe("staleIfError", () => {
     await expect(waiter).rejects.toThrow("down")
   })
 
+  test("marking a tag stale during a failed fill keeps the old answer for waiters and later requests", async () => {
+    at(0)
+    const { request } = watched()
+    const started = gate()
+    const release = gate()
+    let calls = 0
+    const handler = cachedHandler(
+      async () => {
+        if (++calls === 1) return "first"
+        started.open()
+        await release.opened
+        throw new Error("down")
+      },
+      { maxAge: 1, swr: false, staleIfError: 600, base: freshBase(), tags: ["prices"], statusHeader: true },
+    )
+    const waits: Promise<unknown>[] = []
+    const read = () => runHandler(handler, request("/p", waits)).then(answer)
+    expect(await read()).toEqual([200, "first", "MISS"])
+    at(5)
+    const leader = read()
+    await started.opened
+    const follower = read()
+    await Bun.sleep(0)
+    expect(calls).toBe(2)
+    await revalidateTag("prices", { mode: "stale" })
+    const stale = [200, "first", "STALE"]
+    expect(await read()).toEqual(stale)
+    release.open()
+    expect(await Promise.all([leader, follower])).toEqual([stale, stale])
+    await Promise.all(waits)
+    expect(await read()).toEqual(stale)
+  })
+
   test("the pause after a failed refresh is dropped once it has run out, so a key never asked again does not stay", async () => {
     at(0)
     let failing = false
