@@ -125,21 +125,6 @@ export function saveBarActions(instance: AnyInstance) {
   return { save, discard, check, commit, isDirty }
 }
 
-export function bindSaveBarActions(
-  ref: { current: SaveBarActions | null } | ((value: SaveBarActions | null) => void),
-  actions: SaveBarActions,
-) {
-  if (typeof ref === 'function') {
-    ref(actions)
-    return () => ref(null)
-  }
-  ref.current = actions
-  return () => {
-    // Reactive refs can wrap the object in a proxy while preserving its methods.
-    if (ref.current?.save === actions.save) ref.current = null
-  }
-}
-
 const ERRORS_TIMEOUT = 100
 /** The properties whose transition moves the Bar over other content. */
 const MOVES = /^(translate|transform|top|bottom|inset|margin|height)/

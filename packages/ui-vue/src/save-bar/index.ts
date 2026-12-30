@@ -1,3 +1,4 @@
+import { bindActions } from '@hamur/ui-dom/actions-ref'
 import { h, onMounted, shallowRef, watchEffect } from 'vue'
 import type { PropType } from 'vue'
 import { STICKY_CSS } from '@hamur/ui-core'
@@ -10,12 +11,7 @@ import type {
   SaveBarSaveEventDetails,
   SaveBarSaveResult,
 } from '@hamur/ui-core'
-import {
-  bindSaveBarActions,
-  saveBarActions,
-  saveBarPrimitive,
-  saveBarTags,
-} from '@hamur/ui-dom/save-bar'
+import { saveBarActions, saveBarPrimitive, saveBarTags } from '@hamur/ui-dom/save-bar'
 import type { SaveBarForm } from '@hamur/ui-dom/save-bar'
 import { useCSPContext } from '../csp-provider'
 import { createParts } from '../primitive'
@@ -76,8 +72,7 @@ const saveBarRoot: RootCapability<ActionsProp> = {
     const actions = saveBarActions(instance)
     expose(actions)
     watchEffect((cleanup) => {
-      const ref = props.actionsRef as ActionsProp['actionsRef']
-      if (ref) cleanup(bindSaveBarActions(ref, actions))
+      cleanup(bindActions(props.actionsRef as ActionsProp['actionsRef'], actions, 'save'))
     })
     return { attrs: (rest) => rest, after: () => [] }
   },

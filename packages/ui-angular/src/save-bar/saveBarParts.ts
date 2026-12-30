@@ -1,3 +1,4 @@
+import { bindActions } from '@hamur/ui-dom/actions-ref'
 import { afterNextRender, effect, signal, untracked } from '@angular/core'
 import { STICKY_CSS } from '@hamur/ui-core'
 import type {
@@ -6,7 +7,7 @@ import type {
   SaveBarDirtyChangeEventDetails,
   SaveBarSaveEventDetails,
 } from '@hamur/ui-core'
-import { bindSaveBarActions, saveBarPrimitive } from '@hamur/ui-dom/save-bar'
+import { saveBarPrimitive } from '@hamur/ui-dom/save-bar'
 import { injectRoot, instanceOf } from '../internals/primitive'
 import type { PartHooks } from '../internals/primitive'
 import type { RefInput } from '../internals/refs'
@@ -43,10 +44,7 @@ export function injectSaveBarRoot(owner: Owner): PartHooks {
   afterNextRender(() => {
     if (untracked(hydrating)) setTimeout(() => hydrating.set(false))
   })
-  effect((cleanup) => {
-    const ref = owner.actionsRef()
-    if (ref) cleanup(bindSaveBarActions(ref, actions))
-  })
+  effect((cleanup) => cleanup(bindActions(owner.actionsRef(), actions, 'save')))
   const onDiscard = (details: SaveBarActionEventDetails) => owner.discard.emit(details)
   const onDirtyChange = (dirty: boolean, details: SaveBarDirtyChangeEventDetails) =>
     owner.dirtyChange.emit({ dirty, details })
