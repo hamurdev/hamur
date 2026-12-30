@@ -173,7 +173,12 @@ export function resolveDurationFieldConfig(input: DurationFieldConfigInput): Fie
   if (input.step !== undefined) {
     const ms = Math.round(input.step * 1000)
     const stepped = types.find((type) => ms >= segmentMs(type) && ms % segmentMs(type) === 0)
-    if (stepped && (stepped === top || ms / segmentMs(stepped) <= SEGMENT_MAX[stepped])) {
+    if (
+      stepped &&
+      Number.isSafeInteger(ms) &&
+      ms / 1000 === input.step &&
+      (stepped === top || ms / segmentMs(stepped) <= SEGMENT_MAX[stepped])
+    ) {
       increments[stepped] = ms / segmentMs(stepped)
       step = input.step
     }
@@ -244,13 +249,27 @@ export function resolveDurationFieldConfig(input: DurationFieldConfigInput): Fie
         if (parts) {
           return parts
         }
-        const numbers = /^\d+(?:[\s\p{P}\p{S}]+\d+)*$/u.test(text) ? text.match(/\d+/g)! : []
-        if (numbers.length !== types.length) {
-          return null
-        }
+        const tokens = plain(text).trim().split(/(\D+)/)
+        if (tokens.length !== types.length * 2 - 1) return null
         const pasted = emptyFieldParts()
         for (const [index, type] of types.entries()) {
-          const value = Number(numbers[index])
+          let digits = tokens[index * 2]
+          if (!digits) return null
+          const separator = tokens[index * 2 - 1]?.trim()
+          if (
+            type === 'millisecond' &&
+            (separator === '.' || separator === getDurationDecimalSeparator(locale))
+          ) {
+            if (digits.length > 3) return null
+            digits = digits.padEnd(3, '0')
+          } else if (
+            separator &&
+            separator !== ':' &&
+            separator !== plain(getDurationSeparator(locale)).trim()
+          ) {
+            return null
+          }
+          const value = Number(digits)
           if (value > getBounds(type).max) {
             return null
           }

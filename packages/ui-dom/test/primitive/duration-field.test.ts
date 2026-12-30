@@ -173,6 +173,7 @@ describe('durationFieldPrimitive', () => {
     paste(segments.hour, 'PT90M')
     paste(segments.hour, '2:15')
     paste(segments.hour, '3h 5m')
+    paste(segments.hour, '1:-30')
     segments.minute.focus()
     paste(segments.minute, '90')
     expect(changes()).toEqual([
