@@ -797,6 +797,8 @@ function getOffset(ancestor: HTMLElement, element: HTMLElement, side: 'Left' | '
     if (parent === ancestor.offsetParent) {
       return result - ancestor[propName] - ancestor[`client${side}`]
     }
+    // Each intermediate offset is measured from the inside of its parent’s border.
+    result += parent[`client${side}`]
     element = parent as HTMLElement
   }
 }
