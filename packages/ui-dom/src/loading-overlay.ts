@@ -26,7 +26,9 @@ import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import { LiveStatus } from './live-status'
+import { getLiveRegionText } from './live-status'
+import { regionsByContent, regionsByRoot } from './loading-overlay-region'
+import type { Hold, Region } from './loading-overlay-region'
 import { createAnimationsFinished } from './popups/animations'
 import { resolveFocusOption } from './popups/focusScope'
 import type { FocusOption } from './popups/focusScope'
@@ -40,7 +42,7 @@ const loadingOverlayOptions = /* @__PURE__ */ defineOptions({
   }),
   delay: /* @__PURE__ */ opt.number({
     default: LOADING_OVERLAY_DEFAULTS.delay,
-    doc: 'The milliseconds before the overlay shows and the region is blocked. A shorter load shows\nnothing; `0` blocks at once.',
+    doc: 'The delay in milliseconds before blocking. Set `0` to block immediately.',
   }),
   minDuration: /* @__PURE__ */ opt.number({
     default: LOADING_OVERLAY_DEFAULTS.minDuration,
@@ -50,7 +52,7 @@ const loadingOverlayOptions = /* @__PURE__ */ defineOptions({
     doc: 'The announced texts, in English by default. An empty text announces nothing.',
   }),
   finalFocus: /* @__PURE__ */ opt.value<FocusOption>({
-    doc: 'Determines the element to focus when the region is given back, when focus was in it or is in\nthe Overlay: the element that was focused by default, `false` to leave focus on the Root.',
+    doc: 'Restores the previous focus on release. Set `false` to leave focus on the Root.',
   }),
   onBlockedChange: /* @__PURE__ */ opt.callback<
     (blocked: boolean, eventDetails: LoadingOverlayBlockedChangeEventDetails) => void
@@ -82,26 +84,6 @@ export interface LoadingOverlayApi {
   attachOverlay(element: HTMLElement): () => void
   attachStatus(element: HTMLElement): () => void
 }
-
-/** The focus a blocked region took, and the decision where it goes back to. */
-interface Hold {
-  /** The element that had it and all that was around it. */
-  path: (Node | null)[]
-  /** The hold of a region given back inside, which this decision passes the focus on to. */
-  next?: Hold | null
-  give(): boolean | undefined
-}
-
-interface Region {
-  waiting?: Set<() => void> | undefined
-  hold?: Hold | null
-  isBlocked(): boolean
-  /** Decides where `hold` goes; while the region or one around it is blocked, that one keeps it. */
-  settle(hold?: Hold | null): boolean
-}
-
-const regionsByRoot = new WeakMap<Node, Region>()
-const regionsByContent = new WeakMap<Node, Region>()
 
 function pathOf(element: Element) {
   const path: Node[] = []
@@ -140,23 +122,29 @@ function giveFocus(element: HTMLElement): boolean {
   return contains(element, getFocused(element))
 }
 
+interface LoadingOverlayRuntime extends LoadingOverlayApi {
+  attachContent(element: HTMLElement, inert?: () => boolean): () => void
+  stop(): void
+}
+
 function createLoadingOverlayRuntime(context: {
   instance: AnyInstance
   state: object
   options: object
   set(key: string, value: unknown): void
-}): LoadingOverlayApi & { stop(): void } {
+}): LoadingOverlayRuntime {
   const { instance } = context
   const state = context.state as LoadingOverlayView
   const options = context.options as LoadingOverlayOptions
   let root: HTMLElement | null = null
   let content: HTMLElement | null = null
+  let authoredInert: (() => boolean) | undefined
   let overlay: HTMLElement | null = null
   let statusMount: { element: HTMLElement; since: number } | null = null
   let waiting: Region['waiting']
   let timing = createLoadingOverlayTiming(state.visible)
   let announced = false
-  const status = new LiveStatus()
+  let last = ''
   const clock = new Timeout()
   const speech = new Timeout()
   const checks = process.env.NODE_ENV !== 'production' ? new Timeout() : undefined
@@ -174,6 +162,12 @@ function createLoadingOverlayRuntime(context: {
       if (overlay) flushStyles(overlay)
       write({ transitionStatus: undefined })
     })
+
+  const speak = (text = '') => {
+    const element = statusMount?.element
+    if (element) element.textContent = text && getLiveRegionText(text, last, element.textContent)
+    last = text
+  }
 
   const stopSpeech = () => {
     speech.clear()
@@ -193,8 +187,7 @@ function createLoadingOverlayRuntime(context: {
     }
     const text = getLoadingOverlayLabels(options.labels).loading
     announced = text !== ''
-    if (announced) status.announce(text)
-    else status.clear()
+    speak(text)
   }
 
   const resume = () => {
@@ -216,9 +209,9 @@ function createLoadingOverlayRuntime(context: {
     stopSpeech()
     const text = getLoadingOverlayLabels(options.labels).loaded
     if (announced && text !== '') {
-      status.announce(text)
-      speech.start(LIVE_ANNOUNCER_CLEAR_DELAY, () => status.clear())
-    } else status.clear()
+      speak(text)
+      speech.start(LIVE_ANNOUNCER_CLEAR_DELAY, speak)
+    } else speak()
     announced = false
   }
 
@@ -296,7 +289,7 @@ function createLoadingOverlayRuntime(context: {
 
   const hide = () => {
     frame.cancel()
-    content?.removeAttribute('inert')
+    if (!authoredInert?.()) content?.removeAttribute('inert')
     returnFocus()
     const leave = () => write({ mounted: false, transitionStatus: undefined })
     write({ visible: false, transitionStatus: 'ending' })
@@ -379,18 +372,22 @@ function createLoadingOverlayRuntime(context: {
         }
       }
     },
-    attachContent(element) {
+    attachContent(element, inert) {
+      authoredInert = inert
       content = element
       regionsByContent.set(element, region)
       if (state.visible) block()
       return () => {
         regionsByContent.delete(element)
         if (state.visible) {
-          element.removeAttribute('inert')
+          if (!inert?.()) element.removeAttribute('inert')
           // A renderer may bind the same Content again before the end of this commit.
           if (region.waiting) queueMicrotask(resume)
         }
-        if (content === element) content = null
+        if (content === element) {
+          content = null
+          authoredInert = undefined
+        }
       }
     },
     attachOverlay(element) {
@@ -401,22 +398,18 @@ function createLoadingOverlayRuntime(context: {
       }
     },
     attachStatus(element) {
-      status.setStatusElement(element)
       const mount = { element, since: performance.now() }
       statusMount = mount
       if (state.visible) announceLoading()
       return () => {
         if (statusMount !== mount) return
         stopSpeech()
-        if (!announced) status.clear()
-        status.setStatusElement(null)
+        if (!announced) speak()
         statusMount = null
       }
     },
   }
 }
-
-type LoadingOverlayRuntime = ReturnType<typeof createLoadingOverlayRuntime>
 
 // A renderer that keeps a destroyed instance (StrictMode) builds the api again: the timing stays.
 const runtimes = new WeakMap<AnyInstance, LoadingOverlayRuntime>()
@@ -468,12 +461,22 @@ export const loadingOverlayPrimitive = /* @__PURE__ */ definePrimitive({
       },
     }),
     content: slot({
+      props: {
+        inert: /* @__PURE__ */ opt.boolean({
+          default: false,
+          doc: 'Keeps the region inert even when the overlay is hidden.',
+        }),
+      },
       attrs: {
-        inert: (state) => on(state.visible),
+        inert: (state, _, props) => on(state.visible || props.inert),
         'aria-busy': (_, options) => (options.loading ? 'true' : undefined),
         ...loadingAttrs,
       },
-      bind: (el, part) => part.api.attachContent(el as HTMLElement),
+      bind: (el, part) =>
+        (part.api as LoadingOverlayRuntime).attachContent(
+          el as HTMLElement,
+          () => part.props.inert,
+        ),
       state: loadingState,
     }),
     overlay: slot({

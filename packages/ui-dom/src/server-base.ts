@@ -43,6 +43,8 @@ export const navigationLandmark = {
   liveProps: syncAuthorLabels,
 }
 
+export const INERT_MARKER = 'data-authored-inert'
+
 /** Each element class a renderer made, by its tag, the first one of a tag kept: what the server renders with. */
 const definitions = new Map<string, new () => object>()
 
