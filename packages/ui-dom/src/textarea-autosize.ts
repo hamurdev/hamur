@@ -96,39 +96,41 @@ export class TextareaAutosizeController {
     updateHeight: () => this.updateHeight(),
   }
 
-  private element: HTMLTextAreaElement | null = null
+  #element: HTMLTextAreaElement | null = null
 
-  private path: SizingPath | null = null
+  #path: SizingPath | null = null
 
-  private abort: AbortController | null = null
+  #abort: AbortController | null = null
 
-  private form: HTMLFormElement | null = null
+  #form: HTMLFormElement | null = null
 
-  private formAbort: AbortController | null = null
+  #formAbort: AbortController | null = null
 
-  private observer: ResizeObserver | null = null
+  #observer: ResizeObserver | null = null
 
-  private width = -1
+  #width = -1
 
-  private height = 0
+  #height = 0
 
-  private suffix = ''
+  #suffix = ''
 
-  private readonly frame = new Frame()
+  readonly #styles = new Map<string, { value: string; priority: string; written: string }>()
 
-  private readonly resetTimeout = new Timeout()
+  readonly #frame = new Frame()
+
+  readonly #resetTimeout = new Timeout()
 
   constructor(private readonly getParams: () => TextareaAutosizeControllerParams) {}
 
   setElement(element: Element | null) {
-    if (element === this.element) {
+    if (element === this.#element) {
       return
     }
-    this.unbind()
-    this.element = null
-    this.path = null
-    this.width = -1
-    this.height = 0
+    this.#unbind()
+    this.#element = null
+    this.#path = null
+    this.#width = -1
+    this.#height = 0
     if (!element) {
       return
     }
@@ -141,92 +143,87 @@ export class TextareaAutosizeController {
       return
     }
     const textarea = element as HTMLTextAreaElement
-    this.element = textarea
-    const abort = new AbortController()
-    this.abort = abort
-    textarea.addEventListener('input', () => this.measure(), { signal: abort.signal })
-    ownerDocument(textarea).fonts?.addEventListener?.('loadingdone', () => this.measure(), {
-      signal: abort.signal,
-    })
+    this.#element = textarea
+    this.#abort = new AbortController()
+    const { signal } = this.#abort
+    textarea.addEventListener('input', this.#measure, { signal })
+    ownerDocument(textarea).fonts?.addEventListener?.('loadingdone', this.#measure, { signal })
     const ResizeObserverConstructor = ownerWindow(textarea).ResizeObserver
     if (ResizeObserverConstructor) {
-      this.observer = new ResizeObserverConstructor((entries) => {
+      this.#observer = new ResizeObserverConstructor((entries) => {
         const entry = entries[entries.length - 1]
         if (entry) {
-          this.onResize(entry)
+          this.#onResize(entry)
         }
       })
-      this.observer.observe(textarea, { box: 'border-box' })
+      this.#observer.observe(textarea, { box: 'border-box' })
     }
-    this.bindForm()
+    this.#bindForm()
   }
 
   sync() {
-    this.check()
-    if (!this.element) {
+    this.#check()
+    if (!this.#element) {
       return
     }
-    this.bindForm()
-    this.update()
-  }
-
-  updateHeight() {
-    this.measure()
+    this.#bindForm()
+    this.updateHeight()
   }
 
   // The sizing of the browser does not see text that another part draws after the value.
   setSuffix(text: string) {
-    if (text === this.suffix) {
+    if (text === this.#suffix) {
       return
     }
-    this.suffix = text
-    this.update()
+    this.#suffix = text
+    this.updateHeight()
   }
 
   dispose() {
     this.setElement(null)
   }
 
-  private unbind() {
-    this.abort?.abort()
-    this.abort = null
-    this.formAbort?.abort()
-    this.formAbort = null
-    this.form = null
-    this.observer?.disconnect()
-    this.observer = null
-    this.frame.cancel()
-    this.resetTimeout.clear()
+  #unbind() {
+    this.#abort?.abort()
+    this.#abort = null
+    this.#formAbort?.abort()
+    this.#formAbort = null
+    this.#form = null
+    this.#observer?.disconnect()
+    this.#observer = null
+    this.#frame.cancel()
+    this.#resetTimeout.clear()
+    for (const property of this.#styles.keys()) this.#write(property, null)
   }
 
-  private bindForm() {
-    const form = this.element?.form ?? null
-    if (form === this.form) {
+  #bindForm() {
+    const form = this.#element?.form ?? null
+    if (form === this.#form) {
       return
     }
-    this.formAbort?.abort()
-    this.formAbort = null
-    this.form = form
+    this.#formAbort?.abort()
+    this.#resetTimeout.clear()
+    this.#formAbort = null
+    this.#form = form
     if (form) {
-      const abort = new AbortController()
-      this.formAbort = abort
-      form.addEventListener('reset', () => this.resetTimeout.start(0, () => this.measure()), {
-        signal: abort.signal,
+      this.#formAbort = new AbortController()
+      form.addEventListener('reset', () => this.#resetTimeout.start(0, this.#measure), {
+        signal: this.#formAbort.signal,
       })
     }
   }
 
-  private rows() {
+  #rows() {
     const { minRows, maxRows } = this.getParams()
     return normalizeTextareaAutosizeRows(minRows, maxRows)
   }
 
-  private check() {
+  #check() {
     if (process.env.NODE_ENV === 'production') {
       return
     }
     const params = this.getParams()
-    const rows = this.rows()
+    const rows = this.#rows()
     if (params.rows != null) {
       warn(
         'TextareaAutosize ignores the rows attribute. ' +
@@ -255,22 +252,29 @@ export class TextareaAutosizeController {
     }
   }
 
-  private update() {
-    const element = this.element
-    if (!element || this.path === 'off' || !hasBox(element)) {
+  updateHeight() {
+    const element = this.#element
+    if (!element || !hasBox(element)) {
       return
     }
-    if (this.path === null) {
-      this.path = this.probe(element)
-    }
-    if (this.path === 'native' && this.suffix === '') {
-      this.writeNative(element)
-    } else {
-      this.measure()
-    }
+    this.#path ??= this.#probe(element)
+    if (this.#path === 'off') return
+    const computed = ownerWindow(element).getComputedStyle(element)
+    const native = this.#path === 'native' && this.#suffix === ''
+    this.#write('field-sizing', native ? 'content' : '')
+    const extra = getTextareaAutosizeExtra(computed)
+    const rowHeight = native ? null : this.#measureCopy(element, computed, extra)
+    if (native) this.#write('height', '')
+    const { minHeight, maxHeight } = getTextareaAutosizeBounds({
+      ...this.#rows(),
+      extra,
+      rowHeight,
+    })
+    this.#write('min-height', minHeight)
+    this.#write('max-height', maxHeight)
   }
 
-  private probe(element: HTMLTextAreaElement): SizingPath {
+  #probe(element: HTMLTextAreaElement): SizingPath {
     const mode = ownerWindow(element).getComputedStyle(element).writingMode
     if (mode && mode !== 'horizontal-tb') {
       warn(
@@ -283,66 +287,67 @@ export class TextareaAutosizeController {
       return 'measured'
     }
     const before = element.offsetWidth
-    element.style.setProperty('field-sizing', 'content')
+    this.#write('field-sizing', 'content')
     if (element.offsetWidth === before) {
       return 'native'
     }
-    element.style.removeProperty('field-sizing')
     return 'measured'
   }
 
-  private onResize(entry: ResizeObserverEntry) {
+  #onResize(entry: ResizeObserverEntry) {
+    const element = this.#element
+    if (entry.target !== element || !element) return
     const box = entry.borderBoxSize?.[0]
-    const inlineSize = box ? box.inlineSize : entry.contentRect.width
-    const blockSize = box ? box.blockSize : entry.contentRect.height
-    if (inlineSize === 0 && blockSize === 0) {
-      this.width = 0
+    const vertical =
+      this.#path === 'off' ||
+      (!this.#path &&
+        ownerWindow(element).getComputedStyle(element).writingMode !== 'horizontal-tb')
+    const width = box ? (vertical ? box.blockSize : box.inlineSize) : element.offsetWidth
+    const height = box ? (vertical ? box.inlineSize : box.blockSize) : element.offsetHeight
+    if (width === 0 && height === 0) {
+      this.#width = 0
       return
     }
-    if (blockSize > 0 && blockSize !== this.height) {
-      this.height = blockSize
-      this.getParams().onHeightChange?.(blockSize)
+    const widthChanged = width !== this.#width
+    this.#width = width
+    if (this.#path === 'native' || widthChanged) {
+      this.#frame.request(this.actions.updateHeight)
     }
-    const widthChanged = inlineSize !== this.width
-    this.width = inlineSize
-    if (this.path === 'native' || widthChanged) {
-      this.frame.request(() => this.update())
+    if (height > 0 && height !== this.#height) {
+      this.#height = height
+      this.getParams().onHeightChange?.(height)
     }
   }
 
-  private write(property: string, value: string | null) {
-    const style = this.element!.style
+  #write(property: string, value: string | null) {
+    const style = this.#element!.style
+    let owned = this.#styles.get(property)
+    if (value === null && !owned) return
+    const current = style.getPropertyValue(property)
+    const priority = style.getPropertyPriority(property)
+    // An author edit while sizing was active becomes the new value to restore.
+    if (owned && (current !== owned.written || priority)) {
+      this.#styles.delete(property)
+      owned = undefined
+    }
     if (value === null) {
-      if (style.getPropertyValue(property) !== '') {
-        style.removeProperty(property)
+      if (owned) {
+        this.#styles.delete(property)
+        style.setProperty(property, owned.value, owned.priority)
       }
-      return
-    }
-    if (style.getPropertyValue(property) !== value) {
+    } else if (current !== value) {
       style.setProperty(property, value)
+      const written = style.getPropertyValue(property)
+      if (owned) owned.written = written
+      else this.#styles.set(property, { value: current, priority, written })
     }
   }
 
-  private writeNative(element: HTMLTextAreaElement) {
-    const extra = getTextareaAutosizeExtra(ownerWindow(element).getComputedStyle(element))
-    const { minRows, maxRows } = this.rows()
-    const bounds = getTextareaAutosizeBounds({ minRows, maxRows, extra, rowHeight: null })
-    this.write('field-sizing', 'content')
-    this.write('height', null)
-    this.write('min-height', bounds.minHeight)
-    this.write('max-height', bounds.maxHeight)
+  #measure = () => {
+    if (this.#path !== 'native' || this.#suffix) this.updateHeight()
   }
 
-  private isMeasured() {
-    return this.path === 'measured' || (this.path === 'native' && this.suffix !== '')
-  }
-
-  private measure() {
-    const element = this.element
-    if (!element || !this.isMeasured() || !hasBox(element)) {
-      return
-    }
-    const computed = ownerWindow(element).getComputedStyle(element)
+  #measureCopy(element: HTMLTextAreaElement, computed: CSSStyleDeclaration, extra: number) {
     const { copy, container } = getCopy(element)
     copyStyle(computed, copy, COPIED_PROPERTIES)
     Object.assign(copy.style, FORCED_STYLE)
@@ -353,19 +358,18 @@ export class TextareaAutosizeController {
       copy.setAttribute('wrap', wrap)
     }
     container.append(copy)
-    copy.value = getTextareaAutosizeMeasureText(element.value + this.suffix, element.placeholder)
+    copy.value = getTextareaAutosizeMeasureText(element.value + this.#suffix, element.placeholder)
     const contentHeight = copy.scrollHeight
-    copy.value = 'x'
-    const rowHeight = copy.scrollHeight
+    // scrollHeight rounds to integer pixels. Only probe a row for an unresolved line height.
+    let rowHeight = parseFloat(computed.lineHeight)
+    if (!Number.isFinite(rowHeight)) {
+      copy.value = 'x'
+      rowHeight = copy.scrollHeight
+    }
     copy.remove()
     copy.value = ''
-    const extra = getTextareaAutosizeExtra(computed)
-    const { minRows, maxRows } = this.rows()
-    const bounds = getTextareaAutosizeBounds({ minRows, maxRows, extra, rowHeight })
-    this.write('field-sizing', null)
-    this.write('height', `${contentHeight + extra}px`)
-    this.write('min-height', bounds.minHeight)
-    this.write('max-height', bounds.maxHeight)
+    this.#write('height', `${contentHeight + extra}px`)
+    return rowHeight
   }
 }
 
