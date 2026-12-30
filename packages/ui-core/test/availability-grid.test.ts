@@ -118,6 +118,18 @@ describe('layout', () => {
     expect(model({ days: [1], locale: 'tr-TR' }).days[0].long).toBe('Pazartesi')
   })
 
+  it('keeps the short and full day names aligned through the last supported date', () => {
+    const [day] = model({ days: ['275760-09-13'] }).days
+    expect(day.long).toContain('Saturday, September 13')
+    expect(day.short).toBe('Sat, Sep 13')
+  })
+
+  it('uses the same calendar for the short and full day names', () => {
+    const [day] = model({ days: ['2026-12-21'], locale: 'en-US-u-ca-persian' }).days
+    expect(day.long).toContain('Monday, December 21')
+    expect(day.short).toBe('Mon, Dec 21')
+  })
+
   it('divides the time shown into slots, the last one ending at maxTime', () => {
     const { rows } = model({ minTime: '22:30', maxTime: '24:00', slotDuration: 40 })
     expect(rows.map(({ time, end }) => [time, end])).toEqual([
@@ -170,6 +182,11 @@ describe('layout', () => {
       text: 'whole day',
     },
     { name: 'a slot that does not divide', input: { slotDuration: 50 }, text: '50 minutes' },
+    {
+      name: 'a window not divisible by the default duration',
+      input: { maxTime: '09:45', slotDuration: undefined },
+      text: '30 minutes',
+    },
     { name: 'one level', input: { levels: 1 }, text: 'at least 2' },
     {
       name: 'a level outside',
@@ -341,6 +358,11 @@ describe('texts', () => {
     expect(plain(active.text)).toBe('Monday, 9:00 AM to 9:30 AM, 2 of 3 available: Ada, Ben')
   })
 
+  it('shows only respondent names when the cell and count labels are empty', () => {
+    const grid = model({ responses, labels: { cell: '', count: '' } })
+    expect(getAvailabilityActiveCell(grid, { day: 1, row: 0 })!.text).toBe('Ada, Ben')
+  })
+
   it('skips missing responses in the slot count, active cell and legend', () => {
     const answers: typeof responses = []
     answers[1] = responses[0]
@@ -462,6 +484,24 @@ describe('texts', () => {
 describe('cell attributes', () => {
   const idle = { tabStop: false, highlighted: false, preview: null }
   const slot = { day: 1, row: 0 }
+
+  it('ignores ranges past midnight when describing a partial slot and sparse responses', () => {
+    const invalid = range(1, '23:30', '24:00:01')
+    const responses: { id: string; value: AvailabilityRange[] }[] = []
+    responses[1] = { id: 'a', value: [invalid] }
+    const grid = model({
+      minTime: '23:30',
+      maxTime: '24:00',
+      value: [range(1, '23:30', '23:45'), invalid],
+      responses,
+    })
+    expect(getAvailabilityCellAttributes(grid, slot, idle)).toMatchObject({
+      'aria-label': expect.stringMatching(/0 of 1 available$/),
+      'aria-description': 'Partially selected',
+      'aria-selected': 'false',
+    })
+    expect(getAvailabilityActiveCell(grid, slot)).toMatchObject({ count: 0, total: 1 })
+  })
 
   it('checks each answer once for the cell attributes and once for the active cell', () => {
     const grid = model({

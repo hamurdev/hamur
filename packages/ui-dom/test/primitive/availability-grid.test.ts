@@ -601,6 +601,21 @@ describe('availabilityGridPrimitive', () => {
       expect(document.activeElement).toBe(cells[0][1])
     })
 
+    it.each([
+      { name: 'Home', day: 0, row: 0 },
+      { name: 'End', day: 2, row: 0 },
+      { name: 'PageUp', day: 0, row: 1 },
+    ])('moves from a newly read-only header to a slot with $name', ({ name, day, row }) => {
+      const { cells, dayButtons, timeButtons, update } = render()
+      const header = name === 'PageUp' ? timeButtons[3] : dayButtons[1]
+      header.focus()
+      update({ readOnly: true })
+      expect(document.activeElement).toBe(header)
+      key(name)
+      expect(document.activeElement).toBe(cells[day][row])
+      expect(cells[day][row].tabIndex).toBe(0)
+    })
+
     it('takes a disabled grid out of the tab order', () => {
       const { table } = render({ disabled: true })
       expect(table.querySelectorAll('[tabindex="0"]')).toHaveLength(0)

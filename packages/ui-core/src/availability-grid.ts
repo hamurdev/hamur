@@ -7,6 +7,7 @@ import {
   isValidDate,
 } from './date'
 import type { DateString, Weekday } from './date'
+import { getGregorianFormatter } from './date-formatter'
 import {
   HEAT_LEVELS,
   formatHeatNumber,
@@ -19,7 +20,6 @@ import { formatPaginationLabel } from './pagination'
 import {
   DAY_MINUTES,
   formatTimeOfDay,
-  getWallClockFormatter,
   parseTimeOfDay,
   toTimeOfDay,
   toWallClock,
@@ -362,7 +362,7 @@ function dayTexts(locale: string, day: AvailabilityDay) {
       long: getWeekdayName(locale, day, 'long'),
     }
   }
-  const short = getWallClockFormatter(locale, { weekday: 'short', month: 'short', day: 'numeric' })
+  const short = getGregorianFormatter(locale, { weekday: 'short', month: 'short', day: 'numeric' })
   return { short: short.format(toWallClock(day)), long: formatFullDate(locale, day) }
 }
 
@@ -515,7 +515,7 @@ export function getAvailabilityGridWarnings(model: AvailabilityGridModel): strin
       formatPaginationLabel(AVAILABILITY_GRID_WARNINGS.slot, {
         min: toTimeOfDay(min),
         max: toTimeOfDay(max),
-        duration: String(input.slotDuration),
+        duration: String(duration),
       }),
     )
   }
@@ -787,13 +787,13 @@ export function getAvailabilityKeyTarget(
     case 'ArrowDown':
       return clamp(day, row + 1)
     case 'PageUp':
-      return { day, row: Math.max(Math.min(row, 0), row - getAvailabilityPageRows(model)) }
+      return clamp(day, Math.max(Math.min(row, 0), row - getAvailabilityPageRows(model)))
     case 'PageDown':
       return clamp(day, row + getAvailabilityPageRows(model))
     case 'Home':
-      return { day: 0, row: ctrlKey ? 0 : row }
+      return clamp(0, ctrlKey ? 0 : row)
     case 'End':
-      return { day: lastDay, row: ctrlKey ? lastRow : row }
+      return clamp(lastDay, ctrlKey ? lastRow : row)
     default:
       return null
   }
@@ -812,7 +812,8 @@ function timeLabels(model: AvailabilityGridModel, firstRow: number, lastRow: num
   }
 }
 
-const joinTexts = (texts: (string | undefined)[]) => texts.filter(Boolean).join(', ')
+const joinTexts = (texts: (string | undefined)[], separator = ', ') =>
+  texts.filter(Boolean).join(separator)
 
 /** A slot's name: the day and the times, and how many are free with `responses`. */
 export function getAvailabilitySlotLabel(model: AvailabilityGridModel, slot: AvailabilitySlot) {
@@ -928,7 +929,7 @@ export function getAvailabilityActiveCell(
     ...state,
     total: model.responses?.length ?? 0,
     available,
-    text: text + (names ? `: ${names}` : ''),
+    text: joinTexts([text, names], ': '),
   }
 }
 
