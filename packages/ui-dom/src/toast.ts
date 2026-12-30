@@ -78,6 +78,7 @@ interface TimerInfo {
 export class ToastController<T extends ToastLike> {
   private readonly selectors = createToastSelectors<T>()
 
+  #pending = new Map<string, object>()
   private timers = new Map<string, TimerInfo>()
 
   private areTimersPaused = false
@@ -138,7 +139,9 @@ export class ToastController<T extends ToastLike> {
     const toast = state.toasts[index]
     const newToasts = [...state.toasts]
     newToasts.splice(index, 1)
-    this.setToasts(newToasts)
+    this.#pending.delete(toastId)
+    this.clearTimer(toastId)
+    this.setToasts(applyLimited(newToasts, state.limit))
     if (!skipOnRemove) toast?.onRemove?.()
   }
 
@@ -315,25 +318,24 @@ export class ToastController<T extends ToastLike> {
       type: 'loading',
     } as Partial<Omit<T, 'updateKey'>>)
 
+    // Lifecycle updates copy the toast. Keep an independent identity until removal or settlement.
+    const token = {}
+    this.#pending.set(id, token)
+    const settle = (type: 'success' | 'error', value: unknown) => {
+      if (this.#pending.get(id) !== token) return
+      const next = resolvePromiseOptions<any, unknown>(options[type], value)
+      if (this.#pending.get(id) !== token) return
+      this.#pending.delete(id)
+      this.updateToast(id, { ...next, type, timeout: next.timeout })
+    }
+
     const handledPromise = promiseValue
       .then((result: Value) => {
-        const successOptions = resolvePromiseOptions<any, Value>(options.success, result)
-        this.updateToast(id, {
-          ...successOptions,
-          type: 'success',
-          timeout: successOptions.timeout,
-        })
-
+        settle('success', result)
         return result
       })
       .catch((error) => {
-        const errorOptions = resolvePromiseOptions<any, unknown>(options.error, error)
-        this.updateToast(id, {
-          ...errorOptions,
-          type: 'error',
-          timeout: errorOptions.timeout,
-        })
-
+        settle('error', error)
         return Promise.reject(error)
       })
 
