@@ -522,6 +522,23 @@ describe.skipIf(!ported)('<SegmentGroup />', () => {
   })
 
   describe('form reset', () => {
+    it('keeps an empty form reference detached until the attribute is removed', async () => {
+      const onValueChange = vi.fn()
+      const { user, setProps } = await render(<InForm rootProps={{ form: '', onValueChange }} />)
+      await user.click(month())
+      expect(checkedLabels()).toEqual(['Month'])
+      expect(formValue()).toBe(null)
+      await resetForm(form())
+      expect(checkedLabels()).toEqual(['Month'])
+      expect(values(onValueChange)).toEqual(['month'])
+
+      await setProps({ rootProps: { onValueChange } })
+      expect(formValue()).toBe('month')
+      await resetForm(form())
+      expect(checkedLabels()).toEqual(['Week'])
+      expect(values(onValueChange)).toEqual(['month', 'week'])
+    })
+
     it('resets through the replacement owner in the same task', async () => {
       const original = document.body.appendChild(document.createElement('form'))
       original.id = 'owner'

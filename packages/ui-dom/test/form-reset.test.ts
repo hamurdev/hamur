@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormResetListener, WeekFormReset } from '../src'
-import { FormReset, RootFormReset, flushFormReset } from '../src/form-reset'
+import { DynamicFormReset, FormReset, RootFormReset, flushFormReset } from '../src/form-reset'
 
 function createForm() {
   const form = document.createElement('form')
@@ -117,6 +117,46 @@ describe('FormReset', () => {
     other.reset()
     vi.advanceTimersByTime(0)
     expect(onReset).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps an explicit empty root form separate from the input and ancestor form', () => {
+    const { form, input } = createForm()
+    const root = form.appendChild(document.createElement('div'))
+    const onReset = vi.fn()
+    const watcher = new RootFormReset(onReset)
+    watcher.bind(root, '', input)
+    form.reset()
+    vi.advanceTimersByTime(0)
+    expect(onReset).not.toHaveBeenCalled()
+
+    watcher.bind(root, undefined, input)
+    form.reset()
+    vi.advanceTimersByTime(0)
+    expect(onReset).toHaveBeenCalledTimes(1)
+    watcher.dispose()
+  })
+
+  it('rechecks the live owner before committing an accepted reset in the same task', () => {
+    const { form, input } = createForm()
+    const other = createForm().form
+    other.id = 'other'
+    const onReset = vi.fn()
+    const watcher = new DynamicFormReset(onReset)
+    watcher.follow(input, () => input.form)
+    form.reset()
+    input.setAttribute('form', other.id)
+    other.addEventListener('reset', preventDefault, { once: true })
+    other.reset()
+    vi.advanceTimersByTime(0)
+    expect(onReset).not.toHaveBeenCalled()
+
+    other.reset()
+    other.addEventListener('reset', preventDefault, { once: true })
+    other.reset()
+    vi.advanceTimersByTime(0)
+    expect(onReset).toHaveBeenCalledTimes(1)
+    expect(onReset.mock.calls[0][0].target).toBe(other)
+    watcher.dispose()
   })
 
   it('moves to another form and drops the reset that waits', () => {

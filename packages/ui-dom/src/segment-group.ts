@@ -24,7 +24,7 @@ import type {
 } from '@hamur/ui-core/primitive/index'
 import { AnimationFrame } from '@hamur/ui-utils/useAnimationFrame'
 import { warn } from '@hamur/ui-utils/warn'
-import { RootFormReset } from './form-reset'
+import { DynamicFormReset, formOwner } from './form-reset'
 import { getMeasuredGeometry, isSameGeometry } from './indicator-geometry'
 import { Timeout } from './popups/timeout'
 import { radioPrimitive, radioTags } from './radio'
@@ -84,7 +84,7 @@ export class SegmentGroupController {
   private readonly items = new Map<HTMLElement, ItemEntry>()
   private readonly indicators = new Set<HTMLElement>()
   private readonly observer = new TabsListObserver()
-  private readonly formReset = new RootFormReset((event) => this.handleReset(event))
+  private readonly formReset = new DynamicFormReset((event) => this.handleReset(event))
   private readonly warningTimeout = new Timeout()
   private readonly itemWarningTimeout = new Timeout()
   private readonly resizingFrame = AnimationFrame.create()
@@ -95,7 +95,6 @@ export class SegmentGroupController {
   private ticked = false
   private disconnectObserver: (() => void) | undefined
   private removeUpdateListener: (() => void) | undefined
-  private formId: string | undefined
   private resetPending = false
   private itemsChanged = false
   private lastValue: unknown
@@ -127,7 +126,7 @@ export class SegmentGroupController {
     this.removeUpdateListener = this.observer.registerIndicatorUpdateListener(() =>
       this.measure('resize'),
     )
-    this.attachForm()
+    this.formReset.follow(root, () => root && formOwner(root, this.getParams().form))
     this.checkControlled()
     this.items.forEach((_, element) => this.checkWrapper(element))
     this.warningTimeout.start(0, () => {
@@ -186,9 +185,6 @@ export class SegmentGroupController {
 
   sync() {
     const params = this.getParams()
-    if (params.form !== this.formId && this.mounted) {
-      this.attachForm()
-    }
     if (this.resetPending) {
       this.resetPending = false
       this.syncInputs()
@@ -306,11 +302,6 @@ export class SegmentGroupController {
     }
     this.snapshot = { ...next, version: current.version + 1 }
     this.listeners.forEach((listener) => listener())
-  }
-
-  private attachForm() {
-    this.formId = this.getParams().form
-    this.formReset.bind(this.root, this.formId)
   }
 
   private handleReset(event: Event) {
