@@ -1,3 +1,5 @@
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs"
+import { checkBrowserFile } from "./import-guard.ts"
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises"
 import { copyPublicAssets } from "./modules/asset-reader.ts"
 import { basename, join, relative, sep } from "node:path"
@@ -119,12 +121,25 @@ async function hiddenPages(hamur: HamurContext): Promise<string[]> {
 async function copyPublic(hamur: HamurContext): Promise<void> {
   const target = join(hamur.options.outputDir, "public")
   await mkdir(target, { recursive: true })
+  // cp preserves links without visiting their contents. Check linked folders before publishing them.
+  const seen = new Set<string>()
+  function check(publicDir: string, file: string): boolean {
+    if (!existsSync(file) && lstatSync(file).isSymbolicLink()) return true
+    const checked = checkBrowserFile(hamur, file, { publicDir })
+    if (checked === file || seen.has(checked) || !statSync(checked).isDirectory()) return true
+    seen.add(checked)
+    return readdirSync(checked).every((name) => check(publicDir, join(file, name)))
+  }
   for (const dir of publicDirs(hamur.options).toReversed()) {
     const isDirectory = await stat(dir).then(
       (info) => info.isDirectory(),
       () => false,
     )
-    if (isDirectory) await cp(dir, target, { recursive: true, filter: (source) => publishable(dir, source) })
+    if (isDirectory)
+      await cp(dir, target, {
+        recursive: true,
+        filter: async (source) => (await publishable(dir, source)) && check(dir, source),
+      })
   }
   await copyModulePublic(hamur, target)
 }

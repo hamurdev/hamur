@@ -5,6 +5,7 @@ import { dirname, extname, join, relative, resolve, sep } from "node:path"
 import { shownPath } from "../config/errors.ts"
 import { assetName, sha256Hex, assetsPath, publicPath } from "../build/asset-name.ts"
 import type { HamurContext } from "../build/context.ts"
+import { type BrowserFile, checkBrowserFile, publicBrowserFile } from "../build/import-guard.ts"
 import { publicDirs } from "../build/layers.ts"
 import { isPublicPath, resolveStaticPath, type StaticFile } from "../shared/static.ts"
 import { assertNotAfterRead, kitState, runningHook, useHamur, withHamur } from "./context.ts"
@@ -31,6 +32,7 @@ interface AssetState {
 /** One public file of the output: where it comes from, as the collision message names it, and its bytes or file. */
 export interface PublicSource {
   kind: "public" | "dir" | "emitted"
+  dir?: string
   label: string
   file?: string
   bytes?: Uint8Array<ArrayBuffer>
@@ -221,6 +223,7 @@ export async function publicSources(hamur: HamurContext): Promise<Map<string, Pu
       const file = join(dir, ...rel.split("/"))
       add(`${baseURL}${rel}`, {
         kind: "dir",
+        dir,
         label: `${shownPath(rootDir, file)} (addPublicAssets${module ? `, module ${module}` : ""})`,
         file,
         ...(module ? { module } : {}),
@@ -287,13 +290,15 @@ export async function useDevPublicAssets(): Promise<DevPublicAsset[]> {
     .toSorted((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
 
+export const copyBrowserFile = (file: BrowserFile, to: string) => copyFile(file, to)
+
 /** Copies the `addPublicAssets` files into `.output/public`; run with the copy of `public/`. */
 export async function copyModulePublic(hamur: HamurContext, target: string): Promise<void> {
-  for (const [path, { kind, file }] of await publicSources(hamur)) {
+  for (const [path, { kind, file, dir }] of await publicSources(hamur)) {
     if (kind !== "dir" || !file) continue
     const to = join(target, ...path.slice(1).split("/"))
     await mkdir(dirname(to), { recursive: true })
-    await copyFile(file, to)
+    await copyBrowserFile(checkBrowserFile(hamur, file, { publicDir: dir }), to)
   }
 }
 
@@ -322,7 +327,8 @@ export async function readModuleAsset(hamur: HamurContext, path: string): Promis
   }
   for (const { dir, baseURL } of state.dirs) {
     if (!url.startsWith(baseURL) || url.length === baseURL.length) continue
-    const file = Bun.file(join(dir, ...url.slice(baseURL.length).split("/")))
+    const file = publicBrowserFile(hamur.options, dir, join(dir, ...url.slice(baseURL.length).split("/")))
+    if (!file) continue
     const info = await file.stat().catch(() => undefined)
     if (info?.isFile())
       return {
