@@ -249,7 +249,7 @@ export class AgentAvatarController {
     if (typeof Observer === 'function') {
       const observer = new Observer(() => {
         this.measure()
-        this.paint()
+        this.invalidate()
       })
       this.observer = observer
       observer.observe(canvas)
@@ -278,6 +278,8 @@ export class AgentAvatarController {
     }
     this.readColor()
     if (params.motion === 'still') {
+      // A settled result must not replay its hop or shake when motion resumes.
+      this.elapsed = Infinity
       this.unsubscribe?.()
       this.unsubscribe = null
     } else if (!this.unsubscribe) {

@@ -348,6 +348,47 @@ describe('AgentAvatarController', () => {
     expect(context.clearRect.mock.calls.length).toBe(before + 1)
   })
 
+  it('rereads the theme when resizing a still face without scheduling frames', () => {
+    let resize!: () => void
+    stubWindow(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    let color = 'red'
+    stubWindow('getComputedStyle', () => ({ getPropertyValue: () => color }))
+    setup({ motion: 'still' })
+    expect(context.fillStyle).toBe('red')
+    color = 'blue'
+    box.width += 20
+    resize()
+    expect(context.fillStyle).toBe('blue')
+    expect(frames.size).toBe(0)
+  })
+
+  it.each([
+    { state: 'done', other: 'error' },
+    { state: 'error', other: 'done' },
+  ])('only animates a fresh $state after still motion', ({ state, other }) => {
+    const { params, controller } = setup({ state, motion: 'still' })
+    params.motion = 'full'
+    controller.invalidate()
+    runFrame(1000)
+    runFrame(1016)
+    expect(context.translate).toHaveBeenLastCalledWith(60, 40)
+    params.state = other
+    controller.invalidate()
+    params.state = state
+    controller.invalidate()
+    runFrame(1032)
+    expect(context.translate).not.toHaveBeenLastCalledWith(60, 40)
+  })
+
   it('leaves the loop when the motion becomes still and joins it again after', () => {
     const loop = s.getAgentAvatarLoop(document)
     const { params, controller } = setup({ motion: 'full' })
