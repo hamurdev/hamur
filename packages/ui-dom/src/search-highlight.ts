@@ -47,7 +47,7 @@ import {
   scrollRangeIntoView,
 } from './scroll-range'
 import { searchFieldPrimitive } from './search-field'
-import { createTextRange, forgetText, getTextOffset, walkText } from './text-walk'
+import { createTextRange, forgetText, getTextOffset, isTextExcluded, walkText } from './text-walk'
 import type { TextWalkCache, WalkedText } from './text-walk'
 
 export interface SearchHighlightActions {
@@ -249,15 +249,13 @@ function createSearchHighlightRuntime(context: {
   /** Whether the Content changed since it was searched. */
   let dirty = false
 
-  const isSearching = () => isSearchHighlightQuery(state.query, options.minLength)
-
   const readInputs = () => [
     state.query,
+    isSearched(state, options),
     options.caseSensitive,
     options.accentSensitive,
     options.wholeWord,
     options.locale,
-    options.minLength,
     options.maxMatches,
     options.source,
   ]
@@ -303,10 +301,15 @@ function createSearchHighlightRuntime(context: {
       : Math.max(0, Math.floor(maxMatches))
   }
 
+  // A virtual row update should not rescan the entire source unless Content eligibility changed.
+  const excluded = () =>
+    !!(options.source && content && isTextExcluded(content, WALK.ignoreAttribute))
+  let sourceExcluded = false
+
   const readRows = () => {
     rows = new Map()
     const { source } = options
-    if (!content || !source || !isSearching()) return
+    if (!content || !source || !matches.length) return
     const find = createFinder()
     const maxMatches = getMaxMatches()
     for (const element of content.querySelectorAll('[data-index]')) {
@@ -340,7 +343,8 @@ function createSearchHighlightRuntime(context: {
     dirty = false
     walked = null
     ranges = []
-    if (!content || !isSearching()) {
+    sourceExcluded = excluded()
+    if (!content || sourceExcluded || !inputs[1]) {
       cache = new WeakMap()
       matcher = undefined
       return { found: [] as Match[], limited: false }
@@ -349,15 +353,17 @@ function createSearchHighlightRuntime(context: {
     const found: Match[] = []
     // One more than the cap tells whether it was hit.
     const limit = maxMatches + 1
+    const collect = (text: string, row: number) => {
+      const each = find(text, limit - found.length)
+      each.forEach(([start, end], ordinal) => found.push({ start, end, row, ordinal }))
+    }
     if (source) {
       for (let row = 0; row < source.count && found.length < limit; row += 1) {
-        const each = find(source.getText(row), limit - found.length)
-        each.forEach(([start, end], ordinal) => found.push({ start, end, row, ordinal }))
+        collect(source.getText(row), row)
       }
     } else {
       walked = read ?? walkText(content, { ...WALK, cache })
-      const each = find(walked.text, limit)
-      each.forEach(([start, end], ordinal) => found.push({ start, end, row: 0, ordinal }))
+      collect(walked.text, 0)
     }
     const limited = found.length > maxMatches
     if (limited) found.length = maxMatches
@@ -666,7 +672,7 @@ function createSearchHighlightRuntime(context: {
 
   /** Reads the Content again; the data of a `source` is the same. */
   const update = () => {
-    if (options.source) {
+    if (options.source && sourceExcluded === excluded()) {
       dirty = false
       mutation.cancel()
       readRows()
@@ -705,14 +711,12 @@ function createSearchHighlightRuntime(context: {
   const sync = () => {
     if (!attached || !content) return
     const next = readInputs()
-    const queryChanged = next[0] !== inputs[0]
-    if (next.some((value, index) => !Object.is(value, inputs[index]))) {
-      const onlySource = next.every(
-        (value, index) => index === next.length - 1 || Object.is(value, inputs[index]),
-      )
-      searchContent(onlySource ? 'content' : 'query')
-      if (queryChanged) {
-        if (isSearching()) announceResults()
+    const changed = next.findIndex((value, index) => !Object.is(value, inputs[index]))
+    if (changed !== -1) {
+      // The query and its eligibility come first. The source is last.
+      searchContent(changed === next.length - 1 ? 'content' : 'query')
+      if (changed < 2) {
+        if (next[1]) announceResults()
         else {
           pause.clear()
           status.clear()
@@ -877,7 +881,7 @@ const searchAttrs = {
   'data-searching': (state: SearchHighlightView, options: SearchHighlightOptions) =>
     on(isSearched(state, options)),
   'data-no-results': (state: SearchHighlightView, options: SearchHighlightOptions) =>
-    on(state.searched && state.count === 0 && isSearched(state, options)),
+    on(state.searched && state.count === 0 && !state.limited && isSearched(state, options)),
 }
 
 export interface SearchHighlightStepProps {
