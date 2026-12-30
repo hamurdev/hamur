@@ -40,6 +40,11 @@ describe('<Breadcrumb.Root />', () => {
       expect(screen.getByRole('navigation', { name: 'Location' })).toBe(root())
     })
 
+    it.each(['aria-label', 'aria-labelledby'])('ignores a blank %s', async (attribute) => {
+      await render(<Trail rootProps={{ [attribute]: '   ', labels: { root: 'Trail' } }} />)
+      expect(screen.getByRole('navigation', { name: 'Trail' })).toBe(root())
+    })
+
     it('takes its name from labels.root', async () => {
       await render(<Trail rootProps={{ labels: { root: 'Fil d’Ariane' } }} />)
       expect(screen.getByRole('navigation', { name: 'Fil d’Ariane' })).toBe(root())

@@ -69,6 +69,54 @@ describe('getListMoveToIndex', () => {
     ])
   })
 
+  it('preserves current objects when moving comparer matches alongside external items', () => {
+    const current = { id: 1, label: 'Updated' }
+    const other = { id: 2, label: 'Other' }
+    const stale = { id: 1, label: 'Old' }
+    const external = { id: 3, label: 'New' }
+    const result = getListMoveToIndex({
+      value: [current, other],
+      moving: [stale, external],
+      index: 2,
+      comparer: byId,
+    })
+    expect(result).toEqual([other, current, external])
+    expect(result[1]).toBe(current)
+    expect(result[1]?.label).toBe('Updated')
+    expect(result[2]).toBe(external)
+  })
+
+  it('moves one occurrence per requested item without losing duplicates', () => {
+    const value = ['a', 'b', 'a', 'c']
+    const result = getListMoveToIndex({ value, moving: ['a'], index: 4 })
+    expect(result).toHaveLength(value.length)
+    expect(result).toEqual(['b', 'a', 'c', 'a'])
+    expect(getListMoveToIndex({ value, moving: ['a', 'a'], index: 4 })).toEqual([
+      'b',
+      'c',
+      'a',
+      'a',
+    ])
+  })
+
+  it('matches distinct source objects with equal keys one-to-one', () => {
+    const first = { id: 1, label: 'First' }
+    const second = { id: 1, label: 'Second' }
+    const other = { id: 2, label: 'Other' }
+    const value = [first, other, second]
+    const stale = { id: 1, label: 'Old' }
+    const single = getListMoveToIndex({ value, moving: [stale], index: 3, comparer: byId })
+    expect(single).toHaveLength(value.length)
+    expect(single[0]).toBe(other)
+    expect(single[1]).toBe(second)
+    expect(single[2]).toBe(first)
+    const both = getListMoveToIndex({ value, moving: [stale, stale], index: 1, comparer: byId })
+    expect(both).toHaveLength(value.length)
+    expect(both[0]).toBe(first)
+    expect(both[1]).toBe(second)
+    expect(both[2]).toBe(other)
+  })
+
   it('inserts items that are not in the list, in their given order', () => {
     expect(getListMoveToIndex({ value: ['a', 'b'], moving: ['y', 'x'], index: 1 })).toEqual([
       'a',
