@@ -228,7 +228,7 @@ function createAnnouncementBannerApi(context: {
     }
   }
 
-  // A full storage window may have advanced past messages still mounted on this page.
+  // A full storage window can advance past messages that may return to this page.
   // After another tab resets individual ids, the stored suffix may be shorter than the limit.
   let storedCount = ANNOUNCEMENT_BANNER_DISMISSED_LIMIT
   const withLocalHistory = (ids: readonly string[] | null, local = state.dismissed) => {
@@ -239,9 +239,7 @@ function createAnnouncementBannerApi(context: {
     if (start <= 0) return ids
     const tail = local.slice(start)
     if (!tail.every((id, i) => ids[i] === id) && !ids.every((id) => tail.includes(id))) return ids
-    const retained = local
-      .slice(0, start)
-      .filter((id) => !ids.includes(id) && options.items?.some((item) => item.value === id))
+    const retained = local.slice(0, start).filter((id) => !ids.includes(id))
     return [...retained, ...ids]
   }
 
@@ -323,8 +321,13 @@ function createAnnouncementBannerApi(context: {
           const pending = retry
           if (canRetry(focused())) element.focus({ preventScroll: true })
           if (pending !== retry) return
-          if (pending.announce && !contains(element, focused())) say(value)
+          const active = focused()
+          const restore = canRetry(active)
           retry = null
+          if (!contains(element, active)) {
+            if (pending.announce) say(value)
+            if (restore) moveFocus(null)
+          }
         }
       }
     })
@@ -376,11 +379,8 @@ function createAnnouncementBannerApi(context: {
     if (!root) return
     followStorage()
     if (!options.items) return
-    // A renderer can bind the Items after the Root: until one is there, nothing is known.
-    if (state.shown === null && elements.size === 0 && options.items.length > 0) {
-      check()
-      return
-    }
+    // Let the renderer finish binding Items after the Root before settling an empty Region.
+    if (state.shown === null && elements.size === 0 && isPlanned) return
     const { rendered } = state
     if (
       !rendered ||
