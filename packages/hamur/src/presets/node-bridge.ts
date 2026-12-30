@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events"
 import { STATUS_CODES, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http"
 import { Readable, Writable } from "node:stream"
+import { onDispose } from "../server/after.ts"
+import { markStreamBody } from "../server/telemetry/trace.ts"
 import type { HamurEvent } from "../server/event.ts"
 import type { NodeHandler } from "../server/node-handler.ts"
 
@@ -388,7 +390,7 @@ class NodeResponse extends Writable {
         this.destroy()
       },
     })
-    this.#answered(new Response(body, init))
+    this.#answered(markStreamBody(new Response(body, init)))
     return this.#controller
   }
 
@@ -409,15 +411,23 @@ export function runNodeHandler(
   const socket = new NodeSocket(address, secure)
   const req = new NodeRequest(event, socket, body)
   return new Promise<Response | undefined>((resolve, reject) => {
-    let settled = false
+    let state: "pending" | "streaming" | "settled" = "pending"
     const answer = (response: Response) => {
-      if (settled) return
-      settled = true
+      if (state !== "pending") return
+      state = response.body ? "streaming" : "settled"
+      // A response can start before the handler even begins reading the upload.
+      const upload = request.body
+      if (upload && !req.complete)
+        onDispose(event, (reason) => {
+          if (req.complete) return
+          if (!upload.locked) return upload.cancel(reason).catch(() => {})
+          req.destroy()
+        })
       resolve(response)
     }
     const fail = (error: unknown) => {
-      if (!settled) {
-        settled = true
+      if (state === "pending") {
+        state = "settled"
         reject(error)
       } else {
         event.log.child({ name: "hamur" }).error(error)
@@ -428,14 +438,17 @@ export function runNodeHandler(
     req.on("error", fail)
     res.on("error", () => {})
     const next = (error?: unknown) => {
-      if (settled) return
-      settled = true
-      if (error === undefined || error === null) resolve(undefined)
-      else reject(error)
+      if (error !== undefined && error !== null) {
+        if (state === "pending" || (state === "streaming" && !res.writableEnded && !res.destroyed)) fail(error)
+        return
+      }
+      if (state !== "pending") return
+      state = "settled"
+      resolve(undefined)
     }
     const abort = () => {
-      if (!settled) {
-        settled = true
+      if (state === "pending") {
+        state = "settled"
         reject(request.signal.reason)
       }
       req.destroy()

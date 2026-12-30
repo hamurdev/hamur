@@ -4,6 +4,8 @@ import { build } from "../../../hamur/src/build/build.ts"
 import { createContext } from "../../../hamur/src/build/context.ts"
 import { createApp, linkPackages, serveOutput, type ServedOutput, type FakeApp } from "../../../../tests/utils/app.ts"
 import { diagnostic } from "hamur/kit"
+import { HAMUR_E5103 } from "../diagnostics/HAMUR_E5103.ts"
+import { HAMUR_E5122 } from "../diagnostics/HAMUR_E5122.ts"
 import { env } from "hamur"
 import { cloudflareKV, redis } from "hamur/storage"
 
@@ -40,9 +42,9 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
   return app
 }
 
-async function buildError(config: string): Promise<string> {
+async function buildError(config: string, files = FILES): Promise<string> {
   const app = await createApp(
-    { ...FILES, "app/env.ts": SESSION_ENV },
+    { ...files, "app/env.ts": SESSION_ENV },
     `import auth from "@hamur/auth";
 
 import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", use: [auth()], ${config} }));`,
@@ -149,3 +151,28 @@ test(
   },
   TIMEOUT,
 )
+
+for (const name of ["createAuthCode", "consumeAuthCode"]) {
+  test(
+    `a server importing ${name} needs a session mount that counts codes atomically`,
+    async () => {
+      const files = {
+        ...FILES,
+        "server/index.ts": `import { defineServer } from "hamur/server"; export default defineServer({});`,
+        "server/tokens.ts": `import { ${name} } from "@hamur/auth/server"; export const call = ${name};`,
+      }
+      const encrypted = redis({ url: "redis://127.0.0.1:6379", encrypt: env("SESSION_KEY") })
+      expect(
+        await buildError('preset: "cloudflare"', {
+          ...files,
+          "wrangler.json": JSON.stringify({ kv_namespaces: [{ binding: "SESSION", id: "abc" }] }),
+        }),
+      ).toBe(diagnostic(HAMUR_E5103, { name, what: "codes", reason: "uses cloudflare-kv on the cloudflare preset" }))
+      expect(await buildError(`storage: ${JSON.stringify({ session: encrypted })}`, files)).toBe(
+        diagnostic(HAMUR_E5103, { name, what: "codes", reason: "has encrypt, whose increment is not atomic" }),
+      )
+      expect(await buildError('preset: "vercel"', files)).toBe(diagnostic(HAMUR_E5122, { name, what: "codes" }))
+    },
+    TIMEOUT,
+  )
+}

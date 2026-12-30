@@ -95,11 +95,11 @@ export function previewHostSteps(env: Record<string, string | undefined>): OpenS
   ]
 }
 
-/** Whether a request to a dev endpoint comes from another site: `Sec-Fetch-Site: cross-site`, or an `Origin` that is neither `ownOrigin` nor an allowed host. */
-export function isCrossSite(request: Request, ownOrigin: string, options: HostOptions, publicOrigin?: string): boolean {
+/** Whether a request to a dev endpoint comes from another site: `Sec-Fetch-Site: cross-site`, or an `Origin` that is neither the accepted request origin nor an allowed host. */
+export function isCrossSite(request: Request, options: HostOptions, publicOrigin?: string): boolean {
   if (request.headers.get("sec-fetch-site") === "cross-site") return true
   const origin = request.headers.get("origin")
-  if (origin === null || origin === ownOrigin || origin === publicOrigin) return false
+  if (origin === null || origin === new URL(request.url).origin || origin === publicOrigin) return false
   try {
     const url = new URL(origin)
     return !(

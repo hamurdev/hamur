@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs"
-import { dirname, isAbsolute, join } from "node:path"
+import { dirname, isAbsolute, join, resolve } from "node:path"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import { mapImport } from "./imports.ts"
 import { importPath, shownPath } from "./paths.ts"
@@ -55,13 +55,13 @@ export function cssImportsOf(css: string): Edit[] {
  * A stylesheet's `@import`s as Bun's CSS bundler can read them: a `#…` specifier through the `imports` of its `package.json`, a bare
  * `.css` one from the stylesheet's folder as Bun resolves it when no file of that name is beside it, and `~pkg/x.css` an error.
  */
-export function cssImportsStep(rootDir: string): ChainStep {
+export function cssImportsStep(check: (file: string, importer: string) => void): ChainStep {
   return {
     name: "hamur:css-imports",
     files: /\.css$/,
     code: /@import/i,
     sees: (path) => STYLES.test(path),
-    transform(code, { path, loader }) {
+    transform(code, { path, loader, rootDir }) {
       if (loader !== "css") return undefined
       const dir = dirname(path)
       const edits: Edit[] = []
@@ -78,6 +78,7 @@ export function cssImportsStep(rootDir: string): ChainStep {
           try {
             written = importPath(path, Bun.resolveSync(target, dir))
           } catch {}
+        if (!/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/#])/.test(written)) check(resolve(dir, written), path)
         if (written !== specifier) edits.push({ ...entry, text: written })
       }
       return edits.length ? applyEdits(code, edits) : undefined

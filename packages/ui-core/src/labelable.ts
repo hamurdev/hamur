@@ -7,17 +7,17 @@ function findAssociatedLabel(labelSource?: LabelSource | null) {
     return undefined
   }
 
-  // Fast path before the expensive `.labels` read.
-  const parent = labelSource.parentElement
-  if (parent && parent.tagName === 'LABEL') {
-    return parent as HTMLLabelElement
-  }
-
+  // A nearby label can belong to a different control or follow an earlier label.
+  // Only infer the association for elements without a native labels list.
   const controlId = labelSource.id
+  const parent = labelSource.parentElement
+  if (parent?.tagName === 'LABEL') {
+    return 'labels' in labelSource ? labelSource.labels?.[0] : (parent as HTMLLabelElement)
+  }
   if (controlId) {
-    const nextSibling = labelSource.nextElementSibling as HTMLLabelElement | null
-    if (nextSibling && nextSibling.htmlFor === controlId) {
-      return nextSibling
+    const sibling = labelSource.nextElementSibling as HTMLLabelElement | null
+    if (sibling?.htmlFor === controlId) {
+      return 'labels' in labelSource ? labelSource.labels?.[0] : sibling
     }
   }
 

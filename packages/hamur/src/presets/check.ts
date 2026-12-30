@@ -211,7 +211,7 @@ function featureLines(
       `server.metrics is ignored on the ${name} preset: each request may run in another instance; use the platform's analytics`,
       `server.metrics is experimental on the ${name} preset`,
     )
-  if (hamur.env?.declarations.some((declaration) => !declaration.public && !declaration.static))
+  if (hamur.env?.declarations.some((declaration) => !declaration.public))
     report(
       "envSecrets",
       `private env variables need a run-time environment; the ${name} preset has none`,

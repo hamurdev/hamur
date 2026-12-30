@@ -111,6 +111,16 @@ const acceptCache = new Map<string, FileUploadAccept>()
 
 /** Splits HTML's `accept` token string on commas, trimmed and lowercase. */
 export function parseFileUploadAccept(accept: string | null | undefined): FileUploadAccept {
+  const { extensions, wildcards, types, any } = getCachedAccept(accept)
+  return {
+    extensions: [...extensions],
+    wildcards: [...wildcards],
+    types: [...types],
+    any,
+  }
+}
+
+function getCachedAccept(accept: string | null | undefined): FileUploadAccept {
   const source = accept ?? ''
   const cached = acceptCache.get(source)
   if (cached) {
@@ -140,7 +150,7 @@ function stripParameters(type: string) {
 }
 
 function getAccept(accept: string | FileUploadAccept | null | undefined) {
-  return typeof accept === 'object' && accept !== null ? accept : parseFileUploadAccept(accept)
+  return typeof accept === 'object' && accept !== null ? accept : getCachedAccept(accept)
 }
 
 /** Whether a MIME type matches one of the MIME tokens (`type/*` or exact). */
@@ -446,10 +456,10 @@ export function resolveFileUploadAdd(
     customErrors?: ReadonlyMap<File, readonly FileUploadError[]> | undefined
   },
 ): FileUploadAddResult {
-  const failed = new Map<File, FileUploadError[]>()
-  const passing: File[] = []
+  const failed = new Map<number, FileUploadError[]>()
+  const passing: number[] = []
   const seen = getValueKeys(value, rules)
-  for (const file of incoming) {
+  for (const [index, file] of incoming.entries()) {
     const key = getFileKey(file)
     const errors: FileUploadError[] = []
     if (seen.has(key)) {
@@ -461,27 +471,27 @@ export function resolveFileUploadAdd(
       errors.push(...(rules.customErrors?.get(file) ?? []))
     }
     if (errors.length > 0) {
-      failed.set(file, errors)
+      failed.set(index, errors)
     } else {
-      passing.push(file)
+      passing.push(index)
     }
   }
 
-  let accepted: File[]
-  if (!rules.multiple) {
-    accepted = passing.length === 1 ? passing : []
-  } else {
-    accepted = passing.slice(0, getFileUploadRoom(value, rules))
-  }
-  const tooMany = getTooManyError(rules)
-  for (const file of passing) {
-    if (!accepted.includes(file)) {
-      failed.set(file, [tooMany])
+  const room = rules.multiple ? getFileUploadRoom(value, rules) : passing.length === 1 ? 1 : 0
+  const accepted = passing.slice(0, room).map((index) => incoming[index])
+  if (accepted.length < passing.length) {
+    const tooMany = getTooManyError(rules)
+    for (let index = accepted.length; index < passing.length; index += 1) {
+      failed.set(passing[index], [tooMany])
     }
   }
-  const rejected = incoming
-    .filter((file) => failed.has(file))
-    .map((file) => ({ file, errors: failed.get(file)! }))
+  const rejected: FileUploadRejection[] = []
+  for (const [index, file] of incoming.entries()) {
+    const errors = failed.get(index)
+    if (errors) {
+      rejected.push({ file, errors })
+    }
+  }
 
   if (accepted.length === 0) {
     return { value: value as File[], added: [], removed: [], rejected }
@@ -544,7 +554,7 @@ export function getFileUploadDragVerdict(options: {
   if ((!options.multiple && files.length > 1) || options.room <= 0) {
     return 'reject'
   }
-  const accept = parseFileUploadAccept(options.accept)
+  const accept = getCachedAccept(options.accept)
   if (accept.any) {
     return 'accept'
   }
@@ -761,7 +771,7 @@ export function getFileUploadItemState(
 /** The `aria-label` of an ItemRemove: `labels.remove`, or `labels.dismiss` for a rejection. */
 export function getFileUploadRemoveLabel(model: FileUploadModel, file: File, rejected: boolean) {
   return formatFileUploadLabel(rejected ? model.labels.dismiss : model.labels.remove, {
-    name: file.name,
+    name: getFileUploadPath(file) || file.name,
   })
 }
 

@@ -229,6 +229,48 @@ describe('Combobox and Autocomplete through bindPart', () => {
   })
 
   describe('Autocomplete', () => {
+    it.each([
+      { mode: 'list', filtered: ['apple'] },
+      { mode: 'both', filtered: ['apple'] },
+      { mode: 'inline', filtered: ['apple', 'banana'] },
+      { mode: 'none', filtered: ['apple', 'banana'] },
+    ])('disables completion but keeps $mode filtering when read-only', ({ mode, filtered }) => {
+      const options = { defaultOpen: true, mode, value: 'ap', items: ['apple', 'banana'] }
+      const instance = create('autocompletePrimitive', options)
+      const { input } = setup(instance, 'cb', [])
+      expect(input.getAttribute('aria-autocomplete')).toBe(mode)
+      expect(api(instance).derived().filteredItems).toEqual(filtered)
+      instance.update({ ...options, readOnly: true })
+      expect(input.getAttribute('aria-autocomplete')).toBe('none')
+      expect(api(instance).derived().filteredItems).toEqual(filtered)
+    })
+
+    it('keeps a new completion when inline mode returns before the pending cleanup', async () => {
+      let rendering = false
+      const renderer = { rendering: () => rendering, flushSync: (run: () => void) => run() }
+      const options = { defaultOpen: true, mode: 'both', renderer } as const
+      const instance = create('autocompletePrimitive', options)
+      const { input } = setup(instance)
+      input.focus()
+      await flush()
+      const runtime = api(instance)
+      rendering = true
+      instance.update({ ...options, mode: 'list' })
+      instance.update(options)
+      rendering = false
+      key(input, 'ArrowDown')
+      expect(input.getAttribute('value')).toBe('apple')
+      runtime.commit()
+      expect(input.getAttribute('value')).toBe('apple')
+
+      rendering = true
+      instance.update({ ...options, readOnly: true })
+      rendering = false
+      runtime.commit()
+      instance.update(options)
+      expect(input.getAttribute('value')).toBe('')
+    })
+
     it('writes a clicked item into its value', () => {
       const onValueChange = vi.fn()
       const instance = create('autocompletePrimitive', { defaultOpen: true, onValueChange })

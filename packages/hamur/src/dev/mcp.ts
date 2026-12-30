@@ -212,7 +212,7 @@ function pathIssues(input: JsonObject): string[] {
   return []
 }
 
-/** `get_config`: every key the logger redacts, at any depth, and every value of `runtimeConfig` outside `public` and `app`. */
+/** `get_config`: every key the logger redacts, at any depth, and every value of `runtimeConfig` outside `public`. */
 export function redactedConfig(options: HamurContext["options"]): JsonObject {
   const redactor = createRedactor(options.server?.logRedact ?? [])
   const walk = (value: unknown): unknown => {
@@ -226,7 +226,7 @@ export function redactedConfig(options: HamurContext["options"]): JsonObject {
   const runtime = config.runtimeConfig
   if (isObject(runtime))
     config.runtimeConfig = Object.fromEntries(
-      Object.entries(runtime).map(([key, item]) => [key, key === "public" || key === "app" ? item : REDACTED]),
+      Object.entries(runtime).map(([key, item]) => [key, key === "public" ? item : REDACTED]),
     )
   for (const key of ["storage", "devStorage"]) {
     const mounts = config[key]

@@ -7,7 +7,8 @@ async function loadBottomNavigation() {
   const k = await loadKernel()
   const kernel = await import('@hamur/ui-core/primitive/index')
   const module = await import('../../src/bottom-navigation')
-  return { ...k, kernel, ...module }
+  const { reset } = await import('@hamur/ui-utils/warn')
+  return { ...k, kernel, ...module, reset }
 }
 
 const HEIGHT = '--bottom-navigation-height'
@@ -327,6 +328,32 @@ describe('bottomNavigationPrimitive', () => {
       expect(root.hasAttribute('data-collapsed')).toBe(false)
     })
 
+    it.each(['attribute', 'element'] as const)(
+      'expands when the sole active Link loses its %s',
+      async (removal) => {
+        const { root, item, scrollTo } = scrolling('down')
+        const home = item({ href: '#home', active: true }).anchor!
+        await tick()
+        scrollTo(300)
+        expect(root.getAttribute('data-collapsed')).toBe('')
+        if (removal === 'attribute') home.removeAttribute('data-active')
+        else home.remove()
+        await tick()
+        expect(root.hasAttribute('data-collapsed')).toBe(false)
+      },
+    )
+
+    it('stays collapsed when the active Link remains unchanged', async () => {
+      const { root, item, scrollTo } = scrolling('down')
+      item({ href: '#home', active: true })
+      await tick()
+      scrollTo(300)
+      expect(root.getAttribute('data-collapsed')).toBe('')
+      item({ href: '#inbox' })
+      await tick()
+      expect(root.getAttribute('data-collapsed')).toBe('')
+    })
+
     it('expands when `collapseOnScroll` becomes "never"', () => {
       const { root, instance, container, scrollTo } = scrolling('down')
       scrollTo(300)
@@ -337,6 +364,54 @@ describe('bottomNavigationPrimitive', () => {
   })
 
   describe('the height variable', () => {
+    it('restores a collapsed Root’s expanded height when a later Root leaves', () => {
+      const first = scrolling('down')
+      first.scrollTo(300)
+      expect(first.root.hasAttribute('data-collapsed')).toBe(true)
+      Object.defineProperty(first.root, 'offsetHeight', { value: 12 })
+      const second = setup(() => s)
+      restores.push(() => second.unmountAll())
+      const { root } = second.navigation()
+      Object.defineProperty(root, 'offsetHeight', { value: 40 })
+      Resizes.fire()
+      expect(style()).toBe('40px')
+      second.unmountAll()
+      expect(style()).toBe('64px')
+      t.unmountAll()
+      expect(style()).toBe('')
+    })
+
+    it('keeps the later Root’s height and restores the original declaration on last unmount', () => {
+      const html = document.documentElement.style
+      html.setProperty(HEIGHT, '2rem', 'important')
+      restores.push(() => html.removeProperty(HEIGHT))
+      const first = setup(() => s)
+      restores.push(() => first.unmountAll())
+      const { root } = first.navigation()
+      Object.defineProperty(root, 'offsetHeight', { value: 40 })
+      scrolling('down')
+      expect(style()).toBe('64px')
+      first.unmountAll()
+      expect(style()).toBe('64px')
+      t.unmountAll()
+      expect(style()).toBe('2rem')
+      expect(html.getPropertyPriority(HEIGHT)).toBe('important')
+    })
+
+    it.each([
+      { value: '3rem', priority: '' },
+      { value: '64px', priority: 'important' },
+    ])('leaves a later inline height of $value $priority alone', ({ value, priority }) => {
+      const html = document.documentElement.style
+      restores.push(() => html.removeProperty(HEIGHT))
+      scrolling('down')
+      expect(style()).toBe('64px')
+      html.setProperty(HEIGHT, value, priority)
+      t.unmountAll()
+      expect(style()).toBe(value)
+      expect(html.getPropertyPriority(HEIGHT)).toBe(priority)
+    })
+
     it('is written, follows a resize, is held while collapsed and removed on unmount', () => {
       const container = document.createElement('div')
       document.body.append(container)
@@ -390,6 +465,7 @@ describe('bottom navigation warnings', () => {
   let warnings: ReturnType<typeof vi.spyOn>
   beforeEach(async () => {
     s = await loadBottomNavigation()
+    s.reset()
     warnings = vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
   afterEach(() => {
@@ -439,6 +515,69 @@ describe('bottom navigation warnings', () => {
     await settle()
     expect(warned('no accessible name')).toBe(false)
     item({ href: '#c' }, { label: '' })
+    await settle()
+    expect(warned('no accessible name')).toBe(true)
+  })
+
+  it('warns when the only Label is blank and the Icon is hidden', async () => {
+    const { item } = t.navigation()
+    const { icon } = item({ href: '#home' }, { label: '   ' })
+    icon!.textContent = 'Home'
+    await settle()
+    expect(warned('no accessible name')).toBe(true)
+  })
+
+  it('warns when none of the naming references resolve', async () => {
+    const { item } = t.navigation()
+    const { anchor } = item({ href: '#home' }, { label: '' })
+    anchor!.setAttribute('aria-labelledby', 'missing absent')
+    await settle()
+    expect(warned('no accessible name')).toBe(true)
+  })
+
+  it('accepts a hidden referenced name, link text and image alternatives', async () => {
+    const { item } = t.navigation()
+    const external = document.createElement('span')
+    external.id = 'destination'
+    external.hidden = true
+    external.textContent = 'Inbox'
+    document.body.append(external)
+    const { anchor } = item({ href: '#inbox' }, { label: '' })
+    anchor!.setAttribute('aria-labelledby', 'missing destination')
+    item({ href: '#home' }, { label: '' }).anchor!.append('Home')
+    const image = document.createElement('img')
+    image.alt = 'Profile'
+    item({ href: '#profile' }, { label: '' }).anchor!.append(image)
+    await settle()
+    expect(warned('no accessible name')).toBe(false)
+  })
+
+  it('checks again when the only Label unmounts and when it returns', async () => {
+    const { item } = t.navigation()
+    const { instance, anchor } = item({ href: '#home' }, { label: '' })
+    const addLabel = () => {
+      const label = mount(instance, 'label', {
+        tag: 'span',
+        props: { id: 'destination' },
+        container: () => anchor,
+      })
+      label.element.textContent = 'Home'
+      label.element.style.display = 'none'
+      return label
+    }
+    const label = addLabel()
+    await settle()
+    expect(warned('no accessible name')).toBe(false)
+    label.unmount()
+    await settle()
+    expect(warned('no accessible name')).toBe(true)
+    s.reset()
+    warnings.mockClear()
+    const restored = addLabel()
+    t.unmounts.push(restored.unmount)
+    await settle()
+    expect(warned('no accessible name')).toBe(false)
+    restored.element.textContent = ' '
     await settle()
     expect(warned('no accessible name')).toBe(true)
   })

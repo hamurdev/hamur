@@ -53,7 +53,7 @@ export function withSessionHeaderUse(response: Response, event: HamurEvent): Res
 
 /**
  * A `GET` or `HEAD` `200` answer that carries its own validator, or gets one from `server.etag`, answers `304` for a
- * matching `if-none-match` or `if-modified-since`. An answer that sets a cookie keeps its body.
+ * matching `if-none-match` or `if-modified-since`. The wildcard also matches public answers without validators. An answer that sets a cookie keeps its body.
  */
 export function withETag(
   context: ResponseContext,
@@ -69,15 +69,11 @@ export function withETag(
   )
     return response
   if (!response.headers.has("etag") && !response.headers.has("last-modified")) {
-    if (
-      !server.etag ||
-      !isBufferedBody(response) ||
-      response.body === null ||
-      /(^|[\s,])no-store([\s,=]|$)/i.test(response.headers.get("cache-control") ?? "") ||
-      isDraftRequest(event)
-    )
-      return response
-    return hashed(response, server.etag === "strong").then((answer) => revalidated(answer, event, request))
+    const hash = server.etag && isBufferedBody(response) && response.body !== null
+    if (!hash && request.headers.get("if-none-match")?.trim() !== "*") return response
+    const control = response.headers.get("cache-control") ?? ""
+    if (/(^|[\s,])no-store([\s,=]|$)/i.test(control) || isDraftRequest(event)) return response
+    if (hash) return hashed(response, server.etag === "strong").then((answer) => revalidated(answer, event, request))
   }
   return revalidated(response, event, request)
 }
@@ -91,6 +87,12 @@ async function hashed(response: Response, strong: boolean): Promise<Response> {
 
 function revalidated(answer: Response, event: HamurEvent, request: Request): Response {
   if (!validatorsMatch(request.headers, answer.headers)) return answer
+  if (
+    !answer.headers.has("etag") &&
+    !answer.headers.has("last-modified") &&
+    /(^|[\s,])private([\s,=]|$)/i.test(answer.headers.get("cache-control") ?? "")
+  )
+    return answer
   void answer.body?.cancel().catch(() => {})
   const notModified = notModifiedResponse(answer.headers, event)
   for (const [name, value] of answer.headers)

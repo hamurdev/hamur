@@ -1,7 +1,7 @@
 import { mainRecords, recordsWithSlots } from "../scan/route-records.ts"
 import { mkdir, readdir, rm } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, normalize, relative, sep } from "node:path"
-import { kitState, type KitState, type TypeContext } from "../kit/context.ts"
+import { kitState, sees, templateDir, type TypeTemplate, type TypeContext } from "../kit/context.ts"
 import { runtimeName } from "../presets/index.ts"
 import { expandOptional, fillMixed, parsePattern, type Segment } from "../router/pattern.ts"
 import { pluginName } from "../scan/plugins.ts"
@@ -24,7 +24,7 @@ import type { HamurContext, TsConfigFile } from "./context.ts"
 import { ASSET_EXTENSIONS } from "./assets.ts"
 import { clientPaths, pagePatterns, scanPublicFiles } from "./client-paths.ts"
 import { doorFiles, doorRoots, doorTable, isFile, type DoorRoot } from "./functions.ts"
-import { realPath, typeImportPath } from "./paths.ts"
+import { checkTemplateTargets, writeTemplate, templateId, realPath, typeImportPath } from "./paths.ts"
 import { envExample, envNamesDts, envVarsDts } from "./env.ts"
 import { jsxOf, literalKeys, mask } from "./source-scan.ts"
 import { readTransportFiles } from "./transport.ts"
@@ -1127,13 +1127,6 @@ interface TsConfigs {
   contexts: Record<TsContext, TsConfigFile> & { sw?: TsConfigFile }
 }
 
-type TypeTemplate = KitState["typeTemplates"][number]
-
-const sees = (template: TypeTemplate, context: TypeContext) => !template.context || template.context.includes(context)
-
-/** A template the app context does not see lives outside `types/`, which the app tsconfig includes whole. */
-const templateDir = (template: TypeTemplate) => (sees(template, "app") ? "types" : "types-templates")
-
 const templateFiles = (hamur: HamurContext, context: TypeContext) =>
   kitState(hamur).typeTemplates.filter((template) => sees(template, context))
 
@@ -1580,6 +1573,9 @@ function withoutReference(text: string, path: string): string | undefined {
 export async function typegen(hamur: HamurContext): Promise<void> {
   const { buildDir } = hamur.options
   const dir = join(buildDir, "types")
+  const templates = kitState(hamur).typeTemplates
+  for (const template of templates) templateId(template.filename, true)
+  checkTemplateTargets(buildDir, new Set(templates.map((t) => join(buildDir, templateDir(t), t.filename))))
   const openapi = await openApiFiles(hamur)
   const files: TypeFile[] = [
     { filename: "routes.d.ts", getContents: routesDts },
@@ -1710,7 +1706,7 @@ async function writeTemplatesOutsideTypes(hamur: HamurContext, templates: TypeTe
   }
   for (const template of templates) {
     const contents = await template.getContents(hamur)
-    if (contents !== undefined) await Bun.write(join(dir, template.filename), contents)
+    if (contents !== undefined) await writeTemplate(join(dir, template.filename), contents)
   }
 }
 

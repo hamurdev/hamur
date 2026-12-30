@@ -408,6 +408,7 @@ function pageMarkup(
 
   const routeTags = routeAssetTags(pageContext, selected, {
     nonce,
+    serverRendered,
     bare: bare || islandPage !== undefined || triggered !== "",
     islands: shipped ?? foreignAssets,
     islandPage: islandPage !== undefined,

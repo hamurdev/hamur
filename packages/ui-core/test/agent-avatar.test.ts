@@ -97,6 +97,16 @@ describe('agent avatar labels', () => {
     },
   )
 
+  it('keeps the name label separate from a custom state called name', () => {
+    const state = 'name'
+    expect(hasAgentAvatarLabel(state, undefined)).toBe(false)
+    expect(getAgentAvatarName({ state, name: 'Ada', labels: undefined })).toBe('Ada, name')
+    const labels = { name: 'Helper' }
+    expect(hasAgentAvatarLabel(state, labels)).toBe(false)
+    expect(getAgentAvatarName({ state, name: 'Ada', labels })).toBe('Ada, name')
+    expect(getAgentAvatarName({ state, name: undefined, labels })).toBe('Helper, name')
+  })
+
   it('has a text for a known state and for an own state that has one', () => {
     expect(hasAgentAvatarLabel('idle', undefined)).toBe(true)
     expect(hasAgentAvatarLabel('reviewing', undefined)).toBe(false)
@@ -116,6 +126,17 @@ describe('agent avatar name', () => {
     { state: 'asleep', text: 'Researcher is asleep' },
   ])('says $text for the state $state', ({ state, text }) => {
     expect(getAgentAvatarName({ state, name: 'Researcher', labels: undefined })).toBe(text)
+  })
+
+  it('reads only the active state and the missing name from the overrides', () => {
+    const labels = {
+      get working(): string {
+        throw new Error('Inactive state')
+      },
+      idle: undefined,
+      name: '',
+    }
+    expect(getAgentAvatarName({ state: 'idle', name: undefined, labels })).toBe(' is idle')
   })
 
   it('uses the name label when there is no name', () => {
@@ -324,6 +345,25 @@ describe('agent avatar announcer', () => {
     step = run(step.announcer, 'idle', 1100)
     step = run(step.announcer, 'idle', 2100)
     expect(step.say).toBeNull()
+  })
+
+  it.each(['idle', 'asleep'])('keeps the known state across a silent %s', (quiet) => {
+    let step = run(createAgentAvatarAnnouncer('thinking'), quiet, 0)
+    expect(step.wakeAt).toBe(1000)
+    step = run(step.announcer, quiet, 1000)
+    expect(step.say).toBeNull()
+    expect(step.wakeAt).toBeNull()
+    expect(step.announcer).toEqual({
+      state: quiet,
+      known: 'thinking',
+      spoken: false,
+      pending: null,
+    })
+    step = run(step.announcer, 'thinking', 1200)
+    expect(step.say).toBeNull()
+    step = run(step.announcer, 'thinking', 2200)
+    expect(step.say).toBeNull()
+    expect(step.wakeAt).toBeNull()
   })
 
   it('forgets what was said when announce is false', () => {

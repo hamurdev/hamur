@@ -179,6 +179,13 @@ describe.skipIf(!built)('matchesHotkey', () => {
     },
     { name: 'Dvorak by the character', hotkey: 'T', init: { key: 't', code: 'KeyK' } },
     { name: 'a digit', hotkey: '2', init: { key: '2', code: 'Digit2' } },
+    { name: 'a numpad digit', hotkey: '2', init: { key: '2', code: 'Numpad2' } },
+    { name: 'numpad zero', hotkey: '0', init: { key: '0', code: 'Numpad0' } },
+    {
+      name: 'ArrowDown on the numpad with Num Lock off',
+      hotkey: 'ArrowDown',
+      init: { key: 'ArrowDown', code: 'Numpad2' },
+    },
     {
       name: 'AZERTY digits by the position',
       hotkey: 'Control+2',
@@ -243,6 +250,16 @@ describe.skipIf(!built)('matchesHotkey', () => {
       name: 'K on Dvorak, where the key labelled T is in the K position',
       hotkey: 'K',
       init: { key: 't', code: 'KeyK' },
+    },
+    {
+      name: '2 for ArrowDown on the numpad with Num Lock off',
+      hotkey: '2',
+      init: { key: 'ArrowDown', code: 'Numpad2' },
+    },
+    {
+      name: '0 for Insert on the numpad with Num Lock off',
+      hotkey: '0',
+      init: { key: 'Insert', code: 'Numpad0' },
     },
     { name: 'Shift+K with Caps Lock alone', hotkey: 'Shift+K', init: { key: 'K', code: 'KeyK' } },
     { name: 'K with Shift down', hotkey: 'K', init: { key: 'K', code: 'KeyK', shiftKey: true } },

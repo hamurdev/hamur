@@ -1,3 +1,4 @@
+import { checkBrowserFile } from "./import-guard.ts"
 import { PlacedError, placeOf } from "./error-place.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import { existsSync, statSync } from "node:fs"
@@ -62,7 +63,14 @@ export function devWorkerFile(hamur: HamurContext, hash: string): string | undef
  * request; in a build the placeholder `__HAMUR_WORKER_<key>__`, which `stableChunks` replaces with the worker chunk's URL, or with
  * its text for the `inline` form.
  */
-export function workerUrl(hamur: HamurContext, file: string, form: "url" | "inline" = "url"): string {
+export function workerUrl(
+  hamur: HamurContext,
+  file: string,
+  form: "url" | "inline" = "url",
+  importer?: string,
+  syntax?: string,
+): string {
+  checkBrowserFile(hamur, file, importer, syntax)
   const state = workerState(hamur)
   const path = below(hamur, file)
   if (hamur.options.dev) {
@@ -170,7 +178,7 @@ export function rewriteWorkers(code: string, file: string, jsx: boolean, hamur: 
     edits.push({
       start: call.start,
       end: call.close + 1,
-      text: `${callee}(${JSON.stringify(workerUrl(hamur, target))}, { type: "module"${rest} })`,
+      text: `${callee}(${JSON.stringify(workerUrl(hamur, target, "url", file, callee))}, { type: "module"${rest} })`,
     })
   }
   return edits.length ? applyEdits(code, edits) : undefined

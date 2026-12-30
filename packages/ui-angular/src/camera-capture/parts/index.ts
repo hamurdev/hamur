@@ -242,8 +242,8 @@ export class CameraCaptureRoot implements AfterContentInit {
   readonly facingMode = input<'user' | 'environment'>('user')
   /** The chosen camera, `null` for none. When it is gone, another one is used.
 To render an uncontrolled camera, use `defaultDeviceId` instead. */
-  readonly deviceId = input<NonNullable<Options['deviceId']> | undefined>(undefined)
-  readonly defaultDeviceId = input<NonNullable<Options['deviceId']> | undefined>(undefined)
+  readonly deviceId = input<Exclude<Options['deviceId'], undefined> | undefined>(undefined)
+  readonly defaultDeviceId = input<Exclude<Options['deviceId'], undefined> | undefined>(undefined)
   /** What to ask of the camera beside `facingMode` and `deviceId`. Prefer `ideal` values: a camera
 that cannot meet an exact one is not found. */
   readonly constraints = input<NonNullable<Options['constraints']>>({
@@ -275,7 +275,7 @@ that cannot meet an exact one is not found. */
   /** A ref to imperative actions: `start()`, `stop()`, `capture()`, `retake()` and `confirm()`. */
   readonly actionsRef = input<NonNullable<Options['actionsRef']> | undefined>(undefined)
   readonly deviceIdChange = output<{
-    deviceId: NonNullable<Options['deviceId']>
+    deviceId: Exclude<Options['deviceId'], undefined>
     details: ChangeDetailsOf<PrimitiveOptions<typeof PRIMITIVE>['deviceId']>
   }>()
   readonly capture = output<{

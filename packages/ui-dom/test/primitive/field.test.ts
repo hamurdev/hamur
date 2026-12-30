@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { getAriaLabelledBy } from '@hamur/ui-core'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { mount } from './mount'
 
@@ -29,6 +30,54 @@ const scope = (controlId = 'control') => {
     },
   }
 }
+
+describe('getAriaLabelledBy', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it.each([
+    {
+      name: 'another control named by for',
+      html: '<label for="other"><input></label><input id="other">',
+    },
+    { name: 'the first labelable child', html: '<label><button></button><input></label>' },
+  ])('ignores a parent label associated with $name', ({ html }) => {
+    const host = document.body
+    host.innerHTML = html
+    const input = host.querySelector('input')!
+    expect(input.labels).toHaveLength(0)
+    expect(getAriaLabelledBy(input, 'generated')).toBeUndefined()
+    expect(host.querySelector('label')!.id).toBe('')
+  })
+
+  it('uses the first associated label in tree order before the following sibling', () => {
+    const host = document.body
+    host.innerHTML =
+      '<label for="x" id="first">First</label><input id="x"><label for="x">Last</label>'
+    const input = host.querySelector('input')!
+    expect(input.labels).toHaveLength(2)
+    expect(getAriaLabelledBy(input, 'generated')).toBe('first')
+    expect(input.nextElementSibling!.id).toBe('')
+  })
+
+  it('skips the labels lookup when no label can match', () => {
+    const input = document.createElement('input')
+    input.id = 'unlabelled'
+    const read = vi.fn()
+    Object.defineProperty(input, 'labels', { get: read })
+    expect(getAriaLabelledBy(input, 'generated')).toBeUndefined()
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('keeps the wrapping label fallback for elements without a labels property', () => {
+    const label = document.createElement('label')
+    const source = document.createElement('span')
+    label.append(source)
+    expect(getAriaLabelledBy(source, 'generated')).toBe('generated')
+    expect(label.id).toBe('generated')
+  })
+})
 
 describe('fieldPrimitive, fieldsetPrimitive and formPrimitive', () => {
   let s: Loaded

@@ -84,7 +84,7 @@ test("a request is cross-site by Sec-Fetch-Site or by an Origin that is neither 
     { "sec-fetch-site": "same-origin" },
     { "sec-fetch-site": "none" },
   ]) {
-    expect(isCrossSite(request(headers), own, options)).toBe(false)
+    expect(isCrossSite(request(headers), options)).toBe(false)
   }
   for (const headers of <Record<string, string>[]>[
     { origin: "https://evil.example" },
@@ -97,7 +97,7 @@ test("a request is cross-site by Sec-Fetch-Site or by an Origin that is neither 
     { "sec-fetch-site": "cross-site" },
     { origin: own, "sec-fetch-site": "cross-site" },
   ]) {
-    expect(isCrossSite(request(headers), own, options)).toBe(true)
+    expect(isCrossSite(request(headers), options)).toBe(true)
   }
   const response = crossSiteResponse("/_hamur/logs")
   expect(response.status).toBe(403)
@@ -111,4 +111,10 @@ test("blockedHostHeader reads a raw Host, malformed ones included", () => {
   expect(blockedHostHeader("localhost:3000", none)).toBeUndefined()
   expect(blockedHostHeader("[::1]:3000", none)).toBeUndefined()
   expect(blockedHostHeader(undefined, none)).toBeUndefined()
+})
+
+test("a network host accepts its own origin for reload", () => {
+  const origin = "http://192.168.1.2:3000"
+  const request = new Request(origin + "/_hamur/reload", { headers: { origin } })
+  expect(isCrossSite(request, { allowedHosts: [], host: "0.0.0.0" })).toBe(false)
 })

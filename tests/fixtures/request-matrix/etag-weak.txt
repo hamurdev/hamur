@@ -67,7 +67,6 @@ GET /api/after
     after: after task
 
 GET /about {accept: text/html}
-GET /about {accept: text/html, if-none-match: *}
     200
     the default security headers
     content-type: text/html; charset=utf-8
@@ -184,6 +183,12 @@ GET /api/item {if-none-match: *}
     etag: W/"8a90f2b609081eaf2e6fd34f85016f6a"
     body: none
     calls: hook request > file api/item > file api/item/index.html > file api/item.html > handler item > hook beforeResponse 304 > waitUntil > hook afterResponse 304
+
+GET /about {accept: text/html, if-none-match: *}
+    304
+    the default security headers
+    body: none
+    calls: hook request > file about > file about/index.html > file about.html > render about > hook render:html > hook beforeResponse 304 > waitUntil > hook afterResponse 304
 
 GET /hello.txt {if-none-match: *}
     304
