@@ -350,7 +350,7 @@ export function parseSidebarStorage(
   if (value.collapsedTo === 'rail' || value.collapsedTo === 'hidden') {
     result.collapsedTo = value.collapsedTo
   }
-  if (typeof value.width === 'number' && Number.isFinite(value.width) && value.width > 0) {
+  if (typeof value.width === 'number' && Number.isFinite(value.width) && value.width >= 0) {
     result.width = value.width
   }
   return Object.keys(result).length > 0 ? result : null

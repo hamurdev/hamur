@@ -246,6 +246,18 @@ describe('storage', () => {
     expect(parseSidebarStorage('{"collapsedTo":"hidden"}')).toEqual({ collapsedTo: 'hidden' })
   })
 
+  it('preserves a zero width through JSON and cookie storage', () => {
+    const zeroWidth = { open: true, collapsedTo: 'rail' as const, width: 0 }
+    expect(parseSidebarStorage(serializeSidebarStorage(zeroWidth))).toEqual(zeroWidth)
+    const cookie = getSidebarCookie('sidebar', zeroWidth)
+    expect(readSidebarStorage(cookie.split(';')[0], 'sidebar')).toEqual(zeroWidth)
+  })
+
+  it('rejects negative and non-finite widths while preserving valid fields', () => {
+    expect(parseSidebarStorage('{"open":true,"width":-1}')).toEqual({ open: true })
+    expect(parseSidebarStorage('{"open":true,"width":1e999}')).toEqual({ open: true })
+  })
+
   it('reads the state from a Cookie header', () => {
     const cookie = getSidebarCookie('sidebar', state)
     expect(cookie).toMatch(/; path=\/; max-age=31536000; SameSite=Lax$/)
