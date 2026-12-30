@@ -604,6 +604,29 @@ describe('<VoiceRecorder />', () => {
       expect(reasons(onValueChange)).toEqual(['release'])
     })
 
+    it('keeps recording when a competing touch releases after a short press', async () => {
+      await hold({ minDuration: 0 })
+      await press()
+      const touch = (type: string) =>
+        trigger().dispatchEvent(
+          new PointerEvent(type, { bubbles: true, pointerId: 2, pointerType: 'touch', detail: 1 }),
+        )
+      await act(async () => {
+        touch('pointerdown')
+      })
+      await pointer('pointerup')
+      expect(root()).not.toHaveAttribute('data-holding')
+      expect(statusOf()).toBe('recording')
+      media.advance(1000)
+      await act(async () => {
+        touch('pointerup')
+        touch('click')
+      })
+      expect(statusOf()).toBe('recording')
+      await click(trigger())
+      await reach('recorded')
+    })
+
     it('stays on after a release sooner than 500 ms, and the next press stops it', async () => {
       await hold({ minDuration: 0 })
       await press()
