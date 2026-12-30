@@ -293,11 +293,12 @@ export function watchFiles(
   }
 
   function notify(file: string): void {
-    if (
-      roots.some((dir) => file !== dir && isWatchedBy(file, dir)) ||
-      (named?.counts(file) && !isIgnored(basename(file)))
-    )
-      record(file)
+    if (closed) return
+    if (roots.some((dir) => file !== dir && isWatchedBy(file, dir))) record(file)
+    else if (named?.counts(file) && !isIgnored(basename(file))) {
+      if (poll !== undefined) record(file)
+      else for (const path of changedNamed(file, true)) record(path)
+    }
   }
 
   function open(dir: string, recursive: boolean, listener: (filename: string) => void): void {
@@ -420,15 +421,22 @@ export function watchFiles(
   }
 
   /** The files an event of `path` stands for: itself, or those of a folder that came or went. */
-  function changedNamed(path: string): string[] {
+  function changedNamed(path: string, scanned = false): string[] {
     const info = entryAt(path)
     if (info?.isDirectory()) return enter(path)
     const left = leave(path)
-    const files = folders.get(dirname(path))?.files
+    const parent = dirname(path)
+    const files = folders.get(parent)?.files
     const name = basename(path)
-    if (!info) return files?.delete(name) ? [...left, path] : left
+    if (!info) return files?.delete(name) || scanned ? [...left, path] : left
     if (!reports(path)) return left
-    files?.add(name)
+    // A restart may have hidden the event for the parent as well as the file.
+    if (!files) {
+      const found = enter(parent)
+      if (recursive.has(parent) && folders.has(parent)) void restarted(parent)
+      return [...left, ...found]
+    }
+    files.add(name)
     return [...left, path]
   }
 
@@ -461,7 +469,7 @@ export function watchFiles(
     await ready
     const next = await snapshotFiles(roots, skip, extras)
     if (closed || restart !== restarts) return
-    for (const file of changedBetween(seen, next)) record(file)
+    for (const file of changedBetween(seen, next)) notify(file)
   }
 
   let pollTimer: ReturnType<typeof setInterval> | undefined
