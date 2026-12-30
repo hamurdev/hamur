@@ -59,8 +59,8 @@ test("a table of 10,000 hashed files and three shared files registers the three,
   const css = routes["/_hamur/app-3.css"]!
   expect(css.GET).toBe(css.HEAD!)
   expect(css.POST).toBe(fallback)
-  const response = css.GET as Response
-  expect(await response.clone().text()).toBe("body{}")
+  const response = await (css.GET as (request: Request) => Promise<Response>)(new Request("http://x/_hamur/app-3.css"))
+  expect(await response.text()).toBe("body{}")
   expect(Object.fromEntries(response.headers)).toEqual({
     "content-type": "text/css; charset=utf-8",
     "cache-control": "public, max-age=31536000, immutable",
@@ -132,8 +132,29 @@ test("with server.compress, a file of the threshold or more is answered from mem
   expect(refused.headers.get("content-encoding")).toBeNull()
   const revalidated = await ask("/_hamur/big-1.js", { "accept-encoding": "gzip", "if-none-match": etag })
   expect(revalidated.status).toBe(304)
-  expect(routes["/_hamur/small-2.js"]!.GET).toBeInstanceOf(Response)
-  expect(routes["/_hamur/font-3.woff2"]!.GET).toBeInstanceOf(Response)
+  expect(await (await ask("/_hamur/small-2.js")).text()).toBe(shared["_hamur/small-2.js"])
+  expect(await (await ask("/_hamur/font-3.woff2")).text()).toBe(shared["_hamur/font-3.woff2"])
+})
+
+test.each(["app.js", "audio.mp3", "video.mp4"])("a registered %s serves a single byte range", async (name) => {
+  const path = "_hamur/" + name
+  const files = await publicDir({ [path]: "01234567" }, 0)
+  const routes = staticRoutes(option(files, [path]), fallback)
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    routes: { ["/" + path]: routes["/" + path]!.GET as (request: Request) => Promise<Response> },
+  })
+  try {
+    const response = await fetch(new URL(path, server.url), { headers: { range: "bytes=2-5" } })
+    expect([response.status, response.headers.get("content-range"), await response.text()]).toEqual([
+      206,
+      "bytes 2-5/8",
+      "2345",
+    ])
+  } finally {
+    server.stop(true)
+  }
 })
 
 test("server.staticRoutesMax counts the shared files in their order; 0 or no files registers none", async () => {

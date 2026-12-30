@@ -1288,6 +1288,8 @@ describe("hashed assets as Bun.serve routes", () => {
   }
   const variants = {
     routed: "",
+    plain: "compress: false",
+    unregistered: "compress: false, staticRoutesMax: 0",
     handler: `staticRoutesMax: 0`,
     capped: `staticRoutesMax: 10`,
     ruled: ``,
@@ -1350,6 +1352,31 @@ describe("hashed assets as Bun.serve routes", () => {
         "x-content-type-options": "nosniff",
       })
     }
+  })
+
+  test("a registered file without compression answers like the handler", async () => {
+    const path = entry("plain")
+    const first = await answer("plain", path)
+    const etag = Object.fromEntries(first.headers).etag!
+    const cases: RequestInit[] = [
+      {},
+      { method: "HEAD" },
+      { headers: { "if-match": '"x"' } },
+      { headers: { "if-unmodified-since": new Date(0).toUTCString() } },
+      { headers: { "if-none-match": etag } },
+      { headers: { range: "bytes=2-5" } },
+    ]
+    for (const init of cases) {
+      const handled = await answer("unregistered", path, init)
+      const routed = await answer("plain", path, init)
+      const headers = Object.fromEntries(routed.headers)
+      if (routed.status === 412) expect(headers["cache-control"]).toBeUndefined()
+      expect(routed).toEqual(handled)
+      expect(headers["x-content-type-options"]).toBe("nosniff")
+      if (init.method === "HEAD") expect(headers["content-length"]).toBe(String(first.body.length))
+    }
+    expect((await answer("plain", path, { headers: { "if-none-match": etag } })).status).toBe(304)
+    expect((await seen("plain"))[path]).toBeUndefined()
   })
 
   test("the routed server answers the shared file without the handler and the route chunk with it", async () => {
