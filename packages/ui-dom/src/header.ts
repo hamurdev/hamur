@@ -1,4 +1,4 @@
-import { getParentNode } from '@floating-ui/utils/dom'
+import { getComputedStyle, getParentNode } from '@floating-ui/utils/dom'
 import {
   HEADER_DEFAULTS,
   HEADER_EXPANDED_HEIGHT,
@@ -23,7 +23,7 @@ import type {
   HeaderScrollPolicy,
   ScrollDirectionState,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, definePrimitive, opt, realm } from '@hamur/ui-core/primitive/index'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { error } from '@hamur/ui-utils/error'
@@ -123,16 +123,14 @@ const OPEN_TRIGGER =
   '[data-popup-open],[aria-haspopup]:not([aria-haspopup="false"])[aria-expanded="true"]'
 const CURRENT_PAGE = '[aria-current="page"]'
 
-const rows = new Set<Row>()
-const roots = new Map<Node, () => void>()
-
-// Some renderers detach a Row before cleanup, so no Root contains it then.
-function refreshRoots() {
-  for (const refresh of roots.values()) refresh()
-}
+// The kernel's versioned realm is shared by independently loaded copies of dom. Only a
+// client attach creates these collections. Their contents are removed on detach.
+type Roots = Map<Node, () => void>
+const shared = realm as typeof realm & { headerV1?: [Set<Row>, Roots] }
+const registry = () => (shared.headerV1 ??= [new Set<Row>(), new Map<Node, () => void>()])
 
 /** The nearest mounted Root, including across shadow boundaries. */
-function ownerOf(node: Node) {
+function ownerOf(node: Node, roots: Roots) {
   while (!roots.has(node)) {
     const parent = getParentNode(node)
     if (parent === node) return
@@ -149,19 +147,20 @@ const inOrder = (a: Row, b: Row) =>
   a.element.compareDocumentPosition(b.element) & 4 ? -1 : 1
 
 function getPosition(element: Element): HeaderPosition {
-  const { position } = ownerWindow(element).getComputedStyle(element)
+  const { position } = getComputedStyle(element)
   return position === 'sticky' || position === 'fixed' ? position : null
 }
 
 /** What `min-height` needs to give the element the border-box height `height`. */
 function getMinHeight(element: Element, height: number) {
-  const style = ownerWindow(element).getComputedStyle(element)
+  const style = getComputedStyle(element)
   if (style.boxSizing === 'border-box') return height
-  const { paddingTop, paddingBottom, borderTopWidth, borderBottomWidth } = style
-  return [paddingTop, paddingBottom, borderTopWidth, borderBottomWidth].reduce(
-    (left, each) => left - (parseFloat(each) || 0),
-    height,
-  )
+  return [
+    style.paddingTop,
+    style.paddingBottom,
+    style.borderTopWidth,
+    style.borderBottomWidth,
+  ].reduce((left, each) => left - (parseFloat(each) || 0), height)
 }
 
 const isTransitioning = (element: Element) =>
@@ -213,6 +212,7 @@ function createHeaderApi(context: ApiContext): HeaderApi {
   }
   return {
     attach(node) {
+      const [rows, roots] = registry()
       const element = node as HTMLElement
       const doc = ownerDocument(element)
       const win = ownerWindow(element) as Window & typeof globalThis
@@ -239,8 +239,7 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         const next = value === null ? '' : px(value)
         if ((written.get(name) ?? '') === next) return false
         written.set(name, next)
-        if (next) element.style.setProperty(name, next)
-        else element.style.removeProperty(name)
+        element.style.setProperty(name, next)
         return true
       }
 
@@ -348,7 +347,7 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         : undefined
 
       const collect = () => {
-        const next = [...rows].filter((row) => ownerOf(row.element) === refresh)
+        const next = [...rows].filter((row) => ownerOf(row.element, roots) === refresh)
         next.sort(inOrder)
         if (!isStale) {
           if (own.length === next.length && own.every((row, i) => row === next[i])) return
@@ -395,7 +394,7 @@ function createHeaderApi(context: ApiContext): HeaderApi {
         isStale = true
         layer.refreshSoon()
       }
-      ownerOf(element)?.()
+      ownerOf(element, roots)?.()
       roots.set(element, refresh)
 
       const changes = new win.MutationObserver((records) => {
@@ -457,7 +456,7 @@ function createHeaderApi(context: ApiContext): HeaderApi {
       ]
       return () => {
         roots.delete(element)
-        ownerOf(element)?.()
+        ownerOf(element, roots)?.()
         for (const stop of stops) stop()
         changes.disconnect()
         observer?.disconnect()
@@ -520,6 +519,7 @@ function createHeaderRowApi(context: ApiContext): HeaderApi {
   const options = context.options as HeaderRowOptions
   return {
     attach(node) {
+      const [rows, roots] = registry()
       const element = node as HTMLElement
       const row: Row = {
         element,
@@ -544,6 +544,10 @@ function createHeaderRowApi(context: ApiContext): HeaderApi {
           })
         },
       }
+      // A renderer can detach a Row before cleanup, so no Root contains it then.
+      const refreshRoots = () => {
+        for (const refresh of roots.values()) refresh()
+      }
       rows.add(row)
       const stop = instance.watch((tracker) => {
         // Read for the tracker: another policy lays the Rows out again.
@@ -553,7 +557,7 @@ function createHeaderRowApi(context: ApiContext): HeaderApi {
       const checks = new Timeout()
       if (process.env.NODE_ENV !== 'production') {
         checks.start(0, () => {
-          if (!ownerOf(element)) error(HEADER_ROW_ERROR)
+          if (!ownerOf(element, roots)) error(HEADER_ROW_ERROR)
         })
       }
       return () => {

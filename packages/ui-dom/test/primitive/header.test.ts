@@ -646,6 +646,47 @@ describe('headerPrimitive', () => {
       expect(shiftOf(rows[0].element)).toBe('40px')
     })
 
+    it('keeps a Row in a closed shadow when its host is adopted from another document', async () => {
+      const { element } = await header([{ height: 60 }])
+      const doc = document.implementation.createHTMLDocument('')
+      const host = doc.createElement('div')
+      doc.body.append(host)
+      const shadow = host.attachShadow({ mode: 'closed' })
+      const container = doc.createElement('div')
+      shadow.append(container)
+      const row = addRow(container, { scrollPolicy: 'hide', height: 40 })
+      expect(row.element.ownerDocument).toBe(doc)
+      element.append(host)
+      expect(row.element.ownerDocument).toBe(document)
+      await settle()
+      await scrollTo(500)
+      expect(isHidden(row.element)).toBe(true)
+      expect(shiftOf(row.element)).toBe('40px')
+    })
+
+    it('measures and releases a Row from a second copy of dom', async () => {
+      const other = await loadHeader()
+      expect(other.headerRowPrimitive).not.toBe(s.headerRowPrimitive)
+      const { element } = await header([{ height: 60 }])
+      const row = document.createElement('div')
+      row.getBoundingClientRect = () => ({ height: 40 }) as DOMRect
+      const instance = other.kernel.createInstance(other.headerRowPrimitive, {
+        host: other.testHost.host(),
+        options: { scrollPolicy: 'hide' },
+      })
+      const mounted = mountAs(row, instance, () => element)
+      await settle()
+      await tick()
+      expect(logged('error')).toBe('')
+      await scrollTo(500)
+      expect(isHidden(row)).toBe(true)
+      expect(shiftOf(row)).toBe('40px')
+      expect(read('--sticky-scroll-padding-top')).toBe('100px')
+      mounted.unmount()
+      await settle()
+      expect(read('--sticky-scroll-padding-top')).toBe('60px')
+    })
+
     it('measures a Row added and one taken away later', async () => {
       const { element, rows } = await header([{ height: 60 }])
       const late = addRow(element, { scrollPolicy: 'hide', height: 40 })
