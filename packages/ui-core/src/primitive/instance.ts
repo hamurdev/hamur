@@ -186,7 +186,8 @@ export function createInstance<P extends Primitive>(
       if (descriptors[key].controlled) {
         const fallback = defaultKey(key)
         fieldWrite((optionFields[fallback] ??= field(undefined)), options[fallback])
-        callbacks[key] = options[changeKey(key)]
+        const callback = changeKey(key)
+        callbacks[key] = callbackOf(callback, options[callback]) as Fn | undefined
       }
     }
   }
