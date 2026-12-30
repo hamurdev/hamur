@@ -120,8 +120,12 @@ const isLeaving = (element: HTMLElement) =>
 
 const isRendered = (element: Element) => element.getClientRects().length > 0
 
-/** Whether the element can keep the focus: a hidden or `inert` one loses it. */
-const isReachable = (element: Element) => isRendered(element) && !closest(element, '[inert]')
+/** A disabled or invisible control may retain its layout box after losing focus. */
+const isReachable = (element: Element) =>
+  isRendered(element) &&
+  !element.matches(':disabled') &&
+  !closest(element, '[inert]') &&
+  ownerWindow(element).getComputedStyle(element).visibility === 'visible'
 
 const readPosition = (element: Element): Position => ({
   top: element.scrollTop,
@@ -208,25 +212,22 @@ function createListDetailRuntime(context: {
     })
   }
 
-  const readPainted = () => {
-    const { list, detail } = panes
-    if (!root || !list || !detail) return null
-    const isPainted = (element: HTMLElement) => isRendered(element) && !isLeaving(element)
-    return { root: isRendered(root), list: isPainted(list), detail: isPainted(detail) }
-  }
-
   const releaseExit = (element: HTMLElement) => {
     if (exiting.delete(element)) element.removeAttribute('inert')
   }
 
-  /** A pane that plays its exit is out of reach, as it is once hidden. */
-  const syncExit = (element: HTMLElement) => {
-    if (!isRendered(element) || !isLeaving(element)) {
+  /** A pane playing its exit is still rendered but must be inert until the transition ends. */
+  const syncPane = (element: HTMLElement) => {
+    const rendered = isRendered(element)
+    if (!rendered || !isLeaving(element)) {
       releaseExit(element)
-    } else if (!element.hasAttribute('inert')) {
+      return rendered
+    }
+    if (!element.hasAttribute('inert')) {
       exiting.add(element)
       element.setAttribute('inert', '')
     }
+    return false
   }
 
   const focusFirst = (targets: (HTMLElement | null)[]) =>
@@ -253,7 +254,7 @@ function createListDetailRuntime(context: {
       target === true ? null : target,
       origin,
       ...own,
-      lastInList,
+      contains(panes.list, lastInList) ? lastInList : null,
       panes.list,
     ])
     if (element !== panes.list) reveal(element)
@@ -292,21 +293,23 @@ function createListDetailRuntime(context: {
   }
 
   const sync = (reason: ListDetailStackedChangeReason) => {
-    const to = state.value
-    const painted = readPainted()
-    const stacked = painted && getListDetailStacked(painted)
-    if (!painted || stacked === null) {
-      // The change waits for a layout, and where focus is by then is read again.
-      before = undefined
-      return
-    }
-    const from = settled
-    const changed = from !== to
-    const held = changed && before !== undefined ? before : readPlace()
-    settled = to
+    const { list, detail } = panes
+    // A hidden Root waits for a layout and reads focus again when shown.
+    const previous = before
     before = undefined
-    syncExit(panes.list!)
-    syncExit(panes.detail!)
+    if (!root || !list || !detail) return
+    const listShown = syncPane(list)
+    const stacked = getListDetailStacked({
+      root: isRendered(root),
+      list: listShown,
+      detail: syncPane(detail),
+    })
+    if (stacked === null) return
+    const from = settled
+    const to = state.value
+    const changed = from !== to
+    const held = changed && previous !== undefined ? previous : readPlace()
+    settled = to
 
     const isFirst = !state.measured
     const wasStacked = state.stacked
@@ -317,27 +320,27 @@ function createListDetailRuntime(context: {
       })
     }
 
-    const isListBack = painted.list && !isListShown
+    const isListBack = listShown && !isListShown
     if (isListBack) restoreList()
     const active = getActive()
     if (changed && stacked) {
-      if (to !== null) scrollToPosition(panes.detail!, { top: 0, left: 0 })
+      if (to !== null) scrollToPosition(detail, { top: 0, left: 0 })
       // The page stays where it is for a reader outside the Root.
       if (active === null || getPane(active)) {
         if (to === null) restoreAncestors()
-        else showStart(panes.detail!)
+        else showStart(detail)
       }
     }
     if (isListBack) {
-      for (const element of [panes.list!, ...getAncestors(root!)]) {
+      for (const element of [list, ...getAncestors(root)]) {
         positions.set(element, readPosition(element))
       }
     }
-    isListShown = painted.list
+    isListShown = listShown
 
     // Whoever moved it since the change, an `autofocus` or the app, keeps it.
     const isMoved = active !== null && active !== held?.element
-    if (held && !isMoved && (changed || !isFirst) && (changed || stacked !== wasStacked)) {
+    if (held && !isMoved && (changed || (!isFirst && stacked !== wasStacked))) {
       // The browser drops the focus of a hidden element later: it can still be the active one. Back
       // is hidden by the commit of this layout.
       const lost = !isReachable(held.element) || (!stacked && isInBack(held.element))
@@ -457,7 +460,7 @@ function createListDetailRuntime(context: {
         const syncName = () => {
           const role = element.getAttribute('role')?.trim()
           const canHaveName = role ? !NAME_PROHIBITED.test(role) : NAMEABLE.test(element.tagName)
-          context.set('nameable', canHaveName && !element.hasAttribute('aria-label'))
+          context.set('nameable', canHaveName && !element.getAttribute('aria-label')?.trim())
         }
         syncName()
         names = new (ownerWindow(element).MutationObserver)(syncName)

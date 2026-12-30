@@ -167,6 +167,9 @@ describe('listDetailPrimitive', () => {
       detail.setAttribute('aria-label', 'Message')
       await settle()
       expect(detail.hasAttribute('aria-labelledby')).toBe(false)
+      detail.setAttribute('aria-label', '  ')
+      await settle()
+      expect(detail.getAttribute('aria-labelledby')).toBe(title!.id)
       detail.removeAttribute('aria-label')
       await settle()
       expect(detail.getAttribute('aria-labelledby')).toBe(title!.id)
@@ -490,6 +493,20 @@ describe('listDetailPrimitive', () => {
       update({ value: null })
       await settle()
       expect(document.activeElement).toBe(rows[1])
+    })
+
+    it('does not return focus to a control moved outside the List', async () => {
+      const { list, back, update } = render(true, { items: [], options: { value: null } })
+      const control = document.createElement('button')
+      list.append(control)
+      control.focus()
+      update({ value: 'a' })
+      await settle()
+      document.body.append(control)
+      back.focus()
+      update({ value: null })
+      await settle()
+      expect(document.activeElement).toBe(list)
     })
 
     it('uses `initialFocus` and `finalFocus`', async () => {
