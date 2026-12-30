@@ -657,6 +657,41 @@ describe("app code that goes on after the answer", () => {
     expect(paid.calls).toBe(0)
   })
 
+  test.each(["load", "handler"])("a late middleware %s cannot start more work after a 504", async (stage) => {
+    const released = Promise.withResolvers<void>()
+    const seen: string[] = []
+    const { paid, pay } = paying({
+      ...TIMEOUT,
+      serverMiddleware: [
+        {
+          name: "slow",
+          handler: async () => {
+            if (stage === "load") await released.promise
+            return {
+              default: eventHandler(async (event) => {
+                seen.push("first" + event.url.search)
+                await released.promise
+              }) as never,
+            }
+          },
+        },
+        {
+          name: "second",
+          handler: async () => ({
+            default: eventHandler((event) => {
+              seen.push("second" + event.url.search)
+            }) as never,
+          }),
+        },
+      ],
+    })
+    expect((await pay()).status).toBe(504)
+    released.resolve()
+    expect((await pay("/api/pay?live")).status).toBe(200)
+    expect(paid.calls).toBe(1)
+    expect(seen).toEqual(stage === "load" ? ["first?live", "second?live"] : ["first", "first?live", "second?live"])
+  })
+
   test("a server middleware or a reroute slower than the rule's timeout does not reach the handler", async () => {
     const released = Promise.withResolvers<void>()
     const file = paying({
