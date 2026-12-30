@@ -1,6 +1,6 @@
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import { basename, dirname, relative, resolve, sep } from "node:path"
-import { checkBrowserFile } from "./import-guard.ts"
+import { browserFile, checkBrowserFile, ImportGuardError } from "./import-guard.ts"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { shownPath } from "../config/errors.ts"
 import type { CssModulesConfig } from "../config/types.ts"
@@ -390,19 +390,25 @@ export function cssModulesPlugin(
     loaded: string,
     classes: ClassTable = new Map(),
     seen = new Set<string>(),
+    importer?: string,
   ): Promise<ScopedSheet | undefined> => {
     if (seen.has(file)) return undefined
     seen.add(file)
     const lang = MODULE.exec(file)![1]!
     let css: string
     try {
-      css = await Bun.file(file).text()
+      const checked = checkBrowserFile(hamur, file, { target, importer, form: "composes" })
+      css = await browserFile(checked).text()
       if (lang !== "css") {
         const style = kitState(hamur).stylePreprocessor
         if (!style) return undefined
         css = (await style.preprocess({ lang, code: css, file })).code
       }
     } catch (error) {
+      if (error instanceof ImportGuardError) throw error
+      // Keep the file-open diagnostic when resolution finds the missing sheet first.
+      if (error instanceof Error && (error as NodeJS.ErrnoException).code === "ENOENT")
+        error.message = error.message.replace(", lstat ", ", open ")
       if (file === loaded || !(error instanceof Error) || LOCATED.test(error.message)) throw error
       throw new Error(`${shownPath(rootDir, file)}: ${error.message}`, { cause: error })
     }
@@ -412,8 +418,8 @@ export function cssModulesPlugin(
     if (SHEET.test(loaded)) return sheet
     for (const from of sheet.composed) {
       const other = resolve(dirname(file), from)
-      if (target === "client") checkBrowserFile(hamur, other, file, "composes")
-      if (MODULE.test(other)) await scope(other, loaded, classes, seen)
+      if (MODULE.test(other)) await scope(other, loaded, classes, seen, file)
+      else seen.add(checkBrowserFile(hamur, other, { target, importer: file, form: "composes" }))
     }
     return sheet
   }
@@ -444,7 +450,8 @@ export function cssModulesPlugin(
         })
         if (target !== "client") return
         build.onLoad({ filter: SHEET, namespace: "file" }, async ({ path }) => {
-          const sheet = await scope(sheetSource(path), path)
+          const file = sheetSource(path)
+          const sheet = await scope(file, path)
           return { contents: sheet?.css ?? "", loader: "css" }
         })
       },

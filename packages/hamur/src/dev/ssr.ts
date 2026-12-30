@@ -27,7 +27,7 @@ import {
   earlyTapsOption,
 } from "../build/modules/server-entry.ts"
 import { createDevAssets } from "./assets.ts"
-import { loaderGuard, preprocessorGuard } from "../build/assets.ts"
+import { type AssetUrl, loaderGuard, preprocessorGuard } from "../build/assets.ts"
 import { queryGuard } from "../build/query.ts"
 import { defines, plugins, runBuild } from "../build/shared.ts"
 import { scheduledTaskTable, taskRootId } from "../build/tasks.ts"
@@ -420,7 +420,7 @@ export function ssrBuildConfig(
   hamur: HamurContext,
   outdir: string,
   first: Bun.BunPlugin[],
-  assetUrl: (file: string) => Promise<string>,
+  assetUrl: AssetUrl,
   styles?: Bun.BunPlugin[],
 ): Bun.BuildConfig {
   const config: Bun.BuildConfig = {

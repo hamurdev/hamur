@@ -1,13 +1,15 @@
+import type { AssetUrl } from "./assets.ts"
 import { dirname } from "node:path"
 import type { HamurContext } from "./context.ts"
 import { formatLog } from "../config/errors.ts"
-import { missingDoorExport } from "./functions.ts"
-import { serverOnlyGuard } from "./import-guard.ts"
+import { isFile, missingDoorExport } from "./functions.ts"
+import { noteRead } from "./build-reads.ts"
+import { checkBrowserFile, serverOnlyGuard } from "./import-guard.ts"
 import { devComponents, ServerComponents } from "../adapter/internal.ts"
 import type { Adapter, AdapterBuildContext } from "../adapter/types.ts"
 import { bindPlugins, kitState } from "../kit/context.ts"
 import { withTransforms } from "./transforms.ts"
-import { realPath, realSources } from "./paths.ts"
+import { metafilePath, realPath, realSources } from "./paths.ts"
 import type { BuildTarget } from "./vfs.ts"
 import { importMapExternals } from "./import-map.ts"
 import { peerPlugin } from "./peers.ts"
@@ -106,7 +108,7 @@ function adapterPlugins(hamur: HamurContext, target: BuildTarget, styleMarks: bo
 export function plugins(
   hamur: HamurContext,
   target: BuildTarget,
-  assetUrl: (file: string) => Promise<string>,
+  assetUrl: AssetUrl,
   styleMarks = false,
 ): Bun.BunPlugin[] {
   const guard = serverOnlyGuard(hamur, target)
@@ -269,6 +271,17 @@ async function bundle(
     const text = `The ${label} build failed:\n${details}`
     throw refusals.some(Boolean) ? new DoorImportError("HAMUR_E1177", text) : new DiagnosticError("HAMUR_E1178", text)
   }
+  if (hamur && label === "client" && result.metafile)
+    for (const [source, input] of Object.entries(result.metafile.inputs))
+      for (const edge of input.imports) {
+        if (edge.external || edge.kind !== "import-rule") continue
+        const file = metafilePath(edge.path)
+        if (!isFile(file)) continue
+        // Bun prefixes virtual style blocks with their namespace. A real path can also contain a colon.
+        const named = metafilePath(source)
+        const importer = isFile(named) ? named : metafilePath(source.slice(source.indexOf(":") + 1))
+        noteRead(hamur, checkBrowserFile(hamur, file, { importer, form: "@import" }))
+      }
   const ignoreList = hamur?.options.build.sourcemapIgnoreList !== false
   const published = production && label === "client"
   const linked = production && !!config.outdir && realPath(config.outdir) !== config.outdir
