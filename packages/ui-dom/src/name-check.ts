@@ -23,15 +23,14 @@ export class NameCheck<Args extends unknown[] = []> {
   }
 
   checkElement(this: NameCheck, host: Element, ...labels: unknown[]) {
-    if (process.env.NODE_ENV !== 'production') {
-      this.check(
-        nameSource(
-          ...labels,
-          host.getAttribute('aria-labelledby'),
-          host.getAttribute('aria-label'),
-        ),
-      )
-    }
+    if (process.env.NODE_ENV === 'production') return
+    const named = () =>
+      nameSource(...labels, host.getAttribute('aria-labelledby'), host.getAttribute('aria-label'))
+    if (named()) this.timeout.clear()
+    else
+      this.timeout.start(0, () => {
+        if (!named()) this.report()
+      })
   }
 
   check(accessibleName: unknown, ...args: Args) {
@@ -40,8 +39,12 @@ export class NameCheck<Args extends unknown[] = []> {
       this.timeout.clear()
       return
     }
+    this.timeout.start(0, () => this.report(...args))
+  }
+
+  private report(...args: Args) {
     const message = this.message
-    this.timeout.start(0, () => warn(typeof message === 'string' ? message : message(...args)))
+    warn(typeof message === 'string' ? message : message(...args))
   }
 
   dispose() {

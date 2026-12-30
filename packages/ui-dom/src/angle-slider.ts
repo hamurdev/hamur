@@ -2,7 +2,6 @@ import { interactWithLabel } from './label'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
-import { warn } from '@hamur/ui-utils/warn'
 import {
   ANGLE_SLIDER_LABEL_WARNING,
   REASONS,
@@ -41,7 +40,7 @@ import {
   getColorWheelCenter,
   toColorPointerDownEvent,
 } from './colorPicker'
-import { Timeout } from './popups/timeout'
+import { NameCheck } from './name-check'
 import { matchesFocusVisible } from './popups/element'
 import { ownLabelId, resolveOwnLabel } from './own-label'
 import { getSingleThumbInput, restoreFocusVisible } from './slider'
@@ -181,12 +180,13 @@ const inputLabelledBy = {
     props: AngleSliderInputProps,
     tracker: unknown,
   ) => {
-    out[name] =
-      props['aria-labelledby'] ??
-      (props['aria-label'] == null
-        ? (owner.ids?.resolve('fieldLabel', undefined, tracker) ??
+    const labelledBy = props['aria-labelledby']
+    out[name] = labelledBy?.trim()
+      ? labelledBy
+      : props['aria-label']?.trim()
+        ? undefined
+        : (owner.ids?.resolve('fieldLabel', undefined, tracker) ??
           resolveOwnLabel(owner, state, options))
-        : undefined)
   },
 } as unknown as AttrNames<AngleSliderView, AngleSliderOptions, AngleSliderInputProps>
 
@@ -392,8 +392,10 @@ function createAngleSliderRuntime(context: {
       const validationRef = scope()?.validation.inputRef
       if (validationRef) validationRef.current = el
       let wasDisabled: boolean | undefined
-      const named = new Timeout()
-      const hasName = () => el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')
+      const named =
+        process.env.NODE_ENV === 'production'
+          ? undefined
+          : new NameCheck(ANGLE_SLIDER_LABEL_WARNING)
       const sync = () => {
         const next = disabled()
         if (next !== wasDisabled) {
@@ -401,21 +403,13 @@ function createAngleSliderRuntime(context: {
           wasDisabled = next
           if ((el.getRootNode() as Document | ShadowRoot).activeElement === el) focus(true)
         }
-        if (process.env.NODE_ENV === 'production') return
-        if (hasName()) {
-          named.clear()
-          return
-        }
-        // A tick later, so a Field label that registers after the first commit counts.
-        named.start(0, () => {
-          if (!hasName()) warn(ANGLE_SLIDER_LABEL_WARNING)
-        })
+        named?.checkElement(el)
       }
       const stop = part.watchProps?.(sync)
       sync()
       return () => {
         stop?.()
-        named.clear()
+        named?.dispose()
         focus(false)
         if (input === el) input = null
         if (state.controlElement === el) set('controlElement', undefined)

@@ -128,6 +128,7 @@ const callAll = (handler: unknown, event: Event) => {
 
 /** `aria-label`, `aria-labelledby` and `aria-describedby` are internal props of the input: it reads them from its attributes. */
 const inputLife: PartLife = (_instance, props, attrs) => ({
+  attrs: withoutAttrs(attrs, ['aria-labelledby']),
   props: new Proxy(props, {
     get: (target, key) =>
       key === 'ariaLabel'

@@ -322,6 +322,7 @@ export class FieldControlLink {
       defaultControlId
     // A label of the hidden input names the control when the input is the labelable element.
     const fromInput = fieldControl.labelable(this.instance.options) !== fieldControl.slot
+    const labelledBy = input.labelledBy?.trim() ? input.labelledBy : undefined
     const hasAriaLabel = fieldControl.ariaLabelWins && Boolean(input.ariaLabel?.trim())
     return {
       ...input,
@@ -330,8 +331,8 @@ export class FieldControlLink {
         field.disabled || input.disabled || fieldControl.disabled?.(state, this.instance.options),
       ),
       defaultControlId,
-      named: input.labelledBy ?? (hasAriaLabel ? undefined : labelable.labelId),
-      findLabel: fromInput && !(input.labelledBy || labelable.labelId || hasAriaLabel),
+      named: labelledBy ?? (hasAriaLabel ? undefined : labelable.labelId),
+      findLabel: fromInput && !(labelledBy || labelable.labelId || hasAriaLabel),
       generatedLabelId: fromInput ? `${controlId}-label` : `${id}-label`,
       describedBy: labelable.getDescriptionProps({})['aria-describedby'],
       grouped: fieldControl.grouped?.(state) ?? false,
