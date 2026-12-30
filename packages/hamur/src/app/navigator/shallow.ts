@@ -11,7 +11,6 @@ export type Shallow = (
   match: TableMatch,
   commit?: () => void,
   cancel?: (route: ResolvedRoute) => Promise<boolean>,
-  failed?: (error: unknown) => void,
   done?: () => void,
   direction?: string,
   record?: Attempt,
@@ -53,7 +52,7 @@ export function createShallow(host: NavigatorHost): Shallow {
     state,
   } = host
 
-  return async function shallow(id, url, match, commit, cancel, failed, done, direction, record) {
+  return async function shallow(id, url, match, commit, cancel, done, direction, record) {
     const stale = () => id !== state.counter
     const reload = (error: unknown) => {
       if (stale()) return
@@ -114,7 +113,7 @@ export function createShallow(host: NavigatorHost): Shallow {
       if (view) features.viewTransitions!.startViewTransition(document, paintOnce, view.types, direction!)
       return paintOnce()
     }
-    if (!(await paint(host, url, stale, update, failed)) || stale()) return
+    if ((await paint(host, url, stale, update, record)) === "failed" || stale()) return
     if (closing) host.settleStyles(id, [], true)
     if (headChanged) (app.head as Partial<Head> | undefined)?.apply?.()
     done?.()
