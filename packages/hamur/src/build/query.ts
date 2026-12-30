@@ -170,10 +170,13 @@ async function subBuild(job: SubBuildJob): Promise<Bundled> {
       }),
     )
   if (refused) throw new PageScriptImportError(rootDir, file, refused, [...(answer.inputs ?? []), refused.importer])
-  if (code !== 0 || answer.text === undefined)
+  if (code !== 0 || answer.text === undefined) {
+    const shown = shownPath(rootDir, file)
+    const script = job.kind === "script"
     throw new Error(
-      `${shownPath(rootDir, file)}: ${answer.error ?? (errors.trim() || `the ${job.kind === "script" ? "script" : "CSS"} build exited with ${code}`)}`,
+      `${shown}: ${answer.error ?? (errors.trim() || `the ${script ? "script" : "CSS"} build exited with ${code}`)}`,
     )
+  }
   const inputs = [...new Set([file, ...(answer.inputs ?? [])])]
   return {
     ...(answer.css ? { css: answer.css } : {}),

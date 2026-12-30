@@ -36,7 +36,10 @@ test.each(["entry", "roots", "deny", "denied", "css"] as const)(
       const output = result.stdout.toString()
       if (missing === "css") expect(JSON.parse(output).text).toContain(".badge")
       else {
+        expect(result.exitCode).not.toBe(0)
         expect(output).not.toContain('"text":')
+        if (missing === "roots" || missing === "deny")
+          expect(JSON.parse(output)).toEqual({ error: "Missing browser build policy" })
         if (missing === "denied") expect(result.stderr.toString()).toContain("HAMUR_E1370")
         if (missing === "entry") expect(output + result.stderr.toString()).toContain("HAMUR_E1371")
       }

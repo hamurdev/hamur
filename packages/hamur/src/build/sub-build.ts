@@ -18,8 +18,10 @@ if (
   !job.specifier ||
   !["client", "server"].includes(job.target) ||
   !["script", "css"].includes(job.kind)
-)
-  throw new Error("Missing browser build policy")
+) {
+  console.log(JSON.stringify({ error: "Missing browser build policy" }))
+  process.exit(1)
+}
 const { roots, minify, target } = job
 const { rootDir } = roots
 const hamur = { options: { ...roots, buildDir: job.buildDir } }

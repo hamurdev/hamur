@@ -378,6 +378,7 @@ test("hamur:css-imports rewrites #, bare and relative @imports, leaves url() alo
       ),
     )
     expect(await run(`@import "./local.css";\n`)).toBeUndefined()
+    expect(await run(`@import "kit-css";`)).toBeUndefined()
     expect(() => run(`a{}\n\n@import "~pkg/x.css";`)).toThrow('app/a.css:3: HAMUR_E1388 remove the ~ from "~pkg/x.css"')
   } finally {
     await rm(root, { recursive: true, force: true })

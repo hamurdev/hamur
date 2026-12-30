@@ -81,8 +81,11 @@ export function cssImportsStep(check: (file: string, importer: string) => Browse
           } catch {}
         if (!/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/#])/.test(written)) {
           const file = resolve(dir, written)
-          const checked = check(file, path)
-          if (checked !== file) written = importPath(path, checked)
+          // A package import can resolve only under Bun's style condition.
+          if (existsSync(file)) {
+            const checked = check(file, path)
+            if (checked !== file) written = importPath(path, checked)
+          }
         }
         if (written !== specifier) edits.push({ ...entry, text: written })
       }
