@@ -41,12 +41,13 @@ export function controlLabelHooks(
     }),
     attrs(attrs: Record<string, string | undefined>, _: unknown, target: Element) {
       const written = writtenOf(target)
-      if (!target.id) written?.delete('id')
+      const id = target.id.trim()
+      if (!id) written?.delete('id')
       const { labelledBy } = readControlLabels(target, written)
       return {
         ...attrs,
         // The root keeps its id. The Field's native label must point to the button instead.
-        id: target.id || keyOf(target),
+        id: id || keyOf(target),
         // Preserve authored blanks on the server so the upgraded control follows its Label.
         'aria-labelledby': SERVER || labelledBy?.trim() ? labelledBy : attrs['aria-labelledby'],
       }

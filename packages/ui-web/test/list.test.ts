@@ -91,6 +91,10 @@ describe('Select', () => {
     trigger.id = 'updated'
     await tick()
     expect(label.htmlFor).toBe('updated')
+    trigger.id = '   '
+    await tick()
+    expect(trigger.id.trim()).not.toBe('')
+    expect(label.control).toBe(trigger)
     trigger.removeAttribute('id')
     await tick()
     expect(label.control).toBe(trigger)
