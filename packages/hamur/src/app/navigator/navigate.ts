@@ -1330,7 +1330,7 @@ export function createNavigate(context: EngineContext) {
         { once: true },
       )
     const entered: HookChain = { records: match.chain, modules, route, search: url.search }
-    const newer = () => (view ? state.committedId !== id : id !== state.counter)
+    const newer = () => state.destroyed || (view ? state.committedId : state.counter) !== id
     const done: { swap?: Swap; left?: HookChain; scrollBefore?: { x: number; y: number }; entering?: Element[] } = {}
     const focusing = focusMode !== "none" && dom && !focusSkipped(options, route, from)
     const watchLevel =
