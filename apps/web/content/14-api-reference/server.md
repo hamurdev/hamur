@@ -951,9 +951,13 @@ function joinSafe(base: string, ...parts: string[]): string
 
 `serveStatic(event, options)` answers `GET` and `HEAD` for one file from any source, as public files are answered: an `ETag` (`meta.etag`, else the weak tag of `size` and `mtime`; with neither, a strong tag of the contents' SHA-256, so a changed file is never a 304), `Last-Modified` when `mtime` is given, `304` for `If-None-Match` or, without it, `If-Modified-Since`, `206` or `416` for one `Range` of a `GET` (`HEAD` ignores the header), `Accept-Ranges: bytes`, `Content-Length`, and `HEAD` with no body. The default `Cache-Control` is `max-age=0, must-revalidate`; set another on `event.response.headers`.
 
+The encoder reserves the suffixes `-gzip`, `-br`, `-zstd` and `-deflate`, so a tag you supply in `StaticMeta.etag` must not end in any of them.
+
+Before returning a 304 or processing a range, `serveStatic` checks `If-Match` with strong comparison. A weak tag fails and `*` matches any existing file. Only when `If-Match` is absent and `mtime` is known does it check `If-Unmodified-Since`. A failed check returns 412 with no body. See the [public file examples](/deploy).
+
 The `id` given to `getMeta` and `getContents` is the path the route's catch-all param (`**:path`) captured, joined with `/`, with no leading slash; a route without one has the id `""`. An id `isSafePath` refuses is a miss. When no file has the id, `id + indexName` is tried for each of `indexNames`, and an empty id tries each index name alone. A miss returns `undefined` when `fallthrough` is `true` (the default) and throws a 404 when it is `false`; with `false` another method than `GET` and `HEAD` throws a 405 with `Allow: GET, HEAD`, and with `true` it returns `undefined`. Contents of unknown `size` are read whole once to measure them, before any conditional check. A `range` of a file with a `size` is cut from the contents, which are read whole for it. With `meta.encoding` the contents are stored compressed: the answer carries `Content-Encoding` and is sent whole, with no `Range`.
 
-An unsatisfiable range (416) carries no cache lifetime, even when a route rule or `event.response.headers` sets one for the file. Other application headers still apply.
+A failed precondition (412) or an unsatisfiable range (416) carries no cache lifetime, even when a route rule or `event.response.headers` sets one for the file. Other application headers still apply.
 
 ```ts
 function serveStatic(event: HamurEvent, options: ServeStaticOptions): Promise<Response | undefined>

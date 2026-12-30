@@ -93,7 +93,11 @@ export function staticRoutes(
       continue
     }
     if (bytes.length !== asset.size) continue
-    const file = embeddedFile(path, { size: asset.size, mtimeMs: NaN, etag: asset.etag }, () => new Blob([bytes]))
+    const file = embeddedFile(
+      path,
+      { size: asset.size, mtimeMs: Bun.file(dir + path).lastModified, etag: asset.etag },
+      () => new Blob([bytes]),
+    )
     const headers = staticHeaders(path, file, option.assetsPath)
     total += asset.size
     headers.set("accept-ranges", "bytes")
@@ -101,7 +105,7 @@ export function staticRoutes(
     for (const [name, value] of Object.entries(option.securityHeaders)) if (!headers.has(name)) headers.set(name, value)
     const prepared = { body: file, headers }
     const plain = (request: Request) => answerFile(request, file, prepared)
-    const answer = encode ? encode(bytes, headers, plain) : plain
+    const answer = encode ? encode(bytes, prepared, plain) : plain
     const methods: Partial<Record<Bun.Serve.HTTPMethod, Fallback>> = { GET: answer, HEAD: answer }
     for (const method of METHODS) methods[method] = fallback
     routes[`${prefix}${path}`] = methods

@@ -205,7 +205,10 @@ const lifetime = {
   ...Object.fromEntries(CDN_CACHE_HEADERS.map((name) => [name, "max-age=60"])),
 }
 
-const failures = [[416, "range", "bytes=8-"]] as const
+const failures = [
+  [416, "range", "bytes=8-"],
+  [412, "if-match", '"other"'],
+] as const
 
 test.each(failures)("a file %i keeps the other headers of the rule", async (status, field, condition) => {
   const origin = "https://app.test"

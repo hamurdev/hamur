@@ -159,7 +159,7 @@ function pageMatches({ table }: StaticContext, url: URL): boolean {
 /**
  * The static step. For a request that skips caches (draft mode, `bypassCache`) an HTML file at a path a page matches is a prerendered page, which renders on demand
  * instead. The build's table tells it apart by name; where there is none, a probe without the conditional headers does, since a 304
- * carries no content type. Other files are served as they are.
+ * or 412 carries no content type. Other files are served as they are.
  */
 async function staticAnswer(
   context: StaticContext,
@@ -185,7 +185,8 @@ async function staticAnswer(
     return servePublic(request, withoutFiles(options, rendered))
   }
   const headers = new Headers(request.headers)
-  for (const name of ["if-none-match", "if-modified-since", "if-range", "range"]) headers.delete(name)
+  for (const name of ["if-match", "if-unmodified-since", "if-none-match", "if-modified-since", "if-range", "range"])
+    headers.delete(name)
   const probe = await servePublic(new Request(request.url, { method: "HEAD", headers }), options)
   if (probe && HTML.test(probe.headers.get("content-type") ?? "") && pageMatches(context, url)) return undefined
   return probe ? servePublic(request, options) : undefined

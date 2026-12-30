@@ -181,6 +181,43 @@ test("servePublic answers 304 on a matching ETag without opening the file", asyn
   expect(opened).toBe(false)
 })
 
+test("a matching If-Match skips the date check and leaves revalidation and ranges in force", async () => {
+  const { read } = source({ "a.txt": { ...file("abc", 1999), etag: '"a,b"' } })
+  const ask = (headers: Record<string, string>) => servePublic(new Request("http://x/a.txt", { headers }), { read })
+  const match = { "if-match": '"other", "a,b"', "if-unmodified-since": "Thu, 01 Jan 1970 00:00:00 GMT" }
+  expect((await ask({ ...match, "if-none-match": 'W/"a,b"' }))?.status).toBe(304)
+  expect((await ask({ ...match, range: "bytes=0-1" }))?.status).toBe(206)
+  expect((await ask({ "if-match": "*" }))?.status).toBe(200)
+  expect((await ask({ "if-unmodified-since": "Thu, 01 Jan 1970 00:00:01 GMT" }))?.status).toBe(200)
+  expect((await ask({ "if-unmodified-since": "invalid" }))?.status).toBe(200)
+})
+
+test("If-Match requires a strong match before revalidation or a range", async () => {
+  const entry = { ...file("abc"), etag: '"a,b"' }
+  const { read } = source({ "a.txt": entry, "weak.txt": file("abc") })
+  const ask = (path: string, match: string) =>
+    servePublic(
+      new Request("http://x/" + path, { headers: { "if-match": match, "if-none-match": "*", range: "bytes=0-1" } }),
+      { read },
+    )
+  expect((await ask("a.txt", '"old"'))?.status).toBe(412)
+  expect((await ask("a.txt", 'W/"a,b"'))?.status).toBe(412)
+  expect((await ask("weak.txt", etagOf(file("abc"))))?.status).toBe(412)
+  expect((await ask("weak.txt", "*"))?.status).toBe(304)
+})
+
+test("If-Unmodified-Since fails before a range or HEAD without opening the file", async () => {
+  let opened = false
+  const read = async () => ({ size: 3, mtimeMs: 1999, open: () => ((opened = true), "abc") })
+  const headers = { "if-unmodified-since": new Date(0).toUTCString(), range: "bytes=0-1" }
+  for (const method of ["GET", "HEAD"]) {
+    const response = (await servePublic(new Request("http://x/a.txt", { headers, method }), { read }))!
+    expect(response.status).toBe(412)
+    expect(response.body).toBeNull()
+  }
+  expect(opened).toBe(false)
+})
+
 test("servePublic ignores other methods, missing files and unsafe paths without reading", async () => {
   const { read, reads } = source({ "a.txt": file("hello") })
   expect(await servePublic(new Request("http://x/a.txt", { method: "POST" }), { read })).toBeUndefined()
@@ -481,6 +518,11 @@ test("an embedded file opens on its first body and the next request gets its own
     for (const name of ["content-length", "content-type", "content-encoding", "accept-ranges"])
       expect(cached.headers.has(name)).toBe(false)
   }
+  const failed = await ask("docs", { ...gzip, "if-match": tag })
+  expect(failed.status).toBe(412)
+  expect(failed.headers.get("vary")).toBe("Accept-Encoding")
+  expect(failed.headers.has("content-encoding")).toBe(false)
+  expect(failed.headers.has("content-length")).toBe(false)
   const short = await ask("docs", { range: "bytes=8-" })
   expect([
     short.status,
@@ -491,7 +533,7 @@ test("an embedded file opens on its first body and the next request gets its own
   expect(opened).toEqual([])
   const part = await ask("docs/index.html", { range: "bytes=1-3" })
   expect([part.status, part.headers.get("content-range"), await part.text()]).toEqual([206, "bytes 1-3/6", "bcd"])
-  const zipped = await ask("docs", { ...gzip, range: "bytes=8-", "if-none-match": tag })
+  const zipped = await ask("docs", { ...gzip, range: "bytes=8-", "if-none-match": tag, "if-match": compressed })
   expect([
     zipped.status,
     zipped.headers.get("content-encoding"),
@@ -511,7 +553,7 @@ test("an embedded file opens on its first body and the next request gets its own
     other.headers.get("vary"),
     await other.text(),
   ]).toEqual(["text/plain; charset=utf-8", '"note.txt"', null, "note"])
-  const full = await ask("%64ocs", { "if-match": '"other"', range: "bytes=1-2", "if-range": tag })
+  const full = await ask("%64ocs", { "if-match": tag, range: "bytes=1-2", "if-range": tag })
   expect([
     full.status,
     full.headers.get("content-length"),
