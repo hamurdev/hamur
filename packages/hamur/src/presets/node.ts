@@ -133,6 +133,8 @@ function requestBody(req: IncomingMessage, state: BodyState): ReadableStream<Uin
 const LINGER_BYTES = 8 * 1_048_576
 const LINGER_MS = 10_000
 
+const closing = new WeakSet<Duplex>()
+
 /** Reads and drops up to `LINGER_BYTES`; whether the body ended within them. */
 async function dropBody(reader: BodyReader): Promise<boolean> {
   try {
@@ -164,14 +166,16 @@ function lingerAfter(req: IncomingMessage, res: ServerResponse, reader: BodyRead
     const clear = () => clearTimeout(timer)
     socket.once("close", clear)
     // Closing over unread bytes resets the connection, and a reset can discard an answer the client has not read yet.
-    // Keep the connection readable while the request body drains. Node's
-    // own finish listener calls this before the next request can arrive.
-    socket.destroySoon = () => {}
+    socket.destroySoon = () => {
+      closing.add(socket)
+      socket.end()
+    }
     queueMicrotask(() => (socket.destroySoon = destroySoon))
     void dropBody(reader).then((ended) => {
       if (!ended) return
       clear()
       socket.off("close", clear)
+      if (closing.has(socket)) destroySoon.call(socket)
     })
   })
 }
@@ -251,6 +255,8 @@ export function nodeListener(
   const addressOf = options.address ?? ((req: IncomingMessage) => req.socket.remoteAddress)
   const limit = options.maxRequestBodySize
   return async (req: IncomingMessage, res: ServerResponse) => {
+    // A request sent behind the last answer gets none, so it must not run.
+    if (closing.has(req.socket)) return
     const method = req.method ?? "GET"
     if (isRefusedMethod(method)) {
       res.setHeader("connection", "close")
