@@ -40,7 +40,7 @@ import type {
   ResolvedOptions,
 } from '@hamur/ui-core/primitive/index'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
-import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
+import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { mergeInDocumentOrder } from './document-order'
@@ -48,6 +48,7 @@ import { createLogApi, getLogItemText, logJumpLabel, logPrimitive } from './log'
 import type { LogActions, LogApi, LogView } from './log'
 import { Frame, Timeout } from './popups/timeout'
 import { getOrCreate } from './root-input'
+import { getScrollAlignmentTop } from './scroll-anchoring'
 import { watchVirtualizers } from './virtualizer-host'
 import type { VirtualizerHandle } from './virtualizer-host'
 
@@ -244,9 +245,6 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   let openWhenReleased = false
   const answerTimeout = new Timeout()
 
-  const readSpace = (element: Element, name: 'scrollMarginTop' | 'scrollPaddingTop') =>
-    Number.parseFloat(ownerWindow(element).getComputedStyle(element)[name]) || 0
-
   /** Where a scroll to the UnreadMarker goes, and where the end is; `null` without one. */
   const readMarker = (rows: VirtualizerHandle | null) => {
     if (!viewport) return null
@@ -257,10 +255,9 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       return metrics && end && { position: metrics.offset, end: end.target }
     }
     if (!marker?.isConnected) return null
-    const top = marker.getBoundingClientRect().top - viewport.getBoundingClientRect().top
-    const space = readSpace(viewport, 'scrollPaddingTop') + readSpace(marker, 'scrollMarginTop')
+    const top = getScrollAlignmentTop(viewport, marker)
     return {
-      position: viewport.scrollTop + top - viewport.clientTop - space,
+      position: viewport.scrollTop + marker.getBoundingClientRect().top - top,
       end: viewport.scrollHeight - viewport.clientHeight,
     }
   }

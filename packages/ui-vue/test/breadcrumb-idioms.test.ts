@@ -143,6 +143,19 @@ describe('Breadcrumb: the idioms of the Breadcrumb before the primitive', () => 
     expect(byId(container, 'root')!.getAttribute('aria-label')).toBe('Two')
   })
 
+  it('reads edits to the same reactive labels when the collection grows', async () => {
+    const items = ref(['a', 'b', 'c', 'd'])
+    const labels = ref({ ellipsis: '{count} more' })
+    const container = mount(() => trail(items.value, { maxItems: 3 }, { labels: labels.value }))
+    const hidden = () => container.querySelector('[data-testid^="hidden-"]')!
+    await settle()
+    expect(hidden().getAttribute('aria-label')).toBe('2 more')
+    labels.value.ellipsis = 'Show {count}'
+    items.value = [...items.value, 'e']
+    await settle()
+    expect(hidden().getAttribute('aria-label')).toBe('Show 3')
+  })
+
   it('marks an active link as the current page and keeps its href', async () => {
     const container = mount(() =>
       h(Breadcrumb.Root, null, () =>

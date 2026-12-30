@@ -64,17 +64,46 @@ describe('breadcrumbPrimitive in the DOM', () => {
     expect(render(instance, 'ellipsis').getAttribute('aria-hidden')).toBe('true')
   })
 
-  it('warns once bound when a Separator is an li inside an Item, not beside one', async () => {
+  it('warns for a Separator directly inside an Item but allows a nested list', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const instance = create()
     const item = render(instance, 'item')
     render(instance, 'separator')
+    for (const tag of ['ol', 'ul', 'menu']) {
+      const list = item.appendChild(document.createElement(tag))
+      render(instance, 'separator', {}, () => list)
+    }
     await Promise.resolve()
     expect(warn).not.toHaveBeenCalled()
     render(instance, 'separator', {}, () => item)
     await Promise.resolve()
     expect(warn).toHaveBeenCalledTimes(1)
     expect(String(warn.mock.calls[0][0])).toContain('Breadcrumb.Separator')
+  })
+
+  it('refreshes landmark and ellipsis labels after in-place updates and resets', () => {
+    const labels: { root?: string; ellipsis?: string } = {
+      root: 'Trail',
+      ellipsis: 'Show {count}',
+    }
+    const options = { labels }
+    const checkLabels = (root: string, ellipsis: string) => {
+      expect(render(create(options), 'root').getAttribute('aria-label')).toBe(root)
+      const entries = breadcrumb.getBreadcrumbCollectionEntries(
+        options,
+        ['a', 'b', 'c', 'd', 'e'],
+        { maxItems: 3 },
+      )
+      expect(entries[1]).toMatchObject({ type: 'ellipsis', label: ellipsis })
+    }
+
+    checkLabels('Trail', 'Show 3')
+    labels.root = 'Navigation'
+    checkLabels('Navigation', 'Show 3')
+    labels.ellipsis = 'Reveal {count}'
+    checkLabels('Navigation', 'Reveal 3')
+    Object.assign(labels, { root: undefined, ellipsis: undefined })
+    checkLabels('Breadcrumb', 'Show hidden levels')
   })
 
   it('collapses the Collection entries with the Root labels', () => {

@@ -21,7 +21,7 @@ const warnOnce = createLogOnce('warn')
 
 interface Region {
   element: HTMLElement
-  queue: string[]
+  queue: Map<string, number>
   lastText: string
   scheduled: boolean
   hold: Timeout
@@ -36,11 +36,12 @@ interface Announcer {
 }
 
 const announcers: Announcer[] = []
+let sequence = 0
 
 function createRegion(element: HTMLElement): Region {
   return {
     element,
-    queue: [],
+    queue: new Map(),
     lastText: '',
     scheduled: false,
     hold: new Timeout(),
@@ -68,7 +69,7 @@ export function registerLiveAnnouncer(
   return () => {
     announcer.disposed = true
     for (const region of Object.values(announcer.regions)) {
-      region.queue = []
+      region.queue.clear()
       region.hold.clear()
       region.clear.clear()
     }
@@ -85,17 +86,26 @@ export function announce(message: string, options?: AnnounceOptions) {
     return
   }
 
-  const announcer = findAnnouncer()
+  enqueue(options?.politeness === 'assertive' ? 'assertive' : 'polite', [[message, sequence++]])
+}
+
+function enqueue(priority: LiveAnnouncerPoliteness, messages: Iterable<[string, number]>) {
+  const announcer = findAnnouncer(priority)
   if (!announcer) {
     if (process.env.NODE_ENV !== 'production') {
-      warnOnce(getLiveAnnouncerMissingWarning())
+      warnOnce(
+        announcers.some(({ element }) => element.isConnected)
+          ? 'Base UI: announce() found no accessible live region. Mount a LiveAnnouncer outside hidden or inert content in the focused document.'
+          : getLiveAnnouncerMissingWarning(),
+      )
     }
     return
   }
 
-  const region = announcer.regions[options?.politeness === 'assertive' ? 'assertive' : 'polite']
-  if (!region.queue.includes(message)) {
-    region.queue.push(message)
+  const region = announcer.regions[priority]
+  for (const [message, order] of messages) {
+    const current = region.queue.get(message)
+    if (current === undefined || order < current) region.queue.set(message, order)
   }
   if (region.scheduled) {
     return
@@ -104,20 +114,27 @@ export function announce(message: string, options?: AnnounceOptions) {
 
   const hold = announcer.mountedAt + LIVE_ANNOUNCER_MOUNT_DELAY - Date.now()
   if (hold > 0) {
-    region.hold.start(hold, () => write(announcer, region))
+    region.hold.start(hold, () => write(announcer, priority))
   } else {
-    queueMicrotask(() => write(announcer, region))
+    queueMicrotask(() => write(announcer, priority))
   }
 }
 
-function write(announcer: Announcer, region: Region) {
-  region.scheduled = false
-  const messages = region.queue
-  region.queue = []
-  if (announcer.disposed || messages.length === 0) {
-    return
-  }
+function available(region: Region) {
+  return region.element.isConnected && !closest(region.element, HIDDEN_SELECTOR)
+}
 
+function write(announcer: Announcer, priority: LiveAnnouncerPoliteness) {
+  const region = announcer.regions[priority]
+  region.scheduled = false
+  if (announcer.disposed) return
+  const queue = region.queue
+  region.queue = new Map()
+  // The dialog may have become inert while a newly mounted region held its messages.
+  if (!available(region)) return enqueue(priority, queue)
+  // A fallback may already hold newer messages. Sort only this private copy.
+  const messages = Array.from(queue.keys())
+  messages.sort((a, b) => queue.get(a)! - queue.get(b)!)
   const text = messages.join('\n')
   const marked = getLiveRegionText(text, region.lastText, region.element.textContent ?? '') !== text
   region.lastText = text
@@ -138,7 +155,7 @@ function write(announcer: Announcer, region: Region) {
   })
 }
 
-function findAnnouncer() {
+function findAnnouncer(priority: LiveAnnouncerPoliteness) {
   let best: Announcer | undefined
   let bestDepth = -1
   let doc = document
@@ -159,11 +176,7 @@ function findAnnouncer() {
   }
   for (const announcer of announcers) {
     const { element } = announcer
-    if (
-      !depths.has(element.ownerDocument) ||
-      !element.isConnected ||
-      closest(element, HIDDEN_SELECTOR)
-    ) {
+    if (!depths.has(element.ownerDocument) || !available(announcer.regions[priority])) {
       continue
     }
     let node: Node | null = element
@@ -204,7 +217,10 @@ const region = (politeness: LiveAnnouncerPoliteness) => ({
 
 const boundParts = new WeakMap<
   object,
-  { elements: Partial<Record<LiveAnnouncerSlot, HTMLElement>>; release: (() => void) | undefined }
+  {
+    elements: Partial<Record<LiveAnnouncerSlot, { element: HTMLElement }>>
+    release: (() => void) | undefined
+  }
 >()
 
 export interface LiveAnnouncerApi {
@@ -228,14 +244,16 @@ export const liveAnnouncerPrimitive = /* @__PURE__ */ definePrimitive({
     return {
       attach(slot, element) {
         const { elements } = parts
-        elements[slot] = element
+        const binding = { element }
+        elements[slot] = binding
         const { root, polite, assertive } = elements
         if (root && polite && assertive) {
           parts.release?.()
-          parts.release = registerLiveAnnouncer(root, polite, assertive)
+          parts.release = registerLiveAnnouncer(root.element, polite.element, assertive.element)
         }
         return () => {
-          if (elements[slot] === element) delete elements[slot]
+          if (elements[slot] !== binding) return
+          delete elements[slot]
           parts.release?.()
           parts.release = undefined
         }

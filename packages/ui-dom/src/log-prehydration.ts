@@ -1,17 +1,22 @@
+import { scrollInsetScript } from './indicator-prehydration'
+
 interface ScriptInput {
   /** What names the element. */
   value: string | undefined
   /** The expression of the element `i` names. */
   find: string
-  /** What is taken off the element's place besides the scroll padding. */
-  margin?: string
-  /** What is done without the element. */
-  missing?: string
+  /** Whether a viewport without a target scrolls only while following. */
+  followOnly?: boolean
 }
 
-function getScript({ value, find, margin = '', missing = '' }: ScriptInput) {
-  const id = JSON.stringify(value ?? null).replace(/</g, '\\u003c')
-  return `!function(i){var s=document.currentScript,e=s&&s.previousElementSibling;if(!e)return;var t=i&&${find},p=e.scrollHeight;if(t&&e.contains(t))p=e.scrollTop+t.getBoundingClientRect().top-e.getBoundingClientRect().top-e.clientTop-(parseFloat(getComputedStyle(e).scrollPaddingTop)||0)${margin};${missing}e.scrollTo({top:p,behavior:"instant"})}(${id});`
+function getScript({ value, find, followOnly }: ScriptInput) {
+  const viewport = 'var s=document.currentScript,e=s&&s.previousElementSibling;if(!e)return;'
+  const guard = followOnly ? 'if(!e.hasAttribute("data-following"))return;' : ''
+  if (!value) {
+    return `!function(){${viewport}${guard}e.scrollTo({top:e.scrollHeight,behavior:"instant"})}();`
+  }
+  const id = JSON.stringify(value).replace(/</g, '\\u003c')
+  return `!function(i){${scrollInsetScript}${viewport}var t=${find},p=e.scrollHeight;if(t&&e.contains(t))p=e.scrollTop+t.getBoundingClientRect().top-e.getBoundingClientRect().top-e.clientTop-z(getComputedStyle(e).scrollPaddingTop,e.clientHeight)-(parseFloat(getComputedStyle(t).scrollMarginTop)||0);${guard ? 'else ' + guard : ''}e.scrollTo({top:p,behavior:"instant"})}(${id});`
 }
 
 /**
@@ -24,7 +29,7 @@ export function getLogPrehydrationScript(options: { targetId?: string | undefine
   return getScript({
     value: options.targetId,
     find: 'document.getElementById(i)',
-    missing: 'else if(!e.hasAttribute("data-following"))return;',
+    followOnly: true,
   })
 }
 
@@ -36,6 +41,5 @@ export function getLogSelectorPrehydrationScript(selector: string | undefined) {
   return getScript({
     value: selector,
     find: 'e.querySelector(i)',
-    margin: '-(parseFloat(getComputedStyle(t).scrollMarginTop)||0)',
   })
 }

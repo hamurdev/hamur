@@ -12,6 +12,7 @@ import {
   settleActiveSectionPin,
 } from '@hamur/ui-core'
 import type { ActiveSectionPin, ActiveSectionScroll } from '@hamur/ui-core'
+import { resolveScrollPadding } from './scroll-anchoring'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { getTarget } from '@hamur/ui-utils/shadowDom'
@@ -94,7 +95,7 @@ function readScrollPadding(scroller: Element) {
   const style = getComputedStyle(scroller)
   // Sticky drops the padding while focus is in a layer, as it is in a list inside one.
   const isDropped = style.getPropertyValue(STICKY_FOCUS_PADDING).trim() !== ''
-  return resolveScrollInset(
+  return resolveScrollPadding(
     isDropped ? style.getPropertyValue(STICKY_PADDING.top) : (style.scrollPaddingTop ?? ''),
     scroller.clientHeight,
   )

@@ -1,6 +1,8 @@
 import { EventEmitter } from "node:events"
 import { STATUS_CODES, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http"
 import { Readable, Writable } from "node:stream"
+import { onDispose } from "../server/after.ts"
+import { markStreamBody } from "../server/telemetry/trace.ts"
 import type { HamurEvent } from "../server/event.ts"
 import type { NodeHandler } from "../server/node-handler.ts"
 
@@ -388,7 +390,7 @@ class NodeResponse extends Writable {
         this.destroy()
       },
     })
-    this.#answered(new Response(body, init))
+    this.#answered(markStreamBody(new Response(body, init)))
     return this.#controller
   }
 
@@ -413,6 +415,14 @@ export function runNodeHandler(
     const answer = (response: Response) => {
       if (state !== "pending") return
       state = response.body ? "streaming" : "settled"
+      // A response can start before the handler even begins reading the upload.
+      const upload = request.body
+      if (upload && !req.complete)
+        onDispose(event, (reason) => {
+          if (req.complete) return
+          if (!upload.locked) return upload.cancel(reason).catch(() => {})
+          req.destroy()
+        })
       resolve(response)
     }
     const fail = (error: unknown) => {

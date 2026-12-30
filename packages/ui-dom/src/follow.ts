@@ -11,7 +11,7 @@ import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { Timeout } from './popups/timeout'
-import { suspendScrollAnchoring } from './scroll-anchoring'
+import { resolveScrollPadding, suspendScrollAnchoring } from './scroll-anchoring'
 
 /** What the scroller is kept at: its end, or the element the function returns. */
 export type FollowTarget = 'end' | (() => Element | null)
@@ -42,13 +42,14 @@ export interface FollowParams {
   getWriter?: (() => FollowWriter | null) | undefined
 }
 
+function scrollToPosition(scroller: Element, top: number, behavior: 'instant' | 'auto') {
+  if (typeof scroller.scrollTo === 'function') scroller.scrollTo({ top, behavior })
+  else scroller.scrollTop = top
+}
+
 /** Scrolls to a position at once, whatever the element's `scroll-behavior`. */
 export function scrollToInstantly(scroller: Element, top: number) {
-  if (typeof scroller.scrollTo === 'function') {
-    scroller.scrollTo({ top, behavior: 'instant' as ScrollBehavior })
-  } else {
-    scroller.scrollTop = top
-  }
+  scrollToPosition(scroller, top, 'instant')
 }
 
 /** A press on the scrollbar scrolls: it selects and opens nothing. */
@@ -60,22 +61,22 @@ function isOnScrollbar(viewport: HTMLElement, event: PointerEvent) {
   return x < 0 || y < 0 || x > viewport.clientWidth || y > viewport.clientHeight
 }
 
-const px = (value: string) => Number.parseFloat(value) || 0
+type MeasureElement = (
+  viewport: HTMLElement,
+  target: () => Element | null,
+  align: number,
+  position: number,
+  max: number,
+) => FollowReading | null
 
-/**
- * Keeps a scroller at its end, or at an element, as its content and its own size change, and tells
- * when the reader scrolls off it or comes back (core's `reduceFollow`). It writes only while
- * following, in the `ResizeObserver` callback, so no frame shows the target out of place, and it
- * holds its writes while a pointer is down (a text selection) and for a moment after a press.
- */
-export class FollowController {
-  private viewport: HTMLElement | null = null
+// End-only readers need no element geometry or CSS length resolution.
+export class EndFollowController {
+  protected viewport: HTMLElement | null = null
   private content: HTMLElement | null = null
-  private state: FollowState | null = null
+  protected state: FollowState | null = null
   private observer: ResizeObserver | null = null
   private stops: (() => void)[] = []
   private holds = 0
-  private pressed: Element | null = null
   private readonly pressTimeout = new Timeout()
   private readonly pointerTimeout = new Timeout()
   private releasePointer: (() => void) | null = null
@@ -84,7 +85,12 @@ export class FollowController {
   private anchoringSuspended = false
   private wasFollowing = false
 
-  constructor(private readonly getParams: () => FollowParams) {}
+  constructor(getParams: () => FollowParams & { target: 'end' })
+  constructor(getParams: () => FollowParams, measureElement: MeasureElement)
+  constructor(
+    protected readonly getParams: () => FollowParams,
+    private readonly measureElement?: MeasureElement,
+  ) {}
 
   /** Whether the writes are held: a pointer is down, a press was just made, or a caller holds them. */
   get held() {
@@ -127,7 +133,7 @@ export class FollowController {
     if (content) this.observer?.observe(content)
   }
 
-  private disconnect() {
+  protected disconnect() {
     for (const stop of this.stops.splice(0)) stop()
     this.observer?.disconnect()
     this.observer = null
@@ -135,7 +141,6 @@ export class FollowController {
     this.pointerTimeout.clear()
     this.pressTimeout.clear()
     this.holds = 0
-    this.pressed = null
     this.restoreScrollAnchoring()
     this.state = null
   }
@@ -149,7 +154,7 @@ export class FollowController {
   // -------------------------------------------------------------------------------------------
   // Reading
 
-  /** The position, the target and the range now; `null` without a scroller that has a size. */
+  /** The position, the target and the range now; `null` without a measurable scroller or target. */
   measure(): FollowReading | null {
     const { viewport } = this
     if (!viewport || viewport.clientHeight === 0) return null
@@ -160,24 +165,7 @@ export class FollowController {
     // An overscroll bounce reads as the edge.
     const position = Math.min(max, Math.max(0, viewport.scrollTop))
     if (target === 'end') return { position, target: max, max }
-    const element = target()
-    if (!element?.isConnected) return { position, target: position, max }
-    const style = ownerWindow(viewport).getComputedStyle(viewport)
-    const paddingStart = px(style.scrollPaddingTop)
-    const area = viewport.getBoundingClientRect().top + viewport.clientTop + paddingStart
-    const rect = element.getBoundingClientRect()
-    return {
-      position,
-      max,
-      target: getFollowElementTarget({
-        position,
-        max,
-        viewport: viewport.clientHeight - paddingStart - px(style.scrollPaddingBottom),
-        start: rect.top - area,
-        end: rect.bottom - area,
-        align,
-      }),
-    }
+    return this.measureElement!(viewport, target, align, position, max)
   }
 
   /** How far the scroller is from its target now, in px; `0` without a scroller. */
@@ -225,7 +213,7 @@ export class FollowController {
   read(event?: Event) {
     const reading = this.measure()
     if (!reading) {
-      // A hidden scroller loses its position: the next reading starts over.
+      // A hidden scroller or missing element has no position to compare against.
       this.state = null
       return
     }
@@ -251,7 +239,7 @@ export class FollowController {
   // -------------------------------------------------------------------------------------------
   // Writing
 
-  private write(behavior: 'auto' | 'instant') {
+  protected write(behavior: 'auto' | 'instant') {
     const { viewport } = this
     const reading = this.measure()
     if (!viewport || !reading) return
@@ -259,9 +247,7 @@ export class FollowController {
       const params = this.getParams()
       const writer = params.target === 'end' ? params.getWriter?.() : null
       if (writer) writer.write()
-      else if (behavior === 'instant') scrollToInstantly(viewport, reading.target)
-      else if (typeof viewport.scrollTo === 'function') viewport.scrollTo({ top: reading.target })
-      else viewport.scrollTop = reading.target
+      else scrollToPosition(viewport, reading.target, behavior)
     }
     this.rest()
   }
@@ -290,7 +276,6 @@ export class FollowController {
   /** Goes to the target now, with the scroller's own `scroll-behavior`, ending every pause. */
   jump() {
     this.pressTimeout.clear()
-    this.pressed = null
     if (this.state) this.state = { ...this.state, away: 0 }
     this.write('auto')
   }
@@ -339,15 +324,13 @@ export class FollowController {
   }
 
   /**
-   * Pauses the writes after a press on `element`, so what the press opens does not scroll the
-   * element away. When the pause ends the target is caught up with only if `element` stays in view;
+   * Pauses the writes after a press on `pressed`, so what the press opens does not scroll the
+   * element away. When the pause ends the target is caught up with only if `pressed` stays in view;
    * the next change follows as usual.
    */
-  pause(element: Element | null = null, duration = FOLLOW_PRESS_PAUSE) {
-    this.pressed = element
+  pause(pressed: Element | null = null, duration = FOLLOW_PRESS_PAUSE) {
     this.pressTimeout.start(duration, () => {
-      const { pressed, viewport } = this
-      this.pressed = null
+      const { viewport } = this
       const reading = this.measure()
       if (!viewport || !reading || !this.getParams().isFollowing() || this.held) return
       if (pressed?.isConnected && !contains(pressed, this.content ?? viewport)) {
@@ -391,5 +374,88 @@ export class FollowController {
     }
     stops.push(addEventListener(win, 'blur', end))
     this.releasePointer = stop
+  }
+}
+
+const measureElement: MeasureElement = (viewport, target, align, position, max) => {
+  const element = target()
+  if (!element?.isConnected) return null
+  const style = ownerWindow(viewport).getComputedStyle(viewport)
+  const paddingStart = resolveScrollPadding(style.scrollPaddingTop ?? '', viewport.clientHeight)
+  const paddingEnd = resolveScrollPadding(style.scrollPaddingBottom ?? '', viewport.clientHeight)
+  const area = viewport.getBoundingClientRect().top + viewport.clientTop + paddingStart
+  const rect = element.getBoundingClientRect()
+  return {
+    position,
+    max,
+    target: getFollowElementTarget({
+      position,
+      max,
+      viewport: viewport.clientHeight - paddingStart - paddingEnd,
+      start: rect.top - area,
+      end: rect.bottom - area,
+      align,
+    }),
+  }
+}
+
+/**
+ * Keeps a scroller at its end, or at an element, as its content and its own size change, and tells
+ * when the reader scrolls off it or comes back (core's `reduceFollow`). It writes only while
+ * following, in the `ResizeObserver` callback, so no frame shows the target out of place, and it
+ * holds its writes while a pointer is down (a text selection) and for a moment after a press.
+ */
+export class FollowController extends EndFollowController {
+  private destination: number | null = null
+  private interrupts: (() => void)[] = []
+
+  constructor(getParams: () => FollowParams) {
+    super(getParams, measureElement)
+  }
+
+  private finishJump = () => {
+    if (this.destination === null) return
+    this.destination = null
+    for (const stop of this.interrupts.splice(0)) stop()
+  }
+
+  protected override disconnect() {
+    this.finishJump()
+    super.disconnect()
+  }
+
+  protected override write(behavior: 'auto' | 'instant') {
+    const before = this.state
+    super.write(behavior)
+    const { viewport, state } = this
+    // A resize need not write anything if the target is already visible.
+    if (behavior === 'instant' && before?.position === state?.position) return
+    this.finishJump()
+    if (!viewport || !state || state === before || behavior !== 'auto') return
+    if (this.getParams().target === 'end') return
+    // An instant jump already reached the target. A smooth one has more scroll events to come.
+    if (Math.abs(state.target - state.position) < 1) return
+    this.destination = state.target
+    for (const type of ['wheel', 'pointerdown', 'keydown', 'scrollend'] as const) {
+      this.interrupts.push(addEventListener(viewport, type, this.finishJump, { passive: true }))
+    }
+  }
+
+  override read(event?: Event) {
+    const { destination, viewport, state } = this
+    if (destination !== null && viewport && state) {
+      // The target reads as the current position as soon as the element is fully visible.
+      // Compare with the original destination until the animation ends or reverses.
+      const position = viewport.scrollTop
+      const remaining = destination - position
+      const reached = Math.abs(remaining) < 1
+      const forward = (position - state.position) * remaining >= 0
+      const params = this.getParams()
+      const own = params.target !== 'end' && params.isFollowing() && (reached || forward)
+      if (own) this.state = { ...state, position }
+      if (reached || !own) this.finishJump()
+    }
+    super.read(event)
+    if (!this.state) this.finishJump()
   }
 }

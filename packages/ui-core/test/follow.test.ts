@@ -37,6 +37,15 @@ describe('reduceFollow at the end', () => {
     expect(run(settleFollow(at(1000)), [at(983)])).toEqual([false])
   })
 
+  it('counts cumulative fractional movement but ignores jitter at the end', () => {
+    const start = settleFollow(at(1000))
+    const moves = Array.from({ length: 65 }, (_, index) => at(1000 - (index + 1) / 4))
+    expect(run(start, moves.slice(0, 64))).toEqual([])
+    expect(run(start, moves)).toEqual([false])
+    const jitter = moves.map((_, index) => at(1000 - (index % 2) / 4))
+    expect(run(start, jitter)).toEqual([])
+  })
+
   it('adds up small scrolls while the end moves away', () => {
     let state = settleFollow(at(1000))
     state = reduceFollow(state, at(990), rules()).state
@@ -106,6 +115,17 @@ describe('reduceFollow at an element', () => {
     { name: 'down', to: 520 },
   ])('is released by a scroll $name', ({ to }) => {
     expect(run(settleFollow(near(500)), [near(to)], given)).toEqual([false])
+  })
+
+  it('counts slow movement in either direction and ignores fractional reversals', () => {
+    const start = settleFollow(near(500))
+    const moves = Array.from({ length: 80 }, (_, index) => (index + 1) / 4)
+    const down = moves.map((delta) => near(500 + delta))
+    const up = moves.map((delta) => near(500 - delta))
+    expect(run(start, down, given)).toEqual([false])
+    expect(run(start, up, given)).toEqual([false])
+    const jitter = moves.map((_, index) => near(500 + (index % 2) / 4))
+    expect(run(start, jitter, { ...given, threshold: 0 })).toEqual([])
   })
 
   it('stays when the target moves', () => {

@@ -131,6 +131,12 @@ describe('Breadcrumb idioms', () => {
     label.set('Route')
     await flush()
     expect(screen.getByTestId('bound')).toHaveAttribute('aria-label', 'Route')
+    label.set('   ')
+    await flush()
+    expect(screen.getByTestId('bound')).toHaveAttribute('aria-label', 'Breadcrumb')
+    label.set('Section')
+    await flush()
+    expect(screen.getByTestId('bound')).toHaveAttribute('aria-label', 'Section')
   })
 
   it('takes active as a bare attribute, a string and a binding, and an aria-current of the template wins', async () => {

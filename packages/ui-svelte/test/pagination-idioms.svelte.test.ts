@@ -373,6 +373,19 @@ describe('Pagination: roving focus', () => {
 })
 
 describe('Pagination: rendering idioms', () => {
+  it('restores fallback names when labels change to whitespace', async () => {
+    const named = { 'aria-label': 'Results' }
+    const view = await render({ root: named, next: named, pageSize: named })
+    expect(view.get('root').getAttribute('aria-label')).toBe('Results')
+    expect(view.get('next').getAttribute('aria-label')).toBe('Results')
+    expect(view.get('page-size').getAttribute('aria-label')).toBe('Results')
+    const blank = { 'aria-label': '  ' }
+    await view.update({ root: blank, next: blank, pageSize: blank })
+    expect(view.get('root').getAttribute('aria-label')).toBe('Pagination')
+    expect(view.get('next').getAttribute('aria-label')).toBe('Next page')
+    expect(view.get('page-size').getAttribute('aria-label')).toBe('Items per page')
+  })
+
   it('names the landmark Pagination unless it is named, and from labels', async () => {
     const view = await render({ root: { totalPages: 3 } })
     expect(view.get('root').tagName).toBe('NAV')

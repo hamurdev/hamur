@@ -74,7 +74,7 @@ function setup(input: Partial<SchedulerModelInput> = {}) {
   grid.addEventListener('focusin', (event) => controller.handleFocusIn(event))
   grid.addEventListener('focusout', (event) => controller.handleFocusOut(event))
   controller.mount(root)
-  return { controller, params, slots, root }
+  return { controller, params, slots, root, grid }
 }
 
 let warnSpy: ReturnType<typeof vi.spyOn>
@@ -90,6 +90,24 @@ afterEach(() => {
 })
 
 describe('SchedulerController', () => {
+  it('aligns a time slot below percentage scroll padding and the grid border', () => {
+    const { controller, slots, grid } = setup()
+    grid.style.overflowY = 'auto'
+    grid.style.scrollPaddingTop = '25%'
+    Object.defineProperties(grid, {
+      clientHeight: { value: 200 },
+      clientTop: { value: 2 },
+      scrollTop: { value: 0, writable: true },
+    })
+    const slot = slots.get('2026-11-10T10:00')!
+    grid.getBoundingClientRect = () => new DOMRect(0, 0, 100, 204)
+    slot.getBoundingClientRect = () => new DOMRect(0, 152, 100, 30)
+    expect(grid.scrollTop).toBe(0)
+    controller.scrollToTime('10:00')
+    expect(grid.scrollTop).toBe(100)
+    controller.dispose()
+  })
+
   it('asks for the next and the previous day with the buttons’ reasons', () => {
     const { controller, params } = setup()
 
