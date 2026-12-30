@@ -174,8 +174,8 @@ export const sharedCredential = (name: string) =>
 
 const taken = new WeakSet<Response>()
 
-/** A live answer reaches every caller that joined its fill; the first takes it, and false tells the others to send their own call. */
-export function takeLive(response: Response): boolean {
+/** Calls in one request may share a pending memo, but only one can consume a live body. */
+function takeLive(response: Response): boolean {
   if (taken.has(response)) return false
   taken.add(response)
   return true

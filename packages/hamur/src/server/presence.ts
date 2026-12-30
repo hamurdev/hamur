@@ -394,6 +394,7 @@ export function readPresence<M extends PresenceMember>(
 
   if (!ended) {
     const stop = join(push, (error) => finish(error, error !== undefined))
+    if (signal.aborted) finish()
     if (ended) stop()
     else {
       leave = stop

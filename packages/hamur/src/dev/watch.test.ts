@@ -7,16 +7,8 @@ import { createIgnore } from "../scan/ignore.ts"
 import { parseRules } from "../shared/glob.ts"
 import { validateConfig } from "../config/validate.ts"
 import { namedDirs, type WatchDir } from "./named-dirs.ts"
-import {
-  batchScans,
-  changedBetween,
-  FileSet,
-  isIgnored,
-  snapshotFiles,
-  watchFiles,
-  wslPollNotice,
-  type Watcher,
-} from "./watch.ts"
+import { batchScans, changedBetween, FileSet, snapshotFiles, watchFiles, wslPollNotice, type Watcher } from "./watch.ts"
+import { isIgnored, isWatched } from "./watch-paths.ts"
 
 describe("batchScans", () => {
   test("with the watcher late, requests after each save wait for a fresh scan", async () => {
@@ -69,6 +61,17 @@ describe("batchScans", () => {
     await check()
     expect(scans).toBe(3)
   })
+})
+
+test("a watch covers its root and respects ignored paths relative to each root", () => {
+  const root = join(tmpdir(), "app")
+  const layer = join(root, "node_modules", "layer")
+  const file = join(layer, "settings.ts")
+  expect(isWatched(root, [root])).toBe(true)
+  expect(isWatched(root + "-other", [root])).toBe(false)
+  expect(isWatched(file, [root])).toBe(false)
+  expect(isWatched(file, [root, layer])).toBe(true)
+  expect(isWatched(file + ".tmp", [layer])).toBe(false)
 })
 
 describe("isIgnored", () => {

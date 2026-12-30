@@ -1,5 +1,6 @@
 import { defineDevtoolsApp } from "hamur/app"
 import type { DevRouteMatch, DevRouteTable } from "hamur/kit"
+import { pageHook } from "../panel/page.ts"
 import { element, UI } from "../panel/ui.ts"
 import { sourceLink } from "../source-link.ts"
 import { declaredInput, startText } from "./reads-model.ts"
@@ -121,7 +122,9 @@ export default defineDevtoolsApp({
         row.append(td)
       }
       row.addEventListener("click", () => {
-        if (!/[:*]/.test(page.path) && hook) void hook.router.navigate(page.path)
+        // The opener can reload between two checks by the detached panel.
+        const router = pageHook()?.router
+        if (!/[:*]/.test(page.path) && router) void router.navigate(page.path)
         else input.value = page.path
       })
       rows.set(page.name, row)

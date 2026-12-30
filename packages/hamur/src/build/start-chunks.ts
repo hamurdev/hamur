@@ -1,7 +1,7 @@
 import { readFile, rm, writeFile } from "node:fs/promises"
 import { isAbsolute, join } from "node:path"
 import { SourceTextModule } from "node:vm"
-import { isInside } from "../dev/watch.ts"
+import { isInside } from "../dev/watch-paths.ts"
 import { buildLogger } from "../log/index.ts"
 import { withInlineMap, type SourceMapV3 } from "../shared/sourcemap.ts"
 import { publicPath } from "./asset-name.ts"

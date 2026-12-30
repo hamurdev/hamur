@@ -60,6 +60,27 @@ describe("fromNodeHandler over a Hamur event", () => {
     expect(answer?.headers.get("x-one")).toBe("1, 2")
   })
 
+  test("writeHead replaces earlier values only for the names in its header list", async () => {
+    const answer = await fromNodeHandler((_req, res) => {
+      res.setHeader("Set-Cookie", "old=1")
+      res.setHeader("X-Keep", "yes")
+      res.writeHead(201, ["set-cookie", "a=1"])
+      res.end()
+    })(event("http://x/"))
+    expect(answer?.headers.getSetCookie()).toEqual(["a=1"])
+    expect(answer?.headers.get("x-keep")).toBe("yes")
+  })
+
+  test("writeHead keeps repeated headers in order, including separate cookies", async () => {
+    const answer = await fromNodeHandler((_req, res) => {
+      res.setHeader("Set-Cookie", "old=1")
+      res.writeHead(201, ["Set-Cookie", "a=1", "X-Count", "one", "set-cookie", "b=2", "x-count", "two"])
+      res.end()
+    })(event("http://x/"))
+    expect(answer?.headers.getSetCookie()).toEqual(["a=1", "b=2"])
+    expect(answer?.headers.get("x-count")).toBe("one, two")
+  })
+
   test("a header value with a line break is refused", async () => {
     await expect(
       fromNodeHandler((_req, res) => {
