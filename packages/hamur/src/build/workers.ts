@@ -1,4 +1,4 @@
-import { checkBrowserFile } from "./import-guard.ts"
+import { type BrowserFile, checkBrowserFile, importScanOf } from "./import-guard.ts"
 import { PlacedError, placeOf } from "./error-place.ts"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import { existsSync, statSync } from "node:fs"
@@ -11,7 +11,6 @@ import { sha256Hex, publicPath } from "./asset-name.ts"
 import { parseFirst, position } from "./asset-url.ts"
 import { editShifts, WORKER_PLACEHOLDER, withoutTrailer } from "./chunks.ts"
 import type { HamurContext } from "./context.ts"
-import { importScanOf } from "./import-guard.ts"
 import { fromRealPath, metafilePath, realPath } from "./paths.ts"
 import { SCRIPT_EXTENSIONS } from "./query.ts"
 import { basePublicPath, runBuild } from "./shared.ts"
@@ -28,7 +27,7 @@ const BASE = ["import", "meta", "url"].join(".")
 
 interface WorkerState {
   /** Build: the worker file of each placeholder key. */
-  keys: Map<string, string>
+  keys: Map<string, BrowserFile>
   /** Dev: the worker file of each `/_hamur/worker/<hash>.js`. */
   paths: Map<string, string>
   /** Build: the keys whose text the client chunk embeds (`?worker&inline`) instead of linking a worker file. */
@@ -45,8 +44,8 @@ function workerState(hamur: HamurContext): WorkerState {
   return state
 }
 
-const below = (hamur: HamurContext, file: string) =>
-  relative(realPath(hamur.options.rootDir), realPath(file)).split("\\").join("/")
+const below = (hamur: HamurContext, file: BrowserFile) =>
+  relative(realPath(hamur.options.rootDir), file).split("\\").join("/")
 
 /** The name of a worker chunk, from the text written. */
 export function workerChunkName(text: string, salt = ""): string {
@@ -70,16 +69,16 @@ export function workerUrl(
   importer?: string,
   syntax?: string,
 ): string {
-  checkBrowserFile(hamur, file, importer, syntax)
+  const checked = checkBrowserFile(hamur, file, { importer, form: syntax })
   const state = workerState(hamur)
-  const path = below(hamur, file)
+  const path = below(hamur, checked)
   if (hamur.options.dev) {
     const hash = sha256Hex(path)
     state.paths.set(hash, file)
     return `${publicPath(hamur)}worker/${hash}.js`
   }
   const key = sha256Hex(`${path}\0${form}`)
-  state.keys.set(key, file)
+  state.keys.set(key, checked)
   if (form === "inline") state.inline.add(key)
   return `__HAMUR_WORKER_${key}__`
 }
