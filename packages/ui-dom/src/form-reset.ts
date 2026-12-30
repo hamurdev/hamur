@@ -17,8 +17,14 @@ export class FormControlState {
   }
 
   /** Read the values in the same order as the state passed to setFormValue. */
-  restore(state: unknown, pending: Record<string, unknown> = {}) {
+  restore(state: unknown, pending: Record<string, unknown> = {}, mode?: string) {
     if (typeof state !== 'string') return
+    // Autocomplete supplies raw text, even when it happens to be valid JSON.
+    if (mode === 'autocomplete') {
+      const api = this.instance.api as { autofill?(value: string): void }
+      api.autofill?.(state)
+      return
+    }
     let values: unknown
     try {
       values = JSON.parse(state)

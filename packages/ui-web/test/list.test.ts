@@ -222,6 +222,88 @@ describe('Select', () => {
   })
 })
 
+// Simulate the browser callback. A form-associated custom element has no hidden input to fill.
+async function mountSelectForm(attributes = '', empty = false) {
+  const items = empty
+    ? ''
+    : `<hamur-select-item value="a">Apple</hamur-select-item>
+       <hamur-select-item value="b">Banana</hamur-select-item>
+       <hamur-select-item value="123">Cherry</hamur-select-item>`
+  const page = await mount(`
+    <form>
+      <hamur-select name="fruit" ${attributes}>
+        <hamur-select-trigger><button type="button"></button></hamur-select-trigger>
+        <hamur-select-portal>
+          <hamur-select-positioner>
+            <hamur-select-popup>
+              ${items}
+            </hamur-select-popup>
+          </hamur-select-positioner>
+        </hamur-select-portal>
+      </hamur-select>
+    </form>`)
+  const root = page.querySelector('hamur-select')! as HTMLElement & {
+    value: unknown
+    formStateRestoreCallback(state: string, mode: 'restore' | 'autocomplete'): void
+  }
+  const form = page.querySelector('form')!
+  return { root, form }
+}
+
+describe('Select form restoration', () => {
+  it('matches autocomplete labels and numeric strings before opening the popup', async () => {
+    const { root, form } = await mountSelectForm()
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'b']])
+    root.formStateRestoreCallback('123', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', '123']])
+    root.formStateRestoreCallback('null', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', '123']])
+    expect(root.querySelector('button')).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('drops pending autocomplete if the select becomes read-only before its items mount', async () => {
+    const { root, form } = await mountSelectForm('', true)
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    root.setAttribute('read-only', '')
+    await tick()
+    expect(root.querySelector('button')).toHaveAttribute('aria-readonly', 'true')
+    document.querySelector('hamur-select-popup')!.innerHTML =
+      '<hamur-select-item value="b">Banana</hamur-select-item>'
+    await tick()
+    expect(entries(form)).toEqual([['fruit', '']])
+    root.removeAttribute('read-only')
+    await tick()
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'b']])
+  })
+
+  it('ignores malformed restores without losing the restored value', async () => {
+    const { root, form } = await mountSelectForm()
+    root.formStateRestoreCallback('["a"]', 'restore')
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'a']])
+    for (const state of ['null', '123', '{}', '[]', '["b", false]', 'broken']) {
+      root.formStateRestoreCallback(state, 'restore')
+    }
+    await tick()
+    expect(entries(form)).toEqual([['fruit', 'a']])
+  })
+
+  it.each(['disabled', 'read-only', 'multiple'])('ignores autocomplete when %s', async (attr) => {
+    const { root } = await mountSelectForm(attr)
+    const previous = root.value
+    root.formStateRestoreCallback('banana', 'autocomplete')
+    await tick()
+    expect(root.value).toEqual(previous)
+  })
+})
+
 describe('Select indicators', () => {
   it('shows the indicator of the selected item alone and follows the selection', async () => {
     await mount(`

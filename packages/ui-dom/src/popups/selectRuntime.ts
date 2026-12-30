@@ -740,19 +740,23 @@ export function createSelectRuntime(kernel: PopupKernel, host: SelectRuntimeHost
     if (change) host.setValue(change.nextValue, REASONS.none, undefined)
   }
 
-  /** The hidden input's autofill: the item whose value or text it names, once the items mount. */
+  /** The hidden input or form-associated element supplies a value or a rendered label. */
   let pendingAutofill: { next: string; event: Event } | null = null
-  function autofill(next: string, event: Event) {
-    pendingAutofill = options().multiple ? null : { next, event }
+  const canAutofill = () => !host.disabled() && !options().readOnly && !options().multiple
+  function autofill(next: string, event = new Event('input')) {
+    pendingAutofill = canAutofill() ? { next, event } : null
+    if (!pendingAutofill) return
     store.set('forceMounted', true)
     queueMicrotask(applyAutofill)
   }
   /** Waits for the items: before a first open they mount only once `forceMounted` renders. */
   function applyAutofill() {
+    if (!pendingAutofill) return
     const items = host.listbox().getOrderedItems()
-    if (!pendingAutofill || items.length === 0) return
+    if (items.length === 0) return
     const { next, event } = pendingAutofill
     pendingAutofill = null
+    if (!canAutofill()) return
     const values = items.map((item) => item.getMeta().value)
     const labels = items.map(
       (item) =>
