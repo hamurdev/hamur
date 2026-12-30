@@ -116,16 +116,21 @@ export class CalendarHeatmapController {
   /** Called after the hovered day changed. */
   onHover: (() => void) | undefined
 
-  constructor(private readonly getParams: () => CalendarHeatmapControllerParams) {}
+  readonly #getParams: () => CalendarHeatmapControllerParams
+
+  constructor(getParams: () => CalendarHeatmapControllerParams) {
+    this.#getParams = getParams
+  }
 
   setGrid(element: HTMLElement | null) {
     this.#grid = element
   }
 
   model(): CalendarHeatmapModel {
-    const params = this.getParams()
-    if (this.#cache?.params === params && this.#cache.interaction === this.#interaction) {
-      return this.#cache.model
+    const params = this.#getParams()
+    const cache = this.#cache
+    if (cache?.params === params && cache.interaction === this.#interaction) {
+      return cache.model
     }
     const model = resolveCalendarHeatmapModel(params, this.#interaction)
     const { anchor, status } = this.#interaction
@@ -212,7 +217,7 @@ export class CalendarHeatmapController {
     if (press.commit) {
       const value = (press.value ?? null) as CalendarHeatmapValue
       // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
-      const accepted: unknown = this.getParams().commit(value, reason, event)
+      const accepted: unknown = this.#getParams().commit(value, reason, event)
       if (accepted === false) return
     }
     const status = !press.commit
@@ -229,7 +234,7 @@ export class CalendarHeatmapController {
   onCellFocus(date: DateString) {
     const changed = this.#interaction.focusedDate !== date
     this.#update({ activeDate: date, focusedDate: date })
-    if (changed) this.getParams().onHighlightChange?.(date)
+    if (changed) this.#getParams().onHighlightChange?.(date)
   }
 
   onCellHover(date: DateString | null) {
@@ -245,7 +250,7 @@ export class CalendarHeatmapController {
   onBlur() {
     if (this.#interaction.focusedDate != null) {
       this.#update({ focusedDate: null })
-      this.getParams().onHighlightChange?.(null)
+      this.#getParams().onHighlightChange?.(null)
     }
   }
 

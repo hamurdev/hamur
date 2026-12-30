@@ -427,7 +427,7 @@ export class SchedulerController {
     this.tryPendingFocus(false)
     if (this.initialScroll && this.slots.size > 0) {
       const params = this.getParams()
-      const time = params.scrollToTime ?? this.getCurrentHour()
+      const time = params.scrollToTime ?? this.#getCurrentHour()
       if (time) {
         this.initialScroll = false
         this.scrollToTime(time)
@@ -494,7 +494,7 @@ export class SchedulerController {
     })
   }
 
-  private getCurrentHour(): string | undefined {
+  #getCurrentHour(): string | undefined {
     const now = this.getParams().model.now ?? this.snapshot.now
     return now ? `${now.slice(11, 13)}:00` : undefined
   }
@@ -599,7 +599,7 @@ export class SchedulerController {
   // -------------------------------------------------------------------------------------------
   // Finding the parts of an event target
 
-  private findPart(target: EventTarget | null): Part | null {
+  #findPart(target: EventTarget | null): Part | null {
     let element = target instanceof Element ? target : null
     let interactive = false
     const boundary = this.root
@@ -627,7 +627,7 @@ export class SchedulerController {
     return null
   }
 
-  private slotOfSegment(segment: SchedulerSegment | undefined) {
+  #slotOfSegment(segment: SchedulerSegment | undefined) {
     return segment ? getSchedulerSegmentSlot(this.getParams().model, segment) : null
   }
 
@@ -637,11 +637,11 @@ export class SchedulerController {
       return false
     }
     element.focus()
-    this.setActiveSlot(slot)
+    this.#setActiveSlot(slot)
     return true
   }
 
-  private setActiveSlot(slot: string | null) {
+  #setActiveSlot(slot: string | null) {
     if (this.activeSlot !== slot) {
       this.activeSlot = slot
       this.emit()
@@ -652,7 +652,7 @@ export class SchedulerController {
   // Focus and hover (rows 36, 57)
 
   handleFocusIn(event: FocusEvent) {
-    const part = this.findPart(getTarget(event))
+    const part = this.#findPart(getTarget(event))
     const restore = this.restore
     if (
       restore &&
@@ -681,7 +681,7 @@ export class SchedulerController {
         changed = true
       }
       if (part.type === 'event' && !part.interactive && !part.entry.inAgenda) {
-        const slot = this.slotOfSegment(part.entry.segment)
+        const slot = this.#slotOfSegment(part.entry.segment)
         if (slot && this.activeSlot !== slot) {
           this.activeSlot = slot
           changed = true
@@ -694,7 +694,7 @@ export class SchedulerController {
   }
 
   handleFocusOut(event: FocusEvent) {
-    const next = this.findPart(event.relatedTarget)
+    const next = this.#findPart(event.relatedTarget)
     const nextId = next && next.type !== 'slot' ? next.entry.event.id : null
     if (
       this.grab &&
@@ -711,7 +711,7 @@ export class SchedulerController {
   }
 
   handlePointerOver(event: PointerEvent | MouseEvent) {
-    const part = this.findPart(getTarget(event))
+    const part = this.#findPart(getTarget(event))
     const id = part && part.type !== 'slot' ? part.entry.event.id : null
     if (id !== null && this.hoveredEvent !== id) {
       this.hoveredEvent = id
@@ -720,7 +720,7 @@ export class SchedulerController {
   }
 
   handlePointerOut(event: PointerEvent | MouseEvent) {
-    const part = this.findPart(event.relatedTarget)
+    const part = this.#findPart(event.relatedTarget)
     const id = part && part.type !== 'slot' ? part.entry.event.id : null
     if (this.hoveredEvent !== id) {
       this.hoveredEvent = id
@@ -748,7 +748,7 @@ export class SchedulerController {
       return
     }
 
-    const part = this.findPart(target)
+    const part = this.#findPart(target)
     if (this.grab && part?.type === 'handle' && part.element === this.grab.element) {
       this.handleGrabKey(event)
       return
@@ -764,9 +764,9 @@ export class SchedulerController {
         }
         return
       }
-      const slot = this.slotOfSegment(part.entry.segment)
+      const slot = this.#slotOfSegment(part.entry.segment)
       if (slot) {
-        this.handleGridKey(event, slot, false)
+        this.#handleGridKey(event, slot, false)
       }
       return
     }
@@ -783,9 +783,9 @@ export class SchedulerController {
       if (part.entry.inAgenda) {
         return
       }
-      const slot = this.slotOfSegment(part.entry.segment)
+      const slot = this.#slotOfSegment(part.entry.segment)
       if (slot) {
-        this.handleGridKey(event, slot, false)
+        this.#handleGridKey(event, slot, false)
       }
       return
     }
@@ -793,10 +793,10 @@ export class SchedulerController {
     if (part.interactive || model.view === 'agenda') {
       return
     }
-    this.handleGridKey(event, part.slot, true)
+    this.#handleGridKey(event, part.slot, true)
   }
 
-  private handleGridKey(event: KeyboardEvent, from: string, onSlot: boolean) {
+  #handleGridKey(event: KeyboardEvent, from: string, onSlot: boolean) {
     const { model } = this.getParams()
     const key = event.key
     const canSelect = !model.readOnly && !model.disabled
@@ -964,7 +964,7 @@ export class SchedulerController {
       original: range,
       range,
       pointer,
-      slot: this.slotOfSegment(entry.segment) ?? '',
+      slot: this.#slotOfSegment(entry.segment) ?? '',
       listeners,
     }
     if (activeElement(doc) !== element) {
@@ -1044,25 +1044,25 @@ export class SchedulerController {
     if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= SCHEDULER_DRAG_THRESHOLD) {
       return
     }
-    const part = this.findPart(getTarget(event))
+    const part = this.#findPart(getTarget(event))
     if (part?.type === 'handle' && part.element === grab.element) {
       this.suppressClick = true
       this.cancelGrab()
       return
     }
-    const slot = this.getPlacementSlot(part)
+    const slot = this.#getPlacementSlot(part)
     if (slot) {
       this.suppressClick = true
       this.place(slot, event)
     }
   }
 
-  private getPlacementSlot(part: Part | null) {
+  #getPlacementSlot(part: Part | null) {
     if (part?.type === 'slot') {
       return part.slot
     }
     if (part?.type === 'event' && !part.entry.inAgenda) {
-      return this.slotOfSegment(part.entry.segment)
+      return this.#slotOfSegment(part.entry.segment)
     }
     return null
   }
@@ -1085,7 +1085,7 @@ export class SchedulerController {
     if (!grab || !grab.pointer) {
       return
     }
-    const slot = this.getPlacementSlot(this.findPart(getTarget(event)))
+    const slot = this.#getPlacementSlot(this.#findPart(getTarget(event)))
     if (!slot) {
       return
     }
@@ -1166,9 +1166,9 @@ export class SchedulerController {
         if (activeElement(doc) !== element) {
           ;(element as HTMLElement).focus()
         }
-        const slot = this.slotOfSegment(entry.segment)
+        const slot = this.#slotOfSegment(entry.segment)
         if (slot) {
-          this.setActiveSlot(slot)
+          this.#setActiveSlot(slot)
         }
         if (final) {
           this.restore = null
@@ -1220,7 +1220,7 @@ export class SchedulerController {
       this.suppressClick = false
       return
     }
-    const part = this.findPart(getTarget(event))
+    const part = this.#findPart(getTarget(event))
     if (!part) {
       return
     }
@@ -1230,7 +1230,7 @@ export class SchedulerController {
         this.cancelGrab()
         return
       }
-      const slot = this.getPlacementSlot(part)
+      const slot = this.#getPlacementSlot(part)
       if (slot) {
         this.place(slot, event)
         return
@@ -1260,7 +1260,7 @@ export class SchedulerController {
     if (event.defaultPrevented || event.button !== 0 || this.gesture) {
       return
     }
-    const part = this.findPart(getTarget(event))
+    const part = this.#findPart(getTarget(event))
     if (!part) {
       return
     }
@@ -1289,7 +1289,7 @@ export class SchedulerController {
         return
       }
       kind = part.entry.handle
-      origin = this.slotOfSegment(part.entry.segment)
+      origin = this.#slotOfSegment(part.entry.segment)
     } else if (part.type === 'event') {
       if (part.interactive || part.entry.inAgenda) {
         return
@@ -1302,7 +1302,7 @@ export class SchedulerController {
         return
       }
       kind = 'move'
-      origin = this.slotOfSegment(part.entry.segment)
+      origin = this.#slotOfSegment(part.entry.segment)
     } else {
       if (part.interactive || model.readOnly) {
         return
