@@ -11,9 +11,11 @@ export function labelReference(value: unknown) {
   return typeof value === 'string' && value.trim() ? value : undefined
 }
 
-/** Preserve the Field label when the author's attributes are merged after the part's own. */
-export function withoutBlankLabelRef<T extends Record<string, unknown>>(props: T) {
-  const name = 'aria-labelledby'
+/** Preserve the part's label when the author's attributes are merged after the part's own. */
+export function withoutBlankLabelRef<T extends Record<string, unknown>>(
+  props: T,
+  name = 'aria-labelledby',
+) {
   const value = props[name]
   if (value == null || labelReference(value)) return props
   const rest = { ...props }
