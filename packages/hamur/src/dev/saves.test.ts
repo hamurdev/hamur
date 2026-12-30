@@ -782,6 +782,23 @@ for (const event of [false, true]) {
   })
 }
 
+test("a policy error reaches a connected script-free page immediately", async () => {
+  await withRunner(
+    async ({ client, save }) => {
+      const messages: string[] = []
+      const socket = {
+        data: { bare: true, reload: String(client.reloadCount()) },
+        send: (text: string) => messages.push(text),
+      }
+      client.open(socket)
+      await save(policy, "permit (")
+      client.close(socket)
+      expect(messages.map((text) => JSON.parse(text).type)).toEqual(["reload", "overlay"])
+    },
+    { sources, config },
+  )
+})
+
 test("an invalid page read keeps the last server until the read is fixed", async () => {
   await withRunner(
     async ({ save, home, write }) => {

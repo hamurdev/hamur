@@ -128,6 +128,7 @@ browserDescribe("dev", () => {
 
           if (library === "vue") {
             await write("app/utils/format.ts", util("v1"))
+            await write("app/utils/probe.server.ts", "export default 1")
             await write("app/pages/label.vue", LABEL_PAGE)
             await write("app/pages/aliased.vue", LABEL_PAGE.replace("../utils/format", "#format"))
             await write(
@@ -511,6 +512,34 @@ browserDescribe("dev", () => {
           },
           90_000,
         )
+
+      if (library === "vue")
+        browserTest("a policy error stays visible through a hot update", target, async (page) => {
+          await page.goto("/label")
+          const file = join(server.root, "server/policies/read.cedar")
+          const overlay = () => page.evaluate<string>(`document.getElementById("__hamur_overlay")?.innerText ?? ""`)
+          await Bun.write(file, "permit (")
+          try {
+            await page.waitFor(overlay, (text) => text.includes("read.cedar"), "the policy error")
+            await editFileAtomically(server.root, "app/utils/format.ts", () => util("changed"))
+            await page.waitForText("Label: changed")
+            await handled(page)
+            expect(await overlay()).toContain("read.cedar")
+            await page.evaluate('document.querySelector("[data-hamur-overlay-close]").click()')
+            expect(await overlay()).toBe("")
+            const before = page.hotUpdates.length
+            await editFileAtomically(server.root, "app/utils/probe.server.ts", () => "export default 2")
+            await page.waitFor(
+              async () => page.hotUpdates.slice(before).flat(),
+              (files) => files.some((file) => file.endsWith("__data-refresh.ts")),
+              "the data refresh",
+            )
+            await page.waitFor(overlay, (text) => text.includes("read.cedar"), "the policy error after the server edit")
+            expect(page.documents).toHaveLength(1)
+          } finally {
+            await rm(file)
+          }
+        })
     })
   }
 })
