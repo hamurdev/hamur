@@ -96,7 +96,7 @@ function requestHeaders(event: LambdaEvent, version: EventVersion): Headers {
 }
 
 function searchOf(event: LambdaEvent, version: EventVersion): string {
-  if (version === "2.0") return (event.rawQueryString ?? "").replace(/^\?/, "")
+  if (version === "2.0") return event.rawQueryString ?? ""
   const params = new URLSearchParams()
   const multi = event.multiValueQueryStringParameters
   if (multi)
