@@ -311,6 +311,7 @@ const buildsOnly = flag('builds-only')
 const failFast = flag('fail-fast')
 const maxReruns = arg('max-reruns') === undefined ? Infinity : Number(arg('max-reruns'))
 const reuse = flag('reuse')
+const manifests = flag('manifests')
 const prebuilt = flag('prebuilt')
 if (prebuilt && reuse) {
   console.error(
@@ -766,6 +767,7 @@ async function vitest(job: Job, files: string[], tag: string): Promise<Outcome> 
     // Its output lists unhandled errors and the file each came from; the JSON report has neither.
     '--reporter=dot',
     `--outputFile.json=${report}`,
+    ...(manifests ? ['--reporter=./scripts/ui/lib/test-manifest-reporter.mts'] : []),
     `--fsModuleCachePath=${resolve(dir, 'modules')}`,
     `--maxWorkers=${job.quarantine ? 1 : maxWorkers}`,
     // A gap suite's known failures mostly time out; at 10s each, one file took 12 minutes.
@@ -787,6 +789,7 @@ async function vitest(job: Job, files: string[], tag: string): Promise<Outcome> 
         BASE_UI_VITE_CACHE_DIR: resolve(dir, 'vite'),
         VITEST_ENV: job.env === 'jsdom' ? '' : job.env,
         UI_PREBUILT: bundled ? bundleDir(job.suite.name) : '',
+        UI_TEST_MANIFEST: manifests ? resolve(dir, 'manifest.json') : '',
         // Collect Chromium's leaked test documents after every file; otherwise a long run loses the page's network link (vitest #11702).
         ...(job.env === 'jsdom'
           ? {}

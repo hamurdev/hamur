@@ -23,7 +23,7 @@ import {
 } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import { createComponent, dynamic, isServer } from '@solidjs/web'
-import { styleToString } from '@hamur/ui-core'
+import { styleToString } from '@hamur/ui-core/props'
 import {
   commitEffects,
   createConverter,
