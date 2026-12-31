@@ -1,6 +1,6 @@
 import { getProgressValueChildren, progressPrimitive, progressTags } from '@hamur/ui-core/progress'
 import type { ProgressOptions } from '@hamur/ui-core/progress'
-import { getRangeLocale } from '@hamur/ui-core'
+import { getRangeLocale } from '@hamur/ui-core/range'
 import type { ProgressState, ProgressStatus } from '@hamur/ui-core'
 import { createBareParts } from '../primitive'
 import { rangeRoot, rangeValue } from '../range'

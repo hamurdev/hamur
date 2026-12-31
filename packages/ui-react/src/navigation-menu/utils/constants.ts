@@ -2,4 +2,4 @@ export {
   NAVIGATION_MENU_CLOSE_DELAY as CLOSE_DELAY,
   NAVIGATION_MENU_OPEN_DELAY as OPEN_DELAY,
   NAVIGATION_MENU_TRIGGER_IDENTIFIER,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/navigation-menu'

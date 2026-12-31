@@ -7,20 +7,16 @@ import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { AnimationFrame } from '@hamur/ui-utils/useAnimationFrame'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   SLIDER_COMPOSITE_KEYS,
   SLIDER_KEYS,
   areSliderValuesEqual,
-  createFieldFocusTracker,
-  createGenericEventDetails,
-  formatNumber,
   formatSliderValues,
   getClosestThumbIndex,
   getDefaultSliderAriaValueText,
   getIndicatorEdge,
   getPressedThumbIndexAtMax,
-  getRangeLocale,
   getSliderIndicatorEdges,
   getSliderIndicatorStyle,
   getSliderInsetPosition,
@@ -33,12 +29,15 @@ import {
   getSliderWritingMode,
   resolveThumbCollision,
   roundValueToStep,
-  styleToString,
   validateMinimumDistance,
-  valueToPercent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/slider'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
+import { formatNumber, getRangeLocale, valueToPercent } from '@hamur/ui-core/range'
+import { styleToString } from '@hamur/ui-core/props'
 import type { SliderThumbCollisionBehavior, SliderValues } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, fieldControl, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   AttrNames,

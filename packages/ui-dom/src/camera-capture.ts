@@ -2,8 +2,6 @@ import {
   CAMERA_CAPTURE_CONSTRAINTS,
   CAMERA_CAPTURE_DEFAULTS,
   CAMERA_CAPTURE_MUTE_TIMEOUT,
-  REASONS,
-  createGenericEventDetails,
   getCameraCaptureConstraints,
   getCameraCaptureDeviceAnnouncement,
   getCameraCaptureDeviceName,
@@ -16,10 +14,11 @@ import {
   isCameraCaptureDeviceMissing,
   isCameraCaptureMirrored,
   isCameraCapturePartShown,
-  isClipboardTriggerNamed,
   reduceCameraCapture,
   trackCameraCaptureCodes,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/camera-capture'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { isClipboardTriggerNamed } from '@hamur/ui-core/clipboard'
 import type {
   CameraCaptureCaptureReason,
   CameraCaptureCode,
@@ -35,7 +34,9 @@ import type {
   CameraCaptureStatus,
   CameraCaptureStatusChangeReason,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   PartContext,

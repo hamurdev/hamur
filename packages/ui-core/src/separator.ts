@@ -1,4 +1,5 @@
-import { defineOptions, definePrimitive, opt } from './primitive'
+import { defineOptions, opt } from './primitive/options'
+import { definePrimitive } from './primitive/define'
 import type { Props } from './props'
 import type { PartTree } from './primitive'
 

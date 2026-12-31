@@ -151,6 +151,56 @@ for (const target of ["client", "server"] as const)
       expect(Object.keys(inputs).filter((input) => input.includes("virtual/"))).toEqual([])
     })
 
+test("a virtual server entry imports a file above an app opened through a shorter link", async () => {
+  const root = await tree({
+    "workspace/app/local.ts": "export const local = 1;",
+    "shared.ts": "export const shared = 2;",
+  })
+  const app = join(root, "workspace/app")
+  const link = join(root, "link")
+  await symlink(app, link, "junction")
+  for (const rootDir of [app, link]) {
+    const vfs = createVfs({ rootDir, buildDir: join(rootDir, ".hamur") })
+    vfs.set("#hamur/nested/entry", (_target, module) => {
+      expect(module.path).toBe(join(rootDir, ".hamur/virtual/server/nested/entry.ts"))
+      const shared = join(root, "shared.ts")
+      return `export * from ${JSON.stringify(shared)};
+export { shared as viaHelper } from ${JSON.stringify(module.importPath(shared))};
+export * from ${JSON.stringify(module.importPath(join(rootDir, "local.ts")))};`
+    })
+    const result = await Bun.build({
+      root: rootDir,
+      entrypoints: ["#hamur/nested/entry"],
+      target: "bun",
+      plugins: [vfs.plugin("server")],
+    })
+    const code = await result.outputs[0]!.text()
+    const { local, shared, viaHelper } = await import(`data:text/javascript,${encodeURIComponent(code)}`)
+    expect([local, shared, viaHelper]).toEqual([1, 2, 2])
+  }
+})
+
+test("a virtual module imports an app file through linked node_modules with buildDir outside the app", async () => {
+  const root = await tree({ "workspace/app/local.ts": "export const local = 1;" })
+  const rootDir = join(root, "workspace/app")
+  const buildDir = join(root, "out")
+  await symlink(await tree({}), join(rootDir, "node_modules"), "junction")
+  const vfs = createVfs({ rootDir, buildDir })
+  vfs.setTemplate(
+    "#hamur/entry",
+    (_target, module) => `export * from ${JSON.stringify(module.importPath(join(rootDir, "local.ts")))};`,
+  )
+  const result = await Bun.build({
+    root: rootDir,
+    entrypoints: ["#hamur/entry"],
+    target: "bun",
+    plugins: [vfs.plugin("server")],
+  })
+  const code = await result.outputs[0]!.text()
+  const { local } = await import(`data:text/javascript,${encodeURIComponent(code)}`)
+  expect(local).toBe(1)
+})
+
 test("a virtual entry's output is named hamur-virtual:<id> for a root as the OS temp dir spells it and for one through a link", async () => {
   const given = await mkdtemp(join(tmpdir(), "hamur-vfs-"))
   const link = `${await realpath(given)}-link`

@@ -1,7 +1,7 @@
 import { untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type { CarouselAlign, CarouselOrientation } from '@hamur/ui-core'
-import { getCarouselPrehydrationScript } from '@hamur/ui-dom'
+import { getCarouselPrehydrationScript } from '@hamur/ui-dom/carousel-prehydration'
 import { useCSPContext } from '../csp-provider'
 import type { PartProps } from '../internals/Element'
 import { useIsHydrating } from '../internals/hydration'

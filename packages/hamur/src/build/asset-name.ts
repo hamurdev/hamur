@@ -27,3 +27,10 @@ export function publicPath(hamur: HamurContext): string {
   const { app, dev } = hamur.options
   return publicPathOf((!dev && app.cdnURL) || app.baseURL, app.buildAssetsDir)
 }
+
+/** The relative URL of a file under the assets directory, keeping the spelling of ordinary path characters. */
+export const assetFileUrl = (name: string): string => name.replace(/[%?#]/g, encodeURIComponent)
+
+export function emittedUrl(hamur: HamurContext, name: string): string {
+  return publicPath(hamur) + assetFileUrl(name)
+}

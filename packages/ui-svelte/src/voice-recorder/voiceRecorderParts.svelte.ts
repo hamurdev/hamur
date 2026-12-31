@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { createAttachmentKey } from 'svelte/attachments'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import { VoiceRecorderFieldLink } from '@hamur/ui-dom/voice-recorder'
 import {
   useFieldContext,

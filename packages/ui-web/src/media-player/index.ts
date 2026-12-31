@@ -1,10 +1,10 @@
-import { getMediaPlayerSeekValueText, getMediaPlayerVolumeValueText } from '@hamur/ui-core'
-import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import {
-  getClipboardTriggerText,
-  getMediaPlayerSeekValues,
-  getMediaPlayerVolumeValues,
-} from '@hamur/ui-dom'
+  getMediaPlayerSeekValueText,
+  getMediaPlayerVolumeValueText,
+} from '@hamur/ui-core/media-player'
+import type { AnyInstance } from '@hamur/ui-core/primitive/index'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
+import { getMediaPlayerSeekValues, getMediaPlayerVolumeValues } from '@hamur/ui-dom/media-player'
 import {
   getMediaPlayerErrorText,
   getMediaPlayerLocale,

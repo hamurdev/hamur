@@ -1,4 +1,5 @@
-import { defineOptions, definePrimitive, opt } from './primitive'
+import { defineOptions, opt } from './primitive/options'
+import { definePrimitive } from './primitive/define'
 import type { PartTree } from './primitive'
 
 export interface CSPConfig {

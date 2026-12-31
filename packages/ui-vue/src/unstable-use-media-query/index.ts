@@ -9,7 +9,7 @@ import {
   watch,
 } from 'vue'
 import type { ComputedRef, EffectScope, MaybeRefOrGetter } from 'vue'
-import { createMediaQuerySource } from '@hamur/ui-dom'
+import { createMediaQuerySource } from '@hamur/ui-dom/media-query'
 import type { MediaQueryOptions, MediaQuerySource } from '@hamur/ui-dom'
 
 /**

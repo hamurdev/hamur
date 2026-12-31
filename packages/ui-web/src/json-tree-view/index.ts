@@ -1,6 +1,6 @@
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import type { JsonTreeViewNode } from '@hamur/ui-core'
-import { TreeNameCheck } from '@hamur/ui-dom'
+import { TreeNameCheck } from '@hamur/ui-dom/tree'
 import {
   checkJsonTreeViewParts,
   jsonTreeViewPrimitive,
@@ -36,7 +36,7 @@ export {
   formatJsonTreeViewPath,
   getJsonTreeViewContainerIds,
   getJsonTreeViewCopyText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/json-tree-view'
 
 type Props = Record<string, any>
 

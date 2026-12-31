@@ -5,9 +5,9 @@ import type { Adapter, AdapterTransform } from "../adapter/types.ts"
 import { shownPath } from "../config/errors.ts"
 import { adapterLabel } from "../adapter/load.ts"
 import { adapterLabelOf, adapterPackageOf, kitState } from "../kit/context.ts"
-import { isInside } from "../dev/watch.ts"
+import { isInside } from "../dev/watch-paths.ts"
 import { runtimeName } from "../presets/index.ts"
-import { oneTypeStep, sqliteGuardStep } from "./assets.ts"
+import { type AssetUrl, oneTypeStep, sqliteGuardStep } from "./assets.ts"
 import { assetUrlStep } from "./asset-url.ts"
 import { asyncDataHandlerStep } from "./async-data-handlers.ts"
 import { callSiteStep, type CallSiteScope } from "./call-sites.ts"
@@ -185,7 +185,7 @@ export function withTransforms(
   hamur: HamurContext,
   target: BuildTarget,
   plugins: BunPlugin[],
-  assetUrl: (file: string) => Promise<string>,
+  assetUrl: AssetUrl,
   { guard, warn, readsHot, styleMarks = false }: ChainParts,
 ): BunPlugin[] {
   const added = kitState(hamur).transforms.filter((entry) => onTarget(entry.target, target))
@@ -228,7 +228,10 @@ export function withTransforms(
     ...group("post"),
     importCaseStep(hamur, target),
     ...(client
-      ? [cssImportsStep((file, importer) => checkBrowserFile(hamur, file, importer, "@import")), cssDirStep]
+      ? [
+          cssImportsStep((file, importer, name) => checkBrowserFile(hamur, file, { importer, name, form: "@import" })),
+          cssDirStep,
+        ]
       : []),
     // Last, so no later step puts an import above the directive; the dev client is not compiled by the build's flag.
     ...(hamur.options.experimental.reactCompiler && hamur.islandLibraries?.length && !(client && hamur.options.dev)

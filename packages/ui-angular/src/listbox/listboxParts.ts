@@ -10,7 +10,8 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { defaultItemEquality, getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
+import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
 import {
   ListboxFieldLink,
   ListboxNameCheck,

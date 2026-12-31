@@ -1,6 +1,6 @@
 import { ElementRef, booleanAttribute, computed, inject, untracked } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { findTabKey, getTabIdByPanelValue } from '@hamur/ui-core'
+import { findTabKey, getTabIdByPanelValue } from '@hamur/ui-core/tabs'
 import type {
   TabActivationDirection,
   TabValue,

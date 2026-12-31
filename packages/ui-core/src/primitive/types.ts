@@ -43,6 +43,18 @@ export interface Keyed<T> {
   has(key: unknown): boolean
 }
 
+/** A state key that says which keys to read again (`signal()`). */
+export interface SignalInit {
+  readonly '~keyed': true
+  readonly '~signal': true
+  readonly initial: undefined
+}
+
+export interface Signal {
+  /** How often the key was written: only a write of this key reaches the reader. */
+  at(key: unknown): number
+}
+
 /** A state key holding another instance (`linked()`). */
 export interface LinkedInit<P> {
   readonly '~linked': P
@@ -59,17 +71,21 @@ export interface Linked<P extends Primitive> {
 export type StateView<S> = {
   readonly [K in keyof S]: S[K] extends LinkedInit<infer P extends Primitive>
     ? Linked<P> | undefined
-    : S[K] extends KeyedInit<infer T>
-      ? Keyed<T>
-      : S[K]
+    : S[K] extends SignalInit
+      ? Signal
+      : S[K] extends KeyedInit<infer T>
+        ? Keyed<T>
+        : S[K]
 }
 /** The state as `context.set` and `client` write it. */
 export type StateValues<S> = {
   [K in keyof S]: S[K] extends LinkedInit<infer P extends Primitive>
     ? Instance<P> | undefined
-    : S[K] extends KeyedInit<infer T>
-      ? T
-      : S[K]
+    : S[K] extends SignalInit
+      ? Iterable<unknown>
+      : S[K] extends KeyedInit<infer T>
+        ? T
+        : S[K]
 }
 
 export type StateOf<O, S> = Simplify<ControlledState<O> & StateView<S>>

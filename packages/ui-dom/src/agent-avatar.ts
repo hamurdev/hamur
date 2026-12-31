@@ -15,7 +15,7 @@ import {
   resolveAgentAvatarSeed,
   resolveAgentAvatarSpeed,
   stepAgentAvatarAnnouncer,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/agent-avatar'
 import type {
   AgentAvatarLabelOverrides,
   AgentAvatarLook,
@@ -23,7 +23,8 @@ import type {
   AgentAvatarPose,
   AgentAvatarResolvedMotion,
 } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

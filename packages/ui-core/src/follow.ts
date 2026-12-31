@@ -88,19 +88,22 @@ export function reduceFollow(
 ): FollowStep {
   const { kind, threshold } = rules
   const delta = getFollowReaderMove(last, next, kind)
-  const byReader = isFollowReaderMove(last, next, kind)
   const distance = getFollowDistance(next, kind)
   if (rules.following) {
     let { away } = last
-    if (byReader) {
+    // A zoomed viewport can deliver a real scroll in subpixel steps. Apply the noise
+    // tolerance to the net travel so opposite steps cancel each other.
+    if (delta !== 0) {
       away += delta
-      if (kind === 'end') away = distance < 1 ? 0 : Math.min(0, away)
+      if (kind === 'end') away = delta > 0 && distance < 1 ? 0 : Math.min(0, away)
     }
-    const released = byReader && Math.abs(away) > threshold && (kind !== 'end' || distance > 0)
+    const travel = Math.abs(away)
+    const released =
+      delta !== 0 && travel >= 0.5 && travel > threshold && (kind !== 'end' || distance > 0)
     return { state: settleFollow(next, released ? 0 : away), change: released ? false : null }
   }
   const before = getFollowDistance(last, kind)
-  const arrived = byReader
+  const arrived = isFollowReaderMove(last, next, kind)
     ? (before > threshold && distance <= threshold) || (distance <= 1 && distance < before)
     : before > threshold && distance <= 1
   return { state: settleFollow(next), change: rules.reattach && arrived ? true : null }

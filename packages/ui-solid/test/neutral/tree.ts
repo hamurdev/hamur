@@ -23,7 +23,7 @@ import {
 } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import { createComponent, dynamic, isServer } from '@solidjs/web'
-import { styleToString } from '@hamur/ui-core'
+import { styleToString } from '@hamur/ui-core/props'
 import {
   commitEffects,
   createConverter,
@@ -334,7 +334,8 @@ function renderComponent(type: (props: any) => any, current: Accessor<Node>) {
 
 /**
  * The Solid components the layer knows: everything the package exports per component (the module
- * `@base-ui/react/<id>` resolves to) and the fixtures. Any other function in a neutral element is a
+ * `@base-ui/react/<id>` resolves to) and the fixtures, of the modules the test file loads (the Solid
+ * neutral config appends their registration). Any other function in a neutral element is a
  * function component of a test file, hosted with the neutral hooks runtime.
  */
 const components = new WeakSet<object>()
@@ -353,10 +354,12 @@ const places: Places = ((globalThis as any)[Symbol.for('hamur/solid-places')] ??
   server: new Map(),
 })
 
-function register(value: unknown, place: string, depth = 0) {
+function register(value: unknown, place: string, server: boolean, depth = 0) {
   if (typeof value === 'function') {
-    components.add(value)
-    if (isServer) {
+    if (server === isServer) {
+      components.add(value)
+    }
+    if (server) {
       places.server.set(place, value)
     } else if (!places.client.has(value)) {
       places.client.set(value, place)
@@ -365,17 +368,39 @@ function register(value: unknown, place: string, depth = 0) {
   if (depth < 1 && value && (typeof value === 'object' || typeof value === 'function')) {
     for (const [name, member] of Object.entries(value)) {
       if (typeof member === 'function') {
-        register(member, `${place}.${name}`, depth + 1)
+        register(member, `${place}.${name}`, server, depth + 1)
       }
     }
   }
 }
-for (const [file, module] of Object.entries(
-  import.meta.glob(['../../src/*/index.ts', './fixtures/*.tsx'], { eager: true }),
-)) {
-  for (const [name, value] of Object.entries(module as object)) {
-    register(value, `${file}:${name}`)
+
+function registerModule(file: string, module: object, server: boolean) {
+  for (const [name, value] of Object.entries(module)) {
+    register(value, `${file}:${name}`, server)
   }
+}
+
+/** The client modules loaded so far, in order; each copy of the tree registers them for itself. */
+const clientModules: [file: string, module: object, server: () => Promise<object>][] = ((
+  globalThis as any
+)[Symbol.for('hamur/solid-modules')] ??= [])
+let registered = 0
+let served = 0
+
+/** Loads the server copy of the client modules loaded so far; for the server copy of `server.ts`. */
+export async function loadServerModules() {
+  const added = clientModules.slice(served)
+  served = clientModules.length
+  const modules = await Promise.all(added.map(([, , server]) => server()))
+  modules.forEach((module, i) => registerModule(added[i][0], module, true))
+}
+
+function isKnown(type: object) {
+  for (; registered < clientModules.length; registered++) {
+    const [file, module] = clientModules[registered]
+    registerModule(file, module, false)
+  }
+  return components.has(type)
 }
 
 /**
@@ -383,7 +408,7 @@ for (const [file, module] of Object.entries(
  * place of a client one; otherwise `type`.
  */
 function own(type: unknown) {
-  if (!isServer || typeof type !== 'function') {
+  if (!isServer || typeof type !== 'function' || isKnown(type)) {
     return type
   }
   const place = places.client.get(type)
@@ -401,7 +426,7 @@ function own(type: unknown) {
 
 /** True for a Solid component the layer renders with `createComponent`. */
 export function isSolidComponent(type: unknown) {
-  return typeof type === 'function' && components.has(type)
+  return typeof type === 'function' && isKnown(type)
 }
 
 // React prop names an intrinsic element takes under another name in Solid 2.
@@ -593,7 +618,7 @@ const adapter: NodeAdapter = {
       typeof type === 'string' ? children : children.map(siblingFunction),
     )
   },
-  isComponent: (type) => typeof type !== 'function' || components.has(own(type) as object),
+  isComponent: (type) => typeof type !== 'function' || isKnown(own(type) as object),
   host(fn) {
     function Host(props: { p: Record<string, any> }) {
       const [version, setVersion] = createSignal(0)
@@ -629,7 +654,7 @@ const adapter: NodeAdapter = {
     if (typeof type === 'string') {
       return intrinsicProps(type, props)
     }
-    if (typeof type === 'function' && !components.has(own(type) as object)) {
+    if (typeof type === 'function' && !isKnown(own(type) as object)) {
       // A test-file function component takes its props as written (`ref` is a prop it forwards).
       return props
     }

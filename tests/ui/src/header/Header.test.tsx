@@ -367,6 +367,20 @@ describe('<Header />', () => {
   })
 
   describe.skipIf(isJSDOM)('static Rows', () => {
+    it('leaves the leading Row offscreen when a promoted static Row has focus', async () => {
+      await expect(async () => {
+        await render(
+          <Rows specs={[{ policy: 'static' }, { policy: 'sticky' }, { policy: 'static' }]} />,
+        )
+        await laidOut()
+      }).toWarnDev('follows a Row that stays')
+      await scrollPage(500)
+      expect(topOf('row-a')).toBe(-40)
+      await focusInPlace(byTestId('row-c-button'))
+      expect(topOf('row-a')).toBe(-40)
+      expect(topOf('row-c')).toBe(40)
+    })
+
     it('lets the static Row leave with the page and pins the next one', async () => {
       const onStuckChange = vi.fn()
       await render(<Page headerProps={{ onStuckChange }} />)
@@ -1156,6 +1170,18 @@ describe('<Header />', () => {
 
       expect(window.scrollY).toBe(500)
       expect(isHidden('departments')).toBe(false)
+    })
+
+    it('releases the static Row when a native popover closes without a scroll', async () => {
+      await render(<Page utilityExtra={<div data-testid="popover">Offer</div>} />)
+      const popover = byTestId('popover')
+      popover.setAttribute('popover', 'manual')
+      await scrollPage(500)
+      expect(topOf('utility')).toBe(-30)
+      await run(() => popover.showPopover())
+      expect(topOf('utility')).toBe(0)
+      await run(() => popover.hidePopover())
+      expect(topOf('utility')).toBe(-30)
     })
 
     it('stays while a native popover in the header is open, with focus elsewhere', async () => {

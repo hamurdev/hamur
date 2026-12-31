@@ -174,8 +174,8 @@ export const sharedCredential = (name: string) =>
 
 const taken = new WeakSet<Response>()
 
-/** A live answer reaches every caller that joined its fill; the first takes it, and false tells the others to send their own call. */
-export function takeLive(response: Response): boolean {
+/** Calls in one request may share a pending memo, but only one can consume a live body. */
+function takeLive(response: Response): boolean {
   if (taken.has(response)) return false
   taken.add(response)
   return true
@@ -465,12 +465,18 @@ export function createFetch<R = HamurFetchRoutes>({
       const settled = request
       if (app && settled) noteSentRequest(call, settled)
       return {
-        fetch: () =>
-          app
-            ? abortable(app(settled!), signal)
-            : settled
-              ? globalThis.fetch(settled)
-              : globalThis.fetch(target, { method, headers, body: body ?? null, signal }),
+        fetch: () => {
+          if (app) {
+            if (signal?.aborted) {
+              void settled!.body?.cancel(signal.reason).catch(() => {})
+              throw signal.reason
+            }
+            return abortable(app(settled!), signal)
+          }
+          return settled
+            ? globalThis.fetch(settled)
+            : globalThis.fetch(target, { method, headers, body: body ?? null, signal })
+        },
         answered:
           settled && serverHooks
             ? (response: Response) =>

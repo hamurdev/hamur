@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '../src/index'
-
-const api = core as Record<string, any>
-const built = api.matchesHotkey != null
+import * as api from '../src/index'
 
 interface EventInit {
   key: string
@@ -31,7 +28,7 @@ function event(init: EventInit) {
   }
 }
 
-describe.skipIf(!built)('isValidHotkey', () => {
+describe('isValidHotkey', () => {
   it.each([
     'K',
     'k',
@@ -95,7 +92,7 @@ describe.skipIf(!built)('isValidHotkey', () => {
   })
 })
 
-describe.skipIf(!built)('matchesHotkey', () => {
+describe('matchesHotkey', () => {
   it.each([
     { name: 'Control on other platforms', apple: false, flags: { ctrlKey: true } },
     { name: 'Meta on Apple platforms', apple: true, flags: { metaKey: true } },
@@ -317,7 +314,7 @@ describe.skipIf(!built)('matchesHotkey', () => {
   })
 })
 
-describe.skipIf(!built)('getHotkeyKeys', () => {
+describe('getHotkeyKeys', () => {
   it.each([
     { hotkey: 'Mod+K', apple: true, expected: [['Meta', 'K']] },
     { hotkey: 'Mod+K', apple: false, expected: [['Control', 'K']] },
@@ -347,7 +344,7 @@ describe.skipIf(!built)('getHotkeyKeys', () => {
   })
 })
 
-describe.skipIf(api.getAriaKeyshortcuts == null)('getAriaKeyshortcuts', () => {
+describe('getAriaKeyshortcuts', () => {
   it.each([
     { hotkey: 'Mod+K', apple: true, expected: 'Meta+K' },
     { hotkey: 'Mod+K', apple: false, expected: 'Control+K' },
@@ -361,7 +358,7 @@ describe.skipIf(api.getAriaKeyshortcuts == null)('getAriaKeyshortcuts', () => {
   })
 })
 
-describe.skipIf(api.getInvalidHotkeyWarning == null)('getInvalidHotkeyWarning', () => {
+describe('getInvalidHotkeyWarning', () => {
   it('starts with Base UI: and names the hotkey', () => {
     const text = api.getInvalidHotkeyWarning('Ctrl+K')
 

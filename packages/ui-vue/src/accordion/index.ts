@@ -1,3 +1,5 @@
+import { inject, onMounted, onUpdated, onBeforeUnmount, provide, shallowRef } from 'vue'
+import { triggerIdKey } from './context'
 import {
   accordionItemPrimitive,
   accordionItemTags,
@@ -50,6 +52,7 @@ const accordionItem: RootCapability = {
         'Base UI: AccordionRootContext is missing. Accordion parts must be placed within <Accordion.Root>.',
       )
     }
+    provide(triggerIdKey, shallowRef<string>())
     const fallback = useBaseUiId()
     return () => ({ root, value: props.value ?? fallback.value })
   },
@@ -65,10 +68,20 @@ const rootRefOf = (element: () => Element | undefined) => ({
 /** The trigger's `id` is the author's unless empty, else the generated one that labels the panel. */
 const triggerLife: PartLife = (_instance, _props, attrs, element, expose) => {
   const generated = useBaseUiId()
+  const triggerId = inject(triggerIdKey)!
+  const id = () => attrs.id || generated.value
+  const syncId = () => {
+    triggerId.value = String(id())
+  }
+  onMounted(syncId)
+  onUpdated(syncId)
+  onBeforeUnmount(() => {
+    triggerId.value = undefined
+  })
   expose?.({ rootRef: rootRefOf(element) })
   return {
     attrs: new Proxy(attrs, {
-      get: (target, key) => (key === 'id' ? target.id || generated.value : target[key as string]),
+      get: (target, key) => (key === 'id' ? id() : target[key as string]),
     }),
   }
 }

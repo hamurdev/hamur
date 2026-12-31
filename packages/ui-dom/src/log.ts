@@ -1,22 +1,23 @@
+import { FOLLOW_PRESS_PAUSE, getFollowElementTarget } from '@hamur/ui-core/follow'
+import { LIVE_ANNOUNCER_CLEAR_DELAY } from '@hamur/ui-core/live-announcer'
 import {
-  FOLLOW_PRESS_PAUSE,
-  LIVE_ANNOUNCER_CLEAR_DELAY,
   LOG_ANNOUNCE,
   LOG_DEFAULTS,
   LOG_IGNORE_ATTRIBUTE,
   LOG_STATUS_WARNING,
   LOG_VIRTUALIZER_ANCHOR_WARNING,
   LOG_VIRTUALIZER_SCROLLER_WARNING,
-  REASONS,
   diffLogItems,
-  getFollowElementTarget,
   getLogAnnouncements,
   getLogJumpLabel,
   getLogWarnings,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/log'
+import { REASONS } from '@hamur/ui-core/events'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type { LogAnnounce, LogLabels } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,
@@ -28,12 +29,13 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { mergeInDocumentOrder } from './document-order'
-import { FollowController, scrollToInstantly } from './follow'
+import { EndFollowController, scrollToInstantly } from './follow'
 import { Timeout } from './popups/timeout'
 import { readText } from './read-text'
 import { getOrCreate } from './root-input'
 import { keepScrollAnchor, recordScrollAnchors } from './scroll-anchor'
 import type { ScrollAnchorRecord } from './scroll-anchor'
+import { getScrollAlignmentTop } from './scroll-anchoring'
 import { watchVirtualizers } from './virtualizer-host'
 import type { VirtualizerHandle } from './virtualizer-host'
 
@@ -276,7 +278,7 @@ export function createLogApi(
     else follow.rest()
   }
 
-  const follow = new FollowController(() => ({
+  const follow = new EndFollowController(() => ({
     target: 'end',
     threshold: options.endThreshold,
     reattach: true,
@@ -318,11 +320,7 @@ export function createLogApi(
 
   const showElement = (element: Element) => {
     if (!viewport) return
-    const style = ownerWindow(viewport).getComputedStyle(viewport)
-    const margin = ownerWindow(viewport).getComputedStyle(element).scrollMarginTop
-    const start =
-      (Number.parseFloat(style.scrollPaddingTop) || 0) + (Number.parseFloat(margin) || 0)
-    const top = viewport.getBoundingClientRect().top + viewport.clientTop + start
+    const top = getScrollAlignmentTop(viewport, element)
     const rect = element.getBoundingClientRect()
     const target = getFollowElementTarget({
       position: viewport.scrollTop,
@@ -709,7 +707,7 @@ const apiOf = (part: { api: unknown }) => part.api as LogApi
 
 /**
  * Log as a primitive: the Viewport is the scroller, with the `log` role, a tab stop and the name the
- * app gives it, and stays at its end while `following` (`FollowController`). While released it keeps
+ * app gives it, and stays at its end while `following` (`EndFollowController`). While released it keeps
  * the lines in view still and counts the Items that arrive, which JumpToEnd says. The Viewport is
  * `aria-live="off"`: new Items are collected and written into the Status, one element each
  * (`announce`). A Virtualizer inside the Viewport is asked for every scroll write.

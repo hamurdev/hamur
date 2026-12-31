@@ -1,10 +1,11 @@
-import { getCompositeDisabledIndices, isCompositeItemSkipped } from '@hamur/ui-core'
+import { getCompositeDisabledIndices, isCompositeItemSkipped } from '@hamur/ui-core/composite'
 import type {
   CompositeChangeEventDetails,
   CompositeMapEntry,
   CompositeOrientation,
 } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance, Keyed, ResolvedOptions, StateView } from '@hamur/ui-core/primitive/index'
 import type { ModifierKey } from './popups/compositeRoot'
 import { checkCompositeItemSizes, getCompositeGrid } from './popups/gridNavigation'

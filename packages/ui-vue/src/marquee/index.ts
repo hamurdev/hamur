@@ -9,7 +9,7 @@ import {
   watch,
 } from 'vue'
 import type { InjectionKey, VNode } from 'vue'
-import { MARQUEE_CSS } from '@hamur/ui-core'
+import { MARQUEE_CSS } from '@hamur/ui-core/marquee'
 import type {
   MarqueeLabels,
   MarqueeOrientation,

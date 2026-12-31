@@ -6,6 +6,7 @@ import {
   formatMaskedInputValue,
   getMaskedInputAutoCapitalize,
   getMaskedInputEdit,
+  getMaskedInputFallback,
   getMaskedInputGuide,
   getMaskedInputMode,
   getMaskedInputPattern,
@@ -189,6 +190,31 @@ describe('conformMaskedInputText', () => {
     })
   })
 
+  it.each([
+    { text: '1', value: '1' },
+    { text: '1234567890', value: '1234567890' },
+    { text: '+1 (123) 456-7890', value: '1234567890' },
+  ])('keeps slot digits distinct from a country code in $text', ({ text, value }) => {
+    expect(conformMaskedInputText(text, parts('+1 (999) 999-9999'))).toEqual({
+      value,
+      rejected: false,
+    })
+  })
+
+  it('keeps repeated raw digits that also occur in an array prefix', () => {
+    expect(conformMaskedInputText('4412345678', parts(ARRAY))).toEqual({
+      value: '4412345678',
+      rejected: false,
+    })
+  })
+
+  it('recognizes escaped digit prefixes when their separator is present', () => {
+    expect(conformMaskedInputText('9 12', parts('\\9 999'))).toEqual({
+      value: '12',
+      rejected: false,
+    })
+  })
+
   it('passes leading literals of an autofilled text', () => {
     expect(conformMaskedInputText('+1 617', parts('+1 (999) 999-9999')).value).toBe('617')
   })
@@ -219,7 +245,30 @@ describe('conformMaskedInputText', () => {
   })
 })
 
+describe('getMaskedInputFallback', () => {
+  it('keeps the typed caret when normalization preserves character positions', () => {
+    expect(
+      getMaskedInputFallback({
+        text: 'AbCD',
+        caret: 2,
+        typed: true,
+        normalizeValue: (text) => text.toUpperCase(),
+        parts: parts('aaaa'),
+      }),
+    ).toMatchObject({ text: 'ABCD', caret: 2 })
+  })
+})
+
 describe('getMaskedInputEdit', () => {
+  it('accepts a digit that also occurs in the mask prefix', () => {
+    expect(edit('', 0, 'insertText', '1', { mask: '+1 (999) 999-9999' })).toMatchObject({
+      text: '+1 (1',
+      value: '1',
+      selectionStart: 5,
+      rejected: false,
+    })
+  })
+
   it('inserts at a collapsed caret and puts the caret after it', () => {
     expect(edit('(555) 13', 7, 'insertText', '2')).toMatchObject({
       value: '555123',
@@ -417,6 +466,25 @@ describe('getMaskedInputGuide', () => {
       typed: '(555',
       remaining: ') ###-####',
     })
+  })
+
+  it('omits trailing literals that the formatter never displays', () => {
+    const mask = parts('99%')
+    expect(getMaskedInputGuide('', mask, '_')).toEqual({ typed: '', remaining: '__' })
+    expect(getMaskedInputGuide('1', mask, '_')).toEqual({ typed: '1', remaining: '_' })
+    expect(getMaskedInputGuide('12', mask, '_')).toEqual({ typed: '12', remaining: '' })
+    expect(formatMaskedInputValue('12', mask)).toMatchObject({ text: '12', complete: true })
+  })
+
+  it('preserves leading and intermediate literals while omitting the suffix', () => {
+    expect(getMaskedInputGuide('1', parts('(9) 9%%'), '_')).toEqual({
+      typed: '(1',
+      remaining: ') _',
+    })
+  })
+
+  it('draws an empty guide when the mask has no slots', () => {
+    expect(getMaskedInputGuide('', parts('---'), '_')).toEqual({ typed: '', remaining: '' })
   })
 
   it('mirrors the raw text without literals', () => {

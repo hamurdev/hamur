@@ -1,4 +1,4 @@
-import { getRatingValueText } from '@hamur/ui-core'
+import { getRatingValueText } from '@hamur/ui-core/rating'
 import {
   RatingFieldLink,
   isRatingClearNamed,

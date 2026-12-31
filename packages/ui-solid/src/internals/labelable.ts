@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, untrack } from 'solid-js'
-import { mergeDescribedBy, pickControlId } from '@hamur/ui-core'
+import { mergeDescribedBy, pickControlId } from '@hamur/ui-core/labelable'
 import type { FieldScope } from '@hamur/ui-dom/field'
 import { useLabelableContext } from './field'
 import type { LabelableContext } from './field'

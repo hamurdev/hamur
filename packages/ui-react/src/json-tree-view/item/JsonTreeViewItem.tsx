@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
 import type { JsonTreeViewNode, JsonTreeViewType } from '@hamur/ui-core'
-import { checkJsonTreeViewParts } from '@hamur/ui-dom'
+import { checkJsonTreeViewParts } from '@hamur/ui-dom/json-tree-view'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { useTreeItemElement } from '../../tree/item/TreeItem'
 import type { TreeItemState } from '../../tree/item/TreeItem'

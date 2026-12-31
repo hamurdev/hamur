@@ -2855,7 +2855,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
       "export { default as GridHeader } from '../CalendarGridHeader.svelte'",
       "export { default as GridBody } from '../CalendarGridBody.svelte'",
       "export { default as GridRow } from '../CalendarGridRow.svelte'",
-      "export { getCalendarMonthOptions as getMonthOptions, getCalendarYearOptions as getYearOptions } from '@hamur/ui-core'",
+      "export { getCalendarMonthOptions as getMonthOptions, getCalendarYearOptions as getYearOptions } from '@hamur/ui-core/calendar'",
       calendarTypes('Calendar', [
         ...CALENDAR_ROOT_TYPES,
         ...CALENDAR_PART_TYPES,
@@ -2972,7 +2972,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
       "export { default as GridHeader } from '../WeekCalendarGridHeader.svelte'",
       "export { default as GridBody } from '../WeekCalendarGridBody.svelte'",
       "export { default as GridRow } from '../WeekCalendarGridRow.svelte'",
-      "export { ISO_WEEK_RULE, formatWeekString, getWeekOfDate, getWeekRule, getWeekStart, getWeeksInWeekYear, parseWeekString } from '@hamur/ui-core'",
+      "export { ISO_WEEK_RULE, formatWeekString, getWeekOfDate, getWeekRule, getWeekStart, getWeeksInWeekYear, parseWeekString } from '@hamur/ui-core/date'",
       "export type { WeekCalendarRootProps, WeekCalendarRootSharedProps, WeekCalendarRootState, WeekCalendarRootChangeEventReason, WeekCalendarRootChangeEventDetails, WeekCalendarRootVisibleMonthChangeEventReason, WeekCalendarRootVisibleMonthChangeEventDetails } from '../types'",
       "export type { WeekCalendarPrevButtonProps, WeekCalendarPrevButtonState, WeekCalendarNextButtonProps, WeekCalendarNextButtonState, WeekCalendarHeadingProps, WeekCalendarGridProps, WeekCalendarGridState, WeekCalendarGridData } from '../types'",
       "export type { WeekCalendarWeekNumberHeaderCellProps, WeekCalendarHeaderCellProps, WeekCalendarRowProps, WeekCalendarRowState, WeekCalendarWeekNumberProps, WeekCalendarWeekNumberState, WeekCalendarCellProps, WeekCalendarCellState, WeekCalendarDayProps, WeekCalendarDayState } from '../types'",
