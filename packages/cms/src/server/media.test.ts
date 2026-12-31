@@ -1476,6 +1476,8 @@ function suite(name: string, dialect: Dialect, open: () => Connector | Promise<C
                 connector.transaction((session) =>
                   fn({
                     ...session,
+                    // Sent together, the statements behind the stopped one would run before it.
+                    pipelined: false,
                     async run(statement, params) {
                       if (statement.startsWith(text)) {
                         reach()
