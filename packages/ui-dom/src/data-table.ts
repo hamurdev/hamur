@@ -36,6 +36,7 @@ import {
   getRowCells,
   handleCellControlKey,
   isCellElement,
+  restoreRemovedCellFocus,
 } from './cell-controls'
 import { hasTextSelectionIn, isInsideControl } from './surface-press'
 import { RowSelection } from './row-selection'
@@ -379,10 +380,9 @@ export class DataTableController {
   cellRemoved(cell: HTMLElement) {
     this.cellTargets.delete(cell)
     if (cell === this.focusedCell) {
-      const row = this.focusedRow
-      queueMicrotask(() => {
-        if (row && this.rowRegistrations.has(row) && !row.contains(cell)) this.focusAfterRemoval()
-      })
+      restoreRemovedCellFocus(cell, this.focusedRow, this.rowRegistrations, () =>
+        this.focusAfterRemoval(),
+      )
     }
   }
 

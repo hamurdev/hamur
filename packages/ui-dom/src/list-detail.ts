@@ -157,7 +157,6 @@ function createListDetailRuntime(context: {
   const items = new Map<HTMLElement, PartContext>()
   const backs = new Set<HTMLElement>()
   let observer: ResizeObserver | undefined
-  const checks = new Timeout()
   const frame = new Frame()
 
   /** The value the panes were last synced with. */
@@ -428,6 +427,8 @@ function createListDetailRuntime(context: {
       } else sync(REASONS.none)
 
       if (process.env.NODE_ENV !== 'production') {
+        const checks = new Timeout()
+        stops.push(checks.clear)
         checks.start(0, () => {
           if (!panes.list || !panes.detail) warn(LIST_DETAIL_PANES_WARNING)
         })
@@ -438,7 +439,6 @@ function createListDetailRuntime(context: {
         for (const stop of stops) stop?.()
         observer?.disconnect()
         observer = undefined
-        checks.clear()
         frame.cancel()
         exiting.forEach(releaseExit)
         positions.clear()

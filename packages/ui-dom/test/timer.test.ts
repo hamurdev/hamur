@@ -439,7 +439,7 @@ describe('TimerController', () => {
     controller.actions.start()
     await flush()
     vi.advanceTimersByTime(48)
-    expect(controller.getSnapshot().formatted).toMatch(/^4:59\.9\d$/)
+    expect(controller.getSnapshot().formatted).toMatch(/^4:59\.9\d{2}$/)
     expect(vi.getTimerCount()).toBe(2)
   })
 

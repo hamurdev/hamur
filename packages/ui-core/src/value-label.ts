@@ -49,29 +49,20 @@ export function flattenLeafItems<Item>(
  */
 export function hasNullItemLabel(items: ValuePopupItems): boolean {
   if (!Array.isArray(items)) {
-    return items != null && 'null' in items
+    return (
+      items != null &&
+      Object.hasOwn(items, 'null') &&
+      (items as Record<string, unknown>)['null'] != null
+    )
   }
 
   const arrayItems = items as ReadonlyArray<LabeledItem> | ReadonlyArray<Group<any>>
+  const isLabeledNull = (item: LabeledItem) =>
+    item != null && item.value === null && item.label != null
 
-  if (isGroupedItems(arrayItems)) {
-    for (const group of arrayItems) {
-      for (const item of group.items) {
-        if (item && item.value == null && item.label != null) {
-          return true
-        }
-      }
-    }
-    return false
-  }
-
-  for (const item of arrayItems) {
-    if (item && item.value == null && item.label != null) {
-      return true
-    }
-  }
-
-  return false
+  return isGroupedItems(arrayItems)
+    ? arrayItems.some((group) => group.items.some(isLabeledNull))
+    : arrayItems.some(isLabeledNull)
 }
 
 export function stringifyAsLabel(item: any, itemToStringLabel?: (item: any) => string) {

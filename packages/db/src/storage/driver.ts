@@ -114,6 +114,7 @@ export function dbStorageDriver(
         }
       }
       await createIndex(db)
+      if (db.dialect === "postgres") await createPrefixIndex(db)
       return db
     })().catch((error: unknown) => {
       ready = undefined
@@ -144,6 +145,19 @@ export function dbStorageDriver(
             : undefined
       if (!found) throw error
     }
+  }
+
+  /**
+   * The index that lets `LIKE 'prefix%'` search in a Postgres database whose collation is not `C`. Building it blocks
+   * writes, so only an empty table gets it here; it only saves time, so one that cannot be made is not an error.
+   */
+  async function createPrefixIndex(db: Database): Promise<void> {
+    const { t, key } = names(db.dialect)
+    const name = `${table}_prefix_idx`.slice(0, 63)
+    try {
+      if (await first(db, { sql: `SELECT 1 AS found FROM ${t} LIMIT 1`, params: [] })) return
+      await db.exec(`CREATE INDEX IF NOT EXISTS "${name}" ON ${t} (${key} text_pattern_ops)`)
+    } catch {}
   }
 
   function names(dialect: Dialect) {

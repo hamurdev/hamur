@@ -33,6 +33,55 @@ describe.skipIf(!isJSDOM)('swipe selection', () => {
     expect(shouldIgnoreSwipeForTextSelection(document, box)).toBe(true)
   })
 
+  describe.each(['input', 'textarea'] as const)('focused %s', (tagName) => {
+    const focusControl = (parent: HTMLElement) => {
+      const control = document.createElement(tagName)
+      control.value = 'Typed'
+      parent.appendChild(control)
+      control.focus()
+      return control
+    }
+
+    it('collapses an internal selection at its end and preserves focus', () => {
+      const { box } = render()
+      const control = focusControl(box)
+      control.setSelectionRange(1, 3)
+      expect(shouldIgnoreSwipeForTextSelection(document, box)).toBe(true)
+
+      clearSelectionWithin(box)
+
+      expect(control.selectionStart).toBe(3)
+      expect(control.selectionEnd).toBe(3)
+      expect(document.activeElement).toBe(control)
+      expect(shouldIgnoreSwipeForTextSelection(document, box)).toBe(false)
+    })
+
+    it('preserves an existing caret position', () => {
+      const { box } = render()
+      const control = focusControl(box)
+      control.setSelectionRange(1, 1)
+
+      clearSelectionWithin(box)
+
+      expect(control.selectionStart).toBe(1)
+      expect(control.selectionEnd).toBe(1)
+      expect(document.activeElement).toBe(control)
+    })
+
+    it('preserves a selection outside the element', () => {
+      const { box } = render()
+      const control = focusControl(document.body)
+      control.setSelectionRange(1, 3)
+
+      clearSelectionWithin(box)
+
+      expect(control.selectionStart).toBe(1)
+      expect(control.selectionEnd).toBe(3)
+      expect(document.activeElement).toBe(control)
+      expect(shouldIgnoreSwipeForTextSelection(document, box)).toBe(false)
+    })
+  })
+
   it('clears only a selection of the element', () => {
     const { box, inside, outside } = render()
     select(outside)

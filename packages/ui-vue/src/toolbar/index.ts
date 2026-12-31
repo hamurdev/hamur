@@ -1,5 +1,6 @@
 import { cloneVNode, onScopeDispose, provide, shallowRef } from 'vue'
 import type { VNode } from 'vue'
+import { getToolbarButtonRenderProps } from '@hamur/ui-core/toolbar'
 import type {
   SeparatorState,
   ToolbarItemMetadata,
@@ -11,7 +12,7 @@ import { isToolbarItemDisabled, toolbarPrimitive, toolbarTags } from '@hamur/ui-
 import type { ToolbarApi } from '@hamur/ui-dom/toolbar'
 import { CompositeRootKey } from '../composite'
 import { useDirection } from '../direction'
-import { useBaseUiId } from '../internals'
+import { rootRefOf, useBaseUiId } from '../internals'
 import { createParts, useOption } from '../primitive'
 import type { PartLife, RootCapability } from '../primitive'
 import { ToolbarGroupKey, ToolbarRootKey, useToolbarGroupContext } from './context'
@@ -108,13 +109,7 @@ const itemLife =
     const toolbarDisabled = useOption(instance, selectDisabled)
     const group = useToolbarGroupContext()
     const key = useBaseUiId().value
-    expose?.({
-      rootRef: {
-        get current() {
-          return (element() as HTMLElement | undefined) ?? null
-        },
-      },
-    })
+    expose?.({ rootRef: rootRefOf(element) })
     const disabled = () =>
       isToolbarItemDisabled(undefined, { disabled: toolbarDisabled.value } as never, {
         groupDisabled: group?.disabled,
@@ -126,25 +121,27 @@ const itemLife =
           if (name === 'partKey') return key
           if (name === 'groupDisabled') return group?.disabled
           const value = Reflect.get(target, name, receiver)
-          if (name !== 'render' || !forwardsDisabled || !value || !disabled()) return value
+          if (name !== 'render' || !forwardsDisabled || !value) return value
+          const isDisabled = disabled()
+          // Vue serializes false as disabled="false" on non-button DOM elements.
+          if (!isDisabled && typeof (value as VNode).type === 'string') return value
+          const forwarded = getToolbarButtonRenderProps(true, isDisabled)
           return typeof value === 'function'
             ? (own: Record<string, unknown>, state: unknown) =>
-                value({ ...own, disabled: true }, state)
-            : cloneVNode(value as VNode, { disabled: true })
+                value({ ...own, ...forwarded }, state)
+            : cloneVNode(value as VNode, forwarded)
         },
       }),
     }
   }
 
-const button = itemLife(true)
-const input = itemLife(false)
-const link = itemLife(false)
+const item = itemLife(false)
 
 const parts = createParts(toolbarPrimitive, toolbarTags, toolbarRoot, {
   group: groupLife,
-  button,
-  input,
-  link,
+  button: itemLife(true),
+  input: item,
+  link: item,
 })
 
 /**

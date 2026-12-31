@@ -79,6 +79,18 @@ describe('watchScrollSettled', () => {
     expect(onSettled).toHaveBeenCalledTimes(1)
   })
 
+  it.each([{ hasScrollEnd: true }, { hasScrollEnd: false }])(
+    'ignores expect() after repeated disposal (scrollend: $hasScrollEnd)',
+    ({ hasScrollEnd }) => {
+      start(hasScrollEnd)
+      watch.dispose()
+      watch.dispose()
+      watch.expect()
+      vi.advanceTimersByTime(100 + FRAME)
+      expect(onSettled).not.toHaveBeenCalled()
+    },
+  )
+
   it('tells nothing after it is disposed', () => {
     start(false)
     fire('scroll')

@@ -150,6 +150,22 @@ describe('checkboxPrimitive', () => {
     expect(createGroup({ value: null }).state.value).toBeNull()
   })
 
+  it('treats a controlled null group value as empty when rendering and toggling a child', () => {
+    const onValueChange = vi.fn()
+    const group = createGroup({ value: null, onValueChange })
+    const { root, input } = inGroup(group, { value: 'fuji' })
+    expect(root.getAttribute('aria-checked')).toBe('false')
+    expect(root.hasAttribute('data-unchecked')).toBe(true)
+    expect(input.checked).toBe(false)
+
+    root.click()
+    expect(onValueChange).toHaveBeenCalledTimes(1)
+    expect(onValueChange.mock.calls[0][0]).toEqual(['fuji'])
+    expect(group.state.value).toBeNull()
+    expect(root.getAttribute('aria-checked')).toBe('false')
+    expect(input.checked).toBe(false)
+  })
+
   it('takes the group`s and the Field.Item`s `disabled`', () => {
     const group = createGroup({ disabled: true })
     const fuji = inGroup(group, { value: 'fuji' })

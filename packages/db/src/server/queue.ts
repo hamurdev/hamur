@@ -15,10 +15,17 @@ export function startQueue(server: HamurServer): void {
   const table = createQueueTable(() => databases.use(options.connection), options)
   let worker: QueueWorker | undefined
   let closed = false
-  setQueueSender(async (message, delay) => {
-    await table.insert(message.task, message.payload, delay)
-    if (delay === 0) worker?.wake()
-  })
+  setQueueSender(
+    async (message, delay) => {
+      await table.insert(message.task, message.payload, delay)
+      if (delay === 0) worker?.wake()
+    },
+    async (entries) => {
+      const settled = await table.insertAll(entries.map(({ message, delay }) => ({ ...message, delaySeconds: delay })))
+      if (settled.some(({ status }, at) => status === "fulfilled" && entries[at]!.delay === 0)) worker?.wake()
+      return settled
+    },
+  )
   const log = server.log.child({ name: "hamur" })
   void tasksReady().then(
     () => {
