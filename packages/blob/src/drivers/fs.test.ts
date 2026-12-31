@@ -1,7 +1,8 @@
 import { afterAll, expect, spyOn, test } from "bun:test"
-import { open, type FileHandle, chmod, mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises"
+import * as promises from "node:fs/promises"
+import { open, type FileHandle, chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { join, relative } from "node:path"
 import { createBlobStore } from "../runtime/store.ts"
 import { openFsDriver } from "./fs.ts"
 import { blobSuite } from "./suite.ts"
@@ -224,6 +225,136 @@ test("a cursor keeps every character of the pathname", async () => {
     cursor = page.cursor
   }
   expect(cursor).toBeUndefined()
+})
+
+/** Runs `work` and returns the metadata folders it read, each with the number of names it held. */
+async function foldersRead(base: string, work: () => Promise<unknown>): Promise<Record<string, number>> {
+  const meta = join(base, "meta")
+  const original = promises.readdir as (...args: unknown[]) => Promise<string[]>
+  const read: Record<string, number> = {}
+  const spy = spyOn(promises, "readdir").mockImplementation((async (...args: unknown[]) => {
+    const names = await original(...args)
+    const path = String(args[0])
+    if (path.startsWith(meta)) read[relative(meta, path)] = names.length
+    return names
+  }) as never)
+  try {
+    await work()
+  } finally {
+    spy.mockRestore()
+  }
+  return read
+}
+
+test("list reads only the folders that the prefix, the cursor and the limit need", async () => {
+  const base = await tempDir()
+  const blob = fsStore(base)
+  for (let user = 10; user < 40; user++)
+    for (const name of ["a", "b", "c/d"]) await blob.put(`users/${user}/${name}`, "x")
+  expect(await foldersRead(base, () => blob.list({ prefix: "users/20/" }))).toEqual({ "users/20": 3, "users/20/c": 1 })
+  expect(await foldersRead(base, () => blob.list({ prefix: "users/20/a" }))).toEqual({ "users/20": 3 })
+  expect(await foldersRead(base, () => blob.list({ prefix: "users/20/", folded: true }))).toEqual({
+    "users/20": 3,
+    "users/20/c": 1,
+  })
+  expect(await foldersRead(base, () => blob.list({ prefix: "none/" }))).toEqual({})
+  const first = await foldersRead(base, () => blob.list({ limit: 2 }))
+  expect(first).toEqual({ "": 1, users: 30, "users/10": 3, "users/11": 3, "users/10/c": 1 })
+  let cursor: string | undefined
+  for (let page = 0; page < 10; page++) cursor = (await blob.list({ limit: 6, ...(cursor ? { cursor } : {}) })).cursor
+  const deep = await foldersRead(base, () => blob.list({ limit: 2, cursor: cursor! }))
+  expect(Object.keys(deep).filter((folder) => /^users\/[12]/.test(folder))).toEqual(["users/29", "users/29/c"])
+  expect(Object.keys(deep).length).toBeLessThan(10)
+})
+
+test("list pages are those of the sorted pathnames, whatever sorts between a folder and a file of its name", async () => {
+  const blob = fsStore(await tempDir())
+  const names = [
+    "a",
+    "a/b",
+    "a/b/c",
+    "a/b-c",
+    "a-b",
+    "a!/x",
+    "a.b/c",
+    "a.b",
+    "a0",
+    "A/b",
+    "é/a",
+    "%/a b",
+    "\u{1d4b3}/x",
+    "\uffee",
+  ]
+  for (const name of [...names, "a/b/gone/1", "gone/2", "gone/deep/3"]) await blob.put(name, "x")
+  await blob.delete(["a/b/gone/1", "gone/2", "gone/deep/3"])
+  names.sort()
+  for (const folded of [false, true])
+    for (const prefix of ["", "a", "a/", "a/b", "a/b/", "a.b/", "\u{1d4b3}/", "b", "a0/"])
+      for (const limit of [1, 2, 3, 1000]) {
+        const expected = new Set(
+          names
+            .filter((name) => name.startsWith(prefix))
+            .map((name) => {
+              const slash = folded ? name.indexOf("/", prefix.length) : -1
+              return slash === -1 ? name : name.slice(0, slash + 1)
+            }),
+        )
+        const seen: string[] = []
+        let cursor: string | undefined
+        do {
+          const page = await blob.list({ prefix, limit, folded, ...(cursor ? { cursor } : {}) })
+          const items = [...page.blobs.map((item) => item.pathname), ...(page.folders ?? [])].sort()
+          expect(items.length).toBeLessThanOrEqual(limit)
+          expect(page.hasMore).toBe(page.cursor !== undefined)
+          seen.push(...items)
+          cursor = page.cursor
+        } while (cursor)
+        expect(seen).toEqual([...expected])
+      }
+})
+
+test("list goes on when a folder is removed while it is read, and skips files the store did not write", async () => {
+  const base = await tempDir()
+  const blob = fsStore(base)
+  for (const name of ["a/1", "b/1", "c/1"]) await blob.put(name, "x")
+  for (const name of [".DS_Store", "%.json", ".json", "%2F.json"]) await Bun.write(join(base, "meta", "a", name), "")
+  const original = promises.readdir as (...args: unknown[]) => Promise<string[]>
+  const spy = spyOn(promises, "readdir").mockImplementation((async (...args: unknown[]) => {
+    const names = await original(...args)
+    if (args[0] === join(base, "meta")) await rm(join(base, "meta", "b"), { recursive: true })
+    return names
+  }) as never)
+  try {
+    expect((await blob.list()).blobs.map((item) => item.pathname)).toEqual(["a/1", "c/1"])
+  } finally {
+    spy.mockRestore()
+  }
+  expect((await blob.list({ folded: true })).folders).toEqual(["a/", "c/"])
+})
+
+test.skipIf(process.platform === "win32")("list follows a folder that is a link", async () => {
+  const base = await tempDir()
+  const other = await tempDir()
+  const blob = fsStore(base)
+  await fsStore(other).put("x/1", "x")
+  await blob.put("a", "x")
+  await symlink(join(other, "meta", "x"), join(base, "meta", "linked"))
+  expect((await blob.list()).blobs.map((item) => item.pathname)).toEqual(["a", "linked/1"])
+  expect((await blob.list({ prefix: "linked/" })).blobs.map((item) => item.pathname)).toEqual(["linked/1"])
+  expect((await blob.list({ folded: true })).folders).toEqual(["linked/"])
+})
+
+test("a prefix matches the case of the pathname, also where the disk ignores it", async () => {
+  const base = await tempDir()
+  const blob = fsStore(base)
+  await blob.put("Users/Ada/1", "x")
+  const listed = async (prefix: string) => (await blob.list({ prefix })).blobs.map((item) => item.pathname)
+  for (const ignoresCase of [false, true]) {
+    if (ignoresCase) await mkdir(join(base, "META"), { recursive: true })
+    expect(await listed("Users/Ada/")).toEqual(["Users/Ada/1"])
+    expect(await listed("users/Ada/")).toEqual([])
+    expect(await listed("Users/ada/")).toEqual([])
+  }
 })
 
 for (const mode of ["serve", "join", "cancel", "eof", "mismatch"]) {

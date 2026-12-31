@@ -7,7 +7,6 @@ import { dirname, join, resolve, sep } from "node:path"
 import {
   invalidPathname,
   invalidUpload,
-  page,
   presignUnavailable,
   uploadNotFound,
   type OpenDriver,
@@ -38,10 +37,16 @@ const STALE_UPLOAD_MS = 24 * 60 * 60 * 1000
 /** An encoded segment longer than this would push a file name past the 255 bytes of common file systems. */
 const MAX_SEGMENT = 200
 const CHUNK = 64 * 1024
+/** How many metadata files `list` reads at once, and how many folders at most. */
+const FILE_READS = 16
+const FOLDER_READS = 256
 
 const encodeSegment = (segment: string) => encodeURIComponent(segment).replace(/\./g, "%2E").replace(/\*/g, "%2A")
 
 const isMissing = (error: unknown) => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException)?.code ?? "")
+
+/** A folder's name ends in `/`, so it sorts where the pathnames below it do. */
+const isFolder = (name: string) => name.endsWith("/")
 
 const toCursor = (name: string) =>
   btoa(String.fromCharCode(...new TextEncoder().encode(name)))
@@ -216,22 +221,84 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
     }
   }
 
-  async function pathnames(): Promise<string[]> {
-    let names: string[]
+  /** What the metadata folder of `folder` ("" or ending in `/`) holds and `wanted` lets through, in pathname order. */
+  async function namesIn(folder: string, wanted: (name: string) => boolean): Promise<string[]> {
+    let files: string[]
     try {
-      names = (await readdir(metas, { recursive: true })) as string[]
+      files = await readdir(join(metas, ...folder.split("/").map(encodeSegment)))
     } catch (error) {
-      if (isMissing(error)) return []
+      if (isMissing(error) || (error as NodeJS.ErrnoException).code === "ENAMETOOLONG") return []
       throw error
     }
-    const found: string[] = []
-    for (const name of names) {
-      if (!name.endsWith(META)) continue
+    const names: string[] = []
+    for (const file of files) {
+      const isFile = file.endsWith(META)
+      let segment: string
       try {
-        found.push(name.slice(0, -META.length).split(sep).map(decodeURIComponent).join("/"))
-      } catch {}
+        segment = decodeURIComponent(isFile ? file.slice(0, -META.length) : file)
+      } catch {
+        continue
+      }
+      if (!segment || segment.includes("/")) continue
+      const name = folder + segment + (isFile ? "" : "/")
+      if (wanted(name)) names.push(name)
     }
-    return found.sort()
+    return names.sort().filter((name, at) => name !== names[at - 1])
+  }
+
+  /**
+   * The first `count` pathnames at or below `names`, those after `after`. Folders are read side by side, twice as many
+   * each time, so a page reads few it does not need.
+   */
+  async function pathnames(names: string[], count: number, after = ""): Promise<string[]> {
+    const wanted = (name: string) => name > after || (isFolder(name) && after.startsWith(name))
+    const found: string[] = []
+    const waiting = names.filter(wanted).reverse()
+    for (let width = 1; waiting.length > 0 && found.length < count; width = Math.min(width * 2, FOLDER_READS)) {
+      const batch: string[] = []
+      let folders = 0
+      while (waiting.length > 0 && folders < width && found.length + batch.length - folders < count) {
+        const name = waiting.pop()!
+        batch.push(name)
+        if (isFolder(name)) folders++
+      }
+      const read = await Promise.all(batch.map((name) => (isFolder(name) ? namesIn(name, wanted) : [name])))
+      const next = read.flat()
+      const firstFolder = next.findIndex(isFolder)
+      const files = firstFolder === -1 ? next.length : firstFolder
+      for (let at = 0; at < files && found.length < count; at++) found.push(next[at]!)
+      for (let at = next.length - 1; at >= files; at--) waiting.push(next[at]!)
+    }
+    return found
+  }
+
+  /** The first `count` of `names` without the folders that hold no file: a delete leaves its folders behind. */
+  async function filled(names: string[], count: number): Promise<string[]> {
+    const found: string[] = []
+    let width = Math.min(count, FOLDER_READS)
+    for (let at = 0; at < names.length && found.length < count; width = Math.min(width * 2, FOLDER_READS)) {
+      const batch = names.slice(at, (at += width))
+      const held = await Promise.all(
+        batch.map(async (name) => !isFolder(name) || (await pathnames([name], 1)).length > 0),
+      )
+      found.push(...batch.filter((_, index) => held[index]))
+    }
+    return found.slice(0, count)
+  }
+
+  /** Whether `folder` is on disk as it is spelled: a file system that ignores case also opens it under other names. */
+  async function isSpelled(folder: string): Promise<boolean> {
+    const ignoresCase = await stat(join(base, "META")).then(
+      () => true,
+      () => false,
+    )
+    if (!ignoresCase) return true
+    for (let end = folder.indexOf("/"); end !== -1; end = folder.indexOf("/", end + 1)) {
+      const name = folder.slice(0, end + 1)
+      const parent = folder.slice(0, folder.lastIndexOf("/", end - 1) + 1)
+      if ((await namesIn(parent, (found) => found === name)).length === 0) return false
+    }
+    return true
   }
 
   async function withTemp(publish: (file: string) => Promise<void>): Promise<void> {
@@ -405,26 +472,33 @@ export const openFsDriver: OpenDriver<Extract<ResolvedBlobDriver, { driver: "fs"
     },
     async list({ prefix, limit, cursor, folded }) {
       await retryRemovals()
-      const entries: { name: string; folder: boolean }[] = []
-      for (const pathname of await pathnames()) {
-        if (!pathname.startsWith(prefix)) continue
-        const slash = folded ? pathname.indexOf("/", prefix.length) : -1
-        const name = slash === -1 ? pathname : pathname.slice(0, slash + 1)
-        if (entries.at(-1)?.name !== name) entries.push({ name, folder: slash !== -1 })
-      }
-      const { items, hasMore } = page(entries, cursor === undefined ? undefined : fromCursor(cursor), limit)
+      const after = cursor === undefined ? "" : fromCursor(cursor)
+      const folder = prefix.slice(0, prefix.lastIndexOf("/") + 1)
+      const [names, spelled] = await Promise.all([
+        namesIn(folder, (name) => name.startsWith(prefix) && (!folded || name > after)),
+        folder === "" || isSpelled(folder),
+      ])
+      const found = !spelled ? [] : folded ? await filled(names, limit + 1) : await pathnames(names, limit + 1, after)
+      const items = found.slice(0, limit)
+      const hasMore = found.length > limit
+      const files = items.filter((name) => !isFolder(name))
       const blobs: BlobListItem[] = []
-      for (const item of items) {
-        if (item.folder) continue
-        const meta = await readMeta(item.name)
-        if (meta)
-          blobs.push({ pathname: item.name, size: meta.size, etag: meta.etag, uploadedAt: new Date(meta.uploadedAt) })
+      for (let at = 0; at < files.length; at += FILE_READS) {
+        const batch = files.slice(at, at + FILE_READS)
+        for (const [index, meta] of (await Promise.all(batch.map(readMeta))).entries())
+          if (meta)
+            blobs.push({
+              pathname: batch[index]!,
+              size: meta.size,
+              etag: meta.etag,
+              uploadedAt: new Date(meta.uploadedAt),
+            })
       }
       return {
         blobs,
         hasMore,
-        ...(hasMore ? { cursor: toCursor(items.at(-1)!.name) } : {}),
-        ...(folded ? { folders: items.filter((item) => item.folder).map((item) => item.name) } : {}),
+        ...(hasMore ? { cursor: toCursor(items.at(-1)!) } : {}),
+        ...(folded ? { folders: items.filter(isFolder) } : {}),
       }
     },
     async delete(paths) {
