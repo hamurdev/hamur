@@ -351,6 +351,7 @@ function setupTracing(context: SetupContext): void {
     typeof server.tracing === "object" ? server.tracing.otlp : undefined,
     log.env,
     log.hamur,
+    lifetime === "request",
   )
   if (otlp) processor.addExporter(otlp)
   for (const exporter of spanExporters) processor.addExporter(exporter)

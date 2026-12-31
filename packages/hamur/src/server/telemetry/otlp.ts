@@ -8,6 +8,7 @@ export const OTLP_TIMEOUT = 10_000
 const RETRY_STATUS = new Set([429, 502, 503, 504])
 const RETRY_AFTER_CAP = 5
 const RETRY_DEFAULT = 1
+const PAUSE = 30_000
 
 /** `server.tracing.otlp`, `server.metrics.otlp` and `server.logOtlp`. */
 export interface OtlpOptions {
@@ -183,13 +184,17 @@ export async function shutdownExporter(exporter: { shutdown?(): Promise<void> })
   await exporter.shutdown?.()
 }
 
-/** Posts one encoded request with the headers, timeout and single retry both signals share. */
+/**
+ * Posts one encoded request with the headers, timeout and single retry the signals share. With `pause`, a collector that
+ * gives no answer is left alone for 30 s: the posts of that time resolve unsent, and one attempt follows it.
+ */
 export function createOtlpPost(
   signal: OtlpSignal,
   options: OtlpOptions,
   endpoint: string,
   env: OtlpEnv,
   log: Logger,
+  pause = false,
 ): (body: string, count: number) => Promise<void> {
   const protocol = env.OTEL_EXPORTER_OTLP_PROTOCOL?.trim()
   if (protocol && protocol !== "http/json") log.warn(diagnostic(HAMUR_W2038, { signal: signal.label, protocol }))
@@ -244,12 +249,28 @@ export function createOtlpPost(
     return { ok: false, retry: RETRY_STATUS.has(response.status), response, reason: `HTTP ${response.status}` }
   }
 
+  let pausedUntil = 0
+
   return async (body, count) => {
+    const probe = pausedUntil > 0
+    if (probe) {
+      if (Date.now() < pausedUntil) return
+      // Moved before the attempt, so that posts running beside this one do not wait for the collector too.
+      pausedUntil = Date.now() + PAUSE
+    }
     let result = await attempt(body)
-    if (!result.ok && result.retry) {
+    if (!result.ok && result.retry && (result.response || !probe)) {
       await sleep(retryDelay(result.response))
       result = await attempt(body)
     }
+    if (pause && !result.ok && !result.response) {
+      const paused = pausedUntil > 0
+      pausedUntil = Date.now() + PAUSE
+      if (paused) return
+      const reason = `${result.reason}; exports pause for ${PAUSE / 1000} s`
+      throw new DiagnosticError(HAMUR_E2421, { count, noun: signal.noun, reason })
+    }
+    pausedUntil = 0
     if (!result.ok) throw new DiagnosticError(HAMUR_E2421, { count, noun: signal.noun, reason: result.reason })
   }
 }
@@ -267,12 +288,13 @@ export function createOtlpExporter(
   config: false | OtlpOptions | undefined,
   env: OtlpEnv,
   log: Logger,
+  pause = false,
 ): SpanExporter | undefined {
   if (config === false) return undefined
   const options = config ?? {}
   const endpoint = otlpEndpoint(options, env)
   if (!endpoint) return undefined
-  const post = createOtlpPost(TRACES, options, endpoint, env, log)
+  const post = createOtlpPost(TRACES, options, endpoint, env, log, pause)
   const send = (spans: ReadonlySpan[], resource: SpanAttributes) =>
     post(JSON.stringify(encodeTraces(spans, resource)), spans.length)
 
