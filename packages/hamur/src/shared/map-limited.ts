@@ -1,7 +1,11 @@
 export const BATCH_CONCURRENCY = 16
 
-/** `Promise.all` of `work` over `items` with at most `BATCH_CONCURRENCY` in flight, in order; after a failure nothing new starts and the failure of the lowest index is thrown. */
-export async function mapLimited<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
+/** `Promise.all` of `work` over `items` with at most `limit` in flight, in order; after a failure nothing new starts and the failure of the lowest index is thrown. */
+export async function mapLimited<T, R>(
+  items: T[],
+  work: (item: T) => Promise<R>,
+  limit = BATCH_CONCURRENCY,
+): Promise<R[]> {
   const results: R[] = new Array(items.length)
   const failures = new Map<number, unknown>()
   let next = 0
@@ -15,7 +19,7 @@ export async function mapLimited<T, R>(items: T[], work: (item: T) => Promise<R>
       }
     }
   }
-  await Promise.all(Array.from({ length: Math.min(BATCH_CONCURRENCY, items.length) }, lane))
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, lane))
   if (failures.size) throw failures.get(Math.min(...failures.keys()))
   return results
 }
