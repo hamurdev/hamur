@@ -3,7 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getSearchFieldClearProps, isSearchFieldClearVisible } from '@hamur/ui-core'
 import type { SearchFieldChangeEventDetails } from '@hamur/ui-core'
 import { reset as resetWarnings } from '@hamur/ui-utils/warn'
-import { SearchFieldController } from '../src'
+import { createInstance } from '@hamur/ui-core/primitive/index'
+import { createTestHost } from '../../ui-core/test/primitive/host'
+import { searchFieldPrimitive, SearchFieldController } from '../src/search-field'
 
 /**
  * The DOM glue of Search Field without a framework. A small adapter holds the value and the
@@ -283,6 +285,17 @@ describe('SearchFieldController', () => {
   })
 
   describe('composition', () => {
+    it('drops the draft when the Input is detached without a replacement', async () => {
+      const { controller, input, state } = setup()
+      compose(input, 'compositionstart')
+      type(input, 'に')
+      expect(state.composingValue).toBe('に')
+      controller.setInputElement(null)
+      await Promise.resolve()
+      expect(controller.isComposing()).toBe(false)
+      expect(state.composingValue).toBeNull()
+    })
+
     it('holds the composing value and commits it with none at compositionend', () => {
       const { input, state, onValueChange } = setup()
       compose(input, 'compositionstart')
@@ -387,6 +400,115 @@ describe('SearchFieldController', () => {
       expect(document.activeElement).toBe(input)
     })
 
+    it.each([
+      { value: '', syncRender: false },
+      { value: '', syncRender: true },
+      { value: 'shoes', syncRender: false },
+      { value: 'shoes', syncRender: true },
+    ])(
+      'discards composition on Clear with value "$value" and syncRender=$syncRender',
+      ({ value, syncRender }) => {
+        const { controller, input, clear, state, onValueChange } = setup({ value, syncRender })
+        compose(input, 'compositionstart')
+        type(input, `${value}に`)
+        expect(controller.isComposing()).toBe(true)
+        expect(state.composingValue).toBe(`${value}に`)
+        clear.click()
+        expect(controller.isComposing()).toBe(false)
+        expect(state.composingValue).toBeNull()
+        expect(state.value).toBe('')
+        expect(input.value).toBe('')
+        compose(input, 'compositionend')
+        expect(state.composingValue).toBeNull()
+        expect(state.value).toBe('')
+        expect(input.value).toBe('')
+        expect(onValueChange).toHaveBeenCalledTimes(1)
+        expect(onValueChange).toHaveBeenCalledWith(
+          '',
+          expect.objectContaining({ reason: 'clear-press', trigger: clear }),
+        )
+      },
+    )
+
+    it.each([false, true])(
+      'preserves composition when Clear is canceled with syncRender=%s',
+      (syncRender) => {
+        const { controller, input, clear, state, onValueChange } = setup({
+          value: 'shoes',
+          syncRender,
+          cancel: (details) => details.reason === 'clear-press',
+        })
+        compose(input, 'compositionstart')
+        type(input, 'shoesに')
+        clear.click()
+        expect(controller.isComposing()).toBe(true)
+        expect(state.composingValue).toBe('shoesに')
+        expect(state.value).toBe('shoes')
+        expect(input.value).toBe('shoesに')
+        compose(input, 'compositionend')
+        expect(state.composingValue).toBeNull()
+        expect(state.value).toBe('shoesに')
+        expect(input.value).toBe('shoesに')
+        expect(onValueChange).toHaveBeenCalledTimes(2)
+        expect(onValueChange.mock.calls[0][1].reason).toBe('clear-press')
+        expect(onValueChange.mock.calls[1][1].reason).toBe('none')
+      },
+    )
+
+    it('ignores a trailing IME input after Clear and accepts the next edit', () => {
+      const { input, clear, state, onValueChange } = setup({ value: 'cats' })
+      compose(input, 'compositionstart')
+      type(input, 'catsに')
+      clear.click()
+      compose(input, 'compositionend')
+      input.value = 'catsに'
+      input.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText' }))
+      expect(state.value).toBe('')
+      expect(input.value).toBe('')
+      type(input, 'new')
+      expect(state.value).toBe('new')
+      expect(onValueChange).toHaveBeenCalledTimes(2)
+    })
+
+    it('ignores a discarded draft after synchronously rebinding the same input', () => {
+      const { controller, input, clear, onValueChange } = setup({ value: 'cats' })
+      compose(input, 'compositionstart')
+      type(input, 'catsに')
+      expect(controller.isComposing()).toBe(true)
+      clear.click()
+      expect(input.value).toBe('')
+      controller.setInputElement(null)
+      controller.setInputElement(input)
+      compose(input, 'compositionend')
+      input.value = 'catsに'
+      input.dispatchEvent(new InputEvent('input', { inputType: 'insertCompositionText' }))
+      expect(input.value).toBe('')
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      type(input, 'new')
+      expect(onValueChange).toHaveBeenCalledTimes(2)
+    })
+
+    it('restores the controlled value when Clear ends composition', () => {
+      const { controller, input, clear, state, onValueChange } = setup({
+        value: 'shoes',
+        controlled: true,
+      })
+      compose(input, 'compositionstart')
+      type(input, 'shoesに')
+      clear.click()
+      expect(controller.isComposing()).toBe(false)
+      expect(state.composingValue).toBeNull()
+      expect(input.value).toBe('shoes')
+      compose(input, 'compositionend')
+      expect(state.value).toBe('shoes')
+      expect(input.value).toBe('shoes')
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      expect(onValueChange).toHaveBeenCalledWith(
+        '',
+        expect.objectContaining({ reason: 'clear-press' }),
+      )
+    })
+
     it('keeps the value and focus when the clear is canceled', () => {
       const { input, clear, state } = setup({ value: 'shoes', cancel: true })
       clear.focus()
@@ -433,6 +555,39 @@ describe('SearchFieldController', () => {
   })
 
   describe('form reset', () => {
+    it.each([
+      { name: 'the initial value', value: 'all', expected: 'all', cancel: false },
+      { name: 'an edited value', value: 'cats', expected: 'all', cancel: false },
+      { name: 'a canceled value change', value: 'cats', expected: 'cats', cancel: true },
+    ])('ends the pending composition on reset with $name', async ({ value, expected, cancel }) => {
+      const { controller, input, state, onValueChange } = setup({
+        value,
+        defaultValue: 'all',
+        cancel,
+        syncRender: true,
+      })
+      compose(input, 'compositionstart')
+      type(input, 'に')
+      expect(controller.isComposing()).toBe(true)
+      await resetForm(input.form!)
+      expect(state.composingValue).toBeNull()
+      expect(input.value).toBe(expected)
+      compose(input, 'compositionend')
+      expect(state.value).toBe(expected)
+      expect(onValueChange).toHaveBeenCalledTimes(value === 'all' ? 0 : 1)
+    })
+
+    it('keeps composition active when the form reset is prevented', async () => {
+      const { controller, input, state } = setup()
+      compose(input, 'compositionstart')
+      type(input, 'に')
+      input.form!.addEventListener('reset', (event) => event.preventDefault())
+      await resetForm(input.form!)
+      expect(controller.isComposing()).toBe(true)
+      compose(input, 'compositionend')
+      expect(state.value).toBe('に')
+    })
+
     it('requests the default value with form-reset', async () => {
       const { input, state, onValueChange } = setup({ defaultValue: 'all' })
       type(input, 'shoes')
@@ -517,4 +672,40 @@ describe('SearchFieldController', () => {
       expect(spy).not.toHaveBeenCalled()
     })
   })
+})
+
+it('keeps the replacement Input and Clear connected after the old parts unbind', async () => {
+  const instance = createInstance(searchFieldPrimitive, {
+    host: createTestHost().host(),
+    options: { defaultValue: 'all' },
+  })
+  const api = instance.api
+  const stop = api.attachRoot()
+  const unbind = api.attachInput(document.createElement('input'))
+  const release = api.attachClear(document.createElement('button'))
+  const form = document.createElement('form')
+  const input = document.createElement('input')
+  const clear = document.createElement('button')
+  form.append(input, clear)
+  document.body.append(form)
+  const unbindNext = api.attachInput(input)
+  const releaseNext = api.attachClear(clear)
+  unbind()
+  release()
+  try {
+    input.focus()
+    expect(press(clear, 'pointerdown')).toBe(false)
+    compose(input, 'compositionstart')
+    expect(api.controller.isComposing()).toBe(true)
+    input.value = 'に'
+    compose(input, 'compositionend')
+    expect(instance.state.value).toBe('に')
+    await resetForm(form)
+    expect(instance.state.value).toBe('all')
+  } finally {
+    releaseNext()
+    unbindNext()
+    stop()
+    instance.destroy()
+  }
 })

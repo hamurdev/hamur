@@ -57,6 +57,7 @@ describe('<SearchField.Clear />', () => {
       await user.keyboard('c')
       expect(queryClear()).not.toBe(null)
       expect(clear()).toHaveAttribute('data-visible')
+      expect(clear()).not.toHaveAttribute('inert')
       await user.click(clear())
       expect(input().value).toBe('')
       expect(queryClear()).toBe(null)
@@ -66,13 +67,16 @@ describe('<SearchField.Clear />', () => {
       const { user } = await render(<Search clearProps={{ keepMounted: true }} />)
       expect(queryClear()).not.toBe(null)
       expect(clear()).not.toHaveAttribute('data-visible')
+      expect(clear()).toHaveAttribute('inert')
       await user.click(input())
       await user.keyboard('c')
       expect(clear()).toHaveAttribute('data-visible')
+      expect(clear()).not.toHaveAttribute('inert')
       await user.click(clear())
       expect(input().value).toBe('')
       expect(queryClear()).not.toBe(null)
       expect(clear()).not.toHaveAttribute('data-visible')
+      expect(clear()).toHaveAttribute('inert')
     })
 
     it('is not rendered on a filled read-only field', async () => {
@@ -90,6 +94,7 @@ describe('<SearchField.Clear />', () => {
         />,
       )
       expect(clear()).not.toHaveAttribute('data-visible')
+      expect(clear()).toHaveAttribute('inert')
       await user.click(clear())
       expect(onValueChange).not.toHaveBeenCalled()
       expect(input().value).toBe('cats')
