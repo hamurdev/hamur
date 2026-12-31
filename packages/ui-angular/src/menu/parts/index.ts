@@ -28,8 +28,7 @@ import {
   toOptionalBoolean,
   injectMenuPortalContext,
   injectMenuPositionerNode,
-  injectMenuPopup,
-  injectMenuList,
+  injectMenuName,
   injectMenuItem,
   injectMenuCheckboxItem,
   provideMenuItemContext,
@@ -126,13 +125,14 @@ export type MenuPopupState = SlotStateOf<typeof PRIMITIVE, 'popup'>
 export class MenuPopup {
   readonly finalFocus = input<Prop<'popup', 'finalFocus'> | undefined>(undefined)
   readonly id = input<string | undefined>(undefined)
+  readonly labelledBy = input<string | null | undefined>(undefined, { alias: 'aria-labelledby' })
   readonly className = input<ClassNameInput<MenuPopupState>>(undefined)
   readonly styleFn = input<StyleInput<MenuPopupState>>(undefined)
   protected readonly part = injectPopupPart(
     PRIMITIVE,
     'popup',
     this,
-    injectMenuPopup(this),
+    injectMenuName(this),
     anchoredKit,
   )
   readonly state = this.part.state
@@ -623,13 +623,14 @@ export type MenuListState = SlotStateOf<typeof PRIMITIVE, 'list'>
 })
 export class MenuList {
   readonly id = input<string | undefined>(undefined)
+  readonly labelledBy = input<string | null | undefined>(undefined, { alias: 'aria-labelledby' })
   readonly className = input<ClassNameInput<MenuListState>>(undefined)
   readonly styleFn = input<StyleInput<MenuListState>>(undefined)
   protected readonly part = injectPopupPart(
     PRIMITIVE,
     'list',
     this,
-    injectMenuList(this),
+    injectMenuName(this),
     anchoredKit,
   )
   readonly state = this.part.state

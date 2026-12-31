@@ -3662,6 +3662,13 @@ const ARIA_NAME_INPUTS = {
   ariaLabelledBy: { type: 'string | undefined', initial: 'undefined', alias: 'aria-labelledby' },
 }
 
+const MENU_NAME = {
+  hooks: { from: '../menuParts', name: 'injectMenuName' },
+  inputs: {
+    labelledBy: { ...ARIA_NAME_INPUTS.ariaLabelledBy, type: 'string | null | undefined' },
+  },
+}
+
 const OPTIONAL_NUMBER = {
   from: '../colorPickerParts',
   name: 'toOptionalNumber',
@@ -7561,11 +7568,11 @@ const ANGULAR_NAMES: Record<
       injected: { node: { from: '../menuParts', name: 'injectMenuPositionerNode' } },
     },
     popup: {
-      hooks: { from: '../menuParts', name: 'injectMenuPopup' },
+      ...MENU_NAME,
       own: ['initialFocus'],
-      inputs: { id: { type: 'string | undefined', initial: 'undefined' } },
+      inputs: { id: { type: 'string | undefined', initial: 'undefined' }, ...MENU_NAME.inputs },
     },
-    list: { hooks: { from: '../menuParts', name: 'injectMenuList' } },
+    list: MENU_NAME,
     item: {
       hooks: { from: '../menuParts', name: 'injectMenuItem' },
       inputs: { id: { type: 'string | undefined', initial: 'undefined' } },

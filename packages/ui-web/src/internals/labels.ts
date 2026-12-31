@@ -1,25 +1,21 @@
-import { AUTHOR_LABELS } from '@hamur/ui-dom/server-base'
+import { readAuthorLabels } from '@hamur/ui-dom/author-labels'
 import { writtenOf } from './primitive'
 import type { PartHooks } from './primitive'
 
-const authored = new WeakMap<Element, Map<string, string | null>>()
+export { watchLabelAttributes } from '@hamur/ui-dom/author-labels'
+
+export const authorLabels = (host: Element) => readAuthorLabels(host, writtenOf(host))
 
 /**
- * A part's own `aria-label` and `aria-labelledby` as the author wrote them on its element: a value
- * the part wrote itself (a slide's "1 of 5") is not read back as its author's name.
+ * The author's `aria-label` and `aria-labelledby` on the table, read once it is there; a name set
+ * on the Root element itself, its own slot prop, stays.
  */
-export function authorLabels(host: Element) {
-  const written = writtenOf(host)
-  let own = authored.get(host)
-  const first = !own
-  if (!own) authored.set(host, (own = new Map()))
-  const out: Record<string, string | undefined> = {}
-  for (const name of AUTHOR_LABELS) {
-    const value = host.getAttribute(name)
-    if (first || written?.get(name) !== value) own.set(name, value)
-    out[name] = own.get(name) ?? undefined
-  }
-  return out
+export function tableLabels(host: HTMLElement) {
+  const table = host.firstElementChild
+  if (!table) return {}
+  return Object.fromEntries(
+    Object.entries(authorLabels(table)).filter(([, value]) => value !== undefined),
+  )
 }
 
 /**

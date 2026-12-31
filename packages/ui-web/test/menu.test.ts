@@ -135,6 +135,36 @@ describe('Menu items', () => {
     expect(document.querySelector('[data-testid=b]')).toHaveAttribute('aria-checked', 'true')
   })
 
+  it.each([{ part: 'popup' }, { part: 'list' }])(
+    'keeps authored references on the $part and restores the trigger on removal',
+    async ({ part }) => {
+      const item = '<hamur-menu-item>Open</hamur-menu-item>'
+      const content = part === 'list' ? `<hamur-menu-list>${item}</hamur-menu-list>` : item
+      const html = menu('file', content).replace(
+        `<hamur-menu-${part}>`,
+        `<hamur-menu-${part} aria-labelledby="first">`,
+      )
+      await mount(`<span id="first">Files</span><span id="second">Tools</span>${html}`)
+      const trigger = document.querySelector('button')!
+      await userEvent.click(trigger)
+      await tick()
+      const element = document.querySelector(`hamur-menu-${part}`)!
+      expect(element).toHaveAccessibleName('Files')
+      element.setAttribute('aria-labelledby', 'second')
+      await tick()
+      expect(element).toHaveAccessibleName('Tools')
+      element.removeAttribute('aria-labelledby')
+      await tick()
+      expect(element).toHaveAttribute('aria-labelledby', trigger.id)
+      element.setAttribute('aria-labelledby', '  ')
+      await tick()
+      expect(element).toHaveAttribute('aria-labelledby', trigger.id)
+      element.setAttribute('aria-labelledby', 'first')
+      await tick()
+      expect(element).toHaveAccessibleName('Files')
+    },
+  )
+
   it('names a group by its label', async () => {
     await mount(
       menu(

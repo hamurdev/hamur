@@ -879,8 +879,8 @@ class PartElement extends Base {
   }
 
   /** The browser restores a form's state (back navigation, autofill): the controlled values. */
-  formStateRestoreCallback(state: unknown) {
-    const pending = this.#form?.restore(state, this.#pending)
+  formStateRestoreCallback(state: unknown, mode?: string) {
+    const pending = this.#form?.restore(state, this.#pending, mode)
     if (!pending) return
     this.#pending = pending
     this.#flush()

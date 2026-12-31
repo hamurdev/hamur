@@ -9,7 +9,8 @@ async function loadRadio() {
   const k = await loadKernel()
   const kernel = await import('@hamur/ui-core/primitive/index')
   const module = await import('../../src/radio')
-  return { ...k, kernel, ...module }
+  const { radioGroupPrimitive } = await import('../../src/radio-group')
+  return { ...k, kernel, ...module, radioGroupPrimitive }
 }
 
 type Parent = import('../../src/radio').RadioParent
@@ -43,6 +44,99 @@ describe('radioPrimitive', () => {
     for (const unmount of unmounts.splice(0)) unmount()
     document.body.innerHTML = ''
     vi.unstubAllGlobals()
+  })
+
+  it('updates and releases callback and object refs for the forwarded group input', () => {
+    const cleanup = vi.fn()
+    const first = vi.fn((_input: HTMLInputElement | null) => cleanup)
+    const second = vi.fn((_input: HTMLInputElement | null) => {})
+    const object = { current: null as HTMLInputElement | null }
+    const groupInstance = s.kernel.createInstance(s.radioGroupPrimitive, {
+      host: s.testHost.host(),
+      options: { inputRef: first },
+    })
+    unmounts.push(() => groupInstance.destroy())
+    groupInstance.wake()
+    const input = document.createElement('input')
+    const selected = document.createElement('input')
+    selected.checked = true
+    const detach = groupInstance.api.registerInput(input)
+    expect(first).toHaveBeenCalledWith(input)
+    groupInstance.update({ inputRef: first })
+    expect(first).toHaveBeenCalledOnce()
+    expect(cleanup).not.toHaveBeenCalled()
+    groupInstance.update({ inputRef: object })
+    expect(cleanup).toHaveBeenCalledOnce()
+    expect(first).toHaveBeenCalledOnce()
+    expect(object.current).toBe(input)
+    const removeSelected = groupInstance.api.registerInput(selected)
+    expect(object.current).toBe(selected)
+    detach?.()
+    expect(object.current).toBe(selected)
+    groupInstance.update({ inputRef: second })
+    expect(object.current).toBeNull()
+    expect(second).toHaveBeenCalledWith(selected)
+    removeSelected?.()
+    expect(second.mock.calls).toEqual([[selected], [null]])
+    groupInstance.update({})
+    expect(second).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps standalone input selection and fallback in sync with a replaced ref', async () => {
+    const { RadioGroupInputs } = await import('../../src/radioGroup')
+    let current: HTMLInputElement | null = null
+    const assign = (input: HTMLInputElement | null) => {
+      current = input
+    }
+    const first = vi.fn(assign)
+    const replacement = vi.fn(assign)
+    const params = { getCurrent: () => current, forward: first }
+    const registry = new RadioGroupInputs(() => params)
+    const disabled = document.createElement('input')
+    disabled.disabled = true
+    registry.register(disabled)
+    expect(first).not.toHaveBeenCalled()
+    const input = document.createElement('input')
+    const selected = document.createElement('input')
+    selected.checked = true
+    const detach = registry.register(input)
+    const removeSelected = registry.register(selected)
+    expect(first.mock.calls).toEqual([[input], [selected]])
+    params.forward = replacement
+    registry.sync()
+    registry.sync()
+    expect(replacement.mock.calls).toEqual([[selected]])
+    registry.forwardFallback(null)
+    removeSelected?.()
+    expect(current).toBe(input)
+    detach?.()
+    expect(replacement.mock.calls).toEqual([[selected], [input], [null]])
+  })
+
+  it('falls back to the remaining first enabled input when selection clears', async () => {
+    const { RadioGroupInputs } = await import('../../src/radioGroup')
+    let current: HTMLInputElement | null = null
+    const registry = new RadioGroupInputs(() => ({
+      getCurrent: () => current,
+      forward: (input) => {
+        current = input
+      },
+    }))
+    const first = document.createElement('input')
+    const second = document.createElement('input')
+    const selected = document.createElement('input')
+    selected.checked = true
+    const detach = registry.register(first)
+    registry.register(second)
+    registry.register(selected)
+    expect(current).toBe(selected)
+    detach?.()
+    selected.checked = false
+    registry.forwardFallback(null)
+    expect(current).toBe(second)
+    registry.setInput(null)
+    registry.forwardFallback(null)
+    expect(current).toBe(second)
   })
 
   const create = (options: Record<string, unknown> = {}, env?: 'server' | 'browser') =>

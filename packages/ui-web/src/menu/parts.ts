@@ -8,8 +8,9 @@ import { withMenuFilter, type MenuParentLink } from '@hamur/ui-dom/popups/menuRu
 import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import { afterCurrentAnimations } from '@hamur/ui-dom/popups/animations'
 import type { MenubarApi } from '@hamur/ui-dom/menubar'
+import { readControlLabels, watchLabelAttributes } from '@hamur/ui-dom/author-labels'
 import { keyOf } from '../internals/composite'
-import { instanceOf, parentOf, stashes } from '../internals/primitive'
+import { instanceOf, parentOf, stashes, writtenOf } from '../internals/primitive'
 import type { PartHooks } from '../internals/primitive'
 import { ELEMENT_PREFIX } from '../internals/prefix'
 
@@ -117,8 +118,6 @@ function change(host: Element & Props, handler: string, event: string) {
   }
   return fn
 }
-
-const isNamed = (host: Element) => host.hasAttribute('aria-label')
 
 const refreshers = new WeakMap<Element, () => void>()
 
@@ -260,7 +259,10 @@ const trigger: PartHooks = {
   },
 }
 
-const named_ = (): PartHooks => ({ options: (host) => ({ named: isNamed(host) }) })
+const labelled: PartHooks = {
+  options: (host) => readControlLabels(host, writtenOf(host)),
+  bind: (element, _, { refresh }) => watchLabelAttributes(element, refresh),
+}
 
 /** The hooks of the parts every menu family shares, over the popup capability's. */
 export const menuHooks: Record<string, PartHooks> = {
@@ -290,8 +292,8 @@ export const menuHooks: Record<string, PartHooks> = {
     },
   },
   trigger,
-  popup: named_(),
-  list: named_(),
+  popup: labelled,
+  list: labelled,
   item: item(),
   linkItem: item(true),
   checkboxItem: checkbox,

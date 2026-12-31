@@ -19,7 +19,6 @@ export interface RadioGroupInputsParams {
  * become the Field's fallback once the registry empties and keep blocking submission.
  */
 export class RadioGroupInputs {
-  private firstEnabled: HTMLInputElement | null = null
   private lastForward: RadioGroupInputsParams['forward']
 
   constructor(private getParams: () => RadioGroupInputsParams) {
@@ -39,45 +38,41 @@ export class RadioGroupInputs {
 
   /** Forwards the current input again, after the group's `inputRef` prop changed. */
   sync() {
-    this.setInput(this.getParams().getCurrent())
+    this.inputs.sync()
   }
 
-  /** A radio mounted or changed; returns the cleanup for when it unmounts. */
-  register = (input: HTMLInputElement | null) => {
-    if (!input) {
-      return undefined
-    }
+  private readonly inputs = radioInputSelection(() => this.getParams().getCurrent(), this.setInput)
+  register = this.inputs.register
 
-    if (!input.disabled) {
-      if (!this.firstEnabled) {
-        this.firstEnabled = input
-      }
-
-      const currentInput = this.getParams().getCurrent()
-      if (input.checked || currentInput == null || currentInput.disabled) {
-        this.setInput(input)
-      }
-    }
-
-    // Detach when this input unmounts while still forwarded, so consumers don't
-    // keep holding a disconnected node. The input may have become the forwarded
-    // one after attach (via the re-registration effect), so always return this.
-    return () => {
-      if (this.firstEnabled === input) {
-        this.firstEnabled = null
-      }
-      if (this.getParams().getCurrent() === input) {
-        this.setInput(null)
-      }
-    }
-  }
-
-  /** Falls back to the first enabled radio when the value was cleared. */
   forwardFallback(checkedValue: unknown) {
-    const fallbackInput = this.firstEnabled
-    if (checkedValue == null && fallbackInput && !fallbackInput.disabled) {
-      this.setInput(fallbackInput)
-    }
+    if (checkedValue == null) this.inputs.reset()
+  }
+}
+
+/** Input selection shared by the standalone registry and the primitive's callback and object refs. */
+export function radioInputSelection(
+  current: () => HTMLInputElement | null,
+  setInput: (input: HTMLInputElement | null) => void,
+) {
+  const inputs = new Set<HTMLInputElement>()
+  return {
+    sync: () => setInput(current()),
+    register(input: HTMLInputElement | null) {
+      if (!input) return undefined
+      inputs.add(input)
+      if (!input.disabled) {
+        const active = current()
+        if (input.checked || !active || active.disabled) setInput(input)
+      }
+      // A radio may have become the forwarded one since it was registered.
+      return () => {
+        inputs.delete(input)
+        if (current() === input) setInput(null)
+      }
+    },
+    reset() {
+      for (const input of inputs) if (!input.disabled) return setInput(input)
+    },
   }
 }
 

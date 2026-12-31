@@ -91,8 +91,8 @@ export class GroupFieldLink {
     const { labelable } = input
     this.writeField(input)
     this.api.setScope?.(input.scope)
-    this.instance.part('fieldLabel' as never).register(this.labelledBy(input))
-    this.instance.part('fieldDescription' as never).register(this.describedBy(labelable))
+    this.instance.part('fieldLabel' as never).register(labelledBy(input))
+    this.instance.part('fieldDescription' as never).register(describedBy(labelable))
   }
 
   /** The Field's state into the instance, written once per render. */
@@ -130,10 +130,7 @@ export class GroupFieldLink {
       )
     }
     const changed = last !== undefined && !Object.is(this.value, value)
-    if (
-      kind.fillsOnMount &&
-      (!last || !Object.is(this.value, value) || last.field.setFilled !== field.setFilled)
-    ) {
+    if (kind.fillsOnMount && (!last || changed || last.field.setFilled !== field.setFilled)) {
       field.setFilled(kind.filled(value))
     }
     if (changed) {
@@ -146,8 +143,8 @@ export class GroupFieldLink {
       kind.changed?.(instance, value)
     }
     this.value = value
-    this.register('fieldLabel', this.labelledBy(next))
-    this.register('fieldDescription', this.describedBy(labelable))
+    this.register('fieldLabel', labelledBy(next))
+    this.register('fieldDescription', describedBy(labelable))
   }
 
   /** The value a submitted form gets: the group's, limited to its inputs in that form. */
@@ -173,18 +170,18 @@ export class GroupFieldLink {
     this.input = undefined
   }
 
-  private labelledBy(input: GroupFieldInput) {
-    return input.labelable.labelId ?? input.legendId
-  }
-
-  private describedBy(labelable: LabelableLike) {
-    return labelable.getDescriptionProps({})['aria-describedby']
-  }
-
   private register(reference: Reference, id: string | undefined) {
     const current = this.released[reference]
     if (current && current[0] === id) return
     current?.[1]()
     this.released[reference] = [id, this.instance.part(reference as never).register(id)]
   }
+}
+
+function labelledBy(input: GroupFieldInput) {
+  return input.labelable.labelId ?? input.legendId
+}
+
+function describedBy(labelable: LabelableLike) {
+  return labelable.getDescriptionProps({})['aria-describedby']
 }

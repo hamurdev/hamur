@@ -5,10 +5,16 @@ import { closest, getTarget } from '@hamur/ui-utils/shadowDom'
 /** Controlled values in the order used by form reset and browser state restoration. */
 export class FormControlState {
   protected readonly keys: string[]
+  #cancelAutofill?: () => void
 
   constructor(protected readonly instance: AnyInstance) {
     const { options } = instance.primitive
     this.keys = Object.keys(options).filter((key) => options[key].controlled)
+  }
+
+  protected flushReset(controls: object[]) {
+    this.#cancelAutofill?.()
+    return controls.some(flushFormReset)
   }
 
   protected state() {
@@ -17,8 +23,14 @@ export class FormControlState {
   }
 
   /** Read the values in the same order as the state passed to setFormValue. */
-  restore(state: unknown, pending: Record<string, unknown> = {}) {
+  restore(state: unknown, pending: Record<string, unknown> = {}, mode?: string) {
     if (typeof state !== 'string') return
+    // Autocomplete supplies raw text, even when it happens to be valid JSON.
+    if (mode === 'autocomplete') {
+      const api = this.instance.api as { autofill?(value: string): (() => void) | undefined }
+      this.#cancelAutofill = api.autofill?.(state)
+      return
+    }
     let values: unknown
     try {
       values = JSON.parse(state)
@@ -26,6 +38,7 @@ export class FormControlState {
       return
     }
     if (!Array.isArray(values) || values.length !== this.keys.length) return
+    this.#cancelAutofill?.()
     this.keys.forEach((key, index) => (pending[key] = values[index]))
     return pending
   }

@@ -22,7 +22,8 @@ import {
   provide,
 } from './form'
 import type { Provided } from './form'
-import { hasChildren } from './primitive'
+import { groupLabelRef } from '@hamur/ui-dom/author-labels'
+import { hasChildren, writtenOf, wrote } from './primitive'
 import type { PartHooks } from './primitive'
 
 type Props = Record<string, unknown>
@@ -406,18 +407,24 @@ export const itemDisabledOf = (host: Element) =>
   Boolean((contextOf(host, ITEM)?.value as { disabled?: boolean } | undefined)?.disabled)
 
 /** A link of a group that is its Field's control (`GroupFieldLink`). */
-interface GroupLink {
-  write(input: never): void
-  sync(input: never): void
+type GroupLink = Pick<import('@hamur/ui-dom/primitive/groupField').GroupFieldLink, 'write' | 'sync'>
+
+export function radioGroupRoot(Link: new (instance: AnyInstance) => GroupLink): PartHooks {
+  const group = groupRoot(Link, { legend: true, scoped: false, roving: true, groupField: true })
+  return {
+    ...group,
+    ...groupLabelRef(writtenOf, group.bind),
+    options(host) {
+      const value = host.getAttribute('value')
+      return value !== null && !wrote(host, 'value') ? { defaultValue: value } : {}
+    },
+  }
 }
 
 /**
- * The root of a group that is its Field's control (CheckboxGroup, RadioGroup): it provides its
- * instance to its controls and runs its link after each change of its value or of the Field,
- * Form, Fieldset and labelable scope around it. `legend` names it by a Fieldset's legend; `scoped`
- * passes its labelable scope, so a control in it does not own the scope's control id;
- * `groupField` leaves the link the only one, as the five have it (the root's form side links no
- * control of its own).
+ * Provide the group's instance and sync its Field link after value or context changes.
+ * `legend` names it via a Fieldset. `scoped` leaves the control id with the enclosing group.
+ * `groupField` makes the group's link the only Field registration.
  */
 export function groupRoot(
   Link: new (instance: AnyInstance) => GroupLink,

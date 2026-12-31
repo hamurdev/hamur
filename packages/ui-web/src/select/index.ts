@@ -42,16 +42,15 @@ const parts = definePopup(selectPrimitive, selectTags, {
       groupRoot(SelectFieldLink, {
         groupField: true,
         scoped: false,
+        labelableId: true,
         label: `${ELEMENT_PREFIX}-select-label`,
       }),
       `${ELEMENT_PREFIX}-select`,
     ),
-    trigger: controlHooks(`${ELEMENT_PREFIX}-select`),
+    trigger: controlHooks,
     item: itemHooks,
     itemIndicator: indicatorHooks(`${ELEMENT_PREFIX}-select-item`),
-    label: labelHooks(undefined, (instance) =>
-      (instance.api as unknown as SelectRuntime).triggerElement(),
-    ),
+    label: labelHooks(undefined, (own) => (own.api as unknown as SelectRuntime).triggerElement()),
     group: groupHooks(`${ELEMENT_PREFIX}-select-group-label`),
     value: valueHooks((state, options) => {
       const { multiple, itemToStringValue } = options

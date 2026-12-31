@@ -20,6 +20,7 @@ import {
   shouldClearHighlightForRemovedChip,
   shouldCommitItemMouseUp,
 } from '@hamur/ui-core/combobox'
+import { findAutofillMatchIndex } from '@hamur/ui-core/select'
 import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import { findItemIndex, findSelectionIndex } from '@hamur/ui-core/item-equality'
 import {
@@ -347,6 +348,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   const woken = initiallyOpen && !(kernel.instance.state as { open?: boolean }).open
   const context = createPopupStoreContext()
   let rootController: ComboboxRootController
+  let pendingAutofill: string | undefined
   const store = new RuntimeStore<ComboboxRuntimeState>(
     {
       ...createInitialPopupStoreState(),
@@ -933,6 +935,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       const initial = previousQuery === undefined
       previousQuery = d.query
       if (initial) return
+      cancelAutofill()
       if (
         open() &&
         d.query !== '' &&
@@ -968,6 +971,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       const initial = previousSelected === undefined
       previousSelected = { value: a.selectedValue }
       if (initial || a.selectionMode === 'none') return
+      cancelAutofill()
       if (a.selectionMode === 'single' && !a.hasInputValue && !store.state.inputInsidePopup) {
         rootController.syncInputToSelectedLabel()
       }
@@ -1139,6 +1143,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
   effects.add(
     () => [derived().hasItems, aria().autoHighlight, derived().flatFilteredValues.length],
     () => {
+      if (pendingAutofill !== undefined) defer(applyAutofill)
       if (derived().hasItems && aria().autoHighlight && derived().flatFilteredValues.length === 0) {
         rootController.setIndices({ activeIndex: null })
       }
@@ -2011,6 +2016,44 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
     }
   }
 
+  // The form-associated host receives text directly, without an event on its detached input.
+  const canAutofill = () => single() && !aria().disabled && !aria().readOnly
+  function cancelAutofill() {
+    pendingAutofill = undefined
+  }
+  function autofill(next: string) {
+    pendingAutofill = canAutofill() ? next : undefined
+    if (pendingAutofill === undefined) return
+    forceMount()
+    defer(applyAutofill)
+    return cancelAutofill
+  }
+  function applyAutofill() {
+    if (pendingAutofill === undefined) return
+    if (!canAutofill()) return cancelAutofill()
+    const candidates = values()
+    if (!candidates.length) return
+    const index = findAutofillMatchIndex(
+      candidates,
+      labelsRef.current,
+      pendingAutofill,
+      aria().itemToStringValue,
+      derived().itemToStringLabel,
+    )
+    // A rendered label may differ from the serialized value of an item supplied by data.
+    if (index === -1 && !store.state.forceMounted) {
+      store.set('forceMounted', true)
+      return defer(applyAutofill)
+    }
+    cancelAutofill()
+    if (candidates[index] != null && !isSkippedOnOpen(index)) {
+      rootController.setSelectedValue(
+        candidates[index],
+        createChangeEventDetails(REASONS.none, new Event('input')),
+      )
+    }
+  }
+
   function bindHiddenInput(element: HTMLInputElement) {
     local.hiddenInput = element
     return () => {
@@ -2150,6 +2193,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
     itemsQueued = true
     queueMicrotask(() => {
       itemsQueued = false
+      applyAutofill()
       syncItemIds()
       restoreHeldIndex()
       store.set('itemsVersion', store.state.itemsVersion + 1)
@@ -2322,6 +2366,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
     bindList,
     listKeyDown,
     bindEmpty,
+    autofill,
     bindHiddenInput,
     itemEvent,
     bindItem,
@@ -2332,6 +2377,7 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
     /** Moves focus to the input, or the trigger when the input is inside the popup. */
     focusControl: () => api.controlElement()?.focus(),
     destroy() {
+      cancelAutofill()
       stopAria()
       base.destroy()
       dismiss.dispose()

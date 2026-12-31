@@ -2125,6 +2125,10 @@
           {
             "name": "id",
             "reason": "`@ignore` upstream, left out of its reference"
+          },
+          {
+            "name": "aria-labelledby",
+            "reason": "inherited from @types/react, undocumented upstream"
           }
         ],
         "solid": [

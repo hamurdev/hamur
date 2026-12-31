@@ -455,6 +455,9 @@ const noHiddenInput = [
   '<Select.Root /> > prop: multiple > should serialize multiple values correctly for form submission',
 ]
 
+/** The Root is an element of its own and keeps the author's `id`, so the Trigger takes another one: the same `id` on both would make a label point at the Root. */
+const rootKeepsId = ['<Select.Root /> > prop: id > sets the id on the trigger']
+
 /** A custom element is `display: inline` until the author's stylesheet says otherwise, so a part the test does not style has no box to scroll or measure (`inlineByDefault`). */
 const inlineByDefault = [
   '<Select.Root /> > conformance > Popup list conformance > keyboard > prevents the default scrolling of navigation keys',
@@ -612,10 +615,6 @@ const notYetMatched = [
   '<Select.Portal /> > Base UI component API > ref > attaches the ref',
   // AssertionError: expected <hamur-select-positioner …(6)></hamur-select-positioner> to be an instance of HTMLDiv
   '<Select.Positioner /> > Base UI component API > ref > attaches the ref',
-  // Error: expect(element).toHaveAttribute("for", "base-ui-w260") // element.getAttribute("for") === "base-ui-w260
-  '<Select.Root /> > Field > Field.Label links to trigger and focuses it',
-  // Error: expect(element).toHaveAttribute("id", "x-id") // element.getAttribute("id") === "x-id" |  | Expected th
-  '<Select.Root /> > Field > Field.Label links to trigger when trigger has an explicit id',
   // Error: expect(element).toHaveAttribute("aria-labelledby", "base-ui-base-ui-w-k1050") // element.getAttribute("
   '<Select.Root /> > Field > Select.Label',
   // Error: expect(element).toHaveAttribute("aria-labelledby", "second-label") // element.getAttribute("aria-labell
@@ -674,6 +673,7 @@ export const listDivergences: string[] = [
   ...noChildrenFunction,
   ...absentPartKeepsElement,
   ...noHiddenInput,
+  ...rootKeepsId,
   ...inlineByDefault,
   ...notYetMatched,
 ]
