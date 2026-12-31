@@ -1575,7 +1575,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 168,
+        "lines": 153,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -3412,7 +3412,7 @@
     "dom": 3951,
     "packages": {
       "react-next": {
-        "lines": 2128,
+        "lines": 2122,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -3447,7 +3447,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 345,
+        "lines": 348,
         "addEventListener": 1,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -4753,7 +4753,7 @@
   },
   "radio-group": {
     "core": 57,
-    "dom": 421,
+    "dom": 409,
     "packages": {
       "react-next": {
         "lines": 164,
@@ -4791,7 +4791,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 20,
+        "lines": 13,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -5415,7 +5415,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 65,
+        "lines": 59,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -5463,7 +5463,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 85,
+        "lines": 84,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -7047,7 +7047,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 262,
+        "lines": 247,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -7825,7 +7825,7 @@
   },
   "internals": {
     "core": 10265,
-    "dom": 51031,
+    "dom": 51207,
     "packages": {
       "react-next": {
         "lines": 5137,
@@ -7863,7 +7863,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 4595,
+        "lines": 4596,
         "addEventListener": 15,
         "setTimeout": 1,
         "requestAnimationFrame": 0,
