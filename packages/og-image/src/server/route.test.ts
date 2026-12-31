@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test"
+import { expect, spyOn, test } from "bun:test"
+import { setRequestScopedFlights } from "../../../hamur/src/server/in-flight.ts"
 import type { OgImageRuntime } from "../build/templates.ts"
 import { defineOgTemplate, escapeHtml } from "../template.ts"
 import { pageOf, encodeParams, imageFile, imageVersion, signedText } from "../url.ts"
@@ -277,4 +278,174 @@ test("the image cache keeps separate entries for root and the index page", async
   }
   expect(pages).toEqual(["/", "/index"])
   expect(stored.size).toBe(2)
+})
+
+/** A rasteriser that holds every render until `finish`, and a cache that counts. */
+function held(overrides: Partial<OgRouteContext> = {}) {
+  const gate = Promise.withResolvers<Uint8Array | undefined>()
+  const stored = new Map<string, Uint8Array>()
+  const calls = { render: 0, set: 0 }
+  const shared = context({
+    rasterise: () => (calls.render++, gate.promise),
+    cache: {
+      get: async (key) => stored.get(key),
+      set: async (key, bytes) => {
+        calls.set++
+        stored.set(key, bytes)
+      },
+    },
+    ...overrides,
+  })
+  const ask = (url: string, method = "GET") => answerImage(new Request(url, { method }), shared)
+  return { ask, calls, finish: gate.resolve, fail: gate.reject }
+}
+
+const arrived = () => Bun.sleep(20)
+
+test("requests for one image while it renders share the render and the cache write, GET and HEAD alike", async () => {
+  const url = await signedUrl({ title: "A" })
+  const { ask, calls, finish } = held()
+  const first = ask(url)
+  await arrived()
+  const waiting = Promise.all([first, ask(url), ask(url, "HEAD")])
+  await arrived()
+  finish(PNG_BYTES)
+  const answers = await waiting
+  expect(calls).toEqual({ render: 1, set: 1 })
+  expect(answers.map((response) => response.headers.get("content-type"))).toEqual(Array(3).fill("image/png"))
+  expect(await Promise.all(answers.map(async (response) => (await response.arrayBuffer()).byteLength))).toEqual([
+    PNG_BYTES.length,
+    PNG_BYTES.length,
+    0,
+  ])
+})
+
+test("a render that fails rejects every waiting request and is not remembered", async () => {
+  const url = await signedUrl({ title: "A" })
+  let renders = 0
+  const { ask } = held({
+    rasterise: async () => {
+      await arrived()
+      if (++renders === 1) throw new Error("tab crashed")
+      return PNG_BYTES
+    },
+  })
+  const answers = await Promise.allSettled([ask(url), ask(url), ask(url)])
+  expect(answers.map((answer) => answer.status === "rejected" && answer.reason.message)).toEqual(
+    Array(3).fill("tab crashed"),
+  )
+  expect(renders).toBe(1)
+  expect((await ask(url)).status).toBe(200)
+  expect(renders).toBe(2)
+})
+
+test("a finished render is not kept: without a cache, or after an SVG in place of the PNG, the next request renders again", async () => {
+  const url = await signedUrl({ title: "A" })
+  let renders = 0
+  const { ask } = held({ cache: undefined, rasterise: async () => (renders++, await arrived(), undefined) })
+  const answers = await Promise.all([ask(url), ask(url)])
+  expect(answers.map((response) => response.headers.get("cache-control"))).toEqual(["no-store", "no-store"])
+  expect(renders).toBe(1)
+  await ask(url)
+  expect(renders).toBe(2)
+})
+
+test("another image, another origin and hamur dev each render on their own", async () => {
+  const url = await signedUrl({ title: "A" })
+  const other = await signedUrl({ title: "B" })
+  for (const [urls, over, renders] of [
+    [[url, url], {}, 1],
+    [[url, other], {}, 2],
+    [[url, url.replace("example.com", "other.example")], {}, 2],
+    [[url, url], { dev: true }, 2],
+  ] as const) {
+    const { ask, calls, finish } = held(over)
+    const waiting = Promise.all(urls.map((each) => ask(each)))
+    await arrived()
+    finish(PNG_BYTES)
+    await waiting
+    expect(calls.render).toBe(renders)
+  }
+})
+
+test("a request whose signature does not fit its props is refused while that signature's image renders", async () => {
+  const url = await signedUrl({ title: "A" })
+  const { ask, finish } = held()
+  const first = ask(url)
+  await arrived()
+  const forged = new URL(url)
+  forged.searchParams.set("p", encodeParams(["Post", { title: "B" }, 1200, 630]))
+  const refused = await ask(forged.href)
+  finish(PNG_BYTES)
+  expect(refused.status).toBe(403)
+  expect((await first).status).toBe(200)
+})
+
+test("on Workers, where a request cannot await another request's promise, each request renders", async () => {
+  setRequestScopedFlights(true)
+  try {
+    const url = await signedUrl({ title: "A" })
+    const { ask, calls, finish } = held()
+    const waiting = Promise.all([ask(url), ask(url)])
+    await arrived()
+    finish(PNG_BYTES)
+    await waiting
+    expect(calls.render).toBe(2)
+  } finally {
+    setRequestScopedFlights(false)
+  }
+})
+
+test("a render that has run for the rasteriser's bound is joined no more: the next request renders anew, and later ones join that", async () => {
+  const url = await signedUrl({ title: "hung" })
+  let templates = 0
+  const hung = Promise.withResolvers<string>()
+  const fresh = Promise.withResolvers<string>()
+  const { ask, finish } = held({
+    template: async () => () => (++templates === 1 ? hung.promise : fresh.promise),
+  })
+  let now = 1000
+  const clock = spyOn(performance, "now").mockImplementation(() => now)
+  try {
+    const first = ask(url)
+    await arrived()
+    now += 9_999
+    const joined = ask(url)
+    await arrived()
+    expect(templates).toBe(1)
+    now += 1
+    const second = ask(url)
+    await arrived()
+    const third = ask(url)
+    await arrived()
+    expect(templates).toBe(2)
+    finish(PNG_BYTES)
+    fresh.resolve("<b>ok</b>")
+    expect((await Promise.all([second, third])).map((response) => response.status)).toEqual([200, 200])
+    hung.resolve("<b>late</b>")
+    expect((await Promise.all([first, joined])).map((response) => response.status)).toEqual([200, 200])
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+test("a failed cache write fails the request that rendered and no other, and is not remembered", async () => {
+  const url = await signedUrl({ title: "A" })
+  let writes = 0
+  let renders = 0
+  const { ask } = held({
+    rasterise: async () => (renders++, await arrived(), PNG_BYTES),
+    cache: {
+      get: async () => undefined,
+      set: async () => {
+        if (++writes === 1) throw new Error("store dropped")
+      },
+    },
+  })
+  const [starter, ...others] = await Promise.allSettled([ask(url), ask(url), ask(url)])
+  expect(starter!.status === "rejected" && starter!.reason.message).toBe("store dropped")
+  expect(others.map((answer) => answer.status === "fulfilled" && answer.value.status)).toEqual([200, 200])
+  expect(renders).toBe(1)
+  expect((await ask(url)).status).toBe(200)
+  expect(renders).toBe(2)
 })
