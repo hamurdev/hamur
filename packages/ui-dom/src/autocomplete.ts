@@ -6,9 +6,10 @@ import {
   resolveAutocompleteQuery,
   resolveInlineCompletion,
   shouldDropInlineCompletion,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/autocomplete'
 import type { AutocompleteMode } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import {
   comboboxApi,
   comboboxSharedOptions,

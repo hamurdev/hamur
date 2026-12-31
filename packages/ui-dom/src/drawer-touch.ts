@@ -1,9 +1,5 @@
-import {
-  BASE_UI_SWIPE_IGNORE_ATTRIBUTE,
-  BASE_UI_SWIPE_IGNORE_SELECTOR,
-  DRAWER_AXIS_LOCK_BIAS,
-  DRAWER_AXIS_LOCK_SLOP,
-} from '@hamur/ui-core'
+import { BASE_UI_SWIPE_IGNORE_ATTRIBUTE, BASE_UI_SWIPE_IGNORE_SELECTOR } from '@hamur/ui-core/swipe'
+import { DRAWER_AXIS_LOCK_BIAS, DRAWER_AXIS_LOCK_SLOP } from '@hamur/ui-core/drawer'
 import type { SwipeDirection } from '@hamur/ui-core'
 import { getParentNode, isHTMLElement } from '@floating-ui/utils/dom'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

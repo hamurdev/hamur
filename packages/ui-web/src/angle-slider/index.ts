@@ -1,4 +1,5 @@
-import { formatAngleSliderValue, getRangeLocale } from '@hamur/ui-core'
+import { formatAngleSliderValue } from '@hamur/ui-core/angle-slider'
+import { getRangeLocale } from '@hamur/ui-core/range'
 import {
   angleSliderPrimitive,
   angleSliderTags,

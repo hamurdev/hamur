@@ -1,6 +1,6 @@
 import { lstat, realpath, stat } from "node:fs/promises"
 import { basename, dirname, isAbsolute, join, resolve } from "node:path"
-import { isInside } from "./watch.ts"
+import { isInside } from "./watch-paths.ts"
 
 const MAX_BODY = 16 * 1024
 const BAD_BODY = "open-in-editor needs { file, line?, column? }"

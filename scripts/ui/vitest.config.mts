@@ -15,6 +15,7 @@ export default defineConfig({
       'packages/ui-angular/vitest.neutral.config.mts',
       'packages/ui-solid/vitest.neutral.config.mts',
       'packages/ui-web/vitest.neutral.config.mts',
+      'packages/ui/vitest.package.config.mts',
       'packages/ui/vitest.react.config.mts',
       'packages/ui/vitest.react-chromium.config.mts',
       'packages/ui/vitest.vue.config.mts',

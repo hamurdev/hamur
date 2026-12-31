@@ -1,12 +1,8 @@
 import { triggerPopupBindings } from './popups/popoverRuntime'
 import { namePopup } from './popups/popupName'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
 import {
-  REASONS,
   canCascaderItemOpen,
-  compareItemEquality,
-  createChangeEventDetails,
-  createTreeModelFromItems,
-  createTreeValueMatcher,
   getCascaderAnnouncement,
   getCascaderColumns,
   getCascaderFirstChild,
@@ -18,27 +14,29 @@ import {
   getCascaderPathText,
   getCascaderResults,
   getCascaderValueText,
-  getListboxTargetIndex,
-  getListboxValueAfterPress,
-  getTreeCascadeChanges,
-  getTreeCheckedStates,
-  getTreeSelectTriggerAriaProps,
-  getTreeSelectedValues,
-  defaultItemEquality,
   isCascaderFiltering,
   isCascaderItemSelectable,
   isCascaderParent,
   isCascaderPointerHeadingTo,
   isCascaderValueIn,
-  isComposingKeyEvent,
+} from '@hamur/ui-core/cascader'
+import { compareItemEquality, defaultItemEquality } from '@hamur/ui-core/item-equality'
+import {
+  createTreeModelFromItems,
+  createTreeValueMatcher,
+  getTreeCascadeChanges,
+  getTreeCheckedStates,
+  getTreeSelectedValues,
   normalizeTreeCascadeValue,
   isTreeDirty,
   isTreeFilled,
   projectTreeCascadeValue,
-  styleToString,
-  toNativeEvent,
   toggleTreeChecked,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tree'
+import { getListboxTargetIndex, getListboxValueAfterPress } from '@hamur/ui-core/listbox'
+import { getTreeSelectTriggerAriaProps } from '@hamur/ui-core/tree-select'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   CascaderColumn,
   CascaderLabels,
@@ -58,13 +56,10 @@ import { Typeahead } from './popups/typeahead'
 import { FormReset } from './form-reset'
 import { Timeout } from './popups/timeout'
 import { LiveStatus } from './live-status'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,

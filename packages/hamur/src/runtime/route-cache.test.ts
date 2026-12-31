@@ -1143,6 +1143,46 @@ test("invalidateRouteCache of a path nobody asked for yet, here or on another in
   }
 })
 
+for (const path of ["/api/x", "/_hamur/fn/x"]) {
+  test(`a waiter on ${path} fills its own entry with its own tags and lifetime`, async () => {
+    mountStorage("cache", memoryDriver())
+    let calls = 0
+    const cache = { maxAge: 600, tags: ["posts"] }
+    const respond = async (event: HamurEvent) => {
+      const n = ++calls
+      await Bun.sleep(5)
+      if (n === 1) event.response.status = 500
+      else {
+        await cacheTag(event, "item")
+        cacheLife(event, { maxAge: 5 })
+      }
+      return { n }
+    }
+    const read = defineHandler({ method: "GET", cache, handler: (_: unknown, { event }) => respond(event) })
+    const handler = createAppHandler({
+      routes: [],
+      adapter: { render: async () => ({ body: "" }) },
+      rootId: "r",
+      cdnTagHeader: "cache-tag",
+      serverRoutes: rawRoutes([{ name: "x", path: "/api/x", handler: async () => ({ default: respond }) }]),
+      routeRules: { "/api/x": { cache } },
+      serverFunctions: new Map([["x", { name: "x", label: "x.ts#x", method: read.method, load: async () => read }]]),
+    })
+    const get = () => handler.fetch(new Request("http://localhost" + path))
+    const pair = await Promise.all([get(), get()])
+    expect(pair.map((r) => r.status).sort()).toEqual([200, 500])
+    for (const response of [pair.find((r) => r.ok)!, await get()]) {
+      expect(response.headers.get("cache-tag")).toBe(
+        path === "/api/x"
+          ? "posts,item,path:/api/x,layout:/api/x,layout:/api,layout:/"
+          : "posts,item,path:/_hamur/fn/x",
+      )
+      expect(response.headers.get("cache-control")).toContain(path === "/api/x" ? "s-maxage=5" : "max-age=5")
+    }
+    expect(calls).toBe(2)
+  })
+}
+
 test("a cached answer carries its entry's tags in the preset's tag header, explicit first and the deepest layout first", async () => {
   mountStorage("cache", memoryDriver())
   const api = setup(

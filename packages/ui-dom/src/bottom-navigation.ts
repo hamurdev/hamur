@@ -8,13 +8,14 @@ import {
   getBottomNavigationWarnings,
   isBottomNavigationKeyboardOpen,
   reduceBottomNavigationScroll,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/bottom-navigation'
 import type {
   BottomNavigationCollapseOnScroll,
   BottomNavigationScrollInput,
   BottomNavigationScrollState,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   PartContext,

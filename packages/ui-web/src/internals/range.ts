@@ -1,4 +1,4 @@
-import { RANGE_PRESENTATION_TEXT, getRangeLocale } from '@hamur/ui-core'
+import { RANGE_PRESENTATION_TEXT, getRangeLocale } from '@hamur/ui-core/range'
 import type { PartHooks } from './primitive'
 
 const HIDDEN =

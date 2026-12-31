@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { createControllableState } from '@hamur/ui-core'
+import { createControllableState } from '@hamur/ui-core/controllable-state'
 import type { ControllableState, ControllableStateOptions, ReactiveHost } from '@hamur/ui-core'
 
 /**

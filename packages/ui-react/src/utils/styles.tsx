@@ -1,4 +1,4 @@
-import { DISABLE_SCROLLBAR_CLASS_NAME, DISABLE_SCROLLBAR_CSS } from '@hamur/ui-core'
+import { DISABLE_SCROLLBAR_CLASS_NAME, DISABLE_SCROLLBAR_CSS } from '@hamur/ui-core/scroll-area'
 
 export const styleDisableScrollbar = {
   className: DISABLE_SCROLLBAR_CLASS_NAME,

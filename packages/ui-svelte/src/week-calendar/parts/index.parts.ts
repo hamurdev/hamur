@@ -21,7 +21,7 @@ export {
   getWeekStart,
   getWeeksInWeekYear,
   parseWeekString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/date'
 export type {
   WeekCalendarRootProps,
   WeekCalendarRootSharedProps,

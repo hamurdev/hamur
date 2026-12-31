@@ -1,6 +1,6 @@
 'use client'
 import type * as React from 'react'
-import { getCarouselValueText } from '@hamur/ui-core'
+import { getCarouselValueText } from '@hamur/ui-core/carousel'
 import { getCarouselStateModel } from '@hamur/ui-dom/carousel'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { usePart, useSelect } from '../../internals/primitive'

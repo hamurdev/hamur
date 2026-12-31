@@ -1,7 +1,7 @@
 import { getContext, setContext } from 'svelte'
 import { createAttachmentKey } from 'svelte/attachments'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom'
+import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import type { TreegridSection } from '@hamur/ui-dom/treegrid'
 import { getTreegridCheckboxInfo, getTreegridRows } from '@hamur/ui-dom/treegrid-primitive'
 import type {

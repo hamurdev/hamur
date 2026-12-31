@@ -9,7 +9,7 @@ import {
 import type { Logger } from "../../log/index.ts"
 import { matchesBearer } from "../crypto/bearer.ts"
 import { createOtlpMetricExporter } from "./otlp-metrics.ts"
-import { isSelfTimed, type OtlpOptions } from "./otlp.ts"
+import { isSelfTimed, shutdownExporter, type OtlpOptions } from "./otlp.ts"
 import { renderPrometheus } from "./prometheus.ts"
 import type { SpanAttributes } from "./trace.ts"
 import { DiagnosticError, diagnostic } from "../../shared/diagnostic-link.ts"
@@ -562,7 +562,7 @@ export function createServerMetrics(
       timer = undefined
       if (running.size) await Promise.all(running)
       await exportAll()
-      await Promise.all([...exporters].map((exporter) => Promise.resolve(exporter.shutdown?.()).catch(warnFailed)))
+      await Promise.all([...exporters].map((exporter) => shutdownExporter(exporter).catch(warnFailed)))
     },
   }
 }

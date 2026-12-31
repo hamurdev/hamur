@@ -16,7 +16,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { EmbeddedViewRef, Provider, Signal, WritableSignal } from '@angular/core'
-import { MARQUEE_CSS } from '@hamur/ui-core'
+import { MARQUEE_CSS } from '@hamur/ui-core/marquee'
 import { authoredLabels, useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
 import { getMarqueeCopies, marqueePrimitive } from '@hamur/ui-dom/marquee'
 import type { MarqueeApi, MarqueeView } from '@hamur/ui-dom/marquee'

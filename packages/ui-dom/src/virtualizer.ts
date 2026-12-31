@@ -22,9 +22,9 @@ import {
   getVirtualizerState,
   resolveVirtualizerItemAria,
   splitRetained,
-  styleToString,
   toLogicalOffset,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/virtualizer'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   FollowReading,
   VirtualizerActiveItem,
@@ -40,7 +40,8 @@ import type {
   VirtualizerSnapshot,
 } from '@hamur/ui-core'
 import { resolveScrollPadding } from './scroll-anchoring'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { findScrollableAncestor } from './scrollable'
 import { focusable, isFocusable } from './popups/tabbable'

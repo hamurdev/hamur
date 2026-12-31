@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { createRouteRules, type RouteRuleTable } from "../shared/route-rules.ts"
-import { embeddedFile, staticHeaders } from "../shared/static.ts"
+import { answerFile, embeddedFile, staticHeaders } from "../shared/static.ts"
 import type { Manifest } from "../build/context.ts"
 import { chunkClosure, indexChunks } from "../runtime/chunk-closure.ts"
 import type { PublicAssets } from "./public-assets.ts"
@@ -35,7 +35,7 @@ type Fallback = (
   request: Request,
   server: Bun.Server<SocketBinding>,
 ) => Promise<Response | undefined> | Response | undefined
-export type StaticRoutes = Record<string, Partial<Record<Bun.Serve.HTTPMethod, Response | Fallback>>>
+export type StaticRoutes = Record<string, Partial<Record<Bun.Serve.HTTPMethod, Fallback>>>
 
 /**
  * The shared client files of a build, by path below the public directory: the client entry, then the JS, with the files it imports
@@ -54,14 +54,7 @@ export function sharedClientFiles(manifest: Manifest, assetsPath: string): strin
   return [...files]
 }
 
-/**
- * A prebuilt `Response` per shared client file, as the handler's static step would answer a `GET`, up to `max` bytes in total in
- * the order of `files`; every other file stays on the handler. A file outside the assets directory or the table, a file with
- * precompressed variants, an audio or video file, a file a route rule can match, a file whose size is not the table's and a path
- * Bun would read as a pattern stay on the handler too, as does every method but `GET` and `HEAD`. With `compress`, a file the
- * handler would compress is compressed once per coding, on first use, and answered from memory. A `Range`, a matching validator
- * and `HEAD` take the handler's own path over the file in memory.
- */
+/** Register shared client files in manifest order up to the byte limit. A rule or a precompressed variant needs the full handler. */
 export function staticRoutes(
   option: StaticRoutesOption,
   fallback: Fallback,
@@ -100,17 +93,20 @@ export function staticRoutes(
       continue
     }
     if (bytes.length !== asset.size) continue
-    const file = embeddedFile(path, { size: asset.size, mtimeMs: 0, etag: asset.etag }, () => new Blob([bytes]))
+    const file = embeddedFile(
+      path,
+      { size: asset.size, mtimeMs: Bun.file(dir + path).lastModified, etag: asset.etag },
+      () => new Blob([bytes]),
+    )
     const headers = staticHeaders(path, file, option.assetsPath)
-    // a static route answers a Range request with the whole file; audio and video are fetched by range
-    if (/^(audio|video)\//.test(headers.get("content-type") ?? "")) continue
     total += asset.size
     headers.set("accept-ranges", "bytes")
     headers.set("content-length", String(asset.size))
     for (const [name, value] of Object.entries(option.securityHeaders)) if (!headers.has(name)) headers.set(name, value)
-    const response = new Response(bytes, { headers })
-    const answer = encode?.(bytes, headers, file) ?? response
-    const methods: Partial<Record<Bun.Serve.HTTPMethod, Response | Fallback>> = { GET: answer, HEAD: answer }
+    const prepared = { body: file, headers }
+    const plain = (request: Request) => answerFile(request, file, prepared)
+    const answer = encode ? encode(bytes, prepared, plain) : plain
+    const methods: Partial<Record<Bun.Serve.HTTPMethod, Fallback>> = { GET: answer, HEAD: answer }
     for (const method of METHODS) methods[method] = fallback
     routes[`${prefix}${path}`] = methods
   }

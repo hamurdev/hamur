@@ -46,7 +46,7 @@
   import { isShadowRoot } from '@floating-ui/utils/dom'
   import type { Snippet } from 'svelte'
   import { ownerVisuallyHidden, placeAfterPortalNode } from '@hamur/ui-dom/popups/portalOwner'
-  import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+  import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
   import {
     disableFocusInside,
     enableFocusInside,
@@ -56,7 +56,7 @@
   } from '@hamur/ui-dom/popups/tabbable'
   import { addEventListener } from '@hamur/ui-utils/addEventListener'
   import { mergeCleanups } from '@hamur/ui-utils/mergeCleanups'
-  import { styleToString } from '@hamur/ui-core'
+  import { styleToString } from '@hamur/ui-core/props'
   import RenderElement from './Element.svelte'
   import type { RenderSnippet } from './Element.svelte'
   import EventRoot from './EventRoot.svelte'

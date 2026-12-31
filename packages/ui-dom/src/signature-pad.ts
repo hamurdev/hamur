@@ -1,10 +1,8 @@
+import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
 import {
-  REASONS,
   SignatureHistory,
   SignatureStrokeBuilder,
-  createFieldFocusTracker,
   createSignaturePadChangeDetails,
-  getLiveRegionProps,
   getSignatureExportLayout,
   getSignaturePadAnnouncement,
   getSignaturePadExportType,
@@ -21,10 +19,11 @@ import {
   isSignaturePadRasterFormat,
   isSignaturePadValue,
   signatureToSVG,
-  styleToString,
-  toNativeEvent,
   toSignaturePadValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/signature-pad'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
+import { getLiveRegionProps } from '@hamur/ui-core/live-announcer'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   Props,
   SignatureExportOptions,
@@ -40,14 +39,10 @@ import type {
   SignatureStroke,
   SignatureStrokeWidths,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   AttrNames,

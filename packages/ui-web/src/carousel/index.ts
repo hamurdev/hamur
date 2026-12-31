@@ -1,4 +1,4 @@
-import { getCarouselValueText } from '@hamur/ui-core'
+import { getCarouselValueText } from '@hamur/ui-core/carousel'
 import { carouselPrimitive, carouselTags, getCarouselStateModel } from '@hamur/ui-dom/carousel'
 import type { CarouselApi } from '@hamur/ui-dom/carousel'
 import { afterCommit } from '../internals/commit'

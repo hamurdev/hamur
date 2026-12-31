@@ -1,4 +1,7 @@
-import { ANNOUNCEMENT_BANNER_DEFAULTS, getAnnouncementBannerQueue } from '@hamur/ui-core'
+import {
+  ANNOUNCEMENT_BANNER_DEFAULTS,
+  getAnnouncementBannerQueue,
+} from '@hamur/ui-core/announcement-banner'
 import type { AnnouncementBannerItem, AnnouncementBannerStorage } from '@hamur/ui-core'
 
 export interface AnnouncementBannerPrehydrationOptions {

@@ -15,10 +15,10 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal, Type } from '@angular/core'
-import { mergeClassNames } from '@hamur/ui-core'
-import { awakeApi as runtimeOf } from '@hamur/ui-core/primitive/index'
+import { mergeClassNames } from '@hamur/ui-core/props'
+import { awakeApi as runtimeOf } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance, Primitive } from '@hamur/ui-core/primitive/index'
-import { warnOnButtonMismatch } from '@hamur/ui-dom'
+import { warnOnButtonMismatch } from '@hamur/ui-core/primitive/button-mismatch'
 import { DISMISS_CAPTURE_EVENT_TYPES, DISMISS_CAPTURE_KEYS } from '@hamur/ui-dom/popups/dismiss'
 import { ownerVisuallyHidden, placeAfterPortalNode } from '@hamur/ui-dom/popups/portalOwner'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'

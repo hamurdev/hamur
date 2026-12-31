@@ -1,22 +1,23 @@
+import { FOLLOW_PRESS_PAUSE, getFollowElementTarget } from '@hamur/ui-core/follow'
+import { LIVE_ANNOUNCER_CLEAR_DELAY } from '@hamur/ui-core/live-announcer'
 import {
-  FOLLOW_PRESS_PAUSE,
-  LIVE_ANNOUNCER_CLEAR_DELAY,
   LOG_ANNOUNCE,
   LOG_DEFAULTS,
   LOG_IGNORE_ATTRIBUTE,
   LOG_STATUS_WARNING,
   LOG_VIRTUALIZER_ANCHOR_WARNING,
   LOG_VIRTUALIZER_SCROLLER_WARNING,
-  REASONS,
   diffLogItems,
-  getFollowElementTarget,
   getLogAnnouncements,
   getLogJumpLabel,
   getLogWarnings,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/log'
+import { REASONS } from '@hamur/ui-core/events'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type { LogAnnounce, LogLabels } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,

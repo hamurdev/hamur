@@ -1,5 +1,6 @@
-import { REASONS } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt, ref } from '@hamur/ui-core/primitive/index'
+import { REASONS } from '@hamur/ui-core/events'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { ResolvedOptions, StateView } from '@hamur/ui-core/primitive/index'
 import { createPopoverRuntime } from './popups/popoverRuntime'
 import type { PopoverRenderer, PopoverRuntime } from './popups/popoverRuntime'

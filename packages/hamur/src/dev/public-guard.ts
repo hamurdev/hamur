@@ -1,3 +1,5 @@
+import { publicBrowserFile } from "../build/import-guard.ts"
+import type { SourceRoots } from "../build/layers.ts"
 import { join } from "node:path"
 import type { StaticFile } from "../shared/static.ts"
 import { isHamurError } from "../app/error.ts"
@@ -10,9 +12,14 @@ import { ruleRequest } from "../runtime/rule-request.ts"
 import { createAccessRules, createRouteRules, type RouteRuleTable } from "../shared/route-rules.ts"
 import { stripBase } from "../shared/url.ts"
 
-export async function publicFile(publicFolders: string[], path: string): Promise<StaticFile | undefined> {
+export async function publicFile(
+  options: SourceRoots,
+  publicFolders: string[],
+  path: string,
+): Promise<StaticFile | undefined> {
   for (const dir of publicFolders) {
-    const file = Bun.file(join(dir, path))
+    const file = publicBrowserFile(options, dir, join(dir, path))
+    if (!file) continue
     const info = await file.stat().catch(() => undefined)
     if (info?.isFile()) return { size: info.size, mtimeMs: info.mtimeMs, open: () => file }
   }

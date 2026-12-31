@@ -3,7 +3,7 @@
  * `autocompleteKind`. The root is form-associated and is its Field's control through its link; the
  * hidden input is a detached one, and a multiple value's entries go to the form besides it.
  */
-import { createItemCollection, hasComboboxValue } from '@hamur/ui-core'
+import { createItemCollection, hasComboboxValue } from '@hamur/ui-core/combobox'
 import { liveComboboxFilter } from '@hamur/ui-dom/combobox-filter'
 import type { Filter, GetFilterParameters } from '@hamur/ui-dom'
 import { error } from '@hamur/ui-utils/error'

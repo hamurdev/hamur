@@ -1216,6 +1216,27 @@ describe("update", () => {
 })
 
 describe("useAsyncData", () => {
+  test("a refresh during setup puts the replacement in HTML and the payload", async () => {
+    const asyncData = createAsyncData({ ssr: true })
+    let runs = 0
+    const Page = {
+      setup() {
+        const entry = useAsyncData<string>("k", async () => {
+          const run = ++runs
+          await Bun.sleep(run === 1 ? 30 : 10)
+          return `v${run}`
+        })
+        void entry.refresh()
+        return () => h("p", `${entry.status.value} ${entry.data.value}`)
+      },
+    }
+    const app = { asyncData } as unknown as AppContext
+    const output = await text((await render(context([{ id: "p", component: Page }], { app }))).body)
+    await asyncData.settled()
+    expect(asyncData.dump()).toEqual({ k: { data: "v2" } })
+    expect(output).toBe("<p>success v2</p>")
+  })
+
   test("the server prefetches a lazy entry and dumps it", async () => {
     const asyncData = createAsyncData({ ssr: true })
     const Page = {
