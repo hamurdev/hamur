@@ -15,7 +15,7 @@ import {
   truncateDrillDownMenuPath,
 } from '@hamur/ui-core/drill-down-menu'
 import { REASONS } from '@hamur/ui-core/events'
-import { VERTICAL_LIST_KEYS, getListKeyTarget } from '@hamur/ui-core/list-keys'
+import { VERTICAL_LIST_KEYS } from '@hamur/ui-core/list-keys'
 import type {
   DrillDownMenuActivationDirection,
   DrillDownMenuLabels,
