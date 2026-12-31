@@ -11,12 +11,12 @@ import {
   createTextVNode,
 } from 'vue'
 import type { Component, PropType, VNode } from 'vue'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   getColorChannelFormatOptions,
   getColorChannelState,
   setColorPickerChannel,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/colorPicker'
 import type {
   ChangeEventDetails,
   Color,
@@ -29,7 +29,7 @@ import type {
   WorkingColor,
   WorkingColorSpace,
 } from '@hamur/ui-core'
-import { createColorPickerPartDetails, isColorPickerPartNamed } from '@hamur/ui-dom'
+import { createColorPickerPartDetails, isColorPickerPartNamed } from '@hamur/ui-dom/colorPicker'
 import {
   ColorPickerFieldLink,
   colorPickerAreaPrimitive,

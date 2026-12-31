@@ -4,9 +4,9 @@ import {
   LIVE_ANNOUNCER_MOUNT_DELAY,
   getLiveAnnouncerMissingWarning,
   getLiveRegionProps,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/live-announcer'
 import type { AnnounceOptions, LiveAnnouncerPoliteness, LiveAnnouncerState } from '@hamur/ui-core'
-import { definePrimitive } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import { createLogOnce } from '@hamur/ui-utils/createLogOnce'
 import { activeElement } from '@hamur/ui-utils/shadowDom'

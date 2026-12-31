@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getFileUploadErrorText } from '@hamur/ui-core'
+  import { getFileUploadErrorText } from '@hamur/ui-core/file-upload'
   import type { FileUploadError } from '@hamur/ui-core'
   import { getFileUploadPartItemState } from '@hamur/ui-dom/file-upload'
   import { requireRoot } from '../internals/options.svelte'

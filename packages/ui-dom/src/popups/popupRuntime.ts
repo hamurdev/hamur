@@ -1,4 +1,5 @@
-import { createChangeEventDetails, realm, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { realm } from '@hamur/ui-core/primitive/env'
 import type { AnyInstance } from '@hamur/ui-core'
 import type { ChangeInit } from '@hamur/ui-core/primitive/index'
 import { createAnimationsFinished } from './animations'

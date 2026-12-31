@@ -3,7 +3,7 @@ import {
   getDatePickerPopupLabel,
   getDatePickerTriggerLabel,
   resolveDatePickerValueProp,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/datePicker'
 import type {
   CalendarUnit,
   DatePickerKind,

@@ -1,5 +1,5 @@
 import { REASONS } from '@hamur/ui-core/events'
-import { definePrimitive } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import {
   getNextToggleGroupValue,

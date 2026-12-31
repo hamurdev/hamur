@@ -1,8 +1,8 @@
+import { hasNullItemLabel } from '@hamur/ui-core/value-label'
 import {
-  hasNullItemLabel,
   hasSelectedValue as selectHasSelectedValue,
   isItemValueSelected,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/select'
 import { popupStoreSelectors } from '@hamur/ui-dom/popups/store'
 import { valuePopupSelectors } from '../valuePopup'
 import type { ValuePopupContext, ValuePopupState } from '../valuePopup'

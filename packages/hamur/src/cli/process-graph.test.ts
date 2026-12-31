@@ -84,7 +84,7 @@ const ALLOWED: Record<string, string[]> = {
     "src/app/{action,form}.ts",
     "src/build/{css-targets,defines,env,import-hooks,layers,source-scan,sourcemap}.ts",
     "src/cli/reader.ts",
-    "src/dev/{bunfig,plan,runner-protocol,stamps,start,stop,tls}.ts",
+    "src/dev/{bunfig,plan,runner-protocol,stamps,start,stop,tls,watch-paths}.ts",
     "src/hooks/index.ts",
     "src/kit/{context,module}.ts",
     "src/markdown/frontmatter.ts",

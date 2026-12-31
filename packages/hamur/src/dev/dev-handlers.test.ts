@@ -11,9 +11,11 @@ import {
   devHandlerFiles,
   loadDevHandlers,
   matchesRoute,
-  serveDevHandler,
+  matchingHandlers,
+  serveDevHandler as serveSelected,
   type DevHandlerEntry,
 } from "./dev-handlers.ts"
+import { stripBase } from "../shared/url.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 
 const apps: FakeApp[] = []
@@ -39,6 +41,11 @@ const entry = (route: string, handler: DevHandlerEntry["handler"]): DevHandlerEn
   handler,
   source: "test",
 })
+
+function serveDevHandler(entries: DevHandlerEntry[], request: Request, baseURL: string, cross?: () => boolean) {
+  const handlers = matchingHandlers(entries, stripBase(new URL(request.url).pathname, baseURL))
+  return serveSelected(handlers, request, baseURL, cross)
+}
 
 test("a route matches on a segment boundary, with or without the trailing slash", () => {
   for (const route of ["/__mock/", "/__mock"]) {

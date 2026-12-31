@@ -11,19 +11,17 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
+import { getDefaultLabelId } from '@hamur/ui-core/slider'
+import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { getSerializedSelectValue, hasSelectedValue } from '@hamur/ui-core/select'
 import {
-  getDefaultLabelId,
-  getHiddenInputStyle,
-  getSerializedSelectValue,
-  handleHiddenInputInvalid,
   hasNullItemLabel,
-  hasSelectedValue,
   isGroupedItems,
   resolveSelectedLabel,
   resolveSelectedLabels,
   stringifyAsValue,
-} from '@hamur/ui-core'
-import { handleLabelInteraction } from '@hamur/ui-dom'
+} from '@hamur/ui-core/value-label'
+import { handleLabelInteraction } from '@hamur/ui-dom/label'
 import {
   SelectFieldLink,
   getSelectCollection,

@@ -1,8 +1,8 @@
 import { computed, createTextVNode, h, useId } from 'vue'
 import type { Component, PropType, VNode } from 'vue'
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 import type { ChangeEventDetails, FieldRootState } from '@hamur/ui-core'
-import { sliderThumbPrehydrationScript } from '@hamur/ui-dom'
+import { sliderThumbPrehydrationScript } from '@hamur/ui-dom/slider-prehydration'
 import {
   getSliderThumbIndex,
   getSliderValueText,

@@ -185,6 +185,23 @@ test("a root given through a symlink, as macOS gives /tmp, sees its files by the
   expect(refused).toStartWith("HAMUR_E4705 app/pages/index.tsx: the default export of a Qwik page")
 })
 
+test("the dev filter sees Markdown and SVG modules generated after startup under a linked root", async () => {
+  const root = await realpath(await app())
+  const link = `${root}-link`
+  dirs.push(link)
+  await symlink(root, link, "junction")
+  const ctx = context(link, "client", true)
+  await mkdir(ctx.buildDir)
+  const filter = optimizeFilter(ctx)
+  for (const name of ["markdown/about.tsx", "svg/logo.jsx"]) {
+    const file = join(ctx.buildDir, name)
+    await Bun.write(file, COUNTER_PAGE)
+    expect(filter.test(file)).toBe(true)
+    expect(filter.test(await realpath(file))).toBe(true)
+  }
+  expect(filter.test(join(root, ".hamur/entry.ts"))).toBe(false)
+})
+
 test("__EXPERIMENTAL__ reads become true for catchBoundary and pendingBoundary and false for any other name", () => {
   expect(
     withExperiments(

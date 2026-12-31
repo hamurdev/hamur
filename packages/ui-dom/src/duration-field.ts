@@ -1,5 +1,5 @@
-import { resolveDurationFieldConfig } from '@hamur/ui-core'
-import { opt } from '@hamur/ui-core/primitive/index'
+import { resolveDurationFieldConfig } from '@hamur/ui-core/duration-field'
+import { opt } from '@hamur/ui-core/primitive/options'
 import { segmentFieldTreeOf } from './date-tree'
 import {
   defineSegmentField,

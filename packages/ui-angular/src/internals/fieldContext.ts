@@ -8,7 +8,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { createFieldFocusTracker, DEFAULT_VALIDITY_STATE } from '@hamur/ui-core'
+import { createFieldFocusTracker, DEFAULT_VALIDITY_STATE } from '@hamur/ui-core/field'
 import type {
   FieldControlRegistration,
   FieldRootState,

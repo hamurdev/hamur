@@ -1,9 +1,9 @@
 import { BROWSER } from 'esm-env'
 import { flushSync, getContext, setContext, untrack } from 'svelte'
 import { createAttachmentKey } from 'svelte/attachments'
-import { flattenLeafItems, isGroupedItems } from '@hamur/ui-core'
+import { flattenLeafItems, isGroupedItems } from '@hamur/ui-core/value-label'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom'
+import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import {
   ComboboxFieldLink,
   comboboxKind,

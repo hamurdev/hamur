@@ -33,7 +33,7 @@ import type {
   VNode,
 } from 'vue'
 import { isSelectedValueDirty } from '@hamur/ui-core/item-equality'
-import { createInstance } from '@hamur/ui-core/primitive/index'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
 import type {
   AnyInstance,
   Instance,

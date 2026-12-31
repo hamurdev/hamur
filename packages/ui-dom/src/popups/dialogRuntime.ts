@@ -1,4 +1,4 @@
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { getDialogOutsidePressEvent, shouldDialogCloseOnOutsidePress } from './dialogInteractions'
 import {

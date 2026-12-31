@@ -1,5 +1,5 @@
 import type { JSX } from '@solidjs/web'
-import { isSearchHighlightQuery } from '@hamur/ui-core'
+import { isSearchHighlightQuery } from '@hamur/ui-core/search-highlight'
 import type { SearchHighlightState } from '@hamur/ui-core'
 import { searchHighlightCountText, searchHighlightPrimitive } from '@hamur/ui-dom/search-highlight'
 import type { PartProps } from '../internals/Element'

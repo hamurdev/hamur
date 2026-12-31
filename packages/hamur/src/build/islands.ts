@@ -20,7 +20,7 @@ import { pluginsFor } from "../scan/plugins.ts"
 import { createRouteRules } from "../shared/route-rules.ts"
 import type { RouteRecord } from "../scan/types.ts"
 import type { HamurContext } from "./context.ts"
-import { importPath, metafilePath, realPath, shownFile } from "./paths.ts"
+import { fromRealPath, importPath, importsFrom, metafilePath, realPath, shownFile } from "./paths.ts"
 import { slashPath } from "../shared/slash-path.ts"
 import { DEFAULT_LINK_PROTOCOLS } from "../shared/url.ts"
 import { sourceDirs } from "./layers.ts"
@@ -463,7 +463,8 @@ export function islandServerFile(hamur: HamurContext, entry: IslandEntry): strin
   const library = islandLibraries(hamur).find(({ name }) => name === entry.library)
   const second = library ? `, ${q(library.name)}, library` : ""
   const path = join(islandServerDir(hamur), `${entry.name}-server.js`)
-  const contents = `import component from ${q(importPath(path, entry.file))};\n${library ? `import * as library from ${q(importPath(path, Bun.resolveSync(library.serverEntry, hamur.options.rootDir)))};\n` : ""}import { markIsland } from ${q(importPath(path, ISLAND))};\nexport default markIsland(component, ${q(entry.key)}${second});\n`
+  const relative = importsFrom(path, fromRealPath([hamur.options.rootDir]))
+  const contents = `import component from ${q(relative(entry.file))};\n${library ? `import * as library from ${q(relative(Bun.resolveSync(library.serverEntry, hamur.options.rootDir)))};\n` : ""}import { markIsland } from ${q(relative(ISLAND))};\nexport default markIsland(component, ${q(entry.key)}${second});\n`
   return writeGenerated(path, contents)
 }
 

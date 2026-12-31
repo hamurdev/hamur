@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core'
+import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core/repeater'
 import { fieldsetPrimitive } from '@hamur/ui-core/fieldset'
 import {
   getRepeaterInstructions,
