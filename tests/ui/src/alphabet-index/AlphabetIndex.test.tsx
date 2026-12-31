@@ -240,6 +240,17 @@ describe.skipIf(!ported)('<AlphabetIndex />', () => {
       expect(scroller().scrollTop).toBe(0)
     })
 
+    it('moves from the focused letter after its group becomes empty', async () => {
+      const { user, setProps } = await renderContacts()
+      await focus(item('D'))
+      await setProps({ sections: ['A', 'C', 'F'] })
+      await settle()
+      expect(item('D')).toHaveAttribute('aria-disabled', 'true')
+      expect(item('D')).toHaveFocus()
+      await user.keyboard('{ArrowDown}')
+      expect(item('F')).toHaveFocus()
+    })
+
     it('moves to a typed letter of another script', async () => {
       const letters = ['А', 'Б', 'Ж']
       const { user } = await renderContacts(<Contacts letters={letters} sections={letters} />)

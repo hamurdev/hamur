@@ -19,6 +19,7 @@ import {
   timerPrimitive,
 } from '@hamur/ui-dom/timer'
 import type { TimerApi, TimerView } from '@hamur/ui-dom/timer'
+import { authoredLabels, useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
 import { appendNodes } from '../internals/dom'
 import { useDisabledGuard } from '../internals/disabledGuard'
 import { injectModel } from '../internals/instanceModel'
@@ -110,11 +111,6 @@ export function injectTimerPart(_owner: object): PartHooks {
   return { root }
 }
 
-const nameProps = (authored?: Record<string, string>) => ({
-  'aria-label': authored?.['aria-label'],
-  'aria-labelledby': authored?.['aria-labelledby'],
-})
-
 /**
  * The visually hidden long form for screen readers and the drawn text, or the content the
  * template gives, in two elements after it.
@@ -122,7 +118,7 @@ const nameProps = (authored?: Record<string, string>) => ({
 export function injectTimerValue(owner: Owner): PartHooks {
   const hooks = injectTimerPart(owner)
   const host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
-  if (hooks.root) return { ...hooks, props: nameProps }
+  if (hooks.root) return { ...hooks, props: authoredLabels }
   const root = injectRoot(timerPrimitive)
   const spoken = injectSlotElement(root, 'valueSpoken', 'span')
   const drawn = injectSlotElement(root, 'valueDrawn', 'span')
@@ -155,7 +151,7 @@ export function injectTimerValue(owner: Owner): PartHooks {
     appendNodes(host, spoken.element, drawn.element)
     own.set(content.length > 0)
   })
-  return { root, props: nameProps }
+  return { root, props: authoredLabels }
 }
 
 export const appendTimerValue = (host: HTMLElement) => values.get(host)?.()
@@ -225,7 +221,8 @@ export function injectTimerTrigger(owner: Owner): PartHooks {
     )
   return {
     ...hooks,
-    props: (authored) => ({ ...nameProps(authored), text: text() }),
+    wrapAttr: useBlankLabelFallback(host),
+    props: (authored) => ({ ...authoredLabels(authored), text: text() }),
     // Outside a Root the primitive gives no state, and the guard of the author's listeners reads it.
     state: hooks.root ? () => ({ disabled: true, action: owner.action() }) : undefined,
   }

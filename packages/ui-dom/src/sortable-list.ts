@@ -142,6 +142,7 @@ interface GestureData {
 type Gesture = HoldDragGesture<GestureData>
 
 interface PendingFocus {
+  previous?: Element | null
   item: unknown
   index: number
   to: SortableListMoveTarget | null
@@ -967,6 +968,7 @@ export class SortableListController {
       from,
       to,
     }) as SortableListChangeEventDetails
+    const previous = options.focus ? activeElement(ownerDocument(this.list ?? this.root)) : null
     params.setValue(next, details)
     if (details.isCanceled) {
       this.clearFrame.cancel()
@@ -978,6 +980,7 @@ export class SortableListController {
     }
     if (options.focus) {
       this.pendingFocus = {
+        previous,
         item: moved,
         index: to,
         to: options.focus === 'handle' ? null : options.focus,
@@ -1277,8 +1280,8 @@ export class SortableListController {
     this.focusFrame.cancel()
     const doc = ownerDocument(this.list ?? this.root)
     const active = activeElement(doc)
-    // The frame is a retry for lost focus. A user or the app may have moved on by then.
-    if (final && active && active !== doc.body) return true
+    // A user or the app may have moved on before the render. The frame only retries lost focus.
+    if (active && active !== doc.body && (final || active !== pending.previous)) return true
     if (element) {
       if (active !== element) element.focus()
     } else {

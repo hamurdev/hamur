@@ -652,6 +652,28 @@ describe('<Composite.Root />', () => {
       expect(onHighlightedIndexChange.mock.lastCall![1].reason).toBe('none')
     })
 
+    it('moves from the focused item when its index becomes skipped', async () => {
+      const { setProps } = await render(<Group />)
+      await focus(item('B'))
+      await setProps({ rootProps: { disabledIndices: [1] } })
+      await settle()
+      expect(item('B')).toHaveFocus()
+      await press('ArrowLeft')
+      expect(item('A')).toHaveFocus()
+    })
+
+    it('restores an enabled tab stop on leaving a newly skipped item', async () => {
+      const { setProps } = await render(<Group around />)
+      await focus(item('B'))
+      await setProps({ rootProps: { disabledIndices: [1] } })
+      await settle()
+      expect(tabStops()).toEqual(['B'])
+      await act(async () => {
+        screen.getByTestId('after').focus()
+      })
+      expect(tabStops()).toEqual(['A'])
+    })
+
     it('moves an uncontrolled tab stop made skipped after mount to the first enabled item', async () => {
       const onHighlightedIndexChange = vi.fn()
       const { setProps } = await render(
