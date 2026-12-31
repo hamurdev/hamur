@@ -11,6 +11,7 @@ import {
   HAMUR_E2203,
 } from "../../../shared/diagnostics/texts/server.ts"
 import { DiagnosticError } from "../../../shared/diagnostic-link.ts"
+import { eachKey, presentKeys } from "../each-key.ts"
 import { unwrap, wrap, wrappedMeta } from "../envelope.ts"
 import { namedDriver, type StorageDriver } from "../index.ts"
 import { underPrefix } from "../keys.ts"
@@ -236,22 +237,20 @@ export function netlifyBlobsDriver(
     return keys.sort()
   }
 
+  const hasItem = async (key: string) => (await read(key)) !== undefined
+
   return namedDriver("netlify-blobs", {
     getItem: read,
     async setItem(key, value, expires) {
       await request("PUT", key, { body: wrap(value, expires) })
     },
-    hasItem: async (key) => (await read(key)) !== undefined,
+    hasItem,
     async removeItem(key) {
       await request("DELETE", key)
     },
-    async getKeys(prefix) {
-      const keys: string[] = []
-      for (const key of await keysUnder(prefix)) if ((await read(key)) !== undefined) keys.push(key)
-      return keys
-    },
+    getKeys: async (prefix) => presentKeys(await keysUnder(prefix), hasItem),
     async clear(prefix) {
-      for (const key of await keysUnder(prefix)) await request("DELETE", key)
+      await eachKey(await keysUnder(prefix), (key) => request("DELETE", key))
     },
     async getMeta(key) {
       const bytes = await stored(key)

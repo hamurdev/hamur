@@ -1,7 +1,8 @@
 import { fetchStorage } from "../fetch.ts"
 import { DiagnosticError } from "../../../shared/diagnostic-link.ts"
 import { HAMUR_E2172, HAMUR_E2192, HAMUR_E2193 } from "../../../shared/diagnostics/texts/server.ts"
-import { HEADER_MAX, unwrap, wrap, wrappedMeta } from "../envelope.ts"
+import { presentKeys } from "../each-key.ts"
+import { EMPTY_OBJECT, HEADER_MAX, unwrap, wrap, wrappedMeta } from "../envelope.ts"
 import { namedDriver, type StorageDriver } from "../index.ts"
 import { underPrefix } from "../keys.ts"
 
@@ -183,6 +184,28 @@ export function vercelBlobDriver(
     }
   }
 
+  async function getMeta(key: string) {
+    const response = await read(full(key), { range: `bytes=0-${HEADER_MAX - 1}` })
+    if (response.status === 404) {
+      await response.body?.cancel()
+      return undefined
+    }
+    const empty = response.status === EMPTY_OBJECT
+    if (!response.ok && !empty) throw await errorOf(`GET ${full(key)}`, response)
+    const body = new Uint8Array(await response.arrayBuffer())
+    const bytes = empty ? new Uint8Array() : body
+    const total = /\/(\d+)$/.exec(response.headers.get("content-range") ?? "")?.[1]
+    const meta = wrappedMeta(
+      bytes,
+      response.status === 206 && total !== undefined ? Number(total) : bytes.length,
+      `vercel-blob:${full(key)}`,
+    )
+    const modified = response.headers.get("last-modified")
+    return meta && { ...meta, ...(modified ? { mtime: new Date(modified) } : {}) }
+  }
+
+  const hasItem = async (key: string) => (await getMeta(key)) !== undefined
+
   return namedDriver("vercel-blob", {
     getItem: live,
     async setItem(key, value, expires) {
@@ -199,7 +222,7 @@ export function vercelBlobDriver(
       })
       await response.body?.cancel()
     },
-    hasItem: async (key) => (await live(key)) !== undefined,
+    hasItem,
     async removeItem(key) {
       const response = await call(`head ${full(key)}`, "", { query: { url: full(key) } }, 404)
       if (response.status === 404) {
@@ -209,30 +232,16 @@ export function vercelBlobDriver(
       await remove([((await response.json()) as { url: string }).url])
     },
     async getKeys(prefix) {
-      const keys: string[] = []
-      for (const { key } of await blobsUnder(prefix)) if ((await live(key)) !== undefined) keys.push(key)
-      return keys
+      const blobs = await blobsUnder(prefix)
+      return presentKeys(
+        blobs.map(({ key }) => key),
+        hasItem,
+      )
     },
     async clear(prefix) {
       await remove((await blobsUnder(prefix)).map(({ url }) => url))
     },
-    async getMeta(key) {
-      const response = await read(full(key), { range: `bytes=0-${HEADER_MAX - 1}` })
-      if (response.status === 404) {
-        await response.body?.cancel()
-        return undefined
-      }
-      if (!response.ok) throw await errorOf(`GET ${full(key)}`, response)
-      const bytes = new Uint8Array(await response.arrayBuffer())
-      const total = /\/(\d+)$/.exec(response.headers.get("content-range") ?? "")?.[1]
-      const meta = wrappedMeta(
-        bytes,
-        response.status === 206 && total !== undefined ? Number(total) : bytes.length,
-        `vercel-blob:${full(key)}`,
-      )
-      const modified = response.headers.get("last-modified")
-      return meta && { ...meta, ...(modified ? { mtime: new Date(modified) } : {}) }
-    },
+    getMeta,
   })
 }
 

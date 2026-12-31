@@ -325,6 +325,8 @@ export function fakeS3({ pageSize = 2 }: { pageSize?: number } = {}) {
             return error(412, "PreconditionFailed", "At least one of the pre-conditions you specified did not hold")
           const range = request.method === "GET" ? /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "") : null
           if (range) {
+            if (Number(range[1]) >= object.length)
+              return error(416, "InvalidRange", "The requested range is not satisfiable")
             const part = object.subarray(Number(range[1]), Number(range[2]) + 1)
             return new Response(part as Uint8Array<ArrayBuffer>, {
               status: 206,

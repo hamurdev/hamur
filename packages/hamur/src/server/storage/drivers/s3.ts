@@ -1,6 +1,7 @@
 import { DiagnosticError } from "../../../shared/diagnostic-link.ts"
 import { HAMUR_E2172 } from "../../../shared/diagnostics/texts/server.ts"
-import { HEADER_MAX, unwrap, wrap, wrappedMeta } from "../envelope.ts"
+import { eachKey, presentKeys } from "../each-key.ts"
+import { EMPTY_OBJECT, HEADER_MAX, unwrap, wrap, wrappedMeta } from "../envelope.ts"
 import { namedDriver, type StorageDriver } from "../index.ts"
 import { underPrefix } from "../keys.ts"
 import { xmlTag } from "../xml.ts"
@@ -81,6 +82,10 @@ function fetchBackend(options: Partial<S3Credentials>): S3Backend {
     },
     async head(key) {
       const response = await send("GET", key, { headers: { range: `bytes=0-${HEADER_MAX - 1}` } })
+      if (response.status === EMPTY_OBJECT) {
+        await response.body?.cancel()
+        return { bytes: new Uint8Array(), size: 0 }
+      }
       if (!response.ok) {
         const error = await failure("GET", key, response)
         if ((error as Error & { code: string }).code === "NoSuchKey") return undefined
@@ -154,29 +159,29 @@ export function s3Driver(options: S3DriverOptions = {}): StorageDriver {
     return keys.sort()
   }
 
+  async function getMeta(key: string) {
+    const head = await s3.head(full(key))
+    if (!head) return undefined
+    const meta = wrappedMeta(head.bytes, head.size, `s3://${full(key)}`)
+    return meta && { ...meta, ...(head.mtime ? { mtime: head.mtime } : {}) }
+  }
+
+  const hasItem = async (key: string) => (await getMeta(key)) !== undefined
+
   return namedDriver("s3", {
     getItem: read,
     async setItem(key, value, expires) {
       await s3.put(full(key), wrap(value, expires))
     },
-    hasItem: async (key) => (await read(key)) !== undefined,
+    hasItem,
     async removeItem(key) {
       await s3.delete(full(key))
     },
-    async getKeys(prefix) {
-      const keys: string[] = []
-      for (const key of await keysUnder(prefix)) if ((await read(key)) !== undefined) keys.push(key)
-      return keys
-    },
+    getKeys: async (prefix) => presentKeys(await keysUnder(prefix), hasItem),
     async clear(prefix) {
-      for (const key of await keysUnder(prefix)) await s3.delete(full(key))
+      await eachKey(await keysUnder(prefix), (key) => s3.delete(full(key)))
     },
-    async getMeta(key) {
-      const head = await s3.head(full(key))
-      if (!head) return undefined
-      const meta = wrappedMeta(head.bytes, head.size, `s3://${full(key)}`)
-      return meta && { ...meta, ...(head.mtime ? { mtime: head.mtime } : {}) }
-    },
+    getMeta,
   })
 }
 
