@@ -8,6 +8,8 @@ The value is always a `File[]`, `[]` by default: without `multiple` a new file r
 
 `List` renders one `Item` per file. `ItemName` shows the name, `ItemSize` the size in decimal units ("1.23 MB", formatted with `locale`), `ItemPreview` an image file's preview, `ItemError` a rejection's reasons, and `ItemRemove` a button named "Remove {name}" that removes its file, or "Dismiss {name}" on a rejection. `Clear` removes every file and rejection. A built-in status region announces what was added, removed and rejected. While files are dragged over it the `Dropzone` gets `data-dragging` and `data-drag-accept` or `data-drag-reject`, and the Root gets `data-dragging`; `data-max-reached` marks a full Root. In a [Field](field) the `Dropzone` takes its label, its description, its errors and `required`; a rejection never makes the Field invalid.
 
+Each rejection has its own errors and dismiss button, even when the same file object appears twice. In Angular, give the rejected list a template reference with `#list="hamurFileUploadList"`. Use `@for (record of list.rejections(); track record)` and bind `[file]="record.file" [rejection]="record"` on each `Item`.
+
 ## Pattern
 
 Button (the Dropzone and the Trigger open the file picker) with a list of files
