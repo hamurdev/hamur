@@ -208,7 +208,7 @@ const toTime = (milliseconds: number, granularity: TimeGranularity) => {
 
 const msOf = (time: string) => timeToMilliseconds(parseTime(time)!)
 
-function boundOf(time: string | undefined) {
+function boundOf(time: string | null | undefined) {
   const parsed = parseTime(time)
   return parsed && timeToMilliseconds(parsed)
 }
@@ -359,6 +359,7 @@ function hasAllowedIn(
   span: number,
   granularity: TimeGranularity,
   bounds: TimePickerBounds,
+  pick: number,
 ) {
   const unit = granularity === 'minute' ? 60_000 : granularity === 'second' ? 1000 : 1
   // Sample broad intervals by the minute to bound calls to the app's predicate.
@@ -372,10 +373,20 @@ function hasAllowedIn(
     if (start > end || !bounds.isTimeUnavailable) return start <= end
     // Check narrow windows exactly within the same 61-sample budget.
     const step = end - start <= 60 * unit ? unit : sample
-    for (let at = start; at < end; at += step - (at % step)) {
-      if (!bounds.isTimeUnavailable(toTime(at, granularity))) return true
+    const allowed = (at: number) => !bounds.isTimeUnavailable!(toTime(at, granularity))
+    let skip = -1
+    if (pick > start && pick < end) {
+      if (allowed(pick)) return true
+      // Replace an interior sample only when the pick would exceed the budget.
+      skip =
+        pick % step && start < from + step && end > from + span - step
+          ? Math.max(from + step, pick - (pick % step))
+          : pick
     }
-    return !bounds.isTimeUnavailable(toTime(end, granularity))
+    for (let at = start; at < end; at += step - (at % step)) {
+      if (at !== skip && allowed(at)) return true
+    }
+    return allowed(end)
   }
   return min <= max ? within(min, max) : within(min, DAY - 1) || within(0, max)
 }
@@ -389,38 +400,25 @@ function isColumnOptionAllowed(
   bounds: TimePickerBounds,
 ) {
   if (!bounds.min && !bounds.max && !bounds.isTimeUnavailable) return true
-  // A selected instant can fall between the samples of a coarser column.
-  if (bounds.isTimeUnavailable && parts[type] === value && (parts.second || parts.millisecond)) {
-    const time = valueFromParts(config, parts)
-    if (time && isTimeAllowed(time, bounds)) return true
-  }
-  const minute = 60_000
+  const next = applyTimeColumnPick(parts, type, value)
+  next.millisecond ??= 0
+  const pick = bounds.isTimeUnavailable ? boundOf(valueFromParts(config, next)) : null
   const precision =
-    config.granularity === 'second' || config.granularity === 'millisecond'
-      ? config.granularity
-      : 'minute'
-  if (type === 'dayPeriod') {
-    return hasAllowedIn(value * 12 * 3_600_000, 12 * 3_600_000, precision, bounds)
-  }
-  if (type === 'hour') {
-    return hours24(config, value, parts.dayPeriod).some((hour) =>
-      hasAllowedIn(hour * 3_600_000, 3_600_000, precision, bounds),
-    )
-  }
-  if (parts.hour === null) return true
-  return hours24(config, parts.hour, parts.dayPeriod).some((hour) => {
-    if (type === 'minute') {
-      return hasAllowedIn(hour * 3_600_000 + value * minute, minute, precision, bounds)
-    }
-    if (parts.minute === null) return true
-    if (precision === 'millisecond') {
-      const start = hour * 3_600_000 + parts.minute * minute + value * 1000
-      return hasAllowedIn(start, 1000, precision, bounds)
-    }
-    return isTimeAllowed(
-      formatTime({ hour, minute: parts.minute, second: value, millisecond: 0 }, 'second'),
-      bounds,
-    )
+    config.granularity === 'millisecond'
+      ? 'millisecond'
+      : config.granularity === 'second' || type === 'second'
+        ? 'second'
+        : 'minute'
+  const within = (from: number, span: number) =>
+    hasAllowedIn(from, span, precision, bounds, pick ?? -1)
+  if (type === 'dayPeriod') return within(value * 43_200_000, 43_200_000)
+  if (next.hour === null) return true
+  return hours24(config, next.hour, next.dayPeriod).some((hour) => {
+    const start = hour * 3_600_000
+    if (type === 'hour') return within(start, 3_600_000)
+    if (next.minute === null) return true
+    const minute = start + next.minute * 60_000
+    return type === 'minute' ? within(minute, 60_000) : within(minute + value * 1000, 1000)
   })
 }
 
@@ -481,38 +479,6 @@ export function getTimePickerColumnTypes(config: FieldConfig): TimePickerColumnT
   )
 }
 
-/** Where an option falls in the day, and where a reference time does, for that listbox. */
-function placeOf(config: FieldConfig, option: TimePickerOption, period: number | null) {
-  if (option.listbox === 'list') return msOf(option.value as string)
-  const value = option.value as number
-  switch (option.listbox) {
-    case 'hour':
-      return hours24(config, value, period)[0]! * 3_600_000
-    case 'minute':
-      return value * 60_000
-    case 'second':
-      return value * 1000
-    default:
-      return value * 12 * 3_600_000
-  }
-}
-
-function referencePlace(type: TimePickerListboxType, time: string) {
-  const ms = msOf(time)
-  switch (type) {
-    case 'list':
-      return ms
-    case 'hour':
-      return Math.floor(ms / 3_600_000) * 3_600_000
-    case 'minute':
-      return (Math.floor(ms / 60_000) % 60) * 60_000
-    case 'second':
-      return (Math.floor(ms / 1000) % 60) * 1000
-    default:
-      return ms >= 12 * 3_600_000 ? 12 * 3_600_000 : 0
-  }
-}
-
 /**
  * The key of the option a listbox focuses when the popup opens: the selected one if available, else the first
  * allowed one at or after the field's time, else at or after `now`, else the first allowed one.
@@ -527,10 +493,18 @@ export function getTimePickerInitialKey(
   const allowed = options.filter((option) => !option.unavailable)
   if (!allowed.length) return options[0]?.key ?? null
   for (const time of [reference.time, reference.now]) {
-    if (!time || !parseTime(time)) continue
-    const at = referencePlace(allowed[0]!.listbox, time)
-    const period = msOf(time) >= 12 * 3_600_000 ? 1 : 0
-    const found = allowed.find((option) => placeOf(config, option, period) >= at)
+    const parts = parseTime(time)
+    if (!parts) continue
+    // Compare each column in its own unit. Only the full list needs milliseconds.
+    const type = allowed[0]!.listbox
+    const period = parts.hour >= 12 ? 1 : 0
+    const at =
+      type === 'list' ? timeToMilliseconds(parts) : type === 'dayPeriod' ? period : parts[type]
+    const found = allowed.find(({ value }) => {
+      if (type === 'list') return msOf(value as string) >= at
+      const number = value as number
+      return (type === 'hour' ? hours24(config, number, period)[0]! : number) >= at
+    })
     if (found) return found.key
   }
   return allowed[0]!.key

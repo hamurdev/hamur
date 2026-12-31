@@ -25,9 +25,9 @@ export function focusAfterRemoval(options: FocusAfterRemovalOptions): HTMLElemen
     control?.focus()
     if (control && isFocused(control)) return control
   }
-  if (add && isFocusable(add)) {
+  if (add && !skip?.(add) && isFocusable(add)) {
     add.focus()
     if (isFocused(add)) return add
   }
-  return container && focusWithTabIndex(container) ? container : null
+  return container && !skip?.(container) && focusWithTabIndex(container) ? container : null
 }

@@ -156,24 +156,42 @@ function hasSelfRef(value: unknown): boolean {
 
 const componentRef = (name: string) => `#/components/schemas/${escapePointer(name)}`
 
+const numbered = (name: string, n: number) => (n === 1 ? name : `${name}_${n}`)
+
 class Components {
   readonly schemas: JsonObject = {}
+  private readonly free = new Map<string, number>()
+  private readonly byText = new Map<string, Map<string, number>>()
 
-  claim(name: string, schema: unknown, reuse: boolean): string {
-    const json = JSON.stringify(schema)
-    for (let n = 1; ; n++) {
-      const candidate = n === 1 ? name : `${name}_${n}`
-      if (!Object.hasOwn(this.schemas, candidate)) {
-        Object.defineProperty(this.schemas, candidate, {
-          value: schema,
-          enumerable: true,
-          writable: true,
-          configurable: true,
-        })
-        return candidate
-      }
-      if (reuse && JSON.stringify(this.schemas[candidate]) === json) return candidate
+  /** How many of `name`, `name_2`, `name_3` and so on are taken without a gap. */
+  private run(name: string): number {
+    let n = this.free.get(name) ?? 1
+    while (Object.hasOwn(this.schemas, numbered(name, n))) n++
+    this.free.set(name, n)
+    return n - 1
+  }
+
+  private claim(name: string): string {
+    const claimed = numbered(name, this.run(name) + 1)
+    Object.defineProperty(this.schemas, claimed, { value: {}, enumerable: true, writable: true, configurable: true })
+    return claimed
+  }
+
+  private index(component: string): void {
+    const json = JSON.stringify(this.schemas[component])
+    const add = (name: string, n: number) => {
+      let texts = this.byText.get(name)
+      if (!texts) this.byText.set(name, (texts = new Map()))
+      if (!(texts.get(json)! < n)) texts.set(json, n)
     }
+    add(component, 1)
+    const suffixed = /^(.*)_([2-9]|[1-9]\d+)$/s.exec(component)
+    if (suffixed) add(suffixed[1]!, Number(suffixed[2]))
+  }
+
+  private find(name: string, json: string): string | undefined {
+    const n = this.byText.get(name)?.get(json)
+    return n !== undefined && n <= this.run(name) ? numbered(name, n) : undefined
   }
 
   place(raw: JsonObject, selfName: string): { root: JsonObject; schema: JsonObject } {
@@ -185,28 +203,17 @@ class Components {
       return name ? `${componentRef(name)}${match![2] ?? ""}` : undefined
     }
     const defNames = Object.keys(defs)
-    const candidatesOf = (name: string) => {
-      const found: string[] = []
-      for (let n = 1; ; n++) {
-        const candidate = n === 1 ? name : `${name}_${n}`
-        if (!Object.hasOwn(this.schemas, candidate)) return found
-        found.push(candidate)
-      }
-    }
-    const candidates = new Map(defNames.map((name) => [name, candidatesOf(name)]))
     const unresolved = componentRef("\0unresolved")
     const probeText = (def: unknown, assigned: Map<string, string>) =>
       JSON.stringify(
         rewriteRefs(def, (ref) => fromDefs(ref, assigned) ?? (ref.startsWith("#/$defs/") ? unresolved : undefined)),
       )
     let assigned = new Map<string, string>()
-    for (const name of defNames)
-      if (candidates.get(name)![0] !== undefined) assigned.set(name, candidates.get(name)![0]!)
+    for (const name of defNames) if (this.run(name) > 0) assigned.set(name, name)
     for (let round = 0; ; round++) {
       const next = new Map<string, string>()
       for (const name of defNames) {
-        const text = probeText(defs[name], assigned)
-        const match = candidates.get(name)!.find((candidate) => JSON.stringify(this.schemas[candidate]) === text)
+        const match = this.find(name, probeText(defs[name], assigned))
         if (match !== undefined) next.set(name, match)
       }
       const stable = next.size === assigned.size && [...next].every(([name, match]) => assigned.get(name) === match)
@@ -220,14 +227,16 @@ class Components {
     const reused = new Set(assigned.keys())
     const names = new Map(assigned)
     const recursive = hasSelfRef(rest) || Object.values(defs).some(hasSelfRef)
-    const self = recursive ? this.claim(selfName, {}, false) : undefined
-    for (const name of defNames) if (!names.has(name)) names.set(name, this.claim(name, {}, false))
+    const self = recursive ? this.claim(selfName) : undefined
+    for (const name of defNames) if (!names.has(name)) names.set(name, this.claim(name))
     const rewrite = (ref: string) => (ref === "#" && self !== undefined ? componentRef(self) : fromDefs(ref, names))
     for (const [name, def] of Object.entries(defs))
       if (!reused.has(name)) this.schemas[names.get(name)!] = rewriteRefs(def, rewrite)
     const root = rewriteRefs(rest, rewrite) as JsonObject
+    if (self !== undefined) this.schemas[self] = root
+    for (const name of defNames) if (!reused.has(name)) this.index(names.get(name)!)
     if (self === undefined) return { root, schema: root }
-    this.schemas[self] = root
+    this.index(self)
     return { root, schema: { $ref: componentRef(self) } }
   }
 }

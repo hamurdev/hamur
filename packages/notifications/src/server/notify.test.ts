@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test"
-import { diagnostic } from "hamur/server/internal"
+import { diagnostic, setQueueSender } from "hamur/server/internal"
 import type { StandardSchemaV1 } from "hamur/server"
 import type { DeliveryRecord, MailMessage, NotificationOptions, Recipient, WebhookTarget } from "../types.ts"
 import { createNotify, runDelivery, type NotifyDeps } from "./notify.ts"
@@ -207,6 +207,34 @@ test("a payload the queue cannot take rejects the call before any delivery is qu
   expect(await messageOf(createNotify(deps)([ada, acme], "invoice-paid", { invoiceId: "1" }))).toBe(
     'notify("invoice-paid"): mail to Tenant::"9": enqueue payload is 188 KB; Cloudflare Queues take 128 KB',
   )
+  expect(queued).toEqual([])
+})
+
+test("the deliveries of one call reach the queue together, and one it refuses is named", async () => {
+  const calls: string[][] = []
+  const deps = depsOf(invoicePaid, {
+    prepare: (delivery) =>
+      Object.assign(async () => void queued.push(delivery), {
+        entry: { message: { task: "deliver", payload: `${delivery.channel} ${delivery.to.id}` }, delay: 0 },
+      }),
+  })
+  setQueueSender(
+    async () => {},
+    async (entries) => {
+      calls.push(entries.map(({ message }) => message.payload))
+      return entries.map((_, at) =>
+        at === 2 ? { status: "rejected", reason: new Error("disk full") } : { status: "fulfilled", value: undefined },
+      )
+    },
+  )
+  try {
+    expect(await messageOf(createNotify(deps)([ada, acme], "invoice-paid", { invoiceId: "1" }))).toBe(
+      'notify("invoice-paid"): 1 of 4 deliveries failed: mail to Tenant::"9": disk full',
+    )
+  } finally {
+    setQueueSender(undefined)
+  }
+  expect(calls).toEqual([["mail 7", "webhook 7", "mail 9", "webhook 9"]])
   expect(queued).toEqual([])
 })
 

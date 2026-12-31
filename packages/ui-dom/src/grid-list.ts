@@ -278,7 +278,12 @@ export class GridListController {
       }
       const position = previousOrder.findIndex((entry) => entry.element === element)
       const focus = wasFocused || this.#hasFocus
-      queueMicrotask(() => this.#focusAfterRemoval(previousOrder, position, meta, focus))
+      const current = this.#focusedValue
+      queueMicrotask(() => {
+        if (Object.is(current, this.#focusedValue)) {
+          this.#focusAfterRemoval(previousOrder, position, meta, focus)
+        }
+      })
     }
   }
 
@@ -617,16 +622,15 @@ export class GridListController {
       // A focused row that is removed (by a virtualizer, or by a framework that removes elements
       // before its cleanups run) blurs while still attached: not leaving until the removal has
       // moved focus to another row.
-      queueMicrotask(() => {
-        if (target.isConnected) {
+      const root = this.root
+      const leaveIfOutside = () => {
+        if (root && this.root === root && !contains(root, activeElement(ownerDocument(root)))) {
           this.leave()
-        } else if (!this.isVirtual()) {
-          queueMicrotask(() => {
-            if (!this.root || !contains(this.root, activeElement(ownerDocument(this.root)))) {
-              this.leave()
-            }
-          })
         }
+      }
+      queueMicrotask(() => {
+        if (target.isConnected) leaveIfOutside()
+        else if (this.root && !this.isVirtual()) queueMicrotask(leaveIfOutside)
       })
       return
     }

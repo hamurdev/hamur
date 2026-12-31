@@ -279,7 +279,9 @@ function createRootApi(context: {
     },
     rootKeyDown(event, element) {
       if (!options.navigationKeys) return
-      moveLinkRowFocus(event, element, () => itemsOf(element).map(targetOf))
+      moveLinkRowFocus(event, element, '[data-slot="bottom-navigation-list"]', () =>
+        itemsOf(element).map(targetOf),
+      )
     },
   }
 }
