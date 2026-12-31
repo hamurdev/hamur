@@ -22,10 +22,7 @@ import {
   isSchedulerEmpty,
   resolveSchedulerModel,
 } from '@hamur/ui-core/scheduler'
-import {
-  formatTimeOfDay as formatSchedulerTime,
-  wallClockDate,
-} from '@hamur/ui-core/time-of-day'
+import { formatTimeOfDay as formatSchedulerTime, wallClockDate } from '@hamur/ui-core/time-of-day'
 import { isLocaleRtl } from '@hamur/ui-core/date'
 import { styleToString } from '@hamur/ui-core/props'
 import type {
