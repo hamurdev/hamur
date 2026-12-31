@@ -1,7 +1,6 @@
 import { fetchStorage } from "../fetch.ts"
 import { DiagnosticError } from "../../../shared/diagnostic-link.ts"
 import { HAMUR_E2172, HAMUR_E2192, HAMUR_E2193 } from "../../../shared/diagnostics/texts/server.ts"
-import { presentKeys } from "../each-key.ts"
 import { EMPTY_OBJECT, HEADER_MAX, unwrap, wrap, wrappedMeta } from "../envelope.ts"
 import { namedDriver, type StorageDriver } from "../index.ts"
 import { underPrefix } from "../keys.ts"
@@ -232,11 +231,10 @@ export function vercelBlobDriver(
       await remove([((await response.json()) as { url: string }).url])
     },
     async getKeys(prefix) {
-      const blobs = await blobsUnder(prefix)
-      return presentKeys(
-        blobs.map(({ key }) => key),
-        hasItem,
-      )
+      const keys: string[] = []
+      // One at a time: Vercel limits the reads per second of a plan, and a refused read fails the listing.
+      for (const { key } of await blobsUnder(prefix)) if (await hasItem(key)) keys.push(key)
+      return keys
     },
     async clear(prefix) {
       await remove((await blobsUnder(prefix)).map(({ url }) => url))

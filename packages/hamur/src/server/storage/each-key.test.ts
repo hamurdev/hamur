@@ -81,6 +81,7 @@ interface Store {
   empty(): void
   ranged: boolean
   clearsOneByOne: boolean
+  readsAtOnce: number
 }
 
 const stores: Record<string, Store> = {
@@ -100,6 +101,7 @@ const stores: Record<string, Store> = {
     empty: () => s3.objects.clear(),
     ranged: true,
     clearsOneByOne: true,
+    readsAtOnce: 16,
   },
   "azure-blob": {
     driver: azureBlobDriver({
@@ -113,6 +115,7 @@ const stores: Record<string, Store> = {
     empty: () => azure.blobs.clear(),
     ranged: true,
     clearsOneByOne: true,
+    readsAtOnce: 16,
   },
   "vercel-blob": {
     driver: vercelBlobDriver({}, { token: FAKE_BLOB_TOKEN, api: vercel.api, content: vercel.content }),
@@ -127,6 +130,7 @@ const stores: Record<string, Store> = {
     empty: () => vercel.blobs.clear(),
     ranged: true,
     clearsOneByOne: false,
+    readsAtOnce: 1,
   },
   "netlify-blobs": {
     driver: netlifyBlobsDriver({ name: "lists" }, { context: () => netlify.context() }),
@@ -138,6 +142,7 @@ const stores: Record<string, Store> = {
     empty: () => netlify.stores.clear(),
     ranged: false,
     clearsOneByOne: true,
+    readsAtOnce: 16,
   },
   "cloudflare-r2": {
     driver: cloudflareR2Driver({ binding: "BUCKET" }, async () => ({ BUCKET: bucket })),
@@ -146,6 +151,7 @@ const stores: Record<string, Store> = {
     empty: () => bucketObjects.clear(),
     ranged: true,
     clearsOneByOne: false,
+    readsAtOnce: 16,
   },
 }
 
@@ -168,13 +174,13 @@ for (const [name, store] of Object.entries(stores)) {
       store.empty()
     })
 
-    test("getKeys reads each item once, 16 at a time, and gives the live keys in order", async () => {
+    test("getKeys reads each item once, several at a time where the store allows it, and gives the live keys in order", async () => {
       store.put("k07", wrap(value, Date.now() - 1000))
       store.put("k08", wrap(value, Date.now() + 60_000))
       expect(await driver.getKeys("")).toEqual(keys.filter((key) => key !== "k07"))
       expect(items.map(({ key }) => key).sort()).toEqual(keys)
       expect(items.every(({ ranged }) => ranged === store.ranged)).toBe(true)
-      expect(peak).toBe(16)
+      expect(peak).toBe(store.readsAtOnce)
     })
 
     test("hasItem reads one item, and an expired or missing one is absent", async () => {
@@ -196,9 +202,9 @@ for (const [name, store] of Object.entries(stores)) {
       const agent = spyOn(navigator, "userAgent", "get").mockReturnValue("Cloudflare-Workers")
       try {
         expect(await driver.getKeys("")).toEqual(keys)
-        expect(peak).toBe(6)
+        expect(peak).toBe(Math.min(6, store.readsAtOnce))
         await driver.clear("")
-        expect(peak).toBe(6)
+        expect(peak).toBe(Math.min(6, store.readsAtOnce))
       } finally {
         agent.mockRestore()
       }
