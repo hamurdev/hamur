@@ -228,7 +228,7 @@ function createCameraCaptureRuntime(context: {
   state: object
   options: object
   set(key: string, value: unknown): void
-  change(key: string, value: unknown, init: { reason: string; event: Event }): void
+  change(key: string, value: unknown, init: { reason: string; event: Event }): boolean
 }): CameraCaptureApi & { dispose(): void } {
   const { instance } = context
   const state = context.state as CameraCaptureView
@@ -239,6 +239,7 @@ function createCameraCaptureRuntime(context: {
   let track: MediaStreamTrack | null = null
   let stopTrackListeners: (() => void) | undefined
   let stopDeviceListener: (() => void) | undefined
+  let deviceListVersion = 0
   /** Counts the cameras asked for and let go: what an older one still brings is dropped. */
   let generation = 0
   /** The one call of `getUserMedia` that has not settled, and the generation it is for. */
@@ -247,7 +248,7 @@ function createCameraCaptureRuntime(context: {
   let requestKey = ''
   let isSwitching = false
   let requestedDevice: string | null = null
-  let changeEvent: Event | undefined
+  let choice: { value: string; event: Event } | undefined
   let photo: File | null = null
   let isEncoding = false
   let confirming: { reason: CameraCaptureCaptureReason; event: Event | undefined } | null = null
@@ -449,12 +450,13 @@ function createCameraCaptureRuntime(context: {
   }
 
   const refreshDevices = () => {
-    const owner = root
+    // An earlier devicechange may resolve after a newer one or after a remount.
+    const version = ++deviceListVersion
     mediaDevices()
       ?.enumerateDevices?.()
       .then(
         (all) => {
-          if (!root || root !== owner) return
+          if (!root || version !== deviceListVersion) return
           const devices = all
             .filter((device) => device.kind === 'videoinput')
             .map(({ deviceId, label }) => ({ deviceId, label }))
@@ -570,7 +572,7 @@ function createCameraCaptureRuntime(context: {
   }
 
   const restart = () => {
-    const event = changeEvent
+    const event = choice?.value === state.deviceId ? choice.event : undefined
     isSwitching ||= requestedDevice !== state.deviceId
     release()
     move({ type: 'restart' }, event ? REASONS.inputChange : REASONS.none, event, '', {
@@ -733,7 +735,7 @@ function createCameraCaptureRuntime(context: {
     } else if (state.activeDeviceId && state.deviceId && state.deviceId !== requestedDevice) {
       context.set('activeDeviceId', null)
     }
-    changeEvent = undefined
+    choice = undefined
     detect()
   }
 
@@ -780,6 +782,8 @@ function createCameraCaptureRuntime(context: {
     dropPhoto()
     stopDeviceListener?.()
     stopDeviceListener = undefined
+    deviceListVersion += 1
+    choice = undefined
     observer?.disconnect()
     observer = null
     place.clear()
@@ -874,8 +878,10 @@ function createCameraCaptureRuntime(context: {
     },
     selectDevice(select, event) {
       const { value } = select
-      changeEvent = event
-      context.change('deviceId', value, { reason: REASONS.inputChange, event })
+      choice = { value, event }
+      if (!context.change('deviceId', value, { reason: REASONS.inputChange, event })) {
+        choice = undefined
+      }
       // Shown again until a controlled `deviceId` follows.
       if (state.deviceId !== value) select.value = getSelectedDevice(state)
     },
