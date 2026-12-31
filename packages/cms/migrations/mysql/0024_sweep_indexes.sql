@@ -1,0 +1,1 @@
+-- MySQL has no partial index: its sweep and media library read as before.
