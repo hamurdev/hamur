@@ -1,6 +1,6 @@
 import { getComputedStyle } from '@floating-ui/utils/dom'
 import { ownerDocument } from '@hamur/ui-utils/owner'
-import { resolveActiveSnapPoint, resolveSnapPoints } from '@hamur/ui-core'
+import { resolveActiveSnapPoint, resolveSnapPoints } from '@hamur/ui-core/drawer'
 import { useDialogRootContext } from '../../../src/dialog/context'
 import { useDrawerRootContext } from '../../../src/drawer/context'
 

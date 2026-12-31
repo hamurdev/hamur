@@ -11,7 +11,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core'
+import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
 import { getListboxHiddenInputs } from '@hamur/ui-dom/listbox'
 import {
   SortableListFieldLink,

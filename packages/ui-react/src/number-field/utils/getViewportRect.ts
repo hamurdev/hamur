@@ -1,1 +1,1 @@
-export { getViewportRect } from '@hamur/ui-dom'
+export { getViewportRect } from '@hamur/ui-dom/number-field'

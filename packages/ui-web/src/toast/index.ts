@@ -1,4 +1,4 @@
-import { createToastManagerCore } from '@hamur/ui-core'
+import { createToastManagerCore } from '@hamur/ui-core/toast'
 import { generateId } from '@hamur/ui-utils/generateId'
 import {
   keepLast,

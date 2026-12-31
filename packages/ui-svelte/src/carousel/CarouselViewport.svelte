@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getCarouselPrehydrationScript } from '@hamur/ui-dom'
+  import { getCarouselPrehydrationScript } from '@hamur/ui-dom/carousel-prehydration'
   import { useCSPContext } from '../internals/csp.svelte'
   import { useIsHydrating } from '../internals/internals.svelte'
   import Part from '../internals/Part.svelte'

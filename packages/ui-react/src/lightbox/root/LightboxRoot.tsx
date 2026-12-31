@@ -11,7 +11,7 @@ import type {
   LightboxWheelZoom,
   LightboxZoomChangeReason,
 } from '@hamur/ui-core'
-import { getLightboxPositionText, getLightboxLabels } from '@hamur/ui-core'
+import { getLightboxPositionText, getLightboxLabels } from '@hamur/ui-core/lightbox'
 import {
   getLightboxRenderedItems,
   lightboxPrimitive,
@@ -259,7 +259,9 @@ export interface LightboxRootProps<Item extends LightboxItem = LightboxItem> {
   /**
    * Event handler called when the viewer is opened or closed.
    */
-  onOpenChange?: ((open: boolean, eventDetails: LightboxRoot.OpenChangeEventDetails) => void) | undefined
+  onOpenChange?:
+    | ((open: boolean, eventDetails: LightboxRoot.OpenChangeEventDetails) => void)
+    | undefined
   /**
    * Event handler called after any animations complete when the viewer is opened or closed.
    */
@@ -276,7 +278,9 @@ export interface LightboxRootProps<Item extends LightboxItem = LightboxItem> {
   /**
    * Event handler called when the item shown changes.
    */
-  onValueChange?: ((value: number, eventDetails: LightboxRoot.ChangeEventDetails) => void) | undefined
+  onValueChange?:
+    | ((value: number, eventDetails: LightboxRoot.ChangeEventDetails) => void)
+    | undefined
   /**
    * Event handler called after the item shown has changed and the viewer is settled.
    */
@@ -303,7 +307,9 @@ export interface LightboxRootProps<Item extends LightboxItem = LightboxItem> {
   /**
    * Event handler called when the zoom changes.
    */
-  onZoomChange?: ((zoom: number, eventDetails: LightboxRoot.ZoomChangeEventDetails) => void) | undefined
+  onZoomChange?:
+    | ((zoom: number, eventDetails: LightboxRoot.ZoomChangeEventDetails) => void)
+    | undefined
   /**
    * The smallest zoom.
    * @default 1
@@ -466,7 +472,12 @@ export interface LightboxPortalProps extends BaseUIComponentProps<'div', Lightbo
   /**
    * A parent element to render the portal element into.
    */
-  container?: HTMLElement | ShadowRoot | React.RefObject<HTMLElement | ShadowRoot | null> | null | undefined
+  container?:
+    | HTMLElement
+    | ShadowRoot
+    | React.RefObject<HTMLElement | ShadowRoot | null>
+    | null
+    | undefined
 }
 
 export interface LightboxBackdropState {
@@ -572,8 +583,10 @@ export interface LightboxViewportState {
   orientation: LightboxOrientation
 }
 
-export interface LightboxViewportProps
-  extends Omit<BaseUIComponentProps<'div', LightboxViewportState>, 'children'> {
+export interface LightboxViewportProps extends Omit<
+  BaseUIComponentProps<'div', LightboxViewportState>,
+  'children'
+> {
   /**
    * The slides, or a function that renders the slide of each item the Viewport keeps: the
    * current one and `preload` on each side.
@@ -588,8 +601,10 @@ export interface LightboxValueState {
   count: number
 }
 
-export interface LightboxValueProps
-  extends Omit<BaseUIComponentProps<'span', LightboxValueState>, 'children'> {
+export interface LightboxValueProps extends Omit<
+  BaseUIComponentProps<'span', LightboxValueState>,
+  'children'
+> {
   /**
    * The text, or a function of the index shown and the count.
    */
@@ -647,8 +662,10 @@ export interface LightboxThumbnailsState {
   orientation: LightboxOrientation
 }
 
-export interface LightboxThumbnailsProps
-  extends BaseUIComponentProps<'div', LightboxThumbnailsState> {}
+export interface LightboxThumbnailsProps extends BaseUIComponentProps<
+  'div',
+  LightboxThumbnailsState
+> {}
 
 export interface LightboxThumbnailState {
   /** The item's index. */

@@ -152,10 +152,27 @@ export function scrollActiveSectionPin(
  * which Sticky writes, the largest term counts, and of a `calc()` the sum.
  */
 export function resolveScrollInset(value: string, size: number) {
-  const terms = Array.from(value.matchAll(/(-\s*)?([\d.]+)(px|%)/g), ([, minus, number, unit]) => {
-    const px = unit === '%' ? (Number(number) * size) / 100 : Number(number)
-    return minus ? -px : px
-  })
-  if (terms.length === 0) return 0
-  return value.includes('max(') ? Math.max(...terms) : terms.reduce((sum, each) => sum + each, 0)
+  if (!value || value === 'auto') return 0
+  if (value.endsWith('px')) return parseFloat(value) || 0
+  // Each nested function consumes its own arguments, including complete sums inside max().
+  const tokens = value.matchAll(/(-\s*)?(?:(\w*)\(|([\d.eE+-]+)(px|%))|[,)]/g)
+  function read(name?: string): number {
+    const args = []
+    let sum = 0
+    for (const [token, minus, fn, number, unit] of tokens) {
+      if (token === ')') break
+      if (token === ',') {
+        args.push(sum)
+        sum = 0
+      } else {
+        const px = fn != null ? read(fn) : unit === '%' ? (+number * size) / 100 : +number
+        sum += minus ? -px : px
+      }
+    }
+    if (name === 'clamp') return Math.max(args[0], Math.min(args[1], sum))
+    if (name === 'min') return Math.min(...args, sum)
+    if (name === 'max') return Math.max(...args, sum)
+    return sum
+  }
+  return read()
 }

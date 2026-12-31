@@ -2,7 +2,9 @@ import { contains } from '@hamur/ui-utils/shadowDom'
 import type { ChangeAction } from '@hamur/ui-core/action'
 import { REASONS } from '@hamur/ui-core/events'
 import type { ChangeEventDetails } from '@hamur/ui-core/events'
-import { definePrimitive, defineOptions, fieldControl, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   ChangeDetails,

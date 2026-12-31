@@ -58,7 +58,7 @@ export type * from './group'
 export type * from './menu-item'
 export type { SidebarActions } from '@hamur/ui-dom/sidebar'
 export { createSidebarHandle, SidebarHandle } from '@hamur/ui-dom/sidebar'
-export { readSidebarStorage } from '@hamur/ui-core'
+export { readSidebarStorage } from '@hamur/ui-core/sidebar'
 
 /** Every part of the sidebar, for `imports: [Sidebar]`. */
 export const Sidebar = [

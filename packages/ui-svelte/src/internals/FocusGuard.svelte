@@ -1,7 +1,7 @@
 <script lang="ts">
   import { platform } from '@hamur/ui-utils/platform'
   import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
-  import { styleToString } from '@hamur/ui-core'
+  import { styleToString } from '@hamur/ui-core/props'
 
   // An element that catches Tab and hands focus to the right place. React's `onFocus` listens to
   // `focusin`, which runs after a portal's capture `focusin` listener has made the content

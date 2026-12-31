@@ -1,6 +1,6 @@
 import { getContext, setContext } from 'svelte'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createVirtualizerHost } from '@hamur/ui-dom'
+import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
 import { getGridListRowInfo } from '@hamur/ui-dom/grid-list'
 import type { GridListApi, GridListRow } from '@hamur/ui-dom/grid-list'
 import { useDirection } from '../internals/direction.svelte'

@@ -635,6 +635,55 @@ describe('loadingOverlayPrimitive', () => {
       },
     )
 
+    it.each([
+      { loading: 'Uploading', after: 'Loading finished' },
+      { loading: '', after: '' },
+    ])(
+      'uses the updated loading label "$loading" when the announcement is due',
+      ({ loading, after }) => {
+        const rendered = render({
+          loading: true,
+          delay: 0,
+          minDuration: 0,
+          labels: { loading: 'Saving' },
+        })
+        pass(100)
+        rendered.update({ labels: { loading } })
+        pass(99)
+        expect(rendered.status.textContent).toBe('')
+        pass(1)
+        expect(rendered.status.textContent).toBe(loading)
+        rendered.update({ loading: false })
+        expect(isBlocked(rendered)).toBe(false)
+        expect(rendered.status.textContent).toBe(after)
+      },
+    )
+
+    it('keeps the original announcement delay when only the Root rebinds', () => {
+      const rendered = render({ loading: true, delay: 0, minDuration: 0 })
+      pass(100)
+      rendered.rebindRoot()
+      pass(99)
+      expect(rendered.status.textContent).toBe('')
+      pass(1)
+      expect(rendered.status.textContent).toBe('Loading')
+      rendered.rebindRoot()
+      pass(200)
+      expect(rendered.status.textContent).toBe('Loading')
+      rendered.update({ loading: false })
+      expect(rendered.status.textContent).toBe('Loading finished')
+    })
+
+    it('clears the completion message even when only the Root rebinds', () => {
+      const rendered = render({ loading: true, delay: 0, minDuration: 0 })
+      pass(200)
+      rendered.update({ loading: false })
+      expect(rendered.status.textContent).toBe('Loading finished')
+      rendered.rebindRoot()
+      pass(7000)
+      expect(rendered.status.textContent).toBe('')
+    })
+
     it('says no end when the start was not said yet', () => {
       const rendered = render({ loading: true, delay: 0, minDuration: 0 })
       pass(100)
@@ -646,6 +695,15 @@ describe('loadingOverlayPrimitive', () => {
   })
 
   describe('the Overlay', () => {
+    it('finishes entering when only the Root rebinds before the first frame', () => {
+      const rendered = render({ loading: true, delay: 0 })
+      expect(rendered.overlay.hasAttribute('data-starting-style')).toBe(true)
+      rendered.rebindRoot()
+      pass(50)
+      expect(rendered.overlay.hasAttribute('data-starting-style')).toBe(false)
+      expect(isBlocked(rendered)).toBe(true)
+    })
+
     it('starts for a frame and stays until its exit animation ends', async () => {
       const rendered = render()
       rendered.update({ loading: true })

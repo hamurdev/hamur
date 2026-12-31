@@ -1,13 +1,10 @@
 import { lstatSync, readFileSync, readdirSync, rmSync, statSync, watch, type FSWatcher, type Stats } from "node:fs"
 import { readdir, rm, stat, utimes, writeFile } from "node:fs/promises"
-import { basename, dirname, join, relative, sep } from "node:path"
+import { basename, dirname, join, relative } from "node:path"
 import type { NamedDirs } from "./named-dirs.ts"
+import { IGNORED, isIgnored, isInside, isWatched, isWatchedBy } from "./watch-paths.ts"
 
-export const IGNORED = new Set(["node_modules", ".hamur", ".output", ".git", ".data"])
 const DEBOUNCE_MS = 50
-const TEMP_NAME = /^(\..*|sed[A-Za-z0-9]{6})$/
-const TEMP_SUFFIX = /(~|\.swp|\.swx|\.tmp)$/
-const DOTENV = /^\.env(\..+)?$|^\.hamurignore$/
 /** Written by `Watcher.armed` into each watched directory; never copied into a build. */
 export const isProbeFile = (name: string) => name === ".hamur-probe" || /^\.hamur-probe-[\da-f-]{36}$/.test(name)
 const PROBE_EVERY_MS = 100
@@ -36,24 +33,6 @@ export function batchScans(scan: () => Promise<void>): () => Promise<void> {
   }
 
   return () => (running ? (waiting ??= Promise.withResolvers<void>()).promise : run())
-}
-
-export function isIgnored(relative: string): boolean {
-  const name = basename(relative)
-  return (
-    relative.split(/[\\/]/).some((segment) => IGNORED.has(segment)) ||
-    TEMP_SUFFIX.test(name) ||
-    (TEMP_NAME.test(name) && !DOTENV.test(name))
-  )
-}
-
-export function isInside(file: string, dir: string): boolean {
-  return file === dir || file.startsWith(dir.endsWith(sep) ? dir : dir + sep)
-}
-
-/** Whether a watch of `dirs` reports `path`: it is below one of them and no ignored folder hides it there. */
-export function isWatched(path: string, dirs: Iterable<string>): boolean {
-  return [...dirs].some((dir) => isInside(path, dir) && !isIgnored(relative(dir, path)))
 }
 
 export async function existingDirs(dirs: string[]): Promise<string[]> {
@@ -100,9 +79,8 @@ const stamp = (info: { mtimeMs: number; size: number }) => info.mtimeMs + ":" + 
 
 /** `dirs` without those inside another one, unless an ignored folder (`node_modules`) hides them there. */
 function watchRoots(dirs: string[]): string[] {
-  const covered = (dir: string, other: string) => isInside(dir, other) && !isIgnored(relative(other, dir))
   return dirs.filter(
-    (dir, index) => !dirs.some((other, at) => at !== index && covered(dir, other) && (dir !== other || at < index)),
+    (dir, index) => !dirs.some((other, at) => at !== index && isWatchedBy(dir, other) && (dir !== other || at < index)),
   )
 }
 
@@ -315,11 +293,12 @@ export function watchFiles(
   }
 
   function notify(file: string): void {
-    if (
-      roots.some((dir) => isInside(file, dir) && file !== dir && !isIgnored(relative(dir, file))) ||
-      (named?.counts(file) && !isIgnored(basename(file)))
-    )
-      record(file)
+    if (closed) return
+    if (roots.some((dir) => file !== dir && isWatchedBy(file, dir))) record(file)
+    else if (named?.counts(file) && !isIgnored(basename(file))) {
+      if (poll !== undefined) record(file)
+      else for (const path of changedNamed(file, true)) record(path)
+    }
   }
 
   function open(dir: string, recursive: boolean, listener: (filename: string) => void): void {
@@ -442,15 +421,22 @@ export function watchFiles(
   }
 
   /** The files an event of `path` stands for: itself, or those of a folder that came or went. */
-  function changedNamed(path: string): string[] {
+  function changedNamed(path: string, scanned = false): string[] {
     const info = entryAt(path)
     if (info?.isDirectory()) return enter(path)
     const left = leave(path)
-    const files = folders.get(dirname(path))?.files
+    const parent = dirname(path)
+    const files = folders.get(parent)?.files
     const name = basename(path)
-    if (!info) return files?.delete(name) ? [...left, path] : left
+    if (!info) return files?.delete(name) || scanned ? [...left, path] : left
     if (!reports(path)) return left
-    files?.add(name)
+    // A restart may have hidden the event for the parent as well as the file.
+    if (!files) {
+      const found = enter(parent)
+      if (recursive.has(parent) && folders.has(parent)) void restarted(parent)
+      return [...left, ...found]
+    }
+    files.add(name)
     return [...left, path]
   }
 
@@ -483,7 +469,7 @@ export function watchFiles(
     await ready
     const next = await snapshotFiles(roots, skip, extras)
     if (closed || restart !== restarts) return
-    for (const file of changedBetween(seen, next)) record(file)
+    for (const file of changedBetween(seen, next)) notify(file)
   }
 
   let pollTimer: ReturnType<typeof setInterval> | undefined
@@ -637,15 +623,23 @@ export class FileSet {
     for (const dir of this.dirs) await this.add(dir)
   }
 
-  private async add(dir: string): Promise<void> {
+  private async add(dir: string, files = this.files): Promise<void> {
     const type = await kind(dir)
-    if (type === "file") this.files.add(dir)
-    if (type !== "dir") return
-    for await (const file of new Bun.Glob("**/*").scan({ cwd: dir, absolute: true, dot: true })) this.files.add(file)
+    if (type === "file") files.add(dir)
+    if (type === "dir") await this.walk(dir, files)
+  }
+
+  private async walk(dir: string, files: Set<string>): Promise<void> {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (isIgnored(entry.name)) continue
+      const file = join(dir, entry.name)
+      if (entry.isDirectory()) await this.walk(file, files)
+      else if (entry.isFile() || (entry.isSymbolicLink() && (await kind(file)) === "file")) files.add(file)
+    }
   }
 
   /**
-   * Updates the set for the changed paths; returns those under which a file was added or removed. A new directory that
+   * Returns each added or removed file, even when only its directory was reported. A new directory that
    * holds a tracked one (`app/` made with `app/pages/` in one `mkdir -p`) counts with what that one holds now.
    */
   async update(paths: string[]): Promise<string[]> {
@@ -658,14 +652,21 @@ export class FileSet {
       if (type === "file") {
         if (!this.files.has(path)) changed.push(path)
         this.files.add(path)
-      } else if (type === "dir") {
-        const before = this.files.size
-        for (const dir of within ? [path] : holds) await this.add(dir)
-        if (this.files.size !== before) changed.push(path)
-      } else {
-        const before = this.files.size
-        for (const file of this.files) if (isInside(file, path)) this.files.delete(file)
-        if (this.files.size !== before) changed.push(path)
+        continue
+      }
+      const next = new Set<string>()
+      if (type === "dir") {
+        if (within) await this.walk(path, next)
+        else for (const dir of holds) await this.add(dir, next)
+      }
+      for (const file of this.files) {
+        if (!isInside(file, path) || next.has(file)) continue
+        this.files.delete(file)
+        changed.push(file)
+      }
+      for (const file of next) {
+        if (!this.files.has(file)) changed.push(file)
+        this.files.add(file)
       }
     }
     return changed

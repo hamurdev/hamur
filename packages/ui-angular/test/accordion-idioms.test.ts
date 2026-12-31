@@ -158,6 +158,31 @@ describe('Accordion idioms', () => {
     expect(screen.getByTestId('reader')).toHaveTextContent('a-true-false')
   })
 
+  it('limits the context value to the first selection when multiple is disabled', async () => {
+    @Component({ selector: 'accordion-selection-reader', template: '{{ text }}' })
+    class Reader {
+      private readonly root = injectAccordionRootContext()
+      get text() {
+        return [this.root.value(), this.root.state().value].join('/')
+      }
+    }
+    @Component({
+      selector: 'accordion-selection-host',
+      imports: [Accordion, Reader],
+      template: `<div hamurAccordionRoot [value]="['a', 'b']" [multiple]="multiple()">
+        <accordion-selection-reader data-testid="reader" />
+      </div>`,
+    })
+    class Host {
+      multiple = signal(true)
+    }
+    const { component, flush } = await render(Host)
+    expect(screen.getByTestId('reader')).toHaveTextContent('a,b/a,b')
+    component.multiple.set(false)
+    await flush()
+    expect(screen.getByTestId('reader')).toHaveTextContent('a/a')
+  })
+
   it('follows a controlled value and accepts orientation and loopFocus without effect on keys', async () => {
     const value = signal<string[]>(['b'])
     @Component({

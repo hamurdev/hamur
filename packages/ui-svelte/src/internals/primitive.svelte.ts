@@ -8,7 +8,7 @@ import type { Snippet } from 'svelte'
 import { createAttachmentKey } from 'svelte/attachments'
 import type { ClassValue, HTMLAttributes } from 'svelte/elements'
 import { createSubscriber } from 'svelte/reactivity'
-import { createInstance } from '@hamur/ui-core/primitive/index'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
 import type {
   AnyInstance,
   Instance,

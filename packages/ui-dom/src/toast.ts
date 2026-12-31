@@ -5,7 +5,7 @@ import {
   createToastSelectors,
   resolvePromiseOptions,
   ToastSwipeTracker,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/toast'
 import type {
   SwipeDirection,
   SwipePoint,
@@ -14,7 +14,8 @@ import type {
   ToastState,
   ToastSwipeEndResult,
 } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, keyed, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive, keyed } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance, Keyed } from '@hamur/ui-core/primitive/index'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { generateId } from '@hamur/ui-utils/generateId'

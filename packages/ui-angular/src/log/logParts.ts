@@ -1,5 +1,5 @@
 import { ElementRef, effect, inject, untracked } from '@angular/core'
-import { getLogPrehydrationScript } from '@hamur/ui-dom'
+import { getLogPrehydrationScript } from '@hamur/ui-dom/log-prehydration'
 import { logJumpLabel, logPrimitive } from '@hamur/ui-dom/log'
 import type { LogActions, LogApi } from '@hamur/ui-dom/log'
 import { useContent } from '../internals/content'

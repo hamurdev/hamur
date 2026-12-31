@@ -6,10 +6,9 @@ import { platform } from '@hamur/ui-utils/platform'
 import { activeElement, getTarget } from '@hamur/ui-utils/shadowDom'
 import { Timeout } from '@hamur/ui-utils/useTimeout'
 import { warn } from '@hamur/ui-utils/warn'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import {
-  REASONS,
-  createFieldFocusTracker,
-  createGenericEventDetails,
   formatNumberFieldValue,
   getAllowedNonNumericKeys,
   getNumberFieldBlurAction,
@@ -21,25 +20,21 @@ import {
   getNumberFieldScrubStep,
   getNumberFieldStepAmount,
   getNumberFieldWheelDirection,
-  getRangeLocale,
   getSteppedValue,
-  isComposingKeyEvent,
   isNumberFieldAtBoundary,
-  parseNumber,
   resolveNumberFieldStep,
   resolveNumberFieldValue,
   shouldRenderScrubCursor,
   wrapScrubCursorCoordinate,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/number-field'
+import { getRangeLocale } from '@hamur/ui-core/range'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { parseNumber } from '@hamur/ui-core/number-parse'
 import type { NumberFieldDirection, NumberFieldKeyState } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInput,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInput } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   ChangeAction,

@@ -6,7 +6,7 @@ import type {
   TreeCascadeValue,
   TreegridLabels,
 } from '@hamur/ui-core'
-import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom'
+import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import type {
   TreegridExpandedChangeExtra,
   TreegridHighlightDetails,

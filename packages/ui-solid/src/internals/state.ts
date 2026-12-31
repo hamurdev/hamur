@@ -1,5 +1,5 @@
 import { createMemo, createSignal, onCleanup, untrack } from 'solid-js'
-import { createControllableState } from '@hamur/ui-core'
+import { createControllableState } from '@hamur/ui-core/controllable-state'
 import type { ControllableStateOptions, ReactiveHost } from '@hamur/ui-core'
 
 /**

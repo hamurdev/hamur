@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getLogPrehydrationScript } from '@hamur/ui-dom'
+  import { getLogPrehydrationScript } from '@hamur/ui-dom/log-prehydration'
   import { useCSPContext } from '../internals/csp.svelte'
   import { useIsHydrating } from '../internals/internals.svelte'
   import Part from '../internals/Part.svelte'

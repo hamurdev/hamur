@@ -214,6 +214,38 @@ describe('CurrencyInputController', () => {
     expect(input.value).toBe('$12')
   })
 
+  it.each(['insertFromPaste', 'insertFromDrop', 'insertReplacementText'])(
+    'rejects a negative amount via %s when min is zero',
+    (inputType) => {
+      const { input, state, typeText, beforeInput, nativeInput, params } = setup({ min: 0 })
+      typeText('5')
+      if (inputType === 'insertReplacementText') nativeInput('-12.50', inputType)
+      else beforeInput(inputType, '-12.50')
+      expect(state.value).toBe('5')
+      expect(input.value).toBe('$5')
+      expect(params().onInvalid).toHaveBeenCalledTimes(1)
+    },
+  )
+
+  it('shifts cents on native digit input the same way as beforeinput', () => {
+    const { input, state, nativeInput } = setup({ fixedDecimalEntry: true })
+    for (const digit of '1234') nativeInput(input.value + digit, 'insertText')
+    expect(input.value).toBe('$12.34')
+    expect(state.value).toBe('12.34')
+  })
+
+  it.each([
+    { inputType: 'insertText', text: '5', amount: '0.05' },
+    { inputType: 'deleteContentBackward', text: '$12.3', amount: '1.23' },
+    { inputType: 'insertFromPaste', text: '5', amount: '5' },
+  ])('reads $amount from a native fixed-entry $inputType', ({ inputType, text, amount }) => {
+    const { state, typeText, nativeInput } = setup({ fixedDecimalEntry: true })
+    typeText('1234')
+    expect(state.value).toBe('12.34')
+    nativeInput(text, inputType)
+    expect(state.value).toBe(amount)
+  })
+
   it('reports a paste with its own reason', () => {
     const { input, state, request, beforeInput } = setup()
     beforeInput('insertFromPaste', '$1,234.56')

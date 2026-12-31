@@ -11,7 +11,7 @@ import type {
   OverflowListOrientation,
   OverflowListRootState as CoreOverflowListRootState,
 } from '@hamur/ui-core'
-import { getOverflowListPrehydrationScript } from '@hamur/ui-dom'
+import { getOverflowListPrehydrationScript } from '@hamur/ui-dom/overflow-list-prehydration'
 import { overflowListPrimitive, overflowListTags } from '@hamur/ui-dom/overflow-list'
 import type { OverflowListApi } from '@hamur/ui-dom/overflow-list'
 import { useCSPContext } from '../csp-provider'

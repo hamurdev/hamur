@@ -103,12 +103,11 @@ export function createErrors(context: ErrorsState) {
       true,
     )
     const { renders } = state
-    if (painted)
-      void Promise.resolve(painted).then(
-        () => (state.renders === renders ? pageShown() : undefined),
-        (paintError) => logClient("error", paintError),
-      )
-    else pageShown()
+    const shown = () => {
+      if (!state.destroyed && state.renders === renders) pageShown()
+    }
+    if (painted) void Promise.resolve(painted).then(shown, (paintError) => logClient("error", paintError))
+    else shown()
     state.rendered = `${url.pathname}${url.search}`
     state.errorPageRendered = true
     state.slotLoading?.abort()
@@ -150,6 +149,7 @@ export function createErrors(context: ErrorsState) {
       if (state.errorPage === undefined && state.resumePending && loadErrorPage) {
         void loadErrorPage().then(
           (page) => {
+            if (state.destroyed) return
             state.errorPage ??= (page as PageModule | undefined)?.default
             state.errorPageMeta ??= (page as PageModule | undefined)?.meta
             if (!showErrorPage(error, url)) logClient("error", error)

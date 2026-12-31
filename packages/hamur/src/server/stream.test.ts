@@ -347,6 +347,39 @@ describe("push fields, backpressure and onClosed", () => {
   })
 })
 
+test("stream cleanup reports rejected callbacks without delaying the next callback", async () => {
+  const event = createEvent(new Request("http://localhost/"))
+  const reports: unknown[] = []
+  eventInternals(event).settings.telemetry = {
+    report: async (error: unknown, _event: unknown, phase: string) => void reports.push([phase, error]),
+  } as never
+  const closed = new Error("close failed")
+  const aborted = new Error("abort failed")
+  const stream = createEventStream(event)
+  const calls: string[] = []
+  stream.onClosed(async () => {
+    calls.push("first")
+    throw closed
+  })
+  stream.onClosed(() => calls.push("second"))
+  stream.close()
+  expect(calls).toEqual(["first", "second"])
+
+  const response = createStream(event, async (writer) => {
+    writer.onAbort(() => ({ then: (_resolve: unknown, reject: (error: Error) => void) => reject(aborted) }))
+    await writer.write("one")
+    await writer.write("two")
+  })
+  const reader = response.body!.getReader()
+  await reader.read()
+  await reader.cancel()
+  await new Promise<void>((resolve) => setImmediate(resolve))
+  expect(reports).toEqual([
+    ["stream", closed],
+    ["stream", aborted],
+  ])
+})
+
 describe("createStream", () => {
   const eventOf = (init?: RequestInit) => createEvent(new Request("http://localhost/", init))
   const textOf = async (response: Response) => decoder.decode(await response.arrayBuffer())
@@ -540,6 +573,38 @@ describe("the generator form of createEventStream", () => {
     await done
     await Bun.sleep(10)
     expect([finallyRuns, signal?.aborted]).toEqual([1, true])
+  })
+
+  test("cancelling an event stream releases its source even while cancellation is pending", async () => {
+    const cancelled = Promise.withResolvers<void>()
+    let calls = 0
+    const source = new ReadableStream<{ data: string }>({
+      start: (controller) => controller.enqueue({ data: "one" }),
+      cancel() {
+        calls++
+        return cancelled.promise
+      },
+    })
+    const response = createEventStream(createEvent(new Request("http://localhost/")), () => source)
+    const reader = response.body!.getReader()
+    expect(decoder.decode((await reader.read()).value)).toBe("data: one\n\n")
+    await reader.cancel()
+    cancelled.resolve()
+    expect(calls).toBe(1)
+    expect(source.locked).toBe(false)
+  })
+
+  test("an event that cannot be serialized cancels and releases the source", async () => {
+    const event = createEvent(new Request("http://localhost/"))
+    const reports: unknown[] = []
+    eventInternals(event).settings.telemetry = { report: async (error: unknown) => void reports.push(error) } as never
+    const source = new ReadableStream<{ data: bigint }>({
+      start: (controller) => controller.enqueue({ data: 1n }),
+    })
+    const response = createEventStream(event, () => source)
+    expect(await textOf(response)).toStartWith("event: error\n")
+    expect(reports[0]).toBeInstanceOf(TypeError)
+    expect(source.locked).toBe(false)
   })
 
   test("a cancelled body runs finally once", async () => {

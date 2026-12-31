@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { STICKY_CSS } from '@hamur/ui-core'
+import { STICKY_CSS } from '@hamur/ui-core/sticky'
 import type { StickySide } from '@hamur/ui-core'
 import { stickyPrimitive, stickyTags } from '@hamur/ui-dom/sticky'
 import type {

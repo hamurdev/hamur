@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getOverflowListPrehydrationScript } from '@hamur/ui-dom'
+  import { getOverflowListPrehydrationScript } from '@hamur/ui-dom/overflow-list-prehydration'
   import { useCSPContext } from '../internals/csp.svelte'
   import { useInstance, useSelect } from '../internals/primitive.svelte'
 

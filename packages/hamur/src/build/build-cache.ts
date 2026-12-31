@@ -5,7 +5,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import pkg from "../../package.json" with { type: "json" }
 import { findConfigFile } from "../config/load.ts"
 import { namedDirs } from "../dev/named-dirs.ts"
-import { isInside, isProbeFile } from "../dev/watch.ts"
+import { isProbeFile } from "../dev/watch.ts"
+import { isInside } from "../dev/watch-paths.ts"
 import { publicSources } from "../kit/assets.ts"
 import { kitState } from "../kit/context.ts"
 import type { TraceArgs } from "./trace.ts"

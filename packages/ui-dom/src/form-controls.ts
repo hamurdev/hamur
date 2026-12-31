@@ -1,4 +1,4 @@
-import { realm, watchInstances } from '@hamur/ui-core'
+import { realm, watchInstances } from '@hamur/ui-core/primitive/env'
 import type { AnyInstance, FieldValidityData } from '@hamur/ui-core'
 
 type Values = Record<string, unknown>

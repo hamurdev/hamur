@@ -4,7 +4,7 @@ import {
   getQrCodeQuietZone,
   getQrCodeRuns,
   getQrCodeSVG,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/qr-code'
 import type {
   QrCodeErrorCorrection,
   QrCodeExportOptions,
@@ -13,7 +13,9 @@ import type {
   QrCodeState,
 } from '@hamur/ui-core'
 import { isClipboardTriggerNamed } from '@hamur/ui-core/clipboard'
-import { definePrimitive, defineOptions, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import {

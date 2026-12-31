@@ -15,7 +15,7 @@ export type {
 } from './parts'
 export type { QrCodeDownloadType } from '@hamur/ui-dom'
 
-export { encodeQrCode, qrCodeToSVG } from '@hamur/ui-core'
+export { encodeQrCode, qrCodeToSVG } from '@hamur/ui-core/qr-code'
 export type {
   QrCodeEncodeOptions,
   QrCodeErrorCorrection,
@@ -23,5 +23,5 @@ export type {
   QrCodeLabels,
   QrCodeMatrix,
 } from '@hamur/ui-core'
-export { qrCodeToBlob, qrCodeToDataURL } from '@hamur/ui-dom'
+export { qrCodeToBlob, qrCodeToDataURL } from '@hamur/ui-dom/qr-code'
 export type { QrCodeRasterOptions } from '@hamur/ui-dom'

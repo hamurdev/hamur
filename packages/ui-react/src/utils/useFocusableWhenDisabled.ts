@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { getFocusableWhenDisabledProps } from '@hamur/ui-core'
+import { getFocusableWhenDisabledProps } from '@hamur/ui-core/button'
 
 export function useFocusableWhenDisabled(
   parameters: UseFocusableWhenDisabledParameters,

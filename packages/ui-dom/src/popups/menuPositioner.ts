@@ -1,4 +1,4 @@
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import type { Align, Side } from './anchorPositioning'
 import { DROPDOWN_COLLISION_AVOIDANCE, POPUP_COLLISION_AVOIDANCE } from './constants'
 import { Timeout } from './timeout'

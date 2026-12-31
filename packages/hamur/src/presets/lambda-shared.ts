@@ -1,3 +1,4 @@
+import { mediaType } from "../server/media-type.ts"
 import type { AppHandler } from "./bun.ts"
 
 export function backgroundWork(handler: AppHandler) {
@@ -40,13 +41,13 @@ export function finishCall<T>(
   return finish(call.response.then(convert), call.settle)
 }
 
-const TEXT_TYPE = /^(?:text\/|application\/(?:json|xml|javascript|ecmascript|x-javascript)\b)|\+(?:json|xml)\b/i
+const TEXT_TYPE = /^(?:text\/|application\/(?:json|xml|javascript|ecmascript|x-javascript)\b)|\+(?:json|xml)\b/
 
 /** Whether the body of an answer goes out as text rather than base64: a text type that is not content-encoded. */
 const isText = (headers: Headers): boolean => {
-  const type = headers.get("content-type")
+  const type = mediaType(headers.get("content-type"))
   const encoding = headers.get("content-encoding")
-  return type !== null && TEXT_TYPE.test(type) && (!encoding || encoding.toLowerCase() === "identity")
+  return TEXT_TYPE.test(type) && (!encoding || encoding.toLowerCase() === "identity")
 }
 
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })

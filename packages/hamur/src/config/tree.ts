@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises"
 import { basename, dirname, join, sep } from "node:path"
+import { fromRealPath } from "../build/paths.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 import { merge } from "../shared/merge.ts"
 import { withDriverPaths } from "../storage/built-in.ts"
@@ -23,6 +24,7 @@ import type { HamurModule, ModuleUse } from "../kit/module.ts"
 
 /** A layer of the tree: its config as its function returned it, and its root. */
 export interface TreeLayer {
+  file: string
   config: HamurConfig
   /** The folder of the `hamur.config.*` file that default-exports its config, or the root of the package it is in when that is not the app's. */
   root: string
@@ -248,7 +250,9 @@ async function visitLayer(walk: Walk, layer: unknown, list: List): Promise<void>
   }
   walk.problems.push(...removedKeyProblems(value, prefix))
   const config = withDriverPaths(value, dirname(file))
-  walk.layers.push({ config, root, shown })
+  // Find the package before following the app's spelling. The link can sit under an unrelated package.json.
+  const appPath = fromRealPath([walk.rootDir])
+  walk.layers.push({ config, file: appPath(file), root: appPath(root), shown })
   walk.stack.push({ key: real, label: typeof config.name === "string" ? config.name : basename(root) })
   await visit(walk, [{ uses: config.use, at: "use", from: shown, prefix, file }])
   walk.stack.pop()

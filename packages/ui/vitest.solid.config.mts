@@ -1,10 +1,9 @@
 import solid from '@solidjs/vite-plugin'
 import { defineProject } from 'vitest/config'
 
-// `bunx vitest run --project ui-solid` from the repository root: the package-wide tests
-// (`test/*.test.ts`) and the Solid parts' tests (`test/solid`), with the JSX of `solid/` and the
-// emitted app files compiled by Solid's plugin, which also adds the `solid` and `browser`
-// conditions in test mode, as in packages/ui-solid.
+// `bunx vitest run --project ui-solid` from the repository root: the Solid parts' tests
+// (`test/solid`), with the JSX of `solid/` and the emitted app files compiled by Solid's plugin,
+// which also adds the `solid` and `browser` conditions in test mode, as in packages/ui-solid.
 export default defineProject({
   root: import.meta.dirname,
   plugins: [solid({ include: ['**/*.tsx'] })],
@@ -20,6 +19,6 @@ export default defineProject({
   test: {
     name: 'ui-solid',
     environment: 'jsdom',
-    include: ['test/*.test.ts', 'test/solid/**/*.test.{ts,tsx}'],
+    include: ['test/solid/**/*.test.{ts,tsx}'],
   },
 })

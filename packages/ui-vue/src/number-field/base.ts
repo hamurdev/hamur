@@ -1,6 +1,7 @@
 import { Teleport, computed, defineComponent, h, inject, provide } from 'vue'
 import type { InjectionKey, ShallowRef } from 'vue'
-import { REASONS, shouldRenderScrubCursor } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
+import { shouldRenderScrubCursor } from '@hamur/ui-core/number-field'
 import type { ChangeEventDetails, FieldRootState, NumberFieldDirection } from '@hamur/ui-core'
 import { numberFieldPrimitive, numberFieldTags } from '@hamur/ui-dom/number-field'
 import type { NumberFieldView } from '@hamur/ui-dom/number-field'

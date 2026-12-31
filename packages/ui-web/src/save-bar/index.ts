@@ -1,4 +1,4 @@
-import { STICKY_CSS } from '@hamur/ui-core'
+import { STICKY_CSS } from '@hamur/ui-core/sticky'
 import type { SaveBarActions } from '@hamur/ui-core'
 import { saveBarPrimitive, saveBarTags } from '@hamur/ui-dom/save-bar'
 import { SERVER } from '@hamur/ui-dom/server-base'

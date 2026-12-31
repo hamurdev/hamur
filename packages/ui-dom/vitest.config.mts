@@ -28,6 +28,8 @@ export default defineProject({
   test: {
     name: '@hamur/ui-dom',
     environment: 'node',
+    // Under half the CPU of a process per file, which is the default.
+    pool: instances.length > 0 ? undefined : 'vmThreads',
     // The first import of a module transforms its whole graph, which can be slow cold.
     testTimeout: 60000,
     include: ['test/**/*.test.ts'],

@@ -15,6 +15,7 @@ import {
   asyncDataArguments,
   asyncDataKey,
   asyncDataOf,
+  asyncDataWatch,
   dataOfLevel,
   isHandlerReference,
   isPending,
@@ -162,20 +163,22 @@ function keyedAsyncData<T, R, K extends keyof T & string = never, D = T>(
     dedupe,
     pick,
   }
-  // A page's non-lazy data holds the render and the navigation; a lazy entry is waited for on the server only (K38).
-  const hold = (entry: AsyncDataEntry<T>) => {
-    if (entry.status !== "pending" || !entry.promise || (lazy === true && !server)) return
-    const release = tasks.add()
-    // The store tells its subscribers in a microtask after the run ends; the task ends after that, so the signals have changed by the time the app is stable.
-    void entry.promise.then(() => void setTimeout(release))
-  }
   const first = (active: string) => {
     keepCached(app, active, getCachedData)
     const entry = store.fetch<T, R>(active, handlerFor(active), {
       ...settings,
       cached: askCached(app, active, getCachedData, "initial"),
     })
-    hold(entry)
+    // Lazy data holds only the server render. Other data holds navigation too.
+    if (entry.promise && (server || !lazy)) {
+      const release = tasks.add()
+      void entry.promise.then(async () => {
+        let run
+        while ((run = store.get(active)?.promise)) await run
+        // End the task after the store has notified the signals.
+        setTimeout(release)
+      })
+    }
     return entry
   }
   const keyNow = computed(() => valueOf(key))
@@ -206,15 +209,12 @@ function keyedAsyncData<T, R, K extends keyof T & string = never, D = T>(
         bump()
       })
     })
-  if (Array.isArray(watch) && watch.length) {
-    let started = false
+  if (watch && watch.length) {
+    const changed = asyncDataWatch()
+    // A watch notification counts even when a getter returns the same value.
+    const inputs = computed(() => watch.map(valueOf))
     effect(() => {
-      for (const source of watch) source()
-      if (!started) {
-        started = true
-        return
-      }
-      untracked(() => void again("watch"))
+      if (changed(active(), [inputs()], !!entry.promise)) untracked(() => void again("watch"))
     })
   }
   const current = () => {

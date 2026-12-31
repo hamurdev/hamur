@@ -34,6 +34,13 @@ const container = (html: string) => /<hamur-app\b[^>]*>/.exec(html)?.[0] ?? ""
 /** The JSON of the core's payload script. */
 const payloadOf = (html: string) => /<script\b[^>]*id="__hamur_payload"[^>]*>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? ""
 
+test("a refresh during the first render puts the replacement in HTML and the payload", async () => {
+  const { html } = await page("/refresh")
+  expect(textOf(html, "value")).toBe("success second-run")
+  expect(payloadOf(html)).toContain("second-run")
+  expect(payloadOf(html)).not.toContain("first-run")
+})
+
 test("useData gives a page its read, useAsyncData and useFetch the value the server awaited", async () => {
   const { response, html } = await page("/")
   expect(response.status).toBe(200)

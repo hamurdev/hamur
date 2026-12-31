@@ -1,15 +1,14 @@
 import { namePopup } from './popupName'
 import { composingKey } from './event'
 import { contains } from '@hamur/ui-utils/shadowDom'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import {
-  createChangeEventDetails,
-  defaultItemEquality,
   findAutofillMatchIndex,
   getScrollArrowVisibility,
   resolveItemsChange,
   isItemValueSelected,
-  REASONS,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/select'
 import type { ListboxEngine } from '../listbox-engine'
 import {
   createSelectSelectionState,
