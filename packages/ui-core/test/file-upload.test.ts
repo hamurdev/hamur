@@ -423,7 +423,7 @@ describe('resolveFileUploadAdd', () => {
         name: 'file-too-large',
         options: { maxSize: 5 },
         input: file('a.pdf', { size: 6 }),
-        message: 'File must be smaller than 5 byte',
+        message: 'File must be at most 5 byte',
       },
       {
         name: 'file-too-small',
@@ -506,7 +506,7 @@ describe('resolveFileUploadAdd', () => {
         rules({ maxSize: 2_500_000, locale: 'de-DE' }),
       )
       expect(result.rejected[0].errors[0].message).toBe(
-        `File must be smaller than ${formatted(2.5, 'megabyte', 'de-DE')}`,
+        `File must be at most ${formatted(2.5, 'megabyte', 'de-DE')}`,
       )
     })
   })
@@ -761,9 +761,9 @@ describe('texts', () => {
     expect(
       getFileUploadErrorText([
         { code: 'file-invalid-type', message: 'File type not accepted' },
-        { code: 'file-too-large', message: 'File must be smaller than 5 byte' },
+        { code: 'file-too-large', message: 'File must be at most 5 byte' },
       ]),
-    ).toBe('File type not accepted. File must be smaller than 5 byte')
+    ).toBe('File type not accepted. File must be at most 5 byte')
   })
 
   describe('getFileUploadAnnouncement', () => {
@@ -774,6 +774,23 @@ describe('texts', () => {
       file: file('photo.heic'),
       errors: [{ code: 'file-invalid-type' as const, message: 'File type not accepted' }],
     }
+
+    it('uses the relative path for additions, removals and rejections', () => {
+      const work = file('report.pdf')
+      const personal = file('report.pdf')
+      setFileUploadPath(work, 'work/report.pdf')
+      Object.defineProperty(personal, 'webkitRelativePath', { value: 'personal/report.pdf' })
+      expect(getFileUploadAnnouncement({ added: [work], labels })).toBe('work/report.pdf added')
+      expect(getFileUploadAnnouncement({ removed: [personal], labels })).toBe(
+        'personal/report.pdf removed',
+      )
+      const rejected = [
+        { file: work, errors: [{ code: 'duplicate' as const, message: 'Duplicate' }] },
+      ]
+      expect(getFileUploadAnnouncement({ rejected, labels })).toBe(
+        'work/report.pdf was not added: Duplicate',
+      )
+    })
 
     it.each([
       { name: 'one added', options: { added: [a] }, expected: 'a.pdf added' },
