@@ -25,7 +25,9 @@ type Subscription {
   stuck: Int
   waits: Int
   fast: Int
+  rows: [Row!]!
 }
+type Row { failing: String }
 type Item { name: String! }
 `
 const compact = buildSchema([{ file: "schema.graphql", document: parse(sdl) }]).compact!
@@ -72,7 +74,17 @@ let pulls = 0
 function resolvers() {
   return defineResolvers({
     Query: { ok: () => true },
+    Row: {
+      failing: (id: string) => {
+        throw new Error(id)
+      },
+    },
     Subscription: {
+      rows: {
+        subscribe: async function* () {
+          for (const event of ["a", "b"]) yield { rows: Array.from({ length: 20 }, (_, i) => `${event}${i}`) }
+        },
+      },
       tick: {
         subscribe: async function* (_parent: unknown, { from }: { from: number }) {
           for (let n = from + 1; n <= from + 2; n++) yield { tick: n }
@@ -311,6 +323,28 @@ describe("the SSE answer (graphql-sse distinct connections)", () => {
     expect(seen.map((error) => (error as Error).message)).toEqual(["password=hunter2"])
   })
 
+  test("the errors of one event reach the hook in order, at most 16 at a time, before the next event's", async () => {
+    const started: string[] = []
+    const together: number[] = []
+    let running = 0
+    const { serve, request } = setup(
+      {},
+      {
+        onError: async (error) => {
+          started.push((error as Error).message)
+          together.push(++running)
+          await Bun.sleep(1)
+          running--
+        },
+      },
+    )
+    const text = await (await serve(request({ query: "subscription { rows { failing } }" }))).text()
+    expect(text.match(/event: next/g)).toHaveLength(2)
+    expect(started).toEqual(["a", "b"].flatMap((event) => Array.from({ length: 20 }, (_, i) => `${event}${i}`)))
+    expect(Math.max(...together)).toBe(16)
+    expect(together[20]).toBe(1)
+  })
+
   test("field errors of an event are masked in that event's result", async () => {
     const { serve, request } = setup()
     const response = await serve(request({ query: "subscription { feed { name } }" }))
@@ -525,6 +559,7 @@ describe("resolvers", () => {
           "  The root field Subscription.stuck has no resolver",
           "  The root field Subscription.waits has no resolver",
           "  The root field Subscription.fast has no resolver",
+          "  The root field Subscription.rows has no resolver",
         ].join("\n"),
       ).message,
     )
