@@ -1,6 +1,6 @@
 import { merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getCarouselValueText } from '@hamur/ui-core'
+import { getCarouselValueText } from '@hamur/ui-core/carousel'
 import { getCarouselStateModel } from '@hamur/ui-dom/carousel'
 import type { PartProps } from '../internals/Element'
 import { usePart, useSelect } from '../internals/primitive'

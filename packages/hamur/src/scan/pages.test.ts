@@ -13,14 +13,21 @@ afterEach(async () => {
   await Promise.all(dirs.splice(0).map((d) => rm(d, { recursive: true, force: true })))
 })
 
-async function pages(files: string[]): Promise<{ dir: string; routes: RouteRecord[] }> {
+async function writePages(files: string[]): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), "hamur-scan-"))
   dirs.push(dir)
   for (const file of files) {
     await mkdir(join(dir, file, ".."), { recursive: true })
     await writeFile(join(dir, file), "")
   }
-  return { dir, routes: await scanPages({ pagesDir: dir, extensions: [".tsx", ".jsx"] }) }
+  return dir
+}
+
+const scanDir = (pagesDir: string) => scanPages({ pagesDir, extensions: [".tsx", ".jsx"] })
+
+async function pages(files: string[]): Promise<{ dir: string; routes: RouteRecord[] }> {
+  const dir = await writePages(files)
+  return { dir, routes: await scanDir(dir) }
 }
 
 function flat(routes: RouteRecord[]): RouteRecord[] {
@@ -165,15 +172,20 @@ describe("errors", () => {
     await expect(pages(["users/[[id]].tsx", "users/[[id]]/x.tsx"])).resolves.toBeDefined()
     await expect(pages(["users/[[id]]/index.tsx"])).resolves.toBeDefined()
     await expect(pages(["[[a]]/[[b]].tsx"])).resolves.toBeDefined()
-    await expect(pages(["[[a]]/[[b]]/x.tsx"])).rejects.toThrow(
-      /Only one optional param may stand before other segments: .*\[\[a\]\]\/\[\[b\]\]\/x\.tsx; see /,
+    const file = "[[a]]/[[b]]/x.tsx"
+    const dir = await writePages([file])
+    await expect(scanDir(dir)).rejects.toThrow(
+      diagnostic("HAMUR_E1486", `Only one optional param may stand before other segments: ${join(dir, file)}`),
     )
   })
 
   test("the path without the optional param is a duplicate of a page written for it", async () => {
-    const error = await pages(["[[lang]]/about.tsx", "about.tsx"]).catch((e: Error) => e)
-    expect((error as Error).message).toMatch(
-      /Duplicate route \/about: \S+\/\[\[lang\]\]\/about\.tsx and \S+\/(?!\[)about\.tsx; see /,
+    const dir = await writePages(["[[lang]]/about.tsx", "about.tsx"])
+    await expect(scanDir(dir)).rejects.toThrow(
+      diagnostic(
+        "HAMUR_E1043",
+        `Duplicate route /about: ${join(dir, "[[lang]]/about.tsx")} and ${join(dir, "about.tsx")}`,
+      ),
     )
     await expect(pages(["[[lang]]/about.tsx", "[lang]/about.tsx"])).rejects.toThrow("Duplicate route /:lang/about")
   })

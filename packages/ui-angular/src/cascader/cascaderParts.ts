@@ -31,7 +31,7 @@ import type {
   CascaderOptions,
   CascaderView,
 } from '@hamur/ui-dom/cascader'
-import { defaultItemEquality } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import type { GroupFieldInput } from '@hamur/ui-dom/primitive/groupField'
 import { getTreeHiddenInputs } from '@hamur/ui-dom/tree'
 import { useContent } from '../internals/content'

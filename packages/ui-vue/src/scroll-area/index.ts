@@ -1,5 +1,5 @@
 import { computed, h, provide } from 'vue'
-import { DISABLE_SCROLLBAR_CLASS_NAME, DISABLE_SCROLLBAR_CSS } from '@hamur/ui-core'
+import { DISABLE_SCROLLBAR_CLASS_NAME, DISABLE_SCROLLBAR_CSS } from '@hamur/ui-core/scroll-area'
 import type {
   Coords,
   HiddenState,

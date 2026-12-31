@@ -12,9 +12,9 @@ import {
 import type { JSX } from '@solidjs/web'
 import { NOOP } from '@hamur/ui-utils/empty'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-import { handleHiddenInputInvalid } from '@hamur/ui-core'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
 import type { ChangeEventDetails as CoreChangeEventDetails, FieldRootState } from '@hamur/ui-core'
-import { createVirtualizerHost } from '@hamur/ui-dom'
+import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
 import type { ListboxHighlightDetails } from '@hamur/ui-dom'
 import {
   ListboxFieldLink,

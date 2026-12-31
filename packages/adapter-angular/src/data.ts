@@ -15,6 +15,7 @@ import {
   asyncDataArguments,
   asyncDataKey,
   asyncDataOf,
+  asyncDataWatch,
   dataOfLevel,
   isHandlerReference,
   isPending,
@@ -208,15 +209,12 @@ function keyedAsyncData<T, R, K extends keyof T & string = never, D = T>(
         bump()
       })
     })
-  if (Array.isArray(watch) && watch.length) {
-    let started = false
+  if (watch && watch.length) {
+    const changed = asyncDataWatch()
+    // A watch notification counts even when a getter returns the same value.
+    const inputs = computed(() => watch.map(valueOf))
     effect(() => {
-      for (const source of watch) source()
-      if (!started) {
-        started = true
-        return
-      }
-      untracked(() => void again("watch"))
+      if (changed(active(), [inputs()], !!entry.promise)) untracked(() => void again("watch"))
     })
   }
   const current = () => {

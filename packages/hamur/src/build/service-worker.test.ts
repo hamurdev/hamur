@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test"
-import { readdir, readFile } from "node:fs/promises"
+import { readdir, readFile, symlink, unlink } from "node:fs/promises"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import { build } from "./build.ts"
@@ -100,6 +100,24 @@ describe("the worker build", () => {
     await expect(build(await createContext({ rootDir: root }))).rejects.toThrow(
       `HAMUR_E1384 app/sw.ts may import only #hamur/service-worker, files in app/sw/ and shared/, and packages other than hamur and its adapters; app/sw/cache.ts imports "#app/utils/format.ts"`,
     )
+  }, 60_000)
+
+  test("a worker below a linked root reports the app path of the importer", async () => {
+    const { root } = await app({
+      "package.json": IMPORTS,
+      "app/sw.ts": 'import "./sw/cache";',
+      "app/sw/cache.ts": 'import "#app/utils/format.ts";',
+      "app/utils/format.ts": 'console.log("format")',
+    })
+    const rootDir = root + "-link"
+    await symlink(root, rootDir)
+    try {
+      await expect(build(await createContext({ rootDir }))).rejects.toThrow(
+        'app/sw/cache.ts imports "#app/utils/format.ts"',
+      )
+    } finally {
+      await unlink(rootDir)
+    }
   }, 60_000)
 
   test("import() fails the build, since a service worker cannot load code with it", async () => {

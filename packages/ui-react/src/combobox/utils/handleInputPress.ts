@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { handleInputPress as handleDomInputPress } from '@hamur/ui-dom'
+import { handleInputPress as handleDomInputPress } from '@hamur/ui-dom/combobox'
 import { createChangeEventDetails } from '../../internals/createBaseUIEventDetails'
 import { REASONS } from '../../internals/reasons'
 import type { ComboboxStore } from '../store'

@@ -1,3 +1,4 @@
+import { Database as SQLite } from "bun:sqlite"
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test"
 import openBunSql from "../../../db/src/connectors/bun-sql.ts"
 import openBunSqlite from "../../../db/src/connectors/bun-sqlite.ts"
@@ -155,6 +156,57 @@ function suite(name: string, dialect: Dialect, open: () => Connector | Promise<C
 }
 
 suite("bun-sqlite", "sqlite", () => openBunSqlite({ name: "default", dialect: "sqlite", path: ":memory:" }))
+
+const docs = new URL("../../../../apps/web/", import.meta.url)
+const migration = await Bun.file(new URL("samples/inbox/server/db/migrations/0001_notifications.sql", docs)).text()
+
+describe("the documented table", () => {
+  const raw = new SQLite(":memory:")
+  raw.run(migration)
+  const sent: string[] = []
+  const db = createDatabase("default", "sqlite", () => {
+    const connector = openBunSqlite({ name: "default", dialect: "sqlite", path: ":memory:" })
+    const all: Connector["all"] = (text, params) => (sent.push(text), connector.all(text, params))
+    const run: Connector["run"] = (text, params) => (sent.push(text), connector.run(text, params))
+    return { ...connector, all, run, reserve: (fn) => fn({ ...connector, all, run }) }
+  })
+  const inbox = createInbox(() => db, cursorQuery, "notifications")
+  beforeAll(() => db.exec(migration))
+  afterAll(async () => {
+    raw.close()
+    await db.close()
+  })
+
+  const planOf = async (call: () => Promise<unknown>) => {
+    sent.length = 0
+    await call()
+    expect(sent).toHaveLength(1)
+    const steps = raw.query<{ detail: string }, []>(`explain query plan ${sent[0]}`).all()
+    return steps.map(({ detail }) => detail).join("\n")
+  }
+
+  test("the unread list and marking all as read search the index of the unread rows", async () => {
+    const cursor = cursorOf(["2026-01-01T00:00:00.000Z", "x"])
+    for (const call of [
+      () => inbox.list(ada, { unread: true }),
+      () => inbox.list(ada, { unread: true, cursor }),
+      () => inbox.markRead(ada, "all"),
+    ])
+      expect(await planOf(call)).toContain("USING INDEX notifications_unread ")
+  })
+
+  test("the full list and marking one id keep their own indexes", async () => {
+    expect(await planOf(() => inbox.list(ada))).toContain("USING INDEX notifications_recipient ")
+    expect(await planOf(() => inbox.markRead(ada, ["x"]))).toContain("USING INDEX sqlite_autoindex_notifications_1 ")
+  })
+
+  test("the reference shows the statements of the sample", async () => {
+    const page = await Bun.file(new URL("content/14-api-reference/notifications.md", docs)).text()
+    const statements = (sql: string) => sql.split(";").flatMap((part) => part.trim() || [])
+    const shown = /```sql\n(create table notifications[\s\S]*?)```/.exec(page)?.[1] ?? ""
+    expect(statements(shown)).toEqual(statements(migration))
+  })
+})
 
 const postgres = process.env.HAMUR_TEST_POSTGRES_URL
 suite(

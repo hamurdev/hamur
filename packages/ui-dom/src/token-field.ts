@@ -1,13 +1,10 @@
 import {
   EMPTY_TOKEN_FIELD_VALUE,
-  REASONS,
   TOKEN_FIELD_CLIPBOARD_TYPE,
   closeTokenFieldHistory,
-  createChangeEventDetails,
   createTokenFieldHistory,
   createTokenFieldToken,
   foldTokenFieldValue,
-  getMentionInputTriggerError,
   getTokenFieldDeletion,
   getTokenFieldDeletionType,
   getTokenFieldFormValue,
@@ -21,13 +18,11 @@ import {
   getTokenFieldRun,
   getTokenFieldTriggerText,
   hasTokenFieldStructure,
-  isComposingKeyEvent,
   isSameTokenFieldSegment,
   isSameTokenFieldValue,
   isTokenFieldToken,
   mapTokenFieldSelection,
   moveTokenFieldHistory,
-  normalizeMentionInputTriggers,
   normalizeTokenFieldText,
   normalizeTokenFieldValue,
   parseTokenField,
@@ -35,10 +30,16 @@ import {
   replaceTokenFieldRange,
   serializeTokenField,
   sliceTokenField,
-  stringifyAsLabel,
   tokenizeTokenFieldText,
-  warnControlledSwitch,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/token-field'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import {
+  getMentionInputTriggerError,
+  normalizeMentionInputTriggers,
+} from '@hamur/ui-core/mention-input'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { stringifyAsLabel } from '@hamur/ui-core/value-label'
+import { warnControlledSwitch } from '@hamur/ui-core/controllable-state'
 import type {
   ChangeEventDetails,
   MentionInputNormalizedTrigger,
@@ -58,7 +59,8 @@ import type {
   TokenFieldTriggerProp,
   TokenFieldValue,
 } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance, PartTree } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

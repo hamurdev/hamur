@@ -1,6 +1,6 @@
 import { createAttribute } from './createAttribute'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import { getFloatingFocusElement } from './element'
 import { FocusManager, isUntrappedCombobox } from './focusManager'
 import { createGuard } from './popupRuntime'

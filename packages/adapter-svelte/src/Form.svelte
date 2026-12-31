@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { getContext, onMount, setContext, type Snippet } from "svelte"
+  import { getContext, setContext, type Snippet } from "svelte"
   import type { HTMLFormAttributes } from "svelte/elements"
   import { enhance, type FormSubmitArgs, type RouteLocation } from "hamur/app"
   import {
@@ -68,7 +68,7 @@
   )
   const status = createFormStatus()
   setContext(FORM_STATUS_KEY, status)
-  onMount(() =>
+  $effect(() =>
     enhance(element!, {
       onSubmit: (args) => onSubmit?.(args),
       ...(typeof action === "function" && source

@@ -1,5 +1,5 @@
 import { getContext, setContext } from 'svelte'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { DISMISS_CAPTURE_EVENT_TYPES, DISMISS_CAPTURE_KEYS } from '@hamur/ui-dom/popups/dismiss'
 import type { NavigationMenuRuntime } from '@hamur/ui-dom/navigation-menu'

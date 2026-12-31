@@ -1,6 +1,6 @@
 import { createComponent, createMemo, createUniqueId, merge, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { styleToString } from '@hamur/ui-core'
+import { styleToString } from '@hamur/ui-core/props'
 import type { DataTableActionDetails } from '@hamur/ui-dom'
 import type { PartProps } from '../internals/Element'
 import { usePart } from '../internals/primitive'

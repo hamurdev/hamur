@@ -1,6 +1,6 @@
 import { DestroyRef, ElementRef, Renderer2, effect, inject, untracked } from '@angular/core'
 import type { OutputEmitterRef } from '@angular/core'
-import { getPaymentCardBrandLabel } from '@hamur/ui-core'
+import { getPaymentCardBrandLabel } from '@hamur/ui-core/payment-card'
 import type { Primitive } from '@hamur/ui-core/primitive/index'
 import {
   paymentCardCvcPrimitive,

@@ -1,4 +1,4 @@
-export { findCollectionItem } from '@hamur/ui-core'
+export { findCollectionItem } from '@hamur/ui-core/combobox'
 
 /**
  * An opaque collection created by `createItems()`.

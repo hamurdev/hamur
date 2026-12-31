@@ -8,7 +8,10 @@ import type {
   VirtualizerLayout,
   VirtualizerScrollToIndexOptions,
 } from '@hamur/ui-core'
-import { VIRTUALIZER_STATIC_ITEMS_WARNING, VIRTUALIZER_TWO_IN_HOST_WARNING } from '@hamur/ui-core'
+import {
+  VIRTUALIZER_STATIC_ITEMS_WARNING,
+  VIRTUALIZER_TWO_IN_HOST_WARNING,
+} from '@hamur/ui-core/virtualizer'
 
 /**
  * The contract between a component that owns a collection (Listbox, Combobox, Select, Tree, Grid

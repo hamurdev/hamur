@@ -274,11 +274,12 @@ class NodeResponse extends Writable {
     this.#assertOpen()
     if (!Number.isInteger(status) || status < 100 || status > 999)
       throw codeError(new RangeError(`Invalid status code: ${status}`), "ERR_HTTP_INVALID_STATUS_CODE")
-    const [message, extra] = typeof rest[0] === "string" ? [rest[0], rest[1]] : [undefined, rest[0]]
+    const [message, extra] = typeof rest[0] === "string" ? [rest[0], rest[1]] : [undefined, rest[1] ?? rest[0]]
     if (message !== undefined) this.statusMessage = message
     if (Array.isArray(extra)) {
+      for (let index = 0; index < extra.length; index += 2) this.removeHeader(extra[index] as string)
       for (let index = 0; index < extra.length; index += 2)
-        this.setHeader(extra[index] as string, extra[index + 1] as string)
+        this.appendHeader(extra[index] as string, extra[index + 1] as string)
     } else if (extra && typeof extra === "object") {
       for (const [name, value] of Object.entries(extra)) this.setHeader(name, value as HeaderValue)
     }

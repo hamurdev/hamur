@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { DISABLE_SCROLLBAR_CLASS_NAME } from '@hamur/ui-core'
+import { DISABLE_SCROLLBAR_CLASS_NAME } from '@hamur/ui-core/scroll-area'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { scrollAreaParts } from '../root/ScrollAreaRoot'
 import type { ScrollAreaRootState } from '../root/ScrollAreaRoot'

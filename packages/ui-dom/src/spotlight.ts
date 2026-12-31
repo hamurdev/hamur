@@ -1,13 +1,14 @@
 import type { PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
-  createChangeEventDetails,
   getSpotlightCloseWarning,
   getSpotlightInputNameWarning,
   getSpotlightListStatusWarning,
   getSpotlightNameWarning,
-} from '@hamur/ui-core'
-import { awakeApi, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/spotlight'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { opt } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance, Context } from '@hamur/ui-core/primitive/index'
 import { createLogOnce } from '@hamur/ui-utils/createLogOnce'
 import { closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'

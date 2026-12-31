@@ -11,7 +11,8 @@ import {
   watch,
 } from 'vue'
 import type { InjectionKey, PropType, VNode } from 'vue'
-import { handleHiddenInputInvalid, styleToString } from '@hamur/ui-core'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   FieldRootState,
   SortableListActions,

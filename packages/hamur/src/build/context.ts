@@ -575,29 +575,33 @@ export async function scanTools(
   return { tools, pageTools }
 }
 
-/**
- * Scans pages, layouts, route middleware, app plugins, server routes, tasks and tools again (hamur dev, files added or removed), keeping what
- * modules added and rewriting the `write` templates. Nothing is replaced unless the whole scan and the server route check pass.
- */
-export async function rescanSources(hamur: HamurContext): Promise<void> {
+/** Publish the scanned lists, module sources and routing together after discovery and rule checks pass. */
+export async function rescanSources(
+  hamur: HamurContext,
+  onRoutes?: (next: HamurContext) => void,
+  report?: (error: unknown) => void,
+): Promise<void> {
   const state = kitState(hamur)
-  const next = state.ruleScan.live + 1
-  state.ruleScan.filling = next
-  const scanned = await scanAgain(hamur).catch((error: unknown) => {
-    state.routeRules = state.routeRules.filter(({ scan }) => scan !== next)
-    state.ruleScan.filling = state.ruleScan.live
-    throw error
-  })
-  state.routeRules = state.routeRules.filter(({ scan }) => scan === undefined || scan === next)
-  state.ruleScan.live = next
-  Object.assign(hamur, scanned, { routeRules: routeRuleTable(hamur, scanned.routes) })
-  reportPageRules(hamur)
-  checkServerOnlyRules(hamur)
-  checkIslandRules(hamur)
+  const { ruleScan } = state
+  ruleScan.filling = ruleScan.live + 1
+  try {
+    const scanned = await scanAgain(hamur)
+    const next = { ...hamur, ...scanned, routeRules: routeRuleTable(hamur, scanned.routes) }
+    addKitSources(next, state)
+    reportPageRules(hamur, next.routes)
+    checkServerOnlyRules(next)
+    checkIslandRules(next)
+    onRoutes?.(next)
+    Object.assign(hamur, next)
+    ruleScan.live = ruleScan.filling
+  } finally {
+    ruleScan.filling = ruleScan.live
+    state.routeRules = state.routeRules.filter(({ scan }) => scan === undefined || scan === ruleScan.live)
+  }
   await readShellMeta(hamur)
-  await prepareServerOnlyPages(hamur)
-  addKitSources(hamur)
-  await writeTemplates(hamur)
+  await prepareServerOnlyPages(hamur).catch(report)
+  if (report) state.failedTemplates = new Map()
+  await writeTemplates(hamur, undefined, state.failedTemplates)
   await readPageReads(hamur)
   await refreshGraphQL(hamur)
 }

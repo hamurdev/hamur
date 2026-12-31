@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal } from 'solid-js'
-import { canAwaitAnimations, whenAnimationsFinished } from '@hamur/ui-dom'
+import { canAwaitAnimations, whenAnimationsFinished } from '@hamur/ui-dom/animations-finished'
 import { flushStyles } from '@hamur/ui-dom/popups/timeout'
 
 export type TransitionStatus = 'starting' | 'ending' | undefined

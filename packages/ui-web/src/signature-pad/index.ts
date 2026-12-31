@@ -21,8 +21,8 @@ export {
   getSignatureStrokePath,
   isSignatureEmpty,
   signatureToSVG,
-} from '@hamur/ui-core'
-export { signatureToBlob, signatureToDataURL } from '@hamur/ui-dom'
+} from '@hamur/ui-core/signature-pad'
+export { signatureToBlob, signatureToDataURL } from '@hamur/ui-dom/signature-pad'
 
 const ROOT = `${ELEMENT_PREFIX}-signature-pad`
 const STATE_TEXT = `${ROOT}-state-text`

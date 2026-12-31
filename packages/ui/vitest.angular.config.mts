@@ -2,9 +2,9 @@ import angular from '@analogjs/vite-plugin-angular'
 import { defineProject } from 'vitest/config'
 import { emittedAngularApp } from './test/angular/emitted-app.ts'
 
-// `bunx vitest run --project ui-angular` from the repository root: the package-wide tests
-// (`test/*.test.ts`) and the Angular parts' tests (`test/angular`), with the directives of
-// `angular/` and `@hamur/ui-angular` compiled just in time, as packages/ui-angular runs its own.
+// `bunx vitest run --project ui-angular` from the repository root: the Angular parts'
+// tests (`test/angular`), with the directives of `angular/` and `@hamur/ui-angular` compiled just
+// in time, as packages/ui-angular runs its own.
 export default defineProject({
   root: import.meta.dirname,
   // `scripts/ui/test-all.ts` gives each Vitest process its own optimizer cache.
@@ -30,10 +30,10 @@ export default defineProject({
   test: {
     name: 'ui-angular',
     environment: 'jsdom',
-    include: ['test/*.test.ts', 'test/angular/**/*.test.ts'],
+    include: ['test/angular/**/*.test.ts'],
     setupFiles: ['test/angular/setup.ts'],
-    // The Angular plugin defaults to the `vmThreads` pool, where `@tailwindcss/node`
-    // (test/tokens.test.ts) cannot call `module.registerHooks`.
+    // The Angular plugin defaults to the `vmThreads` pool; keep these tests on `threads`, where
+    // Node's module hooks work.
     pool: 'threads',
   },
 })

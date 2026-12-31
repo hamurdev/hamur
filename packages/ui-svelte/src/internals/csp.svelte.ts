@@ -1,4 +1,4 @@
-import { DEFAULT_CSP } from '@hamur/ui-core'
+import { DEFAULT_CSP } from '@hamur/ui-core/csp'
 import type { CSPConfig } from '@hamur/ui-core'
 import { useInstance, useSelect } from './primitive.svelte'
 
