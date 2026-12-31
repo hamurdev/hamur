@@ -100,7 +100,7 @@ export function createOtlpMetricExporter(
   const options = config ?? {}
   const endpoint = otlpEndpoint(options, env, "metrics")
   if (!endpoint) return undefined
-  const post = createOtlpPost(METRICS, options, endpoint, env, log)
+  const post = createOtlpPost(METRICS, options, endpoint, env, log, temporality === "delta")
   return timesItself<MetricExporter>({
     async export(snapshot) {
       const count = snapshot.metrics.length
