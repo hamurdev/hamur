@@ -385,7 +385,8 @@ for (const [status, attempts] of [
       await Bun.sleep(5)
       return Response.json("offline", { status })
     }
-    const ask = () => createFetch({ local: () => app, event: visitor() })("/up", { serverCache: { maxAge: 60 } })
+    const ask = () =>
+      createFetch({ local: () => app, event: visitor() })("/up", { retry: 1, serverCache: { maxAge: 60 } })
     const answers = await Promise.all(Array.from({ length: 10 }, () => ask().catch((e: FetchError) => e.status)))
     expect(answers).toEqual(Array(10).fill(status))
     expect(calls).toBe(attempts)
