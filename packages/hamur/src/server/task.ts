@@ -16,7 +16,7 @@ import { parse, stringify } from "../shared/serialize.ts"
 import { detached } from "../presets/detached.ts"
 import { validated } from "./body.ts"
 import { currentRequestContext, requestStore, type RequestStore } from "./context.ts"
-import { eventInternals, runtimeInfo, useLogger } from "./event.ts"
+import { eventInternals, runtimeInfo, useLogger, type HamurEvent } from "./event.ts"
 import { joinFlight, perOwner } from "./in-flight.ts"
 import type { ServerHooks } from "./plugin.ts"
 import type { StandardSchemaV1 } from "./standard-schema.ts"
@@ -635,6 +635,23 @@ function platformWaitUntil(store = requestStore()): ((promise: Promise<unknown>)
 /** The `waitUntil` of a call that runs outside a task: the platform's of the request or task run it is in, else the process's list. */
 export function backgroundWaitUntil(log: Logger): (promise: Promise<unknown>) => void {
   return platformWaitUntil() ?? processWaitUntil(log)
+}
+
+/** The runtimes whose process goes on after an answer. */
+const LASTING_RUNTIMES = new Set(["bun", "node", "node-middleware"])
+
+/**
+ * Starts `work` that no answer waits for: held by the platform's `waitUntil` of `event`, or of the request or task run this call
+ * is in, else in a process that keeps running by its own list. `false`, with nothing started, where nothing holds it or the server is stopping.
+ */
+export function startBackground(
+  work: () => Promise<unknown>,
+  { event, runtime, log }: { event: HamurEvent | undefined; runtime: string; log: Logger },
+): boolean {
+  const waitUntil = (event && platformWaitUntil({ event })) ?? platformWaitUntil()
+  if (!waitUntil && (drain.signal.aborted || !LASTING_RUNTIMES.has(runtime))) return false
+  ;(waitUntil ?? processWaitUntil(log))(outsideCaller(work))
+  return true
 }
 
 /** What `enqueue` refuses about a call, checked now; the function it returns hands the run to the queue. A caller with several runs prepares each before the first is queued. */
