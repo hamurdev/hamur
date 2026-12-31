@@ -1150,9 +1150,9 @@
     "to": 23811
   },
   "vue/json-tree-view": {
-    "decision": "819",
-    "from": 69507,
-    "to": 70429
+    "decision": "1820",
+    "from": 69701,
+    "to": 70421
   },
   "vue/listbox": {
     "decision": "819",
@@ -1595,9 +1595,9 @@
     "to": 24068
   },
   "svelte/json-tree-view": {
-    "decision": "819",
-    "from": 65914,
-    "to": 66732
+    "decision": "1820",
+    "from": 66023,
+    "to": 66794
   },
   "svelte/listbox": {
     "decision": "819",
@@ -3220,9 +3220,9 @@
     "to": 19152
   },
   "web/json-tree-view": {
-    "decision": "819",
-    "from": 67939,
-    "to": 68754
+    "decision": "1820",
+    "from": 68061,
+    "to": 68753
   },
   "web/table-of-contents": {
     "decision": "923",
