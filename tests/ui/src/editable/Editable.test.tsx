@@ -218,6 +218,11 @@ describe('<Editable />', () => {
       expect(screen.getByRole('button', { name: `${LABEL} ${NAME}` })).toBe(preview())
     })
 
+    it('keeps the Field label and text when the Preview has a blank aria-label', async () => {
+      await render(<Page options={{ previewProps: { 'aria-label': '   ' } }} />)
+      expect(screen.getByRole('button', { name: `${LABEL} ${NAME}` })).toBe(preview())
+    })
+
     it('names the Preview by its text alone outside a Field', async () => {
       await render(<Page options={{ field: false }} />)
 
@@ -2152,13 +2157,16 @@ describe('<Editable />', () => {
       }).not.toWarnDev()
     })
 
-    it('warns when the Input has no accessible name', async () => {
+    it.each([
+      { name: 'no label', inputProps: { 'aria-label': undefined } },
+      {
+        name: 'a blank label and missing reference',
+        inputProps: { 'aria-label': ' ', 'aria-labelledby': 'missing' },
+      },
+    ])('warns when the Input has $name', async ({ inputProps }) => {
       await expect(async () => {
         await render(
-          <Page
-            rootProps={{ defaultEditing: true }}
-            options={{ field: false, inputProps: { 'aria-label': undefined } }}
-          />,
+          <Page rootProps={{ defaultEditing: true }} options={{ field: false, inputProps }} />,
         )
         await wait(20)
       }).toWarnDev('Input')
