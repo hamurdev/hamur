@@ -29,7 +29,7 @@ env:
 jobs:
   gate:
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4
+      - nscloud-ubuntu-24.04-amd64-2x4;job.priority=${{ github.event.pull_request.number || 1 }}
     timeout-minutes: 5
     outputs:
       run: ${{ steps.paths.outputs.run }}
@@ -59,7 +59,7 @@ jobs:
     needs: gate
     if: needs.gate.outputs.run == 'true'
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16-with-cache
+      - nscloud-ubuntu-24.04-amd64-8x16-with-cache;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb

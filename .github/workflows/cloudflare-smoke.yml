@@ -28,7 +28,7 @@ concurrency:
 jobs:
   cloudflare-deploy:
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-4x8
+      - nscloud-ubuntu-24.04-amd64-4x8;job.priority=${{ github.event.pull_request.number || 1 }}
     timeout-minutes: 15
     env:
       HAS_CLOUDFLARE: ${{ secrets.CLOUDFLARE_SMOKE_API_TOKEN != '' }}
