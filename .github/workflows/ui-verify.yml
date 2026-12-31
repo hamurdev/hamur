@@ -127,7 +127,7 @@ jobs:
             checks: "ui,ui-tests"
           - name: 3
             site: true
-            checks: "docs-site,server-bundle"
+            checks: "server-bundle"
           - name: 4
             scripts: true
             checks: "docs-site-mcp"
@@ -384,7 +384,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
 
-  # The site built with its cloudflare preset, held to the ceilings of `apps/ui/size-budget.json`.
+  # The site built with its cloudflare preset, held to the ceilings of `apps/ui/size-budget.json`. For a pull request
+  # that changes the site, the same build then gives the shapes, and the site's examples are type-checked; `after-merge`
+  # has both for every other one.
   site-size:
     name: site size
     needs: gate
@@ -400,43 +402,26 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: npm install -g bun@1.5.0
       - run: bun install --frozen-lockfile
       - run: bun test --config=scripts/ui/bunfig.toml ./scripts/ui/check-site-size.test.ts
-      - run: bun run build --analyze=json
+      - id: build
+        run: bun run build --analyze=json
         working-directory: apps/ui
       - run: bun scripts/ui/check-site-size.ts
       - run: NODE_OPTIONS=--import=./scripts/ui/lib/typescript6.mjs bunx vitest run --config scripts/ui/vitest.own.config.mts
       - run: VITEST_ENV=chromium NODE_OPTIONS=--import=./scripts/ui/lib/typescript6.mjs bunx vitest run --config scripts/ui/vitest.own.config.mts
       - run: bun scripts/ui/docs/hold-check.ts
       - run: bun scripts/ui/docs/wait-check.ts
-
-  # The shapes and the types of the site's examples, for a pull request that changes the site; `after-merge` has them for
-  # every other one.
-  site-types:
-    name: site types
-    needs: gate
-    if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && needs.gate.outputs.skip != 'true' && needs.gate.outputs.site == 'true' }}
-    runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16
-    timeout-minutes: 45
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.1-noble
-      options: --ipc=host --init
-    steps:
-      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      - run: npm install -g bun@1.5.0
-      - run: bun install --frozen-lockfile
-      - run: bun run build
-        working-directory: apps/ui
-      - run: bun scripts/ui/docs/shapes.ts --check
-      - run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
-      - run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
-      - run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.gate.outputs.site == 'true' }}
+        run: bun scripts/ui/docs/shapes.ts --check
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.gate.outputs.site == 'true' }}
+        run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.gate.outputs.site == 'true' }}
+        run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.gate.outputs.site == 'true' }}
+        run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
 
   # `@hamur/ui-nuxt` in Nuxt apps that install the packed packages (`nuxt-check.ts`): the starter's page hydrates and its
   # client bundle holds only the entry points of the components it uses, and every Vue example renders and hydrates with
@@ -515,8 +500,8 @@ jobs:
 
   # The base a pull request's head passed on, for the gate of its push to main.
   verified:
-    needs: [gate, verify, tests, showcase-ssr, site-size, site-types, nuxt]
-    if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && (needs.gate.outputs.skip == 'true' || (needs.verify.result == 'success' && needs.tests.result == 'success' && needs.showcase-ssr.result == 'success' && needs.site-size.result == 'success' && needs.site-types.result != 'failure' && needs.site-types.result != 'cancelled' && needs.nuxt.result == 'success')) }}
+    needs: [gate, verify, tests, showcase-ssr, site-size, nuxt]
+    if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && (needs.gate.outputs.skip == 'true' || (needs.verify.result == 'success' && needs.tests.result == 'success' && needs.showcase-ssr.result == 'success' && needs.site-size.result == 'success' && needs.nuxt.result == 'success')) }}
     runs-on:
       - nscloud-ubuntu-24.04-amd64-2x4
     timeout-minutes: 5

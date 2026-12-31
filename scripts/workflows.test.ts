@@ -160,12 +160,9 @@ describe("ui verify", () => {
     expect(after.if).toBe(
       "${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && needs.gate.outputs.inert != 'true' }}",
     )
-    const types = workflow.jobs["site-types"]!
-    expect(types.if).toContain("needs.gate.outputs.site == 'true'")
-    const left = [
-      ...workflow.jobs.verify!.steps.filter(({ if: when }) => when?.includes("needs.gate.outputs.site == 'true'")),
-      ...types.steps.filter(({ run }) => /shapes\.ts|svelte-check|tsc/.test(run ?? "")),
-    ]
+    const left = [workflow.jobs.verify!, workflow.jobs["site-size"]!].flatMap(({ steps }) =>
+      steps.filter(({ if: when }) => when?.includes("needs.gate.outputs.site == 'true'")),
+    )
     expect(left).toHaveLength(5)
     for (const { run } of left) expect(after.steps.map((step) => step.run)).toContain(run)
     const modes = (steps: typeof after.steps) =>
