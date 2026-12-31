@@ -1638,6 +1638,17 @@ export function getCalendarFocusTarget(
   if (view !== 'day') {
     return getPeriodFocusTarget(model, view, from, key, shiftKey, ctrlKey) as DateString | null
   }
+  return getCalendarDayFocusTarget(model, from, key, shiftKey, ctrlKey)
+}
+
+/** The day grid's navigation, also used directly by CalendarHeatmap, which has no period views. */
+export function getCalendarDayFocusTarget(
+  model: CalendarModel,
+  from: DateString,
+  key: string,
+  shiftKey: boolean,
+  ctrlKey: boolean,
+): DateString | null {
   if (ctrlKey) {
     return key === 'Home' || key === 'End' ? getDayEdgeTarget(model, from, key) : null
   }

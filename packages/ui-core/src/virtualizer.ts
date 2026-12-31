@@ -353,10 +353,8 @@ export function getAlignedOffset(
     target = metrics.offset + metrics.size / 2 - viewport / 2
   } else if (start >= current && end <= current) {
     return current
-  } else if (start < current || metrics.size + paddingStart + paddingEnd > viewport) {
-    target = start
   } else {
-    target = end
+    target = Math.abs(start - current) <= Math.abs(end - current) ? start : end
   }
   const max = total == null ? Number.POSITIVE_INFINITY : Math.max(0, total - viewport)
   return Math.min(max, Math.max(0, target))

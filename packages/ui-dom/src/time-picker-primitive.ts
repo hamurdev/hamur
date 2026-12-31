@@ -470,6 +470,7 @@ export function getTimePickerColumnView(
       parts.hour,
       parts.minute,
       parts.second,
+      parts.millisecond,
       parts.dayPeriod,
       view.highlight[type],
       opts.min,

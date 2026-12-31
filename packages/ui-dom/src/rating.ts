@@ -371,13 +371,15 @@ export class RatingController {
       return
     }
     const { model } = params
-    const value = getRatingPressValue({
-      index,
-      fraction: getRatingPointerFraction(element, event.clientX, params.direction),
-      value: model.value,
-      scale: model.scale,
-      allowClear: model.allowClear,
-    })
+    const selection = { index, value: model.value, allowClear: model.allowClear }
+    const value =
+      event.detail === 0
+        ? getRatingSelectValue(selection)
+        : getRatingPressValue({
+            ...selection,
+            fraction: getRatingPointerFraction(element, event.clientX, params.direction),
+            scale: model.scale,
+          })
     this.commit(value, REASONS.itemPress, event)
   }
 

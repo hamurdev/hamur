@@ -84,6 +84,9 @@ export function hasPrimaryMouseButton(buttons: number): boolean {
   return buttons % 2 === 1
 }
 
+const damp = (delta: number, allowed: boolean) =>
+  allowed || Math.abs(delta) <= 1 ? delta : Math.sign(delta) * Math.sqrt(Math.abs(delta))
+
 /**
  * Applies square-root damping to the deltas of axes (or half-axes) the swipe may not go in, so the
  * element resists moving there.
@@ -93,21 +96,21 @@ export function applyDirectionalDamping(
   deltaY: number,
   allowance: SwipeAllowance,
 ): SwipePoint {
-  const hasHorizontal = allowance.left || allowance.right
-  const hasVertical = allowance.up || allowance.down
-  const exponent = (value: number) => Math.sign(value) * Math.abs(value) ** 0.5
-  const dampAxis = (delta: number, allowNegative: boolean, allowPositive: boolean) => {
-    if ((!allowNegative && delta < 0) || (!allowPositive && delta > 0)) {
-      return exponent(delta)
-    }
-    return delta
-  }
-
   return {
-    x: hasHorizontal ? dampAxis(deltaX, allowance.left, allowance.right) : exponent(deltaX),
-    y: hasVertical ? dampAxis(deltaY, allowance.up, allowance.down) : exponent(deltaY),
+    x: damp(deltaX, deltaX < 0 ? allowance.left : allowance.right),
+    y: damp(deltaY, deltaY < 0 ? allowance.up : allowance.down),
   }
 }
+
+const canSwipeOnAxis = (
+  delta: number,
+  scrollOffset: number,
+  maxScrollOffset: number,
+  allowTowardStart: boolean,
+  allowTowardEnd: boolean,
+) =>
+  (delta > 0 && scrollOffset < 1 && allowTowardStart) ||
+  (delta < 0 && maxScrollOffset - scrollOffset < 1 && allowTowardEnd)
 
 /**
  * Whether a swipe may start from inside a scroller on a move: swiping toward the axis start edge
@@ -129,16 +132,6 @@ export function canSwipeFromScrollEdge(
 ): boolean | null {
   const hasHorizontal = allowance.left || allowance.right
   const hasVertical = allowance.up || allowance.down
-  const canSwipeOnAxis = (
-    delta: number,
-    scrollOffset: number,
-    maxScrollOffset: number,
-    allowTowardStart: boolean,
-    allowTowardEnd: boolean,
-  ) =>
-    (delta > 0 && scrollOffset <= 0 && allowTowardStart) ||
-    (delta < 0 && scrollOffset >= Math.max(0, maxScrollOffset) && allowTowardEnd)
-
   const candidate = hasHorizontal && hasVertical ? getCandidateSwipeDirection(deltaX, deltaY) : null
   if (
     hasVertical &&
@@ -167,6 +160,10 @@ export function canSwipeFromScrollEdge(
   return null
 }
 
+function isStationary(x: number, y: number) {
+  return Math.abs(x) < MIN_VELOCITY_SAMPLE_DISTANCE && Math.abs(y) < MIN_VELOCITY_SAMPLE_DISTANCE
+}
+
 /**
  * Records a drag sample and the velocity it implies. Some Android devices emit one effectively
  * stationary move immediately before release: the last moving sample and its timestamp are kept.
@@ -187,10 +184,9 @@ export function recordDragSample(
   }
 
   const lastSample = state.lastSample
-  if (lastSample && timeStamp > lastSample.time) {
-    const stationary =
-      Math.abs(offset.x - lastSample.x) < MIN_VELOCITY_SAMPLE_DISTANCE &&
-      Math.abs(offset.y - lastSample.y) < MIN_VELOCITY_SAMPLE_DISTANCE
+  if (lastSample) {
+    if (timeStamp <= lastSample.time) return
+    const stationary = isStationary(offset.x - lastSample.x, offset.y - lastSample.y)
     const skipSample = stationary && !state.hasStationarySample
     state.hasStationarySample = stationary
     if (skipSample) {
@@ -241,10 +237,8 @@ export function getSwipeReleaseVelocity(options: {
       const sampleDurationMs = Math.max(ageMs, MIN_RELEASE_VELOCITY_DURATION_MS)
       const deltaFromLastSampleX = dragOffset.x - lastSample.x
       const deltaFromLastSampleY = dragOffset.y - lastSample.y
-      if (Math.abs(deltaFromLastSampleX) >= MIN_VELOCITY_SAMPLE_DISTANCE) {
+      if (!isStationary(deltaFromLastSampleX, deltaFromLastSampleY)) {
         releaseVelocityX = deltaFromLastSampleX / sampleDurationMs
-      }
-      if (Math.abs(deltaFromLastSampleY) >= MIN_VELOCITY_SAMPLE_DISTANCE) {
         releaseVelocityY = deltaFromLastSampleY / sampleDurationMs
       }
     } else {
@@ -301,13 +295,14 @@ export function getCandidateSwipeDirection(deltaX: number, deltaY: number): Swip
   return deltaY > 0 ? 'down' : 'up'
 }
 
+const leads = (own: number, other: number) =>
+  Math.abs(own) >= SWIPE_AXIS_LOCK_SLOP && Math.abs(own) > Math.abs(other) + SWIPE_AXIS_LOCK_BIAS
+
 /**
  * The axis a drag belongs to, from its travel along the swipe's axis and across it: the first to
  * pass the slop and lead the other by the bias, `null` while neither does.
  */
 export function getSwipeAxisLock(along: number, across: number): 'along' | 'across' | null {
-  const leads = (own: number, other: number) =>
-    Math.abs(own) >= SWIPE_AXIS_LOCK_SLOP && Math.abs(own) > Math.abs(other) + SWIPE_AXIS_LOCK_BIAS
   if (leads(along, across)) return 'along'
   return leads(across, along) ? 'across' : null
 }
