@@ -160,14 +160,24 @@ export function Incomplete({ content: withContent = true, overlay: place = 'besi
 }
 
 /** A region the server renders loading, and a button that toggles it once it runs. */
-export function Toggled({ onBlockedChange }: { onBlockedChange?: (blocked: boolean) => void }) {
+export function Toggled({
+  onBlockedChange,
+  authored,
+}: {
+  authored?: boolean
+  onBlockedChange?: (blocked: boolean) => void
+}) {
   const [loading, setLoading] = React.useState(true)
   return (
     <div>
       <button type="button" data-testid="toggle" onClick={() => setLoading((value) => !value)}>
         Toggle
       </button>
-      <Region loading={loading} rootProps={{ onBlockedChange }} />
+      <Region
+        loading={loading}
+        contentProps={authored ? { inert: true } : {}}
+        rootProps={{ onBlockedChange }}
+      />
     </div>
   )
 }

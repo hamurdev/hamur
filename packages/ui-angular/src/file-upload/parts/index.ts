@@ -16,6 +16,7 @@ import {
   injectFileUploadTrigger,
   provideFileUploadList,
   injectFileUploadFiles,
+  injectFileUploadRejections,
   injectFileUploadItem,
   provideFileUploadItem,
   injectFileUploadItemPreview,
@@ -260,6 +261,7 @@ export class FileUploadList {
   protected readonly part = injectPart(PRIMITIVE, 'list', this)
   readonly state = this.part.state
   readonly files = injectFileUploadFiles(this)
+  readonly rejections = injectFileUploadRejections(this)
 }
 
 export type FileUploadItemState = SlotStateOf<typeof PRIMITIVE, 'item'>
@@ -280,6 +282,8 @@ export class FileUploadItem {
   readonly status = input<string | undefined>(undefined)
   /** The file the item shows. */
   readonly file = input.required<File>()
+  /** The record from a rejected list’s rejections() when the same file occurs more than once. */
+  readonly rejection = input<import('@hamur/ui-core').FileUploadRejection | undefined>(undefined)
   readonly className = input<ClassNameInput<FileUploadItemState>>(undefined)
   readonly styleFn = input<StyleInput<FileUploadItemState>>(undefined)
   protected readonly part = injectPart(PRIMITIVE, 'item', this, injectFileUploadItem(this))

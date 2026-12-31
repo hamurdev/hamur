@@ -17682,7 +17682,7 @@
                 "text": "boolean"
               },
               "default": "false",
-              "description": "Whether the clear button stays mounted while there is nothing to clear."
+              "description": "Whether to keep the clear button mounted and `inert` when there is nothing to clear."
             },
             {
               "name": "disabled",
@@ -17713,7 +17713,7 @@
                 "text": "boolean"
               },
               "default": "false",
-              "description": "Whether the clear button stays mounted while there is nothing to clear.",
+              "description": "Whether to keep the clear button mounted and `inert` when there is nothing to clear.",
               "attribute": "keep-mounted",
               "reflects": true
             },
@@ -34139,7 +34139,7 @@
               "type": {
                 "text": "\"hour\" | \"minute\" | \"second\" | \"millisecond\""
               },
-              "description": "The finest segment shown: the minute, or finer when `step` needs it."
+              "description": "The finest segment shown. By default, the field infers it from `step` or uses minutes."
             },
             {
               "name": "step",
@@ -34147,7 +34147,7 @@
               "type": {
                 "text": "number"
               },
-              "description": "How far an arrow key moves, in seconds: a whole number of one segment's unit, within it."
+              "description": "The arrow key increment in seconds. It must fit one visible segment in whole units."
             },
             {
               "name": "unit-display",
@@ -34284,7 +34284,7 @@
               "type": {
                 "text": "\"hour\" | \"minute\" | \"second\" | \"millisecond\""
               },
-              "description": "The finest segment shown: the minute, or finer when `step` needs it.",
+              "description": "The finest segment shown. By default, the field infers it from `step` or uses minutes.",
               "attribute": "granularity",
               "reflects": true
             },
@@ -34294,7 +34294,7 @@
               "type": {
                 "text": "number"
               },
-              "description": "How far an arrow key moves, in seconds: a whole number of one segment's unit, within it.",
+              "description": "The arrow key increment in seconds. It must fit one visible segment in whole units.",
               "attribute": "step",
               "reflects": true
             },
@@ -51721,7 +51721,7 @@
               "type": {
                 "text": "unknown"
               },
-              "description": "Where the button moves its Item: one place back or forward, or to the start or the end."
+              "description": "Moves the Item to the previous or next allowed position, or to the first or last allowed position."
             },
             {
               "kind": "field",
@@ -68555,7 +68555,7 @@
                 "text": "number"
               },
               "default": "200",
-              "description": "The milliseconds before the overlay shows and the region is blocked. A shorter load shows\nnothing; `0` blocks at once."
+              "description": "The delay in milliseconds before blocking. Set `0` to block immediately."
             },
             {
               "name": "min-duration",
@@ -68586,7 +68586,7 @@
                 "text": "number"
               },
               "default": "200",
-              "description": "The milliseconds before the overlay shows and the region is blocked. A shorter load shows\nnothing; `0` blocks at once.",
+              "description": "The delay in milliseconds before blocking. Set `0` to block immediately.",
               "attribute": "delay",
               "reflects": true
             },
@@ -68615,7 +68615,7 @@
               "type": {
                 "text": "unknown"
               },
-              "description": "Determines the element to focus when the region is given back, when focus was in it or is in\nthe Overlay: the element that was focused by default, `false` to leave focus on the Root."
+              "description": "Restores the previous focus on release. Set `false` to leave focus on the Root."
             },
             {
               "kind": "field",
@@ -68633,8 +68633,30 @@
           "customElement": true,
           "name": "Content",
           "tagName": "hamur-loading-overlay-content",
-          "attributes": [],
-          "members": [],
+          "attributes": [
+            {
+              "name": "inert",
+              "fieldName": "inert",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "description": "Keeps the region inert even when the overlay is hidden."
+            }
+          ],
+          "members": [
+            {
+              "kind": "field",
+              "name": "inert",
+              "type": {
+                "text": "boolean"
+              },
+              "default": "false",
+              "description": "Keeps the region inert even when the overlay is hidden.",
+              "attribute": "inert",
+              "reflects": true
+            }
+          ],
           "events": []
         },
         {

@@ -2,7 +2,7 @@ import type { ChangeEventDetails, REASONS } from './events'
 import type { FieldRootState } from './field'
 import { compareItemEquality, defaultItemEquality } from './item-equality'
 import type { ItemEqualityComparer } from './item-equality'
-import { getListMoveByOne, getListMoveToIndex } from './list-reorder'
+import { getListMoveByOne, getListMoveToIndex, getListPosition } from './list-reorder'
 import { formatTagListLabel, getFocusAfterTagRemoval } from './tag-list'
 
 export type TransferListSide = 'source' | 'target'
@@ -187,10 +187,10 @@ export function getTransferListMove(options: {
   const shown = from === 'source' ? options.sourceShown : options.targetShown
   const selection = from === 'source' ? options.sourceSelection : options.targetSelection
   const focusedItem =
-    focused !== undefined && enabled(focused)
+    focused !== undefined
       ? shown.find((item) => compareItemEquality(item, focused, comparer))
       : undefined
-  const hasFocused = focusedItem !== undefined
+  const hasFocused = focusedItem !== undefined && enabled(focusedItem)
   const selected = shown.filter((item) => enabled(item) && includes(selection, item, comparer))
 
   let moving: unknown[]
@@ -232,8 +232,8 @@ export function getTransferListMove(options: {
   }
   if (dropIndex != null) {
     const next = getListMoveToIndex({ value, moving, index: dropIndex, comparer })
-    const before = value.findIndex((item) => compareItemEquality(item, moving[0], comparer))
-    const after = next.findIndex((item) => compareItemEquality(item, moving[0], comparer))
+    const before = getListPosition(value, moving[0], comparer)
+    const after = getListPosition(next, moving[0], comparer)
     if (next.every((item, index) => compareItemEquality(item, value[index], comparer))) {
       return null
     }

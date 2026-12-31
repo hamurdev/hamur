@@ -91,6 +91,27 @@ describe.skipIf(typeof document === 'undefined')('announcement banner in a brows
     expect(document.activeElement).toBe(moved ? after : before)
   })
 
+  it.each([
+    { target: 'the origin', moved: false },
+    { target: 'the chosen control', moved: true },
+  ])('leaves focus on $target if the next message stays hidden', async ({ moved }) => {
+    const { parts } = await render()
+    const before = document.createElement('button')
+    const after = document.createElement('button')
+    document.body.prepend(before)
+    document.body.append(after)
+    before.focus()
+    const next = parts[1]!.element
+    next.style.visibility = 'hidden'
+    parts[0]!.close.focus()
+    expect(document.activeElement).toBe(parts[0]!.close)
+    parts[0]!.close.click()
+    expect(next.hasAttribute('data-starting-style')).toBe(true)
+    if (moved) after.focus()
+    await vi.waitFor(() => expect(next.hasAttribute('data-starting-style')).toBe(false))
+    expect(document.activeElement).toBe(moved ? after : before)
+  })
+
   it('keeps a leaving message for its transition, and focus on the next one', async () => {
     const style = document.createElement('style')
     style.id = 'motion'

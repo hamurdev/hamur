@@ -244,6 +244,29 @@ describe('<PasswordInput.Root />', () => {
       },
     )
 
+    it('matches the committed visibility after a prevented submit with visible set', async () => {
+      const onVisibleChange = vi.fn()
+      const { user } = await render(
+        <LoginForm rootProps={{ visible: true }} onVisibleChange={onVisibleChange} />,
+      )
+      const types: string[] = []
+      const listener = () => types.push(input().type)
+      document.addEventListener('submit', listener)
+      try {
+        await user.click(screen.getByText('submit'))
+      } finally {
+        document.removeEventListener('submit', listener)
+      }
+      expect(types).toEqual(['password'])
+      await afterReset()
+      // The Web component takes visible as a default. Controlled roots await the next prop.
+      const visible = root().hasAttribute('data-visible')
+      expect(input()).toHaveAttribute('type', visible ? 'text' : 'password')
+      expect(toggle()).toHaveAttribute('aria-pressed', String(visible))
+      await user.click(toggle())
+      expect(onVisibleChange.mock.calls.map(([next]) => next)).toEqual([false, !visible])
+    })
+
     it('ignores a surrounding form when the named owner is absent', async () => {
       const onVisibleChange = vi.fn()
       const { user } = await render(

@@ -145,12 +145,31 @@ describe('listDetailPrimitive', () => {
       expect(render(false).detail.hasAttribute('aria-labelledby')).toBe(false)
     })
 
+    it.each(['presentation', 'none', 'generic'])(
+      'stops naming a section when its role changes to %s',
+      async (role) => {
+        const { detail, title } = render(false, { detailTag: 'section' })
+        detail.setAttribute('role', 'region')
+        await settle()
+        expect(detail.getAttribute('aria-labelledby')).toBe(title!.id)
+        detail.setAttribute('role', role)
+        await settle()
+        expect(detail.hasAttribute('aria-labelledby')).toBe(false)
+        detail.setAttribute('role', 'region')
+        await settle()
+        expect(detail.getAttribute('aria-labelledby')).toBe(title!.id)
+      },
+    )
+
     it('follows a name and a role the app gives the Detail later', async () => {
       const { detail, title } = render(false, { detailTag: 'section' })
       expect(detail.getAttribute('aria-labelledby')).toBe(title!.id)
       detail.setAttribute('aria-label', 'Message')
       await settle()
       expect(detail.hasAttribute('aria-labelledby')).toBe(false)
+      detail.setAttribute('aria-label', '  ')
+      await settle()
+      expect(detail.getAttribute('aria-labelledby')).toBe(title!.id)
       detail.removeAttribute('aria-label')
       await settle()
       expect(detail.getAttribute('aria-labelledby')).toBe(title!.id)
@@ -282,6 +301,31 @@ describe('listDetailPrimitive', () => {
       expect(onValueChange).not.toHaveBeenCalled()
       await press(item('c'))
       expect(onValueChange).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves an inherited new target to the browser unless the link overrides it', async () => {
+      const base = document.createElement('base')
+      base.target = '_blank'
+      document.head.append(base)
+      const prevented: boolean[] = []
+      const intercept = (event: Event) => {
+        prevented.push(event.defaultPrevented)
+        event.preventDefault()
+      }
+      document.addEventListener('click', intercept)
+      try {
+        const onValueChange = vi.fn()
+        const { item } = render(false, { links: true, options: { onValueChange } })
+        await press(item('a'))
+        expect(onValueChange).not.toHaveBeenCalled()
+        item('b').setAttribute('target', '_self')
+        await press(item('b'))
+        expect(onValueChange).toHaveBeenCalledExactlyOnceWith('b', expect.anything())
+        expect(prevented).toEqual([false, false])
+      } finally {
+        document.removeEventListener('click', intercept)
+        base.remove()
+      }
     })
 
     it('leaves Space on a link to the page', async () => {
@@ -451,6 +495,20 @@ describe('listDetailPrimitive', () => {
       expect(document.activeElement).toBe(rows[1])
     })
 
+    it('does not return focus to a control moved outside the List', async () => {
+      const { list, back, update } = render(true, { items: [], options: { value: null } })
+      const control = document.createElement('button')
+      list.append(control)
+      control.focus()
+      update({ value: 'a' })
+      await settle()
+      document.body.append(control)
+      back.focus()
+      update({ value: null })
+      await settle()
+      expect(document.activeElement).toBe(list)
+    })
+
     it('uses `initialFocus` and `finalFocus`', async () => {
       const target = addInput()
       const rendered = render(true, {
@@ -517,6 +575,18 @@ describe('listDetailPrimitive', () => {
       closed.input.focus()
       resize(true)
       expect(document.activeElement).toBe(closed.item('c'))
+    })
+
+    it('prefers the latest list position over a previously closed item on resize', async () => {
+      const { item, input, root, update } = render(false, { options: { value: 'a' } })
+      update({ value: null })
+      await settle()
+      expect(root.dataset.view).toBe('list')
+      item('c').focus()
+      input.focus()
+      expect(document.activeElement).toBe(input)
+      resize(true)
+      expect(document.activeElement).toBe(item('c'))
     })
 
     it('leaves the Back a wider layout hides, for the Title', () => {

@@ -216,9 +216,12 @@ describe('Accordion: the idioms of the Accordion before the primitive', () => {
     const open = byId(container, 'panel-o')
     expect(open.getAttribute('role')).toBe('region')
     expect(open.hasAttribute('hidden')).toBe(false)
-    expect(open.style.getPropertyValue(AccordionPanelCssVars.accordionPanelHeight)).not.toBe(
-      undefined,
-    )
+    for (const property of [
+      AccordionPanelCssVars.accordionPanelHeight,
+      AccordionPanelCssVars.accordionPanelWidth,
+    ]) {
+      expect(open.style.getPropertyValue(property)).toMatch(/^(auto|[0-9.]+px)$/)
+    }
     expect(open.hasAttribute('data-open')).toBe(true)
   })
 

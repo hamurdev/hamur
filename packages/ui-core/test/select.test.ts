@@ -79,6 +79,16 @@ describe('select value', () => {
     expect(findAutofillMatchIndex(values, rendered, 'nowhere', undefined, undefined)).toBe(-1)
   })
 
+  it('prefers a serialized autofill value over an earlier matching label regardless of case', () => {
+    const values = ['us', 'de']
+    const rendered = ['Germany', 'United States']
+    const label = (item: string) => (item === 'us' ? 'DE' : 'Germany')
+    expect(findAutofillMatchIndex(values, rendered, 'DE', undefined, label)).toBe(1)
+    expect(findAutofillMatchIndex(values, rendered, 'dE', undefined, label)).toBe(1)
+    expect(findAutofillMatchIndex(values, rendered, 'GERMANY', undefined, label)).toBe(1)
+    expect(findAutofillMatchIndex(values, rendered, 'united states', undefined, label)).toBe(1)
+  })
+
   it('drops a selection that left the registered items', () => {
     const base = { comparer: defaultItemEquality, initialValue: null }
     expect(

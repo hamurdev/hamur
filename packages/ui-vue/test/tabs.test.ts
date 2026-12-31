@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { h, nextTick, ref } from 'vue'
-import { Tabs } from '../src/tabs'
+import {
+  Tabs,
+  TabsIndicatorDataAttributes,
+  TabsListDataAttributes,
+  TabsPanelDataAttributes,
+  TabsRootDataAttributes,
+  TabsTabDataAttributes,
+} from '../src/tabs'
 import { isJSDOM, render, screen } from './upstream/helpers'
 
 function keydown(target: Element, key: string) {
@@ -22,6 +29,14 @@ function tabs(props: Record<string, unknown> = {}, listProps: Record<string, unk
 }
 
 describe('Tabs (Vue)', () => {
+  it('exports the pending attribute for every part', () => {
+    expect(TabsRootDataAttributes.pending).toBe('data-pending')
+    expect(TabsListDataAttributes.pending).toBe('data-pending')
+    expect(TabsIndicatorDataAttributes.pending).toBe('data-pending')
+    expect(TabsPanelDataAttributes.pending).toBe('data-pending')
+    expect(TabsTabDataAttributes.pending).toBe('data-pending')
+  })
+
   it('links the tabs and the panels and shows the selected one', async () => {
     await render(tabs({ defaultValue: 'b' }))
     expect(screen.getByRole('tablist')).toBeInTheDocument()

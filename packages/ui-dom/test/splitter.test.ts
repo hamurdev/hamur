@@ -644,6 +644,16 @@ describe('SplitterController', () => {
       expect(reasons(splitter.onValueChange)).toEqual(['container-resize', 'container-resize'])
     })
 
+    it('keeps a collapsed pixel rail at its collapsed size as the root grows', () => {
+      const splitter = setup({
+        panels: [{ key: 'a', minSize: '100px', collapsedSize: '40px', collapsible: true }, 'b'],
+      })
+      splitter.controller.collapse('a')
+      expect(splitter.state.value).toEqual({ a: 4, b: 96 })
+      splitter.resize(2000)
+      expect(splitter.state.value).toEqual({ a: 2, b: 98 })
+    })
+
     it('keeps a preserve-pixel-size panel at its px size', () => {
       const splitter = setup({
         panels: [{ key: 'a', resizeBehavior: 'preserve-pixel-size' }, 'b'],

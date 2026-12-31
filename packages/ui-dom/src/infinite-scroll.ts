@@ -51,7 +51,8 @@ import { getTabbableNearElement } from './popups/tabbable'
 import { Frame, Timeout } from './popups/timeout'
 import { correctScrollAnchor, recordScrollAnchor, refreshScrollAnchor } from './scroll-anchor'
 import { suspendScrollAnchoring } from './scroll-anchoring'
-import { findScrollableAncestor } from './scrollable'
+import { findListScrollParent, observeScrollSlots } from './scroll-parent'
+import { isPageScroller } from './scroll-direction'
 import { findVirtualizerHandle } from './virtualizer-host'
 import type { VirtualizerHandle } from './virtualizer-host'
 
@@ -110,8 +111,8 @@ interface SideRuntime {
   pending: boolean
   promiseError: boolean
   autoLoads: number
-  /** A call started a load that no render has shown yet. */
-  calling: boolean
+  /** A callback on the stack, then a request that no render has shown yet. */
+  calling: AbortController | boolean
   /** The status of the last render, `null` before the first. */
   status: InfiniteScrollSideStatus | null
   /** A call started a load whose end no render has shown yet. */
@@ -121,8 +122,10 @@ interface SideRuntime {
   /** `reset()` ended the load: its end says nothing. */
   silenced: boolean
   /** The Trigger a press loaded from, with the Articles mounted then. */
-  pressed: { trigger: Element; articles: Set<HTMLElement> } | null
-  sentinel: HTMLElement | null
+  pressed: { trigger: Element; articles: Set<HTMLElement>; focused: boolean } | null
+  readonly sentinels: HTMLElement[]
+  readonly sentinel: HTMLElement | null
+  slots?: MutationObserver | undefined
   observer: IntersectionObserver | null
   observerKey: string
   triggers: Set<HTMLElement>
@@ -145,11 +148,30 @@ function createSideRuntime(threshold: number): SideRuntime {
     boundary: null,
     silenced: false,
     pressed: null,
-    sentinel: null,
+    sentinels: [],
+    get sentinel() {
+      return this.sentinels.at(-1) ?? null
+    },
     observer: null,
     observerKey: '',
     triggers: new Set(),
   }
+}
+
+function resetSide(runtime: SideRuntime) {
+  if (typeof runtime.calling !== 'boolean') runtime.calling.abort()
+  runtime.abort?.abort()
+  runtime.abort = null
+  runtime.pending = false
+  runtime.promiseError = false
+  runtime.autoLoads = 0
+  runtime.calling = false
+  runtime.pressed = null
+  runtime.started = false
+  runtime.boundary = null
+  runtime.loadingTimeout.clear()
+  runtime.recheckFrame.cancel()
+  runtime.edge.reset()
 }
 
 function getSideSnapshot(runtime: SideRuntime): InfiniteScrollSideSnapshot {
@@ -198,13 +220,13 @@ export class InfiniteScrollController {
   private readonly checkTimeout = new Timeout()
   private readonly focusFrame = new Frame()
   private readonly startFrame = new Frame()
-  private readonly syncScheduled = { value: false }
-  private ordered: HTMLElement[] | null = null
+  readonly #syncScheduled = { value: false }
+  #ordered: HTMLElement[] | null = null
   private root: HTMLElement | null = null
   private feed: HTMLElement | null = null
   private mounted = false
   private current: HTMLElement | null = null
-  private focusedArticle: HTMLElement | null = null
+  #focusedArticle: HTMLElement | null = null
   private lastCount = -1
   private pendingTriggerFocus: InfiniteScrollSide | null = null
   private startScroller: HTMLElement | null = null
@@ -249,7 +271,7 @@ export class InfiniteScrollController {
   mount(root: HTMLElement | null) {
     this.root = root
     this.mounted = true
-    this.scheduleCheck()
+    this.#scheduleCheck()
   }
 
   /** Aborts pending loads, disconnects the observers and clears every timer. */
@@ -257,25 +279,17 @@ export class InfiniteScrollController {
     this.mounted = false
     INFINITE_SCROLL_SIDES.forEach((side) => {
       const runtime = this.sides[side]
-      runtime.abort?.abort()
-      runtime.abort = null
-      runtime.pending = false
-      runtime.calling = false
-      runtime.started = false
+      resetSide(runtime)
       runtime.status = null
-      runtime.pressed = null
-      runtime.boundary = null
-      runtime.loadingTimeout.clear()
-      runtime.recheckFrame.cancel()
-      runtime.observer?.disconnect()
-      runtime.observer = null
-      runtime.observerKey = ''
+      this.#disconnect(runtime)
     })
     this.pendingTriggerFocus = null
+    this.#focusedArticle = null
+    this.lastCount = -1
     this.snapshot = this.createSnapshot(this.snapshot.version + 1)
     this.checkTimeout.clear()
     this.focusFrame.cancel()
-    this.clearStartRecord()
+    this.#clearStartRecord()
     this.status.clear()
   }
 
@@ -365,19 +379,33 @@ export class InfiniteScrollController {
       side,
       signal: abort.signal,
     }) as InfiniteScrollLoadDetails
-    const articlesBefore = new Set(this.articles.keys())
+    const pressed =
+      reason === 'trigger-press' && trigger
+        ? {
+            trigger,
+            articles: new Set(this.articles.keys()),
+            focused: activeElement(ownerDocument(trigger)) === trigger,
+          }
+        : null
     const countBefore = this.getCount()
-    const boundary = this.getOrdered().at(side === 'start' ? 0 : -1) ?? null
-    if (side === 'start') this.recordStart()
+    const boundary = this.#getOrdered().at(side === 'start' ? 0 : -1) ?? null
+    if (side === 'start') this.#recordStart()
+    runtime.calling = abort
     let result
     try {
       result = params.onLoadMore?.(details)
     } catch (error) {
-      if (side === 'start') this.clearStartRecord()
+      if (runtime.calling === abort) runtime.calling = false
+      if (side === 'start') this.#clearStartRecord()
       throw error
     }
+    if (abort.signal.aborted) {
+      if (isThenable(result)) result.then(undefined, () => {})
+      return false
+    }
     if (details.isCanceled) {
-      if (side === 'start') this.clearStartRecord()
+      runtime.calling = false
+      if (side === 'start') this.#clearStartRecord()
       return false
     }
     runtime.abort?.abort()
@@ -392,8 +420,7 @@ export class InfiniteScrollController {
     if (isInfiniteScrollAutomaticReason(reason)) {
       runtime.autoLoads += 1
     }
-    runtime.pressed =
-      reason === 'trigger-press' && trigger ? { trigger, articles: articlesBefore } : null
+    runtime.pressed = pressed
     if (isThenable(result)) {
       runtime.pending = true
       const settle = (failed: boolean) => {
@@ -417,19 +444,10 @@ export class InfiniteScrollController {
   reset() {
     INFINITE_SCROLL_SIDES.forEach((side) => {
       const runtime = this.sides[side]
-      runtime.abort?.abort()
-      runtime.abort = null
-      runtime.pending = false
-      runtime.promiseError = false
-      runtime.autoLoads = 0
-      runtime.calling = false
-      runtime.pressed = null
-      runtime.started = false
+      resetSide(runtime)
       runtime.silenced = true
-      runtime.loadingTimeout.clear()
-      runtime.edge.reset()
     })
-    this.clearStartRecord()
+    this.#clearStartRecord()
     this.notify()
     this.focusFrame.request(() => {
       INFINITE_SCROLL_SIDES.forEach((side) => this.checkSide(side))
@@ -439,17 +457,20 @@ export class InfiniteScrollController {
   // -------------------------------------------------------------------------------------------
   // The edge: observers, distance, arming
 
-  private getObserverRoot(sentinel: HTMLElement): HTMLElement | null {
-    const doc = ownerDocument(sentinel)
-    const axis = this.getParams().orientation === 'vertical' ? 'vertical' : 'horizontal'
-    const scroller = findScrollableAncestor(sentinel.parentElement, doc.documentElement, axis, true)
-    if (!scroller || scroller === doc.scrollingElement || scroller === doc.documentElement) {
-      return null
-    }
-    return scroller
+  #getObserverRoot(sentinel: HTMLElement): HTMLElement | null {
+    const scroller = findListScrollParent(sentinel, this.getParams().orientation)
+    return scroller && !isPageScroller(scroller) ? scroller : null
   }
 
-  private observe(side: InfiniteScrollSide) {
+  #disconnect(runtime: SideRuntime) {
+    runtime.slots?.disconnect()
+    runtime.slots = undefined
+    runtime.observer?.disconnect()
+    runtime.observer = null
+    runtime.observerKey = ''
+  }
+
+  #observe(side: InfiniteScrollSide) {
     const runtime = this.sides[side]
     const sentinel = runtime.sentinel
     const { threshold, orientation } = this.getParams()
@@ -458,17 +479,15 @@ export class InfiniteScrollController {
       runtime.edgeThreshold = threshold
     }
     const key = sentinel ? `${threshold}|${orientation}` : ''
-    const root = sentinel ? this.getObserverRoot(sentinel) : null
+    const root = sentinel ? this.#getObserverRoot(sentinel) : null
     if (side === 'start' && this.correctStart && this.startScroller !== root) {
-      if (runtime.started) this.recordStart()
-      else this.clearStartRecord()
+      if (runtime.started) this.#recordStart()
+      else this.#clearStartRecord()
     }
     if (runtime.observer && runtime.observerKey === key && runtime.observer.root === root) {
       return
     }
-    runtime.observer?.disconnect()
-    runtime.observer = null
-    runtime.observerKey = ''
+    this.#disconnect(runtime)
     if (!sentinel) {
       return
     }
@@ -484,9 +503,10 @@ export class InfiniteScrollController {
     )
     runtime.observerKey = key
     runtime.observer.observe(sentinel)
+    runtime.slots = observeScrollSlots(sentinel, () => this.#observe(side)) ?? undefined
   }
 
-  private getScrollerRect(scroller: HTMLElement | null, sentinel: HTMLElement): InfiniteScrollRect {
+  #getScrollerRect(scroller: HTMLElement | null, sentinel: HTMLElement): InfiniteScrollRect {
     if (scroller) {
       return scroller.getBoundingClientRect()
     }
@@ -501,23 +521,23 @@ export class InfiniteScrollController {
     }
   }
 
-  private isRtl(element: HTMLElement) {
+  #isRtl(element: HTMLElement) {
     return ownerWindow(element).getComputedStyle(element).direction === 'rtl'
   }
 
   /** How far a side's Sentinel is beyond its scroller's visible edge, `null` without one. */
-  private measure(side: InfiniteScrollSide) {
+  #measure(side: InfiniteScrollSide) {
     const sentinel = this.sides[side].sentinel
     if (!sentinel || !sentinel.isConnected) {
       return null
     }
-    const scroller = this.getObserverRoot(sentinel)
+    const scroller = this.#getObserverRoot(sentinel)
     return getInfiniteScrollEdgeDistance({
       side,
       orientation: this.getParams().orientation,
-      rtl: this.isRtl(scroller ?? sentinel),
+      rtl: this.#isRtl(scroller ?? sentinel),
       sentinel: sentinel.getBoundingClientRect(),
-      scroller: this.getScrollerRect(scroller, sentinel),
+      scroller: this.#getScrollerRect(scroller, sentinel),
     })
   }
 
@@ -526,7 +546,7 @@ export class InfiniteScrollController {
     if (!this.mounted) {
       return
     }
-    const distance = this.measure(side)
+    const distance = this.#measure(side)
     if (distance == null) {
       return
     }
@@ -566,15 +586,16 @@ export class InfiniteScrollController {
 
   registerSentinel(side: InfiniteScrollSide, element: HTMLElement) {
     const runtime = this.sides[side]
-    runtime.sentinel = element
+    runtime.sentinels.push(element)
     runtime.observerKey = ''
-    this.observe(side)
+    this.#observe(side)
     return () => {
-      if (runtime.sentinel === element) {
-        runtime.sentinel = null
-        runtime.observer?.disconnect()
-        runtime.observer = null
-        runtime.observerKey = ''
+      const index = runtime.sentinels.indexOf(element)
+      if (index < 0) return
+      runtime.sentinels.splice(index, 1)
+      if (index === runtime.sentinels.length) {
+        this.#disconnect(runtime)
+        if (this.mounted) this.#observe(side)
       }
     }
   }
@@ -584,7 +605,17 @@ export class InfiniteScrollController {
     runtime.triggers.add(element)
     return () => {
       runtime.triggers.delete(element)
-      if (this.mounted && activeElement(ownerDocument(element)) === element) {
+      if (!this.mounted) return
+      const doc = ownerDocument(element)
+      const active = activeElement(doc)
+      const { pressed } = runtime
+      if (
+        active === element ||
+        (pressed?.trigger === element &&
+          pressed.focused &&
+          !element.isConnected &&
+          active === doc.body)
+      ) {
         this.pendingTriggerFocus = side
       }
     }
@@ -593,22 +624,22 @@ export class InfiniteScrollController {
   registerArticle(element: HTMLElement, getIndex: () => number | undefined) {
     const wasEmpty = this.articles.size === 0
     this.articles.set(element, getIndex)
-    this.ordered = null
+    this.#ordered = null
     this.syncArticle(element)
-    this.scheduleSync()
+    this.#scheduleSync()
     if (wasEmpty) {
       this.notify()
     }
     return () => {
       this.articles.delete(element)
-      this.ordered = null
+      this.#ordered = null
       if (this.current === element) {
         this.current = null
       }
-      if (this.focusedArticle === element) {
-        this.focusedArticle = null
+      if (this.#focusedArticle === element) {
+        this.#focusedArticle = null
       }
-      this.scheduleSync()
+      this.#scheduleSync()
       if (this.articles.size === 0 && this.mounted) {
         this.notify()
       }
@@ -618,34 +649,34 @@ export class InfiniteScrollController {
   // -------------------------------------------------------------------------------------------
   // Articles: index, set size, the Tab stop
 
-  private getOrdered() {
-    if (!this.ordered) {
-      this.ordered = Array.from(this.articles.keys())
+  #getOrdered() {
+    if (!this.#ordered) {
+      this.#ordered = Array.from(this.articles.keys())
         .filter((element) => element.isConnected)
         .sort(byDocumentOrder)
     }
-    return this.ordered
+    return this.#ordered
   }
 
   getArticleIndex(element: HTMLElement) {
     const index = this.articles.get(element)?.()
-    return index ?? this.getOrdered().indexOf(element)
+    return index ?? this.#getOrdered().indexOf(element)
   }
 
-  private getTabStop() {
+  #getTabStop() {
     if (this.current && this.articles.has(this.current) && this.current.isConnected) {
       return this.current
     }
-    return this.getOrdered()[0] ?? null
+    return this.#getOrdered()[0] ?? null
   }
 
-  private getSetSize() {
+  #getSetSize() {
     const { totalCount, itemCount } = this.getParams()
     return getInfiniteScrollSetSize({ totalCount, itemCount, mounted: this.articles.size })
   }
 
   /** Writes what render cannot know: the DOM-order index, the mounted count and the Tab stop. */
-  syncArticle(element: HTMLElement, stop = this.getTabStop(), setSize = this.getSetSize()) {
+  syncArticle(element: HTMLElement, stop = this.#getTabStop(), setSize = this.#getSetSize()) {
     const index = this.getArticleIndex(element)
     if (index >= 0) {
       setAttribute(element, 'data-index', String(index))
@@ -655,26 +686,28 @@ export class InfiniteScrollController {
     setAttribute(element, 'tabindex', element === stop ? '0' : '-1')
   }
 
-  private syncArticles() {
-    this.ordered = null
-    const stop = this.getTabStop()
-    const setSize = this.getSetSize()
+  #syncArticles() {
+    this.#ordered = null
+    const stop = this.#getTabStop()
+    const setSize = this.#getSetSize()
     this.articles.forEach((_, element) => this.syncArticle(element, stop, setSize))
+    const index = this.current ? this.getArticleIndex(this.current) : null
+    if (this.mounted && !Object.is(this.snapshot.currentIndex, index)) this.notify()
   }
 
-  private scheduleSync() {
-    if (this.syncScheduled.value) {
+  #scheduleSync() {
+    if (this.#syncScheduled.value) {
       return
     }
-    this.syncScheduled.value = true
+    this.#syncScheduled.value = true
     queueMicrotask(() => {
-      this.syncScheduled.value = false
-      this.syncArticles()
+      this.#syncScheduled.value = false
+      this.#syncArticles()
     })
   }
 
   /** The Article of this Root that holds `target`, walking up to the Feed. */
-  private findArticle(target: EventTarget | null): HTMLElement | null {
+  #findArticle(target: EventTarget | null): HTMLElement | null {
     let node = target as Element | null
     while (node && node !== this.feed) {
       if (this.articles.has(node as HTMLElement)) {
@@ -685,11 +718,11 @@ export class InfiniteScrollController {
     return null
   }
 
-  private findArticleAt(index: number) {
-    return this.getOrdered().find((element) => this.getArticleIndex(element) === index) ?? null
+  #findArticleAt(index: number) {
+    return this.#getOrdered().find((element) => this.getArticleIndex(element) === index) ?? null
   }
 
-  private getVirtualizer(): VirtualizerHandle | null {
+  #getVirtualizer(): VirtualizerHandle | null {
     const feed = this.feed
     if (!feed) {
       return null
@@ -700,26 +733,26 @@ export class InfiniteScrollController {
         return handle
       }
     }
-    const first = this.getOrdered()[0]
+    const first = this.#getOrdered()[0]
     return first ? findVirtualizerHandle(first, feed) : null
   }
 
   /** Focuses the Article at `index`, scrolling a Virtualizer to it when it is not mounted. */
-  private focusIndex(index: number) {
-    const element = this.findArticleAt(index)
+  #focusIndex(index: number) {
+    const element = this.#findArticleAt(index)
     if (element) {
       element.focus()
       return
     }
-    const handle = this.getVirtualizer()
+    const handle = this.#getVirtualizer()
     if (!handle) {
       return
     }
     handle.scrollToIndex(index, { align: 'auto' })
     let retries = 1
     const attempt = () => {
-      this.ordered = null
-      const target = this.findArticleAt(index)
+      this.#ordered = null
+      const target = this.#findArticleAt(index)
       if (target) {
         target.focus()
       } else if (retries > 0) {
@@ -735,26 +768,26 @@ export class InfiniteScrollController {
 
   getFeedProps(): Props {
     return {
-      onFocus: (event: FocusEvent) => this.handleFocusIn(event),
-      onBlur: (event: FocusEvent) => this.handleFocusOut(event),
-      onKeyDown: (event: KeyboardEvent) => this.handleKeyDown(event),
+      onFocus: (event: FocusEvent) => this.#handleFocusIn(event),
+      onBlur: (event: FocusEvent) => this.#handleFocusOut(event),
+      onKeyDown: (event: KeyboardEvent) => this.#handleKeyDown(event),
     }
   }
 
-  private handleFocusIn(event: FocusEvent) {
+  #handleFocusIn(event: FocusEvent) {
     const native = toNativeEvent(event) as FocusEvent
-    const article = this.findArticle(getTarget(native))
+    const article = this.#findArticle(getTarget(native))
     if (!article) {
       return
     }
     if (this.current !== article) {
       this.current = article
-      this.syncArticles()
+      this.#syncArticles()
     }
-    if (this.focusedArticle === article) {
+    if (this.#focusedArticle === article) {
       return
     }
-    this.focusedArticle = article
+    this.#focusedArticle = article
     const index = this.getArticleIndex(article)
     const count = this.getCount()
     INFINITE_SCROLL_SIDES.forEach((side) => {
@@ -764,21 +797,21 @@ export class InfiniteScrollController {
     })
   }
 
-  private handleFocusOut(event: FocusEvent) {
+  #handleFocusOut(event: FocusEvent) {
     const native = toNativeEvent(event) as FocusEvent
     const next = native.relatedTarget as Element | null
     if (!next || !this.feed || !contains(this.feed, next)) {
-      this.focusedArticle = null
+      this.#focusedArticle = null
     }
   }
 
-  private handleKeyDown(event: KeyboardEvent) {
+  #handleKeyDown(event: KeyboardEvent) {
     const native = toNativeEvent(event) as KeyboardEvent
     if (native.defaultPrevented) {
       return
     }
     const target = getTarget(native)
-    const article = this.findArticle(target)
+    const article = this.#findArticle(target)
     if (!article || isEditableTarget(target, article)) {
       return
     }
@@ -786,7 +819,7 @@ export class InfiniteScrollController {
     const side = (which: InfiniteScrollSide) => ({
       status: this.getStatus(which),
       automatic: params.mode === 'auto' && !this.isPaused(which) && !params.disabled,
-      hasTrigger: this.getTrigger(which) != null,
+      hasTrigger: !params.disabled && this.#getTrigger(which) != null,
     })
     const action = getInfiniteScrollKeyAction({
       key: native.key,
@@ -802,7 +835,7 @@ export class InfiniteScrollController {
       return
     }
     if (action.type === 'after' || action.type === 'before') {
-      const near = this.getTabbableOutsideFeed(article, action.type === 'after' ? 1 : -1)
+      const near = this.#getTabbableOutsideFeed(article, action.type === 'after' ? 1 : -1)
       if (!near) {
         return
       }
@@ -812,15 +845,15 @@ export class InfiniteScrollController {
     }
     native.preventDefault()
     if (action.type === 'focus') {
-      this.focusIndex(action.index)
+      this.#focusIndex(action.index)
     } else if (action.type === 'load') {
       this.loadMore(action.side, 'keyboard', native)
     } else if (action.type === 'trigger') {
-      this.getTrigger(action.side)?.focus()
+      this.#getTrigger(action.side)?.focus()
     }
   }
 
-  private getTabbableOutsideFeed(article: HTMLElement, direction: 1 | -1) {
+  #getTabbableOutsideFeed(article: HTMLElement, direction: 1 | -1) {
     const feed = this.feed
     if (!feed) {
       return null
@@ -835,7 +868,7 @@ export class InfiniteScrollController {
     return position & expected ? near : null
   }
 
-  private getTrigger(side: InfiniteScrollSide) {
+  #getTrigger(side: InfiniteScrollSide) {
     return (
       Array.from(this.sides[side].triggers)
         .filter((element) => element.isConnected)
@@ -851,18 +884,18 @@ export class InfiniteScrollController {
   // -------------------------------------------------------------------------------------------
   // The start side: the reading position across a prepend (row 31)
 
-  private recordStart() {
-    this.clearStartRecord()
+  #recordStart() {
+    this.#clearStartRecord()
     const feed = this.feed
-    const ordered = this.getOrdered()
+    const ordered = this.#getOrdered()
     const first = ordered[0]
     if (!feed || !first || findVirtualizerHandle(first, feed)) return
 
     const sentinel = this.sides.start.sentinel
-    const scroller = sentinel ? this.getObserverRoot(sentinel) : null
+    const scroller = sentinel ? this.#getObserverRoot(sentinel) : null
     const vertical = this.getParams().orientation === 'vertical'
-    const space = { scroller, vertical, rtl: !vertical && this.isRtl(scroller ?? first) }
-    const record = recordScrollAnchor(ordered, space, this.getScrollerRect(scroller, first))
+    const space = { scroller, vertical, rtl: !vertical && this.#isRtl(scroller ?? first) }
+    const record = recordScrollAnchor(ordered, space, this.#getScrollerRect(scroller, first))
     if (!record) return
 
     // A render can reapply the scroller's authored style. Exclude the feed as well.
@@ -880,7 +913,7 @@ export class InfiniteScrollController {
     }
   }
 
-  private clearStartRecord() {
+  #clearStartRecord() {
     this.startFrame.cancel()
     this.startScrollCleanup?.()
     this.startScrollCleanup = null
@@ -896,21 +929,21 @@ export class InfiniteScrollController {
     const count = this.getCount()
     const grew = this.lastCount >= 0 && count > this.lastCount
     this.lastCount = count
-    this.syncArticles()
+    this.#syncArticles()
     INFINITE_SCROLL_SIDES.forEach((side) => {
       const runtime = this.sides[side]
-      runtime.calling = false
+      if (runtime.calling === true) runtime.calling = false
       if (grew) {
         runtime.edge.reset()
       }
-      this.observe(side)
+      this.#observe(side)
     })
     this.correctStart?.()
     INFINITE_SCROLL_SIDES.forEach((side) => this.afterSideRender(side, count))
     if (this.pendingTriggerFocus) {
       const side = this.pendingTriggerFocus
       this.pendingTriggerFocus = null
-      const ordered = this.getOrdered()
+      const ordered = this.#getOrdered()
       const target = side === 'end' ? ordered[ordered.length - 1] : ordered[0]
       const doc = target ? ownerDocument(target) : null
       const active = doc ? activeElement(doc) : null
@@ -918,7 +951,7 @@ export class InfiniteScrollController {
         target.focus()
       }
     }
-    this.scheduleCheck()
+    this.#scheduleCheck()
   }
 
   private afterSideRender(side: InfiniteScrollSide, count: number) {
@@ -926,16 +959,13 @@ export class InfiniteScrollController {
     const status = this.getStatus(side)
     const previous = runtime.status
     runtime.status = status
-    if (previous === null) {
-      return
-    }
     if (status === 'loading') {
       // A controlled loading flag can arrive one render after the request, before the frame.
       if (side === 'start') this.startFrame.cancel()
       if (previous !== 'loading') {
         if (!runtime.started) {
           runtime.countAtLoad = count
-          runtime.boundary = this.getOrdered().at(side === 'start' ? 0 : -1) ?? null
+          runtime.boundary = this.#getOrdered().at(side === 'start' ? 0 : -1) ?? null
           runtime.silenced = false
         }
         runtime.loadingTimeout.start(INFINITE_SCROLL_LOADING_STATUS_DELAY, () => {
@@ -946,6 +976,7 @@ export class InfiniteScrollController {
       }
       return
     }
+    if (previous === null) return
     const labels = this.getLabels()
     if (previous !== 'loading' && !runtime.started) {
       if (status === 'error' && previous !== 'error') {
@@ -955,7 +986,7 @@ export class InfiniteScrollController {
     }
     runtime.started = false
     runtime.loadingTimeout.clear()
-    const ordered = this.getOrdered()
+    const ordered = this.#getOrdered()
     const index = runtime.boundary ? ordered.indexOf(runtime.boundary) : -1
     runtime.boundary = null
     const candidates =
@@ -970,14 +1001,15 @@ export class InfiniteScrollController {
       other.boundary = ordered.at(otherSide === 'start' ? 0 : -1) ?? null
     }
     const pressed = runtime.pressed
-    runtime.pressed = null
+    // A renderer can commit the request before the app sets its controlled loading flag.
+    if (previous === 'loading' || status !== 'idle' || added > 0) runtime.pressed = null
     if (!runtime.pending) {
       runtime.abort = null
     }
     if (side === 'start') {
       this.startFrame.request(() => {
         this.correctStart?.()
-        this.clearStartRecord()
+        this.#clearStartRecord()
       })
     }
     if (runtime.silenced) {
@@ -993,7 +1025,11 @@ export class InfiniteScrollController {
     }
     if (pressed && added > 0) {
       const doc = ownerDocument(pressed.trigger)
-      if (activeElement(doc) === pressed.trigger) {
+      const active = activeElement(doc)
+      if (
+        active === pressed.trigger ||
+        (this.pendingTriggerFocus === side && active === doc.body)
+      ) {
         const fresh =
           count === ordered.length
             ? ordered[side === 'start' ? 0 : count - added]
@@ -1001,24 +1037,27 @@ export class InfiniteScrollController {
         fresh?.focus()
       }
     }
-    runtime.recheckFrame.request(() => this.checkSide(side))
+    runtime.recheckFrame.request(() => {
+      if (runtime.status !== 'loading' && runtime.pressed === pressed) runtime.pressed = null
+      this.checkSide(side)
+    })
   }
 
   // -------------------------------------------------------------------------------------------
   // Development warnings (row 49)
 
-  private scheduleCheck() {
+  #scheduleCheck() {
     if (process.env.NODE_ENV === 'production') {
       return
     }
     this.checkTimeout.start(0, () => {
       if (this.mounted) {
-        this.checkParts()
+        this.#checkParts()
       }
     })
   }
 
-  private checkParts() {
+  #checkParts() {
     const params = this.getParams()
     const feed = this.feed
     const sentinels = INFINITE_SCROLL_SIDES.map((side) => this.sides[side].sentinel).filter(
@@ -1052,7 +1091,7 @@ export class InfiniteScrollController {
           this.warnOnce('before', INFINITE_SCROLL_END_SENTINEL_BEFORE_WARNING)
         }
       })
-      const handle = this.getVirtualizer()
+      const handle = this.#getVirtualizer()
       if (handle) {
         if (params.itemCount === undefined) {
           this.warnOnce('count', INFINITE_SCROLL_VIRTUALIZER_COUNT_WARNING)
@@ -1077,7 +1116,7 @@ export class InfiniteScrollController {
       if (
         params.sides[side].hasMore &&
         !runtime.sentinel?.isConnected &&
-        this.getTrigger(side) == null
+        this.#getTrigger(side) == null
       ) {
         this.warnOnce(`edge:${side}`, getInfiniteScrollNoEdgeWarning(side))
       }

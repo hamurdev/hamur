@@ -1,9 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '../src/index'
+import { getSkipNavLinkHref, getSkipNavLinkProps, isSkipNavLinkActivation } from '../src/index'
 import { visuallyHiddenStyle } from '../src/visually-hidden'
-
-const api = core as Record<string, any>
-const built = api.getSkipNavLinkProps != null
 
 const PLAIN = {
   button: 0,
@@ -14,16 +11,16 @@ const PLAIN = {
   defaultPrevented: false,
 }
 
-describe.skipIf(!built)('getSkipNavLinkHref', () => {
+describe('getSkipNavLinkHref', () => {
   it('prefixes the id with a hash and does not encode it', () => {
-    expect(api.getSkipNavLinkHref('main-content')).toBe('#main-content')
-    expect(api.getSkipNavLinkHref('a b')).toBe('#a b')
+    expect(getSkipNavLinkHref('main-content')).toBe('#main-content')
+    expect(getSkipNavLinkHref('a b')).toBe('#a b')
   })
 })
 
-describe.skipIf(!built)('getSkipNavLinkProps', () => {
+describe('getSkipNavLinkProps', () => {
   it('returns the href and the visually hidden style while not revealed', () => {
-    const props = api.getSkipNavLinkProps({ targetId: 'content', revealed: false })
+    const props = getSkipNavLinkProps({ targetId: 'content', revealed: false })
 
     expect(props.href).toBe('#content')
     expect(props.style).toBe(visuallyHiddenStyle)
@@ -31,7 +28,7 @@ describe.skipIf(!built)('getSkipNavLinkProps', () => {
   })
 
   it('returns the href and data-revealed and no style while revealed', () => {
-    const props = api.getSkipNavLinkProps({ targetId: 'content', revealed: true })
+    const props = getSkipNavLinkProps({ targetId: 'content', revealed: true })
 
     expect(props.href).toBe('#content')
     expect(props['data-revealed']).toBe('')
@@ -39,9 +36,9 @@ describe.skipIf(!built)('getSkipNavLinkProps', () => {
   })
 })
 
-describe.skipIf(!built)('isSkipNavLinkActivation', () => {
+describe('isSkipNavLinkActivation', () => {
   it('is true for a plain primary click', () => {
-    expect(api.isSkipNavLinkActivation(PLAIN)).toBe(true)
+    expect(isSkipNavLinkActivation(PLAIN)).toBe(true)
   })
 
   it.each([
@@ -53,6 +50,6 @@ describe.skipIf(!built)('isSkipNavLinkActivation', () => {
     { name: 'the secondary button', init: { button: 2 } },
     { name: 'a prevented default', init: { defaultPrevented: true } },
   ])('is false for $name', ({ init }) => {
-    expect(api.isSkipNavLinkActivation({ ...PLAIN, ...init })).toBe(false)
+    expect(isSkipNavLinkActivation({ ...PLAIN, ...init })).toBe(false)
   })
 })

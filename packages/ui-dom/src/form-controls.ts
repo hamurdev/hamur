@@ -183,7 +183,12 @@ export function restoreControl(
   if ((instance.options as Values)[key] !== undefined) return
   const read = () => readControl(instance).own
   const write = () => {
-    if (isSameValue(read(), saved)) return
+    if (isSameValue(read(), saved)) {
+      // A partial edit can still be visible when the stored value is already the baseline.
+      const api = instance.api as { '~resetDraft'?(): void }
+      api['~resetDraft']?.()
+      return
+    }
     beforeWrite(() => isSameValue(read(), saved))
     const { '~change': change } = instance.api as { '~change': ChangeKey }
     isWriting = true
@@ -195,7 +200,6 @@ export function restoreControl(
   }
   const requested = read()
   write()
-  ;(instance.api as { syncText?(): void }).syncText?.()
   if (!(instance.state as { pending?: boolean }).pending) return
   // A change action still runs: its result writes the value once more.
   let stop: (() => void) | undefined

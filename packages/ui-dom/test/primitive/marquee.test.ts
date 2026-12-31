@@ -44,6 +44,31 @@ describe('marqueePrimitive', () => {
     expect(control.getAttribute('aria-label')).toBe('Start scrolling')
   })
 
+  it('uses the localized fallback when a control has only blank labels', () => {
+    const instance = create({ labels: { pause: 'Pausar' } })
+    part(instance, 'root', { tag: 'div' })
+    const control = part(instance, 'playControl', {
+      tag: 'button',
+      props: { 'aria-label': '', 'aria-labelledby': '  ' },
+    }).element
+    expect(control.getAttribute('aria-label')).toBe('Pausar')
+    control.click()
+    expect(control.getAttribute('aria-label')).toBe('Start scrolling')
+  })
+
+  it('disables the control for zero loops', () => {
+    const calls: boolean[] = []
+    const instance = create({
+      loopCount: 0,
+      onPlayingChange: (value: boolean) => calls.push(value),
+    })
+    part(instance, 'root', { tag: 'div' })
+    const control = part(instance, 'playControl', { tag: 'button' }).element
+    expect(control.getAttribute('aria-disabled')).toBe('true')
+    control.click()
+    expect(calls).toEqual([])
+  })
+
   it('keeps a controlled playing value and reports the press', () => {
     const calls: unknown[] = []
     const instance = create({

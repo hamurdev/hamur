@@ -79,7 +79,7 @@ function getFormatter(locale: string | undefined, options: Intl.DateTimeFormatOp
   return formatter
 }
 
-const isValid = (date: Date | number) => Number.isFinite(Number(date))
+const isValid = (date: Date | number) => Math.abs(Number(date)) <= 8_640_000_000_000_000
 
 /** The calendar day of a moment in `timeZone`, as `YYYY-MM-DD`; `''` for an invalid date. */
 export function getMessageThreadDay(date: Date | number, timeZone?: string | undefined) {
@@ -135,9 +135,9 @@ const formatWith = (input: MessageThreadDateInput, format: Intl.DateTimeFormatOp
  */
 export function getMessageThreadDate(input: MessageThreadDateInput): MessageThreadDateText {
   const { date, format, locale, now } = input
-  if (!isValid(date)) return { dateTime: undefined, text: '' }
   const zone = zoneOf(input)
   const day = getMessageThreadDay(date, zone)
+  if (!day) return { dateTime: undefined, text: '' }
   if (now !== null && !format) {
     const days = daysAfter(day, getMessageThreadDay(now, zone))
     if (days === 0 || days === -1) {
@@ -261,9 +261,9 @@ export function getMessageThreadAnnouncement(
   author: string,
   text: string,
 ) {
-  if (text === '') return ''
-  if (author === '') return text
-  return formatPaginationLabel(getMessageThreadLabels(labels).message, { author, text })
+  const message = getMessageThreadLabels(labels).message
+  if (!message || !text) return ''
+  return author ? formatPaginationLabel(message, { author, text }) : text
 }
 
 /** The announcement of a pending message; `''` when nothing names its author. */
@@ -287,23 +287,11 @@ export function getMessageThreadKeyTarget(
   count: number,
 ): number | null {
   if (index < 0 || index >= count) return null
-  let next: number
-  switch (key) {
-    case 'ArrowUp':
-      next = index - 1
-      break
-    case 'ArrowDown':
-      next = index + 1
-      break
-    case 'Home':
-      next = 0
-      break
-    case 'End':
-      next = count - 1
-      break
-    default:
-      return null
-  }
+  let next = index
+  if (key === 'ArrowUp') next--
+  if (key === 'ArrowDown') next++
+  if (key === 'Home') next = 0
+  if (key === 'End') next = count - 1
   return next < 0 || next >= count || next === index ? null : next
 }
 

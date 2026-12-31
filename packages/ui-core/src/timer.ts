@@ -7,10 +7,10 @@ import {
   formatDurationUnit,
   getDurationDecimalSeparator,
   getDurationListFormat,
-  getDurationNumberFormat,
   getDurationSeparator,
   getDurationUnitParts,
 } from './duration'
+import { durationFormat } from './duration-format'
 import type { ChangeEventDetails } from './events'
 import type { StateAttributesMapping } from './props'
 import { mergeTagListLabels } from './tag-list'
@@ -402,10 +402,11 @@ export function resolveTimerLocale(locale: Intl.LocalesArgument | undefined): st
 }
 
 function formatInteger(value: number, digits: number, locale: string) {
-  return getDurationNumberFormat(locale, {
-    minimumIntegerDigits: digits,
-    useGrouping: false,
-  }).format(value)
+  return durationFormat(
+    locale,
+    `digits${digits}`,
+    (l) => new Intl.NumberFormat(l, { minimumIntegerDigits: digits, useGrouping: false }),
+  ).format(value)
 }
 
 /** The locale's time separator: ":" in `en`, "." in `fi`. */
@@ -414,7 +415,7 @@ export function getTimerSeparator(locale: Intl.LocalesArgument | undefined) {
 }
 
 function getMinusSign(locale: string) {
-  const parts = getDurationNumberFormat(locale, {}).formatToParts(-1)
+  const parts = durationFormat(locale, 'number', (l) => new Intl.NumberFormat(l)).formatToParts(-1)
   const integer = parts.findIndex((part) => part.type === 'integer')
   return parts
     .slice(0, integer)

@@ -183,6 +183,50 @@ describe('durationFieldPrimitive', () => {
     ])
   })
 
+  it('checks the largest segment after balancing pasted durations', async () => {
+    const { segments, hidden, changes } = await field({ max: 'PT24H', defaultValue: 'PT2H15M' })
+    segments.hour.focus()
+    paste(segments.hour, '25:00')
+    paste(segments.hour, 'PT25H')
+    paste(segments.hour, 'PT1500M')
+    await flush()
+    expect(changes()).toEqual([])
+    expect(hidden.value).toBe('PT2H15M')
+    expect(segments.hour.getAttribute('aria-valuenow')).toBe('2')
+    expect(segments.minute.getAttribute('aria-valuenow')).toBe('15')
+    paste(segments.hour, 'PT1440M')
+    expect(changes()).toEqual([['PT24H', 'paste']])
+  })
+
+  it('does not clear the field for a pasted duration beyond safe millisecond precision', async () => {
+    const { segments, hidden, changes } = await field({
+      largestUnit: 'seconds',
+      granularity: 'millisecond',
+      max: 'PT9007199254740.991S',
+      defaultValue: 'PT1S',
+    })
+    segments.second.focus()
+    paste(segments.second, '9007199254740.992')
+    await flush()
+    expect(changes()).toEqual([])
+    expect(hidden.value).toBe('PT1S')
+    paste(segments.second, '9007199254740.991')
+    expect(changes()).toEqual([['PT9007199254740.991S', 'paste']])
+  })
+
+  it('accepts the displayed Han digits for whole durations and focused segments', async () => {
+    const { segments, hidden, changes } = await field({ locale: 'zh-Hans-u-nu-hanidec' })
+    segments.hour.focus()
+    paste(segments.hour, '一:三〇')
+    await flush()
+    expect(hidden.value).toBe('PT1H30M')
+    segments.minute.focus()
+    paste(segments.minute, '〇五')
+    await flush()
+    expect(hidden.value).toBe('PT1H5M')
+    expect(changes().at(-1)).toEqual(['PT1H5M', 'type'])
+  })
+
   it('keeps the seconds of a pasted duration until the next edit', async () => {
     const { segments, hidden, changes } = await field()
     segments.minute.focus()

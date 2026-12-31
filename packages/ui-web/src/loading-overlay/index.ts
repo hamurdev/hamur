@@ -1,4 +1,5 @@
 import { loadingOverlayPrimitive, loadingOverlayTags } from '@hamur/ui-dom/loading-overlay'
+import { loadingContent } from '@hamur/ui-dom/loading-overlay-region'
 import { SERVER } from '@hamur/ui-dom/server-base'
 import { addStatus } from '../internals/commit'
 import { changeEvents } from '../internals/events'
@@ -11,14 +12,13 @@ const parts: Elements<typeof loadingOverlayPrimitive, typeof loadingOverlayTags>
   loadingOverlayTags,
   {
     parts: {
+      content: loadingContent,
       root: {
-        // A server-rendered blocked region arrives with `data-visible`.
         options: (host) => ({
           ...changeEvents(host, ['blocked']),
           hydrating: SERVER || host.hasAttribute('data-visible'),
         }),
-        bind: (_, __, { host }) =>
-          addStatus(host, `${ELEMENT_PREFIX}-loading-overlay-status`, 'append'),
+        bind: (host) => addStatus(host, `${ELEMENT_PREFIX}-loading-overlay-status`, 'append'),
       },
     },
   },

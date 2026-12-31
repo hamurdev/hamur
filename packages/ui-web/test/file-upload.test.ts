@@ -8,15 +8,16 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-function mount() {
+function mount(rejected = false) {
   const container = document.createElement('div')
   container.innerHTML = `<form>
-    <hamur-file-upload name="files" multiple aria-label="Files">
+    <hamur-file-upload name="files" multiple aria-label="Files" ${rejected ? 'accept=".png"' : ''}>
       <hamur-file-upload-dropzone>Drop files here</hamur-file-upload-dropzone>
-      <hamur-file-upload-list>
+      <hamur-file-upload-list ${rejected ? 'rejected' : ''}>
         <template>
           <hamur-file-upload-item>
             <hamur-file-upload-item-name></hamur-file-upload-item-name>
+            ${rejected ? '<hamur-file-upload-item-error></hamur-file-upload-item-error>' : ''}
             <hamur-file-upload-item-remove><button type="button">Remove</button></hamur-file-upload-item-remove>
           </hamur-file-upload-item>
         </template>
@@ -74,6 +75,27 @@ describe('FileUpload form association', () => {
     await tick()
     expect(names(list)).toEqual(['b.txt'])
     expect(submitted(form)).toEqual([['files', 'b.txt']])
+  })
+
+  it('dismisses only the chosen rejection when the same File occurs twice', async () => {
+    const { form, list } = mount(true)
+    await tick()
+    const repeated = new File(['a'], 'a.pdf')
+    await pick(form, [repeated, repeated])
+    const errors = () =>
+      [...list.querySelectorAll('hamur-file-upload-item-error')].map((node) => node.textContent)
+    expect(errors()).toEqual([
+      'File type not accepted',
+      'File already added. File type not accepted',
+    ])
+    const [first, second] = list.querySelectorAll('button')
+    second.click()
+    await tick()
+    expect(errors()).toEqual(['File type not accepted'])
+    expect(list.querySelector('button')).toBe(first)
+    first.click()
+    await tick()
+    expect(errors()).toEqual([])
   })
 
   it('goes back to no files on reset', async () => {

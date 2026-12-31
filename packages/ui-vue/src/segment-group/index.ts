@@ -1,3 +1,4 @@
+import { withoutBlankLabelRef } from '@hamur/ui-dom/blank-label-fallback'
 import { computed, provide, ref } from 'vue'
 import type { ChangeEventDetails } from '@hamur/ui-core'
 import type {
@@ -130,16 +131,15 @@ const root: RootCapability = {
   }),
   setup(instance, props, attrs, expose, sync) {
     const control = radioGroupParent.setup(instance, props, attrs, expose, sync)
-    const labelable = useLabelableContext()
     provide(instanceKey(radioGroupPrimitive), instance)
     provide(LabelableKey, {
-      ...labelable,
+      ...useLabelableContext(),
       controlId: computed(() => undefined),
       registerControlId() {},
       resetControlId() {},
       labelId: ref<string>(),
     })
-    return control
+    return { ...control, attrs: (rest) => withoutBlankLabelRef(control.attrs(rest)) }
   },
 }
 

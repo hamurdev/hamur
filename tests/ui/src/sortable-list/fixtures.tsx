@@ -89,7 +89,7 @@ export const COLUMN_PITCH = 100 + GAP
 export const DEFAULT_LABELS = {
   handle: 'Reorder {name}',
   instructions:
-    'Press Space or Enter to pick up, move with the arrow keys, then press Space or Enter to drop or Escape to cancel. Alt with Up or Down Arrow moves one place.',
+    'Press Space or Enter to pick up, move with the arrow keys, then press Space or Enter to drop or Escape to cancel. Alt with Up or Down Arrow moves to the previous or next allowed position.',
   pickedUp: '{name} picked up, position {position} of {count}',
   step: '{name}, position {position} of {count}',
   dropped: '{name} dropped, position {position} of {count}',

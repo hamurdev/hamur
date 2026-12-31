@@ -28,12 +28,17 @@ const settle = async () => {
 
 /** A ResizeObserver the test calls by hand. */
 class Resizes {
-  static callbacks: (() => void)[] = []
+  static callbacks = new Set<() => void>()
+  readonly callback: () => void
   constructor(callback: () => void) {
-    Resizes.callbacks.push(callback)
+    this.callback = callback
   }
-  observe() {}
-  disconnect() {}
+  observe() {
+    Resizes.callbacks.add(this.callback)
+  }
+  disconnect() {
+    Resizes.callbacks.delete(this.callback)
+  }
   static fire() {
     for (const callback of Resizes.callbacks) callback()
   }
@@ -151,7 +156,7 @@ describe('bottomNavigationPrimitive', () => {
   })
   const restores: (() => void)[] = []
   beforeEach(() => {
-    Resizes.callbacks = []
+    Resizes.callbacks.clear()
     restores.push(stubWindow('ResizeObserver', Resizes))
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -354,6 +359,34 @@ describe('bottomNavigationPrimitive', () => {
       expect(root.getAttribute('data-collapsed')).toBe('')
     })
 
+    it('stops following the previous container when the scroller changes', () => {
+      const { root, instance, scrollTo } = scrolling('down')
+      scrollTo(300)
+      expect(root.hasAttribute('data-collapsed')).toBe(true)
+      const next = document.createElement('div')
+      document.body.append(next)
+      const move = scrollable(next, 2000, 600, 500)
+      instance.update({ collapseOnScroll: 'down', scrollContainer: next })
+      expect(root.hasAttribute('data-collapsed')).toBe(false)
+      scrollTo(700)
+      expect(root.hasAttribute('data-collapsed')).toBe(false)
+      move(540)
+      expect(root.hasAttribute('data-collapsed')).toBe(false)
+      move(600)
+      expect(root.hasAttribute('data-collapsed')).toBe(true)
+      scrollTo(0)
+      expect(root.hasAttribute('data-collapsed')).toBe(true)
+      move(500)
+      expect(root.hasAttribute('data-collapsed')).toBe(false)
+    })
+
+    it('ignores a column-reverse declaration on a non-flex scroll container', () => {
+      const { root, container, scrollTo } = scrolling('down')
+      container.style.cssText = 'display: block; flex-direction: column-reverse'
+      scrollTo(300)
+      expect(root.hasAttribute('data-collapsed')).toBe(true)
+    })
+
     it('expands when `collapseOnScroll` becomes "never"', () => {
       const { root, instance, container, scrollTo } = scrolling('down')
       scrollTo(300)
@@ -364,6 +397,26 @@ describe('bottomNavigationPrimitive', () => {
   })
 
   describe('the height variable', () => {
+    it('caches an earlier Root’s resize without overwriting the later Root’s height', () => {
+      const first = scrolling('down')
+      const resizeFirst = Array.from(Resizes.callbacks)[0]!
+      const second = setup(() => s)
+      restores.push(() => second.unmountAll())
+      const { root } = second.navigation()
+      Object.defineProperty(root, 'offsetHeight', { value: 40 })
+      Resizes.fire()
+      expect(style()).toBe('40px')
+
+      Object.defineProperty(first.root, 'offsetHeight', { value: 80 })
+      resizeFirst()
+      expect(style()).toBe('40px')
+
+      second.unmountAll()
+      expect(style()).toBe('80px')
+      t.unmountAll()
+      expect(style()).toBe('')
+    })
+
     it('restores a collapsed Root’s expanded height when a later Root leaves', () => {
       const first = scrolling('down')
       first.scrollTo(300)
@@ -376,6 +429,7 @@ describe('bottomNavigationPrimitive', () => {
       Resizes.fire()
       expect(style()).toBe('40px')
       second.unmountAll()
+      Resizes.fire()
       expect(style()).toBe('64px')
       t.unmountAll()
       expect(style()).toBe('')
@@ -550,6 +604,21 @@ describe('bottom navigation warnings', () => {
     item({ href: '#profile' }, { label: '' }).anchor!.append(image)
     await settle()
     expect(warned('no accessible name')).toBe(false)
+  })
+
+  it('rechecks the current external label when its text changes', async () => {
+    const { item } = t.navigation()
+    const label = document.createElement('span')
+    label.id = 'destination'
+    label.textContent = 'Inbox'
+    document.body.append(label)
+    const { anchor } = item({ href: '#inbox' }, { label: '' })
+    anchor!.setAttribute('aria-labelledby', label.id)
+    await settle()
+    expect(warned('no accessible name')).toBe(false)
+    label.textContent = ' '
+    await settle()
+    expect(warned('no accessible name')).toBe(true)
   })
 
   it('checks again when the only Label unmounts and when it returns', async () => {

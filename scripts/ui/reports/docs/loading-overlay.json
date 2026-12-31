@@ -72,7 +72,7 @@
           "type": "number",
           "default": "200",
           "required": false,
-          "description": "The milliseconds before the overlay shows and the region is blocked. A shorter load shows\nnothing; `0` blocks at once.",
+          "description": "The delay in milliseconds before blocking. Set `0` to block immediately.",
           "kind": "prop",
           "frameworks": {
             "react": {
@@ -174,7 +174,7 @@
           "type": "FocusOption",
           "default": null,
           "required": false,
-          "description": "Determines the element to focus when the region is given back, when focus was in it or is in\nthe Overlay: the element that was focused by default, `false` to leave focus on the Root.",
+          "description": "Restores the previous focus on release. Set `false` to leave focus on the Root.",
           "kind": "prop",
           "frameworks": {
             "react": {
@@ -392,6 +392,40 @@
       "export": "LoadingOverlayContent",
       "description": "The region that is blocked for every input while the overlay is shown.\nRenders a `<div>` element.",
       "props": [
+        {
+          "name": "inert",
+          "type": "boolean",
+          "default": "false",
+          "required": false,
+          "description": "Keeps the region inert even when the overlay is hidden.",
+          "kind": "prop",
+          "frameworks": {
+            "react": {
+              "name": "inert",
+              "via": "prop"
+            },
+            "vue": {
+              "name": "inert",
+              "via": "prop"
+            },
+            "svelte": {
+              "name": "inert",
+              "via": "prop"
+            },
+            "angular": {
+              "name": "inert",
+              "via": "input"
+            },
+            "solid": {
+              "name": "inert",
+              "via": "prop"
+            },
+            "web": {
+              "name": "inert",
+              "via": "attribute"
+            }
+          }
+        },
         {
           "name": "className",
           "type": "string | ((state: LoadingOverlayContentState) => string | undefined)",

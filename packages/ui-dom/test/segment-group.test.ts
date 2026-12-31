@@ -154,7 +154,9 @@ function setup(options: SetupOptions = {}) {
   }
 
   render()
-  const cleanups = items.map(({ item, value }) => controller.registerItem(item, value))
+  const cleanups = items.map(({ item, value, input }) =>
+    controller.registerItem(item, value, { inputElement: input }),
+  )
   const removeIndicator = indicator ? controller.registerIndicator(indicatorElement) : undefined
   controller.mount(root)
 
@@ -326,6 +328,69 @@ describe('SegmentGroupController: the Indicator', () => {
     expect(group.controller.getSnapshot().geometry).toMatchObject({ left: 70 })
   })
 
+  it('clears and restores geometry when the checked Item changes without a root sync or resize', () => {
+    const group = setup()
+    const week = group.item('week')
+    expect(group.controller.getSnapshot().geometry).toMatchObject({ left: 59, width: 64 })
+
+    group.cleanups[1]()
+    week.item.remove()
+    vi.advanceTimersToNextFrame()
+    expect(group.controller.getSnapshot()).toMatchObject({
+      geometry: null,
+      activationDirection: 'none',
+      resizing: false,
+    })
+
+    const replacement = document.createElement('span')
+    replacement.textContent = 'week'
+    replacement.setAttribute('data-checked', '')
+    week.input.before(replacement)
+    layout(replacement, { left: 70, top: 3, width: 80, height: 30 }, group.root)
+    group.controller.registerItem(replacement, 'week')
+    vi.advanceTimersToNextFrame()
+    expect(group.controller.getSnapshot()).toMatchObject({
+      geometry: { left: 70, width: 80 },
+      activationDirection: 'none',
+      resizing: false,
+    })
+  })
+
+  it('coalesces Item replacement without publishing an intermediate empty geometry', () => {
+    const group = setup()
+    const week = group.item('week')
+    const listener = vi.fn()
+    group.controller.subscribe(listener)
+    group.cleanups[1]()
+    const replacement = document.createElement('span')
+    replacement.textContent = 'week'
+    replacement.setAttribute('data-checked', '')
+    week.item.replaceWith(replacement)
+    layout(replacement, { left: 70, top: 3, width: 64, height: 30 }, group.root)
+    group.controller.registerItem(replacement, 'week')
+    expect(listener).not.toHaveBeenCalled()
+    vi.advanceTimersToNextFrame()
+    expect(listener).toHaveBeenCalledTimes(1)
+    expect(group.controller.getSnapshot()).toMatchObject({
+      geometry: { left: 70 },
+      resizing: true,
+    })
+  })
+
+  it('cancels pending Item measurement on dispose and measures again on mount', () => {
+    const group = setup()
+    const listener = vi.fn()
+    group.controller.subscribe(listener)
+    group.cleanups[1]()
+    group.item('week').item.remove()
+    group.controller.dispose()
+    vi.advanceTimersToNextFrame()
+    expect(listener).not.toHaveBeenCalled()
+    group.controller.mount(group.root)
+    expect(group.controller.getSnapshot().geometry).toBeNull()
+    expect(listener).toHaveBeenCalledTimes(1)
+  })
+
   it('observes the Root and every registered Item', () => {
     const group = setup()
     expect(observed.has(group.root)).toBe(true)
@@ -454,6 +519,31 @@ describe('SegmentGroupController: warnings', () => {
     expect(warnSpy).not.toHaveBeenCalled()
     vi.advanceTimersByTime(0)
     expect(messages().filter((message) => message.includes('the group has no'))).toHaveLength(1)
+  })
+
+  it('warns for a missing label reference and text hidden from assistive technology', () => {
+    const group = setup({ label: false })
+    group.root.setAttribute('aria-labelledby', 'missing')
+    group.item('week').item.innerHTML = '<span aria-hidden="true">★</span>'
+    vi.advanceTimersByTime(0)
+    expect(messages().some((message) => message.includes('the group has no'))).toBe(true)
+    expect(messages().some((message) => message.includes('"week"'))).toBe(true)
+  })
+
+  it('accepts a referenced hidden label and a named image in a shadow root', () => {
+    const group = setup({ label: false })
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const label = document.createElement('span')
+    label.id = 'question'
+    label.hidden = true
+    label.textContent = 'View'
+    shadow.append(label, group.root)
+    group.root.setAttribute('aria-labelledby', 'missing question')
+    group.item('week').item.innerHTML = '<img alt="Week">'
+    vi.advanceTimersByTime(0)
+    expect(warnSpy).not.toHaveBeenCalled()
   })
 
   it('warns once per Item without a name', () => {

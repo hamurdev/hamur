@@ -56,6 +56,13 @@ describe('schedulerPrimitive in the DOM', () => {
     return { instance, root, grid, all }
   }
 
+  it('retains the entire day in the id of an event without a segment', () => {
+    const event = { ...EVENTS[0], start: '10000-01-02T09:00', end: '10000-01-02T09:30' } as const
+    expect(scheduler.schedulerEventElementId({ idPrefix: 'a' }, event, undefined)).toBe(
+      'a-event-standup-10000-01-02',
+    )
+  })
+
   it('names the Root and the Grid by the Heading and sizes the grid with CSS variables', async () => {
     const { instance, root, grid } = week()
     render(instance, 'heading', 'h2', { id: 'title' }, root)

@@ -94,6 +94,8 @@ describe('isStickyTargetPassed', () => {
   it('is passed once its end is behind what is covered at the top', () => {
     expect(isStickyTargetPassed(61, 60)).toBe(false)
     expect(isStickyTargetPassed(60, 60)).toBe(true)
+    expect(isStickyTargetPassed(60.5, 60)).toBe(true)
+    expect(isStickyTargetPassed(60.75, 60)).toBe(false)
     expect(isStickyTargetPassed(900, 60)).toBe(false)
   })
 })

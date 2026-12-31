@@ -83,10 +83,14 @@ export function findSerializedMatchIndex(
   itemToStringLabel: ((item: any) => string) | undefined,
 ): number {
   const lower = autofillValue.toLowerCase()
+  const valueIndex = values.findIndex(
+    (candidate) => stringifyAsValue(candidate, itemToStringValue).toLowerCase() === lower,
+  )
+  if (valueIndex !== -1) {
+    return valueIndex
+  }
   return values.findIndex(
-    (candidate) =>
-      stringifyAsValue(candidate, itemToStringValue).toLowerCase() === lower ||
-      stringifyAsLabel(candidate, itemToStringLabel).toLowerCase() === lower,
+    (candidate) => stringifyAsLabel(candidate, itemToStringLabel).toLowerCase() === lower,
   )
 }
 

@@ -1,4 +1,5 @@
-import { inject } from '@angular/core'
+import { ElementRef, inject } from '@angular/core'
+import { useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
 import type { OutputEmitterRef, Provider } from '@angular/core'
 import { segmentGroupIndicatorPrehydrationScript } from '@hamur/ui-dom/segment-group-prehydration'
 import { segmentGroupItemPrimitive, segmentGroupPrimitive } from '@hamur/ui-dom/segment-group'
@@ -14,10 +15,7 @@ export function hasListeners(output: OutputEmitterRef<unknown>) {
   return Array.isArray(listeners) ? listeners.some(Boolean) : listeners !== null
 }
 
-/**
- * The Root is RadioGroup's: its Field control and its value. The primitive warns for a controlled
- * value with no handler, which only the template knows (a listener on `valueChange`).
- */
+/** Only the template knows whether the controlled group has a valueChange listener. */
 export function injectSegmentGroupRoot(owner: {
   id(): string | undefined
   valueChange: OutputEmitterRef<unknown>
@@ -25,6 +23,7 @@ export function injectSegmentGroupRoot(owner: {
   const group = injectRadioGroup(owner, segmentGroupPrimitive)
   return {
     ...group,
+    wrapAttr: useBlankLabelFallback(inject(ElementRef).nativeElement, 'aria-labelledby'),
     options: () => ({
       ...group.options!(),
       hasValueChangeHandler: hasListeners(owner.valueChange),
