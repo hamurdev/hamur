@@ -1,7 +1,7 @@
 import { bindActions } from '@hamur/ui-dom/actions-ref'
 import { h, onMounted, shallowRef, watchEffect } from 'vue'
 import type { PropType } from 'vue'
-import { STICKY_CSS } from '@hamur/ui-core'
+import { STICKY_CSS } from '@hamur/ui-core/sticky'
 import type {
   SaveBarActionEventDetails,
   SaveBarActions,

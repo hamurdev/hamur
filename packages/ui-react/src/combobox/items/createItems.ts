@@ -1,4 +1,4 @@
-import { createItemCollection } from '@hamur/ui-core'
+import { createItemCollection } from '@hamur/ui-core/combobox'
 import { error } from '@hamur/ui-utils/error'
 import type { ComboboxItemCollection } from './itemCollection'
 

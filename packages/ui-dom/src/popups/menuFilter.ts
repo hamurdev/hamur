@@ -3,7 +3,11 @@ import { EMPTY_ARRAY } from '@hamur/ui-utils/empty'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { isElement, isHTMLElement } from '@floating-ui/utils/dom'
-import { createChangeEventDetails, dispatchClickWithModifiers, REASONS } from '@hamur/ui-core'
+import {
+  createChangeEventDetails,
+  dispatchClickWithModifiers,
+  REASONS,
+} from '@hamur/ui-core/events'
 import { isTypeableElement } from './element'
 import { isVirtualPointerEvent, stopEvent } from './event'
 import { getMaxListIndex, getMinListIndex, getNextListIndex } from './listIndex'

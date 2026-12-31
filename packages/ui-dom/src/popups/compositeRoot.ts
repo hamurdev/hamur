@@ -4,7 +4,7 @@ import { getComputedStyle, isHTMLElement } from '@floating-ui/utils/dom'
 import { isElementDisabled } from '@hamur/ui-utils/isElementDisabled'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { ownerDocument } from '@hamur/ui-utils/owner'
-import { createChangeEventDetails, toNativeEvent } from '@hamur/ui-core'
+import { createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
 import type { CompositeChangeEventDetails, CompositeChangeReason } from '@hamur/ui-core'
 import {
   findNonDisabledListIndex,

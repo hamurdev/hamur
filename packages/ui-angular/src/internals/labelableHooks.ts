@@ -7,7 +7,7 @@ import {
   signal,
   untracked,
 } from '@angular/core'
-import { getAriaLabelledBy } from '@hamur/ui-core'
+import { getAriaLabelledBy } from '@hamur/ui-core/labelable'
 import type { FieldControlRegistration } from '@hamur/ui-core'
 import { injectFieldContext } from './fieldContext'
 import { createBaseUiId } from './ids'

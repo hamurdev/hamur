@@ -1,26 +1,21 @@
+import { LIVE_ANNOUNCER_CLEAR_DELAY } from '@hamur/ui-core/live-announcer'
+import { REASONS, createChangeEventDetails, createGenericEventDetails } from '@hamur/ui-core/events'
 import {
   DEFAULT_SAVE_BAR_LABELS,
-  LIVE_ANNOUNCER_CLEAR_DELAY,
-  REASONS,
   SAVE_BAR_DEFAULTS,
   SAVE_BAR_DIRTY_DELAY,
   SAVE_BAR_INITIAL_STATE,
   SAVE_BAR_NESTED_STATUS_WARNING,
   SAVE_BAR_STATUS_WARNING,
-  STICKY_AVAILABLE_HEIGHT,
-  STICKY_OFFSET,
-  comesBeforeInSameTree,
-  createChangeEventDetails,
-  createGenericEventDetails,
-  errorFollowers,
-  getInvalidFieldsWithin,
   getSaveBarFormWarning,
   getSaveBarLabels,
   getSaveBarStatus,
   isSaveBarShown,
   mergeSaveBarValues,
   reduceSaveBar,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/save-bar'
+import { STICKY_AVAILABLE_HEIGHT, STICKY_OFFSET } from '@hamur/ui-core/sticky'
+import { comesBeforeInSameTree, errorFollowers, getInvalidFieldsWithin } from '@hamur/ui-core/form'
 import type {
   FormErrors,
   SaveBarActionEventDetails,
@@ -33,7 +28,9 @@ import type {
   SaveBarSaveResult,
   SaveBarState,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'

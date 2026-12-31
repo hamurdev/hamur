@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getFileUploadId } from '@hamur/ui-core'
+  import { getFileUploadId } from '@hamur/ui-core/file-upload'
   import { requireRoot } from '../internals/options.svelte'
   import { useSelect } from '../internals/primitive.svelte'
 

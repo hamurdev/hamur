@@ -1,4 +1,4 @@
-import { getSaveBarValues, areSaveBarValuesEqual } from '@hamur/ui-core'
+import { getSaveBarValues, areSaveBarValuesEqual } from '@hamur/ui-core/save-bar'
 import type { AnyInstance, SaveBarValues } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { getTarget } from '@hamur/ui-utils/shadowDom'

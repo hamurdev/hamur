@@ -1,5 +1,5 @@
 import { segmentFieldTreeOf } from './date-tree'
-import { opt } from '@hamur/ui-core/primitive/index'
+import { opt } from '@hamur/ui-core/primitive/options'
 import { defineSegmentField, UNIT_FIELD_REASONS, segmentFieldTags } from './segment-field'
 
 /**

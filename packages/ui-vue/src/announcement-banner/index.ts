@@ -20,7 +20,7 @@ export type {
   AnnouncementBannerActions,
   AnnouncementBannerFinalFocus,
 } from '@hamur/ui-dom/announcement-banner'
-export { readAnnouncementBannerStorage } from '@hamur/ui-core'
+export { readAnnouncementBannerStorage } from '@hamur/ui-core/announcement-banner'
 
 export type AnnouncementBannerRootChangeEventDetails = AnnouncementBannerDismissedChangeDetails
 export type AnnouncementBannerRootChangeEventReason =

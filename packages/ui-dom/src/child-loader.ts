@@ -1,11 +1,10 @@
+import { compareItemEquality } from '@hamur/ui-core/item-equality'
 import {
-  compareItemEquality,
   getTreeUnloadedChecked,
   toggleTreeChecked,
   toggleTreeCheckedAll,
-  type TreeCascadeValue,
-  type TreeModel,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tree'
+import type { TreeCascadeValue, TreeModel } from '@hamur/ui-core'
 import type { ItemEqualityComparer, TreeAnnouncement, TreeNode } from '@hamur/ui-core'
 
 /**

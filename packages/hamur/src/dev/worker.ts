@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 import { createHooks } from "../hooks/index.ts"
 import { setAssetReader } from "../server/assets.ts"
-import { publicFile } from "./public-guard.ts"
+import type { StaticFile } from "../shared/static.ts"
 import { createHookStats } from "./hook-stats.ts"
 import { postingExporter } from "./spans.ts"
 import type { AppHooks } from "../app/hooks.ts"
@@ -129,14 +129,14 @@ export function devSchedules(
 /** Runs the app handler inside the dev SSR process; the dev client tags of each request go into `<head>`. `schedules` (with `devServer.tasks`) run once it is ready, until a newer generation serves; `startTasks` (`tasks.runOnStart`) run when the runner says this is its first generation. */
 export function listen(
   {
-    publicFolders,
+    readPublic,
     devBindings,
     devSpans,
     devFetchLog,
     fixedRoutes = [],
     ...options
   }: Omit<AppHandlerOptions, "hooks" | "files" | "devLinkCheck" | "devReads" | "fixedParams"> & {
-    publicFolders: string[]
+    readPublic(path: string): Promise<StaticFile | undefined>
     devRoot?: string
     devBindings?: DevBindingsOptions
     devSpans?: boolean
@@ -233,7 +233,7 @@ export function listen(
   const handler: ReturnType<typeof createAppHandler> = createAppHandler({
     ...options,
     ...tracing,
-    files: { read: (path) => publicFile(publicFolders, path) },
+    files: { read: readPublic },
     ...(fixedRoutes.length ? { fixedParams: (route: { name: string }) => fixed.source(route.name) } : {}),
     hooks,
     devLinkCheck,

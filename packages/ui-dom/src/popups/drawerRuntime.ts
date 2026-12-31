@@ -1,14 +1,13 @@
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { getDisplacement } from '@hamur/ui-core/swipe'
 import {
-  createChangeEventDetails,
-  getDisplacement,
   getSnapPointSwipeMovement,
   OPPOSITE_SWIPE_DIRECTION,
-  REASONS,
   resolveActiveSnapPoint,
   resolveRootActiveSnapPoint,
   resolveSnapPoints,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/drawer'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   AnyInstance,
   DrawerSnapPoint,

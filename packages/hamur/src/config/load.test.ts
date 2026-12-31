@@ -2499,3 +2499,120 @@ test("a non-object devServer fails config validation before host normalization",
   })
   await expect(loadConfig({ rootDir })).rejects.toThrow("devServer must be an object (got false)")
 })
+
+test("a layer supplies head tags while --set and overrides choose the app root", async () => {
+  const rootDir = await app({
+    "base/hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ app: { rootId: "base", head: { meta: [{ name: "theme-color", content: "red" }] } } }))`,
+    "hamur.config.ts": `import { defineConfig } from ${USE}
+import base from "./base/hamur.config.ts"
+export default defineConfig(() => ({ framework: "html", use: [base()], appId: "shop" }))`,
+  })
+  const set = ["app.rootId=shop"]
+  const config = await loadConfig({ rootDir, set })
+  expect(config.app.rootId).toBe("shop")
+  expect(config.app.head.meta?.at(-1)).toEqual({ name: "theme-color", content: "red" })
+  const override = await loadConfig({ rootDir, set, overrides: { app: { rootId: "override" } } })
+  expect(override.app.rootId).toBe("override")
+})
+
+test("an invalid port names the layer that supplied it, even with other devServer settings", async () => {
+  const rootDir = await app({
+    "base/hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ devServer: { port: 70000 } }))`,
+    "hamur.config.ts": `import { defineConfig } from ${USE}
+import base from "./base/hamur.config.ts"
+export default defineConfig(() => ({ framework: "html", use: [base()], devServer: { host: "localhost" } }))`,
+    ".hamurrc": "devServer.port=80000",
+  })
+  const problem = "devServer.port must be an integer from 0 to 65535"
+  await expect(loadConfig({ rootDir, set: ["devServer.open=false"] })).rejects.toThrow(
+    diagnostic("HAMUR_E0018", `Invalid config (base/hamur.config.ts):\n  ${problem} (got 70000)`),
+  )
+  await expect(loadConfig({ rootDir, set: ["devServer.port=90000"] })).rejects.toThrow(
+    `--set devServer.port=90000: ${problem} (got 90000)`,
+  )
+})
+
+test("errors from different configs keep check order and name each file", async () => {
+  const rootDir = await app({
+    "base/hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ routeRules: { "/v1.0": { redirect: 5 } } }))`,
+    "hamur.config.ts": `import { defineConfig } from ${USE}
+import base from "./base/hamur.config.ts"
+export default defineConfig(() => ({ framework: "html", use: [base()], devServer: { port: -1 }, routeRules: { "/v1.0": { noindex: true } } }))`,
+  })
+  await expect(loadConfig({ rootDir })).rejects.toThrow(
+    'Invalid config (hamur.config.ts):\n  devServer.port must be an integer from 0 to 65535 (got -1)\nInvalid config (base/hamur.config.ts):\n  routeRules["/v1.0"].redirect must be',
+  )
+})
+
+test("file checks and removed keys keep their exact flag attribution", async () => {
+  const rootDir = await app({
+    "hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({}))`,
+  })
+  const message = (rootDir: string, set: string[]) =>
+    loadConfig({ rootDir, set }).then(
+      () => "",
+      (error: Error) => error.message,
+    )
+  expect(await message(rootDir, ["srcDir=nope"])).toBe(
+    diagnostic("HAMUR_E0018", `Invalid config (hamur.config.ts):\n  srcDir does not exist: ${join(rootDir, "nope")}`),
+  )
+  const removed = await app({
+    "hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ extends: 2 }))`,
+  })
+  const line =
+    'extends was removed; import the layer and use it: import base from "./layers/base/hamur.config.ts" and use: [base()]'
+  expect(await message(removed, ["extends=1"])).toBe(
+    diagnostic("HAMUR_E0018", `Invalid config (hamur.config.ts):\n  ${line}\n  --set extends=1: ${line}`),
+  )
+})
+
+test("a layer folder named server is never read as a config key", async () => {
+  const rootDir = await app({
+    "server/hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ extends: 1 }))`,
+    "other/hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ server: { logLevel: "info" } }))`,
+    "hamur.config.ts": `import { defineConfig } from ${USE}
+import server from "./server/hamur.config.ts"
+import other from "./other/hamur.config.ts"
+export default defineConfig(() => ({ use: [server(), other()] }))`,
+  })
+  await expect(loadConfig({ rootDir })).rejects.toThrow(
+    "Invalid config (hamur.config.ts):\n  server/hamur.config.ts: extends was removed",
+  )
+})
+
+test("a merged attribute name containing punctuation never points at a different attribute", async () => {
+  const rootDir = await app({
+    "hi/hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ app: { rootAttrs: { data: "ok" } } }))`,
+    "lo/hamur.config.ts": `import { defineConfig } from ${USE}
+export default defineConfig(() => ({ app: { rootAttrs: { "data:x": 5 } } }))`,
+    "hamur.config.ts": `import { defineConfig } from ${USE}
+import hi from "./hi/hamur.config.ts"
+import lo from "./lo/hamur.config.ts"
+export default defineConfig(() => ({ use: [hi(), lo()] }))`,
+  })
+  await expect(loadConfig({ rootDir })).rejects.toThrow(
+    "Invalid config (hamur.config.ts):\n  app.rootAttrs.data:x must be a string",
+  )
+})
+
+test("the full port message keeps rc lines and flags as written", async () => {
+  const rootDir = await app({ ".hamurrc": "# port\ndevServer.port=-5" })
+  const port = "devServer.port must be an integer from 0 to 65535 (got -5)"
+  const message = (set: string[]) =>
+    loadConfig({ rootDir, set, overrides: set.length ? { devServer: { port: -5 } } : {} }).then(
+      () => "",
+      (error: Error) => error.message,
+    )
+  expect(await message([])).toBe(diagnostic("HAMUR_E0018", `Invalid config (overrides):\n  ${port}, from .hamurrc:2`))
+  expect(await message(["devServer.port=3000"])).toBe(
+    diagnostic("HAMUR_E0018", `Invalid config (overrides):\n  --set devServer.port=3000: ${port}`),
+  )
+})

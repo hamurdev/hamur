@@ -1,6 +1,6 @@
 import { bindActions } from '@hamur/ui-dom/actions-ref'
 import { afterNextRender, effect, signal, untracked } from '@angular/core'
-import { STICKY_CSS } from '@hamur/ui-core'
+import { STICKY_CSS } from '@hamur/ui-core/sticky'
 import type {
   SaveBarActionEventDetails,
   SaveBarActions,

@@ -26,4 +26,4 @@ export type {
   SidebarSubmenuProps,
 } from './index.parts'
 export type { SidebarActions, SidebarHandle } from '@hamur/ui-dom/sidebar'
-export { readSidebarStorage } from '@hamur/ui-core'
+export { readSidebarStorage } from '@hamur/ui-core/sidebar'

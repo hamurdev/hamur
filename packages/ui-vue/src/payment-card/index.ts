@@ -16,7 +16,7 @@ import type { PartLife, RootCapability } from '../primitive'
 import { formControl } from '../primitive-form'
 import type { InputRef } from '../primitive-form'
 
-export { PAYMENT_CARD_BRANDS } from '@hamur/ui-core'
+export { PAYMENT_CARD_BRANDS } from '@hamur/ui-core/payment-card'
 export type { PaymentCardBrandInfo, PaymentCardError, PaymentCardLabels } from '@hamur/ui-core'
 export type {
   PaymentCardBrandChangeEventDetails,

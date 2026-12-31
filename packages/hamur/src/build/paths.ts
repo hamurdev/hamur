@@ -86,11 +86,16 @@ export function importPath(from: string, file: string): string {
 }
 
 /** Resolve the importing file once while rewriting one module. A later load can see different symlinks. */
-export function importsFrom(from: string): (file: string) => string {
+export function importsFrom(from: string, appPath?: (file: string) => string): (file: string) => string {
   const at = WINDOWS.test(from) ? win32 : posix
-  const dir = at.dirname(realAncestor(from, at))
+  const real = realAncestor(from, at)
+  // Bun resolves imports from the path a plugin returns. A link can change how far up a file outside the app is.
+  const linked = appPath !== undefined && real !== from
+  const dir = at.dirname(linked ? from : real)
   return (file) => {
-    const specifier = at.relative(dir, realAncestor(file, at)).split("\\").join("/")
+    const target = realAncestor(file, at)
+    const path = linked ? appPath(target) : target
+    const specifier = at.relative(dir, path).split("\\").join("/")
     return specifier.startsWith("../") || specifier.startsWith("./") || at.isAbsolute(specifier)
       ? specifier
       : `./${specifier}`

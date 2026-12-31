@@ -1,6 +1,6 @@
 import { inject } from 'vue'
 import type { ComputedRef, InjectionKey } from 'vue'
-import { getScrollAreaRootState, normalizeOverflowEdgeThreshold } from '@hamur/ui-core'
+import { getScrollAreaRootState, normalizeOverflowEdgeThreshold } from '@hamur/ui-core/scroll-area'
 import type {
   Coords,
   HiddenState,

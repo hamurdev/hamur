@@ -1,4 +1,4 @@
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 
 /**
  * Resolves the popup's `aria-labelledby`: an explicit label wins, and otherwise the popup is

@@ -1,5 +1,5 @@
+import { STICKY_CSS } from '@hamur/ui-core/sticky'
 import { bindElementActions } from '@hamur/ui-dom/actions-ref'
-import { STICKY_CSS } from '@hamur/ui-core'
 import { saveBarActions, saveBarPrimitive, saveBarTags } from '@hamur/ui-dom/save-bar'
 import { SERVER } from '@hamur/ui-dom/server-base'
 import { changeEvents } from '../internals/events'

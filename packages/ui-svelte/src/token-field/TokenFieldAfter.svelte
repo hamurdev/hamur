@@ -1,6 +1,7 @@
 <script lang="ts">
   import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-  import { handleHiddenInputInvalid, styleToString } from '@hamur/ui-core'
+  import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+  import { styleToString } from '@hamur/ui-core/props'
   import type { AnyInstance } from '@hamur/ui-core/primitive/index'
   import type { ComboboxRuntime } from '@hamur/ui-dom/popups/comboboxRuntime'
   import { textarea } from '../textarea-autosize/textareaRender.svelte'

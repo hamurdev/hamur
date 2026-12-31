@@ -9,7 +9,7 @@ export type {
   ComboboxCollectionState as MentionInputCollectionState,
 } from '../combobox/collection/ComboboxCollection'
 export type { MentionInputQuery, MentionInputTrigger, MentionInputLabels } from '@hamur/ui-core'
-export { DEFAULT_MENTION_INPUT_LABELS } from '@hamur/ui-core'
+export { DEFAULT_MENTION_INPUT_LABELS } from '@hamur/ui-core/mention-input'
 
 export * as MentionInputPositionerCssVariables from '../combobox/positioner/ComboboxPositionerCssVars'
 export * as MentionInputPositionerDataAttributes from '../combobox/positioner/ComboboxPositionerDataAttributes'

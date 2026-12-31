@@ -1,6 +1,10 @@
 import { defineComponent, h, inject, provide } from 'vue'
 import type { InjectionKey } from 'vue'
-import { formatPhoneInput, getPhoneInputCountries, parsePhoneInput } from '@hamur/ui-core'
+import {
+  formatPhoneInput,
+  getPhoneInputCountries,
+  parsePhoneInput,
+} from '@hamur/ui-core/phone-input'
 import type {
   PhoneInputChangeEventDetails,
   PhoneInputCountry,

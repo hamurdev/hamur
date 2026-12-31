@@ -1,6 +1,6 @@
 <script lang="ts" generics="Item">
-  import { styleToString } from '@hamur/ui-core'
-  import { getListboxHiddenInputs } from '@hamur/ui-dom'
+  import { styleToString } from '@hamur/ui-core/props'
+  import { getListboxHiddenInputs } from '@hamur/ui-dom/listbox'
   import {
     isTransferListListDisabled,
     isTransferListListReadOnly,

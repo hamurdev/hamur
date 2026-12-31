@@ -17,7 +17,7 @@ import { shown } from "./cache-key.ts"
 import { requestStore } from "./context.ts"
 import { skipsCaches } from "./draft.ts"
 import { createEvent, eventInternals, reportError, type HamurEvent } from "./event.ts"
-import { fetchDestination, sharedCredential, takeLive, type BufferedAnswer, type FetchCacheCall } from "./fetch.ts"
+import { fetchDestination, sharedCredential, type BufferedAnswer, type FetchCacheCall } from "./fetch.ts"
 
 const OWNER = "$fetch serverCache"
 const CREDENTIALS = ["cookie", "authorization"]
@@ -33,14 +33,14 @@ function namesOf(value: unknown, field: string, check: (name: string) => string)
   return value.map(check)
 }
 
-/** 2xx but not 206, no `set-cookie`, and no `no-store`, `no-cache` or `private` in `cache-control`. */
-function storable(value: Filled): boolean {
-  if (value instanceof Response) return false
+function policy(value: Filled, request: Headers) {
+  if (value instanceof Response) return "own"
   const { status, headers } = value
-  if (status < 200 || status > 299 || status === 206) return false
-  return !headers.some(
-    ([name, value]) => name === "set-cookie" || (name === "cache-control" && UNCACHEABLE.test(value)),
-  )
+  for (const [name, content] of headers)
+    if (name === "set-cookie" || (name === "cache-control" && UNCACHEABLE.test(content))) return "own"
+  if (status >= 200 && status <= 299 && status !== 206) return "store"
+  if (status < 400 || status === 412 || status === 416) return "own"
+  return CREDENTIALS.some((name) => request.has(name)) ? "own" : "share"
 }
 
 /** The answer's bytes, or the answer itself, live, once its body passes the entry cap of the `cache:functions` provider. */
@@ -95,8 +95,8 @@ export async function cacheFetch({
       filled(await run(signal, cacheFork(current ?? noRequest(url), [], signal, fill)), signal, entries.tiers()),
     current ? (promise) => current.waitUntil(promise) : () => {},
     (error) => void reportError(current, error, "cache", { handled: false }),
-    storable,
-    (value) => void (value instanceof Response && takeLive(value) && value.body?.cancel().catch(() => {})),
+    (value) => policy(value, headers),
+    (value) => void (value instanceof Response && value.body?.cancel().catch(() => {})),
     undefined,
     implicit === undefined ? tags : [...tags, implicit],
     state && ((_life, _tags, status) => state(status === "HIT" ? "hit" : status === "STALE" ? "stale" : "miss")),

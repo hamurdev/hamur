@@ -1,4 +1,8 @@
-import { formatCurrencyInput, getCurrencyFractionDigits, parseCurrencyInput } from '@hamur/ui-core'
+import {
+  formatCurrencyInput,
+  getCurrencyFractionDigits,
+  parseCurrencyInput,
+} from '@hamur/ui-core/currency-input'
 import {
   CurrencyInputInput,
   CurrencyInputRoot,

@@ -666,12 +666,12 @@ Cache-Control: public, s-maxage=<maxAge>, stale-while-revalidate=<staleMaxAge, e
 
 - `stale-while-revalidate` is left out when `swr` is `false`.
 - `cache.varies` is added to `Vary`. On Netlify the same value is also sent as `Netlify-CDN-Cache-Control`; in an app with tenants the answer is `private, max-age=<clientMaxAge, else 0>, must-revalidate` there instead, so the CDN keeps none.
-- A response that sets a cookie or its own `cache-control`, an event stream and a `206` are left as they are. This is the rule cache only.
-- An answer from a cache, a rule's or a handler's, whose request set a cookie outside it (server middleware, a session) keeps the cookie and answers `private, no-store` with no CDN header; the entry stays without the cookie.
+- The rule cache leaves an event stream, a `206` and an answer with its own `cache-control` alone. On an answer from no cache, the app decides which cache headers to send alongside its cookie.
+- If an answer from a rule or handler cache carries `Set-Cookie`, Hamur sends `Cache-Control: private, no-store` without CDN cache headers, `X-Accel-Expires` or cache tags. This holds on a miss and a hit, even if a rule sets headers or `beforeResponse` removes the cookie. The app's cache keeps the entry without the cookie.
 
 @include samples/cdn-cache-rules-config.ts
 
-Here `/blog/**` answers `public, s-maxage=600, stale-while-revalidate=31536000`, and `/prices` answers `public, s-maxage=60` with `Vary: accept-language`.
+Here `/blog/**` answers `public, s-maxage=600, stale-while-revalidate=31536000`, and `/prices` answers `public, s-maxage=60` with `Vary: accept-language`. On `/prices`, `x-hamur-cache` shows `MISS` or `HIT` even when middleware sets a cookie and the answer goes out as `private, no-store`.
 
 ## CDN tags and purge
 
