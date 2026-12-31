@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { builders, webTemplate } from './ssr-html/builders'
 import { fiveMarkup } from './ssr-html/five'
 import { upgradeLogs } from './ssr-html/upgrade'
@@ -123,4 +123,19 @@ describe('upgrade mutations', () => {
       ])
     },
   )
+
+  it('advances the active segment after a playing Stories template upgrades', async () => {
+    const content = templateOf('stories', { defaultValue: 2, playing: true, muted: false })
+    const segments = content.querySelectorAll<HTMLElement>('hamur-stories-progress-segment')
+    const progress = (index: number) => segments[index].style.getPropertyValue('--stories-progress')
+    expect(progress(2)).toBe('')
+    const host = await upgrade(content)
+    try {
+      await vi.waitFor(() => expect(Number(progress(2))).toBeGreaterThan(0))
+      expect(progress(0)).toBe('')
+      expect(progress(1)).toBe('')
+    } finally {
+      host.remove()
+    }
+  })
 })
