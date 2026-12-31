@@ -214,8 +214,9 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
   let filling = new Uint8Array(GATHER_BYTES)
   let written = new Uint8Array(GATHER_BYTES)
   let gathered = 0
-  let asked = false
   let pulling = false
+  let failure: { error: unknown } | undefined
+  let ending: ReturnType<typeof setImmediate> | undefined
   const flushKind = coding === "gzip" || coding === "deflate" ? constants.Z_SYNC_FLUSH : undefined
   let stopped = false
   let produced = false
@@ -238,19 +239,10 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
     gathered += value.byteLength
     return true
   }
-  const readAhead = () => {
-    const read = reader.read()
-    asked = true
-    void read.then(
-      () => (asked = false),
-      () => {},
-    )
-    return read
-  }
   const gatherUntil = async (flushed: Promise<void>) => {
     const end = performance.now() + GATHER_TIME
     do {
-      next ??= readAhead()
+      next ??= reader.read()
       const read = await Promise.race([next, flushed]).catch(() => undefined)
       // `next` keeps what is not gathered: a pending read, a large chunk, the end or the failure of the source
       if (!read || read.done || stopped || !gather(read.value)) break
@@ -258,6 +250,7 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
     } while (performance.now() < end)
     await flushed
   }
+  let fail: (error: unknown) => void
   return new ReadableStream<Uint8Array>({
     start(controller) {
       z.on("data", (chunk: Buffer) => {
@@ -271,20 +264,22 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
         reader.releaseLock()
         controller.close()
       })
-      const fail = (error: unknown) => {
+      fail = (error) => {
         if (stopped) return
         controller.error(error)
         void stop(error)?.catch(() => {})
       }
       z.on("error", fail)
       // A full output queue suspends pull(), so a failed producer may have no pending read.
-      // What was read before the failure goes out first when reading ahead met it: a later pull() then finds it in `next`.
+      // A running pull() sends what was read before the failure first.
       void reader.closed.catch((error) => {
-        const held = (pulling && !produced) || (asked && gathered > 0)
-        if (!held) fail(error)
+        if (stopped) return
+        failure = { error }
+        if (!pulling) fail(error)
       })
     },
     async pull() {
+      clearImmediate(ending)
       produced = false
       pulling = true
       try {
@@ -310,9 +305,12 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
         throw error
       } finally {
         pulling = false
+        // A client that reads on has called pull() again by then, which finds the failure in its turn.
+        if (failure) ending = setImmediate(fail, failure.error)
       }
     },
-    cancel: stop,
+    // A source that failed answers cancel() with its failure, which is not one of the cancel.
+    cancel: (reason) => stop(reason)?.catch((error) => (failure ? undefined : Promise.reject(error))),
   })
 }
 
