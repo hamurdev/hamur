@@ -156,12 +156,10 @@ export const AccordionPanelDataAttributes = {
   /** Present when the panel is animating out. */
   endingStyle: 'data-ending-style',
 } as const
-export const AccordionPanelCssVars = {
-  /** The accordion panel's height. */
-  accordionPanelHeight: '--accordion-panel-height',
-  /** The accordion panel's width. */
-  accordionPanelWidth: '--accordion-panel-width',
-} as const
+export {
+  ACCORDION_PANEL_CSS_VARIABLES as AccordionPanelCssVariables,
+  ACCORDION_PANEL_CSS_VARIABLES as AccordionPanelCssVars,
+} from '@hamur/ui-core/accordion'
 
 export const Accordion = {
   Root: AccordionRoot,

@@ -242,20 +242,18 @@ export class CompositeRootController {
     }
     this.#ancestors?.disconnect()
     if (!root || !element) return
-    // A focusable aria-disabled item can still hold the stop. Avoid style reads on registration.
-    this.#pendingHidden = isListIndexDisabled(
-      elements,
-      highlightedIndex,
-      [],
-      Boolean(records || this.#pendingHidden || element.closest('[hidden]')),
-    )
+    // A skipped item can keep focus. Navigate from it until blur, then recover the stop.
+    // A null input signals an explicit change to disabled indices or a deferred focusout.
+    const skipped = records === null || this.#pendingHidden ? disabledIndices : undefined
+    const readStyles = Boolean(records || this.#pendingHidden || element.closest('[hidden]'))
+    this.#pendingHidden = isListIndexDisabled(elements, highlightedIndex, skipped ?? [], readStyles)
     if (!this.#pendingHidden || contains(root, activeElement(ownerDocument(root)))) return
-    const index = firstEnabled(elements, disabledIndices, true)
+    const index = firstEnabled(elements, disabledIndices, readStyles)
     // If everything is hidden, the first item to return might be a sibling.
     this.#pendingHidden = index === -1
     if (index === -1) {
-      // Registration alone needs no outer watch. A deferred focusout passes null.
-      if (records === undefined && !this.#ancestors) return
+      // Registration alone needs no outer watch.
+      if ((records === undefined || !readStyles) && !this.#ancestors) return
       // The stop may change while an enclosing panel is hidden and no sibling can take it.
       const observer = (this.#ancestors ??= new MutationObserver(this.#moveHiddenStop))
       for (let parent = getParentElement(root); parent; parent = getParentElement(parent)) {
@@ -378,17 +376,7 @@ export class CompositeRootController {
    * The adapter calls it when `disabledIndices` changes.
    */
   onDisabledIndicesChange = () => {
-    const { disabledIndices, highlightedIndex } = this.getParams()
-    const elements = this.elementsRef.current
-    if (disabledIndices == null || !this.#hasSetDefaultIndex || elements.length === 0) {
-      return
-    }
-    if (isListIndexDisabled(elements, highlightedIndex, disabledIndices, false)) {
-      const firstEnabledIndex = firstEnabled(elements, disabledIndices)
-      if (firstEnabledIndex !== -1) {
-        this.onHighlightedIndexChange(firstEnabledIndex)
-      }
-    }
+    if (this.#hasSetDefaultIndex && this.getParams().disabledIndices) this.#moveHiddenStop(null)
   }
 
   #eventRoot(event: { target?: EventTarget | null }) {

@@ -43,12 +43,10 @@ import type {
   PartTree,
   ResolvedOptions,
 } from '@hamur/ui-core/primitive/index'
-import { styleToString } from '@hamur/ui-core/props'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
-import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus, liveStatusAttributes } from './bound-live-status'
 import { Timeout } from './popups/timeout'
 
 export interface CameraCaptureStatusChangeEventDetails {
@@ -263,7 +261,7 @@ function createCameraCaptureRuntime(context: {
   let movedTo: Element | null = null
   const parts = new Set<{ part: CameraCapturePart | 'device'; element: HTMLElement }>()
   const observed = new Set<Element>()
-  const status = new LiveStatus()
+  const status = new BoundLiveStatus()
   const muted = new Timeout()
   const detection = new Timeout()
   const place = new Timeout()
@@ -391,7 +389,7 @@ function createCameraCaptureRuntime(context: {
       deviceId,
       constraints: options.constraints,
     })
-  const keyOf = () => JSON.stringify(constraintsOf(state.deviceId))
+  const keyOf = (deviceId = state.deviceId) => JSON.stringify(constraintsOf(deviceId))
 
   const settleRequest = (current: { owner: number }, given: MediaStream | null, error: unknown) => {
     request = null
@@ -416,7 +414,11 @@ function createCameraCaptureRuntime(context: {
     open(deviceId)
       .catch((error: unknown) => {
         const isCurrent = current.owner === generation
-        if (deviceId && isCurrent && isCameraCaptureDeviceMissing(error)) return open(null)
+        if (deviceId && isCurrent && isCameraCaptureDeviceMissing(error)) {
+          // A new explicit choice cannot take over a prompt for the fallback camera.
+          current.key = keyOf(null)
+          return open(null)
+        }
         throw error
       })
       .then(
@@ -475,11 +477,12 @@ function createCameraCaptureRuntime(context: {
 
   const connectVideo = () => {
     if (!video || !stream || video.srcObject === stream) return
+    const element = video
     const playing = stream
-    video.srcObject = playing
-    video.play()?.catch((error: unknown) => {
+    element.srcObject = playing
+    element.play()?.catch((error: unknown) => {
       const isCutShort = (error as Error | undefined)?.name === 'AbortError'
-      if (video?.srcObject === playing && !isCutShort) fail('failed', error)
+      if (video === element && element.srcObject === playing && !isCutShort) fail('failed', error)
     })
   }
 
@@ -840,6 +843,7 @@ function createCameraCaptureRuntime(context: {
         addEventListener(element, type as 'resize', readFrame),
       )
       connectVideo()
+      if (state.ready && state.status === 'live') context.set('ready', false)
       return () => {
         for (const each of stops) each()
         element.srcObject = null
@@ -847,8 +851,7 @@ function createCameraCaptureRuntime(context: {
       }
     },
     attachStatus(element) {
-      status.setStatusElement(element)
-      return () => status.setStatusElement(null)
+      return status.bind(element)
     },
     attachPart(part, element, watchProps) {
       const entry = { part, element }
@@ -1164,12 +1167,7 @@ export const cameraCapturePrimitive = /* @__PURE__ */ definePrimitive({
       state: partState,
     }),
     status: slot({
-      attrs: {
-        role: 'status',
-        'aria-live': 'polite',
-        'aria-atomic': 'true',
-        style: /* @__PURE__ */ styleToString(visuallyHidden as Record<string, unknown>),
-      },
+      attrs: liveStatusAttributes,
       bind: (el, part) => part.api.attachStatus(el as HTMLElement),
     }),
   }),

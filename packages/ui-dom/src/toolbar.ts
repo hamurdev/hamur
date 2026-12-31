@@ -86,9 +86,14 @@ const metadataOf = (state: ToolbarView, options: ToolbarFlags, props: ToolbarIte
 
 const tabIndexOf = (state: ToolbarView, _: ToolbarFlags, props: ToolbarItemProps) =>
   state.tabStop.is(props.key) ? '0' : '-1'
+const orientationOf = (_: ToolbarView, options: ToolbarFlags) => options.orientation
+const groupState = (_: ToolbarView, options: ToolbarFlags, props: ToolbarItemProps) => ({
+  disabled: Boolean(options.disabled || props.disabled),
+  orientation: options.orientation as ToolbarOrientation,
+})
 const itemAttrs = {
   tabindex: tabIndexOf,
-  'data-orientation': (_: ToolbarView, options: ToolbarFlags) => options.orientation,
+  'data-orientation': orientationOf,
   'data-disabled': (state: ToolbarView, options: ToolbarFlags, props: ToolbarItemProps) =>
     on(isToolbarItemDisabled(state, options, props)),
   'data-focusable': (_: ToolbarView, __: ToolbarFlags, props: ToolbarItemProps) =>
@@ -99,11 +104,10 @@ const itemState = (state: ToolbarView, options: ToolbarFlags, props: ToolbarItem
   orientation: options.orientation as ToolbarOrientation,
   focusable: isFocusable(props),
 })
-const preventWhenDisabled = (
-  event: Event,
-  part: { state: ToolbarView; options: ToolbarFlags; props: ToolbarItemProps },
-) => {
-  if (isToolbarItemDisabled(part.state, part.options, part.props)) event.preventDefault()
+type ItemPart = { state: ToolbarView; options: ToolbarFlags; props: ToolbarItemProps }
+const disabledPart = (part: ItemPart) => isToolbarItemDisabled(part.state, part.options, part.props)
+const preventWhenDisabled = (event: Event, part: ItemPart) => {
+  if (disabledPart(part)) event.preventDefault()
 }
 
 /**
@@ -119,7 +123,7 @@ function keepEnabled(
       el.tagName === 'BUTTON' &&
       (el as HTMLButtonElement).disabled &&
       isFocusable(part.props) &&
-      isToolbarItemDisabled(part.state, part.options, part.props)
+      disabledPart(part)
     )
       (el as HTMLButtonElement).disabled = false
   }
@@ -169,8 +173,7 @@ export const toolbarPrimitive = /* @__PURE__ */ definePrimitive({
       return roving.subscribe(() => {
         const next = getToolbarDisabledIndices(roving.map.values() as never)
         const last = (context.state as unknown as ToolbarView).disabledIndices
-        if (last && last.length === next.length && last.every((value, i) => value === next[i]))
-          return
+        if (last?.length === next.length && last.every((value, i) => value === next[i])) return
         context.set('disabledIndices', next)
       })
     },
@@ -179,15 +182,12 @@ export const toolbarPrimitive = /* @__PURE__ */ definePrimitive({
     root: slot({
       attrs: {
         role: 'toolbar',
-        'aria-orientation': (_, options) => options.orientation,
-        'data-orientation': (_, options) => options.orientation,
+        'aria-orientation': orientationOf,
+        'data-orientation': orientationOf,
         'data-disabled': (_, options) => on(options.disabled),
       },
       bind: (_, part) => part.api.watchItems(),
-      state: (_, options) => ({
-        disabled: Boolean(options.disabled),
-        orientation: options.orientation as ToolbarOrientation,
-      }),
+      state: groupState,
     }),
     group: slot({
       props: {
@@ -199,12 +199,9 @@ export const toolbarPrimitive = /* @__PURE__ */ definePrimitive({
       attrs: {
         role: 'group',
         'data-disabled': (_, options, props) => on(options.disabled || props.disabled),
-        'data-orientation': (_, options) => options.orientation,
+        'data-orientation': orientationOf,
       },
-      state: (_, options, props) => ({
-        disabled: Boolean(options.disabled || props.disabled),
-        orientation: options.orientation as ToolbarOrientation,
-      }),
+      state: groupState,
     }),
     button: slot({
       props: buttonProps,
@@ -233,39 +230,50 @@ export const toolbarPrimitive = /* @__PURE__ */ definePrimitive({
       bind(el, part) {
         if (el.tagName !== 'INPUT') return
         const input = el as HTMLInputElement
-        let madeReadOnly = false
-        const sync = () => {
-          if (
-            isToolbarItemDisabled(part.state, part.options, part.props) &&
-            isFocusable(part.props)
-          ) {
-            if (!input.readOnly) {
-              input.readOnly = true
-              madeReadOnly = true
-            }
-          } else if (madeReadOnly) {
-            input.readOnly = false
-            madeReadOnly = false
+        let authored: boolean | undefined
+        const lock = () => {
+          authored = input.readOnly
+          if (!authored) {
+            input.readOnly = true
+            observer.takeRecords()
           }
+        }
+        const observer = new MutationObserver(lock)
+        const unlock = () => {
+          if (authored === false && !observer.takeRecords().length) input.readOnly = false
+          observer.disconnect()
+          authored = undefined
+        }
+        const sync = () => {
+          const disabled = disabledPart(part) && isFocusable(part.props)
+          if (!disabled) return unlock()
+          if (authored !== undefined) return
+          // Track only author writes while enforcing the disabled state.
+          observer.observe(input, { attributeFilter: ['readonly'] })
+          lock()
         }
         const stopRoot = part.api.watchDisabled(sync)
         const stop = part.watchProps?.(sync)
         return () => {
           stopRoot()
           stop?.()
-          if (madeReadOnly) input.readOnly = false
+          unlock()
         }
       },
       on: {
         click: preventWhenDisabled,
         pointerdown: preventWhenDisabled,
         keydown(event, part) {
+          const { key: pressed } = event
+          // Keep text selection, copy and browser shortcuts native. Range and radio
+          // controls can still change with navigation keys despite readOnly.
           if (
-            isToolbarItemDisabled(part.state, part.options, part.props) &&
-            isFocusable(part.props) &&
-            event.key !== 'Tab'
-          )
-            event.preventDefault()
+            pressed === 'Enter' ||
+            (pressed.length === 1 && !event.ctrlKey && !event.metaKey) ||
+            (pressed !== 'Tab' && /^(range|radio)$/.test((part.el as HTMLInputElement).type))
+          ) {
+            preventWhenDisabled(event, part)
+          }
         },
       },
       state: itemState,
@@ -274,7 +282,7 @@ export const toolbarPrimitive = /* @__PURE__ */ definePrimitive({
       props: { key, groupDisabled },
       attrs: {
         tabindex: tabIndexOf,
-        'data-orientation': (_, options) => options.orientation,
+        'data-orientation': orientationOf,
       },
       state: (_, options) => ({ orientation: options.orientation as ToolbarOrientation }),
     }),

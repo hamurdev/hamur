@@ -1,6 +1,7 @@
 import { LINK_ROW_KEYS, getLinkRowKeyTarget } from '@hamur/ui-core/link-row'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest } from '@hamur/ui-utils/shadowDom'
+import { isFocusable } from './popups/tabbable'
 
 export const isRtl = (element: Element) =>
   ownerWindow(element).getComputedStyle(element).direction === 'rtl'
@@ -13,6 +14,7 @@ export const isRtl = (element: Element) =>
 export function moveLinkRowFocus(
   event: KeyboardEvent,
   root: Element,
+  listSelector: string,
   getTargets: () => (HTMLElement | null)[],
 ) {
   if (
@@ -25,13 +27,12 @@ export function moveLinkRowFocus(
   ) {
     return
   }
-  const targets = getTargets().filter(
-    (each): each is HTMLElement =>
-      each !== null && !closest(each, '[inert],[hidden]') && (each.checkVisibility?.() ?? true),
-  )
-  const index = targets.indexOf(activeElement(ownerDocument(root)) as HTMLElement)
+  const targets = getTargets().filter((each): each is HTMLElement => isFocusable(each))
+  const focused = activeElement(ownerDocument(root)) as HTMLElement
+  const index = targets.indexOf(focused)
   if (index < 0) return
   event.preventDefault()
-  const next = getLinkRowKeyTarget(event.key, index, targets.length, isRtl(root))
+  const list = closest(focused, listSelector) ?? root
+  const next = getLinkRowKeyTarget(event.key, index, targets.length, isRtl(list))
   if (next !== null) targets[next].focus()
 }

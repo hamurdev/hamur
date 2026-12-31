@@ -37,25 +37,25 @@ function isCharacter(key: string) {
 
 /** Matches items as the user types, often used in tandem with list navigation. */
 export class Typeahead {
-  private timeout = new Timeout()
-  private string = ''
-  private prevIndex: number | null
-  private matchIndex: number | null = null
+  #timeout = new Timeout()
+  #string = ''
+  #prevIndex: number | null
+  #matchIndex: number | null = null
 
   constructor(
     private getParams: () => TypeaheadParams,
     initialIndex: number,
   ) {
-    this.prevIndex = initialIndex
+    this.#prevIndex = initialIndex
   }
 
   dispose() {
-    this.timeout.clear()
+    this.#timeout.clear()
   }
 
   /** Whether a typing session is in progress (the typed string has not been reset yet). */
   get isTyping() {
-    return this.string.length > 0
+    return this.#string.length > 0
   }
 
   onKeyDown = (event: any) => {
@@ -112,14 +112,14 @@ export class Typeahead {
 
     const listContent = listRef.current
 
-    if (this.string.length > 0 && event.key === ' ') {
+    if (this.#string.length > 0 && event.key === ' ') {
       // Space should continue the in-progress typeahead session.
       stopEvent(event)
       onTyping?.(true)
     }
 
-    if (this.string.length > 0 && this.string[0] !== ' ') {
-      if (getMatchingIndex(listContent, this.string) === -1 && event.key !== ' ') {
+    if (this.#string.length > 0 && this.#string[0] !== ' ') {
+      if (getMatchingIndex(listContent, this.#string) === -1 && event.key !== ' ') {
         onTyping?.(false)
       }
     }
@@ -142,9 +142,9 @@ export class Typeahead {
     }
 
     // Capture whether this is a new typing session before mutating the string.
-    const isNewSession = this.string === ''
+    const isNewSession = this.#string === ''
     if (isNewSession) {
-      this.prevIndex = selectedIndex ?? activeIndex ?? -1
+      this.#prevIndex = selectedIndex ?? activeIndex ?? -1
     }
 
     // Bail out if the list contains a word like "llama" or "aaron". TODO:
@@ -157,35 +157,35 @@ export class Typeahead {
 
     // Allows the user to cycle through items that start with the same letter
     // in rapid succession.
-    if (allowRapidSuccessionOfFirstLetter && this.string === event.key) {
-      this.string = ''
-      this.prevIndex = this.matchIndex
+    if (allowRapidSuccessionOfFirstLetter && this.#string === event.key) {
+      this.#string = ''
+      this.#prevIndex = this.#matchIndex
     }
 
-    this.string += event.key
-    this.timeout.start(resetMs, () => {
-      this.string = ''
-      this.prevIndex = this.matchIndex
+    this.#string += event.key
+    this.#timeout.start(resetMs, () => {
+      this.#string = ''
+      this.#prevIndex = this.#matchIndex
       onTyping?.(false)
     })
 
     // Compute the starting index for this search.
     // If this is a new typing session (string is empty), base it on the current
     // selection/active item; otherwise continue from the last matched index.
-    const prevIndex = isNewSession ? (selectedIndex ?? activeIndex ?? -1) : this.prevIndex
+    const prevIndex = isNewSession ? (selectedIndex ?? activeIndex ?? -1) : this.#prevIndex
     const startIndex = (prevIndex ?? 0) + 1
 
-    let index = getMatchingIndex(listContent, this.string, startIndex)
+    let index = getMatchingIndex(listContent, this.#string, startIndex)
     if (index === -1 && this.getParams().restarts) {
-      this.string = event.key
-      index = getMatchingIndex(listContent, this.string, startIndex)
+      this.#string = event.key
+      index = getMatchingIndex(listContent, this.#string, startIndex)
     }
 
     if (index !== -1) {
       onMatch?.(index, event)
-      this.matchIndex = index
+      this.#matchIndex = index
     } else if (event.key !== ' ') {
-      this.string = ''
+      this.#string = ''
       onTyping?.(false)
     }
   }
@@ -204,9 +204,9 @@ export class Typeahead {
     }
 
     // End the current typing session when focus leaves the composite entirely.
-    this.timeout.clear()
-    this.string = ''
-    this.prevIndex = this.matchIndex
+    this.#timeout.clear()
+    this.#string = ''
+    this.#prevIndex = this.#matchIndex
     onTyping?.(false)
   }
 
@@ -217,11 +217,11 @@ export class Typeahead {
       return
     }
 
-    this.timeout.clear()
-    this.matchIndex = null
+    this.#timeout.clear()
+    this.#matchIndex = null
 
-    if (this.string !== '') {
-      this.string = ''
+    if (this.#string !== '') {
+      this.#string = ''
       onTyping?.(false)
     }
   }

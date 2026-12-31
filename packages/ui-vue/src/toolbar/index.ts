@@ -1,5 +1,6 @@
 import { cloneVNode, onScopeDispose, provide, shallowRef } from 'vue'
 import type { VNode } from 'vue'
+import { getToolbarButtonRenderProps } from '@hamur/ui-core/toolbar'
 import type {
   SeparatorState,
   ToolbarItemMetadata,
@@ -126,25 +127,24 @@ const itemLife =
           if (name === 'partKey') return key
           if (name === 'groupDisabled') return group?.disabled
           const value = Reflect.get(target, name, receiver)
-          if (name !== 'render' || !forwardsDisabled || !value || !disabled()) return value
+          if (name !== 'render' || !forwardsDisabled || !value) return value
+          const forwarded = getToolbarButtonRenderProps(true, disabled())
           return typeof value === 'function'
             ? (own: Record<string, unknown>, state: unknown) =>
-                value({ ...own, disabled: true }, state)
-            : cloneVNode(value as VNode, { disabled: true })
+                value({ ...own, ...forwarded }, state)
+            : cloneVNode(value as VNode, forwarded)
         },
       }),
     }
   }
 
-const button = itemLife(true)
-const input = itemLife(false)
-const link = itemLife(false)
+const item = itemLife(false)
 
 const parts = createParts(toolbarPrimitive, toolbarTags, toolbarRoot, {
   group: groupLife,
-  button,
-  input,
-  link,
+  button: itemLife(true),
+  input: item,
+  link: item,
 })
 
 /**
