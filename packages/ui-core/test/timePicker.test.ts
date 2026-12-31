@@ -228,6 +228,63 @@ describe('the Columns', () => {
     expect(keys(getTimeColumnOptions(config, parts, 'dayPeriod', options))).toContain('0')
   })
 
+  it('keeps a pick that would complete an isolated second without scanning the whole day', () => {
+    const config = resolveFieldConfig({ kind: 'time', locale: 'en-US', granularity: 'second' })
+    const isTimeUnavailable = vi.fn((time: string) => time !== '21:15:30')
+    const options = { isTimeUnavailable, hideUnavailable: true }
+    const parts = { ...emptyFieldParts(), minute: 15, second: 30 }
+    const periods = getTimeColumnOptions(config, { ...parts, hour: 9 }, 'dayPeriod', options)
+    expect(keys(periods)).toEqual(['1'])
+    isTimeUnavailable.mockClear()
+    const hours = getTimeColumnOptions(config, { ...parts, dayPeriod: 1 }, 'hour', options)
+    expect(keys(hours)).toEqual(['9'])
+    expect(isTimeUnavailable.mock.calls.length).toBeLessThanOrEqual(12 * 61)
+  })
+
+  it.each([
+    { granularity: 'second', type: 'hour', count: 24, end: '09:59:59' },
+    { granularity: 'millisecond', type: 'minute', count: 60, end: '09:15:59.999' },
+  ] as const)(
+    'counts a completed $type pick within the sampling budget on a blocked day',
+    ({ granularity, type, count, end }) => {
+      const config = resolveFieldConfig({ kind: 'time', locale: 'en-GB', granularity })
+      const parts = { ...emptyFieldParts(), hour: 9, minute: 15, second: 30, millisecond: 123 }
+      const isTimeUnavailable = vi.fn((_time: string) => true)
+      const options = getTimeColumnOptions(config, parts, type, { isTimeUnavailable })
+      expect(options.every((option) => option.unavailable)).toBe(true)
+      expect(isTimeUnavailable).toHaveBeenCalledWith(end)
+      expect(isTimeUnavailable.mock.calls.length).toBeLessThanOrEqual(count * 61)
+    },
+  )
+
+  it('checks both clipped endpoints and the pick even when the first minute is partial', () => {
+    const config = resolveFieldConfig({ kind: 'time', locale: 'en-GB', granularity: 'second' })
+    const parts = { ...emptyFieldParts(), minute: 0, second: 50 }
+    const isTimeUnavailable = vi.fn((_time: string) => true)
+    getTimeColumnOptions(config, parts, 'hour', {
+      min: '09:00:45',
+      max: '09:59:01',
+      isTimeUnavailable,
+    })
+    expect(isTimeUnavailable).toHaveBeenCalledWith('09:00:45')
+    expect(isTimeUnavailable).toHaveBeenCalledWith('09:00:50')
+    expect(isTimeUnavailable).toHaveBeenCalledWith('09:59:01')
+    expect(isTimeUnavailable.mock.calls.length).toBeLessThanOrEqual(61)
+  })
+
+  it('checks every instant once when the completed pick is inside a narrow window', () => {
+    const config = resolveFieldConfig({ kind: 'time', locale: 'en-GB', granularity: 'second' })
+    const parts = { ...emptyFieldParts(), minute: 15, second: 30 }
+    const isTimeUnavailable = vi.fn((_time: string) => true)
+    getTimeColumnOptions(config, parts, 'hour', {
+      min: '09:15:00',
+      max: '09:16:00',
+      isTimeUnavailable,
+    })
+    expect(new Set(isTimeUnavailable.mock.calls.flat()).size).toBe(61)
+    expect(isTimeUnavailable).toHaveBeenCalledTimes(61)
+  })
+
   it('checks every second when the bounds fit the sampling budget', () => {
     const config = resolveFieldConfig({ kind: 'time', locale: 'en-GB', granularity: 'second' })
     const options = {
@@ -279,6 +336,16 @@ describe('initial focus', () => {
     const hours = getTimeColumnOptions(config, emptyFieldParts(), 'hour', { isTimeUnavailable })
     expect(hours.every((option) => option.unavailable)).toBe(true)
     expect(isTimeUnavailable.mock.calls.length).toBeLessThanOrEqual(24 * 61)
+  })
+
+  it('focuses each column in its own unit for a twelve-hour clock', () => {
+    const config = resolveFieldConfig({ kind: 'time', locale: 'en-US', granularity: 'second' })
+    const focused = getTimePickerColumnTypes(config).map((type) =>
+      getTimePickerInitialKey(config, getTimeColumnOptions(config, emptyFieldParts(), type, {}), {
+        time: '21:15:30.450',
+      }),
+    )
+    expect(focused).toEqual(['9', '15', '30', '1'])
   })
 
   it('starts a Column at the part of now', () => {

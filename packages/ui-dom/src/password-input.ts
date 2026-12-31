@@ -120,7 +120,7 @@ export class PasswordInputController {
         'pointerdown',
         (event) => {
           if (!input || this.getParams().disabled) return
-          pointer ??= event.pointerId
+          if (event.button === 0) pointer ??= event.pointerId
           if (isFocused(input)) event.preventDefault()
         },
         { signal },

@@ -15,8 +15,10 @@ import {
   attemptQueued,
   defineTask,
   enqueue,
+  enqueueAll,
   jsonHolds,
   outsideWorker,
+  prepareEnqueue,
   runOnStart,
   runScheduled,
   runTask,
@@ -26,6 +28,7 @@ import {
   startTask,
   watchEnqueued,
   watchTaskRuns,
+  type QueueEntry,
   type QueueMessage,
   type Task,
   type TaskContext,
@@ -1339,6 +1342,41 @@ test("a db queue row makes no record while it waits, then one per attempt with t
   expect(unread?.error).toBeInstanceOf(Error)
   expect(hooked.slice(1)).toEqual([[unread!.error, { name: "mail", trigger: "queue" }]])
   expect(byId(runs).size).toBe(2)
+})
+
+test("enqueueAll hands every run to a sender of several in one call, and else sends each on its own", async () => {
+  app([entry("mail", defineTask({ run: () => {} }))], { runtime: { name: "bun" } })
+  const one: Array<[QueueMessage, number]> = []
+  const several: QueueEntry[][] = []
+  const failed: PromiseSettledResult<void> = { status: "rejected", reason: new Error("full") }
+  const sent: PromiseSettledResult<void> = { status: "fulfilled", value: undefined }
+  const messages = [1, 2].map((id): QueueMessage => ({ task: "mail", payload: stringify({ id }) }))
+  const runs = () => [prepareEnqueue("mail", { id: 1 }), prepareEnqueue("mail", { id: 2 }, { delay: 60 })]
+  const send = async (message: QueueMessage, delay: number) => {
+    one.push([message, delay])
+    if (delay) throw failed.reason
+  }
+  try {
+    setQueueSender(send, async (entries) => (several.push([...entries]), [sent, failed]))
+    expect(await enqueueAll(runs())).toEqual([sent, failed])
+    expect(one).toEqual([])
+    expect(several).toEqual([
+      [
+        { message: messages[0]!, delay: 0 },
+        { message: messages[1]!, delay: 60 },
+      ],
+    ])
+
+    setQueueSender(send)
+    expect(await enqueueAll(runs())).toEqual([sent, failed])
+    expect(several.length).toBe(1)
+    expect(one).toEqual([
+      [messages[0]!, 0],
+      [messages[1]!, 60],
+    ])
+  } finally {
+    setQueueSender(undefined)
+  }
 })
 
 test("an input that is no Standard Schema is refused with its code", () => {

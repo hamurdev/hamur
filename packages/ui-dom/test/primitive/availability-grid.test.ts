@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { mount } from './mount'
+import type { AvailabilityGridApi } from '../../src/availability-grid'
 
 async function load() {
   const k = await loadKernel()
@@ -58,7 +59,9 @@ describe('availabilityGridPrimitive', () => {
     }
     const form = document.createElement('form')
     document.body.append(form)
-    const root = part('root', 'div', {}, form)
+    const mountedRoot = mount(instance as never, 'root', { tag: 'div', container: () => form })
+    cleanups.push(mountedRoot.unmount)
+    const root = mountedRoot.element
     const table = part('grid', 'table', {}, root)
     const captionElement = caption ? part('caption', 'caption', {}, table) : null
     const layout = s.getAvailabilityGridData(instance.state, instance.options)
@@ -91,6 +94,7 @@ describe('availabilityGridPrimitive', () => {
       update,
       form,
       root,
+      unmountRoot: mountedRoot.unmount,
       table,
       captionElement,
       dayButtons,
@@ -137,6 +141,20 @@ describe('availabilityGridPrimitive', () => {
     cells.flat().flatMap((cell) => (cell.hasAttribute(attribute) ? [cell.id] : []))
 
   describe('semantics', () => {
+    it('shares legend bounds across items and refreshes the text when labels change', () => {
+      const { instance, update } = render({ labels: { levelEmpty: 'None' } })
+      const model = s.availabilityGridModel(instance.state, instance.options)
+      const empty = vi.fn(() => 'None')
+      Object.defineProperty(model.labels, 'levelEmpty', { get: empty })
+      const label = (level: number) =>
+        s.getAvailabilityGridLevelText(instance.state, instance.options, level)
+      expect(label(0)).toBe('None')
+      expect(label(1)).toBe('1')
+      expect(empty).toHaveBeenCalledOnce()
+      update({ labels: { levelEmpty: 'Nobody' } })
+      expect(label(0)).toBe('Nobody')
+    })
+
     it('renders a grid of named slots with one tab stop', () => {
       const { table, cells, root } = render({ value: [range(2, '09:30', '10:30')] })
       expect(table.getAttribute('role')).toBe('grid')
@@ -857,6 +875,49 @@ describe('availabilityGridPrimitive', () => {
       expect(field.setFocused).toHaveBeenLastCalledWith(false)
       expect(field.setTouched.mock.calls).toEqual([[true]])
       expect(field.validation.commit.mock.calls).toEqual([[[]]])
+    })
+
+    it('releases Field focus without validating a blur queued before unmount', async () => {
+      const { cells, field, unmountRoot } = inField()
+      cells[0][0].focus()
+      cells[0][0].blur()
+      unmountRoot()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(field.setFocused.mock.calls).toEqual([[true], [false]])
+      expect(field.setTouched).not.toHaveBeenCalled()
+      expect(field.validation.commit).not.toHaveBeenCalled()
+    })
+
+    it('tracks a replacement root even when the previous root unbinds later', async () => {
+      const { cells, field, instance, unmountRoot } = inField()
+      cells[0][0].focus()
+      const next = mount(instance as never, 'root', { tag: 'div' })
+      cleanups.push(next.unmount)
+      const button = next.element.appendChild(document.createElement('button'))
+      button.focus()
+      unmountRoot()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(field.setFocused.mock.calls).toEqual([[true], [false], [true]])
+      expect(field.validation.commit).not.toHaveBeenCalled()
+      button.blur()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(field.setFocused).toHaveBeenLastCalledWith(false)
+      expect(field.validation.commit).toHaveBeenCalledOnce()
+    })
+
+    it('keeps focus tracking when a still-focused root is rebound', async () => {
+      const { cells, field, instance, root } = inField()
+      const { controller } = instance.api as unknown as AvailabilityGridApi
+      cells[0][0].focus()
+      const first = controller.attachRoot(root)
+      const second = controller.attachRoot(root)
+      first()
+      expect(field.setFocused).toHaveBeenLastCalledWith(true)
+      expect(field.setTouched).not.toHaveBeenCalled()
+      cells[0][0].blur()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(field.validation.commit).toHaveBeenCalledOnce()
+      second()
     })
 
     it('focuses the tab stop on a press of the label, not of a control in it', () => {
