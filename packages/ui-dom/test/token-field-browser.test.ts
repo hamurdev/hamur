@@ -75,6 +75,18 @@ describe.skipIf(typeof document === 'undefined')('Token Field in a browser', () 
     expect(value()).toEqual([text('x'), ann, bob, text('y')])
   })
 
+  it('keeps typed text outside an emoji when the controlled value changes', async () => {
+    const onValueChange = vi.fn()
+    const { instance, input } = await setup([], { value: [text('abc')], onValueChange })
+    await keys('{ArrowLeft}{ArrowLeft}')
+    instance.update({ value: [text('😀x')], onValueChange })
+    commit(instance)
+    expect(shown(input)).toBe('😀x')
+    expect(document.getSelection()!.focusOffset).toBe(2)
+    await keys('!')
+    expect(onValueChange.mock.calls[0][0]).toEqual([text('😀!x')])
+  })
+
   it('deletes a token with one press, backward and forward', async () => {
     const { input, value, status } = await setup([ann, bob])
     await keys('{Backspace}')
