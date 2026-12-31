@@ -43,6 +43,11 @@ const bar = (index: number) => cssVariable(segment(index), PROGRESS)
 const playing = () => root().hasAttribute('data-playing')
 const paused = () => root().hasAttribute('data-paused')
 
+function ControlledViewer() {
+  const [active, setActive] = React.useState(false)
+  return <Viewer rootProps={{ playing: active, onPlayingChange: setActive }} />
+}
+
 describe('<Stories />', () => {
   const { render, renderToString } = createRenderer()
   useStoriesClock()
@@ -229,15 +234,17 @@ describe('<Stories />', () => {
       expect(Number(bar(2))).toBeLessThan(0.6)
     })
 
-    it('starts the last item over when stopped and played again after its end', async () => {
+    it('replays the last item with one press after its end', async () => {
       await show(<Viewer rootProps={{ defaultValue: 2 }} />)
       await tick(DURATION)
       expect(bar(2)).toBe('1')
 
+      expect(playControl()).toHaveAttribute('aria-label', 'Play')
       await click(playControl())
-      await click(playControl())
-
+      expect(playControl()).toHaveAttribute('aria-label', 'Pause')
       expect(bar(2)).toBe('0')
+      await tick(DURATION / 2)
+      expect(Number(bar(2))).toBeGreaterThan(0)
     })
 
     it('restarts the first item and calls onStartReached for Previous on it', async () => {
@@ -476,6 +483,31 @@ describe('<Stories />', () => {
 
       expect(playing()).toBe(false)
       expect(reasons(onPlayingChange)).toEqual(['focus-in'])
+    })
+
+    it('keeps the focus exception when a controlled start is accepted', async () => {
+      await show(<ControlledViewer />)
+      await click(playControl())
+      await settle()
+      expect(playing()).toBe(true)
+      await focus(next())
+      expect(playing()).toBe(true)
+    })
+
+    it('stops for keyboard focus after an external restart of controlled playback', async () => {
+      const onPlayingChange = vi.fn()
+      const { setProps } = await show(<Viewer rootProps={{ playing: false, onPlayingChange }} />)
+      await click(playControl())
+      await setProps({ rootProps: { playing: true, onPlayingChange } })
+      await settle()
+      expect(playing()).toBe(true)
+      await setProps({ rootProps: { playing: false, onPlayingChange } })
+      await settle()
+      expect(playing()).toBe(false)
+      await setProps({ rootProps: { playing: true, onPlayingChange } })
+      await settle()
+      await focus(next())
+      expect(reasons(onPlayingChange)).toEqual(['autoplay-press', 'focus-in'])
     })
 
     it('keeps playing through keyboard focus once the control started it', async () => {
