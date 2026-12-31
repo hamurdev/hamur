@@ -708,7 +708,6 @@
   "scheduler": {
     "angular:GridContent:extra": "Angular templates cannot take a function child, so the Grid's model comes from `<ng-template hamurSchedulerGridContent let-grid>` (or the Grid's `children` input and `data()` signal), as Calendar's GridContent (docs/design/log/scheduler.md, As built: Angular).",
     "angular:AgendaContent:extra": "Angular templates cannot take a function child, so the Agenda's model comes from `<ng-template hamurSchedulerAgendaContent let-agenda>` (or the Agenda's `children` input and `data()` signal) (docs/design/log/scheduler.md, As built: Angular).",
-    "web:Root:actionsRef:missing": "The generated manifest declares no attribute, property or event for it on this part: a prop of the React adapters that the web element does not take as an option.",
     "web:Status:extra": "A slot of the primitive the React docs list no part for: `defineParts` makes an element for every slot, the React docs list the parts the adapters export."
   },
   "search-field": {
