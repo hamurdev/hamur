@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
+import { bindPart } from '../../src/primitive'
 import { mount } from './mount'
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
@@ -143,6 +144,97 @@ describe('treePrimitive in the DOM', () => {
     expect(panel.element.isConnected).toBe(true)
     expect(panel.element.getAttribute('role')).toBe('group')
     expect(panel.element.hasAttribute('data-open')).toBe(true)
+  })
+
+  /** A bound Root with the open items `a`, `b` and `c`, each with a Group not yet rendered. */
+  const branches = async () => {
+    const instance = create({ defaultExpanded: ['a', 'b', 'c'] })
+    const root = render(instance, 'root', 'div', { 'aria-label': 'Files' }).element
+    const api = instance.api as unknown as { registerGroup(key: string): () => void }
+    const state = instance.state as unknown as { revision: number }
+    const [a, b, c] = ['a', 'b', 'c'].map((value) => {
+      unmounts.push(api.registerGroup(value))
+      return render(instance, 'item', 'div', { key: value, value }, root).element
+    })
+    await flush()
+    /** A Group renders its panel first and attaches it later, as in one commit of a renderer. */
+    const group = (value: string, item: Element) => {
+      const row = { key: value, value, level: 1, active: false, contentId: '' }
+      const owner = k.kernel.createInstance(tree.treeGroupPrimitive, {
+        host: k.testHost.host(),
+        options: { root: instance, row },
+      })
+      const element = document.createElement('div')
+      let present = false
+      const stop = owner.part('panel' as never, {}).watch(
+        () => ({}),
+        (result) => {
+          present = result.present
+        },
+      )
+      unmounts.push(stop)
+      return {
+        /** A render the renderer throws away: nothing subscribes and no panel attaches. */
+        discard: stop,
+        get present() {
+          return present
+        },
+        attach() {
+          item.append(element)
+          const child = render(
+            instance,
+            'item',
+            'div',
+            { key: `${value}1`, value: `${value}1`, parent: value, level: 2 },
+            element,
+          ).element
+          unmounts.push(bindPart(owner, 'panel', element, {})!)
+          return child
+        },
+      }
+    }
+    return { state, group, a: a!, b: b!, c: c! }
+  }
+
+  it('raises the items once, before returning, for the Groups that render together', async () => {
+    const { state, group, a, b } = await branches()
+    const first = group('a', a)
+    const second = group('b', b)
+    expect([first.present, second.present]).toEqual([true, true])
+    const before = state.revision
+    const a1 = first.attach()
+    expect(state.revision).toBe(before)
+    const b1 = second.attach()
+    expect(state.revision).toBe(before + 1)
+    for (const child of [a1, b1]) {
+      expect(child.getAttribute('aria-level')).toBe('2')
+      expect(child.getAttribute('aria-setsize')).toBe('1')
+    }
+  })
+
+  it('raises the items before returning for each Group that renders on its own', async () => {
+    const { state, group, a, b } = await branches()
+    const before = state.revision
+    const a1 = group('a', a).attach()
+    expect(state.revision).toBe(before + 1)
+    expect(a1.getAttribute('aria-level')).toBe('2')
+    const b1 = group('b', b).attach()
+    expect(state.revision).toBe(before + 2)
+    expect(b1.getAttribute('aria-level')).toBe('2')
+  })
+
+  it('stops waiting for a Group that rendered and never attached', async () => {
+    const { state, group, a, b, c } = await branches()
+    group('a', a).discard()
+    let before = state.revision
+    const b1 = group('b', b).attach()
+    expect(state.revision).toBe(before)
+    await flush()
+    expect(b1.getAttribute('aria-level')).toBe('2')
+    before = state.revision
+    const c1 = group('c', c).attach()
+    expect(state.revision).toBe(before + 1)
+    expect(c1.getAttribute('aria-level')).toBe('2')
   })
 
   it("hears its form's reset after the Root unbinds, until the instance is destroyed", async () => {

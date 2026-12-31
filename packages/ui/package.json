@@ -13,7 +13,7 @@
   "type": "module",
   "scripts": {
     "check": "tsc -b tsconfig.json && vue-tsc -p tsconfig.vue.json && tsc -p tsconfig.solid.json && svelte-check --tsconfig ./tsconfig.svelte.json --threshold error && ngc -p tsconfig.angular.json --noEmit && bun scripts/markup-check.ts && bun scripts/build-registry.ts --check",
-    "test": "cd ../.. && bunx vitest run --config scripts/ui/vitest.config.mts --project ui-react --project ui-vue --project ui-svelte --project ui-solid --project ui-angular"
+    "test": "cd ../.. && bunx vitest run --config scripts/ui/vitest.config.mts --project ui-package --project ui-react --project ui-vue --project ui-svelte --project ui-solid --project ui-angular"
   },
   "dependencies": {
     "@hamur/ui-angular": "workspace:*",

@@ -27,7 +27,7 @@ export const UNITS: Unit[] = [
   { only: 'neutral-web', env: 'chromium', seconds: 96 },
   { only: 'svelte', env: 'chromium', seconds: 75 },
   { only: 'vue,dom', env: 'chromium', seconds: 154 },
-  { only: 'angular', env: 'chromium', seconds: 44, jobs: 2 },
+  { only: 'angular', env: 'chromium', seconds: 52 },
   { only: 'solid,web', env: 'chromium', seconds: 50 },
   { only: 'neutral-angular', env: 'jsdom', seconds: 140 },
   { only: 'neutral-svelte', env: 'jsdom', seconds: 150 },
