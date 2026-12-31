@@ -630,9 +630,9 @@
     "to": 35352
   },
   "next-react/data-table": {
-    "decision": "819",
-    "from": 33339,
-    "to": 33865
+    "decision": "1825",
+    "from": 33228,
+    "to": 33814
   },
   "next-react/date-field": {
     "decision": "817",
@@ -1070,9 +1070,9 @@
     "to": 35644
   },
   "vue/data-table": {
-    "decision": "819",
-    "from": 32188,
-    "to": 32952
+    "decision": "1825",
+    "from": 32317,
+    "to": 32806
   },
   "vue/date-field": {
     "decision": "819",
@@ -1515,9 +1515,9 @@
     "to": 35967
   },
   "svelte/data-table": {
-    "decision": "819",
-    "from": 33481,
-    "to": 34017
+    "decision": "1825",
+    "from": 33443,
+    "to": 33857
   },
   "svelte/date-field": {
     "decision": "817",
@@ -2300,9 +2300,9 @@
     "to": 33664
   },
   "solid/data-table": {
-    "decision": "819",
-    "from": 33000,
-    "to": 33574
+    "decision": "1825",
+    "from": 32975,
+    "to": 33725
   },
   "solid/date-field": {
     "decision": "817",
@@ -2800,9 +2800,9 @@
     "to": 38598
   },
   "angular/data-table": {
-    "decision": "819",
-    "from": 35776,
-    "to": 36275
+    "decision": "1825",
+    "from": 35638,
+    "to": 36211
   },
   "angular/editable": {
     "decision": "210",
@@ -2925,9 +2925,9 @@
     "to": 23758
   },
   "web/data-table": {
-    "decision": "819",
-    "from": 34051,
-    "to": 34473
+    "decision": "1825",
+    "from": 33846,
+    "to": 34446
   },
   "web/date-picker": {
     "decision": "817",
