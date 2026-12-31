@@ -7,7 +7,6 @@ import {
   DEFAULT_SIZE,
   getCornerStyle,
   getMaxThumbOffset,
-  getPanZoomWheelDistance,
   getScrollAreaRootState,
   getScrollAreaRootStyle,
   getScrollbarStyle,
@@ -24,6 +23,7 @@ import {
   SCROLL_END_TIMEOUT,
   SCROLL_TIMEOUT,
 } from '@hamur/ui-core/scroll-area'
+import { getPanZoomWheelDistance } from '@hamur/ui-core/pan-zoom'
 import type {
   Coords,
   HiddenState,
