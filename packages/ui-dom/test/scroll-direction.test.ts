@@ -2,8 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { isPageScroller, readScroll, watchScroll } from '../src/scroll-direction'
 
-const scrollable = (scrollTop: number, flexDirection = '') => {
+const scrollable = (scrollTop: number, flexDirection = '', display = 'block') => {
   const element = document.createElement('div')
+  element.style.display = display
   element.style.flexDirection = flexDirection
   document.body.append(element)
   Object.defineProperties(element, {
@@ -22,7 +23,11 @@ describe('scroll-direction', () => {
 
   it('reads the px from the top, in a reversed column too', () => {
     expect(readScroll(scrollable(150))).toEqual({ scrollTop: 150, maxScroll: 600 })
-    expect(readScroll(scrollable(-150, 'column-reverse'))).toEqual({
+    expect(readScroll(scrollable(150, 'column-reverse'))).toEqual({
+      scrollTop: 150,
+      maxScroll: 600,
+    })
+    expect(readScroll(scrollable(-150, 'column-reverse', 'flex'))).toEqual({
       scrollTop: 450,
       maxScroll: 600,
     })
