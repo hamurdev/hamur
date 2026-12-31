@@ -407,7 +407,7 @@ describe('FileUpload idioms', () => {
     const file = pdf('big.pdf', 50)
     await user.upload(fileInput(), [file, file])
     const [first, second] = screen.getAllByTestId('error')
-    expect(first.textContent).toContain('smaller than')
+    expect(first.textContent).toContain('must be at most')
     expect(first.textContent).not.toContain('Duplicate upload')
     expect(second.textContent).toContain('Duplicate upload')
     expect(first.id).not.toBe(second.id)

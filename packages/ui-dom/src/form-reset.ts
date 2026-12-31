@@ -129,7 +129,11 @@ export class FormReset extends ResetBinding {
 export function formOwner(root: Element, id?: string, input?: HTMLInputElement | null) {
   const native = (root as HTMLInputElement).form
   // Form-associated custom elements reflect attribute changes before their next render.
-  if ((root.constructor as { formAssociated?: boolean }).formAssociated) return native
+  if ((root.constructor as { formAssociated?: boolean }).formAssociated) {
+    const own = root.getAttribute('form')
+    if (own == null) return native
+    id = own
+  }
   if (id == null) {
     return input?.form ?? (native?.tagName === 'FORM' ? native : closest(root, 'form'))
   }
