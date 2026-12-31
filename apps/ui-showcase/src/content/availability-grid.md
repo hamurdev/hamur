@@ -40,7 +40,7 @@ Data grid with selectable cells (APG), one tab stop
 | Cell                  | a name with the day and the times, `aria-selected`; with `responses` the count in the name and who in the description | a slot is understood without the headers, which not every reader repeats |
 | DayHeader, TimeHeader | a button named by the day or time, `aria-pressed` `true`, `false` or `mixed`                                          | a whole day or time is painted with one press, without dragging          |
 | ActiveCell            | `aria-hidden`                                                                                                         | the visible text is not read a second time                               |
-| Root                  | a polite status region                                                                                                | a paint that changed several slots, or a canceled one, is announced      |
+| Root                  | a polite status region                                                                                                | changes outside the focused slot and cancellations are announced         |
 
 - If a range covers only part of a slot, the cell keeps `aria-selected="false"`. Its description and ActiveCell text include “Partially selected”. Set `labels.partial` on Root to customize this text, for example `labels={{ partial: 'Partly free' }}`. An empty string omits it. Unavailable slots and read-only polls with responses omit selection information.
 - An unavailable slot has `aria-disabled` and no `aria-selected`. In a read-only or disabled grid the header buttons are `aria-disabled` and are not reached by the arrows.

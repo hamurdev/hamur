@@ -1,5 +1,9 @@
 import { parseDate } from './date'
+import type { DateString } from './date'
+import { getWallClockFormatter } from './date-formatter'
 import type { TimeString } from './dateField'
+
+export { getWallClockFormatter }
 
 /**
  * Times of day as the components keep them: `HH:MM` wall-clock strings and minutes from midnight,
@@ -8,7 +12,7 @@ import type { TimeString } from './dateField'
 
 /** The minutes of a day. */
 export const DAY_MINUTES = 1440
-const TIME_PATTERN = /^(\d{2}):(\d{2})(?::\d{2}(?:\.\d{1,3})?)?$/
+const TIME_PATTERN = /^(\d{2}):(\d{2})(?::([0-5]\d(?:\.\d{1,3})?))?$/
 
 const pad2 = (value: number) => String(value).padStart(2, '0')
 
@@ -23,7 +27,7 @@ export function parseTimeOfDay(value: unknown): number | null {
   }
   const hours = Number(match[1])
   const minutes = Number(match[2])
-  if (hours === 24 && minutes === 0) {
+  if (hours === 24 && minutes === 0 && Number(match[3] ?? 0) === 0) {
     return DAY_MINUTES
   }
   if (hours > 23 || minutes > 59) {
@@ -38,26 +42,15 @@ export function toTimeOfDay(minutes: number): TimeString {
   return `${pad2(Math.floor(clamped / 60))}:${pad2(clamped % 60)}` as TimeString
 }
 
-const formatters = new Map<string, Intl.DateTimeFormat>()
-
-/** The locale's formatter in UTC, so a wall-clock value never shifts. */
-export function getWallClockFormatter(locale: string, options: Intl.DateTimeFormatOptions) {
-  const key = `${locale}|${JSON.stringify(options)}`
-  let formatter = formatters.get(key)
-  if (!formatter) {
-    try {
-      formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone: 'UTC' })
-    } catch {
-      formatter = new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' })
-    }
-    formatters.set(key, formatter)
-  }
-  return formatter
+/** The full date before a scheduler time, including years longer than four digits. */
+export function wallClockDate(value: string) {
+  const index = value.search(/[T ]/)
+  return (index < 0 ? value : value.slice(0, index)) as DateString
 }
 
 /** The instant whose UTC fields are `date` and `minutes`, for `getWallClockFormatter`. */
 export function toWallClock(date: string, minutes = 0) {
-  const parsed = parseDate(date.slice(0, 10))
+  const parsed = parseDate(wallClockDate(date))
   const value = new Date(0)
   if (parsed) {
     value.setUTCFullYear(parsed.year, parsed.month - 1, parsed.day)
