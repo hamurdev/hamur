@@ -723,11 +723,17 @@ export function resizeSchedulerEvent(
   return { start: fromSchedulerMinutes(nextStart), end: fromSchedulerMinutes(nextEnd) }
 }
 
-/** The range from an anchor slot to a head slot, in either order (row 50). */
+/** The last row can be shorter than a slot. */
+function slotEnd(start: number, duration: number, max: number) {
+  return Math.min(start + duration, Math.floor(start / DAY_MINUTES) * DAY_MINUTES + max)
+}
+
+/** The range from anchor to head in either order, capped at `max` minutes after midnight. */
 export function extendSchedulerSelection(
   anchor: string,
   head: string,
   slotDuration: number,
+  max = Infinity,
 ): SchedulerRange {
   if (isSchedulerDateOnly(anchor)) {
     const [first, last] = compareDates(anchor, head) <= 0 ? [anchor, head] : [head, anchor]
@@ -737,7 +743,7 @@ export function extendSchedulerSelection(
   const b = toSchedulerMinutes(head) ?? a
   return {
     start: fromSchedulerMinutes(Math.min(a, b)),
-    end: fromSchedulerMinutes(Math.max(a, b) + slotDuration),
+    end: fromSchedulerMinutes(slotEnd(Math.max(a, b), slotDuration, max)),
   }
 }
 
@@ -755,10 +761,6 @@ const RANGE_OPTIONS: Intl.DateTimeFormatOptions = {
 /** `Tuesday, November 10`. */
 export function formatSchedulerDay(locale: string, date: string): string {
   return parseDate(wallClockDate(date)) ? getFormatter(locale, DAY_OPTIONS).format(utcOf(date)) : ''
-}
-
-function formatWeekday(locale: string, date: string) {
-  return getFormatter(locale, { weekday: 'long' }).format(utcOf(date))
 }
 
 function timeOfValue(value: string) {
@@ -933,18 +935,20 @@ function rangeTexts(locale: string, range: SchedulerRange) {
   const start = toSchedulerMinutes(range.start) ?? 0
   const end = toSchedulerMinutes(range.end) ?? start
   const startDate = dateOfMinutes(start)
+  const endDate = dateOfMinutes(end)
+  const endTime = formatSchedulerTime(locale, end - dayStart(endDate))
   return {
     start: formatSchedulerTime(locale, start - dayStart(startDate)),
-    end: formatSchedulerTime(locale, end - dayStart(dateOfMinutes(end))),
+    end: startDate === endDate ? endTime : `${formatSchedulerDay(locale, endDate)} ${endTime}`,
     date: formatSchedulerDay(locale, startDate),
   }
 }
 
-function withWeekday(locale: string, value: string) {
+function withDay(locale: string, value: string) {
   if (isSchedulerDateOnly(value)) {
     return formatSchedulerDay(locale, value)
   }
-  return `${formatWeekday(locale, value)} ${formatSchedulerTime(locale, timeOfValue(value))}`
+  return `${formatSchedulerDay(locale, value)} ${formatSchedulerTime(locale, timeOfValue(value))}`
 }
 
 /** The status region's text of an announcement; empty when its label is (row 67). */
@@ -966,10 +970,10 @@ export function getSchedulerAnnouncement(
     case 'moved':
       return formatGridListLabel(labels.moved, {
         title: announcement.title,
-        oldStart: withWeekday(locale, announcement.previous.start),
-        oldEnd: withWeekday(locale, announcement.previous.end),
-        start: withWeekday(locale, announcement.range.start),
-        end: withWeekday(locale, announcement.range.end),
+        oldStart: withDay(locale, announcement.previous.start),
+        oldEnd: withDay(locale, announcement.previous.end),
+        start: withDay(locale, announcement.range.start),
+        end: withDay(locale, announcement.range.end),
       })
     case 'resizedStart':
     case 'resizedEnd':
@@ -1062,11 +1066,8 @@ export function resolveSchedulerModel(input: SchedulerModelInput): SchedulerMode
       : info.firstDay
   ) as Weekday
   const slotDuration = input.slotDuration > 0 ? input.slotDuration : 30
-  const slots = getSchedulerSlots({
-    minTime: input.minTime,
-    maxTime: input.maxTime,
-    slotDuration,
-  })
+  const timeGrid = input.view !== 'month' && input.view !== 'agenda'
+  const slots = getSchedulerSlots(timeGrid ? input : { ...FULL_DAY, slotDuration })
   const range = input.date
     ? getSchedulerRange(input.view, input.date, {
         firstDay,
@@ -1083,16 +1084,16 @@ export function resolveSchedulerModel(input: SchedulerModelInput): SchedulerMode
     outsideMonth: month !== null && getMonthOf(date) !== month,
   }))
   const dayIndex = new Map(days.map((day, index) => [day.date, index]))
-  const timeGrid = input.view !== 'month' && input.view !== 'agenda'
   const eventsById = new Map<string, SchedulerEvent>()
   for (const event of input.events) {
     if (!eventsById.has(event.id)) {
       eventsById.set(event.id, event)
     }
   }
-  const window = timeGrid
-    ? { minTime: formatSchedulerMinutes(slots.min), maxTime: formatSchedulerMinutes(slots.max) }
-    : FULL_DAY
+  const window = {
+    minTime: formatSchedulerMinutes(slots.min),
+    maxTime: formatSchedulerMinutes(slots.max),
+  }
   const segments =
     input.view === 'agenda'
       ? []
@@ -1132,8 +1133,7 @@ export function resolveSchedulerModel(input: SchedulerModelInput): SchedulerMode
     defaultEventDuration: input.defaultEventDuration > 0 ? input.defaultEventDuration : 60,
     agendaDays: input.agendaDays,
     fixedWeeks: input.fixedWeeks,
-    minTime: formatSchedulerMinutes(slots.min),
-    maxTime: formatSchedulerMinutes(slots.max),
+    ...window,
     today: input.today,
     now: input.now,
     value: input.value,
@@ -1183,9 +1183,11 @@ export function getSchedulerSlotKind(
 
 /** The exclusive end of a slot. */
 export function getSchedulerSlotEnd(model: SchedulerModel, slot: string): string {
-  return isSchedulerDateOnly(slot)
-    ? addDays(slot, 1)
-    : addMinutes(slot as DateTimeString, model.slotDuration)
+  if (isSchedulerDateOnly(slot)) return addDays(slot, 1)
+  const start = toSchedulerMinutes(slot)
+  return start === null
+    ? slot
+    : fromSchedulerMinutes(slotEnd(start, model.slotDuration, model.slots.max))
 }
 
 /** Whether a slot exists in the model's grid. */
@@ -1249,7 +1251,7 @@ export function getSchedulerRangeSlots(model: SchedulerModel, range: SchedulerRa
     }
     for (const slotStart of model.slots.starts) {
       const from = base + slotStart
-      const to = from + model.slotDuration
+      const to = slotEnd(from, model.slotDuration, model.slots.max)
       if (from < visualEnd && to > start) {
         result.push(fromSchedulerMinutes(from))
       }
@@ -1277,7 +1279,9 @@ export function isSchedulerSlotInRange(
   if (from === null || start === null || end === null) {
     return false
   }
-  return from < Math.max(end, start + 1) && from + model.slotDuration > start
+  return (
+    from < Math.max(end, start + 1) && slotEnd(from, model.slotDuration, model.slots.max) > start
+  )
 }
 
 /** Whether no slot of a range is unavailable. */
@@ -1331,6 +1335,7 @@ export function isSameSchedulerRange(a: SchedulerRange | null, b: SchedulerRange
     return a === b
   }
   return (
+    isSchedulerDateOnly(a.start) === isSchedulerDateOnly(b.start) &&
     (toSchedulerMinutes(a.start) ?? a.start) === (toSchedulerMinutes(b.start) ?? b.start) &&
     (toSchedulerMinutes(a.end) ?? a.end) === (toSchedulerMinutes(b.end) ?? b.end)
   )
@@ -1443,8 +1448,7 @@ function getPlaceholder(
     return null
   }
   const allDay = isSchedulerDateOnly(preview.range.start)
-  const window =
-    model.timeGrid && !allDay ? { minTime: model.minTime, maxTime: model.maxTime } : FULL_DAY
+  const window = allDay ? FULL_DAY : model
   const segments = getSchedulerSegments(
     [{ id: '', start: preview.range.start, end: preview.range.end, allDay }],
     model.days.map((day) => day.date),
@@ -1897,18 +1901,18 @@ export function placeSchedulerEvent(
   handle: SchedulerHandleKind,
   slot: string,
 ): SchedulerRange | null {
-  const allDay = isSchedulerDateOnly(range.start)
-  if (allDay !== isSchedulerDateOnly(slot) || !hasSchedulerSlot(model, slot)) {
+  const byDay = isSchedulerDateOnly(range.start) || model.view === 'month'
+  if (byDay !== isSchedulerDateOnly(slot) || !hasSchedulerSlot(model, slot)) {
     return null
   }
   let next: SchedulerRange | null
-  if (allDay) {
+  if (byDay) {
     next =
       handle === 'move'
         ? moveSchedulerEvent(
             range,
             0,
-            differenceInDays(range.start as DateString, slot as DateString),
+            differenceInDays(range.start.split('T')[0] as DateString, slot as DateString),
           )
         : null
   } else {
@@ -1926,10 +1930,10 @@ export function placeSchedulerEvent(
           ? { start: fromSchedulerMinutes(slotStart), end: range.end }
           : null
     } else {
-      const slotEnd = slotStart + model.slotDuration
+      const endOfSlot = slotEnd(slotStart, model.slotDuration, model.slots.max)
       next =
-        slotEnd - start >= model.snapDuration
-          ? { start: range.start, end: fromSchedulerMinutes(slotEnd) }
+        endOfSlot - start >= model.snapDuration
+          ? { start: range.start, end: fromSchedulerMinutes(endOfSlot) }
           : null
     }
   }
@@ -1942,12 +1946,10 @@ export function getSchedulerDefaultSelection(model: SchedulerModel, slot: string
     return { start: slot, end: addDays(slot, 1) }
   }
   const start = toSchedulerMinutes(slot) ?? 0
-  const date = dateOfMinutes(start)
-  const windowEnd = dayStart(date) + model.slots.max
-  const end = Math.min(start + model.defaultEventDuration, windowEnd)
+  const duration = Math.max(model.defaultEventDuration, model.slotDuration)
   return {
     start: slot as DateTimeString,
-    end: fromSchedulerMinutes(Math.max(end, start + model.slotDuration)),
+    end: fromSchedulerMinutes(slotEnd(start, duration, model.slots.max)),
   }
 }
 
@@ -2128,7 +2130,7 @@ export function getSchedulerHandleState(
 
 /** The id of an Event's element, which its handles name themselves after (row 37). */
 export function getSchedulerEventElementId(prefix: string, eventId: string, date: string) {
-  return `${prefix}-event-${eventId.replace(/[^\w-]/g, '_')}-${date}`
+  return `${prefix}-event-${eventId.replace(/[^a-zA-Z0-9-]/g, (char) => `_${char.charCodeAt(0)}_`)}-${date}`
 }
 
 export interface SchedulerHeaderCellText {

@@ -56476,6 +56476,13 @@
                 "text": "unknown"
               },
               "description": "The texts the scheduler adds."
+            },
+            {
+              "kind": "field",
+              "name": "actionsRef",
+              "type": {
+                "text": "{ current: import('@hamur/ui-core').SchedulerActions | null }"
+              }
             }
           ],
           "events": [

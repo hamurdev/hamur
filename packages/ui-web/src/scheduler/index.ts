@@ -1,4 +1,5 @@
 import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
+import { bindElementActions } from '@hamur/ui-dom/actions-ref'
 import type { SchedulerEvent, SchedulerGridData, SchedulerSegmentLayout } from '@hamur/ui-core'
 import {
   schedulerAgendaOf,
@@ -337,12 +338,12 @@ const parts = defineParts(schedulerPrimitive, schedulerTags, {
         ...changeEvents(host, ['event']),
       }),
       bind(_, instance, { host }) {
-        const actionsRef = (host as Props).actionsRef as { current: unknown } | undefined
-        if (actionsRef) actionsRef.current = apiOf(instance).controller.actions
+        const release = bindElementActions(host, apiOf(instance).controller.actions, 'next')
         const unstatus = addStatus(host, tag('status'), 'append')
         const stop = syncAfterUpdates(host, instance)
         return () => {
           stop()
+          release()
           unstatus()
         }
       },
@@ -440,6 +441,8 @@ const parts = defineParts(schedulerPrimitive, schedulerTags, {
     },
   },
 })
+
+Object.defineProperty(parts.Root.prototype, 'actionsRef', { writable: true, configurable: true })
 
 /**
  * A calendar of events by day, week, work week, month or agenda, where slots are selected and

@@ -116,6 +116,7 @@ export const WEEK_LAYOUT = {
 export const CSS = `
 .sched-grid { display: block; width: 760px; font: 12px/1 sans-serif; }
 .sched-grid.scroll { height: 140px; overflow: auto; }
+.sched-grid.scroll [role="row"] { display: flex; min-height: 20px; }
 .sched-row { display: flex; }
 .sched-corner, .sched-rowheader { flex: none; width: 60px; height: 20px; overflow: hidden; }
 .sched-header { flex: none; width: 100px; height: 20px; overflow: hidden; }
