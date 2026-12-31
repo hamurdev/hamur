@@ -18,15 +18,15 @@ concurrency:
   group: "check-${{ github.event.pull_request.number || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release ')) && github.ref || github.sha }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# The run id in each job's labels: GitHub gives a new runner to any waiting job with its labels, so without it the runner started
-# for the job that waits longest goes to a later one.
+# While the runners are full, main goes first and then the oldest pull request: Namespace starts the lowest `job.priority`.
+# The run id keeps each runner for the run it was started for, since GitHub gives it to any waiting job with its labels.
 jobs:
   # Decides what the change can affect (scripts/select-checks.ts). A squash merge onto the main a PR's run merged with gives main
   # the tree that run already tested.
   gate:
     if: github.event_name == 'push' || github.event_name == 'pull_request'
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4-with-features
+      - nscloud-ubuntu-24.04-amd64-2x4-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - namespace-features:github.run-id=${{ github.run_id }}
     timeout-minutes: 3
     permissions:
@@ -92,7 +92,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'static') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-8x16-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -136,7 +136,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'check') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-16x32-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-16x32-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -209,7 +209,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'check-macos') }}
     runs-on:
-      - nscloud-macos-tahoe-arm64-6x14-with-features
+      - nscloud-macos-tahoe-arm64-6x14-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - namespace-features:github.run-id=${{ github.run_id }}
     timeout-minutes: 30
     # The tests in two halves; the other steps of `bun run check` do not depend on the platform and run in `static`.
@@ -239,7 +239,7 @@ jobs:
   check-windows:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on:
-      - nscloud-windows-2022-amd64-8x16-with-features
+      - nscloud-windows-2022-amd64-8x16-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - namespace-features:github.run-id=${{ github.run_id }}
     timeout-minutes: 45
     continue-on-error: true
@@ -264,7 +264,7 @@ jobs:
   check-node-latest:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-16x32-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-16x32-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -301,7 +301,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'workerd') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-4x8-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-4x8-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -351,7 +351,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'wrangler-dev') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-2x4-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -403,7 +403,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'conformance') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-16x32-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-16x32-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -469,7 +469,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'browser') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-8x16-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -525,7 +525,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'webkit') }}
     runs-on:
-      - nscloud-macos-tahoe-arm64-6x14-with-features
+      - nscloud-macos-tahoe-arm64-6x14-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - namespace-features:github.run-id=${{ github.run_id }}
     timeout-minutes: 15
     steps:
@@ -544,7 +544,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'packed') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-8x16-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -587,7 +587,7 @@ jobs:
     needs: [gate, static, check, check-macos, packed, workerd, wrangler-dev, conformance, browser, webkit]
     if: ${{ always() && github.event_name == 'pull_request' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4-with-features
+      - nscloud-ubuntu-24.04-amd64-2x4-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - namespace-features:github.run-id=${{ github.run_id }}
     timeout-minutes: 5
     steps:
@@ -631,7 +631,7 @@ jobs:
     needs: gate
     if: ${{ !cancelled() && github.event_name != 'schedule' && !contains(fromJSON(needs.gate.outputs.skip || '[]'), 'metrics') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-4x8-with-cache-with-features
+      - nscloud-ubuntu-24.04-amd64-4x8-with-cache-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb
@@ -723,7 +723,7 @@ jobs:
     needs: metrics
     if: github.event_name == 'pull_request' && needs.metrics.outputs.report != ''
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4-with-features
+      - nscloud-ubuntu-24.04-amd64-2x4-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - namespace-features:github.run-id=${{ github.run_id }}
     timeout-minutes: 3
     continue-on-error: true
