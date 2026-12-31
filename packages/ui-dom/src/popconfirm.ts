@@ -1,11 +1,8 @@
-import {
-  REASONS,
-  createChangeEventDetails,
-  getPopconfirmCancelWarning,
-  getPopconfirmNameWarning,
-} from '@hamur/ui-core'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { getPopconfirmCancelWarning, getPopconfirmNameWarning } from '@hamur/ui-core/popconfirm'
 import type { PopconfirmConfirmDetails } from '@hamur/ui-core'
-import { definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { opt } from '@hamur/ui-core/primitive/options'
 import type { Context } from '@hamur/ui-core/primitive/index'
 import { createLogOnce } from '@hamur/ui-utils/createLogOnce'
 import {

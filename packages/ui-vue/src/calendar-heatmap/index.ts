@@ -4,7 +4,7 @@ import {
   getCalendarHeatmapLayout,
   getCalendarHeatmapMonthText,
   getCalendarHeatmapWeekdayText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/calendar-heatmap'
 import type {
   CalendarHeatmapActiveDay as CalendarHeatmapActiveDayData,
   CalendarHeatmapCellState,

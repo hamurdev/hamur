@@ -9,7 +9,7 @@ import {
   watch,
 } from 'vue'
 import type { VNode } from 'vue'
-import { getCarouselValueText } from '@hamur/ui-core'
+import { getCarouselValueText } from '@hamur/ui-core/carousel'
 import type {
   CarouselChangeEventDetails,
   CarouselChangeReason,
@@ -19,7 +19,7 @@ import type {
   CarouselPlayingChangeEventDetails,
   CarouselPlayingChangeReason,
 } from '@hamur/ui-core'
-import { getCarouselPrehydrationScript } from '@hamur/ui-dom'
+import { getCarouselPrehydrationScript } from '@hamur/ui-dom/carousel-prehydration'
 import {
   carouselPrimitive,
   carouselTags,
@@ -258,7 +258,13 @@ interface CarouselTabListSlots {
   tab?: (page: CarouselTabListPage, index: number) => VNode[]
 }
 
-const tabListLife: PartLife<{}, CarouselTabListSlots> = (instance, props, attrs, element, expose) => {
+const tabListLife: PartLife<{}, CarouselTabListSlots> = (
+  instance,
+  props,
+  attrs,
+  element,
+  expose,
+) => {
   const own = named(instance, props, attrs, element, expose)!
   const vm = getCurrentInstance()
   const pages = useOption(instance, getCarouselPages)

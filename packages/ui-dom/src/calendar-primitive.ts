@@ -1,7 +1,7 @@
 import { calendarTreeOf } from './date-tree'
+import { REASONS } from '@hamur/ui-core/events'
+import { formatDayNumber, getWeekdayName, parseDate } from '@hamur/ui-core/date'
 import {
-  REASONS,
-  formatDayNumber,
   getCalendarCellAriaProps,
   getCalendarDayCellPartState,
   getCalendarDayPartState,
@@ -25,15 +25,13 @@ import {
   getCalendarValidationValue,
   getCalendarViewTriggerLabel,
   getCalendarYearGrid,
-  getWeekdayName,
   INERT_CALENDAR_CELL_PART_STATE,
   INERT_CALENDAR_PERIOD_PART_STATE,
   isCalendarFilled,
   isCalendarValueEqual,
   isCalendarValueWithoutHandler,
-  parseDate,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/calendar'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   CalendarCellPartState,
   CalendarChangeReason,
@@ -54,13 +52,9 @@ import type {
   Props,
   YearString,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  names,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, names } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type { AnyInstance, FieldState, PartContext } from '@hamur/ui-core/primitive/index'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { ownerDocument } from '@hamur/ui-utils/owner'

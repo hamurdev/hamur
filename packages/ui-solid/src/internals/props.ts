@@ -1,4 +1,4 @@
-import { ATTRIBUTE_NAMES, styleToString } from '@hamur/ui-core'
+import { ATTRIBUTE_NAMES, styleToString } from '@hamur/ui-core/props'
 import type { Props } from '@hamur/ui-core'
 
 /**

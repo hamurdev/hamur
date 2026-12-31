@@ -60,6 +60,11 @@ export function isKeepMountedIgnored(
   return Boolean(hiddenUntilFound) && keepMounted === false
 }
 
+/** Switching to single mode hides additional selections without changing the supplied array. */
+export function getAccordionValue<Value>(value: AccordionValue<Value>, multiple: boolean) {
+  return multiple || value.length <= 1 ? value : value.slice(0, 1)
+}
+
 /**
  * The accordion value after an item opens or closes. A single accordion holds at most one item
  * and closes it when it is pressed again.
@@ -71,7 +76,7 @@ export function getNextAccordionValue<Value>(options: {
   nextOpen: boolean
 }): AccordionValue<Value> {
   const { multiple, value, itemValue, nextOpen } = options
-  if (value.includes(itemValue) === nextOpen) {
+  if (getAccordionValue(value, multiple).includes(itemValue) === nextOpen) {
     return value
   }
   if (!multiple) {

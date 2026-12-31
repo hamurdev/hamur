@@ -1,16 +1,10 @@
-import {
-  REASONS,
-  getColorPickerFormValue,
-  getColorSwatchModel,
-  getColorSwatchPickerModel,
-  isColorSwatchChecked,
-  isRadioGroupDirty,
-  isRadioGroupFilled,
-  parseColor,
-  styleToString,
-  toNativeEvent,
-  toWorkingColor,
-} from '@hamur/ui-core'
+import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
+import { getColorPickerFormValue } from '@hamur/ui-core/colorPicker'
+import { getColorSwatchModel } from '@hamur/ui-core/colorSwatch'
+import { getColorSwatchPickerModel, isColorSwatchChecked } from '@hamur/ui-core/colorSwatchPicker'
+import { isRadioGroupDirty, isRadioGroupFilled } from '@hamur/ui-core/radio-group'
+import { parseColor, toWorkingColor } from '@hamur/ui-core/color'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   Color,
   ColorNameLabels,
@@ -20,13 +14,9 @@ import type {
   ColorSwatchPickerItem,
   ColorSwatchPickerModel,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInputStyle,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInputStyle } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   FieldState,

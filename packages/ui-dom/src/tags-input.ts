@@ -1,22 +1,13 @@
 import type { PartTree } from '@hamur/ui-core/primitive/index'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { DEFAULT_GRID_LIST_LABELS } from '@hamur/ui-core/grid-list'
 import {
-  isComposingKeyEvent,
-  DEFAULT_GRID_LIST_LABELS,
   DEFAULT_TAGS_INPUT_DELIMITERS,
-  REASONS,
   areTagsEqual,
-  createFieldFocusTracker,
-  formatTagListLabel,
   getTagsInputCountText,
   getTagsInputLabels,
-  isTagRemovable,
   isTagsInputDirty,
-  styleToString,
-  createChangeEventDetails,
   createTagsInputChangeDetails,
-  getChipNavigationKeys,
-  getEditKeyAction,
-  getFocusAfterTagRemoval,
   getTagsInputAnnouncement,
   getTagsInputRest,
   isTagList,
@@ -24,8 +15,17 @@ import {
   removeTagsAt,
   runTagPipeline,
   splitTagText,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tags-input'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
+import {
+  formatTagListLabel,
+  isTagRemovable,
+  getFocusAfterTagRemoval,
+} from '@hamur/ui-core/tag-list'
+import { styleToString } from '@hamur/ui-core/props'
+import { getChipNavigationKeys } from '@hamur/ui-core/combobox'
+import { getEditKeyAction } from '@hamur/ui-core/editable'
 import type {
   ChangeAction,
   ChangeEventDetails,
@@ -40,15 +40,10 @@ import type {
   TagsInputRejection,
   TagsInputValidate,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInputStyle,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInputStyle } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   FieldState,

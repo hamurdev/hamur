@@ -1,16 +1,18 @@
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import {
-  createFieldFocusTracker,
   SCROLL_EDGE_TOLERANCE_PX,
+  getMaxScrollOffset,
+  normalizeScrollOffset,
+} from '@hamur/ui-core/scroll-edges'
+import {
   SELECT_SELECTED_DELAY,
   getAlignedPopupBox,
-  getMaxScrollOffset,
   getScrollArrowTargetScrollTop,
   isDragSelectionDistance,
-  normalizeScrollOffset,
   parseMaxPopupHeight,
   planAlignedScroll,
   resolveAlignedPopupPlacement,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/select'
 import type { AlignedRect } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { clamp } from '@hamur/ui-utils/clamp'
@@ -19,23 +21,19 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { platform } from '@hamur/ui-utils/platform'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { platform as floatingPlatform } from '@floating-ui/dom'
+import { defaultItemEquality, isSelectedValueDirty } from '@hamur/ui-core/item-equality'
+import { flattenLeafItems } from '@hamur/ui-core/value-label'
 import {
-  defaultItemEquality,
-  flattenLeafItems,
   getSelectFieldStringValue,
   getSerializedSelectValue,
   hasSelectedValue,
   isItemValueSelected,
-  isSelectedValueDirty,
-  REASONS,
-} from '@hamur/ui-core'
-import {
-  definePrimitive,
-  defineOptions,
-  fieldControl,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/select'
+import { REASONS } from '@hamur/ui-core/events'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   ChangeAction,

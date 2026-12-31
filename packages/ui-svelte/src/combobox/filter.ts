@@ -1,5 +1,5 @@
 import { error } from '@hamur/ui-utils/error'
-import { createItemCollection } from '@hamur/ui-core'
+import { createItemCollection } from '@hamur/ui-core/combobox'
 import { liveComboboxFilter } from '@hamur/ui-dom/combobox-filter'
 import type { Filter, GetFilterParameters } from '@hamur/ui-dom'
 import { isDevelopment } from '../internals/dev'

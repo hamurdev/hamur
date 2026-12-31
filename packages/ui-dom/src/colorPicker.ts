@@ -5,8 +5,8 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
+import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
 import {
-  REASONS,
   createColorPickerChangeDetails,
   getColorAreaKeyDownValue,
   getColorAreaValueText,
@@ -16,13 +16,14 @@ import {
   getColorPickerEyeDropperColor,
   getColorPickerInputCommit,
   getColorPickerInputText,
+  roundColorChannelValue,
+} from '@hamur/ui-core/colorPicker'
+import {
   getColorSwatchPickerKeyDownIndex,
   getColorSwatchPickerModel,
   isColorSwatchChecked,
-  parseColor,
-  roundColorChannelValue,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/colorSwatchPicker'
+import { parseColor } from '@hamur/ui-core/color'
 import type {
   ColorAreaState,
   ColorChannel,

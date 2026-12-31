@@ -7,7 +7,7 @@ import {
 } from '@hamur/ui-dom/popups/portalOwner'
 import { platform } from '@hamur/ui-utils/platform'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
-import { styleToString } from '@hamur/ui-core'
+import { styleToString } from '@hamur/ui-core/props'
 import { createEffectOn } from './effects'
 
 export interface FocusGuardProps {

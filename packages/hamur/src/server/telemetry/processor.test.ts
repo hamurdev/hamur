@@ -137,6 +137,24 @@ test("an exporter that throws synchronously is handled like a rejection; without
   expect(records).toEqual([])
 })
 
+test.each([false, true])("all exporters shut down when one fails (synchronous throw %s)", async (sync) => {
+  const calls: string[] = []
+  const first = {
+    export: async () => {},
+    shutdown() {
+      calls.push("first")
+      const error = new Error("offline")
+      if (sync) throw error
+      return Promise.reject(error)
+    },
+  }
+  const { processor, warnings } = setup(first)
+  processor.addExporter({ export: async () => {}, shutdown: async () => void calls.push("second") })
+  await processor.close()
+  expect(calls).toEqual(["first", "second"])
+  expect(warnings()).toEqual(["tracing: span export failed: offline"])
+})
+
 test("close() and flush() wait for an export already in flight", async () => {
   const exported: number[] = []
   let release!: () => void

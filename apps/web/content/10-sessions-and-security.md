@@ -52,7 +52,7 @@ The store is read once, at the first `useSession` of a request. A request that o
 
 @include samples/security/header-session.ts
 
-The header is a bearer token and not an ambient credential, so the origin check still judges the request as for any other and `csrf()` is not needed. A route that answers other origins must list the header in the CORS `exposeHeaders`. An answer that carries a session header is `Cache-Control: private, no-store` and is never stored by a cache. The name must not be one that has a meaning of its own (`cookie`, `authorization`, `host`, `cache-control`, and others), and a header seal does not open as a cookie seal.
+The header is a bearer token and not an ambient credential, so the origin check still judges the request as for any other and `csrf()` is not needed. A route that answers other origins must list the header in the CORS `exposeHeaders`. An answer that carries a session header sends `Cache-Control: private, no-store` without a CDN cache header or `X-Accel-Expires`. The name must not be one that has a meaning of its own (`cookie`, `authorization`, `host`, `cache-control`, and others), and a header seal does not open as a cookie seal.
 
 ### Flash values
 

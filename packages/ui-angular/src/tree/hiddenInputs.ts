@@ -1,6 +1,6 @@
 import { DestroyRef, Renderer2, effect, inject, untracked } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core'
+import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
 import type { TreeController, getTreeHiddenInputs } from '@hamur/ui-dom'
 import { applyProps, createAppliedProps, removeListeners } from '../internals/applyProps'
 import type { AnyFieldContext } from '../internals/fieldContext'

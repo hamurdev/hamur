@@ -2,16 +2,16 @@ import { composingKey } from './popups/event'
 import {
   BASE_UI_SWIPE_IGNORE_SELECTOR,
   DEFAULT_SWIPE_IGNORE_SELECTOR,
+  getSwipeReleaseVelocity,
+  recordDragSample,
+} from '@hamur/ui-core/swipe'
+import {
   LIGHTBOX_DEFAULTS,
   LIGHTBOX_MISSING_ALT_WARNING,
   LIGHTBOX_VALUE_REASONS,
   LIGHTBOX_ZOOM_REASONS,
-  REASONS,
   clampLightboxValue,
   clampLightboxZoom,
-  clampPan,
-  createChangeEventDetails,
-  getFittedBox,
   getLightboxControlState,
   getLightboxDirection,
   getLightboxDismissProgress,
@@ -26,11 +26,11 @@ import {
   getLightboxSwipeRelease,
   getLightboxWindow,
   getLightboxZoomText,
-  getSwipeReleaseVelocity,
   hasLightboxMissingAlt,
-  recordDragSample,
   shouldLightboxSwipeClose,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/lightbox'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { clampPan, getFittedBox } from '@hamur/ui-core/pan-zoom'
 import type {
   ImageLoadingStatus,
   LightboxDirection,
@@ -41,7 +41,9 @@ import type {
   PanZoomPoint,
   SwipeDragSample,
 } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { createLogOnce } from '@hamur/ui-utils/createLogOnce'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

@@ -338,7 +338,10 @@ export async function listEntries(
     if (query.text !== undefined) where.push(contains(bind, dialect, titleOf(dialect), query.text))
     if (after) {
       const at = new Date(after.at)
-      where.push(`(${sort} < ${bind(at)} OR (${sort} = ${bind(at)} AND id < ${bind(after.id)}))`)
+      // The first bound says nothing the OR does not, but an index can start at it.
+      where.push(
+        `${sort} <= ${bind(at)} AND (${sort} < ${bind(at)} OR (${sort} = ${bind(at)} AND id < ${bind(after.id)}))`,
+      )
     }
     return `SELECT ${COLUMNS} FROM cms_entries WHERE ${where.join(" AND ")} ORDER BY ${sort} DESC, id DESC LIMIT ${PAGE_SIZE + 1}`
   })}`

@@ -1,5 +1,5 @@
 import { useContext } from 'solid-js'
-import { directionProviderPrimitive, resolveDirection } from '@hamur/ui-core'
+import { directionProviderPrimitive, resolveDirection } from '@hamur/ui-core/direction'
 import type { TextDirection } from '@hamur/ui-core'
 import { instanceContext, useSelect } from './primitive'
 

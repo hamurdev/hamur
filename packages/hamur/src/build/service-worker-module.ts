@@ -16,7 +16,7 @@ import { fileAddress, guardedApart } from "./guarded-apart.ts"
 import { scanMetadataImages } from "./metadata-images.ts"
 import { CODE, excludeMatcher, listFiles } from "./precache-exclude.ts"
 import { FALLBACK_FILE, type PrerenderedPage } from "./prerender.ts"
-import { assetsBase, assetsPath, publicPath } from "./asset-name.ts"
+import { assetFileUrl, assetsBase, assetsPath, emittedUrl } from "./asset-name.ts"
 import type { ServiceWorkerFile, ServiceWorkerManifest } from "./service-worker-types.ts"
 
 function digest(...parts: Array<string | Uint8Array>): string {
@@ -47,7 +47,7 @@ async function keepNamed(excluded: Map<string, number[]>, files: readonly string
     if (!assets.size) return
     const text = await readFile(file, "utf8").catch(() => "")
     for (const name of assets)
-      if (text.includes(name)) {
+      if (text.includes(assetFileUrl(name))) {
         assets.delete(name)
         excluded.delete(name)
       }
@@ -139,7 +139,7 @@ export async function serviceWorkerManifest(
   )
   const immutable = found(
     await Promise.all(
-      hashed.map((rel) => fileEntry(`${publicPath(hamur)}${rel}`, join(clientOutDir(hamur), ...rel.split("/")))),
+      hashed.map((rel) => fileEntry(emittedUrl(hamur, rel), join(clientOutDir(hamur), ...rel.split("/")))),
     ),
   )
 

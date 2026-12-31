@@ -1,6 +1,6 @@
 import { createComponent, createEffect, merge, untrack, useContext } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { optionKeys } from '@hamur/ui-core/primitive/index'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import type {
   MediaPlayerActions,

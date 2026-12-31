@@ -1,5 +1,5 @@
 import { generateId } from '@hamur/ui-utils/generateId'
-import { createToastManagerCore } from '@hamur/ui-core'
+import { createToastManagerCore } from '@hamur/ui-core/toast'
 import type { ToastManager } from './types'
 
 export { injectToastManager } from './toastParts'

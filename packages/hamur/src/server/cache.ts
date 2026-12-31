@@ -88,6 +88,7 @@ import { cacheSite } from "./utils.ts"
 import { resolveKeyTenant, runningAppTenants, unownedRequestHost, type TenantResolver } from "./tenant-source.ts"
 import { requestHeaders } from "./static-guard.ts"
 import { inFlight, LiveSet, perOwner } from "./in-flight.ts"
+import { mapLimited } from "../shared/map-limited.ts"
 import { DiagnosticError, diagnostic } from "../shared/diagnostic-link.ts"
 
 export interface CacheOptions<Args extends unknown[] = unknown[], T = unknown> {
@@ -289,8 +290,8 @@ export interface CacheFill {
   tagsOnly?: true
   /** `noStore` ran within the fill: nothing stores it, its answer goes to its own request and the stored entry is evicted. */
   noStore?: true
-  /** An authorization check ran within the fill, so a caller that waited for it runs its own. */
-  checked?: true
+  /** An authorization check or a caller-only answer makes every waiter run its own fill. */
+  exclusive?: true
   /** The request that runs the fill left the caches before it ended, so the callers that waited for it share a new one. */
   skipped?: true
   /** `leaveCache` ran within the fill: what it gives is dropped, and each caller that asked for it runs on its own. */
@@ -618,30 +619,34 @@ function createCounter(key: string): Promise<number> {
   })
 }
 
-/** `versions` of `tag` with each counter read as absent created. */
-async function withCounters(tag: string, versions: TagVersions): Promise<TagVersions> {
-  if (!versions.includes(ABSENT)) return versions
-  const made: TagVersions = [...versions]
-  for (const i of [0, 1] as const) {
-    if (made[i] === ABSENT) made[i] = await createCounter(await counterKey(tag, i === 1))
-  }
+/**
+ * The versions of each tag in `read` with every counter read as absent created, a bounded number at once: a page can carry thousands
+ * of tags. Each counter is still read again right before its own increment, so one made meanwhile is taken and not moved. A
+ * revalidation of this process during the fill is caught after the creation, whatever the order; after a failure nothing new starts.
+ */
+async function withCounters(read: [string, TagVersions][]): Promise<TagVersions[]> {
+  const made = read.map(([, versions]): TagVersions => [...versions])
+  const missing = read.flatMap(([tag], at) =>
+    ([0, 1] as const).filter((i) => made[at]![i] === ABSENT).map((i) => ({ tag, at, i })),
+  )
+  await mapLimited(missing, async ({ tag, at, i }) => {
+    made[at]![i] = await createCounter(await counterKey(tag, i === 1))
+  })
   return made
 }
 
 async function createCounters(fill: CacheFill): Promise<void> {
-  // Recheck each missing counter immediately before creating it, in tag order.
-  for (const [tag, versions] of [...fill.tags]) {
-    if (!versions?.includes(ABSENT)) continue
-    const made = await withCounters(tag, versions)
-    if (fill.tags.get(tag) === versions) fill.tags.set(tag, made)
-  }
+  const absent = [...fill.tags].filter((tag): tag is [string, TagVersions] => tag[1]?.includes(ABSENT) === true)
+  const made = await withCounters(absent)
+  absent.forEach(([tag, versions], i) => {
+    if (fill.tags.get(tag) === versions) fill.tags.set(tag, made[i]!)
+  })
 }
 
 /** Reads the versions of `tags` for the fill now, creating a counter read as absent, so a revalidation after this read reaches the entry. */
 async function readTags(fill: CacheFill, tags: string[]): Promise<void> {
   const read = await tagVersions(tags)
-  const made: TagVersions[] = []
-  for (const [i, tag] of tags.entries()) made.push(await withCounters(tag, read[i]!))
+  const made = await withCounters(tags.map((tag, i) => [tag, read[i]!]))
   tags.forEach((tag, i) => addTag(fill, tag, made[i]))
 }
 
@@ -737,7 +742,7 @@ export function keepUnstored(event: HamurEvent): void {
   const chain = [...runningFor(event), ...callerChain(event)]
   for (const at of chain) {
     eventInternals(at).answer.checked = true
-    for (const fill of fillsOn(at)) fill.checked = true
+    for (const fill of fillsOn(at)) fill.exclusive = true
   }
   if (chain.some((at) => eventInternals(at).cacheFork === true || fillsOn(at).length > 0)) markNoStore(event)
 }
@@ -775,7 +780,7 @@ export function notePrerenderCheck(event: HamurEvent, name: string): void {
     const asker = askerOf(at.request)
     runs.push(...currentRuns(at), ...(asker?.runs ?? []))
     // `$fetch` without an event leaves no caller for `keepUnstored`
-    for (const fill of fillsOn(at)) if (!fill.tagsOnly) fill.checked = fill.unstorable = true
+    for (const fill of fillsOn(at)) if (!fill.tagsOnly) fill.exclusive = fill.unstorable = true
     at = asker?.event ?? callerOf(at.request)
   }
   noteRunChecks(runs, [name])
@@ -1616,7 +1621,7 @@ export function createCache<T>(
     produce: Produce<T>
     waitUntil: (promise: Promise<unknown>) => void
     fail: Fail
-    store: (value: T) => boolean
+    policy: (value: T) => "store" | "share" | "own"
     discard: (value: T) => void
     hit: ((stale: boolean) => void) | undefined
     known: string[]
@@ -1636,7 +1641,7 @@ export function createCache<T>(
   }
 
   function refresh(
-    { produce, store, fail, discard, known, event }: Lookup,
+    { produce, policy, fail, discard, known, event }: Lookup,
     { s, key, flight, runs, evict, waited = false, alone = false }: Refresh,
   ): Promise<Answered<T> | typeof SKIPPED> {
     const fill = createFill(known)
@@ -1756,11 +1761,13 @@ export function createCache<T>(
         return { value, tags: [...fill.tags] }
       }
       if (skipped()) return answer(value, { unstorable: true })
-      if (!fill.noStore && store(value)) return publish(value, initialVersionsRead)
+      const decision = policy(value)
+      if (decision === "store" && !fill.noStore) return publish(value, initialVersionsRead)
       if (evict) {
         await settleWrites()
         if (!skipped() && !run.detached) await changeTiers(removeEntry)
       }
+      if (decision === "own") fill.exclusive = true
       return answer(value)
     }
 
@@ -1884,9 +1891,12 @@ export function createCache<T>(
         served()
         // a refresh that ran when this entry was read and has ended since already stored or dropped the entry, unless it was detached
         if (runs?.has(flight) || ((!running || running.detached) && !backingOff(flight))) {
-          const call = joinable()?.call ?? refresh(input, { s, key, flight, runs, evict: true })
+          const ongoing = joinable()?.call
+          const call = ongoing ?? refresh(input, { s, key, flight, runs, evict: true })
           waitUntil(
-            call.then((filled) => void (filled !== SKIPPED && discard(filled.value))).catch(reportOnce(call, fail)),
+            call
+              .then((filled) => void (!ongoing && filled !== SKIPPED && discard(filled.value)))
+              .catch(reportOnce(call, fail)),
           )
         }
         return stale(entry)
@@ -1915,7 +1925,7 @@ export function createCache<T>(
       refresh(input, { s, key, flight, runs, evict: entry !== undefined, waited: true, alone })
     let joined = joinable()
     let call = joined?.call ?? fillOwn(false)
-    // What a checked or skipped fill gave, its error too, is the answer of the caller that ran it
+    // Waiters on an exclusive fill run independently. After a skipped fill they can share the next one.
     while (joined) {
       joined.start?.()
       await joined.call.catch(() => {})
@@ -1927,14 +1937,14 @@ export function createCache<T>(
         watcher.end()
         return lookup(input, span)
       }
-      const { checked, skipped, left } = joined.fill
+      const { exclusive, skipped, left } = joined.fill
       if (left) {
         watcher.end()
         return SKIPPED
       }
-      if (!checked && !skipped) break
-      joined = checked ? undefined : joinable()
-      call = joined?.call ?? fillOwn(checked === true)
+      if (!exclusive && !skipped) break
+      joined = exclusive ? undefined : joinable()
+      call = joined?.call ?? fillOwn(exclusive === true)
     }
     try {
       const filled = await call
@@ -1962,7 +1972,7 @@ export function createCache<T>(
     produce: Produce<T>,
     waitUntil: (promise: Promise<unknown>) => void,
     fail: Fail,
-    store: (value: T) => boolean = () => true,
+    policy: Lookup["policy"] = () => "store",
     discard: (value: T) => void = () => {},
     hit?: (stale: boolean) => void,
     known: string[] = [],
@@ -1980,7 +1990,7 @@ export function createCache<T>(
   ): Promise<T | typeof SKIPPED> {
     const outer = outerFill()
     const trace = activeTrace()
-    const input = { parts, produce, waitUntil, fail, store, discard, hit, known, seed, event, lifetime }
+    const input = { parts, produce, waitUntil, fail, policy, discard, hit, known, seed, event, lifetime }
     const answered = !trace?.span
       ? await lookup(input)
       : await inSpan(trace, `cache ${name}`, { "hamur.cache.name": name }, (span) => lookup(input, span))
@@ -2492,7 +2502,6 @@ export function cachedHandler<T>(
   const varies = (options.varies ?? []).map((name) => name.toLowerCase()).sort()
   const allow = keyAllow(options, "defineCachedHandler")
   const storable = allow?.cookies ? [...varies, "cookie"] : varies
-  const owners = new WeakMap<LiveResponse, HamurEvent>()
   if (options.maxEntrySize !== undefined) entrySize(options.maxEntrySize, "defineCachedHandler")
   const { streamFill } = options
   if (streamFill !== undefined && typeof streamFill !== "boolean")
@@ -2545,9 +2554,7 @@ export function cachedHandler<T>(
       !(await shouldCache(response, event)) ||
       skipsCaches(event)
     ) {
-      const live: LiveResponse = { live: response }
-      owners.set(live, event)
-      return live
+      return { live: response }
     }
     const limit = await entryLimit(cache.tiers(), options.maxEntrySize, "defineCachedHandler")
     let read: Uint8Array | Response
@@ -2563,11 +2570,7 @@ export function cachedHandler<T>(
       // the owner already has the stream, so the waiters' live answer is only a marker that they run the handler themselves
       read = (await stored) ?? new Response(null)
     } else read = await readCacheBody(response, limit, signal)
-    if (read instanceof Response) {
-      const live: LiveResponse = { live: read }
-      owners.set(live, event)
-      return live
-    }
+    if (read instanceof Response) return { live: read }
     const bytes = read
     return {
       status: response.status,
@@ -2651,7 +2654,7 @@ export function cachedHandler<T>(
       (signal, fill, waited) => produce(event, signal, fill, waited ? handOver : undefined),
       (promise) => event.waitUntil(promise),
       failOf(event),
-      (value) => !isLive(value),
+      (value) => (isLive(value) ? "own" : "store"),
       (value) => void (isLive(value) && value.live.body?.cancel().catch(failOf(event))),
       eventInternals(event).timing && ((stale) => addServerTiming(event, "cache", undefined, stale ? "stale" : "hit")),
       tags,
@@ -2699,16 +2702,7 @@ export function cachedHandler<T>(
       value = first.found
     } else value = await filled
     if (value === SKIPPED) return undefined
-    if (isLive(value)) {
-      status = "MISS"
-      if (owners.get(value) === event) return answer(value.live, status)
-      value = await produce(event)
-      if (skipsCaches(event)) {
-        if (isLive(value)) void value.live.body?.cancel().catch(failOf(event))
-        return undefined
-      }
-      if (isLive(value)) return answer(value.live, status)
-    }
+    if (isLive(value)) return answer(value.live, "MISS")
     setAnswerTags(event, entryTags)
     let headers = value.headers
     if (event.method === "GET" && value.status === 200 && !headers.some(([name]) => name.toLowerCase() === "etag"))

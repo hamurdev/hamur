@@ -1,6 +1,6 @@
 import { prepare, same, applicable, readKey } from './actions'
 import { catalogs, type AgentChoice } from './collection'
-import { realm, watchInstances } from '../primitive'
+import { realm, watchInstances } from '../primitive/env'
 import type { AnyInstance, BoundPart } from '../primitive'
 import { policy } from './manifest'
 import { actionSpecs, checkSchema } from './schema'

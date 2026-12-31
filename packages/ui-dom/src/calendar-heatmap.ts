@@ -1,8 +1,6 @@
 import {
   CALENDAR_HEATMAP_DEFAULTS,
   CALENDAR_HEATMAP_WARNINGS,
-  REASONS,
-  getCalendarFocusTarget,
   getCalendarHeatmapActiveDay,
   getCalendarHeatmapCalendarKey,
   getCalendarHeatmapCellAttributes,
@@ -21,15 +19,19 @@ import {
   getCalendarHeatmapRootState,
   getCalendarHeatmapWeekdayHeaderAttributes,
   getCalendarHeatmapWeekdayText,
-  getCalendarPress,
-  getCalendarStatusMessage,
   isCalendarHeatmapDayInRange,
   isCalendarHeatmapRangeInverted,
-  isCalendarNavigationKey,
-  isValidDate,
   resolveCalendarHeatmapModel,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/calendar-heatmap'
+import { REASONS } from '@hamur/ui-core/events'
+import {
+  getCalendarFocusTarget,
+  getCalendarPress,
+  getCalendarStatusMessage,
+  isCalendarNavigationKey,
+} from '@hamur/ui-core/calendar'
+import { isValidDate } from '@hamur/ui-core/date'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   CalendarHeatmapActiveDay,
   CalendarHeatmapCellState,
@@ -47,7 +49,8 @@ import type {
   CalendarInteraction,
   DateString,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, names, opt, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, names, ref } from '@hamur/ui-core/primitive/define'
 import type { PartContext, PartTree } from '@hamur/ui-core/primitive/index'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'

@@ -1,8 +1,7 @@
+import { DEFAULT_FIELD_LABELS } from '@hamur/ui-core/dateField'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  DEFAULT_FIELD_LABELS,
-  REASONS,
   applyDateRangeInput,
-  createChangeEventDetails,
   getDatePickerCalendarProps,
   getDatePickerFieldToday,
   getDatePickerFieldValue,
@@ -20,9 +19,9 @@ import {
   resolveDatePickerPreset,
   resolveDatePickerValueProp,
   resolveDateRangeInputs,
-  styleToString,
   syncDateRangeInputs,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/datePicker'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   CalendarLabels,
   CalendarUnit,
@@ -40,14 +39,10 @@ import type {
   MonthString,
   YearString,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  opt,
-  pressable,
-  slot,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, slot } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, FieldState } from '@hamur/ui-core/primitive/index'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'

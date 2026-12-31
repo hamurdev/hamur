@@ -107,6 +107,13 @@ describe('getNextAccordionValue', () => {
     })
   })
 
+  it('treats additional values as closed in single mode', () => {
+    const value = ['a', 'b']
+    const options = { value, itemValue: 'b', multiple: false }
+    expect(getNextAccordionValue({ ...options, nextOpen: false })).toBe(value)
+    expect(getNextAccordionValue({ ...options, nextOpen: true })).toEqual(['b'])
+  })
+
   it('treats positive and negative zero as the same item when closing', () => {
     expect(
       getNextAccordionValue({ multiple: true, value: [0, 1], itemValue: -0, nextOpen: false }),

@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
 import { useIsoLayoutEffect } from '@hamur/ui-utils/useIsoLayoutEffect'
-import { getAriaLabelledBy } from '@hamur/ui-core'
+import { getAriaLabelledBy } from '@hamur/ui-core/labelable'
 import { useBaseUiId } from '../useBaseUiId'
 
 export function useAriaLabelledBy(

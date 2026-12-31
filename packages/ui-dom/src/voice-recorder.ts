@@ -1,12 +1,11 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  isComposingKeyEvent,
-  REASONS,
   VOICE_RECORDER_DEFAULTS,
   VOICE_RECORDER_IDLE,
   VOICE_RECORDER_INTERRUPTIONS,
   VOICE_RECORDER_STATUS_WARNING,
   VoiceRecorderPeaks,
-  createFieldFocusTracker,
   createVoiceRecorderChangeDetails,
   createVoiceRecorderReportDetails,
   getVoiceRecorderAnnouncement,
@@ -37,7 +36,8 @@ import {
   resampleVoiceRecorderPeaks,
   resumeVoiceRecorderClock,
   startVoiceRecorderClock,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/voice-recorder'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import type {
   DeviceErrorCode,
   HoldEndAction,
@@ -58,14 +58,10 @@ import type {
   VoiceRecorderTimeType,
   VoiceRecording,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   FieldState,
