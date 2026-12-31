@@ -378,7 +378,7 @@ describe('FileUpload idioms', () => {
     expect(screen.getByTestId('rejected')).not.toHaveAttribute('data-empty')
     expect(screen.getByTestId('item')).toHaveAttribute('data-rejected')
     const error = screen.getByTestId('error')
-    expect(error.textContent).toContain('smaller than')
+    expect(error.textContent).toContain('File must be at most 5')
     expect(error.id).not.toBe('')
     expect(screen.getByTestId('dismiss')).toHaveAttribute('aria-describedby', error.id)
     expect(screen.getByTestId('dismiss')).toHaveAttribute('aria-label', 'Dismiss big.pdf')
