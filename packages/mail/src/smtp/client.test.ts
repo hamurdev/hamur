@@ -389,7 +389,7 @@ test("thousands of recipients go out in writes of at most 100 commands, each aft
   })
   await send(outgoingTo(people(2500)))
   const batches = connections[0]!.writes.filter((text) => /^(MAIL|RCPT)/.test(text))
-  expect(batches.map((text) => text.split("\r\n").length - 1)).toEqual([11, ...Array(24).fill(100), 90])
+  expect(batches.map((text) => text.split("\r\n").length - 1)).toEqual([11, 22, 44, 88, ...Array(23).fill(100), 36])
   expect(recipients(batches)).toEqual(people(2500))
 })
 
@@ -410,7 +410,20 @@ test("a slow server that holds its answers until a write is done keeps getting s
     { command: 600 },
   )
   await send(outgoingTo(people(80)))
-  expect(Math.max(...connections[0]!.writes.map((text) => recipients([text]).length))).toBe(11)
+  expect(Math.max(...connections[0]!.writes.map((text) => recipients([text]).length))).toBeLessThanOrEqual(33)
+})
+
+test("a server that holds its answers and slows down after the first recipients is not given more than it can answer in time", async () => {
+  let taken = 0
+  const { connections, send } = scripted(
+    {
+      holds: true,
+      answer: (line) => (line.startsWith("RCPT") ? Bun.sleep(++taken > 10 ? 10 : 1).then(() => "250 Ok") : undefined),
+    },
+    { command: 600 },
+  )
+  await send(outgoingTo(people(100)))
+  expect(recipients(connections[0]!.writes)).toEqual(people(100))
 })
 
 test("answers are read while a write waits, and a write that is never taken times out", async () => {

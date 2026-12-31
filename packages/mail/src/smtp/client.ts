@@ -27,7 +27,7 @@ const REPLY = /^([2-5]\d\d)(?:([ -])([^]*))?$/
 const MAX_REPLY = 65_536
 const MAX_ERROR = 500
 const BODY_CHUNK = 65_536
-/** Commands in one write with PIPELINING: MAIL and ten recipients first, then more to a server that answers fast. */
+/** Commands in one write with PIPELINING: MAIL and ten recipients first, then up to twice as many each time. */
 const FIRST_BATCH = 11
 const BATCH = 100
 /** The failure after the message was sent in full: no refusal, so sending again may deliver it twice. */
@@ -200,9 +200,9 @@ class SmtpConnection {
       const start = Date.now()
       await this.#batch(batch)
       at += batch.length
-      // A server may hold its answers until it has done the whole write, and the first one has to come in time.
-      const full = ((Date.now() - start) / batch.length) * BATCH
-      size = full < this.#timeout / 2 ? BATCH : FIRST_BATCH
+      // A server may hold its answers until it has done the whole write, get slower with each recipient, and still has to answer in time.
+      const each = Math.max(Date.now() - start, 1) / batch.length
+      size = Math.max(1, Math.min(BATCH, batch.length * 2, Math.floor(this.#timeout / 2 / each)))
     }
   }
 
