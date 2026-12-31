@@ -96,6 +96,18 @@ describe('<TimeRangePicker />', () => {
     expect(onValueChange.mock.calls[0][0]).toEqual({ start: '22:00', end: '06:00' })
   })
 
+  it('offers the same time last for a full overnight day', async () => {
+    const onValueChange = vi.fn()
+    const { user } = await render(<Picker rootProps={{ onValueChange, overnight: true }} />)
+    await user.click(trigger())
+    await screen.findByRole('dialog')
+    await user.click(option('22:00'))
+    await waitFor(() => expect(values()[0]).toBe('23:00'))
+    expect(values().at(-1)).toBe('22:00')
+    await user.click(option('22:00'))
+    expect(onValueChange.mock.calls[0][0]).toEqual({ start: '22:00', end: '22:00' })
+  })
+
   it('submits the two ends under name-start and name-end', async () => {
     await render(
       <Picker rootProps={{ name: 'shift', defaultValue: { start: '09:00', end: '17:00' } }} />,
