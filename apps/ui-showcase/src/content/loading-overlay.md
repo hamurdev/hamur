@@ -44,6 +44,7 @@ LoadingOverlay has no keys. While the region is blocked, Tab and Shift+Tab pass 
 - A popup that is already open, with its trigger inside the Content, is rendered outside the region and stays usable. Close it when the load starts.
 - A modal `dialog` opened from inside a blocked region still works, as the platform lets it escape `inert`.
 - A field that validates on blur does so when focus leaves it for the Root.
+- Set `inert` on `Content` to keep it blocked after loading ends. Removing that attribute during a load lets the region accept input as soon as the overlay releases it.
 - `inert` does not stop a form from being submitted by script, and its values stay in the form's data.
 - A spinner that moves for more than five seconds is essential while nothing can be done; stop its animation under a reduced motion preference.
 - Screen readers: how VoiceOver, NVDA, JAWS and TalkBack read the examples has not been tested by hand.
