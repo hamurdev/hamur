@@ -194,6 +194,44 @@ describe('rollingNumberPrimitive', () => {
     expect(glyphs(rendered)).toEqual(['4'])
   })
 
+  it('settles digits that finish together in one render', async () => {
+    const end = animate()
+    const rendered = render({ value: 1234 })
+    rendered.update({ value: 5678 })
+    await pass(100)
+    expect(glyphs(rendered)).toEqual(['-15', '-26', '-37', '-48'])
+    const frames: string[] = []
+    const stop = rendered.instance.watch((tracker) => {
+      const { drawn } = rendered.instance.view(tracker).state
+      frames.push(drawn.view.changing ? 'rolling' : 'settled')
+    })
+    await end()
+    stop()
+    expect(frames).toEqual(['rolling', 'settled'])
+    expect(glyphs(rendered)).toEqual(['5', '6', '7', '8'])
+  })
+
+  it('finishes a stalled digit while another digit keeps rolling', async () => {
+    const animation = { playState: 'paused', currentTime: 0, finished: new Promise(() => {}) }
+    Object.defineProperty(document, 'getAnimations', { configurable: true, value: undefined })
+    Object.defineProperty(Element.prototype, 'getAnimations', {
+      configurable: true,
+      value: () => [animation],
+    })
+    const rendered = render({ value: 10 })
+    rendered.update({ value: 20 })
+    await pass(100)
+    expect(glyphs(rendered)).toEqual(['-12', '0'])
+    for (const value of [21, 22, 21, 22, 21]) {
+      rendered.update({ value })
+      await pass(100)
+    }
+    expect(glyphs(rendered)).toEqual(['2', '-21'])
+    expect(isChanging(rendered)).toBe(true)
+    await pass(500)
+    expect(isChanging(rendered)).toBe(false)
+  })
+
   it('waits for the animations of the last change, not for those it cut short', async () => {
     const endFirst = animate()
     const rendered = render({ value: 1 })
@@ -410,6 +448,31 @@ describe('rollingNumberPrimitive', () => {
       rendered.update({ value: 1235 })
       await pass(2000)
       expect(say(rendered)).toBe('1.235')
+    })
+
+    it('keeps scheduled speech when a previous status binding is released late', async () => {
+      const rendered = render({ announce: true })
+      const { api } = rendered.instance
+      const previous = document.createElement('span')
+      const next = document.createElement('span')
+      const release = api.attachStatus(previous)
+      unmounts.push(api.attachStatus(next))
+      rendered.update({ value: 1 })
+      release()
+      await pass(1000)
+      expect(next.textContent).toBe('1')
+      expect(previous.textContent).toBe('')
+    })
+
+    it('cancels a pending announcement when formatting alone restores the original text', async () => {
+      const rendered = render({ announce: true, value: 1 })
+      rendered.update({ value: 1.2 })
+      await pass(500)
+      expect(rendered.value).toBe('1.2')
+      rendered.update({ format: { maximumFractionDigits: 0 } })
+      expect(rendered.value).toBe('1')
+      await pass(1000)
+      expect(say(rendered)).toBe('')
     })
 
     it('says nothing once announce is off', async () => {
