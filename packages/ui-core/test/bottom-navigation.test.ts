@@ -9,6 +9,7 @@ import {
   expandBottomNavigationScroll,
   getBottomNavigationKeyTarget,
   getBottomNavigationLinkWarnings,
+  getBottomNavigationScrollDistance,
   getBottomNavigationWarnings,
   isBottomNavigationKeyboardOpen,
   reduceBottomNavigationScroll,
@@ -67,6 +68,17 @@ describe('BOTTOM_NAVIGATION_DEFAULTS', () => {
   })
 })
 
+describe('getBottomNavigationScrollDistance', () => {
+  it('clamps the distance from either end to the scroll range', () => {
+    expect(getBottomNavigationScrollDistance(input(-40))).toBe(0)
+    expect(getBottomNavigationScrollDistance(input(MAX + 40))).toBe(MAX)
+    expect(getBottomNavigationScrollDistance({ ...input(-40), collapseOnScroll: 'up' })).toBe(MAX)
+    expect(getBottomNavigationScrollDistance({ ...input(MAX + 40), collapseOnScroll: 'up' })).toBe(
+      0,
+    )
+  })
+})
+
 describe('reduceBottomNavigationScroll', () => {
   it('collapses once the content scrolled down by more than the height, past the height', () => {
     expect(collapsedAfter('down', 0, [40, BAR, BAR + 1, 300])).toEqual([false, false, true, true])
@@ -113,6 +125,52 @@ describe('reduceBottomNavigationScroll', () => {
   it('keeps the state for a reading at the same position', () => {
     const [first, second] = scroll('down', 0, [300, 300])
     expect(second).toBe(first)
+  })
+
+  it.each([
+    { from: 'down', to: 'up', top: 300, step: -1 },
+    { from: 'up', to: 'down', top: MAX - 300, step: 1 },
+    { from: 'never', to: 'up', top: 300, step: -1 },
+  ] as const)('starts fresh when switching from $from to $to', ({ from, to, top, step }) => {
+    const initial = createBottomNavigationScrollState({ ...input(top), collapseOnScroll: from })
+    const reading = (travel: number) => ({
+      ...input(top + step * travel),
+      collapseOnScroll: to,
+    })
+    const switched = reduceBottomNavigationScroll(initial, reading(0))
+    expect(switched.collapsed).toBe(false)
+    expect(reduceBottomNavigationScroll(switched, reading(0))).toBe(switched)
+    const near = reduceBottomNavigationScroll(switched, reading(BAR))
+    expect(near.collapsed).toBe(false)
+    expect(reduceBottomNavigationScroll(near, reading(BAR + 1)).collapsed).toBe(true)
+  })
+
+  it('adopts the first mode read from a state saved without one', () => {
+    const saved: BottomNavigationScrollState = {
+      collapsed: false,
+      direction: 0,
+      anchor: 300,
+      last: 300,
+      max: MAX,
+    }
+    const restored = reduceBottomNavigationScroll(saved, input(300))
+    const switched = reduceBottomNavigationScroll(restored, {
+      ...input(300),
+      collapseOnScroll: 'up',
+    })
+    expect(switched.collapsed).toBe(false)
+    expect(reduceBottomNavigationScroll(saved, input(300 + BAR + 1)).collapsed).toBe(true)
+  })
+
+  it('remembers the scroll mode through a scroll and an external expansion', () => {
+    const [collapsed] = scroll('down', 0, [300])
+    expect(collapsed.collapsed).toBe(true)
+    const expanded = expandBottomNavigationScroll(collapsed)
+    const switched = reduceBottomNavigationScroll(expanded, {
+      ...input(300),
+      collapseOnScroll: 'up',
+    })
+    expect(switched.collapsed).toBe(false)
   })
 
   it.each([
