@@ -4,6 +4,8 @@
 
 A native scroll container with custom scrollbars. The browser still does the scrolling, so wheel, touch, keyboard and find in page work as usual.
 
+Use `data-scrolling` to show the scrollbar during scrolling. After touch input, the browser can deliver scroll events without any pointer events, even after a pause. Until a mouse or pen takes over, scrolling from a script also sets `data-scrolling`.
+
 ## Pattern
 
 Native scroll container
