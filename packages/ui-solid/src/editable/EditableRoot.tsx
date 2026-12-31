@@ -3,7 +3,6 @@ import {
   createEffect,
   createRenderEffect,
   flush,
-  merge,
   onCleanup,
   untrack,
 } from 'solid-js'
@@ -27,10 +26,9 @@ import type { PartProps } from '../internals/Element'
 import { useFieldContext, useFormContext, useLabelableContext } from '../internals/field'
 import { useBaseUiId } from '../internals/ids'
 import { createParts, useSelect } from '../internals/primitive'
+import { withTrailingParts } from '../internals/children'
 import type { RootCapability } from '../internals/primitive'
 import { SlotPart } from '../internals/slotPart'
-
-type Children = ((state: unknown) => unknown) | unknown
 
 /**
  * The Field the link reads from effect callbacks and event handlers: its getters follow signals,
@@ -94,17 +92,7 @@ const editableField: RootCapability = (instance, options, props) => {
     field.validation.inputRef.current = null
   })
   return {
-    props: merge(props, {
-      get children() {
-        const children = props.children as Children
-        // Made once: the children stay reactive inside, as the hidden inputs are.
-        return (state: unknown) =>
-          untrack(() => [
-            typeof children === 'function' && children.length ? children(state) : children,
-            hiddenInputs(),
-          ])
-      },
-    }),
+    props: withTrailingParts(props, hiddenInputs),
     after: () => createComponent(SlotPart, { instance, slot: 'status', tag: editableTags.status }),
   }
 }
