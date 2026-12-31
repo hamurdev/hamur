@@ -99,19 +99,19 @@ function isPointInside(element: Element, event: PointerEvent) {
  * `click` and the `contextmenu` that belong to the press.
  */
 export class LongPressController {
-  private readonly timeout = new Timeout()
-  private press: Press | null = null
-  private aftermath: AbortController | null = null
-  private readonly aftermathTimeout = new Timeout()
-  private lastDown: PointerEvent | null = null
+  readonly #timeout = new Timeout()
+  #press: Press | null = null
+  #aftermath: AbortController | null = null
+  readonly #aftermathTimeout = new Timeout()
+  #lastDown: PointerEvent | null = null
 
   constructor(private readonly getParams: () => LongPressParams) {}
 
   get state(): LongPressState {
-    if (!this.press) {
+    if (!this.#press) {
       return 'idle'
     }
-    return this.press.held ? 'held' : 'pressing'
+    return this.#press.held ? 'held' : 'pressing'
   }
 
   /**
@@ -119,12 +119,12 @@ export class LongPressController {
    * presses its content keeps for itself too.
    */
   trackPointerDown(event: PointerEvent) {
-    this.lastDown = event.button === 0 && isTouchLikePointerType(event.pointerType) ? event : null
+    this.#lastDown = event.button === 0 && isTouchLikePointerType(event.pointerType) ? event : null
   }
 
   /** Whether a `contextmenu` belongs to a press a controller handled or the content kept. */
   ignoresContextMenu(event: MouseEvent) {
-    const down = this.lastDown
+    const down = this.#lastDown
     return (
       pressContextMenus.has(event) ||
       (down !== null && !claimedPresses.has(down) && isSamePointer(down, event))
@@ -146,8 +146,8 @@ export class LongPressController {
       return
     }
     claimedPresses.add(event)
-    this.end('cancel', event)
-    this.clearAftermath()
+    this.#end('cancel', event)
+    this.#clearAftermath()
 
     const doc = ownerDocument(params.element)
     const press: Press = {
@@ -163,23 +163,23 @@ export class LongPressController {
       listeners: new AbortController(),
       held: false,
     }
-    this.press = press
-    this.listen(press)
-    this.timeout.start(params.delay ?? LONG_PRESS_DELAY, () => this.hold(event))
+    this.#press = press
+    this.#listen(press)
+    this.#timeout.start(params.delay ?? LONG_PRESS_DELAY, () => this.#hold(event))
     params.onPressStart?.(press.details)
   }
 
   /** Ends the press, such as when the control becomes disabled. */
   cancel = () => {
-    this.end('cancel', undefined)
+    this.#end('cancel', undefined)
   }
 
   dispose() {
     this.cancel()
-    this.clearAftermath()
+    this.#clearAftermath()
   }
 
-  private listen(press: Press) {
+  #listen(press: Press) {
     const { document: doc, element, down } = press
     const { signal } = press.listeners
     const touchLike = isTouchLikePointerType(down.pointerType)
@@ -196,7 +196,7 @@ export class LongPressController {
           event.clientY - press.details.y,
         )
         if (distance > (this.getParams().moveTolerance ?? LONG_PRESS_MOVE_TOLERANCE)) {
-          this.abandon('move', event)
+          this.#abandon('move', event)
         }
       },
       capture,
@@ -205,7 +205,7 @@ export class LongPressController {
       'pointerup',
       (event) => {
         if (event.pointerId === down.pointerId) {
-          this.end('release', event)
+          this.#end('release', event)
         }
       },
       capture,
@@ -214,7 +214,7 @@ export class LongPressController {
       'pointercancel',
       (event) => {
         if (event.pointerId === down.pointerId) {
-          this.end('cancel', event)
+          this.#end('cancel', event)
         }
       },
       capture,
@@ -224,9 +224,9 @@ export class LongPressController {
       (event) => {
         if (event.isPrimary && event.pointerType === down.pointerType) {
           // A new first pointer of the same type: the release of this one got lost.
-          this.end('cancel', event)
+          this.#end('cancel', event)
         } else if (!press.held) {
-          this.abandon('multi-touch', event)
+          this.#abandon('multi-touch', event)
         }
       },
       capture,
@@ -236,7 +236,7 @@ export class LongPressController {
       (event) => {
         const target = getTarget(event)
         if (!press.held && (target === doc || contains(target as Element | null, element))) {
-          this.abandon('scroll', event)
+          this.#abandon('scroll', event)
         }
       },
       { ...capture, passive: true },
@@ -245,12 +245,12 @@ export class LongPressController {
       'contextmenu',
       (event) => {
         if (!touchLike) {
-          this.end('cancel', event)
+          this.#end('cancel', event)
         } else if (!press.held && isSamePointer(down, event)) {
           takeContextMenu(event)
-          this.hold(event)
+          this.#hold(event)
         } else if (!press.held) {
-          this.abandon('cancel', event)
+          this.#abandon('cancel', event)
         }
       },
       capture,
@@ -272,12 +272,12 @@ export class LongPressController {
         }
         if (press.held) {
           // What the hold opened closes on this key itself.
-          this.end('cancel', event)
+          this.#end('cancel', event)
           return
         }
         event.preventDefault()
         event.stopPropagation()
-        this.abandon('cancel', event)
+        this.#abandon('cancel', event)
       },
       capture,
     )
@@ -285,12 +285,12 @@ export class LongPressController {
       'visibilitychange',
       (event) => {
         if (doc.visibilityState === 'hidden') {
-          this.end('cancel', event)
+          this.#end('cancel', event)
         }
       },
       { signal },
     )
-    ownerWindow(element).addEventListener('blur', (event) => this.end('cancel', event), { signal })
+    ownerWindow(element).addEventListener('blur', (event) => this.#end('cancel', event), { signal })
     if (down.pointerType === 'touch') {
       // Only a listener that was there when the touch began can stop the scroll after the hold.
       doc.addEventListener(
@@ -305,38 +305,38 @@ export class LongPressController {
     }
   }
 
-  private hold(event: PointerEvent | MouseEvent) {
-    const press = this.press
+  #hold(event: PointerEvent | MouseEvent) {
+    const press = this.#press
     if (!press || press.held) {
       return
     }
     const params = this.getParams()
     if (params.disabled) {
-      this.end('cancel', undefined)
+      this.#end('cancel', undefined)
       return
     }
-    this.timeout.clear()
+    this.#timeout.clear()
     press.held = true
-    this.watchAftermath(press, true)
+    this.#watchAftermath(press, true)
     params.onLongPress({ ...press.details, event })
   }
 
   /** Ends a press while its pointer may still be down: the platform's long press must not follow. */
-  private abandon(reason: LongPressEndReason, event: Event) {
-    const press = this.press
+  #abandon(reason: LongPressEndReason, event: Event) {
+    const press = this.#press
     if (press && !press.held && isTouchLikePointerType(press.down.pointerType)) {
-      this.watchAftermath(press, false)
+      this.#watchAftermath(press, false)
     }
-    this.end(reason, event)
+    this.#end(reason, event)
   }
 
-  private end(reason: LongPressEndReason, event: Event | undefined) {
-    const press = this.press
+  #end(reason: LongPressEndReason, event: Event | undefined) {
+    const press = this.#press
     if (!press) {
       return
     }
-    this.press = null
-    this.timeout.clear()
+    this.#press = null
+    this.#timeout.clear()
     press.listeners.abort()
     this.getParams().onPressEnd?.({
       reason,
@@ -346,16 +346,16 @@ export class LongPressController {
     })
   }
 
-  private watchAftermath({ document: doc, down }: Press, swallowClick: boolean) {
-    this.clearAftermath()
+  #watchAftermath({ document: doc, down }: Press, swallowClick: boolean) {
+    this.#clearAftermath()
     const aftermath = new AbortController()
-    this.aftermath = aftermath
+    this.#aftermath = aftermath
     const options = { capture: true, signal: aftermath.signal }
     let isDown = true
     const handleRelease = (event: PointerEvent) => {
       if (event.pointerId === down.pointerId) {
         isDown = false
-        this.aftermathTimeout.start(AFTERMATH_DURATION, this.clearAftermath)
+        this.#aftermathTimeout.start(AFTERMATH_DURATION, this.#clearAftermath)
       }
     }
     doc.addEventListener('pointerup', handleRelease, options)
@@ -385,16 +385,16 @@ export class LongPressController {
       'pointerdown',
       (event) => {
         if (event.isPrimary && (!isDown || event.pointerType === down.pointerType)) {
-          this.clearAftermath()
+          this.#clearAftermath()
         }
       },
       options,
     )
   }
 
-  private clearAftermath = () => {
-    this.aftermathTimeout.clear()
-    this.aftermath?.abort()
-    this.aftermath = null
+  #clearAftermath = () => {
+    this.#aftermathTimeout.clear()
+    this.#aftermath?.abort()
+    this.#aftermath = null
   }
 }
