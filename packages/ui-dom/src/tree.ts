@@ -2339,6 +2339,10 @@ export interface TreeBox {
   view: () => { state: TreeView; options: TreeOptions }
   live: boolean
   parts: TreeParts
+  /** The Items whose Group renders a panel. */
+  shown: Set<string>
+  /** How many Group panels are attached; unset until the first flush. */
+  bound?: number
   registry: VirtualizerRegistry | undefined
   commit: TreeControllerParams['commit'] | undefined
   commitExpanded: TreeControllerParams['commitExpanded'] | undefined
@@ -2551,6 +2555,8 @@ export function createTreeApi(context: Context<any, any>): TreeApi {
     if (!box.controller?.removalPending) context.set('revision', state().revision + 1)
   }
   box.flushItems = () => {
+    // Forgives a panel that a discarded render never attached.
+    box.bound = box.shown.size
     if (!pendingItems.delete(controller)) return
     if (!instance.destroyed) box.bump?.()
   }
@@ -3146,6 +3152,7 @@ export const treeState = (options: TreeOptions) => ({
     view: undefined as never,
     live: false,
     parts: { items: new Map(), texts: new Map(), contents: new Map(), groups: new Map() },
+    shown: new Set(),
     registry: undefined,
     commit: undefined,
     commitExpanded: undefined,
@@ -3241,6 +3248,9 @@ const GROUP: CollapsibleKind = {
 
 const groupApi = /* @__PURE__ */ collapsibleApi(GROUP)
 
+const groupBox = (state: unknown) =>
+  ((state as TreeGroupView).root?.state as TreeView | undefined)?.box
+
 /**
  * A Tree.Group as a primitive: the group element of one item (`panel`, the `collapsible`
  * capability's slot, Collapsible's runtime), open while the item is expanded. Its size is
@@ -3275,9 +3285,13 @@ export const treeGroupPrimitive = /* @__PURE__ */ definePrimitive({
       attachPanel(el, part) {
         groupElements.set(context.instance, el)
         const stop = api.attachPanel(el, part)
-        ;((context.state as TreeGroupView).root?.state as TreeView | undefined)?.box.flushItems?.()
+        const box = groupBox(context.state)
+        // The groups of one commit all render before the first attaches: the last one flushes.
+        if (box && ++box.bound! >= box.shown.size) box.flushItems!()
         return () => {
           stop()
+          if (box?.shown.delete((context.options as { row?: TreeItemRow }).row?.key as string))
+            box.bound!--
           if (groupElements.get(context.instance) === el) groupElements.delete(context.instance)
         }
       },
@@ -3313,7 +3327,12 @@ export const treeGroupPrimitive = /* @__PURE__ */ definePrimitive({
           )
         },
       },
-      present: (state, options, props) => panelRenderOf(GROUP, state, options, props).shouldRender,
+      present: (state, options, props) => {
+        const { shouldRender } = panelRenderOf(GROUP, state, options, props)
+        if (shouldRender)
+          groupBox(state)?.shown.add((options as { row?: TreeItemRow }).row?.key as string)
+        return shouldRender
+      },
       bind: (el, part) => (part.api as CollapsibleApi).attachPanel(el as HTMLElement, part),
       state: (state, options, props) => ({
         open: isGroupOpen(state as never, options),
