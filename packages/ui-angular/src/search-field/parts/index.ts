@@ -26,6 +26,7 @@ export type SearchFieldClearState = SlotStateOf<typeof PRIMITIVE, 'clear'>
     '[attr.disabled]': "part.attr('disabled')",
     '[attr.aria-disabled]': "part.attr('aria-disabled')",
     '[attr.data-visible]': "part.attr('data-visible')",
+    '[attr.inert]': "part.attr('inert')",
     '[attr.data-disabled]': "part.attr('data-disabled')",
     '[attr.data-loading]': "part.attr('data-loading')",
     '[attr.tabindex]': "part.attr('tabindex')",
@@ -37,7 +38,7 @@ export type SearchFieldClearState = SlotStateOf<typeof PRIMITIVE, 'clear'>
 export class SearchFieldClear {
   /** Whether the component renders a native `<button>` element when replacing it via the `render` prop. */
   readonly nativeButton = input<boolean, unknown>(true, { transform: booleanAttribute })
-  /** Whether the clear button stays mounted while there is nothing to clear. */
+  /** Whether to keep the clear button mounted and `inert` when there is nothing to clear. */
   readonly keepMounted = input<boolean, unknown>(false, { transform: booleanAttribute })
   /** Whether the clear button should ignore user interaction. */
   readonly disabled = input<boolean, unknown>(false, { transform: booleanAttribute })

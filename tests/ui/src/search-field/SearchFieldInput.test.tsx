@@ -456,6 +456,24 @@ describe('<SearchField.Input />', () => {
   })
 
   describe('IME composition', () => {
+    it('discards the visible draft on Clear before compositionend', async () => {
+      const onValueChange = vi.fn()
+      await render(<Search rootProps={{ defaultValue: 'cats', onValueChange }} />)
+      await focus(input())
+      await compose('catsに')
+      expect(input().value).toBe('catsに')
+      await fireEvent.click(clear())
+      expect(input().value).toBe('')
+      await fireEvent.compositionEnd(input(), { data: 'に' })
+      await fireEvent.input(input(), {
+        target: { value: 'catsに' },
+        inputType: 'insertCompositionText',
+      })
+      expect(input().value).toBe('')
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+      expect(onValueChange.mock.calls[0][1].reason).toBe('clear-press')
+    })
+
     it('holds the composing value without onValueChange or data-filled, and shows the Clear', async () => {
       const onValueChange = vi.fn()
       await render(<Search rootProps={{ onValueChange }} />)
