@@ -13,8 +13,8 @@ async function loadSlider() {
 
 const isJSDOM = /jsdom/.test(navigator.userAgent)
 
-const key = (name: string) =>
-  new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })
+const key = (name: string, shiftKey = false) =>
+  new KeyboardEvent('keydown', { key: name, shiftKey, bubbles: true, cancelable: true })
 
 describe('sliderPrimitive', () => {
   let s: Awaited<ReturnType<typeof loadSlider>>
@@ -233,6 +233,86 @@ describe('sliderPrimitive', () => {
     expect(input.getAttribute('aria-valuenow')).toBe('11')
     input.dispatchEvent(key('End'))
     expect(instance.state.value).toBe(100)
+  })
+
+  it.each([
+    { up: 'PageUp', down: 'PageDown', shiftKey: false },
+    { up: 'ArrowUp', down: 'ArrowDown', shiftKey: true },
+  ])('preserves the large step when reversing $up with $down', ({ up, down, shiftKey }) => {
+    const instance = create({ defaultValue: 21, min: 1, step: 4, largeStep: 10 })
+    const { thumbs } = dom(instance)
+    const input = thumbs[0].input.element
+    input.dispatchEvent(key(up, shiftKey))
+    expect(instance.state.value).toBe(31)
+    input.dispatchEvent(key(down, shiftKey))
+    expect(instance.state.value).toBe(21)
+  })
+
+  it.each(['ArrowRight', 'Home', 'End', 'change'])(
+    'ignores %s on a thumb without a matching value',
+    (action) => {
+      const onValueChange = vi.fn()
+      const onValueCommitted = vi.fn()
+      const instance = create({ defaultValue: [10, 20], onValueChange, onValueCommitted })
+      const { thumbs } = dom(instance, [{ key: 'a' }, { key: 'b' }, { key: 'extra' }])
+      const input = thumbs[2].input.element as HTMLInputElement
+      input.value = '30'
+      input.dispatchEvent(
+        action === 'change' ? new Event('change', { bubbles: true }) : key(action),
+      )
+      expect(instance.state.value).toEqual([10, 20])
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(onValueCommitted).not.toHaveBeenCalled()
+    },
+  )
+
+  it.each([
+    { name: 'End', index: 0 },
+    { name: 'Home', index: 1 },
+  ])('does not report a change at the decimal $name bound', ({ name, index }) => {
+    const onValueChange = vi.fn()
+    const onValueCommitted = vi.fn()
+    const instance = create({
+      defaultValue: [0.2, 0.3],
+      step: 0.1,
+      minStepsBetweenValues: 1,
+      onValueChange,
+      onValueCommitted,
+    })
+    const { thumbs } = dom(instance, [{ key: 'a' }, { key: 'b' }])
+    const input = thumbs[index].input.element
+    input.dispatchEvent(key(name))
+    expect(instance.state.value).toEqual([0.2, 0.3])
+    expect(input.getAttribute('aria-valuenow')).toBe(['0.2', '0.3'][index])
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(onValueCommitted).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'rounded zero', value: [0, 0.3], min: -1, step: 0.1, keyName: 'End' },
+    { name: 'overflowing step count', value: 1, min: 0, step: 1e-309, keyName: 'ArrowLeft' },
+  ])('does not change or commit a stationary thumb at $name', ({ value, min, step, keyName }) => {
+    const onValueChange = vi.fn()
+    const onValueCommitted = vi.fn()
+    const instance = create({
+      defaultValue: value,
+      min,
+      max: 10,
+      step,
+      minStepsBetweenValues: 3,
+      onValueChange,
+      onValueCommitted,
+    })
+    const { thumbs } = dom(
+      instance,
+      Array.isArray(value) ? [{ key: 'a' }, { key: 'b' }] : undefined,
+    )
+    const input = thumbs[0].input.element
+    expect(instance.state.value).toEqual(value)
+    input.dispatchEvent(key(keyName))
+    expect(instance.state.value).toEqual(value)
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(onValueCommitted).not.toHaveBeenCalled()
   })
 
   it('keeps the value when `onValueChange` cancels, and ignores a key once prevented', () => {
