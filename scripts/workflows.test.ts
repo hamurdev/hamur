@@ -112,6 +112,14 @@ describe("a pull request from a fork", () => {
   })
 })
 
+test("every job of check gets the runner started for it, so waiting jobs start in order", () => {
+  const { workflow } = workflows.find(({ file }) => file === "check.yml")!
+  for (const [name, job] of Object.entries(workflow.jobs)) {
+    expect(labels(job)[0], name).toMatch(/^nscloud-.*-with-features$/)
+    expect(labels(job), name).toContain("namespace-features:github.run-id=${{ github.run_id }}")
+  }
+})
+
 describe("ui verify", () => {
   const { workflow } = workflows.find(({ file }) => file === "ui-verify.yml")!
 
