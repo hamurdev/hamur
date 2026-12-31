@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import '../src/toast/index'
 
 const tick = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -24,13 +24,17 @@ const page = `
     </hamur-toast-portal>
   </hamur-toast>`
 
-async function mount() {
+async function mount(markup = page) {
   const container = document.createElement('div')
-  container.innerHTML = page
+  container.innerHTML = markup
   document.body.append(container)
   await tick()
   const provider = container.querySelector('hamur-toast') as HTMLElement & {
-    manager: { add(options: object): string; close(id?: string): void }
+    manager: {
+      add(options: object): string
+      update(id: string, options: object): void
+      close(id?: string): void
+    }
     toasts: unknown[]
   }
   const viewport = document.querySelector('hamur-toast-viewport') as HTMLElement
@@ -72,6 +76,77 @@ describe('Toast', () => {
     expect(button).toHaveTextContent('Undo')
     button.click()
     expect(pressed).toBe(1)
+  })
+
+  it('removes stale handlers and generated content from a reused action', async () => {
+    const { provider, roots } = await mount()
+    const first = vi.fn()
+    const second = vi.fn()
+    const id = provider.manager.add({
+      actionProps: { children: 'Undo', onClick: first, title: 'Revert' },
+    })
+    await tick()
+    const button = roots()[0].querySelector('button')!
+    button.click()
+    expect(first).toHaveBeenCalledTimes(1)
+    provider.manager.update(id, { actionProps: { children: 'Details' } })
+    await tick()
+    button.click()
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(button).not.toHaveAttribute('title')
+    expect(button).toHaveTextContent('Details')
+    provider.manager.update(id, { actionProps: { children: 'Retry', onClick: second } })
+    await tick()
+    button.click()
+    expect(second).toHaveBeenCalledTimes(1)
+    provider.manager.update(id, { actionProps: {} })
+    await tick()
+    expect(button).toHaveAttribute('hidden')
+    expect(button.textContent).toBe('')
+    button.click()
+    expect(second).toHaveBeenCalledTimes(1)
+    provider.manager.update(id, { actionProps: { children: 'Retry', onClick: second } })
+    await tick()
+    provider.manager.close(id)
+    await tick(200)
+    expect(button.isConnected).toBe(false)
+    button.click()
+    expect(second).toHaveBeenCalledTimes(1)
+  })
+
+  it('treats a false disabled override as enabled and restores the original state', async () => {
+    const { provider, roots } = await mount(
+      page.replace('type="button"></button>', 'type="button" disabled>Open</button>'),
+    )
+    const click = vi.fn()
+    const id = provider.manager.add({ actionProps: { disabled: false, onClick: click } })
+    await tick()
+    const button = roots()[0].querySelector('button')!
+    button.click()
+    expect(click).toHaveBeenCalledTimes(1)
+    provider.manager.update(id, { actionProps: undefined })
+    await tick()
+    expect(button.disabled).toBe(true)
+  })
+
+  it('restores the original action nodes and attributes after overrides are removed', async () => {
+    const { provider, roots } = await mount(
+      page.replace('type="button"></button>', 'type="button" class="base"><b>Open</b></button>'),
+    )
+    const id = provider.manager.add({ title: 'Saved' })
+    await tick()
+    const button = roots()[0].querySelector('button')!
+    const label = button.querySelector('b')!
+    expect(label).toHaveTextContent('Open')
+    provider.manager.update(id, { actionProps: { children: 'Undo', className: 'accent' } })
+    await tick()
+    expect(button).toHaveTextContent('Undo')
+    expect(button).toHaveClass('accent')
+    provider.manager.update(id, { actionProps: undefined })
+    await tick()
+    expect(button.querySelector('b')).toBe(label)
+    expect(button).toHaveClass('base')
+    expect(button).not.toHaveAttribute('hidden')
   })
 
   it('hides a title with no text and removes the toast the manager closes', async () => {

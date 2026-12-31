@@ -33,8 +33,9 @@ interface Hold {
  */
 export class HoldOrLatchController {
   private hold: Hold | null = null
-  /** The primary release may arrive as a MouseEvent without a pointer ID. */
   private clickOwner: number | undefined
+  /** A legacy MouseEvent without a pointer ID follows the latest primary press. */
+  private mousePress: number | undefined
   #ignored = new Map<number, () => void>()
   private stopKeyUp: (() => void) | null = null
 
@@ -45,19 +46,19 @@ export class HoldOrLatchController {
   }
 
   pointerDown(event: PointerEvent, button: HTMLElement) {
+    if (event.button !== 0) return
     const { clientX, clientY, pointerId } = event
     this.#ignored.get(pointerId)?.()
     if (this.hold) {
-      if (event.button === 0 && pointerId !== this.hold.pointerId) {
-        this.#ignorePress(pointerId, button)
-      }
+      if (pointerId !== this.hold.pointerId) this.#ignorePress(pointerId, button)
       return
     }
-    this.clickOwner = undefined
+    // A slide can lock before release. A different pointer still has its own click.
+    this.mousePress = pointerId
+    if (this.clickOwner === pointerId) this.clickOwner = undefined
     const params = this.getParams()
-    if (!params.enabled || event.button !== 0 || event.defaultPrevented) return
-    if (!params.canStart) return
-    this.clickOwner = event.pointerId
+    if (!params.enabled || event.defaultPrevented || !params.canStart) return
+    this.clickOwner = pointerId
     const doc = ownerDocument(button)
     const own = (next: PointerEvent) => next.pointerId === pointerId
     const stops = [
@@ -173,7 +174,7 @@ export class HoldOrLatchController {
     }
     if (this.hold) return false
     if (this.clickOwner === undefined) return true
-    if ('pointerId' in event && event.pointerId !== this.clickOwner) return true
+    if (('pointerId' in event ? event.pointerId : this.mousePress) !== this.clickOwner) return true
     this.clickOwner = undefined
     return false
   }

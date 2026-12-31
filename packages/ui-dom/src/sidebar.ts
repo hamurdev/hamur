@@ -1,4 +1,5 @@
 import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { VERTICAL_LIST_KEYS, isListKey } from '@hamur/ui-core/list-keys'
 import {
   SIDEBAR_CLOSE_MISSING_WARNING,
   SIDEBAR_DEFAULTS,
@@ -51,6 +52,8 @@ import { warn } from '@hamur/ui-utils/warn'
 import { collapsibleApi, collapsiblePanelState, panelRenderOf, panelSizeOf } from './collapsible'
 import type { CollapsibleApi, CollapsibleKind, CollapsibleRenderer } from './collapsible'
 import { dialogPrimitive } from './dialog'
+import { EDITABLE_SELECTOR } from './editable-target'
+import { isFocusable } from './popups/tabbable'
 import type { DialogRuntime } from './dialog'
 import { registerHotkey } from './hotkeys'
 import { createMediaQuerySource } from './media-query'
@@ -860,20 +863,24 @@ function createSidebarApi(context: Context<any, any>): SidebarApi {
       if (swipe) swipeEvent(swipe, type, event, element)
     },
     navKey(event, nav) {
-      if (!options.navigationKeys || event.altKey || event.ctrlKey || event.metaKey) return
-      const items = Array.from(nav.querySelectorAll<HTMLElement>(NAV_ITEMS)).filter(
-        (each) => !closest(each, '[inert],[hidden]') && (each.checkVisibility?.() ?? true),
-      )
-      const focused = activeElement(ownerDocument(nav))
-      const index = items.indexOf(focused as HTMLElement)
-      if (index < 0 && event.key !== 'Home' && event.key !== 'End') return
-      const next = getSidebarNavIndex(event.key, index, items.length)
-      if (next == null) {
-        if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) event.preventDefault()
+      if (
+        !options.navigationKeys ||
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !isListKey(event.key, VERTICAL_LIST_KEYS)
+      ) {
         return
       }
+      const focused = activeElement(ownerDocument(nav))
+      if (closest(focused, EDITABLE_SELECTOR)) return
+      const items = Array.from(nav.querySelectorAll<HTMLElement>(NAV_ITEMS)).filter(isFocusable)
+      const index = items.indexOf(focused as HTMLElement)
+      if (index < 0 && event.key !== 'Home' && event.key !== 'End') return
       event.preventDefault()
-      items[next].focus()
+      const next = getSidebarNavIndex(event.key, index, items.length)
+      if (next != null) items[next].focus()
     },
     get rail() {
       return visualOf(state, options).rail

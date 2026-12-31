@@ -129,6 +129,18 @@ describe('HoldDrag', () => {
     expect(log).toEqual([])
   })
 
+  it('prevents a canceled pending hold from starting a drag', () => {
+    create(0)
+    press('touch')
+    drag.cancel()
+    vi.advanceTimersByTime(HOLD)
+    expect(log).toEqual([])
+    expect(drag.gesture?.held).toBe(false)
+    send('pointermove', 9)
+    send('pointerup', 9)
+    expect(log).toEqual(['end', 'release false true'])
+  })
+
   it('drops a pending hold on lost capture', () => {
     create(0)
     press('touch')

@@ -50,6 +50,13 @@ import { deferWhileHydrating } from './server'
 
 export type Getter<T> = () => T
 
+/** Read the current element on access so a replacement never leaves a stale ref. */
+export const rootRefOf = (element: Getter<Element | undefined>) => ({
+  get current() {
+    return (element() as HTMLElement | undefined) ?? null
+  },
+})
+
 /** The id a control generates for itself, as a plain string (no computed). */
 export const useGeneratedId = () => `base-ui-${useId()}`
 

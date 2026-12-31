@@ -24,6 +24,13 @@ const BACKOFF_MS = 10_000
 const BACKOFF_MAX_MS = 60 * 60_000
 const POLL_MS = 1000
 const ERROR_LENGTH = 4000
+/**
+ * Rows of one insert: five values each, far below the 32,766 SQLite and the 65,535 Postgres and MySQL take. A driver keeps each
+ * text it prepared for as long as the connection lives, so there are few sizes.
+ */
+const BULK_ROWS = [500, 100, 25, 5, 1] as const
+/** Payload characters of one insert, so it stays below MySQL's `max_allowed_packet`; a longer row goes alone. */
+const BULK_LENGTH = 1024 * 1024
 const LOST = "the run did not end before its lock expired: the process running it stopped"
 
 /** A row of the queue table; times are ms since the epoch. */
@@ -48,6 +55,13 @@ export interface ClaimedRow {
   claim: number
 }
 
+/** A row to insert, due after `delaySeconds`. */
+export interface NewRow {
+  task: string
+  payload: string
+  delaySeconds: number
+}
+
 /** What `retry` did: `due`, no failed row of that id (`missing`), or a row still locked by a run until `until`. */
 export type RetryResult = { state: "due" } | { state: "missing" } | { state: "locked"; until: number }
 
@@ -56,7 +70,9 @@ export interface QueueTable {
   /** `CREATE TABLE IF NOT EXISTS` and its index, once per table object. */
   ensure(): Promise<void>
   insert(task: string, payload: string, delaySeconds: number): Promise<string>
-  /** Up to `limit` due rows, locked for `LOCK_MS` and their `attempts` and `claims` raised, in one transaction. */
+  /** Inserts up to 500 rows in one statement; each row settles at its own place. */
+  insertAll(rows: readonly NewRow[]): Promise<PromiseSettledResult<void>[]>
+  /** Up to `limit` due rows, locked for `LOCK_MS` and their `attempts` and `claims` raised, all or none. */
   claim(limit: number): Promise<ClaimedRow[]>
   /** Extends the lock; `false` when another claim took the row, or its run has ended. */
   renew(row: ClaimedRow): Promise<boolean>
@@ -95,6 +111,34 @@ const nullable = (value: unknown): number | null => (value === null || value ===
 function message(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error)
   return text.length > ERROR_LENGTH ? `${text.slice(0, ERROR_LENGTH)}…` : text
+}
+
+/**
+ * The database answered that it refused the statement, so no row of it is there. After a lost connection the rows may be there,
+ * and inserting them again could run them twice. SQLSTATE on Postgres (08 and 57P end the connection), an error number on MySQL
+ * (2000 to 2999 are the client's), a `SQLITE_` code on SQLite.
+ */
+function refusedStatement(error: unknown): boolean {
+  const { code, errno } = (error ?? {}) as { code?: unknown; errno?: unknown }
+  if (/^(ERR_)?SQLITE_/.test(String(code))) return true
+  if (typeof errno === "number") return (errno >= 1000 && errno < 2000) || errno >= 3000
+  return [errno, code].some((state) => /^(?!08|57P)([0-5][0-9A-Z]|F0|HV|P0|XX)[0-9A-Z]{3}$/.test(String(state)))
+}
+
+/** Consecutive rows, each time the largest of `BULK_ROWS` whose payloads stay within `BULK_LENGTH`. */
+function bulksOf(rows: readonly NewRow[]): NewRow[][] {
+  const bulks: NewRow[][] = []
+  for (let from = 0; from < rows.length; from += bulks.at(-1)!.length) {
+    let fit = 0
+    let length = 0
+    while (fit < BULK_ROWS[0] && from + fit < rows.length) {
+      length += rows[from + fit]!.payload.length
+      if (length > BULK_LENGTH) break
+      fit++
+    }
+    bulks.push(rows.slice(from, from + (BULK_ROWS.find((size) => size <= fit) ?? 1)))
+  }
+  return bulks
 }
 
 /**
@@ -157,6 +201,23 @@ export function createQueueTable(
     return { db, t: quote(db.dialect, table) }
   }
 
+  const add = async (rows: readonly NewRow[], at: number): Promise<string[]> => {
+    const { db, t } = await named()
+    const ids = rows.map(() => crypto.randomUUID())
+    await write(
+      db,
+      `INSERT INTO ${t} (id, task, payload, run_at, attempts, created_at) VALUES ${rows.map(() => "(?, ?, ?, ?, 0, ?)").join(", ")}`,
+      rows.flatMap(({ task, payload, delaySeconds }, index) => [
+        ids[index],
+        task,
+        payload,
+        at + delaySeconds * 1000,
+        at,
+      ]),
+    )
+    return ids
+  }
+
   const row = (raw: Record<string, unknown>): QueueRow => ({
     id: String(raw.id),
     task: String(raw.task),
@@ -175,31 +236,54 @@ export function createQueueTable(
       await open()
     },
     async insert(task, payload, delaySeconds) {
-      const { db, t } = await named()
-      const id = crypto.randomUUID()
+      const [id] = await add([{ task, payload, delaySeconds }], now())
+      return id!
+    },
+    async insertAll(rows) {
       const at = now()
-      await write(db, `INSERT INTO ${t} (id, task, payload, run_at, attempts, created_at) VALUES (?, ?, ?, ?, 0, ?)`, [
-        id,
-        task,
-        payload,
-        at + delaySeconds * 1000,
-        at,
-      ])
-      return id
+      const settled = await Promise.all(
+        bulksOf(rows).map(async (bulk): Promise<PromiseSettledResult<void>[]> => {
+          try {
+            await add(bulk, at)
+            return bulk.map(() => ({ status: "fulfilled", value: undefined }))
+          } catch (reason) {
+            if (bulk.length > 1 && refusedStatement(reason))
+              return Promise.allSettled(bulk.map(async (one) => void (await add([one], at))))
+            return bulk.map(() => ({ status: "rejected", reason }))
+          }
+        }),
+      )
+      return settled.flat()
     },
     async claim(limit) {
       const { db, t } = await named()
       const at = now()
       const lock = db.dialect === "sqlite" ? "" : " FOR UPDATE SKIP LOCKED"
       const count = Math.max(1, Math.floor(limit))
-      return db.transaction(async (tx: Transaction) => {
-        const due = await all(
-          tx,
-          `SELECT id, task, payload, attempts, claims FROM ${t} WHERE failed_at IS NULL AND run_at <= ? AND (locked_until IS NULL OR locked_until <= ?) ORDER BY run_at, created_at LIMIT ${count}${lock}`,
-          [at, at],
+      // the order each database reads from the index (failed_at, run_at): any other sorts every due row for each claim
+      const order = db.dialect === "mysql" ? "run_at" : "failed_at, run_at, created_at"
+      const select = (columns: string) =>
+        `SELECT ${columns} FROM ${t} WHERE failed_at IS NULL AND run_at <= ? AND (locked_until IS NULL OR locked_until <= ?) ORDER BY ${order} LIMIT ${count}${lock}`
+      const inOrder = (rows: Record<string, unknown>[]) =>
+        rows.sort((a, b) => Number(a.run_at) - Number(b.run_at) || Number(a.created_at) - Number(b.created_at))
+      if (db.dialect === "postgres") {
+        const taken = await all(
+          db,
+          `WITH due AS MATERIALIZED (${select("id")}) UPDATE ${t} AS q SET locked_until = ?, attempts = q.attempts + 1, claims = q.claims + 1 FROM due WHERE q.id = due.id RETURNING q.id, q.task, q.payload, q.attempts, q.claims, q.run_at, q.created_at`,
+          [at, at, at + LOCK_MS],
         )
+        return inOrder(taken).map((found) => ({
+          id: String(found.id),
+          task: String(found.task),
+          payload: String(found.payload),
+          attempts: Number(found.attempts),
+          claim: Number(found.claims),
+        }))
+      }
+      return db.transaction(async (tx: Transaction) => {
+        const due = await all(tx, select("id, task, payload, attempts, claims, run_at, created_at"), [at, at])
         const claimed: ClaimedRow[] = []
-        for (const found of due) {
+        for (const found of inOrder(due)) {
           const id = String(found.id)
           await write(
             tx,
