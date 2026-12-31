@@ -1,6 +1,5 @@
 import {
   PROMPT_INPUT_HISTORY_START,
-  REASONS,
   canPromptInputSend,
   canPromptInputStop,
   createPromptInputStopDetails,
@@ -17,8 +16,8 @@ import {
   isPromptInputEmpty,
   resolvePromptInputKeyMode,
   stepPromptInputHistory,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/prompt-input'
+import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
 import type {
   PromptInputHistoryCursor,
   PromptInputLabels,
@@ -34,7 +33,8 @@ import type {
 import { stateActionRunner } from '@hamur/ui-core/action'
 import type { ActionRunner } from '@hamur/ui-core/action'
 import { styleToString } from '@hamur/ui-core/props'
-import { defineOptions, definePrimitive, linked, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   Linked,

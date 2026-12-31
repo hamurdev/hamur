@@ -1,3 +1,4 @@
+import { withoutFileLifetime } from "../shared/file-error.ts"
 import { mediaMatch, parseAcceptHeader } from "../shared/accept.ts"
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2433, HAMUR_E2434 } from "../shared/diagnostics/texts/server.ts"
@@ -222,7 +223,7 @@ export function withWrittenHeaders(response: Response, extra: Headers | undefine
   }
   try {
     apply(headers)
-    return response
+    return withoutFileLifetime(response)
   } catch {
     const copy = new Response(response.body, { status: response.status, statusText: response.statusText, headers })
     apply(copy.headers)

@@ -1,7 +1,6 @@
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 import {
   DEFAULT_SORTABLE_LIST_LABELS,
-  REASONS,
   SORTABLE_LIST_DRAG_THRESHOLD,
   SORTABLE_LIST_HANDLE_TEXT_WARNING,
   SORTABLE_LIST_HOLD_DISTANCE,
@@ -10,8 +9,6 @@ import {
   SORTABLE_LIST_NO_CONTROL_WARNING,
   SORTABLE_LIST_OUT_OF_ORDER_WARNING,
   SORTABLE_LIST_STEP_STATUS_DELAY,
-  compareItemEquality,
-  createChangeEventDetails,
   getSortableListAllowedProjection,
   getSortableListAllowedTarget,
   getSortableListAnnouncement,
@@ -28,15 +25,17 @@ import {
   getSortableListProjection,
   getSortableListScrollDelta,
   getSortableListTranslations,
-  mergeTagListLabels,
-  toNativeEvent,
-  defaultItemEquality,
-  getSelectFieldStringValue,
   getSortableListHandleAriaProps,
-  hasSelectedValue,
+} from '@hamur/ui-core/sortable-list'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import {
+  compareItemEquality,
+  defaultItemEquality,
   isSelectedValueDirty,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/item-equality'
+import { mergeTagListLabels } from '@hamur/ui-core/tag-list'
+import { getSelectFieldStringValue, hasSelectedValue } from '@hamur/ui-core/select'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   AnyInstance,
   ChangeAction,
@@ -58,14 +57,10 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, FieldState, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { autoScrollOnDrag } from './drag-auto-scroll'
 import { HoldDrag } from './hold-drag'

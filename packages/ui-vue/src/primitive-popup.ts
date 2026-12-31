@@ -33,7 +33,7 @@ import {
   watch,
 } from 'vue'
 import type { Component, ComputedRef, InjectionKey, Ref, ShallowRef, Slots, VNode } from 'vue'
-import { awakeApi as runtime } from '@hamur/ui-core/primitive/index'
+import { awakeApi as runtime } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance, Primitive } from '@hamur/ui-core/primitive/index'
 import {
   focusGuardAria,
@@ -43,7 +43,7 @@ import {
 } from '@hamur/ui-dom/popups/portalOwner'
 import { INITIAL_POSITIONER_STYLE } from '@hamur/ui-dom/popups/popupSlots'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
-import { styleToString } from '@hamur/ui-core'
+import { styleToString } from '@hamur/ui-core/props'
 import { useDirection } from './direction'
 import { withState } from './listbox/lives'
 import type { boundedSlot } from './listbox/lives'

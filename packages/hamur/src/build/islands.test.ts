@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { mkdtemp, readFile, rm } from "node:fs/promises"
+import { mkdtemp, readFile, rm, symlink } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { existsSync, realpathSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
@@ -300,6 +300,23 @@ test("an island's server module marks the real component with its chunk key", as
   const text = await readFile(islandServerFile(hamur, { name: "blog/Like", key: "islands/blog/Like", file }), "utf8")
   expect(text).toContain(`import component from "../../../app/islands/blog/Like.tsx";`)
   expect(text).toContain(`export default markIsland(component, "islands/blog/Like");`)
+})
+
+test("an island's server module imports the runtime from the shorter link the server build sees", async () => {
+  const { rootDir: root, hamur } = await appWith("")
+  const app = join(root, "workspace/deep/app")
+  const file = join(app, "app/islands/Counter.ts")
+  await Bun.write(file, "export default {}")
+  const rootDir = join(root, "link")
+  await symlink(app, rootDir, "junction")
+  const options = { ...hamur.options, rootDir, buildDir: join(rootDir, ".hamur") }
+  const module = islandServerFile({ ...hamur, options }, { name: "Counter", key: "islands/Counter", file })
+  const text = await readFile(module, "utf8")
+  expect(text).toContain(`import component from "../../app/islands/Counter.ts";`)
+  const runtime = /^import { markIsland } from (".+");$/m.exec(text)?.[1]
+  expect(runtime && realpathSync(resolve(dirname(module), JSON.parse(runtime)))).toBe(
+    realpathSync(join(import.meta.dir, "../app/island.ts")),
+  )
 })
 
 test("islands cart/Item and cart__Item get server and reference modules of their own", async () => {

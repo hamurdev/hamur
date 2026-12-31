@@ -115,16 +115,34 @@ function keyset(columns: Column[], key: Key, dialect: Dialect, firstIndex: numbe
   const equal = (name: string, value: KeyValue) => (value === null ? `${name} IS NULL` : `${name} = ${bind(value)}`)
   const after = (name: string, direction: Direction, value: KeyValue) => {
     const ascending = direction === "asc"
-    if (value === null) return ascending === nullsLow ? `${name} IS NOT NULL` : "1 = 0"
+    if (value === null) return `${name} IS NOT NULL`
     const comparison = `${name} ${ascending ? ">" : "<"} ${bind(value)}`
     return ascending !== nullsLow ? `(${comparison} OR ${name} IS NULL)` : comparison
   }
-  const terms = columns.map((column, index) => {
+  const nullsBefore: Direction = nullsLow ? "asc" : "desc"
+  let seek = 0
+  // mysql reads the whole index for a row comparison, and finds the start of the OR form by itself
+  if (dialect !== "mysql" && columns.length > 1)
+    while (seek < columns.length && columns[seek]!.direction === nullsBefore && key[seek] !== null) seek++
+  const compare = (operator: string) => {
+    const names = columns.slice(0, seek).map((column) => quote(dialect, column.segments))
+    const bound = key.slice(0, seek).map((value) => bind(value!))
+    return seek === 1
+      ? `${names[0]} ${operator} ${bound[0]}`
+      : `(${names.join(", ")}) ${operator} (${bound.join(", ")})`
+  }
+  const strict = nullsLow ? ">" : "<"
+  if (seek === columns.length) return { text: `(${compare(strict)})`, values }
+  // Implied by the terms below, and the only part an index can start from
+  const start = seek > 0 ? compare(`${strict}=`) : undefined
+  const terms = columns.flatMap((column, index) => {
+    if (key[index] === null && (column.direction === "asc") !== nullsLow) return []
     const parts = columns.slice(0, index).map((earlier, at) => equal(quote(dialect, earlier.segments), key[at]))
     parts.push(after(quote(dialect, column.segments), column.direction, key[index]))
     return parts.length === 1 && parts[0]!.startsWith("(") ? parts[0]! : `(${parts.join(" AND ")})`
   })
-  return { text: `(${terms.join(" OR ")})`, values }
+  const text = terms.length === 0 ? "(1 = 0)" : `(${terms.join(" OR ")})`
+  return { text: start ? `(${start} AND ${text})` : text, values }
 }
 
 const show = (value: KeyValue) => (typeof value === "bigint" ? value.toString() : JSON.stringify(value))

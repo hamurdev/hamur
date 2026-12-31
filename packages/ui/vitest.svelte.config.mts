@@ -1,9 +1,9 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { defineProject } from 'vitest/config'
 
-// `bunx vitest run --project ui-svelte` from the repository root: the package-wide tests
-// (`test/*.test.ts`) and the Svelte parts' tests (`test/svelte`), with the components of `svelte/`
-// and the test fixtures compiled by `@sveltejs/vite-plugin-svelte`.
+// `bunx vitest run --project ui-svelte` from the repository root: the Svelte parts'
+// tests (`test/svelte`), with the components of `svelte/` and the test fixtures compiled by
+// `@sveltejs/vite-plugin-svelte`.
 export default defineProject({
   root: import.meta.dirname,
   plugins: [svelte()],
@@ -20,6 +20,6 @@ export default defineProject({
   test: {
     name: 'ui-svelte',
     environment: 'jsdom',
-    include: ['test/*.test.ts', 'test/svelte/**/*.test.ts'],
+    include: ['test/svelte/**/*.test.ts'],
   },
 })

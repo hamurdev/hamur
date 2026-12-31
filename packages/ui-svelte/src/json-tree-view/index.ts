@@ -32,6 +32,6 @@ export {
   formatJsonTreeViewPath,
   getJsonTreeViewContainerIds,
   getJsonTreeViewCopyText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/json-tree-view'
 
 export { TreeItemDataAttributes as JsonTreeViewItemDataAttributes } from '../tree/dataAttributes'

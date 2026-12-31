@@ -1,9 +1,8 @@
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   REPEATER_CREATE_ITEM_WARNING,
   REPEATER_STATUS_DELAY,
   addRepeaterItem,
-  createChangeEventDetails,
   getRepeaterAnnouncement,
   getRepeaterIndex,
   getRepeaterItemLabel,
@@ -17,18 +16,19 @@ import {
   getRepeaterRename,
   getRepeaterRows,
   getRepeaterValueWarnings,
+  isRepeaterAtMax,
+  isRepeaterAtMin,
+  isRepeaterRemovalActive,
+  removeRepeaterItem,
+} from '@hamur/ui-core/repeater'
+import {
   getSortableListHandleAriaProps,
   getSortableListHandleLabel,
   getSortableListMoveButtonTarget,
   getSortableListMoveLabel,
-  isRepeaterAtMax,
-  isRepeaterAtMin,
-  isRepeaterRemovalActive,
-  moveFormRows,
-  removeRepeaterItem,
-  styleToString,
-  trackFormRows,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/sortable-list'
+import { moveFormRows, trackFormRows } from '@hamur/ui-core/form-rows'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   AnyInstance,
   FormRows,
@@ -46,14 +46,10 @@ import type {
   RepeaterRow,
   TextDirection,
 } from '@hamur/ui-core'
-import {
-  HELD,
-  defineOptions,
-  definePrimitive,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { HELD } from '@hamur/ui-core/primitive/held'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'

@@ -3,10 +3,8 @@ import {
   INLINE_COMPLETION_CARET_X,
   INLINE_COMPLETION_CARET_Y,
   INLINE_COMPLETION_DEFAULTS,
-  REASONS,
   canRequestInlineCompletion,
   canShowInlineCompletion,
-  createChangeEventDetails,
   createInlineCompletionAcceptDetails,
   fitInlineCompletion,
   getInlineCompletionAnnouncement,
@@ -14,11 +12,11 @@ import {
   getInlineCompletionLabels,
   getInlineCompletionRest,
   getInlineCompletionWord,
-  isComposingKeyEvent,
   isInlineCompletionTyping,
-  toNativeEvent,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/inline-completion'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type {
   HotkeyKeyEvent,
   InlineCompletionAcceptEventDetails,
@@ -30,7 +28,8 @@ import type {
   InlineCompletionSuggestionAction,
   InlineCompletionUnit,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, linked, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   Linked,

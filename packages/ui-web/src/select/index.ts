@@ -1,7 +1,7 @@
 import { SelectFieldLink, selectPrimitive, selectTags, selectValueOf } from '@hamur/ui-dom/select'
 import type { SelectView } from '@hamur/ui-dom/select'
 import type { SelectRuntime } from '@hamur/ui-dom/popups/selectRuntime'
-import { hasSelectedValue } from '@hamur/ui-core'
+import { hasSelectedValue } from '@hamur/ui-core/select'
 import { listForm } from '../internals/list-form'
 import { groupRoot } from '../internals/field'
 import {

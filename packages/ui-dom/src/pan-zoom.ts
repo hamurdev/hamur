@@ -1,7 +1,6 @@
+import { BASE_UI_SWIPE_IGNORE_SELECTOR, DEFAULT_SWIPE_IGNORE_SELECTOR } from '@hamur/ui-core/swipe'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  BASE_UI_SWIPE_IGNORE_SELECTOR,
-  DEFAULT_SWIPE_IGNORE_SELECTOR,
-  REASONS,
   clampFramePan,
   clampPanZoom,
   getFittedBox,
@@ -9,7 +8,7 @@ import {
   getPanZoomWheelDistance,
   getPanZoomWheelZoom,
   getZoomedFramePan,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/pan-zoom'
 import type { PanZoomFrame, PanZoomPoint } from '@hamur/ui-core'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'

@@ -21,7 +21,7 @@ import {
   SCROLL_AREA_VARS,
   SCROLL_END_TIMEOUT,
   SCROLL_TIMEOUT,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/scroll-area'
 import type {
   Coords,
   HiddenState,
@@ -37,7 +37,8 @@ import { platform } from '@hamur/ui-utils/platform'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { Timeout } from '@hamur/ui-utils/useTimeout'
 import { getComputedStyle } from '@floating-ui/utils/dom'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { AnyInstance, Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 

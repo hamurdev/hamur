@@ -10,8 +10,6 @@ import {
   INFINITE_SCROLL_UNNAMED_TRIGGER_WARNING,
   INFINITE_SCROLL_VIRTUALIZER_COUNT_WARNING,
   INFINITE_SCROLL_VIRTUALIZER_SCROLLER_WARNING,
-  createChangeEventDetails,
-  createEdgeTrigger,
   getInfiniteScrollAnnouncement,
   getInfiniteScrollEdgeDistance,
   getInfiniteScrollKeyAction,
@@ -21,11 +19,12 @@ import {
   getInfiniteScrollSideStatus,
   isInfiniteScrollAutomaticReason,
   isInfiniteScrollFocusEdge,
-  mergeTagListLabels,
   shouldInfiniteScrollLoad,
-  styleToString,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/infinite-scroll'
+import { createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import { createEdgeTrigger } from '@hamur/ui-core/virtualizer'
+import { mergeTagListLabels } from '@hamur/ui-core/tag-list'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   InfiniteScrollActions,
   InfiniteScrollLabels,
@@ -41,7 +40,9 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { HELD } from './primitive/bind'
 import { isEditableTarget } from './editable-target'
@@ -206,6 +207,7 @@ export class InfiniteScrollController {
   private focusedArticle: HTMLElement | null = null
   private lastCount = -1
   private pendingTriggerFocus: InfiniteScrollSide | null = null
+  private startScroller: HTMLElement | null = null
   private correctStart: (() => void) | null = null
   private startScrollCleanup: (() => void) | null = null
   private snapshot: InfiniteScrollSnapshot
@@ -258,12 +260,19 @@ export class InfiniteScrollController {
       runtime.abort?.abort()
       runtime.abort = null
       runtime.pending = false
+      runtime.calling = false
+      runtime.started = false
+      runtime.status = null
+      runtime.pressed = null
+      runtime.boundary = null
       runtime.loadingTimeout.clear()
       runtime.recheckFrame.cancel()
       runtime.observer?.disconnect()
       runtime.observer = null
       runtime.observerKey = ''
     })
+    this.pendingTriggerFocus = null
+    this.snapshot = this.createSnapshot(this.snapshot.version + 1)
     this.checkTimeout.clear()
     this.focusFrame.cancel()
     this.clearStartRecord()
@@ -450,6 +459,10 @@ export class InfiniteScrollController {
     }
     const key = sentinel ? `${threshold}|${orientation}` : ''
     const root = sentinel ? this.getObserverRoot(sentinel) : null
+    if (side === 'start' && this.correctStart && this.startScroller !== root) {
+      if (runtime.started) this.recordStart()
+      else this.clearStartRecord()
+    }
     if (runtime.observer && runtime.observerKey === key && runtime.observer.root === root) {
       return
     }
@@ -463,10 +476,12 @@ export class InfiniteScrollController {
     if (typeof Observer !== 'function') {
       return
     }
-    runtime.observer = new Observer(() => this.checkSide(side), {
-      root,
-      rootMargin: getInfiniteScrollRootMargin(orientation, threshold),
-    })
+    runtime.observer = new Observer(
+      (_, observer) => {
+        if (runtime.observer === observer) this.checkSide(side)
+      },
+      { root, rootMargin: getInfiniteScrollRootMargin(orientation, threshold) },
+    )
     runtime.observerKey = key
     runtime.observer.observe(sentinel)
   }
@@ -856,6 +871,7 @@ export class InfiniteScrollController {
     const target: EventTarget = scroller ?? ownerWindow(first)
     const onScroll = () => refreshScrollAnchor(record, space)
     target.addEventListener('scroll', onScroll, { passive: true })
+    this.startScroller = scroller
     this.correctStart = () => correctScrollAnchor(record, space)
     this.startScrollCleanup = () => {
       target.removeEventListener('scroll', onScroll)
@@ -868,6 +884,7 @@ export class InfiniteScrollController {
     this.startFrame.cancel()
     this.startScrollCleanup?.()
     this.startScrollCleanup = null
+    this.startScroller = null
     this.correctStart = null
   }
 
@@ -912,7 +929,6 @@ export class InfiniteScrollController {
     if (previous === null) {
       return
     }
-    const labels = this.getLabels()
     if (status === 'loading') {
       // A controlled loading flag can arrive one render after the request, before the frame.
       if (side === 'start') this.startFrame.cancel()
@@ -924,12 +940,13 @@ export class InfiniteScrollController {
         }
         runtime.loadingTimeout.start(INFINITE_SCROLL_LOADING_STATUS_DELAY, () => {
           if (this.mounted && this.getStatus(side) === 'loading') {
-            this.status.announce(getInfiniteScrollAnnouncement('loading', labels, {}))
+            this.status.announce(getInfiniteScrollAnnouncement('loading', this.getLabels()))
           }
         })
       }
       return
     }
+    const labels = this.getLabels()
     if (previous !== 'loading' && !runtime.started) {
       if (status === 'error' && previous !== 'error') {
         this.status.announce(getInfiniteScrollAnnouncement('error', labels, {}))

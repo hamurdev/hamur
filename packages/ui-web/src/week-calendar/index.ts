@@ -6,7 +6,7 @@ import {
   getWeekStart,
   getWeeksInWeekYear,
   parseWeekString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/date'
 import type { WeekCalendarGrid } from '@hamur/ui-core'
 import {
   WeekCalendarFieldLink,

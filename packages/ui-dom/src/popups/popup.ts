@@ -1,5 +1,5 @@
 import { ownerDocument } from '@hamur/ui-utils/owner'
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 import type { Context } from '@hamur/ui-core'
 import { afterCurrentAnimations } from './animations'
 import { getInteractionType } from './focusScope'

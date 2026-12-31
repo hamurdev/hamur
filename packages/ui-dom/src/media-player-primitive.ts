@@ -6,7 +6,7 @@ import {
   getMediaPlayerSeekButtonName,
   getMediaPlayerTimeParts,
   isMediaPlayerButtonNamed,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/media-player'
 import type {
   MediaPlayerActions,
   MediaPlayerChangeEventDetails,
@@ -16,7 +16,9 @@ import type {
   MediaPlayerTextTrack,
   MediaPlayerTimeType,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'

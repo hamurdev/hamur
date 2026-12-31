@@ -1,7 +1,7 @@
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { getWindow, isElement } from '@floating-ui/utils/dom'
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import type { AnyInstance } from '@hamur/ui-core'
 import { createVirtualElement, isMouseBasedEvent } from './clientPoint'
 import {

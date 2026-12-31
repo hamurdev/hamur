@@ -39,6 +39,31 @@ describe('kernel state', () => {
   const create = (options: Record<string, unknown> = {}) =>
     k.kernel.createInstance(define(), { host: k.testHost.host(), options })
 
+  it('runs the readers of a signal key again, even for two writes in one batch', () => {
+    const { definePrimitive, defineOptions } = k.kernel
+    const { signal } = k.internals
+    const primitive = definePrimitive({
+      name: 'signalled',
+      options: defineOptions({}),
+      state: () => ({ touched: signal() }),
+      api: (context) => ({
+        touch: (key: string) => {
+          context.set('touched', [key])
+          context.set('touched', [key])
+        },
+      }),
+    })
+    const instance = k.kernel.createInstance(primitive, { host: k.testHost.host() })
+    const seen: number[] = []
+    instance.watch((tracker) => {
+      seen.push(instance.view(tracker).state.touched.at('a'))
+    })
+    instance.api.touch('b')
+    expect(seen).toEqual([0])
+    instance.api.touch('a')
+    expect(seen).toEqual([0, 2])
+  })
+
   it('reads an option default, and the option once given', () => {
     const instance = create()
     expect(instance.options.disabled).toBe(false)
