@@ -60,8 +60,8 @@ const ids = new WeakMap<object, string>()
 const paths = new WeakMap<object, string>()
 let nextId = 0
 
-/** A stable id of `file` for its whole life, used as a key. */
-export function getFileUploadId(file: File) {
+/** A stable key for an accepted file or an individual rejection. */
+export function getFileUploadId(file: File | FileUploadRejection) {
   let id = ids.get(file)
   if (id === undefined) {
     nextId += 1
@@ -158,8 +158,7 @@ function getAccept(accept: string | FileUploadAccept | null | undefined) {
 }
 
 /** Whether a MIME type matches one of the MIME tokens (`type/*` or exact). */
-function isTypeAccepted(type: string, accept: FileUploadAccept) {
-  const mime = stripParameters(type)
+function isMimeAccepted(mime: string, accept: FileUploadAccept) {
   if (mime === '') {
     return false
   }
@@ -185,7 +184,7 @@ export function isFileAccepted(
   if (parsed.extensions.some((extension) => name.endsWith(extension))) {
     return true
   }
-  return isTypeAccepted(file.type, parsed)
+  return isMimeAccepted(stripParameters(file.type), parsed)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -515,12 +514,23 @@ export function removeFileUploadFile(value: readonly File[], file: File): File[]
   return value.filter((item) => item !== file)
 }
 
-/** The rejections without the one of `file`. */
+/** Match a rendered occurrence, or the first rejection for a file-only Item. */
+function rejectionIndex(
+  rejections: readonly FileUploadRejection[],
+  file: File,
+  rejection?: FileUploadRejection,
+) {
+  return rejections.findIndex((entry) => entry.file === file && (!rejection || entry === rejection))
+}
+
+/** Dismiss one occurrence, leaving the other rejections in order. */
 export function removeFileUploadRejection(
   rejections: readonly FileUploadRejection[],
   file: File,
+  rejection?: FileUploadRejection,
 ): FileUploadRejection[] {
-  return rejections.filter((rejection) => rejection.file !== file)
+  const index = rejectionIndex(rejections, file, rejection)
+  return rejections.filter((_, position) => position !== index)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -534,11 +544,10 @@ export interface FileUploadDragItem {
 }
 
 /**
- * The verdict of a drag from its items. `reject`: no file item, too many files for the room (two
- * or more without `multiple`, any with no room left), or every file item has a type that no MIME
- * token matches and `accept` has no extension token. `accept`: every file item has a type a MIME
- * token matches (any type without `accept`) and the count fits. `unknown` otherwise: no items
- * (Safari), empty types, extension tokens. Size and `validate` wait for the drop.
+ * Count MIME matches before applying the single-file limit. A mixed drag can still replace the
+ * current file. With `multiple`, matching files can fill the remaining room even if some overflow.
+ * Empty types and extensions can leave the result unknown until drop, as can a missing item list.
+ * Size, duplicates and `validate` wait for the drop.
  */
 export function getFileUploadDragVerdict(options: {
   items: readonly FileUploadDragItem[] | null | undefined
@@ -551,27 +560,26 @@ export function getFileUploadDragVerdict(options: {
   if (items.length === 0) {
     return 'unknown'
   }
-  const files = items.filter((item) => item.kind === 'file')
-  if (files.length === 0) {
-    return 'reject'
-  }
-  if ((!options.multiple && files.length > 1) || options.room <= 0) {
+  if (options.room <= 0) {
     return 'reject'
   }
   const accept = getCachedAccept(options.accept)
-  if (accept.any) {
-    return 'accept'
-  }
-  const typed = files.every((item) => stripParameters(item.type) !== '')
-  if (typed && accept.extensions.length === 0) {
-    if (files.every((item) => !isTypeAccepted(item.type, accept))) {
-      return 'reject'
+  let files = 0
+  let matches = 0
+  let uncertain = accept.extensions.length > 0
+  for (const item of items) {
+    if (item.kind !== 'file') continue
+    files += 1
+    const mime = accept.any ? '' : stripParameters(item.type)
+    if (accept.any || isMimeAccepted(mime, accept)) {
+      matches += 1
+      if (!options.multiple && matches > 1) return 'reject'
+    } else if (!mime) {
+      uncertain = true
     }
   }
-  if (typed && files.every((item) => isTypeAccepted(item.type, accept))) {
-    return 'accept'
-  }
-  return 'unknown'
+  if (!files || (!matches && !uncertain)) return 'reject'
+  return matches === files ? 'accept' : 'unknown'
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -755,20 +763,20 @@ export function getFileUploadItemState(
   model: FileUploadModel,
   file: File,
   rejected: boolean,
+  rejection?: FileUploadRejection,
 ): FileUploadItemState {
-  const list = rejected ? model.rejections.map((rejection) => rejection.file) : model.value
-  const errors = rejected
-    ? (model.rejections.find((rejection) => rejection.file === file)?.errors ?? NO_ERRORS)
-    : NO_ERRORS
+  const index = rejected
+    ? rejectionIndex(model.rejections, file, rejection)
+    : model.value.indexOf(file)
   return {
     file,
     name: file.name,
     size: file.size,
     type: file.type,
     path: getFileUploadPath(file),
-    index: list.indexOf(file),
+    index,
     rejected,
-    errors,
+    errors: (rejected && model.rejections[index]?.errors) || NO_ERRORS,
   }
 }
 

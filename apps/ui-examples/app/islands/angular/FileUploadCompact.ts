@@ -21,8 +21,13 @@ import { FileUpload } from '@hamur/ui-angular/file-upload'
         }
       </ul>
       <ul hamurFileUploadList rejected #rejected="hamurFileUploadList" class="file-upload-inline">
-        @for (file of rejected.files(); track file) {
-          <li hamurFileUploadItem [file]="file" class="file-upload-chip">
+        @for (record of rejected.rejections(); track record) {
+          <li
+            hamurFileUploadItem
+            [file]="record.file"
+            [rejection]="record"
+            class="file-upload-chip"
+          >
             <span hamurFileUploadItemName class="file-upload-name"></span>
             <span hamurFileUploadItemError class="file-upload-error"></span>
             <button hamurFileUploadItemRemove class="file-upload-remove">
