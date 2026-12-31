@@ -937,7 +937,7 @@
           "type": "TimeGranularity",
           "default": null,
           "required": false,
-          "description": "The finest segment shown. The default is the minute, or finer when `step` needs it.",
+          "description": "The finest segment shown. By default, the field infers it from `step` or uses minutes.",
           "kind": "prop",
           "frameworks": {
             "react": {
@@ -971,7 +971,7 @@
           "type": "number",
           "default": null,
           "required": false,
-          "description": "How far an arrow key moves, in seconds: a whole number of one segment's unit, within that\nsegment (`900`, not `90` or `5400`). It does not make a value invalid.",
+          "description": "The arrow key increment in seconds. With the default units, `900` steps by 15 minutes.\nA step of `5400` works when `largestUnit` is `'minutes'`. Step size does not affect validity.",
           "kind": "prop",
           "frameworks": {
             "react": {

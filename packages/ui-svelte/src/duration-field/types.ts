@@ -45,12 +45,12 @@ export interface DurationFieldRootProps extends Omit<
    */
   largestUnit?: DurationLargestUnit | undefined
   /**
-   * The finest segment shown. The default is the minute, or finer when `step` needs it.
+   * The finest segment shown. By default, the field infers it from `step` or uses minutes.
    */
   granularity?: TimeGranularity | undefined
   /**
-   * How far an arrow key moves, in seconds: a whole number of one segment's unit, within that
-   * segment (`900`, not `90` or `5400`). It does not make a value invalid.
+   * The arrow key increment in seconds. With the default units, `900` steps by 15 minutes.
+   * A step of `5400` works when `largestUnit` is `'minutes'`. Step size does not affect validity.
    */
   step?: number | undefined
   /**

@@ -59,6 +59,22 @@ function typeAll(config: FieldConfig, type: FieldEditableType, text: string, fro
 }
 
 describe('duration field: segments', () => {
+  it('types the displayed Han decimal digits into the active segment', () => {
+    const config = resolveDurationFieldConfig({ locale: 'zh-Hans-u-nu-hanidec' })
+    expect(typeAll(config, 'minute', '〇五').parts.minute).toBe(5)
+  })
+
+  it('pastes the numeric segments rendered with Han decimal digits', () => {
+    const config = resolveDurationFieldConfig({
+      locale: 'zh-Hans-u-nu-hanidec',
+      granularity: 'millisecond',
+      unitDisplay: 'none',
+    })
+    const value = 'PT1H2M3.05S'
+    const parts = parsePastedValue(config, row(config, value))
+    expect(parts && valueFromParts(config, parts)).toBe(value)
+  })
+
   it.each<{ input: DurationFieldConfigInput; types: FieldEditableType[] }>([
     { input: {}, types: ['hour', 'minute'] },
     { input: { granularity: 'second' }, types: ['hour', 'minute', 'second'] },
@@ -338,6 +354,7 @@ describe('duration field: editing', () => {
     { text: 'PT90M', value: 'PT1H30M' },
     { text: ' PT1H30M ', value: 'PT1H30M' },
     { text: '1:30', value: 'PT1H30M' },
+    { text: '一:三〇', value: null, input: { locale: 'en-x-nu-hanidec' } },
     { text: '1 : 05', value: 'PT1H5M' },
     { text: '１:３０', value: 'PT1H30M' },
     { text: '90', value: 'PT90M', input: { largestUnit: 'minutes' } },
@@ -357,6 +374,15 @@ describe('duration field: editing', () => {
       input: { granularity: 'millisecond', locale: 'de-DE' },
     },
     { text: '25:00', value: null, input: { max: 'PT24H' } },
+    { text: 'PT25H', value: null, input: { max: 'PT24H' } },
+    { text: 'PT1500M', value: null, input: { max: 'PT24H' } },
+    { text: '24:00', value: 'PT24H', input: { max: 'PT24H' } },
+    { text: 'PT24H', value: 'PT24H', input: { max: 'PT24H' } },
+    { text: 'PT1440M', value: 'PT24H', input: { max: 'PT24H' } },
+    { text: 'PT24H30M', value: 'PT24H30M', input: { max: 'PT24H' } },
+    { text: 'PT1H31M', value: null, input: { largestUnit: 'minutes', max: 'PT90M' } },
+    { text: 'PT1000H', value: null },
+    { text: 'PT999H', value: 'PT999H' },
     { text: '1:02:03', value: null },
     { text: '90', value: null },
     { text: '30m 5s', value: null },

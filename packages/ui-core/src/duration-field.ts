@@ -1,4 +1,9 @@
-import { emptyFieldParts, granularityFromStep, isFieldStarted } from './dateField'
+import {
+  emptyFieldParts,
+  formatFieldNumber,
+  granularityFromStep,
+  isFieldStarted,
+} from './dateField'
 import type {
   FieldConfig,
   FieldEditableType,
@@ -216,6 +221,9 @@ export function resolveDurationFieldConfig(input: DurationFieldConfigInput): Fie
     return parts
   }
 
+  const totalMilliseconds = (parts: FieldParts) =>
+    SEGMENT_TYPES.reduce((sum, type) => sum + (parts[type] ?? 0) * segmentMs(type), 0)
+
   const config: FieldConfig = {
     kind: 'duration',
     locale,
@@ -229,6 +237,15 @@ export function resolveDurationFieldConfig(input: DurationFieldConfigInput): Fie
     periods: ['', ''],
     rules: {
       stops: top,
+      normalizeDigits(text) {
+        // Intl's hanidec digits are not Unicode decimal digits.
+        if (!/\p{Ideographic}/u.test(text)) return text
+        const digits = formatFieldNumber(locale, 123456789, 10)
+        return text.replace(/\p{Ideographic}/gu, (char) => {
+          const index = digits.indexOf(char)
+          return index < 0 ? char : String(index)
+        })
+      },
       // Alone, the segment has no next one to move on to, so it takes digits past a short `max`.
       typingMax: types.length > 1 ? topMax : Math.max(topMax, DURATION_FIELD_TOP_MAX),
       partsFromValue,
@@ -236,18 +253,14 @@ export function resolveDurationFieldConfig(input: DurationFieldConfigInput): Fie
         if (!isFieldStarted(config, parts)) {
           return null
         }
-        const ms = SEGMENT_TYPES.reduce(
-          (sum, type) => sum + (parts[type] ?? 0) * segmentMs(type),
-          0,
-        )
-        return durationFromMilliseconds(ms, largestUnit)
+        return durationFromMilliseconds(totalMilliseconds(parts), largestUnit)
       },
       getBounds,
       getLayout: (parts) => buildLayout(types, parts, display, locale),
       parsePasted(text) {
         const parts = partsFromValue(text)
         if (parts) {
-          return parts
+          return (parts[top] ?? 0) > topMax ? null : parts
         }
         const tokens = plain(text).trim().split(/(\D+)/)
         if (tokens.length !== types.length * 2 - 1) return null
@@ -275,7 +288,7 @@ export function resolveDurationFieldConfig(input: DurationFieldConfigInput): Fie
           }
           pasted[type] = value
         }
-        return pasted
+        return Number.isSafeInteger(totalMilliseconds(pasted)) ? pasted : null
       },
       formatValue(value) {
         const ms = durationToMilliseconds(value)
