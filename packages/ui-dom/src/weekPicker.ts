@@ -1,4 +1,4 @@
-import { WEEK_PICKER_INITIAL_FOCUS_SELECTOR, WEEK_PICKER_WARNINGS } from '@hamur/ui-core'
+import { WEEK_PICKER_INITIAL_FOCUS_SELECTOR, WEEK_PICKER_WARNINGS } from '@hamur/ui-core/weekPicker'
 import type { Props } from '@hamur/ui-core'
 import { nameSource } from './name-check'
 import { warn } from '@hamur/ui-utils/warn'

@@ -1,12 +1,12 @@
 import * as React from 'react'
 import { getComputedStyle } from '@floating-ui/utils/dom'
 import { ownerDocument } from '@hamur/ui-utils/owner'
-import { resolveActiveSnapPoint, resolveSnapPoints } from '@hamur/ui-core'
+import { resolveActiveSnapPoint, resolveSnapPoints } from '@hamur/ui-core/drawer'
 import type { ResolvedDrawerSnapPoint } from '@hamur/ui-core'
 import { useDialogRootContext } from './DialogRootContext'
 import { useDrawerRootContext } from './DrawerRootContext'
 
-export { closestSnapPointIndex, getSnapPointSwipeMovement } from '@hamur/ui-core'
+export { closestSnapPointIndex, getSnapPointSwipeMovement } from '@hamur/ui-core/drawer'
 
 /**
  * Upstream's `useDrawerSnapPoints`, as a hook of the neutral layer: the adapter's own is a

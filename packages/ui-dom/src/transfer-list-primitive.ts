@@ -1,19 +1,16 @@
 import { nameSource } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { TRANSFER_LIST_ACTIONS, getTransferListKeyshortcuts } from '@hamur/ui-core/transfer-list'
 import {
-  REASONS,
-  TRANSFER_LIST_ACTIONS,
   compareItemEquality,
-  createChangeEventDetails,
   defaultItemEquality,
-  getSelectFieldStringValue,
-  getTransferListKeyshortcuts,
-  hasSelectedValue,
-  isListboxItemSelected,
   isSelectedValueDirty,
-  styleToString,
-  warnControlledSwitch,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/item-equality'
+import { getSelectFieldStringValue, hasSelectedValue } from '@hamur/ui-core/select'
+import { isListboxItemSelected } from '@hamur/ui-core/listbox'
+import { styleToString } from '@hamur/ui-core/props'
+import { warnControlledSwitch } from '@hamur/ui-core/controllable-state'
 import type {
   AnyInstance,
   ChangeEventDetails,
@@ -27,14 +24,10 @@ import type {
   TransferListLabels,
   TransferListSide,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  linked,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, FieldState, Linked, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { getClipboardTriggerText } from './clipboard'

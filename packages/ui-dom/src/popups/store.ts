@@ -1,5 +1,5 @@
 import { EMPTY_OBJECT } from '@hamur/ui-utils/empty'
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 import type { ChangeEventDetails as BaseChangeEventDetails } from '@hamur/ui-core'
 import { createEventEmitter } from './createEventEmitter'
 import { dispatchOpenChange } from './dispatchOpenChange'

@@ -4,10 +4,6 @@ import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/sha
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import {
   IMAGE_COMPARE_LABEL_WARNING,
-  REASONS,
-  SLIDER_COMPOSITE_KEYS,
-  SLIDER_KEYS,
-  createGenericEventDetails,
   getImageCompareAriaValueText,
   getImageCompareDividerStyle,
   getImageCompareHandleStyle,
@@ -16,12 +12,14 @@ import {
   getImageCompareRootStyle,
   getImageCompareValue,
   getImageCompareValueAtPointer,
-  getRangeLocale,
-  getSliderWritingMode,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/image-compare'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { SLIDER_COMPOSITE_KEYS, SLIDER_KEYS, getSliderWritingMode } from '@hamur/ui-core/slider'
+import { getRangeLocale } from '@hamur/ui-core/range'
+import { styleToString } from '@hamur/ui-core/props'
 import type { ImageCompareLayout, ImageCompareOrientation } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   PartContext,

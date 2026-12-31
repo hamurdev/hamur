@@ -1,16 +1,16 @@
 import { nameSource, resolveLabelledBy } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS } from '@hamur/ui-core/events'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
+import { getDataTableSortDirection } from '@hamur/ui-core/data-table'
 import {
-  REASONS,
-  defaultItemEquality,
-  getDataTableSortDirection,
   getTreegridAriaProps,
   getTreegridLabels,
   getTreegridRowAriaProps,
   getTreegridRowHeaderStyle,
   getTreegridRowState,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/treegrid'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   DataTableSort,
   DataTableSortDirection,
@@ -19,7 +19,9 @@ import type {
   TreegridLabels,
   TreegridRowState,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,

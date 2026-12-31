@@ -1,4 +1,4 @@
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import { tokenFieldKind, tokenFieldPrimitive, tokenFieldTags } from '@hamur/ui-dom/token-field'
 import { defineCombobox } from '../internals/combobox'
 import { addStatus } from '../internals/commit'

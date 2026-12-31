@@ -6,7 +6,7 @@ import type {
   DataTableLabels,
   DataTableSort,
 } from '@hamur/ui-core'
-import { createVirtualizerHost } from '@hamur/ui-dom'
+import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
 import type { DataTableHighlightDetails } from '@hamur/ui-dom'
 import { dataTablePrimitive, dataTableTags } from '@hamur/ui-dom/data-table-primitive'
 import type { DataTableApi, DataTableView } from '@hamur/ui-dom/data-table-primitive'

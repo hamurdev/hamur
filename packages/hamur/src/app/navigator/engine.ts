@@ -8,6 +8,8 @@ import { createPreloads } from "./preloads.ts"
 import { createRepaint } from "./repaint.ts"
 import { createSwapSteps } from "./swap-steps.ts"
 
+export { paint } from "./repaint.ts"
+
 export type EngineContext = ReturnType<typeof engineContext>
 
 function engineContext(host: NavigatorHost) {

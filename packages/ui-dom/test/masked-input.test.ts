@@ -168,6 +168,49 @@ describe('MaskedInputController', () => {
     expect(input.selectionStart).toBe(2)
   })
 
+  it.each(['paste', 'autofill'])('conforms formatted %s while editing raw text', (method) => {
+    const { input, hidden, state, beforeInput, nativeInput, params } = setup({
+      mask: '+1 (999) 999-9999',
+      formatOnBlur: true,
+    })
+    const text = '+1 (617) 253-5702'
+    if (method === 'paste') beforeInput('insertFromPaste', text)
+    else nativeInput(text)
+    expect(state.value).toBe('6172535702')
+    expect(input.value).toBe('6172535702')
+    expect(hidden.value).toBe('6172535702')
+    expect(params().onInvalid).not.toHaveBeenCalled()
+    expect(params().onComplete).toHaveBeenCalledTimes(1)
+    input.blur()
+    expect(input.value).toBe(text)
+  })
+
+  it('refits the stored value and edits with a replacement token transform', () => {
+    const pattern = /[a-zA-Z]/
+    const token = (transform: (char: string) => string) => ({ A: { pattern, transform } })
+    const options = { mask: 'AA', tokens: token((char) => char.toUpperCase()) }
+    const { controller, input, hidden, render, typeText } = setup(options)
+    typeText('a')
+    expect(input.value).toBe('A')
+    options.tokens = token((char) => char.toLowerCase())
+    render()
+    expect(controller.model().value).toBe('a')
+    typeText('B')
+    expect(input.value).toBe('ab')
+    expect(hidden.value).toBe('ab')
+  })
+
+  it('derives keyboard hints from the active mask', () => {
+    const { controller, beforeInput } = setup({
+      mask: (value) => (value.startsWith('1') ? '9aa' : '999'),
+    })
+    expect(controller.model().inputMode).toBe('numeric')
+    beforeInput('insertText', '1')
+    expect(controller.model().inputMode).toBe('text')
+    beforeInput('deleteContentBackward')
+    expect(controller.model().inputMode).toBe('numeric')
+  })
+
   it('reports paste with its own reason and completes', () => {
     const { request, beforeInput, params } = setup()
     beforeInput('insertFromPaste', '(555) 123-4567')

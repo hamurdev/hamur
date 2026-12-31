@@ -1,6 +1,7 @@
 import { computed, h, onBeforeUnmount, onMounted, onUpdated } from 'vue'
 import type { VNode } from 'vue'
-import { handleHiddenInputInvalid, styleToString } from '@hamur/ui-core'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { styleToString } from '@hamur/ui-core/props'
 import type { FieldRootState, ListboxOrientation } from '@hamur/ui-core'
 import {
   ListboxFieldLink,

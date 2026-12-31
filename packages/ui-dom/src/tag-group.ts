@@ -1,14 +1,9 @@
-import {
-  REASONS,
-  compareItemEquality,
-  createChangeEventDetails,
-  defaultItemEquality,
-  getTagGroupLabels,
-  getTagListAnnouncement,
-  isListboxItemSelected,
-  isTagRemovable,
-  styleToString,
-} from '@hamur/ui-core'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { compareItemEquality, defaultItemEquality } from '@hamur/ui-core/item-equality'
+import { getTagGroupLabels } from '@hamur/ui-core/tag-group'
+import { getTagListAnnouncement, isTagRemovable } from '@hamur/ui-core/tag-list'
+import { isListboxItemSelected } from '@hamur/ui-core/listbox'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   ChangeEventDetails,
   GridListMoveDetails,
@@ -17,7 +12,8 @@ import type {
   TagGroupLabels,
   TagGroupRemoveReason,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   PartContext,

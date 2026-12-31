@@ -3,9 +3,12 @@ import { composingKey } from './popups/event'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import {
   REASONS,
-  compareItemEquality,
   createChangeEventDetails,
   createGenericEventDetails,
+  toNativeEvent,
+} from '@hamur/ui-core/events'
+import { compareItemEquality, defaultItemEquality } from '@hamur/ui-core/item-equality'
+import {
   getGridListAnnouncement,
   getGridListAriaProps,
   getGridListColumnCount,
@@ -14,14 +17,12 @@ import {
   getGridListKeyboardDrop,
   getGridListMoveValidity,
   getGridListTargetIndex,
-  getTreeDropPosition,
-  isListboxItemSelected,
-  defaultItemEquality,
   getGridListLabels,
-  stringifyAsLabel,
-  styleToString,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/grid-list'
+import { getTreeDropPosition } from '@hamur/ui-core/tree'
+import { isListboxItemSelected } from '@hamur/ui-core/listbox'
+import { stringifyAsLabel } from '@hamur/ui-core/value-label'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   ChangeEventDetails,
   GridListAnnouncement,
@@ -47,7 +48,8 @@ import type { RowSelectionEvent } from './row-selection'
 import { RegistrationOrder, registeredByValue } from './document-order'
 import { LiveStatus } from './live-status'
 import { autoScrollOnDrag } from './drag-auto-scroll'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   Context,

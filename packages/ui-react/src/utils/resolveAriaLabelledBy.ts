@@ -1,1 +1,1 @@
-export { getDefaultLabelId, resolveAriaLabelledBy } from '@hamur/ui-core'
+export { getDefaultLabelId, resolveAriaLabelledBy } from '@hamur/ui-core/slider'

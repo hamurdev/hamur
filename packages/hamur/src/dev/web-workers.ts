@@ -2,6 +2,7 @@ import { mkdir } from "node:fs/promises"
 import { isAbsolute, join, resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import type { HamurContext } from "../build/context.ts"
+import { type BrowserFile, checkBrowserFile } from "../build/import-guard.ts"
 import { envDefines } from "../build/env.ts"
 import { realPath } from "../build/paths.ts"
 import { publicPath } from "../build/asset-name.ts"
@@ -88,7 +89,7 @@ export function createDevWorkers(
   const reads = new Map<string, Set<string>>()
   const builds = createBuildsUnderSaves()
 
-  const compile = async (hash: string, file: string): Promise<Built> => {
+  const compile = async (hash: string, file: BrowserFile): Promise<Built> => {
     const client: Bun.BuildConfig = {
       entrypoints: [file],
       define: { ...envDefines(hamur.options, hamur.env, "client"), ...build.define },
@@ -102,11 +103,15 @@ export function createDevWorkers(
       Bun.write(join(directory, "hook.js"), WORKER_HOOK),
       Bun.write(entry, `import "./hook.js";\nimport ${JSON.stringify(file)};\n`),
     ])
-    const worker = await runWorkerBuild(hamur, workerBuildConfig(hamur, file, client, true, entry), file)
+    const worker = await runWorkerBuild(
+      hamur,
+      workerBuildConfig(hamur, checkBrowserFile(hamur, entry), client, true),
+      file,
+    )
     return {
       code: `${worker.code.replace(/\n*$/, "\n")}//# sourceMappingURL=${hash}.js.map\n`,
       ...(worker.map ? { map: fileSources(worker.map, worker.inputs, rootDir) } : {}),
-      inputs: new Set([realPath(file), ...worker.inputs]),
+      inputs: new Set([file, ...worker.inputs]),
     }
   }
 
@@ -124,25 +129,26 @@ export function createDevWorkers(
       if (request.method !== "GET" && request.method !== "HEAD") return undefined
       const found = lookup(new URL(request.url).pathname)
       if (!found) return undefined
-      const { hash, file, map } = found
-      let pending = built.get(hash)
-      if (!pending) {
-        const current = builds.run(() => compile(hash, file))
-        built.set(hash, (pending = current))
-        reads.set(hash, new Set([realPath(file)]))
-        current.then(
-          (worker) => {
-            if (built.get(hash) === current) reads.set(hash, worker.inputs)
-          },
-          (error: unknown) => {
-            if (built.get(hash) === current) built.delete(hash)
-            buildLogger("hamur").error(error instanceof Error ? error.message : String(error))
-          },
-        )
-      }
+      const { hash, map } = found
       const headers = { "cache-control": "no-cache" }
       let worker: Built
       try {
+        const file = checkBrowserFile(hamur, found.file)
+        let pending = reads.get(hash)?.has(file) ? built.get(hash) : undefined
+        if (!pending) {
+          const current = builds.run(() => compile(hash, file))
+          built.set(hash, (pending = current))
+          reads.set(hash, new Set([file]))
+          current.then(
+            (worker) => {
+              if (built.get(hash) === current) reads.set(hash, worker.inputs)
+            },
+            (error: unknown) => {
+              if (built.get(hash) === current) built.delete(hash)
+              buildLogger("hamur").error(error instanceof Error ? error.message : String(error))
+            },
+          )
+        }
         worker = await pending
       } catch (error) {
         return new Response(error instanceof Error ? error.message : String(error), {

@@ -75,7 +75,14 @@ const publicReader =
     const file = join(publicDir, path)
     const info = await stat(file).catch(() => undefined)
     if (!info?.isFile()) return undefined
-    return { size: info.size, mtimeMs: info.mtimeMs, open: () => Bun.file(file).stream() }
+    return {
+      size: info.size,
+      mtimeMs: info.mtimeMs,
+      open(range) {
+        const blob = Bun.file(file)
+        return (range ? blob.slice(range.start, range.end + 1) : blob).stream()
+      },
+    }
   }
 
 /** `.output/public/` as a static host serves it: files, `<path>.html`, `<path>/index.html`, else `404.html` with status 404. */

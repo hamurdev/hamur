@@ -1,6 +1,6 @@
 import { getContext, onDestroy, setContext, untrack } from 'svelte'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom'
+import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import {
   TreeFieldLink,
   TreeNameCheck,

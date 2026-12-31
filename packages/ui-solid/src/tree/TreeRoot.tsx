@@ -12,7 +12,7 @@ import {
 import type { JSX } from '@solidjs/web'
 import { EMPTY_ARRAY, NOOP } from '@hamur/ui-utils/empty'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-import { handleHiddenInputInvalid } from '@hamur/ui-core'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
 import type {
   ChangeEventDetails as CoreChangeEventDetails,
   FieldRootState,
@@ -22,7 +22,7 @@ import type {
   TreeMoveDetails,
   TreeOrientation,
 } from '@hamur/ui-core'
-import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom'
+import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import {
   TreeFieldLink,

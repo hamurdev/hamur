@@ -1,16 +1,19 @@
 import {
   MASKED_INPUT_INSERT_TYPES,
+  getMaskedInputEdit,
+  getMaskedInputFallback,
+  mapMaskedInputCaret,
+  settleMaskedInputMask,
+} from '@hamur/ui-core/masked-input'
+import {
   PHONE_INPUT_CONTROLLED_WARNING,
   PHONE_INPUT_NO_INPUT_WARNING,
   PHONE_INPUT_NO_METADATA_WARNING,
   PHONE_INPUT_TRIGGER_LABEL_WARNING,
-  REASONS,
   createPhoneInputChangeDetails,
   createPhoneInputCountryChangeDetails,
   createPhoneInputInvalidDetails,
   formatPhoneInputText,
-  getMaskedInputEdit,
-  getMaskedInputFallback,
   getPhoneInputCallingCode,
   getPhoneInputCountries,
   getPhoneInputCountryName,
@@ -20,14 +23,13 @@ import {
   getPhoneInputNumberDetails,
   getPhoneInputPattern,
   getPhoneInputValueEntry,
-  mapMaskedInputCaret,
   matchPhoneInputCountry,
   normalizePhoneInputEntry,
   parsePhoneInputEntry,
   readPhoneInputEntry,
-  settleMaskedInputMask,
-  toAsciiDigits,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/phone-input'
+import { REASONS } from '@hamur/ui-core/events'
+import { toAsciiDigits } from '@hamur/ui-core/dateField'
 import type {
   MaskedInputHistorySnapshot,
   MaskedInputParsedMask,
@@ -42,14 +44,9 @@ import type {
   PhoneInputMetadata,
   PhoneInputNumberDetails,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInputStyle,
-  opt,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInputStyle } from '@hamur/ui-core/primitive/capabilities'
 import type { AnyInstance, FieldState, PartTree } from '@hamur/ui-core/primitive/index'
 import { warn } from '@hamur/ui-utils/warn'
 import {

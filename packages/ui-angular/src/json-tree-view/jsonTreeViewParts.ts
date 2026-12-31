@@ -16,9 +16,11 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal, TemplateRef, ViewContainerRef, WritableSignal } from '@angular/core'
-import { isJsonTreeViewContainerType } from '@hamur/ui-core'
+import { isJsonTreeViewContainerType } from '@hamur/ui-core/json-tree-view'
+
 import type { JsonTreeViewNode, JsonTreeViewType } from '@hamur/ui-core'
-import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
+import { TreeNameCheck } from '@hamur/ui-dom/tree'
+import { checkJsonTreeViewParts } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewTextPiece } from '@hamur/ui-dom'
 import { jsonTreeViewPrimitive } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewApi, JsonTreeViewView } from '@hamur/ui-dom/json-tree-view'

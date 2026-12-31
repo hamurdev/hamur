@@ -1,6 +1,6 @@
 import { onDestroy, untrack } from 'svelte'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createVirtualizerHost } from '@hamur/ui-dom'
+import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
 import {
   ListboxFieldLink,
   ListboxNameCheck,

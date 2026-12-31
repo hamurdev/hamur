@@ -1,6 +1,6 @@
 import { Fragment, defineComponent, h, inject, onMounted, provide, watch } from 'vue'
 import type { InjectionKey, PropType, SlotsType } from 'vue'
-import { getPaginationValueText, getPaginationValues } from '@hamur/ui-core'
+import { getPaginationValueText, getPaginationValues } from '@hamur/ui-core/pagination'
 import type {
   ChangeEventDetails,
   PaginationChangeReason,

@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createInstance } from '@hamur/ui-core/primitive/index'
+import { reset } from '@hamur/ui-utils/warn'
+import { announce, liveAnnouncerPrimitive } from '../../src/live-announcer'
+
+const cleanups: (() => void)[] = []
+
+function mount(parent = document.body) {
+  const instance = createInstance(liveAnnouncerPrimitive, { host: { env: 'browser', document } })
+  const root = parent.appendChild(document.createElement('div'))
+  const polite = root.appendChild(document.createElement('div'))
+  const assertive = root.appendChild(document.createElement('div'))
+  const { attach } = instance.api
+  cleanups.push(
+    () => instance.destroy(),
+    () => root.remove(),
+    attach('root', root),
+  )
+  const detach = attach('polite', polite)
+  cleanups.push(detach, attach('assertive', assertive))
+  return { root, polite, assertive, detach, attach }
+}
+
+beforeEach(() => {
+  reset()
+  vi.useFakeTimers()
+})
+afterEach(() => {
+  while (cleanups.length) cleanups.pop()!()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('LiveAnnouncer registration', () => {
+  it.each(['same', 'replacement'])('ignores a stale detach for the %s node', async (kind) => {
+    const { root, polite, detach, attach } = mount()
+    const node = kind === 'same' ? polite : root.appendChild(document.createElement('div'))
+    cleanups.push(attach('polite', node))
+    detach()
+    announce('Saved')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(node.textContent).toBe('Saved')
+  })
+
+  it.each(['inert', 'hidden', 'aria-hidden'])(
+    'moves held assertive messages out of a subtree that becomes %s',
+    async (attribute) => {
+      const fallback = mount()
+      const current = mount()
+      announce('First', { politeness: 'assertive' })
+      announce('Second', { politeness: 'assertive' })
+      current.root.setAttribute(attribute, 'true')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(current.assertive.textContent).toBe('')
+      expect(fallback.polite.textContent).toBe('')
+      expect(Array.from(fallback.assertive.children, (node) => node.textContent)).toEqual([
+        'First',
+        'Second',
+      ])
+    },
+  )
+
+  it('respects the mount delay of the fallback and preserves call order', async () => {
+    const original = mount()
+    announce('First')
+    await vi.advanceTimersByTimeAsync(100)
+    const fallback = mount()
+    original.polite.hidden = true
+    announce('Second')
+    await vi.advanceTimersByTimeAsync(199)
+    expect(original.polite.textContent).toBe('')
+    expect(fallback.polite.textContent).toBe('')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(fallback.polite.textContent).toBe('FirstSecond')
+  })
+
+  it('distinguishes hidden regions from missing announcers', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { root } = mount()
+    root.hidden = true
+    announce('Hidden')
+    announce('Still hidden')
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn.mock.calls[0][0]).toContain('no accessible live region')
+  })
+})

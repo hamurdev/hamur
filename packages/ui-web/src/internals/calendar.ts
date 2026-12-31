@@ -6,13 +6,8 @@
  * web spelling of the five's children function), keyed by their value and kept while the page
  * changes; a Cell reads its grid's unit and month, and a Day, Month or Year its Cell's value.
  */
-import {
-  formatDayNumber,
-  getCalendarDayState,
-  getCalendarPeriodText,
-  getWeekdayName,
-  parseDate,
-} from '@hamur/ui-core'
+import { formatDayNumber, getWeekdayName, parseDate } from '@hamur/ui-core/date'
+import { getCalendarDayState, getCalendarPeriodText } from '@hamur/ui-core/calendar'
 import type { CalendarModel, CalendarUnit, DateString } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { resolveCalendarCellUnit } from '@hamur/ui-dom/calendar'

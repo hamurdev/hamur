@@ -2,25 +2,19 @@ import { nameSource, resolveLabelledBy } from './name-check'
 import { triggerPopupBindings } from './popups/popoverRuntime'
 import { namePopup } from './popups/popupName'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import {
-  REASONS,
-  createChangeEventDetails,
-  defaultItemEquality,
   getTreeSelectTriggerAriaProps,
   getTreeSelectValueText,
-  getTreeSelectedValues,
-  isComposingKeyEvent,
-  isTreeDirty,
-  isTreeFilled,
   shouldTreeSelectCloseOnSelect,
-} from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/tree-select'
+import { getTreeSelectedValues, isTreeDirty, isTreeFilled } from '@hamur/ui-core/tree'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, Context, PartContext } from '@hamur/ui-core/primitive/index'
 import {
   TreeNameCheck,

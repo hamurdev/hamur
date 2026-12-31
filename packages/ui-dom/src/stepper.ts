@@ -1,20 +1,20 @@
 import { NameCheck, nameSource } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
 import {
-  REASONS,
   StepperCompletion,
-  comesBeforeInSameTree,
-  createChangeEventDetails,
-  focusFirstInvalidWithin,
-  getInvalidFieldsWithin,
   getStepperAnnouncement,
   getStepperIndex,
   getStepperMoveCheck,
   getStepperNextValue,
   getStepperPreviousValue,
   getStepperReachability,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/stepper'
+import {
+  comesBeforeInSameTree,
+  focusFirstInvalidWithin,
+  getInvalidFieldsWithin,
+} from '@hamur/ui-core/form'
 import type {
   FormRegistry,
   Props,
@@ -27,21 +27,13 @@ import type {
   StepperStep,
   StepperUserChangeReason,
 } from '@hamur/ui-core'
-import {
-  TabsValueReconciler,
-  getStepperLabels,
-  getStepperStateText,
-  getStepperValueText,
-  styleToString,
-} from '@hamur/ui-core'
+import { TabsValueReconciler } from '@hamur/ui-core/tabs'
+import { getStepperLabels, getStepperStateText, getStepperValueText } from '@hamur/ui-core/stepper'
+import { styleToString } from '@hamur/ui-core/props'
 import type { StepperOrientation } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  keyed,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, keyed } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Behavior, Context, Keyed, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { ownerDocument } from '@hamur/ui-utils/owner'

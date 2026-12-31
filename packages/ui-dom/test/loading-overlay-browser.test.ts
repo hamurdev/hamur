@@ -110,6 +110,15 @@ describe.skipIf(typeof document === 'undefined')('LoadingOverlay in a browser', 
     expect(focused).toEqual([rendered.root, rendered.first])
   })
 
+  it('returns from the body to the Root with finalFocus false', () => {
+    const rendered = render({ finalFocus: false })
+    block(rendered)
+    rendered.root.blur()
+    expect(document.activeElement).toBe(document.body)
+    rendered.update({ loading: false })
+    expect(document.activeElement).toBe(rendered.root)
+  })
+
   it('stays on the Root when the element was hidden meanwhile', () => {
     const rendered = render()
     block(rendered)

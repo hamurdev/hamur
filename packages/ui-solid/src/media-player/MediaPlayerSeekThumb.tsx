@@ -1,6 +1,6 @@
 import { merge, omit } from 'solid-js'
-import { getMediaPlayerSeekValueText } from '@hamur/ui-core'
-import { getMediaPlayerSeekValues } from '@hamur/ui-dom'
+import { getMediaPlayerSeekValueText } from '@hamur/ui-core/media-player'
+import { getMediaPlayerSeekValues } from '@hamur/ui-dom/media-player'
 import { SliderThumb } from '../slider/SliderThumb'
 import type { SliderThumbProps, SliderThumbState } from '../slider/SliderThumb'
 import { useMediaPlayerView } from './MediaPlayerRoot'

@@ -1378,6 +1378,23 @@ describe.skipIf(!ported)('hotkeys', () => {
   })
 
   describe('composite widgets', () => {
+    it.each(['listbox', 'option'])('reserves Space for the focused %s', async (id) => {
+      await render(<Page />)
+      const listbox = byTestId('listbox')
+      byTestId('option').id = 'active-option'
+      listbox.setAttribute('aria-activedescendant', 'active-option')
+      const page = register('Space')
+      await focus(id)
+      const space = { key: ' ', code: 'Space' }
+      expect(await press(space)).toBe(false)
+      expect(page.fn).not.toHaveBeenCalled()
+
+      const scoped = register('Space', { target: byTestId(id) })
+      expect(await press(space)).toBe(true)
+      expect(scoped.fn).toHaveBeenCalledTimes(1)
+      expect(page.fn).not.toHaveBeenCalled()
+    })
+
     const ARROWS = [
       { name: 'an option of a listbox', id: 'option', hotkey: 'ArrowDown', key: 'ArrowDown' },
       { name: 'an option of a listbox', id: 'option', hotkey: 'Home', key: 'Home' },
@@ -1730,6 +1747,27 @@ describe.skipIf(!ported)('hotkeys', () => {
 
       await press(modK())
 
+      expect(fn).toHaveBeenCalledTimes(1)
+    })
+
+    it.skipIf(isJSDOM)('restores a shortcut when the top dialog closes', async () => {
+      const first = createElement('dialog')
+      const second = createElement('dialog')
+      onTestFinished(() => first.remove())
+      onTestFinished(() => second.remove())
+      const control = createElement('button', first)
+      const foreground = createElement('button', second)
+      const { fn } = register('Mod+K', { control })
+      await act(async () => first.showModal())
+      expect(control).toHaveFocus()
+      await act(async () => second.showModal())
+      expect(foreground).toHaveFocus()
+      expect(await press(modK())).toBe(false)
+      expect(fn).not.toHaveBeenCalled()
+
+      await act(async () => second.close())
+      expect(control).toHaveFocus()
+      expect(await press(modK())).toBe(true)
       expect(fn).toHaveBeenCalledTimes(1)
     })
 

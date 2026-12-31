@@ -1,9 +1,8 @@
 import vue from '@vitejs/plugin-vue'
 import { defineProject } from 'vitest/config'
 
-// `bunx vitest run --project ui-vue` from the repository root: the package-wide tests
-// (`test/*.test.ts`) and the Vue parts' tests (`test/vue`), with the single-file components of
-// `vue/` compiled by `@vitejs/plugin-vue`.
+// `bunx vitest run --project ui-vue` from the repository root: the Vue parts' tests
+// (`test/vue`), with the single-file components of `vue/` compiled by `@vitejs/plugin-vue`.
 export default defineProject({
   root: import.meta.dirname,
   plugins: [vue()],
@@ -24,6 +23,6 @@ export default defineProject({
   test: {
     name: 'ui-vue',
     environment: 'jsdom',
-    include: ['test/*.test.ts', 'test/vue/**/*.test.ts'],
+    include: ['test/vue/**/*.test.ts'],
   },
 })

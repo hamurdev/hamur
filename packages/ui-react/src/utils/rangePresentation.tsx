@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
-import { RANGE_PRESENTATION_TEXT } from '@hamur/ui-core'
+import { RANGE_PRESENTATION_TEXT } from '@hamur/ui-core/range'
 
 /**
  * A range root's children followed by the hidden `x` that makes NVDA read the label:

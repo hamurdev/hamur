@@ -121,6 +121,7 @@ Return a `Response` to end the request early:
 - `req` is an `IncomingMessage`-shaped readable: `method`, `url` (the path and query, whole, not cut at the route), `headers` in lower case, `httpVersion` and `socket.remoteAddress`.
 - The body is streamed when the handler reads it, under `server.maxBodySize` (a `bodyLimit` rule raises it); a larger `content-length` is a 413 before the handler runs.
 - `res` is a `ServerResponse`-shaped writable with `statusCode`, `statusMessage`, `setHeader`, `getHeader`, `removeHeader`, `hasHeader`, `writeHead`, `write`, `end`, `headersSent`, `flushHeaders` and the `finish` and `close` events. The answer starts at the first `write`, `flushHeaders` or `end`, and later `res.write` chunks stream to the client in order, so a handler can stream.
+- `res.writeHead(200, undefined, headers)` sends the same headers as `res.writeHead(200, headers)`. Either form accepts an object or a flat list of names and values.
 - A header value with a line break throws, as in node.
 - `next()` hands the request to the stages after the route (the page, then the 404), as if the route had not matched.
 - `next(error)` fails the request with that error: a 500 unless it is a `createError`. Express would answer with its `status`.
@@ -148,7 +149,7 @@ Return a `Response` to end the request early:
 - Returning nothing continues.
 - Returning a value ends the request with it.
 - `await next()` runs the rest and returns its response, so code after it sees the answer and can set `event.response.headers`; a returned `Response` replaces the answer.
-- If middleware chooses a different answer while `next()` is pending, or the replacement sets a cookie, Hamur sends `Cache-Control: private, no-store` without CDN cache headers or cache tags. Returning the result or a `Response` that uses its body keeps the usual cache rules.
+- If middleware chooses a different answer while `next()` is pending, or the replacement sets a cookie, Hamur sends `Cache-Control: private, no-store` without CDN cache headers or cache tags. This still holds if `beforeResponse` removes the cookie. Returning the result or a `Response` that uses its body keeps the usual cache rules.
 - `next({ context })` merges values into `event.context`.
 - A throw is the request's error, and a thrown `redirect()` redirects.
 - An entry `{ route: "/admin/**", handler }` runs only under that path; the pattern is a route rule's (`*` one segment, a last `**` zero or more segments), below `app.baseURL`, and `/admin/**` also matches `/admin`. Under `app.caseSensitive: false` it matches in any case.
@@ -211,7 +212,8 @@ A `CONNECT`, `TRACE` or `TRACK` request is answered `501 Not Implemented` as pla
 ## Plugins and hooks
 
 - A `definePlugin(fn)` in the `plugins` list runs once, when the server starts, or at the first request on Cloudflare, Vercel and Netlify. It gets `{ hooks, runtimeConfig, log, addLogSink, addSpanExporter, addMetricExporter }`.
-- The hooks are `request(event)`, `beforeResponse(event, response)`, `afterResponse(event, response)`, `error(error, event)`, `render:html` and `close`. They return nothing and cannot replace the response; `beforeResponse` may change its headers.
+- The hooks are `request(event)`, `beforeResponse(event, response)`, `afterResponse(event, response)`, `error(error, event)`, `render:html` and `close`. They return nothing and cannot replace the response.
+- `beforeResponse` may change headers. If the hook puts personal information in a header, call `noStore(event)` to prevent caching. The hook cannot give an answer a lifetime when Hamur requires `no-store`. To allow caching, remove the reason for that restriction, such as the call to `noStore()`.
 - A hook that throws is logged and the response still goes out, except `request`, whose error answers the request.
 - `close` runs when the `bun` or `node` server shuts down: on the first `SIGTERM` or `SIGINT` the server stops accepting connections, lets requests in flight finish for up to 10 seconds, runs `close` and exits with code 0; a second signal exits with code 1.
 - See [Deploy](/deploy/presets/bun#shutdown).

@@ -174,8 +174,8 @@ describe('headerPrimitive', () => {
   })
 
   describe('static Rows', () => {
-    it('gives the Root their height, and covers only the others', async () => {
-      const { element } = await header([
+    it('holds only leading static Rows even when a later static Row has focus', async () => {
+      const { element, rows } = await header([
         { scrollPolicy: 'static', height: 30 },
         { scrollPolicy: 'sticky', height: 60 },
         { scrollPolicy: 'static', height: 20 },
@@ -186,6 +186,10 @@ describe('headerPrimitive', () => {
       await scrollTo(500)
       expect(element.hasAttribute('data-stuck')).toBe(true)
       expect(page.scroller.style.getPropertyValue('--sticky-offset-top')).toBe('80px')
+      rows[2].button.focus()
+      await settle()
+      expect(element.style.getPropertyValue('--header-static-height')).toBe('30px')
+      expect(read('--sticky-offset-top')).toBe('80px')
     })
 
     it('stays while focus or an open popup is in one, and leaves again after', async () => {
@@ -214,10 +218,22 @@ describe('headerPrimitive', () => {
       expect(height()).toBe('0px')
 
       first.button.removeAttribute('data-popup-open')
-      await scrollTo(710)
       await settle()
       expect(height()).toBe('30px')
       expect(read('--sticky-offset-top')).toBe('60px')
+    })
+
+    it('releases the static Row when the last layer of a portaled popup closes', async () => {
+      const { element, rows } = await header([{ scrollPolicy: 'static', height: 30 }, {}])
+      await scrollTo(500)
+      const popup = layer(document.createElement('div'), rows[0].button)
+      s.pushLayer(document, popup)
+      cleanups.push(() => s.popLayer(document, popup))
+      await settle()
+      expect(element.style.getPropertyValue('--header-static-height')).toBe('0px')
+      s.popLayer(document, popup)
+      await settle()
+      expect(element.style.getPropertyValue('--header-static-height')).toBe('30px')
     })
 
     it('leaves once focus moves to another Row, but not during a press', async () => {
@@ -314,7 +330,9 @@ describe('headerPrimitive', () => {
       const { button } = rows[2]
       button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
       button.focus()
+      Resizes.fire()
       expect(isHidden(rows[1].element)).toBe(true)
+      expect(shiftOf(rows[2].element)).toBe('40px')
       button.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
       expect(isHidden(rows[1].element)).toBe(true)
       await tick()
@@ -426,6 +444,11 @@ describe('headerPrimitive', () => {
         name: 'an expanded popup trigger',
         attributes: { 'aria-haspopup': 'dialog', 'aria-expanded': 'true' },
         held: true,
+      },
+      {
+        name: 'an expanded disclosure with aria-haspopup="false"',
+        attributes: { 'aria-haspopup': 'false', 'aria-expanded': 'true' },
+        held: false,
       },
       { name: 'aria-expanded alone', attributes: { 'aria-expanded': 'true' }, held: false },
     ])('with $name in the header, stays: $held', async ({ attributes, held }) => {
