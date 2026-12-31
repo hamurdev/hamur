@@ -21,5 +21,5 @@ export { ComboboxEmpty as Empty } from '../combobox/ComboboxEmpty'
 export { ComboboxSeparator as Separator } from '../combobox/ComboboxSeparator'
 // Upstream's Autocomplete `useFilter` is the plain locale-aware matcher, without the single
 // selection handling of Combobox's.
-export { getFilter as useFilter } from '@hamur/ui-dom'
+export { getFilter as useFilter } from '@hamur/ui-dom/filter'
 export { useFilteredItems } from '../combobox/hooks'

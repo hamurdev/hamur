@@ -1,6 +1,6 @@
 import { inject } from 'vue'
 import type { InjectionKey } from 'vue'
-import { findTabKey, getTabIdByPanelValue } from '@hamur/ui-core'
+import { findTabKey, getTabIdByPanelValue } from '@hamur/ui-core/tabs'
 import type {
   TabActivationDirection,
   TabMetadata,

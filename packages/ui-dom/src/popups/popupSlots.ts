@@ -1,4 +1,5 @@
-import { keyed, opt } from '@hamur/ui-core/primitive/index'
+import { keyed } from '@hamur/ui-core/primitive/define'
+import { opt } from '@hamur/ui-core/primitive/options'
 import type { Align, Side } from './anchorPositioning'
 import type { TransitionStatus } from './types'
 

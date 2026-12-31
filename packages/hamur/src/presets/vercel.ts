@@ -367,7 +367,7 @@ export function isrRequest(request: Request, baseURL: string): Request | Respons
   const { raw, rest } = splitIsrParam(url.search)
   const matches = request.headers.get("x-now-route-matches")
   const named = matches ? new URLSearchParams(matches).get(ISR_ROUTE_PARAM) : null
-  url.search = rest
+  url.search = rest ? `?${rest}` : ""
   const candidates = [raw === undefined ? undefined : decodedOnce(raw), named ?? undefined]
   const path = candidates.find((candidate) => restorable(candidate, baseURL))
   const asked = candidates.flatMap((candidate) => {

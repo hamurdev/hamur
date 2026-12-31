@@ -4,10 +4,17 @@ import { availableParallelism } from "node:os"
 import { basename, dirname, extname, join } from "node:path"
 import { shownPath } from "../config/errors.ts"
 import { contentType } from "../shared/static.ts"
-import { META_EXTENSIONS, PLACEHOLDER_EXTENSIONS, SCRIPT_KINDS, resolveAsset, svgModules } from "./assets.ts"
+import {
+  type AssetUrl,
+  META_EXTENSIONS,
+  PLACEHOLDER_EXTENSIONS,
+  SCRIPT_KINDS,
+  resolveAsset,
+  svgModules,
+} from "./assets.ts"
 import { sha256Hex } from "./asset-name.ts"
 import type { HamurContext } from "./context.ts"
-import { checkBrowserFile, STYLE_EXTENSIONS } from "./import-guard.ts"
+import { type BrowserFile, browserBytes, checkBrowserFile, STYLE_EXTENSIONS } from "./import-guard.ts"
 import { importUses, isTyped } from "./import-attributes.ts"
 import { fromRealPath, namespaceFile, namespacePath, realPath } from "./paths.ts"
 import {
@@ -120,9 +127,18 @@ export function limitSubBuilds<A extends unknown[], R>(limit: number, build: (..
 
 const run = limitSubBuilds(availableParallelism(), subBuild)
 
-async function subBuild(hamur: HamurContext, file: string, shown: string, script?: ScriptJob): Promise<Bundled> {
-  const { rootDir, dev } = hamur.options
-  const argument = JSON.stringify({ file, rootDir, script, minify: !dev })
+export interface SubBuildJob extends ScriptJob {
+  file: BrowserFile
+  specifier: string
+  kind: "script" | "css"
+  target: BuildTarget
+  minify: boolean
+}
+
+async function subBuild(job: SubBuildJob): Promise<Bundled> {
+  const { file, roots } = job
+  const { rootDir } = roots
+  const argument = JSON.stringify(job)
   const child = Bun.spawn([process.execPath, SUB_BUILD, argument], {
     cwd: dirname(file),
     stdin: "ignore",
@@ -139,7 +155,7 @@ async function subBuild(hamur: HamurContext, file: string, shown: string, script
     answer = JSON.parse(text)
   } catch {}
   const refused = answer.refused?.[0]
-  if (refused && !script?.entry)
+  if (refused && !job.entry)
     throw new DiagnosticError(
       "HAMUR_E1371",
       diagnostic("HAMUR_E1371", {
@@ -152,25 +168,23 @@ async function subBuild(hamur: HamurContext, file: string, shown: string, script
       }),
     )
   if (refused) throw new PageScriptImportError(rootDir, file, refused, [...(answer.inputs ?? []), refused.importer])
-  if (code !== 0 || answer.text === undefined)
+  if (code !== 0 || answer.text === undefined) {
+    const shown = shownPath(rootDir, file)
+    const script = job.kind === "script"
     throw new Error(
       `${shown}: ${answer.error ?? (errors.trim() || `the ${script ? "script" : "CSS"} build exited with ${code}`)}`,
     )
-  const inputs = [...new Set([file, ...(answer.inputs ?? [])])]
-  return {
-    ...(answer.css ? { css: answer.css } : {}),
-    text: answer.text,
-    ...(answer.map === undefined ? {} : { map: answer.map }),
-    inputs,
   }
+  const inputs = [...new Set([file, ...(answer.inputs ?? [])])]
+  return { ...answer, text: answer.text, inputs }
 }
 
 /** The bundler's text of `file`: a stylesheet as minified CSS, a script as one ES module for the browser, minified in a build; a `Bun.build` inside a plugin callback never settles (Bun 1.4.4), so a child process runs it. A cached text of a `.css` file or a script is reused while every file the build read hashes as before; a Sass, Less or Stylus file is built each time, as its partials are not in the metafile. */
-async function bundleFile(hamur: HamurContext, file: string, shown: string, pageScript?: ScriptJob): Promise<Bundled> {
-  if (extname(file).toLowerCase() !== ".css" && !isScript(file)) return run(hamur, file, shown)
-  if (isScript(file)) pageScript ??= scriptPolicy(hamur)
-  const key = `${hamur.options.dev ? "dev" : "build"}:${file}${pageScript ? `?script:${JSON.stringify(pageScript)}` : ""}`
-  const pending = stableBundle(file, () => run(hamur, file, shown, pageScript), bundles.get(key))
+async function bundleFile(job: SubBuildJob): Promise<Bundled> {
+  const { file, kind } = job
+  if (kind === "css" && extname(file).toLowerCase() !== ".css") return run(job)
+  const key = JSON.stringify(job)
+  const pending = stableBundle(file, () => run(job), bundles.get(key))
   bundles.set(key, pending)
   pending.catch(() => {
     if (bundles.get(key) === pending) bundles.delete(key)
@@ -261,11 +275,7 @@ export function queryDependents(hamur: HamurContext, files: readonly string[]): 
  * class that throws on the server. `?init` and `?module` of a `.wasm` file resolve into `hamur-wasm`. A query it does not know is left to later plugins and, last, to `queryGuard`.
  * `url` is the asset URL writer of the build or of dev.
  */
-export function queryPlugin(
-  hamur: HamurContext,
-  url: (file: string, source?: string) => Promise<string>,
-  target: BuildTarget,
-): Bun.BunPlugin {
+export function queryPlugin(hamur: HamurContext, url: AssetUrl, target: BuildTarget): Bun.BunPlugin {
   const { rootDir, buildDir } = hamur.options
   const queried = (file: string): Queried => queriedOf(hamur, file)
   const fail = (importer: string, subject: string, message: string) =>
@@ -283,7 +293,7 @@ export function queryPlugin(
           const name = query.split("&")[0]!
           if (!CLAIMED.has(name)) return undefined
           const specifier = path.slice(0, at)
-          const file = resolveAsset(hamur, specifier, resolveDir)
+          let file = resolveAsset(hamur, specifier, resolveDir)
           if (!file) return undefined
           const shown = JSON.stringify(path)
           if (name === "no-inline")
@@ -309,7 +319,7 @@ export function queryPlugin(
                 diagnostic("HAMUR_E1479", { specifier: shown }),
                 importer ? { at: shownPath(rootDir, importer) } : undefined,
               )
-            checkPageScriptFile(hamur, file, importer, path)
+            file = checkPageScriptFile(hamur, file, importer, path)
           }
           if (WASM_FORMS.has(name) && extension !== "wasm") throw fail(importer, shown, `?${name} takes .wasm files`)
           if (isTyped(attributes)) {
@@ -333,40 +343,47 @@ export function queryPlugin(
                 importer ? { at: shownPath(rootDir, importer) } : undefined,
               )
             }
-            return { path: await svgModule(file) }
+            return { path: await svgModule(checkBrowserFile(hamur, file, { importer, form: path, target })) }
           }
           if (target === "client" && (name === "url" || WORKERS.has(name) || name === "inline"))
-            checkBrowserFile(hamur, file, importer, path)
+            file = checkBrowserFile(hamur, file, { importer, form: path })
           if (importer && (!namespace || namespace === "file") && !WORKERS.has(name))
             queried(file).importers.add(importer)
           if (WASM_FORMS.has(name))
             return { path: namespacePath(rootDir, `${file}?${name}`), namespace: WASM_NAMESPACE }
-          return { path: namespacePath(rootDir, `${file}?${query}`), namespace: NAMESPACE }
+          return { path: namespacePath(rootDir, `${file}?${query}`), namespace: NAMESPACE, pluginData: path }
         },
       )
 
       const noteInputs = (file: string, inputs: Iterable<string>): void => void (queried(file).inputs = new Set(inputs))
-      const bundled = async (file: string, query: string): Promise<string> => {
-        const { text, inputs, css } = await bundleFile(hamur, file, shownPath(rootDir, file)).catch((error) => {
-          throw fail(
-            queried(file).importers.values().next().value ?? "",
-            shownPath(rootDir, file) + "?" + query,
-            error.message,
-          )
-        })
-        for (const dependency of css ?? [])
-          checkBrowserFile(hamur, dependency.file, dependency.importer, `${dependency.form} (?${query})`)
-        noteInputs(file, inputs)
+      const minify = !hamur.options.dev
+      const bundled = async (file: BrowserFile, query: string, specifier: string): Promise<string> => {
+        const policy = scriptPolicy(hamur)
+        const kind = isScript(file) ? "script" : "css"
+        const { text, inputs, css } = await bundleFile({ ...policy, file, target, specifier, kind, minify }).catch(
+          (error) => {
+            throw fail(
+              queried(file).importers.values().next().value ?? "",
+              shownPath(rootDir, file) + "?" + query,
+              error.message,
+            )
+          },
+        )
+        const reads = new Set(inputs)
+        for (const { file: path, importer, form } of css ?? [])
+          reads.add(checkBrowserFile(hamur, path, { importer, form: `${form} (?${query})` }))
+        noteInputs(file, reads)
         return text
       }
 
-      const pageScript = async (file: string): Promise<string> => {
+      const pageScript = async (file: BrowserFile, specifier: string): Promise<string> => {
         queried(file).pageScript = true
         try {
-          const built = await bundleFile(hamur, file, shownPath(rootDir, file), pageScriptJob(hamur, file))
+          const job = pageScriptJob(hamur, file)
+          const built = await bundleFile({ ...job, file, target: "client", specifier, kind: "script", minify })
           noteInputs(file, built.inputs)
           await checkPageScriptEnv(hamur, built.inputs, built.text)
-          const value = await pageScriptValue(hamur, file, built, async (text) => url(await written(file, text), file))
+          const value = await pageScriptValue(hamur, file, built, (text) => written(file, text))
           queried(file).src = value.src
           return JSON.stringify(value)
         } catch (error) {
@@ -375,8 +392,7 @@ export function queryPlugin(
         }
       }
 
-      /** The file that holds `text`, what `file` was built into. */
-      const written = async (file: string, text: string): Promise<string> => {
+      const written = async (file: BrowserFile, text: string) => {
         const extension = isScript(file) ? ".js" : ".css"
         const target = join(buildDir, "query", sha256Hex(text), basename(file, extname(file)) + extension)
         if (!(await Bun.file(target).exists())) {
@@ -385,7 +401,8 @@ export function queryPlugin(
           await Bun.write(temporary, text)
           await replaceFile(temporary, target, text)
         }
-        return target
+        const context = { publicDir: join(buildDir, "query") }
+        return url(checkBrowserFile(hamur, target, context), target, context)
       }
       build.onLoad({ filter: /.*/, namespace: NAMESPACE }, async (args) => {
         const path = namespaceFile(rootDir, args.path)
@@ -394,14 +411,19 @@ export function queryPlugin(
         const query = path.slice(at + 1)
         if (WORKERS.has(query.split("&")[0]!))
           return { contents: workerModule(hamur, file, query, target), loader: "js" }
-        const built = STYLE_EXTENSIONS.has(extname(file).toLowerCase()) || isScript(file)
-        if (query === "script") return { contents: `export default ${await pageScript(file)};`, loader: "js" }
+        const specifier: string = args.pluginData
         let value: string
-        if (query === "raw") value = await Bun.file(file).text()
-        else if (query === "url")
-          value = await url(built ? await written(file, await bundled(file, query)) : file, file)
-        else if (built) value = await bundled(file, query)
-        else value = `data:${contentType(file)};base64,${Buffer.from(await Bun.file(file).bytes()).toString("base64")}`
+        if (query === "raw") value = Buffer.from(await browserBytes(hamur, file, target)).toString()
+        else if (query === "script") {
+          const script = await pageScript(checkBrowserFile(hamur, file), specifier)
+          return { contents: `export default ${script};`, loader: "js" }
+        } else if (STYLE_EXTENSIONS.has(extname(file).toLowerCase()) || isScript(file)) {
+          const source = checkBrowserFile(hamur, file, { target })
+          const text = await bundled(source, query, specifier)
+          value = query === "url" ? await written(source, text) : text
+        } else if (query === "url") value = await url(checkBrowserFile(hamur, file, { target }))
+        else
+          value = `data:${contentType(file)};base64,${Buffer.from(await browserBytes(hamur, file, target)).toString("base64")}`
         return { contents: `export default ${JSON.stringify(value)};`, loader: "js" }
       })
     },

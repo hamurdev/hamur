@@ -1,8 +1,7 @@
 import { getComputedStyle } from '@floating-ui/utils/dom'
+import { REASONS } from '@hamur/ui-core/events'
+import { STICKY_FOCUS_PADDING, STICKY_PADDING } from '@hamur/ui-core/sticky'
 import {
-  REASONS,
-  STICKY_FOCUS_PADDING,
-  STICKY_PADDING,
   createActiveSectionPin,
   getActiveSection,
   getActiveSectionPosition,
@@ -10,7 +9,7 @@ import {
   resolveScrollInset,
   scrollActiveSectionPin,
   settleActiveSectionPin,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/active-section'
 import type { ActiveSectionPin, ActiveSectionScroll } from '@hamur/ui-core'
 import { resolveScrollPadding } from './scroll-anchoring'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'

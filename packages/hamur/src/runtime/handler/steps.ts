@@ -141,7 +141,7 @@ export async function runHandlerRoute(pass: Pass, route: LazyServerRoute): Promi
   return chosen === handler ? withWrittenHeaders(response, event.response.headers) : response
 }
 
-export async function runServerMiddleware({ event, enteredMiddleware, url, context }: Pass) {
+export async function runServerMiddleware({ event, enteredMiddleware, url, context }: Pass, requireOpen: () => void) {
   const { setupContext } = context
   const { serverMiddleware } = context.setupContext
   const { redirectAnswer } = context.routing
@@ -153,7 +153,9 @@ export async function runServerMiddleware({ event, enteredMiddleware, url, conte
     enteredMiddleware.add(entry)
     const invoke = async () => {
       try {
-        return await runHandler(await loadHandler(entry), event, "next")
+        const handler = await loadHandler(entry)
+        requireOpen()
+        return await runHandler(handler, event, "next")
       } catch (error) {
         if (isRedirect(error)) return redirectAnswer(error, event, url)
         throw error
@@ -163,6 +165,7 @@ export async function runServerMiddleware({ event, enteredMiddleware, url, conte
       ? inSpan(trace, "middleware " + entry.name, { "hamur.middleware": entry.name }, invoke)
       : invoke())
     if (response) break
+    requireOpen()
   }
   if (setupContext.serverTiming) addServerTiming(event, "mw", performance.now() - start)
   return response

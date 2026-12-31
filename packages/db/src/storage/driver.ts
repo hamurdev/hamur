@@ -168,23 +168,38 @@ export function dbStorageDriver(
     return full
   }
 
-  /** `WHERE` for the rows of this mount equal to `prefix` or below it. */
-  function under(dialect: Dialect, prefix: string): Statement {
+  /**
+   * SQLite's rows starting with `start`, as a range of the primary key. A UTF-16le database orders by bytes, not code
+   * points, so the last character is checked too.
+   */
+  function below(key: string, start: string): Statement {
+    const last = start.slice(-1)
+    const end = start.slice(0, -1) + String.fromCharCode(last.charCodeAt(0) + 1)
+    return {
+      sql: `${key} >= ? AND ${key} < ? AND substr(${key}, ?, 1) = ?`,
+      params: [start, end, [...start].length, last],
+    }
+  }
+
+  /**
+   * `WHERE`s that together match the rows of this mount equal to `prefix` or below it, no row twice. SQLite gets one per
+   * lookup of the primary key: an `OR` of them sorts or scans.
+   */
+  function under(dialect: Dialect, prefix: string): Statement[] {
     const { key } = names(dialect)
     if (prefix === "") {
-      if (base === "") return { sql: "1 = 1", params: [] }
-      if (dialect === "sqlite") return { sql: `substr(${key}, 1, ?) = ?`, params: [[...base].length, base] }
-      return { sql: `${key} LIKE ? ESCAPE '!'`, params: [`${escapeLike(base)}%`] }
+      if (base === "") return [{ sql: "1 = 1", params: [] }]
+      if (dialect === "sqlite") return [below(key, base)]
+      return [{ sql: `${key} LIKE ? ESCAPE '!'`, params: [`${escapeLike(base)}%`] }]
     }
     const full = base + prefix
     if (prefix.endsWith(":")) {
-      if (dialect === "sqlite") return { sql: `substr(${key}, 1, ?) = ?`, params: [[...full].length, full] }
-      return { sql: `${key} LIKE ? ESCAPE '!'`, params: [`${escapeLike(full)}%`] }
+      if (dialect === "sqlite") return [below(key, full)]
+      return [{ sql: `${key} LIKE ? ESCAPE '!'`, params: [`${escapeLike(full)}%`] }]
     }
-    // SQLite's LIKE ignores case; its substr compares exactly
-    if (dialect === "sqlite")
-      return { sql: `(${key} = ? OR substr(${key}, 1, ?) = ?)`, params: [full, [...full].length + 1, `${full}:`] }
-    return { sql: `(${key} = ? OR ${key} LIKE ? ESCAPE '!')`, params: [full, `${escapeLike(full)}:%`] }
+    // SQLite's LIKE ignores case, and ignoring it keeps the primary key out of the search
+    if (dialect === "sqlite") return [{ sql: `${key} = ?`, params: [full] }, below(key, `${full}:`)]
+    return [{ sql: `(${key} = ? OR ${key} LIKE ? ESCAPE '!')`, params: [full, `${escapeLike(full)}:%`] }]
   }
 
   function upsert(dialect: Dialect, key: string, value: Uint8Array, expires: number | undefined): Statement {
@@ -360,17 +375,25 @@ export function dbStorageDriver(
     async getKeys(prefix) {
       const db = await open()
       const { t, key: k, expires: e } = names(db.dialect)
-      const where = under(db.dialect, prefix)
+      const now = Date.now()
+      const wheres = under(db.dialect, prefix)
+      const selects = wheres.map(
+        ({ sql }) => `SELECT ${k} AS ${k} FROM ${t} WHERE ${sql} AND (${e} IS NULL OR ${e} > ?)`,
+      )
       const rows = await all<{ key: unknown }>(db, {
-        sql: `SELECT ${k} AS ${k} FROM ${t} WHERE ${where.sql} AND (${e} IS NULL OR ${e} > ?) ORDER BY ${k}`,
-        params: [...where.params, Date.now()],
+        sql: `${selects.join(" UNION ALL ")} ORDER BY ${k}`,
+        params: wheres.flatMap(({ params }) => [...params, now]),
       })
       return rows.map((row) => text(row.key).slice(base.length))
     },
     async clear(prefix) {
       const db = await open()
-      const where = under(db.dialect, prefix)
-      await exec(db, { sql: `DELETE FROM ${names(db.dialect).t} WHERE ${where.sql}`, params: where.params })
+      const statements = under(db.dialect, prefix).map(({ sql, params }) => ({
+        sql: `DELETE FROM ${names(db.dialect).t} WHERE ${sql}`,
+        params,
+      }))
+      if (statements.length === 1) await exec(db, statements[0]!)
+      else await db.batch(statements.map(({ sql, params }) => db.run(template(sql), ...(params as never[]))))
     },
     async getItems(keys) {
       const db = await open()

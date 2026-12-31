@@ -6,4 +6,4 @@ export {
   removeOTPCharacter,
   replaceOTPValue,
   stripOTPWhitespace,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/otp-field'

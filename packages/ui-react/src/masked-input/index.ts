@@ -1,6 +1,6 @@
 export * as MaskedInput from './index.parts'
 
-export { formatMaskedInput, conformMaskedInput } from '@hamur/ui-core'
+export { formatMaskedInput, conformMaskedInput } from '@hamur/ui-core/masked-input'
 export type {
   MaskedInputFormValue,
   MaskedInputMask,

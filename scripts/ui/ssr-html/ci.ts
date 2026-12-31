@@ -1,4 +1,5 @@
 import { failed, FRAMEWORKS, runSsrHtmlAll } from './ssr-html'
+import { componentsSince } from '../showcase-select'
 import { enumerateStates, stateSpaces } from './ssr-html-states'
 
 /** Components whose complete state spaces are checked on each UI change. */
@@ -197,11 +198,22 @@ export function shard(ids: string[], index: number, count: number, sizeOf = stat
 }
 
 if (import.meta.main) {
-  const [index, count, scope, extra] = process.argv.slice(2)
+  const argv = process.argv.slice(2)
+  const at = argv.indexOf('--changed')
+  const ref = at === -1 ? undefined : argv.splice(at, 2)[1]
+  const [index, count, scope, extra] = argv
   if (!index || !count || (scope !== undefined && scope !== '--all') || extra !== undefined) {
-    throw new Error('Usage: bun scripts/ui/ssr-html/ci.ts <zero-based index> <count> [--all]')
+    throw new Error(
+      'Usage: bun scripts/ui/ssr-html/ci.ts <zero-based index> <count> [--all] [--changed <ref>]',
+    )
   }
-  const ids = shard(scope ? Object.keys(stateSpaces) : components, Number(index), Number(count))
+  const every = scope ? Object.keys(stateSpaces) : components
+  const changed = ref ? componentsSince(ref, every) : undefined
+  if (ref)
+    console.log(`--changed ${ref}: ${changed?.length ?? 'all'} of ${every.length} components`)
+  const selected = changed ?? every
+  if (Number(index) >= selected.length) process.exit(0)
+  const ids = shard(selected, Number(index), Math.min(Number(count), selected.length))
   console.log(`${Object.keys(ungated).length} components outside the SSR pull request gate`)
   console.log(`SSR shard ${index} of ${count} (zero-based): ${ids.join(', ')}`)
   const results = await runSsrHtmlAll(ids)

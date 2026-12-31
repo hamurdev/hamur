@@ -3,7 +3,8 @@ import { ownerDocument } from '@hamur/ui-utils/owner'
 import { platform } from '@hamur/ui-utils/platform'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { isHTMLElement } from '@floating-ui/utils/dom'
-import { createChangeEventDetails, getListboxTargetIndex, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { getListboxTargetIndex } from '@hamur/ui-core/listbox'
 import {
   getMaxListIndex,
   getMinListIndex,

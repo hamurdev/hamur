@@ -1,4 +1,5 @@
-import { isComposingKeyEvent, getHoldEndAction } from '@hamur/ui-core'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { getHoldEndAction } from '@hamur/ui-core/hold-or-latch'
 import type { HoldEndAction, HoldEndCause, HoldInterruptions } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

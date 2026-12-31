@@ -5,8 +5,8 @@ import type {
   MessageThreadInitialPosition,
   MessageThreadLabels,
 } from '@hamur/ui-core'
+import { getMessageThreadPrehydrationScript } from '@hamur/ui-dom/message-thread-prehydration'
 import {
-  getMessageThreadPrehydrationScript,
   messageThreadBranchCount,
   messageThreadBranchesPrimitive,
   messageThreadBranchesTags,
@@ -18,14 +18,14 @@ import {
   messageThreadTags,
   messageThreadTime,
   messageThreadUnreadLabel,
-} from '@hamur/ui-dom'
+} from '@hamur/ui-dom/message-thread'
 import type { MessageThreadActions } from '@hamur/ui-dom'
 import { keyed } from '../calendar-primitive'
 import { usePrehydrationScript } from '../prehydration'
 import { createBareParts, createParts, injectInstance, useOption } from '../primitive'
 import type { PartLife, Parts, RootCapability } from '../primitive'
 
-export { getMessageThreadRowKey, getMessageThreadRows } from '@hamur/ui-core'
+export { getMessageThreadRowKey, getMessageThreadRows } from '@hamur/ui-core/message-thread'
 export type {
   MessageThreadAnnounce,
   MessageThreadInitialPosition,

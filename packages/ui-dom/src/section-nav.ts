@@ -1,17 +1,17 @@
 import { getParentNode } from '@floating-ui/utils/dom'
+import { SCROLL_EDGE_TOLERANCE_PX, getMaxScrollOffset } from '@hamur/ui-core/scroll-edges'
 import {
-  SCROLL_EDGE_TOLERANCE_PX,
   SECTION_NAV_DEFAULTS,
   SECTION_NAV_INDICATOR_CSS_VARS,
-  getMaxScrollOffset,
   getSectionNavEdges,
   getSectionNavIndicatorRenderState,
   getSectionNavLinkWarnings,
   getSectionNavScrollBehavior,
   getSectionNavWarnings,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/section-nav'
 import type { TabIndicatorGeometry } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   PartContext,

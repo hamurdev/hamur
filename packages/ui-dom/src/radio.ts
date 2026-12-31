@@ -1,5 +1,5 @@
 import type { PartTree } from '@hamur/ui-core/primitive/index'
-import { forwardClickToInput } from '@hamur/ui-core'
+import { forwardClickToInput } from '@hamur/ui-core/checked-control'
 import type { Props } from '@hamur/ui-core'
 import {
   createChangeEventDetails,
@@ -7,15 +7,13 @@ import {
   REASONS,
 } from '@hamur/ui-core/events'
 import type { ChangeEventDetails } from '@hamur/ui-core/events'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import {
-  definePrimitive,
-  defineOptions,
   fieldControl,
-  linked,
   getHiddenInputEvent,
   hiddenInput,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   Context,

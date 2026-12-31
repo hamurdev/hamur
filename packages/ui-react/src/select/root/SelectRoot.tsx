@@ -2,7 +2,8 @@
 import * as React from 'react'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import type { ActionDetails } from '@hamur/ui-core/action'
-import { getSerializedSelectValue, hasSelectedValue, isGroupedItems } from '@hamur/ui-core'
+import { getSerializedSelectValue, hasSelectedValue } from '@hamur/ui-core/select'
+import { isGroupedItems } from '@hamur/ui-core/value-label'
 import {
   SelectFieldLink,
   getSelectCollection,

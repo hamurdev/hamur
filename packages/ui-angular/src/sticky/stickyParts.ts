@@ -1,5 +1,5 @@
 import { DestroyRef, ElementRef, inject, untracked } from '@angular/core'
-import { STICKY_CSS } from '@hamur/ui-core'
+import { STICKY_CSS } from '@hamur/ui-core/sticky'
 import { injectCSP } from '../internals/csp'
 import { useInlineStyle } from '../internals/inlineStyle'
 import type { PartHooks } from '../internals/primitive'

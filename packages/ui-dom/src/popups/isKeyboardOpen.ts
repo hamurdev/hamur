@@ -1,4 +1,4 @@
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 
 /**
  * Keyboard and assistive-technology activations produce `detail === 0` clicks; mouse-gesture

@@ -1,6 +1,6 @@
 'use client'
 import type * as React from 'react'
-import { formatAngleSliderValue } from '@hamur/ui-core'
+import { formatAngleSliderValue } from '@hamur/ui-core/angle-slider'
 import { angleSliderPrimitive, getAngleSliderValue } from '@hamur/ui-dom/angle-slider'
 import type { AngleSliderOptions, AngleSliderView } from '@hamur/ui-dom/angle-slider'
 import type { BaseUIComponentProps } from '../../internals/types'

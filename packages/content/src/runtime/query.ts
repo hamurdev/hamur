@@ -413,6 +413,52 @@ function sorter(order: ReadonlyArray<readonly [string, QueryDirection]>): (a: un
   }
 }
 
+// An entries array is never changed after it is read, so what is made of it here holds as long as the array does.
+const pathIndexes = new WeakMap<readonly ContentEntry[], Map<unknown, ContentEntry[]> | null>()
+const sortedCopies = new WeakMap<readonly ContentEntry[], Map<string, ContentEntry[] | null>>()
+
+// Nothing is evicted, so a client that varies the order cannot have copies made over and over.
+const ORDERS_KEPT = 8
+
+const pathOf = (entry: ContentEntry): unknown => (entry as { path?: unknown }).path
+
+/** The entries at `path`, in source order. An array is indexed when it is asked again: one made for a request is not. */
+function atPath(entries: readonly ContentEntry[], path: string): readonly ContentEntry[] {
+  let index = pathIndexes.get(entries)
+  if (index === undefined) {
+    pathIndexes.set(entries, null)
+    return entries.filter((entry) => pathOf(entry) === path)
+  }
+  if (index === null) {
+    index = new Map()
+    for (const entry of entries) {
+      const key = pathOf(entry)
+      const same = index.get(key)
+      if (same) same.push(entry)
+      else index.set(key, [entry])
+    }
+    pathIndexes.set(entries, index)
+  }
+  return index.get(path) ?? []
+}
+
+/** All of `entries` in `order`, kept from the second time the array is asked in it; `undefined` when no copy is kept. */
+function sortedCopy(
+  entries: readonly ContentEntry[],
+  order: ReadonlyArray<readonly [string, QueryDirection]>,
+): readonly ContentEntry[] | undefined {
+  let copies = sortedCopies.get(entries)
+  if (!copies) sortedCopies.set(entries, (copies = new Map()))
+  const key = JSON.stringify(order)
+  let copy = copies.get(key)
+  if (copy === undefined) {
+    if (copies.size < ORDERS_KEPT) copies.set(key, null)
+    return undefined
+  }
+  if (copy === null) copies.set(key, (copy = entries.toSorted(sorter(order))))
+  return copy
+}
+
 function pick(entry: ContentEntry, select: readonly string[]): Record<string, unknown> {
   const out: Record<string, unknown> = { id: entry.id }
   const whole = ["id"]
@@ -478,11 +524,14 @@ export function runQuery(
       `collection ${shown(name)} is read at build, and locale() needs store: "db" read at run time; use where("locale", "=", ${shown(query.locale)})`,
     )
   const where = query.where ?? []
-  const readable = visible ? entries.filter(visible) : entries
-  const found = where.length ? readable.filter((entry) => passes(entry, where)) : [...readable]
-  if (query.count) return found.length
   const order = query.order ?? (collection.order ? [collection.order] : [])
-  const sorted = order.length ? found.sort(sorter(order)) : found
+  const copy = !where.length && !query.count && order.length ? sortedCopy(entries, order) : undefined
+  const path = askedPath(query)
+  const source = copy ?? (path === undefined ? entries : atPath(entries, path))
+  const readable = visible ? source.filter(visible) : source
+  const found = where.length ? readable.filter((entry) => passes(entry, where)) : readable
+  if (query.count) return found.length
+  const sorted = order.length && !copy ? found.toSorted(sorter(order)) : found
   const skip = query.skip ?? 0
   const page = sorted.slice(skip, query.limit === undefined ? undefined : skip + query.limit)
   return query.select ? page.map((entry) => pick(entry, query.select!)) : page.map((entry) => structuredClone(entry))

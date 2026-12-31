@@ -13,7 +13,7 @@ import {
   getPaginationControlState,
   getPaginationValueText,
   getPaginationValues,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/pagination'
 import type { PaginationEntry, PaginationModel } from '@hamur/ui-core'
 import {
   PAGINATION_ELLIPSIS_TEXT,

@@ -1,15 +1,16 @@
 import { getComputedStyle, isShadowRoot } from '@floating-ui/utils/dom'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   TABLE_OF_CONTENTS_DEFAULTS,
   getTableOfContentsDuplicateWarning,
   getTableOfContentsLabels,
   getTableOfContentsTargetWarning,
   getTableOfContentsValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/table-of-contents'
 import type { TableOfContentsLabels } from '@hamur/ui-core'
 import { resolveScrollPadding } from './scroll-anchoring'
-import { defineOptions, definePrimitive, linked, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   ChangeDetails,

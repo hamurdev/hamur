@@ -25,7 +25,14 @@ browserDescribe("serviceWorker.generate", () => {
     )
   }
   beforeAll(async () => {
-    site = await previewFixture("service-worker-precache-html", "service-worker-precache")
+    site = await previewFixture("service-worker-precache-html", "service-worker-precache", async (root) => {
+      await Bun.write(join(root, "app/logo@2x.png"), "offline logo")
+      await editFile(
+        root,
+        "app/pages/about.ts",
+        (source) => `import logo from "../logo@2x.png"\n${source.replace("<main>", '<main data-logo="${logo}">')}`,
+      )
+    })
     removing = await previewFixture("service-worker-precache-html", "service-worker-unregister", (root) =>
       editFile(root, "hamur.config.ts", (source) => source.replace('generate: "precache"', 'generate: "unregister"')),
     )
@@ -261,6 +268,9 @@ browserDescribe("serviceWorker.generate", () => {
 
       await page.goto("/about")
       expect(await page.text()).toContain("About")
+      expect(
+        await page.evaluate<string>(`fetch(document.querySelector("main").dataset.logo).then(r => r.text())`),
+      ).toBe("offline logo")
       expect(await page.evaluate<string>(`fetch("/note.txt").then((response) => response.text())`)).toBe(
         "precached public file\n",
       )

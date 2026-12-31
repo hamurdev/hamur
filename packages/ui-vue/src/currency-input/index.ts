@@ -4,7 +4,7 @@ import {
   formatCurrencyInput,
   getCurrencyFractionDigits,
   parseCurrencyInput,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/currency-input'
 import type {
   CurrencyInputChangeEventDetails,
   CurrencyInputCommitEventDetails,

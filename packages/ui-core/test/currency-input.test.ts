@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  getCurrencyInputValue,
   CURRENCY_MINOR_UNITS,
   CURRENCY_MINOR_UNITS_PUBLISHED,
   EMPTY_CURRENCY_INPUT_STATE,
@@ -496,6 +497,34 @@ describe('edit', () => {
     expect(edit(pending.state, 1, 'insertText', '5').state).toEqual(state('5', true))
   })
 
+  it.each([false, true])('clears a pending sign with fixedDecimalEntry=%s', (fixedDecimalEntry) => {
+    const options = { fixedDecimalEntry }
+    const pending = edit(EMPTY_CURRENCY_INPUT_STATE, 0, 'insertText', '-', options)
+    expect(pending.text).toBe(MINUS)
+    for (const result of [
+      edit(pending.state, 1, 'deleteContentBackward', null, options),
+      edit(pending.state, 0, 'deleteContentForward', null, options),
+      edit(pending.state, [0, 1], 'deleteContentBackward', null, options),
+    ]) {
+      expect(result.rejected).toBe(false)
+      expect(result.state).toEqual(EMPTY_CURRENCY_INPUT_STATE)
+      expect(getCurrencyInputValue(result.state)).toBe(null)
+      expect(result.text).toBe('')
+      expect(result.selectionStart).toBe(0)
+      expect(result.selectionEnd).toBe(0)
+    }
+  })
+
+  it('preserves an entered zero when deleting only its fixed-decimal sign', () => {
+    const result = edit(state('.00', true), 1, 'deleteContentBackward', null, {
+      fixedDecimalEntry: true,
+    })
+    expect(result.rejected).toBe(false)
+    expect(result.state).toEqual(state('.00'))
+    expect(getCurrencyInputValue(result.state)).toBe('0')
+    expect(result.text).toBe('$0.00')
+  })
+
   it('rejects letters and operators with the attempted text (row 45)', () => {
     const value = state('12')
     for (const char of ['a', 'k', '=', 'e', '*']) {
@@ -553,6 +582,19 @@ describe('edit', () => {
     const result = edit(value, [3, 6], 'insertText', '9')
     expect(result.state).toEqual(state('19'))
     expect(result.selectionStart).toBe(after(result.text, '9'))
+  })
+
+  it.each([
+    { fixedDecimalEntry: false, data: '$' },
+    { fixedDecimalEntry: true, data: '.' },
+    { fixedDecimalEntry: true, data: '$' },
+  ])('preserves selected digits for ignored $data with fixed=$fixedDecimalEntry', (row) => {
+    const current = state('12.34')
+    const result = edit(current, [0, 6], 'insertText', row.data, {
+      fixedDecimalEntry: row.fixedDecimalEntry,
+    })
+    expect(result.state).toEqual(current)
+    expect(result.text).toBe('$12.34')
   })
 
   it('inserts pasted digits and replaces the value with a pasted amount (row 59)', () => {

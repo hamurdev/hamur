@@ -14,17 +14,16 @@ import {
 import type { Provider, Signal, Type } from '@angular/core'
 import {
   flattenLeafItems,
-  getDefaultLabelId,
-  getHiddenInputStyle,
-  handleHiddenInputInvalid,
-  hasComboboxValue,
   hasNullItemLabel,
   isGroupedItems,
   resolveSelectedLabel,
   resolveSelectedLabels,
   stringifyAsValue,
-} from '@hamur/ui-core'
-import { handleLabelInteraction } from '@hamur/ui-dom'
+} from '@hamur/ui-core/value-label'
+import { getDefaultLabelId } from '@hamur/ui-core/slider'
+import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { hasComboboxValue } from '@hamur/ui-core/combobox'
+import { handleLabelInteraction } from '@hamur/ui-dom/label'
 import { autocompleteKind } from '@hamur/ui-dom/autocomplete'
 import {
   ComboboxFieldLink,

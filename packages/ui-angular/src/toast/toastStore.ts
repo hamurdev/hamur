@@ -1,6 +1,6 @@
 import { computed } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { createToastSelectors } from '@hamur/ui-core'
+import { createToastSelectors } from '@hamur/ui-core/toast'
 import type { ToastState } from '@hamur/ui-core'
 import type { ToastController } from '@hamur/ui-dom'
 import type { ToastRuntime } from '@hamur/ui-dom/toast'

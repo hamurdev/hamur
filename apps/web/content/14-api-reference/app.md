@@ -1188,6 +1188,8 @@ class FetchError<T = unknown> extends Error {
 
 The `query` option replaces fields by name and keeps the others in order. In `/posts??tag=web`, the first field is named `?tag`.
 
+Before retrying a response, `$fetch` waits for its body to be cancelled, then applies the retry delay. If the signal aborts or the timeout expires during cancellation, the call rejects immediately with the abort reason. Cleanup continues without another attempt.
+
 @include samples/api/app-fetch.ts
 
 ### `FetchData`, `RouteInput`, `HamurFetchRoutes`, `FetchCheckedInput`, `FetchInputField`

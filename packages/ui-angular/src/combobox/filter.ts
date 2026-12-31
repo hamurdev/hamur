@@ -1,5 +1,5 @@
 import { comboboxItemFilter } from '@hamur/ui-core/combobox-filter'
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import type { Filter, GetFilterParameters } from '@hamur/ui-dom'
 
 export type { Filter }

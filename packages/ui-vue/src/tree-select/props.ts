@@ -1,5 +1,5 @@
 import type { PropType } from 'vue'
-import { defaultItemEquality } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import type { TreeCascadeValue, TreeLabels } from '@hamur/ui-core'
 
 const anyProp = <T = any>() =>

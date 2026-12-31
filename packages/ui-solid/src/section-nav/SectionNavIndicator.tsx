@@ -1,6 +1,6 @@
 import { Show } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getSectionNavPrehydrationScript } from '@hamur/ui-dom'
+import { getSectionNavPrehydrationScript } from '@hamur/ui-dom/section-nav-prehydration'
 import { sectionNavPrimitive } from '@hamur/ui-dom/section-nav'
 import type { SectionNavOptions } from '@hamur/ui-dom/section-nav'
 import { useCSPContext } from '../csp-provider'

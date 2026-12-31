@@ -1,6 +1,6 @@
 import { Fragment, createTextVNode, getCurrentInstance, h } from 'vue'
 import type { VNode } from 'vue'
-import { getLightboxLabels, getLightboxPositionText } from '@hamur/ui-core'
+import { getLightboxLabels, getLightboxPositionText } from '@hamur/ui-core/lightbox'
 import type {
   ImageLoadingStatus,
   LightboxChangeEventDetails,
@@ -165,9 +165,15 @@ const valueLife: PartLife = (instance) => {
   }
 }
 
-const parts = popupParts(lightboxPrimitive, lightboxTags, 'Lightbox', {}, {
-  lives: { viewport: viewportLife, value: valueLife },
-})
+const parts = popupParts(
+  lightboxPrimitive,
+  lightboxTags,
+  'Lightbox',
+  {},
+  {
+    lives: { viewport: viewportLife, value: valueLife },
+  },
+)
 
 /**
  * Groups all parts of the lightbox: a modal viewer of a collection of images, opened from a

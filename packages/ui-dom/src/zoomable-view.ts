@@ -1,31 +1,34 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   PAN_ZOOM_DIRECTIONS,
-  REASONS,
+  clampFramePan,
+  clampPanZoom,
+  getFramePanDirections,
+  getPanZoomKeyAction,
+  getPanZoomSizes,
+} from '@hamur/ui-core/pan-zoom'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import {
   ZOOMABLE_VIEW_DEFAULTS,
   ZOOMABLE_VIEW_KEY_SHORTCUTS,
   ZOOMABLE_VIEW_PAN_STEP,
   ZOOMABLE_VIEW_ZOOM_REASONS,
-  clampFramePan,
-  clampPanZoom,
-  createGenericEventDetails,
-  getFramePanDirections,
-  getPanZoomKeyAction,
-  getPanZoomSizes,
   getZoomableViewLabels,
   getZoomableViewPanLabel,
   getZoomableViewStepZoom,
   getZoomableViewTouchAction,
   getZoomableViewZoomText,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/zoomable-view'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type {
   ZoomableViewDirection,
   ZoomableViewLabels,
   ZoomableViewOffset,
   ZoomableViewPanChangeEventDetails,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,
