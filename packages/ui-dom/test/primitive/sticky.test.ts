@@ -135,6 +135,53 @@ describe('stickyPrimitive', () => {
       ])
     })
 
+    it('uses visible top coverage, not reserved padding, to reveal a bottom bar', async () => {
+      sticky({ revealTarget: target({ flow: 2000 }) }, { height: 60 })
+      const { element } = sticky(
+        { side: 'bottom', revealTarget: target({ flow: 1000, height: 40 }) },
+        bar,
+      )
+      await settle()
+      page.scrollTo(1000)
+      expect(page.scroller.style.getPropertyValue('--sticky-scroll-padding-top')).toBe('60px')
+      expect(page.scroller.style.getPropertyValue('--sticky-offset-top')).toBe('0px')
+      expect(isHidden(element)).toEqual([true, true])
+      page.scrollTo(1040)
+      expect(isHidden(element)).toEqual([false, false])
+    })
+
+    it('ignores queued intersections from replaced and disposed observers', async () => {
+      const notify: (() => void)[] = []
+      class Observer {
+        readonly root: Element | Document | null
+        constructor(callback: IntersectionObserverCallback, options: IntersectionObserverInit) {
+          this.root = options.root ?? null
+          notify.push(() => callback([], this as unknown as IntersectionObserver))
+        }
+        observe() {}
+        disconnect() {}
+      }
+      vi.stubGlobal('IntersectionObserver', Observer)
+      try {
+        let buy = target({ flow: 1000 })
+        const revealTarget = vi.fn(() => buy)
+        const { unmount } = sticky({ side: 'bottom', revealTarget }, bar)
+        await settle()
+        buy = target({ flow: 1200 })
+        page.scrollTo(500)
+        expect(notify).toHaveLength(2)
+        revealTarget.mockClear()
+        notify[0]()
+        expect(revealTarget).not.toHaveBeenCalled()
+        unmount()
+        notify[1]()
+        expect(notify).toHaveLength(2)
+        expect(revealTarget).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
     it('counts in the padding while hidden, and in the variables once revealed', async () => {
       sticky({ side: 'bottom', revealTarget: target({ flow: 1000 }) }, bar)
       await settle()
@@ -178,13 +225,32 @@ describe('stickyPrimitive', () => {
       expect(vi.mocked(console.warn).mock.calls.flat().join('')).toContain('revealTarget')
     })
 
+    it('watches only its scroller while waiting for a missing target', async () => {
+      const revealTarget = vi.fn(() => null)
+      const { instance } = sticky({ side: 'bottom', revealTarget }, bar)
+      await settle()
+      revealTarget.mockClear()
+      document.body.append(document.createElement('span'))
+      await settle()
+      expect(revealTarget).not.toHaveBeenCalled()
+      page.scroller.append(document.createElement('span'))
+      await settle()
+      expect(revealTarget).toHaveBeenCalled()
+      const disconnect = vi.spyOn(MutationObserver.prototype, 'disconnect')
+      instance.update({ side: 'bottom', revealTarget: null })
+      await settle()
+      expect(disconnect).toHaveBeenCalled()
+    })
+
     it('finds a target that mounts after it, and shows without one', async () => {
       let buy: Element | null = null
       const { element, instance } = sticky({ side: 'bottom', revealTarget: () => buy }, bar)
       await settle()
-      buy = target({ flow: 1000 })
       page.scrollTo(1500)
-      expect(isHidden(element)[0]).toBe(false)
+      expect(isHidden(element)).toEqual([true, true])
+      buy = target({ flow: 1000 })
+      await settle()
+      expect(isHidden(element)).toEqual([false, false])
       page.scrollTo(0)
       expect(isHidden(element)[0]).toBe(true)
       instance.update({ side: 'bottom' })

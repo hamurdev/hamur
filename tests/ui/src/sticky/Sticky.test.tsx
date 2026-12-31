@@ -1056,6 +1056,27 @@ describe('<Sticky />', () => {
         expect(hiddenMarks(bar())).toEqual([true, true])
       })
 
+      it('reveals after a fractional layout shift across the top coverage without scrolling', async () => {
+        const element = document.createElement('div')
+        element.style.cssText = 'position:absolute;top:20.75px;height:40px;width:10px'
+        document.body.append(element)
+        try {
+          await render(<Reveal revealTarget={element} />)
+          await laidOut()
+          expect(hiddenMarks(bar())).toEqual([true, true])
+          element.style.top = '20.5px'
+          await waitFor(() => {
+            expect(hiddenMarks(bar())).toEqual([false, false])
+          })
+          element.style.top = '20.75px'
+          await waitFor(() => {
+            expect(hiddenMarks(bar())).toEqual([true, true])
+          })
+        } finally {
+          element.remove()
+        }
+      })
+
       it('takes an element as the target', async () => {
         const element = document.createElement('div')
         element.style.cssText = 'position:absolute;top:100px;height:40px;width:10px'
