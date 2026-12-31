@@ -69,7 +69,7 @@ import { HELD } from './primitive/bind'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
 import type { GroupFieldKind } from './primitive/groupField'
-import { RootFormReset } from './form-reset'
+import { DynamicFormReset, formOwner } from './form-reset'
 import { LiveStatus } from './live-status'
 import { eventAt } from './event-at'
 import { Frame, Timeout } from './popups/timeout'
@@ -217,7 +217,7 @@ export class SortableListController {
   private readonly previewElements = new Set<HTMLElement>()
   private readonly warned = new Set<string>()
   private readonly stepTimeout = new Timeout()
-  private readonly formReset = new RootFormReset((event) => this.handleReset(event))
+  private readonly formReset = new DynamicFormReset((event) => this.handleReset(event))
   private readonly checkTimeout = new Timeout()
   private readonly drag = new HoldDrag<GestureData>({
     holdDelay: () => this.getParams().longPressDelay,
@@ -250,7 +250,6 @@ export class SortableListController {
   private root: HTMLElement | null = null
   private list: HTMLElement | null = null
   private mounted = false
-  private formId: string | undefined
   private session: Session | null = null
   private pendingFocus: PendingFocus | null = null
   private heldRollBack: (() => void) | null = null
@@ -304,7 +303,7 @@ export class SortableListController {
   mount(root: HTMLElement | null) {
     this.root = root
     this.mounted = true
-    this.attachForm()
+    this.formReset.follow(root, () => root && formOwner(root, this.getParams().form))
     this.scheduleCheck()
   }
 
@@ -329,9 +328,6 @@ export class SortableListController {
   /** Called by the adapter after every render, with the value it rendered. */
   afterRender(value: readonly unknown[]) {
     const params = this.getParams()
-    if (this.mounted && params.form !== this.formId) {
-      this.attachForm()
-    }
     const moving = this.session ?? this.gesture
     if (moving && (params.disabled || params.readOnly || this.isItemDisabled(moving.item))) {
       this.cancel()
@@ -1364,11 +1360,6 @@ export class SortableListController {
 
   // -------------------------------------------------------------------------------------------
   // Form reset
-
-  private attachForm() {
-    this.formId = this.getParams().form
-    this.formReset.bind(this.root, this.formId)
-  }
 
   private handleReset(event: Event) {
     this.drag.end()

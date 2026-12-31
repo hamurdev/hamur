@@ -6,7 +6,7 @@ import { createRenderer, isJSDOM } from '#test-utils'
 import { shadowContainer } from '../neutral/shadow'
 import { act, fireEvent, screen, waitFor } from '@mui/internal-test-utils'
 import * as React from 'react'
-import { cancelledReset } from '../neutral/formReset'
+import { afterReset, cancelledReset } from '../neutral/formReset'
 import {
   InDialog,
   LABEL,
@@ -1788,6 +1788,59 @@ describe('<Editable />', () => {
       await user.click(label())
       expect(trigger('edit')).toHaveFocus()
       expect(queryInput()).toBe(null)
+    })
+
+    it('detaches resets for an empty form and restores them when form is removed', async () => {
+      const onValueChange = vi.fn()
+      const rootProps = { name: 'displayName', onValueChange }
+      const { user, setProps } = await render(<InForm uncontrolled rootProps={rootProps} />)
+      const owner = screen.getByTestId('form') as HTMLFormElement
+      const reset = () => act(async () => owner.reset())
+      await user.click(preview())
+      await user.keyboard('Ada{Enter}')
+      expect(entries()).toEqual([['displayName', 'Ada']])
+      await setProps({ rootProps: { ...rootProps, form: '' } })
+      expect(entries()).toEqual([])
+      await reset()
+      await afterReset()
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+
+      await setProps({ rootProps })
+      expect(entries()).toEqual([['displayName', 'Ada']])
+      expect(await cancelledReset(reset)).toBe(1)
+      expect(entries()).toEqual([['displayName', 'Ada']])
+      await reset()
+      await afterReset()
+      expect(entries()).toEqual([['displayName', NAME]])
+      expect(onValueChange).toHaveBeenCalledTimes(2)
+    })
+
+    it('resets with the explicit form owner, ignoring ancestor and cancelled resets', async () => {
+      const app = (form: string) => (
+        <div>
+          <form id="ancestor" data-testid="ancestor">
+            <Page uncontrolled rootProps={{ name: 'displayName', form }} />
+          </form>
+          <form id="owner" data-testid="form" />
+        </div>
+      )
+      const { user, rerender } = await render(app('ancestor'))
+      await rerender(app('owner'))
+      await user.click(preview())
+      await user.keyboard('Ada{Enter}')
+      expect(entries()).toEqual([['displayName', 'Ada']])
+
+      await act(async () => (screen.getByTestId('ancestor') as HTMLFormElement).reset())
+      await afterReset()
+      expect(entries()).toEqual([['displayName', 'Ada']])
+      const owner = screen.getByTestId('form') as HTMLFormElement
+      const reset = () => act(async () => owner.reset())
+      expect(await cancelledReset(reset)).toBe(1)
+      expect(entries()).toEqual([['displayName', 'Ada']])
+      await reset()
+      await waitFor(() => {
+        expect(entries()).toEqual([['displayName', NAME]])
+      })
     })
 
     it('a form reset restores defaultValue and ends an edit without a commit, reason form-reset, silently', async () => {

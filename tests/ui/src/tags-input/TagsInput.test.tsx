@@ -7,7 +7,7 @@ import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { createRenderer, isJSDOM } from '#test-utils'
 import { act, fireEvent, screen, waitFor } from '@mui/internal-test-utils'
 import * as React from 'react'
-import { cancelledReset } from '../neutral/formReset'
+import { afterReset, cancelledReset } from '../neutral/formReset'
 import {
   TOPICS,
   Topics,
@@ -1760,6 +1760,61 @@ describe('<TagsInput />', () => {
       await user.click(button('After'))
       expect(field).toHaveAttribute('data-touched')
       expect(field).not.toHaveAttribute('data-focused')
+    })
+
+    it('detaches resets for an empty form and restores them when form is removed', async () => {
+      const onValueChange = vi.fn()
+      const rootProps = { name: 'topics', onValueChange }
+      const { user, setProps } = await render(<InForm rootProps={rootProps} />)
+      const owner = screen.getByTestId('form') as HTMLFormElement
+      const reset = () => act(async () => owner.reset())
+      await user.type(input(), 'vue{Enter}')
+      expect(entries()).toEqual([['topics', 'vue']])
+      await setProps({ rootProps: { ...rootProps, form: '' } })
+      expect(entries()).toEqual([])
+      await reset()
+      await afterReset()
+      expect(onValueChange).toHaveBeenCalledTimes(1)
+
+      await setProps({ rootProps })
+      expect(entries()).toEqual([['topics', 'vue']])
+      expect(await cancelledReset(reset)).toBe(1)
+      expect(entries()).toEqual([['topics', 'vue']])
+      await reset()
+      await afterReset()
+      expect(entries()).toEqual([])
+      expect(onValueChange).toHaveBeenCalledTimes(2)
+    })
+
+    it('resets with the explicit form owner, ignoring ancestor and cancelled resets', async () => {
+      const app = (form: string) => (
+        <div>
+          <form id="ancestor" data-testid="ancestor">
+            <Topics uncontrolled tags={['react']} rootProps={{ name: 'topics', form }} />
+          </form>
+          <form id="owner" data-testid="form" />
+        </div>
+      )
+      const { user, rerender } = await render(app('ancestor'))
+      await rerender(app('owner'))
+      await user.type(input(), 'vue{Enter}')
+      const changed = [
+        ['topics', 'react'],
+        ['topics', 'vue'],
+      ]
+      expect(entries()).toEqual(changed)
+
+      await act(async () => (screen.getByTestId('ancestor') as HTMLFormElement).reset())
+      await afterReset()
+      expect(entries()).toEqual(changed)
+      const owner = screen.getByTestId('form') as HTMLFormElement
+      const reset = () => act(async () => owner.reset())
+      expect(await cancelledReset(reset)).toBe(1)
+      expect(entries()).toEqual(changed)
+      await reset()
+      await waitFor(() => {
+        expect(entries()).toEqual([['topics', 'react']])
+      })
     })
 
     it('a form reset restores defaultValue and defaultInputValue, reason none, silently', async () => {

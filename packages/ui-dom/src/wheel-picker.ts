@@ -42,7 +42,7 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { scrollToInstantly } from './follow'
-import { RootFormReset, formOwner, onFormSubmit } from './form-reset'
+import { DynamicFormReset, formOwner, onFormSubmit } from './form-reset'
 import { TYPEAHEAD_RESET_MS } from './popups/constants'
 import { Frame, Timeout } from './popups/timeout'
 import { Typeahead } from './popups/typeahead'
@@ -666,7 +666,7 @@ function createColumnApi(context: Context<any, any>): WheelPickerColumnApi {
     restTop = null
     setScrolling(true)
     if (started || !column) return
-    const control = input ?? column
+    const element = column
     gestureStops.push(
       addEventListener(
         ownerDocument(column),
@@ -676,7 +676,7 @@ function createColumnApi(context: Context<any, any>): WheelPickerColumnApi {
         },
         true,
       ),
-      onFormSubmit(control, () => formOwner(control, options.form), settle),
+      onFormSubmit(element, () => formOwner(input ?? element, options.form), settle),
     )
   }
 
@@ -838,8 +838,11 @@ function createColumnApi(context: Context<any, any>): WheelPickerColumnApi {
     }
     schedule(false)
   }
-  const formReset = new RootFormReset(reset)
-  const syncForm = () => formReset.bind(input ?? column, options.form)
+  const formReset = new DynamicFormReset(reset)
+  const syncForm = () => {
+    const control = input ?? column
+    formReset.follow(control, () => control && formOwner(control, options.form))
+  }
 
   return {
     attachColumn(element, part) {
@@ -873,10 +876,7 @@ function createColumnApi(context: Context<any, any>): WheelPickerColumnApi {
         items = next
         schedule(changed)
       })
-      const stopProps = part.watchProps?.(() => {
-        syncForm()
-        root()?.syncLabels()
-      })
+      const stopProps = part.watchProps?.(() => root()?.syncLabels())
       const stops = [
         addEventListener(
           column,
@@ -961,12 +961,10 @@ function createColumnApi(context: Context<any, any>): WheelPickerColumnApi {
         schedule(true)
       }
     },
-    attachInput(element, part) {
+    attachInput(element) {
       input = element as HTMLInputElement
       syncForm()
-      const stop = part.watchProps?.(syncForm)
       return () => {
-        stop?.()
         input = null
         syncForm()
       }
