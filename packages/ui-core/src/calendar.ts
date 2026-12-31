@@ -1,3 +1,4 @@
+import { gridDate, gridWeekStart } from './calendar-grid'
 import {
   addDays,
   addMonths,
@@ -28,7 +29,7 @@ import {
   isValidMonth,
   isValidYear,
   MAX_YEAR,
-  parseDate,
+  MIN_DATE,
   parseMonth,
   parseYear,
   startOfMonth,
@@ -363,7 +364,9 @@ export function getCalendarSelectedDates(
   const dates = list
     .map((entry) => readCalendarUnitValue(unit, entry))
     .filter((entry): entry is string => entry != null)
-  return [...new Set(dates)].sort(compareDates) as DateString[]
+  const selected = [...new Set(dates)].sort(compareDates) as DateString[]
+  if (mode === 'single' && selected.length > 1) selected.length = 1
+  return selected
 }
 
 /** Whether the Field counts the calendar as filled. */
@@ -537,12 +540,11 @@ export function getCalendarFormEntries(
         ]
       : []
   }
-  const dates = getCalendarSelectedDates(mode, value, unit)
-  return mode === 'multiple'
-    ? dates.map((date) => ({ key: date, name, value: date }))
-    : dates.length
-      ? [{ key: dates[0], name, value: dates[0] }]
-      : []
+  return getCalendarSelectedDates(mode, value, unit).map((date) => ({
+    key: date,
+    name,
+    value: date,
+  }))
 }
 
 function readPositiveInteger(value: unknown, fallback: number) {
@@ -576,6 +578,8 @@ export function getCalendarYearPage(
 // The model
 // ---------------------------------------------------------------------------------------------
 
+const monthCount = (value = 1) => readPositiveInteger(Math.floor(value), 1)
+
 /**
  * The first visible month: the given one, else the month of `today`, kept inside `min` and `max`
  * so that every visible month is allowed when the allowed range is long enough.
@@ -587,7 +591,7 @@ export function resolveCalendarVisibleMonth(options: {
   max?: string | null | undefined
   visibleMonths?: number | undefined
 }): MonthString | null {
-  const count = Math.max(1, options.visibleMonths ?? 1)
+  const count = monthCount(options.visibleMonths)
   let month =
     (options.visibleMonth ? getMonthOf(options.visibleMonth) : null) ??
     (options.today ? getMonthOf(options.today) : null)
@@ -602,7 +606,7 @@ export function resolveCalendarVisibleMonth(options: {
   if (minMonth && differenceInMonths(minMonth, month) < 0) {
     month = minMonth
   }
-  return month
+  return isValidMonth(month) ? month : null
 }
 
 function isDateInRange(date: string, min: string | null, max: string | null) {
@@ -618,6 +622,7 @@ export function isCalendarDateDisabled(model: CalendarModel, date: DateString): 
   }
   return (
     model.disabled ||
+    date < MIN_DATE ||
     !isDateInRange(date, model.min, model.max) ||
     model.isDateDisabled?.(date) === true
   )
@@ -763,34 +768,54 @@ export function isCalendarMonthVisible(model: CalendarModel, date: string) {
   return offset >= 0 && offset < model.visibleMonths
 }
 
-function isSelected(model: CalendarModel, date: DateString) {
-  return model.mode === 'range'
-    ? model.range != null &&
-        compareDates(date, model.range.start) >= 0 &&
-        compareDates(date, model.range.end) <= 0
-    : model.dates.includes(date)
+/** Selection and pending preview shared by day, month, year and heatmap cells. */
+export function getCalendarSelectionState(
+  model: CalendarModel,
+  value: string,
+  unit: CalendarUnit = model.unit,
+) {
+  const navigation = unit !== model.unit
+  const range = !navigation && model.mode === 'range' ? model.range : null
+  const rangeStart = range?.start === value
+  const rangeEnd = range?.end === value
+  const inRange =
+    range != null && compareDates(value, range.start) > 0 && compareDates(value, range.end) < 0
+  const selected = navigation
+    ? getNavigationSelected(model, unit) === value
+    : model.mode === 'range'
+      ? rangeStart || rangeEnd || inRange
+      : model.dates.includes(value)
+
+  let preview = false
+  let previewStart = false
+  let previewEnd = false
+  if (!navigation && model.anchor && model.previewEnd) {
+    const low = compareDates(model.anchor, model.previewEnd) <= 0 ? model.anchor : model.previewEnd
+    const high = low === model.anchor ? model.previewEnd : model.anchor
+    preview = compareDates(value, low) >= 0 && compareDates(value, high) <= 0
+    previewStart = value === low
+    previewEnd = value === high
+  }
+  return { selected, rangeStart, rangeEnd, inRange, preview, previewStart, previewEnd }
 }
 
-function findFirstEnabled(model: CalendarModel, unit: CalendarUnit = model.unit): string | null {
-  if (unit !== 'day') {
-    return (
-      getShownPeriods(model, unit).find((value) => !isCalendarPeriodDisabled(model, unit, value)) ??
-      null
-    )
-  }
-  if (!model.visibleMonth) {
-    return null
-  }
-  const first = startOfMonth(model.visibleMonth)
-  const last = endOfMonth(addMonthsToMonth(model.visibleMonth, model.visibleMonths - 1))
-  let date = first
-  for (let guard = 0; compareDates(date, last) <= 0 && guard < 400; guard += 1) {
-    if (!isCalendarDateDisabled(model, date)) {
-      return date
+function findTabStop(model: CalendarModel, unit: CalendarUnit, candidates: (string | null)[]) {
+  for (const value of candidates) {
+    if (
+      isCalendarUnitValue(unit, value) &&
+      isCalendarPeriodVisible(model, unit, value) &&
+      !isCalendarPeriodDisabled(model, unit, value)
+    ) {
+      return value
     }
-    date = addDays(date, 1)
   }
-  return null
+  if (unit === 'day') {
+    return getDayEdgeTarget(model, null, 'Home')
+  }
+  return (
+    getShownPeriods(model, unit).find((value) => !isCalendarPeriodDisabled(model, unit, value)) ??
+    null
+  )
 }
 
 /**
@@ -844,22 +869,15 @@ export function resolveCalendarViews(
   return result.includes(unit) ? result : [...result, unit]
 }
 
-function resolveCalendarBound(unit: CalendarUnit, value: unknown, side: 'start' | 'end') {
-  if (unit === 'day') {
-    return typeof value === 'string' && value && isValidDate(value) ? value : null
-  }
-  return toCalendarUnit(unit, value, side)
-}
-
 /** Resolves what an adapter hands over, with the interaction state, into a model. */
 export function resolveCalendarModel(
   input: CalendarInput,
   interaction: CalendarInteraction = EMPTY_CALENDAR_INTERACTION,
 ): CalendarModel {
   const unit = input.unit ?? 'day'
-  const visibleMonths = Math.max(1, Math.floor(input.visibleMonths ?? 1))
-  const min = resolveCalendarBound(unit, input.min, 'start')
-  const max = resolveCalendarBound(unit, input.max, 'end')
+  const visibleMonths = monthCount(input.visibleMonths)
+  const min = toCalendarUnit(unit, input.min, 'start')
+  const max = toCalendarUnit(unit, input.max, 'end')
   const today =
     unit === 'day'
       ? input.today && isValidDate(input.today)
@@ -876,7 +894,6 @@ export function resolveCalendarModel(
   const range = input.mode === 'range' ? normalizeRange(input.value, unit) : null
   const dates =
     input.mode === 'range' ? [] : getCalendarSelectedDates(input.mode, input.value, unit)
-  const anchor = input.mode === 'range' ? interaction.anchor : null
   const views = resolveCalendarViews(unit, input.views)
   const view = input.view && views.includes(input.view) ? input.view : unit
   const yearsPerPage = readPositiveInteger(input.yearsPerPage, 12)
@@ -937,18 +954,20 @@ export function resolveCalendarModel(
     max,
     today,
     visibleMonth,
-    visibleMonths,
+    visibleMonths: visibleMonth
+      ? Math.min(visibleMonths, differenceInMonths(visibleMonth, `${MAX_YEAR}-12`) + 1)
+      : visibleMonths,
     fixedWeeks: input.fixedWeeks === true,
     pageBehavior: input.pageBehavior ?? 'visible',
-    disabled: input.disabled === true,
+    disabled: false,
     readOnly: input.readOnly === true,
     disallowEmptySelection: input.disallowEmptySelection === true,
     maxSelected: input.maxSelected,
     labels: { ...DEFAULT_CALENDAR_LABELS, ...input.labels },
     dates,
     range,
-    anchor,
-    previewEnd: anchor ? (interaction.hovered ?? interaction.focusedDate ?? anchor) : null,
+    anchor: null,
+    previewEnd: null,
     activeDate: interaction.activeDate,
     focusedDate: interaction.focusedDate,
     tabStop: null,
@@ -966,31 +985,34 @@ export function resolveCalendarModel(
     isYearUnavailable: input.isYearUnavailable,
   }
 
+  const { anchor } = interaction
+  // Check a pending start with no end constraints before applying the root's disabled state.
+  if (
+    model.mode === 'range' &&
+    isCalendarUnitValue(unit, anchor) &&
+    !isCalendarPeriodDisabled(model, unit, anchor) &&
+    !isCalendarPeriodUnavailable(model, unit, anchor)
+  ) {
+    model.anchor = anchor
+    model.previewEnd = interaction.hovered ?? interaction.focusedDate ?? anchor
+  }
+  model.disabled = input.disabled === true
+
   // The roving tab stop: where focus was last, else the selected value, else today, else the
   // first one that can be chosen.
-  const candidates = [
+  model.tabStop = findTabStop(model, unit, [
     model.activeDate,
-    model.mode === 'range' ? (model.range?.start ?? null) : (model.dates[0] ?? null),
+    model.range?.start ?? null,
     ...model.dates,
     model.anchor,
     model.today,
-  ]
-  model.tabStop =
-    candidates.find(
-      (date): date is string =>
-        date != null &&
-        isCalendarPeriodVisible(model, unit, date) &&
-        !isCalendarPeriodDisabled(model, unit, date),
-    ) ?? findFirstEnabled(model)
+  ])
   if (view !== unit) {
-    const current = today ? toCalendarUnit(view, today) : null
-    model.navTabStop =
-      [model.navActive, getNavigationSelected(model, view), current].find(
-        (value): value is string =>
-          value != null &&
-          isCalendarPeriodVisible(model, view, value) &&
-          !isCalendarPeriodDisabled(model, view, value),
-      ) ?? findFirstEnabled(model, view)
+    model.navTabStop = findTabStop(model, view, [
+      model.navActive,
+      getNavigationSelected(model, view),
+      today ? toCalendarUnit(view, today) : null,
+    ])
   }
   return model
 }
@@ -1039,29 +1061,40 @@ export function getCalendarWeekdays(locale: string, firstDay: number): CalendarW
   })
 }
 
+function getGridMonth(model: CalendarModel, offset: number) {
+  if (!model.visibleMonth) return null
+  const month = offset ? addMonthsToMonth(model.visibleMonth, offset) : model.visibleMonth
+  return isValidMonth(month) ? month : null
+}
+
+function hiddenDay(model: CalendarModel, date: DateString, outsideMonth: boolean) {
+  return (
+    date < MIN_DATE ||
+    (outsideMonth && model.visibleMonths > 1 && isCalendarMonthVisible(model, date))
+  )
+}
+
 /** The weeks of a month. `offset` selects one of the visible months. */
 export function getCalendarGrid(model: CalendarModel, offset = 0): CalendarGrid {
-  const month = model.visibleMonth ? addMonthsToMonth(model.visibleMonth, offset) : null
+  const month = getGridMonth(model, offset)
   const weekdays = getCalendarWeekdays(model.locale, model.firstDay)
   if (!month) {
     return { month: '' as MonthString, label: '', weeks: [], weekdays }
   }
-  const first = startOfWeek(startOfMonth(month), model.firstDay)
-  const lastOfMonth = endOfWeek(endOfMonth(month), model.firstDay)
-  const weekCount = model.fixedWeeks ? 6 : (differenceInDays(first, lastOfMonth) + 1) / 7
+  const first = gridWeekStart(differenceInDays(MIN_DATE, startOfMonth(month)), model.firstDay)
+  const last = model.fixedWeeks ? first + 41 : differenceInDays(MIN_DATE, endOfMonth(month))
   const weeks: CalendarGridDay[][] = []
-  let date = first
-  for (let week = 0; week < weekCount; week += 1) {
+  for (let week = first; week <= last; week += 7) {
     const days: CalendarGridDay[] = []
-    for (let day = 0; day < 7; day += 1) {
+    for (let day = week; day < week + 7; day += 1) {
+      const date = gridDate(day)
       const outsideMonth = getMonthOf(date) !== month
       days.push({
         date,
-        day: formatDayNumber(model.locale, parseDate(date)!.day),
+        day: day < 0 ? '' : formatDayNumber(model.locale, Number(date.slice(-2))),
         outsideMonth,
-        hidden: outsideMonth && model.visibleMonths > 1 && isCalendarMonthVisible(model, date),
+        hidden: hiddenDay(model, date, outsideMonth),
       })
-      date = addDays(date, 1)
     }
     weeks.push(days)
   }
@@ -1171,11 +1204,8 @@ export function getCalendarHeading(model: CalendarModel, offset = 0): string {
   if (view === 'year') {
     return getCalendarYearGrid(model, offset).label
   }
-  if (!model.visibleMonth) {
-    return ''
-  }
-  const month = addMonthsToMonth(model.visibleMonth, offset)
-  return formatMonthRange(model.locale, month, month)
+  const month = getGridMonth(model, offset)
+  return month ? formatMonthRange(model.locale, month, month) : ''
 }
 
 /** The full name of a value of a unit: `Saturday, November 7, 2026`, `November 2026`, `2026`. */
@@ -1250,37 +1280,17 @@ export function getCalendarDayState(
   gridMonth?: string | null,
 ): CalendarDayState {
   const outsideMonth = gridMonth != null && gridMonth !== '' && getMonthOf(date) !== gridMonth
-  const hidden = outsideMonth && model.visibleMonths > 1 && isCalendarMonthVisible(model, date)
-  const selected = isSelected(model, date)
+  const hidden = hiddenDay(model, date, outsideMonth)
+  const selection = getCalendarSelectionState(model, date)
   const today = model.today === date
-  const unavailable = isCalendarDateUnavailable(model, date)
+  const unavailable = date >= MIN_DATE && isCalendarDateUnavailable(model, date)
   const disabled = isCalendarDateDisabled(model, date)
-
-  const range = model.range
-  const rangeStart = model.mode === 'range' && range != null && range.start === date
-  const rangeEnd = model.mode === 'range' && range != null && range.end === date
-  const inRange =
-    model.mode === 'range' &&
-    range != null &&
-    compareDates(date, range.start) > 0 &&
-    compareDates(date, range.end) < 0
-
-  let preview = false
-  let previewStart = false
-  let previewEnd = false
-  if (model.anchor && model.previewEnd) {
-    const low = compareDates(model.anchor, model.previewEnd) <= 0 ? model.anchor : model.previewEnd
-    const high = low === model.anchor ? model.previewEnd : model.anchor
-    preview = compareDates(date, low) >= 0 && compareDates(date, high) <= 0
-    previewStart = date === low
-    previewEnd = date === high
-  }
 
   const parts = [formatFullDate(model.locale, date)]
   if (today) {
     parts.push(model.labels.today)
   }
-  if (selected) {
+  if (selection.selected) {
     parts.push(model.labels.selected)
   }
   if (unavailable) {
@@ -1289,21 +1299,15 @@ export function getCalendarDayState(
 
   return {
     date,
-    selected,
+    ...selection,
     today,
     disabled,
     unavailable,
     outsideMonth,
     hidden,
     weekend: model.weekend.includes(getDayOfWeek(date)),
-    highlighted: model.focusedDate === date,
+    highlighted: model.focusedDate === date && !hidden,
     tabStop: model.tabStop === date && !hidden,
-    rangeStart,
-    rangeEnd,
-    inRange,
-    preview,
-    previewStart,
-    previewEnd,
     label: parts.join(', '),
   }
 }
@@ -1411,37 +1415,12 @@ export function getCalendarPeriodState(
   const disabled = isCalendarPeriodDisabled(model, unit, value)
   const unavailable = isCalendarPeriodUnavailable(model, unit, value)
   const current = model.today != null && toCalendarUnit(unit, model.today) === value
-  let selected: boolean
-  let rangeStart = false
-  let rangeEnd = false
-  let inRange = false
-  let preview = false
-  let previewStart = false
-  let previewEnd = false
-  if (navigation) {
-    selected = getNavigationSelected(model, unit) === value
-  } else {
-    selected = isSelected(model, value as DateString)
-    const range = model.range
-    if (model.mode === 'range' && range) {
-      rangeStart = range.start === value
-      rangeEnd = range.end === value
-      inRange = compareDates(value, range.start) > 0 && compareDates(value, range.end) < 0
-    }
-    if (model.anchor && model.previewEnd) {
-      const low =
-        compareDates(model.anchor, model.previewEnd) <= 0 ? model.anchor : model.previewEnd
-      const high = low === model.anchor ? model.previewEnd : model.anchor
-      preview = compareDates(value, low) >= 0 && compareDates(value, high) <= 0
-      previewStart = value === low
-      previewEnd = value === high
-    }
-  }
+  const selection = getCalendarSelectionState(model, value, unit)
   const parts = [formatCalendarPeriod(model.locale, unit, value)]
   if (current) {
     parts.push(unit === 'year' ? model.labels.currentYear : model.labels.currentMonth)
   }
-  if (selected) {
+  if (selection.selected) {
     parts.push(model.labels.selected)
   }
   if (unavailable) {
@@ -1451,18 +1430,12 @@ export function getCalendarPeriodState(
     unit,
     value,
     navigation,
-    selected,
+    ...selection,
     current,
     disabled,
     unavailable,
     highlighted: (navigation ? model.navFocused : model.focusedDate) === value,
     tabStop: (navigation ? model.navTabStop : model.tabStop) === value,
-    rangeStart,
-    rangeEnd,
-    inRange,
-    preview,
-    previewStart,
-    previewEnd,
     hasSelection: navigation && periodHasSelection(model, unit, value),
     label: parts.join(', '),
   }
@@ -1644,6 +1617,9 @@ export function getCalendarHeaderCellAriaProps(locale: string, weekday: number):
 // ---------------------------------------------------------------------------------------------
 
 const SEARCH_LIMIT = 750
+// A visible edge can be farther than a single key move. Allow a decade of daily checks
+// without running an application predicate over the entire date domain on each render.
+const EDGE_SEARCH_LIMIT = 10 * 366
 
 /**
  * The day a key moves focus to, or `null` when focus stays: arrows move by a day or a week
@@ -1736,19 +1712,20 @@ export function getCalendarFocusTarget(
   return search(-direction)
 }
 
-/** Ctrl+Home and Ctrl+End: the first or last enabled day of the visible months. */
-function getDayEdgeTarget(model: CalendarModel, from: DateString, key: string): DateString | null {
-  if (!model.visibleMonth) {
+/** Initial focus and Ctrl+Home/End: the first or last enabled day of the visible months. */
+function getDayEdgeTarget(model: CalendarModel, from: DateString | null, key: string) {
+  if (model.disabled || !model.visibleMonth) {
     return null
   }
-  const first = startOfMonth(model.visibleMonth)
-  const last = endOfMonth(addMonthsToMonth(model.visibleMonth, model.visibleMonths - 1))
+  let first = startOfMonth(model.visibleMonth)
+  let last = endOfMonth(addMonthsToMonth(model.visibleMonth, model.visibleMonths - 1))
+  if (model.min && compareDates(model.min, first) > 0) first = model.min as DateString
+  if (model.max && compareDates(model.max, last) < 0) last = model.max as DateString
   const step = key === 'Home' ? 1 : -1
   let date = step > 0 ? first : last
-  for (let guard = 0; guard < SEARCH_LIMIT && isDateInRange(date, first, last); guard += 1) {
-    if (!isCalendarDateDisabled(model, date)) {
-      return date === from ? null : date
-    }
+  const count = Math.min(differenceInDays(first, last) + 1, EDGE_SEARCH_LIMIT)
+  for (let index = 0; index < count; index += 1) {
+    if (model.isDateDisabled?.(date) !== true) return date === from ? null : date
     date = addDays(date, step)
   }
   return null
@@ -2144,7 +2121,7 @@ export function getCalendarPageMonth(model: CalendarModel, direction: -1 | 1): M
     if (maxMonth && differenceInMonths(candidate, maxMonth) < model.visibleMonths - 1) {
       candidate = addMonthsToMonth(maxMonth, -(model.visibleMonths - 1))
     }
-    return differenceInMonths(first, candidate) > 0 ? candidate : null
+    return isValidMonth(candidate) && differenceInMonths(first, candidate) > 0 ? candidate : null
   }
   const minMonth = model.min ? getMonthOf(model.min) : null
   if (minMonth && differenceInMonths(minMonth, candidate) < 0) {

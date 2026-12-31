@@ -49,12 +49,9 @@ import {
   visuallyHiddenInputPinned,
 } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import {
-  CalendarNameCheck,
-  createCalendarChangeDetails,
-  getTodayDate,
-  runCalendarChange,
-} from './calendar'
+import { CalendarNameCheck, createCalendarChangeDetails, runCalendarChange } from './calendar'
+import { calendarToday, watchCalendarToday } from './calendar-today'
+import type { CalendarClock } from './calendar-today'
 import {
   WeekCalendarController,
   WeekFormReset,
@@ -81,7 +78,6 @@ export interface WeekCalendarBox {
   key?: unknown[] | undefined
   /** The value and the visible month the root started with: the form reset's value, the page. */
   initial?: { value: DateString | null; visibleMonth: MonthString | null } | undefined
-  today?: { zone: string | undefined; date: DateString } | undefined
   root?: HTMLElement | null | undefined
   commit?:
     | ((
@@ -106,6 +102,7 @@ export interface WeekCalendarState {
   /** Raised each time the controller's interaction state changes. */
   readonly revision: number
   readonly hydrated: boolean
+  readonly clock?: CalendarClock
   readonly box: WeekCalendarBox
   readonly field: FieldState
 }
@@ -188,22 +185,12 @@ const visibleMonthOf = (state: WeekCalendarState, options: WeekCalendarOptions) 
       ? state.pageMonth
       : initialOf(options, state.box).visibleMonth
 
-function todayOf(state: WeekCalendarState, options: WeekCalendarOptions) {
-  if (options.today != null) return options.today
-  if (!state.hydrated) return null
-  const { box } = state
-  if (!box.today || box.today.zone !== options.timeZone) {
-    box.today = { zone: options.timeZone, date: getTodayDate(options.timeZone) }
-  }
-  return box.today.date
-}
-
 /** The controller's params, the same object while what they read holds. */
 function paramsOf(state: WeekCalendarState, options: WeekCalendarOptions) {
   const { box } = state
   const value = state.value ?? null
   const visibleMonth = visibleMonthOf(state, options)
-  const today = todayOf(state, options)
+  const today = calendarToday(state, options)
   const disabled = isDisabled(state, options)
   const key = [
     state.revision,
@@ -279,8 +266,10 @@ export const getWeekCalendarWeekdayLabel = (model: WeekCalendarModel, weekday: n
   getWeekdayName(model.locale, weekday, 'short')
 
 /** The text of a Day without children: the day number in the locale's digits. */
-export const getWeekCalendarDayLabel = (model: WeekCalendarModel, date: string) =>
-  formatDayNumber(model.locale, parseDate(date)?.day ?? 0)
+export function getWeekCalendarDayLabel(model: WeekCalendarModel, date: string) {
+  const parsed = parseDate(date)
+  return parsed ? formatDayNumber(model.locale, parsed.day) : ''
+}
 
 /** The text of a WeekNumber without children: the week number, `undefined` outside a Row. */
 export function getWeekCalendarWeekNumberLabel(model: WeekCalendarModel, rowValue?: string) {
@@ -462,12 +451,15 @@ function bindRoot(el: Element, part: PartContext) {
   const controller = (part.api as WeekCalendarApi).controller
   box.root = el as HTMLElement
   controller.setRoot(el as HTMLElement)
-  const nameCheck = new CalendarNameCheck(WEEK_CALENDAR_WARNINGS.name)
+  const nameCheck =
+    process.env.NODE_ENV !== 'production'
+      ? new CalendarNameCheck(WEEK_CALENDAR_WARNINGS.name)
+      : null
   let highlighted: DateString | null | undefined
   const sync = (first: boolean) => {
     const options = part.options as WeekCalendarOptions
     weekCalendarModel(part.state, options)
-    nameCheck.check(el.getAttribute('aria-labelledby') ?? el.getAttribute('aria-label'))
+    nameCheck?.check(el)
     // A keyboard move into another month waits for its rows to render.
     controller.flushFocus()
     if (first || options.highlightedWeek !== highlighted) {
@@ -479,7 +471,7 @@ function bindRoot(el: Element, part: PartContext) {
   const stop = part.watchProps?.(() => sync(false))
   return () => {
     stop?.()
-    nameCheck.dispose()
+    nameCheck?.dispose()
     if (box.root === el) {
       box.root = null
       controller.setRoot(null)
@@ -638,10 +630,12 @@ export const weekCalendarPrimitive = /* @__PURE__ */ definePrimitive({
     pageMonth: undefined as string | null | undefined,
     revision: 0,
     hydrated: false,
+    clock: {} as CalendarClock,
     box: {} as WeekCalendarBox,
   }),
   client: () => ({ hydrated: true }),
   api: (context): Omit<WeekCalendarApi, 'fieldScope'> => {
+    watchCalendarToday(context)
     const { instance } = context
     const box = (context.state as unknown as WeekCalendarState).box
     paramsOf(...viewOf(instance))

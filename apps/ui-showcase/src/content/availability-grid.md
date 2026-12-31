@@ -6,6 +6,8 @@ A week, or a list of dates, as columns and times of day as rows, on which a pers
 
 The platform alone is enough for much of this. A short, fixed list of choices is a set of checkboxes, and one opening and closing time per day is two `<input type="time">`. Use the grid when a person marks many slots across several days and needs to see them together.
 
+The legend defaults to five levels. The grid rounds `levels` down and uses two levels if the result is outside 2 through 65,535.
+
 The value is a list of ranges, `{ day, start, end }`, sorted and with touching ranges merged. `day` is a weekday from 0 (Sunday) to 6 or a date `YYYY-MM-DD`; `start` and `end` are wall-clock `HH:mm` strings, `end` exclusive and `'24:00'` allowed. Nothing is converted between time zones, and a range across midnight is two ranges. Painting adds or removes minutes, so what lies off the slots or outside `minTime` and `maxTime` stays as it was.
 
 A press previews and the release commits, so `onValueChange` runs once per drag. The first slot decides whether a drag adds or removes, unless `paintMode` says which. A finger swipes to scroll and holds, then drags, to paint; `touchMode="drag"` paints at once and stops the grid from scrolling under the finger. With `responses` each slot gets a level from how many are free, and `readOnly` leaves the grid for reading.

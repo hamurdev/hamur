@@ -76,6 +76,7 @@ import type {
   Props,
   YearString,
 } from '@hamur/ui-core'
+import { isElement } from '@floating-ui/utils/dom'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
@@ -125,27 +126,7 @@ export interface CalendarKeyboardEvent {
   stopPropagation(): void
 }
 
-/** The date of today in a time zone (the runtime's when missing). Reads the clock: call it after mount. */
-export function getTodayDate(timeZone?: string): DateString {
-  let formatter: Intl.DateTimeFormat
-  try {
-    formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-  } catch {
-    formatter = new Intl.DateTimeFormat('en-US', {
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-  }
-  const parts = formatter.formatToParts(new Date())
-  const get = (type: string) => parts.find((part) => part.type === type)?.value ?? '01'
-  return `${get('year').padStart(4, '0')}-${get('month')}-${get('day')}` as DateString
-}
+export { getTodayDate } from './calendar-today'
 
 /** The wall-clock time now, `HH:MM`, in the runtime's time zone. Reads the clock: call it after mount. */
 export function getCurrentTime(): TimeString {
@@ -194,31 +175,31 @@ export class CalendarController {
   } | null = null
   private root: HTMLElement | null = null
   private lastView: CalendarView | null = null
-  private typeaheadList: string[] = []
-  private typeaheadValues: string[] = []
-  private typeaheadActive = -1
-  private typeahead = new Typeahead(
+  #typeaheadList: string[] = []
+  #typeaheadValues: string[] = []
+  #typeaheadActive = -1
+  #typeahead = new Typeahead(
     () => ({
       store: { select: () => null },
       open: false,
-      listRef: { current: this.typeaheadList },
+      listRef: { current: this.#typeaheadList },
       elementsRef: undefined,
-      activeIndex: this.typeaheadActive,
+      activeIndex: this.#typeaheadActive,
       selectedIndex: null,
       disabledIndices: (index: number) => {
         const model = this.model()
-        return isCalendarPeriodDisabled(model, model.view, this.typeaheadValues[index])
+        return isCalendarPeriodDisabled(model, model.view, this.#typeaheadValues[index])
       },
       onMatch: (index: number, event: any) => {
-        this.moveTo(this.typeaheadValues[index], 'keyboard', event.nativeEvent ?? event)
+        this.moveTo(this.#typeaheadValues[index], 'keyboard', event.nativeEvent ?? event)
       },
       onTyping: undefined,
       resetMs: TYPEAHEAD_RESET_MS,
     }),
     -1,
   )
-  private yearDigits = ''
-  private yearTimeout = new Timeout()
+  #yearDigits = ''
+  #yearTimeout = new Timeout()
   private readonly formReset = new FormReset((event) => this.getParams().onFormReset?.(event))
 
   /** Called after the interaction state changed. */
@@ -249,6 +230,10 @@ export class CalendarController {
       return this.cache.model
     }
     const model = resolveCalendarModel(params, this.interaction)
+    // An endpoint excluded by new bounds must not return if the bounds widen again.
+    if (this.interaction.anchor && !model.anchor) {
+      this.interaction = { ...this.interaction, anchor: null, hovered: null, status: '' }
+    }
     const focused = model.view === model.unit ? model.focusedDate : model.navFocused
     // Removing the old page can blur its cell before the new page binds.
     if (!this.pendingFocus && focused && !isCalendarPeriodVisible(model, model.view, focused)) {
@@ -452,12 +437,12 @@ export class CalendarController {
     if (model.view !== 'day') {
       const from = this.getCellValue(event.target)
       if (from) {
-        this.typeAhead(model, from, event)
+        this.#typeAhead(model, from, event)
       }
     }
   }
 
-  private typeAhead(model: CalendarModel, from: string, event: CalendarKeyboardEvent) {
+  #typeAhead(model: CalendarModel, from: string, event: CalendarKeyboardEvent) {
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) {
       return
     }
@@ -466,17 +451,17 @@ export class CalendarController {
       if (!/^\d$/.test(digit)) {
         return
       }
-      this.yearDigits += digit
+      this.#yearDigits += digit
       const last = getCalendarYearGrid(model).last
-      if (this.yearDigits.length < Math.max(last.length, 4)) {
-        this.yearTimeout.start(TYPEAHEAD_RESET_MS, () => {
-          this.yearDigits = ''
+      if (this.#yearDigits.length < Math.max(last.length, 4)) {
+        this.#yearTimeout.start(TYPEAHEAD_RESET_MS, () => {
+          this.#yearDigits = ''
         })
         return
       }
-      const year = Number(this.yearDigits)
-      this.yearDigits = ''
-      this.yearTimeout.clear()
+      const year = Number(this.#yearDigits)
+      this.#yearDigits = ''
+      this.#yearTimeout.clear()
       const target = readCalendarUnitValue('year', year)
       if (target && !isCalendarPeriodDisabled(model, 'year', target)) {
         this.moveTo(target, 'keyboard', event.nativeEvent ?? (event as unknown as Event))
@@ -498,11 +483,11 @@ export class CalendarController {
         )
       }
     }
-    this.typeaheadValues = values
-    this.typeaheadList = names
-    this.typeaheadActive = values.indexOf(from)
+    this.#typeaheadValues = values
+    this.#typeaheadList = names
+    this.#typeaheadActive = values.indexOf(from)
     const key = toAsciiDigits(event.key).toLocaleLowerCase(model.locale)
-    this.typeahead.onKeyDown({
+    this.#typeahead.onKeyDown({
       key,
       ctrlKey: false,
       metaKey: false,
@@ -520,13 +505,23 @@ export class CalendarController {
     if (!press) {
       return
     }
+    // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
+    const accepted: unknown =
+      press.commit &&
+      model.mode === 'range' &&
+      this.getParams().commit(press.value ?? null, reason, event)
     const status = !press.commit
       ? getCalendarStatusMessage(model, { type: 'start', date })
       : model.mode === 'range'
-        ? getCalendarStatusMessage(model, { type: 'commit', value: press.value as DateRange })
+        ? getCalendarStatusMessage(
+            model,
+            accepted === false
+              ? { type: 'cancel' }
+              : { type: 'commit', value: press.value as DateRange },
+          )
         : this.interaction.status
     this.update({ anchor: press.anchor, hovered: null, activeDate: date, status })
-    if (press.commit) {
+    if (press.commit && model.mode !== 'range') {
       this.getParams().commit(press.value ?? null, reason, event)
     }
     if (model.unit === 'day' && !isCalendarMonthVisible(model, date)) {
@@ -673,9 +668,9 @@ export class CalendarController {
 
   /** Focus left the calendar. */
   onBlur() {
-    this.typeahead.sync()
-    this.yearDigits = ''
-    this.yearTimeout.clear()
+    this.#typeahead.sync()
+    this.#yearDigits = ''
+    this.#yearTimeout.clear()
     if (this.interaction.navFocused != null) {
       this.update({ navFocused: null })
     }
@@ -738,9 +733,9 @@ export class CalendarController {
     this.formReset.dispose()
     this.root = null
     this.pendingFocus = null
-    this.typeahead.dispose()
-    this.yearTimeout.clear()
-    this.yearDigits = ''
+    this.#typeahead.dispose()
+    this.#yearTimeout.clear()
+    this.#yearDigits = ''
   }
 }
 
@@ -1077,7 +1072,7 @@ export interface CalendarHiddenInput {
  * and `max`) with the value (an empty value submits `name=`). Range: two, `name-start` and
  * `name-end`. `multiple`: one nameless input for native `required` validation, plus `entries`,
  * one `<input type="hidden">` per value. `input` is the first of `inputs`; the Field's validation
- * binds to it. Day calendars write no `min` or `max`.
+ * binds to it. Day ranges write no `min` or `max`.
  */
 export function getCalendarHiddenInputs(options: {
   mode: CalendarMode
@@ -1099,9 +1094,6 @@ export function getCalendarHiddenInputs(options: {
   const bound = (raw: string | null | undefined, side: 'start' | 'end') => {
     if (!raw) {
       return undefined
-    }
-    if (unit === 'day') {
-      return raw
     }
     const converted = toCalendarUnit(unit, raw, side)
     return converted == null
@@ -1183,6 +1175,13 @@ const NAME_WARNING =
   'A Calendar has no accessible name. Add `aria-label` or `aria-labelledby` to the root, ' +
   'or render it inside <Field.Root> with a <Field.Label>, so screen readers can announce it.'
 
+function hasCalendarName(value: unknown) {
+  const name = isElement(value)
+    ? value.getAttribute('aria-labelledby')?.trim() || value.getAttribute('aria-label')
+    : value
+  return typeof name === 'string' ? name.trim() : name
+}
+
 /**
  * The development warning for a calendar without an accessible name. A Field.Label registers its
  * id after the first commit, so the warning waits a tick and is dropped if a name shows up.
@@ -1192,16 +1191,19 @@ export class CalendarNameCheck {
 
   constructor(private readonly message: string = NAME_WARNING) {}
 
-  /** Call after every commit with whatever names the calendar (label id, legend id, aria-*). */
+  /** Call after every commit with the root or its accessible name (label id, legend id, aria-*). */
   check(accessibleName: unknown) {
     if (process.env.NODE_ENV === 'production') {
       return
     }
-    if (accessibleName) {
+    if (hasCalendarName(accessibleName)) {
       this.timeout.clear()
       return
     }
-    this.timeout.start(0, () => warn(this.message))
+    this.timeout.start(0, () => {
+      // A picker can label its calendar after binding without another props commit.
+      if (!hasCalendarName(accessibleName)) warn(this.message)
+    })
   }
 
   dispose() {

@@ -4,6 +4,7 @@ import type { CalendarView } from '@hamur/ui-core'
 import {
   CalendarController,
   getCalendarCellPart,
+  getCalendarHiddenInputs,
   getCalendarPeriodPart,
   isCalendarGridShown,
   isCalendarViewTriggerShown,
@@ -254,6 +255,19 @@ function inForm() {
   return { form, input }
 }
 
+it('writes year and month bounds as complete dates on the single date input', () => {
+  const { input } = getCalendarHiddenInputs({
+    mode: 'single',
+    value: '2024-02-29',
+    name: 'date',
+    id: undefined,
+    required: false,
+    min: '2024',
+    max: '2024-02',
+  })
+  expect(input).toMatchObject({ type: 'date', min: '2024-01-01', max: '2024-02-29' })
+})
+
 describe('syncHiddenInput', () => {
   it('calls onFormReset when the form of a month root resets', async () => {
     const onFormReset = vi.fn()
@@ -327,9 +341,22 @@ describe('the parts', () => {
     const month = setup({ unit: 'month', view: 'month', visibleYear: '2026' }).controller
     expect(isCalendarGridShown(month, 'month')).toBe(true)
     expect(isCalendarViewTriggerShown(month)).toBe(true)
-    const year = setup({ unit: 'year', view: 'month', visibleYear: '2026' }).controller
+    const year = setup({ unit: 'year', view: 'year', visibleYear: '2026' }).controller
     expect(isCalendarGridShown(year, 'month')).toBe(false)
     expect(isCalendarViewTriggerShown(year)).toBe(false)
+  })
+
+  it('warns and shows years when a year calendar requests a month view', () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { controller } = setup({ unit: 'year', view: 'month', visibleYear: '2026' })
+      expect(controller.model().view).toBe('year')
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining('`view` "month" is not one of `views` ("year")'),
+      )
+    } finally {
+      warning.mockRestore()
+    }
   })
 
   it('gives a day cell the day state with the period keys off', () => {

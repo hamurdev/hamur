@@ -14,4 +14,8 @@ Give `CalendarHeatmap` the `data` (a number per date, `2026-03-10`), and put a `
 
 ## Notes
 
+The legend defaults to five levels. The grid rounds `levels` down and uses two levels if the result is outside 2 through 65,535.
+
+Write years with four digits or, for years above 9999, without leading zeros. The grid creates one cell per day. Use valid dates in ascending order and split histories longer than 65,535 days into smaller grids. Invalid or oversized ranges render no weeks.
+
 A cell is shaded from `muted` towards `primary` by the `--calendar-heatmap-level` it writes; level 0 keeps an inset edge and every other level is at least 3:1 against the page, in light and dark. The value is never in the shade alone: each day is named by its value and full date, the active day and the Tooltip show the same text, and the legend items describe the levels in text. Today has a 1 pixel inner ring, a chosen day or range a thicker one, and the focused day an outline, so state is shape as well as colour. In forced colors the shade is gone and the level is the size of a dot in the cell. Cells are 12 pixels, the dense view that the essential exception of WCAG 2.5.8 covers; the vertical grid (`orientation="vertical"`) draws 24 pixel cells. The Viewport scrolls sideways at narrow widths with the weekday column kept in view. The legend's classes cover the default five levels. This item takes Base UI's component ID as its slug and one name per part, and lists [Tooltip](/ui/components/tooltip) as a dependency for the example.

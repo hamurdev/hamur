@@ -46,7 +46,8 @@ import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, FieldState } from '@hamur/ui-core/primitive/index'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-import { getTodayDate } from './calendar'
+import { calendarToday, watchCalendarToday } from './calendar-today'
+import type { CalendarClock } from './calendar-today'
 import {
   DEFAULT_DATE_PICKER_ORIGIN,
   checkDatePickerValueProps,
@@ -175,6 +176,7 @@ export interface PickerState {
   /** The id that names a range's Control: its Field label's, else its Fieldset legend's. */
   readonly labelledBy: string | undefined
   readonly hydrated: boolean
+  readonly clock?: CalendarClock
   readonly box: PickerBox
   readonly field: FieldState
 }
@@ -356,13 +358,7 @@ export function todayOf(state: PickerState, options: PickerOptions) {
     state.box.today ??= { zone: undefined, date: time.now() as DateString }
     return state.box.today.date as string
   }
-  if (options.today != null) return options.today
-  if (!state.hydrated) return null
-  const { box } = state
-  if (!box.today || box.today.zone !== options.timeZone) {
-    box.today = { zone: options.timeZone, date: getTodayDate(options.timeZone) }
-  }
-  return box.today.date
+  return calendarToday(state, options)
 }
 
 const viewShown = (state: PickerState, options: PickerOptions): CalendarView =>
@@ -1287,6 +1283,7 @@ export function definePicker(name: string, unit: CalendarUnit, range: boolean) {
       control: null as HTMLElement | null,
       labelledBy: undefined as string | undefined,
       hydrated: false,
+      clock: {} as CalendarClock,
       box: {
         unit,
         kind,
@@ -1299,6 +1296,7 @@ export function definePicker(name: string, unit: CalendarUnit, range: boolean) {
     }),
     client: () => ({ hydrated: true }),
     api: (context): Omit<PickerApi, 'fieldScope'> => {
+      watchCalendarToday(context)
       const { instance } = context
       const box = (context.state as unknown as PickerState).box
       const view = () => viewOf(instance)

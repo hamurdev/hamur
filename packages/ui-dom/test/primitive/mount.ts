@@ -29,7 +29,8 @@ export function mount(
     () => props,
     (result) => {
       rendered.renders += 1
-      for (const [name, value] of Object.entries(result.attrs)) {
+      const attributes = attrs ? { ...result.attrs, ...attrs } : result.attrs
+      for (const [name, value] of Object.entries(attributes)) {
         if (value === undefined) element.removeAttribute(name)
         else element.setAttribute(name, value)
       }

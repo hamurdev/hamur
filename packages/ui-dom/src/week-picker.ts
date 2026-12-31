@@ -28,7 +28,8 @@ import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type { AnyInstance, FieldState } from '@hamur/ui-core/primitive/index'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-import { getTodayDate } from './calendar'
+import { calendarToday, watchCalendarToday } from './calendar-today'
+import type { CalendarClock } from './calendar-today'
 import { WeekFormReset, getWeekCalendarHiddenInput } from './weekCalendar'
 import {
   WeekPickerTriggerNameCheck,
@@ -52,7 +53,6 @@ import type { GroupFieldInput, GroupFieldKind } from './primitive/groupField'
 /** What an instance keeps across a rebuilt api. */
 export interface WeekPickerBox {
   initial?: { value: DateString | null; visibleMonth: MonthString | null } | undefined
-  today?: { zone: string | undefined; date: DateString } | undefined
   trigger: HTMLElement | null
   nameCheck?: WeekPickerTriggerNameCheck | undefined
   memo: Map<string, { key: unknown[]; value: unknown }>
@@ -66,6 +66,7 @@ export interface WeekPickerState {
   /** The Field label's id, which names the Trigger with the Trigger's own text. */
   readonly labelledBy: string | undefined
   readonly hydrated: boolean
+  readonly clock?: CalendarClock
   readonly box: WeekPickerBox
   readonly field: FieldState
 }
@@ -207,16 +208,6 @@ const visibleMonthOf = (state: WeekPickerState, options: WeekPickerOptions) =>
       ? state.pageMonth
       : initialOf(state, options).visibleMonth) as MonthString | null
 
-function todayOf(state: WeekPickerState, options: WeekPickerOptions) {
-  if (options.today != null) return options.today
-  if (!state.hydrated) return null
-  const { box } = state
-  if (!box.today || box.today.zone !== options.timeZone) {
-    box.today = { zone: options.timeZone, date: getTodayDate(options.timeZone) }
-  }
-  return box.today.date
-}
-
 /** The picker's model, the same object while what it reads holds. */
 export function weekPickerModel(state: unknown, options: unknown): WeekPickerModel {
   const view = state as WeekPickerState
@@ -225,7 +216,7 @@ export function weekPickerModel(state: unknown, options: unknown): WeekPickerMod
   const rule = ruleOf(box, opts)
   const value = snappedOf(view, opts)
   const disabled = isDisabled(view, opts)
-  const today = todayOf(view, opts)
+  const today = calendarToday(view, opts)
   const visibleMonth = visibleMonthOf(view, opts)
   return remember(
     box,
@@ -568,10 +559,12 @@ export const weekPickerPrimitive = /* @__PURE__ */ definePrimitive({
     pageMonth: undefined as MonthString | null | undefined,
     labelledBy: undefined as string | undefined,
     hydrated: false,
+    clock: {} as CalendarClock,
     box: { trigger: null, memo: new Map() } as WeekPickerBox,
   }),
   client: () => ({ hydrated: true }),
   api: (context): Omit<WeekPickerApi, 'fieldScope'> => {
+    watchCalendarToday(context)
     const { instance } = context
     const options = () => viewOf(instance)[1]
     const box = (context.state as unknown as WeekPickerState).box
@@ -616,7 +609,7 @@ export const weekPickerPrimitive = /* @__PURE__ */ definePrimitive({
           const month = getWeekPickerOpenMonth(
             snappedOf(state, opts),
             ruleOf(box, opts),
-            todayOf(state, opts),
+            calendarToday(state, opts),
           )
           if (month && month !== visibleMonthOf(state, opts)) {
             setVisibleMonth(month, createChangeEventDetails(REASONS.none, details.event))

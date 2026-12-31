@@ -36,7 +36,12 @@ describe('the calendar heatmap primitive in the DOM', () => {
       host: k.testHost.host(),
       options: given,
     })
-    const part = (slot: string, tag: string, props: Record<string, unknown> = {}, parent?: Element) => {
+    const part = (
+      slot: string,
+      tag: string,
+      props: Record<string, unknown> = {},
+      parent?: Element,
+    ) => {
       const mounted = mount(instance as never, slot, { tag, props, container: () => parent })
       unmounts.push(mounted.unmount)
       return mounted.element
@@ -50,11 +55,15 @@ describe('the calendar heatmap primitive in the DOM', () => {
     for (const row of data.rows) {
       const tr = part('gridRow', 'tr', { key: row.key }, body)
       for (const day of row.days) {
-        cells.set(day.date, part('cell', 'td', { key: day.date, date: day.date }, tr) as HTMLElement)
+        cells.set(
+          day.date,
+          part('cell', 'td', { key: day.date, date: day.date }, tr) as HTMLElement,
+        )
       }
     }
     const legend = part('legend', 'div', {}, root)
-    const items = Array.from({ length: 5 }, (_, level) =>
+    const { levels } = heatmap.calendarHeatmapModel(instance.state, instance.options)
+    const items = Array.from({ length: levels }, (_, level) =>
       part('legendItem', 'span', { key: level, level, id: `legend-${level}` }, legend),
     )
     const active = part('activeDay', 'div', {}, root)
@@ -89,6 +98,26 @@ describe('the calendar heatmap primitive in the DOM', () => {
     expect(grid.hasAttribute('aria-label')).toBe(false)
   })
 
+  it('builds the legend once for all levels and refreshes it with the data', () => {
+    const { instance, given, items } = render({
+      levels: 100,
+      labels: { levelEmpty: 'None' },
+      data: { '2026-03-02': 99 },
+    })
+    const model = heatmap.calendarHeatmapModel(instance.state, instance.options)
+    const empty = vi.fn(() => 'None')
+    Object.defineProperty(model.labels, 'levelEmpty', { get: empty })
+    const label = (level: number) =>
+      heatmap.getCalendarHeatmapLevelLabel(instance.state, instance.options, level)
+    const labels = items.map((_, level) => label(level))
+    expect(labels[0]).toBe('None')
+    expect(labels[99]).toBe('98 to 99')
+    expect(empty).toHaveBeenCalledTimes(1)
+
+    instance.update({ ...given, data: { '2026-03-02': 198 } } as never)
+    expect(label(99)).toBe('196 to 198')
+  })
+
   it('describes a day by the legend item of its level once the items are bound', async () => {
     const { cells, items } = render()
     await flush()
@@ -96,6 +125,17 @@ describe('the calendar heatmap primitive in the DOM', () => {
     expect(cells.get('2026-03-05')!.getAttribute('aria-describedby')).toBe(items[0].id)
     expect(cells.get('2026-04-01')!.hasAttribute('aria-describedby')).toBe(false)
     expect(items[2].getAttribute('data-level')).toBe('2')
+  })
+
+  it('links both sides of a range crossing year 9999 to the right legend items', async () => {
+    const { cells, items } = render({
+      start: '9999-12-31',
+      end: '10000-01-01',
+      data: { '10000-01-01': 5 },
+    })
+    await flush()
+    expect(cells.get('9999-12-31')!.getAttribute('aria-describedby')).toBe(items[0].id)
+    expect(cells.get('10000-01-01')!.getAttribute('aria-describedby')).toBe(items[4].id)
   })
 
   it('moves a day with Down and a week with Right in the horizontal grid', async () => {
@@ -114,6 +154,21 @@ describe('the calendar heatmap primitive in the DOM', () => {
     key(cells.get('2026-03-18')!, 'End', { ctrlKey: true })
     await flush()
     expect(document.activeElement).toBe(cells.get('2026-03-31'))
+  })
+
+  it('keeps padding before the first calendar day inert and distinct from that day', async () => {
+    const date = '0001-01-01'
+    const { grid, cells } = render({ start: date, end: date, firstDayOfWeek: 5, locale: 'en-US' })
+    await flush()
+    const first = grid.querySelector('[role="gridcell"]')!
+    expect(first.hasAttribute('data-padding')).toBe(true)
+    expect(cells.get('0000-12-29')!.hasAttribute('data-weekend')).toBe(false)
+    expect(cells.get('0000-12-30')!.hasAttribute('data-weekend')).toBe(true)
+    expect(cells.get('0000-12-31')!.hasAttribute('data-weekend')).toBe(true)
+    expect(first.hasAttribute('aria-label')).toBe(false)
+    expect(first.hasAttribute('tabindex')).toBe(false)
+    expect(grid.querySelectorAll('[tabindex="0"]')).toHaveLength(1)
+    expect(cells.get(date)!.getAttribute('tabindex')).toBe('0')
   })
 
   it('keeps arrows inside the range', async () => {
@@ -192,6 +247,87 @@ describe('the calendar heatmap primitive in the DOM', () => {
     expect(onValueChange.mock.calls[0][0]).toEqual({ start: '2026-03-03', end: '2026-03-06' })
     expect(cells.get('2026-03-04')!.hasAttribute('data-in-range')).toBe(true)
     expect(cells.get('2026-03-06')!.hasAttribute('data-range-end')).toBe(true)
+  })
+
+  it('starts a fresh range after a canceled one and announces the cancel', async () => {
+    const onValueChange = vi.fn().mockImplementationOnce((_, details) => details.cancel())
+    const { instance, cells } = render({ selectionMode: 'range', onValueChange })
+    await flush()
+    const status = () => heatmap.calendarHeatmapStatus(instance.state, instance.options)
+    const first = cells.get('2026-03-03')!
+    first.focus()
+    key(first, 'Enter')
+    const start = status()
+    expect(start).toContain('March 3, 2026')
+    key(first, 'ArrowRight')
+    await flush()
+    const canceled = cells.get('2026-03-10')!
+    expect(document.activeElement).toBe(canceled)
+    key(canceled, ' ')
+    await flush()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(status()).toBe('Range selection canceled')
+    expect(canceled.hasAttribute('data-preview')).toBe(false)
+    expect(canceled.hasAttribute('data-range-end')).toBe(false)
+    key(canceled, 'Enter')
+    await flush()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(status()).toContain('March 10, 2026')
+    key(canceled, 'ArrowDown')
+    await flush()
+    const last = cells.get('2026-03-11')!
+    expect(document.activeElement).toBe(last)
+    key(last, 'Enter')
+    await flush()
+    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-03-10', end: '2026-03-11' })
+    expect(status()).toContain('March 11, 2026')
+  })
+
+  it('drops an endpoint excluded by new bounds but keeps one that is still available', async () => {
+    const onValueChange = vi.fn()
+    const { instance, given, cells } = render({ selectionMode: 'range', onValueChange })
+    await flush()
+    cells.get('2026-03-03')!.click()
+    const status = () => heatmap.calendarHeatmapStatus(instance.state, instance.options)
+    expect(status()).toContain('March 3, 2026')
+    instance.update({ ...given, start: '2026-03-10' } as never)
+    await flush()
+    expect(status()).toBe('')
+    cells.get('2026-03-15')!.click()
+    expect(onValueChange).not.toHaveBeenCalled()
+    instance.update(given as never)
+    await flush()
+    cells.get('2026-03-16')!.click()
+    expect(onValueChange.mock.calls[0][0]).toEqual({ start: '2026-03-15', end: '2026-03-16' })
+  })
+
+  it('drops the pending range and status when leaving range mode', async () => {
+    const onValueChange = vi.fn()
+    const { instance, given, cells } = render({ selectionMode: 'range', onValueChange })
+    await flush()
+    cells.get('2026-03-03')!.click()
+    const status = () => heatmap.calendarHeatmapStatus(instance.state, instance.options)
+    expect(status()).toContain('March 3, 2026')
+    instance.update({ ...given, selectionMode: 'single' } as never)
+    await flush()
+    instance.update(given as never)
+    await flush()
+    expect(status()).toBe('')
+    cells.get('2026-03-06')!.click()
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(status()).toContain('March 6, 2026')
+  })
+
+  it('restores the focused day when the pointer leaves a cell for a header', async () => {
+    const { instance, cells, caption } = render({}, { caption: true })
+    await flush()
+    const active = () => heatmap.getCalendarHeatmapActiveDayData(instance.state, instance.options)
+    cells.get('2026-03-03')!.focus()
+    const cell = cells.get('2026-03-06')!
+    cell.dispatchEvent(new PointerEvent('pointerenter'))
+    expect(active()?.date).toBe('2026-03-06')
+    cell.dispatchEvent(new PointerEvent('pointerleave', { relatedTarget: caption }))
+    expect(active()?.date).toBe('2026-03-03')
   })
 
   it('announces the range start, the commit and the cancel in the status text', async () => {

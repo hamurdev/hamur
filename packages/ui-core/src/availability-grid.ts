@@ -135,7 +135,7 @@ export const AVAILABILITY_GRID_WARNINGS = {
   slot:
     'AvailabilityGrid cannot divide {min} to {max} into slots of {duration} minutes, so its last slot ' +
     'is shorter. Pass a `slotDuration` that divides the time shown.',
-  levels: 'AvailabilityGrid needs at least 2 `levels`, so it uses 2. Pass an integer of 2 or more.',
+  levels: 'AvailabilityGrid needs at least 2 and at most 65535 `levels`, so it uses 2.',
   getLevel:
     'AvailabilityGrid `getLevel` returned a level outside 0 to {top} for the counts {counts}, so it ' +
     'was clamped. Return an integer from 0 to `levels - 1`.',
@@ -523,7 +523,7 @@ export function getAvailabilityGridWarnings(model: AvailabilityGridModel): strin
       }),
     )
   }
-  if (!(Math.floor(Number(input.levels ?? HEAT_LEVELS)) >= 2)) {
+  if (Math.floor(input.levels ?? HEAT_LEVELS) !== model.levels) {
     out.push(AVAILABILITY_GRID_WARNINGS.levels)
   }
   if (input.getLevel && model.responses) {
