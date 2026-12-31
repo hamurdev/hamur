@@ -45,6 +45,8 @@ import { createLexer, GraphQLSyntaxError, type Token, type TokenKind } from "./l
 
 export interface ParseOptions {
   maxTokens?: number
+  /** Called by `parse` with the number of tokens of a document it could parse. */
+  onTokens?: (tokens: number) => void
 }
 
 const MAX_NESTING = 500
@@ -779,11 +781,15 @@ function createParser(source: string, options: ParseOptions) {
     expectEnd: () => {
       expect("<EOF>")
     },
+    tokens: () => lexer.tokens,
   }
 }
 
 export function parse(source: string, options: ParseOptions = {}): DocumentNode {
-  return createParser(source, options).parseDocument()
+  const parser = createParser(source, options)
+  const document = parser.parseDocument()
+  options.onTokens?.(parser.tokens())
+  return document
 }
 
 export function parseValue(source: string, options: ParseOptions = {}): ValueNode {

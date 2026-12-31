@@ -309,6 +309,12 @@ describe("parse: errors", () => {
     expect(parse("{ a b c }", { maxTokens: 5 }).definitions).toHaveLength(1)
   })
 
+  test("onTokens receives the number of tokens", () => {
+    const counts: number[] = []
+    parse('{ a b(c: "x y") # note\n }', { onTokens: (count) => counts.push(count) })
+    expect(counts).toEqual([9])
+  })
+
   test("very deep nesting fails instead of overflowing the stack", () => {
     const error = fail(`{ a ${"{ a ".repeat(2000)}`)
     expect(error.message).toBe("Syntax Error: Document is nested too deeply. Parsing aborted.")
