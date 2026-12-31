@@ -48,7 +48,7 @@ export function normalizeTextareaAutosizeRows(
 }
 
 export function getTextareaAutosizeInitialRows(value: string, minRows: number, maxRows: number) {
-  const count = value.replace(/\r\n/g, '\n').split('\n').length
+  const count = value.replace(/\r\n?/g, '\n').split('\n').length
   return Math.min(Math.max(count, minRows), maxRows)
 }
 
