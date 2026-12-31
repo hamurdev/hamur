@@ -3016,12 +3016,12 @@ export const imageCropperPrimitive = /* @__PURE__ */ definePrimitive({
       },
       attrs: {
         'aria-hidden': 'true',
-        style: (_, __, props) =>
+        style: (state, options, props) =>
           styleToString(
-            getImageCropperHandleProps((props as HandleProps).position).style as Record<
-              string,
-              unknown
-            >,
+            getImageCropperHandleProps(
+              (props as HandleProps).position,
+              modelOf(state, options).options.disabled,
+            ).style as Record<string, unknown>,
           ),
         'data-position': (_, __, props) => (props as HandleProps).position,
         'data-dragging': (state, options, props) =>
