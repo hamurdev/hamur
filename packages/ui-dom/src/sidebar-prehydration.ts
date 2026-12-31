@@ -1,4 +1,4 @@
-import { SIDEBAR_DEFAULTS, resolveSidebarLength } from '@hamur/ui-core'
+import { SIDEBAR_DEFAULTS, resolveSidebarLength } from '@hamur/ui-core/sidebar'
 import type { SidebarCollapsedTo, SidebarLength, SidebarStorage } from '@hamur/ui-core'
 
 export interface SidebarPrehydrationOptions {

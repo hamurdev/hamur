@@ -1,4 +1,4 @@
-import { getFileUploadErrorText, getFileUploadId } from '@hamur/ui-core'
+import { getFileUploadErrorText, getFileUploadId } from '@hamur/ui-core/file-upload'
 import {
   FileUploadFieldLink,
   fileUploadPrimitive,

@@ -1,4 +1,4 @@
-import { COLOR_MODE_QUERY, getColorModeSettings } from '@hamur/ui-core'
+import { COLOR_MODE_QUERY, getColorModeSettings } from '@hamur/ui-core/color-mode'
 import type { ColorModeOptions } from '@hamur/ui-core'
 
 /** The text of a classic `<script>` in `<head>` that shows the kept mode before the first paint. */

@@ -1,4 +1,4 @@
-import { resolveScrollInset } from '@hamur/ui-core'
+import { resolveScrollInset } from '@hamur/ui-core/active-section'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 
 // Scroll padding cannot be negative, even when a calculation resolves below zero.

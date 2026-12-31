@@ -1,11 +1,9 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   EMPTY_SCHEDULER_INTERACTION,
-  REASONS,
   applySchedulerGrabKey,
   applySchedulerPointerDelta,
   canMoveSchedulerEvent,
-  createChangeEventDetails,
   extendSchedulerSelection,
   getSchedulerAnnouncement,
   getSchedulerDefaultSelection,
@@ -19,9 +17,10 @@ import {
   isSchedulerDateOnly,
   isSchedulerRangeAvailable,
   offsetSchedulerSlot,
-  parseSchedulerTime,
   placeSchedulerEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/scheduler'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { parseTimeOfDay as parseSchedulerTime } from '@hamur/ui-core/time-of-day'
 import type {
   ChangeEventDetails,
   DateString,
@@ -45,7 +44,6 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { getTodayDate } from './calendar'
 import { autoScrollOnDrag } from './drag-auto-scroll'
 import { DragOwner, HoldDrag } from './hold-drag'
 import type { HoldDragGesture } from './hold-drag'
@@ -390,24 +388,13 @@ export class SchedulerController {
     this.mountListeners?.abort()
     const listeners = new AbortController()
     this.mountListeners = listeners
-    const params = this.getParams()
-    const patch: Partial<SchedulerSnapshot> = {}
-    if (!params.todayProp) {
-      patch.today = getTodayDate(params.timeZone)
-    }
-    if (!params.nowProp) {
-      patch.now = getNowDateTime(params.timeZone)
-    }
     if (root) {
       const doc = ownerDocument(root)
-      doc.addEventListener('visibilitychange', this.handleVisibilityChange, {
+      doc.addEventListener('visibilitychange', this.refreshClock, {
         signal: listeners.signal,
       })
     }
-    if (patch.today !== undefined || patch.now !== undefined) {
-      this.emit(patch)
-    }
-    this.scheduleNow()
+    this.clock = undefined
     this.sync()
   }
 
@@ -415,6 +402,17 @@ export class SchedulerController {
   sync() {
     if (!this.mounted) {
       return
+    }
+    const { timeZone, nowProp, todayProp } = this.getParams()
+    const previous = this.clock
+    if (
+      !previous ||
+      previous.timeZone !== timeZone ||
+      previous.nowProp !== nowProp ||
+      previous.todayProp !== todayProp
+    ) {
+      this.clock = { timeZone, nowProp, todayProp }
+      this.refreshClock()
     }
     const gesture = this.gesture
     if (gesture && !gesture.canceled && !this.canContinue(gesture.event)) {
@@ -432,9 +430,6 @@ export class SchedulerController {
         this.initialScroll = false
         this.scrollToTime(time)
       }
-    }
-    if (!this.getParams().nowProp && !this.nowTimeout.isStarted()) {
-      this.scheduleNow()
     }
     this.checkProps()
   }
@@ -457,41 +452,20 @@ export class SchedulerController {
   // -------------------------------------------------------------------------------------------
   // Now (rows 40, 69)
 
-  private handleVisibilityChange = () => {
-    const doc = this.root ? ownerDocument(this.root) : null
-    if (!doc || this.getParams().nowProp) {
-      return
-    }
-    if (doc.hidden) {
-      this.nowTimeout.clear()
-      return
-    }
-    this.emit({ now: getNowDateTime(this.getParams().timeZone) })
-    this.scheduleNow()
-  }
+  private clock?: Pick<SchedulerControllerParams, 'timeZone' | 'nowProp' | 'todayProp'> | undefined
 
-  private scheduleNow() {
-    if (!this.mounted || this.getParams().nowProp) {
-      this.nowTimeout.clear()
-      return
-    }
-    const doc = this.root ? ownerDocument(this.root) : null
-    if (doc?.hidden) {
-      return
-    }
-    const delay = 60_000 - (Date.now() % 60_000)
-    this.nowTimeout.start(delay, () => {
-      if (doc?.hidden) {
-        return
-      }
-      const params = this.getParams()
-      const patch: Partial<SchedulerSnapshot> = { now: getNowDateTime(params.timeZone) }
-      if (!params.todayProp) {
-        patch.today = getTodayDate(params.timeZone)
-      }
-      this.emit(patch)
-      this.scheduleNow()
-    })
+  private refreshClock = () => {
+    this.nowTimeout.clear()
+    if (!this.mounted || !this.clock || (this.root && ownerDocument(this.root).hidden)) return
+    const { timeZone, nowProp, todayProp } = this.clock
+    if (nowProp && todayProp) return
+
+    // Read one instant so the date and time always agree at midnight.
+    const stamp = getNowDateTime(timeZone)
+    const today = todayProp ? null : (stamp.slice(0, -6) as DateString)
+    const now = nowProp ? null : stamp
+    this.nowTimeout.start(60_000 - (Date.now() % 60_000), this.refreshClock)
+    if (today !== this.snapshot.today || now !== this.snapshot.now) this.emit({ today, now })
   }
 
   private getCurrentHour(): string | undefined {

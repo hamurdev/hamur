@@ -1,4 +1,4 @@
-import { DEFAULT_VALIDITY_STATE } from '@hamur/ui-core'
+import { DEFAULT_VALIDITY_STATE } from '@hamur/ui-core/field'
 import type { FormContextValue } from '@hamur/ui-core'
 import type { FieldContextValue, FieldScope } from './field'
 import type { LabelableLike } from './primitive/fieldControl'

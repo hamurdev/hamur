@@ -1,6 +1,6 @@
 import { ElementRef, booleanAttribute, inject } from '@angular/core'
 import type { QrCodeErrorCorrection } from '@hamur/ui-core'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import type { QrCodeDownloadType } from '@hamur/ui-dom'
 import type { PartHooks } from '../internals/primitive'
 

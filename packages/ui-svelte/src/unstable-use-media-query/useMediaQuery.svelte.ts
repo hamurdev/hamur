@@ -1,5 +1,5 @@
 import { BROWSER } from 'esm-env'
-import { createMediaQuerySource } from '@hamur/ui-dom'
+import { createMediaQuerySource } from '@hamur/ui-dom/media-query'
 import type { MediaQueryOptions } from '@hamur/ui-dom'
 
 export interface UseMediaQueryOptions extends MediaQueryOptions {

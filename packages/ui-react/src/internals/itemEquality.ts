@@ -7,5 +7,5 @@ export {
   removeItem,
   resolveSelectedIndex,
   selectedValueIncludes,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/item-equality'
 export type { ItemEqualityComparer } from '@hamur/ui-core'

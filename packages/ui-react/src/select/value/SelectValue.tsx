@@ -9,7 +9,7 @@ import {
 } from '../../internals/resolveValueLabel'
 import { useSelectInstance } from '../root/useSelectInstance'
 import { selectValueOf } from '@hamur/ui-dom/select'
-import { hasSelectedValue } from '@hamur/ui-core'
+import { hasSelectedValue } from '@hamur/ui-core/select'
 
 const valueOf = (state: any, options: any) => selectValueOf(state, options)
 

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 import { fromResponse as lambda } from "./aws-lambda.ts"
 import { fromResponse as edge } from "./lambda-edge.ts"
+import { wireBody } from "./lambda-shared.ts"
 import stormkit from "./stormkit.ts"
 
 for (const [name, bytes, body, binary] of [
@@ -17,3 +18,13 @@ for (const [name, bytes, body, binary] of [
     expect(answer.buffer).toBe(binary ? body : undefined)
   })
 }
+
+test("a JSON media type with parameters stays text", () => {
+  const headers = new Headers({ "content-type": "application/problem+JSON; charset=utf-8" })
+  expect(wireBody(headers, new Uint8Array([123, 125]))).toEqual({ body: "{}", bodyEncoding: "text" })
+})
+
+test("a filename ending in +json does not turn a binary body into text", () => {
+  const headers = new Headers({ "content-type": 'application/octet-stream; name="note+json"' })
+  expect(wireBody(headers, new Uint8Array([65, 66]))).toEqual({ body: "QUI=", bodyEncoding: "base64" })
+})

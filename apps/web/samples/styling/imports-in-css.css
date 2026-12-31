@@ -1,6 +1,7 @@
 @import "#app/styles/base.css";
+/* Keep the package stylesheet accessible to the browser. */
 @import "modern-normalize/modern-normalize.css";
 
 .hero {
-  background: url("./assets/hero.png");
+  background: url("./assets/hero.png?v=1");
 }

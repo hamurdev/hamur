@@ -178,6 +178,11 @@ export function timesItself<T extends object>(exporter: T): T {
 
 export const isSelfTimed = (exporter: object): boolean => selfTimed.has(exporter)
 
+/** A synchronous throw from one exporter must not skip the next shutdown. */
+export async function shutdownExporter(exporter: { shutdown?(): Promise<void> }): Promise<void> {
+  await exporter.shutdown?.()
+}
+
 /** Posts one encoded request with the headers, timeout and single retry both signals share. */
 export function createOtlpPost(
   signal: OtlpSignal,

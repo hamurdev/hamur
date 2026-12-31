@@ -1,10 +1,10 @@
-import { watch, type FSWatcher } from "node:fs"
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises"
-import { dirname, isAbsolute, join, relative, sep } from "node:path"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import {
   DiagnosticError,
   addTask,
   addTemplate,
+  addWatchDir,
   createResolver,
   slashPath,
   useLogger,
@@ -57,7 +57,7 @@ export async function migrationDirs(hamur: HamurContext, options: ResolvedDbOpti
       dirs.push({ connection, dir: connection === "default" ? root : join(root, connection) })
   }
   await hamur.hooks.callHook("db:migrations:dirs", dirs)
-  return dirs
+  return dirs.map((entry) => ({ ...entry, dir: resolve(hamur.options.rootDir, entry.dir) }))
 }
 
 async function sqlFiles(dir: string): Promise<string[]> {
@@ -202,45 +202,40 @@ async function writeD1Migrations(hamur: HamurContext, options: ResolvedDbOptions
  */
 function applyChanges(hamur: HamurContext, options: ResolvedDbOptions, stale: () => Promise<boolean>): void {
   const log = useLogger("hamur")
-  const watchers: FSWatcher[] = []
+  const dirs = async () => new Set((await migrationDirs(hamur, options)).map((entry) => entry.dir))
+  let running = Promise.resolve()
+  let queued = false
   let closed = false
   let timer: ReturnType<typeof setTimeout> | undefined
-  let running = Promise.resolve()
   const changed = () => {
+    if (queued || closed) return
     clearTimeout(timer)
-    if (closed) return
     timer = setTimeout(() => {
+      queued = true
       running = running
-        .then(() => applyAll(hamur, options))
+        .then(() => {
+          queued = false
+          if (!closed) return applyAll(hamur, options)
+        })
         .catch((error: unknown) => log.error(error instanceof Error ? error.message : String(error)))
     }, 100)
   }
-  const dirs = async () => new Set((await migrationDirs(hamur, options)).map((entry) => entry.dir))
 
+  hamur.hooks.hook("modules:done", async () => {
+    const serverDirs = [hamur.options.serverDir, ...hamur.options.layers.map((layer) => layer.serverDir)]
+    for (const dir of await dirs()) {
+      if (!serverDirs.some((root) => dir.startsWith(root + sep))) addWatchDir(dir, { files: ["*.sql"] })
+    }
+  })
   hamur.hooks.hook("dev:change", async ({ file }) => {
     if (file.endsWith(".sql") && (await dirs()).has(dirname(file))) changed()
   })
   hamur.hooks.hook("dev:ready", async () => {
-    // `dev:change` covers the server directories; a module's directory may be in node_modules, which it leaves out.
-    const serverDirs = [hamur.options.serverDir, ...hamur.options.layers.map((layer) => layer.serverDir)]
-    for (const dir of await dirs()) {
-      if (closed || serverDirs.some((root) => dir.startsWith(root + sep))) continue
-      try {
-        const watcher = watch(dir, (_event, file) => {
-          if (typeof file === "string" && file.endsWith(".sql")) changed()
-        })
-        watcher.on("error", () => watcher.close())
-        watchers.push(watcher)
-      } catch {
-        // A directory that does not exist has nothing to watch.
-      }
-    }
     if (await stale()) changed()
   })
   hamur.hooks.hook("close", () => {
     closed = true
     clearTimeout(timer)
-    for (const watcher of watchers) watcher.close()
   })
 }
 

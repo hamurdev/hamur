@@ -11,6 +11,30 @@ const waitForLog = (page: Page, expected: string[]) =>
 
 browserDescribe("navigation hooks", () => {
   eachPreview((library, target) => {
+    if (["react", "vue", "solid", "angular"].includes(library))
+      browserTest(
+        "replaceState during a suspended page lets the shallow navigation complete once",
+        target,
+        async (page) => {
+          await page.goto("/navhooks")
+          await waitForLog(page, ["after:enter"])
+          await page.evaluate(`(() => {
+          const gate = Promise.withResolvers()
+          window.hold = () => { window.waiting = true; return gate.promise }
+          window.release = () => gate.resolve("Released")
+        })()`)
+          await page.click("Suspend")
+          await page.waitFor(() => page.evaluate("!!window.waiting"), Boolean, "suspended page")
+          await page.evaluate('history.replaceState(null, "", "/navhooks?wait=2")')
+          await page.waitForText("Resumed")
+          await page.evaluate("window.release()")
+          await page.settle()
+          expect((await navLog(page)).filter((line) => line === "complete")).toHaveLength(1)
+          expect(page.documents).toHaveLength(1)
+          expect(page.problems()).toEqual([])
+        },
+      )
+
     browserTest(
       "onAfterNavigate runs once on hydration with enter, then each hook once per navigation",
       target,

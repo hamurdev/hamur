@@ -11,7 +11,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { navigationMenuPrimitive } from '@hamur/ui-dom/navigation-menu'
 import { DISMISS_CAPTURE_EVENT_TYPES, DISMISS_CAPTURE_KEYS } from '@hamur/ui-dom/popups/dismiss'

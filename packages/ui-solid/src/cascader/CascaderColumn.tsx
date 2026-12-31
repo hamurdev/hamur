@@ -9,7 +9,7 @@ import {
   useContext,
 } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { defaultItemEquality } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import type { CascaderColumn as CascaderColumnData } from '@hamur/ui-core'
 import type { CascaderOptions } from '@hamur/ui-dom/cascader'
 import type { PartProps } from '../internals/Element'

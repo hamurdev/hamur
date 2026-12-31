@@ -1,7 +1,10 @@
 import { Directive, computed, input } from '@angular/core'
-import { getMediaPlayerSeekValueText, getMediaPlayerVolumeValueText } from '@hamur/ui-core'
+import {
+  getMediaPlayerSeekValueText,
+  getMediaPlayerVolumeValueText,
+} from '@hamur/ui-core/media-player'
 import type { MediaPlayerChangeReason } from '@hamur/ui-core'
-import { getMediaPlayerSeekValues, getMediaPlayerVolumeValues } from '@hamur/ui-dom'
+import { getMediaPlayerSeekValues, getMediaPlayerVolumeValues } from '@hamur/ui-dom/media-player'
 import { sliderPrimitive } from '@hamur/ui-dom/slider'
 import { providePrimitive } from '../internals/primitive'
 import { SliderRoot, SliderThumb } from '../slider/parts'

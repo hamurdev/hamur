@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
-import { appendFile, realpath, utimes } from "node:fs/promises"
+import { appendFile, realpath, symlink, utimes } from "node:fs/promises"
 import { join } from "node:path"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
 import { devPlan, openDevConfig } from "./plan.ts"
@@ -119,4 +119,34 @@ export default defineConfig(() => ({}))`,
     "bunfig.toml",
     ".hamurignore",
   ])
+})
+
+test("config packages and dynamic imports stay out of the restart files", async () => {
+  const root = await app(
+    `import { port } from "settings"
+const { host } = await import("./host.ts")
+export default defineConfig(() => ({ framework: "fake", devServer: { port, host } }))`,
+    {
+      "node_modules/settings/package.json": '{"name":"settings","main":"index.js"}',
+      "node_modules/settings/index.js": "export const port = 4321",
+      "host.ts": 'export const host = "localhost"',
+    },
+  )
+  const plan = await planOf({ rootDir: root })
+  expect(plan.port).toBe(4321)
+  expect(Object.keys(plan.files)).not.toContain(join(root, "node_modules/settings/index.js"))
+  expect(Object.keys(plan.files)).not.toContain(join(root, "host.ts"))
+})
+
+test("a config under a linked root watches its direct imports by the same spelling", async () => {
+  const root = await app(
+    `import { port } from "./settings"
+export default defineConfig(() => ({ framework: "fake", devServer: { port } }))`,
+    { "settings.ts": "export const port = 4321" },
+  )
+  const link = join(root, "alias")
+  await symlink(root, link, "junction")
+  const plan = await planOf({ rootDir: link })
+  expect(Object.keys(plan.files)).toContain(join(link, "hamur.config.ts"))
+  expect(Object.keys(plan.files)).toContain(join(link, "settings.ts"))
 })

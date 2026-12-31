@@ -40,7 +40,7 @@ import type { ComboboxOpenChangeEventDetails } from '../combobox/base'
 import { comboboxRoot } from '../combobox/capability'
 
 export type { MentionInputLabels, MentionInputQuery, MentionInputTrigger }
-export { DEFAULT_MENTION_INPUT_LABELS } from '@hamur/ui-core'
+export { DEFAULT_MENTION_INPUT_LABELS } from '@hamur/ui-core/mention-input'
 
 export type MentionInputRootChangeEventDetails = MentionInputChangeEventDetails
 export type MentionInputRootOpenChangeEventDetails = ComboboxOpenChangeEventDetails

@@ -132,6 +132,26 @@ describe("hamur preview", () => {
     })
   }
 
+  test("static preview serves the requested bytes on GET and ignores Range on HEAD", async () => {
+    const app = await built("static")
+    await app.write(".output/public/digits.txt", "0123456789")
+    const run = preview(app.root)
+    try {
+      const url = `${await run.url()}digits.txt`
+      expect(await (await fetch(url)).text()).toBe("0123456789")
+      const head = await fetch(url, { method: "HEAD", headers: { range: "bytes=3-7" } })
+      expect([head.status, head.headers.get("content-length"), await head.text()]).toEqual([200, "10", ""])
+      const part = await fetch(url, { headers: { range: "bytes=3-7" } })
+      expect(part.status).toBe(206)
+      expect(part.headers.get("content-range")).toBe("bytes 3-7/10")
+      expect(part.headers.get("content-length")).toBe("5")
+      expect(await part.text()).toBe("34567")
+    } finally {
+      run.child.kill("SIGTERM")
+      await run.child.exited
+    }
+  })
+
   test("the static preset serves .output/public with 404.html for unknown paths", async () => {
     const app = await built("static")
     const run = preview(app.root)

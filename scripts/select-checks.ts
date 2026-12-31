@@ -95,6 +95,7 @@ const RULES: Rule[] = [
       "packages/hamur/src/markdown/stringify.test.ts",
       "packages/hamur/src/presets/output-limit.test.ts",
       "packages/hamur/src/shared/runtimes.test.ts",
+      "packages/notifications/src/server/inbox.test.ts",
     ],
   },
   { paths: ["apps/migrate/**"], skip: OPTIONAL, tests: [] },

@@ -1,10 +1,9 @@
 import { composingKey } from './popups/event'
 import { autoUpdate } from '@floating-ui/dom'
 import { isElement, isHTMLElement } from '@floating-ui/utils/dom'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   TOUR_COMPOSITE_ROLES,
-  createChangeEventDetails,
   createTourStepChangeDetails,
   getAdjacentTourStepIndex,
   getSpotlightRect,
@@ -21,7 +20,7 @@ import {
   isTourBoxEmpty,
   resolveSpotlightRadii,
   resolveTourMissingTarget,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tour'
 import type {
   ChangeEventDetails,
   TourBox,

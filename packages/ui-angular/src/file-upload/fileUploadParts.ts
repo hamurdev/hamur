@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { getFileUploadErrorText } from '@hamur/ui-core'
+import { getFileUploadErrorText } from '@hamur/ui-core/file-upload'
 import {
   FileUploadFieldLink,
   fileUploadPrimitive,

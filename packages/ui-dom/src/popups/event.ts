@@ -1,4 +1,5 @@
-import { isComposingKeyEvent, toNativeEvent } from '@hamur/ui-core'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { toNativeEvent } from '@hamur/ui-core/events'
 import { getTarget } from '@hamur/ui-utils/shadowDom'
 import { platform } from '@hamur/ui-utils/platform'
 import type { SyntheticEventLike } from './types'

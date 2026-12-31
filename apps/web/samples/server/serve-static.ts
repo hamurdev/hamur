@@ -6,9 +6,13 @@ export const uploads = defineHandler({
   raw: true,
   handler(_, { event }) {
     const files = useStorage("uploads")
+    event.response.headers.set("Cache-Control", "private, max-age=60")
+    event.response.headers.set("X-Source", "uploads")
     return serveStatic(event, {
       async getMeta(id) {
-        return (await files.hasItem(id)) ? await files.getMeta(id) : undefined
+        if (!(await files.hasItem(id))) return undefined
+        const meta = await files.getMeta(id)
+        return { ...meta, mtime: meta.mtime?.getTime() }
       },
       async getContents(id) {
         return (await files.getItemRaw(id))!

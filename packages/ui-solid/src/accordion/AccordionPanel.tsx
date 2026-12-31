@@ -1,6 +1,6 @@
 import { merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { styleToString } from '@hamur/ui-core'
+import { styleToString } from '@hamur/ui-core/props'
 import type { CollapsibleTransitionStatus } from '@hamur/ui-core'
 import { getAccordionPanelAnimationOverride } from '@hamur/ui-dom/accordion'
 import type { PartProps } from '../internals/Element'

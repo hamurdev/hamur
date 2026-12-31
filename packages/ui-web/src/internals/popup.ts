@@ -6,7 +6,7 @@
  * Positioner written without the portal element stays in place, where the runtime joins it to the
  * top layer (decision 91); a trigger outside its root names it with `for`.
  */
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance, Primitive } from '@hamur/ui-core/primitive/index'
 import { DISMISS_CAPTURE_EVENT_TYPES } from '@hamur/ui-dom/popups/dismiss'
 import { FloatingTreeStore } from '@hamur/ui-dom/popups/floatingTree'

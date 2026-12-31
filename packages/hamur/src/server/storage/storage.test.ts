@@ -3365,6 +3365,43 @@ describe("mounting at run time", () => {
     return driver
   }
 
+  for (const method of ["getMeta", "setMeta"] as const) {
+    test(`unmount waits for both reads when ${method} fails`, async () => {
+      const order: string[] = []
+      const failed = new Error("item unavailable")
+      const fail = () => Promise.reject(failed)
+      const kv = mountStorage("hamur-test-meta", {
+        ...memoryDriver(),
+        getMeta: method === "getMeta" ? fail : undefined,
+        hasItem: fail,
+        async getItem() {
+          await Bun.sleep(1)
+          order.push("read")
+          throw new Error("record unavailable")
+        },
+        dispose: () => void order.push("dispose"),
+      })
+      const pending = method === "getMeta" ? kv.getMeta("k") : kv.setMeta("k", {})
+      const closed = unmountStorage("hamur-test-meta")
+      await expect(pending).rejects.toBe(failed)
+      await closed
+      expect(order).toEqual(["read", "dispose"])
+    })
+  }
+
+  test("getMeta keeps the first failure if the metadata record fails before the item", async () => {
+    const failed = new Error("record unavailable")
+    const kv = createStorage({
+      ...memoryDriver(),
+      getItem: () => Promise.reject(failed),
+      async getMeta() {
+        await Bun.sleep(1)
+        throw new Error("item unavailable")
+      },
+    })
+    await expect(kv.getMeta("k")).rejects.toBe(failed)
+  })
+
   test("a mounted driver serves useStorage; unmountStorage disposes it and leaves a fresh memory mount", async () => {
     const driver = disposable()
     mountStorage("hamur-test-runtime", driver)

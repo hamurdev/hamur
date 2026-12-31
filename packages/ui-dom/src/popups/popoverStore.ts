@@ -1,4 +1,4 @@
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 import type { AdaptiveOriginMiddleware } from './adaptiveOriginConstants'
 import { PATIENT_CLICK_THRESHOLD } from './constants'
 import { createInitialPopupStoreState, createPopupStoreContext, popupStoreSelectors } from './store'

@@ -8,7 +8,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { OverflowListHiddenItem } from '@hamur/ui-core'
-import { getOverflowListPrehydrationScript } from '@hamur/ui-dom'
+import { getOverflowListPrehydrationScript } from '@hamur/ui-dom/overflow-list-prehydration'
 import { getOverflowListHiddenItems, overflowListPrimitive } from '@hamur/ui-dom/overflow-list'
 import type { OverflowListApi, OverflowListView } from '@hamur/ui-dom/overflow-list'
 import { injectCSP } from '../internals/csp'

@@ -894,6 +894,16 @@ describe("Await and useDeferred (10 section 2.5)", () => {
 })
 
 describe("useAsyncData", () => {
+  test("a refresh during setup puts the replacement in HTML and the payload", async () => {
+    const asyncData = createAsyncData({ ssr: true })
+    const { default: component } = await import("./test/Refresh.svelte")
+    const app = { asyncData } as unknown as AppContext
+    const output = await html([{ id: "p", component, props: { calls: [] } }], { app })
+    await asyncData.settled()
+    expect(asyncData.dump()).toEqual({ k: { data: "v2" } })
+    expect(output).toBe("<p>success v2</p>")
+  })
+
   test("the server renders again once the handler settled and runs it once", async () => {
     const calls: string[] = []
     const asyncData = createAsyncData({ ssr: true })
