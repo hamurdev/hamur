@@ -3,7 +3,7 @@ import { DurationField } from '@base-ui/react/duration-field'
 import { Field } from '@base-ui/react/field'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { createRenderer, pasteText } from '#test-utils'
-import { act, screen } from '@mui/internal-test-utils'
+import { act, screen, waitFor } from '@mui/internal-test-utils'
 import { settle } from '../neutral/timing'
 import {
   blur,
@@ -567,8 +567,7 @@ describe('<DurationField />', () => {
       await user.keyboard('{ArrowUp}')
       expect(submitted()).toBe('PT91M')
       await act(async () => document.querySelector('form')!.reset())
-      await settle()
-      expect(submitted()).toBe('PT90M')
+      await waitFor(() => expect(submitted()).toBe('PT90M'))
       expect(reported(onValueChange)).toEqual([
         ['PT91M', 'step'],
         ['PT90M', 'none'],

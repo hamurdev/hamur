@@ -843,7 +843,8 @@ function createCameraCaptureRuntime(context: {
         addEventListener(element, type as 'resize', readFrame),
       )
       connectVideo()
-      if (state.ready && state.status === 'live') context.set('ready', false)
+      if (state.ready && state.status === 'live' && element.readyState < 2)
+        context.set('ready', false)
       return () => {
         for (const each of stops) each()
         element.srcObject = null

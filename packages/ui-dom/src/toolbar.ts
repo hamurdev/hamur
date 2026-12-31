@@ -269,6 +269,8 @@ export const toolbarPrimitive = /* @__PURE__ */ definePrimitive({
           // controls can still change with navigation keys despite readOnly.
           if (
             pressed === 'Enter' ||
+            pressed === 'ArrowUp' ||
+            pressed === 'ArrowDown' ||
             (pressed.length === 1 && !event.ctrlKey && !event.metaKey) ||
             (pressed !== 'Tab' && /^(range|radio)$/.test((part.el as HTMLInputElement).type))
           ) {

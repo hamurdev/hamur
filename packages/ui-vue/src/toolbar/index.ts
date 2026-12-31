@@ -128,7 +128,10 @@ const itemLife =
           if (name === 'groupDisabled') return group?.disabled
           const value = Reflect.get(target, name, receiver)
           if (name !== 'render' || !forwardsDisabled || !value) return value
-          const forwarded = getToolbarButtonRenderProps(true, disabled())
+          const isDisabled = disabled()
+          // Vue serializes false as disabled="false" on non-button DOM elements.
+          if (!isDisabled && typeof (value as VNode).type === 'string') return value
+          const forwarded = getToolbarButtonRenderProps(true, isDisabled)
           return typeof value === 'function'
             ? (own: Record<string, unknown>, state: unknown) =>
                 value({ ...own, ...forwarded }, state)

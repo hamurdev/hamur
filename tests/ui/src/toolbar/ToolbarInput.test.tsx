@@ -117,4 +117,6 @@ it('allows read-only shortcuts while blocking typing and submission', async () =
   expect(allowed('Tab')).toBe(true)
   expect(allowed('x')).toBe(false)
   expect(allowed('Enter')).toBe(false)
+  expect(allowed('ArrowUp')).toBe(false)
+  expect(allowed('ArrowDown')).toBe(false)
 })
