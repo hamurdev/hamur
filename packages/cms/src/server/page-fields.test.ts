@@ -3,16 +3,17 @@ import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { createEvent, eventInternals } from "../../../hamur/src/server/event.ts"
-import { setFileAccess } from "../../../hamur/src/server/file-access.ts"
+import { createFileAccess, setFileAccess } from "../../../hamur/src/server/file-access.ts"
 import { memoryDriver } from "../../../hamur/src/server/storage/drivers/memory.ts"
 import { mountStorage } from "../../../hamur/src/server/storage/index.ts"
 import type { SiteConfig } from "../../../hamur/src/shared/site.ts"
 import openBunSqlite from "../../../db/src/connectors/bun-sqlite.ts"
 import { createDatabase } from "../../../db/src/runtime/database.ts"
 import { collectionEntries } from "../../../content/src/build/index.ts"
-import { queryStore, runQuery, type CollectionQuery } from "../../../content/src/runtime/query.ts"
+import { answerQuery, queryStore, runQuery, type CollectionQuery } from "../../../content/src/runtime/query.ts"
 import { setDbStore } from "../../../content/src/runtime/server-store.ts"
 import { createStore } from "../../../content/src/runtime/store.ts"
+import { accessFor } from "../../../content/src/server/access.ts"
 import type { ContentEntry } from "@hamur/content"
 import type { ParseMarkdownOptions } from "hamur/markdown"
 import { MIGRATIONS_DIR } from "../build/migrations.ts"
@@ -264,4 +265,82 @@ test("a data collection's row is read as it is saved", async () => {
   expect(await queryStore(store, "docs", {}, event)).toEqual([
     { id: "docs/page", collection: "docs", path: "/docs/page", locale: "", title: "T" },
   ] as never)
+})
+
+describe("a query reads of a row only what its fields are made of", () => {
+  const body = ["root", {}, ["h1", {}, "Start"], ["p", {}, "Here."]]
+  const saved = { title: "T", description: "D", order: 1 }
+
+  /** A site of one row, and the names of the fields each entry read from it had. */
+  async function reads(data: Record<string, unknown>, type: "page" | "data" = "page") {
+    const read: string[][] = []
+    setDbStore(
+      createEntryStore({
+        database: () => db,
+        request: async (event) => ({
+          tenant: eventInternals(event!).tenant!.tenant,
+          drafts: false,
+          now: new Date(),
+          event: event!,
+        }),
+        app: { docs: { type } },
+        check: async (_tenant, _collection, rows) => {
+          read.push(...rows.map((row) => Object.keys(row).sort()))
+          return [...rows]
+        },
+      }),
+    )
+    const { event } = await siteOf({ data, body, hidden: false })
+    return { read, event, store: createStore({ docs: { type, expose: true, store: "db" } }) }
+  }
+  const bodyIsThere = { join: "AND" as const, field: "body", operator: "IS NOT NULL" as const }
+
+  test.each<[string, Record<string, unknown>, CollectionQuery, string[] | undefined]>([
+    ["columns, which need no check", saved, { select: ["path", "locale"] }, undefined],
+    ["fields no row saves", saved, { select: ["stem", "extension", "navigationDirs"] }, []],
+    ["a saved field", saved, { select: ["order"] }, ["description", "order", "title"]],
+    ["a saved title", { title: "T", order: 1 }, { select: ["title"] }, ["order", "title"]],
+    ["a title the body gives", { order: 1 }, { select: ["title"] }, ["body", "order"]],
+    ["a title that is no text", { title: 5 }, { select: ["title"] }, ["body", "title"]],
+    ["a saved title and description", saved, { select: ["seo.title"] }, ["description", "order", "title"]],
+    ["seo without a description", { title: "T" }, { select: ["seo"] }, ["body", "title"]],
+    ["what the document gives", saved, { select: ["headings"] }, ["body"]],
+    ["a filter and an order", saved, { select: ["path"], where: [bodyIsThere], order: [["order", "ASC"]] }, undefined],
+  ])("%s of a page", async (_, data, query, fields) => {
+    const { read, event, store } = await reads(data)
+    const answer = await queryStore(store, "docs", query, event)
+    expect(read).toEqual(fields ? [[...fields, "collection", "id"].sort()] : [])
+    const { select, ...all } = query
+    const whole = (await queryStore(store, "docs", all, event)) as ContentEntry[]
+    expect(whole).toHaveLength(1)
+    expect(answer).toEqual(runQuery("docs", { type: "page" }, whole, { select: select! }))
+  })
+
+  test("a field and the body of a data collection", async () => {
+    const { read, event, store } = await reads(saved, "data")
+    expect(await queryStore(store, "docs", { select: ["title"] }, event)).toEqual([{ id: "docs/page", title: "T" }])
+    expect(await queryStore(store, "docs", { select: ["body"] }, event)).toEqual([{ id: "docs/page", body }])
+    expect(read).toEqual([
+      ["collection", "description", "id", "order", "title"],
+      ["body", "collection", "id"],
+    ])
+  })
+
+  test("the path too under an access rule, which still leaves out the page it keeps", async () => {
+    const { read, event, store } = await reads(saved)
+    const ask = (query: CollectionQuery) => answerQuery(store, { collection: "docs", query }, accessFor(event), event)
+    const locked = { basicAuth: { username: "admin", password: "secret" } }
+    try {
+      setFileAccess(createFileAccess({ "/other": locked }, true))
+      expect(await ask({ select: ["order"] })).toEqual([{ id: "docs/page", order: 1 }])
+      expect(await ask({ count: true })).toBe(1)
+      setFileAccess(createFileAccess({ "/docs/page": locked }, true))
+      expect(await ask({ select: ["order"] })).toEqual([])
+      expect(await ask({ count: true })).toBe(0)
+    } finally {
+      setFileAccess(undefined)
+    }
+    const selected = ["collection", "description", "id", "order", "path", "title"]
+    expect(read).toEqual([selected, selected])
+  })
 })

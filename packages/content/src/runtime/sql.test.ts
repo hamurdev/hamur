@@ -465,6 +465,53 @@ function suite(dialect: Dialect, open: () => Backend, skip?: string): void {
       }
     })
 
+    test("a select reads the columns its fields are made of, and the body of a page for a text the page does not save", async () => {
+      const bodies = `${TABLE}_bodies`
+      const json = { sqlite: "TEXT", postgres: "jsonb", mysql: "JSON" }[dialect]
+      const body = ["root", {}, ["p", {}, "Words."]]
+      await backend.run(`DROP TABLE IF EXISTS ${bodies}`)
+      try {
+        await backend.run(CREATE[dialect].replace(TABLE, bodies).replace("data ", `body ${json}, data `))
+        for (const [id, data] of Object.entries({
+          a: { title: "T", description: "" },
+          b: { title: "T" },
+          c: { title: null, description: "D" },
+        }))
+          await backend.run(INSERT[dialect].replace(TABLE, bodies), [id, `/${id}`, JSON.stringify(data)])
+        const text = JSON.stringify(body).replaceAll("'", "''")
+        await backend.run(`UPDATE ${bodies} SET body = '${text}'`)
+        const read = async (select: string[], pages: boolean) => {
+          const columns = { ...COLUMNS, body: "body" }
+          const statement = toSql({ select }, { ...table(), name: bodies, columns, pages })[sqlFragment](dialect, 1)
+          const rows = await backend.all(statement.text, statement.values)
+          expect(rows.map(({ id }) => id)).toEqual(["a", "b", "c"])
+          return rows.map((row) =>
+            typeof row.body === "string" ? { ...row, body: JSON.parse(row.body) } : { ...row },
+          ) as Row[]
+        }
+        const names = async (select: string[], pages: boolean) => Object.keys((await read(select, pages))[0]!).sort()
+        const bodiesOf = async (select: string[]) => (await read(select, true)).map((row) => row.body)
+        expect(await names(["path"], true)).toEqual(["id", "path"])
+        expect(await names(["order", "path.x"], true)).toEqual(["data", "id", "path"])
+        expect(await names(["toc", "body"], true)).toEqual(["body", "id"])
+        expect(await names(["title"], false)).toEqual(["data", "id"])
+        expect(await names(["toString"], false)).toEqual(["data", "id"])
+        expect(await bodiesOf(["title"])).toEqual([null, null, body])
+        expect(await bodiesOf(["description", "order"])).toEqual([null, body, null])
+        expect(await bodiesOf(["seo.robots"])).toEqual([null, body, body])
+        expect(await bodiesOf(["title", "headings"])).toEqual([body, body, body])
+      } finally {
+        await backend.run(`DROP TABLE IF EXISTS ${bodies}`)
+      }
+    })
+
+    test("a select binds no value", async () => {
+      const valuesOf = (query: CollectionQuery) =>
+        toSql(query, { ...table(), columns: { ...COLUMNS, body: "body" }, pages: true })[sqlFragment](dialect, 1).values
+      const query = await capture((q) => q.where("n", "=", 2).all())
+      expect(valuesOf({ ...query, select: ["title", "seo", "n"] })).toEqual(valuesOf(query))
+    })
+
     test.skipIf(dialect !== "mysql")("LIKE reads the same under NO_BACKSLASH_ESCAPES", async () => {
       const own = new Bun.SQL({ url: process.env.HAMUR_TEST_MYSQL_URL!, max: 1 })
       try {
