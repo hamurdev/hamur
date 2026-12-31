@@ -400,18 +400,16 @@ function createStoriesRuntime(context: {
     })
     listen(['loadstart', 'loadeddata', 'durationchange', 'suspend', 'ended', 'error'], sync)
     listen(['pause'], handleMediaPause)
-    next.addEventListener(
-      'volumechange',
-      (event) => {
-        if (next.muted === isMuted(state)) return
-        if (context.change('muted', next.muted, { reason: REASONS.triggerPress, event })) {
-          context.set('silenced', false)
-        }
-        next.muted = isMuted(state)
-      },
-      { signal },
-    )
     return true
+  }
+
+  const guardPlayback = (target: HTMLMediaElement) => {
+    if (target.paused) return
+    if (
+      target === media ? !isActive() : !isPlaying(state) || finished || !contains(shown, target)
+    ) {
+      target.pause()
+    }
   }
 
   const applyMuted = () => {
@@ -419,6 +417,8 @@ function createStoriesRuntime(context: {
     if (mutedApplied === muted) return
     mutedApplied = muted
     for (const element of root?.querySelectorAll<HTMLMediaElement>(MEDIA) ?? []) {
+      // A playing element may have fired its play event before it joined this Root.
+      if (element !== media) guardPlayback(element)
       if (element.muted !== muted) element.muted = muted
     }
   }
@@ -729,11 +729,22 @@ function createStoriesRuntime(context: {
         addEventListener(
           element,
           'play',
+          (event) => guardPlayback(getTarget(event) as HTMLMediaElement),
+          true,
+        ),
+        addEventListener(
+          element,
+          'volumechange',
           (event) => {
             const target = getTarget(event) as HTMLMediaElement
-            if (target === media ? !isActive() : !canPause(state) || !contains(shown, target)) {
-              target.pause()
+            if (!target.matches(MEDIA) || target.muted === isMuted(state)) return
+            if (
+              contains(shown, target) &&
+              context.change('muted', target.muted, { reason: REASONS.triggerPress, event })
+            ) {
+              context.set('silenced', false)
             }
+            target.muted = isMuted(state)
           },
           true,
         ),

@@ -47,6 +47,17 @@ async function mount(root = '', render?: (row: { value: string }) => HTMLElement
 }
 
 describe('Treegrid web', () => {
+  it('moves focus to the remaining cell when the focused cell is removed', async () => {
+    await mount()
+    const row = rowOf('docs')
+    const cell = row.querySelector('td')!
+    cell.focus()
+    expect(cell).toHaveFocus()
+    cell.remove()
+    await tick()
+    expect(row.querySelector('th')).toHaveFocus()
+  })
+
   it('renders a row for each visible item with its level, position and expansion', async () => {
     await mount()
     expect(values()).toEqual(['src', 'docs', 'readme'])

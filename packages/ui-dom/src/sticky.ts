@@ -94,6 +94,7 @@ function createStickyApi(context: {
       const win = ownerWindow(element) as Window & typeof globalThis
       const checks = new Timeout()
       const focus = new Timeout()
+      let disposed = false
 
       const setHidden = (
         hidden: boolean,
@@ -106,6 +107,7 @@ function createStickyApi(context: {
       }
 
       const layer = addStickyLayer(element, { side: options.side }, (facts, change) => {
+        if (disposed) return
         instance.batch(() => {
           set('offset', facts.offset)
           set('availableHeight', facts.availableHeight)
@@ -117,7 +119,7 @@ function createStickyApi(context: {
               createChangeEventDetails(change.reason, change.event, element),
             )
           }
-          reveal(change.reason, change.event)
+          if (!disposed) reveal(change.reason, change.event)
         })
       })
 
@@ -147,30 +149,30 @@ function createStickyApi(context: {
         if (key === observed && observer && 'root' in observer && observer.root === root) return
         unobserve()
         observed = key
-        observer = new win.IntersectionObserver(changed, {
+        const init = {
           root,
           rootMargin: `${-margin}px ${FAR} ${FAR} ${FAR}`,
+          // Horizontal clipping in a nested scroller must not reduce the vertical ratio.
+          scrollMargin: `0px ${FAR}`,
           threshold: [0, threshold],
-        })
+        }
+        observer = new win.IntersectionObserver(changed, init)
         observer.observe(target)
       }
 
       const reveal = (reason: StickyRevealedChangeDetails['reason'], event?: Event) => {
         const given = options.revealTarget
-        if (given === undefined) {
-          unobserve()
-          target = null
-          setHidden(false, reason, event)
-          return
-        }
         const next = typeof given === 'function' ? given() : given
-        const current = next?.isConnected && next.getClientRects().length > 0 ? next : null
-        if (current !== target || given === null) {
-          unobserve()
+        const current = next?.isConnected ? next : null
+        if (current !== target || !given) unobserve()
+        if (current !== target) {
           target = current
+          // Even a target without a box can become visible without a scroll or a render.
+          layer.update({ resizeTarget: target })
         }
+        if (given === undefined) return setHidden(false, reason, event)
         const { scroller } = layer
-        if (given && !next?.isConnected) {
+        if (given && !current) {
           const scope = scroller.contains(element) ? scroller : element.getRootNode()
           if (observed !== scope) {
             unobserve()
@@ -188,7 +190,8 @@ function createStickyApi(context: {
           })
         }
         let isPassed = false
-        if (current) {
+        const visible = current && current.getClientRects().length > 0
+        if (visible) {
           const edge = isPageScroller(scroller)
             ? 0
             : scroller.getBoundingClientRect().top + scroller.clientTop
@@ -200,7 +203,7 @@ function createStickyApi(context: {
         }
         // `inert` would drop focus to the body: the element stays until focus leaves it.
         if (!isPassed && contains(element, activeElement(doc))) return
-        setHidden(!isPassed, current ? reason : REASONS.targetMissing, event)
+        setHidden(!isPassed, visible ? reason : REASONS.targetMissing, event)
       }
 
       const stops = [
@@ -211,8 +214,9 @@ function createStickyApi(context: {
           layer.update({ side, stack, scrollPadding, reduced: hidden ? Infinity : 0 })
         }),
         instance.watch((tracker) => {
-          const given = (instance.view(tracker).options as StickyOptions).revealTarget
-          if (given !== undefined || state.hidden) layer.refreshSoon()
+          // Clearing the option must release its observers even when the bar is already shown.
+          void (instance.view(tracker).options as StickyOptions).revealTarget
+          layer.refreshSoon()
         }),
         context.onCommit(() => {
           if (options.revealTarget !== undefined && layer.facts) reveal(REASONS.none)
@@ -224,6 +228,7 @@ function createStickyApi(context: {
         }),
       ]
       return () => {
+        disposed = true
         for (const stop of stops) stop()
         unobserve()
         checks.clear()

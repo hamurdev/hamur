@@ -5,7 +5,10 @@ export interface RegisterHotkeyOptions {
   target?: Element | Document | undefined
   /** The element the hotkey activates or focuses; it gets `aria-keyshortcuts`. */
   control?: Element | undefined
-  /** Whether the hotkey fires while focus is in a text field. Default: when it has Control or Meta. */
+  /**
+   * Whether the hotkey fires in a text field. Control, Meta and F1–F24 shortcuts run by default.
+   * This restriction does not apply to a target on or inside the field.
+   */
   editable?: boolean | undefined
   /** Whether a held key's auto-repeat runs the callback again. Default: false. */
   repeat?: boolean | undefined
@@ -213,6 +216,7 @@ export function matchesHotkeyChord(event: HotkeyKeyEvent, chord: HotkeyChord, ap
     return false
   }
   const altGraph = event.getModifierState?.('AltGraph') === true
+  if (altGraph && chord.kind === 'named') return false
   const modifiers = resolveHotkeyChord(chord, apple)
   if (
     modifiers.control !== (altGraph ? false : event.ctrlKey) ||
@@ -278,9 +282,8 @@ export function getHotkeyKeys(hotkey: string, options?: HotkeyPlatformOptions): 
 
 /** The `aria-keyshortcuts` value of `hotkey`; `''` when invalid. */
 export function getAriaKeyshortcuts(hotkey: string, options?: HotkeyPlatformOptions): string {
-  return getHotkeyKeys(hotkey, options)
-    .map((keys) => keys.join('+'))
-    .join(' ')
+  const shortcuts = getHotkeyKeys(hotkey, options).map((keys) => keys.join('+'))
+  return [...new Set(shortcuts)].join(' ')
 }
 
 export function getInvalidHotkeyWarning(hotkey: string) {

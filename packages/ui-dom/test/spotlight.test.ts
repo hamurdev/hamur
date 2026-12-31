@@ -83,6 +83,34 @@ describe('spotlightPrimitive without a DOM', () => {
     expect(select({ value: 'got' }, options)).not.toBe(first)
   })
 
+  it.each([
+    { key: 'limit', value: 1 },
+    { key: 'filter', value: null },
+    { key: 'filteredItems', value: ['a'] },
+  ])('drops a removed $key from cached command options', ({ key, value }) => {
+    const select = api.createSpotlightCommandOptions({})
+    const items = ['a', 'b']
+    const state = { value: 'a' }
+    const first = select(state, { items, [key]: value })
+    expect(first).toHaveProperty(key, value)
+    const next = select(state, { items })
+    expect(next).not.toBe(first)
+    expect(next).not.toHaveProperty(key)
+    expect(next.items).toBe(items)
+    expect(select(state, { items })).toBe(next)
+  })
+
+  it('distinguishes replaced command keys even when their values are undefined', () => {
+    const select = api.createSpotlightCommandOptions({})
+    const items = ['a', 'b']
+    const first = select({}, { items, limit: undefined })
+    const next = select({}, { items, filter: undefined })
+    expect(next).not.toBe(first)
+    expect(next).not.toHaveProperty('limit')
+    expect(next).toHaveProperty('filter', undefined)
+    expect(select({}, { items, filter: undefined })).toBe(next)
+  })
+
   it('names its handle Spotlight', () => {
     const handle = api.createSpotlightHandle()
     expect(handle).toBeInstanceOf(api.SpotlightHandle)

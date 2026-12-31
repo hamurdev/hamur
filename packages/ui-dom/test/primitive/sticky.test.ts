@@ -2,7 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { mount } from './mount'
-import { createLayout, settle } from './sticky-layout'
+import { createLayout, Resizes, settle } from './sticky-layout'
 import type { LayerBox } from './sticky-layout'
 
 async function loadSticky() {
@@ -58,6 +58,14 @@ describe('stickyPrimitive', () => {
     const element = page.place(document.createElement('button'), { position: 'static', ...box })
     page.scroller.append(element)
     return element
+  }
+
+  const nestedTarget = () => {
+    const wrapper = document.createElement('div')
+    page.scroller.append(wrapper)
+    const buy = target({ flow: 1000 })
+    wrapper.append(buy)
+    return buy
   }
 
   it('renders its side on a server, and is hidden and inert there with a `revealTarget`', () => {
@@ -148,6 +156,50 @@ describe('stickyPrimitive', () => {
       expect(isHidden(element)).toEqual([true, true])
       page.scrollTo(1040)
       expect(isHidden(element)).toEqual([false, false])
+    })
+
+    it('keeps one resize watch until the last layer releases a nested target', async () => {
+      const observe = vi.spyOn(Resizes.prototype, 'observe')
+      const unobserve = vi.spyOn(Resizes.prototype, 'unobserve')
+      const buy = nestedTarget()
+      const first = sticky({ revealTarget: buy })
+      const second = sticky({ side: 'bottom', revealTarget: buy }, bar)
+      await tick()
+      expect(observe.mock.calls.filter(([node]) => node === buy)).toHaveLength(1)
+      first.instance.update({})
+      await tick()
+      expect(unobserve).not.toHaveBeenCalledWith(buy)
+      second.unmount()
+      await tick()
+      expect(unobserve).toHaveBeenCalledWith(buy)
+    })
+
+    it('releases the nested target when a revealed layer stops repeating it', async () => {
+      const unobserve = vi.spyOn(Resizes.prototype, 'unobserve')
+      const buy = nestedTarget()
+      const { element, instance } = sticky({ side: 'bottom', revealTarget: buy }, bar)
+      await tick()
+      page.scrollTo(1500)
+      await tick()
+      expect(isHidden(element)).toEqual([false, false])
+      expect(unobserve).not.toHaveBeenCalledWith(buy)
+      instance.update({ side: 'bottom' })
+      await tick()
+      expect(unobserve).toHaveBeenCalledWith(buy)
+      expect(isHidden(element)).toEqual([false, false])
+    })
+
+    it('does not resume observation after onStuckChange removes its layer', async () => {
+      const buy = target({ flow: 1000 })
+      const revealTarget = vi.fn(() => buy)
+      const onStuckChange = vi.fn(() => mounted.unmount())
+      const mounted = sticky({ revealTarget, onStuckChange }, { flow: 100 })
+      await tick()
+      expect(revealTarget).toHaveBeenCalled()
+      revealTarget.mockClear()
+      page.scrollTo(300)
+      expect(onStuckChange).toHaveBeenCalledOnce()
+      expect(revealTarget).not.toHaveBeenCalled()
     })
 
     it('ignores queued intersections from replaced and disposed observers', async () => {

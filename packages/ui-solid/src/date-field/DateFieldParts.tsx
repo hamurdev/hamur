@@ -7,17 +7,6 @@ import { usePart, useSelect } from '../internals/primitive'
 import type { UsePartProps } from '../internals/primitive'
 import { selectSegmentFieldModel, useSegmentFieldInstance } from './segmentField'
 
-/** Whether two segment lists render the same parts: only the config changes these. */
-const sameStructure = (a: FieldSegment[], b: FieldSegment[]) =>
-  a.length === b.length &&
-  a.every(
-    (segment, i) =>
-      segment.index === b[i].index &&
-      segment.type === b[i].type &&
-      segment.editable === b[i].editable &&
-      (segment.editable || segment.text === b[i].text),
-  )
-
 // ---------------------------------------------------------------------------------------------
 // Input
 // ---------------------------------------------------------------------------------------------
@@ -49,9 +38,17 @@ export interface DateFieldInputProps extends Omit<PartProps<DateFieldInputState>
 export function DateFieldInput(props: DateFieldInputProps) {
   const instance = useSegmentFieldInstance()
   const model = useSelect(instance, selectSegmentFieldModel)
-  // New only when the segments change, not on every keystroke, so their inputs keep focus.
-  const segments = createMemo(() => model().segments, { equals: sameStructure })
   const children = createMemo(() => props.children)
+  // Built-in segments follow their own text. Only a render function needs fresh literals.
+  const segments = createMemo(() => model().segments, {
+    equals: (a, b) =>
+      a.length === b.length &&
+      a.every(
+        (segment, i) =>
+          segment.type === b[i].type &&
+          (segment.editable || children() === undefined || segment.text === b[i].text),
+      ),
+  })
   const part = merge(omit(props, 'children'), {
     get children() {
       const child = children()

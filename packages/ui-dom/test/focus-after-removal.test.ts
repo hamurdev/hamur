@@ -54,11 +54,20 @@ describe('focusAfterRemoval', () => {
   it.each([
     { name: 'without Add', add: '' },
     { name: 'with a disabled Add', add: '<button id="add" disabled></button>' },
+    { name: 'with a skipped Add', add: '<button id="add" class="remove"></button>' },
   ])('focuses the container $name', ({ add }) => {
     const given = setup([], add)
     expect(focusAfterRemoval({ ...given, index: 0 })).toBe(given.container)
     expect(document.activeElement).toBe(given.container)
     given.container.blur()
+    expect(given.container.hasAttribute('tabindex')).toBe(false)
+  })
+
+  it('leaves a skipped container unfocused and without a temporary tabindex', () => {
+    const given = setup([], '')
+    given.container.classList.add('remove')
+    expect(focusAfterRemoval({ ...given, index: 0 })).toBeNull()
+    expect(document.activeElement).not.toBe(given.container)
     expect(given.container.hasAttribute('tabindex')).toBe(false)
   })
 

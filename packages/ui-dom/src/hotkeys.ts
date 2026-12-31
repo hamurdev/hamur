@@ -23,27 +23,27 @@ import { EDITABLE_SELECTOR } from './editable-target'
 // Core's warning text carries the `Base UI:` prefix already.
 const warnOnce = createLogOnce('warn')
 
-const HIDDEN_SELECTOR = '[hidden], [inert], [aria-hidden="true"]'
+const HIDDEN_SELECTOR = '[hidden], [inert], [aria-hidden="true"], dialog:not([open])'
 
-const NOT_TEXT_INPUT_TYPES = new Set([
+const PRESSABLE_INPUT_TYPES = [
   'button',
   'submit',
   'reset',
   'checkbox',
   'radio',
-  'range',
   'color',
   'file',
   'image',
-])
+]
+const NOT_TEXT_INPUT_TYPES = new Set([...PRESSABLE_INPUT_TYPES, 'range'])
+
+const roleSelector = (role: string) => `[role="${role}"]`
 
 const PRESSABLE_SELECTOR = [
   'button',
   'a[href]',
   'summary',
-  ...['checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file', 'image'].map(
-    (type) => `input[type="${type}"]`,
-  ),
+  ...PRESSABLE_INPUT_TYPES.map((type) => `input[type="${type}"]`),
   ...[
     'button',
     'link',
@@ -56,18 +56,18 @@ const PRESSABLE_SELECTOR = [
     'menuitemcheckbox',
     'menuitemradio',
     'treeitem',
-  ].map((role) => `[role="${role}"]`),
+  ].map(roleSelector),
 ].join(',')
 
 const TYPEAHEAD_ROLES = ['listbox', 'menu', 'menubar', 'tree', 'treegrid', 'grid']
 
-const TYPEAHEAD_SELECTOR = TYPEAHEAD_ROLES.map((role) => `[role="${role}"]`).join(',')
+const TYPEAHEAD_SELECTOR = TYPEAHEAD_ROLES.map(roleSelector).join(',')
 
 const NAVIGATION_SELECTOR = [
   'input[type="range"]',
   'input[type="radio"]',
   ...['slider', 'spinbutton', ...TYPEAHEAD_ROLES, 'tablist', 'radiogroup', 'toolbar'].map(
-    (role) => `[role="${role}"]`,
+    roleSelector,
   ),
 ].join(',')
 
@@ -84,24 +84,23 @@ const NAVIGATION_KEYS = new Set([
 
 const FUNCTION_KEY = /^F(?:[1-9]|1\d|2[0-4])$/
 
-interface Registration {
+interface Registration extends RegisterHotkeyOptions {
   chords: HotkeyChord[]
   callback: HotkeyCallback
   target: Element | Document
-  control: Element | undefined
-  editable: boolean | undefined
-  repeat: boolean
-  preventDefault: boolean
 }
 
 interface WindowRegistry {
-  registrations: Registration[]
+  registrations: Set<Registration>
   removeListener: () => void
 }
 
 const registries = new WeakMap<Window, WindowRegistry>()
-const controls = new WeakMap<Element, Registration[]>()
-const writtenShortcuts = new WeakMap<Element, string>()
+interface Control {
+  registrations: Set<Registration>
+  written?: string | undefined
+}
+const controls = new WeakMap<Element, Control>()
 
 const noop = () => {}
 
@@ -170,6 +169,8 @@ export function getHotkeyKeyOwner(
     return element
   }
   if (chord.token === 'Space' || chord.token === 'Enter') {
+    if (element.matches(':is([role="menu"],[role="menubar"])[aria-activedescendant]'))
+      return element
     return closest(element, PRESSABLE_SELECTOR)
   }
   return NAVIGATION_KEYS.has(chord.token) ? closest(element, NAVIGATION_SELECTOR) : null
@@ -210,15 +211,12 @@ function isRegistrationMatch(
       return false
     }
     const owner = focused && getHotkeyKeyOwner(focused, chord, apple, registration.editable)
-    if (!owner) {
-      return true
-    }
     const { target } = registration
-    return !isDocument(target) && contains(owner, target)
+    return !owner || (!isDocument(target) && contains(owner, target))
   })
 }
 
-function handleKeyDown(registry: WindowRegistry, event: KeyboardEvent) {
+function handleKeyDown(registrations: Set<Registration>, event: KeyboardEvent) {
   if (event.defaultPrevented) {
     return
   }
@@ -228,7 +226,7 @@ function handleKeyDown(registry: WindowRegistry, event: KeyboardEvent) {
 
   let chosen: Registration | undefined
   let chosenIndex = Infinity
-  for (const registration of registry.registrations) {
+  for (const registration of registrations) {
     const index = path.indexOf(registration.target)
     if (
       index === -1 ||
@@ -245,7 +243,7 @@ function handleKeyDown(registry: WindowRegistry, event: KeyboardEvent) {
   if (!chosen) {
     return
   }
-  if (chosen.preventDefault) {
+  if (chosen.preventDefault !== false) {
     event.preventDefault()
   }
   if (event.repeat && !chosen.repeat) {
@@ -254,30 +252,28 @@ function handleKeyDown(registry: WindowRegistry, event: KeyboardEvent) {
   chosen.callback(event)
 }
 
-function syncShortcuts(control: Element) {
-  const current = control.getAttribute('aria-keyshortcuts')
-  if (current !== null && current !== writtenShortcuts.get(control)) {
-    writtenShortcuts.delete(control)
+function syncShortcuts(control: Element, entry: Control) {
+  const attribute = 'aria-keyshortcuts'
+  const current = control.getAttribute(attribute)
+  if (current !== null && current !== entry.written) {
+    entry.written = undefined
     return
   }
   const apple = platform.os.apple
-  const shortcuts: string[] = []
-  for (const registration of controls.get(control) ?? []) {
+  const shortcuts = new Set<string>()
+  for (const registration of entry.registrations) {
     for (const chord of registration.chords) {
-      const shortcut = getHotkeyChordKeys(chord, apple).join('+')
-      if (!shortcuts.includes(shortcut)) {
-        shortcuts.push(shortcut)
-      }
+      shortcuts.add(getHotkeyChordKeys(chord, apple).join('+'))
     }
   }
-  if (shortcuts.length === 0) {
-    control.removeAttribute('aria-keyshortcuts')
-    writtenShortcuts.delete(control)
+  if (!shortcuts.size) {
+    control.removeAttribute(attribute)
+    entry.written = undefined
     return
   }
-  const value = shortcuts.join(' ')
-  control.setAttribute('aria-keyshortcuts', value)
-  writtenShortcuts.set(control, value)
+  const value = [...shortcuts].join(' ')
+  control.setAttribute(attribute, value)
+  entry.written = value
 }
 
 function getTargetWindow(target: Element | Document) {
@@ -306,54 +302,38 @@ export function registerHotkey(
     return noop
   }
 
-  const registration: Registration = {
-    chords,
-    callback,
-    target,
-    control: options.control,
-    editable: options.editable,
-    repeat: options.repeat ?? false,
-    preventDefault: options.preventDefault ?? true,
-  }
+  const registration: Registration = { ...options, chords, callback, target }
 
   let registry = registries.get(win)
   if (!registry) {
-    const created: WindowRegistry = { registrations: [], removeListener: noop }
-    created.removeListener = addEventListener(win, 'keydown', (event: KeyboardEvent) =>
-      handleKeyDown(created, event),
+    const registrations = new Set<Registration>()
+    const removeListener = addEventListener(win, 'keydown', (event: KeyboardEvent) =>
+      handleKeyDown(registrations, event),
     )
-    registries.set(win, created)
-    registry = created
+    registry = { registrations, removeListener }
+    registries.set(win, registry)
   }
-  registry.registrations.push(registration)
+  registry.registrations.add(registration)
 
   const { control } = registration
-  if (control) {
-    const list = controls.get(control) ?? []
-    list.push(registration)
-    controls.set(control, list)
-    syncShortcuts(control)
+  const entry = control && (controls.get(control) ?? { registrations: new Set<Registration>() })
+  if (control && entry) {
+    entry.registrations.add(registration)
+    controls.set(control, entry)
+    syncShortcuts(control, entry)
   }
 
-  let registered = true
   const owner = registry
   return () => {
-    if (!registered) {
-      return
-    }
-    registered = false
-    owner.registrations.splice(owner.registrations.indexOf(registration), 1)
-    if (owner.registrations.length === 0) {
+    if (!owner.registrations.delete(registration)) return
+    if (!owner.registrations.size) {
       owner.removeListener()
       registries.delete(win)
     }
-    if (control) {
-      const list = controls.get(control) ?? []
-      list.splice(list.indexOf(registration), 1)
-      if (list.length === 0) {
-        controls.delete(control)
-      }
-      syncShortcuts(control)
+    if (control && entry) {
+      entry.registrations.delete(registration)
+      if (!entry.registrations.size) controls.delete(control)
+      syncShortcuts(control, entry)
     }
   }
 }

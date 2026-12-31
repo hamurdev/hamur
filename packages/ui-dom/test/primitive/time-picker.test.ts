@@ -129,6 +129,20 @@ describe('the time picker primitives in the DOM', () => {
     expect(period.isConnected).toBe(false)
   })
 
+  it('refreshes available hours when only the partial field milliseconds change', async () => {
+    const { emptyFieldParts } = await import('@hamur/ui-core')
+    const { instance, columnView } = create(dom.single.timePickerPrimitive, {
+      granularity: 'millisecond',
+      isTimeUnavailable: (time: string) => time !== '09:15:30.125',
+    })
+    const api = instance.api as unknown as import('../../src/time-picker-primitive').TimePickerApi
+    const parts = { ...emptyFieldParts(), minute: 15, second: 30 }
+    api.followParts({ ...parts, millisecond: 124 }, undefined)
+    expect(columnView('hour').options[9]?.unavailable).toBe(true)
+    api.followParts({ ...parts, millisecond: 125 }, undefined)
+    expect(columnView('hour').options[9]?.unavailable).toBe(false)
+  })
+
   it('sets a part from a Column and moves focus to the next Column', async () => {
     const { render, columnView, renderOptions } = create(dom.single.timePickerPrimitive, {})
     const columns = render('columns')

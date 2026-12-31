@@ -51,12 +51,7 @@ export const AccordionTriggerDataAttributes = {
   disabled: 'data-disabled',
 } as const
 
-export const AccordionPanelCssVariables = {
-  /** The accordion panel's height. */
-  accordionPanelHeight: '--accordion-panel-height',
-  /** The accordion panel's width. */
-  accordionPanelWidth: '--accordion-panel-width',
-} as const
+export { ACCORDION_PANEL_CSS_VARIABLES as AccordionPanelCssVariables } from '@hamur/ui-core/accordion'
 
 export const AccordionPanelDataAttributes = {
   /** Indicates the index of the accordion item. */
