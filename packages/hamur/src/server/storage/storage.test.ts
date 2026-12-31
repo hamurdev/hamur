@@ -2537,6 +2537,57 @@ describe("planetscale driver wire", () => {
     expect(creates[0]).not.toMatch(/FOREIGN KEY|REFERENCES/i)
   })
 
+  const prefixStatements = (table: string) =>
+    planetscale.queries.filter((query) => /^(SHOW|SELECT `key`|DELETE)/.test(query) && query.includes(`\`${table}\``))
+  const stored = async (kv: ReturnType<typeof createStorage>) => {
+    for (const key of ["a", "a:1", "a:é:2", "a;", "a0", "b"]) await kv.setItem(key, 1)
+  }
+
+  test("a prefix is one range of the VARBINARY key, and the column is read once", async () => {
+    const table = `range${++mountId}`
+    const kv = createStorage(planetscaleDriver({ url: planetscale.endpoint, table }))
+    await stored(kv)
+    expect((await kv.getKeys("a")).sort()).toEqual(["a", "a:1", "a:é:2"])
+    await kv.clear("a:é")
+    await kv.clear("a")
+    expect((await kv.getKeys()).sort()).toEqual(["a0", "a;", "b"])
+    const statements = prefixStatements(table)
+    expect(statements.filter((query) => query.startsWith("SHOW"))).toHaveLength(1)
+    expect(statements.filter((query) => query.includes("`key` >= X'"))).toHaveLength(3)
+    expect(statements.join("\n")).not.toContain("SUBSTRING")
+  })
+
+  test("a key column of another type keeps the condition that does not depend on its order", async () => {
+    const table = `collated${++mountId}`
+    planetscale.db.run(
+      `CREATE TABLE \`${table}\` (\`key\` VARCHAR(512) NOT NULL PRIMARY KEY, \`value\` LONGBLOB NOT NULL, \`expires\` BIGINT, \`mtime\` BIGINT)`,
+    )
+    const kv = createStorage(planetscaleDriver({ url: planetscale.endpoint, table }))
+    await stored(kv)
+    await kv.clear("a")
+    expect(await kv.getKeys("a")).toEqual([])
+    const statements = prefixStatements(table).join("\n")
+    expect(statements).toContain("SUBSTRING")
+    expect(statements).not.toContain("`key` >=")
+  })
+
+  test("a refused column read still lists the prefix, and is asked again", async () => {
+    const table = `unread${++mountId}`
+    let refusals = 1
+    const refusing = async (input: string, init: RequestInit): Promise<Response> => {
+      const query = JSON.parse(String(init.body)).query as string
+      if (query.startsWith("SHOW") && refusals-- > 0)
+        return new Response(JSON.stringify({ error: { code: "UNKNOWN", message: "denied" } }))
+      return fetch(input, init)
+    }
+    const kv = createStorage(planetscaleDriver({ url: planetscale.endpoint, table }, { fetch: refusing }))
+    await stored(kv)
+    expect((await kv.getKeys("a")).sort()).toEqual(["a", "a:1", "a:é:2"])
+    expect(prefixStatements(table).at(-1)).toContain("SUBSTRING")
+    expect((await kv.getKeys("a")).sort()).toEqual(["a", "a:1", "a:é:2"])
+    expect(prefixStatements(table).at(-1)).toContain("`key` >=")
+  })
+
   test("an increment is one transaction on one session", async () => {
     const kv = createStorage(planetscaleDriver({ url: planetscale.endpoint, table: `tx${++mountId}` }))
     await kv.getItem("warm")

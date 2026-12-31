@@ -26,6 +26,9 @@ afterEach(() => {
   expect(logged).toEqual([])
 })
 
+const CustomButton = (props: Record<string, unknown>) =>
+  h('button', { ...props, 'data-forwarded': String(props.disabled) })
+
 function mount(render: () => VNode | VNode[]) {
   const container = document.createElement('div')
   document.body.append(container)
@@ -194,6 +197,23 @@ describe('Toolbar: the idioms of the Toolbar before the primitive', () => {
     const a = byId(container, 'a')
     expect(a.hasAttribute('disabled')).toBe(false)
     expect(a.getAttribute('aria-disabled')).toBe('true')
+  })
+
+  it('forwards both disabled states to custom button renders', async () => {
+    const disabled = ref(true)
+    const container = mount(() =>
+      h(Toolbar.Root, { disabled: disabled.value }, () => [
+        h(Toolbar.Button, { 'data-testid': 'a', render: h(CustomButton, { disabled: true }) }),
+        h(Toolbar.Button, { 'data-testid': 'b', render: CustomButton }),
+      ]),
+    )
+    await settle()
+    expect(byId(container, 'a').getAttribute('data-forwarded')).toBe('true')
+    expect(byId(container, 'b').getAttribute('data-forwarded')).toBe('true')
+    disabled.value = false
+    await settle()
+    expect(byId(container, 'a').getAttribute('data-forwarded')).toBe('false')
+    expect(byId(container, 'b').getAttribute('data-forwarded')).toBe('false')
   })
 
   it('renders a non-native button, and the author render as an element and a function', async () => {

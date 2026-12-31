@@ -30,6 +30,7 @@ export function watchScrollSettled(
   const quiet = new Timeout()
   const frame = new AnimationFrame()
   let isExpected = false
+  let disposed = false
 
   const cancel = () => {
     quiet.clear()
@@ -55,10 +56,13 @@ export function watchScrollSettled(
   ]
   return {
     expect() {
+      if (disposed) return
       isExpected = true
       wait()
     },
     dispose() {
+      if (disposed) return
+      disposed = true
       cancel()
       for (const stop of stops) stop()
     },

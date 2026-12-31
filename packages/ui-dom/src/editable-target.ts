@@ -1,3 +1,5 @@
+import { getTarget } from '@hamur/ui-utils/shadowDom'
+
 /** The elements that take arrow keys and text themselves. */
 export const EDITABLE_SELECTOR =
   'input,textarea,select,[contenteditable=""],[contenteditable="true"],[contenteditable="plaintext-only"]'
@@ -33,3 +35,8 @@ export function isEditableTarget(
   }
   return true
 }
+
+export const isScrollKey = (event: KeyboardEvent) =>
+  /^Page(Up|Down)$/.test(event.key) ||
+  (/^(ArrowUp|ArrowDown|Home|End| )$/.test(event.key) &&
+    !(getTarget(event) as Element | null)?.closest?.(EDITABLE_SELECTOR))

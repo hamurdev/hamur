@@ -28,14 +28,12 @@ import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
-import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains } from '@hamur/ui-utils/shadowDom'
-import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import type { BoundRoot } from './bound-root'
 import { createTextHighlight } from './highlight-registry'
 import type { TextHighlight } from './highlight-registry'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus, liveStatusAttributes } from './bound-live-status'
 import { Frame, Timeout } from './popups/timeout'
 import { getFolds, revealNode } from './reveal'
 import { getOrCreate } from './root-input'
@@ -212,7 +210,7 @@ function createSearchHighlightRuntime(context: {
   const { instance } = context
   const state = context.state as SearchHighlightView
   const options = context.options as SearchHighlightOptions
-  const status = new LiveStatus()
+  const status = new BoundLiveStatus()
   const pause = new Timeout()
   const settle = new Timeout()
   const frame = new Frame()
@@ -659,7 +657,7 @@ function createSearchHighlightRuntime(context: {
     status.announce(
       getSearchHighlightAnnouncement(
         options.labels,
-        { index, count: state.count, limited: state.limited },
+        state,
         getTextMatchContext(text, [match.start, match.end]),
       ),
     )
@@ -818,8 +816,7 @@ function createSearchHighlightRuntime(context: {
       }
     },
     attachStatus(element) {
-      status.setStatusElement(element)
-      return () => status.setStatusElement(null)
+      return status.bind(element)
     },
   }
 }
@@ -996,12 +993,7 @@ export const searchHighlightPrimitive = /* @__PURE__ */ definePrimitive({
       state: /* @__PURE__ */ stepState(1),
     }),
     status: slot({
-      attrs: {
-        role: 'status',
-        'aria-live': 'polite',
-        'aria-atomic': 'true',
-        style: /* @__PURE__ */ styleToString(visuallyHidden as Record<string, unknown>),
-      },
+      attrs: liveStatusAttributes,
       bind: (el, part) => part.api.attachStatus(el as HTMLElement),
     }),
   }),

@@ -149,6 +149,7 @@ export function planetscaleDriver(
   const { endpoint, authorization } = parse(options)
   const t = `\`${table}\``
   let ready = false
+  let byBytes: boolean | undefined
   const opening = inFlight<void>()
   let writes = 0
 
@@ -240,15 +241,29 @@ export function planetscaleDriver(
 
   const live = (now: number) => `(\`expires\` IS NULL OR \`expires\` > ${integer(now)})`
 
-  function under(prefix: string): string {
-    if (prefix === "") return "1 = 1"
-    if (prefix.endsWith(":")) {
-      const only = encoder.encode(prefix)
-      return `SUBSTRING(\`key\`, 1, ${only.length}) = ${hex(only)}`
+  // only VARBINARY is known to order by bytes: a collated column of a hand-made table can sort ';' before ':'
+  async function ordersByBytes(): Promise<boolean> {
+    if (byBytes !== undefined) return byBytes
+    try {
+      const columns = await run(`SHOW COLUMNS FROM ${t}`)
+      const column = columns.find((row) => text(row.Field!).toLowerCase() === "key")
+      byBytes = /^varbinary/i.test(text(column?.Type ?? null))
+    } catch {
+      return false
     }
-    const exact = encoder.encode(prefix)
-    const below = encoder.encode(`${prefix}:`)
-    return `(\`key\` = ${hex(exact)} OR SUBSTRING(\`key\`, 1, ${below.length}) = ${hex(below)})`
+    return byBytes
+  }
+
+  async function under(prefix: string): Promise<string> {
+    if (prefix === "") return "1 = 1"
+    const head = encoder.encode(prefix.endsWith(":") ? prefix : `${prefix}:`)
+    let below = `SUBSTRING(\`key\`, 1, ${head.length}) = ${hex(head)}`
+    if (await ordersByBytes()) {
+      const end = head.slice()
+      end[end.length - 1]!++
+      below = `\`key\` >= ${hex(head)} AND \`key\` < ${hex(end)}`
+    }
+    return prefix.endsWith(":") ? below : `(\`key\` = ${hex(encoder.encode(prefix))} OR ${below})`
   }
 
   function tuple(key: string, value: Uint8Array, expires: number | undefined, now: number): string {
@@ -340,12 +355,13 @@ export function planetscaleDriver(
     },
     async getKeys(prefix) {
       await open()
+      const where = await under(prefix)
       const now = Date.now()
       const keys: string[] = []
       let after = ""
       for (;;) {
         const rows = await run(
-          `SELECT \`key\` FROM ${t} WHERE ${under(prefix)} AND ${live(now)}${after} ORDER BY \`key\` LIMIT ${PAGE_ROWS}`,
+          `SELECT \`key\` FROM ${t} WHERE ${where} AND ${live(now)}${after} ORDER BY \`key\` LIMIT ${PAGE_ROWS}`,
         )
         for (const row of rows) keys.push(text(row.key!))
         if (rows.length < PAGE_ROWS) return keys
@@ -354,8 +370,9 @@ export function planetscaleDriver(
     },
     async clear(prefix) {
       await open()
+      const where = await under(prefix)
       for (;;) {
-        const { affected } = await request(`DELETE FROM ${t} WHERE ${under(prefix)} LIMIT ${PAGE_ROWS}`)
+        const { affected } = await request(`DELETE FROM ${t} WHERE ${where} LIMIT ${PAGE_ROWS}`)
         if (affected < PAGE_ROWS) return
       }
     },

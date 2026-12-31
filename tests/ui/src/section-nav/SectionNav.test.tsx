@@ -216,6 +216,17 @@ describe('<SectionNav />', () => {
       expect(onClick).not.toHaveBeenCalled()
     })
 
+    it('skips a hidden Link with the horizontal arrows in RTL until it becomes visible', async () => {
+      await render(<Nav rootProps={{ style: { direction: 'rtl' } }} />)
+      link('issues').style.visibility = 'hidden'
+      await focus(link('code'))
+      await press(link('code'), 'ArrowLeft')
+      expect(link('settings')).toHaveFocus()
+      link('issues').style.visibility = ''
+      await press(link('settings'), 'ArrowRight')
+      expect(link('issues')).toHaveFocus()
+    })
+
     it('moves focus to the first Link with Home and to the last with End', async () => {
       await render(<Nav />)
       await focus(link('issues'))
@@ -224,6 +235,30 @@ describe('<SectionNav />', () => {
       expect(link('settings')).toHaveFocus()
       expect(await press(link('settings'), 'Home')).toBe(false)
       expect(link('code')).toHaveFocus()
+    })
+
+    it('uses the direction of the List after a middle Item is removed', async () => {
+      const { setProps } = await render(<Nav />)
+      await setProps({ sections: ['code', 'settings'] })
+      list().style.direction = 'rtl'
+      await focus(link('code'))
+      await press(link('code'), 'ArrowLeft')
+      expect(link('settings')).toHaveFocus()
+    })
+
+    it('uses the Root direction again when the List override is removed', async () => {
+      const { setProps } = await render(
+        <Nav
+          rootProps={{ style: { direction: 'rtl' } }}
+          listProps={{ style: { direction: 'ltr' } }}
+        />,
+      )
+      await focus(link('code'))
+      await press(link('code'), 'ArrowRight')
+      expect(link('issues')).toHaveFocus()
+      await setProps({ listProps: {} })
+      await press(link('issues'), 'ArrowLeft')
+      expect(link('settings')).toHaveFocus()
     })
 
     it('does not wrap past the last or the first Link', async () => {
