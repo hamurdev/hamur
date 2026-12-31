@@ -332,17 +332,20 @@ test("list goes on when a folder is removed while it is read, and skips files th
   expect((await blob.list({ folded: true })).folders).toEqual(["a/", "c/"])
 })
 
-test.skipIf(process.platform === "win32")("list follows a folder that is a link", async () => {
-  const base = await tempDir()
-  const other = await tempDir()
-  const blob = fsStore(base)
-  await fsStore(other).put("x/1", "x")
-  await blob.put("a", "x")
-  await symlink(join(other, "meta", "x"), join(base, "meta", "linked"))
-  expect((await blob.list()).blobs.map((item) => item.pathname)).toEqual(["a", "linked/1"])
-  expect((await blob.list({ prefix: "linked/" })).blobs.map((item) => item.pathname)).toEqual(["linked/1"])
-  expect((await blob.list({ folded: true })).folders).toEqual(["linked/"])
-})
+test.skipIf(process.platform === "win32")(
+  "list follows a folder that is a link (skipped on Windows: creating symlinks may require elevated privileges)",
+  async () => {
+    const base = await tempDir()
+    const other = await tempDir()
+    const blob = fsStore(base)
+    await fsStore(other).put("x/1", "x")
+    await blob.put("a", "x")
+    await symlink(join(other, "meta", "x"), join(base, "meta", "linked"))
+    expect((await blob.list()).blobs.map((item) => item.pathname)).toEqual(["a", "linked/1"])
+    expect((await blob.list({ prefix: "linked/" })).blobs.map((item) => item.pathname)).toEqual(["linked/1"])
+    expect((await blob.list({ folded: true })).folders).toEqual(["linked/"])
+  },
+)
 
 test("a prefix matches the case of the pathname, also where the disk ignores it", async () => {
   const base = await tempDir()
