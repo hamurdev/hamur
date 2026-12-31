@@ -5,4 +5,5 @@ import { mediaFiles } from "./media-app.ts"
 export default {
   allow: (key, event) => mediaFiles.images.allow(key, event),
   get: (pathname) => mediaFiles.images.get(pathname),
+  head: (pathname) => mediaFiles.images.head(pathname),
 } satisfies ImageBlobStore

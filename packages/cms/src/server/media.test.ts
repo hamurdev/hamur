@@ -1004,6 +1004,10 @@ function suite(name: string, dialect: Dialect, open: () => Connector | Promise<C
           gets.push(pathname)
           return store.get(pathname)
         },
+        head: async (pathname) => {
+          gets.push(pathname)
+          return store.head(pathname)
+        },
       })
       const picture = await upload()
       const video = await upload(new TextEncoder().encode("\0\0\0\x18ftypisom"), { type: "video/mp4", name: "a.mp4" })
@@ -1025,7 +1029,9 @@ function suite(name: string, dialect: Dialect, open: () => Connector | Promise<C
         pathname: expect.stringMatching(`^a/\\.media/${picture.id}\\.`) as string,
         public: true,
       })
-      expect((await own.get((blob as { pathname: string }).pathname))?.size).toBe(PNG.length)
+      const { pathname } = blob as { pathname: string }
+      expect((await own.get(pathname))?.size).toBe(PNG.length)
+      expect((await own.head(pathname))?.size).toBe(PNG.length)
     })
 
     test("a file in the trash is 404 at once and comes back; a delete takes its row, bytes and usage", async () => {

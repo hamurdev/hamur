@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test"
 import { writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { deflateSync } from "node:zlib"
@@ -205,6 +205,173 @@ describe("blob sources, in process", () => {
       400,
       "image: width 100 is not an allowed size (image.widths, or the source's own width)",
     ])
+  })
+})
+
+describe("a store with head", () => {
+  const IMAGE = "/_hamur/image/w_64/blob/a.png.png"
+  const blobs = new Map<string, Uint8Array<ArrayBuffer>>()
+  const etagOf = (bytes: Uint8Array) => `"${Bun.hash(bytes).toString(16)}"`
+  let asked: string[]
+  let now: number
+
+  const pass = (ms: number) => void setSystemTime((now += ms))
+  const setup = (over: Partial<ImageBlobStore> = {}, guarded = false, maxBytes = 26_214_400) => {
+    const store: ImageBlobStore = {
+      get: async (key) => {
+        asked.push("get")
+        const bytes = blobs.get(key)
+        return bytes && new Blob([bytes])
+      },
+      head: async (key) => {
+        asked.push("head")
+        const bytes = blobs.get(key)
+        return bytes && { size: bytes.length, etag: etagOf(bytes) }
+      },
+      ...over,
+    }
+    const cache = new Map<string, Uint8Array>()
+    const answer = createImageEndpoint({
+      options: { baseURL: "/", widths: [64, 128], domains: [], alias: {} },
+      sources: {},
+      endpoint: { dev: false, dirs: [], assets: false, maxPixels: 50_000_000, maxBytes, blobPrefix: "/blob/" },
+      readSource: async () => undefined,
+      readAsset: async () => undefined,
+      blob: store,
+      cache: () => ({
+        getItemRaw: async (key) => cache.get(key),
+        setItemRaw: async (key, value) => void cache.set(key, value),
+      }),
+      sourceTimeout: 50,
+    })
+    return (etag?: string | null) =>
+      answer(
+        new Request(`http://localhost${IMAGE}`, etag ? { headers: { "if-none-match": etag } } : {}),
+        async () => guarded,
+      )
+  }
+  const calls = () => asked.splice(0)
+
+  beforeEach(() => {
+    asked = []
+    blobs.clear()
+    blobs.set("a.png", AVATAR)
+    now = Date.now()
+    pass(0)
+  })
+
+  afterEach(() => void setSystemTime())
+
+  test("after a minute the same ETag keeps the image for another one without a read", async () => {
+    const get = setup()
+    const first = await get()
+    const etag = first.headers.get("etag")
+    expect([first.status, calls()]).toEqual([200, ["head", "get"]])
+    for (let minute = 0; minute < 3; minute++) {
+      pass(60_000)
+      const kept = await get()
+      expect([kept.status, kept.headers.get("etag"), calls()]).toEqual([200, etag, ["head"]])
+      expect(await sizeOf(kept)).toEqual([64, 32])
+      pass(59_999)
+      expect([(await get()).status, (await get(etag)).status, calls()]).toEqual([200, 304, []])
+    }
+    pass(60_000)
+    expect([(await get(etag)).status, calls()]).toEqual([304, ["head"]])
+  })
+
+  test("the new minute starts when head is asked, not when it answers", async () => {
+    let slow = 0
+    const get = setup({
+      head: async () => {
+        asked.push("head")
+        pass(slow)
+        return { size: AVATAR.length, etag: etagOf(AVATAR) }
+      },
+    })
+    await get()
+    pass(60_000)
+    slow = 50_000
+    await get()
+    calls()
+    pass(10_000)
+    await get()
+    expect(calls()).toEqual(["head"])
+  })
+
+  test("a blob put again is read once after the minute, and a deleted one is a 404 without a read", async () => {
+    const get = setup()
+    const first = await get()
+    blobs.set("a.png", png(128, 128))
+    pass(60_000)
+    calls()
+    const second = await get(first.headers.get("etag"))
+    expect([second.status, calls()]).toEqual([200, ["head", "get"]])
+    expect(await sizeOf(second)).toEqual([64, 64])
+    blobs.delete("a.png")
+    pass(60_000)
+    const gone = await get(second.headers.get("etag"))
+    expect([gone.status, await gone.text()]).toEqual([404, 'image: blob "a.png" not found'])
+    expect(calls()).toEqual(["head"])
+  })
+
+  test("a put between head and get is read again after the minute", async () => {
+    const wide = png(256, 64)
+    const get = setup({
+      get: async () => {
+        asked.push("get")
+        blobs.set("a.png", wide)
+        return new Blob([wide])
+      },
+    })
+    expect(await sizeOf(await get())).toEqual([64, 16])
+    pass(60_000)
+    calls()
+    expect(await sizeOf(await get())).toEqual([64, 16])
+    expect(calls()).toEqual(["head", "get"])
+  })
+
+  test("a blob over image.maxBytes is refused by its head and never read", async () => {
+    const large = await setup({}, false, 100)()
+    expect([large.status, await large.text()]).toEqual([413, "image: blob source is larger than image.maxBytes"])
+    expect(calls()).toEqual(["head"])
+  })
+
+  test("a head that throws or gives no ETag leaves the blob to get, read again after each minute", async () => {
+    for (const head of [
+      async () => {
+        throw new Error("the bucket said no")
+      },
+      async () => ({ size: AVATAR.length }),
+    ]) {
+      const get = setup({ head })
+      expect([(await get()).status, (await get()).status, calls()]).toEqual([200, 200, ["get"]])
+      pass(60_000)
+      expect([(await get()).status, calls()]).toEqual([200, ["get"]])
+    }
+  })
+
+  test("a head that never ends is a 504, also when it renews an image", async () => {
+    let hangs = false
+    const get = setup({
+      head: async () => {
+        if (hangs) await new Promise(() => {})
+        return { size: AVATAR.length, etag: etagOf(AVATAR) }
+      },
+    })
+    expect((await get()).status).toBe(200)
+    calls()
+    hangs = true
+    pass(60_000)
+    const late = await get()
+    expect([late.status, await late.text()]).toEqual([504, "image: blob read timed out after 0.05 s"])
+    expect(calls()).toEqual([])
+  })
+
+  test("an image under a route rule is read with get alone", async () => {
+    const get = setup({}, true)
+    expect([(await get()).status, calls()]).toEqual([200, ["get"]])
+    pass(60_000)
+    expect([(await get()).status, calls()]).toEqual([200, ["get"]])
   })
 })
 
