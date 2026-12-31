@@ -27,5 +27,7 @@ export function insertText(
   if (inserted) return
   element.setRangeText(text, start, end, 'end')
   const EventConstructor = ownerWindow(element).InputEvent ?? InputEvent
-  element.dispatchEvent(new EventConstructor('input', { bubbles: true, inputType, data: text }))
+  element.dispatchEvent(
+    new EventConstructor('input', { bubbles: true, composed: true, inputType, data: text }),
+  )
 }

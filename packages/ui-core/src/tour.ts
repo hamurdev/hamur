@@ -514,6 +514,7 @@ export const TOUR_COMPOSITE_ROLES: readonly string[] = [
   'spinbutton',
   'tablist',
   'textbox',
+  'toolbar',
   'tree',
   'treegrid',
 ]

@@ -442,7 +442,10 @@ export function createToastRuntime(kernel: Kernel) {
     return () => {
       for (const stop of stops) stop()
       viewport.dispose()
-      if (state().viewport === element) host.set('viewport', null)
+      if (state().viewport === element) {
+        kernel.set('focusWithin', false)
+        host.set('viewport', null)
+      }
     }
   }
 
@@ -458,13 +461,20 @@ export function createToastRuntime(kernel: Kernel) {
       case 'mousemove':
         viewport.handleMouseEnter()
         break
+      // Pointer focus exposes the real toast too, without keeping the stack expanded.
       case 'focusin':
+        kernel.set('focusWithin', true)
+        viewport.handleFocus()
+        break
       case 'click':
         viewport.handleFocus()
         break
-      case 'focusout':
-        viewport.handleBlur((event as FocusEvent).relatedTarget)
+      case 'focusout': {
+        const next = (event as FocusEvent).relatedTarget
+        if (!contains(current, next as Element | null)) kernel.set('focusWithin', false)
+        viewport.handleBlur(next)
         break
+      }
       case 'pointerdown':
         viewport.handlePointerDown((event as PointerEvent).pointerType)
         break

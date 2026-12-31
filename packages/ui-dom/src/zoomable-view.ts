@@ -37,7 +37,7 @@ import type {
 } from '@hamur/ui-core/primitive/index'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 import { getTarget } from '@hamur/ui-utils/shadowDom'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus } from './bound-live-status'
 import { PanZoomController, readPanZoomFrame } from './pan-zoom'
 import type { PanZoomGesture, PanZoomParams, PanZoomZoomReason } from './pan-zoom'
 import { getOrCreate } from './root-input'
@@ -176,7 +176,7 @@ function createApi(context: Context<any, any>): ZoomableViewApi {
   const { instance } = context
   const state = context.state as unknown as View
   const options = context.options as unknown as Options
-  const status = new LiveStatus()
+  const status = new BoundLiveStatus()
   let viewport: HTMLElement | null = null
   let content: Element | null = null
   /** The `sizes` written while zoomed, over the author's. */
@@ -377,8 +377,7 @@ function createApi(context: Context<any, any>): ZoomableViewApi {
       }
     },
     attachStatus(element) {
-      status.setStatusElement(element as HTMLElement)
-      return () => status.setStatusElement(null)
+      return status.bind(element as HTMLElement)
     },
     viewportKeyDown(event, element) {
       if (

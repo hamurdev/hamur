@@ -251,6 +251,11 @@ export function fakePlanetscale(options: { user?: string; password?: string; loc
     }
     const tx = session.tx ?? newTx(true)
     try {
+      const shown = /^SHOW COLUMNS FROM `([A-Za-z0-9_]+)`$/i.exec(query)
+      if (shown) {
+        const rows = db.query(`SELECT name, type FROM pragma_table_info('${shown[1]}')`).values() as unknown[][]
+        return encode(["Field", "Type"], rows, 0)
+      }
       const sql = toSqlite(query)
       if (tx.ephemeral && injectedDeadlocks > 0 && /^(INSERT|REPLACE|UPDATE|DELETE)/i.test(query)) {
         injectedDeadlocks--

@@ -395,6 +395,27 @@ describe('Sidebar', () => {
       expect(document.activeElement).toBe(byId('group-trigger'))
     })
 
+    it('skips a disabled trigger until it is enabled again', async () => {
+      const { user } = await render(<Shell />)
+      const trigger = byId('group-trigger')
+      trigger.setAttribute('disabled', '')
+      await focus(byId('inbox'))
+      await user.keyboard('{Home}')
+      expect(byId('home')).toHaveFocus()
+      trigger.removeAttribute('disabled')
+      await user.keyboard('{ArrowUp}')
+      expect(trigger).toHaveFocus()
+    })
+
+    it('leaves Home and End to an input inside the Nav', async () => {
+      const { user } = await render(<Shell />)
+      const input = document.createElement('input')
+      byId('nav').prepend(input)
+      await focus(input)
+      await user.keyboard('{Home}{End}')
+      expect(input).toHaveFocus()
+    })
+
     it('does nothing with navigationKeys off', async () => {
       const { user } = await render(<Shell rootProps={{ navigationKeys: false }} />)
       await focus(byId('home'))

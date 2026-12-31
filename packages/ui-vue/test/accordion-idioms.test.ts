@@ -4,6 +4,7 @@ import { renderToString } from 'vue/server-renderer'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   Accordion,
+  AccordionPanelCssVariables,
   AccordionPanelCssVars,
   useAccordionItemContext,
   useAccordionRootContext,
@@ -58,6 +59,14 @@ const accordion = (rootProps: Record<string, unknown> = {}, disabledItem?: strin
   )
 
 const serverTree = () => accordion({ defaultValue: ['b'] })
+
+it('exports panel size variables under both names', () => {
+  expect(AccordionPanelCssVariables).toBe(AccordionPanelCssVars)
+  expect(AccordionPanelCssVariables).toEqual({
+    accordionPanelHeight: '--accordion-panel-height',
+    accordionPanelWidth: '--accordion-panel-width',
+  })
+})
 
 describe('Accordion: the idioms of the Accordion before the primitive', () => {
   it('renders the state attributes of the root, the items, the headers and the triggers', async () => {
