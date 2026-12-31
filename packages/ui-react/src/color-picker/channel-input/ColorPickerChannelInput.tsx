@@ -1,13 +1,13 @@
 'use client'
 import * as React from 'react'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   getColorChannelFormatOptions,
   getColorChannelState,
   setColorPickerChannel,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/colorPicker'
 import type { ColorChannel, ColorPickerChangeReason } from '@hamur/ui-core'
-import { createColorPickerPartDetails } from '@hamur/ui-dom'
+import { createColorPickerPartDetails } from '@hamur/ui-dom/colorPicker'
 import type { ColorPickerApi } from '@hamur/ui-dom/color-picker'
 import { NumberFieldRoot } from '../../number-field/root/NumberFieldRoot'
 import { NumberFieldInput } from '../../number-field/input/NumberFieldInput'

@@ -6,11 +6,10 @@ import { warn } from '@hamur/ui-utils/warn'
 import {
   COLLAPSIBLE_PANEL_HEIGHT_VAR,
   COLLAPSIBLE_PANEL_WIDTH_VAR,
-  createChangeEventDetails,
   EMPTY_PANEL_DIMENSIONS,
   getCollapsiblePanelRenderState,
-  REASONS,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/collapsible'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import type {
   CollapsibleAnimationType,
   CollapsibleChangeEventDetails,
@@ -18,7 +17,9 @@ import type {
   CollapsibleTransitionStatus,
   PanelDimensions,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Behavior,

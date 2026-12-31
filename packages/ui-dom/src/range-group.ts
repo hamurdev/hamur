@@ -1,6 +1,7 @@
 import type { ProgressStatus, RangeGroupLayout } from '@hamur/ui-core'
 import { getMeterValues } from '@hamur/ui-core/meter'
-import { definePrimitive, defineOptions, linked, opt, ref } from '@hamur/ui-core/primitive/index'
+import { definePrimitive, linked, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance, Linked } from '@hamur/ui-core/primitive/index'
 import {
   getProgressStatusAttributes,

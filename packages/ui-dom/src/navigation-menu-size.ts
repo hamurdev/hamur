@@ -3,7 +3,7 @@ import {
   getNavigationMenuPlacement,
   NAVIGATION_MENU_DEFAULT_SIZE,
   parseNavigationMenuFixedSize,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/navigation-menu'
 import type { NavigationMenuSize } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerWindow } from '@hamur/ui-utils/owner'

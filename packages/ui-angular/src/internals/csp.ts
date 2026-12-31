@@ -1,6 +1,6 @@
 import { computed, inject } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { DEFAULT_CSP } from '@hamur/ui-core'
+import { DEFAULT_CSP } from '@hamur/ui-core/csp'
 import type { CSPConfig } from '@hamur/ui-core'
 import { cspProviderPrimitive } from '@hamur/ui-core/csp'
 import { tokenOf } from './primitive'

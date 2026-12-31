@@ -2,7 +2,6 @@ import {
   ANNOUNCEMENT_BANNER_DEFAULTS,
   ANNOUNCEMENT_BANNER_DISMISSED_LIMIT,
   ANNOUNCEMENT_BANNER_STATUS_WARNING,
-  REASONS,
   addAnnouncementBannerDismissed,
   getAnnouncementBannerCurrent,
   getAnnouncementBannerLabels,
@@ -13,20 +12,17 @@ import {
   parseAnnouncementBannerStorage,
   resetAnnouncementBannerDismissed,
   serializeAnnouncementBannerStorage,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/announcement-banner'
+import { REASONS } from '@hamur/ui-core/events'
 import type {
   AnnouncementBannerDismissedChangeReason,
   AnnouncementBannerItem,
   AnnouncementBannerLabels,
   AnnouncementBannerSnapshot,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  linked,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   ChangeInit,

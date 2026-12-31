@@ -3,7 +3,7 @@ import * as React from 'react'
 import {
   resolveSelectedLabel as resolveSelectedLabelCore,
   resolveSelectedLabels,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/value-label'
 import type { Group, LabeledItem } from '@hamur/ui-core'
 
 export {
@@ -12,7 +12,7 @@ export {
   isGroupedItems,
   stringifyAsLabel,
   stringifyAsValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/value-label'
 export type { Group } from '@hamur/ui-core'
 
 type ItemsInput =

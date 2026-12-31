@@ -1,5 +1,5 @@
 export * as MessageThread from './index.parts'
-export { getMessageThreadRowKey, getMessageThreadRows } from '@hamur/ui-core'
+export { getMessageThreadRowKey, getMessageThreadRows } from '@hamur/ui-core/message-thread'
 export type {
   MessageThreadAnnounce,
   MessageThreadInitialPosition,

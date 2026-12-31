@@ -109,6 +109,38 @@ describe("useAsyncData in the browser", () => {
     expect(result.errors).toEqual([])
   })
 
+  test("a page of many calls without a boundary renders each once per wait, and no call holds another for ever", async () => {
+    const run = Bun.spawn(["bun", join(import.meta.dir, "test/async-rows-client.ts")], {
+      stdout: "pipe",
+      stderr: "pipe",
+    })
+    const [out, err, code] = await Promise.all([
+      new Response(run.stdout).text(),
+      new Response(run.stderr).text(),
+      run.exited,
+    ])
+    expect(err).toBe("")
+    expect(code).toBe(0)
+    const result = JSON.parse(out)
+    expect(result.errors).toEqual([])
+    // Each row has two calls: one render to start them, and one replay of the page for each of the two waits.
+    expect(result.instant).toMatchObject({ shown: 150, last: "i149" })
+    expect(result.instant.renders).toBeLessThan(150 * 5)
+    expect(result.timed).toMatchObject({ shown: 150, last: "t149" })
+    expect(result.timed.renders).toBeLessThan(150 * 5)
+    // More waits end before the page commits than React retries a promise it cannot read.
+    expect(result.apart).toMatchObject({ shown: 120, last: "a119" })
+    expect(result.failed).toEqual([
+      ["f0", "f0"],
+      ["f1", "f1"],
+      ["f2", "f2 failed"],
+    ])
+    expect(result.chain).toMatchObject({ shown: 20, last: "b19" })
+    expect(result.behind).toMatchObject({ shown: 3, last: "b2" })
+    expect(result.held).toBe(0)
+    expect(result.after).toMatchObject({ shown: 2, last: "n1" })
+  }, 30_000)
+
   test("useFetch takes immediate and dedupe", () => {
     const typed = () => useFetch("/x", { immediate: false, dedupe: "defer" })
     // @ts-expect-error dedupe is "cancel" or "defer"

@@ -14,7 +14,7 @@ import {
 import type { Provider } from '@angular/core'
 import type { ColorPickerModel } from '@hamur/ui-core'
 import type { AnyInstance, Primitive } from '@hamur/ui-core/primitive/index'
-import { isColorPickerPartNamed } from '@hamur/ui-dom'
+import { isColorPickerPartNamed } from '@hamur/ui-dom/colorPicker'
 import {
   ColorPickerFieldLink,
   colorPickerAreaPrimitive,

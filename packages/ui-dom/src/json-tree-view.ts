@@ -17,7 +17,7 @@ import {
   isJsonTreeViewContainerType,
   matchJsonTreeViewNode,
   splitJsonTreeViewText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/json-tree-view'
 import type {
   ClipboardFailure,
   JsonTreeViewCopyDetails,
@@ -58,7 +58,9 @@ import type {
   TreeOptions,
   TreeView,
 } from './tree'
-import { defineOptions, definePrimitive, fieldControl, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type { Context, PartContext, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { keysAfterRows } from './keys-after-rows'
 

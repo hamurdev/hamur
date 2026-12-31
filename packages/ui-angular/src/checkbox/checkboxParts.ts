@@ -1,6 +1,6 @@
 import { ElementRef, afterNextRender, effect, inject, untracked } from '@angular/core'
 import { checkboxGroupPrimitive, isCheckboxGroupDisabled } from '@hamur/ui-core/checkbox-group'
-import { warnOnButtonMismatch } from '@hamur/ui-dom'
+import { warnOnButtonMismatch } from '@hamur/ui-core/primitive/button-mismatch'
 import { checkboxPrimitive } from '@hamur/ui-dom/checkbox'
 import type { CheckboxApi } from '@hamur/ui-dom/checkbox'
 import { FieldItem } from '../field/parts'

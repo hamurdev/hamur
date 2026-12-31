@@ -9,7 +9,7 @@ import { buildLogger } from "../log/index.ts"
 import { slashPath } from "../shared/slash-path.ts"
 import { withIgnoreList } from "../shared/sourcemap.ts"
 import { ASSET_EXTENSIONS, dataURI, fileHash, SCRIPT_KINDS } from "./assets.ts"
-import { sha256Hex, publicPath } from "./asset-name.ts"
+import { sha256Hex, emittedUrl } from "./asset-name.ts"
 import { withoutTrailer } from "./chunks.ts"
 import { clientOutDir } from "./client.ts"
 import type { HamurContext } from "./context.ts"
@@ -357,7 +357,7 @@ export async function pageScriptValue(
       text = withComment(body, `${encodeURIComponent(name)}.map`)
     const target = join(clientOutDir(hamur), name)
     await Promise.all([Bun.write(target, text), ...(map === undefined ? [] : [Bun.write(`${target}.map`, map)])])
-    src = `${publicPath(hamur)}${name}`
+    src = emittedUrl(hamur, name)
   }
   return {
     type: "module",

@@ -1,6 +1,6 @@
 import { createComponent, Show } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { DISABLE_SCROLLBAR_CSS } from '@hamur/ui-core'
+import { DISABLE_SCROLLBAR_CSS } from '@hamur/ui-core/scroll-area'
 import type {
   Coords,
   HiddenState,

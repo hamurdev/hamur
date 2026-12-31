@@ -1,4 +1,4 @@
-export { DEFAULT_VALIDITY_STATE, fieldValidityMapping } from '@hamur/ui-core'
+export { DEFAULT_VALIDITY_STATE, fieldValidityMapping } from '@hamur/ui-core/field'
 import type { FieldRootState } from '../../field/root/FieldRoot'
 
 export const DEFAULT_FIELD_STATE_ATTRIBUTES: Pick<

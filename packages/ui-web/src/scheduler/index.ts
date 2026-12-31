@@ -1,4 +1,4 @@
-import { getSchedulerHeaderCellText } from '@hamur/ui-core'
+import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
 import type { SchedulerEvent, SchedulerGridData, SchedulerSegmentLayout } from '@hamur/ui-core'
 import {
   schedulerAgendaOf,

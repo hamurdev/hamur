@@ -1,4 +1,4 @@
-import { resolveDirection } from '@hamur/ui-core'
+import { resolveDirection } from '@hamur/ui-core/direction'
 import type { TextDirection } from '@hamur/ui-core'
 import { useInstance, useSelect } from './primitive.svelte'
 

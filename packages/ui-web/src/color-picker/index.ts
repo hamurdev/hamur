@@ -1,13 +1,13 @@
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   getColorChannelFormatOptions,
   getColorChannelState,
   getColorPickerInputText,
   setColorPickerChannel,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/colorPicker'
 import type { ColorChannel, ColorFormat, ColorPickerChangeReason } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createColorPickerPartDetails, isColorPickerPartNamed } from '@hamur/ui-dom'
+import { createColorPickerPartDetails, isColorPickerPartNamed } from '@hamur/ui-dom/colorPicker'
 import {
   ColorPickerFieldLink,
   colorPickerAreaPrimitive,

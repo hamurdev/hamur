@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { closestSnapPointIndex, getSnapPointSwipeMovement } from '@hamur/ui-core'
+import { closestSnapPointIndex, getSnapPointSwipeMovement } from '@hamur/ui-core/drawer'
 import type { ResolvedDrawerSnapPoint } from '@hamur/ui-core'
 import { drawerPrimitive, nearestDrawer } from '@hamur/ui-dom/drawer'
 import { instanceContext, useSelect } from '../../internals/primitive'

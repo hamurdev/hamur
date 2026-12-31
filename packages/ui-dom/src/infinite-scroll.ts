@@ -10,8 +10,6 @@ import {
   INFINITE_SCROLL_UNNAMED_TRIGGER_WARNING,
   INFINITE_SCROLL_VIRTUALIZER_COUNT_WARNING,
   INFINITE_SCROLL_VIRTUALIZER_SCROLLER_WARNING,
-  createChangeEventDetails,
-  createEdgeTrigger,
   getInfiniteScrollAnnouncement,
   getInfiniteScrollEdgeDistance,
   getInfiniteScrollKeyAction,
@@ -21,11 +19,12 @@ import {
   getInfiniteScrollSideStatus,
   isInfiniteScrollAutomaticReason,
   isInfiniteScrollFocusEdge,
-  mergeTagListLabels,
   shouldInfiniteScrollLoad,
-  styleToString,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/infinite-scroll'
+import { createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import { createEdgeTrigger } from '@hamur/ui-core/virtualizer'
+import { mergeTagListLabels } from '@hamur/ui-core/tag-list'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   InfiniteScrollActions,
   InfiniteScrollLabels,
@@ -41,7 +40,9 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { HELD } from './primitive/bind'
 import { isEditableTarget } from './editable-target'

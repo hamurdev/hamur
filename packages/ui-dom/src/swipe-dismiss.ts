@@ -15,7 +15,7 @@ import {
   recordDragSample,
   REVERSE_CANCEL_THRESHOLD,
   updateSwipeCancelBaseline,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/swipe'
 import type {
   SwipeDirection,
   SwipeDragSample,

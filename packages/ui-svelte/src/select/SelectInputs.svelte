@@ -1,13 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte'
   import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-  import {
-    getSerializedSelectValue,
-    handleHiddenInputInvalid,
-    hasSelectedValue,
-    stringifyAsValue,
-    styleToString,
-  } from '@hamur/ui-core'
+  import { getSerializedSelectValue, hasSelectedValue } from '@hamur/ui-core/select'
+  import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+  import { stringifyAsValue } from '@hamur/ui-core/value-label'
+  import { styleToString } from '@hamur/ui-core/props'
   import type { AnyInstance } from '@hamur/ui-core/primitive/index'
   import type { SelectRuntime } from '@hamur/ui-dom/popups/selectRuntime'
   import { selectValueOf } from '@hamur/ui-dom/select'

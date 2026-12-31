@@ -1,6 +1,6 @@
 import { field } from './store'
 import type { Field, Kit, Store } from './store'
-import type { AnyInstance, Keyed } from './types'
+import type { AnyInstance, Keyed, Signal } from './types'
 
 const contains = (value: unknown, key: unknown) =>
   value instanceof Set
@@ -48,6 +48,31 @@ export function keyedStore(initial: unknown, kit: Kit): Store {
       kit.drop(is, key)
       kit.drop(has, key)
     },
+  }
+}
+
+/**
+ * A state key that holds nothing but a count per key: writing keys raises their counts, so only
+ * their readers run again. A count, not a flag: a renderer compares what it read, and two writes
+ * in one batch must not read as none. Reached only through `signal()`.
+ */
+export function signalStore(_: unknown, kit: Kit): Store {
+  const counts = new Map<unknown, Field<number>>()
+  return {
+    view: (tracker): Signal => ({
+      at: (key) =>
+        kit.read(
+          kit.of(counts, key, () => 0),
+          tracker,
+        ),
+    }),
+    write(keys) {
+      for (const key of keys as Iterable<unknown>) {
+        const f = counts.get(key)
+        if (f) kit.write(f, f.value + 1)
+      }
+    },
+    forget: (key) => kit.drop(counts, key),
   }
 }
 

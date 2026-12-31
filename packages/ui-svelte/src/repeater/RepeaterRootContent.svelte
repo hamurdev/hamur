@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core'
+  import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core/repeater'
   import { getRepeaterInstructions } from '@hamur/ui-dom/repeater'
   import type { RepeaterOptions } from '@hamur/ui-dom/repeater'
   import Part from '../internals/Part.svelte'
