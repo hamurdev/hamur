@@ -185,10 +185,8 @@ test("the condition starts with one an index serves, by the column's type", asyn
     ["bigint unsigned", "18446744073709551615"],
   ] as const)
     expect([type, await as("mysql", type, id)]).toEqual([type, mysql])
-  expect(await as("sqlite", "", "ada")).toBe(
-    `(("documents"."owner_id" IN (?1, CAST(?1 AS BLOB)) AND CAST("documents"."owner_id" AS TEXT) = ?1))`,
-  )
-  expect(await as("sqlite", "", "7")).toContain("IN (?1, CAST(?1 AS INTEGER), CAST(?1 AS BLOB))")
+  for (const id of ["ada", "7", "0.3"])
+    expect(await as("sqlite", "", id)).toBe(`(CAST("documents"."owner_id" AS TEXT) = ?1)`)
 })
 
 test("where a type or a value makes such a condition unsure, the condition stands alone", async () => {
@@ -210,9 +208,6 @@ test("where a type or a value makes such a condition unsure, the condition stand
     ["mysql", "int(5) unsigned zerofill", "7"],
     ["mysql", "bigint", "07"],
     ["mysql", "bigint unsigned", "18446744073709551616"],
-    ["sqlite", "", "0.3"],
-    ["sqlite", "", "9.22337203685478e+18"],
-    ["sqlite", "", "-Inf"],
   ] as const) {
     const { seek, values } = await seekOf(owner, dialect, type, { type: "User", id })
     expect([type, id, seek, values]).toEqual([type, id, "", [id]])
@@ -276,12 +271,28 @@ test("the types of the columns are read once", async () => {
   expect(reads).toBe(1)
 })
 
+test("a read of the types that fails leaves the condition alone, and the next list reads them again", async () => {
+  let reads = 0
+  const Document = table({}, "postgres", () => {
+    if (++reads === 1) throw new Error("db.sql was called inside db.transaction")
+    return { owner_id: "text" }
+  })
+  const text = async () =>
+    (await where(when("resource.owner == principal"), { Document }))[sqlFragment]("postgres", 1).text
+  const condition = await text()
+  expect(condition).toStartWith("((COALESCE(")
+  expect(await text()).toBe(`((CAST("documents"."owner_id" AS TEXT) = CAST($1 AS TEXT)) AND ${condition.slice(1)}`)
+  expect(await text()).toContain("AND (COALESCE(")
+  expect(reads).toBe(2)
+})
+
 test("sqlite: an index serves the condition, and it still selects every value that reads as the id", async () => {
   const database = new Database(":memory:")
   database.run("create table documents (id text primary key, owner_id, title text, at integer)")
   const forms = ["'7'", "7", "7.0", "'07'", "' 7'", "x'37'", "x'3700'", "'ada'", "'Ada'", "'ada '", "x'616461'", "null"]
   for (const [at, form] of forms.entries()) database.run(`insert into documents values ('${at}', ${form}, 't', ${at})`)
   database.run("create index documents_owner on documents (owner_id)")
+  database.run("create index documents_at on documents (at)")
   const list = async (id: string, condition: string, order = "") => {
     const fragment = await where(when(condition), { principal: { type: "User", id } })
     const { text, values } = fragment[sqlFragment]("sqlite", 1)
@@ -294,14 +305,16 @@ test("sqlite: an index serves the condition, and it still selects every value th
   }
   const one = "resource.owner == principal"
   const many = `[principal, User::"eve"].contains(resource.owner)`
+  // A user may own most rows, so an index on the bare column never takes the list from the one that has its order.
+  expect((await list("ada", one, "order by at desc")).plan).toEqual(["SCAN documents USING INDEX documents_at"])
+  database.run("create index documents_owner_at on documents (CAST(owner_id AS TEXT), at)")
   for (const condition of [one, many]) {
     const seven = await list("7", condition)
     expect(seven.forms.sort()).toEqual(["'7'", "7", "x'37'"])
-    expect(seven.plan[0]).toBe("SEARCH documents USING INDEX documents_owner (owner_id=?)")
+    expect(seven.plan[0]).toBe("SEARCH documents USING INDEX documents_owner_at (<expr>=?)")
     expect((await list("ada", condition)).forms.sort()).toEqual(["'ada'", "x'616461'"])
     expect((await list("7.0", condition)).forms).toEqual(["7.0"])
   }
-  database.run("create index documents_owner_at on documents (CAST(owner_id AS TEXT), at)")
   expect((await list("ada", one, "order by at desc")).plan).toEqual([
     "SEARCH documents USING INDEX documents_owner_at (<expr>=?)",
   ])

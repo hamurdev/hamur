@@ -445,7 +445,7 @@ function suite(label: string, dialect: Dialect, open: () => Connector | Promise<
     )
 
     test(
-      "an index on the owner's column serves the list, whatever type the column has",
+      "an index serves the list whatever type the owner's column has, once a first list inside a transaction gave the same rows",
       async () => {
         const uuid = (at: number) => `123e4567-e89b-12d3-a456-${String(at).padStart(12, "0")}`
         const number = (at: number) => String(at)
@@ -460,7 +460,9 @@ function suite(label: string, dialect: Dialect, open: () => Connector | Promise<
           await db.exec(`create table ${table} (id varchar(32) primary key, owner_id ${type} not null)`)
           const rows = Array.from({ length: 3000 }, (_, row) => `('d${row}', '${owner(row % 1000)}')`)
           await db.exec(`insert into ${table} values ${rows.join(", ")}`)
-          await db.exec(`create index ${table}_owner on ${table} (owner_id)`)
+          await db.exec(
+            `create index ${table}_owner on ${table} (${dialect === "sqlite" ? "CAST(owner_id AS TEXT)" : "owner_id"})`,
+          )
           await db.exec(dialect === "mysql" ? `analyze table ${table}` : `analyze ${table}`)
           const none = { join: { table: "hamur_te_editors", key: "document_id", value: "value" } }
           const source = createTableSource(
@@ -474,13 +476,17 @@ function suite(label: string, dialect: Dialect, open: () => Connector | Promise<
             () => db,
           )
           app(`permit (principal, action, resource) when { resource.owner == principal };`, source)
-          const where = await authorizedWhere(request(owner(7)), "view", "Document", {
-            context: { ip: { __extn: { fn: "ip", arg: "::1" } } },
-            alias: "d",
-          })
+          const condition = () =>
+            authorizedWhere(request(owner(7)), "view", "Document", {
+              context: { ip: { __extn: { fn: "ip", arg: "::1" } } },
+              alias: "d",
+            })
           const list = createSqlFragment(() => ({ text: `select d.id from ${table} d where`, values: [] }))
+          const first = await db.transaction(async (tx) => tx.sql<{ id: string }>`${list} ${await condition()}`)
+          const where = await condition()
           const found = await db.sql<{ id: string }>`${list} ${where}`
-          expect([type, found.map(({ id }) => id).sort()]).toEqual([type, ["d1007", "d2007", "d7"]])
+          for (const rows of [first, found])
+            expect([type, rows.map(({ id }) => id).sort()]).toEqual([type, ["d1007", "d2007", "d7"]])
           const explain = createSqlFragment((on) => ({
             text: on === "sqlite" ? "explain query plan" : "explain",
             values: [],
