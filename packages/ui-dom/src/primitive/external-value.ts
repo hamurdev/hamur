@@ -1,6 +1,6 @@
 /**
  * A form restore or property write bypasses the input handler. Discard its draft only after an
- * accepted value write. Ordinary edits use context.change.
+ * accepted value write, including a write of the same value. Ordinary edits use context.change.
  */
 export function syncExternalValue<Api extends object, Key extends string, Args extends unknown[]>(
   api: Api,

@@ -38,8 +38,8 @@
 </script>
 
 <PopoverPopup
-  aria-label={attrs['aria-label'] as string | undefined}
   {...rest}
+  aria-label={attrs['aria-label'] as string | undefined}
   initialFocus={attrs.initialFocus as PopoverPopupProps['initialFocus']}
   finalFocus={attrs.finalFocus as PopoverPopupProps['finalFocus']}
   onfocusout={(event: FocusEvent) => {

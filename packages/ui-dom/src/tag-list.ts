@@ -36,6 +36,7 @@ import type {
 } from './grid-list'
 import { LiveStatus } from './live-status'
 import { eventAt } from './event-at'
+import { NameCheck } from './name-check'
 import { Timeout } from './popups/timeout'
 
 /**
@@ -647,29 +648,16 @@ export function warnTagPartOutsideTag(component: 'TagsInput' | 'TagGroup', part:
 }
 
 /** The development warning for an unnamed tag list, a tick after mount. */
-export class TagListNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the list. */
-  check(accessibleName: unknown, part: string) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () =>
-      warn(
-        `The tag list has no accessible name. Add \`aria-label\` or \`aria-labelledby\` to ` +
-          `<${part}>, or place it in a <Field.Root> with a <Field.Label>, so screen readers ` +
-          'can announce it.',
-      ),
+export class TagListNameCheck extends NameCheck<[part: string]> {
+  constructor() {
+    super(
+      process.env.NODE_ENV !== 'production'
+        ? (part) =>
+            `The tag list has no accessible name. Add \`aria-label\` or \`aria-labelledby\` to ` +
+            `<${part}>, or place it in a <Field.Root> with a <Field.Label>, so screen readers ` +
+            'can announce it.'
+        : '',
     )
-  }
-
-  dispose() {
-    this.timeout.clear()
   }
 }
 

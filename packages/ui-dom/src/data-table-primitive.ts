@@ -1,3 +1,4 @@
+import { nameSource, resolveLabelledBy } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import { REASONS } from '@hamur/ui-core/events'
 import { defaultItemEquality } from '@hamur/ui-core/item-equality'
@@ -467,8 +468,11 @@ function createApi(context: Context<any, any>): DataTableApi {
         checkDataTableProps({ virtualized: next[0] as boolean, rows: current.rows })
       }
       const own = box.rootProps?.()
-      const accessible =
-        own?.['aria-labelledby'] ?? own?.['aria-label'] ?? box.parts.captionId ?? undefined
+      const accessible = nameSource(
+        own?.['aria-labelledby'],
+        own?.['aria-label'],
+        box.parts.captionId,
+      )
       if (name === null || accessible !== name) {
         name = accessible
         nameCheck.check(accessible)
@@ -841,8 +845,7 @@ export const dataTablePrimitive = /* @__PURE__ */ definePrimitive({
         },
         'aria-label': (_, __, props) => props['aria-label'],
         'aria-labelledby': (state, _, props) =>
-          props['aria-labelledby'] ??
-          (props['aria-label'] ? undefined : partsOf(state as DataTableView).captionId),
+          resolveLabelledBy(props, partsOf(state as DataTableView).captionId),
         'data-grid': (_, options) => flag(options.grid),
         'data-selectable': (_, options) => flag(options.selectable),
         'data-multiple': (_, options) => flag(options.multiple),

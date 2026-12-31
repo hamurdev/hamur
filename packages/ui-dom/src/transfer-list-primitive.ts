@@ -1,3 +1,4 @@
+import { nameSource } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import { TRANSFER_LIST_ACTIONS, getTransferListKeyshortcuts } from '@hamur/ui-core/transfer-list'
@@ -1118,7 +1119,13 @@ export const transferListListPrimitive = /* @__PURE__ */ definePrimitive({
         const check = new ListboxNameCheck()
         const stop = instance.watch((tracker) => {
           const view = instance.view(tracker).state as TransferListListView
-          check.check(rootView(view)?.state.labelIds[listSide] || el.getAttribute('aria-label'))
+          check.check(
+            nameSource(
+              rootView(view)?.state.labelIds[listSide],
+              el.getAttribute('aria-labelledby'),
+              el.getAttribute('aria-label'),
+            ),
+          )
         })
         return () => {
           stop()

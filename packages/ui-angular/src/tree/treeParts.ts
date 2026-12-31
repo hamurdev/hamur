@@ -1,4 +1,5 @@
 import {
+  DestroyRef,
   ElementRef,
   InjectionToken,
   afterNextRender,
@@ -205,16 +206,14 @@ export function injectTreeRoot(owner: Owner): PartHooks {
     onFocus: () => api().controller.focusTabStop(),
   })
 
-  const nameCheck = new TreeNameCheck()
-  afterRenderEffect(() => {
-    void model()
-    nameCheck.check(
-      labelable.labelId() ??
-        fieldset?.legendId() ??
-        host.getAttribute('aria-labelledby') ??
-        host.getAttribute('aria-label'),
-    )
-  })
+  if (process.env.NODE_ENV !== 'production') {
+    const nameCheck = new TreeNameCheck()
+    afterRenderEffect(() => {
+      void model()
+      nameCheck.checkElement(host, labelable.labelId(), fieldset?.legendId())
+    })
+    inject(DestroyRef).onDestroy(() => nameCheck.dispose())
+  }
   const naming = injectNaming(host)
   return {
     root,
