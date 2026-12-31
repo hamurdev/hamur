@@ -215,7 +215,8 @@ async function load(source: Source, state: UriState, startedAt: number): Promise
     end = endedAt(state, startedAt)
   }
   const set: KeySet = { fetchedAt: end, keys }
-  if (state.set && state.set.fetchedAt > end) return state.set
+  const overdue = end >= startedAt + FETCH_TIMEOUT
+  if (overdue && state.set && state.set.fetchedAt > end) return state.set
   state.set = set
   state.failure = undefined
   await useStorage("cache")

@@ -977,6 +977,20 @@ describe("JWKS", () => {
     expect(jwks.count()).toBe(1)
   })
 
+  test("a set stored by a machine whose clock is ahead does not hold back a key fetched now", async () => {
+    const start = new Date("2026-11-05T12:30:00Z")
+    setSystemTime(start)
+    const k1 = await publicJwk(first, "k1")
+    const k2 = await publicJwk(second, "k2")
+    const jwks = route(() => Response.json({ keys: [k1, k2] }))
+    const digest = new Bun.CryptoHasher("sha256").update(jwks.jwksUri).digest("hex")
+    await useStorage("cache").setItem(`jwks:${digest}`, { fetchedAt: start.getTime() + 100_000, keys: [k1] })
+    await verifyJWT(await token(first, "k1"), jwks, ES256)
+    expect(jwks.count()).toBe(0)
+    expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
+    expect(jwks.count()).toBe(1)
+  })
+
   test("a hanging provider holds back no other one", async () => {
     const start = new Date("2026-11-05T13:00:00Z")
     setSystemTime(start)
