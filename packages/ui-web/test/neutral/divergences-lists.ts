@@ -455,6 +455,9 @@ const noHiddenInput = [
   '<Select.Root /> > prop: multiple > should serialize multiple values correctly for form submission',
 ]
 
+/** The Root is an element of its own and keeps the author's `id`, so the Trigger takes another one: the same `id` on both would make a label point at the Root. */
+const rootKeepsId = ['<Select.Root /> > prop: id > sets the id on the trigger']
+
 /** A custom element is `display: inline` until the author's stylesheet says otherwise, so a part the test does not style has no box to scroll or measure (`inlineByDefault`). */
 const inlineByDefault = [
   '<Select.Root /> > conformance > Popup list conformance > keyboard > prevents the default scrolling of navigation keys',
@@ -670,6 +673,7 @@ export const listDivergences: string[] = [
   ...noChildrenFunction,
   ...absentPartKeepsElement,
   ...noHiddenInput,
+  ...rootKeepsId,
   ...inlineByDefault,
   ...notYetMatched,
 ]
