@@ -172,24 +172,24 @@ export class TransferListController {
   private readonly listeners = new Set<() => void>()
   private readonly status = new LiveStatus()
   private readonly lists: Partial<Record<TransferListSide, ListEntry>> = {}
-  private readonly labelElements: Partial<Record<TransferListSide, HTMLElement>> = {}
-  private readonly filterElements: Partial<Record<TransferListSide, HTMLElement>> = {}
-  private readonly itemElements: Record<TransferListSide, Map<HTMLElement, { item: unknown }>> = {
+  readonly #labelElements: Partial<Record<TransferListSide, HTMLElement>> = {}
+  readonly #filterElements: Partial<Record<TransferListSide, HTMLElement>> = {}
+  readonly #itemElements: Record<TransferListSide, Map<HTMLElement, { item: unknown }>> = {
     source: new Map(),
     target: new Map(),
   }
-  private readonly sideCounts: Record<TransferListSide, number> = { source: 0, target: 0 }
+  readonly #sideCounts: Record<TransferListSide, number> = { source: 0, target: 0 }
   private readonly warned = new Set<string>()
   private readonly formReset = new RootFormReset((event) => this.handleReset(event))
   private readonly warningTimeout = new Timeout()
-  private readonly filterStatusTimeout = new Timeout()
-  private readonly pendingTimeout = new Timeout()
-  private readonly focusTimeout = new Timeout()
-  private readonly lastPruned: Record<TransferListSide, readonly unknown[] | null> = {
+  readonly #filterStatusTimeout = new Timeout()
+  readonly #pendingTimeout = new Timeout()
+  readonly #focusTimeout = new Timeout()
+  readonly #lastPruned: Record<TransferListSide, readonly unknown[] | null> = {
     source: null,
     target: null,
   }
-  private readonly listFocused: Record<TransferListSide, boolean> = { source: false, target: false }
+  readonly #listFocused: Record<TransferListSide, boolean> = { source: false, target: false }
   private actionCount = 0
   private root: HTMLElement | null = null
   private mounted = false
@@ -197,9 +197,9 @@ export class TransferListController {
   private pending: PendingMove | null = null
   private pendingFocus: PendingFocus | null = null
   private clickRecord: { side: TransferListSide; item: unknown; selection: unknown[] } | null = null
-  private drag: DragSession | null = null
-  private dropTarget: TransferListDropTarget | null = null
-  private dragVersion = 0
+  #drag: DragSession | null = null
+  #dropTarget: TransferListDropTarget | null = null
+  #dragVersion = 0
   private snapshot: TransferListSnapshot | null = null
   private snapshotKeys: unknown[] = []
   private notifiedVersion = 0
@@ -232,7 +232,7 @@ export class TransferListController {
       params.getQuery('target'),
       params.getSelection('source'),
       params.getSelection('target'),
-      this.dragVersion,
+      this.#dragVersion,
     ]
     if (
       this.snapshot &&
@@ -282,9 +282,9 @@ export class TransferListController {
       empty: { source: shown.source.length === 0, target: shown.target.length === 0 },
       filtered: { source: queries.source !== '', target: queries.target !== '' },
       applicable,
-      dragging: this.drag !== null,
-      draggingItems: this.drag?.items ?? [],
-      dropTarget: this.dropTarget,
+      dragging: this.#drag !== null,
+      draggingItems: this.#drag?.items ?? [],
+      dropTarget: this.#dropTarget,
     }
   }
 
@@ -316,7 +316,7 @@ export class TransferListController {
         this.warnOnce('actions', NO_ACTION_WARNING)
       }
       SIDES.forEach((side) => {
-        const filter = this.filterElements[side]
+        const filter = this.#filterElements[side]
         if (filter && !isNamedInput(filter)) {
           this.warnOnce(`filter:${side}`, FILTER_NAME_WARNING)
         }
@@ -328,16 +328,16 @@ export class TransferListController {
     this.mounted = false
     this.formReset.dispose()
     this.warningTimeout.clear()
-    this.filterStatusTimeout.clear()
-    this.pendingTimeout.clear()
-    this.focusTimeout.clear()
+    this.#filterStatusTimeout.clear()
+    this.#pendingTimeout.clear()
+    this.#focusTimeout.clear()
     this.pending = null
     this.pendingFocus = null
     this.clickRecord = null
-    if (this.drag || this.dropTarget) {
-      this.drag = null
-      this.dropTarget = null
-      this.dragVersion += 1
+    if (this.#drag || this.#dropTarget) {
+      this.#drag = null
+      this.#dropTarget = null
+      this.#dragVersion += 1
     }
     SIDES.forEach((side) => {
       this.lists[side]?.removeListener()
@@ -353,7 +353,7 @@ export class TransferListController {
     const snapshot = this.getSnapshot()
     const pending = this.pending
     this.pending = null
-    this.pendingTimeout.clear()
+    this.#pendingTimeout.clear()
     const accepted = pending !== null && pending.before !== params.value
 
     SIDES.forEach((side) => {
@@ -364,13 +364,13 @@ export class TransferListController {
         comparer: params.comparer,
       })
       if (pruned === selection) {
-        this.lastPruned[side] = null
+        this.#lastPruned[side] = null
         return
       }
-      if (this.lastPruned[side] === selection) {
+      if (this.#lastPruned[side] === selection) {
         return
       }
-      this.lastPruned[side] = selection
+      this.#lastPruned[side] = selection
       params.setSelection(
         side,
         pruned.slice(),
@@ -399,12 +399,12 @@ export class TransferListController {
   }
 
   registerSide(side: TransferListSide) {
-    this.sideCounts[side] += 1
-    if (this.sideCounts[side] > 1) {
+    this.#sideCounts[side] += 1
+    if (this.#sideCounts[side] > 1) {
       this.warnOnce(`side:${side}`, getSecondSideWarning(side))
     }
     return () => {
-      this.sideCounts[side] -= 1
+      this.#sideCounts[side] -= 1
     }
   }
 
@@ -422,11 +422,11 @@ export class TransferListController {
   ) {
     const listener = (event: KeyboardEvent) => this.handleListKeyDown(side, event)
     const onFocusIn = (event: FocusEvent) => {
-      this.listFocused[side] = getTarget(event) === element
+      this.#listFocused[side] = getTarget(event) === element
     }
     const onFocusOut = (event: FocusEvent) => {
       if (event.relatedTarget !== null) {
-        this.listFocused[side] = false
+        this.#listFocused[side] = false
       }
     }
     element.addEventListener('keydown', listener, true)
@@ -439,7 +439,7 @@ export class TransferListController {
         element.removeEventListener('keydown', listener, true)
         element.removeEventListener('focusin', onFocusIn)
         element.removeEventListener('focusout', onFocusOut)
-        this.listFocused[side] = false
+        this.#listFocused[side] = false
       },
     }
     this.lists[side]?.removeListener()
@@ -457,26 +457,26 @@ export class TransferListController {
   }
 
   registerLabel(side: TransferListSide, element: HTMLElement) {
-    this.labelElements[side] = element
+    this.#labelElements[side] = element
     return () => {
-      if (this.labelElements[side] === element) {
-        delete this.labelElements[side]
+      if (this.#labelElements[side] === element) {
+        delete this.#labelElements[side]
       }
     }
   }
 
   registerFilter(side: TransferListSide, element: HTMLElement) {
-    this.filterElements[side] = element
+    this.#filterElements[side] = element
     return () => {
-      if (this.filterElements[side] === element) {
-        delete this.filterElements[side]
+      if (this.#filterElements[side] === element) {
+        delete this.#filterElements[side]
       }
     }
   }
 
   registerItem(side: TransferListSide, element: HTMLElement, item: unknown) {
     const entry = { item }
-    this.itemElements[side].set(element, entry)
+    this.#itemElements[side].set(element, entry)
     if (process.env.NODE_ENV !== 'production') {
       const params = this.getParams()
       const sides = getTransferListSides({
@@ -490,11 +490,11 @@ export class TransferListController {
       }
     }
     if (this.pendingFocus?.side === side && this.matches(this.pendingFocus.item, item)) {
-      this.focusTimeout.start(0, () => this.flushPendingFocus())
+      this.#focusTimeout.start(0, () => this.flushPendingFocus())
     }
     return () => {
-      if (this.itemElements[side].get(element) === entry) {
-        this.itemElements[side].delete(element)
+      if (this.#itemElements[side].get(element) === entry) {
+        this.#itemElements[side].delete(element)
       }
     }
   }
@@ -512,7 +512,7 @@ export class TransferListController {
   }
 
   getListLabel(side: TransferListSide) {
-    const label = this.labelElements[side]?.textContent?.trim()
+    const label = this.#labelElements[side]?.textContent?.trim()
     if (label) {
       return label
     }
@@ -525,7 +525,7 @@ export class TransferListController {
   }
 
   private getOrderedItems(side: TransferListSide) {
-    const entries = Array.from(this.itemElements[side].entries()).filter(
+    const entries = Array.from(this.#itemElements[side].entries()).filter(
       ([element]) => element.isConnected,
     )
     entries.sort(([a], [b]) =>
@@ -535,7 +535,7 @@ export class TransferListController {
   }
 
   private findElement(side: TransferListSide, item: unknown) {
-    for (const [element, entry] of this.itemElements[side]) {
+    for (const [element, entry] of this.#itemElements[side]) {
       if (element.isConnected && this.matches(entry.item, item)) {
         return element
       }
@@ -547,7 +547,7 @@ export class TransferListController {
     let node = target as Node | null
     const list = this.lists[side]?.element
     while (node && node !== list) {
-      const entry = this.itemElements[side].get(node as HTMLElement)
+      const entry = this.#itemElements[side].get(node as HTMLElement)
       if (entry) {
         return { element: node as HTMLElement, item: entry.item }
       }
@@ -638,12 +638,12 @@ export class TransferListController {
       }
       const doc = ownerDocument(list)
       const active = activeElement(doc)
-      const lostFocus = this.listFocused[side] && (!active || active === doc.body)
+      const lostFocus = this.#listFocused[side] && (!active || active === doc.body)
       if (active !== list && !lostFocus) {
         return
       }
       if (this.focusFirstItem(side)) {
-        this.listFocused[side] = false
+        this.#listFocused[side] = false
       }
     })
   }
@@ -704,7 +704,7 @@ export class TransferListController {
       })
       const current = params.getSelection(result.from)
       if (!sameArray(restored, current, params.comparer)) {
-        this.lastPruned[result.from] = current
+        this.#lastPruned[result.from] = current
         params.setSelection(result.from, restored, createChangeEventDetails(REASONS.none, event))
       }
     }
@@ -723,9 +723,9 @@ export class TransferListController {
               }),
       }
     }
-    this.filterStatusTimeout.clear()
+    this.#filterStatusTimeout.clear()
     this.pending = { before, event, focus, announcement: this.getMoveAnnouncement(result) }
-    this.pendingTimeout.start(0, () => {
+    this.#pendingTimeout.start(0, () => {
       this.pending = null
     })
     return true
@@ -869,7 +869,7 @@ export class TransferListController {
       event.preventDefault()
       return
     }
-    this.drag = { side, item, items, element: found.element, dropped: false }
+    this.#drag = { side, item, items, element: found.element, dropped: false }
     if (activeElement(ownerDocument(found.element)) !== found.element) {
       found.element.focus({ preventScroll: true })
     }
@@ -884,12 +884,12 @@ export class TransferListController {
         // Some environments keep the data store read-only.
       }
     }
-    this.touchDrag()
+    this.#touchDrag()
   }
 
   itemDragEnd() {
-    const drag = this.drag
-    this.endDrag()
+    const drag = this.#drag
+    this.#endDrag()
     if (drag && !drag.dropped) {
       this.status.announce(this.getLabels().dragCanceled)
       if (drag.element.isConnected) {
@@ -904,14 +904,14 @@ export class TransferListController {
     }
     const event = toNativeEvent(raw as never) as DragEvent
     const list = this.lists[side]?.element
-    const drag = this.drag
+    const drag = this.#drag
     if (!list || !drag) {
       if (event.dataTransfer) {
         event.dataTransfer.dropEffect = 'none'
       }
       return
     }
-    const target = this.getDropTarget(side, event)
+    const target = this.#getDropTarget(side, event)
     const scrollFrom =
       getTarget(event) === list
         ? ((list.firstElementChild as HTMLElement | null) ?? list)
@@ -921,14 +921,14 @@ export class TransferListController {
       if (event.dataTransfer) {
         event.dataTransfer.dropEffect = 'none'
       }
-      this.setDropTarget(null)
+      this.#setDropTarget(null)
       return
     }
     event.preventDefault()
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = 'move'
     }
-    this.setDropTarget(target)
+    this.#setDropTarget(target)
   }
 
   listDragLeave(side: TransferListSide, raw: unknown) {
@@ -940,8 +940,8 @@ export class TransferListController {
     if (!list || (related && contains(list, related))) {
       return
     }
-    if (this.dropTarget?.side === side) {
-      this.setDropTarget(null)
+    if (this.#dropTarget?.side === side) {
+      this.#setDropTarget(null)
     }
   }
 
@@ -950,8 +950,8 @@ export class TransferListController {
       return
     }
     const event = toNativeEvent(raw as never) as DragEvent
-    const drag = this.drag
-    const target = drag ? this.getDropTarget(side, event) : null
+    const drag = this.#drag
+    const target = drag ? this.#getDropTarget(side, event) : null
     if (!drag || !target) {
       return
     }
@@ -968,15 +968,15 @@ export class TransferListController {
     const action: TransferListActionName =
       drag.side === 'source' ? 'moveToTarget' : side === 'source' ? 'moveToSource' : 'moveDown'
     this.move(action, REASONS.drop, event, { cause: 'drop', focused: drag.item, dropIndex })
-    this.endDrag()
+    this.#endDrag()
   }
 
   private getAxis(side: TransferListSide): 'block' | 'inline' {
     return this.lists[side]?.getOptions().orientation === 'horizontal' ? 'inline' : 'block'
   }
 
-  private getDropTarget(side: TransferListSide, event: DragEvent): TransferListDropTarget | null {
-    const drag = this.drag
+  #getDropTarget(side: TransferListSide, event: DragEvent): TransferListDropTarget | null {
+    const drag = this.#drag
     const params = this.getParams()
     if (!drag) {
       return null
@@ -987,13 +987,13 @@ export class TransferListController {
     if (side === 'target' && params.reorderable) {
       const found = this.findItem(side, getTarget(event))
       if (found) {
-        return { side, item: found.item, position: this.measureDrop(side, found.element, event) }
+        return { side, item: found.item, position: this.#measureDrop(side, found.element, event) }
       }
     }
     return { side, item: null, position: null }
   }
 
-  private measureDrop(side: TransferListSide, element: HTMLElement, event: DragEvent) {
+  #measureDrop(side: TransferListSide, element: HTMLElement, event: DragEvent) {
     const rect = element.getBoundingClientRect()
     const inline = this.getAxis(side) === 'inline'
     const size = inline ? rect.width : rect.height
@@ -1005,8 +1005,8 @@ export class TransferListController {
     return getTreeDropPosition({ offset, size, acceptsInside: false }) as TransferListDropPosition
   }
 
-  private setDropTarget(target: TransferListDropTarget | null) {
-    const current = this.dropTarget
+  #setDropTarget(target: TransferListDropTarget | null) {
+    const current = this.#dropTarget
     const same =
       (target === null && current === null) ||
       (target !== null &&
@@ -1017,22 +1017,22 @@ export class TransferListController {
           ? current.item === null
           : current.item !== null && this.matches(target.item, current.item)))
     if (!same) {
-      this.dropTarget = target
-      this.touchDrag()
+      this.#dropTarget = target
+      this.#touchDrag()
     }
   }
 
-  private endDrag() {
-    if (!this.drag && !this.dropTarget) {
+  #endDrag() {
+    if (!this.#drag && !this.#dropTarget) {
       return
     }
-    this.drag = null
-    this.dropTarget = null
-    this.touchDrag()
+    this.#drag = null
+    this.#dropTarget = null
+    this.#touchDrag()
   }
 
-  private touchDrag() {
-    this.dragVersion += 1
+  #touchDrag() {
+    this.#dragVersion += 1
     this.notify()
   }
 
@@ -1066,12 +1066,12 @@ export class TransferListController {
   }
 
   onQueryChange(side: TransferListSide) {
-    const filter = this.filterElements[side]
+    const filter = this.#filterElements[side]
     if (!filter || activeElement(ownerDocument(filter)) !== filter) {
-      this.filterStatusTimeout.clear()
+      this.#filterStatusTimeout.clear()
       return
     }
-    this.filterStatusTimeout.start(TRANSFER_LIST_FILTER_STATUS_DELAY, () => {
+    this.#filterStatusTimeout.start(TRANSFER_LIST_FILTER_STATUS_DELAY, () => {
       if (!this.mounted) {
         return
       }
