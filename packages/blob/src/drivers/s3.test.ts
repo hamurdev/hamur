@@ -167,7 +167,10 @@ test("a passing failure of DeleteObjects does not end its use", async () => {
     ])
     s3.control.deleteObjects = undefined
     s3.control.deny = true
+    const from = s3.seen.length
     await expect(both()).rejects.toThrow("S3 DELETE s3://test/again/")
+    // The first refused DELETE rejects the call while the other one may still be on its way.
+    while (s3.seen.length < from + 3) await Bun.sleep(1)
   } finally {
     s3.control.deleteObjects = undefined
     s3.control.deny = false
