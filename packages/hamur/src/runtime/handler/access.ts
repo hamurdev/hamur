@@ -1,6 +1,6 @@
 import type { Pass } from "./dispatch.ts"
 import { STAGE_NAMES } from "../../pipeline/stages.ts"
-import type { accessRuleOf, createAccessRules, RuleRequest } from "../../shared/route-rules.ts"
+import { sameAccess, type accessRuleOf, type createAccessRules, type RuleRequest } from "../../shared/route-rules.ts"
 import { isCorsPreflight } from "../../server/cors.ts"
 import { noteAccessRule } from "../../server/cache.ts"
 import { requireBasicAuth } from "../../server/crypto/basic-auth.ts"
@@ -57,10 +57,16 @@ export function accessStep(pass: Pass, below: string | undefined, asked: RuleReq
     }
   }
   // The access rules of a path apply whoever answers it.
-  const decides = (found: { files: unknown[]; route: unknown } | undefined) =>
-    found !== undefined && JSON.stringify(found.files) !== JSON.stringify(found.route ? [found.route] : [])
+  const decides = <T>(
+    found: { files: T[]; route: T | false | undefined } | undefined,
+    same: (file: T, route: T) => boolean,
+  ) =>
+    found !== undefined &&
+    (found.route ? found.files.length !== 1 || !same(found.files[0]!, found.route) : found.files.length > 0)
   return {
-    fileDecides: decides(restriction) || decides(guard),
+    fileDecides:
+      decides(restriction, sameAccess) ||
+      decides(guard, (file, route) => JSON.stringify(file) === JSON.stringify(route)),
     guardsFile: Boolean(restriction?.files.length || guard?.files.length),
     check,
   }

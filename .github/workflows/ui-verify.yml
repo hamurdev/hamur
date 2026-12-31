@@ -45,6 +45,8 @@ concurrency:
 env:
   TZ: UTC
 
+# Namespace schedules a numbered priority before unnumbered jobs when capacity is scarce.
+# Keep the normal runner pools for main, nightly and manual runs.
 jobs:
   # A push to main of a pull request whose head passed this workflow on a commit of main, when main changed none of the
   # push paths since, would test the same files again: its jobs are left out. So is a change whose only matches are the
@@ -53,7 +55,7 @@ jobs:
   gate:
     if: ${{ !github.event.pull_request.draft && (github.event_name == 'push' || github.event_name == 'pull_request') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4
+      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -61,6 +63,7 @@ jobs:
     outputs:
       skip: ${{ steps.reuse.outputs.skip == 'true' || steps.inert.outputs.skip == 'true' }}
       inert: ${{ steps.inert.outputs.skip }}
+      tested: ${{ steps.reuse.outputs.tested }}
       site: ${{ steps.site.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -89,19 +92,32 @@ jobs:
           SHA: ${{ github.sha }}
         run: |
           skip=false
+          tested=false
           head=$(gh api "repos/$REPO/commits/$SHA/pulls" -q '[.[] | select(.merged_at != null)][0].head.sha // empty') || head=""
           own='[.artifacts[] | select(.workflow_run.repository_id != null and .workflow_run.head_repository_id == .workflow_run.repository_id)][0].workflow_run.id // empty'
           run=""
           if [ -n "$head" ]; then run=$(gh api "repos/$REPO/actions/artifacts?name=ui-verified-$head&per_page=100" -q "$own") || run=""; fi
+          if [ -n "$run" ]; then
+            source=$(gh api "repos/$REPO/actions/runs/$run" -q '[.path,.event,.conclusion,.head_sha] | join(" ")') || source=""
+            if [ "$source" != ".github/workflows/ui-verify.yml pull_request success $head" ]; then run=""; fi
+          fi
           if [ -n "$run" ] && gh run download "$run" -R "$REPO" -n "ui-verified-$head" -D "$RUNNER_TEMP/verified"; then
             base=$(cat "$RUNNER_TEMP/verified/base")
-            if git fetch --quiet --depth=1 origin "$base" &&
+            # Older artifacts have only a base. Only an exact match of the tested merge tree
+            # can also skip the test matrix. A different tree still refreshes manifests on main.
+            tree=$(git rev-parse 'HEAD^{tree}')
+            if [ -s "$RUNNER_TEMP/verified/tree" ] && [ "$(cat "$RUNNER_TEMP/verified/tree")" = "$tree" ]; then
+              echo "the pull request passed ui verify on this exact tree $tree"
+              skip=true
+              tested=true
+            elif git fetch --quiet --depth=1 origin "$base" &&
               [ "$(bun scripts/workflow-paths.ts .github/workflows/ui-verify.yml "$base" HEAD^1)" = false ]; then
               echo "the head $head of this push's pull request passed ui verify on $base, and main changed nothing it reads since"
               skip=true
             fi
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
 
   # The builds and the checks. The styled layer's checks (a Vitest process over five projects beside five type checks), the
   # site's build and the MCP test's own build of it each take 4 to 9 GB, and together more than the 16 GB of the runner,
@@ -111,7 +127,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-${{ matrix.size || '8x16' }}
+      - nscloud-ubuntu-24.04-amd64-${{ matrix.size || '8x16' }}${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
     timeout-minutes: ${{ matrix.timeout || 45 }}
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -180,9 +196,9 @@ jobs:
   # Which test files have an input that changed since their last green result on main, and the jobs they need.
   plan:
     needs: gate
-    if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && (github.event_name == 'push' || needs.gate.outputs.skip != 'true') }}
+    if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && needs.gate.outputs.tested != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4
+      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
     timeout-minutes: 10
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -211,7 +227,7 @@ jobs:
           echo "jobs=$(bun scripts/ui/verify-plan.ts "$RUNNER_TEMP/plan")" >> "$GITHUB_OUTPUT"
         shell: bash
 
-  # Every suite, in as many jobs as the plan gives them. A test file is left out only when each file it loaded and what
+  # Unless the PR tested this exact tree, run every suite in as many jobs as the plan gives them. A test file is left out only when each file it loaded and what
   # all of them share are what they were when it last passed on main; the nightly run and a manual one leave out none.
   # Within a job the jsdom runs go one at a time, eight workers each: `test-all.ts` recycles a worker at 1000 MB, and
   # without that limit seven were killed for memory on 8x16. Then Chromium alone, four processes at once. The neutral
@@ -221,9 +237,9 @@ jobs:
   tests:
     name: tests (${{ matrix.name }})
     needs: [gate, plan]
-    if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && (github.event_name == 'push' || needs.gate.outputs.skip != 'true') }}
+    if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && needs.gate.outputs.tested != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
     timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -328,7 +344,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -392,7 +408,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && needs.gate.outputs.skip != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
     timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -432,7 +448,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
     timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -498,21 +514,25 @@ jobs:
       - if: matrix.name == 'site'
         run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
 
-  # The base a pull request's head passed on, for the gate of its push to main.
+  # Record the merge tree only when the tests actually ran. Inert changes have no test result.
   verified:
     needs: [gate, verify, tests, showcase-ssr, site-size, nuxt]
     if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && (needs.gate.outputs.skip == 'true' || (needs.verify.result == 'success' && needs.tests.result == 'success' && needs.showcase-ssr.result == 'success' && needs.site-size.result == 'success' && needs.nuxt.result == 'success')) }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4
+      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
-      - run: git rev-parse HEAD^1 > "$RUNNER_TEMP/base"
+      - run: |
+          mkdir -p "$RUNNER_TEMP/verified"
+          git rev-parse HEAD^1 > "$RUNNER_TEMP/verified/base"
+      - if: needs.tests.result == 'success'
+        run: git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/verified/tree"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ui-verified-${{ github.event.pull_request.head.sha }}
-          path: ${{ runner.temp }}/base
+          path: ${{ runner.temp }}/verified/
           retention-days: 14

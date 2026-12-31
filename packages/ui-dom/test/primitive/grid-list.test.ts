@@ -87,6 +87,31 @@ describe('gridListPrimitive in the DOM', () => {
     expect(document.activeElement).toBe(rows[1].item)
   })
 
+  it('keeps the new highlight when focus returns before a blur settles', async () => {
+    const onHighlightChange = vi.fn()
+    const { rows } = list(FILES, { onHighlightChange })
+    await flush()
+    rows[0].item.focus()
+    rows[0].item.blur()
+    rows[1].item.focus()
+    await flush()
+    expect(onHighlightChange.mock.calls).toEqual([['a'], ['b']])
+    rows[1].item.blur()
+    await flush()
+    expect(onHighlightChange).toHaveBeenLastCalledWith(null)
+  })
+
+  it('does not emit a delayed highlight change after the list unmounts', async () => {
+    const onHighlightChange = vi.fn()
+    const { rows } = list(FILES, { onHighlightChange })
+    await flush()
+    rows[0].item.focus()
+    rows[0].item.blur()
+    for (const unmount of unmounts.splice(0).toReversed()) unmount()
+    await flush()
+    expect(onHighlightChange.mock.calls).toEqual([['a']])
+  })
+
   it('shows Empty once the Root is bound with no rows', async () => {
     const { root, empty } = list([])
     await flush()

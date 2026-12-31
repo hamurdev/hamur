@@ -32,7 +32,6 @@ import type {
 } from '@hamur/ui-core'
 import { stateActionRunner } from '@hamur/ui-core/action'
 import type { ActionRunner } from '@hamur/ui-core/action'
-import { styleToString } from '@hamur/ui-core/props'
 import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
 import type {
@@ -47,11 +46,10 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { platform } from '@hamur/ui-utils/platform'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
-import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { fileUploadLinks, onFileUploadLinks } from './file-upload-link'
 import type { FileUploadLink } from './file-upload-link'
 import { insertText } from './insert-text'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus, liveStatusAttributes } from './bound-live-status'
 import { createMediaQuerySource } from './media-query'
 import { getOrCreate } from './root-input'
 import type { InlineCompletionApi, inlineCompletionPrimitive } from './inline-completion'
@@ -177,8 +175,6 @@ export const promptInputKeyHint = (state: unknown, options: unknown) => {
   return getPromptInputKeyHint(flags.labels, flags.submitMode, view.coarse, view.apple)
 }
 
-const statusStyle = /* @__PURE__ */ styleToString(visuallyHidden as Record<string, unknown>)
-
 const isThenable = (value: unknown): value is PromiseLike<unknown> =>
   typeof (value as { then?: unknown } | null)?.then === 'function'
 
@@ -224,7 +220,7 @@ export class PromptInputController {
   private submitProps: SubmitProps = {}
   /** The sources of files inside the form, with what stops watching each. */
   private readonly fileSources = new Map<FileUploadLink, () => void>()
-  private readonly liveStatus = new LiveStatus()
+  readonly #liveStatus = new BoundLiveStatus()
   private cursor: PromptInputHistoryCursor = PROMPT_INPUT_HISTORY_START
   /** The message of the last send while its action may still fail, and whether it was replaced since. */
   private sent: {
@@ -359,12 +355,7 @@ export class PromptInputController {
   }
 
   attachStatus(element: HTMLElement) {
-    this.liveStatus.setStatusElement(element)
-    return () => this.liveStatus.setStatusElement(null)
-  }
-
-  private announce(text: string) {
-    this.liveStatus.announce(text)
+    return this.#liveStatus.bind(element)
   }
 
   private get labels() {
@@ -435,7 +426,7 @@ export class PromptInputController {
     } finally {
       this.writing = false
     }
-    this.announce(getPromptInputHistoryAnnouncement(this.options.labels, step.position))
+    this.#liveStatus.announce(getPromptInputHistoryAnnouncement(this.options.labels, step.position))
   }
 
   /** Submits the form with the Submit as its submitter, so the form's `submit` event sends. */
@@ -499,7 +490,7 @@ export class PromptInputController {
       this.writing = false
     }
     for (const [link, own] of sources) if (own.length > 0) link.write([], event)
-    this.announce(this.labels.sent)
+    this.#liveStatus.announce(this.labels.sent)
     if (this.options.submitAction) {
       this.runner ??= stateActionRunner<PromptInputMessage>(
         this.context as never,
@@ -557,7 +548,7 @@ export class PromptInputController {
   private failed(message: PromptInputMessage) {
     const sent = this.sent
     this.sent = null
-    this.announce(this.labels.failed)
+    this.#liveStatus.announce(this.labels.failed)
     const input = this.input
     const untouched =
       sent?.message === message &&
@@ -613,7 +604,7 @@ export class PromptInputController {
     this.sent = null
     this.stopController?.abort()
     this.stopController = null
-    this.announce(this.labels.stopped)
+    this.#liveStatus.announce(this.labels.stopped)
   }
 
   private insertText(text: string, replace: string | undefined) {
@@ -746,10 +737,10 @@ export const promptInputPrimitive = /* @__PURE__ */ definePrimitive({
     }),
     keyHint: slot({
       present: (state, options) => promptInputKeyHint(state, options) !== '',
-      attrs: { style: statusStyle },
+      attrs: { style: liveStatusAttributes.style },
     }),
     status: slot({
-      attrs: { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', style: statusStyle },
+      attrs: liveStatusAttributes,
       bind: (el, part) => apiOf(part).controller.attachStatus(el as HTMLElement),
     }),
   }),

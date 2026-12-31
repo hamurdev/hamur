@@ -118,6 +118,32 @@ describe('setView', () => {
 })
 
 describe('pending focus into the finer view', () => {
+  it.each([
+    { move: null, name: 'focuses a late cell when the old view disappears' },
+    { move: 'mounted', name: 'respects outside focus when the new view binds immediately' },
+    { move: 'before', name: 'respects focus moving outside before flushing' },
+    { move: 'after', name: 'respects focus moving outside before a late cell binds' },
+  ])('$name', async ({ move }) => {
+    const { controller, render, cell } = setup()
+    controller.onDayFocus('2026-11-07' as never)
+    render()
+    controller.cycleView(new Event('click'), 'pointer')
+    render()
+    cell('2026-03')!.focus()
+    controller.pressNavigation('2026-03', new Event('click'), 'pointer')
+    const outside = document.createElement('button')
+    document.body.append(outside)
+    if (move === 'before' || move === 'mounted') outside.focus()
+    if (move !== 'mounted') controller.flushFocus()
+    if (move === 'after') outside.focus()
+    expect(document.activeElement).toBe(move ? outside : cell('2026-03'))
+    render()
+    const target = cell('2026-03-07')
+    expect(target).not.toBeNull()
+    await Promise.resolve()
+    expect(document.activeElement).toBe(move ? outside : target)
+  })
+
   it('focuses the pressed month day of the active date', () => {
     const { controller, render, cell } = setup()
     controller.onDayFocus('2026-11-07' as never)

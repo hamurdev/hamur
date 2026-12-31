@@ -100,7 +100,8 @@ function parseRange(text: unknown): Range | undefined {
 
 export function contains(range: Range, address: number[]): boolean {
   const whole = range.bits >> 3
-  for (let i = 0; i < whole; i++) if (range.bytes[i] !== address[i]) return false
+  // From the last byte: every IPv4 address has the same first 12
+  for (let i = whole - 1; i >= 0; i--) if (range.bytes[i] !== address[i]) return false
   const rest = range.bits & 7
   if (rest === 0) return true
   const mask = (0xff << (8 - rest)) & 0xff
@@ -115,18 +116,32 @@ export function isIPInRange(ip: string, cidr: string): boolean {
   return address !== undefined && contains(range, address)
 }
 
+function parseRanges(list: unknown[]): Range[] {
+  return list.map((entry) => {
+    const range = parseRange(entry)
+    if (!range) throw new DiagnosticError(HAMUR_E2318, { place: "ipRestriction", range: String(JSON.stringify(entry)) })
+    return range
+  })
+}
+
+const parsedLists = /* @__PURE__ */ new WeakMap<unknown[], Range[]>()
+
+/** `ipRestrictionPlan` of a route rule: a merged rule is a new object with the lists of the table, which nothing changes, so each list is parsed once. */
+export function ruleRestrictionPlan(rule: IPRestrictionOptions): IPRestrictionPlan {
+  return ipRestrictionPlan(rule, (list) => {
+    const ranges = parsedLists.get(list) ?? parseRanges(list)
+    parsedLists.set(list, ranges)
+    return ranges
+  })
+}
+
 /** The parsed lists, or a `DiagnosticError` with the message the step and the rule (at load) report. */
-export function ipRestrictionPlan(options: IPRestrictionOptions): IPRestrictionPlan {
+export function ipRestrictionPlan(options: IPRestrictionOptions, parse = parseRanges): IPRestrictionPlan {
   if (typeof options !== "object" || options === null || (options.allow === undefined && options.deny === undefined))
     throw new DiagnosticError(HAMUR_E2319, {})
   const ranges = (key: "allow" | "deny", list: unknown): Range[] => {
     if (!Array.isArray(list)) throw new DiagnosticError(HAMUR_E2320, { key })
-    return list.map((entry) => {
-      const range = parseRange(entry)
-      if (!range)
-        throw new DiagnosticError(HAMUR_E2318, { place: "ipRestriction", range: String(JSON.stringify(entry)) })
-      return range
-    })
+    return parse(list)
   }
   if (Array.isArray(options.allow) && options.allow.length === 0) throw new DiagnosticError(HAMUR_E2321, {})
   return {

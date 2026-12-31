@@ -25,7 +25,6 @@ import {
 } from '@hamur/ui-core/availability-grid'
 import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
 import { createFieldFocusTracker } from '@hamur/ui-core/field'
-import { getLiveRegionProps } from '@hamur/ui-core/live-announcer'
 import { styleToString } from '@hamur/ui-core/props'
 import type {
   AvailabilityActiveCell,
@@ -58,18 +57,15 @@ import type {
 } from '@hamur/ui-core/primitive/index'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
-import {
-  visuallyHidden,
-  visuallyHiddenInput,
-  visuallyHiddenInputPinned,
-} from '@hamur/ui-utils/visuallyHidden'
+import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
 import { autoScrollOnDrag, getDragScrollport } from './drag-auto-scroll'
 import { FormReset } from './form-reset'
 import { getControlById } from './label'
+import { heatLegendText } from './heat-legend'
 import { HoldDrag } from './hold-drag'
 import type { HoldDragGesture } from './hold-drag'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus, liveStatusAttributes } from './bound-live-status'
 import { Timeout } from './popups/timeout'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
@@ -143,7 +139,8 @@ export interface AvailabilityGridControllerParams {
   defaultValue: readonly AvailabilityRange[]
   setValue(value: AvailabilityRange[], reason: AvailabilityGridChangeReason, event: Event): boolean
   update(patch: Partial<Interaction>): void
-  onFocusChange(focused: boolean): void
+  /** Detaching releases Field focus without marking it touched or validating a blur. */
+  onFocusChange(focused: boolean, detached?: boolean): void
 }
 
 interface PositionProps {
@@ -157,26 +154,27 @@ const distanceTo = (point: number, start: number, end: number) =>
   Math.max(start - point, point - end, 0)
 
 export class AvailabilityGridController {
-  private root: HTMLElement | null = null
-  private grid: HTMLElement | null = null
-  private label: HTMLElement | null = null
-  private readonly cells = new Map<Element, () => PositionProps>()
-  private readonly buttons = new Map<Element, () => PositionProps>()
-  private anchor: { slot: AvailabilitySlot; paint: AvailabilityPaint } | null = null
-  private rectangle: KeyboardRectangle | null = null
-  private current: AvailabilityPosition | null = null
-  private layout: AvailabilityGridLayout | null = null
-  private inside = false
-  private suppressClick = false
-  private readonly clickTimeout = new Timeout()
-  private readonly statusTimeout = new Timeout()
-  private readonly formReset = new FormReset((event) => this.reset(event))
-  readonly status = new LiveStatus()
+  #root: HTMLElement | null = null
+  #grid: HTMLElement | null = null
+  #label: HTMLElement | null = null
+  readonly #cells = new Map<Element, () => PositionProps>()
+  readonly #buttons = new Map<Element, () => PositionProps>()
+  #anchor: { slot: AvailabilitySlot; paint: AvailabilityPaint } | null = null
+  #rectangle: KeyboardRectangle | null = null
+  #current: AvailabilityPosition | null = null
+  #layout: AvailabilityGridLayout | null = null
+  #inside = false
+  #binding = 0
+  #suppressClick = false
+  readonly #clickTimeout = new Timeout()
+  readonly #statusTimeout = new Timeout()
+  readonly #formReset = new FormReset((event) => this.#reset(event))
+  readonly status = new BoundLiveStatus()
   readonly #drag = new HoldDrag<GestureData>({
-    holdDelay: () => this.getParams().longPressDelay,
+    holdDelay: () => this.#getParams().longPressDelay,
     threshold: 0,
     onStart: () => {
-      this.rectangle = null
+      this.#rectangle = null
     },
     onMove: (gesture) => this.#follow(gesture),
     onFrame: (gesture) => this.#scroll(gesture),
@@ -188,127 +186,144 @@ export class AvailabilityGridController {
       this.#holdClick(gesture)
       if (gesture.canceled) return
       const { anchor, head, paint } = gesture
-      this.anchor = { slot: anchor, paint }
-      this.paint(getAvailabilityRectangle(anchor, head), paint, REASONS.pointer, event)
+      this.#anchor = { slot: anchor, paint }
+      this.#paint(getAvailabilityRectangle(anchor, head), paint, REASONS.pointer, event)
     },
     onCancel: (gesture) => {
       if (!gesture.started) return
       this.#holdClick(gesture)
-      if (!gesture.canceled) this.announce(this.getParams().model.labels.canceled)
+      if (!gesture.canceled) this.#announce(this.#getParams().model.labels.canceled)
     },
     onEscape: () => {
       this.#clearPreview()
-      this.announce(this.getParams().model.labels.canceled)
+      this.#announce(this.#getParams().model.labels.canceled)
     },
   })
 
-  constructor(private readonly getParams: () => AvailabilityGridControllerParams) {}
+  readonly #getParams: () => AvailabilityGridControllerParams
+
+  constructor(getParams: () => AvailabilityGridControllerParams) {
+    this.#getParams = getParams
+  }
 
   dispose() {
+    this.#detachRoot()
     this.#drag.end()
-    this.clickTimeout.clear()
-    this.statusTimeout.clear()
-    this.formReset.dispose()
-    this.setLabelElement(null)
-    this.rectangle = null
-    this.suppressClick = false
+    this.#clickTimeout.clear()
+    this.#statusTimeout.clear()
+    this.#formReset.dispose()
+    this.#setLabelElement(null)
+    this.#rectangle = null
+    this.#suppressClick = false
   }
 
   // Elements
 
+  #detachRoot() {
+    this.#root?.removeEventListener('focusin', this.#handleFocusIn)
+    this.#root?.removeEventListener('focusout', this.#handleFocusOut)
+    this.#root = null
+    if (this.#inside) {
+      this.#inside = false
+      this.#getParams().onFocusChange(false, true)
+    }
+  }
+
   attachRoot(element: HTMLElement) {
-    this.root = element
-    element.addEventListener('focusin', this.handleFocusIn)
-    element.addEventListener('focusout', this.handleFocusOut)
+    const binding = ++this.#binding
+    if (this.#root !== element) {
+      this.#detachRoot()
+      this.#root = element
+      element.addEventListener('focusin', this.#handleFocusIn)
+      element.addEventListener('focusout', this.#handleFocusOut)
+      if (contains(element, activeElement(ownerDocument(element)))) this.#handleFocusIn()
+    }
     return () => {
-      element.removeEventListener('focusin', this.handleFocusIn)
-      element.removeEventListener('focusout', this.handleFocusOut)
-      if (this.root === element) this.root = null
-      this.dispose()
+      if (this.#binding === binding) this.dispose()
     }
   }
 
   attachGrid(element: HTMLElement) {
-    this.grid = element
+    this.#grid = element
     const stop = this.#drag.watchTouch(element)
     return () => {
       stop()
       this.#drag.end()
-      if (this.grid === element) this.grid = null
+      if (this.#grid === element) this.#grid = null
     }
   }
 
   attachCell(element: Element, props: () => PositionProps) {
-    this.cells.set(element, props)
+    this.#cells.set(element, props)
     return () => {
-      this.cells.delete(element)
+      this.#cells.delete(element)
     }
   }
 
   attachButton(element: Element, props: () => PositionProps) {
-    this.buttons.set(element, props)
+    this.#buttons.set(element, props)
     return () => {
-      this.buttons.delete(element)
+      this.#buttons.delete(element)
     }
   }
 
   attachInput(element: HTMLInputElement) {
-    const sync = () => this.formReset.sync(element)
+    const sync = () => this.#formReset.sync(element)
     sync()
     // The renderer writes a changed `form` option after the controller read it.
     const observer = new (ownerWindow(element).MutationObserver)(sync)
     observer.observe(element, { attributeFilter: ['form'] })
     return () => {
       observer.disconnect()
-      this.formReset.sync(null)
+      this.#formReset.sync(null)
     }
   }
 
   /** The element that holds the tab stop. */
   getFocusElement() {
-    const { model } = this.getParams()
-    const position = this.current ?? model.initialSlot
-    return position && this.find(position)
+    const { model } = this.#getParams()
+    const position = this.#current ?? model.initialSlot
+    return position && this.#find(position)
   }
 
   /** The Field label names the Grid by id, so a press on it does not focus by itself. */
   syncLabel(id: string | undefined) {
-    this.setLabelElement(id && this.root ? getControlById(this.root, id) : null)
+    this.#setLabelElement(id && this.#root ? getControlById(this.#root, id) : null)
   }
 
-  private setLabelElement(element: HTMLElement | null) {
-    if (element === this.label) return
-    this.label?.removeEventListener('click', this.handleLabelClick)
-    this.label = element
-    element?.addEventListener('click', this.handleLabelClick)
+  #setLabelElement(element: HTMLElement | null) {
+    if (element === this.#label) return
+    this.#label?.removeEventListener('click', this.#handleLabelClick)
+    this.#label = element
+    element?.addEventListener('click', this.#handleLabelClick)
   }
 
-  private readonly handleLabelClick = (event: MouseEvent) => {
+  readonly #handleLabelClick = (event: MouseEvent) => {
     const control = closest(getTarget(event) as Node, 'button,input,select,textarea,a[href]')
-    if (control && control !== this.label && contains(this.label, control)) return
+    if (control && control !== this.#label && contains(this.#label, control)) return
     this.getFocusElement()?.focus()
   }
 
-  private positionOf(target: EventTarget | null): AvailabilityPosition | null {
-    const { model } = this.getParams()
+  #positionOf(target: EventTarget | null): AvailabilityPosition | null {
+    const { model } = this.#getParams()
     const element = closest(target as Node | null, '[role="gridcell"],button,[role="button"]')
     if (!element) return null
-    const cell = this.cells.get(element)?.()
+    const cell = this.#cells.get(element)?.()
     if (cell) return getAvailabilitySlot(model, cell.day, cell.time)
-    const button = this.buttons.get(element)?.()
+    const button = this.#buttons.get(element)?.()
     return button ? headerPosition(model, button) : null
   }
 
   /** Where the tab stop follows focus: not to a header that cannot act, which has none. */
-  private stopAt(target: EventTarget | null) {
-    const position = this.positionOf(target)
-    return position && isHeader(position) && !this.getParams().model.editable ? null : position
+  #stopAt(target: EventTarget | null) {
+    const position = this.#positionOf(target)
+    return position && isHeader(position) && !this.#getParams().model.editable ? null : position
   }
 
-  private find(position: AvailabilityPosition): HTMLElement | null {
-    const elements = isHeader(position) ? this.buttons : this.cells
+  #find(position: AvailabilityPosition): HTMLElement | null {
+    const elements = isHeader(position) ? this.#buttons : this.#cells
     for (const element of elements.keys()) {
-      if (isSameAvailabilitySlot(this.positionOf(element), position)) return element as HTMLElement
+      if (isSameAvailabilitySlot(this.#positionOf(element), position)) return element as HTMLElement
     }
     return null
   }
@@ -317,35 +332,34 @@ export class AvailabilityGridController {
 
   /** After a change of the options, the value or the Field: what no longer fits is dropped. */
   sync() {
-    const { model } = this.getParams()
-    const changed = this.layout !== null && this.layout !== model.layout
-    this.layout = model.layout
+    const { model } = this.#getParams()
+    const changed = this.#layout !== null && this.#layout !== model.layout
+    this.#layout = model.layout
     if (this.#drag.gesture && (changed || !model.editable)) this.#drag.end()
     if (!changed) {
-      const { current } = this
+      const current = this.#current
       if (current && !model.editable && isHeader(current)) {
-        this.current = null
-        this.getParams().update({ active: null, focused: null })
+        this.#current = null
+        this.#getParams().update({ active: null, focused: null })
       }
       return
     }
-    this.anchor = null
-    this.rectangle = null
-    const { current } = this
-    if (current) {
-      const root = this.grid && ownerDocument(this.grid)
-      this.current = root ? this.stopAt(activeElement(root)) : null
-      const active = this.current && getAvailabilitySlotKey(this.current)
-      this.getParams().update({ active, focused: active, hovered: null })
+    this.#anchor = null
+    this.#rectangle = null
+    if (this.#current) {
+      const root = this.#grid && ownerDocument(this.#grid)
+      this.#current = root ? this.#stopAt(activeElement(root)) : null
+      const active = this.#current && getAvailabilitySlotKey(this.#current)
+      this.#getParams().update({ active, focused: active, hovered: null })
     } else {
-      this.getParams().update({ hovered: null })
+      this.#getParams().update({ hovered: null })
     }
   }
 
-  private reset(event: Event) {
-    const { model, defaultValue, setValue } = this.getParams()
+  #reset(event: Event) {
+    const { model, defaultValue, setValue } = this.#getParams()
     this.#drag.end()
-    this.rectangle = null
+    this.#rectangle = null
     if (!isSameAvailability(model.value, defaultValue)) {
       setValue(normalizeAvailabilityRanges(defaultValue), REASONS.formReset, event)
     }
@@ -353,53 +367,53 @@ export class AvailabilityGridController {
 
   // Painting
 
-  private announce(text: string) {
-    this.statusTimeout.clear()
+  #announce(text: string) {
+    this.#statusTimeout.clear()
     if (text) this.status.announce(text)
     else this.status.clear()
   }
 
   #clearPreview() {
-    this.getParams().update({ preview: NO_SLOTS, painting: null })
+    this.#getParams().update({ preview: NO_SLOTS, painting: null })
   }
 
   #paintFor(rectangle: AvailabilityRectangle) {
-    const { model, paintMode } = this.getParams()
+    const { model, paintMode } = this.#getParams()
     return getAvailabilityPaint(model, paintMode, rectangle)
   }
 
-  private paint(
+  #paint(
     rectangle: AvailabilityRectangle,
     paint: AvailabilityPaint,
     reason: AvailabilityGridChangeReason,
     event: Event,
     extension?: KeyboardRectangle,
   ) {
-    const { model, setValue } = this.getParams()
+    const { model, setValue } = this.#getParams()
     const base = extension?.base ?? model.value
     const { next, status } = getAvailabilityPaintResult(model, base, rectangle, paint)
     if (isSameAvailability(next, model.value) || !setValue(next, reason, event)) return model.value
     if (extension) {
-      this.statusTimeout.start(STEP_STATUS_DELAY, () => {
-        this.announce(
-          isSameAvailability(next, this.getParams().model.value) ? status(extension.head) : '',
+      this.#statusTimeout.start(STEP_STATUS_DELAY, () => {
+        this.#announce(
+          isSameAvailability(next, this.#getParams().model.value) ? status(extension.head) : '',
         )
       })
     } else {
-      this.announce(status())
+      this.#announce(status())
     }
     return next
   }
 
   /** A press or a click with Shift paints from the last painted slot, in its direction. */
   #startOf(slot: AvailabilitySlot, shift: boolean) {
-    const { model, paintMode } = this.getParams()
-    const { current } = this
+    const { model, paintMode } = this.#getParams()
+    const current = this.#current
     const focused = current && !isHeader(current) ? current : slot
-    const anchor = shift ? (this.anchor?.slot ?? focused) : slot
+    const anchor = shift ? (this.#anchor?.slot ?? focused) : slot
     const paint =
-      shift && this.anchor && paintMode === 'auto'
-        ? this.anchor.paint
+      shift && this.#anchor && paintMode === 'auto'
+        ? this.#anchor.paint
         : this.#paintFor(getAvailabilityRectangle(anchor, anchor))
     return shift || !isAvailabilitySlotUnavailable(model, slot) ? { anchor, paint } : null
   }
@@ -407,19 +421,19 @@ export class AvailabilityGridController {
   // Pointer
 
   press(event: PointerEvent) {
-    this.clickTimeout.clear()
-    this.suppressClick = false
-    const { model, touchMode } = this.getParams()
+    this.#clickTimeout.clear()
+    this.#suppressClick = false
+    const { model, touchMode } = this.#getParams()
     if (event.defaultPrevented || event.button !== 0 || event.isPrimary === false) return
     if (!model.editable) return
     const capture = closest(getTarget(event) as Node, '[role="gridcell"]')
-    const slot = capture && this.positionOf(capture)
+    const slot = capture && this.#positionOf(capture)
     const start = slot && this.#startOf(slot, event.shiftKey)
     if (!start) return
     const columns: HTMLElement[] = []
     const lines: HTMLElement[] = []
-    for (const cell of this.cells.keys()) {
-      const at = this.positionOf(cell)
+    for (const cell of this.#cells.keys()) {
+      const at = this.#positionOf(cell)
       if (!at) continue
       columns[at.day] ??= cell as HTMLElement
       lines[at.row] ??= cell as HTMLElement
@@ -433,7 +447,7 @@ export class AvailabilityGridController {
   }
 
   #follow(gesture: Gesture) {
-    const { model, update } = this.getParams()
+    const { model, update } = this.#getParams()
     const { left, top } = gesture.capture.getBoundingClientRect()
     const scrolled = left !== gesture.left || top !== gesture.top
     gesture.left = left
@@ -488,42 +502,42 @@ export class AvailabilityGridController {
 
   #autoScroll(element: HTMLElement, gesture: Gesture) {
     const point = { clientX: gesture.lastX, clientY: gesture.lastY }
-    const insets = this.getInsets()
+    const insets = this.#getInsets()
     autoScrollOnDrag(element, point, 'block', { document: true, inset: insets.block })
     autoScrollOnDrag(element, point, 'inline', { document: true, inset: insets.inline })
   }
 
   #holdClick(gesture: Gesture) {
-    this.suppressClick = true
-    this.clickTimeout.start(gesture.touch ? TOUCH_CLICK_DELAY : 0, () => {
-      this.suppressClick = false
+    this.#suppressClick = true
+    this.#clickTimeout.start(gesture.touch ? TOUCH_CLICK_DELAY : 0, () => {
+      this.#suppressClick = false
     })
   }
 
   hover(target: EventTarget | null) {
     if (this.#drag.gesture?.started) return
-    const position = target && this.positionOf(target)
-    this.getParams().update({ hovered: position ? getAvailabilitySlotKey(position) : null })
+    const position = target && this.#positionOf(target)
+    this.#getParams().update({ hovered: position ? getAvailabilitySlotKey(position) : null })
   }
 
   /** A tap, a screen reader's press, or a mouse press another listener kept from dragging. */
   clickCell(element: Element, event: MouseEvent) {
-    if (this.suppressClick) {
-      this.suppressClick = false
+    if (this.#suppressClick) {
+      this.#suppressClick = false
       return
     }
-    const slot = this.positionOf(element)
-    if (!slot || !this.getParams().model.editable) return
+    const slot = this.#positionOf(element)
+    if (!slot || !this.#getParams().model.editable) return
     const start = this.#startOf(slot, event.shiftKey)
     if (!start) return
-    this.rectangle = null
-    this.anchor = { slot: start.anchor, paint: start.paint }
-    this.paint(getAvailabilityRectangle(start.anchor, slot), start.paint, REASONS.pointer, event)
+    this.#rectangle = null
+    this.#anchor = { slot: start.anchor, paint: start.paint }
+    this.#paint(getAvailabilityRectangle(start.anchor, slot), start.paint, REASONS.pointer, event)
   }
 
   clickHeader(element: Element, event: MouseEvent) {
-    const { model } = this.getParams()
-    const position = this.positionOf(element)
+    const { model } = this.#getParams()
+    const position = this.#positionOf(element)
     if (!position || !model.editable) return
     this.#paintBand(
       headerBand(position),
@@ -537,9 +551,9 @@ export class AvailabilityGridController {
     reason: AvailabilityGridChangeReason,
     event: Event,
   ) {
-    const rectangle = getAvailabilityBand(this.getParams().model, band)
-    this.rectangle = null
-    this.paint(rectangle, this.#paintFor(rectangle), reason, event)
+    const rectangle = getAvailabilityBand(this.#getParams().model, band)
+    this.#rectangle = null
+    this.#paint(rectangle, this.#paintFor(rectangle), reason, event)
   }
 
   // Keys
@@ -547,16 +561,16 @@ export class AvailabilityGridController {
   keydown(event: KeyboardEvent) {
     if (event.defaultPrevented || isComposingKeyEvent(event)) return
     if (event.altKey || this.#drag.gesture?.started) return
-    const from = this.positionOf(getTarget(event))
+    const from = this.#positionOf(getTarget(event))
     if (!from) return
-    const { model } = this.getParams()
+    const { model } = this.#getParams()
     const { key, shiftKey } = event
     const ctrlKey = event.ctrlKey || event.metaKey
     if (key === 'Escape') {
-      this.undoRectangle(from, event)
+      this.#undoRectangle(from, event)
       return
     }
-    if (model.editable && this.paintKey(event, from, ctrlKey)) {
+    if (model.editable && this.#paintKey(event, from, ctrlKey)) {
       event.preventDefault()
       return
     }
@@ -569,14 +583,14 @@ export class AvailabilityGridController {
     if (!target) return
     event.preventDefault()
     if (extend) {
-      if (!isSameAvailabilitySlot(target, from)) this.extend(from, target, event)
+      if (!isSameAvailabilitySlot(target, from)) this.#extend(from, target, event)
     } else {
-      this.rectangle = null
-      this.focus(target)
+      this.#rectangle = null
+      this.#focus(target)
     }
   }
 
-  private paintKey(event: KeyboardEvent, from: AvailabilityPosition, ctrlKey: boolean) {
+  #paintKey(event: KeyboardEvent, from: AvailabilityPosition, ctrlKey: boolean) {
     const { key, shiftKey, repeat } = event
     if (ctrlKey && !shiftKey && key.toLowerCase() === 'a') {
       if (!repeat) this.#paintBand({}, REASONS.keyboard, event)
@@ -585,36 +599,36 @@ export class AvailabilityGridController {
     if (isHeader(from)) return false
     if (key === 'Delete' || key === 'Backspace') {
       if (ctrlKey || shiftKey) return false
-      const anchor = this.rectangleAt(from)?.anchor ?? from
-      this.rectangle = null
-      this.paint(getAvailabilityRectangle(anchor, from), 'remove', REASONS.keyboard, event)
+      const anchor = this.#rectangleAt(from)?.anchor ?? from
+      this.#rectangle = null
+      this.#paint(getAvailabilityRectangle(anchor, from), 'remove', REASONS.keyboard, event)
       return true
     }
     if (key !== ' ' && (key !== 'Enter' || ctrlKey || shiftKey)) return false
     if (repeat || (ctrlKey && shiftKey)) return true
     if (shiftKey) this.#paintBand({ row: from.row }, REASONS.keyboard, event)
     else if (ctrlKey) this.#paintBand({ day: from.day }, REASONS.keyboard, event)
-    else if (!isAvailabilitySlotUnavailable(this.getParams().model, from)) {
-      this.beginRectangle(from, event)
+    else if (!isAvailabilitySlotUnavailable(this.#getParams().model, from)) {
+      this.#beginRectangle(from, event)
     }
     return true
   }
 
   /** Space toggles the anchor first; Shift movement paints it along with the other slots. */
-  private beginRectangle(slot: AvailabilitySlot, toggle?: KeyboardEvent) {
-    const { value: base } = this.getParams().model
+  #beginRectangle(slot: AvailabilitySlot, toggle?: KeyboardEvent) {
+    const { value: base } = this.#getParams().model
     const area = getAvailabilityRectangle(slot, slot)
     const paint = this.#paintFor(area)
-    const last = toggle ? this.paint(area, paint, REASONS.keyboard, toggle) : base
-    this.anchor = { slot, paint }
-    this.rectangle = { anchor: slot, head: slot, paint, base, restore: last, last }
-    return this.rectangle
+    const last = toggle ? this.#paint(area, paint, REASONS.keyboard, toggle) : base
+    this.#anchor = { slot, paint }
+    this.#rectangle = { anchor: slot, head: slot, paint, base, restore: last, last }
+    return this.#rectangle
   }
 
   /** The rectangle that ends at the slot, while what it made is still the value. */
-  private rectangleAt(slot: AvailabilitySlot) {
-    const { rectangle } = this
-    const { model } = this.getParams()
+  #rectangleAt(slot: AvailabilitySlot) {
+    const rectangle = this.#rectangle
+    const { model } = this.#getParams()
     return rectangle &&
       model.editable &&
       isSameAvailabilitySlot(rectangle.head, slot) &&
@@ -623,40 +637,40 @@ export class AvailabilityGridController {
       : null
   }
 
-  private extend(from: AvailabilitySlot, target: AvailabilitySlot, event: KeyboardEvent) {
-    const rectangle = this.rectangleAt(from) ?? this.beginRectangle(from)
+  #extend(from: AvailabilitySlot, target: AvailabilitySlot, event: KeyboardEvent) {
+    const rectangle = this.#rectangleAt(from) ?? this.#beginRectangle(from)
     rectangle.head = target
     const area = getAvailabilityRectangle(rectangle.anchor, target)
-    rectangle.last = this.paint(area, rectangle.paint, REASONS.keyboard, event, rectangle)
-    this.focus(target)
+    rectangle.last = this.#paint(area, rectangle.paint, REASONS.keyboard, event, rectangle)
+    this.#focus(target)
   }
 
-  private undoRectangle(from: AvailabilityPosition, event: KeyboardEvent) {
-    const rectangle = this.rectangleAt(from)
+  #undoRectangle(from: AvailabilityPosition, event: KeyboardEvent) {
+    const rectangle = this.#rectangleAt(from)
     if (!rectangle || isSameAvailabilitySlot(rectangle.anchor, rectangle.head)) return
     event.preventDefault()
     event.stopPropagation()
-    this.rectangle = null
-    const { model, setValue } = this.getParams()
+    this.#rectangle = null
+    const { model, setValue } = this.#getParams()
     if (isSameAvailability(rectangle.restore, model.value)) return
     const restored = normalizeAvailabilityRanges(rectangle.restore)
-    if (setValue(restored, REASONS.keyboard, event)) this.announce(model.labels.canceled)
+    if (setValue(restored, REASONS.keyboard, event)) this.#announce(model.labels.canceled)
   }
 
   // Focus
 
-  private focus(position: AvailabilityPosition) {
-    const element = this.find(position)
+  #focus(position: AvailabilityPosition) {
+    const element = this.#find(position)
     if (!element) return
-    this.getParams().update({ hovered: null })
+    this.#getParams().update({ hovered: null })
     element.focus()
-    this.reveal(element)
+    this.#reveal(element)
   }
 
   /** Scrolls the element out from under the sticky headers, which `focus()` does not know. */
-  private reveal(element: HTMLElement) {
-    if (this.buttons.has(element)) return
-    const insets = this.getInsets()
+  #reveal(element: HTMLElement) {
+    if (this.#buttons.has(element)) return
+    const insets = this.#getInsets()
     for (const axis of ['block', 'inline'] as const) {
       const port = getDragScrollport(element, axis, { document: true })
       if (!port) continue
@@ -672,14 +686,14 @@ export class AvailabilityGridController {
   }
 
   /** How far the sticky headers cover the edges. */
-  private getInsets(): Record<'block' | 'inline', { start?: number; end?: number }> {
-    const { rtl } = this.getParams().model
+  #getInsets(): Record<'block' | 'inline', { start?: number; end?: number }> {
+    const { rtl } = this.#getParams().model
     const insets: Record<'block' | 'inline', { start?: number; end?: number }> = {
       block: {},
       inline: {},
     }
     const sticky = (from: Element | undefined) => {
-      for (let node = from ?? null; node && node !== this.grid; node = node.parentElement) {
+      for (let node = from ?? null; node && node !== this.#grid; node = node.parentElement) {
         const style = ownerWindow(node).getComputedStyle(node)
         if (style.position === 'sticky') return { style, rect: node.getBoundingClientRect() }
       }
@@ -687,7 +701,7 @@ export class AvailabilityGridController {
     }
     let column: Element | undefined
     let line: Element | undefined
-    for (const [element, props] of this.buttons) {
+    for (const [element, props] of this.#buttons) {
       if (props().day !== undefined) column ??= element
       else line ??= element
     }
@@ -702,36 +716,42 @@ export class AvailabilityGridController {
   }
 
   focusin(target: EventTarget | null) {
-    const position = this.stopAt(target)
+    const position = this.#stopAt(target)
     if (!position) {
-      this.getParams().update({ focused: null })
+      this.#getParams().update({ focused: null })
       return
     }
-    this.current = position
+    this.#current = position
     const key = getAvailabilitySlotKey(position)
-    this.getParams().update({ active: key, focused: key })
+    this.#getParams().update({ active: key, focused: key })
   }
 
   focusout(related: EventTarget | null) {
-    if (related && contains(this.grid, related as Element)) return
-    this.rectangle = null
-    this.getParams().update({ focused: null })
+    if (related && contains(this.#grid, related as Element)) return
+    this.#rectangle = null
+    this.#getParams().update({ focused: null })
   }
 
-  private readonly handleFocusIn = () => {
-    if (this.inside) return
-    this.inside = true
-    this.getParams().onFocusChange(true)
+  readonly #handleFocusIn = () => {
+    if (this.#inside) return
+    this.#inside = true
+    this.#getParams().onFocusChange(true)
   }
 
-  private readonly handleFocusOut = (event: FocusEvent) => {
-    if (this.root && contains(this.root, event.relatedTarget as Element | null)) return
+  readonly #handleFocusOut = (event: FocusEvent) => {
+    const root = this.#root
+    if (!root || contains(root, event.relatedTarget as Element | null)) return
     // A renderer may put focus back in the same task.
     queueMicrotask(() => {
-      const { root } = this
-      if (!this.inside || (root && contains(root, activeElement(ownerDocument(root))))) return
-      this.inside = false
-      this.getParams().onFocusChange(false)
+      if (
+        !this.#inside ||
+        root !== this.#root ||
+        contains(root, activeElement(ownerDocument(root)))
+      ) {
+        return
+      }
+      this.#inside = false
+      this.#getParams().onFocusChange(false)
     })
   }
 }
@@ -913,7 +933,7 @@ export function getAvailabilityGridTimeText(state: unknown, options: unknown, ti
 
 /** The text a LegendItem renders without children: the counts its level covers. */
 export const getAvailabilityGridLevelText = (state: unknown, options: unknown, level?: number) =>
-  getAvailabilityLegend(availabilityGridModel(state, options))[level ?? -1]?.text ?? ''
+  heatLegendText(availabilityGridModel(state, options), level, getAvailabilityLegend)
 
 function slotFromKey(key: string | null): AvailabilitySlot | null {
   if (!key) return null
@@ -952,7 +972,7 @@ function controllerOf(instance: AnyInstance, update: (patch: Partial<Interaction
         createFieldFocusTracker(
           () => isDisabled(...view(instance)),
           scope.focusOwnerRef as never,
-          (next) => field()?.setFocused(next),
+          scope.setFocused,
         ),
       ]
     }
@@ -972,7 +992,8 @@ function controllerOf(instance: AnyInstance, update: (patch: Partial<Interaction
           instance.api as unknown as { commit: AvailabilityGridControllerParams['setValue'] }
         ).commit(value, reason, event),
       update,
-      onFocusChange(focused) {
+      onFocusChange(focused, detached) {
+        if (detached) return box.focus?.[1](false)
         if (focused) {
           track(true)
           return
@@ -1015,7 +1036,6 @@ export class AvailabilityGridFieldLink extends GroupFieldLink {
 
 const flag = (value: unknown) => (value ? '' : undefined)
 const style = (record: object) => /* @__PURE__ */ styleToString(record as Record<string, unknown>)
-const HIDDEN_STYLE = /* @__PURE__ */ style(visuallyHidden)
 const INPUT_STYLE = /* @__PURE__ */ style(visuallyHiddenInput)
 const PINNED_STYLE = /* @__PURE__ */ style(visuallyHiddenInputPinned)
 const NO_SELECT = '-webkit-user-select: none; user-select: none; -webkit-touch-callout: none'
@@ -1389,15 +1409,10 @@ export const availabilityGridPrimitive = /* @__PURE__ */ definePrimitive({
         (part.api as unknown as AvailabilityGridApi).controller.attachInput(el as HTMLInputElement),
     }),
     status: slot({
-      attrs: {
-        ...(getLiveRegionProps('polite') as Record<string, string>),
-        'aria-atomic': 'true',
-        style: HIDDEN_STYLE,
-      },
+      attrs: liveStatusAttributes,
       bind: (el, part) => {
         const { status } = (part.api as unknown as AvailabilityGridApi).controller
-        status.setStatusElement(el as HTMLElement)
-        return () => status.setStatusElement(null)
+        return status.bind(el as HTMLElement)
       },
     }),
     fieldLabel: slot({ present: () => false }),

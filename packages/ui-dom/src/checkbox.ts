@@ -211,7 +211,7 @@ const groupChecked = (state: CheckboxView, options: CheckboxFlags) => {
   const { group } = state
   if (!group) return undefined
   const value = itemValue(state, options)
-  if (!options.parent && value !== undefined) return group.state.value.includes(value)
+  if (!options.parent && value !== undefined) return (group.state.value ?? []).includes(value)
   if (options.parent && withParent(group)) {
     return getCheckboxGroupParentState(group.state, group.options).checked
   }
@@ -462,7 +462,7 @@ export const checkboxPrimitive = /* @__PURE__ */ definePrimitive({
               api.toggleChild(item, checked, details as never)
             } else if (item !== undefined) {
               api.setValue(
-                getNextCheckboxGroupValue(group!.state.value, item, checked),
+                getNextCheckboxGroupValue(group!.state.value ?? [], item, checked),
                 details as never,
               )
             }

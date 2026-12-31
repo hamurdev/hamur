@@ -216,6 +216,20 @@ describe('getAlignedOffset', () => {
     expect(getAlignedOffset(metrics, 'auto', 200, 10, 0, 495)).toBe(490)
   })
 
+  it('aligns oversized rows to the nearer edge with `auto`', () => {
+    const oversized = { offset: 500, size: 400 }
+    expect(getAlignedOffset(oversized, 'auto', 200, 0, 0, 510)).toBe(500)
+    expect(getAlignedOffset(oversized, 'auto', 200, 0, 0, 690)).toBe(700)
+    expect(getAlignedOffset(oversized, 'auto', 200, 0, 0, 600)).toBe(500)
+    expect(getAlignedOffset(oversized, 'auto', 200, 0, 0, 700)).toBe(700)
+  })
+
+  it('compares both padded edges when a row exceeds the available space', () => {
+    const oversized = { offset: 500, size: 400 }
+    expect(getAlignedOffset(oversized, 'auto', 200, 40, 10, 580)).toBe(460)
+    expect(getAlignedOffset(oversized, 'auto', 200, 40, 10, 590)).toBe(710)
+  })
+
   it('clamps to the scrollable range', () => {
     expect(getAlignedOffset({ offset: 10, size: 10 }, 'end', 200, 0, 0, 0)).toBe(0)
     expect(getAlignedOffset({ offset: 990, size: 10 }, 'start', 200, 0, 0, 0, 1000)).toBe(800)

@@ -77,7 +77,7 @@ import type {
   YearString,
 } from '@hamur/ui-core'
 import { isElement } from '@floating-ui/utils/dom'
-import { closest, contains } from '@hamur/ui-utils/shadowDom'
+import { activeElement, closest, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { FormReset } from './form-reset'
@@ -167,7 +167,7 @@ export class CalendarController {
     navFocused: null,
     yearPage: null,
   }
-  private pendingFocus: PendingFocus | null = null
+  #pendingFocus: PendingFocus | null = null
   private cache: {
     params: CalendarControllerParams
     interaction: CalendarInteraction
@@ -236,9 +236,9 @@ export class CalendarController {
     }
     const focused = model.view === model.unit ? model.focusedDate : model.navFocused
     // Removing the old page can blur its cell before the new page binds.
-    if (!this.pendingFocus && focused && !isCalendarPeriodVisible(model, model.view, focused)) {
+    if (!this.#pendingFocus && focused && !isCalendarPeriodVisible(model, model.view, focused)) {
       const value = model.view === model.unit ? model.tabStop : model.navTabStop
-      this.pendingFocus = { value, view: model.view, fallback: true }
+      this.#pendingFocus = { value, view: model.view, fallback: true }
     }
     if (process.env.NODE_ENV !== 'production') {
       checkCalendarInput(params, model)
@@ -272,7 +272,7 @@ export class CalendarController {
     this.onUpdate?.()
   }
 
-  private findCell(value: string): HTMLElement | null {
+  #findCell(value: string): HTMLElement | null {
     if (!this.root) {
       return null
     }
@@ -285,7 +285,7 @@ export class CalendarController {
   }
 
   /** The value of the shown view's cell an event happened in. */
-  private getCellValue(target: EventTarget | null): string | null {
+  #getCellValue(target: EventTarget | null): string | null {
     const cell = closest(target as Node | null, CELL_SELECTOR)
     const value = cell?.getAttribute('data-value')
     return isCalendarUnitValue(this.model().view, value) ? value : null
@@ -297,38 +297,48 @@ export class CalendarController {
    * is dropped.
    */
   flushFocus() {
-    const pending = this.pendingFocus
+    const pending = this.#pendingFocus
     const model = this.model()
     if (!pending) {
       const focused = model.view === model.unit ? model.focusedDate : model.navFocused
       if (focused && isCalendarPeriodDisabled(model, model.view, focused)) {
         const target = model.view === model.unit ? model.tabStop : model.navTabStop
-        if (target) this.findCell(target)?.focus()
+        if (target) this.#findCell(target)?.focus()
       }
       return
     }
-    this.pendingFocus = null
-    if (model.view !== pending.view) {
-      return
-    }
+    this.#pendingFocus = null
+    const root = this.root
+    if (!root || model.view !== pending.view) return
+    const doc = root.ownerDocument
+    const before = activeElement(doc)
+    if (pending.fallback && before && before !== doc.body && !contains(root, before)) return
     if (pending.value != null && isCalendarPeriodVisible(model, model.view, pending.value)) {
       const value = pending.value
-      const cell = this.findCell(value)
+      const cell = this.#findCell(value)
       if (cell) cell.focus()
-      else if (pending.fallback) queueMicrotask(() => this.findCell(value)?.focus())
+      else if (pending.fallback) {
+        // The old cell may disappear, but an explicit focus move wins over a late binding.
+        queueMicrotask(() => {
+          const active = activeElement(doc)
+          if (root === this.root && (active === doc.body || active === before)) {
+            this.#findCell(value)?.focus()
+          }
+        })
+      }
       return
     }
     if (pending.fallback) {
-      this.root?.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')?.focus()
+      root.querySelector<HTMLElement>('[role="gridcell"][tabindex="0"]')?.focus()
     }
   }
 
-  private focusCell(value: string) {
-    const element = this.findCell(value)
+  #focusCell(value: string) {
+    const element = this.#findCell(value)
     if (element) {
       element.focus()
     } else {
-      this.pendingFocus = { value, view: this.model().view, fallback: false }
+      this.#pendingFocus = { value, view: this.model().view, fallback: false }
     }
   }
 
@@ -358,11 +368,11 @@ export class CalendarController {
     const change = getCalendarPageForValue(model, value)
     if (!change) {
       this.setActive(value)
-      this.focusCell(value)
+      this.#focusCell(value)
       return
     }
     if (this.applyPage(change, reason, event)) {
-      this.pendingFocus = { value, view: model.view, fallback: false }
+      this.#pendingFocus = { value, view: model.view, fallback: false }
       this.setActive(value)
     }
   }
@@ -398,7 +408,7 @@ export class CalendarController {
     }
     if (event.key === 'Enter' || event.key === ' ') {
       // The gridcell is not a button: Enter and Space press it.
-      const value = this.getCellValue(event.target)
+      const value = this.#getCellValue(event.target)
       if (value && !event.altKey && !event.ctrlKey && !event.metaKey) {
         event.preventDefault()
         if (model.view === model.unit) {
@@ -414,7 +424,7 @@ export class CalendarController {
       if (event.altKey || event.metaKey || (event.ctrlKey && !edge)) {
         return
       }
-      const from = this.getCellValue(event.target)
+      const from = this.#getCellValue(event.target)
       if (!from) {
         return
       }
@@ -435,7 +445,7 @@ export class CalendarController {
       return
     }
     if (model.view !== 'day') {
-      const from = this.getCellValue(event.target)
+      const from = this.#getCellValue(event.target)
       if (from) {
         this.#typeAhead(model, from, event)
       }
@@ -527,7 +537,7 @@ export class CalendarController {
     if (model.unit === 'day' && !isCalendarMonthVisible(model, date)) {
       const change = getCalendarPageForValue(model, date)
       if (change) {
-        this.pendingFocus = { value: date, view: 'day', fallback: false }
+        this.#pendingFocus = { value: date, view: 'day', fallback: false }
         this.applyPage(change, reason, event)
       }
     }
@@ -555,18 +565,18 @@ export class CalendarController {
     } else if (press.visibleYear && press.visibleYear !== model.visibleYear) {
       params.setVisibleYear?.(press.visibleYear, reason, event)
     }
-    const target = this.getNavigationFocusTarget(model, press.view, press)
+    const target = this.#getNavigationFocusTarget(model, press.view, press)
     if (!this.requestView(press.view, reason, event)) {
       return
     }
     if (target != null) {
       this.update(press.view === model.unit ? { activeDate: target } : { navActive: target })
     }
-    this.pendingFocus = { value: target, view: press.view, fallback: true }
+    this.#pendingFocus = { value: target, view: press.view, fallback: true }
   }
 
   /** The cell a navigation press focuses in the finer view (row 43), `null` for its tab stop. */
-  private getNavigationFocusTarget(
+  #getNavigationFocusTarget(
     model: CalendarModel,
     view: CalendarView,
     press: { visibleMonth?: MonthString | undefined; visibleYear?: YearString | undefined },
@@ -631,12 +641,12 @@ export class CalendarController {
     if (next === model.view) {
       return
     }
-    this.pendingFocus = null
+    this.#pendingFocus = null
     this.requestView(next, reason, event)
   }
 
   onDayFocus(date: DateString) {
-    this.pendingFocus = null
+    this.#pendingFocus = null
     const changed = this.interaction.focusedDate !== date
     this.update({ activeDate: date, focusedDate: date })
     if (changed) {
@@ -650,7 +660,7 @@ export class CalendarController {
       this.onDayFocus(value as DateString)
       return
     }
-    this.pendingFocus = null
+    this.#pendingFocus = null
     this.update({ navActive: value, navFocused: value })
   }
 
@@ -682,7 +692,7 @@ export class CalendarController {
 
   /** Previous (`-1`) or Next (`1`): moves the shown page, or does nothing at a bound. */
   pageBy(direction: -1 | 1, event: Event, reason: CalendarChangeReason) {
-    this.pendingFocus = null
+    this.#pendingFocus = null
     const change = getCalendarPage(this.model(), direction)
     if (change) {
       this.applyPage(change, reason, event)
@@ -732,7 +742,7 @@ export class CalendarController {
   dispose() {
     this.formReset.dispose()
     this.root = null
-    this.pendingFocus = null
+    this.#pendingFocus = null
     this.#typeahead.dispose()
     this.#yearTimeout.clear()
     this.#yearDigits = ''

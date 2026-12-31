@@ -1378,6 +1378,27 @@ describe.skipIf(!ported)('hotkeys', () => {
   })
 
   describe('composite widgets', () => {
+    it.each([
+      { shortcut: 'Space', key: ' ' },
+      { shortcut: 'Enter', key: 'Enter' },
+    ])('reserves $shortcut for a menu with an active descendant', async ({ shortcut, key }) => {
+      await render(<Page />)
+      const menu = byTestId('listbox')
+      menu.setAttribute('role', 'menu')
+      const item = byTestId('option')
+      item.setAttribute('role', 'menuitem')
+      item.id = 'active-item'
+      menu.setAttribute('aria-activedescendant', item.id)
+      await focus('listbox')
+      const page = register(shortcut)
+      expect(await press({ key })).toBe(false)
+      expect(page.fn).not.toHaveBeenCalled()
+
+      const scoped = register(shortcut, { target: menu })
+      expect(await press({ key })).toBe(true)
+      expect(scoped.fn).toHaveBeenCalledTimes(1)
+    })
+
     it.each(['listbox', 'option'])('reserves Space for the focused %s', async (id) => {
       await render(<Page />)
       const listbox = byTestId('listbox')
@@ -1748,6 +1769,21 @@ describe.skipIf(!ported)('hotkeys', () => {
       await press(modK())
 
       expect(fn).toHaveBeenCalledTimes(1)
+    })
+
+    it.skipIf(isJSDOM)('skips the control while its native dialog is closed', async () => {
+      const dialog = createElement('dialog')
+      onTestFinished(() => dialog.remove())
+      const control = createElement('button', dialog)
+      const { fn } = register('Mod+K', { control })
+      await act(async () => dialog.show())
+      expect(await press(modK())).toBe(true)
+      await act(async () => dialog.close())
+      expect(await press(modK())).toBe(false)
+      expect(fn).toHaveBeenCalledTimes(1)
+      await act(async () => dialog.show())
+      expect(await press(modK())).toBe(true)
+      expect(fn).toHaveBeenCalledTimes(2)
     })
 
     it.skipIf(isJSDOM)('restores a shortcut when the top dialog closes', async () => {
