@@ -12,6 +12,7 @@ import {
   CLOSE_TIMEOUT,
   MAX_BACKPRESSURE,
   type PlatformSocket,
+  type SharedFrame,
   type SocketBinding,
   type WebSocketData,
 } from "../server/websocket.ts"
@@ -244,6 +245,21 @@ export function encodeFrame(opcode: number, payload: Uint8Array, compressed = fa
   return frame
 }
 
+/** The compressed frame of `payload`; a failed deflate is logged and gives `undefined`. */
+function deflateFrame(opcode: number, payload: Uint8Array, windowBits: number): Promise<Uint8Array | undefined> {
+  return new Promise<Uint8Array>((resolve, reject) =>
+    deflateRaw(payload, { finishFlush: constants.Z_SYNC_FLUSH, windowBits }, (error, result) =>
+      error ? reject(error) : resolve(result),
+    ),
+  ).then(
+    (result) => encodeFrame(opcode, result.subarray(0, result.byteLength - DEFLATE_TAIL.byteLength), true),
+    (error) => {
+      useLogger().child({ name: "hamur" }).error(error)
+      return undefined
+    },
+  )
+}
+
 function closePayload(code: number | undefined, reason: string): Uint8Array {
   if (code === undefined) return new Uint8Array(0)
   const text = encoder.encode(reason)
@@ -344,40 +360,34 @@ class NodeSocket implements PlatformSocket {
     }
   }
 
-  send(data: WebSocketData): void {
+  send(data: WebSocketData, _compress?: boolean, shared: SharedFrame = {}): void {
     if (this.#state !== "open") return
-    const [opcode, payload]: [number, Uint8Array] =
-      typeof data === "string"
-        ? [OPCODE.text, encoder.encode(data)]
-        : [OPCODE.binary, data instanceof ArrayBuffer ? new Uint8Array(data) : data]
+    const opcode = typeof data === "string" ? OPCODE.text : OPCODE.binary
+    const payload = (shared.payload ??=
+      typeof data === "string" ? encoder.encode(data) : data instanceof ArrayBuffer ? new Uint8Array(data) : data)
     const size = payload.byteLength
     if (!this.deflate || size < COMPRESS_THRESHOLD) {
-      const frame = encodeFrame(opcode, payload)
+      const frame = (shared.plain ??= encodeFrame(opcode, payload))
       this.#ordered(() => this.#write(frame), undefined, size)
       return this.#checkBackpressure()
     }
-    let compressed: Uint8Array | undefined
-    const deflated = new Promise<void>((resolve) => {
+    const { windowBits } = this.deflate
+    const frames = (shared.deflated ??= new Map())
+    let deflated: Promise<Uint8Array | undefined> | undefined = frames.get(windowBits)
+    if (!deflated) {
       // The payload is read on zlib's thread after `send` returned, so a caller's buffer is copied first.
-      deflateRaw(
-        typeof data === "string" ? payload : payload.slice(),
-        { finishFlush: constants.Z_SYNC_FLUSH, windowBits: this.deflate!.windowBits },
-        (error, result) => {
-          if (error) {
-            useLogger().child({ name: "hamur" }).error(error)
-            this.stream.destroy()
-            return resolve()
-          }
-          compressed = encodeFrame(opcode, result.subarray(0, result.byteLength - DEFLATE_TAIL.byteLength), true)
-          resolve()
-        },
-      )
-    })
+      deflated = deflateFrame(opcode, typeof data === "string" ? payload : payload.slice(), windowBits)
+      frames.set(windowBits, deflated)
+    }
+    let compressed: Uint8Array | undefined
     this.#ordered(
       () => {
         if (compressed) this.#write(compressed)
       },
-      deflated,
+      deflated.then((frame) => {
+        compressed = frame
+        if (!frame) this.stream.destroy()
+      }),
       size,
     )
     this.#checkBackpressure()

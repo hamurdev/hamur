@@ -1,7 +1,8 @@
-import { afterAll, beforeAll, describe, expect, jest, spyOn, test } from "bun:test"
+import { afterAll, beforeAll, describe, expect, jest, onTestFinished, spyOn, test } from "bun:test"
 import { connect, type Socket } from "node:net"
 import type { IncomingMessage, Server } from "node:http"
 import { Duplex } from "node:stream"
+import * as zlib from "node:zlib"
 import { constants, deflateRawSync, inflateRawSync } from "node:zlib"
 import { freePort } from "../../../../tests/utils/app.ts"
 import { rawRoutes, socket } from "../../../../tests/utils/route.ts"
@@ -1528,6 +1529,179 @@ const AUTOBAHN: AutobahnCase[] = [
     only: "node",
   },
 ]
+
+describe("one publish to many sockets", () => {
+  const NARROW = { "sec-websocket-extensions": "permessage-deflate; server_max_window_bits=10" }
+  const large = compressible(4 * COMPRESS_THRESHOLD)
+
+  interface Client {
+    peer: WebSocketPeer
+    stream: Duplex
+    /** The frames written to the stream, each with the memory it lies in. */
+    frames: Array<ServerFrame & { memory: ArrayBufferLike }>
+    closed: Promise<[number, string]>
+  }
+
+  function room(options: Partial<NodeWebSocketOptions> = {}) {
+    const sockets = nodeWebSockets({ maxPayload: MAX, ...options })
+    onTestFinished(() => sockets.destroyAll())
+    return async (
+      headers: Record<string, string> = {},
+      { schema = false, reads = true }: { schema?: boolean; reads?: boolean } = {},
+    ): Promise<Client> => {
+      const frames: Client["frames"] = []
+      const stream = new Duplex({
+        read() {},
+        write(chunk: Uint8Array, _encoding, callback) {
+          if (chunk[0]! & 0x80) {
+            const offset = chunk[1]! < 126 ? 2 : chunk[1] === 126 ? 4 : 10
+            const [compressed, opcode] = [(chunk[0]! & 0x40) !== 0, chunk[0]! & 0x0f]
+            frames.push({ fin: true, compressed, opcode, payload: chunk.slice(offset), memory: chunk.buffer })
+          }
+          if (reads || !frames.length) callback()
+        },
+      })
+      const closed = Promise.withResolvers<[number, string]>()
+      const opened = Promise.withResolvers<WebSocketPeer>()
+      const pending = sockets.accept(
+        {
+          headers: { "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==", "sec-websocket-version": "13", ...headers },
+        } as unknown as IncomingMessage,
+        stream,
+        new Uint8Array(0),
+      )
+      const hooks: WebSocketHooks & WebSocketOptions = {
+        compress: true,
+        ...(schema ? { schema: {} } : {}),
+        open(peer) {
+          peer.subscribe("room")
+          opened.resolve(peer)
+        },
+        close: (_peer, code, reason) => closed.resolve([code, reason]),
+      }
+      const event = { request: new Request("http://localhost/"), params: {}, context: {} }
+      expect(pending.upgrade({ hooks, event } as unknown as SocketBinding, new Headers())).toBe(true)
+      await pending.finish(new Response(null, { status: 204 }))
+      return { peer: await opened.promise, stream, frames, closed: closed.promise }
+    }
+  }
+
+  const arrived = async (clients: Client[], count: number) => {
+    while (clients.some((client) => client.frames.length < count)) await Bun.sleep(1)
+  }
+  const read = ({ compressed, payload }: ServerFrame) => (compressed ? inflated(payload) : new Uint8Array(payload))
+  const memories = (clients: Client[], at: number) => new Set(clients.map((client) => client.frames[at]!.memory)).size
+
+  test("the subscribers of each form get one frame, text and binary, and the sender gets none", async () => {
+    const join = room()
+    const plain = [await join(), await join(), await join()]
+    const json = [await join({}, { schema: true }), await join({}, { schema: true })]
+    const sender = await join()
+    sender.peer.publish("room", "hi")
+    sender.peer.publish("room", bytes(300))
+    sender.peer.publish("room", { n: 1 } as never)
+    for (const client of [...plain, ...json]) {
+      const isJson = json.includes(client)
+      expect(client.frames.map((frame) => [frame.opcode, read(frame)])).toEqual([
+        [OPCODE.text, text(isJson ? '"hi"' : "hi")],
+        [OPCODE.binary, bytes(300)],
+        [OPCODE.text, text('{"n":1}')],
+      ])
+    }
+    expect([memories(plain, 0), memories(json, 0)]).toEqual([1, 1])
+    expect([memories([...plain, ...json], 1), memories([...plain, ...json], 2)]).toEqual([1, 1])
+    expect(sender.frames).toEqual([])
+  })
+
+  test("a message is deflated once per window size; under the threshold and without the extension it goes plain", async () => {
+    const deflate = spyOn(zlib, "deflateRaw")
+    onTestFinished(() => deflate.mockRestore())
+    const join = room()
+    const wide = [await join(OFFER), await join(OFFER), await join(OFFER)]
+    const narrow = [await join(NARROW), await join(NARROW)]
+    const plain = [await join(), await join()]
+    const all = [...wide, ...narrow, ...plain]
+    const binary = bytes(2 * COMPRESS_THRESHOLD)
+    await publish("room", large)
+    await publish("room", binary)
+    binary.fill(0)
+    await publish("room", "x".repeat(COMPRESS_THRESHOLD - 1))
+    await arrived(all, 3)
+    expect(deflate.mock.calls.map(([, options]) => (options as zlib.ZlibOptions).windowBits)).toEqual([15, 10, 15, 10])
+    for (const client of all) {
+      expect(client.frames.map(read)).toEqual([
+        text(large),
+        bytes(2 * COMPRESS_THRESHOLD),
+        text("x".repeat(COMPRESS_THRESHOLD - 1)),
+      ])
+      const compressed = !plain.includes(client)
+      expect(client.frames.map((frame) => frame.compressed)).toEqual([compressed, compressed, false])
+    }
+    for (const at of [0, 1]) expect([wide, narrow, plain].map((clients) => memories(clients, at))).toEqual([1, 1, 1])
+    expect(memories(all, 2)).toBe(1)
+  })
+
+  test("a peer that drops or closes while the deflate runs does not hold up the others, and later sends stay behind it", async () => {
+    const join = room()
+    const [stays, closes, drops] = [await join(OFFER), await join(OFFER), await join(OFFER)]
+    await publish("room", large)
+    stays.peer.send("after")
+    closes.peer.close(4000, "bye")
+    drops.stream.destroy()
+    await arrived([stays, closes], 2)
+    expect(stays.frames.map(read)).toEqual([text(large), text("after")])
+    expect(closes.frames.map((frame) => frame.opcode)).toEqual([OPCODE.text, OPCODE.close])
+    expect(read(closes.frames[0]!)).toEqual(text(large))
+    expect(await drops.closed).toEqual([1006, ""])
+    expect(drops.frames).toEqual([])
+  })
+
+  test.each([
+    ["calls back with an error", (_: unknown, __: unknown, done: (error: Error) => void) => done(new Error("zlib"))],
+    [
+      "throws",
+      () => {
+        throw new Error("zlib")
+      },
+    ],
+  ])("a deflate that %s ends every socket that waited for it with 1006 and no other", async (_, fail) => {
+    const join = room()
+    const waiting = [await join(OFFER), await join(OFFER)]
+    const plain = await join()
+    const deflate = spyOn(zlib, "deflateRaw").mockImplementation(fail as never)
+    onTestFinished(() => deflate.mockRestore())
+    await publish("room", large)
+    expect(await Promise.all(waiting.map((client) => client.closed))).toEqual([
+      [1006, ""],
+      [1006, ""],
+    ])
+    expect(deflate).toHaveBeenCalledTimes(1)
+    expect(waiting.flatMap((client) => client.frames)).toEqual([])
+    expect(plain.frames.map(read)).toEqual([text(large)])
+    expect(plain.stream.destroyed).toBe(false)
+  })
+
+  test.each([
+    ["plain", {}],
+    ["compressed", OFFER],
+  ])("a shared %s frame counts in full toward the backpressure of each peer", async (_, headers) => {
+    const message = crypto.getRandomValues(new Uint8Array(8192))
+    const join = room({ maxBackpressure: 2.5 * message.byteLength })
+    const [reads, stalled] = [await join(headers), await join(headers, { reads: false })]
+    for (const over of [false, false, true]) {
+      const count = reads.frames.length + 1
+      await publish("room", message)
+      await arrived([reads], count)
+      expect(stalled.stream.writableEnded).toBe(over)
+    }
+    await publish("room", message)
+    await arrived([reads], 4)
+    expect(reads.stream.writableEnded).toBe(false)
+    expect(reads.frames.map(read)).toEqual([message, message, message, message])
+    stalled.stream.destroy()
+    expect(await stalled.closed).toEqual([1008, "backpressure"])
+  })
+})
 
 describe("Autobahn-style cases on node and on the bun preset", () => {
   const closes = new Map<string, Array<[number, string]>>()
