@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
 import * as ReactDOM from 'react-dom'
-import { awakeApi as runtime } from '@hamur/ui-core/primitive/index'
+import { awakeApi as runtime } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance, Primitive } from '@hamur/ui-core/primitive/index'
 import { outsideGuardAttributes, ownerVisuallyHidden } from '@hamur/ui-dom/popups/portalOwner'
 import { useIsoLayoutEffect } from '@hamur/ui-utils/useIsoLayoutEffect'

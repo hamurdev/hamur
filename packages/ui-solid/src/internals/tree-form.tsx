@@ -2,7 +2,7 @@ import { createEffect, createMemo, createRenderEffect, For, onCleanup, untrack }
 import type { JSX } from '@solidjs/web'
 import { NOOP } from '@hamur/ui-utils/empty'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-import { handleHiddenInputInvalid } from '@hamur/ui-core'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
 import { getTreeHiddenInputs } from '@hamur/ui-dom/tree'
 import { fieldStateOf } from '@hamur/ui-dom/primitive/fieldControl'
 import type { GroupFieldInput } from '@hamur/ui-dom/primitive/groupField'

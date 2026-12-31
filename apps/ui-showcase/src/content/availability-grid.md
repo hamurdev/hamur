@@ -10,7 +10,7 @@ The value is a list of ranges, `{ day, start, end }`, sorted and with touching r
 
 A press previews and the release commits, so `onValueChange` runs once per drag. The first slot decides whether a drag adds or removes, unless `paintMode` says which. A finger swipes to scroll and holds, then drags, to paint; `touchMode="drag"` paints at once and stops the grid from scrolling under the finger. With `responses` each slot gets a level from how many are free, and `readOnly` leaves the grid for reading.
 
-
+When an answer changes, pass a new `responses` array to Root so the grid updates the counts and names. You can reuse unchanged answers.
 
 ## Pattern
 
@@ -42,6 +42,7 @@ Data grid with selectable cells (APG), one tab stop
 | ActiveCell            | `aria-hidden`                                                                                                         | the visible text is not read a second time                               |
 | Root                  | a polite status region                                                                                                | a paint that changed several slots, or a canceled one, is announced      |
 
+- If a range covers only part of a slot, the cell keeps `aria-selected="false"`. Its description and ActiveCell text include “Partially selected”. Set `labels.partial` on Root to customize this text, for example `labels={{ partial: 'Partly free' }}`. An empty string omits it. Unavailable slots and read-only polls with responses omit selection information.
 - An unavailable slot has `aria-disabled` and no `aria-selected`. In a read-only or disabled grid the header buttons are `aria-disabled` and are not reached by the arrows.
 - A click, which is what a screen reader's double-tap sends, toggles a slot. Nothing needs a drag.
 - Do not tell selected and unselected apart by hue alone, keep them and the focus ring at 3:1 against each other, and give forced colours a system colour or a shape.

@@ -250,3 +250,60 @@ browserDescribe("Bun on its own, a page of more than 512 modules with CSS (oven-
     },
   )
 })
+
+browserDescribe("Bun on its own, saves during a client bundle", () => {
+  let server: BunPage
+  const names = ["slow", "one", "two", "three"]
+  beforeAll(async () => {
+    server = await bunPage(
+      {
+        "editor/save.mjs": `import { readFileSync, renameSync, writeFileSync } from "node:fs"
+const file = process.argv[2] + ".ts"
+writeFileSync("editor/temp", readFileSync(file, "utf8").replace('"v1"', '"v2"'))
+renameSync("editor/temp", file)
+`,
+        "entry.ts": names.map((name) => `import "./${name}.ts"`).join("\n"),
+        ...Object.fromEntries(names.map((name) => [`${name}.ts`, shown(name)])),
+      },
+      {
+        plugin: `export default {
+  name: "save-during-load",
+  setup(build: Bun.PluginBuilder) {
+    build.onLoad({ filter: /slow\\.ts$/ }, async ({ path }) => {
+      if (!(await Bun.file(path).text()).includes('"v2"')) return
+      for (const name of ["one", "two", "three"]) {
+        // A separate editor process per save keeps the events apart.
+        const editor = Bun.spawn(["node", "editor/save.mjs", name], { cwd: import.meta.dir })
+        if (await editor.exited) throw new Error("Could not save " + name)
+      }
+    })
+  },
+}`,
+      },
+    )
+  }, SERVER_TIMEOUT)
+  afterAll(() => server?.stop())
+
+  browserTest(
+    "three saves during one bundle reach the page without another file event",
+    { label: "bun-saves-during-load", origin: () => server.origin },
+    async (page) => {
+      await page.gotoScriptFree("/")
+      await page.waitForHotSocket()
+      await editFileAtomically(server.root, "slow.ts", (text) => text.replace('"v1"', '"v2"'))
+      await page.evaluate(`new Promise(resolve => {
+        const updated = () => {
+          if (${JSON.stringify(names)}.every(name => document.body.dataset[name] === "v2")) {
+            observer.disconnect()
+            resolve()
+          }
+        }
+        const observer = new MutationObserver(updated)
+        observer.observe(document.body, { attributes: true })
+        updated()
+      })`)
+      expect(page.documents).toHaveLength(1)
+      expect(page.problems()).toEqual([])
+    },
+  )
+})

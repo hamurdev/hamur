@@ -1,9 +1,11 @@
+import { pathToFileURL } from "node:url"
 import { existsSync, writeFileSync } from "node:fs"
 import { mkdir, rm } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
 import { authzEntry } from "../build/authz.ts"
 import { importsPlugin } from "../build/imports.ts"
 import type { HamurContext, Manifest } from "../build/context.ts"
+import { scriptPolicy } from "../build/page-script.ts"
 import { publicDirs } from "../build/layers.ts"
 import { foreignIslands } from "../build/islands.ts"
 import { storageEntry } from "../build/storage-entry.ts"
@@ -27,7 +29,7 @@ import {
   earlyTapsOption,
 } from "../build/modules/server-entry.ts"
 import { createDevAssets } from "./assets.ts"
-import { loaderGuard, preprocessorGuard } from "../build/assets.ts"
+import { type AssetUrl, loaderGuard, preprocessorGuard } from "../build/assets.ts"
 import { queryGuard } from "../build/query.ts"
 import { defines, plugins, runBuild } from "../build/shared.ts"
 import { scheduledTaskTable, taskRootId } from "../build/tasks.ts"
@@ -59,11 +61,12 @@ import {
 } from "./protocol.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 import { askToStop } from "./stop.ts"
-import { createUnitStore } from "./units.ts"
+import { createUnitStore, inputPath } from "./units.ts"
 
 const ENTRY = "#hamur/dev-server-entry"
 const QUIET_CHECK_MS = 100
 const LISTEN = join(import.meta.dir, "worker.ts")
+const PUBLIC_READER = pathToFileURL(join(import.meta.dir, "public-guard.ts")).href
 const APP_SIDE = join(import.meta.dir, "../server/app-side.ts")
 const LOADER = join(import.meta.dir, "ssr-process.ts")
 const q = JSON.stringify
@@ -188,6 +191,8 @@ export interface DevSocket {
 export type DevUpgrade = (data: DevSocketData, headers: [string, string][]) => boolean
 
 export interface SsrWorkers {
+  /** Blocks every build, including crash recovery, while published routes lack their inputs. */
+  scanError: Error | undefined
   /** Files in the last server bundle's graph. */
   inputs: Set<string>
   unitsReady(): boolean
@@ -293,6 +298,7 @@ function registerEntry(hamur: HamurContext, devBindings: DevBindingsOptions | un
       ...authzEntry(hamur),
       `import * as adapter from ${q(adapterEntry)};`,
       `import { listen } from ${q(LISTEN)};`,
+      `const sourceRoots = ${q(scriptPolicy(hamur).roots)};`,
       ...entry.imports,
       ...graphql.imports,
       `listen(${objectLines([
@@ -349,7 +355,7 @@ function registerEntry(hamur: HamurContext, devBindings: DevBindingsOptions | un
         ...fixedRoutesOption(hamur),
         ...manifestOption(hamur),
         "dev: true",
-        `publicFolders: ${q(publicDirs(hamur.options))}`,
+        `readPublic: async (path) => (await import(${q(PUBLIC_READER)})).publicFile(sourceRoots, ${q(publicDirs(hamur.options))}, path)`,
         `devRoot: ${q(hamur.options.rootDir)}`,
         ...(devBindings ? [`devBindings: ${q(devBindings)}`] : []),
         `adapterName: ${q(hamur.adapter.name)}`,
@@ -420,7 +426,7 @@ export function ssrBuildConfig(
   hamur: HamurContext,
   outdir: string,
   first: Bun.BunPlugin[],
-  assetUrl: (file: string) => Promise<string>,
+  assetUrl: AssetUrl,
   styles?: Bun.BunPlugin[],
 ): Bun.BuildConfig {
   const config: Bun.BuildConfig = {
@@ -443,7 +449,8 @@ export function ssrBuildConfig(
       loaderGuard(hamur),
       queryGuard(hamur),
     ],
-    external: hamur.options.build.external,
+    // Keep the build's file checks out of the app graph and its transforms.
+    external: [...hamur.options.build.external, PUBLIC_READER],
     metafile: true,
     ...(hamur.options.build.conditions.server?.length ? { conditions: hamur.options.build.conditions.server } : {}),
   }
@@ -601,6 +608,7 @@ export function createSsrWorkers(
 
   /** `undefined` when the generation is dropped before its process starts: `close()` ran, or a newer one took or wants the inspector port. */
   async function spawn(afterQuickCrash = false, files?: string[]): Promise<Starting | undefined> {
+    if (workers.scanError) throw workers.scanError
     const number = ++count
     const outdir = join(serverDir, String(number))
     const entryFile = join(outdir, "index.mjs")
@@ -609,7 +617,8 @@ export function createSsrWorkers(
     let whole = false
     building++
     try {
-      const store = files && (await units?.patch(files, outdir))
+      const failed = kitState(hamur).failedTemplates
+      const store = files && !failed?.size && (await units?.patch(files, outdir))
       if (store) {
         await mkdir(outdir, { recursive: true })
         await Bun.write(entryFile, `import ${q(store)}\n`)
@@ -618,8 +627,19 @@ export function createSsrWorkers(
         whole = true
         const output = await runBuild(ssrBuildConfig(hamur, outdir, first, assets.serverUrl), "server", hamur)
         const graph = output.metafile?.inputs ?? {}
+        // A failed write can leave a readable, stale file. Check the new graph before adopting it.
+        const keys = Object.keys(graph)
+        if (failed?.size) {
+          const root = realPath(hamur.options.rootDir)
+          for (const key of keys) {
+            const path = inputPath(key, root)
+            if (!path) continue
+            const file = appPath(path)
+            if (failed.has(file)) throw failed.get(file)
+          }
+        }
         inputs.clear()
-        for (const file of Object.keys(graph)) inputs.add(appPath(resolve(file)))
+        for (const key of keys) inputs.add(appPath(resolve(key)))
         units?.adopt(graph)
       }
     } catch (error) {
@@ -970,7 +990,8 @@ export function createSsrWorkers(
     if (!generation.exited) generation.process.send(event)
   }
 
-  return {
+  const workers: SsrWorkers = {
+    scanError: undefined,
     inputs,
     unitsReady: () => units?.ready() ?? false,
     lazyRoots: (files) => units?.lazyRoots(files),
@@ -1101,4 +1122,5 @@ export function createSsrWorkers(
       await rm(serverDir, { recursive: true, force: true })
     },
   }
+  return workers
 }

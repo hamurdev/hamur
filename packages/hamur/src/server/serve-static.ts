@@ -50,12 +50,13 @@ async function fileOf(
   id: string,
   getContents: ServeStaticOptions["getContents"],
 ): Promise<StaticFile> {
-  const mtimeMs = meta.mtime === undefined ? 0 : Number(meta.mtime)
+  const mtimeMs = meta.mtime === undefined ? NaN : new Date(meta.mtime).getTime()
   const common = { mtimeMs, ...(meta.etag === undefined ? {} : { etag: meta.etag }) }
   // With neither etag nor mtime the size alone would validate a changed file, so the tag is the contents' hash.
-  if (meta.size === undefined || (meta.etag === undefined && meta.mtime === undefined)) {
+  const needsTag = meta.etag === undefined && Number.isNaN(mtimeMs)
+  if (meta.size === undefined || needsTag) {
     const blob = await bytesOf(await getContents(id))
-    const etag = meta.etag ?? (meta.mtime === undefined ? await contentTag(blob) : undefined)
+    const etag = needsTag ? await contentTag(blob) : meta.etag
     return {
       ...common,
       ...(etag === undefined ? {} : { etag }),
@@ -73,7 +74,7 @@ async function fileOf(
 
 /**
  * Answers `GET` and `HEAD` for the file the route's catch-all names, from any file source, as public files are answered: `ETag`,
- * `Last-Modified`, 304, `Range`, `HEAD`. A miss returns `undefined` with `fallthrough`, else it is a 404.
+ * `Last-Modified`, 412, 304, `Range`, `HEAD`. A miss returns `undefined` with `fallthrough`, else it is a 404.
  */
 export async function serveStatic(
   event: HamurEvent,
@@ -98,7 +99,7 @@ export async function serveStatic(
     const file = await fileOf(meta, candidate, getContents)
     const headers = staticHeaders(candidate, file)
     if (meta.type !== undefined) headers.set("content-type", meta.type)
-    if (meta.mtime !== undefined) headers.set("last-modified", new Date(file.mtimeMs).toUTCString())
+    if (Number.isFinite(file.mtimeMs)) headers.set("last-modified", new Date(file.mtimeMs).toUTCString())
     if (meta.encoding !== undefined) headers.set("content-encoding", meta.encoding)
     const cacheControl = event.response.headers.get("cache-control")
     if (cacheControl) headers.set("cache-control", cacheControl)

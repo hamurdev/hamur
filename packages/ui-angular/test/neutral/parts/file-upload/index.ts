@@ -1,7 +1,7 @@
 import { computed, effect, signal, untracked } from '@angular/core'
 import type { Injector, Signal } from '@angular/core'
 import { useRef, useState } from 'react'
-import { getFileUploadId } from '@hamur/ui-core'
+import { getFileUploadId } from '@hamur/ui-core/file-upload'
 import type { FileUploadRejection } from '@hamur/ui-core'
 import { Fragment, createElement } from '@hamur/ui-behavior-tests/neutral'
 import {

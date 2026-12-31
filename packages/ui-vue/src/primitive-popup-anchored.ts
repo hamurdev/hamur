@@ -5,7 +5,7 @@
  */
 import { defineComponent, h, nextTick, onMounted, onScopeDispose, onUpdated, provide } from 'vue'
 import type { VNode } from 'vue'
-import { awakeApi as runtime } from '@hamur/ui-core/primitive/index'
+import { awakeApi as runtime } from '@hamur/ui-core/primitive/instance'
 import type { Primitive } from '@hamur/ui-core/primitive/index'
 import { boundedSlot } from './listbox/lives'
 import { popupParts, popupRoot, WithinKey } from './primitive-popup'

@@ -4,7 +4,7 @@ import '../src/field'
 import { switchPrimitive, switchTags } from '@hamur/ui-core/switch'
 import { checkboxPrimitive, checkboxTags } from '@hamur/ui-dom/checkbox'
 import { buttonPrimitive, buttonTags } from '@hamur/ui-core/button'
-import { defineParts } from '../src/internals/primitive'
+import { defineParts, instanceOf } from '../src/internals/primitive'
 import { defineControl } from '../src/internals/form'
 
 const tick = () => new Promise((resolve) => setTimeout(resolve))
@@ -20,6 +20,7 @@ type Control = HTMLElement & {
   readonly form: HTMLFormElement | null
   readonly validity: ValidityState
   checkValidity(): boolean
+  formStateRestoreCallback(state: unknown): void
 }
 
 afterEach(() => {
@@ -69,6 +70,69 @@ describe.each([
     ])
   })
 
+  it('restores submitted state and ignores malformed restore data', async () => {
+    const save = vi.spyOn(ElementInternals.prototype, 'setFormValue')
+    try {
+      const container = mount(`<form><${tag} name="agree" value="yes"></${tag}></form>`)
+      await tick()
+      const control = container.querySelector(tag) as Control
+      const form = container.querySelector('form')!
+      control.click()
+      await tick()
+      const state = save.mock.calls.at(-1)?.[1]
+      expect(typeof state).toBe('string')
+      form.reset()
+      expect(control.checked).toBe(false)
+      control.formStateRestoreCallback(state)
+      expect(control.checked).toBe(true)
+      expect(submitted(form)).toEqual([['agree', 'yes']])
+      control.formStateRestoreCallback('null')
+      expect(control.checked).toBe(true)
+    } finally {
+      save.mockRestore()
+    }
+  })
+
+  it('does not repeat a property update after a synchronous validity read', async () => {
+    const control = mount(`<${tag} required></${tag}>`).querySelector(tag) as Control
+    await tick()
+    expect(control.checkValidity()).toBe(false)
+    const update = vi.spyOn(instanceOf(control)!, 'update')
+    try {
+      control.checked = true
+      expect(control.checkValidity()).toBe(true)
+      expect(update).toHaveBeenCalledOnce()
+      await tick()
+      expect(update).toHaveBeenCalledOnce()
+    } finally {
+      update.mockRestore()
+    }
+  })
+
+  it.each([
+    { name: 'before', wait: false },
+    { name: 'after', wait: true },
+  ])('keeps a detached property write when reconnected $name teardown', async ({ wait }) => {
+    const container = mount(`<form><${tag} name="agree" required></${tag}></form>`)
+    const form = container.querySelector('form')!
+    const control = form.querySelector(tag) as Control
+    const change = vi.fn()
+    control.addEventListener('checkedchange', change)
+    await tick()
+    expect(control.checked).toBe(false)
+    control.remove()
+    control.checked = true
+    if (wait) await tick()
+    expect(control.checked).toBe(true)
+    form.append(control)
+    expect(control.checkValidity()).toBe(true)
+    expect(control.getAttribute('aria-checked')).toBe('true')
+    expect(submitted(form)).toEqual([['agree', 'on']])
+    expect(change).not.toHaveBeenCalled()
+    form.reset()
+    expect(control.checked).toBe(false)
+  })
+
   it('goes back to its default attribute on reset', async () => {
     const container = mount(
       `<form><${tag} name="a" checked></${tag}><${tag} name="b"></${tag}></form>`,
@@ -107,6 +171,27 @@ describe.each([
     await tick()
     expect(control.hasAttribute('data-disabled')).toBe(false)
     expect(submitted(form)).toEqual([['a', 'on']])
+  })
+
+  it('stays disabled when its own disabled attribute is removed in a disabled fieldset', async () => {
+    const container = mount(`<fieldset><${tag} disabled></${tag}></fieldset>`)
+    const fieldset = container.querySelector('fieldset')!
+    const control = container.querySelector(tag) as Control
+    await tick()
+    fieldset.disabled = true
+    control.disabled = false
+    await tick()
+    expect(control.disabled).toBe(false)
+    expect(control.matches(':disabled')).toBe(true)
+    expect(control.getAttribute('aria-disabled')).toBe('true')
+    expect(control.hasAttribute('data-disabled')).toBe(true)
+    control.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    expect(control.checked).toBe(false)
+    control.remove()
+    container.append(control)
+    expect(control.hasAttribute('data-disabled')).toBe(false)
+    control.click()
+    expect(control.checked).toBe(true)
   })
 
   it('updates `validity.valueMissing` at once when `required` is toggled', async () => {

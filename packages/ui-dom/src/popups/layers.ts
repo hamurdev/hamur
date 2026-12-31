@@ -18,6 +18,7 @@ export interface PopupLayer {
 
 interface DocumentLayers {
   readonly stack: PopupLayer[]
+  listeners?: Set<() => void>
   remove: () => void
 }
 
@@ -53,16 +54,28 @@ export function getLayers(doc: Document): readonly PopupLayer[] {
   return realm.documents.get(doc)?.stack ?? []
 }
 
-/**
- * Puts `layer` on top of `doc`'s stack, its parent the innermost open layer whose element holds
- * its trigger. The document's one keydown listener is added with the first layer.
- */
-export function pushLayer(doc: Document, layer: PopupLayer) {
+function documentLayers(doc: Document) {
   let entry = realm.documents.get(doc)
   if (!entry) {
     entry = { stack: [], remove: () => {} }
     realm.documents.set(doc, entry)
   }
+  return entry
+}
+
+/** Watch the layer stack even when a portal opens or closes without moving focus. */
+export function watchLayers(doc: Document, listener: () => void) {
+  const listeners = (documentLayers(doc).listeners ??= new Set())
+  listeners.add(listener)
+  return () => listeners.delete(listener)
+}
+
+/**
+ * Puts `layer` on top of `doc`'s stack, its parent the innermost open layer whose element holds
+ * its trigger. The document's one keydown listener is added with the first layer.
+ */
+export function pushLayer(doc: Document, layer: PopupLayer) {
+  const entry = documentLayers(doc)
   if (entry.stack.includes(layer)) {
     return
   }
@@ -76,6 +89,7 @@ export function pushLayer(doc: Document, layer: PopupLayer) {
     .find((candidate) => trigger != null && contains(candidate.element(), trigger))
   entry.stack.push(layer)
   layer.parent?.nested?.(layer, true)
+  entry.listeners?.forEach((notify) => notify())
 }
 
 /** Takes `layer` off `doc`'s stack; the listener goes with the last layer. */
@@ -92,4 +106,5 @@ export function popLayer(doc: Document, layer: PopupLayer) {
     entry.remove()
     entry.remove = () => {}
   }
+  entry.listeners?.forEach((notify) => notify())
 }

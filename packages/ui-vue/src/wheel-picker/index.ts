@@ -1,6 +1,6 @@
 import { Fragment, h, useId } from 'vue'
 import type { VNode } from 'vue'
-import { stringifyAsValue } from '@hamur/ui-core'
+import { stringifyAsValue } from '@hamur/ui-core/value-label'
 import type { ChangeEventDetails, WheelPickerChangeReason } from '@hamur/ui-core'
 import {
   wheelPickerColumnPrimitive,

@@ -1,6 +1,6 @@
 import { createComponent, Show } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { HEADER_CSS } from '@hamur/ui-core'
+import { HEADER_CSS } from '@hamur/ui-core/header'
 import { headerPrimitive, headerTags } from '@hamur/ui-dom/header'
 import type { HeaderStuckChangeDetails } from '@hamur/ui-dom/header'
 import { useCSPContext } from '../csp-provider'

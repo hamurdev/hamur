@@ -28,4 +28,4 @@ export * as FloatingPanelDragHandleDataAttributes from './drag-handle/FloatingPa
 export * as FloatingPanelResizeHandleDataAttributes from './resize-handle/FloatingPanelResizeHandleDataAttributes'
 export * as FloatingPanelMaximizeDataAttributes from './maximize/FloatingPanelMaximizeDataAttributes'
 export * as FloatingPanelMinimizeDataAttributes from './minimize/FloatingPanelMinimizeDataAttributes'
-export { DEFAULT_FLOATING_PANEL_LABELS } from '@hamur/ui-core'
+export { DEFAULT_FLOATING_PANEL_LABELS } from '@hamur/ui-core/floating-panel'

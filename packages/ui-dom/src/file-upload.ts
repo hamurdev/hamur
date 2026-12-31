@@ -1,9 +1,7 @@
 import type { PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
 import {
-  REASONS,
   areFileUploadFilesEqual,
-  createChangeEventDetails,
-  createFieldFocusTracker,
   formatFileSize,
   getFileUploadItemState,
   getFileUploadModel,
@@ -19,8 +17,8 @@ import {
   removeFileUploadRejection,
   resolveFileUploadAdd,
   setFileUploadPath,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/file-upload'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import type {
   ChangeEventDetails,
   FileUploadAddReason,
@@ -34,14 +32,10 @@ import type {
   FileUploadValidateResult,
   Props,
 } from '@hamur/ui-core'
-import {
-  definePrimitive,
-  defineOptions,
-  fieldControl,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   FieldState,

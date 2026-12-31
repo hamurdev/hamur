@@ -2,10 +2,10 @@ import { createMemo, merge, omit } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import {
   hasNullItemLabel,
-  hasSelectedValue,
   resolveSelectedLabel,
   resolveSelectedLabels,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/value-label'
+import { hasSelectedValue } from '@hamur/ui-core/select'
 import { selectValueOf } from '@hamur/ui-dom/select'
 import type { PartProps } from '../internals/Element'
 import { usePart, useSelect } from '../internals/primitive'

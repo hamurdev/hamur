@@ -1,7 +1,7 @@
 import { createContext, createSignal, onCleanup, onSettled, useContext } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { createVirtualizerHost, createVirtualizerRegistry } from '@hamur/ui-dom'
+import { createVirtualizerHost, createVirtualizerRegistry } from '@hamur/ui-dom/virtualizer-host'
 import type {
   VirtualizerHost,
   VirtualizerHostConfiguration,

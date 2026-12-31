@@ -1,8 +1,8 @@
 import {
   getPopoverAnnounceControlWarning,
   getPopoverAnnounceModalWarning,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/popover'
+import { styleToString } from '@hamur/ui-core/props'
 import { createLogOnce } from '@hamur/ui-utils/createLogOnce'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { LiveStatus } from '../live-status'

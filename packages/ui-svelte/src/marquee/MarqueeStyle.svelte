@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MARQUEE_CSS } from '@hamur/ui-core'
+  import { MARQUEE_CSS } from '@hamur/ui-core/marquee'
   import InlineStyle from '../internals/InlineStyle.svelte'
 </script>
 

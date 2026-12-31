@@ -28,7 +28,7 @@ import {
   MenuInput,
   MenuSeparator,
 } from '../../../../src/menu'
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import { PortalBridgeBase, TestNodes } from '../../adapter'
 import type { PartDef } from '../../renderer'
 

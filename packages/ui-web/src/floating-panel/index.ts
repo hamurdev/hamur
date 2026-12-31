@@ -4,7 +4,7 @@ import {
   floatingPanelPrimitive,
   floatingPanelTags,
 } from '@hamur/ui-dom/floating-panel'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import { keyOf } from '../internals/composite'
 import { changeEvents } from '../internals/events'
 import { textAttribute } from '../internals/own-parts'

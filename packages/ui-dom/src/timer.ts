@@ -1,11 +1,8 @@
 import {
   DEFAULT_TIMER_VALUE,
-  REASONS,
   TIMER_MAX_DELAY,
   TIMER_UNITS,
   applyTimerAction,
-  createChangeEventDetails,
-  createGenericEventDetails,
   formatTimerDigital,
   formatTimerSegment,
   formatTimerUnitLabel,
@@ -35,7 +32,8 @@ import {
   normalizeTimerInterval,
   parseTimerTarget,
   toTimerDurationString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/timer'
+import { REASONS, createChangeEventDetails, createGenericEventDetails } from '@hamur/ui-core/events'
 import type {
   Props,
   TimerAction,
@@ -54,7 +52,9 @@ import type {
   TimerValueChangeEventDetails,
   TimerValueChangeReason,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,

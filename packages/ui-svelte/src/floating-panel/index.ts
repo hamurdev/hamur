@@ -33,7 +33,7 @@ export type {
   FloatingPanelStage,
   FloatingPanelStageChangeReason,
 } from '@hamur/ui-core'
-export { DEFAULT_FLOATING_PANEL_LABELS } from '@hamur/ui-core'
+export { DEFAULT_FLOATING_PANEL_LABELS } from '@hamur/ui-core/floating-panel'
 
 export * as FloatingPanelPopupDataAttributes from './FloatingPanelPopupDataAttributes'
 export * as FloatingPanelPopupCssVars from './FloatingPanelPopupCssVars'

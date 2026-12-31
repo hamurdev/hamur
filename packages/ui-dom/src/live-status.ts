@@ -1,4 +1,4 @@
-import { getLiveRegionProps } from '@hamur/ui-core'
+import { getLiveRegionProps } from '@hamur/ui-core/live-announcer'
 import type { Props } from '@hamur/ui-core'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 

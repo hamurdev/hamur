@@ -1,5 +1,5 @@
 import { createEffect, createSignal, untrack } from 'solid-js'
-import { createMediaQuerySource } from '@hamur/ui-dom'
+import { createMediaQuerySource } from '@hamur/ui-dom/media-query'
 import type { MediaQueryOptions } from '@hamur/ui-dom'
 
 const read = <T>(value: T | (() => T)): T =>

@@ -21,7 +21,8 @@ import type {
   JsonTreeViewType,
   TreeOrientation,
 } from '@hamur/ui-core'
-import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
+import { TreeNameCheck } from '@hamur/ui-dom/tree'
+import { checkJsonTreeViewParts } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewTextPiece } from '@hamur/ui-dom'
 import { jsonTreeViewPrimitive, jsonTreeViewTags } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewApi } from '@hamur/ui-dom/json-tree-view'
@@ -68,7 +69,7 @@ export {
   formatJsonTreeViewPath,
   getJsonTreeViewContainerIds,
   getJsonTreeViewCopyText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/json-tree-view'
 export type JsonTreeViewExpandedChangeEventDetails = TreeRootExpandedChangeEventDetails
 
 export interface JsonTreeViewRootState {

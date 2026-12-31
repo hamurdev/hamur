@@ -267,10 +267,9 @@ test("fs: a same-size external overwrite right after an own write is reported", 
   for (let i = 0; i < 20; i++) {
     await storage.setItem("k", 1)
     writeFileSync(join(base, "k.data"), "0\n2")
-    await sleep(120)
+    await until(() => events.length >= (i + 1) * 2, `the update from overwrite ${i + 1}`)
   }
-  expect(events.filter(([, key]) => key === "k").length).toBeGreaterThanOrEqual(40)
-  expect(events.length).toBe(40)
+  expect(events).toEqual(Array(40).fill(["update", "k"]))
   unwatch()
   await driver.dispose?.()
 })

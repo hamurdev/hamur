@@ -10,15 +10,10 @@ import {
 import type { CheckboxGroupApi, checkboxGroupPrimitive } from '@hamur/ui-core/checkbox-group'
 import type { ChangeAction } from '@hamur/ui-core/action'
 import { dispatchClickWithModifiers, REASONS } from '@hamur/ui-core/events'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInput,
-  linked,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInput } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Behavior,

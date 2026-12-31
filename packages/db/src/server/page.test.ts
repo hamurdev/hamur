@@ -95,8 +95,60 @@ describe("cursorQuery", () => {
       9,
       where,
     ])
-    expect(pg.text).toBe('x = $1 and (("created_at" < $2) OR ("created_at" = $3 AND ("id" > $4 OR "id" IS NULL)))')
-    expect(pg.values).toEqual([9, "b", "b", 2])
+    expect(pg.text).toBe(
+      'x = $1 and ("created_at" <= $2 AND (("created_at" < $3) OR ("created_at" = $4 AND ("id" > $5 OR "id" IS NULL))))',
+    )
+    expect(pg.values).toEqual([9, "b", "b", "b", 2])
+  })
+
+  const where = (orderBy: Array<readonly [string, "asc" | "desc"]>, key: unknown[]) =>
+    cursorQuery({ cursor: encode(key), limit: 5 }, { orderBy }).where
+
+  test("columns that all go the way NULLs come first are compared as one row, except on mysql", () => {
+    const up = where(
+      [
+        ["a", "asc"],
+        ["id", "asc"],
+      ],
+      ["b", 2],
+    )
+    expect(text("sqlite", up)).toEqual({ text: '(("a", "id") > (?, ?))', values: ["b", 2] })
+    expect(text("mysql", up).text).toBe("((`a` > ?) OR (`a` = ? AND `id` > ?))")
+    const down = where(
+      [
+        ["a", "desc"],
+        ["id", "desc"],
+      ],
+      ["b", 2],
+    )
+    expect(text("postgres", down)).toEqual({ text: '(("a", "id") < ($1, $2))', values: ["b", 2] })
+    expect(text("mysql", down).text).not.toContain("(`a`, `id`)")
+  })
+
+  test("the bound covers the leading columns that sort NULLs first and hold a value", () => {
+    const orderBy = [
+      ["a", "asc"],
+      ["b", "asc"],
+      ["id", "desc"],
+    ] as const
+    expect(text("sqlite", where([...orderBy], ["x", "y", 3]))).toEqual({
+      text: '(("a", "b") >= (?, ?) AND (("a" > ?) OR ("a" = ? AND "b" > ?) OR ("a" = ? AND "b" = ? AND ("id" < ? OR "id" IS NULL))))',
+      values: ["x", "y", "x", "x", "y", "x", "y", 3],
+    })
+    expect(text("sqlite", where([...orderBy], ["x", null, 3])).text).toStartWith('("a" >= ? AND ')
+    expect(text("sqlite", where([...orderBy], [null, "y", 3])).text).not.toContain(">=")
+    expect(text("postgres", where([...orderBy], ["x", "y", 3])).text).not.toContain(">=")
+  })
+
+  test("a cursor with nothing after it matches no row", () => {
+    const nothing = where(
+      [
+        ["a", "desc"],
+        ["b", "desc"],
+      ],
+      [null, null],
+    )
+    expect(text("sqlite", nothing)).toEqual({ text: "(1 = 0)", values: [] })
   })
 
   test("a null in the cursor is IS NULL, never a bound null", () => {
@@ -110,7 +162,7 @@ describe("cursorQuery", () => {
       },
       { orderBy: ORDER },
     ).where
-    expect(text("sqlite", where)).toEqual({ text: '((1 = 0) OR ("created_at" IS NULL AND "id" > ?))', values: [4] })
+    expect(text("sqlite", where)).toEqual({ text: '(("created_at" IS NULL AND "id" > ?))', values: [4] })
     expect(text("postgres", where)).toEqual({
       text: '(("created_at" IS NOT NULL) OR ("created_at" IS NULL AND ("id" > $1 OR "id" IS NULL)))',
       values: [4],
@@ -323,6 +375,56 @@ function walkSuite(label: string, dialect: Dialect, open: () => Connector | Prom
       expect(seen).toEqual(expected)
     }
 
+    for (const direction of ["asc", "desc"] as const) {
+      test(`score, title and id all ${direction}, with NULLs and ties`, () =>
+        walk(
+          [
+            ["score", direction],
+            ["title", direction],
+            ["id", direction],
+          ],
+          `score ${direction}, title ${direction}, id ${direction}`,
+        ))
+    }
+
+    test.skipIf(dialect === "mysql")("a page deep in the order starts at the cursor in the index", async () => {
+      await db.exec("create index hamur_pages_score on hamur_pages (score, id)")
+      const nullsFirst = dialect === "sqlite" ? "asc" : "desc"
+      const nullsLast = dialect === "sqlite" ? "desc" : "asc"
+      const plan = (directions: ["asc" | "desc", "asc" | "desc"], key: unknown[]) => {
+        const query = cursorQuery(
+          { cursor: encode(key), limit: PAGE },
+          {
+            orderBy: [
+              ["score", directions[0]],
+              ["id", directions[1]],
+            ],
+          },
+        )
+        const explain = dialect === "sqlite" ? "explain query plan " : "explain "
+        const strings = [explain + "select id from hamur_pages where ", " order by ", " limit ", ""]
+        return db.transaction(async (tx) => {
+          if (dialect === "postgres") await tx.exec("set local enable_seqscan = off")
+          const rows = await tx.sql(
+            Object.assign(strings, { raw: [] }) as never,
+            query.where,
+            query.orderBy,
+            query.limit,
+          )
+          return JSON.stringify(rows)
+        })
+      }
+      expect(await plan([nullsFirst, nullsFirst], [4, 500])).toMatch(
+        dialect === "sqlite"
+          ? /SEARCH[^"]*\(score>\?\)|SEARCH[^"]*\(\(score,(id|rowid)\)>/
+          : /Index Cond: \(ROW\(score, id\) </,
+      )
+      expect(await plan([nullsFirst, nullsLast], [4, 500])).toMatch(
+        dialect === "sqlite" ? /SEARCH[^"]*\(score>\?\)/ : /Index Cond: \(score <=/,
+      )
+      if (dialect === "sqlite") expect(await plan([nullsLast, nullsLast], [null, 500])).toMatch(/SEARCH[^"]*\(score=\?/)
+    })
+
     test("created_at desc, id asc returns every row once and in order, with ties", () =>
       walk(
         [
@@ -434,6 +536,16 @@ function walkSuite(label: string, dialect: Dialect, open: () => Connector | Prom
           const { where } = cursorQuery({ cursor: encode([value]), limit: 5 }, { orderBy: [[column, "asc"]] })
           expect(await failure(db.sql`select id from hamur_pages where ${where}`), column).toMatchObject(rejected)
         }
+        const row = cursorQuery(
+          { cursor: encode(["one", "t1"]), limit: 5 },
+          {
+            orderBy: [
+              ["id", "desc"],
+              ["title", "desc"],
+            ],
+          },
+        )
+        expect(await failure(db.sql`select id from hamur_pages where ${row.where}`)).toMatchObject(rejected)
       },
     )
 

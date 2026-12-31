@@ -1,5 +1,6 @@
-import { NAVIGATION_MENU_TRIGGER_IDENTIFIER } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, keyed, opt, ref } from '@hamur/ui-core/primitive/index'
+import { NAVIGATION_MENU_TRIGGER_IDENTIFIER } from '@hamur/ui-core/navigation-menu'
+import { definePrimitive, keyed, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { ResolvedOptions, StateView } from '@hamur/ui-core/primitive/index'
 import { createNavigationMenuRuntime } from './popups/navigationMenuRuntime'
 import type { NavigationMenuRenderer, NavigationMenuRuntime } from './popups/navigationMenuRuntime'

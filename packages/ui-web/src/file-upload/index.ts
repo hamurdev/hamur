@@ -1,4 +1,5 @@
-import { getFileUploadErrorText, type FileUploadRejection } from '@hamur/ui-core'
+import { getFileUploadErrorText } from '@hamur/ui-core/file-upload'
+import type { FileUploadRejection } from '@hamur/ui-core'
 import {
   FileUploadFieldLink,
   fileUploadPrimitive,

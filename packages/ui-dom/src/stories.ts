@@ -1,11 +1,10 @@
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   STORIES_CONTROL_WARNING,
   STORIES_DEFAULTS,
   STORIES_LOOP_WARNING,
   STORIES_PROGRESS,
   STORIES_ROTATION,
-  createGenericEventDetails,
   getStoriesDuration,
   getStoriesIndex,
   getStoriesItemName,
@@ -15,8 +14,8 @@ import {
   getStoriesProgress,
   getStoriesStatus,
   getStoriesStep,
-  reduceRotation,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/stories'
+import { reduceRotation } from '@hamur/ui-core/rotation'
 import type {
   StoriesCompleteEventDetails,
   StoriesCompleteReason,
@@ -28,7 +27,9 @@ import type {
   StoriesRotationEvent,
   StoriesStartReachedEventDetails,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   ChangeInit,

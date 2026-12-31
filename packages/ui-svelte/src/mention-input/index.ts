@@ -35,4 +35,4 @@ export type {
 } from './types'
 export type { ComboboxCollectionProps as MentionInputCollectionProps } from '../combobox/types'
 export type { MentionInputQuery, MentionInputTrigger, MentionInputLabels } from '@hamur/ui-core'
-export { DEFAULT_MENTION_INPUT_LABELS } from '@hamur/ui-core'
+export { DEFAULT_MENTION_INPUT_LABELS } from '@hamur/ui-core/mention-input'

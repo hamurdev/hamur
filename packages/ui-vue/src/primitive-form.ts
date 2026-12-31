@@ -15,7 +15,7 @@ import {
   watch,
 } from 'vue'
 import type { PropType, Ref, VNode } from 'vue'
-import { makeEventPreventable } from '@hamur/ui-core'
+import { makeEventPreventable } from '@hamur/ui-core/props'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { FieldControlLink } from '@hamur/ui-dom/primitive/fieldControl'
 import type {

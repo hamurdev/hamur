@@ -1,7 +1,7 @@
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { getParentNode, isHTMLElement, isLastTraversableNode } from '@floating-ui/utils/dom'
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 import { PATIENT_CLICK_THRESHOLD } from './constants'
 import { isMouseWithinBounds } from './pointerBounds'
 import { safePolygon } from './safePolygon'
