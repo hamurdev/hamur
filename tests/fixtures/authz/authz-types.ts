@@ -6,6 +6,7 @@ import type {
   EntityRef,
   EntityTypeName,
   HamurEvent,
+  LinkSource,
   PrincipalOf,
   ResourceOf,
   StandardSchemaV1,
@@ -39,6 +40,10 @@ export const badClerk: EntityData<"Clerk"> = { id: "7", attrs: { name: 7 } }
 export const entities = defineEntities({ principal: () => null, sources: { Clerk: () => [clerkData] } })
 // @ts-expect-error an entity type the schema does not declare
 export const typoSource = defineEntities({ principal: () => null, sources: { Clrk: () => [] } })
+export const linking: LinkSource = async ({ principal, resources = [] }) =>
+  resources.map((resource) => ({ template: "share", principal, resource }))
+// @ts-expect-error a call has a list of resources
+export const oneLink: LinkSource = async ({ resource }) => [{ template: "share", resource }]
 
 const event = {} as HamurEvent
 const pallet1: EntityRef<"Pallet"> = { type: "Pallet", id: "1" }

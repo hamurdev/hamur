@@ -1311,6 +1311,7 @@ Every error and warning that Hamur writes for the app's config, files or command
 | [HAMUR_W2492](/errors/HAMUR_W2492) | Two metrics have the same Prometheus name |  |
 | [HAMUR_E2493](/errors/HAMUR_E2493) | An overlay can lose deletion markers |  |
 | [HAMUR_E2494](/errors/HAMUR_E2494) | A local fetch waits for plugin startup |  |
+| [HAMUR_E2495](/errors/HAMUR_E2495) | links of defineEntities read the resource of a single check |  |
 
 ## Client and shared app code (3001 – 3999)
 

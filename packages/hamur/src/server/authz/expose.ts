@@ -17,7 +17,7 @@ import { clearMemo } from "../memo.ts"
 import { SAFE_METHODS } from "../origin.ts"
 import { flushSessions, withSessionHeaders } from "../session.ts"
 import { callerOf, linkRequest } from "../telemetry/request-id.ts"
-import { canEach } from "./authorize.ts"
+import { canEachOf } from "./authorize.ts"
 import { hasAuthz, principals } from "./define.ts"
 
 const MAX_DECISIONS = 1000
@@ -54,7 +54,7 @@ export async function exposeDecisions<A extends ActionName>(
   // The entities read for the handler's own check are older than what the handler wrote.
   if (!SAFE_METHODS.has(event.request.method)) clearMemo(event)
   const principal = await principalOf(event)
-  const answers = await Promise.all(actions.map((action) => canEach(event, action, resources)))
+  const answers = await canEachOf(event, actions, resources)
   let record = exposed.get(event)
   if (record?.principal !== principal) record = undefined
   if (!record) exposed.set(event, (record = { principal, decisions: {} }))

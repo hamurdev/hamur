@@ -44,6 +44,11 @@ export interface CheckRequest {
   caller: { resource: string; context: string }
 }
 
+export interface PrincipalCheck {
+  principal: EntityRef
+  request: CheckRequest
+}
+
 const loadEngine = () => authzModules().engine()
 
 const anonymous = (): Decision => ({
@@ -58,6 +63,14 @@ export function keepDecisionUnstored(event: HamurEvent): void {
   if (current && current !== event) keepUnstored(current)
 }
 
+/** The decisions of one call, in order. */
+async function decisions(event: HamurEvent, checks: readonly PrincipalCheck[]): Promise<Decision[]> {
+  const { decideEach } = await memoized(event, loadEngine, "", loadEngine)
+  const decided = await decideEach(event, checks)
+  for (const [at, { request }] of checks.entries()) noteDecision(event, request, decided[at]!)
+  return decided
+}
+
 /** The decision for the request's principal, or for `as`. */
 async function decision(
   event: HamurEvent,
@@ -68,11 +81,8 @@ async function decision(
   keepDecisionUnstored(event)
   const principal = as ?? (await principalFor(event, action))
   if (!principal) return anonymous()
-  const asked = await request()
-  const { decide } = await memoized(event, loadEngine, "", loadEngine)
-  const decided = await decide(event, principal, asked)
-  noteDecision(event, asked, decided)
-  return decided
+  const [decided] = await decisions(event, [{ principal, request: await request() }])
+  return decided!
 }
 
 /** Only an allow passes; the error holds no `data`. */
@@ -125,18 +135,37 @@ export async function canAs<A extends ActionName>(
   return (await decision(event, action, () => asked("canAs", action, resource, options), as)).outcome === "allow"
 }
 
-/** `can` per resource, in order; the entities load together. */
-export function canEach<A extends ActionName>(
+/** `can` per resource, in order; the entities load together, and `links` runs once. */
+export async function canEach<A extends ActionName>(
   event: HamurEvent,
   action: A,
   resources: readonly EntityRef<ResourceOf<A>>[],
   options?: { context?: ContextOf<A> },
 ): Promise<boolean[]> {
-  return Promise.all(
-    resources.map(
-      async (resource) =>
-        (await decision(event, action, () => asked("canEach", action, resource, options))).outcome === "allow",
-    ),
+  const [allowed] = await canEachOf(event, [action], resources, options)
+  return allowed!
+}
+
+/** `canEach` per action, in order, as one call. */
+export async function canEachOf(
+  event: HamurEvent,
+  actions: readonly string[],
+  resources: readonly EntityRef[],
+  options?: { context?: unknown },
+): Promise<boolean[][]> {
+  const listed = [...resources]
+  if (!listed.length) return actions.map(() => [])
+  keepDecisionUnstored(event)
+  const principals = await Promise.all(actions.map((action) => principalFor(event, action)))
+  const checks = actions.flatMap((action, at) => {
+    const principal = principals[at]
+    return principal
+      ? listed.map((resource) => ({ principal, request: asked("canEach", action, resource, options) }))
+      : []
+  })
+  const decided = (checks.length ? await decisions(event, checks) : []).values()
+  return principals.map((principal) =>
+    listed.map(() => principal !== null && decided.next().value!.outcome === "allow"),
   )
 }
 

@@ -3203,4 +3203,12 @@ export const DIAGNOSTICS = {
     cause: "A server plugin is still starting. An in-process request to a route must wait until all plugins finish.",
     fix: "Share a server function with the route or call $fetch after setup. Without async context, this applies to every local call that would wait for the plugin.",
   },
+  HAMUR_E2495: {
+    title: "links of defineEntities read the resource of a single check",
+    message:
+      'links of defineEntities read "resource", which is now "resources", the list of the resources this call checks',
+    cause:
+      "`links` of `defineEntities` read, destructured or spread `resource` of its request. One call of `links` now serves every resource a check asks about.",
+    fix: "Filter by the ids of `resources`, or return every link of the principal when `resources` is absent. Return a link without a `resource` only when it holds for all of them.",
+  },
 } as const satisfies Record<string, DiagnosticRow>
