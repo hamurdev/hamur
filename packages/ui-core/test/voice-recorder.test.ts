@@ -301,6 +301,37 @@ describe('the texts', () => {
     expect(new Set(texts).size).toBe(errors.length)
   })
 
+  it.each([0, -1, NaN, Infinity, -Infinity])(
+    'shows elapsed time when maxDuration is %s and the recording is unlimited',
+    (maxDuration) => {
+      const input = { elapsed: 5.9, maxDuration, labels, locale: 'en-US' }
+      expect(getVoiceRecorderLimit({ elapsed: 5900, maxDuration, warningTime: 1 })).toEqual({
+        end: null,
+        warning: null,
+      })
+      const elapsed = getVoiceRecorderTimeText({ ...input, type: 'elapsed' })
+      expect(elapsed).toEqual({ drawn: '0:05', spoken: '5 seconds recorded' })
+      expect(getVoiceRecorderTimeText({ ...input, type: 'remaining' })).toEqual(elapsed)
+    },
+  )
+
+  it.each([
+    { elapsed: 9.5, drawn: '0:01', spoken: '1 second left' },
+    { elapsed: 10.4, drawn: '0:01', spoken: '1 second left' },
+    { elapsed: 10.5, drawn: '0:00', spoken: '0 seconds left' },
+    { elapsed: 10.6, drawn: '0:00', spoken: '0 seconds left' },
+  ])('counts down to a fractional limit at $elapsed seconds', ({ elapsed, drawn, spoken }) => {
+    expect(
+      getVoiceRecorderTimeText({
+        type: 'remaining',
+        elapsed,
+        maxDuration: 10.5,
+        labels,
+        locale: 'en-US',
+      }),
+    ).toEqual({ drawn, spoken })
+  })
+
   it('draws and says the time recorded, or left', () => {
     const at = (type: 'elapsed' | 'remaining', elapsed: number, maxDuration?: number) =>
       getVoiceRecorderTimeText({ type, elapsed, maxDuration, labels, locale: 'en-US' })
