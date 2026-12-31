@@ -229,8 +229,13 @@ export type ImageBlobAnswer = boolean | string | { pathname: string; public: tru
 export interface ImageBlobStore {
   get(pathname: string): Promise<Blob | undefined>
   /**
-   * Called with the request's event before `get`; `false` answers 404 as a missing blob does, and a string is the pathname `get` is called
-   * with in place of `key`. `public: true` says that everyone who may read the URL gets the same image, so browsers and shared caches keep it.
+   * The size and ETag of what `get` answers, asked before it; `undefined` when there is no such blob. A blob over `image.maxBytes` is then
+   * refused without `get`, and one whose `etag` is still the same is not read again. The `etag` must change whenever the bytes do.
+   */
+  head?(pathname: string): Promise<{ size: number; etag?: string } | undefined>
+  /**
+   * Called with the request's event before `head` and `get`; `false` answers 404 as a missing blob does, and a string is the pathname they
+   * are called with in place of `key`. `public: true` says that everyone who may read the URL gets the same image, so browsers and shared caches keep it.
    */
   allow?(key: string, event: HamurEvent): ImageBlobAnswer | Promise<ImageBlobAnswer>
 }

@@ -74,8 +74,10 @@ const REMOTE_CONNECT_TIMEOUT = 2_500
 const REMOTE_FRESH = 3_600_000
 /** `@hamur/blob`'s pathname limit; the parser's segment checks are its other rules. */
 const MAX_BLOB_KEY_BYTES = 1024
-/** How long a blob's tag is trusted without reading it, so a blob put again is served within a minute. */
+/** How long a blob's tag is trusted without asking its store, so a blob put again is served within a minute. */
 const BLOB_FRESH = 60_000
+/** Seconds a variant is kept, and the tag of a blob whose ETag can renew it. */
+const VARIANT_TTL = 86_400
 
 const owned = (bytes: Uint8Array): Uint8Array<ArrayBuffer> =>
   bytes.buffer instanceof ArrayBuffer ? (bytes as Uint8Array<ArrayBuffer>) : new Uint8Array(bytes)
@@ -195,7 +197,9 @@ interface Source {
   width?: number
   pinned: boolean
   gated?: string | undefined
-  read(): Promise<Fetched | ImageRefusal>
+  /** The tag of the last read when the source is still that version, without reading it. */
+  renew?: (() => Promise<string | ImageRefusal | undefined>) | undefined
+  read(guarded: boolean): Promise<Fetched | ImageRefusal>
 }
 
 interface Variant {
@@ -207,6 +211,15 @@ interface Fetched {
   bytes: Uint8Array
   tag: string
 }
+
+/** What the cache remembers of the last read of a remote or blob source. */
+interface Remembered {
+  tag: string
+  at: number
+  etag?: string
+}
+
+type BlobHead = Awaited<ReturnType<NonNullable<ImageBlobStore["head"]>>>
 
 function places(free: number) {
   const waiting: Array<() => void> = []
@@ -273,17 +286,28 @@ export function createImageEndpoint(
   const indexKey = async (href: string) => `image-remote:${(await sha256(encoder.encode(href))).slice(0, 16)}`
 
   /** Never under `hamur dev`, which reads every source live. */
-  async function knownTag(index: string, fresh: number): Promise<string | undefined> {
+  async function recall(index: string): Promise<Remembered | undefined> {
     if (endpoint.dev) return undefined
     try {
       const raw = await (await env.cache()).getItemRaw(index)
       if (!raw) return undefined
-      const { tag, at } = JSON.parse(new TextDecoder().decode(raw)) as { tag: unknown; at: unknown }
-      return typeof tag === "string" && typeof at === "number" && Date.now() - at < fresh ? tag : undefined
+      const { tag, at, etag } = JSON.parse(new TextDecoder().decode(raw)) as Record<keyof Remembered, unknown>
+      if (typeof tag !== "string" || typeof at !== "number") return undefined
+      return { tag, at, ...(typeof etag === "string" ? { etag } : {}) }
     } catch {
       return undefined
     }
   }
+
+  async function remember(index: string, value: Remembered, ttl: number): Promise<void> {
+    if (endpoint.dev) return
+    try {
+      await (await env.cache()).setItemRaw(index, encoder.encode(JSON.stringify(value)), { ttl })
+    } catch {}
+  }
+
+  const freshTag = (last: Remembered | undefined, fresh: number) =>
+    last !== undefined && Date.now() - last.at < fresh ? last.tag : undefined
 
   /** One upstream fetch per URL at a time, shared by the requests that wait for it. */
   function obtain(url: URL): Promise<Fetched | ImageRefusal> {
@@ -293,15 +317,7 @@ export function createImageEndpoint(
         const got = await fetchRemote(url, remote)
         if (isRefusal(got)) return got
         const tag = got.etag ?? `#${await sha256(owned(got.bytes))}`
-        if (!endpoint.dev) {
-          try {
-            await (
-              await env.cache()
-            ).setItemRaw(await indexKey(url.href), encoder.encode(JSON.stringify({ tag, at: Date.now() })), {
-              ttl: REMOTE_FRESH / 1000,
-            })
-          } catch {}
-        }
+        await remember(await indexKey(url.href), { tag, at: Date.now() }, REMOTE_FRESH / 1000)
         return { bytes: got.bytes, tag }
       })().finally(() => fetching.delete(url.href))
       fetching.set(url.href, work)
@@ -320,7 +336,7 @@ export function createImageEndpoint(
       return refuse(403, `remote host ${source.host} is not in image.domains`)
     }
     if (!allowed(url)) return refuse(403, `remote host ${url.hostname} is not in image.domains`)
-    const known = await knownTag(await indexKey(url.href), REMOTE_FRESH)
+    const known = freshTag(await recall(await indexKey(url.href)), REMOTE_FRESH)
     const id = `remote:${url.href}`
     return {
       id,
@@ -346,35 +362,75 @@ export function createImageEndpoint(
     index: string
     /** `pathname`, and the prefix of a module's store, whose blobs may be others. */
     name: string
+    /** The one `head` of a request, which its renewal and its read share. */
+    head?: Promise<BlobHead>
+    /** When the request stops waiting for the store. */
+    until?: number
   }
 
-  /** The tag is the hash of the bytes read, so a put between two reads can never file new bytes under an old tag. */
-  async function readBlob({ store, key, pathname, index, name }: BlobSource): Promise<Fetched | ImageRefusal> {
-    const deadline = Promise.withResolvers<ImageRefusal>()
+  async function withDeadline<T>(source: BlobSource, work: (expired: Promise<ImageRefusal>) => Promise<T>): Promise<T> {
+    source.until ??= performance.now() + timeout
+    const { promise, resolve } = Promise.withResolvers<ImageRefusal>()
     const timer = setTimeout(
-      () => deadline.resolve(refuse(504, `blob read timed out after ${timeout / 1000} s`)),
-      timeout,
+      () => resolve(refuse(504, `blob read timed out after ${timeout / 1000} s`)),
+      source.until - performance.now(),
     )
-    let bytes: Uint8Array<ArrayBuffer>
     try {
-      const file = await Promise.race([store.get(pathname), deadline.promise])
-      if (isRefusal(file)) return file
-      if (file === undefined) return blobNotFound(key)
-      if (file.size > endpoint.maxBytes) return refuse(413, "blob source is larger than image.maxBytes")
-      const body = await Promise.race([file.arrayBuffer(), deadline.promise])
-      if (isRefusal(body)) return body
-      bytes = new Uint8Array(body)
+      return await work(promise)
     } finally {
       clearTimeout(timer)
     }
-    const tag = `blob:${name}\n#${await sha256(bytes)}`
-    if (!endpoint.dev) {
-      try {
-        await (
-          await env.cache()
-        ).setItemRaw(index, encoder.encode(JSON.stringify({ tag, at: Date.now() })), { ttl: BLOB_FRESH / 1000 })
-      } catch {}
+  }
+
+  const tooLarge = () => refuse(413, "blob source is larger than image.maxBytes")
+
+  /** `undefined` when the store has no `head` or it fails: then `get` alone decides. */
+  async function headBlob(
+    source: BlobSource,
+    expired: Promise<ImageRefusal>,
+  ): Promise<NonNullable<BlobHead> | ImageRefusal | undefined> {
+    if (source.store.head === undefined) return undefined
+    try {
+      const head = await Promise.race([(source.head ??= source.store.head(source.pathname)), expired])
+      if (head === undefined) return blobNotFound(source.key)
+      return !isRefusal(head) && head.size > endpoint.maxBytes ? tooLarge() : head
+    } catch {
+      return undefined
     }
+  }
+
+  async function renewBlob(source: BlobSource, last: Remembered): Promise<string | ImageRefusal | undefined> {
+    const at = Date.now()
+    const head = await withDeadline(source, (expired) => headBlob(source, expired))
+    if (head === undefined || isRefusal(head)) return head
+    if (head.etag !== last.etag) return undefined
+    await remember(source.index, { ...last, at }, VARIANT_TTL)
+    return last.tag
+  }
+
+  /**
+   * The tag is the hash of the bytes read, so a put between two reads can never file new bytes under an old tag. `head` comes before
+   * `get`: a put between the two leaves an old ETag beside new bytes, which are read again, and never a new ETag beside old bytes.
+   */
+  async function readBlob(source: BlobSource, guarded: boolean): Promise<Fetched | ImageRefusal> {
+    const { store, key, pathname, index, name } = source
+    const read = await withDeadline(source, async (expired) => {
+      const head = guarded ? undefined : await headBlob(source, expired)
+      if (isRefusal(head)) return head
+      const file = await Promise.race([store.get(pathname), expired])
+      if (isRefusal(file)) return file
+      if (file === undefined) return blobNotFound(key)
+      if (file.size > endpoint.maxBytes) return tooLarge()
+      const body = await Promise.race([file.arrayBuffer(), expired])
+      if (isRefusal(body)) return body
+      return { bytes: new Uint8Array(body), etag: head?.size === body.byteLength ? head.etag : undefined }
+    })
+    if (isRefusal(read)) return read
+    const { bytes, etag } = read
+    const tag = `blob:${name}\n#${await sha256(bytes)}`
+    const last = { tag, at: Date.now() }
+    if (etag) await remember(index, { ...last, etag }, VARIANT_TTL)
+    else await remember(index, last, BLOB_FRESH / 1000)
     return { tag, bytes }
   }
 
@@ -399,9 +455,17 @@ export function createImageEndpoint(
       } else pathname = answer.pathname
     }
     const name = prefix === undefined ? pathname : `${prefix}\n${pathname}`
-    const source = { store, key, pathname, name, index: await blobIndexKey(name) }
-    const tag = await knownTag(source.index, BLOB_FRESH)
-    return { id: `blob:${name}`, external: true, tag, pinned: false, gated, read: () => readBlob(source) }
+    const source: BlobSource = { store, key, pathname, name, index: await blobIndexKey(name) }
+    const last = await recall(source.index)
+    return {
+      id: `blob:${name}`,
+      external: true,
+      tag: freshTag(last, BLOB_FRESH),
+      pinned: false,
+      gated,
+      renew: last?.etag === undefined ? undefined : () => renewBlob(source, last),
+      read: (guarded) => readBlob(source, guarded),
+    }
   }
 
   async function findLocal(parsed: ImageRequest, event: HamurEvent | undefined): Promise<Source | ImageRefusal> {
@@ -473,7 +537,7 @@ export function createImageEndpoint(
     }
     if (guarded) return output
     try {
-      await (await env.cache()).setItemRaw(key, output, { ttl: 86400 })
+      await (await env.cache()).setItemRaw(key, output, { ttl: VARIANT_TTL })
     } catch (error) {
       cacheFailed(error)
     }
@@ -521,7 +585,17 @@ export function createImageEndpoint(
           const output = await cached(known)
           if (output) return { key: known, output }
         }
-        const loaded = await source.read()
+        if (source.tag === undefined && !ownWidth && !guarded) {
+          const tag = await source.renew?.()
+          if (isRefusal(tag)) return tag
+          if (tag !== undefined) {
+            known = await variantKey(tag, request)
+            if (matchesTag(job.condition, `"${known}"`)) return { key: known }
+            const output = await cached(known)
+            if (output) return { key: known, output }
+          }
+        }
+        const loaded = await source.read(guarded)
         if (isRefusal(loaded)) return loaded
         const { tag, bytes } = loaded
         let size: SourceSize | undefined

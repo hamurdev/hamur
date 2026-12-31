@@ -4,6 +4,7 @@ import { useSiteConfig } from "hamur/server"
 
 export default {
   allow: (key, event) => `${useSiteConfig(event).tenant}/avatars/${key}`,
-  // The endpoint allows ten seconds for get and reading the blob together.
+  // The endpoint allows ten seconds for head, get and reading the blob together.
+  head: (pathname) => useBlob().head(pathname),
   get: (pathname) => useBlob().get(pathname),
 } satisfies ImageBlobStore

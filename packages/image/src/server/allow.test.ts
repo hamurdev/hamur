@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test"
+import { describe, expect, setSystemTime, test } from "bun:test"
 import { deflateSync } from "node:zlib"
 import type { HamurEvent } from "hamur/server"
 import type { ImageBlobStore } from "../types.ts"
@@ -86,6 +86,45 @@ describe("ImageBlobStore.allow", () => {
     expect([refused.status, await refused.text()]).toEqual([404, 'image: blob "a/1.png" not found'])
     expect([missing.status, await missing.text()]).toEqual([404, 'image: blob "a/9.png" not found'])
     expect(reads).toEqual([])
+  })
+
+  test("head is asked for the pathname allow answers, and never for a key it refuses, though its image is due for a check", async () => {
+    const calls: string[] = []
+    let open = true
+    const { get } = setup(undefined, [
+      {
+        prefix: "/photos/",
+        store: () => ({
+          allow: (key) => {
+            calls.push(`allow ${key}`)
+            return open && "a/1.png"
+          },
+          head: async (pathname) => {
+            calls.push(`head ${pathname}`)
+            return { size: AVATAR.length, etag: '"1"' }
+          },
+          get: async (pathname) => {
+            calls.push(`get ${pathname}`)
+            return new Blob([AVATAR])
+          },
+        }),
+      },
+    ])
+    const url = "/_hamur/image/w_64/photos/me.png.png"
+    try {
+      expect((await get(url, eventOf("x"))).status).toBe(200)
+      expect(calls.splice(0)).toEqual(["allow me.png", "head a/1.png", "get a/1.png"])
+      setSystemTime(Date.now() + 60_000)
+      expect((await get(url, eventOf("x"))).status).toBe(200)
+      expect(calls.splice(0)).toEqual(["allow me.png", "head a/1.png"])
+      open = false
+      setSystemTime(Date.now() + 60_000)
+      const refused = await get(url, eventOf("x"))
+      expect([refused.status, await refused.text()]).toEqual([404, 'image: blob "me.png" not found'])
+      expect(calls).toEqual(["allow me.png"])
+    } finally {
+      setSystemTime()
+    }
   })
 
   test("an async allow is awaited", async () => {
