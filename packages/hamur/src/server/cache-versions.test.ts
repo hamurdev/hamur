@@ -65,8 +65,13 @@ test("a counter evicted while the answer remains forces a miss", async () => {
   let calls = 0
   const read = defineCachedFunction(() => ++calls, { base: "version-entries", maxAge: 60, tags: ["bread"] })
   expect(await read()).toBe(1)
+  const kept = await storage.getKeys("tags")
   await storage.setItems(Array.from({ length: 10_000 }, (_, i) => ({ key: String(i), value: i })))
-  expect(await storage.getKeys("tags")).toEqual([])
+  expect(await storage.getKeys("tags")).toEqual(kept)
+  expect(await read()).toBe(1)
+  const tagKey = (i: number) => `tags:${i.toString(16).padStart(64, "0")}`
+  await storage.setItems(Array.from({ length: 200_000 }, (_, i) => ({ key: tagKey(i), value: 1 })))
+  expect((await storage.getKeys("tags")).filter((key) => kept.includes(key))).toEqual([])
   expect(await read()).toBe(2)
 })
 
