@@ -85,7 +85,10 @@ const TABLE = "hamur_content_sql"
 function sqliteBackend(): Backend {
   const db = new Database(":memory:")
   return {
-    all: async (text, values) => db.prepare(text).all(...(values as string[])) as Row[],
+    all: async (text, values) => {
+      using statement = db.prepare(text)
+      return statement.all(...(values as string[])) as Row[]
+    },
     run: async (text, values = []) => void db.prepare(text).run(...(values as string[])),
     close: async () => db.close(),
   }
@@ -284,6 +287,13 @@ function suite(dialect: Dialect, open: () => Backend, skip?: string): void {
           return q
         },
         (q) => {
+          const ids = Array.from({ length: QUERY_LIMITS.values }, (_, index) => `e${index}`)
+          for (let index = 0; index < QUERY_LIMITS.conditions; index++)
+            if (index % 2) q.orWhere(deep, "NOT LIKE", "%x%")
+            else q.orWhere("id", "IN", ids)
+          return q
+        },
+        (q) => {
           const nest = (group: QueryGroupBuilder, depth: number): void => {
             if (depth < QUERY_LIMITS.depth) group.where((inner) => nest(inner, depth + 1))
             else group.where("tags", "NOT IN", list)
@@ -301,6 +311,87 @@ function suite(dialect: Dialect, open: () => Backend, skip?: string): void {
         const { values } = toSql(query, table())[sqlFragment](dialect, 1)
         expect(values.length).toBeLessThan(BIND_LIMIT[dialect])
         expect(await answer(query)).toEqual(inMemory(query))
+      }
+    })
+
+    test("a string is compared by its bytes, whatever the collation of its column", async () => {
+      const own = `${TABLE}_collations`
+      const paths = ["/a", "/A", "/a ", "/a  ", "/á", "/a\u0301", "/ß", "/ss", "/😀", "/ı", "/i", "", " ", "3", null]
+      const type = {
+        sqlite: ["TEXT", "TEXT COLLATE NOCASE", "TEXT COLLATE RTRIM"],
+        postgres: ["text", 'text COLLATE "C"', `text COLLATE ${own}_ci`, "varchar(64)"],
+        mysql: ["utf8mb4_bin", "utf8mb4_0900_bin", "utf8mb4_0900_ai_ci", "utf8mb4_general_ci"].map(
+          (collation) => `VARCHAR(64) COLLATE ${collation}`,
+        ),
+      }[dialect]
+      const drop = async () => {
+        await backend.run(`DROP TABLE IF EXISTS ${own}`)
+        if (dialect === "postgres") await backend.run(`DROP COLLATION IF EXISTS ${own}_ci`)
+      }
+      await drop()
+      try {
+        if (dialect === "postgres")
+          await backend.run(
+            `CREATE COLLATION ${own}_ci (provider = icu, locale = 'und-u-ks-level1', deterministic = false)`,
+          )
+        for (const column of type) {
+          await backend.run(`DROP TABLE IF EXISTS ${own}`)
+          await backend.run(CREATE[dialect].replace(TABLE, own).replace(/path \w+(\(64\))?/, `path ${column}`))
+          await backend.run(`CREATE INDEX ${own}_path ON ${own} (path)`)
+          for (const [index, path] of paths.entries())
+            await backend.run(INSERT[dialect].replace(TABLE, own), [`e${String(index).padStart(2, "0")}`, path, "{}"])
+          const found = async (operator: "=" | "IN", value: unknown) => {
+            const query: CollectionQuery = { where: [{ join: "AND", field: "path", operator, value }] }
+            const { text, values } = toSql(query, { ...table(), name: own })[sqlFragment](dialect, 1)
+            return (await backend.all(text, values)).map((row) => row.path)
+          }
+          for (const path of paths) {
+            expect(await found("=", path)).toEqual(path === null ? [] : [path])
+            expect(await found("IN", [path, "/none", 3, null])).toEqual(path === null ? [] : [path])
+          }
+          expect(await found("=", 3)).toEqual([])
+          expect(await found("IN", ["/a", "/ß", ""])).toEqual(["/a", "/ß", ""])
+        }
+      } finally {
+        await drop()
+      }
+    })
+
+    test("an index serves = and IN on a column", async () => {
+      const own = `${TABLE}_plan`
+      await backend.run(`DROP TABLE IF EXISTS ${own}`)
+      try {
+        await backend.run(CREATE[dialect].replace(TABLE, own))
+        await backend.run(`CREATE INDEX ${own}_path ON ${own} (path)`)
+        for (let start = 0; start < 4000; start += 1000) {
+          const values = Array.from({ length: 1000 }, (_, index) => {
+            const id = `e${start + index}`
+            return [id, `/things/${id}`, JSON.stringify({ text: "x".repeat(200) })]
+          })
+          const rows = values.map((_, index) =>
+            dialect === "postgres"
+              ? `($${index * 3 + 1}, $${index * 3 + 2}, CAST(CAST($${index * 3 + 3} AS text) AS jsonb))`
+              : "(?, ?, ?)",
+          )
+          await backend.run(`INSERT INTO ${own} (id, path, data) VALUES ${rows.join(", ")}`, values.flat())
+        }
+        await backend.run(dialect === "mysql" ? `ANALYZE TABLE ${own}` : `ANALYZE ${own}`)
+        for (const [field, values] of [
+          ["id", ["e7", "e70", "e700"]],
+          ["path", ["/things/e7", "/things/e70", "/things/e700"]],
+        ] as const)
+          for (const [operator, value] of [
+            ["=", values[0]],
+            ["IN", values],
+          ] as const) {
+            const query: CollectionQuery = { where: [{ join: "AND", field, operator, value }] }
+            const { text, values: bound } = toSql(query, { ...table(), name: own })[sqlFragment](dialect, 1)
+            const plan = await backend.all(`${dialect === "sqlite" ? "EXPLAIN QUERY PLAN" : "EXPLAIN"} ${text}`, bound)
+            if (dialect === "mysql") expect(["const", "ref", "range"]).toContain(String(plan[0]!.type))
+            else expect(JSON.stringify(plan)).toContain(dialect === "sqlite" ? `SEARCH ${own}` : "Index Cond")
+          }
+      } finally {
+        await backend.run(`DROP TABLE IF EXISTS ${own}`)
       }
     })
 
@@ -398,6 +489,18 @@ test("on sqlite and postgres a value written again in one statement is bound onc
       const { values } = toSql(await capture(call), table)[sqlFragment](dialect, 1)
       expect(new Set(values.map((value) => `${typeof value} ${value}`)).size).toBe(values.length)
     }
+})
+
+test("an IN on a column binds its list once on sqlite and postgres, and on mysql its strings too, up to 50,000 of them", async () => {
+  const bound = (dialect: Dialect, conditions: number) => {
+    const value = Array.from({ length: 1000 }, (_, index) => `e${index}`)
+    return toSql(
+      { where: Array.from({ length: conditions }, () => ({ join: "OR", field: "id", operator: "IN", value })) },
+      { name: TABLE, dialect, columns: COLUMNS, data: "data", conditions: [] },
+    )[sqlFragment](dialect, 1).values.length
+  }
+  expect([bound("sqlite", 60), bound("postgres", 60)]).toEqual([1, 1])
+  expect([bound("mysql", 1), bound("mysql", 50), bound("mysql", 60)]).toEqual([1001, 50_050, 50_060])
 })
 
 test("a field named like SQL is refused by checkQuery before any SQL is written", () => {
