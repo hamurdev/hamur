@@ -165,6 +165,108 @@ describe('trackActiveSection', () => {
     expect(changes.at(-1)).toEqual(['three', 'link-press'])
   })
 
+  it.each([{ held: true }, { held: false }])(
+    'preserves the pin policy when a target mounts late (held: $held)',
+    ({ held }) => {
+      track()
+      layout.scrollTo(700)
+      ids.push('late')
+      tracker!.pin('late', { reason: 'link-press' }, held)
+      expect(changes.at(-1)).toEqual(['two', 'scroll'])
+      layout.add('late', 1990)
+      tracker!.refresh()
+      expect(changes.at(-1)).toEqual(['late', 'link-press'])
+      vi.advanceTimersByTime(QUIET)
+      expect(settled).toHaveBeenCalledTimes(1)
+      expect(changes.at(-1)).toEqual(held ? ['late', 'link-press'] : ['two', 'scroll'])
+    },
+  )
+
+  it.each([{ held: true }, { held: false }])(
+    'preserves a saved pin when restoring before settlement (held: $held)',
+    ({ held }) => {
+      const active = track()
+      layout.scrollTo(700)
+      active.pin('three', { reason: 'link-press' }, held)
+      const restore = active.save(() => {})
+      active.release({ reason: 'scroll' })
+      expect(changes.at(-1)).toEqual(['two', 'scroll'])
+      restore({ reason: 'link-press' })
+      expect(changes.at(-1)).toEqual(['three', 'link-press'])
+      vi.advanceTimersByTime(QUIET)
+      expect(changes.at(-1)).toEqual(held ? ['three', 'link-press'] : ['two', 'scroll'])
+    },
+  )
+
+  it.each([{ top: 0 }, { top: 700 }])(
+    'waits for a late target only until the reader moves (top: $top)',
+    ({ top }) => {
+      const active = track()
+      ids.push('late')
+      press('late')
+      layout.scrollTo(top)
+      expect(changes.at(-1)?.[0]).toBe(top ? 'two' : 'one')
+      layout.add('late', 1990)
+      active.refresh()
+      expect(changes.at(-1)).toEqual(top ? ['two', 'scroll'] : ['late', 'link-press'])
+    },
+  )
+
+  it.each([{ held: true }, { held: false }])(
+    'restores a pending request for a hidden section (held: $held)',
+    ({ held }) => {
+      const active = track()
+      layout.headings.four.checkVisibility = () => false
+      active.pin('four', { reason: 'link-press' }, held)
+      const restore = active.save(() => {})
+      active.release({ reason: 'scroll' })
+      restore({ reason: 'link-press' })
+      expect(changes.at(-1)).toEqual(['one', 'initial'])
+      layout.headings.four.checkVisibility = () => true
+      active.refresh()
+      expect(changes.at(-1)).toEqual(['four', 'link-press'])
+      vi.advanceTimersByTime(QUIET)
+      expect(changes.at(-1)).toEqual(held ? ['four', 'link-press'] : ['one', 'scroll'])
+    },
+  )
+
+  it('keeps waiting through a scroll anchored by new content', () => {
+    const active = track()
+    layout.scrollTo(700)
+    ids.push('late')
+    press('late')
+    expect(changes.at(-1)).toEqual(['two', 'scroll'])
+    layout.size.content += 100
+    layout.scrollTo(800)
+    layout.add('late', 1990)
+    active.refresh()
+    expect(changes.at(-1)).toEqual(['late', 'link-press'])
+  })
+
+  it('notices a scroll read before its event while a pressed target is hidden', () => {
+    const active = track()
+    layout.headings.four.checkVisibility = () => false
+    press('four')
+    layout.scroller.scrollTop = 700
+    active.refresh()
+    layout.scrollTo(700)
+    expect(changes.at(-1)).toEqual(['two', 'scroll'])
+    layout.headings.four.checkVisibility = () => true
+    active.refresh()
+    expect(changes.at(-1)).toEqual(['two', 'scroll'])
+  })
+
+  it('waits for a hidden target to become visible before announcing it', () => {
+    const active = track()
+    layout.headings.four.checkVisibility = () => false
+    press('four')
+    active.refresh()
+    expect(changes).toEqual([['one', 'initial']])
+    layout.headings.four.checkVisibility = () => true
+    active.refresh()
+    expect(changes.at(-1)).toEqual(['four', 'link-press'])
+  })
+
   it('lets go of a pin that is not held where no jump to it ends', () => {
     track()
     tracker!.pin('three', { reason: 'hash-change' })
@@ -203,6 +305,18 @@ describe('trackActiveSection', () => {
     expect(changes.at(-1)).toEqual(['two', 'scroll'])
   })
 
+  it.each(['wheel', 'touchstart'])('ignores a canceled %s during a jump', (type) => {
+    track()
+    press('four')
+    layout.scrollTo(700)
+    const target = layout.headings.two
+    target.addEventListener(type, (event) => event.preventDefault(), { once: true })
+    input(type, target)
+    expect(changes.at(-1)).toEqual(['four', 'link-press'])
+    input(type, target)
+    expect(changes.at(-1)).toEqual(['two', 'scroll'])
+  })
+
   it('is not released by input that does not scroll the container', () => {
     track()
     const button = document.createElement('button')
@@ -214,6 +328,7 @@ describe('trackActiveSection', () => {
     press('four')
     layout.scrollTo(700)
     input('wheel', inner)
+    input('keydown', inner, { key: 'PageDown' })
     input('wheel', layout.scroller, { ctrlKey: true })
     input('pointerdown', layout.headings.two)
     input('keydown', layout.scroller, { key: 'Tab' })

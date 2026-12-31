@@ -1742,7 +1742,10 @@ with `platform.os.android` stubbed for the Android branch.
 the controller as the runtime (kept per instance), `value` the controlled key, `composingValue`
 state, the internal `fieldDisabled` and `renderer` (`{ flushSync }`, which a renderer whose input
 is controlled passes so the value is in the DOM before the event ends). The Clear is present while
-there is something to clear or with `keepMounted`. `searchFieldInputPrimitive` with
+there is something to clear or with `keepMounted`, which leaves an unavailable Clear `inert`.
+An accepted Clear, a form reset that was not prevented, and detaching the Input discard any
+unfinished composition. Releasing a replaced Input or Clear leaves its successor connected.
+`searchFieldInputPrimitive` with
 `searchFieldInputTags` is the Input: a `fieldControl` (not native-value: the value is the Root's)
 linked through the internal `root` option, its `input` and `keydown` the controller's, Enter then
 committing the Field's validation through `NativeControl`, and its id registered as the Root's

@@ -76,6 +76,18 @@ describe('search highlight', () => {
     )
   })
 
+  it('distinguishes a zero match limit from an empty result', () => {
+    const capped = { index: -1, count: 0, limited: true }
+    const empty = { ...capped, limited: false }
+    expect(getSearchHighlightCountText(undefined, capped)).toBe('0+')
+    expect(getSearchHighlightResultsText(undefined, capped)).toBe('0+ results')
+    const labels = { noResults: 'Nothing found', results: 'Found {total}' }
+    expect(getSearchHighlightCountText(labels, capped)).toBe('0+')
+    expect(getSearchHighlightResultsText(labels, capped)).toBe('Found 0+')
+    expect(getSearchHighlightCountText(labels, empty)).toBe('Nothing found')
+    expect(getSearchHighlightResultsText(labels, empty)).toBe('Nothing found')
+  })
+
   it('chooses the form of the results', () => {
     const text = (count: number, limited = false) =>
       getSearchHighlightResultsText(undefined, { count, limited })

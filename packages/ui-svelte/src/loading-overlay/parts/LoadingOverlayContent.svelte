@@ -4,8 +4,8 @@
   import { usePart } from '../../internals/primitive.svelte'
   import type { LoadingOverlayContentProps } from '../types'
 
-  let { ref = $bindable(null), ...rest }: LoadingOverlayContentProps & { ref?: HTMLElementTagNameMap['div'] | null | undefined } = $props()
-  const part = usePart('loading-overlay', 'content', () => ({  }), () => rest, { ref: (node) => (ref = node as typeof ref) })
+  let { ref = $bindable(null), inert, ...rest }: LoadingOverlayContentProps & { ref?: HTMLElementTagNameMap['div'] | null | undefined } = $props()
+  const part = usePart('loading-overlay', 'content', () => ({ inert }), () => rest, { ref: (node) => (ref = node as typeof ref) })
 </script>
 
 <Part {part} tag="div" />

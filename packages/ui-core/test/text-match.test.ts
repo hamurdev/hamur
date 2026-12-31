@@ -74,6 +74,15 @@ describe('findTextMatches', () => {
     ).toHaveLength(1)
   })
 
+  it.each(['1', '#', '*'])('distinguishes the keycap emoji from its base %s', (base) => {
+    const keycap = `${base}\ufe0f\u20e3`
+    expect(findTextMatches(keycap, base)).toEqual([])
+    expect(findTextMatches(base, keycap)).toEqual([])
+    expect(findTextMatches(keycap, keycap)).toEqual([[0, 3]])
+    expect(findTextMatches(keycap, `${base}\u20e3`)).toEqual([[0, 3]])
+    expect(findTextMatches(`${keycap}e\u0301`, 'e')).toEqual([[3, 5]])
+  })
+
   it('never splits an emoji', () => {
     const family = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}'
     expect(findTextMatches(`x${family}y`, family)).toEqual([[1, 1 + family.length]])
@@ -85,6 +94,13 @@ describe('findTextMatches', () => {
     ])
     expect(findTextMatches('\u{1F600}', '\ud83d')).toEqual([])
     expect(findTextMatches('\u2764\ufe0f!', '\u2764')).toEqual([[0, 2]])
+  })
+
+  it('keeps the enclosing keycap distinct from a digit with or without a variation selector', () => {
+    const keycap = '1\ufe0f\u20e3'
+    expect(findTextMatches('1', keycap)).toEqual([])
+    expect(findTextMatches(keycap, '1')).toEqual([])
+    expect(findTextMatches(keycap, '1\u20e3')).toEqual([[0, 3]])
   })
 
   it('reads a run of whitespace as one space, and passes a soft hyphen', () => {
@@ -141,6 +157,29 @@ describe('findTextMatches', () => {
     }
   })
 
+  it.each([
+    { name: 'family', emoji: '👨‍👩‍👧', part: '👨' },
+    { name: 'skin tone', emoji: '👍🏽', part: '👍' },
+    { name: 'flag', emoji: '🇹🇷', part: '🇹' },
+  ])('keeps a $name whole without Intl.Segmenter', ({ emoji, part }) => {
+    vi.stubGlobal('Intl', { ...Intl, Segmenter: undefined })
+    try {
+      expect(found(emoji, part)).toEqual([])
+      expect(found(emoji + emoji, emoji)).toEqual([emoji, emoji])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('reads both halves of a supplementary letter at word edges without Intl.Segmenter', () => {
+    vi.stubGlobal('Intl', { ...Intl, Segmenter: undefined })
+    try {
+      expect(findTextMatches('𐐀cat cat𐐀 cat', 'cat', { wholeWord: true })).toEqual([[12, 15]])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('reads no more blocks than the limit needs', () => {
     const normalize = vi.spyOn(String.prototype, 'normalize')
     try {
@@ -181,6 +220,12 @@ describe('getTextMatchContext', () => {
     expect(getTextMatchContext(`${'a'.repeat(20)}X${'b'.repeat(20)}`, [20, 21], 3)).toBe('aaaXbbb')
     const text = '\u{1F600}\u{1F600}X\u{1F600}\u{1F600}'
     expect(getTextMatchContext(text, [4, 5], 3)).toBe('\u{1F600}X\u{1F600}')
+  })
+
+  it('cuts the context inside the limit without splitting marks or joined emoji', () => {
+    const text = 'e\u0301X👨‍👩‍👧'
+    expect(getTextMatchContext(text, [2, 3], 1)).toBe('X')
+    expect(getTextMatchContext(text, [2, 3], 3)).toBe('e\u0301X')
   })
 
   it('stays in the block', () => {

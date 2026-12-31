@@ -57,37 +57,37 @@ export interface CompositeListControllerOptions {
 export class CompositeListController {
   readonly nextIndexRef = { current: 0 }
 
-  private listeners = new Set<(map: Map<Element, CompositeMetadata<any>>) => void>()
-  private map = new Map<Element, CompositeListRegistration<any>>()
-  private isDirty = true
-  private items: readonly CompositeListItem<any>[] | null = null
-  private mutationObserver: MutationObserver | null = null
-  private mounted = false
+  #listeners = new Set<(map: Map<Element, CompositeMetadata<any>>) => void>()
+  #map = new Map<Element, CompositeListRegistration<any>>()
+  #isDirty = true
+  #items: readonly CompositeListItem<any>[] | null = null
+  #mutationObserver: MutationObserver | null = null
+  #mounted = false
 
   constructor(private options: CompositeListControllerOptions) {}
 
-  private scheduleMapUpdate() {
-    if (this.isDirty) {
+  #scheduleMapUpdate() {
+    if (this.#isDirty) {
       return
     }
-    this.isDirty = true
+    this.#isDirty = true
     this.options.requestFlush()
   }
 
   register = (node: Element, registration: CompositeListRegistration<any>) => {
-    this.map.set(node, registration)
-    this.scheduleMapUpdate()
+    this.#map.set(node, registration)
+    this.#scheduleMapUpdate()
   }
 
   unregister = (node: Element) => {
-    this.map.delete(node)
-    this.scheduleMapUpdate()
+    this.#map.delete(node)
+    this.#scheduleMapUpdate()
   }
 
   subscribeMapChange = (fn: (map: Map<Element, CompositeMetadata<any>>) => void) => {
-    this.listeners.add(fn)
+    this.#listeners.add(fn)
     return () => {
-      this.listeners.delete(fn)
+      this.#listeners.delete(fn)
     }
   }
 
@@ -101,25 +101,25 @@ export class CompositeListController {
   }
 
   mount() {
-    this.mounted = true
-    if (this.isDirty) {
-      this.flush()
+    this.#mounted = true
+    if (this.#isDirty) {
+      this.#flush()
     }
   }
 
   /** The list's owner left the page: registrations wait for the next `mount`. */
   unmount() {
-    this.mounted = false
+    this.#mounted = false
   }
 
   flushIfDirty() {
-    if (this.mounted && this.isDirty) {
-      this.flush()
+    if (this.#mounted && this.#isDirty) {
+      this.#flush()
     }
   }
 
   dispose() {
-    this.mutationObserver?.disconnect()
+    this.#mutationObserver?.disconnect()
     this.options.getElementsRef().current = []
     const labelsRef = this.options.getLabelsRef?.()
     if (labelsRef) {
@@ -127,7 +127,7 @@ export class CompositeListController {
     }
   }
 
-  private syncRefs(list: readonly CompositeListItem<any>[]) {
+  #syncRefs(list: readonly CompositeListItem<any>[]) {
     const nextMap = new Map<Element, CompositeMetadata<any>>()
     const elementsRef = this.options.getElementsRef()
     const labelsRef = this.options.getLabelsRef?.()
@@ -158,9 +158,9 @@ export class CompositeListController {
     return nextMap
   }
 
-  private observe(sortedNodes: HTMLElement[]) {
-    this.mutationObserver?.disconnect()
-    this.mutationObserver = null
+  #observe(sortedNodes: HTMLElement[]) {
+    this.#mutationObserver?.disconnect()
+    this.#mutationObserver = null
 
     // A single item can't reorder.
     if (typeof MutationObserver !== 'function' || sortedNodes.length < 2) {
@@ -186,7 +186,7 @@ export class CompositeListController {
 
         if (previousConnectedNode && sortByDocumentPosition(previousConnectedNode, node) > 0) {
           observer.disconnect()
-          this.scheduleMapUpdate()
+          this.#scheduleMapUpdate()
           return
         }
 
@@ -194,7 +194,7 @@ export class CompositeListController {
       }
     })
 
-    this.mutationObserver = observer
+    this.#mutationObserver = observer
 
     // A reorder that changes item indexes must invert at least one adjacent pair from the
     // previous sorted order. Observing each pair's common parent catches both direct item moves
@@ -210,11 +210,11 @@ export class CompositeListController {
     roots.forEach((root) => observer.observe(root, { childList: true }))
   }
 
-  private flush() {
-    const [list, automaticNodes] = getCompositeListSnapshot(this.map)
-    const nextMap = this.syncRefs(list)
+  #flush() {
+    const [list, automaticNodes] = getCompositeListSnapshot(this.#map)
+    const nextMap = this.#syncRefs(list)
 
-    const previousItems = this.items
+    const previousItems = this.#items
     const changed =
       !previousItems ||
       previousItems.length !== list.length ||
@@ -228,15 +228,15 @@ export class CompositeListController {
         )
       })
 
-    this.observe(automaticNodes)
-    this.items = list
-    this.isDirty = false
+    this.#observe(automaticNodes)
+    this.#items = list
+    this.#isDirty = false
 
     if (!changed) {
       return
     }
 
-    this.listeners.forEach((listener) => listener(nextMap))
+    this.#listeners.forEach((listener) => listener(nextMap))
     this.options.onMapChange?.(nextMap)
   }
 }

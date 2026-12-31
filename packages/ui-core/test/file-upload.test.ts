@@ -423,7 +423,7 @@ describe('resolveFileUploadAdd', () => {
         name: 'file-too-large',
         options: { maxSize: 5 },
         input: file('a.pdf', { size: 6 }),
-        message: 'File must be smaller than 5 byte',
+        message: 'File must be at most 5 byte',
       },
       {
         name: 'file-too-small',
@@ -506,7 +506,7 @@ describe('resolveFileUploadAdd', () => {
         rules({ maxSize: 2_500_000, locale: 'de-DE' }),
       )
       expect(result.rejected[0].errors[0].message).toBe(
-        `File must be smaller than ${formatted(2.5, 'megabyte', 'de-DE')}`,
+        `File must be at most ${formatted(2.5, 'megabyte', 'de-DE')}`,
       )
     })
   })
@@ -592,6 +592,38 @@ describe('getFileUploadDragVerdict', () => {
       multiple: false,
       room: 1,
       expected: 'reject',
+    },
+    {
+      name: 'one matching file and one excluded by MIME without multiple',
+      items: [item('application/pdf'), item('image/png')],
+      accept: 'image/*',
+      multiple: false,
+      room: 1,
+      expected: 'unknown',
+    },
+    {
+      name: 'two matching files and one excluded by MIME without multiple',
+      items: [item('image/png'), item('application/pdf'), item('image/jpeg')],
+      accept: 'image/*',
+      multiple: false,
+      room: 1,
+      expected: 'reject',
+    },
+    {
+      name: 'two files with only extensions to check without multiple',
+      items: [item('text/plain'), item('text/plain')],
+      accept: '.md',
+      multiple: false,
+      room: 1,
+      expected: 'unknown',
+    },
+    {
+      name: 'two files with one type unavailable without multiple',
+      items: [item('image/png'), item('')],
+      accept: 'image/*',
+      multiple: false,
+      room: 1,
+      expected: 'unknown',
     },
     {
       name: 'no room left',
@@ -761,9 +793,9 @@ describe('texts', () => {
     expect(
       getFileUploadErrorText([
         { code: 'file-invalid-type', message: 'File type not accepted' },
-        { code: 'file-too-large', message: 'File must be smaller than 5 byte' },
+        { code: 'file-too-large', message: 'File must be at most 5 byte' },
       ]),
-    ).toBe('File type not accepted. File must be smaller than 5 byte')
+    ).toBe('File type not accepted. File must be at most 5 byte')
   })
 
   describe('getFileUploadAnnouncement', () => {
@@ -774,6 +806,23 @@ describe('texts', () => {
       file: file('photo.heic'),
       errors: [{ code: 'file-invalid-type' as const, message: 'File type not accepted' }],
     }
+
+    it('uses the relative path for additions, removals and rejections', () => {
+      const work = file('report.pdf')
+      const personal = file('report.pdf')
+      setFileUploadPath(work, 'work/report.pdf')
+      Object.defineProperty(personal, 'webkitRelativePath', { value: 'personal/report.pdf' })
+      expect(getFileUploadAnnouncement({ added: [work], labels })).toBe('work/report.pdf added')
+      expect(getFileUploadAnnouncement({ removed: [personal], labels })).toBe(
+        'personal/report.pdf removed',
+      )
+      const rejected = [
+        { file: work, errors: [{ code: 'duplicate' as const, message: 'Duplicate' }] },
+      ]
+      expect(getFileUploadAnnouncement({ rejected, labels })).toBe(
+        'work/report.pdf was not added: Duplicate',
+      )
+    })
 
     it.each([
       { name: 'one added', options: { added: [a] }, expected: 'a.pdf added' },
@@ -859,6 +908,27 @@ describe('getFileUploadModel', () => {
     expect(getFileUploadModel({ ...base, value: [] }).locked).toBe(false)
     expect(getFileUploadModel({ ...base, value: [], disabled: true }).locked).toBe(true)
     expect(getFileUploadModel({ ...base, value: [], readOnly: true }).locked).toBe(true)
+  })
+
+  it('keeps the identity and errors of each rejection of the same file', () => {
+    const a = file('a.pdf')
+    const { rejected } = resolveFileUploadAdd([], [a, a], rules({ accept: '.png' }))
+    const model = getFileUploadModel({ ...base, value: [], rejections: rejected })
+    const [first, second] = rejected
+    expect(getFileUploadId(first)).not.toBe(getFileUploadId(second))
+    expect(first.file).toBe(a)
+    expect(second.file).toBe(a)
+    expect(getFileUploadItemState(model, a, true, first)).toMatchObject({
+      index: 0,
+      errors: first.errors,
+    })
+    expect(getFileUploadItemState(model, a, true, second)).toMatchObject({
+      index: 1,
+      errors: second.errors,
+    })
+    expect(removeFileUploadRejection(rejected, a, second)).toEqual([first])
+    expect(removeFileUploadRejection(rejected, a)).toEqual([second])
+    expect(removeFileUploadRejection([first], a, second)).toEqual([first])
   })
 
   it('gives an item its index, path and errors', () => {

@@ -39,8 +39,13 @@ import { FileUpload, type FileUploadActions } from '@hamur/ui-angular/file-uploa
           #rejected="hamurFileUploadList"
           class="camera-capture-files"
         >
-          @for (file of rejected.files(); track file) {
-            <li hamurFileUploadItem [file]="file" class="camera-capture-file">
+          @for (record of rejected.rejections(); track record) {
+            <li
+              hamurFileUploadItem
+              [file]="record.file"
+              [rejection]="record"
+              class="camera-capture-file"
+            >
               <span hamurFileUploadItemName class="camera-capture-file-name"></span>
               <button hamurFileUploadItemRemove class="camera-capture-remove">×</button>
               <span hamurFileUploadItemError class="camera-capture-file-error"></span>

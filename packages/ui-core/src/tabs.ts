@@ -39,6 +39,15 @@ export type TabsChangeEventDetails = ChangeEventDetails<TabsChangeEventReason> &
   activationDirection: TabActivationDirection
 }
 
+export const tabsDataAttributes = {
+  /** Indicates the direction of the activation. */
+  activationDirection: 'data-activation-direction',
+  /** Indicates the orientation of the tabs. */
+  orientation: 'data-orientation',
+  /** Present while a value change action is pending or waiting. */
+  pending: 'data-pending',
+} as const
+
 /** `data-activation-direction` of every part. */
 export const tabsStateAttributesMapping: StateAttributesMapping<TabsState> = {
   tabActivationDirection: (direction) => ({ 'data-activation-direction': direction }),
@@ -92,6 +101,7 @@ export function findTabKey<Key>(
   tabMap: ReadonlyMap<Key, { value: TabValue | undefined }>,
   value: TabValue,
 ): Key | null {
+  if (value === null) return null
   for (const [key, metadata] of tabMap.entries()) {
     if (value === metadata.value) {
       return key
@@ -118,6 +128,7 @@ export function findSelectedTab<Tab extends { value: TabValue | undefined }>(
   tabs: Iterable<Tab>,
   value: TabValue,
 ): Tab | undefined {
+  if (value === null) return undefined
   for (const tab of tabs) {
     if (tab.value === value) {
       return tab
@@ -131,7 +142,7 @@ export function findFirstEnabledTabValue(
   tabs: Iterable<{ value: TabValue | undefined; disabled: boolean }>,
 ) {
   for (const tab of tabs) {
-    if (!tab.disabled) {
+    if (!tab.disabled && tab.value !== null) {
       return tab.value
     }
   }

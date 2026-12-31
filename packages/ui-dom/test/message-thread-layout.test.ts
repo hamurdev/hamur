@@ -348,6 +348,129 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
     })
   })
 
+  it('keeps the editor focused when only its message moves', async () => {
+    const { content, messages } = await render({ messages: many(3) })
+    const editor = document.createElement('textarea')
+    messages[1].element.append(editor)
+    await frames()
+    editor.focus()
+    content.prepend(messages[1].element)
+    await frames()
+    expect(document.activeElement).toBe(editor)
+  })
+
+  it('moves the initial tab stop when a bound message is moved to the end', async () => {
+    const { content, messages } = await render({ messages: many(3) })
+    expect(messages[2].element.tabIndex).toBe(0)
+    content.append(messages[0].element)
+    await frames()
+    expect(messages.map(({ element }) => element.tabIndex)).toEqual([0, -1, -1])
+  })
+
+  it('uses the new neighbor when focus leaves a removed message after a reorder', async () => {
+    const { content, messages } = await render({ messages: many(3) })
+    const [a, b, c] = messages
+    content.insertBefore(c.element, b.element)
+    await frames()
+    a.actions.focus()
+    a.remove()
+    await frames()
+    expect(document.activeElement).toBe(c.element)
+  })
+
+  it('does not undo a blur when the focused row changes style', async () => {
+    const { messages } = await render({ messages: many(3) })
+    const { element, actions } = messages[1]
+    actions.focus()
+    element.className = 'edited'
+    actions.blur()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('does not undo a blur when another message moves', async () => {
+    const { content, messages } = await render({ messages: many(3) })
+    const { actions } = messages[1]
+    actions.focus()
+    expect(document.activeElement).toBe(actions)
+    content.prepend(messages[2].element)
+    actions.blur()
+    await frames()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it('falls back to the moved message if its editor can no longer take focus', async () => {
+    const { message, content, messages } = await render({ messages: many(3) })
+    const editor = document.createElement('textarea')
+    const row = messages[1].element
+    row.append(editor)
+    await frames()
+    editor.focus()
+    expect(document.activeElement).toBe(editor)
+    message('new')
+    content.prepend(row)
+    editor.disabled = true
+    await frames()
+    expect(document.activeElement).toBe(row)
+  })
+
+  it('restores a message tab stop after its containing panel is revealed', async () => {
+    const { root, messages, message } = await render({
+      messages: many(3),
+      wrap(viewport) {
+        viewport.parentElement!.hidden = true
+        viewport.firstElementChild!.lastElementChild!.setAttribute('hidden', '')
+      },
+    })
+    const stops = () => messages.map(({ element }) => element.tabIndex)
+    expect(stops()).toEqual([-1, -1, -1])
+    root.hidden = false
+    await frames()
+    expect(stops()).toEqual([-1, 0, -1])
+    root.hidden = true
+    const added = message('new')
+    await frames()
+    root.hidden = false
+    await frames()
+    expect(added.element.tabIndex).toBe(0)
+    expect(stops()).toEqual([-1, -1, -1])
+  })
+
+  it('keeps focus in the thread when the focused message becomes hidden', async () => {
+    const { messages } = await render({ messages: many(3) })
+    messages[1].actions.focus()
+    messages[1].element.hidden = true
+    await frames()
+    expect(document.activeElement).toBe(messages[2].element)
+  })
+
+  it('restores a focused editor when the renderer moves its message', async () => {
+    const { message, content, messages } = await render()
+    const editor = document.createElement('textarea')
+    messages[1].element.append(editor)
+    await frames()
+    editor.focus()
+    message('new')
+    content.insertBefore(messages[1].element, messages[0].element)
+    await frames()
+    expect(document.activeElement).toBe(editor)
+  })
+
+  it('keeps the tab stop on the newest visible message', async () => {
+    const { message, messages } = await render({ messages: many(2) })
+    const last = message('last')
+    last.element.style.display = 'none'
+    const stops = () => [...messages, last].map(({ element }) => element.tabIndex)
+    await frames()
+    expect(stops()).toEqual([-1, 0, -1])
+    last.element.style.display = ''
+    await frames()
+    expect(stops()).toEqual([-1, -1, 0])
+    last.element.hidden = true
+    await frames()
+    expect(stops()).toEqual([-1, 0, -1])
+  })
+
   it('moves by keys and leaves the Page keys to the browser', async () => {
     const { userEvent } = await import('vitest/browser')
     const { messages, viewport, state } = await render()
@@ -573,6 +696,21 @@ describe.skipIf(isJSDOM)('MessageThread layout', () => {
       expect(distance()).toBeLessThan(1)
       expect(state.following).toBe(false)
     })
+
+    it.each(['unread', 'date-2026-01-05'])(
+      'ignores a structural key as a message id: %s',
+      async (id) => {
+        const { api, state, distance } = await renderVirtual({
+          unreadId: '150',
+          options: { initialPosition: 'end' },
+        })
+        expect(state.following).toBe(true)
+        api.scrollToMessage(id, { focus: true })
+        await frames()
+        expect(state.following).toBe(true)
+        expect(distance()).toBeLessThan(1)
+      },
+    )
 
     it('scrolls to a message that is not mounted, and focuses it when asked', async () => {
       const { api, find, viewport, state } = await renderVirtual()

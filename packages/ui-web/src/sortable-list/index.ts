@@ -51,24 +51,20 @@ const root: PartHooks = {
   },
 }
 
+const rank = (item: Element) => {
+  const index = Number(item.getAttribute('data-index') ?? -1)
+  return index < 0 ? Infinity : index
+}
+
 /** The List puts its Items in the order of the Root's value, as the five render them from it. */
 const list: PartHooks = {
-  bind(element, instance) {
-    let queued = false
+  bind(element) {
+    // The primitive resolves each index with the Root’s comparer, even when just the Item changes.
     const sort = () => {
-      queued = false
-      const order = valueOf(instance)
-      const options = instance.options as SortableListOptions
-      const equal = options.isItemEqualToValue ?? Object.is
       const items = [...element.children].filter((child) => child.localName === ITEM)
-      const rank = (item: Element) => {
-        const value = valueOfItem(item)
-        const index = order.findIndex((entry) => equal(value, entry))
-        return index === -1 ? order.length : index
-      }
       const sorted = items
-        .map((item, index) => ({ item, index, rank: rank(item) }))
-        .sort((a, b) => a.rank - b.rank || a.index - b.index)
+        .map((item) => ({ item, rank: rank(item) }))
+        .sort((a, b) => a.rank - b.rank)
         .map((entry) => entry.item)
       if (sorted.every((item, index) => item === items[index])) return
       let before: Node | null = items.at(-1)?.nextSibling ?? null
@@ -77,13 +73,14 @@ const list: PartHooks = {
         before = sorted[index]
       }
     }
-    sort()
-    return instance.watch((tracker) => {
-      void valueOf(instance.view(tracker))
-      if (queued) return
-      queued = true
-      queueMicrotask(sort)
+    const observer = new MutationObserver((records) => {
+      for (const { target, attributeName } of records) {
+        if (target === element || (attributeName && target.parentNode === element)) return sort()
+      }
     })
+    observer.observe(element, { childList: true, subtree: true, attributeFilter: ['data-index'] })
+    sort()
+    return () => observer.disconnect()
   },
 }
 
@@ -114,7 +111,10 @@ const inItem: PartHooks = {
     const item = host.parentElement?.closest(ITEM)
     if (!item) return undefined
     const observer = new MutationObserver(refresh)
-    observer.observe(item, { attributes: true, attributeFilter: ['value', 'disabled'] })
+    observer.observe(item, {
+      attributes: true,
+      attributeFilter: ['value', 'data-index', 'disabled'],
+    })
     return () => observer.disconnect()
   },
 }

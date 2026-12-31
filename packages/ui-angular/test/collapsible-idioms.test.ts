@@ -180,6 +180,7 @@ describe('Collapsible idioms', () => {
     const mounted = signal(true)
     const id = signal<string | undefined>('')
     @Component({
+      selector: 'conditional-panel-host',
       imports: [CollapsibleRoot, CollapsibleTrigger, CollapsiblePanel],
       template: `<div hamurCollapsibleRoot defaultOpen>
         <button hamurCollapsibleTrigger data-testid="trigger">T</button>
@@ -189,23 +190,57 @@ describe('Collapsible idioms', () => {
       </div>`,
     })
     class Host {
+      readonly root = viewChild.required(CollapsibleRoot)
       mounted = mounted
       id = id
     }
-    await render(Host)
+    const { component } = await render(Host)
+    const root = component.root()
     const trigger = screen.getByTestId('trigger')
     const generated = screen.getByTestId('panel').id
     expect(generated).not.toBe('')
     expect(trigger).toHaveAttribute('aria-controls', generated)
+    expect(root.panelId()).toBe(generated)
     id.set('mine')
     await flush()
     expect(trigger).toHaveAttribute('aria-controls', 'mine')
+    expect(root.panelId()).toBe('mine')
     mounted.set(false)
     await flush()
     expect(trigger).not.toHaveAttribute('aria-controls')
+    expect(root.panelId()).toBeUndefined()
     mounted.set(true)
     await flush()
     expect(trigger).toHaveAttribute('aria-controls', 'mine')
+    expect(root.panelId()).toBe('mine')
+  })
+
+  it('drops a custom panel registration on null and restores the default on undefined', async () => {
+    @Component({
+      selector: 'custom-panel-host',
+      imports: [CollapsibleRoot, CollapsibleTrigger],
+      template: `<div hamurCollapsibleRoot defaultOpen>
+        <button hamurCollapsibleTrigger data-testid="trigger">T</button>
+      </div>`,
+    })
+    class Host {
+      readonly root = viewChild.required(CollapsibleRoot)
+    }
+    const { component } = await render(Host)
+    const root = component.root()
+    const trigger = screen.getByTestId('trigger')
+    expect(root.panelId()).toBe(root.defaultPanelId)
+    root.setPanelIdState(() => 'custom')
+    await flush()
+    expect(trigger).toHaveAttribute('aria-controls', 'custom')
+    root.setPanelIdState(() => null)
+    await flush()
+    expect(trigger).not.toHaveAttribute('aria-controls')
+    expect(root.panelId()).toBeUndefined()
+    root.setPanelIdState(() => undefined)
+    await flush()
+    expect(trigger).toHaveAttribute('aria-controls', root.defaultPanelId)
+    expect(root.panelId()).toBe(root.defaultPanelId)
   })
 
   it('does not warn for hiddenUntilFound alone', async () => {

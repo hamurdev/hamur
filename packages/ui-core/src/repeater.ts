@@ -1,4 +1,5 @@
 import type { ChangeEventDetails, REASONS } from './events'
+import { formatPositionLabel, type PositionLabelValues } from './position-label'
 import { DEFAULT_SORTABLE_LIST_LABELS } from './sortable-list'
 import type {
   SortableListCanMove,
@@ -274,17 +275,16 @@ export const getRepeaterRemoveLabel = (labels: RepeaterLabels, name: string) =>
 export const getRepeaterLimitText = (
   kind: 'atMin' | 'atMax',
   labels: RepeaterLabels,
-  limits: { min: number; max: number | undefined },
-) => formatTagListLabel(labels[kind], limits)
+  { min, max }: { min: number; max: number | undefined },
+) => formatTagListLabel(labels[kind], { min, max })
 
 export function getRepeaterAnnouncement(
   kind: 'added' | 'removed' | 'undone',
   labels: RepeaterLabels,
-  values: { name: string; position: number; count: number; undo?: boolean | undefined },
+  values: PositionLabelValues & { undo?: boolean | undefined },
 ) {
-  const { undo, ...rest } = values
-  const text = formatTagListLabel(labels[kind], rest)
-  return kind === 'removed' && text && undo ? `${text} ${labels.undoAvailable}`.trim() : text
+  const text = formatPositionLabel(labels[kind], values)
+  return kind === 'removed' && text && values.undo ? `${text} ${labels.undoAvailable}`.trim() : text
 }
 
 export const REPEATER_KEY_WARNING =

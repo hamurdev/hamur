@@ -3,8 +3,27 @@ import type { ItemEqualityComparer } from './item-equality'
 
 export type ListMoveDirection = 'previous' | 'next'
 
-function includes(list: readonly unknown[], item: unknown, comparer: ItemEqualityComparer) {
-  return list.some((entry) => compareItemEquality(entry, item, comparer))
+// Reserve exact references first so a stale request cannot consume a later exact match.
+function matchItems(
+  value: readonly unknown[],
+  moving: readonly unknown[],
+  comparer = defaultItemEquality,
+) {
+  const matched: boolean[] = []
+  function take(item: unknown, equals: ItemEqualityComparer) {
+    const index = value.findIndex(
+      (entry, i) => !matched[i] && compareItemEquality(item, entry, equals),
+    )
+    if (index >= 0) matched[index] = true
+    return index
+  }
+  const positions = moving.map((item) => take(item, defaultItemEquality))
+  if (comparer !== defaultItemEquality) {
+    positions.forEach((index, i) => {
+      if (index < 0) positions[i] = take(moving[i], comparer)
+    })
+  }
+  return { matched, positions }
 }
 
 export function getListMoveByOne<Item>(options: {
@@ -14,26 +33,17 @@ export function getListMoveByOne<Item>(options: {
   comparer?: ItemEqualityComparer | undefined
 }): Item[] | null {
   const { value, moving, direction } = options
-  const comparer = options.comparer ?? defaultItemEquality
+  const { matched } = matchItems(value, moving, options.comparer)
   const result = value.slice()
-  const isMoving = result.map((item) => includes(moving, item, comparer))
+  const step = direction === 'previous' ? 1 : -1
   let changed = false
-  const swap = (a: number, b: number) => {
-    ;[result[a], result[b]] = [result[b], result[a]]
-    ;[isMoving[a], isMoving[b]] = [isMoving[b], isMoving[a]]
-    changed = true
-  }
-  if (direction === 'previous') {
-    for (let index = 1; index < result.length; index += 1) {
-      if (isMoving[index] && !isMoving[index - 1]) {
-        swap(index, index - 1)
-      }
-    }
-  } else {
-    for (let index = result.length - 2; index >= 0; index -= 1) {
-      if (isMoving[index] && !isMoving[index + 1]) {
-        swap(index, index + 1)
-      }
+  for (let i = step === 1 ? 1 : result.length - 2; i >= 0 && i < result.length; i += step) {
+    const target = i - step
+    if (matched[i] && !matched[target]) {
+      ;[result[i], result[target]] = [result[target], result[i]]
+      matched[i] = false
+      matched[target] = true
+      changed = true
     }
   }
   return changed ? result : null
@@ -46,20 +56,14 @@ export function getListMoveToIndex<Item>(options: {
   comparer?: ItemEqualityComparer | undefined
 }): Item[] {
   const { value, moving } = options
-  const comparer = options.comparer ?? defaultItemEquality
-  const index = Math.max(0, Math.min(options.index, value.length))
-  const matched = new Set<number>()
-  const resolved = moving.map((item) => {
-    const sourceIndex = value.findIndex(
-      (entry, position) => !matched.has(position) && compareItemEquality(item, entry, comparer),
-    )
-    if (sourceIndex === -1) return item
-    matched.add(sourceIndex)
-    return value[sourceIndex]!
+  const { matched, positions } = matchItems(value, moving, options.comparer)
+  const resolved = moving.map((item, i) => (positions[i] < 0 ? item : value[positions[i]]!))
+  const index = Math.trunc(options.index) || 0
+  const before: Item[] = []
+  const after: Item[] = []
+  value.forEach((item, i) => {
+    if (!matched[i]) (i < index ? before : after).push(item)
   })
-  const prefix = value.slice(0, index)
-  const before = prefix.filter((_, position) => !matched.has(position))
-  const after = value.slice(index).filter((_, position) => !matched.has(prefix.length + position))
   return [...before, ...resolved, ...after]
 }
 
@@ -68,5 +72,8 @@ export function getListPosition(
   item: unknown,
   comparer: ItemEqualityComparer = defaultItemEquality,
 ) {
-  return value.findIndex((entry) => compareItemEquality(entry, item, comparer)) + 1
+  const exact = value.findIndex((entry) => Object.is(entry, item))
+  return (
+    (exact < 0 ? value.findIndex((entry) => compareItemEquality(entry, item, comparer)) : exact) + 1
+  )
 }

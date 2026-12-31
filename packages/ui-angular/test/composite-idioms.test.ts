@@ -123,6 +123,55 @@ describe('Composite idioms', () => {
     expect(item('b')).toHaveClass('d-false')
   })
 
+  it('mutates only the class or style that changed on the current tab stop', async () => {
+    const token = signal('loading')
+    const display = signal('block')
+    @Component({
+      imports: [Composite],
+      template: `<div hamurCompositeRoot data-testid="root">
+        <div hamurCompositeItem class="own" [className]="token()" [styleFn]="style" data-testid="a">
+          A
+        </div>
+        <div hamurCompositeItem data-testid="b">B</div>
+      </div>`,
+    })
+    class Host {
+      token = token
+      style = () => ({ display: display() })
+    }
+    await render(Host)
+    const first = item('a')
+    expect(first).toHaveClass('own', 'loading')
+    expect(first.style.display).toBe('block')
+    expect(tabStops()).toEqual(['a'])
+    const changes: (string | null)[] = []
+    const observer = new MutationObserver((records) => {
+      for (const record of records) changes.push(record.attributeName)
+    })
+    observer.observe(first, { attributeFilter: ['class', 'style'] })
+    try {
+      token.set('ready')
+      await flush()
+      expect(first).toHaveClass('own', 'ready')
+      expect(changes.splice(0)).toEqual(['class'])
+
+      first.classList.remove('ready')
+      await flush()
+      expect(changes.splice(0)).toEqual(['class'])
+      token.set('')
+      await flush()
+      expect(changes).toEqual([])
+
+      display.set('none')
+      await flush()
+      expect(first.style.display).toBe('none')
+      expect(changes).toEqual(['style'])
+      expect(tabStops()).toEqual(['b'])
+    } finally {
+      observer.disconnect()
+    }
+  })
+
   it('writes the orientation and the item attributes', async () => {
     @Component({
       imports: [Composite],

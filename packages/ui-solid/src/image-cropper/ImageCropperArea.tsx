@@ -1,10 +1,11 @@
-import { createComponent, merge, untrack } from 'solid-js'
+import { createComponent } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type { ImageCropperShape } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { getImageCropperInstructionsText, imageCropperPrimitive } from '@hamur/ui-dom/image-cropper'
 import type { PartProps } from '../internals/Element'
 import { usePart, useRootInstance, useSelect } from '../internals/primitive'
+import { withTrailingParts } from '../internals/children'
 import type { UsePartProps } from '../internals/primitive'
 
 function Instructions(props: { instance: AnyInstance }) {
@@ -30,21 +31,10 @@ function Instructions(props: { instance: AnyInstance }) {
  */
 export function ImageCropperArea(props: ImageCropperAreaProps): JSX.Element {
   const instance = useRootInstance(imageCropperPrimitive, 'ImageCropper')
-  const children = (state: unknown) => {
-    const own = props.children
-    return untrack(() => [
-      typeof own === 'function' && own.length ? own(state as never) : own,
-      createComponent(Instructions, { instance }),
-    ])
-  }
   return usePart(
     instance,
     'area',
-    merge(props, {
-      get children() {
-        return children
-      },
-    }) as UsePartProps,
+    withTrailingParts(props, () => createComponent(Instructions, { instance })) as UsePartProps,
     'div',
   )
 }

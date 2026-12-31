@@ -128,10 +128,11 @@ export function getSearchHighlightCountText(
   { index, count, limited }: SearchHighlightPosition,
 ) {
   const { noResults, count: text } = getSearchHighlightLabels(labels)
-  if (count === 0) return noResults
+  const total = formatSearchHighlightTotal(count, limited)
+  if (count === 0) return limited ? total : noResults
   return formatPaginationLabel(text, {
     current: index + 1,
-    total: formatSearchHighlightTotal(count, limited),
+    total,
   })
 }
 
@@ -141,7 +142,7 @@ export function getSearchHighlightResultsText(
   { count, limited }: Omit<SearchHighlightPosition, 'index'>,
 ) {
   const { noResults, results } = getSearchHighlightLabels(labels)
-  if (count === 0) return noResults
+  if (count === 0 && !limited) return noResults
   return formatPaginationLabel(typeof results === 'function' ? results(count) : results, {
     total: formatSearchHighlightTotal(count, limited),
   })

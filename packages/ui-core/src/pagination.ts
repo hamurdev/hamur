@@ -142,7 +142,7 @@ function toCount(value: number) {
  */
 export function clampPaginationPage(page: number, totalPages: number | null) {
   const value = Number.isFinite(page) ? Math.floor(page) : 1
-  const max = totalPages == null ? Infinity : Math.max(totalPages, 1)
+  const max = totalPages == null ? Infinity : Math.max(toCount(totalPages), 1)
   return Math.min(Math.max(value, 1), max)
 }
 
@@ -161,16 +161,17 @@ export function getPaginationItemRange(
   itemCount?: number | null,
 ): { start: number; end: number } {
   const size = normalizePageSize(pageSize)
-  if (itemCount == null) {
-    const current = clampPaginationPage(page, null)
-    return { start: (current - 1) * size + 1, end: current * size }
-  }
-  const count = toCount(itemCount)
-  if (count === 0) {
+  const count = itemCount == null ? null : toCount(itemCount)
+  const pages = count == null ? null : Math.ceil(count / size)
+  return itemRange(clampPaginationPage(page, pages), size, count)
+}
+
+function itemRange(page: number, size: number, count: number | null) {
+  const offset = (page - 1) * size
+  if (page === 0 || (count != null && offset >= count)) {
     return { start: 0, end: 0 }
   }
-  const current = clampPaginationPage(page, getPaginationPageCount(count, size))
-  return { start: (current - 1) * size + 1, end: Math.min(current * size, count) }
+  return { start: offset + 1, end: Math.min(page * size, count ?? Infinity) }
 }
 
 /** The page whose first item is the first item of `page` before the page size changed. */
@@ -278,7 +279,7 @@ export function formatPaginationLabel(
   values: Record<string, number | string | null | undefined>,
 ) {
   return template.replace(/\{(\w+)\}/g, (match, key: string) => {
-    const value = values[key]
+    const value = Object.hasOwn(values, key) ? values[key] : undefined
     return value == null ? match : String(value)
   })
 }
@@ -412,15 +413,9 @@ export function getPaginationControlState(
 
 /** The texts of the model for Value, Status and an Item. */
 export function getPaginationValues(model: PaginationModel) {
-  const { start, end } = getPaginationItemRange(model.page, model.pageSize, model.itemCount)
-  return {
-    page: model.page,
-    totalPages: model.totalPages,
-    pageSize: model.pageSize,
-    itemCount: model.itemCount,
-    start,
-    end,
-  }
+  const { totalPages, pageSize, itemCount } = model
+  const page = totalPages === 0 ? 0 : model.page
+  return { page, totalPages, pageSize, itemCount, ...itemRange(page, pageSize, itemCount) }
 }
 
 export function getPaginationItemLabel(model: PaginationModel, page: number) {
@@ -435,11 +430,12 @@ export function getPaginationValueText(model: PaginationModel) {
 }
 
 export function getPaginationStatusMessage(model: PaginationModel) {
+  const values = getPaginationValues(model)
   const template =
-    model.itemCount != null
+    model.itemCount != null && (values.start > 0 || model.itemCount === 0)
       ? model.labels.statusRange
       : model.totalPages == null
         ? model.labels.statusWithoutTotal
         : model.labels.status
-  return formatPaginationLabel(template, getPaginationValues(model))
+  return formatPaginationLabel(template, values)
 }

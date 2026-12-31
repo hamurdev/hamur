@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
 import type { FileUploadError } from '@hamur/ui-core'
-import { fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
+import { fileUploadPartItem, fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { instanceContext, usePart, useRootInstance } from '../../internals/primitive'
 import { FileUploadListContext } from '../list/FileUploadList'
@@ -15,13 +15,13 @@ import { FileUploadItemContext } from './FileUploadItemContext'
  */
 export const FileUploadItem = function FileUploadItem(props: FileUploadItem.Props) {
   const instance = useRootInstance(instanceContext(fileUploadPrimitive), 'FileUpload')
-  const rejected = React.useContext(FileUploadListContext)
+  const entry = React.useContext(FileUploadListContext)
   const key = React.useId()
   const { file } = props
-  const item = React.useMemo(() => ({ key, file, rejected }), [key, file, rejected])
+  const item = React.useMemo(() => fileUploadPartItem(key, file, entry), [key, file, entry])
   return (
     <FileUploadItemContext.Provider value={item}>
-      {usePart(instance, 'item', { ...(props as object), partKey: key, rejected }, 'li')}
+      {usePart(instance, 'item', { ...(props as object), ...item, partKey: key }, 'li')}
     </FileUploadItemContext.Provider>
   )
 } as unknown as React.ForwardRefExoticComponent<

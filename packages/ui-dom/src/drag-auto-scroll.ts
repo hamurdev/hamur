@@ -1,4 +1,5 @@
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
+import { findScrollContainer } from './scroll-parent'
 
 /** How close to a scroll container's edge a drag scrolls it. */
 export const AUTO_SCROLL_EDGE = 24
@@ -19,23 +20,11 @@ export function getDragScrollport(
   axis: 'block' | 'inline',
   options?: { document?: boolean | undefined },
 ): DragScrollport | null {
-  const doc = ownerDocument(element)
-  const win = ownerWindow(element)
   const inline = axis === 'inline'
-  let container: HTMLElement | null = element.parentElement
-  while (container && container !== doc.body) {
-    const style = win.getComputedStyle(container)
-    const overflow = inline ? style.overflowX : style.overflowY
-    const scrollable = inline
-      ? container.scrollWidth > container.clientWidth
-      : container.scrollHeight > container.clientHeight
-    if (/(auto|scroll)/.test(overflow) && scrollable) {
-      break
-    }
-    container = container.parentElement
-  }
-  if (!container || container === doc.body) {
-    const page = doc.scrollingElement as HTMLElement | null
+  const container = findScrollContainer(element, axis, true)
+  if (!container) {
+    const win = ownerWindow(element)
+    const page = ownerDocument(element).scrollingElement as HTMLElement | null
     if (!options?.document || !page) {
       return null
     }

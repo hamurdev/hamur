@@ -82,6 +82,18 @@ describe('getRollingNumberView', () => {
     expect(view.number.filter(({ kind }) => kind === 'digit').map(draw)).toEqual(digits)
   })
 
+  it('keeps sibling affix keys unique when accounting parentheses appear and disappear', () => {
+    const format = { ...usd, currencySign: 'accounting' } as const
+    for (const value of [1, -1, 1, -1]) {
+      const view = us(value, format)
+      const affixes = [...view.before, ...view.after]
+      expect(new Set(affixes.map(({ key }) => key)).size).toBe(affixes.length)
+      expect(view.before.map(draw).join('')).toBe(value < 0 ? '($' : '$')
+      expect(view.after.map(draw).join('')).toBe(value < 0 ? ')' : '')
+      expect(run(view).join('')).toBe('1.00')
+    }
+  })
+
   it('leaves the sign, the parentheses and the affixes out of the run', () => {
     expect(texts(us(-1, { ...usd, currencySign: 'accounting' }))).toEqual([
       [

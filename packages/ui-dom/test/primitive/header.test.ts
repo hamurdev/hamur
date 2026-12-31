@@ -413,6 +413,60 @@ describe('headerPrimitive', () => {
       })
     })
 
+    it('restores a hidden trigger when its portaled popup opens without focus', async () => {
+      const onHiddenChange = vi.fn()
+      const { rows } = await header([{ scrollPolicy: 'hide', onHiddenChange }, {}])
+      await scrollTo(500)
+      expect(isHidden(rows[0].element)).toBe(true)
+      onHiddenChange.mockClear()
+      const popup = layer(document.createElement('div'), rows[0].button)
+      cleanups.push(() => s.popLayer(document, popup))
+      s.pushLayer(document, popup)
+      expect(isHidden(rows[0].element)).toBe(false)
+      expect(shiftOf(rows[1].element)).toBe('')
+      await settle()
+      expect(read('--sticky-offset-top')).toBe('80px')
+      expect(onHiddenChange).toHaveBeenCalledTimes(1)
+      expect(onHiddenChange.mock.lastCall![0]).toBe(false)
+    })
+
+    it.each([true, false])(
+      'keeps the click target still when a popup opens on pointerup (stays open: %s)',
+      async (open) => {
+        const { rows } = await header(specs)
+        await scrollTo(500)
+        const { button, element } = rows[2]
+        const popup = layer(document.createElement('div'), button)
+        cleanups.push(() => s.popLayer(document, popup))
+        button.addEventListener('pointerup', () => s.pushLayer(document, popup))
+        button.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+        button.dispatchEvent(new MouseEvent('pointerup', { bubbles: true }))
+        await settle()
+        expect(shiftOf(element)).toBe('40px')
+        if (!open) s.popLayer(document, popup)
+        button.click()
+        await tick()
+        expect(isHidden(rows[1].element)).toBe(!open)
+        expect(shiftOf(element)).toBe(open ? '' : '40px')
+      },
+    )
+
+    it.skipIf(!HTMLElement.prototype.showPopover)(
+      'restores hidden Rows for a native popover without focus',
+      async () => {
+        const { rows } = await header(specs)
+        const popover = document.createElement('div')
+        popover.popover = 'manual'
+        rows[2].element.append(popover)
+        await scrollTo(500)
+        expect(isHidden(rows[1].element)).toBe(true)
+        const toggled = new Promise((resolve) => popover.addEventListener('toggle', resolve))
+        popover.showPopover()
+        await toggled
+        expect(isHidden(rows[1].element)).toBe(false)
+      },
+    )
+
     it('stays while a popup of the header is open, a nested one in a portal too', async () => {
       const { rows } = await header(specs)
       const popup = document.createElement('div')
@@ -453,10 +507,14 @@ describe('headerPrimitive', () => {
       { name: 'aria-expanded alone', attributes: { 'aria-expanded': 'true' }, held: false },
     ])('with $name in the header, stays: $held', async ({ attributes, held }) => {
       const { rows } = await header(specs)
+      await scrollTo(500)
+      expect(isHidden(rows[1].element)).toBe(true)
       for (const [name, value] of Object.entries(attributes)) {
         rows[2].button.setAttribute(name, value)
       }
-      await scrollTo(500)
+      await settle()
+      expect(isHidden(rows[1].element)).toBe(!held)
+      await scrollTo(800)
       expect(isHidden(rows[1].element)).toBe(!held)
     })
 
@@ -484,6 +542,26 @@ describe('headerPrimitive', () => {
       expect(isHidden(rows[1].element)).toBe(false)
     })
 
+    it('shows when only the second navigation group changes its current page', async () => {
+      const { rows } = await header(specs)
+      const current = document.createElement('a')
+      const next = document.createElement('a')
+      rows[2].element.append(current, next)
+      rows[1].button.setAttribute('aria-current', 'page')
+      current.setAttribute('aria-current', 'page')
+      await settle()
+      await wait(200)
+      await scrollTo(500)
+      expect(isHidden(rows[1].element)).toBe(true)
+      current.removeAttribute('aria-current')
+      next.setAttribute('aria-current', 'true')
+      await settle()
+      expect(isHidden(rows[1].element)).toBe(true)
+      next.setAttribute('aria-current', 'page')
+      await settle()
+      expect(isHidden(rows[1].element)).toBe(false)
+    })
+
     it('does nothing under a Root that its CSS does not pin', async () => {
       const { element, rows } = await header(specs, { box: { position: 'static' } })
       await scrollTo(500)
@@ -501,6 +579,80 @@ describe('headerPrimitive', () => {
       expect(shiftOf(rows[2].element)).toBe('')
     })
 
+    it('starts fresh when the whole header moves to an already scrolled container', async () => {
+      const first = page
+      const { element, rows } = await header([{ scrollPolicy: 'hide' }, {}])
+      expect(isHidden(rows[0].element)).toBe(false)
+      page = layout.container()
+      page.scrollTo(500)
+      page.place(element, { height: 80 })
+      page.scroller.append(element)
+      window.dispatchEvent(new Event('resize'))
+      await settle()
+      expect(read('--sticky-scroll-padding-top')).toBe('80px')
+      expect(isHidden(rows[0].element)).toBe(false)
+      await scrollTo(600)
+      expect(isHidden(rows[0].element)).toBe(true)
+      first.scrollTo(0)
+      await settle()
+      expect(isHidden(rows[0].element)).toBe(true)
+      await scrollTo(500)
+      expect(isHidden(rows[0].element)).toBe(false)
+    })
+
+    it.each(['direct', 'wrapped', 'nested'])(
+      'hands a mounted Row to the nearest Root when it moves (%s)',
+      async (kind) => {
+        const onHiddenChange = vi.fn()
+        const source = page
+        const first = await header([{ scrollPolicy: 'hide', onHiddenChange }])
+        const row = first.rows[0].element
+        const wrapper = document.createElement('div')
+        if (kind === 'wrapped') {
+          wrapper.getBoundingClientRect = () => row.getBoundingClientRect()
+          first.element.append(wrapper)
+          wrapper.append(row)
+        }
+        await scrollTo(500)
+        expect(isHidden(row)).toBe(true)
+        onHiddenChange.mockClear()
+        page = layout.container()
+        if (kind === 'nested') first.element.append(page.scroller)
+        const second = await header([{ height: 60 }])
+        second.element.prepend(kind === 'wrapped' ? wrapper : row)
+        await settle()
+        expect(isHidden(row)).toBe(false)
+        expect(read('--sticky-offset-top')).toBe('100px')
+        expect(onHiddenChange.mock.calls.map(([hidden]) => hidden)).toEqual([false])
+
+        await scrollTo(500)
+        expect(isHidden(row)).toBe(true)
+        expect(shiftOf(second.rows[0].element)).toBe('40px')
+        expect(read('--sticky-offset-top')).toBe('60px')
+        source.scrollTo(0)
+        await settle()
+        expect(isHidden(row)).toBe(true)
+        expect(onHiddenChange.mock.calls.map(([hidden]) => hidden)).toEqual([false, true])
+        await scrollTo(0)
+        expect(isHidden(row)).toBe(false)
+        expect(shiftOf(second.rows[0].element)).toBe('')
+
+        first.element.prepend(kind === 'wrapped' ? wrapper : row)
+        await settle()
+        expect(read('--sticky-offset-top')).toBe('60px')
+        source.scrollTo(500)
+        await settle()
+        expect(isHidden(row)).toBe(true)
+        expect(shiftOf(second.rows[0].element)).toBe('')
+        expect(onHiddenChange.mock.calls.map(([hidden]) => hidden)).toEqual([
+          false,
+          true,
+          false,
+          true,
+        ])
+      },
+    )
+
     it('follows the order of Rows that swap places', async () => {
       const { element, rows } = await header([
         { scrollPolicy: 'hide', height: 40 },
@@ -513,6 +665,52 @@ describe('headerPrimitive', () => {
       expect(rows[1].element.hasAttribute('data-shifted')).toBe(false)
       expect(isHidden(rows[0].element)).toBe(true)
       expect(shiftOf(rows[0].element)).toBe('40px')
+    })
+
+    it('keeps a Row in a closed shadow when its host is adopted from another document', async () => {
+      const { element } = await header([{ height: 60 }])
+      const doc = document.implementation.createHTMLDocument('')
+      const host = doc.createElement('div')
+      doc.body.append(host)
+      const shadow = host.attachShadow({ mode: 'closed' })
+      const container = doc.createElement('div')
+      shadow.append(container)
+      const row = addRow(container, { scrollPolicy: 'hide', height: 40 })
+      expect(row.element.ownerDocument).toBe(doc)
+      element.append(host)
+      expect(row.element.ownerDocument).toBe(document)
+      await settle()
+      await scrollTo(500)
+      expect(isHidden(row.element)).toBe(true)
+      expect(shiftOf(row.element)).toBe('40px')
+    })
+
+    it('measures and releases a Row from a second copy of dom', async () => {
+      const loaded = await loadHeader()
+      // Browser mode keeps one instance of a module across `vi.resetModules()`, not across queries.
+      const copy: typeof import('../../src/header') = await import(
+        '../../src/header?copy' as '../../src/header'
+      )
+      const other = { ...loaded, headerRowPrimitive: copy.headerRowPrimitive }
+      expect(other.headerRowPrimitive).not.toBe(s.headerRowPrimitive)
+      const { element } = await header([{ height: 60 }])
+      const row = document.createElement('div')
+      row.getBoundingClientRect = () => ({ height: 40 }) as DOMRect
+      const instance = other.kernel.createInstance(other.headerRowPrimitive, {
+        host: other.testHost.host(),
+        options: { scrollPolicy: 'hide' },
+      })
+      const mounted = mountAs(row, instance, () => element)
+      await settle()
+      await tick()
+      expect(logged('error')).toBe('')
+      await scrollTo(500)
+      expect(isHidden(row)).toBe(true)
+      expect(shiftOf(row)).toBe('40px')
+      expect(read('--sticky-scroll-padding-top')).toBe('100px')
+      mounted.unmount()
+      await settle()
+      expect(read('--sticky-scroll-padding-top')).toBe('60px')
     })
 
     it('measures a Row added and one taken away later', async () => {

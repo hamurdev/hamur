@@ -197,6 +197,32 @@ describe('toast', () => {
       expect(moved.dragOffset).toEqual({ x: 0, y: 0 })
     })
 
+    it.each([
+      { step: 2, end: 59, result: 'dismiss' },
+      { step: 60, end: 59, result: 'dismiss' },
+      { step: 2, end: 50, result: 'cancel' },
+      { step: 2, end: 30, result: 'cancel' },
+      { step: 60, end: 30, result: 'cancel' },
+    ])(
+      'tracks reversal from the peak after $step pixels, ending at $end',
+      ({ step, end, result }) => {
+        const tracker = new ToastSwipeTracker()
+        tracker.start({ x: 0, y: 0 }, { x: 0, y: 0, scale: 1 })
+        tracker.move(sample(0, 0), ['down'])
+        tracker.move(sample(0, step, 0, step), ['down'])
+        tracker.move(sample(0, 60, 0, 60 - step), ['down'])
+        tracker.move(sample(0, end, 0, end - 60), ['down'])
+        expect(tracker.end(['down'], false).type).toBe(result)
+      },
+    )
+
+    it('does not choose a direction before movement', () => {
+      const tracker = new ToastSwipeTracker()
+      tracker.start({ x: 0, y: 0 }, { x: 0, y: 0, scale: 1 })
+      expect(tracker.move(sample(0, 0), ['left', 'down']).swipeDirection).toBeUndefined()
+      expect(tracker.move(sample(0, 12), ['left', 'down']).swipeDirection).toBe('down')
+    })
+
     it('cancels on a pointer cancel and on a change of mind', () => {
       const tracker = new ToastSwipeTracker()
       tracker.start({ x: 0, y: 0 }, { x: 0, y: 0, scale: 1 })

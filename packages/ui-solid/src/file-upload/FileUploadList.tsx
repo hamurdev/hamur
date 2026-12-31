@@ -1,15 +1,15 @@
-import { For, createComponent, createMemo, merge, omit, untrack } from 'solid-js'
+import { For, createComponent, merge, omit, untrack } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
+import {
+  fileUploadPrimitive,
+  selectFileUploadRejections,
+  selectFileUploadValue,
+} from '@hamur/ui-dom/file-upload'
 import type { PartProps } from '../internals/Element'
 import { usePart, useRootInstance, useSelect } from '../internals/primitive'
 import type { UsePartProps } from '../internals/primitive'
 import { FileUploadListContextProvider } from './context'
-import type { FileUploadListContext } from './context'
-
-const selectValue = (state: { value: readonly File[] }) => state.value
-const selectRejections = (state: { rejections: readonly { file: File }[] }) => state.rejections
 
 /**
  * The files of the value, or with `rejected` the files of the last attempt that were not added.
@@ -21,24 +21,27 @@ const selectRejections = (state: { rejections: readonly { file: File }[] }) => s
 export function FileUploadList(props: FileUploadListProps): JSX.Element {
   const instance = useRootInstance(fileUploadPrimitive, 'FileUpload')
   const rejected = () => props.rejected ?? false
-  const value = useSelect(instance, selectValue)
-  const rejections = useSelect(instance, selectRejections)
-  const files = createMemo(() =>
-    rejected() ? rejections().map((rejection) => rejection.file) : value(),
-  )
-  const context: FileUploadListContext = {
-    get rejected() {
-      return rejected()
-    },
-  }
+  const value = useSelect(instance, selectFileUploadValue)
+  const rejections = useSelect(instance, selectFileUploadRejections)
   const part = merge(omit(props, 'children'), {
     get children() {
       const child = props.children
       // A function without parameters is an accessor of JSX, not a function of each file.
       if (typeof child === 'function' && child.length > 0) {
         const render = child as (file: File, index: Accessor<number>) => JSX.Element
+        if (rejected()) {
+          return (
+            <For each={rejections()}>
+              {(entry, index) => (
+                <FileUploadListContextProvider value={() => entry}>
+                  {untrack(() => render(entry.file, index))}
+                </FileUploadListContextProvider>
+              )}
+            </For>
+          )
+        }
         return (
-          <For each={files()}>
+          <For each={value()}>
             {(file: File, index: Accessor<number>) => untrack(() => render(file, index))}
           </For>
         )
@@ -47,7 +50,7 @@ export function FileUploadList(props: FileUploadListProps): JSX.Element {
     },
   })
   return createComponent(FileUploadListContextProvider, {
-    value: context,
+    value: rejected,
     get children() {
       return usePart(instance, 'list', part as UsePartProps, 'ul')
     },

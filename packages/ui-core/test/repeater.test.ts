@@ -210,6 +210,17 @@ describe('the texts', () => {
     expect(getRepeaterItemLabel('x', 1, (item, index) => `${item}${index}`)).toBe('x1')
   })
 
+  it('formats the declared announcement values from getters and keeps unknown tokens', () => {
+    class Row {
+      get name() {
+        return 'Lime'
+      }
+    }
+    const row = Object.assign(new Row(), { position: 1, count: 3, other: 'ignored' })
+    const custom = { ...DEFAULT_REPEATER_LABELS, added: '{name} {position}/{count} {other}' }
+    expect(getRepeaterAnnouncement('added', custom, row)).toBe('Lime 1/3 {other}')
+  })
+
   it('announce a removal with Undo only when there is one', () => {
     const say = (undo: boolean, labels = DEFAULT_REPEATER_LABELS) =>
       getRepeaterAnnouncement('removed', labels, { ...values, undo })

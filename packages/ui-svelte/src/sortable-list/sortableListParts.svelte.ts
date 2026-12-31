@@ -1,7 +1,6 @@
 import { getContext, setContext, untrack } from 'svelte'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { SortableListFieldLink } from '@hamur/ui-dom/sortable-list'
-import type { SortableListApi } from '@hamur/ui-dom/sortable-list'
+import { SortableListFieldLink, type SortableListApi } from '@hamur/ui-dom/sortable-list'
 import { useDirection } from '../internals/direction.svelte'
 import {
   provideDefaultFieldContext,
@@ -109,16 +108,17 @@ export function useSortableListItemPart(
   uid: string,
 ): Hooked {
   const item = getContext<ItemContext | undefined>(itemKey)
+  const { 'aria-label': label, 'aria-labelledby': labelledBy, ...others } = $derived(rest())
   return {
     slot: () => ({
       ...slotProps(),
       key: uid,
-      'aria-label': rest()['aria-label'],
-      'aria-labelledby': rest()['aria-labelledby'],
+      'aria-label': label,
+      'aria-labelledby': labelledBy,
       item: item?.value,
       inItem: item !== undefined,
       itemDisabled: item?.itemDisabled,
     }),
-    rest,
+    rest: () => others,
   }
 }
