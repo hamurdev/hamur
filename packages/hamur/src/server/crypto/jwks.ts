@@ -1,5 +1,6 @@
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2251, HAMUR_E2252 } from "../../shared/diagnostics/texts/server.ts"
+import { requestStore } from "../context.ts"
 import { perOwner } from "../in-flight.ts"
 import { useStorage } from "../storage/index.ts"
 import { byKid, JWTError, jwkFits, keyFor, type JWK, type JWTAlgorithm } from "./jws.ts"
@@ -25,11 +26,15 @@ interface KeySet {
 const STALE_FOR = 3_600_000
 /** URIs whose set and fetch times are kept; the least recently used past this is dropped. */
 const MAX_URIS = 32
+/** The part of its TTL after which a set is fetched again in the background. */
+const REFRESH_AT = 0.8
 
 interface UriState {
   set?: KeySet
   /** When this process last finished a fetch of the URI, whether it succeeded or not; a fetch still running is joined instead. */
   attemptedAt?: number
+  /** When this process last started a refresh in the background. */
+  refreshedAt?: number
   failure?: JWTError
 }
 
@@ -101,17 +106,53 @@ async function candidates(set: KeySet, alg: JWTAlgorithm, kid: string | undefine
 }
 
 const fresh = (set: KeySet, ttl: number): boolean => Date.now() < set.fetchedAt + ttl * 1000
+const aging = (set: KeySet, ttl: number): boolean => Date.now() >= set.fetchedAt + ttl * 1000 * REFRESH_AT
 const usable = (set: KeySet, ttl: number): boolean => Date.now() < set.fetchedAt + ttl * 1000 + STALE_FOR
 
+/**
+ * A set within its TTL, refreshed in the background once it is aging. Past the TTL the caller waits for the fetch, except in the
+ * `FETCH_TIMEOUT` after the pause of the last one: there the last set serves while the next fetch runs.
+ */
 async function current(source: Source, state: UriState): Promise<KeySet> {
+  if (state.set && fresh(state.set, source.ttl)) {
+    if (aging(state.set, source.ttl)) refreshInBackground(source, state)
+    return state.set
+  }
+  await adoptStored(source, state)
   if (state.set && fresh(state.set, source.ttl)) return state.set
+  if (
+    state.set &&
+    usable(state.set, source.ttl) &&
+    Date.now() - (state.attemptedAt ?? -Infinity) < REFETCH_INTERVAL + FETCH_TIMEOUT
+  ) {
+    refreshInBackground(source, state)
+    return state.set
+  }
+  return refreshOrStale(source, state)
+}
+
+/** Takes the set another process stored when it is newer than this one's. */
+async function adoptStored(source: Source, state: UriState): Promise<void> {
   const stored = await useStorage("cache")
     .getItem(storageKey(source.uri))
     .catch(() => undefined)
   if (isKeySet(stored) && (!state.set || stored.fetchedAt > state.set.fetchedAt))
     state.set = { fetchedAt: stored.fetchedAt, keys: stored.keys }
-  if (state.set && fresh(state.set, source.ttl)) return state.set
-  return refreshOrStale(source, state)
+}
+
+/** Starts at most one refresh per URI per 60 s; a failed one leaves the set as it is. */
+function refreshInBackground(source: Source, state: UriState): void {
+  const now = Date.now()
+  if (now - Math.max(state.attemptedAt ?? -Infinity, state.refreshedAt ?? -Infinity) < REFETCH_INTERVAL) return
+  state.refreshedAt = now
+  const refresh = async () => {
+    await adoptStored(source, state)
+    if (!state.set || aging(state.set, source.ttl)) await refreshOrStale(source, state)
+  }
+  const running = refresh().catch(() => {})
+  const store = requestStore()
+  const waitUntil = store?.event?.waitUntil ?? store?.taskWaitUntil
+  waitUntil?.(running)
 }
 
 /** A new set, fetched at most once per URI per 60 s; while it cannot be fetched, the last set within its TTL and an hour more. */
