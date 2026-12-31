@@ -172,7 +172,7 @@ const restores: Array<() => void> = []
 
 /**
  * jsdom has no layout and no `ResizeObserver`: an element's `offsetHeight` is its inline height and
- * `resizeLevel` runs the callbacks of the observers. In the browsers both are the browser's.
+ * `flushResizeObservers` delivers size changes. Browsers handle both natively.
  */
 export function mockLayout() {
   if (!isJSDOM) {
@@ -207,8 +207,7 @@ export function mockLayout() {
   })
 }
 
-export async function resizeLevel(name: LevelName, height: number) {
-  level(name).style.height = `${height}px`
+export async function flushResizeObservers() {
   if (isJSDOM) {
     await act(() => {
       for (const callback of observers) {
