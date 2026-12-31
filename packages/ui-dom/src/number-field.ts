@@ -680,7 +680,7 @@ export interface NumberFieldApi {
 
 interface NumberFieldRuntime {
   readonly api: NumberFieldApi
-  resetEdit(): void
+  resetEdit(written?: unknown): void
   destroy(): void
 }
 
@@ -1255,7 +1255,9 @@ function createNumberFieldRuntime(context: NumberFieldContext): NumberFieldRunti
   }
   return {
     api,
-    resetEdit() {
+    resetEdit(written) {
+      // The web element writes a controlled parent's answer by property: that echo keeps the draft.
+      if (written !== undefined && written === lastChanged) return
       pendingCommit = false
       pendingCaret = lastChanged = null
       sync()
