@@ -74,6 +74,15 @@ describe('findTextMatches', () => {
     ).toHaveLength(1)
   })
 
+  it.each(['1', '#', '*'])('distinguishes the keycap emoji from its base %s', (base) => {
+    const keycap = `${base}\ufe0f\u20e3`
+    expect(findTextMatches(keycap, base)).toEqual([])
+    expect(findTextMatches(base, keycap)).toEqual([])
+    expect(findTextMatches(keycap, keycap)).toEqual([[0, 3]])
+    expect(findTextMatches(keycap, `${base}\u20e3`)).toEqual([[0, 3]])
+    expect(findTextMatches(`${keycap}e\u0301`, 'e')).toEqual([[3, 5]])
+  })
+
   it('never splits an emoji', () => {
     const family = '\u{1F468}\u200d\u{1F469}\u200d\u{1F467}'
     expect(findTextMatches(`x${family}y`, family)).toEqual([[1, 1 + family.length]])
