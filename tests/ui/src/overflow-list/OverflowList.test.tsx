@@ -1397,11 +1397,12 @@ describe.skipIf(!ported)('<OverflowList />', () => {
         await focus(item('A'))
         expect(activeId()).toBe('item-A')
 
-        await perform(() => {
-          item('A').hidden = true
-        })
-        await settle()
-
+        item('A').hidden = true
+        // jsdom drops the focus of a hidden element on a timer; only microtasks run before it.
+        for (let turn = 0; turn < 5; turn += 1) {
+          await Promise.resolve()
+        }
+        expect(activeId()).toBe('item-A')
         expect(item('A')).toHaveAttribute('tabindex', '0')
         expect(item('B')).toHaveAttribute('tabindex', '-1')
       })
