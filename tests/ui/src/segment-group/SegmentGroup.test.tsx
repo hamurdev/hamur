@@ -134,6 +134,13 @@ describe.skipIf(!ported)('<SegmentGroup />', () => {
       expect(screen.getByRole('radiogroup', { name: 'View' })).toBe(root())
     })
 
+    it('keeps the Field label when the root label reference is blank', async () => {
+      await render(<Basic rootProps={{ 'aria-labelledby': '  ' }} />)
+
+      expect(root()).toHaveAttribute('aria-labelledby', byTestId('label').id)
+      expect(screen.getByRole('radiogroup', { name: 'View' })).toBe(root())
+    })
+
     it('renders three radios named by their text, with aria-checked true on Week only', async () => {
       await render(<Basic />)
 
@@ -770,7 +777,7 @@ describe.skipIf(!ported)('<SegmentGroup />', () => {
     })
 
     it('hydrates without a mismatch and gives the checked Item the tab stop', async () => {
-      const { hydrate } = await renderToString(<Basic />)
+      const { hydrate } = await renderToString(<Basic rootProps={{ 'aria-labelledby': '  ' }} />)
 
       await expect(async () => {
         await expect(async () => {

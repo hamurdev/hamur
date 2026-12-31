@@ -25,6 +25,7 @@ import type { PartContext } from '@hamur/ui-core/primitive/index'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
+import { labelReference } from './blank-label-fallback'
 import { GridListController } from './grid-list'
 import type {
   GridListActionDetails,
@@ -719,7 +720,8 @@ export function getTagPartTag(
   }
 }
 
-const sameTag = (a: TagPartTag, b: TagPartTag) =>
+/** Compare updates to the same mounted tag, whose key is stable. */
+export const sameTag = (a: TagPartTag, b: TagPartTag) =>
   Object.is(a.value, b.value) &&
   a.label === b.label &&
   a.disabled === b.disabled &&
@@ -1058,7 +1060,8 @@ export function tagSlots<View, Options>(config: TagSlotsConfig<View, Options>) {
       attrs: {
         id: (_: View, __: Options, props: any) => `base-ui-${String(props.key)}`,
         'aria-label': (_: View, options: Options, props: any) =>
-          props['aria-label'] ?? (props.tag ? config.removeLabel(options) : undefined),
+          labelReference(props['aria-label']) ??
+          (props.tag ? config.removeLabel(options) : undefined),
         'aria-labelledby': (state: View, _: Options, props: any) => {
           const textId = props.tag ? config.parts(state)?.textId(props.tag.key) : undefined
           const id = props.id ?? `base-ui-${String(props.key)}`

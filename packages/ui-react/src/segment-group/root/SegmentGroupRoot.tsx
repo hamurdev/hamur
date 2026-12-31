@@ -1,5 +1,6 @@
 'use client'
 import * as React from 'react'
+import { withoutBlankLabelRef } from '@hamur/ui-dom/blank-label-fallback'
 import type {
   SegmentGroupChangeEventReason,
   SegmentGroupOrientation,
@@ -57,7 +58,7 @@ const segmentGroupField: RootCapability = (instance, options, props) => {
       </LabelableContext.Provider>
     </RadioGroupInstance.Provider>
   )
-  return { ...control, props: { ...control.props, children } }
+  return { ...control, props: { ...withoutBlankLabelRef(control.props), children } }
 }
 
 const Root = createParts(segmentGroupPrimitive, segmentGroupTags, segmentGroupField).Root
@@ -86,15 +87,14 @@ export function SegmentGroupItem<Value>(props: SegmentGroupItem.Props<Value>): R
  */
 export function SegmentGroupIndicator(props: SegmentGroupIndicator.Props) {
   const instance = useRootInstance(SegmentGroupInstance, 'SegmentGroup')
-  // The server can't measure the Item: the client's first render writes the position.
   const own = { ...props, suppressHydrationWarning: true }
   const element = usePart(instance, 'indicator', own, 'span')
   if (!element) return null
   return (
-    <React.Fragment>
+    <>
       {element}
       {props.renderBeforeHydration && <PrehydrationScript script={script} />}
-    </React.Fragment>
+    </>
   )
 }
 

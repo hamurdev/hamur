@@ -1,6 +1,7 @@
 import { computed, createTextVNode, inject, onMounted, provide, useId } from 'vue'
 import type { ComputedRef, InjectionKey } from 'vue'
 import type { TagState } from '@hamur/ui-core'
+import { withoutBlankLabelRef } from '@hamur/ui-dom/blank-label-fallback'
 import { getTagPartTag, warnTagPartOutsideTag } from '@hamur/ui-dom/tag-list'
 import type { TagPartTag } from '@hamur/ui-dom/tag-list'
 import type { PartLife } from './primitive'
@@ -71,6 +72,9 @@ export const tagPartLife =
                   ? attrs['aria-label']
                   : target[name as string],
       }),
+      get attrs() {
+        return slot === 'tagRemove' ? withoutBlankLabelRef(attrs, 'aria-label') : attrs
+      },
       children:
         slot === 'tagText'
           ? (children) =>
