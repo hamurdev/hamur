@@ -206,8 +206,12 @@ const sourceFailed = (event: HamurEvent, error: unknown): Response =>
     ? failed(event, error.message, `@hamur/seo: sitemap source ${publicName(error.source)} failed`)
     : failed(event, `sitemap failed: ${reason(error)}`, "@hamur/seo: sitemap failed")
 
+export const sitemapLoop = (event: HamurEvent): Response | undefined =>
+  event.request.headers.has(LOOP_HEADER) ? failed(event, LOOP, LOOP, 508) : undefined
+
 async function sitemapListing(event: HamurEvent): Promise<{ listing: Listing; origin: string } | Response> {
-  if (event.request.headers.has(LOOP_HEADER)) return failed(event, LOOP, LOOP, 508)
+  const loop = sitemapLoop(event)
+  if (loop) return loop
   const { url: origin } = useSiteConfig(event)
   if (origin === undefined) return failed(event, NEEDS_URL, NEEDS_URL)
   try {
