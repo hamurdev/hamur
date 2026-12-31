@@ -64,6 +64,43 @@ describe('value label', () => {
     expect(hasNullItemLabel(items as never)).toBe(expected)
   })
 
+  it('requires an own, non-nullish record label for a null selection', () => {
+    for (const items of [{ null: null }, { null: undefined }, Object.create({ null: 'None' })]) {
+      expect(hasNullItemLabel(items)).toBe(false)
+      expect(resolveSelectedLabel(null, items)).toBe('')
+    }
+
+    for (const label of ['', 0, false, 'None']) {
+      const items = { null: label }
+      expect(hasNullItemLabel(items)).toBe(true)
+      expect(resolveSelectedLabel(null, items)).toBe(label)
+    }
+  })
+
+  it('distinguishes undefined from null in flat and grouped label detection', () => {
+    const unset = { value: undefined, label: 'Unset' }
+    const unlabeled = { value: null, label: null }
+    const none = { value: null, label: 'None' }
+
+    for (const items of [
+      [unset],
+      [unset, unlabeled],
+      [{ items: [unset] }],
+      [{ items: [unset, unlabeled] }],
+    ]) {
+      expect(hasNullItemLabel(items)).toBe(false)
+      expect(resolveSelectedLabel(null, items)).toBe('')
+    }
+
+    for (const items of [
+      [unset, none],
+      [{ items: [unset] }, { items: [none] }],
+    ]) {
+      expect(hasNullItemLabel(items)).toBe(true)
+      expect(resolveSelectedLabel(null, items)).toBe('None')
+    }
+  })
+
   it('resolves the label of the selected value', () => {
     const items = [
       { value: 'a', label: 'Alpha' },
