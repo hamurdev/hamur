@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Carousel } from '@base-ui/react/carousel'
 import { createRenderer, enterWithMouse, isJSDOM } from '#test-utils'
@@ -182,6 +183,76 @@ describe('Carousel autoplay', () => {
       expect(onPlayingChange).not.toHaveBeenCalled()
     })
 
+    it('releases a hidden page hold while autoplay is disabled', async () => {
+      const { setProps } = await render(<Autoplay />)
+      await setPageHidden(true)
+      expect(root()).toHaveAttribute('data-paused')
+      await setProps({ rootProps: { autoplay: false } })
+      expect(root()).not.toHaveAttribute('data-playing')
+      await setPageHidden(false)
+      await setProps({ rootProps: { autoplay: true } })
+      expect(root()).toHaveAttribute('data-playing')
+      expect(root()).not.toHaveAttribute('data-paused')
+      expect(viewport()).toHaveAttribute('aria-live', 'off')
+    })
+
+    it('respects reduced motion when autoplay is first enabled after mount', async () => {
+      stubReducedMotion(true)
+      const onPlayingChange = vi.fn()
+      const { setProps } = await render(
+        <Autoplay rootProps={{ autoplay: false, onPlayingChange }} />,
+      )
+      expect(root()).not.toHaveAttribute('data-playing')
+      await setProps({ rootProps: { autoplay: true, onPlayingChange } })
+      expect(root()).not.toHaveAttribute('data-playing')
+      expect(reasons(onPlayingChange)).toEqual(['initial'])
+      await fireEvent.click(autoplayControl())
+      expect(root()).toHaveAttribute('data-playing')
+      expect(reasons(onPlayingChange)).toEqual(['initial', 'autoplay-press'])
+    })
+
+    it('keeps the focus exception when a controlled start is accepted', async () => {
+      const onPlayingChange = vi.fn()
+      function Controlled() {
+        const [playing, setPlaying] = React.useState(false)
+        return (
+          <Autoplay
+            rootProps={{
+              playing,
+              onPlayingChange: (value: boolean) => {
+                onPlayingChange(value)
+                setPlaying(value)
+              },
+            }}
+          />
+        )
+      }
+      const { user } = await render(<Controlled />)
+      await fireEvent.click(autoplayControl())
+      expect(root()).toHaveAttribute('data-playing')
+      await act(async () => screen.getByTestId('before').focus())
+      await user.keyboard('{Tab}')
+      expect(document.activeElement).toBe(autoplayControl())
+      expect(onPlayingChange).toHaveBeenCalledTimes(1)
+    })
+
+    it('stops for keyboard focus after an external restart of controlled playback', async () => {
+      const onPlayingChange = vi.fn()
+      const { setProps, user } = await render(
+        <Autoplay rootProps={{ playing: false, onPlayingChange }} />,
+      )
+      await fireEvent.click(autoplayControl())
+      await setProps({ rootProps: { playing: true, onPlayingChange } })
+      expect(root()).toHaveAttribute('data-playing')
+      await setProps({ rootProps: { playing: false, onPlayingChange } })
+      expect(root()).not.toHaveAttribute('data-playing')
+      await setProps({ rootProps: { playing: true, onPlayingChange } })
+      await act(async () => screen.getByTestId('before').focus())
+      await user.keyboard('{Tab}')
+      expect(document.activeElement).toBe(autoplayControl())
+      expect(reasons(onPlayingChange)).toEqual(['autoplay-press', 'focus-in'])
+    })
+
     it('a hidden page holds rotation until it is visible again', async () => {
       const onPlayingChange = vi.fn()
       await render(<Autoplay rootProps={{ onPlayingChange }} />)
@@ -322,6 +393,35 @@ describe('Carousel autoplay', () => {
       await tick(1)
       expect(values(onValueChange)).toEqual([1])
       expect(onPlayingChange).not.toHaveBeenCalled()
+    })
+
+    it('resumes when the pointer left while autoplay was disabled', async () => {
+      const onValueChange = vi.fn()
+      const { setProps } = await render(<Autoplay rootProps={{ onValueChange }} />)
+      await untilMeasured()
+      await act(async () => enterWithMouse(root()))
+      expect(root()).toHaveAttribute('data-paused')
+      await setProps({ rootProps: { autoplay: false, onValueChange } })
+      await fireEvent.pointerLeave(root(), { pointerType: 'mouse' })
+      await fireEvent.mouseLeave(root())
+      await setProps({ rootProps: { autoplay: true, onValueChange } })
+      await tick(INTERVAL)
+      expect(values(onValueChange)).toEqual([1])
+    })
+
+    it('does not rotate when autoplay is enabled in a hidden page', async () => {
+      const onValueChange = vi.fn()
+      const { setProps } = await render(<Autoplay rootProps={{ autoplay: false, onValueChange }} />)
+      await untilMeasured()
+      await setPageHidden(true)
+      await setProps({ rootProps: { autoplay: true, onValueChange } })
+      expect(root()).toHaveAttribute('data-paused')
+      expect(viewport()).toHaveAttribute('aria-live', 'polite')
+      await tick(INTERVAL)
+      expect(onValueChange).not.toHaveBeenCalled()
+      await setPageHidden(false)
+      await tick(INTERVAL)
+      expect(values(onValueChange)).toEqual([1])
     })
 
     it('freezes the timer while the page is hidden', async () => {
