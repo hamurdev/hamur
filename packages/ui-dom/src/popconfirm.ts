@@ -139,11 +139,11 @@ function createPopconfirmRuntime(runtime: PopoverRuntime, extras: Extras) {
   }
 
   function confirm(event: Event, part: Part) {
-    if (part.props.disabled) {
+    if (part.props.disabled || extras.controller) {
       event.preventDefault()
       return
     }
-    if (extras.controller || !isOpen()) return
+    if (!isOpen()) return
     const controller = new AbortController()
     let canceled = false
     const { activeTriggerElement, payload } = store.state as Props

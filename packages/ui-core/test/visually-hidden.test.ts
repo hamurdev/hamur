@@ -1,14 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '../src/index'
+import {
+  getVisuallyHiddenProps,
+  visuallyHiddenCssText,
+  visuallyHiddenPrimitive,
+  visuallyHiddenStyle,
+} from '../src/index'
+import type { OptionDescriptor } from '../src/primitive/options'
 import {
   getHiddenInputStyle,
   visuallyHiddenInput,
   visuallyHiddenInputPinned,
 } from '../src/checked-control'
 import { styleToString } from '../src/props'
-
-const api = core as Record<string, any>
-const built = api.visuallyHiddenStyle != null
 
 const ROW_5 = {
   clipPath: 'inset(50%)',
@@ -22,36 +25,33 @@ const ROW_5 = {
   position: 'absolute',
 }
 
-describe.skipIf(!built)('visuallyHiddenStyle', () => {
+describe('visuallyHiddenStyle', () => {
   it('has the keys and values of row 5, in order', () => {
-    expect(api.visuallyHiddenStyle).toEqual(ROW_5)
-    expect(Object.keys(api.visuallyHiddenStyle)).toEqual(Object.keys(ROW_5))
+    expect(visuallyHiddenStyle).toEqual(ROW_5)
+    expect(Object.keys(visuallyHiddenStyle)).toEqual(Object.keys(ROW_5))
   })
 
   it('is frozen', () => {
-    expect(Object.isFrozen(api.visuallyHiddenStyle)).toBe(true)
+    expect(Object.isFrozen(visuallyHiddenStyle)).toBe(true)
   })
 
   it('is the style the hidden input uses', () => {
-    expect(visuallyHiddenInput).toBe(api.visuallyHiddenStyle)
+    expect(visuallyHiddenInput).toBe(visuallyHiddenStyle)
   })
 
   it('is what getVisuallyHiddenProps returns as its style', () => {
-    expect(api.getVisuallyHiddenProps().style).toBe(api.visuallyHiddenStyle)
+    expect(getVisuallyHiddenProps().style).toBe(visuallyHiddenStyle)
   })
 
   it('has the declarations of visuallyHiddenCssText', () => {
-    expect(api.visuallyHiddenCssText).toBe(styleToString(api.visuallyHiddenStyle))
-    expect(api.visuallyHiddenCssText).toContain('clip-path: inset(50%)')
-    expect(api.visuallyHiddenCssText).toContain('position: absolute')
+    expect(visuallyHiddenCssText).toBe(styleToString(visuallyHiddenStyle))
+    expect(visuallyHiddenCssText).toContain('clip-path: inset(50%)')
+    expect(visuallyHiddenCssText).toContain('position: absolute')
   })
 
   it('has no option with a default', () => {
-    expect(
-      Object.values(api.visuallyHiddenPrimitive.options).filter(
-        (descriptor: any) => descriptor.default !== undefined,
-      ),
-    ).toEqual([])
+    const options = Object.values<OptionDescriptor<unknown>>(visuallyHiddenPrimitive.options)
+    expect(options.filter((descriptor) => descriptor.default !== undefined)).toEqual([])
   })
 })
 

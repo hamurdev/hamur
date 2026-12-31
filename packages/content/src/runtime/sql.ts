@@ -16,7 +16,7 @@ type Values = ReturnType<SqlFragment[typeof sqlFragment]>["values"]
 export interface SqlTable {
   name: string
   dialect: Dialect
-  /** Entry field to column, `{ id: "id", path: "path", locale: "locale" }`; a column holds text or NULL. */
+  /** Entry field to column, `{ id: "id", path: "path", locale: "locale" }`; a column holds text or NULL, that of `id` never NULL. */
   columns: Readonly<Record<string, string>>
   /** The JSON column every other field is read from, holding the entry's `JSON.stringify`. */
   data: string
@@ -44,12 +44,16 @@ interface Operand {
   json?(): string
   /** True when the value is an array one of whose elements passes `test`. */
   elements(test: (element: Operand) => string): string
+  /** The column the whole value is, which an index may hold. */
+  column?: string
 }
 
 const TRUE = "(1 = 1)"
 const FALSE = "(1 = 0)"
 const RANKS = { boolean: 1, number: 2, string: 3 } as const
 const UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+/** The most strings of `IN` lists one MySQL statement binds as values of their own; it takes 65,535 values in all. */
+const MYSQL_LISTED = 50_000
 
 /** A JSON string, then a number, then anything else, in the text postgres writes for a jsonb value. */
 const TOKENS = '("(?:[^"\\\\]|\\\\.)*")|(-?[0-9][0-9.]*)|([^"0-9-]+)'
@@ -71,6 +75,7 @@ const label = (segment: string): string => `."${segment.replaceAll("\\", "\\\\")
 class Writer {
   readonly values: Values = []
   readonly #bound = new Map<string, string>()
+  #listed = 0
 
   constructor(
     readonly table: SqlTable,
@@ -145,6 +150,7 @@ class Writer {
         number: () => this.nothing("double precision"),
         text: () => column,
         elements: () => FALSE,
+        ...(rest.length ? {} : { column }),
       }
     }
     const saved = this.saved(field)
@@ -315,6 +321,29 @@ class Writer {
     return `(${operand.rank()} = ${rank} AND ${this.key(operand, value as string | number | boolean).join(" = ")})`
   }
 
+  /**
+   * `exact`, and before it on a column the strings compared in the column's own collation, which an index serves. Equal bytes
+   * are equal in every collation, so the first test drops no row that `exact` keeps. SQLite's index serves its exact `=`.
+   */
+  indexed(operand: Operand, operator: "=" | "IN", list: readonly unknown[], exact: () => string): string {
+    const texts = list.filter((item) => typeof item === "string")
+    const { column } = operand
+    if (column === undefined || texts.length === 0) return exact()
+    if (operator === "=")
+      return this.dialect === "sqlite" ? exact() : `(${column} = ${this.param(texts[0]!, "text")} AND ${exact()})`
+    if (this.dialect === "mysql") {
+      if (this.#listed + texts.length > MYSQL_LISTED) return exact()
+      this.#listed += texts.length
+      return `(${column} IN (${texts.map((text) => this.param(text, "text")).join(", ")}) AND ${exact()})`
+    }
+    const bound = this.param(JSON.stringify(texts), "text")
+    const test =
+      this.dialect === "sqlite"
+        ? `IN (SELECT "value" FROM json_each(${bound}))`
+        : `= ANY (ARRAY(SELECT jsonb_array_elements_text(CAST(${bound} AS jsonb))))`
+    return `(${column} ${test} AND ${exact()})`
+  }
+
   /** Three-valued: NULL when the field or the value is null, as SQL compares. */
   ordered(operand: Operand, value: unknown, operator: ">" | ">=" | "<" | "<="): string {
     if (value === null || value === undefined) return this.dialect === "postgres" ? "CAST(NULL AS boolean)" : "NULL"
@@ -376,7 +405,7 @@ class Writer {
       case "IS NOT NULL":
         return `(${operand.rank()} IS NOT NULL)`
       case "=":
-        return this.equal(operand, value)
+        return this.indexed(operand, "=", [value], () => this.equal(operand, value))
       case "<>":
         if (value === null || value === undefined) return FALSE
         return `(${operand.rank()} IS NOT NULL AND NOT ${this.equal(operand, value)})`
@@ -392,7 +421,9 @@ class Writer {
         if (operator === "NOT IN" && list.includes(null)) return FALSE
         const found = () =>
           `(${this.among(operand, list)} OR ${operand.elements((element) => this.among(element, list))})`
-        return operator === "IN" ? found() : `(${operand.rank()} IS NOT NULL AND NOT ${found()})`
+        return operator === "IN"
+          ? this.indexed(operand, "IN", list, found)
+          : `(${operand.rank()} IS NOT NULL AND NOT ${found()})`
       }
       case "BETWEEN":
       case "NOT BETWEEN": {
@@ -435,8 +466,11 @@ class Writer {
     return `(${out})`
   }
 
-  /** Null first ascending, then the type order, numbers by value and text in code point order. */
+  /** Null first ascending, then the type order, numbers by value and text in code point order. `id` is ordered by its bare column, so an index can give the order. */
   orderBy(field: string, direction: QueryDirection): string {
+    const { columns } = this.table
+    if (Object.hasOwn(columns, field) && columns[field] === columns.id)
+      return `${this.binary(this.quote(columns.id!))} ${direction}`
     const operand = this.operand(field)
     return [
       `COALESCE(${operand.rank()}, 0)`,

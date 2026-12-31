@@ -139,6 +139,17 @@ describe('labels', () => {
     expect(labels.next).toBe('Next source')
   })
 
+  it('leaves inherited property names literal while replacing supplied values', () => {
+    const template = '{number}: {title} {constructor} {toString} {__proto__}'
+    expect(formatCitationLabel(template, { number: 1, title: 'Alpha' })).toBe(
+      '1: Alpha {constructor} {toString} {__proto__}',
+    )
+  })
+
+  it('replaces an explicitly supplied value even when its name is inherited by default', () => {
+    expect(formatCitationLabel('{constructor}', { constructor: 'Custom' })).toBe('Custom')
+  })
+
   it('does not replace a placeholder a title brings', () => {
     expect(formatCitationLabel('{number}: {title} {other}', { number: 1, title: '{number}' })).toBe(
       '1: {number} {other}',

@@ -837,7 +837,7 @@ const COLOR_FUNCTION_SPACES = new Set<ColorSpaceName>([
 ])
 
 function parseColorFunction(body: string): Color | null {
-  const match = /^\s*([a-z0-9-]+)(?=[\s/]|$)(.*)$/.exec(body)
+  const match = /^\s*([a-z0-9-]+)(?=[\s/]|$)(.*)$/s.exec(body)
   if (!match) {
     return null
   }

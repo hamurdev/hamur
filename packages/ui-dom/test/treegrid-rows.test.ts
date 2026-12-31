@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TreegridController } from '../src/treegrid'
 import type { TreegridRowMeta, TreegridSection } from '../src/treegrid'
 
@@ -148,6 +148,42 @@ describe('TreegridController rows', () => {
     parents.footer.append(head.element)
     controller.rowChanged()
     expect(rows()).toEqual(['body:(src)', 'body:src', 'footer:h1'])
+  })
+
+  it.each([
+    { target: 'row', reuse: 'other' },
+    { target: 'cell', reuse: 'other' },
+    { target: 'row', reuse: 'focused' },
+    { target: 'cell', reuse: 'focused' },
+    { target: 'outside', reuse: 'other' },
+  ])('keeps focus on $target after recycling the $reuse row', async ({ target, reuse }) => {
+    const { controller, params, row } = setup(['src', 'docs', 'readme'])
+    params.virtualized = true
+    params.onRowHighlighted = vi.fn()
+    const first = row('src')
+    const recycled = reuse === 'focused' ? first : row('readme')
+    const from = target === 'cell' ? first.cells[1] : first.element
+    const to = target === 'cell' ? recycled.cells[1] : recycled.element
+    const outside = document.body.appendChild(document.createElement('button'))
+    from.addEventListener('keydown', controller.onKeyDown)
+    from.focus()
+    from.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', cancelable: true }))
+    expect(params.onRowHighlighted).toHaveBeenCalledWith(
+      'docs',
+      expect.objectContaining({ reason: 'keyboard', index: 1 }),
+    )
+    expect(document.activeElement).toBe(from)
+    expect(controller.getTabStopTarget()).toBe(from)
+
+    recycled.meta.value = 'docs'
+    recycled.meta.index = 1
+    controller.rowChanged()
+    if (target === 'outside') outside.focus()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(document.activeElement).toBe(target === 'outside' ? outside : to)
+    expect(controller.getTabStopTarget()).toBe(target === 'outside' ? from : to)
+    controller.dispose()
   })
 
   it('puts the tab stop on the focused cell of a header, body or footer row', async () => {

@@ -1052,7 +1052,7 @@ export function createAccessRules<K extends "basicAuth" | "ipRestriction">(
         (rule): rule is Exclude<RouteRule[K], false | undefined> => Boolean(rule),
       )
       return {
-        files: met.filter((rule, index) => met.findIndex((one) => accessId(one) === accessId(rule)) === index),
+        files: met.filter((rule, index) => met.findIndex((one) => sameAccess(one, rule)) === index),
         route,
       }
     },
@@ -1065,6 +1065,27 @@ function accessId(rule: RouteRule["basicAuth"] | RouteRule["ipRestriction"]): st
   return "username" in rule
     ? JSON.stringify([rule.username, rule.password])
     : JSON.stringify([rule.allow?.toSorted(), rule.deny?.toSorted()])
+}
+
+const listIds = /* @__PURE__ */ new WeakMap<string[], string>()
+
+/** The list's entries whatever their order, written once for a list of the table, which nothing changes. */
+function listId(list: string[]): string {
+  const id = listIds.get(list) ?? JSON.stringify(list.toSorted())
+  listIds.set(list, id)
+  return id
+}
+
+const sameList = (a?: string[], b?: string[]): boolean => a === b || (!!a && !!b && listId(a) === listId(b))
+
+/** `accessId` of both rules is the same; a merged rule holds the lists of the table, so the same list is not read. */
+export function sameAccess<T extends Exclude<RouteRule["basicAuth"] | RouteRule["ipRestriction"], false | undefined>>(
+  one: T,
+  other: T,
+): boolean {
+  if (one === other) return true
+  if ("username" in one || "username" in other) return accessId(one) === accessId(other)
+  return sameList(one.allow, other.allow) && sameList(one.deny, other.deny)
 }
 
 /**
