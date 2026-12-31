@@ -224,7 +224,7 @@ export class SortableListController {
     threshold: SORTABLE_LIST_DRAG_THRESHOLD,
     holdDistance: SORTABLE_LIST_HOLD_DISTANCE,
     onStart: (gesture) => {
-      this.session = this.createSession('pointer', gesture.item, gesture.from)
+      this.session = this.createSession('pointer', gesture.from)
       this.clearFrame.cancel()
       this.notify()
     },
@@ -328,7 +328,8 @@ export class SortableListController {
   /** Called by the adapter after every render, with the value it rendered. */
   afterRender(value: readonly unknown[]) {
     const params = this.getParams()
-    if ((this.session || this.gesture) && (params.disabled || params.readOnly)) {
+    const moving = this.session ?? this.gesture
+    if (moving && (params.disabled || params.readOnly || this.isItemDisabled(moving.item))) {
       this.cancel()
     }
     const previous = this.renderedValue
@@ -347,6 +348,11 @@ export class SortableListController {
       if (this.pendingFocus && !this.flushFocus(false)) {
         queueMicrotask(() => this.flushFocus(false))
       }
+    }
+    // Equal items may be fresh objects with different names or move permissions.
+    if (this.session) {
+      this.session.value = value
+      this.session.item = value[this.session.from]
     }
     if (this.mounted) {
       this.scheduleCheck()
@@ -389,7 +395,11 @@ export class SortableListController {
       if (moving !== undefined && this.matches(moving, value)) {
         queueMicrotask(() => {
           const current = this.session?.item ?? this.gesture?.item
-          if (current !== undefined && this.matches(current, value) && !this.findItem(value)) {
+          if (
+            current !== undefined &&
+            this.matches(current, value) &&
+            this.isItemDisabled(current, true)
+          ) {
             this.cancel()
           }
         })
@@ -827,7 +837,7 @@ export class SortableListController {
     if (from === -1 || this.isItemDisabled(item)) {
       return
     }
-    const session = this.createSession('keyboard', item, from)
+    const session = this.createSession('keyboard', from)
     const doc = ownerDocument(this.list ?? this.root)
     doc.addEventListener('click', this.handleDocumentClick, { signal: session.listeners.signal })
     this.session = session
@@ -837,7 +847,7 @@ export class SortableListController {
     this.notify()
   }
 
-  private createSession(kind: Session['kind'], item: unknown, from: number): Session {
+  private createSession(kind: Session['kind'], from: number): Session {
     const params = this.getParams()
     const elements = params.value.map((entry) => this.findItem(entry))
     const slots = elements.map(toRect)
@@ -845,7 +855,7 @@ export class SortableListController {
     const scroller = this.list ? findScroller(this.list, horizontal) : null
     return {
       kind,
-      item,
+      item: params.value[from],
       from,
       to: from,
       value: params.value,
@@ -867,15 +877,15 @@ export class SortableListController {
     session.to = to
     this.writePreview()
     this.keepInView(session)
-    const params = this.getParams()
-    const text = getSortableListAnnouncement('step', this.getLabels(), {
-      name: params.itemToStringLabel(session.item),
-      position: to + 1,
-      count: session.value.length,
-    })
     this.stepTimeout.start(SORTABLE_LIST_STEP_STATUS_DELAY, () => {
       if (this.mounted) {
-        this.status.announce(text)
+        this.status.announce(
+          getSortableListAnnouncement('step', this.getLabels(), {
+            name: this.getParams().itemToStringLabel(session.item),
+            position: to + 1,
+            count: session.value.length,
+          }),
+        )
       }
     })
   }
@@ -927,7 +937,7 @@ export class SortableListController {
     if (to === null) {
       return
     }
-    const view = this.createSession('keyboard', item, from)
+    const view = this.createSession('keyboard', from)
     view.to = to
     if (this.commit(item, to, REASONS.keyboard, event, { announce: 'moved', focus: 'handle' })) {
       this.keepInView(view)
@@ -1262,27 +1272,20 @@ export class SortableListController {
       (pending.to === null
         ? this.findHandle(pending.item)
         : this.findMoveButton(pending.item, pending.to))
-    if (element) {
-      this.pendingFocus = null
-      this.focusFrame.cancel()
-      if (activeElement(ownerDocument(element)) !== element) {
-        element.focus()
-      }
-      return true
-    }
-    if (!final) {
-      return false
-    }
+    if (!element && !final) return false
     this.pendingFocus = null
-    const params = this.getParams()
+    this.focusFrame.cancel()
     const doc = ownerDocument(this.list ?? this.root)
     const active = activeElement(doc)
-    if (active && active !== doc.body) {
-      return true
+    // The frame is a retry for lost focus. A user or the app may have moved on by then.
+    if (final && active && active !== doc.body) return true
+    if (element) {
+      if (active !== element) element.focus()
+    } else {
+      const { value } = this.getParams()
+      const index = Math.min(pending.index, value.length - 1)
+      if (index >= 0) this.findHandle(value[index])?.focus()
     }
-    const index = Math.min(pending.index, params.value.length - 1)
-    const fallback = index >= 0 ? this.findHandle(params.value[index]) : null
-    fallback?.focus()
     return true
   }
 
@@ -1309,7 +1312,7 @@ export class SortableListController {
     }
     this.status.announce(
       getSortableListAnnouncement(kind, this.getLabels(), {
-        name: name ?? params.itemToStringLabel(item),
+        name: name ?? params.itemToStringLabel(value[index]),
         position: index + 1,
         count: value.length,
       }),
@@ -1323,13 +1326,9 @@ export class SortableListController {
     return compareItemEquality(a, b, this.getParams().comparer)
   }
 
-  private isItemDisabled(item: unknown) {
-    for (const [element, entry] of this.items) {
-      if (element.isConnected && this.matches(entry.value, item)) {
-        return entry.getDisabled()
-      }
-    }
-    return false
+  private isItemDisabled(item: unknown, missing = false) {
+    const element = this.findItem(item)
+    return element ? this.items.get(element)!.getDisabled() : missing
   }
 
   private findItem(item: unknown): HTMLElement | null {
@@ -1843,7 +1842,7 @@ const buttonProps = (defaults: { nativeButton: boolean; focusableWhenDisabled: b
 })
 
 const named = (props: { 'aria-label'?: string; 'aria-labelledby'?: string }) =>
-  Boolean(props['aria-label'] || props['aria-labelledby'])
+  Boolean(props['aria-label']?.trim() || props['aria-labelledby']?.trim())
 
 /** Registers a part's element with the controller again when what it registers under changes. */
 function follow(
@@ -2036,11 +2035,9 @@ export const sortableListPrimitive = /* @__PURE__ */ definePrimitive({
       },
       attrs: {
         'aria-label': (state, options, props) =>
-          props['aria-label'] ??
-          (named(props) || !props.inItem
-            ? undefined
-            : getHandleLabel(state, options, props.item)) ??
-          undefined,
+          named(props) || !props.inItem
+            ? props['aria-label']
+            : getHandleLabel(state, options, props.item),
         'aria-labelledby': (_, __, props) => props['aria-labelledby'],
         'aria-pressed': (state, options, props) =>
           String(Boolean(props.inItem) && movingOf(state, options, props.item).grabbed),
@@ -2108,16 +2105,15 @@ export const sortableListPrimitive = /* @__PURE__ */ definePrimitive({
       },
       attrs: {
         'aria-label': (state, options, props) =>
-          props['aria-label'] ??
-          (named(props) || !props.inItem
-            ? undefined
+          named(props) || !props.inItem
+            ? props['aria-label']
             : getSortableListMoveLabel(
                 props.to,
                 options.orientation,
                 options.direction,
                 labelsOf(options),
                 labelOf(options)(props.item),
-              ) || undefined),
+              ) || undefined,
         'aria-labelledby': (_, __, props) => props['aria-labelledby'],
         'aria-disabled': (state, options, props) =>
           !moveApplies(state, options, props) || options.readOnly ? 'true' : undefined,
