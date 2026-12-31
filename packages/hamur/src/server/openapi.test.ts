@@ -508,6 +508,40 @@ describe("JSON Schema clean-up (item 11)", () => {
         .sort(),
     ).toEqual(["X", "X_2", "Y", "Y_2"])
   })
+
+  test("a $defs entry called X_2 is reused by X once X is taken too", async () => {
+    const withDef = (name: string, type: string) =>
+      fake({ input: { $ref: `#/$defs/${name}`, $defs: { [name]: { type } } } })
+    const defs = [
+      ["X_2", "string"],
+      ["X", "number"],
+      ["X", "string"],
+      ["X", "boolean"],
+    ] as const
+    const document = await build(
+      defs.map(([name, type], i) => route(`/r${i}`, withSchema({ body: withDef(name, type) }), "POST")),
+    )
+    expect(
+      defs.map((_, i) => JSON.stringify(op(document, `/r${i}`, "post").requestBody).match(/schemas\/(\w+)/)![1]),
+    ).toEqual(["X_2", "X", "X_2", "X_3"])
+  })
+
+  test("routes whose $defs differ under one name do not serialize the earlier ones again", async () => {
+    const serializations = async (count: number) => {
+      const routes = Array.from({ length: count }, (_, i) => {
+        const node = { type: "object", title: `n${i}`, properties: { next: { $ref: "#/$defs/node" } } }
+        return route(`/r${i}`, withSchema({ body: fake({ input: { $ref: "#/$defs/node", $defs: { node } } }) }), "POST")
+      })
+      const stringify = spyOn(JSON, "stringify")
+      try {
+        await build(routes)
+        return stringify.mock.calls.length
+      } finally {
+        stringify.mockRestore()
+      }
+    }
+    expect(await serializations(40)).toBeLessThan(2.5 * (await serializations(20)))
+  })
 })
 
 describe("what is left out (item 2)", () => {

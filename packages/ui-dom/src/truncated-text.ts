@@ -95,6 +95,8 @@ const ROLES = [
   'menuitemradio',
   'option',
   'radio',
+  'slider',
+  'spinbutton',
   'switch',
   'tab',
   'treeitem',

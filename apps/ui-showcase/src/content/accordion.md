@@ -49,6 +49,17 @@ Pick by how many sections there are and how they relate.
 
 ## Animation
 
+React, Vue, Svelte and Solid expose the panel size variables as `AccordionPanelCssVariables`.
+For example, in Vue you can read the height variable from a panel element.
+
+```ts
+import { AccordionPanelCssVariables } from '@hamur/ui-vue/accordion'
+
+function panelHeight(panel: HTMLElement) {
+  return panel.style.getPropertyValue(AccordionPanelCssVariables.accordionPanelHeight)
+}
+```
+
 ```css
 .Panel {
   height: var(--accordion-panel-height);

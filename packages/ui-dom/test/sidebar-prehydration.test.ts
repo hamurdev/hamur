@@ -62,6 +62,33 @@ describe('getSidebarPrehydrationScript', () => {
     expect(trigger.hasAttribute('data-panel-open')).toBe(false)
   })
 
+  describe.each([
+    { name: 'data-slot', html: FRAMEWORK },
+    { name: 'web elements', html: WEB },
+  ])('preserves server visibility and accessibility for $name', ({ html }) => {
+    it.each([
+      { stored: '{"width":320}', width: '320px' },
+      { stored: '{}', width: '256px' },
+      { stored: '[]', width: '256px' },
+      { stored: '{"open":"false","collapsedTo":"none","width":320}', width: '320px' },
+    ])('ignores missing or invalid visibility in $stored', ({ stored, width }) => {
+      window.localStorage.setItem('sb', stored)
+      const markup = html.replace('tabindex="0"', 'tabindex="-1"')
+      const { root, trigger, panel, handle } = run(markup, getSidebarPrehydrationScript(local))
+      expect(root.style.getPropertyValue('--sidebar-width')).toBe(width)
+      for (const part of [root, panel, handle]) {
+        expect(part.hasAttribute('data-open')).toBe(true)
+        expect(part.hasAttribute('data-closed')).toBe(false)
+        expect(part.hasAttribute('data-collapsed')).toBe(false)
+      }
+      expect(panel.hasAttribute('inert')).toBe(false)
+      expect(handle.hasAttribute('hidden')).toBe(false)
+      expect(handle.getAttribute('tabindex')).toBe('-1')
+      expect(trigger.getAttribute('aria-expanded')).toBe('true')
+      expect(trigger.hasAttribute('data-panel-open')).toBe(true)
+    })
+  })
+
   it('keeps the stored width within pixel bounds written as strings', () => {
     window.localStorage.setItem('sb', '{"open":true,"width":200}')
     const script = getSidebarPrehydrationScript({ ...local, minWidth: '320px' })

@@ -13,11 +13,7 @@ import type { RovingFocus, RovingFocusItem } from '@hamur/ui-core/roving-focus'
 import { CompositeListController } from './popups/compositeList'
 import type { CompositeListContextValue, CompositeMetadata } from './popups/compositeList'
 import { CompositeRootController } from './popups/compositeRoot'
-import type {
-  CompositeFocusEvent,
-  CompositeKeyboardEvent,
-  CompositeRootParams,
-} from './popups/compositeRoot'
+import type { CompositeFocusEvent, CompositeRootParams } from './popups/compositeRoot'
 
 export type { CompositeFocusEvent, CompositeKeyboardEvent } from './popups/compositeRoot'
 export { rovingFocusItem } from '@hamur/ui-core/roving-focus'
@@ -58,130 +54,136 @@ const primary = <T>(items: readonly RovingFocusItem<T>[]) =>
   items.find((item) => !item.nested) ?? items[0]
 
 class RovingFocusEngine<Metadata> implements RovingFocus<Metadata> {
-  private root: HTMLElement | null = null
-  private ownIndex: number
+  readonly #getParams: () => RovingFocusParams
+  #root: HTMLElement | null = null
+  #ownIndex: number
   // An element can be registered twice (a Toolbar.Button rendering a Toggle): the group's own
   // item's metadata is published whatever the order, and each one hears its tab stop.
-  private readonly items = new Map<Element, RovingFocusItem<Metadata>[]>()
-  private readonly stops = new Map<Element, boolean>()
-  private readonly listeners = new Set<() => void>()
-  private readonly list: CompositeListController
-  private readonly controller: CompositeRootController
-  private lastDisabled: number[] | undefined
-  private populated = false
-  private disposed = false
+  readonly #items = new Map<Element, RovingFocusItem<Metadata>[]>()
+  readonly #stops = new Map<Element, boolean>()
+  readonly #listeners = new Set<() => void>()
+  readonly #list: CompositeListController
+  readonly #controller: CompositeRootController
+  #lastDisabled: number[] | undefined
+  #populated = false
+  #disposed = false
   map: ReadonlyMap<Element, CompositeMetadata<Metadata>> = new Map()
 
-  constructor(private readonly getParams: () => RovingFocusParams) {
-    this.ownIndex = getParams().defaultHighlightedIndex ?? 0
-    this.controller = new CompositeRootController(() => {
-      const params = this.getParams()
+  constructor(getParams: () => RovingFocusParams) {
+    this.#getParams = getParams
+    this.#ownIndex = getParams().defaultHighlightedIndex ?? 0
+    this.#controller = new CompositeRootController(() => {
+      const params = getParams()
       return {
         ...params,
-        highlightedIndex: this.highlightedIndex,
-        setHighlightedIndex: this.commit,
-        getRootElement: () => this.root,
+        highlightedIndex: params.highlightedIndex ?? this.#ownIndex,
+        setHighlightedIndex: this.#commit,
+        getRootElement: () => this.#root,
       }
     })
-    this.list = new CompositeListController({
-      getElementsRef: () => this.controller.elementsRef,
-      getLabelsRef: () => (this.getParams().typeahead ? this.controller.labelsRef : undefined),
+    this.onKeyDown = this.#controller.onKeyDown
+    this.onFocus = this.#controller.onFocus
+    this.onPointerDown = this.#controller.onPointerDown
+    this.relayKeyDown = this.#controller.onRelayedKeyDown
+    this.#list = new CompositeListController({
+      getElementsRef: () => this.#controller.elementsRef,
+      getLabelsRef: () => (getParams().typeahead ? this.#controller.labelsRef : undefined),
       onMapChange: (map) => {
         this.map = map as never
-        if (map.size > 0) this.populated = true
-        this.getParams().onMapChange?.(map)
-        this.controller.onMapChange(map)
-        this.update()
+        if (map.size > 0) this.#populated = true
+        getParams().onMapChange?.(map)
+        this.#controller.onMapChange(map)
+        this.#update()
       },
       // Once the group holds items, an item registers as its element is in the page (a bind), so
       // the map is applied at once, in the same commit as the item. Until then the first map, which
       // picks the tab stop, waits for the items of the same pass (a renderer that binds the group
       // before them), as the map of a group attached after them is complete.
       requestFlush: () =>
-        this.populated && !this.getParams().batchMapChanges
-          ? this.list.flushIfDirty()
-          : queueMicrotask(() => this.disposed || this.list.flushIfDirty()),
+        this.#populated && !getParams().batchMapChanges
+          ? this.#list.flushIfDirty()
+          : queueMicrotask(() => this.#disposed || this.#list.flushIfDirty()),
     })
   }
 
   get highlightedIndex() {
-    return this.getParams().highlightedIndex ?? this.ownIndex
+    return this.#getParams().highlightedIndex ?? this.#ownIndex
   }
 
   get elements() {
-    return this.controller.elementsRef.current
+    return this.#controller.elementsRef.current
   }
 
-  private readonly commit = (index: number) => {
-    const params = this.getParams()
-    if (params.highlightedIndex === undefined) this.ownIndex = index
+  readonly #commit = (index: number) => {
+    const params = this.#getParams()
+    if (params.highlightedIndex === undefined) this.#ownIndex = index
     else params.setHighlightedIndex?.(index)
-    this.update()
+    this.#update()
   }
 
   /** Tells each item whether it holds the stop now, then the subscribers. */
-  private update() {
+  #update() {
     const highlighted = this.elements[this.highlightedIndex]
-    for (const [element, items] of this.items) {
+    for (const [element, items] of this.#items) {
       const stop = element === highlighted
-      if (this.stops.get(element) === stop) continue
-      this.stops.set(element, stop)
+      if (this.#stops.get(element) === stop) continue
+      this.#stops.set(element, stop)
       for (const item of items) item.onTabStopChange?.(stop)
     }
-    for (const listener of this.listeners) listener()
+    for (const listener of this.#listeners) listener()
   }
 
   attachRoot(element: HTMLElement) {
-    this.root = element
-    this.list.mount()
-    this.controller.observeHidden()
+    this.#root = element
+    this.#list.mount()
+    this.#controller.observeHidden()
     // A group mounted without items applies the items of a later pass at once, in their commit.
     queueMicrotask(() => {
-      if (this.root === element) this.populated = true
+      if (this.#root === element) this.#populated = true
     })
     return () => {
-      if (this.root !== element) return
-      this.root = null
-      this.list.unmount()
+      if (this.#root !== element) return
+      this.#root = null
+      this.#list.unmount()
     }
   }
 
   register(element: HTMLElement, item: RovingFocusItem<Metadata> = {}) {
-    const registered = this.items.get(element) ?? []
+    const registered = this.#items.get(element) ?? []
     if (registered.includes(item)) {
       // The same item again: its metadata changed, and the element keeps its place in the map.
-      if (primary(registered) === item) this.publish(element, item)
-      return () => this.release(element, item)
+      if (primary(registered) === item) this.#publish(element, item)
+      return () => this.#release(element, item)
     }
     const items = [...registered, item]
-    this.items.set(element, items)
-    if (primary(items) === item) this.publish(element, item)
-    const stop = this.stops.get(element)
+    this.#items.set(element, items)
+    if (primary(items) === item) this.#publish(element, item)
+    const stop = this.#stops.get(element)
     if (stop !== undefined && items.length > 1) item.onTabStopChange?.(stop)
     else if (stop === undefined && this.elements[this.highlightedIndex] === element) {
       // Back at its place while the group was detached: the map is unchanged, so it is not sent.
-      this.stops.set(element, true)
+      this.#stops.set(element, true)
       item.onTabStopChange?.(true)
     }
-    return () => this.release(element, item)
+    return () => this.#release(element, item)
   }
 
-  private release(element: HTMLElement, item: RovingFocusItem<Metadata>) {
-    const current = this.items.get(element)
+  #release(element: HTMLElement, item: RovingFocusItem<Metadata>) {
+    const current = this.#items.get(element)
     if (!current?.includes(item)) return
     const rest = current.filter((other) => other !== item)
     if (rest.length) {
-      this.items.set(element, rest)
-      if (primary(current) === item) this.publish(element, primary(rest))
+      this.#items.set(element, rest)
+      if (primary(current) === item) this.#publish(element, primary(rest))
       return
     }
-    this.items.delete(element)
-    this.stops.delete(element)
-    this.list.unregister(element)
+    this.#items.delete(element)
+    this.#stops.delete(element)
+    this.#list.unregister(element)
   }
 
-  private publish(element: HTMLElement, item: RovingFocusItem<Metadata>) {
-    this.list.register(element, {
+  #publish(element: HTMLElement, item: RovingFocusItem<Metadata>) {
+    this.#list.register(element, {
       metadata: item.metadata ?? null,
       index: item.index ?? null,
       label: item.label,
@@ -194,14 +196,14 @@ class RovingFocusEngine<Metadata> implements RovingFocus<Metadata> {
   }
 
   subscribe(listener: () => void) {
-    this.listeners.add(listener)
+    this.#listeners.add(listener)
     return () => {
-      this.listeners.delete(listener)
+      this.#listeners.delete(listener)
     }
   }
 
   highlight(index: number, scrollIntoView = false) {
-    this.controller.onHighlightedIndexChange(index, scrollIntoView)
+    this.#controller.onHighlightedIndexChange(index, scrollIntoView)
   }
 
   highlightElement(element: Element) {
@@ -210,44 +212,44 @@ class RovingFocusEngine<Metadata> implements RovingFocus<Metadata> {
   }
 
   flush() {
-    this.list.flushIfDirty()
+    this.#list.flushIfDirty()
   }
 
   sync() {
-    const { disabledIndices } = this.getParams()
-    if (disabledIndices !== this.lastDisabled) {
-      this.lastDisabled = disabledIndices
-      if (this.getParams().highlightedIndex === undefined) this.controller.onDisabledIndicesChange()
+    const { disabledIndices, highlightedIndex } = this.#getParams()
+    if (disabledIndices !== this.#lastDisabled) {
+      this.#lastDisabled = disabledIndices
+      if (highlightedIndex === undefined) this.#controller.onDisabledIndicesChange()
     }
-    this.update()
+    this.#update()
   }
 
-  onKeyDown = (event: CompositeKeyboardEvent) => this.controller.onKeyDown(event)
-  onFocus = (event: CompositeFocusEvent) => this.controller.onFocus(event)
-  onPointerDown = (event: { target?: EventTarget | null }) => this.controller.onPointerDown(event)
+  readonly onKeyDown
+  readonly onFocus
+  readonly onPointerDown
+  readonly relayKeyDown
   onBlur = (event: { relatedTarget?: EventTarget | null }) => {
-    if (this.getParams().typeahead) this.controller.onBlur(event)
+    if (this.#getParams().typeahead) this.#controller.onBlur(event)
   }
-  relayKeyDown = (event: CompositeKeyboardEvent) => this.controller.onRelayedKeyDown(event)
 
   onItemFocus(element: Element, event?: CompositeFocusEvent) {
     // A portaled popup's focus reaches the item through the component tree, not the DOM.
     if (event?.target != null && !contains(element, event.target as Element)) return
     const index = this.indexOf(element)
-    if (index !== -1) this.controller.onItemFocus(index, event)
+    if (index !== -1) this.#controller.onItemFocus(index, event)
   }
 
   onItemHover(element: Element) {
-    if (!this.getParams().highlightItemOnHover) return
+    if (!this.#getParams().highlightItemOnHover) return
     if (this.elements[this.highlightedIndex] === element) return
     if (!isElementDisabled(element as HTMLElement)) (element as HTMLElement).focus()
   }
 
   dispose() {
-    this.disposed = true
-    this.list.dispose()
-    this.controller.dispose()
-    this.listeners.clear()
+    this.#disposed = true
+    this.#list.dispose()
+    this.#controller.dispose()
+    this.#listeners.clear()
   }
 }
 

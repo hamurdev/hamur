@@ -326,32 +326,20 @@ export function applyTimerAction(
   }
 }
 
-/** The smallest unit the shown time has, from `interval`. */
+/** The coarsest unit that represents every multiple of the interval exactly. */
 export function getTimerSmallestUnit(interval: number): TimerUnit {
-  if (interval >= DURATION_UNIT_MS.days) {
-    return 'days'
-  }
-  if (interval >= DURATION_UNIT_MS.hours) {
-    return 'hours'
-  }
-  if (interval >= DURATION_UNIT_MS.minutes) {
-    return 'minutes'
-  }
-  if (interval >= DURATION_UNIT_MS.seconds) {
-    return 'seconds'
-  }
+  if (interval % DURATION_UNIT_MS.days === 0) return 'days'
+  if (interval % DURATION_UNIT_MS.hours === 0) return 'hours'
+  if (interval % DURATION_UNIT_MS.minutes === 0) return 'minutes'
+  if (interval % DURATION_UNIT_MS.seconds === 0) return 'seconds'
   return 'milliseconds'
 }
 
-/** The fractional digits of the seconds: 1 (100 to 999), 2 (10 to 99), 3 (under 10), else 0. */
+/** Fractional seconds needed to show the interval down to milliseconds. */
 export function getTimerFractionDigits(interval: number) {
-  if (interval >= 1000) {
-    return 0
-  }
-  if (interval >= 100) {
-    return 1
-  }
-  return interval >= 10 ? 2 : 3
+  if (interval % 1000 === 0) return 0
+  if (interval % 100 === 0) return 1
+  return interval % 10 === 0 ? 2 : 3
 }
 
 /** `ms` (absolute) balanced from `largestUnit` down to milliseconds. */
@@ -617,7 +605,7 @@ export function getTimerTriggerName(
     return labels[getTimerToggleAction(options.status, options.target) ?? 'pause']
   }
   if (action === 'add') {
-    const amount = Number.isFinite(options.amount) ? Math.abs(options.amount) : 0
+    const amount = Number.isFinite(options.amount) && options.amount >= 0 ? options.amount : 0
     const long = formatTimerLong(getTimerUnits(amount, options.largestUnit), options.locale)
     return formatTimerLabel(labels.add, long)
   }
@@ -630,7 +618,7 @@ export function isTimerTriggerNamed(options: {
   labelledBy: string | undefined
   text: string
 }) {
-  return options.label != null || options.labelledBy != null || options.text.trim() !== ''
+  return Boolean(options.label?.trim() || options.labelledBy?.trim() || options.text.trim())
 }
 
 const STATUS_ATTRIBUTES: Record<TimerStatus, Record<string, string>> = {

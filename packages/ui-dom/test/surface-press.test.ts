@@ -247,6 +247,11 @@ describe('isInsideControl', () => {
   it.each([
     { name: 'a link', html: '<a href="#x"><b id="target"></b></a>' },
     { name: 'a button', html: '<button><b id="target"></b></button>' },
+    { name: 'an ARIA button', html: '<span id="target" role="button">Save</span>' },
+    {
+      name: 'an ARIA button descendant',
+      html: '<span role="button"><b id="target">Save</b></span>',
+    },
     { name: 'a label', html: '<label><b id="target"></b></label>' },
     { name: 'an input', html: '<input id="target">' },
     { name: 'a focusable element', html: '<div tabindex="-1"><b id="target"></b></div>' },
@@ -254,6 +259,12 @@ describe('isInsideControl', () => {
   ])('is true inside $name', ({ html }) => {
     document.body.innerHTML = `<div id="item">${html}</div>`
     expect(isInsideControl(at('target'), at('item'))).toBe(true)
+  })
+
+  it('excludes the item itself when it has a button role', () => {
+    document.body.innerHTML = '<div id="item" role="button"><b id="target">Save</b></div>'
+    expect(isInsideControl(at('item'), at('item'))).toBe(false)
+    expect(isInsideControl(at('target'), at('item'))).toBe(false)
   })
 
   it('is false on plain content and for a control outside the item', () => {

@@ -524,6 +524,7 @@ const sortTransferNoChildrenFunction = [
   '<TransferList /> > forms > submits upgrades=Rear bike rack&upgrades=Sunroof in the chosen order',
   '<TransferList /> > keyboard moves > changes nothing and does not prevent Delete in Available',
   '<TransferList /> > keyboard moves > changes nothing with Enter when read-only',
+  '<TransferList /> > keyboard moves > keeps the original position when the parent disables the moved Item',
   '<TransferList /> > keyboard moves > leaves the moved Items unselected and out of the source selection, with reason none',
   '<TransferList /> > keyboard moves > moves an Item back to its items place with Enter in Chosen',
   '<TransferList /> > keyboard moves > moves an Item back with Backspace in Chosen',

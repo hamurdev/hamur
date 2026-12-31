@@ -169,6 +169,40 @@ describe('copy', () => {
     expect(press().defaultPrevented).toBe(true)
   })
 
+  it('leaves Ctrl+C to the browser when a selection spans the tree', () => {
+    const { press, root } = setup()
+    const before = document.createTextNode('Before')
+    const after = document.createTextNode('After')
+    root.before(before)
+    root.after(after)
+    const range = document.createRange()
+    range.setStart(before, 1)
+    range.setEnd(after, 2)
+    window.getSelection()!.addRange(range)
+    expect(press().defaultPrevented).toBe(false)
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it('leaves Meta+C to the browser when the entire tree is selected', () => {
+    const { press, root } = setup()
+    const range = document.createRange()
+    range.selectNode(root)
+    window.getSelection()!.addRange(range)
+    expect(press({ key: 'c', metaKey: true }).defaultPrevented).toBe(false)
+    expect(writeText).not.toHaveBeenCalled()
+  })
+
+  it('copies the focused item when the selection is entirely outside the tree', () => {
+    const { press, root } = setup()
+    const outside = document.createTextNode('Outside')
+    root.before(outside)
+    const range = document.createRange()
+    range.selectNodeContents(outside)
+    window.getSelection()!.addRange(range)
+    expect(press().defaultPrevented).toBe(true)
+    expect(writeText).toHaveBeenCalledWith('Ada')
+  })
+
   it('does nothing when copyable is false', () => {
     const { press, controller } = setup({ copyable: false })
     expect(press().defaultPrevented).toBe(false)

@@ -318,6 +318,41 @@ describe.skipIf(!ported)('<Timer />', () => {
       expect(screen.getByRole('button', { name: 'Start' })).toBe(trigger())
     })
 
+    it('names an icon-only toggle with blank aria attributes as its action changes', async () => {
+      const props = { 'aria-label': ' ', 'aria-labelledby': '  ' }
+      await render(<Basic triggers={[{ action: 'toggle', testId: 'trigger', props }]} />)
+      expect(trigger()).toHaveAttribute('aria-label', 'Start')
+      await press(trigger())
+      expect(trigger()).toHaveAttribute('aria-label', 'Pause')
+      await tick(1000)
+      await press(trigger())
+      expect(trigger()).toHaveAttribute('aria-label', 'Resume')
+    })
+
+    it.each(['running', 'paused'] as const)('disables invalid Add while %s', async (from) => {
+      const actionsRef: ActionsRef = { current: null }
+      await render(
+        <Basic
+          rootProps={{ actionsRef }}
+          triggers={[-60000, Number.NaN, Number.POSITIVE_INFINITY].map((amount) => ({
+            action: 'add',
+            testId: String(amount),
+            props: { amount },
+          }))}
+        />,
+      )
+      await reach(actionsRef, from)
+      const before = actionsRef.current!.getValue()
+      const buttons = screen.getAllByRole('button')
+      expect(buttons).toHaveLength(3)
+      for (const button of buttons) {
+        expect(button).toHaveAttribute('aria-disabled', 'true')
+        expect(button).toHaveAttribute('aria-label', `Add ${longForm({ seconds: 0 })}`)
+        await press(button)
+        expect(actionsRef.current!.getValue()).toEqual(before)
+      }
+    })
+
     it('names an icon-only add Trigger "Add" with the amount’s long form', async () => {
       await render(<Add />)
 

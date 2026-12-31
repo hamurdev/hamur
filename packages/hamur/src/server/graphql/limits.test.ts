@@ -265,3 +265,37 @@ test("only a supplied list size changes the list factor", () => {
   const variables = Object.create({ length: 0 })
   expect(cost("query($length: Int) { posts(first: $length) { author { name } } }", { variables })).toBe(11)
 })
+
+describe("the highest price of an interface field", () => {
+  function counted(...objects: string[]) {
+    const types = objects.map((name) => `type ${name} implements Item { id: ID }`).join("\n")
+    const sdl = `type Query { item: Item } interface Item { id: ID } ${types}`
+    const loaded = buildSchema([{ file: "schema.graphql", document: parse(sdl) }]).schema!
+    let walks = 0
+    const schema = {
+      ...loaded,
+      possibleTypes: (type: Parameters<typeof loaded.possibleTypes>[0]) => (walks++, loaded.possibleTypes(type)),
+    }
+    const price = (cost: Record<string, number>) => {
+      const { document, operation } = operationOf("{ item { id } }")
+      return operationCost(schema, document, operation, { listSize: 10, cost })
+    }
+    return { price, walks: () => walks }
+  }
+
+  test("is found once for a schema and a cost table", () => {
+    const { price, walks } = counted("A", "B")
+    const cost = { "B.id": 5 }
+    expect([price(cost), price(cost), price(cost)]).toEqual([6, 6, 6])
+    expect(walks()).toBe(1)
+  })
+
+  test("another cost table or a reloaded schema is priced anew", () => {
+    const cost = { "B.id": 5, "C.id": 9 }
+    const first = counted("A", "B")
+    expect(first.price(cost)).toBe(6)
+    expect(first.price({ "B.id": 7 })).toBe(8)
+    expect(counted("A", "B", "C").price(cost)).toBe(10)
+    expect(first.price(cost)).toBe(6)
+  })
+})

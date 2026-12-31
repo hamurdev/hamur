@@ -337,6 +337,32 @@ describe.skipIf(!ported)('<SwipeActions />', () => {
       expect(root()).not.toHaveAttribute('data-open')
     })
 
+    it('disarms before release when the armed action is disabled', async () => {
+      const onClick = vi.fn()
+      const { setProps } = await render(<Page deleteProps={{ fullSwipe: true, onClick }} />)
+      const gesture = await drag(link(), [-150, -300])
+      expect(remove()).toHaveAttribute('data-full-swipe')
+
+      await setProps({ deleteProps: { fullSwipe: true, onClick, disabled: true } })
+      expect(root()).not.toHaveAttribute('data-full-swipe')
+      expect(byId('row-end')).not.toHaveAttribute('data-full-swipe')
+      expect(remove()).not.toHaveAttribute('data-full-swipe')
+
+      await setProps({ deleteProps: { fullSwipe: true, onClick } })
+      await gesture.release()
+      expect(onClick).not.toHaveBeenCalled()
+    })
+
+    it('disarms when the armed side unmounts', async () => {
+      const { setProps } = await render(<Page pinProps={{ fullSwipe: true }} />)
+      const gesture = await drag(link(), [150, 300])
+      expect(root()).toHaveAttribute('data-full-swipe', 'start')
+      await setProps({ start: false })
+      expect(root()).not.toHaveAttribute('data-full-swipe')
+      await gesture.release()
+      expect(root()).not.toHaveAttribute('data-open')
+    })
+
     it('runs nothing when the pointer is canceled', async () => {
       const onClick = vi.fn()
       await render(<Page deleteProps={{ fullSwipe: true, onClick }} />)
@@ -679,6 +705,17 @@ describe.skipIf(!ported)('<SwipeActions />', () => {
       const messages = warn.mock.calls.map((call) => String(call[0])).join('\n')
       expect(messages).toContain('has no accessible name')
       expect(messages).toContain('more than one Action of a side has `fullSwipe`')
+    })
+
+    it('warns when a second action opts into full swipe after mount', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { setProps } = await render(<Page deleteProps={{ fullSwipe: true }} />)
+      await tick(1)
+      expect(warn).not.toHaveBeenCalled()
+
+      await setProps({ archiveProps: { fullSwipe: true }, deleteProps: { fullSwipe: true } })
+      await tick(1)
+      expect(warn.mock.calls.flat().join('\n')).toContain('more than one Action of a side')
     })
 
     it('does not warn for named actions with one fullSwipe', async () => {
