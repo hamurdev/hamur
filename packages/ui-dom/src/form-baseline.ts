@@ -243,12 +243,15 @@ export class FormBaseline {
   }
 
   /** With `sent`, the names a Form's action was given: the other controls stay unsaved. */
-  capture(sent?: ReadonlySet<string>) {
+  capture(sent?: ReadonlySet<string>, overwritten?: readonly string[]) {
     const { form } = this
     const values = this.read()
     const controls = getNames(form)
-    const unsent = new Set(sent && Array.from(controls.values()).filter((name) => !sent.has(name!)))
-    const isSent = (name: string | undefined) => !sent || Boolean(name && sent.has(name))
+    const unsent = new Set(
+      sent ? Array.from(controls.values()).filter((name) => !sent.has(name!)) : overwritten,
+    )
+    const isSent = (name: string | undefined) =>
+      sent ? Boolean(name && sent.has(name)) : !unsent.has(name)
     const natives = getNatives(form).flatMap((native) => {
       const { element } = native
       const isKept = element.name ? isSent(element.name) : !(sent && native.field)
