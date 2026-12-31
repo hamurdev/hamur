@@ -1,12 +1,12 @@
 import { composingKey } from './popups/event'
+import { compareItemEquality } from '@hamur/ui-core/item-equality'
 import {
-  compareItemEquality,
   getListboxRangeValue,
   getListboxTargetIndex,
   getListboxToggleAllValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/listbox'
 import type { ItemEqualityComparer, ListboxMove, ListboxOrientation } from '@hamur/ui-core'
-import { keyed } from '@hamur/ui-core/primitive/index'
+import { keyed } from '@hamur/ui-core/primitive/define'
 import type { Behavior, KeyedInit, PartContext } from '@hamur/ui-core/primitive/index'
 import { RegistrationOrder, registeredByValue } from './document-order'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'

@@ -1,6 +1,6 @@
 'use client'
 import type * as React from 'react'
-import { getFileUploadErrorText } from '@hamur/ui-core'
+import { getFileUploadErrorText } from '@hamur/ui-core/file-upload'
 import type { FileUploadError } from '@hamur/ui-core'
 import { fileUploadPrimitive, getFileUploadPartItemState } from '@hamur/ui-dom/file-upload'
 import type { FileUploadOptions, FileUploadView } from '@hamur/ui-dom/file-upload'

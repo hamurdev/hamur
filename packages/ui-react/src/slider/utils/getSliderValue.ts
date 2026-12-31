@@ -1,1 +1,1 @@
-export { getSliderValue } from '@hamur/ui-core'
+export { getSliderValue } from '@hamur/ui-core/slider'

@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
 import type { CarouselAlign, CarouselOrientation } from '@hamur/ui-core'
-import { getCarouselPrehydrationScript } from '@hamur/ui-dom'
+import { getCarouselPrehydrationScript } from '@hamur/ui-dom/carousel-prehydration'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { usePart } from '../../internals/primitive'
 import type { UsePartProps } from '../../internals/primitive'

@@ -5,7 +5,7 @@ import {
   autocompletePrimitive,
   autocompleteTags,
 } from '@hamur/ui-dom/autocomplete'
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import { useOption } from '../primitive'
 import { anchoredPopupParts } from '../primitive-popup-anchored'
 import { autocompleteRootCapability } from '../combobox/capability'

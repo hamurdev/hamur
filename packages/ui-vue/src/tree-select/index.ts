@@ -10,7 +10,7 @@ import {
 } from 'vue'
 import type { PropType, VNode } from 'vue'
 import type { ChangeEventDetails, TreeOrientation } from '@hamur/ui-core'
-import { defaultItemEquality } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import { treePrimitive } from '@hamur/ui-dom/tree'
 import type { TreeOptions } from '@hamur/ui-dom/tree'
 import {

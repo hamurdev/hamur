@@ -1,4 +1,4 @@
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import type { RefLike } from './types'
 import { passiveTriggers } from './triggerRegistration'
 

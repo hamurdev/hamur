@@ -1,4 +1,4 @@
-import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core'
+import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core/repeater'
 import type { RepeaterRow } from '@hamur/ui-core'
 import {
   getRepeaterInstructions,

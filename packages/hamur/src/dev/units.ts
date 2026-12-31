@@ -37,6 +37,12 @@ export const ENTRY_UNIT = "index.mjs"
 
 const isFileKey = (key: string) => !NAMESPACED.test(key) || DRIVE.test(key)
 
+/** The file behind a server bundle input, including a plugin's root-relative path with a query. */
+export function inputPath(key: string, root: string): string | undefined {
+  if (key.startsWith(VIRTUAL)) return undefined
+  return isFileKey(key) ? resolve(key) : resolve(root, key.slice(key.indexOf(":") + 1).split("?")[0]!)
+}
+
 export function unitKind(key: string, input: Inputs[string] | undefined): UnitKind {
   if (key.startsWith(VIRTUAL)) return "unit"
   if (!isFileKey(key)) return "inline"
@@ -728,8 +734,8 @@ export function createUnitStore(
       ]
       modulesOf = new Map()
       for (const key of Object.keys(graph)) {
-        if (key.startsWith(VIRTUAL)) continue
-        const path = isFileKey(key) ? key : resolve(root, key.slice(key.indexOf(":") + 1).split("?")[0]!)
+        const path = inputPath(key, root)
+        if (!path) continue
         const file = appPath(path)
         const list = modulesOf.get(file)
         if (list) list.push(key)

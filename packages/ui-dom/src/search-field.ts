@@ -1,28 +1,22 @@
 import { composingKey } from './popups/event'
+import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
 import {
-  REASONS,
   SEARCH_FIELD_CLEAR_IN_LABEL_WARNING,
   createSearchFieldChangeDetails,
   createSearchFieldSearchDetails,
   getSearchFieldKeyAction,
   getSearchFieldLabels,
   isSearchFieldClearVisible,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/search-field'
 import type {
   SearchFieldChangeEventDetails,
   SearchFieldLabels,
   SearchFieldSearchEventDetails,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  linked,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked, ref } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   FieldControlApi,

@@ -46,7 +46,7 @@ export {
   formatJsonTreeViewPath,
   getJsonTreeViewContainerIds,
   getJsonTreeViewCopyText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/json-tree-view'
 
 export type JsonTreeViewRootLabels = JsonTreeViewLabelsInput & Partial<TreeLabels>
 

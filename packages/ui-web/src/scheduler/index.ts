@@ -1,5 +1,5 @@
+import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
 import { bindElementActions } from '@hamur/ui-dom/actions-ref'
-import { getSchedulerHeaderCellText } from '@hamur/ui-core'
 import type { SchedulerEvent, SchedulerGridData, SchedulerSegmentLayout } from '@hamur/ui-core'
 import {
   schedulerAgendaOf,

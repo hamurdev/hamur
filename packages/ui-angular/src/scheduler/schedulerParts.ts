@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { getSchedulerHeaderCellText } from '@hamur/ui-core'
+import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
 import type { SchedulerAgendaData, SchedulerGridData } from '@hamur/ui-core'
 import { warnSchedulerPartOutsideRoot } from '@hamur/ui-dom/scheduler'
 import {

@@ -1,9 +1,16 @@
 import { DragOwner, followDrag } from './hold-drag'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   BASE_UI_SWIPE_IGNORE_ATTRIBUTE,
   LEGACY_SWIPE_IGNORE_ATTRIBUTE,
-  REASONS,
+  getSwipeAxisLock,
+  getSwipeReleaseVelocity,
+  getValidTimeStamp,
+  hasPrimaryMouseButton,
+  recordDragSample,
+} from '@hamur/ui-core/swipe'
+import { REASONS } from '@hamur/ui-core/events'
+import {
   SWIPE_ACTIONS_DEFAULTS,
   SWIPE_ACTIONS_OFFSET,
   SWIPE_ACTIONS_PROGRESS,
@@ -14,13 +21,8 @@ import {
   getSwipeActionsRelease,
   getSwipeActionsRest,
   getSwipeActionsWarnings,
-  getSwipeAxisLock,
-  getSwipeReleaseVelocity,
-  getValidTimeStamp,
-  hasPrimaryMouseButton,
   isSwipeActionsEdgeTouch,
-  recordDragSample,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/swipe-actions'
 import type {
   SwipeActionsActionState,
   SwipeActionsActionsState,
@@ -33,7 +35,9 @@ import type {
   SwipeActionsTriggerState,
   SwipeDragSample,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   ChangeInit,

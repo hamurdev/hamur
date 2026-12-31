@@ -3,5 +3,5 @@
 @import "modern-normalize/modern-normalize.css";
 
 .hero {
-  background: url("./assets/hero.png");
+  background: url("./assets/hero.png?v=1");
 }

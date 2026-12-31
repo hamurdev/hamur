@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getSchedulerHeaderCellText } from '@hamur/ui-core'
+  import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
   import { schedulerModelOf } from '@hamur/ui-dom/scheduler-primitive'
   import { useSelect } from '../internals/primitive.svelte'
   import { useSchedulerInstance } from './schedulerParts.svelte'

@@ -1,6 +1,6 @@
 import { merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getPaymentCardBrandLabel } from '@hamur/ui-core'
+import { getPaymentCardBrandLabel } from '@hamur/ui-core/payment-card'
 import { paymentCardPrimitive, paymentCardTags } from '@hamur/ui-dom/payment-card'
 import type { PartProps } from '../internals/Element'
 import { usePart, useRootInstance, useSelect } from '../internals/primitive'

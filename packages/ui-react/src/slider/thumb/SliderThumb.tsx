@@ -7,7 +7,7 @@ import {
   sliderTags,
 } from '@hamur/ui-dom/slider'
 import type { SliderApi, SliderOptions, SliderView } from '@hamur/ui-dom/slider'
-import { sliderThumbPrehydrationScript as prehydrationScript } from '@hamur/ui-dom'
+import { sliderThumbPrehydrationScript as prehydrationScript } from '@hamur/ui-dom/slider-prehydration'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { instanceContext, usePart, useRootInstance } from '../../internals/primitive'

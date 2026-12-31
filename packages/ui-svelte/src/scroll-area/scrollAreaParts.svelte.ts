@@ -1,5 +1,5 @@
 import { getContext, setContext } from 'svelte'
-import { DISABLE_SCROLLBAR_CLASS_NAME } from '@hamur/ui-core'
+import { DISABLE_SCROLLBAR_CLASS_NAME } from '@hamur/ui-core/scroll-area'
 import { useDirection } from '../internals/direction.svelte'
 import { useInstance } from '../internals/primitive.svelte'
 import { toClassString } from '../internals/render'

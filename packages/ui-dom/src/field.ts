@@ -8,7 +8,7 @@ import {
   getFormError,
   getValidationProps,
   hasFormError,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/field'
 import type {
   FieldControlRegistration,
   FieldRootState,
@@ -20,7 +20,8 @@ import type {
   RegisteredInput,
   RegisteredInputs,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { AnyInstance, Context, PartContext } from '@hamur/ui-core/primitive/index'
 import { interactWithLabel, isLabelPress, warnOnLabelMismatch } from './label'
 

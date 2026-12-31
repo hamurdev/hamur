@@ -14,7 +14,7 @@ import {
   watch,
 } from 'vue'
 import type { ComputedRef, InjectionKey, VNode } from 'vue'
-import { getFileUploadErrorText, getFileUploadId } from '@hamur/ui-core'
+import { getFileUploadErrorText, getFileUploadId } from '@hamur/ui-core/file-upload'
 import type {
   ChangeEventDetails,
   FieldRootState,

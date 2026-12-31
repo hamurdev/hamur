@@ -1,4 +1,4 @@
-import { stringifyAsLabel } from '@hamur/ui-core'
+import { stringifyAsLabel } from '@hamur/ui-core/value-label'
 import { stringifyLocale } from '@hamur/ui-utils/stringifyLocale'
 
 /**

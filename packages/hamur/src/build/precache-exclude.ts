@@ -2,6 +2,7 @@ import { existsSync } from "node:fs"
 import { readdir, readFile } from "node:fs/promises"
 import { isAbsolute, join, relative, sep } from "node:path"
 import { slashPath } from "../shared/slash-path.ts"
+import { assetFileUrl } from "./asset-name.ts"
 import { ASSET_NAMESPACE } from "./assets.ts"
 import type { HamurContext } from "./context.ts"
 import { COMPONENT_CHUNKS_INPUT } from "./manifest.ts"
@@ -192,13 +193,13 @@ async function followAssets(outdir: string, chunks: ReadonlySet<string>, left: S
   while (added.length) {
     const texts = await Promise.all(added.filter((name) => files.includes(name)).map(read))
     let named = files.filter(
-      (name) => !chunks.has(name) && !left.has(name) && texts.some((text) => text.includes(name)),
+      (name) => !chunks.has(name) && !left.has(name) && texts.some((text) => text.includes(assetFileUrl(name))),
     )
     for (const other of files) {
       if (!named.length) return
       if (!CODE.test(other) || left.has(other)) continue
       const text = await read(other)
-      named = named.filter((name) => name === other || !text.includes(name))
+      named = named.filter((name) => name === other || !text.includes(assetFileUrl(name)))
     }
     for (const name of named) left.add(name)
     added = named.filter((name) => CODE.test(name))

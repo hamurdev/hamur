@@ -10,7 +10,7 @@ import type {
   VirtualizerSizeEstimate,
   VirtualizerSnapshot,
 } from '@hamur/ui-core'
-import { getVirtualizerHeaderProps } from '@hamur/ui-dom'
+import { getVirtualizerHeaderProps } from '@hamur/ui-dom/virtualizer'
 import type { VirtualizerItemProps, VirtualizerScrollElement } from '@hamur/ui-dom'
 
 export type {
