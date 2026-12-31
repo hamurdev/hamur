@@ -15,7 +15,7 @@ type Values = ReturnType<SqlFragment[typeof sqlFragment]>["values"]
 export interface SqlTable {
   name: string
   dialect: Dialect
-  /** Entry field to column, `{ id: "id", path: "path", locale: "locale" }`; a column holds text or NULL. */
+  /** Entry field to column, `{ id: "id", path: "path", locale: "locale" }`; a column holds text or NULL, that of `id` never NULL. */
   columns: Readonly<Record<string, string>>
   /** The JSON column every other field is read from, holding the entry's `JSON.stringify`. */
   data: string
@@ -434,8 +434,11 @@ class Writer {
     return `(${out})`
   }
 
-  /** Null first ascending, then the type order, numbers by value and text in code point order. */
+  /** Null first ascending, then the type order, numbers by value and text in code point order. `id` is ordered by its bare column, so an index can give the order. */
   orderBy(field: string, direction: QueryDirection): string {
+    const { columns } = this.table
+    if (Object.hasOwn(columns, field) && columns[field] === columns.id)
+      return `${this.binary(this.quote(columns.id!))} ${direction}`
     const operand = this.operand(field)
     return [
       `COALESCE(${operand.rank()}, 0)`,
