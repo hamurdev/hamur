@@ -559,7 +559,9 @@ export async function queryRows(
   const ordered = query.order || query.count || !collection.order ? query : { ...query, order: [collection.order] }
   const filtered = page && access!.restricted()
   const { count, skip = 0, limit, select, ...all } = ordered
-  const found = await rows.query(grant, filtered ? all : ordered, event).catch((error: unknown) => {
+  const needed = count ? ["path"] : select && [...select, "path"]
+  const asked = filtered ? { ...all, ...(needed ? { select: needed } : {}) } : ordered
+  const found = await rows.query(grant, asked, event).catch((error: unknown) => {
     throw error instanceof QueryError && !error.message.startsWith("queryCollection(")
       ? new QueryError(`queryCollection(${shown(name)}): ${error.message}`)
       : error

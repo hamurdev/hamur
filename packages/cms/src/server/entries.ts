@@ -214,9 +214,10 @@ export function entryGates(
   })
 }
 
+/** The entry of `row`, which has the columns its query selected. */
 export function entryOf(dialect: Database["dialect"], collection: string, row: Record<string, unknown>): ContentEntry {
   const entry: Record<string, unknown> = {
-    ...ownFields(readJson(dialect, row.data) as Record<string, unknown>),
+    ...(row.data === undefined ? {} : ownFields(readJson(dialect, row.data) as Record<string, unknown>)),
     id: row.id,
     collection,
   }
@@ -347,6 +348,13 @@ const isLookup = (query: CollectionQuery): boolean =>
     (clause) => !("where" in clause) && (clause.field === "id" || clause.field === "path") && clause.operator === "=",
   )
 
+/** Whether the answer has more than the columns beside the content of an entry, which need no check and no page field. */
+const readsContent = ({ select }: CollectionQuery): boolean =>
+  !select?.every((field) => {
+    const [head] = field.split(".") as [string]
+    return head !== "body" && Object.hasOwn(COLUMNS, head)
+  })
+
 /**
  * The store of the collections with `store: "db"`: each query is `toSql` over `cms_entries` with the request's gates, tagged
  * `cms:<tenant>:<collection>` before it runs, a singleton's `cms:<tenant>:settings` too, and `cms:<tenant>:<collection>:<id>` for the entry a lookup finds. A mixed collection's
@@ -470,15 +478,12 @@ export function createEntryStore({
       if (tagged) await cacheTag(event, collectionTag(tenant, name), ...(own?.singleton ? [settingsTag(tenant)] : []))
       const rows = await db.sql<Record<string, unknown>>`${fragment}`
       if (query.count) return Number(rows[0]?.count ?? 0)
-      const checked = await check(
-        tenant,
-        name,
-        rows.map((row) => entryOf(db.dialect, name, row)),
-      )
-      const entries = await shown(checked, tenant, event)
+      const read = rows.map((row) => entryOf(db.dialect, name, row))
+      const hasContent = readsContent(query)
+      const entries = hasContent ? await shown(await check(tenant, name, read), tenant, event) : read
       if (tagged && isLookup(query) && entries.length)
         await cacheTag(event, ...entries.flatMap((entry) => entryTag(tenant, name, entry.id) ?? []))
-      return pages ? entries.map((entry) => rowPage(entry, pages)) : entries
+      return pages && hasContent ? entries.map((entry) => rowPage(entry, pages)) : entries
     },
   }
 }

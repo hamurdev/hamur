@@ -1,5 +1,6 @@
 import type { SqlFragment } from "hamur/server"
 import { createSqlFragment, sqlFragment } from "hamur/server/internal"
+import { pageSources, type SavedText } from "./page-fields.ts"
 import {
   QueryError,
   type CollectionQuery,
@@ -446,14 +447,40 @@ class Writer {
       .join(", ")
   }
 
+  /** Whether `field` is saved as a string; its name is written as text, so that it takes none of the values a statement may bind. */
+  isSavedText(field: SavedText): string {
+    const data = this.quote(this.table.data)
+    return {
+      sqlite: `json_type(${data}, '$.${field}') = 'text'`,
+      postgres: `jsonb_typeof(CAST(${data} AS jsonb) -> '${field}') = 'string'`,
+      mysql: `JSON_TYPE(JSON_EXTRACT(${data}, '$.${field}')) = 'STRING'`,
+    }[this.dialect]
+  }
+
+  /** The columns the fields `select` names are made of, with the id; every one without `select`. */
+  selected(select: readonly string[] | undefined): string[] {
+    const { columns, data, pages } = this.table
+    const read = (field: string, value = this.quote(columns[field]!)) => `${value} AS ${this.quote(field)}`
+    const names = Object.keys(columns)
+    if (!select) return [...names.map((field) => read(field)), this.quote(data)]
+    const asked = new Set(["id", ...select.map((field) => field.split(".")[0]!)])
+    const others = [...asked].filter((field) => !names.includes(field))
+    const sources = pages ? pageSources(others) : { data: others.length > 0, body: false, texts: [] }
+    if (sources.body) asked.add("body")
+    const list = names.filter((field) => asked.has(field)).map((field) => read(field))
+    if (sources.texts.length && names.includes("body") && !asked.has("body"))
+      list.push(
+        read(
+          "body",
+          `CASE WHEN ${sources.texts.map((field) => this.isSavedText(field)).join(" AND ")} THEN NULL ELSE ${this.quote(columns.body!)} END`,
+        ),
+      )
+    return sources.data ? [...list, this.quote(data)] : list
+  }
+
   statement(query: CollectionQuery): string {
-    const { columns, data, name } = this.table
-    const selected = query.count
-      ? `count(*) AS ${this.quote("count")}`
-      : [
-          ...Object.entries(columns).map(([field, column]) => `${this.quote(column)} AS ${this.quote(field)}`),
-          this.quote(data),
-        ].join(", ")
+    const { name } = this.table
+    const selected = query.count ? `count(*) AS ${this.quote("count")}` : this.selected(query.select).join(", ")
     let text = `SELECT ${selected} FROM ${this.quote(name)}`
     const where = [
       ...this.table.conditions.map((condition) => `(${this.splice(condition)})`),
@@ -473,7 +500,8 @@ class Writer {
 
 /**
  * The query as one SQL statement over `table`, every value bound: the rows of its columns (named by their fields) and the
- * JSON column, or `count` with `query.count`. It answers what the in-memory engine answers; ties, and a query without
+ * JSON column, or `count` with `query.count`. With `query.select` a row has only what those fields and the id are made of, and the
+ * `body` of a page is NULL where its title or description is asked for and saved. It answers what the in-memory engine answers; ties, and a query without
  * `order`, keep `id` order. `query` is one `checkQuery` accepted; over `table.maxValues` bound values, or with a pattern
  * over `table.maxPattern`, it throws a `QueryError`.
  */
