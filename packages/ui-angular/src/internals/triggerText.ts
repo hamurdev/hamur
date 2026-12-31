@@ -1,5 +1,5 @@
 import { DestroyRef, inject, signal } from '@angular/core'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import { injectSsrState } from './ssr'
 
 /** The content's text outside `aria-hidden` elements: what the server and the hydrating render read. */

@@ -1,6 +1,6 @@
 import type { Logger } from "../../log/index.ts"
 import { perOwner } from "../in-flight.ts"
-import { isSelfTimed } from "./otlp.ts"
+import { isSelfTimed, shutdownExporter } from "./otlp.ts"
 import type { ReadonlySpan, SpanAttributes, SpanExporter } from "./trace.ts"
 
 export const MAX_QUEUED_SPANS = 2048
@@ -117,7 +117,7 @@ export function createBatchProcessor({
       if (timer !== undefined) clearInterval(timer)
       timer = undefined
       await flush()
-      await Promise.all([...exporters].map((exporter) => Promise.resolve(exporter.shutdown?.()).catch(warnFailed)))
+      await Promise.all([...exporters].map((exporter) => shutdownExporter(exporter).catch(warnFailed)))
     },
     addExporter(exporter) {
       exporters.add(exporter)

@@ -1,4 +1,4 @@
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import { AutocompleteRoot, AutocompleteValue } from '../../../../src/autocomplete'
 import type { PartDef } from '../../renderer'
 import { Combobox } from '../combobox'

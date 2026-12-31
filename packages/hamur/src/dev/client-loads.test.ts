@@ -1,5 +1,7 @@
-import { expect, jest, test } from "bun:test"
+import { expect, jest, spyOn, test } from "bun:test"
 import type { OnLoadArgs, OnLoadCallback, PluginBuilder } from "bun"
+import { mkdtemp, rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { setImmediate as turn } from "node:timers/promises"
 import { createClientLoads } from "./client-loads.ts"
@@ -59,4 +61,30 @@ test("quiet waits for the time asked after the last load, and once it passed, re
   expect(await first(loads.quiet(60_000), 50)).toBe("timer")
   await loads.quiet(100)
   expect(await first(loads.quiet(100), 0)).toBe("quiet")
+})
+
+test("one loaded tick retires an unused import before its next save", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "client-loads-"))
+  const card = join(dir, "card.ts")
+  let writes = 0
+  const { loads, load } = loaded(async () => {
+    writes++
+    await load()
+    return import.meta.path
+  })
+  const checks = spyOn(Bun, "sleep").mockResolvedValue(undefined)
+  try {
+    await Bun.write(card, "old")
+    await load(card)
+    await Bun.write(card, "changed")
+    await loads.expect([card], false)
+    expect(checks.mock.calls.length).toBeLessThanOrEqual(3)
+    checks.mockClear()
+    await Bun.write(card, "changed again")
+    await loads.expect([card], false)
+    expect([writes, loads.has(card), checks.mock.calls.length]).toEqual([1, false, 0])
+  } finally {
+    checks.mockRestore()
+    await rm(dir, { recursive: true })
+  }
 })

@@ -177,6 +177,10 @@
           "description": "The motion in use: `full`, `calm` or `still`."
         },
         {
+          "name": "data-decorative",
+          "description": "Present when the avatar only decorates."
+        },
+        {
           "name": "data-slot",
           "description": "Names the part for styling: the component's id on its root (`switch`), `<component>-<part>` on the others (`popover-popup`). A value you set on the part wins."
         }

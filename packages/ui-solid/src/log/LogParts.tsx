@@ -1,6 +1,6 @@
 import { createComponent, createMemo, createUniqueId, merge, omit, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getLogPrehydrationScript } from '@hamur/ui-dom'
+import { getLogPrehydrationScript } from '@hamur/ui-dom/log-prehydration'
 import { logJumpLabel } from '@hamur/ui-dom/log'
 import { useCSPContext } from '../csp-provider'
 import type { PartProps } from '../internals/Element'

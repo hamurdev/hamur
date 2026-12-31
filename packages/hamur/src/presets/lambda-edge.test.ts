@@ -58,6 +58,11 @@ describe("events and results", () => {
     expect(await request.text()).toBe("Hello from CloudFront")
   })
 
+  test("a CloudFront query keeps a question mark in the first name", () => {
+    const { request } = toRequest(withRequest({ querystring: "?q=a%2Bb&q=b" }))
+    expect(request.url).toBe("https://example.org/??q=a%2Bb&q=b")
+  })
+
   test("a text body and a truncated body are told apart", async () => {
     const text = toRequest(withRequest({ method: "PUT", body: { encoding: "text", data: "plain" } }))
     expect(await text.request.text()).toBe("plain")

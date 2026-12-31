@@ -3,9 +3,7 @@ import {
   MESSAGE_THREAD_DEFAULTS,
   MESSAGE_THREAD_INITIAL_POSITION,
   MESSAGE_THREAD_UNREAD_KEY,
-  REASONS,
   clampMessageThreadBranch,
-  diffLogItems,
   getMessageThreadAnnouncement,
   getMessageThreadBranchCount,
   getMessageThreadBranchLabel,
@@ -20,17 +18,14 @@ import {
   getMessageThreadWarnings,
   isMessageThreadMessageKey,
   isMessageThreadTailReplaced,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/message-thread'
+import { REASONS } from '@hamur/ui-core/events'
+import { diffLogItems } from '@hamur/ui-core/log'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type { MessageThreadDateText, MessageThreadLabels } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  linked,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,
@@ -40,7 +35,7 @@ import type {
   ResolvedOptions,
 } from '@hamur/ui-core/primitive/index'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
-import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
+import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { pruneMissing, sortInDocumentOrder } from './document-order'
@@ -48,6 +43,7 @@ import { createLogApi, getLogItemText, logJumpLabel, logPrimitive, registeredInR
 import type { LogActions, LogApi, LogView } from './log'
 import { Frame, Timeout } from './popups/timeout'
 import { getOrCreate } from './root-input'
+import { getScrollAlignmentTop } from './scroll-anchoring'
 import { getComposedParent } from './surface-press'
 import { watchVirtualizers } from './virtualizer-host'
 import type { VirtualizerHandle } from './virtualizer-host'
@@ -245,9 +241,6 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
   let openWhenReleased = false
   const answerTimeout = new Timeout()
 
-  const readSpace = (element: Element, name: 'scrollMarginTop' | 'scrollPaddingTop') =>
-    Number.parseFloat(ownerWindow(element).getComputedStyle(element)[name]) || 0
-
   /** Where a scroll to the UnreadMarker goes, and where the end is; `null` without one. */
   const readMarker = (rows: VirtualizerHandle | null) => {
     if (!viewport) return null
@@ -258,10 +251,9 @@ function createThreadApi(context: Context<any, any>): MessageThreadApi {
       return metrics && end && { position: metrics.offset, end: end.target }
     }
     if (!marker?.isConnected) return null
-    const top = marker.getBoundingClientRect().top - viewport.getBoundingClientRect().top
-    const space = readSpace(viewport, 'scrollPaddingTop') + readSpace(marker, 'scrollMarginTop')
+    const top = getScrollAlignmentTop(viewport, marker)
     return {
-      position: viewport.scrollTop + top - viewport.clientTop - space,
+      position: viewport.scrollTop + marker.getBoundingClientRect().top - top,
       end: viewport.scrollHeight - viewport.clientHeight,
     }
   }

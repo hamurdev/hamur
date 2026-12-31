@@ -3,7 +3,7 @@ import { dirname, join, sep } from "node:path"
 import { importHook, withImportHooks } from "./import-hooks.ts"
 import { importName } from "../config/imports.ts"
 import { buildLogger } from "../log/index.ts"
-import { fromRealPath, realPathOf, assertId, VIRTUAL_PREFIX as PREFIX, importPath, importsFrom } from "./paths.ts"
+import { fromRealPath, realPathOf, assertId, VIRTUAL_PREFIX as PREFIX, importsFrom } from "./paths.ts"
 import { applyEdits, jsxOf, mask, scriptBlocks } from "./source-scan.ts"
 import type { HamurContext } from "./context.ts"
 
@@ -166,9 +166,9 @@ export function rewriteSpecifiers(
 }
 
 /** `code` with the specifier of each `from "<absolute path>"` and `import("<absolute path>")` written relative to `path`. */
-export function relativeImports(code: string, path: string, jsx: boolean): string {
+export function relativeImports(code: string, path: string, jsx: boolean, appPath?: (file: string) => string): string {
   if (!MAY_IMPORT_ABSOLUTE.test(code)) return code
-  const relative = importsFrom(path)
+  const relative = importsFrom(path, appPath)
   return rewriteSpecifiers(code, jsx, (file) => (ABSOLUTE.test(file) ? relative(file) : undefined))
 }
 
@@ -193,14 +193,14 @@ export function createVfs(options: VfsOptions): Vfs {
   const sources = new Map<string, VirtualSource>()
   const loaders = new Map<string, VirtualLoader>()
   const templates = new Set<string>()
+  const appPath = fromRealPath([options.rootDir])
   const dirs = new Map<BuildTarget, string>()
   const warned = new Set<string>()
   const dirOf = (target: BuildTarget) => {
     let dir = dirs.get(target)
     if (dir === undefined) {
       const { rootDir: root, buildDir } = options
-      // Match the real depth used by importsFrom while keeping the app's spelling of its root.
-      const build = fromRealPath([root])(realPathOf(buildDir))
+      const build = appPath(realPathOf(buildDir))
       const base = build.startsWith(root + sep) ? build : join(root, "node_modules", ".hamur")
       dirs.set(target, (dir = join(base, "virtual", target)))
     }
@@ -242,7 +242,8 @@ export function createVfs(options: VfsOptions): Vfs {
       const source = sources.get(id)
       if (source === undefined) throw unknownVirtualModule(id, [...sources.keys()], options.generator?.(id))
       if (typeof source !== "function") return source
-      return source(target, { id, path, importPath: (file) => importPath(path, file) }, build)
+      const importPath = (file: string) => importsFrom(path, appPath)(file)
+      return source(target, { id, path, importPath }, build)
     },
     plugin(target) {
       const hooks = [
@@ -277,7 +278,7 @@ export function createVfs(options: VfsOptions): Vfs {
               missed: (other) => missed.has(other),
             })
             const contents =
-              templates.has(id) || !isScript(loader) ? text : relativeImports(text, path, loader !== "ts")
+              templates.has(id) || !isScript(loader) ? text : relativeImports(text, path, loader !== "ts", appPath)
             checkImports(id, contents, loader, path)
             await options.onSource?.(id, contents, target, path)
             // The server bundle drops CSS (build/server.ts); a CSS chunk would share its entry's output name.

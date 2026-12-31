@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { formatAngleSliderValue } from '@hamur/ui-core'
+  import { formatAngleSliderValue } from '@hamur/ui-core/angle-slider'
   import { getAngleSliderValue } from '@hamur/ui-dom/angle-slider'
   import { resolveFormatLocale } from '../internals/formatLocale'
   import { useIsHydrating } from '../internals/internals.svelte'

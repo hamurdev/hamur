@@ -1,17 +1,13 @@
+import { FOLLOW_THRESHOLD, getFollowDistance, getFollowReaderMove } from '@hamur/ui-core/follow'
+import { LIVE_ANNOUNCER_CLEAR_DELAY } from '@hamur/ui-core/live-announcer'
+import { LOG_IGNORE_ATTRIBUTE } from '@hamur/ui-core/log'
 import {
-  FOLLOW_THRESHOLD,
-  LIVE_ANNOUNCER_CLEAR_DELAY,
-  LOG_IGNORE_ATTRIBUTE,
   REASONING_DISCLOSURE_DEFAULTS,
   REASONING_DISCLOSURE_KEEP_MOUNTED_WARNING,
   REASONING_DISCLOSURE_PANEL_HEIGHT_VAR,
   REASONING_DISCLOSURE_PANEL_WIDTH_VAR,
   REASONING_DISCLOSURE_STATUSES,
-  REASONS,
-  createGenericEventDetails,
   createReasoningDisclosurePolicy,
-  getFollowDistance,
-  getFollowReaderMove,
   getReasoningDisclosureCloseDelay,
   getReasoningDisclosureElapsed,
   getReasoningDisclosureMessage,
@@ -19,11 +15,12 @@ import {
   getReasoningDisclosureTime,
   getReasoningDisclosureTimeText,
   getReasoningDisclosureWarnings,
-  isKeepMountedIgnored,
   reduceReasoningDisclosure,
   startReasoningDisclosureClock,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/reasoning-disclosure'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { isKeepMountedIgnored } from '@hamur/ui-core/accordion'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type {
   FollowReading,
   ReasoningDisclosureClock,
@@ -32,7 +29,9 @@ import type {
   ReasoningDisclosureLabels,
   ReasoningDisclosureRunStatus,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Behavior,
@@ -53,7 +52,7 @@ import {
   panelSizeOf,
 } from './collapsible'
 import type { CollapsibleApi, CollapsibleKind, CollapsibleRenderer } from './collapsible'
-import { FollowController, scrollToInstantly } from './follow'
+import { EndFollowController, scrollToInstantly } from './follow'
 import { LiveStatus } from './live-status'
 import { Frame, Timeout } from './popups/timeout'
 import { getOrCreate } from './root-input'
@@ -261,7 +260,7 @@ function createRuntime(context: Context<any, any>): Runtime {
     }
   }
 
-  const follow: FollowController = new FollowController(() => ({
+  const follow: EndFollowController = new EndFollowController(() => ({
     target: 'end',
     threshold: endThreshold(),
     reattach: true,
@@ -559,7 +558,7 @@ const dataStatus = (_: unknown, options: ReasoningDisclosureOptions) => options.
  * ReasoningDisclosure as a primitive: Collapsible's panel runtime (`collapsibleApi`) under core's
  * policy. A run opens the block and closes it `closeDelay` after it is done, unless the reader has
  * chosen. The Time is the run's, the Status says once that it ended, and the Viewport stays at its
- * end while running (`FollowController`), with a role, a name and a tab stop only while it
+ * end while running (`EndFollowController`), with a role, a name and a tab stop only while it
  * overflows. The Panel is left out of what a Log around the block announces.
  */
 export const reasoningDisclosurePrimitive = /* @__PURE__ */ definePrimitive({

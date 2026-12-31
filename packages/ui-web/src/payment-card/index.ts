@@ -1,4 +1,4 @@
-import { getPaymentCardBrandLabel } from '@hamur/ui-core'
+import { getPaymentCardBrandLabel } from '@hamur/ui-core/payment-card'
 import {
   paymentCardCvcPrimitive,
   paymentCardCvcTags,

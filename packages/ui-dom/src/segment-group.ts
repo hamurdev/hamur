@@ -1,11 +1,10 @@
 import type { PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
-  createChangeEventDetails,
   getSegmentIndicatorRenderState,
   getSegmentIndicatorTransition,
-  serializeValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/segment-group'
+import { serializeValue } from '@hamur/ui-core/radio'
 import type {
   SegmentGroupChangeEventDetails,
   SegmentGroupOrientation,
@@ -14,7 +13,8 @@ import type {
   TabIndicatorGeometry,
   TextDirection,
 } from '@hamur/ui-core'
-import { defineOptions, extend, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { extend } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   Behavior,

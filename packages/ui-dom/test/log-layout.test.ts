@@ -3,8 +3,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../ui-core/test/primitive/kernel'
 import { FollowController } from '../src/follow'
 import type { FollowParams } from '../src/follow'
+import { scrollInsetScript } from '../src/indicator-prehydration'
 import { getLogPrehydrationScript } from '../src/log-prehydration'
 import { bindPart } from '../src/primitive'
+import { suspendScrollAnchoring } from '../src/scroll-anchoring'
 import { renderLog } from './log-fixture'
 
 const isJSDOM = /jsdom/.test(navigator.userAgent)
@@ -511,6 +513,29 @@ describe.skipIf(isJSDOM)('Log layout', () => {
     },
   )
 
+  it('keeps anchoring suspended until the last owner releases it, even out of order', async () => {
+    const { viewport } = await render({ style: 'overflow-anchor:auto !important' })
+    const release = suspendScrollAnchoring(viewport)
+    const releaseLast = suspendScrollAnchoring(viewport)
+    await scrollTo(viewport, 400)
+    expect(viewport.style.overflowAnchor).toBe('none')
+    release()
+    release()
+    expect(viewport.style.overflowAnchor).toBe('none')
+    releaseLast()
+    expect(viewport.style.overflowAnchor).toBe('auto')
+    expect(viewport.style.getPropertyPriority('overflow-anchor')).toBe('important')
+  })
+
+  it('preserves an authored priority change when following ends', async () => {
+    const { viewport } = await render({ style: 'overflow-anchor:auto' })
+    expect(viewport.style.overflowAnchor).toBe('none')
+    viewport.style.setProperty('overflow-anchor', 'none', 'important')
+    await scrollTo(viewport, 400)
+    expect(viewport.style.overflowAnchor).toBe('none')
+    expect(viewport.style.getPropertyPriority('overflow-anchor')).toBe('important')
+  })
+
   it('gives an important overflow-anchor back with its priority', async () => {
     const { line, viewport } = await render({ style: 'overflow-anchor:auto !important' })
     const own = () => [
@@ -581,6 +606,7 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       const { content, viewport, line } = rendered
       const root = document.createElement('div')
       const inner = document.createElement('div')
+      root.style.height = '0'
       inner.style.position = 'relative'
       root.append(inner)
       content.append(root)
@@ -611,6 +637,7 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       const draw = () => {
         const snapshot = controller.getRenderSnapshot()
         inner.style.height = `${snapshot.spacerSize}px`
+        root.style.marginBottom = inner.style.height
         const seen = new Set<string>()
         for (const row of snapshot.sections.flatMap((section) => section.rows)) {
           seen.add(row.key)
@@ -899,11 +926,12 @@ describe.skipIf(isJSDOM)('Log layout', () => {
     const run = (
       options?: Parameters<typeof getLogPrehydrationScript>[0],
       state = 'data-following',
+      { padding = '0px', margin = '0px' } = {},
     ) => {
       const holder = document.createElement('div')
       holder.innerHTML =
-        `<div ${state} style="height:100px;overflow:auto;scroll-behavior:smooth">` +
-        '<div style="height:300px"></div><div id="mark" style="height:500px"></div></div>'
+        `<div ${state} style="height:100px;overflow:auto;scroll-behavior:smooth;scroll-padding-top:${padding}">` +
+        `<div style="height:300px"></div><div id="mark" style="height:500px;scroll-margin-top:${margin}"></div></div>`
       document.body.append(holder)
       const script = document.createElement('script')
       script.textContent = getLogPrehydrationScript(options)
@@ -913,6 +941,14 @@ describe.skipIf(isJSDOM)('Log layout', () => {
 
     it('scrolls the element before it to its end at once', () => {
       expect(run()).toBe(700)
+    })
+
+    it('omits the inset measurement helper when scrolling to the end', () => {
+      expect(getLogPrehydrationScript()).not.toContain(scrollInsetScript)
+    })
+
+    it('leaves room for the target margin and viewport padding', () => {
+      expect(run({ targetId: 'mark' }, '', { padding: '10%', margin: '8px' })).toBe(282)
     })
 
     it('scrolls to the element with `targetId`, or the end without it', () => {
@@ -957,7 +993,7 @@ describe.skipIf(isJSDOM)('Log layout', () => {
         follow.update()
         await frames()
       }
-      return { viewport, show, onFollowingChange }
+      return { viewport, show, onFollowingChange, follow }
     }
 
     it('scrolls only when the element is not fully in view, under the scroll padding', async () => {
@@ -966,6 +1002,75 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       expect(viewport.scrollTop).toBe(0)
       await show(10)
       expect(viewport.scrollTop).toBe(460)
+    })
+
+    it('aligns within the scrollport after resolving both scroll paddings', async () => {
+      const { viewport, show } = await setup({ align: 0.5 })
+      viewport.style.scrollPaddingTop = '25%'
+      viewport.style.scrollPaddingBottom = 'calc(10% + 10px)'
+      expect(viewport.scrollTop).toBe(0)
+      await show(10)
+      // The middle of the visible area is 50px + (200px - 50px - 30px) / 2 from the top.
+      expect(viewport.scrollTop).toBe(390)
+    })
+
+    it('stays released while the target is missing and after it returns', async () => {
+      const { viewport, show, onFollowingChange, follow } = await setup({ reattach: true })
+      await show(10)
+      await scrollTo(viewport, 100)
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false])
+      const target = viewport.children[10]
+      const next = target.nextElementSibling
+      target.remove()
+      follow.update()
+      expect(follow.measure()).toBeNull()
+      viewport.insertBefore(target, next)
+      follow.update()
+      await frames()
+      expect(onFollowingChange).toHaveBeenCalledTimes(1)
+      expect(viewport.scrollTop).toBe(100)
+      await scrollTo(viewport, 460)
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false, true])
+    })
+
+    const smoothJump = async () => {
+      let following = false
+      const group = await setup({ threshold: 16, isFollowing: () => following })
+      await group.show(10)
+      group.viewport.style.scrollBehavior = 'smooth'
+      following = true
+      group.follow.sync()
+      expect(group.viewport.scrollTop).toBe(0)
+      return group
+    }
+
+    it('keeps following through a smooth jump and releases on the next reader scroll', async () => {
+      const { viewport, onFollowingChange } = await smoothJump()
+      await vi.waitFor(() => expect(viewport.scrollTop).toBe(460), { timeout: 2000 })
+      await frames()
+      expect(onFollowingChange).not.toHaveBeenCalled()
+      viewport.style.scrollBehavior = 'auto'
+      await scrollTo(viewport, 200)
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false])
+    })
+
+    it('keeps a smooth jump through a resize once the element is fully visible', async () => {
+      const { viewport, onFollowingChange, follow } = await smoothJump()
+      // Model two animation frames synchronously so the resize always lands between them.
+      viewport.scrollTo({ top: 380, behavior: 'instant' })
+      follow.update()
+      expect(viewport.scrollTop).toBe(380)
+      viewport.scrollTo({ top: 430, behavior: 'instant' })
+      follow.read()
+      expect(onFollowingChange).not.toHaveBeenCalled()
+    })
+
+    it('releases when the reader interrupts a smooth jump in its direction', async () => {
+      const { viewport, onFollowingChange } = await smoothJump()
+      viewport.dispatchEvent(new WheelEvent('wheel', { deltaY: 100 }))
+      viewport.scrollTo({ top: 100, behavior: 'instant' })
+      await frames()
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false])
     })
 
     it('is released by a scroll and not followed again at the element', async () => {

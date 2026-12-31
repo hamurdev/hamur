@@ -21,8 +21,8 @@
           "gzip": 30133
         },
         "ceiling": {
-          "min": 134303,
-          "gzip": 38758
+          "min": 135070,
+          "gzip": 39206
         }
       },
       "form": {
@@ -85,8 +85,8 @@
           "gzip": 29047
         },
         "ceiling": {
-          "min": 144982,
-          "gzip": 40782
+          "min": 145783,
+          "gzip": 41250
         }
       },
       "form": {
@@ -364,6 +364,20 @@
       "set": "dialog",
       "from": 40552,
       "to": 40967
+    },
+    {
+      "decision": "1706",
+      "column": "next-react",
+      "set": "dialog",
+      "from": 38758,
+      "to": 39206
+    },
+    {
+      "decision": "1706",
+      "column": "svelte",
+      "set": "dialog",
+      "from": 40782,
+      "to": 41250
     }
   ]
 }

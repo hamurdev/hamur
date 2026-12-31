@@ -17,7 +17,7 @@ import type {
   VirtualizerSnapshot,
   VirtualizerState,
 } from '@hamur/ui-core'
-import { getVirtualizerHeaderProps } from '@hamur/ui-dom'
+import { getVirtualizerHeaderProps } from '@hamur/ui-dom/virtualizer'
 import type {
   VirtualizerItemChannel,
   VirtualizerItemProps as DomVirtualizerItemProps,

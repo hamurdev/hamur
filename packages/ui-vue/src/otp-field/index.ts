@@ -1,5 +1,5 @@
 import { h } from 'vue'
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 import type { ChangeEventDetails, FieldRootState, OTPValidationType } from '@hamur/ui-core'
 import { otpFieldPrimitive, otpFieldTags } from '@hamur/ui-dom/otp-field'
 import { CompositeList, useCompositeListItem } from '../composite'
