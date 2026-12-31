@@ -9,7 +9,7 @@ import {
 } from '@angular/core'
 import type { WritableSignal } from '@angular/core'
 import type { Provider } from '@angular/core'
-import { shouldRenderScrubCursor } from '@hamur/ui-core'
+import { shouldRenderScrubCursor } from '@hamur/ui-core/number-field'
 import { numberFieldPrimitive } from '@hamur/ui-dom/number-field'
 import { platform } from '@hamur/ui-utils/platform'
 import { appendNodes } from '../internals/dom'

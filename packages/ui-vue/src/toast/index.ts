@@ -18,11 +18,11 @@ import {
   createToastManagerCore,
   createToastMetadata,
   createToastSelectors,
-  Store,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/toast'
+import { Store } from '@hamur/ui-core/store'
 import { mergeProps } from '@hamur/ui-core/props'
 import type { ToastManagerEvent, ToastMetadata, ToastState } from '@hamur/ui-core'
-import { ToastController } from '@hamur/ui-dom'
+import { ToastController } from '@hamur/ui-dom/toast'
 import { toastManagerOf, toastPrimitive, toastTags } from '@hamur/ui-dom/toast'
 import type { ToastRuntime } from '@hamur/ui-dom/toast'
 import { popupTransitionStateMapping } from '@hamur/ui-dom/popups/stateMapping'

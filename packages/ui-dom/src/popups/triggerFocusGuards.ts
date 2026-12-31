@@ -1,4 +1,4 @@
-import { createChangeEventDetails, REASONS, toNativeEvent } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS, toNativeEvent } from '@hamur/ui-core/events'
 import { getTabbableNearElement, isOutsideEvent } from './tabbable'
 import type { RefLike, SyntheticFocusEventLike } from './types'
 

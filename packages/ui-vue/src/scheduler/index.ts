@@ -1,6 +1,6 @@
 import { createTextVNode, h, inject, onMounted, onUpdated, provide, useId, watchEffect } from 'vue'
 import type { InjectionKey, PropType, VNode } from 'vue'
-import { getSchedulerHeaderCellText } from '@hamur/ui-core'
+import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
 import type {
   ChangeEventDetails,
   SchedulerActions,

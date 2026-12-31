@@ -1,6 +1,6 @@
 <script lang="ts">
   import { handleLabelInteraction } from '@hamur/ui-dom/label'
-  import { getDefaultLabelId } from '@hamur/ui-core'
+  import { getDefaultLabelId } from '@hamur/ui-core/slider'
   import Part from '../internals/Part.svelte'
   import { useLabelableContext, useRegisteredLabelId } from '../internals/internals.svelte'
   import { usePart } from '../internals/primitive.svelte'

@@ -2,10 +2,10 @@ import {
   MASKED_INPUT_DELETE_TYPES,
   MASKED_INPUT_INSERT_TYPES,
   MaskedInputHistory,
-  REASONS,
   getMaskedInputHistoryAction,
-  isTypedInput,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/masked-input'
+import { REASONS } from '@hamur/ui-core/events'
+import { isTypedInput } from '@hamur/ui-core/combobox'
 import type { MaskedInputHistorySnapshot } from '@hamur/ui-core'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { platform } from '@hamur/ui-utils/platform'

@@ -3,7 +3,7 @@ import type {
   AccordionItemState,
   AccordionRootState,
 } from '@hamur/ui-core'
-import { getAccordionValue } from '@hamur/ui-core'
+import { getAccordionValue } from '@hamur/ui-core/accordion'
 import { inject, type InjectionKey, type ShallowRef } from 'vue'
 import {
   accordionItemPrimitive,

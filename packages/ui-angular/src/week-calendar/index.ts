@@ -72,7 +72,7 @@ export {
   getWeekStart,
   getWeeksInWeekYear,
   parseWeekString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/date'
 
 /** The parts after the root, which `WeekPicker.Calendar` takes as its content. */
 export const WEEK_CALENDAR_PARTS = [

@@ -1381,7 +1381,7 @@ export function getCurrencyInputEdit(options: CurrencyInputEditOptions): Currenc
     const paste = inputType === 'insertFromPaste' || inputType === 'insertFromDrop'
     if (paste && (fixed || !isAllDigits(data, config))) {
       const value = parseCurrencyInputText(data, config)
-      if (value === null) {
+      if (value === null || (!options.negativesAllowed && value.startsWith('-'))) {
         return rejected()
       }
       const next = getCurrencyInputState(value, config, { fixedDecimalEntry: fixed })
@@ -1395,17 +1395,15 @@ export function getCurrencyInputEdit(options: CurrencyInputEditOptions): Currenc
     }
     let sequence = toSequence(state)
     let caret = range.from
-    let removed = false
     if (!collapsed) {
       if (range.signInside) {
         sequence = { ...sequence, negative: false }
       }
       if (range.from !== range.to || range.signInside) {
         sequence = removeRange(sequence, range.from, range.to)
-        removed = true
       }
     }
-    let changed = removed
+    let changed = false
     let consumedCaret: number | null = null
     let moveGroup = false
     for (const char of Array.from(data)) {
@@ -1425,10 +1423,10 @@ export function getCurrencyInputEdit(options: CurrencyInputEditOptions): Currenc
       changed = true
     }
     if (!changed) {
-      if (consumedCaret === null) {
+      if (!collapsed || consumedCaret === null) {
         return unchanged()
       }
-      if (moveGroup && collapsed) {
+      if (moveGroup) {
         const group = formatted.groups.find((item) => item.start === selectionStart)
         return group ? unchanged(group.end, group.end) : unchanged()
       }
@@ -1436,7 +1434,7 @@ export function getCurrencyInputEdit(options: CurrencyInputEditOptions): Currenc
         const offset = caretAt(formatted, consumedCaret)
         return unchanged(offset, offset)
       }
-      return collapsed ? unchanged() : unchanged(selectionStart, selectionStart)
+      return unchanged()
     }
     return finish(fromSequence(sequence), caret, options)
   }
@@ -1628,7 +1626,6 @@ function fixedInsert(
   let changed = false
   if (start !== end && (last > caret || range.signInside)) {
     digits.splice(caret, last - caret)
-    changed = true
   }
   let inserted = false
   for (const char of Array.from(data)) {
@@ -1717,7 +1714,7 @@ function fixedDelete(
   if (rest.every((digit) => digit === '0') && from !== to) {
     return fixedFinish(EMPTY_CURRENCY_INPUT_STATE, 0, options)
   }
-  const composed = composeFixed(rest, negative, config, true, from)
+  const composed = composeFixed(rest, negative, config, rest.length > 0, from)
   return fixedFinish(composed.state, composed.caret, options)
 }
 
@@ -1726,6 +1723,8 @@ export interface CurrencyInputFallbackOptions {
   text: string
   /** The caret the browser left in `text`. */
   caret: number
+  inputType?: string | undefined
+  negativesAllowed?: boolean | undefined
   typed: boolean
   state: CurrencyInputState
   config: CurrencyInputConfig
@@ -1755,9 +1754,36 @@ export function getCurrencyInputFallback(
   if (text.trim() === '') {
     return { state: EMPTY_CURRENCY_INPUT_STATE, text: '', caret: 0, rejected: false }
   }
-  if (!options.typed) {
+  const negativesAllowed = options.negativesAllowed ?? true
+  const paste = options.inputType === 'insertFromPaste' || options.inputType === 'insertFromDrop'
+  if (options.typed && fixed && !paste) {
+    // The browser leaves the caret before the unchanged suffix. Replay the replaced
+    // span through fixed entry so editing cents cannot become a whole-unit payment.
+    const end = options.caret
+    const to = previousText.length - (text.length - end)
+    let start = 0
+    while (start < end && start < to && text[start] === previousText[start]) start += 1
+    const data = text.slice(start, end)
+    if (
+      to >= start &&
+      text.slice(end) === previousText.slice(to) &&
+      (data === '' || isAllDigits(data, config))
+    ) {
+      const result = getCurrencyInputEdit({
+        ...options,
+        text: previousText,
+        selectionStart: start,
+        selectionEnd: to,
+        inputType: data ? 'insertText' : 'deleteContentBackward',
+        data,
+        negativesAllowed,
+      })!
+      return { ...result, caret: result.selectionStart }
+    }
+  }
+  if (!options.typed || paste) {
     const value = parseCurrencyInputText(text, config)
-    if (value === null) {
+    if (value === null || (!negativesAllowed && value.startsWith('-'))) {
       return reject()
     }
     const state = getCurrencyInputState(value, config, { fixedDecimalEntry: fixed })
@@ -1765,7 +1791,7 @@ export function getCurrencyInputFallback(
     return { state, text: formatted.text, caret: formatted.text.length, rejected: false }
   }
   const read = readCurrencyInputText(text, config)
-  if (!read.state || read.rejected) {
+  if (!read.state || read.rejected || (!negativesAllowed && read.state.negative)) {
     return reject()
   }
   const state = fixed ? padFixed(read.state, config) : read.state

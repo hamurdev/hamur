@@ -161,6 +161,58 @@ describe("intercepting routes and route masks", () => {
     },
   )
 
+  for (const change of ["replaceState", "pushState", "history"] as const)
+    for (const rejects of [false, true])
+      test(`intercept finishes after ${change} when the first update ${rejects ? "rejects" : "resolves"}`, () =>
+        quiet(async () => {
+          const dom = installHead([{ href: "/feed.css" }])
+          const gate = Promise.withResolvers<void>()
+          const started = Promise.withResolvers<void>()
+          const second = Promise.withResolvers<void>()
+          let updates = 0
+          const app = testApp()
+          const navigator = gallery({
+            app,
+            cssURL: async (key) => (key === "route/" + modal.name ? "/modal.css" : undefined),
+            adapter: {
+              update() {
+                if (++updates === 1) {
+                  started.resolve()
+                  return gate.promise
+                }
+                second.resolve()
+              },
+            },
+          })
+          const events: string[] = []
+          app.hooks!.hook("app:error", (error) => void events.push(error.message))
+          globalThis.reportError = (error: Error) => void events.push("log " + error.message)
+          navigator.onBeforeNavigate(({ complete }) => {
+            void complete.then(() => events.push("complete"))
+          })
+          navigator.onAfterNavigate(() => events.push("after"))
+          const going = navigator.navigate("/photo/1")
+          await until(() => !!dom.find("/modal.css"))
+          dom.find("/modal.css").fire("load")
+          await started.promise
+          const old = document.createElement("link")
+          old.rel = "stylesheet"
+          old.href = "/old.css"
+          old.setAttribute("data-hamur-css", "")
+          document.head.append(old)
+          if (change === "history") history.replaceState(null, "", "/feed?tab=3")
+          else navigator[change]("", { a: 1 })
+          await second.promise
+          if (rejects) gate.reject(new Error("late"))
+          else gate.resolve()
+          await going
+          await settle()
+          expect(events).toEqual([...(rejects ? ["late", "log late"] : []), "after", "complete"])
+          expect(dom.hrefs()).toEqual(change === "history" ? ["/feed.css"] : ["/feed.css", "/modal.css"])
+          expect(updates).toBe(2)
+          expect(assigned).toEqual([])
+        }))
+
   test("Back releases a slot stylesheet shared by successive photos and keeps the background", async () => {
     const dom = installHead([{ href: "/feed.css" }])
     const navigator = gallery({ cssURL: async (key) => (key === "route/" + modal.name ? "/modal.css" : undefined) })

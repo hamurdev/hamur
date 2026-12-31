@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { isSearchHighlightQuery } from '@hamur/ui-core'
+  import { isSearchHighlightQuery } from '@hamur/ui-core/search-highlight'
   import { searchHighlightCountText } from '@hamur/ui-dom/search-highlight'
   import { useInstance, useSelect } from '../internals/primitive.svelte'
   import type { SearchHighlightCountProps } from './types'

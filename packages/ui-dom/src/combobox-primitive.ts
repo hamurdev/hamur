@@ -1,8 +1,11 @@
 import type { PartTree } from '@hamur/ui-core/primitive/index'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import {
-  createFieldFocusTracker,
   defaultItemEquality,
   findItemIndex,
+  isSelectedValueDirty,
+} from '@hamur/ui-core/item-equality'
+import {
   getComboboxFieldStringValue,
   getComboboxGroupRole,
   getComboboxItemAria,
@@ -12,18 +15,13 @@ import {
   hasComboboxValue,
   isComboboxFilled,
   isComboboxItemSelected,
-  isSelectedValueDirty,
-  REASONS,
-  stringifyAsValue,
-} from '@hamur/ui-core'
-import {
-  definePrimitive,
-  defineOptions,
-  fieldControl,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/combobox'
+import { REASONS } from '@hamur/ui-core/events'
+import { stringifyAsValue } from '@hamur/ui-core/value-label'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   ChangeAction,

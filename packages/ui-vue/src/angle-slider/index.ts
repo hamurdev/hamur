@@ -1,6 +1,7 @@
 import { createTextVNode, h } from 'vue'
 import type { Component, PropType, VNode } from 'vue'
-import { REASONS, formatAngleSliderValue } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
+import { formatAngleSliderValue } from '@hamur/ui-core/angle-slider'
 import type { ChangeEventDetails, FieldRootState } from '@hamur/ui-core'
 import {
   angleSliderPrimitive,

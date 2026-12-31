@@ -5,7 +5,7 @@ import type {
   ChangeEventDetails,
   FieldRootState,
 } from '@hamur/ui-core'
-import { getCalendarMonthOptions, getCalendarYearOptions } from '@hamur/ui-core'
+import { getCalendarMonthOptions, getCalendarYearOptions } from '@hamur/ui-core/calendar'
 import type { calendarPrimitive } from '@hamur/ui-dom/calendar-primitive'
 import {
   CalendarGridBody,

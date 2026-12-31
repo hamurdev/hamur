@@ -1,6 +1,6 @@
 import { computed, inject } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { resolveDirection } from '@hamur/ui-core'
+import { resolveDirection } from '@hamur/ui-core/direction'
 import type { TextDirection } from '@hamur/ui-core'
 import { directionProviderPrimitive } from '@hamur/ui-core/direction'
 import { tokenOf } from './primitive'

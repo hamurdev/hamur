@@ -5,7 +5,7 @@ import {
   COMPOSITE_GRID_PROPS_WITHOUT_COLS_WARNING,
   getCompositeItemSizesWarning,
   isCompositeGridCols,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/composite'
 import {
   createGridCellMap,
   getGridCellIndexOfCorner,

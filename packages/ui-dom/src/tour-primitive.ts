@@ -8,7 +8,7 @@ import {
   getTourSpotlightProps,
   getTourStepInfo,
   getTourStepLabel,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tour'
 import type {
   TourHole,
   TourLabels,
@@ -17,7 +17,9 @@ import type {
   TourStepInfo,
   TourViewport,
 } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { ResolvedOptions, StateView } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { retainedRuntime } from './popups/popupRuntime'

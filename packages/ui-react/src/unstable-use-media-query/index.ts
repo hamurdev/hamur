@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { createMediaQuerySource } from '@hamur/ui-dom'
+import { createMediaQuerySource } from '@hamur/ui-dom/media-query'
 import { useSyncExternalStore } from 'use-sync-external-store/shim'
 
 export function useMediaQuery(query: string, options: useMediaQuery.Options): boolean {

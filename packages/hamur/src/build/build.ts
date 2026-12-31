@@ -1,3 +1,5 @@
+import { existsSync, lstatSync, readdirSync, statSync } from "node:fs"
+import { checkBrowserFile, serverOnlyFile } from "./import-guard.ts"
 import { cp, mkdir, readdir, rename, rm, stat } from "node:fs/promises"
 import { copyPublicAssets } from "./modules/asset-reader.ts"
 import { basename, join, relative, sep } from "node:path"
@@ -119,12 +121,38 @@ async function hiddenPages(hamur: HamurContext): Promise<string[]> {
 async function copyPublic(hamur: HamurContext): Promise<void> {
   const target = join(hamur.options.outputDir, "public")
   await mkdir(target, { recursive: true })
+  // cp preserves links without visiting their contents. Check linked folders before publishing them.
+  const seen = new Set<string>()
+  const serverOnly = serverOnlyFile(hamur)
+  function check(publicDir: string, file: string): boolean {
+    if (!existsSync(file) && lstatSync(file).isSymbolicLink()) return true
+    const checked = checkBrowserFile(hamur, file, { publicDir })
+    if (checked === file || seen.has(checked) || !statSync(checked).isDirectory()) return true
+    seen.add(checked)
+    let entries
+    try {
+      entries = readdirSync(checked, { withFileTypes: true })
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === "EACCES" || code === "EPERM") return true
+      throw error
+    }
+    for (const entry of entries) {
+      if (entry.isFile() && !serverOnly(join(checked, entry.name))) continue
+      check(publicDir, join(file, entry.name))
+    }
+    return true
+  }
   for (const dir of publicDirs(hamur.options).toReversed()) {
     const isDirectory = await stat(dir).then(
       (info) => info.isDirectory(),
       () => false,
     )
-    if (isDirectory) await cp(dir, target, { recursive: true, filter: (source) => publishable(dir, source) })
+    if (isDirectory)
+      await cp(dir, target, {
+        recursive: true,
+        filter: async (source) => (await publishable(dir, source)) && check(dir, source),
+      })
   }
   await copyModulePublic(hamur, target)
 }

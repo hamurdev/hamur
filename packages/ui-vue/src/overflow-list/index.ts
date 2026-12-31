@@ -11,7 +11,7 @@ import type {
   OverflowListOrientation,
   OverflowListRootState as CoreOverflowListRootState,
 } from '@hamur/ui-core'
-import { getOverflowListPrehydrationScript } from '@hamur/ui-dom'
+import { getOverflowListPrehydrationScript } from '@hamur/ui-dom/overflow-list-prehydration'
 import {
   getOverflowListHiddenItems,
   overflowListPrimitive,
@@ -154,7 +154,9 @@ const itemLife: PartLife = (instance, props, attrs, element) => {
 
 const indicatorLife: PartLife<
   {},
-  { default?: (slot: OverflowListIndicatorState & { state: OverflowListIndicatorState }) => VNode[] }
+  {
+    default?: (slot: OverflowListIndicatorState & { state: OverflowListIndicatorState }) => VNode[]
+  }
 > = (instance, _props, attrs, element) => ({
   style: createStyleApplier(() => element() as HTMLElement | null),
   attrs: marking(instance, attrs),

@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { MARQUEE_ANIMATION_NAME, MARQUEE_CSS } from '@hamur/ui-core'
+import { MARQUEE_ANIMATION_NAME, MARQUEE_CSS } from '@hamur/ui-core/marquee'
 import type {
   MarqueeLabels,
   MarqueeOrientation,

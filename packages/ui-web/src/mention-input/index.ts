@@ -1,4 +1,4 @@
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import {
   mentionInputKind,
   mentionInputPrimitive,
