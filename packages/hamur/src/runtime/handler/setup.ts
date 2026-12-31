@@ -58,7 +58,7 @@ import { startOrigin } from "../public-path.ts"
 import { diagnostic, DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E1297 } from "../../shared/diagnostics/build/HAMUR_E1297.ts"
 import { HAMUR_W2023 } from "../../shared/diagnostics/server/HAMUR_W2023.ts"
-import { closeTasks } from "../../server/task.ts"
+import { closeTasks, startBackground } from "../../server/task.ts"
 import { closeAfterTasks } from "../../server/after.ts"
 import { disposeStorage } from "../../server/storage/index.ts"
 
@@ -266,6 +266,7 @@ function resolveSiteFrom(context: SetupContext, source: Record<string, string | 
     tenants,
     ...(tenantSource ? { source: tenantSource } : {}),
     baseHosts: () => baseHosts(site.url, context.publicOrigin),
+    background: (work, event) => startBackground(work, { event, runtime: runtime.name, log: log.hamur }),
     warn: (message) => log.hamur.warn(message),
     error: (message) => log.hamur.error(message),
   })
