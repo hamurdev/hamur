@@ -492,7 +492,16 @@ function suite(label: string, dialect: Dialect, open: () => Connector | Promise<
             values: [],
           }))
           const plan = await db.sql`${explain} ${list} ${where}`
-          expect([type, JSON.stringify(plan)]).toEqual([type, expect.stringContaining(`${table}_owner`)])
+          if (dialect === "mysql")
+            expect(plan).toEqual([expect.objectContaining({ type: "ref", key: `${table}_owner` })])
+          else {
+            const used = dialect === "sqlite" ? `SEARCH d USING INDEX ${table}_owner (<expr>=?)` : `${table}_owner`
+            expect([type, JSON.stringify(plan)]).toEqual([type, expect.stringContaining(used)])
+          }
+          const between =
+            await db.sql`select d.id, ${"before"} as b from ${createSqlFragment(() => ({ text: table, values: [] }))} d
+            where d.id <> ${"d7"} and ${where} and d.id <> ${"d2007"}`
+          expect([type, between]).toEqual([type, [{ id: "d1007", b: "before" }]])
         }
       },
       TIMEOUT,

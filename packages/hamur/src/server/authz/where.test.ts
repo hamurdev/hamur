@@ -186,7 +186,7 @@ test("the condition starts with one an index serves, by the column's type", asyn
   ] as const)
     expect([type, await as("mysql", type, id)]).toEqual([type, mysql])
   for (const id of ["ada", "7", "0.3"])
-    expect(await as("sqlite", "", id)).toBe(`(CAST("documents"."owner_id" AS TEXT) = ?1)`)
+    expect(await as("sqlite", "", id)).toBe(`(CAST("documents"."owner_id" AS TEXT) = ?)`)
 })
 
 test("where a type or a value makes such a condition unsure, the condition stands alone", async () => {
@@ -259,6 +259,28 @@ test("a statement of mysql never binds more for it than the condition alone may"
   expect((await seekOf(list(3), "mysql", "varchar(9) utf8mb4")).values).toHaveLength(6)
   expect((await seekOf(list(20_000), "mysql", "varchar(9) utf8mb4")).values).toHaveLength(20_000)
   expect((await seekOf(list(20_000), "postgres")).values).toHaveLength(20_000)
+})
+
+test("sqlite: every placeholder is a bare ? with a value of its own, which a driver that binds an array in order needs", async () => {
+  const text = [
+    when("resource.owner == principal && resource.size > 3"),
+    when(`["a", "b\\0"].contains(resource.title) && resource.title like "*"`),
+    `forbid (principal, action, resource) when { resource.owner == User::"eve" };`,
+  ].join("\n")
+  const made = (await where(text))[sqlFragment]("sqlite", 4)
+  expect(made.text).toStartWith("((CAST")
+  expect([...made.text.match(/\?[0-9]*/g)!]).toEqual(made.values.map(() => "?"))
+})
+
+test("sqlite: the condition stands alone where the values of both would leave a D1 query few of its 100", async () => {
+  const titles = (count: number) =>
+    when(Array.from({ length: count }, (_, at) => `resource.title == "t${at}"`).join(" || "))
+  const count = async (titled: number, first: number) =>
+    (await where(titles(titled)))[sqlFragment]("sqlite", first).values.length
+  expect(await count(25, 1)).toBe(50)
+  expect(await count(26, 1)).toBe(26)
+  expect(await count(1, 49)).toBe(2)
+  expect(await count(1, 50)).toBe(1)
 })
 
 test("the types of the columns are read once", async () => {
@@ -357,20 +379,20 @@ test("an ancestor that only a closure table reaches is refused without one, as a
     "Workspace",
     "w",
   ])
-  expect((await where(when(`resource in Folder::"f"`)))[sqlFragment]("sqlite", 1).values).toEqual(["f"])
+  expect((await where(when(`resource in Folder::"f"`)))[sqlFragment]("sqlite", 1).values).toEqual(["f", "f"])
 })
 
-test("a list of any length is one value on SQLite, and nests nothing", async () => {
+test("a list of any length is one value on SQLite wherever it is written, and nests nothing", async () => {
   const many = (item: (at: number) => string) => `[${Array.from({ length: 1500 }, (_, at) => item(at)).join(", ")}]`
-  for (const [list, value] of [
-    [many((at) => `"t${at}"`), "resource.title"],
-    [many((at) => `"t${at}"`), "resource.note"],
-    [many(String), "resource.size"],
-    [many((at) => `User::"u${at}"`), "resource.owner"],
-    [many((at) => `Document::"d${at}"`), "resource"],
-  ]) {
+  for (const [list, value, written] of [
+    [many((at) => `"t${at}"`), "resource.title", 2],
+    [many((at) => `"t${at}"`), "resource.note", 2],
+    [many(String), "resource.size", 1],
+    [many((at) => `User::"u${at}"`), "resource.owner", 2],
+    [many((at) => `Document::"d${at}"`), "resource", 2],
+  ] as const) {
     const { text, values } = (await where(when(`${list}.contains(${value})`)))[sqlFragment]("sqlite", 1)
-    expect([value, values.length]).toEqual([value, 1])
+    expect([value, values.length]).toEqual([value, written])
     expect(text.length).toBeLessThan(1000)
   }
 })
@@ -481,7 +503,7 @@ test("nested resource tests select SQL only for the branch the principal takes",
   const direct = await where(when(`resource in Folder::"f"`))
   for (const dialect of ["sqlite", "mysql", "postgres"] as const) {
     expect(actual[sqlFragment](dialect, 2)).toEqual(direct[sqlFragment](dialect, 2))
-    expect(actual[sqlFragment](dialect, 2).values).toEqual(["f"])
+    expect(actual[sqlFragment](dialect, 2).values).toEqual(dialect === "sqlite" ? ["f", "f"] : ["f"])
   }
   expect(await failure(where(when(condition), { principal: { type: "User", id: "bob" } }))).toContain(
     "resource.labels.containsAll(…)",
@@ -502,7 +524,7 @@ test("known expressions bind the same values as literals and select the rows Ced
   )
   for (const dialect of ["sqlite", "mysql", "postgres"] as const) {
     expect(actual[sqlFragment](dialect, 3)).toEqual(literal[sqlFragment](dialect, 3))
-    expect(actual[sqlFragment](dialect, 3).values).toEqual(["ada", "secret"])
+    expect(actual[sqlFragment](dialect, 3).values).toEqual([...(dialect === "sqlite" ? ["ada"] : []), "ada", "secret"])
   }
 
   const entries = parsePolicies(policies, "docs.cedar").map((policy, i) => ({ id: String(i), policy }))

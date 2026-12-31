@@ -274,7 +274,7 @@ test("authorizedWhere adds the resource of each link", async () => {
     { template: "folder-share", principal: role("staff"), resource: folder("f") },
   )
   expect((await condition("view")).values).toEqual(["d1", "f"])
-  expect((await condition("edit")).values).toEqual(["f"])
+  expect((await condition("edit")).values).toEqual(["f", "f"])
   given({ template: "share", principal: ada, resource: doc("d1") })
   expect((await condition("edit")).text).toBe("(1 = 0)")
   given({ template: "ban", principal: ada })

@@ -363,7 +363,7 @@ function partsOf(
   collections: readonly string[],
   page: (names: readonly string[]) => SqlFragment,
 ): string[][] {
-  const others = page([""])[sqlFragment](dialect, 1).values.length - 1
+  const others = page(collections)[sqlFragment](dialect, 1).values.length - collections.length
   const size = Math.max(D1_MAX_VALUES - others, 1)
   return Array.from({ length: Math.ceil(collections.length / size) }, (_, index) =>
     collections.slice(index * size, (index + 1) * size),

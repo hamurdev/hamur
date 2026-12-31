@@ -65,8 +65,8 @@ function factsOf(
 const LONG_TYPES = { postgres: "BIGINT", mysql: "SIGNED", sqlite: "INTEGER" } as const
 const LIKE_SPECIAL = /[!%_]/g
 const GLOB_SPECIAL = /[*?[]/g
-/** Half of what one MySQL statement binds; a seek binds its values a second time there. */
-const MYSQL_VALUES = 32_767
+/** Half of what one statement binds, on D1 for SQLite; a seek binds its values a second time there, and the query has others. */
+const MOST_VALUES = { postgres: Infinity, mysql: 32_767, sqlite: 50 } as const
 
 /** Writes a condition that an index serves and that holds on every row its policy's condition holds on. */
 type Seek = () => string
@@ -397,6 +397,6 @@ export async function where(
       return { text: `(${[...parts, ...writer.guards].join(" AND ")})`, values: sql.values }
     }
     const made = make(!always)
-    return dialect === "mysql" && made.values.length > MYSQL_VALUES ? make(false) : made
+    return firstIndex - 1 + made.values.length > MOST_VALUES[dialect] ? make(false) : made
   })
 }

@@ -101,12 +101,10 @@ export class SqlWriter {
     return this.dialect === "postgres" ? `$${this.#first + this.values.length - 1}` : "?"
   }
 
-  /** Binds a value that is written again later: by its number where the dialect has one, since D1 takes 100 values. */
+  /** Binds a value that is written again later: on postgres by its number. SQLite has one too, but `better-sqlite3` binds only a bare `?` in order. */
   #share(value: string): string {
-    if (this.dialect === "mysql" || this.#shared.has(value)) return this.bind(value)
-    this.values.push(value)
-    const placeholder = `${this.dialect === "postgres" ? "$" : "?"}${this.#first + this.values.length - 1}`
-    this.#shared.set(value, placeholder)
+    const placeholder = this.bind(value)
+    if (this.dialect === "postgres") this.#shared.set(value, placeholder)
     return placeholder
   }
 
