@@ -91,7 +91,7 @@ const answered = <T>(work: Promise<T>, refused: Refused | undefined): Promise<T>
 const PIPELINED = 250
 
 /** Sent behind a failed statement, one of these ends its transaction and lets the statements after it commit. */
-const ENDS_TRANSACTION = /\b(?:commit|rollback|abort|prepare\s+transaction)\b|(?:^|;)\s*end\b/i
+const ENDS_TRANSACTION = /\b(?:commit|rollback|abort|prepare\s+transaction)\b|(?:^|;|\*\/|--[^\r\n]*[\r\n])\s*end\b/i
 
 const SYSTEM: Record<Dialect, string> = { sqlite: "sqlite", postgres: "postgresql", mysql: "mysql" }
 

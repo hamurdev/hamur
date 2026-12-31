@@ -164,7 +164,15 @@ test("a batch goes one statement at a time where the connector does not send the
 })
 
 test("a batch with a statement that ends its transaction goes one at a time", async () => {
-  for (const text of ["commit", "ROLLBACK", "/* now */ Abort", "end", "prepare transaction 'x'"]) {
+  for (const text of [
+    "commit",
+    "ROLLBACK",
+    "/* now */ Abort",
+    "end",
+    "/* now */ end",
+    "-- now\nend",
+    "prepare transaction 'x'",
+  ]) {
     const { db, seen } = pipe(true)
     const strings = Object.assign([text], { raw: [text] })
     await expect(db.batch([db.run`fail`, db.run(strings), db.run`write`])).rejects.toThrow("fail")
