@@ -40,6 +40,7 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
+import { labelReference } from './blank-label-fallback'
 import { FormReset } from './form-reset'
 import { getControlById } from './label'
 import { LiveStatus } from './live-status'
@@ -47,6 +48,7 @@ import { Timeout } from './popups/timeout'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
 import type { GroupFieldInput, GroupFieldKind } from './primitive/groupField'
+import { hasAccessibleName } from './read-text'
 import { supportsFieldSizing } from './textarea-autosize'
 
 /**
@@ -788,8 +790,7 @@ export class EditableController {
       input &&
       !params.labelId &&
       (input.labels?.length ?? 0) === 0 &&
-      !input.hasAttribute('aria-label') &&
-      !input.hasAttribute('aria-labelledby')
+      !hasAccessibleName(input, { fromContent: false })
     ) {
       warn(
         '<Editable.Input> has no accessible name, so a screen reader announces an unnamed text ' +
@@ -1401,7 +1402,7 @@ export const editablePrimitive = /* @__PURE__ */ definePrimitive({
           ['fieldLabel', 'preview'],
           undefined,
           (_: EditableView, options: EditableFlags, props: { 'aria-label'?: string }) =>
-            isInteractive(options) && props['aria-label'] === undefined,
+            isInteractive(options) && !labelReference(props['aria-label']),
         ),
         'aria-describedby': /* @__PURE__ */ ref(
           'fieldDescription',
