@@ -37,8 +37,8 @@ const INTEGER = /^(0|-?[1-9][0-9]*)$/
 /** Bytes of a stored key on every dialect: the mount's part, the key and the `$` of its metadata record. */
 export const MAX_KEY_BYTES = 1024
 const RETRIES = 5
-/** A stored count of at most 15 digits, as `HEX` writes its bytes. Not the text itself: `$` also matches before a last line break. */
-const SHORT_COUNT = "'^(30|(2D|)3[1-9](3[0-9]){0,14})$'"
+/** A stored count of at most 15 digits, as `HEX` writes its bytes. Not the text itself: `$` also matches before a last line break. MySQL 5.7 refuses an empty alternative. */
+const SHORT_COUNT = "'^(30|(2D){0,1}3[1-9](3[0-9]){0,14})$'"
 const MAX_SHORT_COUNT = 10 ** 15 - 1
 /** Added to a count that MySQL returns as the insert id, which is unsigned: every sum of two short counts stays above 0 and a safe integer. */
 const ID_OFFSET = 4 * 10 ** 15
