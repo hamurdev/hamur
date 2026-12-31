@@ -124,7 +124,9 @@ The `null` driver drops every write and reads as empty, so `storage: { cache: nu
 
 ### `github`
 
-- The `github` driver reads the files of a repository, so a mount can serve content that lives in Git: `storage: { docs: github({ repo: "acme/site", dir: "content", token: env("GITHUB_TOKEN") }) }`. The path `a/b/c.json` is the key `a:b:c.json`. It lists the files with one call to the GitHub API and keeps the list for `ttl` seconds, so a new commit shows after that long; a file is fetched when you read it.
+- The `github` driver reads the files of a repository, so a mount can serve content that lives in Git: `storage: { docs: github({ repo: "acme/site", dir: "content", token: env("GITHUB_TOKEN") }) }`. The path `a/b/c.json` is the key `a:b:c.json`. It lists the files with one call to the GitHub API and keeps the list for `ttl` seconds, so a new commit shows after that long; a file is fetched when you first read it.
+- The bytes of a file are kept in memory by the sha GitHub gives its content, so a file that has not changed is not fetched again, and reads at once share one request. Each mount keeps at most 32 MiB, the oldest download leaving first; a larger file is fetched at every read, and a request that fails is not kept.
+- A read answers from memory only for a file the current list names. When a token loses access to a private repository, its files are still read for as long as the list is kept, at most `ttl` seconds; then fetching the list fails and so does every read. `ttl: 0` asks for the list at every read.
 - Without a `token` GitHub allows 60 requests an hour per IP address, and a private repository is not found.
 - Files are read as server assets are: `getItem` parses a `.json` file, gives other text files (`.md`, `.txt`, `.yaml`, …) as a string and any other file as bytes, and `getItemRaw` gives the bytes of any file.
 - A read gets the file of the commit the list came from, even if the branch has moved since.
