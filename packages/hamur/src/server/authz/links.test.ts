@@ -99,9 +99,12 @@ beforeEach(() => {
                   attributes: { public: { column: "public", boolean: true } },
                   parents: { folder: "Folder" },
                 },
-                () => {
-                  throw new Error("the condition is made without a query")
-                },
+                () => ({
+                  dialect: "sqlite",
+                  sql: () => {
+                    throw new Error("the condition is made without a query")
+                  },
+                }),
               )
             : (ids) =>
                 ids.flatMap((id) =>

@@ -47,10 +47,20 @@ const OPTIONS: TableOptions = {
   },
   parents: { folder_id: "Folder" },
 }
-const table = (options: Partial<TableOptions> = {}): EntitySource =>
-  createTableSource({ ...OPTIONS, ...options }, () => {
+type Dialect = "sqlite" | "postgres" | "mysql"
+
+/** On SQLite the condition is made without a query; elsewhere `types` answers what the columns are. */
+const table = (
+  options: Partial<TableOptions> = {},
+  dialect: Dialect = "sqlite",
+  types: () => Record<string, string> = () => {
     throw new Error("the condition is made without a query")
-  })
+  },
+): EntitySource =>
+  createTableSource({ ...OPTIONS, ...options }, () => ({
+    dialect,
+    sql: async () => Object.entries(types()).map(([k, t]) => ({ k, t })),
+  }))
 
 const ADA: EntityRef = { type: "User", id: "ada" }
 
@@ -140,6 +150,162 @@ test("each policy is a COALESCE, its values bound from the fragment's place", as
     "(CAST(CONVERT(`d`.`owner_id` USING utf8mb4) AS BINARY) = CAST(CONVERT(? USING utf8mb4) AS BINARY))",
   )
   expect(fragment[sqlFragment]("sqlite", 3).text).toContain(`(CAST("d"."owner_id" AS TEXT) COLLATE BINARY = ?)`)
+})
+
+/** What the fragment puts before the condition itself, on a table whose `owner_id` has the type. */
+async function seekOf(text: string, dialect: Dialect, type = "text", principal = ADA) {
+  const types = { id: "uuid", owner_id: type, title: "text", folder_id: "text" }
+  const Document = table({}, dialect, () => types)
+  const made = (await where(text, { Document, principal }))[sqlFragment](dialect, 1)
+  const [seek] = made.text.slice(1).split(/(?: AND )?\(COALESCE/)
+  return { seek, values: made.values }
+}
+
+test("the condition starts with one an index serves, by the column's type", async () => {
+  const owner = when("resource.owner == principal")
+  const as = async (dialect: Dialect, type: string, id: string) =>
+    (await seekOf(owner, dialect, type, { type: "User", id })).seek
+  const uuid = "123e4567-e89b-12d3-a456-426614174000"
+  const text = `(CAST("documents"."owner_id" AS TEXT) = CAST($1 AS TEXT))`
+  expect(await as("postgres", "text", "ada")).toBe(text)
+  expect(await as("postgres", "character varying", "7")).toBe(text)
+  expect(await as("postgres", "integer", "7")).toBe(
+    `(CAST("documents"."owner_id" AS integer) = CAST(CAST($1 AS TEXT) AS BIGINT))`,
+  )
+  expect(await as("postgres", "uuid", uuid)).toBe(
+    `(CAST("documents"."owner_id" AS uuid) = CAST(CAST($1 AS TEXT) AS UUID))`,
+  )
+  const mysql = "(`documents`.`owner_id` = ?)"
+  for (const [type, id] of [
+    ["varchar(64) utf8mb4", "ädä"],
+    ["char(36) ascii", uuid],
+    ["longtext latin1", "ada"],
+    ["bigint", "-7"],
+    ["int(10) unsigned", "7"],
+    ["bigint unsigned", "18446744073709551615"],
+  ] as const)
+    expect([type, await as("mysql", type, id)]).toEqual([type, mysql])
+  expect(await as("sqlite", "", "ada")).toBe(
+    `(("documents"."owner_id" IN (?1, CAST(?1 AS BLOB)) AND CAST("documents"."owner_id" AS TEXT) = ?1))`,
+  )
+  expect(await as("sqlite", "", "7")).toContain("IN (?1, CAST(?1 AS INTEGER), CAST(?1 AS BLOB))")
+})
+
+test("where a type or a value makes such a condition unsure, the condition stands alone", async () => {
+  const owner = when("resource.owner == principal")
+  for (const [dialect, type, id] of [
+    ["postgres", "character", "ada"],
+    ["postgres", "citext", "ada"],
+    ["postgres", "numeric", "7"],
+    ["postgres", "integer", "07"],
+    ["postgres", "bigint", "9223372036854775808"],
+    ["postgres", "uuid", "123E4567-E89B-12D3-A456-426614174000"],
+    ["mysql", "varchar(64) latin1", "ädä"],
+    ["mysql", "char(36) utf8mb4", "ada "],
+    ["mysql", "varchar(64) gbk", "ada"],
+    ["mysql", "varbinary(64)", "ada"],
+    ["mysql", "enum('ada') utf8mb4", "ada"],
+    ["mysql", "json", "7"],
+    ["mysql", "float", "7"],
+    ["mysql", "int(5) unsigned zerofill", "7"],
+    ["mysql", "bigint", "07"],
+    ["mysql", "bigint unsigned", "18446744073709551616"],
+    ["sqlite", "", "0.3"],
+    ["sqlite", "", "9.22337203685478e+18"],
+    ["sqlite", "", "-Inf"],
+  ] as const) {
+    const { seek, values } = await seekOf(owner, dialect, type, { type: "User", id })
+    expect([type, id, seek, values]).toEqual([type, id, "", [id]])
+  }
+})
+
+test("every permit needs such a condition; an and needs one side, an or both, and nothing is bound for one that is dropped", async () => {
+  const owner = "resource.owner == principal"
+  const own = `CAST("documents"."owner_id" AS TEXT) = CAST($1 AS TEXT)`
+  const seek = async (text: string) => {
+    const found = await seekOf(text, "postgres")
+    return [found.seek, found.values]
+  }
+  expect(await seek(when(`resource.size > 3 && ${owner}`))).toEqual([`(${own})`, ["ada", 3n]])
+  expect(await seek(when(`${owner} && resource.title == "t"`))).toEqual([
+    `((${own} AND CAST("documents"."title" AS TEXT) = CAST($2 AS TEXT)))`,
+    ["ada", "t"],
+  ])
+  expect(await seek(`${when(owner)} ${when('["a", "b"].contains(resource.title)')}`)).toEqual([
+    `(${own} OR CAST("documents"."title" AS TEXT) IN (CAST($2 AS TEXT), CAST($3 AS TEXT)))`,
+    ["ada", "a", "b"],
+  ])
+  expect(await seek(`permit (principal, action, resource in Folder::"f");`)).toEqual([
+    `((CAST("documents"."folder_id" AS TEXT) = CAST($1 AS TEXT)))`,
+    ["f"],
+  ])
+  expect(await seek(`${when(owner)} forbid (principal, action, resource) when { resource.title == "t" };`)).toEqual([
+    `(${own})`,
+    ["ada", "t"],
+  ])
+  const alone: Array<[string, unknown[]]> = [
+    [`${when(owner)} ${when("resource.public")}`, ["ada"]],
+    [when(`${owner} || resource.size == 3`), ["ada", 3n]],
+    [when(`resource.size > 3 && (${owner} || resource.title like "a*")`), [3n, "ada", "a%"]],
+    [when(`!(${owner})`), ["ada"]],
+    [when(`${owner} || resource == Document::"no uuid"`), ["ada", "no uuid"]],
+    [`${ANY} forbid (principal, action, resource) when { ${owner} };`, ["ada"]],
+  ]
+  for (const [text, values] of alone)
+    expect<unknown[]>([text, await seek(text)]).toEqual([
+      text,
+      [text.startsWith(ANY) ? "(1 = 1) AND NOT " : "", values],
+    ])
+})
+
+test("a statement of mysql never binds more for it than the condition alone may", async () => {
+  const list = (count: number) =>
+    when(`[${Array.from({ length: count }, (_, at) => `User::"u${at}"`).join(", ")}].contains(resource.owner)`)
+  expect((await seekOf(list(3), "mysql", "varchar(9) utf8mb4")).values).toHaveLength(6)
+  expect((await seekOf(list(20_000), "mysql", "varchar(9) utf8mb4")).values).toHaveLength(20_000)
+  expect((await seekOf(list(20_000), "postgres")).values).toHaveLength(20_000)
+})
+
+test("the types of the columns are read once", async () => {
+  let reads = 0
+  const Document = table({}, "postgres", () => {
+    reads++
+    return { owner_id: "text" }
+  })
+  for (let at = 0; at < 3; at++) await where(when("resource.owner == principal"), { Document })
+  expect(reads).toBe(1)
+})
+
+test("sqlite: an index serves the condition, and it still selects every value that reads as the id", async () => {
+  const database = new Database(":memory:")
+  database.run("create table documents (id text primary key, owner_id, title text, at integer)")
+  const forms = ["'7'", "7", "7.0", "'07'", "' 7'", "x'37'", "x'3700'", "'ada'", "'Ada'", "'ada '", "x'616461'", "null"]
+  for (const [at, form] of forms.entries()) database.run(`insert into documents values ('${at}', ${form}, 't', ${at})`)
+  database.run("create index documents_owner on documents (owner_id)")
+  const list = async (id: string, condition: string, order = "") => {
+    const fragment = await where(when(condition), { principal: { type: "User", id } })
+    const { text, values } = fragment[sqlFragment]("sqlite", 1)
+    const rows = (sql: string) => database.query<Record<string, string>, never[]>(sql).all(...(values as never[]))
+    const sql = `select * from documents where ${text} ${order}`
+    return {
+      forms: rows(sql).map((row) => forms[Number(row.id)]),
+      plan: rows(`explain query plan ${sql}`).map(({ detail }) => detail),
+    }
+  }
+  const one = "resource.owner == principal"
+  const many = `[principal, User::"eve"].contains(resource.owner)`
+  for (const condition of [one, many]) {
+    const seven = await list("7", condition)
+    expect(seven.forms.sort()).toEqual(["'7'", "7", "x'37'"])
+    expect(seven.plan[0]).toBe("SEARCH documents USING INDEX documents_owner (owner_id=?)")
+    expect((await list("ada", condition)).forms.sort()).toEqual(["'ada'", "x'616461'"])
+    expect((await list("7.0", condition)).forms).toEqual(["7.0"])
+  }
+  database.run("create index documents_owner_at on documents (CAST(owner_id AS TEXT), at)")
+  expect((await list("ada", one, "order by at desc")).plan).toEqual([
+    "SEARCH documents USING INDEX documents_owner_at (<expr>=?)",
+  ])
+  database.close()
 })
 
 test("a function source and a policy outside the translation table are refused", async () => {

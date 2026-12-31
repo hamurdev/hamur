@@ -65,6 +65,11 @@ function factsOf(
 const LONG_TYPES = { postgres: "BIGINT", mysql: "SIGNED", sqlite: "INTEGER" } as const
 const LIKE_SPECIAL = /[!%_]/g
 const GLOB_SPECIAL = /[*?[]/g
+/** Half of what one MySQL statement binds; a seek binds its values a second time there. */
+const MYSQL_VALUES = 32_767
+
+/** Writes a condition that an index serves and that holds on every row its policy's condition holds on. */
+type Seek = () => string
 
 /** A condition as SQL that is TRUE, FALSE or, where the policy errs, NULL: never what SQL's own AND and OR make of a NULL. */
 class ConditionWriter {
@@ -72,14 +77,22 @@ class ConditionWriter {
   readonly #resource: ResolvedEntityType
   readonly #table: TableSource
   readonly #alias: string
+  readonly #types: ReadonlyMap<string, string> | undefined
   /** What a row must hold to have been an entity at all; a row that is none is never selected. */
   readonly guards = new Set<string>()
 
-  constructor(sql: SqlWriter, resource: ResolvedEntityType, table: TableSource, alias: string) {
+  constructor(
+    sql: SqlWriter,
+    resource: ResolvedEntityType,
+    table: TableSource,
+    alias: string,
+    types: ReadonlyMap<string, string> | undefined,
+  ) {
     this.#sql = sql
     this.#resource = resource
     this.#table = table
     this.#alias = alias
+    this.#types = types
   }
 
   #own(column: string): string {
@@ -177,6 +190,54 @@ class ConditionWriter {
     // SQLite's GLOB stops reading at a NUL, so a value that hides its end behind one is not selected.
     this.guards.add(`instr(CAST(COALESCE(${column}, '') AS BLOB), x'00') = 0`)
     return `${this.#sql.text(column)} GLOB ${this.#sql.bindText(text)}`
+  }
+
+  #seekText(column: string, values: ReadonlyArray<string | bigint>): Seek | undefined {
+    const texts = values.filter((value) => typeof value === "string")
+    if (texts.length < values.length) return undefined
+    return this.#sql.seekText(this.#own(column), texts, this.#types?.get(column))
+  }
+
+  /** One of `seeks` holds; `undefined` when one is missing, since its rows would be. */
+  #anyOf(seeks: ReadonlyArray<Seek | undefined>): Seek | undefined {
+    const all = seeks.filter((seek) => seek !== undefined)
+    if (!all.length || all.length < seeks.length) return undefined
+    return () => `(${all.map((seek) => seek()).join(" OR ")})`
+  }
+
+  /** Nothing is bound until the seek is written, so one that is not used leaves no value behind. */
+  #seek(condition: Condition): Seek | undefined {
+    switch (condition.kind) {
+      case "and": {
+        const left = this.#seek(condition.left)
+        const right = this.#seek(condition.right)
+        return left && right ? () => `(${left()} AND ${right()})` : (left ?? right)
+      }
+      case "or":
+        return this.#anyOf([this.#seek(condition.left), this.#seek(condition.right)])
+      case "compare":
+        if (condition.op !== "=") return undefined
+        return this.#seekText(this.#table.attributes.get(condition.attr)!.column!, [condition.value])
+      case "one":
+        return this.#seekText(this.#table.attributes.get(condition.attr)!.column!, condition.values)
+      case "id":
+        return this.#seekText(this.#table.id, condition.ids)
+      case "in": {
+        const { type, ids } = condition
+        if (this.#table.ancestors && this.#resource.ancestors.has(type)) return undefined
+        const columns = this.#table.parents.filter((parent) => parent.type === type).map(({ column }) => column)
+        if (type === this.#resource.name) columns.push(this.#table.id)
+        return this.#anyOf(columns.map((column) => this.#seekText(column, ids)))
+      }
+      default:
+        return undefined
+    }
+  }
+
+  /** The seek of a row that one of `permit` holds on. */
+  seekAny(permit: readonly Condition[]): string[] {
+    const seek = this.#anyOf(permit.map((condition) => this.#seek(condition)))
+    return seek ? [seek()] : []
   }
 
   write(condition: Condition): string {
@@ -324,13 +385,18 @@ export async function where(
   if (!permit.length || forbid.some(isConst(true))) return constant("(1 = 0)")
   const always = permit.some(isConst(true))
   if (always && !forbid.length) return constant("(1 = 1)")
+  const types = always ? undefined : await table.columnTypes()
   return createSqlFragment((dialect, firstIndex) => {
-    const sql = new SqlWriter(dialect, firstIndex)
-    const writer = new ConditionWriter(sql, resource, table, alias)
-    const anyOf = (conditions: Condition[]) =>
-      `(${conditions.map((condition) => `COALESCE(${writer.write(condition)}, FALSE)`).join(" OR ")})`
-    const parts = [always ? "(1 = 1)" : anyOf(permit)]
-    if (forbid.length) parts.push(`NOT ${anyOf(forbid)}`)
-    return { text: `(${[...parts, ...writer.guards].join(" AND ")})`, values: sql.values }
+    const make = (seeks: boolean) => {
+      const sql = new SqlWriter(dialect, firstIndex)
+      const writer = new ConditionWriter(sql, resource, table, alias, types)
+      const anyOf = (conditions: Condition[]) =>
+        `(${conditions.map((condition) => `COALESCE(${writer.write(condition)}, FALSE)`).join(" OR ")})`
+      const parts = [...(seeks ? writer.seekAny(permit) : []), always ? "(1 = 1)" : anyOf(permit)]
+      if (forbid.length) parts.push(`NOT ${anyOf(forbid)}`)
+      return { text: `(${[...parts, ...writer.guards].join(" AND ")})`, values: sql.values }
+    }
+    const made = make(!always)
+    return dialect === "mysql" && made.values.length > MYSQL_VALUES ? make(false) : made
   })
 }
