@@ -192,12 +192,15 @@ export function createQueueTable(
       const at = now()
       const lock = db.dialect === "sqlite" ? "" : " FOR UPDATE SKIP LOCKED"
       const count = Math.max(1, Math.floor(limit))
+      // the order each database reads from the index (failed_at, run_at): any other sorts every due row for each claim
+      const order = db.dialect === "mysql" ? "run_at" : "failed_at, run_at, created_at"
       return db.transaction(async (tx: Transaction) => {
         const due = await all(
           tx,
-          `SELECT id, task, payload, attempts, claims FROM ${t} WHERE failed_at IS NULL AND run_at <= ? AND (locked_until IS NULL OR locked_until <= ?) ORDER BY run_at, created_at LIMIT ${count}${lock}`,
+          `SELECT id, task, payload, attempts, claims, run_at, created_at FROM ${t} WHERE failed_at IS NULL AND run_at <= ? AND (locked_until IS NULL OR locked_until <= ?) ORDER BY ${order} LIMIT ${count}${lock}`,
           [at, at],
         )
+        due.sort((a, b) => Number(a.run_at) - Number(b.run_at) || Number(a.created_at) - Number(b.created_at))
         const claimed: ClaimedRow[] = []
         for (const found of due) {
           const id = String(found.id)
