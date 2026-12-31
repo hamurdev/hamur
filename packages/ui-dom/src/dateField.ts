@@ -21,6 +21,7 @@ import {
   isWrappingRange,
   isFieldUnitKind,
   normalizeFieldBound,
+  normalizeFieldDigits,
   normalizeFieldValue,
   PAGE_AMOUNT,
   parsePastedValue,
@@ -898,7 +899,7 @@ export class DateFieldController {
     }
     // One number is the whole value of a quantity's only segment, so it was refused, not misplaced.
     const refused = config.rules !== undefined && config.types.length === 1
-    const digits = toAsciiDigits(text).trim()
+    const digits = normalizeFieldDigits(config, text).trim()
     if (!refused && /^\d+$/.test(digits)) {
       this.insertText(type, digits, event)
     }
