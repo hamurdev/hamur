@@ -63,7 +63,7 @@
  * `--save-baseline` writes these check rows with their outcome and seconds (BN-345); a check row
  * that fails fails the run and is printed against its baseline row.
  *
- * Worker budget (BN-340): every Vitest process gets `--maxWorkers=max(2, floor((cores - 2) / jobs))`,
+ * Worker budget (BN-340): a suite's `workers` in Chromium, else `--maxWorkers=max(2, floor((cores - 2) / jobs))`,
  * `jobs` being the processes that run at once (`--jobs`, or fewer when the run has fewer or its
  * Chromium processes wait for the slots). A
  * Chromium process holds one of the browser slots of `scripts/ui/lib/lock.ts` (2 by default, shared
@@ -141,6 +141,8 @@ const SUITES: {
    * or faster unsharded there (docs/design/log/tooling.md).
    */
   shards?: number
+  /** Vitest workers of each of its Chromium processes, where `--workers` names none. */
+  workers?: number
   /** Environments the suite supports, when not all. */
   envs?: string[]
 }[] = [
@@ -148,9 +150,10 @@ const SUITES: {
   { name: 'core', projects: ['@hamur/ui-core'], envs: ['jsdom'] },
   // Half a minute in one browser; `packages/ui-dom/vitest.config.mts` lists what only Node runs.
   { name: 'dom', projects: ['@hamur/ui-dom'], shards: 1 },
-  { name: 'vue', projects: ['vue'] },
-  { name: 'svelte', projects: ['svelte'] },
-  { name: 'angular', projects: ['angular'] },
+  // Each process starts the dev server again (Angular compiles the whole package): few, with more workers.
+  { name: 'vue', projects: ['vue'], shards: 1, workers: 8 },
+  { name: 'svelte', projects: ['svelte'], shards: 2, workers: 6 },
+  { name: 'angular', projects: ['angular'], shards: 1, workers: 8 },
   { name: 'solid', projects: ['solid'] },
   // Custom elements and their upgrades are the browser's (`packages/ui-web/vitest.config.mts`).
   { name: 'web', projects: ['web'], envs: ['chromium'] },
@@ -261,7 +264,8 @@ const BUILDS: Record<string, Build> = {
     check: true,
     row: 'registry',
   },
-  // The items' tests in the five frameworks, in jsdom (about four minutes).
+  // The items' tests in the five frameworks and the package-wide tests (`ui-package`), in jsdom
+  // (about four minutes).
   'ui-tests': {
     cwd: '.',
     command: [
@@ -270,6 +274,8 @@ const BUILDS: Record<string, Build> = {
       'run',
       '--config',
       'scripts/ui/vitest.config.mts',
+      '--project',
+      'ui-package',
       '--project',
       'ui-react',
       '--project',
@@ -795,7 +801,7 @@ async function vitest(job: Job, files: string[], tag: string): Promise<Outcome> 
     `--outputFile.json=${report}`,
     ...(manifests ? ['--reporter=./scripts/ui/lib/test-manifest-reporter.mts'] : []),
     `--fsModuleCachePath=${resolve(dir, 'modules')}`,
-    `--maxWorkers=${job.quarantine ? 1 : maxWorkers}`,
+    `--maxWorkers=${workersOf(job)}`,
     // A gap suite's known failures mostly time out; at 10s each, one file took 12 minutes.
     `--testTimeout=${job.suite.gaps ? 4000 : 10000}`,
     '--hookTimeout=10000',
@@ -1478,6 +1484,11 @@ const jobsList: Job[] = (buildsOnly ? [] : envs).flatMap((env) =>
 const maxWorkers = Number(
   arg('workers', String(Math.max(2, Math.floor((availableParallelism() - 2) / 2)))),
 )
+function workersOf(job: Job) {
+  if (job.quarantine) return 1
+  if (job.env === 'jsdom' || !job.suite.workers || arg('workers')) return maxWorkers
+  return Math.min(job.suite.workers, Math.max(2, availableParallelism()))
+}
 if (manifestsPlan) {
   const left: Record<string, number> = {}
   for (const job of jobsList) {
@@ -1822,7 +1833,7 @@ if (stoppedBy) {
 if (bad) for (const reason of exitReasons) console.log(`EXIT 1: ${reason}`)
 console.log(`\nreused: ${reused} of ${jobsList.length} processes${reuse ? '' : ' (no --reuse)'}`)
 console.log(
-  `${jobsList.length + quarantineJobs.length} processes, ${jobs} at a time, ${maxWorkers} workers each, at most ${SLOTS} in a browser, ${Math.round((Date.now() - started) / 1000)}s, ${Math.round(outcomes.reduce((sum, o) => sum + (o.fileSeconds ?? 0), 0))} file-seconds`,
+  `${jobsList.length + quarantineJobs.length} processes, ${jobs} at a time, ${[...new Set(jobsList.map(workersOf))].join(' or ') || maxWorkers} workers each, at most ${SLOTS} in a browser, ${Math.round((Date.now() - started) / 1000)}s, ${Math.round(outcomes.reduce((sum, o) => sum + (o.fileSeconds ?? 0), 0))} file-seconds`,
 )
 
 if (flag('save-baseline')) {

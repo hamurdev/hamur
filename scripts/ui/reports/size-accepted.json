@@ -705,9 +705,9 @@
     "to": 37758
   },
   "next-react/infinite-scroll": {
-    "decision": "819",
-    "from": 22800,
-    "to": 23109
+    "decision": "1827",
+    "from": 22662,
+    "to": 22909
   },
   "next-react/json-tree-view": {
     "decision": "1706",

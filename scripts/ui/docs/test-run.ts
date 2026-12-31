@@ -52,7 +52,7 @@ const CHECKS: Record<string, [string, string]> = {
 const JOBS: Record<string, [string, string]> = {
   gate: ['Gate', 'What the change needs tested'],
   nuxt: ['Nuxt', 'The Nuxt module in built apps'],
-  'site size': ['Size', 'The size of this site'],
+  'site size': ['Size', 'The size, shapes and types of this site'],
   'site types': ['Types', 'The shapes and types of this site'],
   'after merge (site)': ['Shapes', 'The shapes and types of this site'],
   'after merge (nuxt)': ['Nuxt modes', 'The Nuxt module without a server and generated'],

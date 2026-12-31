@@ -280,6 +280,9 @@ export class TreegridController {
   private snapshotKey: unknown[] = []
   private tabStopNode: { key: unknown[]; node: TreeNode | null } | null = null
   private elements: { key: unknown[]; map: Map<TreeNode, HTMLElement> } | null = null
+  // Keyed by the array `order.read()` returns: it is replaced whenever the rows are read again.
+  private sections = new WeakMap<RowRegistration[], Record<TreegridSection, RowRegistration[]>>()
+  private gridRows: { key: unknown[]; rows: GridRow[] } | null = null
   private remembered: Remembered | null = null
   private focusedRow: HTMLElement | null = null
   private focusedCell: HTMLElement | null = null
@@ -478,8 +481,17 @@ export class TreegridController {
     )
   }
 
-  private getSection(section: TreegridSection) {
-    return this.order.read().filter((entry) => entry.getMeta().section === section)
+  private getSection(section: TreegridSection): RowRegistration[] {
+    const list = this.order.read()
+    let found = this.sections.get(list)
+    if (!found) {
+      found = { header: [], body: [], footer: [] }
+      for (const entry of list) {
+        found[entry.getMeta().section].push(entry)
+      }
+      this.sections.set(list, found)
+    }
+    return found[section]
   }
 
   private findRow(target: EventTarget | null): RowRegistration | undefined {
@@ -652,6 +664,11 @@ export class TreegridController {
   private getGridRows(): GridRow[] {
     const snapshot = this.getSnapshot()
     const elements = this.getBodyElements(snapshot)
+    // `elements` is a new map for every new snapshot and order revision.
+    const key = [elements, this.order.read()]
+    if (this.gridRows && key.every((entry, index) => entry === this.gridRows!.key[index])) {
+      return this.gridRows.rows
+    }
     const result: GridRow[] = []
     const push = (section: TreegridSection) =>
       this.getSection(section).forEach((entry, position) =>
@@ -667,6 +684,7 @@ export class TreegridController {
       }),
     )
     push('footer')
+    this.gridRows = { key, rows: result }
     return result
   }
 
@@ -755,9 +773,15 @@ export class TreegridController {
   }
 
   private findGridRow(stop: { section: TreegridSection; position: number }) {
-    return this.getGridRows().find(
-      (row) => row.section === stop.section && row.position === stop.position,
-    )
+    const rows = this.getGridRows()
+    const header = this.getSection('header').length
+    const before = {
+      header: 0,
+      body: header,
+      footer: header + this.getSnapshot().rows.length,
+    }
+    const row = rows[before[stop.section] + stop.position]
+    return row?.section === stop.section ? row : undefined
   }
 
   /** The element that takes focus for the tab stop: the row, or the cell's target. */
