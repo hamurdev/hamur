@@ -1028,6 +1028,81 @@ describe("JWKS", () => {
     }
   })
 
+  for (const late of ["answers", "fails"])
+    test(`a process frozen during a background fetch fetches again when it resumes, and the old fetch that ${late} late changes nothing`, async () => {
+      const start = new Date(late === "answers" ? "2026-11-05T15:00:00Z" : "2026-11-05T17:00:00Z")
+      setSystemTime(start)
+      const k1 = await publicJwk(first, "k1")
+      const k2 = await publicJwk(second, "k2")
+      let answer: Answer = () => Response.json({ keys: [k1] })
+      const jwks = route((request) => answer(request))
+      const withdrawn = await token(first, "k1")
+      await verifyJWT(withdrawn, jwks, ES256)
+      const frozen = held()
+      answer = frozen.answer
+      at(start, 480)
+      await verifyJWT(withdrawn, jwks, ES256)
+      await until(() => jwks.count() === 2)
+      answer = () => Response.json({ keys: [k2] })
+      at(start, 2400)
+      const resumed = codeOf(verifyJWT(withdrawn, jwks, ES256))
+      expect(await Promise.race([resumed, Bun.sleep(500).then(() => "joined the old fetch")])).toBe("key")
+      expect(jwks.count()).toBe(3)
+      frozen.resolve(late === "answers" ? Response.json({ keys: [k1] }) : new Response("down", { status: 503 }))
+      await Bun.sleep(20)
+      expect(await codeOf(verifyJWT(withdrawn, jwks, ES256))).toBe("key")
+      expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
+      expect(jwks.count()).toBe(3)
+    })
+
+  test("a process frozen during a background fetch that fails when it resumes does not use the old set", async () => {
+    const start = new Date("2026-11-05T19:00:00Z")
+    setSystemTime(start)
+    const k1 = await publicJwk(first, "k1")
+    const k2 = await publicJwk(second, "k2")
+    let answer: Answer = () => Response.json({ keys: [k1] })
+    const jwks = route((request) => answer(request))
+    const withdrawn = await token(first, "k1")
+    await verifyJWT(withdrawn, jwks, ES256)
+    const frozen = held()
+    answer = frozen.answer
+    at(start, 480)
+    await verifyJWT(withdrawn, jwks, ES256)
+    await until(() => jwks.count() === 2)
+    answer = () => Response.json({ keys: [k2] })
+    at(start, 2400)
+    frozen.resolve(new Response("down", { status: 503 }))
+    await Bun.sleep(20)
+    expect(await codeOf(verifyJWT(withdrawn, jwks, ES256))).toBe("key")
+    expect(jwks.count()).toBe(3)
+  })
+
+  test("a runtime that finishes waitUntil work before the answer refreshes nothing ahead, and waits past the TTL", async () => {
+    const start = new Date("2026-11-05T21:00:00Z")
+    const context = sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!
+    for (const name of ["aws-lambda", "lambda-edge", "azure", "stormkit", "edgeone-pages"]) {
+      setSystemTime(start)
+      const kept: Promise<unknown>[] = []
+      const request = <R>(fn: () => R): R => {
+        const event = createEvent(new Request("http://localhost/"), { runtime: { name } })
+        event.waitUntil = (promise) => void kept.push(promise)
+        return context.run({ event }, fn)
+      }
+      let keys = [await publicJwk(first, "k1")]
+      const jwks = route(() => Response.json({ keys }))
+      const valid = await token(first, "k1")
+      await request(() => verifyJWT(valid, jwks, ES256))
+      at(start, 590)
+      await request(() => verifyJWT(valid, jwks, ES256))
+      await Bun.sleep(20)
+      expect([kept.length, jwks.count()]).toEqual([0, 1])
+      keys = [await publicJwk(second, "k2")]
+      at(start, 600)
+      expect(await request(() => codeOf(verifyJWT(valid, jwks, ES256)))).toBe("key")
+      expect([kept.length, jwks.count()]).toEqual([0, 2])
+    }
+  })
+
   test("a JWKS that fails before any set is known is fetched once per 60 s, not once per token", async () => {
     setSystemTime(new Date("2026-11-04T18:00:00Z"))
     const jwks = route(() => new Response("down", { status: 503 }))

@@ -31,16 +31,25 @@ const REFRESH_AT = 0.8
 
 interface UriState {
   set?: KeySet
-  /** When this process last finished a fetch of the URI, whether it succeeded or not; a fetch still running is joined instead. */
+  /** When the last fetch of the URI by this process ended, whether it succeeded or not, at most `FETCH_TIMEOUT` after its start. */
   attemptedAt?: number
   /** When this process last started a refresh in the background. */
   refreshedAt?: number
   failure?: JWTError
 }
 
+interface Fetching {
+  startedAt: number
+  set: Promise<KeySet>
+}
+
 const states = new Map<string, UriState>()
 /** The fetch of each URI running for this process, for one request on Workers. */
-const inFlightOf = perOwner(() => new Map<string, Promise<KeySet>>())
+const inFlightOf = perOwner(() => new Map<string, Fetching>())
+
+/** Runtimes that finish the `waitUntil` work before the answer ends, so a refresh there would hold a request that has its set. */
+const ANSWERS_LAST = new Set(["aws-lambda", "lambda-edge", "azure", "stormkit", "edgeone-pages"])
+const refreshesAhead = (): boolean => !ANSWERS_LAST.has(requestStore()?.event?.runtime.name ?? "")
 
 function stateOf(uri: string): UriState {
   let state = states.get(uri)
@@ -111,11 +120,12 @@ const usable = (set: KeySet, ttl: number): boolean => Date.now() < set.fetchedAt
 
 /**
  * A set within its TTL, refreshed in the background once it is aging. Past the TTL the caller waits for the fetch, except in the
- * `FETCH_TIMEOUT` after the pause of the last one: there the last set serves while the next fetch runs.
+ * `FETCH_TIMEOUT` after the pause of the last one: there the last set serves while the next fetch runs. Neither happens where
+ * `refreshesAhead` is false.
  */
 async function current(source: Source, state: UriState): Promise<KeySet> {
   if (state.set && fresh(state.set, source.ttl)) {
-    if (aging(state.set, source.ttl)) refreshInBackground(source, state)
+    if (aging(state.set, source.ttl) && refreshesAhead()) refreshInBackground(source, state)
     return state.set
   }
   await adoptStored(source, state)
@@ -123,7 +133,8 @@ async function current(source: Source, state: UriState): Promise<KeySet> {
   if (
     state.set &&
     usable(state.set, source.ttl) &&
-    Date.now() - (state.attemptedAt ?? -Infinity) < REFETCH_INTERVAL + FETCH_TIMEOUT
+    Date.now() - (state.attemptedAt ?? -Infinity) < REFETCH_INTERVAL + FETCH_TIMEOUT &&
+    refreshesAhead()
   ) {
     refreshInBackground(source, state)
     return state.set
@@ -158,24 +169,42 @@ function refreshInBackground(source: Source, state: UriState): void {
 /** A new set, fetched at most once per URI per 60 s; while it cannot be fetched, the last set within its TTL and an hour more. */
 async function refreshOrStale(source: Source, state: UriState): Promise<KeySet> {
   const inFlight = inFlightOf()
-  let pending = inFlight?.get(source.uri)
-  if (!pending) {
+  let running = inFlight?.get(source.uri)
+  // A process frozen between requests resumes with its fetch still pending: that fetch ended at its timeout, and what it brings is old.
+  if (running && Date.now() >= running.startedAt + FETCH_TIMEOUT) {
+    endedAt(state, running.startedAt)
+    inFlight?.delete(source.uri)
+    running = undefined
+  }
+  if (!running) {
     if (Date.now() - (state.attemptedAt ?? -Infinity) < REFETCH_INTERVAL) {
       if (state.set && usable(state.set, source.ttl)) return state.set
       throw state.failure ?? new JWTError("key", "the JWKS was fetched less than 60 s ago")
     }
-    pending = load(source, state).finally(() => inFlight?.delete(source.uri))
-    inFlight?.set(source.uri, pending)
+    const startedAt = Date.now()
+    const set = load(source, state, startedAt).finally(() => {
+      if (inFlight?.get(source.uri)?.startedAt === startedAt) inFlight.delete(source.uri)
+    })
+    running = { startedAt, set }
+    inFlight?.set(source.uri, running)
   }
   try {
-    return await pending
+    return await running.set
   } catch (error) {
     if (state.set && usable(state.set, source.ttl)) return state.set
     throw error
   }
 }
 
-async function load(source: Source, state: UriState): Promise<KeySet> {
+/** Notes the end of the fetch that began at `startedAt` and gives its time. */
+function endedAt(state: UriState, startedAt: number): number {
+  const end = Math.min(Date.now(), startedAt + FETCH_TIMEOUT)
+  state.attemptedAt = Math.max(state.attemptedAt ?? -Infinity, end)
+  return end
+}
+
+async function load(source: Source, state: UriState, startedAt: number): Promise<KeySet> {
+  let end: number
   let keys: JWK[]
   try {
     keys = await fetchKeys(source.uri)
@@ -183,9 +212,10 @@ async function load(source: Source, state: UriState): Promise<KeySet> {
     state.failure = error as JWTError
     throw error
   } finally {
-    state.attemptedAt = Date.now()
+    end = endedAt(state, startedAt)
   }
-  const set: KeySet = { fetchedAt: Date.now(), keys }
+  const set: KeySet = { fetchedAt: end, keys }
+  if (state.set && state.set.fetchedAt > end) return state.set
   state.set = set
   state.failure = undefined
   await useStorage("cache")
