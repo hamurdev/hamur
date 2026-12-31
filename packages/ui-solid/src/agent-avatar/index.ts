@@ -6,7 +6,7 @@ export type * from './AgentAvatarFace'
 export * as AgentAvatarRootDataAttributes from './AgentAvatarRootDataAttributes'
 export * as AgentAvatarFaceDataAttributes from './AgentAvatarRootDataAttributes'
 
-export { AGENT_AVATAR_STATES } from '@hamur/ui-core'
+export { AGENT_AVATAR_STATES } from '@hamur/ui-core/agent-avatar'
 export type {
   AgentAvatarLabelOverrides,
   AgentAvatarLabels,

@@ -12,7 +12,7 @@ export {
   formatCurrencyInput as format,
   parseCurrencyInput as parse,
   getCurrencyFractionDigits as getFractionDigits,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/currency-input'
 
 export type Format = CurrencyInputFormat
 export type Placement = CurrencyInputPlacement

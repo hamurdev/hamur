@@ -2154,7 +2154,12 @@ describe.skipIf(!ported || isJSDOM)('<InfiniteScroll /> in a layout', () => {
       async ({ name }) => {
         const source = createSource({ first: 11 })
         const actionsRef: { current: any } = { current: null }
-        const { unmount } = await render(<Posts source={source} start rootProps={{ actionsRef }} />)
+        // Keep the inline override on a stable host. A render of Posts can replace its box style.
+        const { unmount } = await render(
+          <div data-testid="scroller" style={{ height: '300px', overflow: 'auto' }}>
+            <Posts source={source} start scroller="none" rootProps={{ actionsRef }} />
+          </div>,
+        )
         const box = scroller()
         const content = feed()
         box.style.setProperty('overflow-anchor', 'auto', 'important')

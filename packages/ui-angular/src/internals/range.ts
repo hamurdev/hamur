@@ -1,7 +1,7 @@
 import { ElementRef, computed, effect, inject, untracked } from '@angular/core'
 import type { Signal, WritableSignal } from '@angular/core'
 import type { Primitive } from '@hamur/ui-core/primitive/index'
-import { RANGE_PRESENTATION_TEXT } from '@hamur/ui-core'
+import { RANGE_PRESENTATION_TEXT } from '@hamur/ui-core/range'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { useEffectOn } from './effects'
 import { createBaseUiId } from './ids'

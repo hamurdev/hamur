@@ -181,10 +181,19 @@ describe('resolveScrollInset', () => {
     { value: 'auto', px: 0 },
     { value: '', px: 0 },
     { value: '-8px', px: -8 },
+    { value: 'calc(1e-07% + 24px)', px: 24.0000005 },
+    { value: 'calc(20% - 1e-07px)', px: 99.9999999 },
     { value: 'calc(10% + 20px)', px: 70 },
     { value: 'calc(10% - 20px)', px: 30 },
     { value: 'max(5%, 60px)', px: 60 },
     { value: 'max(20%, 60px)', px: 100 },
+    { value: 'max(calc(10% + 20px), 60px)', px: 70 },
+    { value: 'max(10% - 20px, 40px)', px: 40 },
+    { value: 'max(max(10%, 40px) + 20px, 60px)', px: 70 },
+    { value: 'calc(100px - max(10%, 40px))', px: 50 },
+    { value: 'max(min(20%, 60px), 40px)', px: 60 },
+    { value: 'clamp(10px, 5%, 60px)', px: 25 },
+    { value: 'clamp(30px, 5%, 20px)', px: 30 },
   ])('gives $px px for "$value" of 500', ({ value, px }) => {
     expect(resolveScrollInset(value, 500)).toBe(px)
   })

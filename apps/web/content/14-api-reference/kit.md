@@ -501,7 +501,7 @@ function driverLabel(mount: { driver: string; builtIn?: string }, rootDir: strin
 
 ### `getLayerDirectories`, `LayerDirectories`
 
-The directories of the app and of each layer in the tree of `use`, highest priority first, the app first. Every path is absolute and ends in `/`. `name` is the layer's name and is absent for the app. `appPages` holds one path for each entry of `dir.pages`; `app` is the `srcDir`, and a layer's own `srcDir` changes `app` and the four `app*` entries. `shared` is `<root>/shared/`. It works anywhere a module runs.
+The directories of the app and of each layer in the tree of `use`, highest priority first, the app first. Every path is absolute and ends in `/`. If you open the app through a link, layers inside the app use that link too. Layers outside the app keep their own paths, including workspace packages linked from `node_modules`. `name` is the layer's name and is absent for the app. `appPages` holds one path for each entry of `dir.pages`; `app` is the `srcDir`, and a layer's own `srcDir` changes `app` and the four `app*` entries. `shared` is `<root>/shared/`. It works anywhere a module runs.
 
 ```ts
 interface LayerDirectories {
@@ -668,7 +668,7 @@ function addTypeTemplate(
 
 ### `importPath`
 
-`importPath(from, file)` is the specifier that imports `file` from the module at `from`: the path from `from`'s directory, with `./` before a path that does not start with `.` and `/` on every platform, both sides read through their real paths. A template's `module.importPath(file)` is `importPath(module.path, file)`.
+`importPath(from, file)` is the specifier that imports `file` from the module at `from`: the path from `from`'s directory, with `./` before a path that does not start with `.` and `/` on every platform, both sides read through their real paths. In a template, use `module.importPath(file)` so imports also work when the app is opened through a link.
 
 ```ts
 function importPath(from: string, file: string): string

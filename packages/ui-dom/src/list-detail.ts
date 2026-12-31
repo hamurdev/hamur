@@ -1,12 +1,11 @@
 import {
   LIST_DETAIL_PANES_WARNING,
-  REASONS,
-  createChangeEventDetails,
   getListDetailActivationDirection,
   getListDetailFocusMove,
   getListDetailStacked,
   getListDetailView,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/list-detail'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import type {
   ListDetailBackState,
   ListDetailDetailState,
@@ -18,13 +17,9 @@ import type {
   ListDetailStackedChangeReason,
   ListDetailValueChangeReason,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  opt,
-  ref,
-  warnOnButtonMismatch,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { warnOnButtonMismatch } from '@hamur/ui-core/primitive/button-mismatch'
 import type {
   AnyInstance,
   ChangeInit,

@@ -57,7 +57,7 @@ export type {
   MentionInputTrigger,
   MentionInputValueChangeEvent,
 } from './types'
-export { DEFAULT_MENTION_INPUT_LABELS } from '@hamur/ui-core'
+export { DEFAULT_MENTION_INPUT_LABELS } from '@hamur/ui-core/mention-input'
 
 /** Every part of the mention input, for `imports: [MentionInput]`. */
 export const MentionInput = [

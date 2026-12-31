@@ -7,12 +7,12 @@ import {
   OVERFLOW_LIST_PINNED_FIT_WARNING,
   OVERFLOW_LIST_ROOT_SIZE_WARNING,
   OVERFLOW_LIST_SQUEEZED_ITEM_WARNING,
-  createChangeEventDetails,
   formatOverflowListLabel,
   getOverflowListCapLayout,
   getOverflowListLayout,
   getOverflowListServerLayout,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/overflow-list'
+import { createChangeEventDetails } from '@hamur/ui-core/events'
 import type {
   OverflowListActions,
   OverflowListChangeEventDetails,
@@ -23,7 +23,8 @@ import type {
   OverflowListOrientation,
   Props,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'

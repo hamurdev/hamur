@@ -1,7 +1,7 @@
 import { children as resolveChildren, createSignal, merge, onCleanup, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import { isServer } from '@solidjs/web'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 
 /**

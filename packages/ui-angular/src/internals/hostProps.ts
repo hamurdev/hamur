@@ -5,7 +5,7 @@ import {
   makeEventPreventable,
   mergeClassNames,
   mergeProps,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/props'
 import type { Props, PropsInput, StateAttributesMapping } from '@hamur/ui-core'
 import { BOOLEAN_ATTRIBUTES, applyProps, createAppliedProps, removeListeners } from './applyProps'
 import type { AppliedProps } from './applyProps'

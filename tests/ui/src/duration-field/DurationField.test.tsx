@@ -306,6 +306,14 @@ describe('<DurationField />', () => {
       expect(reported(onValueChange)).toEqual([[value, 'paste']])
     })
 
+    it('reads a decimal fraction of a second', async () => {
+      const onValueChange = vi.fn()
+      await render(<Duration rootProps={{ granularity: 'millisecond', onValueChange }} />)
+      await focus('hour')
+      await pasteText(seg('hour'), '0:00:01.5')
+      expect(reported(onValueChange)).toEqual([['PT1.5S', 'paste']])
+    })
+
     it('keeps the seconds of a pasted duration', async () => {
       await render(<DurationForm />)
       await focus('hour')
@@ -323,7 +331,7 @@ describe('<DurationField />', () => {
       expect(seg('minute')).toHaveValue('')
     })
 
-    it.each(['1h 30m', '-1:30', '1:75', 'P1M'])('ignores %s', async (text) => {
+    it.each(['1h 30m', '-1:30', '1:-30', '1:75', 'P1M'])('ignores %s', async (text) => {
       const onValueChange = vi.fn()
       await render(<Duration rootProps={{ onValueChange }} />)
       await focus('hour')

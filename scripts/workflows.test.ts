@@ -137,6 +137,38 @@ describe("ui verify", () => {
       expect(job.if, name).toStartWith("${{ !github.event.pull_request.draft && !cancelled() && ")
     }
   })
+
+  test("only main saves the results that later runs reuse, and the nightly run reuses none", () => {
+    const { plan, tests, manifests, verified } = workflow.jobs
+    expect(tests!.if).toBe(plan!.if!)
+    expect(tests!.needs).toEqual(["gate", "plan"])
+    expect(manifests!.if).toContain("github.event_name != 'pull_request' && github.ref == 'refs/heads/main'")
+    const saves = Object.entries(workflow.jobs).flatMap(([name, job]) =>
+      job.steps.filter(({ uses }) => uses?.startsWith("actions/cache/save@")).map(() => name),
+    )
+    expect(saves).toEqual(["manifests"])
+    const run = tests!.steps.find(({ name }) => name === "Run the tests")!
+    expect(run.env!.MANIFESTS).toBe(
+      "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--manifests-fresh' || '--manifests' }}",
+    )
+    expect(verified!.needs).toContain("tests")
+    expect(verified!.if).toContain("needs.tests.result == 'success'")
+  })
+
+  test("what a pull request leaves out runs on every push that is not inert, also when the gate skips the rest", () => {
+    const after = workflow.jobs["after-merge"]!
+    expect(after.if).toBe(
+      "${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && needs.gate.outputs.inert != 'true' }}",
+    )
+    const left = [workflow.jobs.verify!, workflow.jobs["site-size"]!].flatMap(({ steps }) =>
+      steps.filter(({ if: when }) => when?.includes("needs.gate.outputs.site == 'true'")),
+    )
+    expect(left).toHaveLength(5)
+    for (const { run } of left) expect(after.steps.map((step) => step.run)).toContain(run)
+    const modes = (steps: typeof after.steps) =>
+      steps.flatMap(({ run }) => /nuxt-check\.ts --modes (\S+)/.exec(run ?? "")?.[1]?.split(",") ?? [])
+    expect([...modes(workflow.jobs.nuxt!.steps), ...modes(after.steps)]).toEqual(["ssr", "spa", "generate"])
+  })
 })
 
 describe("the preview packages", () => {

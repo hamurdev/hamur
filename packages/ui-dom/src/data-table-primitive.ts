@@ -1,11 +1,8 @@
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
-import {
-  REASONS,
-  defaultItemEquality,
-  getDataTableLabels,
-  getDataTableSortDirection,
-  styleToString,
-} from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
+import { getDataTableLabels, getDataTableSortDirection } from '@hamur/ui-core/data-table'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   DataTableLabels,
   DataTableSection,
@@ -13,12 +10,15 @@ import type {
   DataTableSortDirection,
   ItemEqualityComparer,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, signal } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,
   PartContext,
   ResolvedOptions,
+  Signal,
 } from '@hamur/ui-core/primitive/index'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 import { tableRevisions } from './table-revisions'
@@ -159,6 +159,9 @@ export interface DataTableParts {
   captionId: string | undefined
 }
 
+/** A bound row or cell carries its part's key. */
+type PartElement = (Element & { partKey?: string }) | null | undefined
+
 export interface DataTableBox {
   controller: DataTableController | undefined
   view: () => { state: DataTableView; options: DataTableOptions }
@@ -174,6 +177,10 @@ export interface DataTableBox {
   commitSort: ((next: DataTableSort, event: Event) => boolean) | undefined
   /** Raises the parts' revision; `release` for a part that let go of its element. */
   bump: ((release?: boolean) => void) | undefined
+  /** The keys of the parts that rendered a highlight or the tab stop. */
+  marked: Set<string>
+  /** Evaluates again the marked parts, the ones now marked and the rows whose selection differs. */
+  touch: ((previous?: unknown, next?: unknown) => void) | undefined
   /** The keys of the row and the cell that hold the tab stop before the Root is bound. */
   firstStop: { row: string | undefined; cell: string | undefined }
 }
@@ -182,8 +189,10 @@ export interface DataTableBox {
 export interface DataTableView {
   readonly value: unknown
   readonly sort: DataTableSort | undefined
-  /** Raised each time the controller's state or the mounted parts change. */
+  /** Raised each time the controller's state or the mounted parts change, focus aside. */
   readonly revision: number
+  /** Written with the keys of the parts to evaluate again, which alone read them. */
+  readonly touched: Signal
   /** Whether the Root is bound: before it, the body is never empty (the server's markup). */
   readonly mounted: boolean
   /** Whether an enabled Virtualizer is registered with the table. */
@@ -253,6 +262,7 @@ function paramsOf(box: DataTableBox): DataTableControllerParams {
       const current = box.view()
       return selectionOf(current.state, current.options)
     },
+    onFocusChange: box.touch,
     commit: (next, reason, event) => box.commit?.(next, reason, event) ?? false,
     getSort: () => sortOf(box.view().state),
     commitSort: (next, event) => box.commitSort?.(next, event) ?? false,
@@ -264,9 +274,11 @@ function paramsOf(box: DataTableBox): DataTableControllerParams {
  * what the controller's answers depend on, so a part re-renders when one changes.
  */
 function controllerOf(state: DataTableView, options: DataTableOptions) {
-  void [state.revision, state.value, state.sort, state.hostActive, state.mounted]
+  void [state.revision, state.sort, state.hostActive, state.mounted]
+  // A bound Root wakes only the parts whose selection changed, unless `isRowDisabled` may read it.
+  if (!state.mounted || options.isRowDisabled) void state.value
   void [options.grid, options.selectable, options.multiple, options.disabled, options.rows]
-  void [options.virtualized, options.isRowDisabled, options.isRowEqualToValue]
+  void [options.virtualized, options.isRowEqualToValue]
   const { box } = state
   if (!box.live) box.view = () => ({ state, options })
   box.controller ??= new DataTableController(() => paramsOf(box))
@@ -298,13 +310,22 @@ export function getDataTableRowPartInfo(
   const current = row ?? NO_ROW
   const controller = controllerOf(state, options)
   if (current.placeholder) return NO_ROW_INFO
-  return controller.getRowInfo(state.box.parts.rows.get(current.key) ?? null, current)
+  void state.touched.at(current.key)
+  const info = controller.getRowInfo(state.box.parts.rows.get(current.key) ?? null, current)
+  if (info.highlighted) state.box.marked.add(current.key)
+  return info
 }
 
 const rowInfoOf = getDataTableRowPartInfo
 
-const cellInfoOf = (state: DataTableView, options: DataTableOptions, key: unknown) =>
-  controllerOf(state, options).getCellInfo(state.box.parts.cells.get(String(key)) ?? null)
+const cellInfoOf = (state: DataTableView, options: DataTableOptions, key: unknown) => {
+  const controller = controllerOf(state, options)
+  const own = String(key)
+  void state.touched.at(own)
+  const info = controller.getCellInfo(state.box.parts.cells.get(own) ?? null)
+  if (info.highlighted || info.tabStop) state.box.marked.add(own)
+  return info
+}
 
 /** What a checkbox and its CheckboxIndicator render. */
 export function getDataTableCheckboxInfo(
@@ -314,8 +335,12 @@ export function getDataTableCheckboxInfo(
 ): DataTableCheckboxInfo {
   const controller = controllerOf(state, options)
   const disabled = checkbox?.disabled ?? false
-  if (checkbox?.kind === 'all') return controller.getSelectAllInfo(disabled)
+  if (checkbox?.kind === 'all') {
+    void state.value
+    return controller.getSelectAllInfo(disabled)
+  }
   const row = checkbox?.row ?? NO_ROW
+  void state.touched.at(row.key)
   return controller.getRowCheckboxInfo(
     { value: row.value, disabled: row.disabled, selectable: row.selectable },
     disabled,
@@ -407,6 +432,12 @@ function createApi(context: Context<any, any>): DataTableApi {
     return !details.isCanceled
   }
   const controller = controllerOf(state(), options())
+  box.touch = (previous, next) => {
+    const elements: PartElement[] = controller.getMarkedElements(previous, next)
+    const touched = [...box.marked, ...elements.map((element) => element?.partKey)]
+    box.marked.clear()
+    context.set('touched', touched)
+  }
   // The registry and the measures notify a microtask later: a part bound since already rendered
   // them. The controller coalesces its own notifications, so they raise at once.
   context.own(controller.subscribe(() => notify(controller.changes)))
@@ -465,8 +496,15 @@ function createApi(context: Context<any, any>): DataTableApi {
           controller.syncSort(sortOf(state()))
         })
       })
+      let selection = selectionOf(state(), options())
+      const stopSelection = instance.watch((tracker) => {
+        const view = instance.view(tracker)
+        const next = selectionOf(view.state as DataTableView, view.options as DataTableOptions)
+        if (!Object.is(next, selection)) box.touch!(selection, (selection = next))
+      })
       const stopCells = watchCells(element, box, controller)
       return () => {
+        stopSelection()
         stop()
         stopCells?.()
         box.rootProps = undefined
@@ -546,6 +584,7 @@ function cellSlot(kind: 'cell' | 'rowheader' | 'columnheader') {
       const props = () => part.props as CellProps
       const key = String(props().key)
       controller.cellChanged(element)
+      ;(element as PartElement)!.partKey = key
       const release = keep(view, view.box.parts.cells, key, element)
       const check = () =>
         checkDataTableCell(
@@ -744,6 +783,7 @@ export const dataTablePrimitive = /* @__PURE__ */ definePrimitive({
   ],
   state: () => ({
     revision: 0,
+    touched: signal(),
     mounted: false,
     hostActive: false,
     box: {
@@ -766,6 +806,8 @@ export const dataTablePrimitive = /* @__PURE__ */ definePrimitive({
       commit: undefined,
       commitSort: undefined,
       bump: undefined,
+      marked: new Set(),
+      touch: undefined,
       firstStop: { row: undefined, cell: undefined },
     } as DataTableBox,
   }),
@@ -924,6 +966,7 @@ export const dataTablePrimitive = /* @__PURE__ */ definePrimitive({
         }
         const unregister = controller.registerRow(element, meta)
         for (const cell of getDataTableRowCells(element)) controller.cellChanged(cell)
+        ;(element as PartElement)!.partKey = key
         const release = keep(view, parts.rows, key, element)
         const signature = () => {
           const current = props()

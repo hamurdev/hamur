@@ -14,11 +14,11 @@
 import { armRoutedEvent, endRoutedDispatch } from '@hamur/ui-dom/popups/dismiss'
 import {
   changeKey,
-  createInstance,
   defaultKey,
   isAttributeOption as isAttribute,
   parseAttribute as parse,
-} from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/primitive/options'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
 import type {
   AnyInstance,
   OptionDescriptor,
@@ -58,9 +58,6 @@ const BUBBLELESS =
 const kebab = (name: string) => name.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)
 const capitalize = (name: string) => name.charAt(0).toUpperCase() + name.slice(1)
 const pascal = (name: string) => name.split('-').map(capitalize).join('')
-
-const controlledKeys = (options: OptionDescriptors) =>
-  Object.keys(options).filter((key) => options[key].controlled)
 
 const Base = HTMLBase as typeof HTMLElement
 
@@ -337,8 +334,6 @@ class PartElement extends Base {
   #internals: ElementInternals | undefined
   #form: FormControl | undefined
   #formTeardown: (() => void) | undefined
-  /** A disabled `<fieldset>` around a form-associated root (`formDisabledCallback`). */
-  #formDisabled = false
   /** The `id` the author wrote on a root whose primitive has an `id` option: that option. */
   #authorId: string | undefined
   /** The watch of the author's `id`: the element's, or the control's a wrapper wraps. */
@@ -405,8 +400,11 @@ class PartElement extends Base {
     })
   }
 
-  attributeChangedCallback(_name: string, before: string | null, after: string | null) {
+  attributeChangedCallback(name: string, before: string | null, after: string | null) {
     if (before !== after) this.#schedule()
+    // An author can explicitly set the name that the part generated.
+    else if (this.#props && this.#config.hooks?.liveProps && name in this.#props)
+      this.#props[name] = after
   }
 
   /** A part's own element took an `id` its binding did not write: the part's id follows it. */
@@ -436,6 +434,8 @@ class PartElement extends Base {
     const instance = this.#instance
     instance.keep()
     instance.hydrated()
+    // A write made while detached can outlive the previous instance and its queued update.
+    if (this.#pending) this.#flush()
     if (config.control && config.form) this.#form ??= this.#formControl(instance, config.form)
     // A root that renders no element (a popup's) binds its hooks once connected.
     if (!config.slot && !this.#teardown)
@@ -467,7 +467,6 @@ class PartElement extends Base {
   #formControl(instance: AnyInstance, Control: typeof FormControl) {
     const formAssociated = (this.constructor as { formAssociated?: boolean }).formAssociated
     if (formAssociated) this.#internals ??= this.attachInternals()
-    const keys = controlledKeys(instance.primitive.options)
     const target = () => ((this.#config.wrapper && this.firstElementChild) || this) as HTMLElement
     return new Control(
       this,
@@ -475,7 +474,6 @@ class PartElement extends Base {
       instance,
       this.#internals,
       this.#ids,
-      () => JSON.stringify(keys.map((key) => (instance.state as Props)[key])),
       !this.#config.hooks?.groupField,
     )
   }
@@ -549,7 +547,10 @@ class PartElement extends Base {
     const { slot, wrapper, hooks, control, inner } = this.#config
     const target = (hooks?.target?.(this) ??
       (wrapper ? this.firstElementChild : this)) as HTMLElement
-    const props = (this.#props = this.#partProps())
+    // On reconnect a generated attribute still on the host is not an authored prop.
+    if (this.#props && hooks?.liveProps) hooks.liveProps(this, this.#props, writtenTo(this))
+    else this.#props = this.#partProps()
+    const props = this.#props
     const unbind = this.#bindTarget(instance, root.#ids, slot!, target, props, hooks)
     this.#update = unbind.update
     const own: (() => void)[] = []
@@ -814,7 +815,13 @@ class PartElement extends Base {
     }
     // The author's id, else the one the root's hook gives (a Combobox's, which its list and items derive theirs from).
     if (this.#config.idOption) options.id = this.#authorId ?? hooked?.id
-    if (this.#formDisabled && 'disabled' in primitive.options) options.disabled = true
+    if (
+      this.#internals &&
+      'disabled' in primitive.options &&
+      !hooks?.disabledByItems &&
+      this.matches(':disabled')
+    )
+      options.disabled = true
     return options
   }
 
@@ -823,27 +830,39 @@ class PartElement extends Base {
     return this.#config.wrapper ? this.firstElementChild : this
   }
 
+  #refreshProps() {
+    const bound = this.#props
+    if (!bound) return
+    const next = this.#partProps()
+    if (!Object.keys(next).some((key) => !Object.is(next[key], bound[key]))) return
+    if (
+      this.#update &&
+      (this.#config.root || (!this.#config.hooks?.rebind && Object.is(next.key, bound.key)))
+    ) {
+      this.#props = next
+      this.#update(next)
+    } else {
+      this.#detach()
+      this.#attach()
+    }
+  }
+
   /** The writes of the task so far, at once: what a form control's validity reads. */
   #settle() {
     if (this.#queued) this.#flush()
   }
 
-  formDisabledCallback(disabled: boolean) {
-    if (this.#config.hooks?.disabledByItems) return
-    // The element's own `disabled` is its option already; this is a disabled `<fieldset>`.
-    const fieldset = disabled && !this.hasAttribute('disabled')
-    if (fieldset === this.#formDisabled) return
-    this.#formDisabled = fieldset
-    this.#schedule()
-    this.#settle()
+  formDisabledCallback() {
+    // The host's own disabled attribute follows the usual option update after descendant refs.
+    if (!this.hasAttribute('disabled') && !this.#config.hooks?.disabledByItems) this.#flush()
   }
 
   /** A controller reports the reset itself. Other controls restore their defaults silently. */
   formResetCallback() {
     if (this.#pending) this.#settle()
-    if (!this.#instance || this.#form?.held) return
+    if (!this.#instance || !this.#form || this.#form.held) return
     const { primitive, hooks } = this.#config
-    const keys = this.#form?.reset() ?? controlledKeys(primitive.options)
+    const keys = this.#form.reset()
     for (const key of keys) {
       const descriptor = primitive.options[key]
       const value = isAttribute(descriptor)
@@ -857,18 +876,10 @@ class PartElement extends Base {
 
   /** The browser restores a form's state (back navigation, autofill): the controlled values. */
   formStateRestoreCallback(state: unknown) {
-    if (!this.#instance || typeof state !== 'string') return
-    const { options } = this.#config.primitive
-    const keys = controlledKeys(options)
-    let values: unknown[]
-    try {
-      values = JSON.parse(state)
-    } catch {
-      return
-    }
-    keys.forEach((key, index) => ((this.#pending ??= {})[key] = values[index]))
-    this.#schedule()
-    this.#settle()
+    const pending = this.#form?.restore(state, this.#pending)
+    if (!pending) return
+    this.#pending = pending
+    this.#flush()
   }
 
   get form() {
@@ -907,7 +918,7 @@ class PartElement extends Base {
   #schedule() {
     if (this.#queued) return
     this.#queued = true
-    queueMicrotask(() => this.#flush())
+    queueMicrotask(() => this.#settle())
   }
 
   /** The writes of a task in one update: the options, then the controlled keys written by property. */
@@ -915,34 +926,16 @@ class PartElement extends Base {
     this.#queued = false
     const config = this.#config
     const instance = this.#instance
-    if (!config.root) {
-      const next = this.#partProps()
-      const bound = this.#props
-      if (bound && Object.keys(next).some((key) => !Object.is(next[key], bound[key]))) {
-        if (this.#update && !config.hooks?.rebind && Object.is(next.key, bound.key)) {
-          this.#props = next
-          this.#update(next)
-        } else {
-          this.#detach()
-          this.#attach()
-        }
-      }
-      return
-    }
-    if (!instance) return
+    if (!config.root) return this.#refreshProps()
     const pending = this.#pending
+    if (!instance || (pending && !this.isConnected)) return
     this.#pending = undefined
     instance.batch(() => {
       instance.update(this.#options() as never)
-      // A wrapping root's slot props (the author's `aria-label` on a DataTable's table) follow too.
+      // A wrapping root follows its slot props. A root that writes its own props can opt in.
       const bound = this.#props
-      if (config.wrapper && bound && this.#update) {
-        const next = this.#partProps()
-        if (Object.keys(next).some((key) => !Object.is(next[key], bound[key]))) {
-          this.#props = next
-          this.#update(next)
-        }
-      }
+      if (bound && config.hooks?.liveProps?.(this, bound, writtenTo(this))) this.#update?.(bound)
+      else if (config.wrapper && this.#update) this.#refreshProps()
       silent = true
       try {
         const api = instance.api as {
@@ -1007,7 +1000,7 @@ class PartElement extends Base {
           return this.#instance ? (this.#instance.state as Props)[key] : initial(this)
         },
         set(this: PartElement, value: unknown) {
-          if (descriptor.controlled && this.#instance) {
+          if (descriptor.controlled && (this.#instance || this.#pending)) {
             ;(this.#pending ??= {})[key] = value
             this.#schedule()
           } else if (attribute && !descriptor.controlled) reflect(this, name, descriptor, value)
@@ -1092,6 +1085,8 @@ export interface PartHooks {
   defer?(host: HTMLElement): boolean
   /** The root a part outside one binds to (a trigger's, through its handle). */
   rootOf?(host: HTMLElement): Element | null | undefined
+  /** Sync bound slot props with author edits to attributes the root also writes. Return true on change. */
+  liveProps?(host: HTMLElement, props: Props, written: Map<string, string>): boolean
   /** The part binds again on new slot props (its `bind` runs work for the props it binds with). */
   rebind?: boolean
   /**

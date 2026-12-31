@@ -3,6 +3,7 @@ import {
   Show,
   children,
   createContext,
+  createEffect,
   createSignal,
   createUniqueId,
   omit,
@@ -235,8 +236,8 @@ function isLegend(node: unknown) {
 
 /**
  * Unovis's XY container, started on the plot element by its ref, with the tooltip layer in it; the
- * legend (a sibling of the plot) follows it, the default one when the children have none. Unovis
- * reads `data`, `components` and the axes when it has loaded.
+ * legend (a sibling of the plot) follows it, the default one when the children have none. The plot
+ * follows the data and axes after Unovis loads.
  */
 function ChartPlot<Datum extends ChartDatum>(props: {
   data: readonly Datum[]
@@ -254,6 +255,30 @@ function ChartPlot<Datum extends ChartDatum>(props: {
   const legends = () => resolved.toArray().filter(isLegend)
   const marks = () => resolved.toArray().filter((node) => !isLegend(node))
   let container: XYContainer<Datum> | undefined
+  const plot = () => {
+    const data = props.data as Datum[]
+    return {
+      data,
+      config: {
+        components: props.components ?? [],
+        xAxis: props.xAxis,
+        yAxis: props.yAxis,
+        margin: props.margin,
+        autoMargin: false,
+        // Datum i spans [i - 0.5, i + 0.5]: bars and points sit at the centre of equal columns.
+        xDomain: [-0.5, data.length - 0.5] as [number, number],
+        bleed: { left: 0, right: 0 },
+      },
+    }
+  }
+  createEffect(
+    plot,
+    ({ data, config }) => {
+      container?.setData(data, true)
+      container?.updateContainer(config)
+    },
+    { defer: true },
+  )
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -268,20 +293,8 @@ function ChartPlot<Datum extends ChartDatum>(props: {
           unovis.load().then(
             (library) => {
               if (disposed) return
-              container = new library.XYContainer<Datum>(
-                element,
-                {
-                  components: props.components ?? [],
-                  xAxis: props.xAxis,
-                  yAxis: props.yAxis,
-                  margin: props.margin,
-                  autoMargin: false,
-                  // Datum i spans [i - 0.5, i + 0.5]: bars and points sit at the centre of equal columns.
-                  xDomain: [-0.5, props.data.length - 0.5],
-                  bleed: { left: 0, right: 0 },
-                },
-                props.data as Datum[],
-              )
+              const { data, config } = plot()
+              container = new library.XYContainer<Datum>(element, config, data)
               props.onState('ready')
             },
             (error: unknown) => {

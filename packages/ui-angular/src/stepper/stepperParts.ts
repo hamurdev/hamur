@@ -15,7 +15,7 @@ import {
   stepperPrimitive,
 } from '@hamur/ui-dom/stepper'
 import type { StepperApi, StepperItemRef, StepperView } from '@hamur/ui-dom/stepper'
-import { isStepperListKey } from '@hamur/ui-dom'
+import { isStepperListKey } from '@hamur/ui-dom/stepper'
 import { rovingCompositeList } from '@hamur/ui-dom/roving-focus'
 import type { RovingFocusRootApi } from '@hamur/ui-dom/roving-focus'
 import { COMPOSITE_LIST, COMPOSITE_ROOT, rovingSignalRoot } from '../internals/composite'

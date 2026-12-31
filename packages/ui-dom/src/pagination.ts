@@ -1,8 +1,6 @@
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 import {
   PAGINATION_CONTROL_REASONS,
-  REASONS,
-  createChangeEventDetails,
   getPaginationControlState,
   getPaginationItemLabel,
   getPaginationLabels,
@@ -10,9 +8,13 @@ import {
   getPaginationPageAfterPageSizeChange,
   getPaginationPageSizeOptions,
   getPaginationStatusMessage,
+} from '@hamur/ui-core/pagination'
+import {
+  REASONS,
+  createChangeEventDetails,
   isModifiedClick,
   toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/events'
 import type {
   ChangeEventDetails,
   PaginationChangeReason,
@@ -21,7 +23,8 @@ import type {
   PaginationModel,
   Props,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { Keyed, PartContext, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { warn } from '@hamur/ui-utils/warn'
@@ -436,11 +439,9 @@ function controlOf(
   }
 }
 
-const named = (props: PaginationControlSlotProps) =>
-  props['aria-label'] ?? (props['aria-labelledby'] != null ? null : undefined)
 const labelOf = (props: PaginationControlSlotProps, label: () => string) => {
-  const own = named(props)
-  return own === undefined ? label() : (own ?? undefined)
+  const own = props['aria-label']
+  return own?.trim() ? own : props['aria-labelledby']?.trim() ? undefined : label()
 }
 const on = (flag: boolean) => (flag ? '' : undefined)
 

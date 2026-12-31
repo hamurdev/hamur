@@ -2,6 +2,8 @@ export interface Break {
   name: string
   adapters: string[]
   source: string
+  /** A module that loads `source` in the broken bundle, for one the component does not import itself. */
+  loadedBy?: string
   /** Gets the compiled module, whose quotes are not the source's. */
   change: (code: string) => string
   component: string
@@ -24,6 +26,7 @@ export const BREAKS: Break[] = [
     name: 'a listener added by a module that loads',
     adapters: ['vue', 'svelte', 'solid', 'angular'],
     source: 'packages/ui-dom/src/swipe-dismiss.ts',
+    loadedBy: 'packages/ui-core/src/button.ts',
     change: (code) =>
       `${code}\ndocument.addEventListener('click', (event) => event.stopImmediatePropagation(), true)\n`,
     component: 'button',

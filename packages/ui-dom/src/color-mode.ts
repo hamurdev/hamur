@@ -1,12 +1,11 @@
 import {
   COLOR_MODE_QUERY,
-  REASONS,
-  Store,
-  createGenericEventDetails,
   getColorModeSettings,
   parseColorModePreference,
   resolveColorMode,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/color-mode'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { Store } from '@hamur/ui-core/store'
 import type {
   ColorModeChangeEventDetails,
   ColorModeChangeReason,

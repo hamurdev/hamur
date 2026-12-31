@@ -12,7 +12,8 @@ import {
   isLastTraversableNode,
   isShadowRoot,
 } from '@floating-ui/utils/dom'
-import { createChangeEventDetails, makeEventPreventable, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { makeEventPreventable } from '@hamur/ui-core/props'
 import { createAttribute } from './createAttribute'
 import { isEventTargetWithin, isRootElement } from './element'
 import { isReactEvent, isVirtualClick } from './event'

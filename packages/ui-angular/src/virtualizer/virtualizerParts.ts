@@ -16,7 +16,7 @@ import {
 } from '@angular/core'
 import type { ComponentRef, EmbeddedViewRef, Signal, WritableSignal } from '@angular/core'
 import type { VirtualizerRange, VirtualizerScrollToIndexOptions } from '@hamur/ui-core'
-import { getVirtualizerHeaderProps } from '@hamur/ui-dom'
+import { getVirtualizerHeaderProps } from '@hamur/ui-dom/virtualizer'
 import type {
   VirtualizerItemChannel,
   VirtualizerRenderSnapshot,

@@ -1,7 +1,7 @@
 import { getContext, onMount, setContext, untrack } from 'svelte'
 import type { TransferListSide } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createVirtualizerHost } from '@hamur/ui-dom'
+import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
 import {
   TransferListFieldLink,
   isTransferListItemSelected,

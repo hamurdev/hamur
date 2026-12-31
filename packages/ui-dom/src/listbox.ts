@@ -1,19 +1,21 @@
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   compareItemEquality,
-  createChangeEventDetails,
   defaultItemEquality,
+  isSelectedValueDirty,
+} from '@hamur/ui-core/item-equality'
+import {
   getListboxAriaProps,
-  getSelectFieldStringValue,
-  hasSelectedValue,
   isListboxEmpty,
   isListboxItemSelected,
-  isSelectedValueDirty,
-  stringifyAsValue,
   getListboxItemAriaProps,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/listbox'
+import { getSelectFieldStringValue, hasSelectedValue } from '@hamur/ui-core/select'
+import { stringifyAsValue } from '@hamur/ui-core/value-label'
 import type { ItemEqualityComparer, ListboxOrientation, Props } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, fieldControl, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   FieldState,

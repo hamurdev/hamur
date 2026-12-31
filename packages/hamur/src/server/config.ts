@@ -1,6 +1,7 @@
 import { DiagnosticError } from "../shared/diagnostic-link.ts"
 import { HAMUR_E2457 } from "../shared/diagnostics/texts/server.ts"
 import type { HamurRuntimeConfig } from "../app/registry.ts"
+import { isPlainObject } from "../shared/merge.ts"
 import { isPrerender } from "../shared/prerender.ts"
 import { resolveSite, siteBase, siteOfConfig, type SiteConfig } from "../shared/site.ts"
 import { eventInternals, type HamurEvent } from "./event.ts"
@@ -23,12 +24,19 @@ export function serverPreset(): string | undefined {
   return server.preset
 }
 
-/** Freezes the config and everything nested in it, so a plugin cannot change what the server reads. */
+/** Below an already frozen value, follow only lists and plain objects. */
 export function freezeRuntimeConfig<T>(value: T): T {
-  if (typeof value === "object" && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value)
-    for (const child of Object.values(value)) freezeRuntimeConfig(child)
+  const seen = new Set<object>()
+  function freeze(item: unknown, belowFrozen = false): void {
+    if (item === null || typeof item !== "object" || seen.has(item)) return
+    const frozen = Object.isFrozen(item)
+    const plainOnly = belowFrozen || frozen
+    if (plainOnly && !Array.isArray(item) && !isPlainObject(item)) return
+    seen.add(item)
+    if (!frozen) Object.freeze(item)
+    for (const child of Object.values(item)) freeze(child, plainOnly)
   }
+  freeze(value)
   return value
 }
 

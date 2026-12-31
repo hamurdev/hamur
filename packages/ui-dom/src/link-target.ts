@@ -1,4 +1,4 @@
-import { isModifiedClick } from '@hamur/ui-core'
+import { isModifiedClick } from '@hamur/ui-core/events'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 
 /** Whether the browser opens the link elsewhere, so this page stays as it is. */

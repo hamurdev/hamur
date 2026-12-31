@@ -1,3 +1,4 @@
+import { createSignal } from 'solid-js'
 import { GroupedBar, Line, XYContainer } from '@unovis/ts'
 import type { JSX } from '@solidjs/web'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -37,11 +38,11 @@ const config = {
 
 const x = (_: Datum, i: number) => i
 
-function BarChart(props: { config?: ChartConfig; children?: JSX.Element }) {
+function BarChart(props: { config?: ChartConfig; data?: Datum[]; children?: JSX.Element }) {
   return (
     <ChartContainer
       config={props.config ?? config}
-      data={data}
+      data={props.data ?? data}
       index="month"
       style={{ width: '400px', height: '240px' }}
       components={[
@@ -310,6 +311,16 @@ describe('Unovis marks', () => {
       'translate(40,8)',
     )
     expect(svg.querySelector(`.${Line.selectors.line}`)).toBe(null)
+  })
+
+  it('updates the marks and tooltip columns when data changes after loading', async () => {
+    const [rows, setRows] = createSignal(data.slice(0, 2))
+    const container = await renderChart(() => <BarChart data={rows()} />)
+    const groups = () => container.querySelectorAll(`.${GroupedBar.selectors.barGroup}`).length
+    await vi.waitFor(() => expect(groups()).toBe(2))
+    await interact(() => setRows(data))
+    expect(triggers()).toHaveLength(4)
+    await vi.waitFor(() => expect(groups()).toBe(4))
   })
 
   it('draws a line chart into the plot, one path in the series colour', async () => {
