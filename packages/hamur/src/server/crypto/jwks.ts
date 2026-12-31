@@ -33,6 +33,8 @@ interface UriState {
   set?: KeySet
   /** When the last fetch of the URI by this process ended, whether it succeeded or not, at most `FETCH_TIMEOUT` after its start. */
   attemptedAt?: number
+  /** When the newest fetch that gave this process a set started. */
+  startedAt?: number
   /** When this process last started a refresh in the background. */
   refreshedAt?: number
   failure?: JWTError
@@ -49,7 +51,11 @@ const inFlightOf = perOwner(() => new Map<string, Fetching>())
 
 /** Runtimes that finish the `waitUntil` work before the answer ends, so a refresh there would hold a request that has its set. */
 const ANSWERS_LAST = new Set(["aws-lambda", "lambda-edge", "azure", "stormkit", "edgeone-pages"])
-const refreshesAhead = (): boolean => !ANSWERS_LAST.has(requestStore()?.event?.runtime.name ?? "")
+/** Not where the runtime is unknown: outside a request, and with `server.asyncContext: false`. */
+const refreshesAhead = (): boolean => {
+  const event = requestStore()?.event
+  return event !== undefined && !ANSWERS_LAST.has(event.runtime.name)
+}
 
 function stateOf(uri: string): UriState {
   let state = states.get(uri)
@@ -160,9 +166,7 @@ function refreshInBackground(source: Source, state: UriState): void {
     if (!state.set || aging(state.set, source.ttl)) await refreshOrStale(source, state)
   }
   const running = refresh().catch(() => {})
-  const store = requestStore()
-  const waitUntil = store?.event?.waitUntil ?? store?.taskWaitUntil
-  waitUntil?.(running)
+  requestStore()?.event?.waitUntil(running)
 }
 
 /** A new set, fetched at most once per URI per 60 s; while it cannot be fetched, the last set within its TTL and an hour more. */
@@ -215,7 +219,10 @@ async function load(source: Source, state: UriState, startedAt: number): Promise
   }
   const set: KeySet = { fetchedAt: end, keys }
   const overdue = end >= startedAt + FETCH_TIMEOUT
-  if (overdue && state.set && state.set.fetchedAt > end) return state.set
+  // On Workers a request does not see the fetch of another one, which may start later and end first.
+  const passed = startedAt < (state.startedAt ?? -Infinity)
+  if (state.set && (passed || (overdue && state.set.fetchedAt > end))) return state.set
+  state.startedAt = startedAt
   state.set = set
   state.failure = undefined
   await useStorage("cache")

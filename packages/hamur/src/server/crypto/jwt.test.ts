@@ -857,14 +857,18 @@ describe("JWKS", () => {
     const { promise, resolve } = Promise.withResolvers<Response>()
     return { answer: () => promise, resolve }
   }
-  /** Runs `work` in a request and waits for what it left running. */
-  const settled = async (work: () => Promise<unknown>) => {
-    const kept: Promise<unknown>[] = []
+  /** Runs `work` in a request of its own, which hands `kept` what it leaves running. */
+  const inRequest = <R>(work: () => R, kept: Promise<unknown>[] = []): R => {
     const event = createEvent(new Request("http://localhost/"))
     event.waitUntil = (promise) => void kept.push(promise)
-    await sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!.run({ event }, work)
+    return sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!.run({ event }, work)
+  }
+  const settled = async (work: () => Promise<unknown>) => {
+    const kept: Promise<unknown>[] = []
+    await inRequest(work, kept)
     await Promise.all(kept)
   }
+  const verifyInRequest = (jwt: string, source: { jwksUri: string }) => inRequest(() => verifyJWT(jwt, source, ES256))
 
   test("past 80% of the TTL one fetch runs in the background while the set in hand answers, and a key it no longer lists is refused", async () => {
     const start = new Date("2026-11-05T08:00:00Z")
@@ -874,24 +878,24 @@ describe("JWKS", () => {
     let answer: Answer = () => Response.json({ keys: [k1] })
     const jwks = route((request) => answer(request))
     const valid = await token(first, "k1")
-    await verifyJWT(valid, jwks, ES256)
+    await verifyInRequest(valid, jwks)
     const slow = held()
     answer = slow.answer
     at(start, 479)
-    await verifyJWT(valid, jwks, ES256)
+    await verifyInRequest(valid, jwks)
     await Bun.sleep(20)
     expect(jwks.count()).toBe(1)
     at(start, 480)
-    await Promise.all(Array.from({ length: 20 }, () => verifyJWT(valid, jwks, ES256)))
+    await Promise.all(Array.from({ length: 20 }, () => verifyInRequest(valid, jwks)))
     await until(() => jwks.count() === 2)
-    await verifyJWT(valid, jwks, ES256)
-    const unknown = verifyJWT(await token(second, "k2", { n: 2 }), jwks, ES256)
+    await verifyInRequest(valid, jwks)
+    const unknown = verifyInRequest(await token(second, "k2", { n: 2 }), jwks)
     expect(await Promise.race([unknown, Bun.sleep(30).then(() => "waits")])).toBe("waits")
     slow.resolve(Response.json({ keys: [k2] }))
     expect(await unknown).toMatchObject({ n: 2 })
-    expect(await codeOf(verifyJWT(valid, jwks, ES256))).toBe("key")
+    expect(await codeOf(verifyInRequest(valid, jwks))).toBe("key")
     at(start, 601)
-    await verifyJWT(await token(second, "k2"), jwks, ES256)
+    await verifyInRequest(await token(second, "k2"), jwks)
     expect(jwks.count()).toBe(2)
   })
 
@@ -932,7 +936,7 @@ describe("JWKS", () => {
     let answer: Answer = () => Response.json({ keys: [k1] })
     const jwks = route((request) => answer(request))
     const withdrawn = await token(first, "k1")
-    await verifyJWT(withdrawn, jwks, ES256)
+    await verifyInRequest(withdrawn, jwks)
     answer = () => new Response("down", { status: 503 })
     at(start, 590)
     await settled(() => verifyJWT(withdrawn, jwks, ES256))
@@ -940,10 +944,10 @@ describe("JWKS", () => {
     const slow = held()
     answer = slow.answer
     at(start, 654)
-    await verifyJWT(withdrawn, jwks, ES256)
+    await verifyInRequest(withdrawn, jwks)
     await until(() => jwks.count() === 3)
     at(start, 655)
-    const waiting = codeOf(verifyJWT(withdrawn, jwks, ES256))
+    const waiting = codeOf(verifyInRequest(withdrawn, jwks))
     expect(await Promise.race([waiting, Bun.sleep(30).then(() => "waits")])).toBe("waits")
     slow.resolve(Response.json({ keys: [k2] }))
     expect(await waiting).toBe("key")
@@ -1019,10 +1023,10 @@ describe("JWKS", () => {
     const hanging = route(() => (hangs ? promise : Response.json({ keys: [jwk] })))
     const others = Array.from({ length: 8 }, () => route(() => Response.json({ keys: [jwk] })))
     const valid = await token(first, "k1")
-    for (const one of [hanging, ...others]) await verifyJWT(valid, one, ES256)
+    for (const one of [hanging, ...others]) await verifyInRequest(valid, one)
     hangs = true
     at(start, 480)
-    await Promise.all([hanging, ...others].map((one) => verifyJWT(valid, one, ES256)))
+    await Promise.all([hanging, ...others].map((one) => verifyInRequest(valid, one)))
     await until(() => [hanging, ...others].every((one) => one.count() === 2))
     resolve(Response.json({ keys: [jwk] }))
   })
@@ -1070,21 +1074,21 @@ describe("JWKS", () => {
       let answer: Answer = () => Response.json({ keys: [k1] })
       const jwks = route((request) => answer(request))
       const withdrawn = await token(first, "k1")
-      await verifyJWT(withdrawn, jwks, ES256)
+      await verifyInRequest(withdrawn, jwks)
       const frozen = held()
       answer = frozen.answer
       at(start, 480)
-      await verifyJWT(withdrawn, jwks, ES256)
+      await verifyInRequest(withdrawn, jwks)
       await until(() => jwks.count() === 2)
       answer = () => Response.json({ keys: [k2] })
       at(start, 2400)
-      const resumed = codeOf(verifyJWT(withdrawn, jwks, ES256))
+      const resumed = codeOf(verifyInRequest(withdrawn, jwks))
       expect(await Promise.race([resumed, Bun.sleep(500).then(() => "joined the old fetch")])).toBe("key")
       expect(jwks.count()).toBe(3)
       frozen.resolve(late === "answers" ? Response.json({ keys: [k1] }) : new Response("down", { status: 503 }))
       await Bun.sleep(20)
-      expect(await codeOf(verifyJWT(withdrawn, jwks, ES256))).toBe("key")
-      expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
+      expect(await codeOf(verifyInRequest(withdrawn, jwks))).toBe("key")
+      expect(await verifyInRequest(await token(second, "k2"), jwks)).toBeObject()
       expect(jwks.count()).toBe(3)
     })
 
@@ -1096,18 +1100,67 @@ describe("JWKS", () => {
     let answer: Answer = () => Response.json({ keys: [k1] })
     const jwks = route((request) => answer(request))
     const withdrawn = await token(first, "k1")
-    await verifyJWT(withdrawn, jwks, ES256)
+    await verifyInRequest(withdrawn, jwks)
     const frozen = held()
     answer = frozen.answer
     at(start, 480)
-    await verifyJWT(withdrawn, jwks, ES256)
+    await verifyInRequest(withdrawn, jwks)
     await until(() => jwks.count() === 2)
     answer = () => Response.json({ keys: [k2] })
     at(start, 2400)
     frozen.resolve(new Response("down", { status: 503 }))
     await Bun.sleep(20)
-    expect(await codeOf(verifyJWT(withdrawn, jwks, ES256))).toBe("key")
+    expect(await codeOf(verifyInRequest(withdrawn, jwks))).toBe("key")
     expect(jwks.count()).toBe(3)
+  })
+
+  test("on Workers a fetch that started earlier and ends later does not bring back its older keys", async () => {
+    const start = new Date("2026-11-05T14:30:00Z")
+    setSystemTime(start)
+    setRequestScopedFlights(true)
+    try {
+      const k1 = await publicJwk(first, "k1")
+      const k2 = await publicJwk(second, "k2")
+      let answer: Answer = () => Response.json({ keys: [k1] })
+      const jwks = route((request) => answer(request))
+      const old = await token(first, "k1")
+      const rotated = await token(second, "k2")
+      await verifyInRequest(old, jwks)
+      const slow = held()
+      answer = slow.answer
+      at(start, 480)
+      const kept: Promise<unknown>[] = []
+      await inRequest(() => verifyJWT(old, jwks, ES256), kept)
+      await until(() => jwks.count() === 2)
+      answer = () => Response.json({ keys: [k2] })
+      at(start, 481)
+      expect(await verifyInRequest(rotated, jwks)).toBeObject()
+      at(start, 482)
+      slow.resolve(Response.json({ keys: [k1] }))
+      await Promise.all(kept)
+      expect(await verifyInRequest(rotated, jwks)).toBeObject()
+      expect(await codeOf(verifyInRequest(old, jwks))).toBe("key")
+      expect(jwks.count()).toBe(3)
+    } finally {
+      setRequestScopedFlights(false)
+    }
+  })
+
+  test("without a request nothing is fetched ahead, since the runtime is unknown", async () => {
+    const start = new Date("2026-11-05T14:45:00Z")
+    setSystemTime(start)
+    let keys = [await publicJwk(first, "k1")]
+    const jwks = route(() => Response.json({ keys }))
+    const valid = await token(first, "k1")
+    await verifyJWT(valid, jwks, ES256)
+    at(start, 590)
+    await verifyJWT(valid, jwks, ES256)
+    await Bun.sleep(20)
+    expect(jwks.count()).toBe(1)
+    keys = [await publicJwk(second, "k2")]
+    at(start, 600)
+    expect(await codeOf(verifyJWT(valid, jwks, ES256))).toBe("key")
+    expect(jwks.count()).toBe(2)
   })
 
   test("a runtime that finishes waitUntil work before the answer refreshes nothing ahead, and waits past the TTL", async () => {
