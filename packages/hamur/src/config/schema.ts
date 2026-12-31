@@ -162,17 +162,24 @@ export function sectionDefaults<S extends Section>(section: S, dev = false): Con
   return defaults as ConfigInput<S>
 }
 
+/** The loader records paths by problem index only where a check knows the key it checked. */
+export type ConfigProblems = string[] & { paths?: string[][] }
+
 /** The problems of the keys of `section` set in `value`, in the order the section declares them. */
 export function sectionProblems(
   path: string,
   section: Section,
   value: unknown,
   config: Readonly<Record<string, unknown>>,
-  problems: string[],
+  problems: ConfigProblems,
 ): void {
   if (!isObject(value)) return
-  for (const [name, entry] of Object.entries(section))
-    if (value[name] !== undefined) entry.check?.(value[name], `${path}.${name}`, problems, config)
+  for (const [name, entry] of Object.entries(section)) {
+    if (value[name] === undefined) continue
+    const start = problems.length
+    entry.check?.(value[name], `${path}.${name}`, problems, config)
+    if (problems.paths) for (let i = start; i < problems.length; i++) problems.paths[i] = [path, name]
+  }
 }
 
 /** As `sectionProblems`, after the problems of a value that is not an object and of each key `section` does not declare. */
@@ -2612,10 +2619,12 @@ export const TOP_LEVEL_CONFIG = {
 export function topLevelProblems(
   name: keyof typeof TOP_LEVEL_CONFIG,
   config: Readonly<Record<string, unknown>>,
-  problems: string[],
+  problems: ConfigProblems,
 ): void {
   const value = config[name]
+  const start = problems.length
   if (value !== undefined) TOP_LEVEL_CONFIG[name].check?.(value, name, problems, config)
+  if (problems.paths) for (let i = start; i < problems.length; i++) problems.paths[i] = [name]
 }
 
 /** What a route rule row's check reads beside its value, passed where a config row gets the config. */

@@ -1,4 +1,4 @@
-import { definePrimitive } from './primitive'
+import { definePrimitive } from './primitive/define'
 import { styleToString } from './props'
 import type { Props } from './props'
 import type { PartTree } from './primitive'

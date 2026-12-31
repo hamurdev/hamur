@@ -1,12 +1,8 @@
 <script lang="ts">
-  import {
-    REASONS,
-    getColorChannelFormatOptions,
-    getColorChannelState,
-    setColorPickerChannel,
-  } from '@hamur/ui-core'
+  import { REASONS } from '@hamur/ui-core/events'
+  import { getColorChannelFormatOptions, getColorChannelState, setColorPickerChannel } from '@hamur/ui-core/colorPicker'
   import type { ColorPickerChangeReason } from '@hamur/ui-core'
-  import { createColorPickerPartDetails } from '@hamur/ui-dom'
+  import { createColorPickerPartDetails } from '@hamur/ui-dom/colorPicker'
   import type { RenderProps } from '../internals/primitive.svelte'
   import {
     provideDefaultFieldContext,

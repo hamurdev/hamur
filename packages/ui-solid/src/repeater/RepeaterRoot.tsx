@@ -1,6 +1,6 @@
 import { createComponent, createEffect, merge, omit, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core'
+import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core/repeater'
 import type {
   RepeaterActions,
   RepeaterCanMove,

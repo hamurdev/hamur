@@ -1,11 +1,11 @@
 import { createMemo, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
+import { hasComboboxValue } from '@hamur/ui-core/combobox'
 import {
-  hasComboboxValue,
   hasNullItemLabel,
   resolveSelectedLabel,
   resolveSelectedLabels,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/value-label'
 import { comboboxKind } from '@hamur/ui-dom/combobox-primitive'
 import type { ComboboxRuntime } from '@hamur/ui-dom/popups/comboboxRuntime'
 import { renderLabel } from '../internals/popups/valuePopup'

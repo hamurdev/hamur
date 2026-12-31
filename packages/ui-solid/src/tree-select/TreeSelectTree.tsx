@@ -1,6 +1,6 @@
 import { createComponent, createMemo, merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { defaultItemEquality } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import type { TreeOrientation } from '@hamur/ui-core'
 import type { TreeOptions } from '@hamur/ui-dom/tree'
 import type { PartProps } from '../internals/Element'

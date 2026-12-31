@@ -1,14 +1,11 @@
 import type { PartTree } from './primitive'
 import type { ActionDetails } from './action'
 import { createGenericEventDetails, dispatchClickWithModifiers, REASONS } from './events'
-import {
-  HELD,
-  defineOptions,
-  definePrimitive,
-  opt,
-  pressable,
-  registeredActions,
-} from './primitive'
+import { HELD } from './primitive/held'
+import { defineOptions, opt } from './primitive/options'
+import { definePrimitive } from './primitive/define'
+import { pressable } from './primitive/pressable'
+import { registeredActions } from './primitive/actionRegistry'
 import type { ChangeAction, Context, ResolvedOptions } from './primitive'
 import { mergePropsInto, prepareEvent } from './props'
 import type { Props } from './props'

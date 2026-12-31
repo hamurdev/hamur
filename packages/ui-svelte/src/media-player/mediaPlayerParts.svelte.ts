@@ -1,7 +1,7 @@
 import { untrack } from 'svelte'
 import { createAttachmentKey } from 'svelte/attachments'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import type { MediaPlayerApi } from '@hamur/ui-dom/media-player-primitive'
 import { useDirection } from '../internals/direction.svelte'
 import { useInstance, useSelect } from '../internals/primitive.svelte'

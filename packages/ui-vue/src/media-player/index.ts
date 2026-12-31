@@ -10,7 +10,10 @@ import {
   watch,
 } from 'vue'
 import type { Component, InjectionKey, PropType, SetupContext, VNode } from 'vue'
-import { getMediaPlayerSeekValueText, getMediaPlayerVolumeValueText } from '@hamur/ui-core'
+import {
+  getMediaPlayerSeekValueText,
+  getMediaPlayerVolumeValueText,
+} from '@hamur/ui-core/media-player'
 import type {
   MediaPlayerActions,
   MediaPlayerButtonState,
@@ -22,11 +25,8 @@ import type {
   MediaPlayerTextTrack,
   MediaPlayerTimeType,
 } from '@hamur/ui-core'
-import {
-  getClipboardTriggerText,
-  getMediaPlayerSeekValues,
-  getMediaPlayerVolumeValues,
-} from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
+import { getMediaPlayerSeekValues, getMediaPlayerVolumeValues } from '@hamur/ui-dom/media-player'
 import {
   getMediaPlayerErrorText,
   getMediaPlayerLocale,

@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path"
 import { createAppContext, createAsyncData, createHead, createState as createAppState, cspHash } from "hamur/adapter"
 import type {
   AdapterBuildContext,
+  ClientContext,
   Handler,
   KeptUnit,
   RenderContext,
@@ -19,13 +20,14 @@ import { setNavigationHookTarget } from "../../hamur/src/app/navigation.ts"
 import { beginIslandPage, markIsland, renderedIslands } from "../../hamur/src/app/island.ts"
 import { beginServerIslands } from "../../hamur/src/app/server-island.ts"
 import { createDocumentCookieJar } from "../../hamur/src/app/cookie.ts"
-import type { AppContext, PendingRun } from "hamur/app"
+import type { AppContext, HeadDocument, PendingRun } from "hamur/app"
 import type { Injector as InjectorType, Type } from "@angular/core"
 import { build } from "../../hamur/src/build/build.ts"
 import { createContext } from "../../hamur/src/build/context.ts"
 import { linkPackages, serveOutput, type ServedOutput } from "../../../tests/utils/app.ts"
 import { COVERED, DECLARATIONS, LEVELS, italics, readsPages, shown } from "../../../tests/utils/page-reads.ts"
 import { compileStep, linkStep } from "./compile.ts"
+import { swapped } from "../../../tests/utils/deferred-dom.ts"
 import { FakeElement } from "../../../tests/utils/fake-dom.ts"
 import { badge, counter, recordConnects, toggle } from "../../../tests/utils/island-reference.ts"
 import { appGlobal } from "../../hamur/src/shared/app-id.ts"
@@ -983,6 +985,50 @@ describe("data, state, cookies, request and response", () => {
 
   test("injectData(reads) reads the data of the entry that holds the component", async () => {
     expect((await injected()).body).toContain("Data: 7")
+  })
+
+  test("a refresh during setup puts the replacement in HTML and the payload", async () => {
+    const asyncData = createAsyncData({ ssr: true })
+    const app = createAppContext({ ...makeApp(), asyncData })
+    const body = await bodyOf([{ id: "p", component: await page("pages/refresh") }], { app })
+    await asyncData.settled()
+    expect(asyncData.dump()).toEqual({ k: { data: "v2" } })
+    expect(body).toContain("resolved v2")
+  })
+
+  test("browser navigation waits for a refresh that replaces the first non-lazy run", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "hamur-angular-navigation-"))
+    const root = swapped('<div id="app"></div>', "app")
+    const { mount, update } = await import("./runtime/client.ts")
+    const { destroyPlatform } = await import("@angular/core")
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "document")
+    try {
+      const build = await Bun.build({
+        entrypoints: [join(import.meta.dir, "../../hamur/src/app/async-data.ts")],
+        target: "browser",
+        define: { "import.meta.server": "false" },
+        outdir: dir,
+      })
+      const browser: { createAsyncData: typeof createAsyncData } = await import(build.outputs[0]!.path)
+      Object.assign(globalThis, { document: root.ownerDocument })
+      const head = createHead({ document: root.ownerDocument as unknown as HeadDocument })
+      const app = createAppContext({ ...makeApp(), head, asyncData: browser.createAsyncData() })
+      const home = { ...context([], { app, head }), root } as unknown as ClientContext
+      await mount(home)
+      const component = await page("pages/refresh")
+      await update({
+        ...home,
+        route: route({ name: "refresh", path: "/refresh", fullPath: "/refresh" }),
+        tree: { components: [{ id: "refresh", component }] },
+      })
+      expect(app.asyncData.get("k")?.status).toBe("success")
+      expect(root.textContent).toContain("resolved v2")
+    } finally {
+      destroyPlatform()
+      if (previous) Object.defineProperty(globalThis, "document", previous)
+      else Reflect.deleteProperty(globalThis, "document")
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   test("injectAsyncData, injectLazyAsyncData and injectFetch hold the render, so the server HTML and the payload hold their data; server: false stays idle", async () => {

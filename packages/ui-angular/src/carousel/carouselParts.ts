@@ -9,9 +9,9 @@ import {
   untracked,
 } from '@angular/core'
 import type { Signal, Type } from '@angular/core'
-import { getCarouselValueText } from '@hamur/ui-core'
+import { getCarouselValueText } from '@hamur/ui-core/carousel'
 import type { CarouselSlidesPerMove } from '@hamur/ui-core'
-import { getCarouselPrehydrationScript } from '@hamur/ui-dom'
+import { getCarouselPrehydrationScript } from '@hamur/ui-dom/carousel-prehydration'
 import { carouselPrimitive, getCarouselPages, getCarouselStateModel } from '@hamur/ui-dom/carousel'
 import type { CarouselApi, CarouselStateView } from '@hamur/ui-dom/carousel'
 import { injectDefaultInputs } from '../internals/defaultInputs'

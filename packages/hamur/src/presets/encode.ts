@@ -1,6 +1,6 @@
-import { entityTags, matchesETag, validatorsMatch } from "../shared/validators.ts"
+import { entityTags, filePreconditionFailed, matchesETag, validatorsMatch } from "../shared/validators.ts"
 import { acceptedCodings } from "../shared/accept.ts"
-import { answerFile, type StaticFile } from "../shared/static.ts"
+import { wholeFileOf, type FileTemplate, type WholeFile } from "../shared/static.ts"
 import { hash } from "node:crypto"
 import { constants, createBrotliCompress, createDeflate, createGzip } from "node:zlib"
 import * as zlib from "node:zlib"
@@ -57,14 +57,96 @@ function strippedETags(header: string, coding: string): string[] {
   return stripped
 }
 
+const brotliWhole = (length: number) => ({
+  params: { [constants.BROTLI_PARAM_QUALITY]: 4, [constants.BROTLI_PARAM_SIZE_HINT]: length },
+})
+
 export function compressSync(bytes: Uint8Array, coding: CompressCoding): Uint8Array {
   if (coding === "gzip") return zlib.gzipSync(bytes)
   if (coding === "deflate") return zlib.deflateSync(bytes)
   if (coding === "zstd") return zlib.zstdCompressSync(bytes)
-  return zlib.brotliCompressSync(bytes, {
-    params: { [constants.BROTLI_PARAM_QUALITY]: 4, [constants.BROTLI_PARAM_SIZE_HINT]: bytes.length },
+  return zlib.brotliCompressSync(bytes, brotliWhole(bytes.length))
+}
+
+/** `compressSync` off the event loop. */
+function compressAsync(bytes: Uint8Array, coding: CompressCoding): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const done = (error: Error | null, made: Buffer) => (error ? reject(error) : resolve(new Uint8Array(made)))
+    if (coding === "gzip") zlib.gzip(bytes, done)
+    else if (coding === "deflate") zlib.deflate(bytes, done)
+    else if (coding === "zstd") zlib.zstdCompress(bytes, done)
+    else zlib.brotliCompress(bytes, brotliWhole(bytes.length), done)
   })
 }
+
+/**
+ * Compressed public files by path and coding, one version of each, least recently used out past `bytes`. Requests for
+ * a file being compressed wait for that one. `undefined`, with `read` not called or its failure already reported to
+ * the request that called it, when the caller has to compress its own body: a file above `file` bytes, or more than
+ * `reading` bytes of files being compressed at once.
+ */
+export function keptFiles(limits: { file: number; bytes: number; reading: number }) {
+  const store = new Map<string, { version: string; body: Uint8Array }>()
+  const pending = new Map<string, Promise<Uint8Array>>()
+  let held = 0
+  let reading = 0
+  const cost = (key: string, body: Uint8Array) => body.byteLength + key.length * 2
+  const drop = (key: string) => {
+    const old = store.get(key)
+    if (!old) return
+    store.delete(key)
+    held -= cost(key, old.body)
+  }
+  return {
+    get(
+      { path, version, size }: WholeFile,
+      coding: CompressCoding,
+      read: () => Promise<ArrayBuffer>,
+    ): Uint8Array | Promise<Uint8Array | undefined> | undefined {
+      const key = `${coding}:${path}`
+      const found = store.get(key)
+      if (found?.version === version) {
+        store.delete(key)
+        store.set(key, found)
+        return found.body
+      }
+      const job = `${key}:${version}`
+      const running = pending.get(job)
+      if (running) return running.catch(() => undefined)
+      if (size > limits.file || reading + size > limits.reading) return undefined
+      reading += size
+      const made = read()
+        .then(async (whole) => {
+          const body = await compressAsync(new Uint8Array(whole), coding)
+          if (whole.byteLength === size && cost(key, body) <= limits.bytes) {
+            drop(key)
+            store.set(key, { version, body })
+            held += cost(key, body)
+            for (const oldest of store.keys()) {
+              if (held <= limits.bytes) break
+              drop(oldest)
+            }
+          }
+          return body
+        })
+        .finally(() => {
+          reading -= size
+          pending.delete(job)
+        })
+      pending.set(job, made)
+      return made
+    },
+    get size() {
+      return store.size
+    },
+    get bytes() {
+      return held
+    },
+  }
+}
+
+const MiB = 1024 * 1024
+const kept = keptFiles({ file: 4 * MiB, bytes: 32 * MiB, reading: 16 * MiB })
 
 type PackedCache = {
   /** The compressed form of `bytes` in `coding`, from the store when an equal body was compressed before. */
@@ -181,14 +263,17 @@ function codingOf({ method, headers }: Request, { encodings }: CompressOptions) 
   return negotiate(headers.get("accept-encoding"), encodings)
 }
 
-/** `request` with the handler's own ETag beside each tag of a compressed form in `if-none-match`; the same object when it has none. */
 function withOwnETags(request: Request, coding: CompressCoding): Request {
-  const ifNoneMatch = request.headers.get("if-none-match")
-  const stripped = ifNoneMatch === null ? [] : strippedETags(ifNoneMatch, coding)
-  if (!stripped.length) return request
-  const headers = new Headers(request.headers)
-  headers.set("if-none-match", [ifNoneMatch, ...stripped].join(", "))
-  return new Request(request, { headers })
+  let headers: Headers | undefined
+  for (const name of ["if-none-match", "if-match"]) {
+    const value = request.headers.get(name)
+    if (value === null) continue
+    const stripped = strippedETags(value, coding)
+    if (!stripped.length) continue
+    headers ??= new Headers(request.headers)
+    headers.set(name, [value, ...stripped].join(", "))
+  }
+  return headers ? new Request(request, { headers }) : request
 }
 
 /** `compressionSteps` around one `fetch`, for the files the bun preset holds in memory. */
@@ -222,7 +307,7 @@ export function compressionSteps(
         name: "coded etags",
         kind: "before",
         run(ctx) {
-          if (!ctx.request.headers.has("if-none-match")) return undefined
+          if (!ctx.request.headers.has("if-none-match") && !ctx.request.headers.has("if-match")) return undefined
           const coding = codingOf(ctx.request, options)
           if (coding !== undefined) ctx.request = withOwnETags(ctx.request, coding)
           return undefined
@@ -259,6 +344,11 @@ async function encodeResponse(
     return response
   }
   if (!response.body || !mayCompress(response.headers)) return response
+  const file = wholeFileOf(response)
+  if (file && !declaresBelow(response.headers, options.threshold) && !isPrivate(response.headers)) {
+    const body = await kept.get(file, coding, () => response.arrayBuffer())
+    if (body) return keptAnswer(response, body, coding)
+  }
   return compressed(response, response.body, coding, options)
 }
 
@@ -270,6 +360,18 @@ function mayCompress(headers: Headers): boolean {
     COMPRESSIBLE.test(type) &&
     !/(^|[\s,])no-transform([\s,;=]|$)/i.test(headers.get("cache-control") ?? "")
   )
+}
+
+const isPrivate = (headers: Headers) =>
+  /(^|[\s,])(private|no-store)([\s,;=]|$)/i.test(headers.get("cache-control") ?? "")
+
+function keptAnswer(response: Response, body: Uint8Array, coding: CompressCoding): Response {
+  if (!response.bodyUsed) void response.body?.cancel().catch(() => {})
+  const headers = new Headers(response.headers)
+  markCoded(headers, coding)
+  headers.set("content-length", String(body.byteLength))
+  const init = { status: response.status, statusText: response.statusText, headers }
+  return holdBody(new Response(body as BodyInit, init), body)
 }
 
 function declaresBelow(headers: Headers, threshold: number): boolean {
@@ -346,21 +448,21 @@ function suffixedNotModified(request: Request, response: Response, coding: Compr
   return new Response(null, { status: 304, statusText: response.statusText, headers })
 }
 
-const revalidates = (request: Request) =>
-  request.headers.has("if-none-match") || request.headers.has("if-modified-since")
-
 export function staticEncoder(compress: CompressOptions) {
-  return (bytes: Uint8Array<ArrayBuffer>, headers: Headers, file: StaticFile) => {
-    if (bytes.length < compress.threshold || !mayCompress(headers)) return undefined
-    const slow = compressing({ fetch: (request) => answerFile(request, file, { body: file, headers }) }, compress)
+  return (
+    bytes: Uint8Array<ArrayBuffer>,
+    { headers, body }: FileTemplate,
+    plain: (request: Request) => Promise<Response>,
+  ) => {
+    if (bytes.length < compress.threshold || !mayCompress(headers)) return plain
+    const slow = compressing({ fetch: plain }, compress)
     const variants = new Map<CompressCoding, { body: Uint8Array; headers: Headers }>()
     return (request: Request) => {
       const coding = request.method === "GET" ? codingOf(request, compress) : undefined
+      if (coding === undefined) return slow.fetch(request)
+      const asked = withOwnETags(request, coding)
       // A stale validator must get the same bytes as a plain GET. The stream encoder flushes between chunks.
-      if (
-        coding === undefined ||
-        (revalidates(request) && validatorsMatch(withOwnETags(request, coding).headers, headers))
-      )
+      if (filePreconditionFailed(asked.headers, headers, body) || validatorsMatch(asked.headers, headers))
         return slow.fetch(request)
       let variant = variants.get(coding)
       if (!variant) {

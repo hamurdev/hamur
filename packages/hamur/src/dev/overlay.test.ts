@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test"
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -20,7 +20,7 @@ import {
   withOverlay,
 } from "./overlay.ts"
 
-const dir = await mkdtemp(join(tmpdir(), "hamur-overlay-"))
+const dir = await realpath(await mkdtemp(join(tmpdir(), "hamur-overlay-")))
 afterAll(() => rm(dir, { recursive: true, force: true }))
 
 const SOURCE = [

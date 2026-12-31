@@ -1,5 +1,9 @@
 export * as CurrencyInput from './index.parts'
-export { formatCurrencyInput, parseCurrencyInput, getCurrencyFractionDigits } from '@hamur/ui-core'
+export {
+  formatCurrencyInput,
+  parseCurrencyInput,
+  getCurrencyFractionDigits,
+} from '@hamur/ui-core/currency-input'
 export type {
   CurrencyInputFormat,
   CurrencyInputPlacement,

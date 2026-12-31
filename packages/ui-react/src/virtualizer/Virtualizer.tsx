@@ -14,7 +14,7 @@ import type {
 } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { mergeProps } from '@hamur/ui-core/props'
-import { getVirtualizerHeaderProps } from '@hamur/ui-dom'
+import { getVirtualizerHeaderProps } from '@hamur/ui-dom/virtualizer'
 import type { VirtualizerItemProps, VirtualizerRow, VirtualizerScrollElement } from '@hamur/ui-dom'
 import {
   getVirtualizerPartLayout,

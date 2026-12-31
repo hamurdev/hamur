@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom'
+  import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom/tabs-prehydration'
   import { useCSPContext } from '../internals/csp.svelte'
   import { useIsHydrating } from '../internals/internals.svelte'
   import Part from '../internals/Part.svelte'

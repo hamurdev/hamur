@@ -9,9 +9,10 @@ import {
   getBreadcrumbPageProps,
   getBreadcrumbRootProps,
   getBreadcrumbSeparatorProps,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/breadcrumb'
 import type { BreadcrumbCollapseOptions, BreadcrumbEntry, BreadcrumbLabels } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'

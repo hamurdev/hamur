@@ -1,10 +1,10 @@
 import {
   DEFAULT_FIELD_LABELS,
-  REASONS,
   getFieldSegmentAriaProps,
   normalizeFieldValue,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/dateField'
+import { REASONS } from '@hamur/ui-core/events'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   DateFieldKind,
   DateFieldLabels,
@@ -17,13 +17,9 @@ import type {
   FieldParts,
   FieldSegment,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  names,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, names } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   FieldState,

@@ -1,5 +1,5 @@
 import { DestroyRef, ElementRef, effect, inject, untracked } from '@angular/core'
-import { ATTRIBUTE_NAMES } from '@hamur/ui-core'
+import { ATTRIBUTE_NAMES } from '@hamur/ui-core/props'
 import { applyProps, createAppliedProps, removeListeners } from './applyProps'
 import type { PartHooks } from './primitive'
 

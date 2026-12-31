@@ -450,17 +450,28 @@ function conformChars(
   let cursor = slot === 0 ? 0 : (partIndexes[slot - 1] ?? parts.length) + 1
   for (const char of input) {
     const end = slot < slots.length ? partIndexes[slot] : parts.length
+    const accepted = slots[slot]?.accept(char) ?? null
     let consumed = false
     for (let index = cursor; index < end; index += 1) {
       const part = parts[index]
       if (part.type === 'literal' && part.char === char) {
+        // A raw digit can also occur in a literal prefix. Only skip it when the text
+        // establishes the literal run, e.g. the '+' before '1' or the space after '9'.
+        if (accepted !== null && parts[cursor - 1]?.type !== 'literal') {
+          const following = parts[index + 1]
+          const separator =
+            following?.type === 'literal' &&
+            following.char === input[filled.length + 1] &&
+            slots[slot].accept(following.char) === null
+          const extra = index === cursor && input.length - filled.length > slots.length - slot
+          if (!separator && !extra) break
+        }
         cursor = index + 1
         consumed = true
         break
       }
     }
     if (!consumed) {
-      const accepted = slot < slots.length ? slots[slot].accept(char) : null
       if (accepted === null) {
         rejected = true
       } else {
@@ -575,6 +586,8 @@ export const MASKED_INPUT_DELETE_TYPES: ReadonlySet<string> = new Set([
 ])
 
 export interface MaskedInputEditOptions {
+  /** The full mask for incoming text when the field displays only its slots. */
+  inputParts?: readonly MaskedInputPart[] | undefined
   text: string
   selectionStart: number
   selectionEnd: number
@@ -682,7 +695,7 @@ export function getMaskedInputEdit(options: MaskedInputEditOptions): MaskedInput
       slot = slotIndexAt(slotOffsets, count, start)
     }
     const normalized = options.normalizeValue ? options.normalizeValue(data) : data
-    const conformed = conformChars(Array.from(normalized), parts, slot)
+    const conformed = conformChars(Array.from(normalized), options.inputParts ?? parts, slot)
     const inserted = conformed.chars
     if (inserted.length === 0) {
       if (conformed.rejected) {
@@ -763,6 +776,8 @@ export function getMaskedInputEdit(options: MaskedInputEditOptions): MaskedInput
 }
 
 export interface MaskedInputFallbackOptions {
+  /** The full mask for incoming text when the field displays only its slots. */
+  inputParts?: readonly MaskedInputPart[] | undefined
   text: string
   /** The caret the browser left in `text`. */
   caret: number
@@ -781,11 +796,12 @@ export interface MaskedInputFallback {
 export function getMaskedInputFallback(options: MaskedInputFallbackOptions): MaskedInputFallback {
   const { text, parts, normalizeValue } = options
   const normalized = normalizeValue ? normalizeValue(text) : text
-  const conformed = conformChars(Array.from(normalized), parts, 0)
+  const input = Array.from(normalized)
+  const conformed = conformChars(input, options.inputParts ?? parts, 0)
   const value = conformed.chars.join('')
   const formatted = formatMaskedInputValue(value, parts)
   let caret = formatted.text.length
-  if (options.typed && normalized === text) {
+  if (options.typed && (normalized === text || input.length === Array.from(text).length)) {
     const codePoints = Array.from(text.slice(0, options.caret)).length
     const filled = codePoints === 0 ? 0 : (conformed.filled[codePoints - 1] ?? 0)
     caret =
@@ -867,8 +883,9 @@ export function getMaskedInputGuide(
   }
   const typed = formatMaskedInputValue(value, parts).text
   const from = count === 0 ? 0 : (partIndexes[count - 1] ?? parts.length - 1) + 1
+  const end = (partIndexes[partIndexes.length - 1] ?? -1) + 1
   const remaining = parts
-    .slice(from)
+    .slice(from, end)
     .map((part) => (part.type === 'literal' ? part.char : placeholderChar))
     .join('')
   return { typed, remaining }

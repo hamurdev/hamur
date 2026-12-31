@@ -19,4 +19,4 @@ export {
 export {
   getCalendarMonthOptions as getMonthOptions,
   getCalendarYearOptions as getYearOptions,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/calendar'

@@ -1,15 +1,16 @@
-import { baseURL, precache } from "#hamur/service-worker"
+import { baseURL, immutable, precache } from "#hamur/service-worker"
 
 declare const self: ServiceWorkerGlobalScope
 
 const IMAGES = "images-v1"
+const built = new Set(immutable.map(({ url }) => new URL(url, location.origin).href))
 
 // Registered before precache(), which answers every other same-origin GET; stopping the event keeps a second respondWith from throwing.
 self.addEventListener("fetch", (event) => {
   const { request } = event
   if (request.method !== "GET") return
   const url = new URL(request.url)
-  if (url.origin !== location.origin) return
+  if (url.origin !== location.origin || built.has(url.href)) return
 
   if (request.destination === "image") {
     event.stopImmediatePropagation()
@@ -22,6 +23,7 @@ self.addEventListener("fetch", (event) => {
 
 precache()
 
+// To reuse this helper, put it in app/sw/cache.ts or shared/cache.ts.
 async function staleWhileRevalidate(event: FetchEvent, request: Request): Promise<Response> {
   const cache = await caches.open(IMAGES)
   const cached = await cache.match(request)

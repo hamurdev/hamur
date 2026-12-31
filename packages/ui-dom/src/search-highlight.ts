@@ -1,10 +1,8 @@
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   SEARCH_HIGHLIGHT_ANNOUNCE_DELAY,
   SEARCH_HIGHLIGHT_DEFAULTS,
   SEARCH_HIGHLIGHT_IGNORE_ATTRIBUTE,
-  createGenericEventDetails,
-  createTextMatcher,
   getSearchHighlightAnnouncement,
   getSearchHighlightCountText,
   getSearchHighlightLabels,
@@ -12,9 +10,9 @@ import {
   getSearchHighlightOrdinal,
   getSearchHighlightResultsText,
   getSearchHighlightStep,
-  getTextMatchContext,
   isSearchHighlightQuery,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/search-highlight'
+import { createTextMatcher, getTextMatchContext } from '@hamur/ui-core/text-match'
 import type {
   SearchFieldChangeEventDetails,
   SearchFieldSearchEventDetails,
@@ -26,7 +24,9 @@ import type {
   SearchHighlightStepState,
   TextFinder,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
