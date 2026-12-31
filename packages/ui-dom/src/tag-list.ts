@@ -117,16 +117,16 @@ export interface TagListEntry {
 
 export class TagListController {
   readonly grid: GridListController
-  private tags = new Map<HTMLElement, TagListEntry>()
-  private revision = 0
-  private ordered: TagListEntry[] = []
-  private orderedRevision = -1
+  #tags = new Map<HTMLElement, TagListEntry>()
+  #revision = 0
+  #ordered: TagListEntry[] = []
+  #orderedRevision = -1
   private root: HTMLElement | null = null
   private status = new LiveStatus()
-  private guard = new RemovalKeyGuard()
-  private guardGeneration = 0
-  private pendingFocus: { index: number; count: number } | null = null
-  private pendingTimeout = new Timeout()
+  #guard = new RemovalKeyGuard()
+  #guardGeneration = 0
+  #pendingFocus: { index: number; count: number; previous: Element | null } | null = null
+  #pendingTimeout = new Timeout()
   /** Called on Enter-less keys a Tags Input sends to its Input. */
   focusInput: ((preventDefault: boolean, event: GridListKeyboardEvent) => void) | null = null
 
@@ -164,8 +164,8 @@ export class TagListController {
   /** Registers a mounted tag; returns the cleanup for when it unmounts. */
   registerTag = (element: HTMLElement, getMeta: () => TagListTagMeta) => {
     const entry: TagListEntry = { element, getMeta }
-    this.tags.set(element, entry)
-    this.revision += 1
+    this.#tags.set(element, entry)
+    this.#revision += 1
     const unregister = this.grid.registerItem(element, () => {
       const meta = getMeta()
       return {
@@ -179,29 +179,29 @@ export class TagListController {
         onAction: meta.onAction,
       }
     })
-    this.schedulePendingFocus()
+    this.#schedulePendingFocus()
     return () => {
       unregister()
-      if (this.tags.get(element) === entry) {
-        this.tags.delete(element)
-        this.revision += 1
+      if (this.#tags.get(element) === entry) {
+        this.#tags.delete(element)
+        this.#revision += 1
       }
-      this.schedulePendingFocus()
+      this.#schedulePendingFocus()
     }
   }
 
   /** A mounted tag's meta changed: read it again. */
   tagChanged() {
-    this.revision += 1
+    this.#revision += 1
     this.grid.itemChanged()
   }
 
   /** After a render: when the mounted tags were reordered in place, read their order again. */
   syncOrder() {
-    if (this.orderedRevision !== this.revision) {
+    if (this.#orderedRevision !== this.#revision) {
       return
     }
-    const ordered = this.ordered
+    const ordered = this.#ordered
     for (let index = 1; index < ordered.length; index += 1) {
       if (
         ordered[index - 1].element.compareDocumentPosition(ordered[index].element) &
@@ -220,10 +220,10 @@ export class TagListController {
 
   /** The mounted tags in document order. */
   getOrdered(): TagListEntry[] {
-    if (this.orderedRevision === this.revision) {
-      return this.ordered
+    if (this.#orderedRevision === this.#revision) {
+      return this.#ordered
     }
-    const list = Array.from(this.tags.values()).filter((entry) => entry.element.isConnected)
+    const list = Array.from(this.#tags.values()).filter((entry) => entry.element.isConnected)
     list.sort((a, b) =>
       a.element === b.element
         ? 0
@@ -231,8 +231,8 @@ export class TagListController {
           ? -1
           : 1,
     )
-    this.ordered = list
-    this.orderedRevision = this.revision
+    this.#ordered = list
+    this.#orderedRevision = this.#revision
     return list
   }
 
@@ -245,7 +245,7 @@ export class TagListController {
   findTag(target: EventTarget | null): TagListEntry | undefined {
     let node = target as Node | null
     while (node && node !== this.root) {
-      const entry = this.tags.get(node as HTMLElement)
+      const entry = this.#tags.get(node as HTMLElement)
       if (entry) {
         return entry
       }
@@ -270,7 +270,7 @@ export class TagListController {
   ): TagListTagInfo {
     const params = this.getParams()
     const info = this.grid.getItemInfo(key, own)
-    if (this.tags.size === 0 && !params.disabled && !info.tabStop) {
+    if (this.#tags.size === 0 && !params.disabled && !info.tabStop) {
       const selection = params.selectable ? params.getValue() : null
       const hasSelection = Array.isArray(selection) ? selection.length > 0 : selection != null
       if (!hasSelection) {
@@ -310,9 +310,10 @@ export class TagListController {
 
   dispose() {
     this.grid.dispose()
-    this.guardGeneration += 1
-    this.pendingTimeout.clear()
-    this.guard.release()
+    this.#guardGeneration += 1
+    this.#pendingFocus = null
+    this.#pendingTimeout.clear()
+    this.#guard.release()
   }
 
   // -------------------------------------------------------------------------------------------
@@ -349,15 +350,15 @@ export class TagListController {
 
   /** Whether a removal key now is the second one of a gesture (decision 32). */
   isRemovalKeyBlocked() {
-    return this.guard.blocked
+    return this.#guard.blocked
   }
 
   private armGuard() {
-    this.guard.arm()
-    const generation = ++this.guardGeneration
+    this.#guard.arm()
+    const generation = ++this.#guardGeneration
     queueMicrotask(() => {
-      if (generation === this.guardGeneration) {
-        this.guard.release()
+      if (generation === this.#guardGeneration) {
+        this.#guard.release()
       }
     })
   }
@@ -377,9 +378,10 @@ export class TagListController {
       return false
     }
     const count = this.getOrdered().length
+    const previous = activeElement(ownerDocument(this.root))
     const applied = params.remove(indices, reason, event)
     if (applied && focus !== null) {
-      this.expectFocus(focus, count - indices.length)
+      this.#expectFocus(focus, count - indices.length, previous)
     }
     return applied
   }
@@ -389,46 +391,46 @@ export class TagListController {
    * fallback). Only while focus is free or inside the list.
    */
   expectFocus(index: number, count: number) {
-    this.pendingFocus = { index, count }
-    this.pendingTimeout.start(0, () => this.resolvePendingFocus(true))
-    this.schedulePendingFocus()
+    this.#expectFocus(index, count, activeElement(ownerDocument(this.root)))
   }
 
-  private schedulePendingFocus() {
-    if (this.pendingFocus) {
-      queueMicrotask(() => this.resolvePendingFocus(false))
+  #expectFocus(index: number, count: number, previous: Element | null) {
+    this.#pendingFocus = { index, count, previous }
+    this.#pendingTimeout.start(0, () => this.#resolvePendingFocus(true))
+    this.#schedulePendingFocus()
+  }
+
+  #schedulePendingFocus() {
+    if (this.#pendingFocus) {
+      queueMicrotask(() => this.#resolvePendingFocus(false))
     }
   }
 
-  private resolvePendingFocus(last: boolean) {
-    const pending = this.pendingFocus
+  #resolvePendingFocus(last: boolean) {
+    const pending = this.#pendingFocus
     if (!pending) {
       return
     }
     const ordered = this.getOrdered()
     if (ordered.length !== pending.count) {
       if (last) {
-        this.pendingFocus = null
+        this.#pendingFocus = null
       }
       return
     }
-    this.pendingFocus = null
-    this.pendingTimeout.clear()
-    const target =
-      pending.index >= 0
-        ? (ordered[pending.index]?.element ?? null)
-        : this.getParams().getFallbackFocus()
-    if (!target) {
-      return
-    }
-    const doc = ownerDocument(target)
+    this.#pendingFocus = null
+    this.#pendingTimeout.clear()
+    const doc = ownerDocument(this.root)
     const active = activeElement(doc)
-    if (active === target) {
-      return
+    // Resolving an empty group's fallback also makes the root focusable.
+    if (active && active !== doc.body) {
+      if (!contains(this.root, active)) return
+      // Grid List may have focused a neighboring tag before a TagRemove returns to the Input.
+      if (pending.index >= 0 && active !== pending.previous) return
     }
-    if (!active || active === doc.body || (this.root != null && contains(this.root, active))) {
-      target.focus()
-    }
+    const target =
+      pending.index >= 0 ? ordered[pending.index]?.element : this.getParams().getFallbackFocus()
+    if (target !== active) target?.focus()
   }
 
   /** A press on TagRemove: removes its tag; focus follows decisions 6 and 31. */
@@ -500,7 +502,7 @@ export class TagListController {
     switch (action.kind) {
       case 'remove': {
         event.preventDefault()
-        if (this.guard.blocked || params.readOnly || !params.canRemove) {
+        if (this.#guard.blocked || params.readOnly || !params.canRemove) {
           return
         }
         const ordered = this.getOrdered()

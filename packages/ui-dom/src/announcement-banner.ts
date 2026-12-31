@@ -190,13 +190,12 @@ function createAnnouncementBannerApi(context: {
   const closes = new Set<Element>()
   const known = new Set<string>()
   const exits = new Map<string, () => void>()
-  const status = new LiveStatus()
   const enter = new Frame()
   const left = new Timeout()
   const checks = new Timeout()
   let root: Element | null = null
   let region: HTMLElement | null = null
-  let hasStatus = false
+  let status: LiveStatus | null = null
   let { persist } = state
   let stored: ReturnType<typeof storedOf> | null = null
   let disconnect = () => {}
@@ -352,7 +351,7 @@ function createAnnouncementBannerApi(context: {
   }
 
   const say = (value: string) => {
-    if (!hasStatus) {
+    if (!status) {
       if (process.env.NODE_ENV !== 'production') warn(ANNOUNCEMENT_BANNER_STATUS_WARNING)
       return
     }
@@ -411,7 +410,7 @@ function createAnnouncementBannerApi(context: {
           (active ? contains(elements.get(was) ?? null, active) : state.held === was))
       retry = null
       const isFocused = hadFocus && moveFocus(current)
-      status.clear()
+      status?.clear()
       if (current !== null) {
         const announce = !isFocused && isAnnouncementBannerArrival(previous, after, known)
         if (hadFocus && !isFocused && !isShown(current)) {
@@ -558,11 +557,11 @@ function createAnnouncementBannerApi(context: {
       }
     },
     attachStatus(element) {
-      status.setStatusElement(element)
-      hasStatus = true
+      const binding = new LiveStatus()
+      binding.setStatusElement(element)
+      status = binding
       return () => {
-        status.setStatusElement(null)
-        hasStatus = false
+        if (status === binding) status = null
       }
     },
     registerItem(value, element) {

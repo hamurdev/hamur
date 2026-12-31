@@ -282,6 +282,14 @@ describe('<BottomNavigation />', () => {
       expect(link('home')).toHaveFocus()
     })
 
+    it('uses the direction of the List for arrow navigation', async () => {
+      await render(<Bar />)
+      list().style.direction = 'rtl'
+      await focus(link('home'))
+      await press(link('home'), 'ArrowLeft')
+      expect(link('inbox')).toHaveFocus()
+    })
+
     it('does not wrap past the last or the first Link', async () => {
       await render(<Bar />)
       await focus(link('profile'))

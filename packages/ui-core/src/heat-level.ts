@@ -17,10 +17,17 @@ export function getHeatLevelCount(levels: number | undefined) {
   return count >= 2 && count <= 65535 ? count : 2
 }
 
+// Multiply first so exact boundaries survive the conversion in either direction.
+function scale(value: number, max: number, span: number) {
+  if (value === max) return span
+  const product = value * span
+  return Number.isFinite(product) ? product / max : (value / max) * span
+}
+
 /** The default mapping: 0 at or below 0, else linear to the largest value. */
 export function getDefaultHeatLevel(value: number, max: number, levels: number) {
   if (!(value > 0) || !(max > 0)) return 0
-  return Math.min(levels - 1, 1 + Math.floor((value / max) * (levels - 1)))
+  return Math.min(levels - 1, 1 + Math.floor(scale(value, max, levels - 1)))
 }
 
 /**
@@ -34,7 +41,7 @@ export function getHeatLevel(
   getLevel?: GetHeatLevel,
 ): { level: number; clamped: boolean } {
   if (!getLevel) return { level: getDefaultHeatLevel(value, max, levels), clamped: false }
-  const raw = Math.round(Number(getLevel(value, { max, levels })))
+  const raw = Math.round(getLevel(value, { max, levels }))
   const level = Number.isFinite(raw) ? Math.min(levels - 1, Math.max(0, raw)) : 0
   return { level, clamped: level !== raw }
 }
@@ -86,22 +93,19 @@ export function getHeatLegend({
   let max = 0
   return Array.from({ length: levels }, (_, level) => {
     if (!level || !known) return { level, min: null, max: level ? null : 0 }
-    if (!integer) {
-      return {
-        level,
-        min: ((level - 1) / (levels - 1)) * top,
-        max: (level / (levels - 1)) * top,
+    const min = integer ? max + 1 : max
+    if (integer) {
+      // Search only the remaining integers. The upper midpoint advances even for adjacent bounds.
+      let upper = top
+      while (max < upper) {
+        const mid = max + Math.ceil((upper - max) / 2)
+        if (getDefaultHeatLevel(mid, top, levels) <= level) max = mid
+        else upper = mid - 1
       }
+      if (min > max) return { level, min: null, max: null, empty: true }
+    } else {
+      max = scale(level, levels - 1, top)
     }
-    // Search only the remaining integers. The upper midpoint advances even for adjacent bounds.
-    const min = max + 1
-    let upper = top
-    while (max < upper) {
-      const mid = max + Math.ceil((upper - max) / 2)
-      if (getDefaultHeatLevel(mid, top, levels) <= level) max = mid
-      else upper = mid - 1
-    }
-    if (min > max) return { level, min: null, max: null, empty: true }
     return { level, min, max }
   })
 }

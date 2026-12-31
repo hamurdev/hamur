@@ -322,7 +322,7 @@ export function resolveHighlightSync(params: {
     return { kind: 'report-none', clearActive: false }
   }
 
-  if (activeIndex >= candidateItems.length) {
+  if (activeIndex < 0 || activeIndex >= candidateItems.length) {
     return { kind: 'report-none', clearActive: true }
   }
 

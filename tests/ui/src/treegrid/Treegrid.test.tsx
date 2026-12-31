@@ -158,6 +158,15 @@ describe('<Treegrid />', () => {
   })
 
   describe('focus', () => {
+    it('keeps focus in the same row when the active column disappears', async () => {
+      const { setProps } = await render(<Files options={{ actions: true }} />)
+      await focus(cell('docs', 'actions'))
+      expect(cell('docs', 'actions')).toHaveFocus()
+      await setProps({ options: { actions: false } })
+      await waitFor(() => expect(cell('docs', 'size')).toHaveFocus())
+      expect(tabStops()).toEqual(['cell-docs-size'])
+    })
+
     it('puts the one tab stop on the first row', async () => {
       await render(<Files rootProps={SRC_OPEN} />)
       expect(tabStops()).toEqual(['row-src'])

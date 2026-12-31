@@ -1163,7 +1163,9 @@ export const transferListListPrimitive = /* @__PURE__ */ definePrimitive({
           return root.state.empties[side] === 0 ? undefined : options.emptyId
         },
         tabindex: (state, options) =>
-          listSnapshotOf(state)?.empty[listSideOf(options)]
+          listSnapshotOf(state)?.shown[listSideOf(options)].every((item) =>
+            rootView(state)?.options.isItemDisabled?.(item as never),
+          )
             ? isListDisabled(state)
               ? '-1'
               : '0'

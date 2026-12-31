@@ -145,7 +145,7 @@ describe('Timer idioms', () => {
         data-testid="root"
       >
         <time hamurTimerValue aria-label="Elapsed" data-testid="value"></time>
-        <button hamurTimerTrigger action="toggle" data-testid="toggle"></button>
+        <button hamurTimerTrigger action="toggle" aria-label=" " data-testid="toggle"></button>
         <button hamurTimerTrigger action="reset" data-testid="reset">Reset</button>
       </div>`,
     })

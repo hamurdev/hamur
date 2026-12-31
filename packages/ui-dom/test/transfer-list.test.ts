@@ -174,6 +174,47 @@ describe('TransferListController', () => {
     expect(setValue).not.toHaveBeenCalled()
   })
 
+  it.each([
+    { replacement: [], description: 'a fresh copy of the previous value' },
+    { replacement: ['Leather seats'], description: 'an unrelated value' },
+  ])('keeps focus and stays silent when the parent supplies $description', ({ replacement }) => {
+    const { renderItems, controller, state, status, setValue } = setup({
+      controlled: true,
+      hasValueChangeHandler: true,
+    })
+    const items = renderItems()
+    items.Sunroof.focus()
+    key(items.Sunroof, 'Enter')
+    expect(setValue).toHaveBeenCalledWith(['Sunroof'], expect.anything())
+    state.value = replacement.slice()
+    controller.sync()
+    expect(document.activeElement).toBe(items.Sunroof)
+    expect(status.textContent).toBe('')
+  })
+
+  it('applies focus and announces once when the parent accepts an equivalent proposal', () => {
+    const { renderItems, controller, state, status } = setup({
+      controlled: true,
+      hasValueChangeHandler: true,
+      comparer: (a, b) => String(a).toLowerCase() === String(b).toLowerCase(),
+    })
+    const items = renderItems()
+    items.Sunroof.focus()
+    key(items.Sunroof, 'Enter')
+    state.value = ['SUNROOF']
+    const next = renderItems()
+    controller.sync()
+    expect(document.activeElement).toBe(next['Front seat warmers'])
+    expect(status.textContent).toBe('Sunroof moved to Chosen')
+
+    status.textContent = ''
+    next['Leather seats'].focus()
+    controller.sync()
+    vi.advanceTimersByTime(0)
+    expect(document.activeElement).toBe(next['Leather seats'])
+    expect(status.textContent).toBe('')
+  })
+
   it('says nothing and keeps focus when the change is canceled', () => {
     const { renderItems, controller, status } = setup({
       setValue: (_value, details) => details.cancel(),
@@ -183,6 +224,79 @@ describe('TransferListController', () => {
     key(items.Sunroof, 'Enter')
     controller.sync()
     expect(document.activeElement).toBe(items.Sunroof)
+    expect(status.textContent).toBe('')
+  })
+
+  it.each([
+    { from: 'Leather seats', disabledItem: 'Front seat warmers', role: 'next' },
+    { from: 'Front seat warmers', disabledItem: 'Front seat warmers', role: 'moved' },
+  ])('restores focus when the parent disables the $role item', ({ from, disabledItem }) => {
+    let disabled: unknown
+    const { controller, renderItems } = setup({
+      controlled: true,
+      hasValueChangeHandler: true,
+      isItemDisabled: (item) => item === disabled,
+    })
+    const items = renderItems()
+    items[from].focus()
+    expect(document.activeElement).toBe(items[from])
+    key(items[from], 'Enter')
+    disabled = disabledItem
+    const next = renderItems()
+    controller.sync()
+    expect(document.activeElement).toBe(next.Sunroof)
+  })
+
+  it('leaves a composing Enter to the input method', () => {
+    const { renderItems, setValue } = setup()
+    const item = renderItems().Sunroof
+    item.focus()
+    expect(key(item, 'Enter', { isComposing: true }).defaultPrevented).toBe(false)
+    expect(setValue).not.toHaveBeenCalled()
+  })
+
+  it('prunes a controlled selection again only when a different subset is shown', () => {
+    const setSelection = vi.fn()
+    const { controller, state } = setup({ setSelection })
+    state.selection.source = ['Leather seats', 'Sunroof']
+    state.query.source = 'sun'
+    controller.sync()
+    controller.sync()
+    state.query.source = 'leather'
+    controller.sync()
+    controller.sync()
+    expect(setSelection.mock.calls.map((call) => call[1])).toEqual([['Sunroof'], ['Leather seats']])
+  })
+
+  it('drops the original drag selection and restores focus after the selection changes', () => {
+    const { controller, state, lists, renderItems } = setup({ allowDrag: true })
+    state.selection.source = ITEMS.slice(0, 2)
+    const item = renderItems()['Leather seats']
+    item.addEventListener('dragstart', (event) =>
+      controller.itemDragStart('source', ITEMS[0], event),
+    )
+    item.dispatchEvent(new Event('dragstart'))
+    expect(controller.getSnapshot().draggingItems).toEqual(ITEMS.slice(0, 2))
+    state.selection.source = [ITEMS[0], ITEMS[2]]
+    lists.target.addEventListener('drop', (event) => controller.listDrop('target', event))
+    lists.target.dispatchEvent(new Event('drop', { cancelable: true }))
+    expect(state.value).toEqual(ITEMS.slice(0, 2))
+    const next = renderItems()
+    controller.sync()
+    expect(document.activeElement).toBe(next.Sunroof)
+  })
+
+  it.each(['blur', 'unregister'])('cancels the filter announcement after %s', (action) => {
+    const { controller, state, root, status } = setup()
+    const input = document.createElement('input')
+    root.append(input)
+    const unregister = controller.registerFilter('source', input)
+    input.focus()
+    state.query.source = 'seat'
+    controller.onQueryChange('source')
+    if (action === 'blur') input.blur()
+    else unregister()
+    vi.advanceTimersByTime(500)
     expect(status.textContent).toBe('')
   })
 
