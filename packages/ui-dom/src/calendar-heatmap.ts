@@ -1,8 +1,6 @@
 import {
   CALENDAR_HEATMAP_DEFAULTS,
   CALENDAR_HEATMAP_WARNINGS,
-  REASONS,
-  getCalendarFocusTarget,
   getCalendarHeatmapActiveDay,
   getCalendarHeatmapCalendarKey,
   getCalendarHeatmapCellAttributes,
@@ -19,14 +17,18 @@ import {
   getCalendarHeatmapRootState,
   getCalendarHeatmapWeekdayHeaderAttributes,
   getCalendarHeatmapWeekdayText,
+  isCalendarHeatmapRangeInverted,
+  resolveCalendarHeatmapModel,
+} from '@hamur/ui-core/calendar-heatmap'
+import { REASONS } from '@hamur/ui-core/events'
+import {
+  getCalendarFocusTarget,
   getCalendarPress,
   getCalendarStatusMessage,
-  isCalendarHeatmapRangeInverted,
   isCalendarNavigationKey,
-  isValidDate,
-  resolveCalendarHeatmapModel,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/calendar'
+import { isValidDate } from '@hamur/ui-core/date'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   CalendarHeatmapActiveDay,
   CalendarHeatmapCellState,
@@ -44,7 +46,8 @@ import type {
   CalendarInteraction,
   DateString,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, names, opt, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, names, ref } from '@hamur/ui-core/primitive/define'
 import type { PartContext, PartTree } from '@hamur/ui-core/primitive/index'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
@@ -379,12 +382,16 @@ export function calendarHeatmapModel(state: unknown, options: unknown): Calendar
 }
 
 /** The weeks, months, weekdays and rows of the grid (a Grid's function child). */
-export const getCalendarHeatmapGridData = (state: unknown, options: unknown): CalendarHeatmapLayout =>
-  getCalendarHeatmapLayout(calendarHeatmapModel(state, options))
+export const getCalendarHeatmapGridData = (
+  state: unknown,
+  options: unknown,
+): CalendarHeatmapLayout => getCalendarHeatmapLayout(calendarHeatmapModel(state, options))
 
 /** The Root's state (its render functions'): the range, `max`, `total` and the highlighted day. */
-export const getCalendarHeatmapState = (state: unknown, options: unknown): CalendarHeatmapRootState =>
-  getCalendarHeatmapRootState(calendarHeatmapModel(state, options))
+export const getCalendarHeatmapState = (
+  state: unknown,
+  options: unknown,
+): CalendarHeatmapRootState => getCalendarHeatmapRootState(calendarHeatmapModel(state, options))
 
 /** The day ActiveDay shows: the hovered day, else the focused one; `null` for none. */
 export function getCalendarHeatmapActiveDayData(
@@ -638,7 +645,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
       controller,
       countCaption() {
         context.set('captioned' as never, (view()[0].captioned + 1) as never)
-        return () => context.set('captioned' as never, Math.max(0, view()[0].captioned - 1) as never)
+        return () =>
+          context.set('captioned' as never, Math.max(0, view()[0].captioned - 1) as never)
       },
       registerLegendItem(level, id) {
         context.set('legend' as never, { ...view()[0].legend, [level]: id } as never)
@@ -730,7 +738,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         key: /* @__PURE__ */ opt.value<unknown>({ internal: true }),
         month: /* @__PURE__ */ opt.string({
           required: true,
-          doc: 'The month of the header, `YYYY-MM`: a month of the grid data\'s `months`.',
+          doc: "The month of the header, `YYYY-MM`: a month of the grid data's `months`.",
         }),
       },
       attrs: {
@@ -777,7 +785,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         key: /* @__PURE__ */ opt.value<unknown>({ internal: true }),
         date: /* @__PURE__ */ opt.string({
           required: true,
-          doc: 'The date of the cell, `YYYY-MM-DD`: a day of the grid data\'s `rows`.',
+          doc: "The date of the cell, `YYYY-MM-DD`: a day of the grid data's `rows`.",
         }),
       },
       attrs: {
@@ -814,7 +822,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         },
         pointerenter(_, { api, props, state, options }) {
           const { date } = props as CellProps
-          const padding = !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
+          const padding =
+            !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
           ;(api as CalendarHeatmapApi).controller.onCellHover(padding ? null : (date as DateString))
         },
       },
@@ -868,7 +877,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
     activeDay: slot({
       attrs: {
         'aria-hidden': 'true',
-        'data-empty': (state, options) => flag(getCalendarHeatmapActiveDayData(state, options) === null),
+        'data-empty': (state, options) =>
+          flag(getCalendarHeatmapActiveDayData(state, options) === null),
       },
       state: (state, options) => ({ day: getCalendarHeatmapActiveDayData(state, options) }),
     }),
@@ -998,4 +1008,3 @@ export const calendarHeatmapTree: PartTree = {
 export const calendarHeatmapSamples = {
   value: [null, '2026-03-04'],
 }
-

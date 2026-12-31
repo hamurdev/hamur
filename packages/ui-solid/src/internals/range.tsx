@@ -9,7 +9,8 @@ import {
 } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import { isServer } from '@solidjs/web'
-import { RANGE_PRESENTATION_TEXT, styleToString } from '@hamur/ui-core'
+import { RANGE_PRESENTATION_TEXT } from '@hamur/ui-core/range'
+import { styleToString } from '@hamur/ui-core/props'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { useBaseUiId } from './ids'
 

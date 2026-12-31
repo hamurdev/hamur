@@ -1,4 +1,5 @@
-import { afterAll, describe, expect, setSystemTime, test } from "bun:test"
+import { Database as Sqlite } from "bun:sqlite"
+import { afterAll, describe, expect, setSystemTime, spyOn, test } from "bun:test"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -102,6 +103,58 @@ for (const target of targets) {
         await driver.clear("a%")
         expect(await driver.getItem("axb:1")).toEqual(encode("axb:1"))
         expect(await driver.getItem("a%:1")).toBeUndefined()
+      })
+
+      test("a prefix takes its own key and what is below it, not a sibling that sorts beside it", async () => {
+        const { db, table, driver } = await fresh()
+        const mounts = ["m", "m}", "m|"].map((mount) => dbStorageDriver(() => db, { table }, mount))
+        const keys = ["a", "a:1", "a:😀", "a;", "a;1", "a.1", "ab", "😀", "😀:1", "😀x"]
+        for (const each of [driver, ...mounts]) for (const key of keys) await each.setItem(key, encode(key))
+        expect((await mounts[0]!.getKeys("a")).sort()).toEqual(["a", "a:1", "a:😀"].sort())
+        expect((await mounts[0]!.getKeys("a:")).sort()).toEqual(["a:1", "a:😀"].sort())
+        expect((await mounts[0]!.getKeys("😀")).sort()).toEqual(["😀", "😀:1"].sort())
+        await mounts[0]!.clear("a")
+        await mounts[0]!.clear("😀:")
+        expect((await mounts[0]!.getKeys("")).sort()).toEqual(["a;", "a;1", "a.1", "ab", "😀", "😀x"].sort())
+        await mounts[0]!.clear("")
+        expect(await mounts[0]!.getKeys("")).toEqual([])
+        for (const other of mounts.slice(1)) expect((await other.getKeys("")).length).toBe(keys.length)
+      })
+
+      test.skipIf(target.name !== "bun-sqlite")("a prefix searches the primary key, without a scan", async () => {
+        const { driver, table } = await fresh()
+        await driver.getKeys("")
+        const spies = [spyOn(Sqlite.prototype, "query"), spyOn(Sqlite.prototype, "prepare")]
+        const mount = dbStorageDriver(() => main!, { table }, "plan")
+        for (const prefix of ["", "a", "a:"]) {
+          await mount.getKeys(prefix)
+          await mount.clear(prefix)
+        }
+        const statements = spies.flatMap((spy) => spy.mock.calls.map(([sql]) => String(sql)))
+        for (const spy of spies) spy.mockRestore()
+        const searches = statements.filter((sql) => /^(SELECT "key"|DELETE)/.test(sql))
+        expect(searches.length).toBeGreaterThan(0)
+        const raw = new Sqlite(join(directory, "db.sqlite"))
+        for (const sql of searches) {
+          const steps = raw.prepare<{ detail: string }, []>(`EXPLAIN QUERY PLAN ${sql}`).all()
+          expect(steps.map((step) => step.detail).join("; ")).not.toMatch(/SCAN|TEMP B-TREE/)
+        }
+        raw.close()
+      })
+
+      test.skipIf(target.name !== "bun-sqlite")("a UTF-16le database keeps the sibling of a prefix", async () => {
+        const path = join(directory, "utf16.sqlite")
+        const raw = new Sqlite(path, { create: true })
+        raw.run("PRAGMA encoding = 'UTF-16le'")
+        raw.run("CREATE TABLE made (x)")
+        raw.close()
+        const db = createDatabase("test", "sqlite", () => openBunSqlite({ name: "test", dialect: "sqlite", path }))
+        databases.push(db)
+        const driver = dbStorageDriver(() => db, {})
+        for (const key of ["a", "a:1", "a为"]) await driver.setItem(key, encode(key))
+        await driver.clear("a:")
+        await driver.clear("a")
+        expect(await driver.getKeys("")).toEqual(["a为"])
       })
 
       test("keys differ by case and by a trailing space, and non-ASCII keys list under their prefix", async () => {

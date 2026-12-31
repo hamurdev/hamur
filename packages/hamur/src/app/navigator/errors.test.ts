@@ -299,6 +299,32 @@ test("a newer navigation made while update's promise is pending stops the older 
   expect(navigator.get().state).toBe("idle")
 })
 
+test("an error page painted after teardown is never reported as shown", async () => {
+  const app = testApp()
+  const paint = Promise.withResolvers<void>()
+  const calls: string[] = []
+  navigator = makeNavigator({
+    root,
+    routes,
+    baseURL: "/",
+    payload: {},
+    app,
+    errorPage: "E",
+    pageShown: () => void calls.push("shown"),
+    adapter: {
+      update(ctx) {
+        calls.push(ctx.route.name)
+        return paint.promise
+      },
+    },
+  })
+  app.error!.show(createError({ status: 409 }))
+  navigator.destroy()
+  paint.resolve()
+  await paint.promise
+  expect(calls).toEqual(["error"])
+})
+
 test("a page whose paint ends after a cancelled navigation is shown; one a newer page was painted over is not", async () => {
   const paints: Array<() => void> = []
   const shown: Array<string | undefined> = []

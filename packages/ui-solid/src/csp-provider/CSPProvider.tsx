@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { cspProviderPrimitive, cspProviderTags } from '@hamur/ui-core'
+import { cspProviderPrimitive, cspProviderTags } from '@hamur/ui-core/csp'
 import type { CSPConfig } from '@hamur/ui-core'
 import { createParts } from '../internals/primitive'
 

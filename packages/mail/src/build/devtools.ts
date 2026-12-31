@@ -1,5 +1,13 @@
-import { mkdirSync, watch } from "node:fs"
-import { addDevtoolsTab, createResolver, extendDevtoolsRpc, useDevChannel, type HamurContext } from "hamur/kit"
+import { mkdirSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import {
+  addDevtoolsTab,
+  addWatchDir,
+  createResolver,
+  extendDevtoolsRpc,
+  useDevChannel,
+  type HamurContext,
+} from "hamur/kit"
 import type { ResolvedMailTransport } from "../types.ts"
 import { listOutbox, readOutbox, type MailSummary, type OutboxRecord } from "./outbox.ts"
 
@@ -34,7 +42,7 @@ export function setupMailDevtools(
     view: { type: "module", entry: createResolver(import.meta.url).resolve("../devtools.ts") },
   })
   if (!hamur.options.dev) return
-  const dir = transport?.type === "outbox" ? transport.dir : undefined
+  const dir = transport?.type === "outbox" ? resolve(transport.dir) : undefined
   let serverUrl: URL | undefined
   hamur.hooks.hook("dev:ready", ({ url }) => {
     serverUrl = new URL(url)
@@ -68,14 +76,14 @@ export function setupMailDevtools(
 
   if (dir === undefined) return
   const channel = useDevChannel()
-  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     mkdirSync(dir, { recursive: true })
-    watch(dir, { persistent: false }, () => {
-      clearTimeout(timer)
-      timer = setTimeout(() => {
-        void listOutbox(dir).then((messages) => channel.send("devtools:mail", { messages }, "devtools"))
-      }, 50)
-    })
-  } catch {}
+  } catch {
+    return
+  }
+  addWatchDir(dir, { files: ["*.json"] })
+  hamur.hooks.hook("dev:change", async ({ file }) => {
+    if (dirname(file) === dir && file.endsWith(".json"))
+      channel.send("devtools:mail", { messages: await listOutbox(dir) }, "devtools")
+  })
 }

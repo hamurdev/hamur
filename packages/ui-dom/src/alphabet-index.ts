@@ -1,15 +1,17 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   ALPHABET_INDEX_DEFAULTS,
   ALPHABET_INDEX_ITEM_CENTER,
-  REASONS,
   getAlphabetIndexItemAt,
   getAlphabetIndexLabels,
   getAlphabetIndexSectionWarning,
   resolveAlphabetIndexItem,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/alphabet-index'
+import { REASONS } from '@hamur/ui-core/events'
 import type { AlphabetIndexLabels } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Behavior,

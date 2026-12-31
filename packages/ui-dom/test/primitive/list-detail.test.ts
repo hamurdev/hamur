@@ -309,6 +309,26 @@ describe('listDetailPrimitive', () => {
       },
     )
 
+    it.each([{ outside: false }, { outside: true }])(
+      'reads focus again after controlled changes cancel out, outside $outside',
+      async ({ outside }) => {
+        const { root, item, title, update } = render(true, { options: { value: null } })
+        const previous = outside ? addInput() : item('a')
+        previous.focus()
+        update({ value: 'a' })
+        update({ value: null })
+        await settle()
+        expect(root.dataset.view).toBe('list')
+        expect(document.activeElement).toBe(previous)
+
+        item('b').focus()
+        update({ value: 'b' })
+        await settle()
+        expect(root.dataset.view).toBe('detail')
+        expect(document.activeElement).toBe(title)
+      },
+    )
+
     it('moves for a change the app makes', async () => {
       const { item, title, input, update } = render(true, { options: { value: null } })
       item('c').focus()

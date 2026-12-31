@@ -626,6 +626,28 @@ test("subscribe yields what publish sends after the call: a string, a Uint8Array
   expect(await messages.next()).toEqual({ done: true, value: undefined })
 })
 
+test("an abort while a topic is being registered releases it immediately", async () => {
+  const stop = new AbortController()
+  const held: boolean[] = []
+  setTopicRelay({
+    send: async () => {},
+    use(topic, used) {
+      if (topic !== "doc:joining") return
+      held.push(used)
+      if (used) stop.abort()
+    },
+  })
+  const messages = subscribe("doc:joining", { signal: stop.signal })[Symbol.asyncIterator]()
+  try {
+    expect(held).toEqual([true, false])
+    expect((await messages.next()).done).toBe(true)
+  } finally {
+    await messages.return!()
+    setTopicRelay(undefined)
+  }
+  expect(held).toEqual([true, false])
+})
+
 test("abort ends a waiting read, releases the topic once, and a publish after it reaches nothing", async () => {
   const log = useLog()
   const stop = new AbortController()

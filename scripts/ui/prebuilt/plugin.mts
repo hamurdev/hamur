@@ -11,6 +11,10 @@ export interface Manifest {
   files: string[]
   entries: Record<string, string>
   setup: Record<string, string>
+  /** The repository files each bundled test file loads. */
+  inputs: Record<string, string[]>
+  /** The repository files the suite's config loaded. */
+  config: string[]
 }
 
 const TYPES: Record<string, string> = {

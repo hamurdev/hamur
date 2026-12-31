@@ -244,6 +244,26 @@ test("a bad metric name and bad buckets carry their codes", () => {
   )
 })
 
+test.each([false, true])("all exporters shut down when one fails (synchronous throw %s)", async (sync) => {
+  const calls: string[] = []
+  const first = {
+    export: async () => {},
+    shutdown() {
+      calls.push("first")
+      const error = new Error("offline")
+      if (sync) throw error
+      return Promise.reject(error)
+    },
+  }
+  const { log, warnings } = quietLog()
+  const metrics = createServerMetrics(true, { baseURL: "/", env: {}, log })
+  metrics.addExporter(first)
+  metrics.addExporter({ export: async () => {}, shutdown: async () => void calls.push("second") })
+  await metrics.close()
+  expect(calls).toEqual(["first", "second"])
+  expect(warnings()).toEqual(["metrics: export failed: offline"])
+})
+
 test("close waits for an export of the timer before the last export and the shutdown", async () => {
   jest.useFakeTimers()
   const { log } = quietLog()

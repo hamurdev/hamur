@@ -1,4 +1,4 @@
-import { TEXT_BREAK } from '@hamur/ui-core'
+import { TEXT_BREAK } from '@hamur/ui-core/text-match'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 
 /**

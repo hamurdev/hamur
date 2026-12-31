@@ -41,14 +41,9 @@ const MAX_ETAG_BODY = 1024 * 1024
 
 export const varyAccept = (existing: string | null): string => varyWith(existing, ["accept"])
 
-/** An answer that carries a session header is personal (`private, no-store`), and one that read a header session varies on that header. */
-export function withSessionHeaderUse(response: Response, event: HamurEvent): Response {
-  const { read, sent } = sessionHeaderUse(event)
-  if (!read.length && !sent.length) return response
-  const added: Array<[string, string]> = []
-  if (sent.length) added.push(["cache-control", "private, no-store"])
-  if (read.length) added.push(["vary", varyWith(response.headers.get("vary"), read)])
-  return withHeaders(response, added)
+export function withSessionVary(response: Response, event: HamurEvent): Response {
+  const { read } = sessionHeaderUse(event)
+  return read.length ? withHeaders(response, [["vary", varyWith(response.headers.get("vary"), read)]]) : response
 }
 
 /**

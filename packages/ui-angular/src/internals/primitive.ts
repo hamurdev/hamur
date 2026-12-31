@@ -24,8 +24,9 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal, WritableSignal } from '@angular/core'
-import { parseStyleText } from '@hamur/ui-core'
-import { changeKey, createInstance, defaultKey } from '@hamur/ui-core/primitive/index'
+import { parseStyleText } from '@hamur/ui-core/props'
+import { changeKey, defaultKey } from '@hamur/ui-core/primitive/options'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance, Primitive, SlotRecord, Tracker } from '@hamur/ui-core/primitive/index'
 import type { ReactiveCell } from '@hamur/ui-core/controllable-state'
 import {
@@ -316,6 +317,7 @@ export interface PartHooks {
   readonly options?: (() => Props) | undefined
   readonly props?: ((authored?: Record<string, string>) => Props) | undefined
   readonly attrs?: ((own: Props) => Record<string, string | undefined>) | undefined
+  readonly wrapAttr?: ((read: PartRef['attr']) => PartRef['attr']) | undefined
   readonly defaults?: Readonly<Record<string, unknown>> | undefined
   /** Style entries written after the author's `styleFn`. */
   readonly style?:
@@ -579,9 +581,10 @@ export function injectPart(
     ...hooks,
   })
 
+  const attr = (name: string) => boundAttribute(name, attrs()[name])
   return {
     attrs,
-    attr: (name) => boundAttribute(name, attrs()[name]),
+    attr: hooks.wrapAttr?.(attr) ?? attr,
     id,
     state,
     inputElement: () => control?.inputElement() ?? null,

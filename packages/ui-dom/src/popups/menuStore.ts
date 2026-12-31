@@ -1,6 +1,6 @@
 import { EMPTY_OBJECT } from '@hamur/ui-utils/empty'
 import { platform } from '@hamur/ui-utils/platform'
-import { REASONS } from '@hamur/ui-core'
+import { REASONS } from '@hamur/ui-core/events'
 import type { AdaptiveOriginMiddleware } from './adaptiveOriginConstants'
 import { FloatingTreeStore } from './floatingTree'
 import { isKeyboardClick, isKeyboardOpen } from './isKeyboardOpen'

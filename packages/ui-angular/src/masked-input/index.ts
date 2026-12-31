@@ -7,7 +7,7 @@ import { MaskedInputGuide, MaskedInputInput, MaskedInputRoot } from './parts'
 
 export { MaskedInputGuide, MaskedInputInput, MaskedInputRoot }
 export type { MaskedInputGuideState, MaskedInputInputState, MaskedInputRootState } from './parts'
-export { formatMaskedInput, conformMaskedInput } from '@hamur/ui-core'
+export { formatMaskedInput, conformMaskedInput } from '@hamur/ui-core/masked-input'
 export type {
   MaskedInputFormValue,
   MaskedInputMask,

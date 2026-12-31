@@ -1,18 +1,19 @@
 import { weekPickerTreeOf } from './date-tree'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   getWeekOfValue,
+  isWeekCalendarValueEqual,
+  resolveWeekCalendarRule,
+  snapWeekValue,
+  getWeekCalendarFieldValue,
+} from '@hamur/ui-core/weekCalendar'
+import {
   getWeekPickerLabels,
   getWeekPickerOpenMonth,
   getWeekPickerValueText,
-  isWeekCalendarValueEqual,
-  resolveDatePickerPick,
-  resolveWeekCalendarRule,
-  snapWeekValue,
-  styleToString,
-  getWeekCalendarFieldValue,
-  createChangeEventDetails,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/weekPicker'
+import { resolveDatePickerPick } from '@hamur/ui-core/datePicker'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   DateString,
   MonthString,
@@ -21,7 +22,9 @@ import type {
   WeekRule,
   WeekRuleName,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, fieldControl, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type { AnyInstance, FieldState } from '@hamur/ui-core/primitive/index'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'

@@ -60,6 +60,8 @@ jobs:
       actions: read
     outputs:
       skip: ${{ steps.reuse.outputs.skip == 'true' || steps.inert.outputs.skip == 'true' }}
+      inert: ${{ steps.inert.outputs.skip }}
+      site: ${{ steps.site.outputs.changed }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -71,6 +73,13 @@ jobs:
           no-cache: true
       - id: inert
         run: echo "skip=$(bun scripts/ui-verify-inert.ts .github/workflows/ui-verify.yml HEAD^1 HEAD)" >> "$GITHUB_OUTPUT"
+      # Whether a pull request changes the site itself: any other one leaves the site's shapes and types to `after-merge`.
+      - id: site
+        if: github.event_name == 'pull_request'
+        run: |
+          changed=true
+          if git diff --quiet HEAD^1 HEAD -- apps/ui apps/ui-examples scripts/ui/docs package.json bun.lock tsconfig .github/workflows/ui-verify.yml; then changed=false; fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
       # A pull request from a fork can upload an artifact of any name, so only this repository's own runs count.
       - id: reuse
         if: github.event_name == 'push'
@@ -94,16 +103,9 @@ jobs:
           fi
           echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
-  # Each heavy suite's Chromium run has a job of its own and the jsdom runs share a few. Within a job the jsdom runs go
-  # one at a time with the builds and checks beside them (four workers for one suite, three for a group's suites, two for
-  # neutral-angular, whose three were killed for memory on 8x16, as neutral-svelte's four and two suites of a group at
-  # once were), then Chromium
-  # alone in four shards at once, which keeps the CPU busy where two left it idle; the single-frame tests do not survive
-  # a browser sharing CPU with a build. The neutral suites run from a bundle in Chromium, in two processes of seven
-  # workers; `prebuilt/check.ts` breaks a source to prove that the bundle's tests still fail, and the nightly run compares
-  # the names with a run on the dev server. The styled
-  # layer's checks (a Vitest process over five projects beside five type checks), the site's build and the MCP test's own
-  # build of it each take 4 to 9 GB, and together more than the 16 GB of the runner, so each of the three has a job.
+  # The builds and the checks. The styled layer's checks (a Vitest process over five projects beside five type checks), the
+  # site's build and the MCP test's own build of it each take 4 to 9 GB, and together more than the 16 GB of the runner,
+  # so each of the three has a job.
   verify:
     name: verify (${{ matrix.name }})
     needs: gate
@@ -119,37 +121,16 @@ jobs:
       matrix:
         include:
           - name: 1
-            chromium: "neutral-solid"
-          - name: 2
-            chromium: "neutral-svelte svelte"
-          - name: 3
-            chromium: "neutral-angular angular"
-            jobs: 2
-          - name: 4
-            chromium: "react-next-upstream"
             builds: "core,dom,react-next,vue,svelte,solid,angular,web"
-          - name: 5
-            chromium: "neutral-vue vue,dom"
-          - name: 6
-            jsdom: "neutral-solid neutral-svelte"
-            workers: 3
-          - name: 7
-            jsdom: "neutral-angular react-next-upstream"
-            workers: 2
-          - name: 8
-            jsdom: "neutral-vue neutral-web"
             checks: "docs,surface,agent-coverage,contracts,logic-budget,gen-parts"
-          - name: 9
+          - name: 2
             checks: "ui,ui-tests"
-            chromium: "neutral-web solid,web"
-          - name: 10
+          - name: 3
             site: true
-            checks: "docs-site,server-bundle"
-          - name: 11
+            checks: "server-bundle"
+          - name: 4
             scripts: true
             checks: "docs-site-mcp"
-          - name: 12
-            jsdom: "vue,svelte,solid,angular,core,dom"
     steps:
       - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -167,16 +148,11 @@ jobs:
         if: matrix.scripts
         run: bun scripts/ui/test-scripts.ts
       - name: Typecheck the UI site
-        if: matrix.site
+        if: matrix.site && needs.gate.outputs.site == 'true'
         working-directory: apps/ui
         run: bun run typecheck
       - name: Run the job
         env:
-          JSDOM: ${{ matrix.jsdom }}
-          CHROMIUM: ${{ matrix.chromium }}
-          PREBUILT_NAMES: ${{ github.event_name == 'schedule' }}
-          CHROMIUM_JOBS: ${{ matrix.jobs }}
-          JSDOM_WORKERS: ${{ matrix.workers }}
           BUILDS: ${{ matrix.builds }}
           CHECKS: ${{ matrix.checks }}
         run: |
@@ -187,29 +163,11 @@ jobs:
             ( "$@" 2>&1 | sed -u "s/^/[$name] /"; exit "${PIPESTATUS[0]}" ) &
             pids+=($!) names+=("$name")
           }
-          tests() {
-            local env=$1 only extra
-            shift
-            for only in "$@"; do
-              extra=()
-              case "$env $only" in
-                jsdom*,*) extra=(--workers 3 --jobs 1) ;;
-                jsdom*) extra=(--workers "${JSDOM_WORKERS:-4}") ;;
-                "chromium neutral-"*) extra=(--prebuilt --jobs 2 --workers 7) ;;
-                *) extra=(--shards 4 --jobs "${CHROMIUM_JOBS:-4}") ;;
-              esac
-              bun scripts/ui/test-all.ts --only "$only" --env "$env" --no-builds --max-reruns 2 "${extra[@]}" || { status=1; continue; }
-              [[ "$env $only" != "chromium neutral-"* ]] || bun scripts/ui/prebuilt/check.ts "${only#neutral-}" || status=1
-              [[ "$PREBUILT_NAMES $env $only" != "true chromium neutral-"* ]] || bun scripts/ui/prebuilt/check.ts "${only#neutral-}" --names || status=1
-            done
-          }
           [ -z "$BUILDS" ] || run builds bun scripts/ui/test-all.ts --builds-only --only "$BUILDS"
           [ -z "$CHECKS" ] || run checks bun scripts/ui/test-all.ts --only "$CHECKS" --jobs 1
-          tests jsdom $JSDOM
           for i in "${!pids[@]}"; do
             wait "${pids[$i]}" || { echo "FAILED: ${names[$i]}"; status=1; }
           done
-          BASE_UI_BROWSER_SLOTS=4 tests chromium $CHROMIUM
           exit $status
         shell: bash
       - if: failure()
@@ -218,6 +176,149 @@ jobs:
           name: ui-test-all-logs-${{ matrix.name }}-attempt-${{ github.run_attempt }}
           path: node_modules/.cache/test-all/*/output.log
           retention-days: 7
+
+  # Which test files have an input that changed since their last green result on main, and the jobs they need.
+  plan:
+    needs: gate
+    if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && (github.event_name == 'push' || needs.gate.outputs.skip != 'true') }}
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-2x4
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host --init
+    outputs:
+      jobs: ${{ steps.plan.outputs.jobs }}
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: npm install -g bun@1.5.0
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/verify-reuse/manifests
+          key: ui-manifests-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ui-manifests-
+      - id: plan
+        env:
+          FRESH: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+        run: |
+          [ "$FRESH" = true ] || bun scripts/ui/test-all.ts --manifests-plan --no-builds | tee "$RUNNER_TEMP/plan"
+          touch "$RUNNER_TEMP/plan"
+          echo "jobs=$(bun scripts/ui/verify-plan.ts "$RUNNER_TEMP/plan")" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+  # Every suite, in as many jobs as the plan gives them. A test file is left out only when each file it loaded and what
+  # all of them share are what they were when it last passed on main; the nightly run and a manual one leave out none.
+  # Within a job the jsdom runs go one at a time, eight workers each: `test-all.ts` recycles a worker at 1000 MB, and
+  # without that limit seven were killed for memory on 8x16. Then Chromium alone, four processes at once. The neutral
+  # suites run from a bundle in Chromium, in two processes of seven workers (twelve for neutral-vue; with twelve
+  # neutral-angular was slower and a neutral-solid file failed); `prebuilt/check.ts` breaks a source to prove that the
+  # bundle's tests still fail, and the nightly run compares the names with a run on the dev server.
+  tests:
+    name: tests (${{ matrix.name }})
+    needs: [gate, plan]
+    if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && (github.event_name == 'push' || needs.gate.outputs.skip != 'true') }}
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host --init
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.jobs) }}
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - run: npm install -g bun@1.5.0
+      - run: bun install --frozen-lockfile
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/verify-reuse/manifests
+          key: ui-manifests-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ui-manifests-
+      - run: touch "$RUNNER_TEMP/restored"
+      - name: Run the tests
+        env:
+          JSDOM: ${{ matrix.jsdom }}
+          CHROMIUM: ${{ matrix.chromium }}
+          CHROMIUM_JOBS: ${{ matrix.jobs }}
+          PREBUILT_NAMES: ${{ github.event_name == 'schedule' }}
+          MANIFESTS: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '--manifests-fresh' || '--manifests' }}
+        run: |
+          status=0
+          tests() {
+            local env=$1 only extra
+            shift
+            for only in "$@"; do
+              extra=()
+              case "$env $only" in
+                jsdom*) extra=(--workers 8 --jobs 1) ;;
+                "chromium neutral-vue") extra=(--prebuilt --jobs 2 --workers 12) ;;
+                "chromium neutral-"*) extra=(--prebuilt --jobs 2 --workers 7) ;;
+                "chromium react-next-upstream") extra=(--shards 4 --jobs 4 --workers 6) ;;
+                *) extra=(--shards 4 --jobs "${CHROMIUM_JOBS:-4}") ;;
+              esac
+              bun scripts/ui/test-all.ts --only "$only" --env "$env" --no-builds --max-reruns 2 "$MANIFESTS" "${extra[@]}" || { status=1; continue; }
+              [[ "$env $only" != "chromium neutral-"* ]] || bun scripts/ui/prebuilt/check.ts "${only#neutral-}" || status=1
+              [[ "$PREBUILT_NAMES $env $only" != "true chromium neutral-"* ]] || bun scripts/ui/prebuilt/check.ts "${only#neutral-}" --names || status=1
+            done
+          }
+          tests jsdom $JSDOM
+          BASE_UI_BROWSER_SLOTS=4 tests chromium $CHROMIUM
+          exit $status
+        shell: bash
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/manifests" node_modules/.cache/verify-reuse/manifests
+          find node_modules/.cache/verify-reuse/manifests -name '*.json' -newer "$RUNNER_TEMP/restored" -exec cp {} "$RUNNER_TEMP/manifests/" \;
+      - if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-manifests-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/manifests
+          if-no-files-found: ignore
+          retention-days: 1
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ui-test-all-logs-tests-${{ strategy.job-index }}-attempt-${{ github.run_attempt }}
+          path: node_modules/.cache/test-all/*/output.log
+          retention-days: 7
+
+  # What each test file loaded, and its green result, for the runs after this one. Only main and the nightly run save it.
+  manifests:
+    needs: [gate, tests]
+    if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.tests.result != 'skipped' }}
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-2x4
+    timeout-minutes: 10
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host --init
+    steps:
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/verify-reuse/manifests
+          key: ui-manifests-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ui-manifests-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: ui-manifests-*
+          path: node_modules/.cache/verify-reuse/manifests
+          merge-multiple: true
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules/.cache/verify-reuse/manifests
+          key: ui-manifests-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Every showcase example, server-rendered, hydrated with no warning, then driven (`showcase-check.ts --ssr` builds the
   # showcase with `hamur build --preset bun` and serves it with `hamur preview`). Desktop only; the mobile viewport runs
@@ -241,15 +342,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: npm install -g bun@1.5.0
       - run: bun install --frozen-lockfile
-      - run: bun scripts/ui/showcase-check.ts --ssr --frameworks "$FRAMEWORK" --viewports desktop
+      - run: bun scripts/ui/showcase-check.ts --ssr --frameworks "$FRAMEWORK" --viewports desktop $CHANGED
         env:
+          CHANGED: ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
           FRAMEWORK: ${{ matrix.framework }}
         shell: bash
       - name: Compare server HTML and hydration
-        run: bun scripts/ui/ssr-html/ci.ts "$SHARD" "$SHARDS"
+        run: bun scripts/ui/ssr-html/ci.ts "$SHARD" "$SHARDS" $CHANGED
         env:
+          CHANGED: ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
           SHARD: ${{ strategy.job-index }}
           SHARDS: ${{ strategy.job-total }}
 
@@ -279,7 +384,9 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
 
-  # The site built with its cloudflare preset, held to the ceilings of `apps/ui/size-budget.json`.
+  # The site built with its cloudflare preset, held to the ceilings of `apps/ui/size-budget.json`. For a pull request
+  # that changes the site, the same build then gives the shapes, and the site's examples are type-checked; `after-merge`
+  # has both for every other one.
   site-size:
     name: site size
     needs: gate
@@ -295,24 +402,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: npm install -g bun@1.5.0
       - run: bun install --frozen-lockfile
       - run: bun test --config=scripts/ui/bunfig.toml ./scripts/ui/check-site-size.test.ts
-      - run: bun run build --analyze=json
+      - id: build
+        run: bun run build --analyze=json
         working-directory: apps/ui
       - run: bun scripts/ui/check-site-size.ts
-      - run: bun scripts/ui/docs/shapes.ts --check
-      - run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
-      - run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
-      - run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
       - run: NODE_OPTIONS=--import=./scripts/ui/lib/typescript6.mjs bunx vitest run --config scripts/ui/vitest.own.config.mts
       - run: VITEST_ENV=chromium NODE_OPTIONS=--import=./scripts/ui/lib/typescript6.mjs bunx vitest run --config scripts/ui/vitest.own.config.mts
       - run: bun scripts/ui/docs/hold-check.ts
       - run: bun scripts/ui/docs/wait-check.ts
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.gate.outputs.site == 'true' }}
+        run: bun scripts/ui/docs/shapes.ts --check
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.gate.outputs.site == 'true' }}
+        run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.gate.outputs.site == 'true' }}
+        run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
+      - if: ${{ !cancelled() && steps.build.outcome == 'success' && needs.gate.outputs.site == 'true' }}
+        run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
 
   # `@hamur/ui-nuxt` in Nuxt apps that install the packed packages (`nuxt-check.ts`): the starter's page hydrates and its
   # client bundle holds only the entry points of the components it uses, and every Vue example renders and hydrates with
-  # no warning when built with `nuxt build`, with `ssr: false` and with `nuxt generate`. The module's generated exports,
+  # no warning when built with `nuxt build`; `after-merge` has the other two modes. The module's generated exports,
   # types, lint and format first.
   nuxt:
     name: nuxt
@@ -329,6 +442,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: npm install -g bun@1.5.0
       - run: bun install --frozen-lockfile
       - name: Exports, types, lint and format of the module
@@ -338,12 +453,55 @@ jobs:
           bunx oxlint -c scripts/ui/oxlint.config.json packages/ui-nuxt
           scripts/ui/node_modules/.bin/oxfmt -c scripts/ui/oxfmt.config.json --check packages/ui-nuxt apps/ui-nuxt-starter scripts/ui/nuxt scripts/ui/nuxt-check.ts scripts/ui/nuxt-exports.ts
         shell: bash
-      - run: bun scripts/ui/nuxt-check.ts
+      - run: bun scripts/ui/nuxt-check.ts --modes ssr $CHANGED
+        env:
+          CHANGED: ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
+
+  # What a pull request that does not change the site leaves out, on every push to main and every night, also when the
+  # gate leaves out the rest of a push: the shapes and types of the site, and the Nuxt examples with `ssr: false` and
+  # `nuxt generate`. Pushes that wait for a run share one. `ui-release.yml` needs this workflow green on its commit.
+  after-merge:
+    name: after merge (${{ matrix.name }})
+    needs: gate
+    if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && needs.gate.outputs.inert != 'true' }}
+    runs-on:
+      - nscloud-ubuntu-24.04-amd64-8x16
+    timeout-minutes: 45
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+      options: --ipc=host --init
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [site, nuxt]
+    steps:
+      - run: apt-get update -qq && apt-get install -y -qq git >/dev/null
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: npm install -g bun@1.5.0
+      - run: bun install --frozen-lockfile
+      - if: matrix.name == 'nuxt'
+        run: bun scripts/ui/nuxt-check.ts --modes spa,generate --no-starter
+      - if: matrix.name == 'site'
+        working-directory: apps/ui
+        run: bun run build
+      - if: matrix.name == 'site'
+        run: bun scripts/ui/docs/shapes.ts --check
+      - if: matrix.name == 'site'
+        working-directory: apps/ui
+        run: bun run typecheck
+      - if: matrix.name == 'site'
+        run: apps/ui/node_modules/.bin/svelte-check --tsconfig apps/ui/tests/tsconfig.examples.json
+      - if: matrix.name == 'site'
+        run: apps/ui/node_modules/.bin/tsc -p apps/ui/tests/tsconfig.solid.json
+      - if: matrix.name == 'site'
+        run: apps/ui/node_modules/.bin/vue-tsc -p apps/ui/tests/tsconfig.vue.json
 
   # The base a pull request's head passed on, for the gate of its push to main.
   verified:
-    needs: [gate, verify, showcase-ssr, site-size, nuxt]
-    if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && (needs.gate.outputs.skip == 'true' || (needs.verify.result == 'success' && needs.showcase-ssr.result == 'success' && needs.site-size.result == 'success' && needs.nuxt.result == 'success')) }}
+    needs: [gate, verify, tests, showcase-ssr, site-size, nuxt]
+    if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && (needs.gate.outputs.skip == 'true' || (needs.verify.result == 'success' && needs.tests.result == 'success' && needs.showcase-ssr.result == 'success' && needs.site-size.result == 'success' && needs.nuxt.result == 'success')) }}
     runs-on:
       - nscloud-ubuntu-24.04-amd64-2x4
     timeout-minutes: 5

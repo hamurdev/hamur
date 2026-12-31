@@ -130,7 +130,7 @@ describe('HEADER_CSS', () => {
 
   it('keeps the static Rows in view while focus is in one of them', () => {
     expect(HEADER_CSS).toContain(
-      '[data-slot="header"]:not(:active):has([data-scroll-policy="static"]:focus-within){--header-static-height:0px!important}',
+      '[data-slot="header"]:not(:active):has([data-header-static]:focus-within){--header-static-height:0px!important}',
     )
   })
 })

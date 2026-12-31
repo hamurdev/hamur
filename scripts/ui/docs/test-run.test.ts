@@ -30,6 +30,10 @@ test('a job is named by what the workflow gives it to do', () => {
   assert.equal(describe('verify (2)', workflow)[0], 'Vue, 3 more')
   assert.equal(describe('verify (3)', workflow)[0], 'Lint')
   assert.equal(describe('showcase ssr (solid,html)', workflow)[0], 'SSR Solid, Web')
+  assert.deepEqual(
+    describe('tests (jsdom neutral-web + chromium neutral-svelte vue,dom)', workflow),
+    ['Svelte, Vue, DOM', 'Tests in Chromium: Svelte, Vue, DOM. Tests in jsdom: Web'],
+  )
   assert.throws(() => describe('verify (4)', workflow), /no name for the job/)
 })
 

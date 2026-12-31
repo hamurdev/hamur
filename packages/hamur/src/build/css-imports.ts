@@ -1,6 +1,7 @@
-import { existsSync } from "node:fs"
 import { dirname, isAbsolute, join, resolve } from "node:path"
 import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
+import type { BrowserFile } from "./import-guard.ts"
+import { isFile } from "./functions.ts"
 import { mapImport } from "./imports.ts"
 import { importPath, shownPath } from "./paths.ts"
 import { applyEdits, type Edit } from "./source-scan.ts"
@@ -13,6 +14,12 @@ const STYLES = /\.(?:css|s[ac]ss|less|styl)$/
 const IMPORT_HEAD = /^@import\s*(?:url\(\s*)?$/i
 const IMPORT_URL_HEAD = /^@import\s*$/i
 const BARE_CSS = /^(?![./~#]|[a-zA-Z][a-zA-Z0-9+.-]*:).*\.css$/
+
+/** Bun tries the literal file first. A leading # belongs to an imports key or a fragment. */
+export function cssPath(specifier: string, dir: string): string {
+  const suffix = specifier.search(/(?!^)[?#]/)
+  return suffix < 0 || isFile(resolve(dir, specifier)) ? specifier : specifier.slice(0, suffix)
+}
 
 /** The specifier of each `@import` of `css`, with where it stands in the text. */
 export function cssImportsOf(css: string): Edit[] {
@@ -55,7 +62,7 @@ export function cssImportsOf(css: string): Edit[] {
  * A stylesheet's `@import`s as Bun's CSS bundler can read them: a `#…` specifier through the `imports` of its `package.json`, a bare
  * `.css` one from the stylesheet's folder as Bun resolves it when no file of that name is beside it, and `~pkg/x.css` an error.
  */
-export function cssImportsStep(check: (file: string, importer: string) => void): ChainStep {
+export function cssImportsStep(check: (file: string, importer: string, name: string) => BrowserFile): ChainStep {
   return {
     name: "hamur:css-imports",
     files: /\.css$/,
@@ -74,11 +81,26 @@ export function cssImportsStep(check: (file: string, importer: string) => void):
         const target = specifier.startsWith("#") ? mapImport(specifier, dir) : specifier
         let written = target
         if (isAbsolute(target)) written = importPath(path, target)
-        else if (BARE_CSS.test(target) && !existsSync(join(dir, target)))
+        else if (BARE_CSS.test(target) && !isFile(join(dir, target)))
           try {
             written = importPath(path, Bun.resolveSync(target, dir))
           } catch {}
-        if (!/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/#])/.test(written)) check(resolve(dir, written), path)
+        if (!/^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|[/#])/.test(written)) {
+          const local = cssPath(written, dir)
+          let file = resolve(dir, local)
+          // Bare packages can resolve only under Bun's style condition.
+          if (!isFile(file)) {
+            if (isFile(file + ".css")) file += ".css"
+            else if (!local.startsWith(".")) continue
+          }
+          try {
+            const checked = check(file, path, resolve(dir, written))
+            if (checked !== file) written = importPath(path, checked) + written.slice(local.length)
+          } catch (error) {
+            // Let Bun locate an unresolved import in the source.
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+          }
+        }
         if (written !== specifier) edits.push({ ...entry, text: written })
       }
       return edits.length ? applyEdits(code, edits) : undefined

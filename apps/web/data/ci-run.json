@@ -1,120 +1,120 @@
 {
-  "id": 52265073997,
-  "date": "2026-12-28",
-  "seconds": 492,
+  "id": 52677884169,
+  "date": "2026-12-30",
+  "seconds": 3211,
   "failed": 0,
   "jobs": [
     {
       "name": "gate",
       "label": "Gate",
       "start": 0,
-      "seconds": 14,
+      "seconds": 15,
       "passed": 0
     },
     {
-      "name": "check-macos (2)",
-      "label": "macOS 2",
-      "start": 16,
-      "seconds": 476,
-      "passed": 17346
+      "name": "wrangler-dev",
+      "label": "Wrangler",
+      "start": 34,
+      "seconds": 151,
+      "passed": 273
     },
     {
       "name": "check-macos (1)",
       "label": "macOS 1",
-      "start": 16,
-      "seconds": 354,
-      "passed": 20075
+      "start": 43,
+      "seconds": 384,
+      "passed": 20411
     },
     {
-      "name": "static",
-      "label": "Static",
-      "start": 16,
-      "seconds": 91,
+      "name": "check-macos (2)",
+      "label": "macOS 2",
+      "start": 44,
+      "seconds": 467,
+      "passed": 17269
+    },
+    {
+      "name": "webkit",
+      "label": "WebKit",
+      "start": 45,
+      "seconds": 77,
+      "passed": 30
+    },
+    {
+      "name": "metrics",
+      "label": "Metrics",
+      "start": 166,
+      "seconds": 322,
       "passed": 0
     },
     {
-      "name": "packed",
-      "label": "Packed",
-      "start": 23,
-      "seconds": 189,
-      "passed": 7
+      "name": "browser (2)",
+      "label": "Browser 2",
+      "start": 205,
+      "seconds": 255,
+      "passed": 931
     },
     {
       "name": "workerd",
       "label": "workerd",
-      "start": 23,
-      "seconds": 107,
+      "start": 401,
+      "seconds": 116,
       "passed": 176
     },
     {
       "name": "check (2)",
       "label": "Check 2",
-      "start": 24,
-      "seconds": 244,
-      "passed": 17002
+      "start": 496,
+      "seconds": 262,
+      "passed": 17185
     },
     {
-      "name": "wrangler-dev",
-      "label": "Wrangler",
-      "start": 24,
-      "seconds": 138,
-      "passed": 273
+      "name": "browser (1)",
+      "label": "Browser 1",
+      "start": 526,
+      "seconds": 358,
+      "passed": 1265
     },
     {
-      "name": "check (1)",
-      "label": "Check 1",
-      "start": 25,
-      "seconds": 313,
-      "passed": 18068
+      "name": "packed",
+      "label": "Packed",
+      "start": 717,
+      "seconds": 201,
+      "passed": 7
     },
     {
-      "name": "conformance (node static netlify standard)",
-      "label": "Node, Static, Netlify, Standard",
-      "start": 25,
-      "seconds": 101,
-      "passed": 4855
-    },
-    {
-      "name": "metrics",
-      "label": "Metrics",
-      "start": 26,
-      "seconds": 335,
+      "name": "static",
+      "label": "Static",
+      "start": 758,
+      "seconds": 102,
       "passed": 0
     },
     {
       "name": "browser (3)",
       "label": "Browser 3",
-      "start": 28,
-      "seconds": 351,
+      "start": 791,
+      "seconds": 360,
       "passed": 1105
     },
     {
-      "name": "browser (2)",
-      "label": "Browser 2",
-      "start": 32,
-      "seconds": 331,
-      "passed": 916
+      "name": "check (1)",
+      "label": "Check 1",
+      "start": 2805,
+      "seconds": 251,
+      "passed": 18144
     },
     {
-      "name": "browser (1)",
-      "label": "Browser 1",
-      "start": 32,
-      "seconds": 308,
-      "passed": 1265
+      "name": "conformance (node static netlify standard)",
+      "label": "Node, Static, Netlify, Standard",
+      "start": 3050,
+      "seconds": 127,
+      "passed": 4855
     },
     {
       "name": "conformance (bun cloudflare vercel aws-lambda)",
       "label": "Bun, Cloudflare, Vercel, Lambda",
-      "start": 32,
-      "seconds": 152,
-      "passed": 6950
-    },
-    {
-      "name": "webkit",
-      "label": "WebKit",
-      "start": 44,
-      "seconds": 76,
-      "passed": 30
+      "start": 3065,
+      "seconds": 146,
+      "passed": 6946
     }
   ]
 }

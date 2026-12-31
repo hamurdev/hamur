@@ -13,9 +13,9 @@ import {
   useContext,
 } from 'solid-js'
 import type { Component } from 'solid-js'
-import type { JSX } from '@solidjs/web'
-import { isServer, Portal as MountPortal } from '@solidjs/web'
-import { awakeApi as runtime, optionKeys } from '@hamur/ui-core/primitive/index'
+import { isServer, type JSX, Portal as MountPortal } from '@solidjs/web'
+import { awakeApi as runtime } from '@hamur/ui-core/primitive/instance'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance, Primitive } from '@hamur/ui-core/primitive/index'
 import { DISMISS_CAPTURE_KEYS } from '@hamur/ui-dom/popups/dismiss'
 import type { useProvidedDirection } from './direction'
@@ -32,8 +32,7 @@ import {
   useSelect,
 } from './primitive'
 import type { RootCapability, UsePartProps } from './primitive'
-import { OutsideGuards, placePopupPortal } from './popups/FocusGuard'
-import type { triggerGuards } from './popups/FocusGuard'
+import { OutsideGuards, placePopupPortal, type triggerGuards } from './popups/FocusGuard'
 import { nodePortalContext, PortalContext, usePortalContext } from './popups/FloatingPortal'
 import { watchPre } from './popups/effects'
 import { releasedAtPartEnd } from './release'

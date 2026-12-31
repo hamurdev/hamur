@@ -1,5 +1,5 @@
 import { InjectionToken, computed, inject, signal, untracked } from '@angular/core'
-import { mergeDescribedBy, pickControlId } from '@hamur/ui-core'
+import { mergeDescribedBy, pickControlId } from '@hamur/ui-core/labelable'
 import type { Props } from '@hamur/ui-core'
 import { createBaseUiId } from './ids'
 

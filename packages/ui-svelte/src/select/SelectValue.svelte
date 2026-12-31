@@ -1,10 +1,6 @@
 <script lang="ts">
-  import {
-    hasNullItemLabel,
-    hasSelectedValue,
-    resolveSelectedLabel,
-    resolveSelectedLabels,
-  } from '@hamur/ui-core'
+  import { hasNullItemLabel, resolveSelectedLabel, resolveSelectedLabels } from '@hamur/ui-core/value-label'
+  import { hasSelectedValue } from '@hamur/ui-core/select'
   import { selectValueOf } from '@hamur/ui-dom/select'
   import Part from '../internals/Part.svelte'
   import ValueLabel from '../internals/ValueLabel.svelte'

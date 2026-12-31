@@ -1,3 +1,4 @@
+import { CDN_CACHE_HEADERS } from "../shared/shells.ts"
 import { afterAll, describe, expect, test } from "bun:test"
 import { isHamurError } from "../app/error.ts"
 import { createEvent } from "./event.ts"
@@ -24,6 +25,38 @@ function ask(path: string, options: ServeStaticOptions, headers: Record<string, 
   })
   return serveStatic(event, options)
 }
+
+const failures = [
+  [416, "range", "bytes=8-"],
+  [412, "if-match", '"other"'],
+] as const
+
+test.each(failures)("serveStatic keeps application headers on a %i", async (status, field, condition) => {
+  const lifetimes = new Headers({ "x-accel-expires": "60", expires: "Thu, 01 Jan 2037 00:00:00 GMT" })
+  for (const name of ["cache-control", ...CDN_CACHE_HEADERS]) lifetimes.set(name, "public, max-age=60")
+  const ask = (own: boolean) =>
+    runHandler(
+      eventHandler((event) => {
+        for (const [name, value] of lifetimes) event.response.headers.set(name, value)
+        event.response.headers.set("x-site", "one")
+        event.response.headers.append("set-cookie", "a=1")
+        event.response.headers.append("set-cookie", "b=2")
+        if (own) return new Response(null, { status })
+        return serveStatic(event, { getMeta: () => ({ size: 4, etag: '"file"' }), getContents: () => "file" })
+      }),
+      createEvent(new Request("http://localhost/files/a", { headers: { [field]: condition } }), {
+        params: { path: ["a"] },
+      }),
+    )
+  const own = await ask(true)
+  expect(own.status).toBe(status)
+  for (const [name, value] of lifetimes) expect(own.headers.get(name)).toBe(value)
+  const file = await ask(false)
+  expect(file.status).toBe(status)
+  expect(file.headers.get("x-site")).toBe("one")
+  expect(file.headers.getSetCookie()).toEqual(["a=1", "b=2"])
+  for (const name of lifetimes.keys()) expect(file.headers.has(name), name).toBe(false)
+})
 
 afterAll(() => unmountStorage("serve-static-memory"))
 
@@ -125,11 +158,38 @@ describe("over server assets", () => {
     const etag = first.headers.get("etag")!
     expect(etag).toMatch(/^"[0-9a-f]{32}"$/)
     expect(first.headers.get("last-modified")).toBeNull()
+    expect((await ask("/x", bare, { "if-unmodified-since": new Date(-1000).toUTCString() }))!.status).toBe(200)
     expect((await ask("/x", bare, { "if-none-match": etag }))!.status).toBe(304)
     contents = "bbbb"
     const stale = (await ask("/x", bare, { "if-none-match": etag, "if-modified-since": new Date().toUTCString() }))!
     expect(stale.status).toBe(200)
     expect(await stale.text()).toBe("bbbb")
+  })
+
+  test("Last-Modified accepts a Date or milliseconds, including the epoch", async () => {
+    for (const mtime of [0, new Date(0), new Date(12345), 12345]) {
+      const options = { getMeta: () => ({ size: 3, mtime }), getContents: () => "abc" }
+      const response = (await ask("/x", options))!
+      expect(response.headers.get("last-modified")).toBe(new Date(mtime).toUTCString())
+      expect(response.headers.get("etag")).toBeTruthy()
+    }
+  })
+
+  test("a driver returning an ISO timestamp produces a valid Last-Modified", async () => {
+    const options = {
+      getMeta: () => JSON.parse('{"size":3,"mtime":"2026-10-10T00:00:00.000Z"}'),
+      getContents: () => "abc",
+    }
+    expect((await ask("/x", options))!.headers.get("last-modified")).toBe("Sat, 10 Oct 2026 00:00:00 GMT")
+  })
+
+  test("unusable modification times fall back to the contents' tag", async () => {
+    for (const mtime of [new Date(NaN), NaN, Infinity, 1e20, "bad" as unknown as number]) {
+      const options = { getMeta: () => ({ size: 3, mtime }), getContents: () => "abc" }
+      const response = (await ask("/x", options))!
+      expect(response.headers.has("last-modified")).toBe(false)
+      expect(response.headers.get("etag")).toMatch(/^"[0-9a-f]{32}"$/)
+    }
   })
 
   test("meta overrides the type, sets Last-Modified and sends stored-compressed contents whole", async () => {
@@ -138,6 +198,11 @@ describe("over server assets", () => {
       getMeta: () => ({ size: 3, mtime: when, etag: '"v1"', type: "application/x-demo", encoding: "gzip" }),
       getContents: () => new Uint8Array([1, 2, 3]),
     }
+    const stale = {
+      "if-unmodified-since": new Date(when - 1000).toUTCString(),
+      "if-modified-since": new Date(when).toUTCString(),
+    }
+    expect((await ask("/x", custom, stale))!.status).toBe(412)
     const response = (await ask("/x", custom, { range: "bytes=0-0" }))!
     expect(response.status).toBe(200)
     expect(response.headers.get("content-type")).toBe("application/x-demo")

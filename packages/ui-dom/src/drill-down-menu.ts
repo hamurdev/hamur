@@ -1,9 +1,7 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   DRILL_DOWN_MENU_DEFAULTS,
   DRILL_DOWN_MENU_HEIGHT,
-  REASONS,
-  VERTICAL_LIST_KEYS,
   getDrillDownMenuActive,
   getDrillDownMenuDirection,
   getDrillDownMenuKeyAction,
@@ -11,12 +9,13 @@ import {
   getDrillDownMenuLeft,
   getDrillDownMenuPosition,
   getDrillDownMenuWarnings,
-  getListKeyTarget,
   isSameDrillDownMenuPath,
   popDrillDownMenuPath,
   pushDrillDownMenuPath,
   truncateDrillDownMenuPath,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/drill-down-menu'
+import { REASONS } from '@hamur/ui-core/events'
+import { VERTICAL_LIST_KEYS, getListKeyTarget } from '@hamur/ui-core/list-keys'
 import type {
   DrillDownMenuActivationDirection,
   DrillDownMenuLabels,
@@ -24,14 +23,9 @@ import type {
   DrillDownMenuPathChangeReason,
   DrillDownMenuPosition,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  linked,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Linked,
@@ -386,8 +380,13 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
     if (!focused || !level || closest(focused, LEVEL) !== level) return false
     const fromTitle = focused.matches(TITLE)
     if (!fromTitle && !focused.matches(ROW)) return false
+    // A disabled trigger can retain focus. Keep its position for arrows, never for Home or End.
+    const origin = VERTICAL_LIST_KEYS.includes(event.key) ? focused : null
     const rows = within(level, fromTitle ? `${ROW},${TITLE}` : ROW).filter(
-      (each) => !closest(each, '[inert],[hidden]') && (each.checkVisibility?.() ?? true),
+      (each) =>
+        (each === origin || !each.matches(':disabled')) &&
+        !closest(each, '[inert],[hidden]') &&
+        (each.checkVisibility?.() ?? true),
     )
     const next = getListKeyTarget(event.key, rows.indexOf(focused), rows.length, VERTICAL_LIST_KEYS)
     if (next !== null) rows[next].focus()
@@ -509,7 +508,7 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
         editable: isEditableTarget(target, element as HTMLElement, {
           allowInputTypes: NON_EDITABLE_INPUT_TYPES,
         }),
-        trigger: own !== null,
+        trigger: own !== null && !own.matches(':disabled'),
         rtl: isRtl(element),
         depth: state.path.length,
         navigationKeys: options.navigationKeys,

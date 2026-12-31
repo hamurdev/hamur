@@ -212,7 +212,7 @@ export interface AnswerMarks {
   replacedNext?: "pending" | "settled"
   /** `noStore`, `bypassCache` or `leaveCache` ran for the answer: no cache keeps it. */
   noStore?: boolean
-  /** With `noStore`, a read of the page asked for it: no header written later, a `beforeResponse` hook's too, takes it back. */
+  /** A page read refused storage, which a platform that always keeps the answer must reject. */
   readNoStore?: boolean
   /** An authorization check ran for the answer. */
   checked?: boolean

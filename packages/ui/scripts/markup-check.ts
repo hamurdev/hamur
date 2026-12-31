@@ -49,7 +49,7 @@ const loading: Record<Framework, RegExp> = {
   vue: /\b(?:shallowRef|ref)\b|\bonMounted\b/g,
   svelte: /\$state(?:\.raw)?\b|\bonMount\b/g,
   angular: /\bsignal\b|\bafter(?:NextRender|RenderEffect)\b/g,
-  solid: /\bcreateSignal\b/g,
+  solid: /\bcreate(?:Signal|Effect)\b/g,
 }
 
 /** One pattern for the names, case-insensitive: `afterRenderEffect` is `effect\(` too. */

@@ -12,6 +12,7 @@ import { cacheFetch } from "./fetch-cache.ts"
 import { resolveSite, siteBase, type SiteTenant } from "../shared/site.ts"
 import { createTenantResolver, resolveRequestTenant } from "./tenant-source.ts"
 import { memoryDriver } from "./storage/drivers/memory.ts"
+import { callerChain, callerOf } from "./telemetry/request-id.ts"
 import type { ServerHooks } from "./plugin.ts"
 import { mountStorage, unmountStorage, useStorage } from "./storage/index.ts"
 
@@ -294,6 +295,183 @@ test("concurrent calls from two visitors share one upstream call", async () => {
   expect(calls()).toBe(1)
 })
 
+test("a failed fill reaches all waiters and a stale entry rescues all of them", async () => {
+  setSystemTime(new Date("2026-01-01T00:00:00Z"))
+  let calls = 0
+  const error = new Error("offline")
+  const ask = (path: string) =>
+    cacheFetch({
+      options: { maxAge: 1, swr: false, staleIfError: 60 },
+      method: "GET",
+      url: "http://localhost" + path,
+      headers: new Headers(),
+      path: undefined,
+      event: visitor(),
+      async run() {
+        calls++
+        if (calls === 1) return Response.json("first")
+        await Bun.sleep(5)
+        throw error
+      },
+    })
+  const first = await ask("/warm")
+  setSystemTime(new Date("2026-01-01T00:00:04Z"))
+  expect(await Promise.all([ask("/warm"), ask("/warm")])).toEqual([first, first])
+  expect(calls).toBe(2)
+  expect(await Promise.all([ask("/cold").catch((e) => e), ask("/cold").catch((e) => e)])).toEqual([error, error])
+  expect(calls).toBe(3)
+})
+
+test("each waiter gets its own upstream answer when the fill is private", async () => {
+  let calls = 0
+  const app: AppFetch = async () => {
+    const n = ++calls
+    await Bun.sleep(5)
+    return Response.json(n, { headers: { "cache-control": "private" } })
+  }
+  const ask = () => createFetch({ local: () => app, event: visitor() })("/api/x", { serverCache: { maxAge: 60 } })
+  expect((await Promise.all([ask(), ask(), ask()])).sort()).toEqual([1, 2, 3])
+  expect(await ask()).toBe(4)
+})
+
+test("concurrent ranges of one URL each get their own bytes", async () => {
+  const app: AppFetch = async (request) => {
+    await Bun.sleep(5)
+    return new Response(request.headers.get("range") === "bytes=0-1" ? "01" : "23", { status: 206 })
+  }
+  const read = (range: string) =>
+    createFetch({ local: () => app, event: visitor() })("/file", { headers: { range }, serverCache: { maxAge: 60 } })
+  expect(await Promise.all([read("bytes=0-1"), read("bytes=2-3")])).toEqual(["01", "23"])
+})
+
+for (const [status, name, value] of [
+  [206, "range", "bytes=0-1"],
+  [302, "accept-language", "fr"],
+  [304, "if-none-match", '"v1"'],
+  [412, "if-match", '"old"'],
+  [416, "range", "bytes=9-"],
+] as const) {
+  test(`a plain fetch waiting on a ${status} gets the full response`, async () => {
+    const entered = Promise.withResolvers<void>()
+    const app: AppFetch = async (request) => {
+      if (!request.headers.has(name)) return new Response("0123")
+      entered.resolve()
+      await Bun.sleep(5)
+      return new Response(status === 206 ? "01" : null, { status })
+    }
+    const read = (headers: HeadersInit) =>
+      createFetch({ local: () => app, event: visitor() }).raw("/file", {
+        headers,
+        serverCache: { maxAge: 60 },
+        ignoreResponseError: true,
+      })
+    const first = read({ [name]: value })
+    await entered.promise
+    const [original, plain] = await Promise.all([first, read({})])
+    expect(original.response.status).toBe(status)
+    expect([plain.response.status, plain.data]).toEqual([200, "0123"])
+  })
+}
+
+for (const [status, attempts] of [
+  [404, 1],
+  [500, 2],
+  [503, 2],
+] as const) {
+  test(`ten callers share a ${status} and its retries without storing the answer`, async () => {
+    let calls = 0
+    const app: AppFetch = async () => {
+      calls++
+      await Bun.sleep(5)
+      return Response.json("offline", { status })
+    }
+    const ask = () => createFetch({ local: () => app, event: visitor() })("/up", { serverCache: { maxAge: 60 } })
+    const answers = await Promise.all(Array.from({ length: 10 }, () => ask().catch((e: FetchError) => e.status)))
+    expect(answers).toEqual(Array(10).fill(status))
+    expect(calls).toBe(attempts)
+    await expect(ask()).rejects.toMatchObject({ status })
+    expect(calls).toBe(2 * attempts)
+  })
+}
+
+test("a private or credentialed error belongs to one caller", async () => {
+  for (const header of ["set-cookie", "cache-control", "cookie", "authorization"]) {
+    let calls = 0
+    const credential = header === "cookie" || header === "authorization"
+    const app: AppFetch = async () => {
+      const n = ++calls
+      await Bun.sleep(5)
+      return Response.json(n, { status: 404, headers: credential ? {} : { [header]: "private" } })
+    }
+    const ask = () =>
+      createFetch({ local: () => app, event: visitor() })("/" + header, {
+        headers: credential ? { [header]: "token" } : {},
+        serverCache: { maxAge: 60, varies: credential ? [header] : [] },
+        ignoreResponseError: true,
+      })
+    expect((await Promise.all([ask(), ask()])).sort()).toEqual([1, 2])
+  }
+})
+
+for (const live of [false, true]) {
+  test(`an outer cache inherits the waiter's tags for a ${live ? "live" : "private"} answer`, async () => {
+    if (live) setCacheConfig({ defaults: { maxEntrySize: 4 } })
+    let calls = 0
+    const app: AppFetch = async () => {
+      const n = ++calls
+      await Bun.sleep(5)
+      return Response.json({ n }, live ? {} : { headers: { "cache-control": "private" } })
+    }
+    const read = defineCachedFunction(
+      async (key: string) => {
+        const fetch = createFetch({ local: () => app })
+        const { n } = await fetch<{ n: number }>("/up", { serverCache: { maxAge: 600, tags: ["rates"] } })
+        return key + n
+      },
+      { maxAge: 600 },
+    )
+    const get = (key: string) => inRequest(visitor(), () => read(key))
+    const first = await Promise.all([get("a"), get("b")])
+    expect([await get("a"), await get("b")]).toEqual(first)
+    await revalidateTag("rates")
+    expect([await get("a"), await get("b")]).toEqual(["a3", "b4"])
+  })
+}
+
+test("the waiter's own upstream call has a fill deadline", async () => {
+  let calls = 0
+  const app: AppFetch = async () => {
+    if (++calls === 1) {
+      await Bun.sleep(5)
+      return Response.json(1, { headers: { "cache-control": "private" } })
+    }
+    await Bun.sleep(300)
+    return Response.json(2)
+  }
+  const ask = () =>
+    createFetch({ local: () => app, event: visitor() })("/up", { serverCache: { maxAge: 60, maxResolveTime: 0.05 } })
+  const results = await Promise.all([ask(), ask()].map((call) => call.catch((e: Error) => e)))
+  expect(results).toContain(1)
+  expect(results).toContainEqual(expect.objectContaining({ status: 504, message: "Cache fill timed out after 0.05s" }))
+  expect(calls).toBe(2)
+})
+
+test("leaving the cache during the waiter's own fill keeps its answer", async () => {
+  let calls = 0
+  const ask = () => {
+    const event = visitor()
+    const app: AppFetch = async () => {
+      const n = ++calls
+      await Bun.sleep(5)
+      if (n === 2) bypassCache(event)
+      return Response.json(n, { headers: { "cache-control": "private" } })
+    }
+    return createFetch({ local: () => app, event })("/up", { serverCache: { maxAge: 60 } })
+  }
+  expect((await Promise.all([ask(), ask()])).sort()).toEqual([1, 2])
+  expect(calls).toBe(2)
+})
+
 test("a draft request skips the cache: nothing is read or stored", async () => {
   const { app, calls } = upstream()
   const draft = visitor()
@@ -445,15 +623,18 @@ test("a call that joined a fill whose answer went live sends its own call", asyn
   setCacheConfig({ defaults: { maxEntrySize: 4 } })
   const entered = Promise.withResolvers<void>()
   const gate = Promise.withResolvers<void>()
-  const { app, calls } = upstream((_request, n) => new Response(`answer ${n}`))
+  const { app, calls, seen } = upstream((_request, n) => new Response(`answer ${n}`))
   const slow: AppFetch = async (request) => (entered.resolve(), await gate.promise, app(request))
   const options = { responseType: "text" as const, serverCache: { maxAge: 60 } }
   const first = createFetch({ local: () => slow, event: visitor() })("/api/x", options)
   await entered.promise
-  const second = createFetch({ local: () => slow, event: visitor("sid=2") })("/api/x", options)
+  const waiter = visitor("sid=2")
+  const second = createFetch({ local: () => slow, event: waiter })("/api/x", options)
+  await Bun.sleep(5)
   gate.resolve()
   expect((await Promise.all([first, second])).sort()).toEqual(["answer 1", "answer 2"])
   expect(calls()).toBe(2)
+  expect(callerChain(callerOf(seen[1]!)!)).toContain(waiter)
 })
 
 test("a serverCache entry lands on cache:functions when it is mounted, and on cache when it is not", async () => {

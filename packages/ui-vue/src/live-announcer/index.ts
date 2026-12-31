@@ -7,7 +7,7 @@ import type { Parts } from '../primitive'
 
 export type { LiveAnnouncerState }
 
-export { announce } from '@hamur/ui-dom'
+export { announce } from '@hamur/ui-dom/live-announcer'
 
 export type { AnnounceOptions, LiveAnnouncerPoliteness } from '@hamur/ui-core'
 

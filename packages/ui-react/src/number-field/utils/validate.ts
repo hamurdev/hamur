@@ -2,4 +2,4 @@ export {
   hasNumberFormatRoundingOptions,
   removeFloatingPointErrors,
   toValidatedNumber,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/number-validate'
