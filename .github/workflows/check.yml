@@ -12,8 +12,10 @@ on:
 permissions:
   contents: read
 
+# A push to main replaces the one still waiting, whose changes its own run covers from the last green commit. A release
+# commit keeps its run, since the release workflow needs that commit itself green.
 concurrency:
-  group: check-${{ github.event.pull_request.number || github.sha }}
+  group: "check-${{ github.event.pull_request.number || (github.event_name == 'push' && !startsWith(github.event.head_commit.message, 'chore: release ')) && github.ref || github.sha }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
