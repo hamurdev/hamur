@@ -1,12 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '../src/index'
+import { getPresenceFocusWarning } from '../src/index'
 
-const api = core as Record<string, any>
-const built = api.getPresenceFocusWarning != null
-
-describe.skipIf(!built)('getPresenceFocusWarning', () => {
+describe('getPresenceFocusWarning', () => {
   it('starts with Base UI: and names the part, the cause and what to do', () => {
-    const message: string = api.getPresenceFocusWarning()
+    const message = getPresenceFocusWarning()
 
     expect(message.startsWith('Base UI: ')).toBe(true)
     expect(message).toBe(
@@ -17,6 +14,6 @@ describe.skipIf(!built)('getPresenceFocusWarning', () => {
   })
 
   it('returns the same text each time', () => {
-    expect(api.getPresenceFocusWarning()).toBe(api.getPresenceFocusWarning())
+    expect(getPresenceFocusWarning()).toBe(getPresenceFocusWarning())
   })
 })

@@ -171,6 +171,13 @@ function matchesWithin(target: Element | null, container: Element, selector: str
   return false
 }
 
+const nameChanges: MutationObserverInit = {
+  subtree: true,
+  childList: true,
+  characterData: true,
+  attributeFilter: ['aria-label', 'aria-labelledby', 'title', 'alt', 'hidden', 'aria-hidden', 'id'],
+}
+
 let generatedIds = 0
 
 /** Closes an open row for a press, focus or an opening row at `target`, unless that is inside it. */
@@ -477,9 +484,23 @@ function createSwipeActionsRuntime(context: {
       event.preventDefault()
   }
 
+  const disarmInvalid = () => {
+    if (press?.armed && press.armed !== fullSwipeOf(state.fullSwipeSide)) {
+      // Only another pointer move can arm a replacement.
+      press.armed = null
+      setSwipe(true, null, null)
+    }
+  }
+
+  let names: MutationObserver | undefined
   const check = () => {
-    if (process.env.NODE_ENV === 'production') return
+    if (process.env.NODE_ENV === 'production' || checks.isStarted()) return
     checks.start(0, () => {
+      if (!root) return
+      // Rebuild the row's subscriptions as names and their references change.
+      const Mutations = (ownerWindow(root) as typeof globalThis).MutationObserver
+      names ??= Mutations && new Mutations(check)
+      names?.disconnect()
       const elements = Array.from(actionParts)
       const fullSwipes = { start: 0, end: 0 }
       for (const side of SWIPE_ACTIONS_SIDES) {
@@ -488,7 +509,10 @@ function createSwipeActionsRuntime(context: {
           ([element, { props }]) => props.fullSwipe && contains(box, element),
         ).length
       }
-      const named = elements.map(([element]) => isNamed(element))
+      const named = elements.map(([element]) => {
+        names?.observe(element, nameChanges)
+        return isNamed(element, (label) => names?.observe(label, nameChanges))
+      })
       for (const message of getSwipeActionsWarnings({ named, fullSwipes })) warn(message)
     })
   }
@@ -506,6 +530,7 @@ function createSwipeActionsRuntime(context: {
     endPress()
     click = null
     focusSide = null
+    names?.disconnect()
     for (const timer of [clickTimer, focusTimer, coveredTimer, checks]) timer.clear()
     stopOutside?.()
     stopOutside = undefined
@@ -599,8 +624,15 @@ function createSwipeActionsRuntime(context: {
     attachAction(element, part) {
       actionParts.set(element, part)
       check()
+      const stopProps = part.watchProps?.(() => {
+        disarmInvalid()
+        check()
+      })
       return () => {
+        stopProps?.()
         actionParts.delete(element)
+        disarmInvalid()
+        if (names && root) check()
       }
     },
     attachTrigger(element, part) {

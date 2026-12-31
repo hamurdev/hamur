@@ -42,6 +42,20 @@ describe('heat levels', () => {
     )
   })
 
+  it.each([7, 29])('maps %i to its exact boundary on a continuous scale', (value) => {
+    const legend = getHeatLegend({ levels: 101, max: 100, integer: false })
+    const level = getDefaultHeatLevel(value, 100, 101)
+    expect(level).toBe(value + 1)
+    expect(legend[level].min).toBe(value)
+    expect(legend[level - 1].max).toBe(value)
+  })
+
+  it('keeps continuous bounds finite up to the largest number', () => {
+    const legend = getHeatLegend({ levels: 5, max: Number.MAX_VALUE, integer: false })
+    expect(legend[3]?.min).toBe(Number.MAX_VALUE / 2)
+    expect(legend[4]?.max).toBe(Number.MAX_VALUE)
+  })
+
   it('gives bounds that hold for every integer up to the largest value', () => {
     for (const max of [1, 2, 3, 7, 10, 23]) {
       const legend = getHeatLegend({ levels: 5, max, integer: true })

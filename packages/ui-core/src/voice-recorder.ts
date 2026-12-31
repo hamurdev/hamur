@@ -255,6 +255,9 @@ export interface VoiceRecorderLimit {
   warning: number | null
 }
 
+const hasDurationLimit = (duration: number | undefined): duration is number =>
+  duration !== undefined && duration > 0 && Number.isFinite(duration)
+
 /** What is left of `maxDuration`, and when to warn: never for a limit within the warning time. */
 export function getVoiceRecorderLimit(input: {
   elapsed: number
@@ -262,7 +265,7 @@ export function getVoiceRecorderLimit(input: {
   warningTime: number
 }): VoiceRecorderLimit {
   const { maxDuration, warningTime, elapsed } = input
-  if (maxDuration === undefined || !(maxDuration > 0) || !Number.isFinite(maxDuration)) {
+  if (!hasDurationLimit(maxDuration)) {
     return { end: null, warning: null }
   }
   const warnAt = (maxDuration - warningTime) * 1000
@@ -588,9 +591,10 @@ export function getVoiceRecorderTimeText(input: {
   locale: Intl.LocalesArgument | undefined
 }): VoiceRecorderTimeText {
   const { labels, locale, maxDuration } = input
-  const elapsed = Math.floor(input.elapsed)
-  const remaining = input.type === 'remaining' && maxDuration !== undefined
-  const seconds = remaining ? Math.max(0, Math.ceil(maxDuration - elapsed)) : elapsed
+  const remaining = input.type === 'remaining' && hasDurationLimit(maxDuration)
+  const seconds = remaining
+    ? Math.max(0, Math.ceil(maxDuration - input.elapsed))
+    : Math.floor(input.elapsed)
   return {
     drawn: formatMediaPlayerTime(seconds, seconds >= 3600, locale),
     spoken: fillMediaPlayerLabel(remaining ? labels.remaining : labels.elapsed, {

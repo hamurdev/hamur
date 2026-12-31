@@ -30,6 +30,38 @@ describe('insertText', () => {
     expect(events.map((event) => event.inputType)).toEqual(['insertText'])
   })
 
+  it.each(['textarea', 'input'] as const)(
+    'dispatches one fallback input event across the shadow boundary of a %s',
+    (tag) => {
+      const { element, events } = field('ac', tag)
+      const host = document.createElement('div')
+      document.body.append(host)
+      host.attachShadow({ mode: 'open' }).append(element)
+      const onHost = vi.fn()
+      const onDocument = vi.fn()
+      host.addEventListener('input', onHost)
+      document.addEventListener('input', onDocument)
+      const descriptor = Object.getOwnPropertyDescriptor(document, 'execCommand')
+      const execCommand = vi.fn(() => false)
+      try {
+        Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+        insertText(element, 'b', 1, 1)
+        expect(execCommand).toHaveBeenCalledWith('insertText', false, 'b')
+        expect(element.value).toBe('abc')
+        expect(events).toHaveLength(1)
+        expect(events[0]).toMatchObject({ composed: true, inputType: 'insertText', data: 'b' })
+        expect(onHost).toHaveBeenCalledTimes(1)
+        expect(onHost.mock.calls[0][0]).toBe(events[0])
+        expect(onDocument).toHaveBeenCalledTimes(1)
+        expect(onDocument.mock.calls[0][0]).toBe(events[0])
+      } finally {
+        document.removeEventListener('input', onDocument)
+        if (descriptor) Object.defineProperty(document, 'execCommand', descriptor)
+        else Reflect.deleteProperty(document, 'execCommand')
+      }
+    },
+  )
+
   it('replaces the range', () => {
     const { element, events } = field('hello world')
     insertText(element, 'there', 6, 11)

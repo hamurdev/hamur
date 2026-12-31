@@ -257,6 +257,24 @@ describe('cameraCapturePrimitive', () => {
       expect(onStatusChange.mock.calls[0][1].event.type).toBe('click')
     })
 
+    it.each([{ reuse: true }, { reuse: false }])(
+      'keeps announcements when a replacement Status binds before cleanup, reuse: $reuse',
+      async ({ reuse }) => {
+        const rendered = render({}, { without: ['status'] })
+        const previous = document.createElement('div')
+        const current = reuse ? previous : document.createElement('div')
+        rendered.root.append(previous, current)
+        const detach = bindPart(rendered.instance, 'status', previous, {})
+        const release = bindPart(rendered.instance, 'status', current, {})
+        detach()
+        rendered.press('startTrigger')
+        expect(current.textContent).toBe('Starting camera')
+        release()
+        await last().grant()
+        expect(current.textContent).toBe('Starting camera')
+      },
+    )
+
     it('gives the stream to a muted Video that plays in the page', async () => {
       const { rendered, track } = await live()
       const video = rendered.get('video') as HTMLVideoElement
@@ -265,6 +283,23 @@ describe('cameraCapturePrimitive', () => {
       expect(video.autoplay).toBe(true)
       expect(video.hasAttribute('playsinline')).toBe(true)
       expect(video.getAttribute('aria-label')).toBe('Camera preview')
+    })
+
+    it('waits for the replacement Video to supply its own frame', async () => {
+      const { rendered } = await live()
+      const trigger = rendered.get('captureTrigger')!
+      expect(trigger.hasAttribute('aria-disabled')).toBe(false)
+      const replacement = document.createElement('video')
+      rendered.root.append(replacement)
+      undo.push(bindPart(rendered.instance, 'video', replacement, {}))
+      expect(trigger.getAttribute('aria-disabled')).toBe('true')
+      frame(rendered)
+      expect(trigger.getAttribute('aria-disabled')).toBe('true')
+      stub(replacement, 'readyState', 2)
+      stub(replacement, 'videoWidth', 800)
+      stub(replacement, 'videoHeight', 600)
+      replacement.dispatchEvent(new Event('loadeddata'))
+      expect(trigger.hasAttribute('aria-disabled')).toBe(false)
     })
 
     it('follows a frame of another size', async () => {
@@ -661,6 +696,24 @@ describe('cameraCapturePrimitive', () => {
       expect(track.readyState).toBe('ended')
     })
 
+    it('ignores a late play failure from a replaced Video on the same stream', async () => {
+      const first = Promise.withResolvers<void>()
+      undo.push(
+        stub(HTMLMediaElement.prototype, 'play', vi.fn().mockReturnValueOnce(first.promise)),
+      )
+      const onError = vi.fn()
+      const { rendered, track } = await live({ onError })
+      const replacement = document.createElement('video')
+      rendered.root.append(replacement)
+      undo.push(bindPart(rendered.instance, 'video', replacement, {}))
+      expect(replacement.srcObject).toBe((rendered.get('video') as HTMLVideoElement).srcObject)
+      first.reject(new Error('play failed'))
+      await flush()
+      expect(onError).not.toHaveBeenCalled()
+      expect(statusOf(rendered)).toBe('live')
+      expect(track.readyState).toBe('live')
+    })
+
     it('is none when the play was only cut short', async () => {
       const { rendered, track, onError } = await refusePlay('AbortError')
       expect(onError).not.toHaveBeenCalled()
@@ -796,6 +849,23 @@ describe('cameraCapturePrimitive', () => {
       expect(last().constraints.video).toMatchObject({ deviceId: { exact: 'c' } })
       await last().grant('c')
       expect(said(rendered)).toBe('Using Third')
+    })
+
+    it('does not reuse a pending fallback for a renewed explicit camera choice', async () => {
+      const rendered = render({ deviceId: 'b' })
+      rendered.press('startTrigger')
+      await last().refuse('NotFoundError')
+      expect(last().constraints.video).not.toHaveProperty('deviceId')
+      rendered.update({ deviceId: 'a' })
+      rendered.update({ deviceId: 'b' })
+      expect(devices.calls).toHaveLength(2)
+      const fallback = await last().grant('a')
+      expect(fallback.readyState).toBe('ended')
+      expect(statusOf(rendered)).toBe('starting')
+      expect(last().constraints.video).toMatchObject({ deviceId: { exact: 'b' } })
+      await last().grant('b')
+      expect(statusOf(rendered)).toBe('live')
+      expect((rendered.get('deviceSelect') as HTMLSelectElement).value).toBe('b')
     })
 
     it('stays when `onDeviceIdChange` is canceled', async () => {

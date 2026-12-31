@@ -17,30 +17,30 @@ export function getLiveRegionText(text: string, lastText: string, regionText: st
 
 /** The status region of a widget: a polite, atomic, visually hidden element it writes into. */
 export class LiveStatus {
-  private element: HTMLElement | null = null
-  private lastAnnouncement = ''
+  #element: HTMLElement | null = null
+  #lastAnnouncement = ''
 
   /** Registers the status region, which announcements are written into. */
   setStatusElement(element: HTMLElement | null) {
-    this.element = element
+    this.#element = element
   }
 
   /** Writes `text` into the status region; the same text again is made a new mutation. */
   announce(text: string) {
-    const status = this.element
+    const status = this.#element
     if (!status || text === '') {
       return
     }
-    status.textContent = getLiveRegionText(text, this.lastAnnouncement, status.textContent ?? '')
-    this.lastAnnouncement = text
+    status.textContent = getLiveRegionText(text, this.#lastAnnouncement, status.textContent ?? '')
+    this.#lastAnnouncement = text
   }
 
   /** Empties the status region; the next announcement, the same text included, is a new mutation. */
   clear() {
-    if (this.element) {
-      this.element.textContent = ''
+    if (this.#element) {
+      this.#element.textContent = ''
     }
-    this.lastAnnouncement = ''
+    this.#lastAnnouncement = ''
   }
 
   /** The props of the status region: polite, atomic and visually hidden, always mounted. */

@@ -958,6 +958,28 @@ describe.skipIf(!isJSDOM)('swipeActionsPrimitive', () => {
     })
   })
 
+  it('warns when a named action loses its text after mount', async () => {
+    const row = render()
+    await tick()
+    expect(console.warn).not.toHaveBeenCalled()
+    row.archive.textContent = ''
+    await Promise.resolve()
+    await tick()
+    expect(vi.mocked(console.warn).mock.calls.flat().join('\n')).toContain('no accessible name')
+  })
+
+  it('warns when the label referenced by an action loses its text', async () => {
+    const row = render()
+    row.archive.textContent = ''
+    row.archive.setAttribute('aria-labelledby', row.trigger.id)
+    await tick()
+    expect(console.warn).not.toHaveBeenCalled()
+    row.trigger.textContent = ''
+    await Promise.resolve()
+    await tick()
+    expect(vi.mocked(console.warn).mock.calls.flat().join('\n')).toContain('no accessible name')
+  })
+
   it('warns for an unnamed action and a second full swipe action', async () => {
     const row = render({ archive: { fullSwipe: true }, remove: { fullSwipe: true } })
     row.archive.textContent = ''

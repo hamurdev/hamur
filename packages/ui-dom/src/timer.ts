@@ -1064,6 +1064,7 @@ interface TriggerProps {
 
 const isTriggerDisabled = (state: TimerView, options: TimerFlags, props: TriggerProps) => {
   if (options.outside || options.disabled) return true
+  if (props.action === 'add' && (!Number.isFinite(props.amount) || props.amount < 0)) return true
   const snapshot = snap(state, options)
   return !isTimerActionAvailable(props.action, snapshot.status, snapshot)
 }
@@ -1239,13 +1240,12 @@ export const timerPrimitive = /* @__PURE__ */ definePrimitive({
       },
       attrs: {
         'aria-label': (state, options, props) => {
-          if (props['aria-label'] !== undefined || options.outside) return props['aria-label']
           const named = isTimerTriggerNamed({
             label: props['aria-label'],
             labelledBy: props['aria-labelledby'],
             text: props.text ?? '',
           })
-          if (named) return undefined
+          if (options.outside || named) return props['aria-label']
           const snapshot = snap(state, options as TimerFlags)
           return getTimerTriggerName(props.action, {
             status: snapshot.status,

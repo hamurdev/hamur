@@ -56,6 +56,23 @@ describe('findTextMatches', () => {
     expect(found(text, 'IS', { locale: 'tr' })).toEqual(['IS', '\u0131s'])
   })
 
+  it('preserves decomposed Turkish offsets across both locale and accent choices', () => {
+    const text = 'I\u0307 I i ı'
+    expect(findTextMatches(text, 'i', { locale: 'tr', accentSensitive: true })).toEqual([
+      [0, 2],
+      [5, 6],
+    ])
+    expect(findTextMatches(text, 'ı', { locale: 'tr' })).toEqual([
+      [3, 4],
+      [7, 8],
+    ])
+    expect(findTextMatches(text, 'i', { locale: 'en' })).toEqual([
+      [0, 2],
+      [3, 4],
+      [5, 6],
+    ])
+  })
+
   it('does not throw on a locale that is not one', () => {
     expect(found('One', 'one', { locale: 'not a locale', wholeWord: true })).toEqual(['One'])
   })
@@ -158,14 +175,23 @@ describe('findTextMatches', () => {
   })
 
   it.each([
-    { name: 'family', emoji: '👨‍👩‍👧', part: '👨' },
-    { name: 'skin tone', emoji: '👍🏽', part: '👍' },
-    { name: 'flag', emoji: '🇹🇷', part: '🇹' },
-  ])('keeps a $name whole without Intl.Segmenter', ({ emoji, part }) => {
+    { name: 'family', text: '👨‍👩‍👧', part: '👨' },
+    { name: 'skin tone', text: '👍🏽', part: '👍' },
+    { name: 'flag', text: '🇹🇷', part: '🇹' },
+    {
+      name: 'subdivision flag',
+      text: '🏴\u{e0067}\u{e0062}\u{e0073}\u{e0063}\u{e0074}\u{e007f}',
+      part: '🏴',
+    },
+    { name: 'voiced kana', text: 'ｶﾞ', part: 'ｶ' },
+    { name: 'decomposed Hangul syllable', text: '한'.normalize('NFD'), part: '하' },
+    { name: 'partially composed Hangul syllable', text: '하\u11ab', part: '하' },
+  ])('keeps a $name whole without Intl.Segmenter', ({ text, part }) => {
     vi.stubGlobal('Intl', { ...Intl, Segmenter: undefined })
     try {
-      expect(found(emoji, part)).toEqual([])
-      expect(found(emoji + emoji, emoji)).toEqual([emoji, emoji])
+      expect(found(text, part)).toEqual([])
+      expect(found(text + text, text)).toEqual([text, text])
+      expect(getTextMatchContext('X' + text, [0, 1], part.length)).toBe('X')
     } finally {
       vi.unstubAllGlobals()
     }
