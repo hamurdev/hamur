@@ -171,6 +171,7 @@ The entry in `wrangler.jsonc` for a `cloudflare-kv` mount:
 - `url` is `https://<username>:<password>@<host>` or the `mysql://<username>:<password>@<host>` string PlanetScale shows for a password (`http://` is accepted only for `localhost`); keep it in an environment variable, not in the config file.
 - Items live in one table, `hamur_storage` unless `table` says otherwise, created at first use: give each `planetscale` mount its own table.
 - A branch with safe migrations refuses that `CREATE TABLE`; create the table through a deploy request (`key VARBINARY(1024) NOT NULL PRIMARY KEY`, `value LONGBLOB NOT NULL`, `expires BIGINT`, `mtime BIGINT`) and the driver uses it.
+- `getKeys` and `clear` of a prefix search that primary key, so they read what is under the prefix and not the whole table. The first such call reads the column's type (`SHOW COLUMNS`); a table whose `key` is not `VARBINARY` is scanned instead.
 - A key is at most 1023 bytes and a value at most 30 MiB: a larger one throws `planetscale storage value of key … is too large`, naming the limit.
 - `increment` is atomic across instances: it runs in a transaction under the row's lock, in five requests.
 - The API takes no parameters, so the driver writes keys and values as hex literals; nothing you store can change the statement.

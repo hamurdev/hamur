@@ -53,7 +53,7 @@ import {
 } from './collapsible'
 import type { CollapsibleApi, CollapsibleKind, CollapsibleRenderer } from './collapsible'
 import { EndFollowController, scrollToInstantly } from './follow'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus } from './bound-live-status'
 import { Frame, Timeout } from './popups/timeout'
 import { getOrCreate } from './root-input'
 import { isScrollableX, isScrollableY } from './scrollable'
@@ -209,7 +209,7 @@ function createRuntime(context: Context<any, any>): Runtime {
   let clock: ReasoningDisclosureClock | null = null
   let times = 0
 
-  const status = new LiveStatus()
+  const status = new BoundLiveStatus()
   const closeTimeout = new Timeout()
   const tickTimeout = new Timeout()
   const messageTimeout = new Timeout()
@@ -511,8 +511,7 @@ function createRuntime(context: Context<any, any>): Runtime {
       }
     },
     attachStatus(element) {
-      status.setStatusElement(element)
-      return () => status.setStatusElement(null)
+      return status.bind(element)
     },
   }
 }

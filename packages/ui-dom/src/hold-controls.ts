@@ -24,9 +24,14 @@ export function holdControls(element: Element): (restore?: boolean) => void {
       if (isControl(each) && !each.hasAttribute('disabled')) hold(each)
     }
   }
+  const disabledWrites = (records: MutationRecord[]) =>
+    new Set(
+      records
+        .filter((record) => record.type === 'attributes' && record.attributeName === 'disabled')
+        .map((record) => record.target as Element),
+    )
   const read = (records: MutationRecord[]) => {
-    const written = records.filter((record) => record.type === 'attributes')
-    for (const control of new Set(written.map((record) => record.target as Element))) {
+    for (const control of disabledWrites(records)) {
       if (!isControl(control)) continue
       if (control.hasAttribute('disabled')) held.delete(control)
       else hold(control)
@@ -40,7 +45,7 @@ export function holdControls(element: Element): (restore?: boolean) => void {
   holdAll(element)
   observer.observe(element, { subtree: true, childList: true, attributeFilter: ['disabled'] })
   return (restore = true) => {
-    for (const record of observer.takeRecords()) held.delete(record.target as Element)
+    for (const control of disabledWrites(observer.takeRecords())) held.delete(control)
     observer.disconnect()
     if (restore) for (const control of held) control.removeAttribute('disabled')
     held.clear()

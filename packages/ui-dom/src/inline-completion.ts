@@ -46,7 +46,7 @@ import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { FormReset } from './form-reset'
 import { insertText } from './insert-text'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus } from './bound-live-status'
 import { getTextControlBox, measureTextControlRange } from './popups/textControlAnchor'
 import type { TextControlElement } from './popups/textControlAnchor'
 import { Timeout } from './popups/timeout'
@@ -163,7 +163,7 @@ export class InlineCompletionController {
   private sizing: Sizing | null = null
   private ghost: HTMLElement | null = null
   private acceptElement: HTMLElement | null = null
-  private readonly liveStatus = new LiveStatus()
+  readonly #liveStatus = new BoundLiveStatus()
 
   private given = ''
   private text = ''
@@ -352,8 +352,7 @@ export class InlineCompletionController {
   }
 
   attachStatus(element: HTMLElement) {
-    this.liveStatus.setStatusElement(element)
-    return () => this.liveStatus.setStatusElement(null)
+    return this.#liveStatus.bind(element)
   }
 
   dispose() {
@@ -442,9 +441,14 @@ export class InlineCompletionController {
     this.composing = false
     this.stopRequest()
     if (!this.seen) return
+    const { input, given } = this
     this.show('')
-    // Later, as Chromium sends the blur while a renderer takes the focused field out of the page.
-    queueMicrotask(() => this.clear(REASONS.focusOut, event))
+    // Chromium blurs a field during removal. Only clear the suggestion that lost focus.
+    queueMicrotask(() => {
+      if (this.root && this.input === input && this.given === given && !this.seen) {
+        this.clear(REASONS.focusOut, event)
+      }
+    })
   }
 
   // Later, as a caret can move and a value be written from script before the `input` event.
@@ -528,13 +532,13 @@ export class InlineCompletionController {
       this.draw()
     }
     if (shown === '') {
-      this.liveStatus.clear()
+      this.#liveStatus.clear()
     } else if (!quiet) {
       this.announcement.start(this.options.announceDelay, () => {
         const message = getInlineCompletionAnnouncement(this.options.labels, shown, !this.announced)
         if (message === '') return
         this.announced = true
-        this.liveStatus.announce(message)
+        this.#liveStatus.announce(message)
       })
     }
   }
@@ -642,7 +646,7 @@ export class InlineCompletionController {
     this.report(rest, reason, event)
     this.show(rest, true)
     if (reason === REASONS.acceptPress) {
-      this.liveStatus.announce(getInlineCompletionLabels(this.options.labels).accepted)
+      this.#liveStatus.announce(getInlineCompletionLabels(this.options.labels).accepted)
     }
     return true
   }

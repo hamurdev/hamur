@@ -383,6 +383,44 @@ describe('inlineCompletionPrimitive', () => {
       expect(onSuggestionChange.mock.lastCall![1].reason).toBe(reason)
     })
 
+    it('does not report a pending blur after the field is unmounted', async () => {
+      const onSuggestionChange = vi.fn()
+      const rendered = await shown({ onSuggestionChange })
+      onSuggestionChange.mockClear()
+      rendered.input.blur()
+      rendered.unmount()
+      await wait(0)
+      expect(onSuggestionChange).not.toHaveBeenCalled()
+    })
+
+    it('keeps a new suggestion requested on refocus before a blur settles', async () => {
+      const actionsRef: { current: any } = { current: null }
+      const suggestionAction = vi.fn().mockReturnValueOnce(' world').mockReturnValue(' again')
+      const { input, ghost } = await shown({ actionsRef, suggestionAction })
+      input.blur()
+      input.focus()
+      actionsRef.current.request()
+      expect(ghost.textContent).toBe(' again')
+      await wait(0)
+      expect(ghost.textContent).toBe(' again')
+    })
+
+    it('keeps a controlled suggestion supplied after blur for the next focus', async () => {
+      const onSuggestionChange = vi.fn()
+      const { root, input, ghost, type } = render({ suggestion: '', onSuggestionChange })
+      type('hello')
+      root.update({ suggestion: ' world', onSuggestionChange } as never)
+      await wait(0)
+      expect(ghost.textContent).toBe(' world')
+      input.blur()
+      root.update({ suggestion: ' again', onSuggestionChange } as never)
+      await wait(0)
+      expect(onSuggestionChange).not.toHaveBeenCalled()
+      input.focus()
+      await wait(0)
+      expect(ghost.textContent).toBe(' again')
+    })
+
     it('goes when a value is written from script before a key', async () => {
       const { input } = await shown()
       input.value = 'other'
