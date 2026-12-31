@@ -4,6 +4,61 @@ import type { Head } from "../head.ts"
 import type { Attempt } from "./types.ts"
 import type { Covering, LoadedSlot, PageModule, ResolvedLayout } from "../routes.ts"
 
+/** An on-screen tree finished after a newer run started but before it painted. */
+type Painted = "shown" | "onScreen" | "overtaken" | "failed"
+
+/** Only the update that still owns the screen may replace it with an error page. */
+export function paint(
+  host: NavigatorHost,
+  url: URL,
+  stale: () => boolean,
+  update: () => void | Promise<void>,
+  record?: Attempt,
+  report?: (error: unknown, deliberate: boolean) => void,
+  reload = () => host.loadDocument(url.href),
+): Painted | Promise<Painted> {
+  const { state } = host
+  const reportError = (error: unknown, deliberate = false) => {
+    host.appError(error, "render")
+    if (!deliberate) host.logRenderFailure(error)
+  }
+  const fail = (error: unknown): Painted => {
+    const deliberate = error === state.shownDuringUpdate
+    state.shownDuringUpdate = undefined
+    if (record) record.error = host.toPageError(error)
+    if (report) report(error, deliberate)
+    else {
+      reportError(error, deliberate)
+      if (stale()) return "failed"
+    }
+    if (!host.showErrorPage(error, url)) reload()
+    return "failed"
+  }
+  state.shownDuringUpdate = undefined
+  let pending
+  try {
+    pending = update()
+  } catch (error) {
+    return fail(error)
+  }
+  // A library's boundary can catch the throw from showError during the update.
+  if (state.shownDuringUpdate) {
+    pending?.catch(host.noop)
+    return fail(state.shownDuringUpdate)
+  }
+  if (!pending) return "shown"
+  const { renders } = state
+  const replaced = () => state.destroyed || state.renders !== renders
+  return pending.then(
+    () => (replaced() ? "overtaken" : stale() ? "onScreen" : "shown"),
+    (error: unknown) => {
+      if (!replaced()) return report && stale() ? "failed" : fail(error)
+      if (!stale()) reportError(error)
+      return "overtaken"
+    },
+  )
+}
+
 export function createRepaint(parent: NavigatorHost) {
   const {
     app,
@@ -18,11 +73,8 @@ export function createRepaint(parent: NavigatorHost) {
     syncHead,
     outlets,
     runUpdate,
-    appError,
     showErrorPage,
-    loadDocument,
     navigationError,
-    logRenderFailure,
     logShownError,
     setRouteHeads,
     toPageError,
@@ -111,8 +163,7 @@ export function createRepaint(parent: NavigatorHost) {
     state.shownPayload = next
     committed?.()
     const headChanged = syncHead(url, metaHeads(route), next.boundary !== undefined, match.chain.at(-1)?.files)
-    state.shownDuringUpdate = undefined
-    try {
+    const painted = paint(parent, url, stale, () => {
       const tree = outlets(
         renderTree(match, modules, extras[0], extras[1], extras[2], extras[3], route),
         match,
@@ -120,17 +171,9 @@ export function createRepaint(parent: NavigatorHost) {
         route,
         next,
       )
-      const painted = runUpdate(updateContext(url, route, tree, next), false)
-      if (state.shownDuringUpdate) throw state.shownDuringUpdate
-      if (painted) await painted
-    } catch (error) {
-      const deliberate = error === state.shownDuringUpdate
-      state.shownDuringUpdate = undefined
-      appError(error, "render")
-      if (!deliberate) logRenderFailure(error)
-      if (!showErrorPage(error, url)) loadDocument(url.href)
-      return false
-    }
+      return runUpdate(updateContext(url, route, tree, next), false)
+    })
+    if ((typeof painted === "string" ? painted : await painted) === "failed") return false
     if (headChanged) (app.head as Partial<Head> | undefined)?.apply?.()
     return !stale()
   }

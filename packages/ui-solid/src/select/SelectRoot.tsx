@@ -14,14 +14,10 @@ import type { JSX } from '@solidjs/web'
 import type { ActionDetails } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-import {
-  getSerializedSelectValue,
-  handleHiddenInputInvalid,
-  hasSelectedValue,
-  isGroupedItems,
-  stringifyAsValue,
-} from '@hamur/ui-core'
-import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom'
+import { getSerializedSelectValue, hasSelectedValue } from '@hamur/ui-core/select'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { isGroupedItems, stringifyAsValue } from '@hamur/ui-core/value-label'
+import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import type { SelectRuntime } from '@hamur/ui-dom/popups/selectRuntime'
 import { fieldStateOf } from '@hamur/ui-dom/primitive/fieldControl'
 import {

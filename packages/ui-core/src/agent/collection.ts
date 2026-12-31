@@ -1,4 +1,5 @@
-import { realm, type AnyInstance, type BoundPart } from '../primitive'
+import { realm } from '../primitive/env'
+import type { AnyInstance, BoundPart } from '../primitive'
 import type { Target } from './actions'
 import type { PageReader } from './bridge'
 

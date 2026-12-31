@@ -1,145 +1,153 @@
 {
-  "id": 52279334751,
-  "date": "2026-12-28",
+  "id": 52676686391,
+  "date": "2026-12-30",
   "failed": 0,
-  "chromium": 141245,
+  "chromium": 141337,
   "passed": {
-    "react": 42834,
-    "vue": 51169,
-    "svelte": 51306,
-    "angular": 44138,
-    "solid": 47526,
-    "web": 27039,
-    "core": 15735
+    "react": 42842,
+    "vue": 51179,
+    "svelte": 51314,
+    "angular": 44148,
+    "solid": 47534,
+    "web": 27047,
+    "core": 15932
   },
-  "seconds": 1090,
+  "seconds": 4671,
   "jobs": [
     {
-      "name": "showcase ssr (react,vue)",
-      "label": "SSR React, Vue",
-      "does": "Server rendering and hydration: React, Vue",
+      "name": "gate",
+      "label": "Gate",
+      "does": "What the change needs tested",
       "start": 0,
-      "seconds": 556,
-      "passed": true
-    },
-    {
-      "name": "verify (10)",
-      "label": "Site",
-      "does": "Checks: the build of this site, the server bundle",
-      "start": 0,
-      "seconds": 377,
-      "passed": true
-    },
-    {
-      "name": "verify (1)",
-      "label": "Solid",
-      "does": "Tests in Chromium: Solid",
-      "start": 1,
-      "seconds": 1089,
-      "passed": true
-    },
-    {
-      "name": "verify (2)",
-      "label": "Svelte",
-      "does": "Tests in Chromium: Svelte",
-      "start": 1,
-      "seconds": 1036,
-      "passed": true
-    },
-    {
-      "name": "verify (6)",
-      "label": "Solid, Svelte",
-      "does": "Tests in jsdom: Solid, Svelte",
-      "start": 1,
-      "seconds": 644,
-      "passed": true
-    },
-    {
-      "name": "verify (7)",
-      "label": "Angular, React",
-      "does": "Tests in jsdom: Angular, React",
-      "start": 1,
-      "seconds": 639,
-      "passed": true
-    },
-    {
-      "name": "showcase ssr (svelte,angular)",
-      "label": "SSR Svelte, Angular",
-      "does": "Server rendering and hydration: Svelte, Angular",
-      "start": 1,
-      "seconds": 616,
+      "seconds": 13,
       "passed": true
     },
     {
       "name": "nuxt",
       "label": "Nuxt",
       "does": "The Nuxt module in built apps",
-      "start": 1,
-      "seconds": 516,
+      "start": 107,
+      "seconds": 508,
       "passed": true
     },
     {
       "name": "showcase ssr (solid,html)",
       "label": "SSR Solid, Web",
       "does": "Server rendering and hydration: Solid, Web",
-      "start": 1,
-      "seconds": 504,
+      "start": 155,
+      "seconds": 491,
       "passed": true
     },
     {
-      "name": "verify (11)",
-      "label": "Lint",
-      "does": "Checks: the MCP server of this site. Lint, format and the scripts",
-      "start": 1,
-      "seconds": 209,
+      "name": "showcase ssr (svelte,angular)",
+      "label": "SSR Svelte, Angular",
+      "does": "Server rendering and hydration: Svelte, Angular",
+      "start": 238,
+      "seconds": 603,
       "passed": true
     },
     {
-      "name": "verify (3)",
-      "label": "Angular",
-      "does": "Tests in Chromium: Angular",
-      "start": 2,
-      "seconds": 1075,
+      "name": "showcase ssr (react,vue)",
+      "label": "SSR React, Vue",
+      "does": "Server rendering and hydration: React, Vue",
+      "start": 347,
+      "seconds": 581,
       "passed": true
     },
     {
       "name": "verify (9)",
       "label": "Web, Solid",
       "does": "Tests in Chromium: Web, Solid. Checks: the styled layer, the tests of the styled layer",
-      "start": 2,
-      "seconds": 748,
-      "passed": true
-    },
-    {
-      "name": "verify (4)",
-      "label": "React",
-      "does": "Tests in Chromium: React. Builds: Core, DOM, React, Vue, Svelte, Solid, Angular, Web",
-      "start": 3,
-      "seconds": 434,
+      "start": 1624,
+      "seconds": 453,
       "passed": true
     },
     {
       "name": "verify (12)",
       "label": "Vue, 5 more",
       "does": "Tests in jsdom: Vue, Svelte, Solid, Angular, Core, DOM",
-      "start": 3,
-      "seconds": 410,
+      "start": 1734,
+      "seconds": 430,
       "passed": true
     },
     {
       "name": "verify (8)",
       "label": "Vue, Web",
       "does": "Tests in jsdom: Vue, Web. Checks: the docs data, surface, agent-coverage, contracts, the logic budget, the generated parts",
-      "start": 3,
-      "seconds": 304,
+      "start": 2111,
+      "seconds": 298,
+      "passed": true
+    },
+    {
+      "name": "verify (6)",
+      "label": "Solid, Svelte",
+      "does": "Tests in jsdom: Solid, Svelte",
+      "start": 2597,
+      "seconds": 592,
+      "passed": true
+    },
+    {
+      "name": "verify (1)",
+      "label": "Solid",
+      "does": "Tests in Chromium: Solid",
+      "start": 2609,
+      "seconds": 260,
+      "passed": true
+    },
+    {
+      "name": "verify (4)",
+      "label": "React",
+      "does": "Tests in Chromium: React. Builds: Core, DOM, React, Vue, Svelte, Solid, Angular, Web",
+      "start": 2777,
+      "seconds": 443,
       "passed": true
     },
     {
       "name": "verify (5)",
       "label": "Vue, DOM",
       "does": "Tests in Chromium: Vue, DOM",
-      "start": 6,
-      "seconds": 966,
+      "start": 2879,
+      "seconds": 311,
+      "passed": true
+    },
+    {
+      "name": "verify (10)",
+      "label": "Site",
+      "does": "Checks: the build of this site, the server bundle",
+      "start": 3223,
+      "seconds": 369,
+      "passed": true
+    },
+    {
+      "name": "verify (3)",
+      "label": "Angular",
+      "does": "Tests in Chromium: Angular",
+      "start": 3665,
+      "seconds": 402,
+      "passed": true
+    },
+    {
+      "name": "verify (11)",
+      "label": "Lint",
+      "does": "Checks: the MCP server of this site. Lint, format and the scripts",
+      "start": 3665,
+      "seconds": 215,
+      "passed": true
+    },
+    {
+      "name": "verify (2)",
+      "label": "Svelte",
+      "does": "Tests in Chromium: Svelte",
+      "start": 3775,
+      "seconds": 305,
+      "passed": true
+    },
+    {
+      "name": "verify (7)",
+      "label": "Angular, React",
+      "does": "Tests in jsdom: Angular, React",
+      "start": 3985,
+      "seconds": 686,
       "passed": true
     }
   ]

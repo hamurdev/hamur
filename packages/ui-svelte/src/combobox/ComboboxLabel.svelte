@@ -1,6 +1,6 @@
 <script lang="ts">
   import { handleLabelInteraction } from '@hamur/ui-dom/label'
-  import { getDefaultLabelId } from '@hamur/ui-core'
+  import { getDefaultLabelId } from '@hamur/ui-core/slider'
   import { error } from '@hamur/ui-utils/error'
   import type { ComboboxRuntime } from '@hamur/ui-dom/popups/comboboxRuntime'
   import Part from '../internals/Part.svelte'

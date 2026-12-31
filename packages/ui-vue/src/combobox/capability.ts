@@ -1,12 +1,8 @@
 import { h, onMounted, onUpdated } from 'vue'
 import type { ComputedRef, VNode } from 'vue'
-import {
-  flattenLeafItems,
-  handleHiddenInputInvalid,
-  isGroupedItems,
-  stringifyAsValue,
-  styleToString,
-} from '@hamur/ui-core'
+import { flattenLeafItems, isGroupedItems, stringifyAsValue } from '@hamur/ui-core/value-label'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { styleToString } from '@hamur/ui-core/props'
 import { ComboboxFieldLink, comboboxKind } from '@hamur/ui-dom/combobox-primitive'
 import type { ComboboxKind } from '@hamur/ui-dom/combobox-primitive'
 import { autocompleteKind } from '@hamur/ui-dom/autocomplete'

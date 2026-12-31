@@ -1,4 +1,4 @@
-import { MESSAGE_THREAD_DEFAULTS } from '@hamur/ui-core'
+import { MESSAGE_THREAD_DEFAULTS } from '@hamur/ui-core/message-thread'
 import type { MessageThreadInitialPosition } from '@hamur/ui-core'
 import { getLogSelectorPrehydrationScript } from './log-prehydration'
 

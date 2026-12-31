@@ -2,7 +2,7 @@ import { qrCodePrimitive, qrCodeTags } from '@hamur/ui-dom/qr-code'
 import { defineParts } from '../internals/primitive'
 import { namedByText } from '../internals/own-parts'
 
-export { encodeQrCode, qrCodeToSVG } from '@hamur/ui-core'
+export { encodeQrCode, qrCodeToSVG } from '@hamur/ui-core/qr-code'
 export type {
   QrCodeEncodeOptions,
   QrCodeErrorCorrection,
@@ -10,7 +10,7 @@ export type {
   QrCodeLabels,
   QrCodeMatrix,
 } from '@hamur/ui-core'
-export { qrCodeToBlob, qrCodeToDataURL } from '@hamur/ui-dom'
+export { qrCodeToBlob, qrCodeToDataURL } from '@hamur/ui-dom/qr-code'
 export type { QrCodeDownloadType, QrCodeRasterOptions } from '@hamur/ui-dom'
 
 const parts = defineParts(qrCodePrimitive, qrCodeTags, {

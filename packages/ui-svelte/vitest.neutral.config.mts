@@ -1,4 +1,4 @@
-import { resolve, dirname } from 'node:path'
+import { resolve, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { svelte } from '@sveltejs/vite-plugin-svelte'
 import { awaitEvents } from '../../tests/ui/awaitEvents.mts'
@@ -23,8 +23,21 @@ export default neutralProject({
     svelte(svelteClientOptions),
     ...svelteServerGraph(),
     {
-      // A test file that renders on the server loads the server copy of the adapter (and of every
-      // part) before its tests run, as upstream's `renderToString` is synchronous. Other files do
+      // A component's module says where its server copy is when a test loads it, so a test file that
+      // renders on the server depends on the components it uses and not on all of them.
+      name: 'neutral-svelte-server-copies',
+      enforce: 'pre',
+      transform: (code, id) =>
+        /^src\/[^/]+\/index\.ts$/.test(relative(DIR, id))
+          ? {
+              code: `${code}\n;(globalThis[Symbol.for('hamur/svelte-modules')] ??= []).push(() => import(${JSON.stringify(`${id}?bnssr`)}));\n`,
+              map: null,
+            }
+          : undefined,
+    },
+    {
+      // A test file that renders on the server loads the server copy of the adapter (and of the
+      // parts it loaded) before its tests run, as upstream's `renderToString` is synchronous. Other files do
       // not pay for it.
       name: 'neutral-svelte-load-server-copy',
       enforce: 'pre',
@@ -36,7 +49,10 @@ export default neutralProject({
         ) {
           return undefined
         }
-        return { code: `import ${JSON.stringify(`${SERVER_ADAPTER}?bnssr`)};\n${code}`, map: null }
+        return {
+          code: `import ${JSON.stringify(`${SERVER_ADAPTER}?bnssr`)};\nawait globalThis[Symbol.for('hamur/ssr-load')]();\n${code}`,
+          map: null,
+        }
       },
     },
     {

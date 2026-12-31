@@ -22,7 +22,7 @@ import {
 import type { InjectionKey, PropType, Ref, VNode } from 'vue'
 import { isElementDisabled } from '@hamur/ui-utils/isElementDisabled'
 import { warn } from '@hamur/ui-utils/warn'
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import { MenuHandle, createMenuHandle, menuPrimitive, menuTags } from '@hamur/ui-dom/menu-base'
 import type { MenuParentLink } from '@hamur/ui-dom/menu-base'
 import { MENU_FILTER_PART_ERROR } from '@hamur/ui-dom/popups/menuFilter'

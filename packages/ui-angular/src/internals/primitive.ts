@@ -24,8 +24,9 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal, WritableSignal } from '@angular/core'
-import { parseStyleText } from '@hamur/ui-core'
-import { changeKey, createInstance, defaultKey } from '@hamur/ui-core/primitive/index'
+import { parseStyleText } from '@hamur/ui-core/props'
+import { changeKey, defaultKey } from '@hamur/ui-core/primitive/options'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance, Primitive, SlotRecord, Tracker } from '@hamur/ui-core/primitive/index'
 import type { ReactiveCell } from '@hamur/ui-core/controllable-state'
 import {

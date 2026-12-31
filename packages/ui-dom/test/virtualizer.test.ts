@@ -51,6 +51,13 @@ class FakeResizeObserver {
 
 const cleanups: Array<() => void> = []
 
+async function lockPageScroll() {
+  const html = document.documentElement
+  html.setAttribute('data-base-ui-scroll-locked', '')
+  cleanups.push(() => html.removeAttribute('data-base-ui-scroll-locked'))
+  await Promise.resolve()
+}
+
 beforeEach(() => {
   FakeResizeObserver.instances = []
   ;(window as any).ResizeObserver = FakeResizeObserver
@@ -180,6 +187,21 @@ function setup(overrides: Partial<VirtualizerControllerParams> & { viewport?: nu
   return { params, controller, element, rows, mount, scrollTo, settle, rendered }
 }
 
+function mountNestedScroller() {
+  const { controller, element, mount, rows } = setup({ scrollElement: null })
+  const outer = document.createElement('div')
+  const inner = document.createElement('div')
+  for (const box of [outer, inner]) {
+    Object.defineProperty(box, 'clientHeight', { value: 256 })
+  }
+  document.body.append(outer)
+  outer.append(inner)
+  inner.append(element)
+  outer.style.overflowY = 'auto'
+  mount()
+  return { controller, outer, inner, rows }
+}
+
 describe('VirtualizerController', () => {
   describe('before mount', () => {
     it('renders `initialItemCount` rows from the start, in flow', () => {
@@ -237,6 +259,57 @@ describe('VirtualizerController', () => {
       await scrollTo(3232)
       expect(node).toBeDefined()
       expect(rows.get('105')).toBe(node)
+    })
+  })
+
+  describe('when the page scroll lock changes', () => {
+    it('keeps tracking the focused row after the scroller is rebound', async () => {
+      const { controller, mount, rows, scrollTo } = setup()
+      mount()
+      await lockPageScroll()
+      const row = rows.get('5')!
+      row.focus()
+      expect(document.activeElement).toBe(row)
+      await scrollTo(16_000)
+      expect(controller.getRenderSnapshot().range.start).toBeGreaterThan(5)
+      expect(document.activeElement).toBe(row)
+    })
+
+    it('leaves a pending touch correction with the old scroller', async () => {
+      const { outer, inner, rows } = mountNestedScroller()
+      outer.scrollTop = 3200
+      outer.dispatchEvent(new Event('scroll'))
+      await frame()
+      outer.dispatchEvent(new Event('scrollend'))
+      outer.dispatchEvent(new Event('touchstart'))
+      FakeResizeObserver.report(new Map([[rows.get('98')!, 82]]))
+      expect(outer.scrollTop).toBe(3200)
+
+      inner.style.overflowY = 'auto'
+      await lockPageScroll()
+      outer.dispatchEvent(new Event('touchend'))
+      inner.scrollTop = 6450
+      inner.dispatchEvent(new Event('scroll'))
+      await frame()
+      inner.dispatchEvent(new Event('scrollend'))
+      expect(inner.scrollTop).toBe(6450)
+      FakeResizeObserver.report(new Map([[rows.get('198')!, 82]]))
+      expect(inner.scrollTop).toBe(6500)
+    })
+
+    it('only responds to scroll events from the new scroller', async () => {
+      const { controller, outer, inner } = mountNestedScroller()
+      expect(controller.handle.getScrollElement()).toBe(outer)
+      inner.style.overflowY = 'auto'
+      await lockPageScroll()
+      expect(controller.handle.getScrollElement()).toBe(inner)
+      inner.scrollTop = 16_000
+      outer.dispatchEvent(new Event('scroll'))
+      await frame()
+      expect(controller.getRenderSnapshot().range.start).toBe(0)
+      inner.dispatchEvent(new Event('scroll'))
+      await frame()
+      expect(controller.getRenderSnapshot().range.start).toBeGreaterThan(0)
     })
   })
 
@@ -318,6 +391,90 @@ describe('VirtualizerController', () => {
       expect(element.scrollTop).toBe(16_000 - 8)
     })
 
+    it.each([
+      { name: 'vertical', horizontal: false, rtl: false, start: 64, end: 40 },
+      { name: 'horizontal LTR', horizontal: true, rtl: false, start: 32, end: 48 },
+      { name: 'horizontal RTL', horizontal: true, rtl: true, start: 48, end: 32 },
+    ])('resolves CSS scroll padding for a $name list', ({ horizontal, rtl, start, end }) => {
+      const { controller, element, mount } = setup({
+        orientation: horizontal ? 'horizontal' : 'vertical',
+      })
+      Object.defineProperty(element, horizontal ? 'clientHeight' : 'clientWidth', { value: 160 })
+      element.style.direction = rtl ? 'rtl' : 'ltr'
+      element.style.scrollPaddingTop = '25%'
+      element.style.scrollPaddingBottom = 'calc(12.5% + 8px)'
+      element.style.scrollPaddingLeft = '12.5%'
+      element.style.scrollPaddingRight = 'calc(12.5% + 16px)'
+      mount()
+      const axis = horizontal ? 'scrollLeft' : 'scrollTop'
+      const sign = rtl ? -1 : 1
+      controller.scrollToIndex(500, { align: 'start' })
+      expect(element[axis]).toBe(sign * (16_000 - start))
+      controller.scrollToIndex(500, { align: 'end' })
+      expect(element[axis]).toBe(sign * (16_000 + 32 + end - 256))
+    })
+
+    it.each([
+      { orientation: 'vertical', rtl: false },
+      { orientation: 'horizontal', rtl: false },
+      { orientation: 'horizontal', rtl: true },
+    ] as const)(
+      'uses the space outside a $orientation list for edge padding (rtl $rtl)',
+      ({ orientation, rtl }) => {
+        const outer = document.createElement('div')
+        document.body.append(outer)
+        Object.defineProperties(outer, {
+          clientHeight: { value: 200 },
+          clientWidth: { value: 200 },
+          scrollHeight: { value: 32_200 },
+          scrollWidth: { value: 32_200 },
+        })
+        outer.style.direction = rtl ? 'rtl' : 'ltr'
+        outer.style.scrollPaddingTop = outer.style.scrollPaddingBottom = '20%'
+        outer.style.scrollPaddingLeft = outer.style.scrollPaddingRight = '20%'
+        const { controller, element, mount } = setup({ orientation, scrollElement: outer })
+        outer.append(element)
+        vi.spyOn(element, 'getBoundingClientRect').mockImplementation(
+          () =>
+            new DOMRect(
+              -outer.scrollLeft + (rtl ? -32_100 : 100),
+              100 - outer.scrollTop,
+              32_000,
+              32_000,
+            ),
+        )
+        mount()
+        const axis = orientation === 'vertical' ? 'scrollTop' : 'scrollLeft'
+        const sign = rtl ? -1 : 1
+        controller.scrollToIndex(0, { align: 'start' })
+        expect(outer[axis]).toBe(sign * 60)
+        controller.scrollToIndex(999, { align: 'end' })
+        expect(outer[axis]).toBe(sign * 31_940)
+      },
+    )
+
+    it.each([
+      { edge: 'top', horizontal: false, rtl: false, index: 100, offset: 3136 },
+      { edge: 'bottom', horizontal: false, rtl: false, index: 107, offset: 3264 },
+      { edge: 'left', horizontal: true, rtl: false, index: 100, offset: 3136 },
+      { edge: 'right', horizontal: true, rtl: true, index: 100, offset: -3136 },
+    ])(
+      'reveals a row behind new $edge padding without a resize',
+      ({ edge, horizontal, rtl, index, offset }) => {
+        const { controller, element, mount } = setup({
+          orientation: horizontal ? 'horizontal' : 'vertical',
+        })
+        const axis = horizontal ? 'scrollLeft' : 'scrollTop'
+        element.style.direction = rtl ? 'rtl' : 'ltr'
+        mount()
+        controller.scrollToIndex(100, { align: 'start' })
+        expect(element[axis]).toBe(rtl ? -3200 : 3200)
+        element.style.setProperty(`scroll-padding-${edge}`, '25%')
+        controller.scrollToIndex(index)
+        expect(element[axis]).toBe(offset)
+      },
+    )
+
     it('waits for the mount', () => {
       const { controller, element, mount } = setup()
       controller.scrollToIndex(300, { align: 'start' })
@@ -359,12 +516,15 @@ describe('VirtualizerController', () => {
       expect(element.scrollTop).toBe(3200)
     })
 
-    it('queues corrections during a touch gesture until it ends', async () => {
+    it('keeps touch corrections queued when the same scroller is rebound', async () => {
       const { element, mount, scrollTo, rows, settle } = setup()
       mount()
       await scrollTo(3200)
       settle()
       element.dispatchEvent(new Event('touchstart'))
+      FakeResizeObserver.report(new Map([[rows.get('98')!, 62]]))
+      expect(element.scrollTop).toBe(3200)
+      await lockPageScroll()
       FakeResizeObserver.report(new Map([[rows.get('98')!, 82]]))
       expect(element.scrollTop).toBe(3200)
       element.dispatchEvent(new Event('touchend'))
@@ -787,6 +947,17 @@ describe('VirtualizerController', () => {
       expect(sections.find((section) => section.key.endsWith('F'))?.header).toBe('shown')
       expect(controller.handle.scrollToGroup('Z')).toBe(false)
       expect(element.scrollTop).toBe(5 * 11 * 32 - 20)
+    })
+
+    it('realigns a group when the sticky header changes without a resize', () => {
+      const { controller, element, mount } = grouped()
+      element.style.scrollPaddingTop = '24px'
+      mount()
+      controller.handle.scrollToGroup('F')
+      expect(element.scrollTop).toBe(5 * 11 * 32 - 24)
+      element.style.scrollPaddingTop = 'calc(25% + 8px)'
+      controller.handle.scrollToGroup('F')
+      expect(element.scrollTop).toBe(5 * 11 * 32 - 72)
     })
 
     it('stays on the header as the rows before it are measured', () => {

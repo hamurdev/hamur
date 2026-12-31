@@ -10,15 +10,25 @@ const functions = (page: Page, from = 0) =>
 
 browserDescribe("Form", () => {
   eachPreview((library, target) => {
-    if (library === "vue")
+    if (["angular", "preact", "react", "solid", "svelte", "vue"].includes(library)) {
       browserTest("a mounted form switches from a handler to a GET action", target, async (page) => {
         await page.goto("/submit")
-        await page.click("Use URL")
+        await page.click("Switch actions")
         await page.click("Follow action")
         await page.waitForPage("About", "/about")
         expect(page.documents).toHaveLength(1)
         expect(page.problems()).toEqual([])
       })
+      browserTest("a mounted form switches from a GET action to a handler", target, async (page) => {
+        await page.goto("/submit")
+        await page.click("Switch actions")
+        await page.click("Save action")
+        await page.waitForText("Saved: form")
+        expect(functions(page)).toEqual([`/_hamur/fn/${doorId("saveSubmit")}`])
+        expect(page.documents).toHaveLength(1)
+        expect(page.problems()).toEqual([])
+      })
+    }
     browserTest(
       "a Form post is one call of saveForm and one read of loadForm, with no document request",
       target,

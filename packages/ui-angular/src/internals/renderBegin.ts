@@ -1,5 +1,5 @@
 import { ChangeDetectorRef, DestroyRef, ElementRef, inject, untracked } from '@angular/core'
-import { makeEventPreventable } from '@hamur/ui-core'
+import { makeEventPreventable } from '@hamur/ui-core/props'
 import type { SlotRecord } from '@hamur/ui-core/primitive/index'
 import { slotEventTypes } from '@hamur/ui-dom/primitive/index'
 

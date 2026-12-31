@@ -1,6 +1,6 @@
 import { createMemo } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getFileUploadErrorText, getFileUploadItemState } from '@hamur/ui-core'
+import { getFileUploadErrorText, getFileUploadItemState } from '@hamur/ui-core/file-upload'
 import type { FileUploadError } from '@hamur/ui-core'
 import { fileUploadModel, fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
 import type { FileUploadOptions, FileUploadView } from '@hamur/ui-dom/file-upload'

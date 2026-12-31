@@ -1,5 +1,6 @@
 import { EMPTY_ARRAY, EMPTY_OBJECT } from '@hamur/ui-utils/empty'
-import { createGenericEventDetails, mergeProps, REASONS, toNativeEvent } from '@hamur/ui-core'
+import { createGenericEventDetails, REASONS, toNativeEvent } from '@hamur/ui-core/events'
+import { mergeProps } from '@hamur/ui-core/props'
 import { FOCUSABLE_POPUP_PROPS, TYPEAHEAD_RESET_MS } from './constants'
 import { Timeout } from './timeout'
 import type { RefLike } from './types'

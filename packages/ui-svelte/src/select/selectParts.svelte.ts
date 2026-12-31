@@ -1,7 +1,7 @@
 import { getContext, setContext, untrack } from 'svelte'
-import { isGroupedItems } from '@hamur/ui-core'
+import { isGroupedItems } from '@hamur/ui-core/value-label'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom'
+import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import type { SelectRuntime } from '@hamur/ui-dom/popups/selectRuntime'
 import {
   SelectFieldLink,

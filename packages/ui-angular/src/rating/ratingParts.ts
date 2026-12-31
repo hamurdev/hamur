@@ -9,7 +9,7 @@ import {
   signal,
   untracked,
 } from '@angular/core'
-import { getRatingValueText } from '@hamur/ui-core'
+import { getRatingValueText } from '@hamur/ui-core/rating'
 import type { RatingApi } from '@hamur/ui-dom/rating'
 import {
   RatingFieldLink,

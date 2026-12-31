@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { getRatingValueText } from '@hamur/ui-core'
+import { getRatingValueText } from '@hamur/ui-core/rating'
 import { ratingModel, ratingPrimitive } from '@hamur/ui-dom/rating'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { instanceContext, usePart, useRootInstance, useSelect } from '../../internals/primitive'

@@ -9,7 +9,8 @@ import {
 } from 'solid-js'
 import type { Context } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { formatDayNumber, getCalendarPeriodText, getWeekdayName, parseDate } from '@hamur/ui-core'
+import { formatDayNumber, getWeekdayName, parseDate } from '@hamur/ui-core/date'
+import { getCalendarPeriodText } from '@hamur/ui-core/calendar'
 import type {
   CalendarDayPartState,
   CalendarGrid as CalendarGridData,

@@ -15,7 +15,7 @@ export type { PaymentCardCvcState } from './cvc'
 export type { PaymentCardExpiryState } from './expiry'
 export type { PaymentCardNumberState } from './number'
 export type { PaymentCardBrandState, PaymentCardRootState } from './parts'
-export { PAYMENT_CARD_BRANDS } from '@hamur/ui-core'
+export { PAYMENT_CARD_BRANDS } from '@hamur/ui-core/payment-card'
 export type { PaymentCardBrandInfo, PaymentCardError, PaymentCardLabels } from '@hamur/ui-core'
 export type {
   PaymentCardBrandChangeEventDetails,

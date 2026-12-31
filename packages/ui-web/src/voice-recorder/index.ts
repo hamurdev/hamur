@@ -1,4 +1,4 @@
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import {
   VoiceRecorderFieldLink,
   getVoiceRecorderErrorText,
@@ -19,7 +19,7 @@ import { defineParts } from '../internals/primitive'
 import type { Elements, PartHooks } from '../internals/primitive'
 import { fallbackText } from '../internals/text'
 
-export { DEFAULT_VOICE_RECORDER_LABELS } from '@hamur/ui-core'
+export { DEFAULT_VOICE_RECORDER_LABELS } from '@hamur/ui-core/voice-recorder'
 export type { VoiceRecording, VoiceRecorderMode, VoiceRecorderTimeType } from '@hamur/ui-core'
 
 const ROOT = `${ELEMENT_PREFIX}-voice-recorder`

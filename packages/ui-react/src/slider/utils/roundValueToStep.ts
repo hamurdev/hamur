@@ -1,1 +1,1 @@
-export { getDecimalPrecision, roundValueToStep } from '@hamur/ui-core'
+export { getDecimalPrecision, roundValueToStep } from '@hamur/ui-core/slider'

@@ -13,7 +13,17 @@
         "skipped": 1
       },
       "core/jsdom": {
-        "passed": 17,
+        "passed": 31,
+        "failed": 0,
+        "skipped": 0
+      },
+      "dom/chromium": {
+        "passed": 1,
+        "failed": 0,
+        "skipped": 0
+      },
+      "dom/jsdom": {
+        "passed": 1,
         "failed": 0,
         "skipped": 0
       },
@@ -110,17 +120,17 @@
     },
     "agent-avatar": {
       "core/jsdom": {
-        "passed": 68,
+        "passed": 75,
         "failed": 0,
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 34,
+        "passed": 40,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 34,
+        "passed": 40,
         "failed": 0,
         "skipped": 0
       },
@@ -294,12 +304,12 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 49,
+        "passed": 57,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 40,
+        "passed": 48,
         "failed": 0,
         "skipped": 9
       },
@@ -565,19 +575,19 @@
     },
     "announcement-banner": {
       "core/jsdom": {
-        "passed": 35,
+        "passed": 38,
         "failed": 0,
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 63,
+        "passed": 77,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 59,
+        "passed": 69,
         "failed": 0,
-        "skipped": 4
+        "skipped": 8
       },
       "neutral-angular/chromium": {
         "passed": 72,
@@ -647,12 +657,12 @@
     },
     "autocomplete": {
       "angular/chromium": {
-        "passed": 9,
+        "passed": 10,
         "failed": 0,
         "skipped": 0
       },
       "angular/jsdom": {
-        "passed": 9,
+        "passed": 10,
         "failed": 0,
         "skipped": 0
       },
@@ -953,12 +963,12 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 21,
+        "passed": 32,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 21,
+        "passed": 32,
         "failed": 0,
         "skipped": 0
       },
@@ -2747,12 +2757,12 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 102,
+        "passed": 107,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 102,
+        "passed": 107,
         "failed": 0,
         "skipped": 0
       },
@@ -2864,12 +2874,12 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 63,
+        "passed": 64,
         "failed": 0,
         "skipped": 1
       },
       "dom/jsdom": {
-        "passed": 64,
+        "passed": 65,
         "failed": 0,
         "skipped": 0
       },
@@ -4536,12 +4546,12 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 12,
+        "passed": 17,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 12,
+        "passed": 17,
         "failed": 0,
         "skipped": 0
       },
@@ -4720,7 +4730,7 @@
         "skipped": 0
       },
       "core/jsdom": {
-        "passed": 147,
+        "passed": 153,
         "failed": 0,
         "skipped": 0
       },
@@ -5352,7 +5362,7 @@
         "skipped": 0
       },
       "core/jsdom": {
-        "passed": 127,
+        "passed": 132,
         "failed": 0,
         "skipped": 0
       },
@@ -5511,7 +5521,7 @@
         "skipped": 0
       },
       "core/jsdom": {
-        "passed": 44,
+        "passed": 47,
         "failed": 0,
         "skipped": 0
       },
@@ -5638,14 +5648,14 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 24,
+        "passed": 26,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 24,
+        "passed": 25,
         "failed": 0,
-        "skipped": 0
+        "skipped": 1
       },
       "neutral-angular/chromium": {
         "passed": 178,
@@ -6066,14 +6076,14 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 17,
+        "passed": 18,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
         "passed": 17,
         "failed": 0,
-        "skipped": 0
+        "skipped": 1
       },
       "neutral-angular/chromium": {
         "passed": 31,
@@ -8523,62 +8533,62 @@
         "skipped": 0
       },
       "neutral-angular/chromium": {
-        "passed": 90,
+        "passed": 92,
         "failed": 0,
         "skipped": 2
       },
       "neutral-angular/jsdom": {
-        "passed": 84,
+        "passed": 86,
         "failed": 0,
         "skipped": 8
       },
       "neutral-solid/chromium": {
-        "passed": 92,
+        "passed": 94,
         "failed": 0,
         "skipped": 0
       },
       "neutral-solid/jsdom": {
-        "passed": 86,
+        "passed": 88,
         "failed": 0,
         "skipped": 6
       },
       "neutral-svelte/chromium": {
-        "passed": 92,
+        "passed": 94,
         "failed": 0,
         "skipped": 0
       },
       "neutral-svelte/jsdom": {
-        "passed": 86,
+        "passed": 88,
         "failed": 0,
         "skipped": 6
       },
       "neutral-vue/chromium": {
-        "passed": 92,
+        "passed": 94,
         "failed": 0,
         "skipped": 0
       },
       "neutral-vue/jsdom": {
-        "passed": 86,
+        "passed": 88,
         "failed": 0,
         "skipped": 6
       },
       "neutral-web/chromium": {
-        "passed": 80,
+        "passed": 82,
         "failed": 0,
         "skipped": 12
       },
       "neutral-web/jsdom": {
-        "passed": 74,
+        "passed": 76,
         "failed": 0,
         "skipped": 18
       },
       "react-next-upstream/chromium": {
-        "passed": 92,
+        "passed": 94,
         "failed": 0,
         "skipped": 0
       },
       "react-next-upstream/jsdom": {
-        "passed": 86,
+        "passed": 88,
         "failed": 0,
         "skipped": 6
       },
@@ -9326,12 +9336,12 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 14,
+        "passed": 19,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 14,
+        "passed": 19,
         "failed": 0,
         "skipped": 0
       },
@@ -10502,62 +10512,62 @@
         "skipped": 0
       },
       "neutral-angular/chromium": {
-        "passed": 140,
+        "passed": 142,
         "failed": 0,
         "skipped": 2
       },
       "neutral-angular/jsdom": {
-        "passed": 129,
+        "passed": 131,
         "failed": 0,
         "skipped": 13
       },
       "neutral-solid/chromium": {
-        "passed": 142,
+        "passed": 144,
         "failed": 0,
         "skipped": 0
       },
       "neutral-solid/jsdom": {
-        "passed": 131,
+        "passed": 133,
         "failed": 0,
         "skipped": 11
       },
       "neutral-svelte/chromium": {
-        "passed": 142,
+        "passed": 144,
         "failed": 0,
         "skipped": 0
       },
       "neutral-svelte/jsdom": {
-        "passed": 131,
+        "passed": 133,
         "failed": 0,
         "skipped": 11
       },
       "neutral-vue/chromium": {
-        "passed": 142,
+        "passed": 144,
         "failed": 0,
         "skipped": 0
       },
       "neutral-vue/jsdom": {
-        "passed": 131,
+        "passed": 133,
         "failed": 0,
         "skipped": 11
       },
       "neutral-web/chromium": {
-        "passed": 114,
+        "passed": 116,
         "failed": 0,
         "skipped": 28
       },
       "neutral-web/jsdom": {
-        "passed": 103,
+        "passed": 105,
         "failed": 0,
         "skipped": 39
       },
       "react-next-upstream/chromium": {
-        "passed": 142,
+        "passed": 144,
         "failed": 0,
         "skipped": 0
       },
       "react-next-upstream/jsdom": {
-        "passed": 131,
+        "passed": 133,
         "failed": 0,
         "skipped": 11
       },
@@ -10576,10 +10586,10 @@
       "dom/chromium": {
         "passed": 19,
         "failed": 0,
-        "skipped": 46
+        "skipped": 49
       },
       "dom/jsdom": {
-        "passed": 46,
+        "passed": 49,
         "failed": 0,
         "skipped": 19
       },
@@ -12485,12 +12495,12 @@
         "skipped": 0
       },
       "vue/chromium": {
-        "passed": 25,
+        "passed": 26,
         "failed": 0,
         "skipped": 0
       },
       "vue/jsdom": {
-        "passed": 25,
+        "passed": 26,
         "failed": 0,
         "skipped": 0
       }
@@ -13736,12 +13746,12 @@
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 1,
+        "passed": 4,
         "failed": 0,
         "skipped": 0
       },
       "dom/jsdom": {
-        "passed": 1,
+        "passed": 4,
         "failed": 0,
         "skipped": 0
       },
@@ -15494,17 +15504,17 @@
         "skipped": 3
       },
       "core/jsdom": {
-        "passed": 1352,
+        "passed": 1382,
         "failed": 0,
         "skipped": 0
       },
       "dom/chromium": {
-        "passed": 436,
+        "passed": 440,
         "failed": 0,
         "skipped": 5
       },
       "dom/jsdom": {
-        "passed": 811,
+        "passed": 815,
         "failed": 0,
         "skipped": 8
       },

@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
 import type { PaginationChangeReason, PaginationEntry, PaginationLabels } from '@hamur/ui-core'
-import { getPaginationValueText, getPaginationValues } from '@hamur/ui-core'
+import { getPaginationValueText, getPaginationValues } from '@hamur/ui-core/pagination'
 import {
   PAGINATION_ELLIPSIS_TEXT,
   getPaginationControlTag,

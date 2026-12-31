@@ -1,4 +1,4 @@
-import { getCalendarMonthOptions, getCalendarYearOptions } from '@hamur/ui-core'
+import { getCalendarMonthOptions, getCalendarYearOptions } from '@hamur/ui-core/calendar'
 import { calendarPrimitive, calendarTags } from '@hamur/ui-dom/calendar-primitive'
 import { defineCalendarParts, singleValueRoot } from '../internals/calendar'
 import type { Elements } from '../internals/primitive'

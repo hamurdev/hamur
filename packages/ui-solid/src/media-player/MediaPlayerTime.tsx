@@ -1,6 +1,6 @@
 import { createComponent, createMemo, merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getMediaPlayerTimeParts } from '@hamur/ui-core'
+import { getMediaPlayerTimeParts } from '@hamur/ui-core/media-player'
 import type { MediaPlayerTimeType } from '@hamur/ui-core'
 import type { PartProps } from '../internals/Element'
 import { usePart } from '../internals/primitive'

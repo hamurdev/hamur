@@ -3,13 +3,13 @@
  * an item's key and value, a group named by its label, and the hidden inputs of a form value.
  * The items are the author's markup: each `<hamur-<id>-item>` is a part of its own.
  */
+import { findItemIndex } from '@hamur/ui-core/item-equality'
 import {
-  findItemIndex,
   hasNullItemLabel,
   resolveSelectedLabel,
   resolveSelectedLabels,
   stringifyAsValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/value-label'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { controlLabelHooks } from '@hamur/ui-dom/author-labels'
 import { interactWithLabel } from '@hamur/ui-dom/label'

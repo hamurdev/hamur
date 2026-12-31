@@ -999,6 +999,25 @@ describe("Await and useDeferred (10 section 2.5)", () => {
 describe("useAsyncData", () => {
   const app = () => ({ asyncData: createAsyncData({ ssr: true }) }) as unknown as AppContext
 
+  test("a refresh during the first render puts the replacement in HTML and the payload", async () => {
+    const asyncData = createAsyncData({ ssr: true })
+    let runs = 0
+    const Page = () => {
+      const entry = useAsyncData<string>("k", async () => {
+        const run = ++runs
+        await Bun.sleep(run === 1 ? 30 : 10)
+        return `v${run}`
+      })
+      if (runs === 1) void entry.refresh()
+      return () => `${entry.status()} ${entry.data()}`
+    }
+    const app = { asyncData } as unknown as AppContext
+    const output = await html([{ id: "p", component: Page as never }], { app })
+    await asyncData.settled()
+    expect(asyncData.dump()).toEqual({ k: { data: "v2" } })
+    expect(output).toContain("success v2")
+  })
+
   for (const stream of [false, true]) {
     test(`renders again until entries started by earlier data have finished (stream: ${stream})`, async () => {
       const calls: string[] = []

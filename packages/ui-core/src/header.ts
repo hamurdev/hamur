@@ -19,7 +19,7 @@ export const HEADER_ROW_SHIFT = '--header-row-shift'
 export const HEADER_CSS = [
   STICKY_CSS,
   '[data-slot="header"]:focus-within:not(:active) [data-scroll-policy][data-shifted]{translate:none!important;transition:none!important}',
-  `[data-slot="header"]:not(:active):has([data-scroll-policy="static"]:focus-within){${HEADER_STATIC_HEIGHT}:0px!important}`,
+  `[data-slot="header"]:not(:active):has([data-header-static]:focus-within){${HEADER_STATIC_HEIGHT}:0px!important}`,
 ].join('')
 
 const TOLERANCE = 0.5

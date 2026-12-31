@@ -7,7 +7,8 @@ import {
   untrack,
   useContext,
 } from 'solid-js'
-import { createFieldFocusTracker, DEFAULT_VALIDITY_STATE, getAriaLabelledBy } from '@hamur/ui-core'
+import { createFieldFocusTracker, DEFAULT_VALIDITY_STATE } from '@hamur/ui-core/field'
+import { getAriaLabelledBy } from '@hamur/ui-core/labelable'
 import type { FieldContextValue, FieldValidationValue } from '@hamur/ui-dom/field'
 import type { FieldControlRegistration, FormContextValue, Props, Ref } from '@hamur/ui-core'
 import { useBaseUiId } from './ids'

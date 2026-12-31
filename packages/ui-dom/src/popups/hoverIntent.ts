@@ -2,7 +2,7 @@ import { ownerDocument } from '@hamur/ui-utils/owner'
 import { Timeout } from './timeout'
 import { closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { isElement } from '@floating-ui/utils/dom'
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 export type Delay = number | { open?: number | undefined; close?: number | undefined }
 type PopupInteractionStore = any
 type PopupInteractionContext = any

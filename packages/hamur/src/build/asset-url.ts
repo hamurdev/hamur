@@ -4,7 +4,8 @@ import { formatPosition, shownPath } from "../config/errors.ts"
 import { mapImport } from "./imports.ts"
 import { matchFiles } from "./build-reads.ts"
 import type { HamurContext } from "./context.ts"
-import { serverOnlyFile } from "./import-guard.ts"
+import type { AssetUrl } from "./assets.ts"
+import { checkBrowserFile, serverOnlyFile } from "./import-guard.ts"
 import { fromRealPath, importPath } from "./paths.ts"
 import { SCRIPT_EXTENSIONS } from "./query.ts"
 import { applyEdits, closing, findCalls, mask, members, type Edit } from "./source-scan.ts"
@@ -25,7 +26,8 @@ const EXTENSION = /\.[A-Za-z0-9]+$/
 interface AssetUrlScope {
   hamur: HamurContext
   /** The asset URL of a file, which the writer may emit. */
-  url: (file: string, source?: string, importer?: string) => Promise<string>
+  url: AssetUrl
+  target: BuildTarget
   warn: (message: string) => void
 }
 
@@ -74,7 +76,9 @@ export async function rewriteAssetUrls(
 ): Promise<string | undefined> {
   // Only a call whose base is import.meta.url is rewritten, and that needs "meta" in the code.
   if (!code.includes("meta")) return undefined
-  const { hamur, url, warn } = scope
+  const { hamur, warn } = scope
+  const url = (path: string) =>
+    scope.url(checkBrowserFile(hamur, path, { importer: file, form: "new URL", target: scope.target }), path)
   const { rootDir } = hamur.options
   const masked = mask(code, { jsx })
   const workers = findCalls(masked, ["new\\s+(?:Shared)?Worker"])
@@ -140,7 +144,7 @@ export async function rewriteAssetUrls(
       edits.push({
         start: call.start,
         end: call.close + 1,
-        text: `new URL(${JSON.stringify(await url(target, target, file))}, __hamurAssetBase())`,
+        text: `new URL(${JSON.stringify(await url(target))}, __hamurAssetBase())`,
       })
       names.add("__hamurAssetBase")
       continue
@@ -168,7 +172,7 @@ export async function rewriteAssetUrls(
         .sort()
         .map(
           async (name) =>
-            `${JSON.stringify(`${pattern.slice(0, slash)}/${name}`)}: ${JSON.stringify(await url(join(directory, name), undefined, file))}`,
+            `${JSON.stringify(`${pattern.slice(0, slash)}/${name}`)}: ${JSON.stringify(await url(join(directory, name)))}`,
         ),
     )
     edits.push({
@@ -191,11 +195,7 @@ export async function rewriteAssetUrls(
 const warned = new WeakMap<HamurContext, Set<string>>()
 
 /** `hamur:asset-url`. Every script module outside a server-only file of the server build, `node_modules` included, as Vite's core transforms. */
-export function assetUrlStep(
-  hamur: HamurContext,
-  target: BuildTarget,
-  url: (file: string, source?: string, importer?: string) => Promise<string>,
-): ChainStep {
+export function assetUrlStep(hamur: HamurContext, target: BuildTarget, url: AssetUrl): ChainStep {
   const serverOnly = target === "server" ? serverOnlyFile(hamur) : undefined
   const seen = warned.get(hamur) ?? new Set<string>()
   warned.set(hamur, seen)
@@ -210,6 +210,6 @@ export function assetUrlStep(
     code: NEW_URL,
     sees: (path, namespace, loaded) =>
       namespace === "file" && (loaded ? COMPILED : FROM_DISK).test(path) && !serverOnly?.(path),
-    transform: (code, { path, loader }) => rewriteAssetUrls(code, path, loader !== "ts", { hamur, url, warn }),
+    transform: (code, { path, loader }) => rewriteAssetUrls(code, path, loader !== "ts", { hamur, url, warn, target }),
   }
 }

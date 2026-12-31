@@ -1,7 +1,7 @@
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import { LONG_PRESS_DELAY, LongPressController } from '../long-press'
 import type { LongPressDetails, LongPressEventLike, LongPressState } from '../long-press'
 import { stopEvent } from './event'

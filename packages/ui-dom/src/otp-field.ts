@@ -3,11 +3,10 @@ import { ownerDocument } from '@hamur/ui-utils/owner'
 import { platform } from '@hamur/ui-utils/platform'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { clampValue } from '@hamur/ui-core/range'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import {
-  REASONS,
-  clampValue,
-  createFieldFocusTracker,
-  createGenericEventDetails,
   getOTPActiveIndex,
   getOTPFieldConfig,
   getOTPFocusRedirectIndex,
@@ -16,19 +15,14 @@ import {
   getOTPInputStateParts,
   getOTPKeyDownAction,
   hasValidOTPLength,
-  isComposingKeyEvent,
   normalizeOTPValue,
   normalizeOTPValueWithDetails,
   resolveOTPValue,
-} from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInputStyle,
-  opt,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/otp-field'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInputStyle } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   Behavior,

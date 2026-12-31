@@ -1,4 +1,4 @@
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import { navigationMenuPrimitive, navigationMenuTags } from '@hamur/ui-dom/navigation-menu'
 import type { NavigationMenuRuntime } from '@hamur/ui-dom/navigation-menu'
 import { keyOf } from '../internals/composite'
