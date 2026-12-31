@@ -222,6 +222,274 @@ describe('MaskedInputController', () => {
     )
   })
 
+  it('passes only raw characters to the mask when insertion moves a separator', () => {
+    const mask = vi.fn((_value: string) => '99-99')
+    const { input, beforeInput } = setup({ mask, value: '123' })
+    expect(input.value).toBe('12-3')
+    input.setSelectionRange(0, 0)
+    mask.mockClear()
+    beforeInput('insertText', '9')
+    expect(input.value).toBe('91-23')
+    expect(mask.mock.calls.map(([value]) => value)).toContain('9123')
+    expect(mask.mock.calls.some(([value]) => value.includes('-'))).toBe(false)
+  })
+
+  it('omits the overwritten digit from the raw candidate', () => {
+    const mask = vi.fn((_value: string) => '999')
+    const { input, beforeInput } = setup({ mask, value: '123', overwrite: true })
+    input.setSelectionRange(0, 0)
+    mask.mockClear()
+    beforeInput('insertText', '9')
+    expect(input.value).toBe('923')
+    const candidates = mask.mock.calls.map(([value]) => value)
+    expect(candidates).toContain('923')
+    expect(candidates).not.toContain('9123')
+  })
+
+  it.each([
+    {
+      name: 'tail of an overwrite',
+      mask: (value: string) => (value.startsWith('9') ? '99' : '999'),
+      value: '123',
+      overwrite: true,
+      caret: 0,
+      data: '9',
+      attempted: '9123',
+    },
+    {
+      name: 'prefix of an insertion',
+      mask: (value: string) => (value.endsWith('x') ? 'aaa' : '99*'),
+      value: '12',
+      overwrite: false,
+      caret: 2,
+      data: 'x',
+      attempted: '12x',
+    },
+  ])(
+    'refuses a mask change that loses the $name',
+    ({ mask, value, overwrite, caret, data, attempted }) => {
+      const { input, beforeInput, hidden, request, params } = setup({ mask, value, overwrite })
+      input.setSelectionRange(caret, caret)
+      beforeInput('insertText', data)
+      expect(request).not.toHaveBeenCalled()
+      expect(hidden.value).toBe(value)
+      expect(input.value).toBe(value)
+      expect(input.selectionStart).toBe(caret)
+      expect(params().onInvalid).toHaveBeenCalledTimes(1)
+      expect(params().onInvalid).toHaveBeenCalledWith(
+        attempted,
+        expect.objectContaining({ reason: 'input-change' }),
+      )
+    },
+  )
+
+  it('retains the original mask after a refused second pass', () => {
+    const { controller, input, beforeInput, request } = setup({
+      mask: (value) => (value === '912' ? '99' : '999'),
+      value: '12',
+    })
+    expect(controller.model().complete).toBe(false)
+    input.setSelectionRange(0, 0)
+    beforeInput('insertFromPaste', '9x')
+    expect(request).not.toHaveBeenCalled()
+    expect(controller.model().complete).toBe(false)
+  })
+
+  it('deletes only once when Backspace shortens the mask', () => {
+    const { input, request, beforeInput } = setup({
+      mask: (value) => (value.length > 1 ? '99' : '9'),
+      value: '12',
+    })
+    expect(input.value).toBe('12')
+    input.setSelectionRange(2, 2)
+    beforeInput('deleteContentBackward')
+    expect(input.value).toBe('1')
+    expect(input.selectionStart).toBe(1)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith('1', expect.objectContaining({ reason: 'input-clear' }))
+  })
+
+  it('maps a deletion caret past a removed separator using the remaining slots', () => {
+    const { input, beforeInput } = setup({
+      mask: (value) => (value.length > 3 ? '99-99' : '999'),
+      value: '1234',
+    })
+    expect(input.value).toBe('12-34')
+    input.setSelectionRange(3, 4)
+    beforeInput('deleteContentBackward')
+    expect(input.value).toBe('124')
+    expect(input.selectionStart).toBe(2)
+  })
+
+  it('fits the retained prefix when the new mask loses multiple slots', () => {
+    const { input, hidden, beforeInput, request } = setup({
+      mask: (value) => (value.length > 3 ? '9999' : '99'),
+      value: '1234',
+    })
+    expect(input.value).toBe('1234')
+    input.setSelectionRange(4, 4)
+    beforeInput('deleteContentBackward')
+    expect(request).toHaveBeenCalledWith('12', expect.objectContaining({ complete: true }))
+    expect(input.value).toBe('12')
+    expect(hidden.value).toBe('12')
+    expect(input.selectionStart).toBe(2)
+  })
+
+  it.each(['insertText', 'insertFromPaste'])(
+    'keeps the current mask for a separator-only %s over selected digits',
+    (type) => {
+      const { input, request, beforeInput, params } = setup({
+        mask: (value) => (value.length > 2 ? '99-99' : '99'),
+        value: '1234',
+      })
+      expect(input.value).toBe('12-34')
+      input.setSelectionRange(3, 5)
+      beforeInput(type, '-')
+      expect(input.value).toBe('12-34')
+      expect(request).not.toHaveBeenCalled()
+      expect(params().onInvalid).not.toHaveBeenCalled()
+    },
+  )
+
+  it('keeps the unselected suffix when replacement shortens the mask', () => {
+    const { input, request, beforeInput } = setup({
+      mask: (value) => (value.length > 3 ? '999-999' : '999'),
+      value: '123456',
+    })
+    expect(input.value).toBe('123-456')
+    input.setSelectionRange(1, 6)
+    beforeInput('insertText', '9')
+    expect(input.value).toBe('196')
+    expect(input.selectionStart).toBe(2)
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith('196', expect.objectContaining({ complete: true }))
+  })
+
+  it.each(['paste', 'autofill'])('expands a short mask during %s', (method) => {
+    const { input, hidden, request, beforeInput, nativeInput, params } = setup({
+      mask: (value) => (value.length > 3 ? '999-999' : '999'),
+    })
+    if (method === 'paste') beforeInput('insertFromPaste', '123456')
+    else nativeInput('123456')
+    expect(input.value).toBe('123-456')
+    expect(input.selectionStart).toBe(7)
+    expect(hidden.value).toBe('123456')
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(params().onInvalid).not.toHaveBeenCalled()
+    expect(params().onComplete).toHaveBeenCalledTimes(1)
+  })
+
+  it('expands a full mask when typing a digit between existing digits', () => {
+    const { input, beforeInput, params } = setup({
+      mask: (value) => (value.length > 3 ? '99-99' : '999'),
+      value: '123',
+    })
+    input.setSelectionRange(1, 1)
+    beforeInput('insertText', '9')
+    expect(input.value).toBe('19-23')
+    expect(input.selectionStart).toBe(2)
+    expect(params().onInvalid).not.toHaveBeenCalled()
+  })
+
+  it.each(['beforeinput', 'input'])('preserves a full mask on overflow via %s', (method) => {
+    const { input, request, params, beforeInput, render } = setup({ mask: '999', value: '123' })
+    input.setSelectionRange(1, 1)
+    if (method === 'beforeinput') beforeInput('insertText', '9')
+    else {
+      input.value = '1923'
+      input.setSelectionRange(2, 2)
+      input.dispatchEvent(
+        new InputEvent('input', { inputType: 'insertText', data: '9', bubbles: true }),
+      )
+      render()
+    }
+    expect(input.value).toBe('123')
+    expect(input.selectionStart).toBe(1)
+    expect(request).not.toHaveBeenCalled()
+    expect(params().onInvalid).toHaveBeenCalledTimes(1)
+    expect(params().onInvalid).toHaveBeenCalledWith(
+      '1923',
+      expect.objectContaining({ reason: 'input-change' }),
+    )
+  })
+
+  it('distinguishes a shorter native replacement with rejected text from deletion', () => {
+    const { input, request, nativeInput, params } = setup({ mask: '9999', value: '1234' })
+    nativeInput('123', 'deleteContentBackward')
+    expect(input.value).toBe('123')
+    expect(request.mock.calls[0][1].reason).toBe('input-clear')
+    expect(params().onInvalid).not.toHaveBeenCalled()
+    nativeInput('1x', 'insertReplacementText')
+    expect(input.value).toBe('1')
+    expect(request.mock.calls[1][1].reason).toBe('input-change')
+    expect(params().onInvalid).toHaveBeenCalledTimes(1)
+    expect(params().onInvalid).toHaveBeenCalledWith(
+      '1x',
+      expect.objectContaining({ reason: 'input-change' }),
+    )
+  })
+
+  it('accepts a native replacement after a prevented Backspace and undoes it once', () => {
+    const { input, state, beforeInput, nativeInput, typeText } = setup({ mask: '9999' })
+    typeText('123')
+    expect(beforeInput('deleteContentBackward')).toBe(true)
+    expect(input.value).toBe('12')
+    nativeInput('456', 'insertReplacementText')
+    expect(state.value).toBe('456')
+    expect(input.value).toBe('456')
+    beforeInput('historyUndo')
+    expect(input.value).toBe('12')
+    beforeInput('historyRedo')
+    expect(input.value).toBe('456')
+  })
+
+  it('leaves native undo to an active composition without consuming edit history', () => {
+    const { input, state, beforeInput, typeText, render } = setup({ mask: '9999' })
+    typeText('12')
+    input.dispatchEvent(new CompositionEvent('compositionstart'))
+    input.value = '12３'
+    const prevented = beforeInput('historyUndo')
+    expect(state.value).toBe('12')
+    expect(prevented).toBe(false)
+    input.dispatchEvent(new CompositionEvent('compositionend', { data: '' }))
+    render()
+    expect(input.value).toBe('12')
+    beforeInput('historyUndo')
+    expect(input.value).toBe('1')
+  })
+
+  it('accepts a plain input event from autofill after a prevented Backspace', () => {
+    const { input, state, beforeInput, render, typeText } = setup({ mask: '9999' })
+    typeText('123')
+    beforeInput('deleteContentBackward')
+    expect(input.value).toBe('12')
+    input.value = '456'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    render()
+    expect(state.value).toBe('456')
+    expect(input.value).toBe('456')
+  })
+
+  it('does not replay an uncancelable edit over an unrelated replacement', () => {
+    const { input, state, beforeInput, nativeInput, typeText } = setup({ mask: '9999' })
+    typeText('12')
+    expect(beforeInput('insertText', '3', false)).toBe(false)
+    nativeInput('456', 'insertReplacementText')
+    expect(state.value).toBe('456')
+    expect(input.value).toBe('456')
+  })
+
+  it('drops an uncancelable edit when composition starts', () => {
+    const { input, state, beforeInput, nativeInput, typeText } = setup({ mask: '9999' })
+    typeText('12')
+    expect(beforeInput('insertText', '3', false)).toBe(false)
+    input.dispatchEvent(new CompositionEvent('compositionstart'))
+    input.dispatchEvent(new CompositionEvent('compositionend', { data: '' }))
+    nativeInput('124', 'insertText')
+    expect(state.value).toBe('124')
+    expect(input.value).toBe('124')
+  })
+
   it('conforms an autofill without beforeinput and puts the caret at the end', () => {
     const { input, state, request, nativeInput } = setup({ mask: '+1 (999) 999-9999' })
     nativeInput('+1 617 253 5702')

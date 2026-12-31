@@ -4,6 +4,10 @@
 
 A text input that formats what is typed to a fixed pattern: a phone number, a card number, an expiry date, a code. `mask` is the pattern, where `9` is a digit, `a` a letter, `*` either and every other character a literal the component writes itself; it can also be an array of literal strings and one-character regular expressions, or a function of the raw value that returns either, so a card number can switch its grouping by brand. `tokens` adds or redefines slot characters, each a pattern and an optional transform, such as one that upper-cases letters.
 
+When `mask` is a function, it receives the proposed raw value before the field limits the number of characters. For example, the card demo groups a number starting with 37 into 15 digits. Insert a 4 at the start of a full number and the field switches to four groups of four, keeping the other 15 digits. When the field can handle an insertion through `beforeinput`, it rejects edits that would discard unselected digits outside the overwrite range. If the browser supplies only the resulting text, the field fits that text to the mask and drops digits beyond the last slot.
+
+The field requests a numeric keyboard for `9` slots and simple digit patterns such as `[0-9]`. For a custom transform or a pattern that also accepts symbols, it keeps the text keyboard available.
+
 `Root` holds the raw value, the slot characters without the literals: `value` or `defaultValue`, and `onValueChange` with the formatted text and whether every slot is filled in its event details. `onValueComplete` is called when the last slot fills and `onValueInvalid` when a typed or pasted character is refused, which changes nothing in the field. `Input` is the `input` the user types in: the caret skips the literals, a paste or an autofill is conformed to the mask, and undo and redo work on the component's own history. `Guide` is drawn behind the text and shows the slots still to fill, each as `placeholderChar`; it is hidden from assistive technology.
 
 `normalizeValue` cleans every incoming text before it is conformed, such as a leading `+1` an autofill adds to a national number. `overwrite` makes typing replace the character after the caret instead of shifting the rest. `formatOnBlur` shows the raw characters while the field has focus and the formatted text once it is left. The public functions `MaskedInput.format` and `MaskedInput.conform` format a raw value and conform a text with the same mask outside the field, for a summary or a stored value.
@@ -62,7 +66,7 @@ A text input (implicit `role="textbox"`) whose text the component formats as it 
 | ---------------- | ------------------------------------------------------------------------------------------------------------ |
 | `hero`           | A phone number with a Guide; `normalizeValue` drops a leading `+1` from an autofill or a paste.              |
 | `card`           | A card number whose `mask` function groups 15 digits for 34 and 37, checked by Field's `validate`.           |
-| `expiry`         | An expiry date `99/99` labelled MM/YY; `normalizeValue` takes an autofilled 12/2029 as 12/29.               |
+| `expiry`         | An expiry date `99/99` labelled MM/YY; `normalizeValue` takes an autofilled 12/2029 as 12/29.                |
 | `code`           | A gift card code whose `tokens` upper-case letters, typed over with `overwrite`.                             |
 | `format-on-blur` | A phone number with `formatOnBlur`: raw digits while focused, formatted once the field is left.              |
 | `controlled`     | The raw `value` held by the app, set and cleared from outside, its formatted text from `MaskedInput.format`. |
