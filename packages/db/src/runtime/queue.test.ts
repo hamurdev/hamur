@@ -416,6 +416,17 @@ function connect(target: Target, url: string): Database {
   return db
 }
 
+/** `db` whose transactions, and queries outside one, each go through `around` inside a transaction. */
+function inTransactions(
+  db: Database,
+  around: (tx: Transaction, run: (tx: Transaction) => Promise<unknown>) => Promise<unknown>,
+): Database {
+  const transaction = (run: (tx: Transaction) => Promise<unknown>) => db.transaction((tx) => around(tx, run))
+  const sql = (strings: TemplateStringsArray, ...values: never[]) =>
+    transaction(async (tx) => tx.sql(strings, ...values))
+  return { ...db, dialect: db.dialect, transaction, sql } as unknown as Database
+}
+
 const quote = (dialect: Dialect, name: string) => (dialect === "mysql" ? `\`${name}\`` : `"${name}"`)
 
 for (const target of targets) {
@@ -451,7 +462,10 @@ for (const target of targets) {
       if (target.dialect === "sqlite") return
 
       async function fill(db: Database, table: string) {
-        const values = Array.from({ length: 3000 }, (_, index) => `('${index}', 'count', '${index}', ${index}, ${index})`)
+        const values = Array.from(
+          { length: 3000 },
+          (_, index) => `('${index}', 'count', '${index}', ${index}, ${index})`,
+        )
         const name = quote(target.dialect, table)
         await db.exec(`INSERT INTO ${name} (id, task, payload, run_at, created_at) VALUES ${values.join(", ")}`)
         await db.exec(`ANALYZE ${target.dialect === "mysql" ? "TABLE " : ""}${name}`)
@@ -460,21 +474,16 @@ for (const target of targets) {
       test("a claim reads the first due rows, not the whole backlog", () =>
         backlog(async (db, table) => {
           const plan: string[] = []
-          const explained = {
-            ...db,
-            dialect: db.dialect,
-            transaction: (fn: (tx: Transaction) => Promise<unknown>) =>
-              db.transaction((tx) =>
-                fn({
-                  ...tx,
-                  sql: async (strings: TemplateStringsArray, ...values: never[]) => {
-                    const lines = await tx.sql(statement(`EXPLAIN ANALYZE ${strings.join("?")}`), ...values)
-                    plan.push(...lines.flatMap((line) => Object.values(line).map(String)))
-                    return tx.sql(strings, ...values)
-                  },
-                } as unknown as Transaction),
-              ),
-          } as Database
+          const explained = inTransactions(db, (tx, run) =>
+            run({
+              ...tx,
+              sql: async (strings: TemplateStringsArray, ...values: never[]) => {
+                const lines = await tx.sql(statement(`EXPLAIN ANALYZE ${strings.join("?")}`), ...values)
+                plan.push(...lines.flatMap((line) => Object.values(line).map(String)))
+                return tx.sql(strings, ...values)
+              },
+            } as unknown as Transaction),
+          )
           const queue = createQueueTable(() => explained, { table, maxAttempts: 3 })
           await queue.ensure()
           await fill(db, table)
@@ -484,21 +493,44 @@ for (const target of targets) {
           expect(Math.max(...read)).toBeLessThan(50)
         }))
 
+      if (target.dialect === "postgres")
+        test("a claim is one statement, so one round trip", () =>
+          backlog(async (db, table) => {
+            const sent: string[] = []
+            const counted = {
+              ...db,
+              dialect: db.dialect,
+              sql: (strings: TemplateStringsArray, ...values: never[]) => {
+                sent.push("sql")
+                return db.sql(strings, ...values)
+              },
+              transaction: (run: (tx: Transaction) => Promise<unknown>) => {
+                sent.push("transaction")
+                return db.transaction(run)
+              },
+            } as Database
+            const queue = createQueueTable(() => counted, { table, maxAttempts: 3 })
+            await queue.ensure()
+            await fill(db, table)
+            expect((await queue.claim(4)).map((row) => [row.payload, row.attempts, row.claim])).toEqual([
+              ["0", 1, 1],
+              ["1", 1, 1],
+              ["2", 1, 1],
+              ["3", 1, 1],
+            ])
+            expect(sent).toEqual(["sql"])
+          }))
+
       test("a claim that has not committed leaves the rest of the backlog to another worker", () =>
         backlog(async (db, table) => {
           const selected = Promise.withResolvers<void>()
           const commit = Promise.withResolvers<void>()
-          const slow = {
-            ...db,
-            dialect: db.dialect,
-            transaction: (fn: (tx: Transaction) => Promise<unknown>) =>
-              db.transaction(async (tx) => {
-                const result = await fn(tx)
-                selected.resolve()
-                await commit.promise
-                return result
-              }),
-          } as Database
+          const slow = inTransactions(db, async (tx, run) => {
+            const result = await run(tx)
+            selected.resolve()
+            await commit.promise
+            return result
+          })
           const first = createQueueTable(() => slow, { table, maxAttempts: 3 })
           const second = createQueueTable(() => db, { table, maxAttempts: 3 })
           await Promise.all([first.ensure(), second.ensure()])
