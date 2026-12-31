@@ -9,10 +9,11 @@ export function isFocused(element: Element) {
 
 /** Lets `element` take focus until it loses it; returns the removal, for one that never got it. */
 export function addTemporaryTabIndex(element: HTMLElement): () => void {
+  if (element.hasAttribute('tabindex')) return () => {}
   element.setAttribute('tabindex', '-1')
   const remove = () => {
     element.removeEventListener('blur', remove)
-    element.removeAttribute('tabindex')
+    if (element.getAttribute('tabindex') === '-1') element.removeAttribute('tabindex')
   }
   element.addEventListener('blur', remove)
   return remove

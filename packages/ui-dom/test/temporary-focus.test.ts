@@ -1,11 +1,42 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { focusWithTabIndex, isFocused } from '../src/temporary-focus'
+import { addTemporaryTabIndex, focusWithTabIndex, isFocused } from '../src/temporary-focus'
 
 const add = (html: string) => {
   document.body.innerHTML = html
   return document.body.firstElementChild as HTMLElement
 }
+
+describe('addTemporaryTabIndex', () => {
+  afterEach(() => {
+    document.body.innerHTML = ''
+  })
+
+  it.each(['0', '-1', '3'])('preserves an existing tabindex of %s on cleanup', (value) => {
+    const element = add(`<div tabindex="${value}"></div>`)
+    const remove = addTemporaryTabIndex(element)
+    expect(element.getAttribute('tabindex')).toBe(value)
+    remove()
+    expect(element.getAttribute('tabindex')).toBe(value)
+  })
+
+  it.each(['0', '-1', '3'])('preserves an existing tabindex of %s on blur', (value) => {
+    const element = add(`<div tabindex="${value}"></div>`)
+    addTemporaryTabIndex(element)
+    element.focus()
+    expect(isFocused(element)).toBe(true)
+    element.blur()
+    expect(element.getAttribute('tabindex')).toBe(value)
+  })
+
+  it('preserves a replacement tabindex on explicit cleanup', () => {
+    const element = add('<div></div>')
+    const remove = addTemporaryTabIndex(element)
+    element.setAttribute('tabindex', '0')
+    remove()
+    expect(element.getAttribute('tabindex')).toBe('0')
+  })
+})
 
 describe('focusWithTabIndex', () => {
   afterEach(() => {
@@ -19,6 +50,19 @@ describe('focusWithTabIndex', () => {
     expect(element.getAttribute('tabindex')).toBe('-1')
     document.querySelector('button')!.focus()
     expect(element.hasAttribute('tabindex')).toBe(false)
+  })
+
+  it('preserves a tabindex assigned while focused and unregisters cleanup on blur', () => {
+    const element = add('<div></div><button></button>')
+    expect(focusWithTabIndex(element)).toBe(true)
+    element.setAttribute('tabindex', '0')
+    document.querySelector('button')!.focus()
+    expect(element.getAttribute('tabindex')).toBe('0')
+
+    element.setAttribute('tabindex', '-1')
+    element.focus()
+    element.blur()
+    expect(element.getAttribute('tabindex')).toBe('-1')
   })
 
   it('leaves an element that takes focus as it is', () => {
