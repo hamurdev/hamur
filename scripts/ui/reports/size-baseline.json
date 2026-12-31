@@ -883,8 +883,8 @@
       "gzip": 17452
     },
     "json-tree-view": {
-      "min": 247274,
-      "gzip": 69701
+      "min": 248144,
+      "gzip": 70421
     },
     "lightbox": {
       "min": 191405,
@@ -1529,8 +1529,8 @@
       "gzip": 17463
     },
     "json-tree-view": {
-      "min": 243355,
-      "gzip": 66023
+      "min": 244635,
+      "gzip": 66794
     },
     "lightbox": {
       "min": 201085,
@@ -3475,8 +3475,8 @@
       "gzip": 19589
     },
     "json-tree-view": {
-      "min": 242022,
-      "gzip": 68061
+      "min": 242998,
+      "gzip": 68753
     },
     "lightbox": {
       "min": 193331,
