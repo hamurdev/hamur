@@ -198,9 +198,24 @@ export function packedCache(
 
 const packed = packedCache({ entries: 512, bytes: 16 * 1024 * 1024 })
 
+/** The most bytes of small chunks written to the encoder at once; a chunk as large as this goes alone. In Bun 1.5 the same bytes in writes just above 4 KiB take several times as long. */
+const GATHER_BYTES = 4 * 1024
+/** How long, in ms, reading ready chunks may keep the event loop from other requests. */
+const GATHER_TIME = 0.5
+
+/**
+ * Each chunk is written and flushed at once. The chunks that are ready while a flush runs are copied, since their
+ * source may use their memory again once the next one is read, and go out together in the next flush.
+ */
 function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCoding): ReadableStream<Uint8Array> {
   const z = encoder(coding)
   const reader = source.getReader()
+  let next: ReturnType<typeof reader.read> | undefined
+  let filling = new Uint8Array(GATHER_BYTES)
+  let written = new Uint8Array(GATHER_BYTES)
+  let gathered = 0
+  let asked = false
+  let pulling = false
   const flushKind = coding === "gzip" || coding === "deflate" ? constants.Z_SYNC_FLUSH : undefined
   let stopped = false
   let produced = false
@@ -216,6 +231,33 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
     new Promise<void>((resolve) =>
       flushKind === undefined ? z.flush(() => resolve()) : z.flush(flushKind, () => resolve()),
     )
+  const gather = (value: Uint8Array) => {
+    if (!(value instanceof Uint8Array) || value.byteLength >= GATHER_BYTES) return false
+    if (gathered + value.byteLength > GATHER_BYTES) return false
+    filling.set(value, gathered)
+    gathered += value.byteLength
+    return true
+  }
+  const readAhead = () => {
+    const read = reader.read()
+    asked = true
+    void read.then(
+      () => (asked = false),
+      () => {},
+    )
+    return read
+  }
+  const gatherUntil = async (flushed: Promise<void>) => {
+    const end = performance.now() + GATHER_TIME
+    do {
+      next ??= readAhead()
+      const read = await Promise.race([next, flushed]).catch(() => undefined)
+      // `next` keeps what is not gathered: a pending read, a large chunk, the end or the failure of the source
+      if (!read || read.done || stopped || !gather(read.value)) break
+      next = undefined
+    } while (performance.now() < end)
+    await flushed
+  }
   return new ReadableStream<Uint8Array>({
     start(controller) {
       z.on("data", (chunk: Buffer) => {
@@ -236,21 +278,38 @@ function compressedStream(source: ReadableStream<Uint8Array>, coding: CompressCo
       }
       z.on("error", fail)
       // A full output queue suspends pull(), so a failed producer may have no pending read.
-      void reader.closed.catch(fail)
+      // What was read before the failure goes out first when reading ahead met it: a later pull() then finds it in `next`.
+      void reader.closed.catch((error) => {
+        const held = (pulling && !produced) || (asked && gathered > 0)
+        if (!held) fail(error)
+      })
     },
     async pull() {
       produced = false
+      pulling = true
       try {
         while (!produced && !stopped) {
-          const { done, value } = await reader.read()
-          if (stopped) return
-          if (done) return void z.end()
-          z.write(value)
-          await flush()
+          if (gathered === 0) {
+            const { done, value } = await (next ?? reader.read())
+            next = undefined
+            if (stopped) return
+            if (done) return void z.end()
+            if (!gather(value)) {
+              z.write(value)
+              await flush()
+              continue
+            }
+          }
+          z.write(filling.subarray(0, gathered))
+          ;[filling, written] = [written, filling]
+          gathered = 0
+          await gatherUntil(flush())
         }
       } catch (error) {
         void stop(error)?.catch(() => {})
         throw error
+      } finally {
+        pulling = false
       }
     },
     cancel: stop,
@@ -291,7 +350,7 @@ export function compressing(handler: Pick<AppHandler, "fetch">, options: Compres
 /**
  * `server.compress` for the bun and node presets. Picks the first of `encodings` the request accepts and
  * compresses a compressible answer of `threshold` bytes or more when its length is known, a whole body of up to
- * `SYNC_COMPRESS_LIMIT` bytes in one call, and a stream at once, chunk by chunk. `declareLength` is for a server
+ * `SYNC_COMPRESS_LIMIT` bytes in one call, and a stream as its chunks arrive. `declareLength` is for a server
  * that sends a short whole answer chunked unless it has a `content-length`.
  */
 export function compressionSteps(
