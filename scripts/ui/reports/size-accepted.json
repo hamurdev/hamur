@@ -70,24 +70,24 @@
     "to": 108531
   },
   "vue/date-picker": {
-    "decision": "817",
-    "from": 111894,
-    "to": 113335
+    "decision": "1669",
+    "from": 110860,
+    "to": 112027
   },
   "vue/date-range-picker": {
-    "decision": "817",
-    "from": 111955,
-    "to": 113403
+    "decision": "1669",
+    "from": 110932,
+    "to": 112051
   },
   "vue/month-picker": {
-    "decision": "817",
-    "from": 111856,
-    "to": 113296
+    "decision": "1669",
+    "from": 110828,
+    "to": 111992
   },
   "vue/month-range-picker": {
-    "decision": "817",
-    "from": 111960,
-    "to": 113378
+    "decision": "1669",
+    "from": 110909,
+    "to": 112074
   },
   "vue/popover": {
     "decision": "819",
@@ -110,14 +110,14 @@
     "to": 120072
   },
   "vue/year-picker": {
-    "decision": "817",
-    "from": 111859,
-    "to": 113293
+    "decision": "1669",
+    "from": 110821,
+    "to": 111988
   },
   "vue/year-range-picker": {
-    "decision": "817",
-    "from": 111962,
-    "to": 113381
+    "decision": "1669",
+    "from": 110907,
+    "to": 112070
   },
   "svelte/cascader": {
     "decision": "819",
@@ -3170,9 +3170,9 @@
     "to": 96651
   },
   "svelte/time-range-picker": {
-    "decision": "817",
-    "from": 95195,
-    "to": 96566
+    "decision": "1669",
+    "from": 95194,
+    "to": 96317
   },
   "solid/time-picker": {
     "decision": "817",
@@ -3700,9 +3700,9 @@
     "to": 36332
   },
   "web/scheduler": {
-    "decision": "819",
-    "from": 49178,
-    "to": 49675
+    "decision": "1669",
+    "from": 48256,
+    "to": 48757
   },
   "web/wheel-picker": {
     "decision": "819",
@@ -3803,5 +3803,10 @@
     "decision": "1828",
     "from": 25434,
     "to": 25739
+  },
+  "angular/duration-field": {
+    "decision": "1669",
+    "from": 42537,
+    "to": 43011
   }
 }
