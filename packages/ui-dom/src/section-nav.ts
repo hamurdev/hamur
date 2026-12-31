@@ -311,7 +311,9 @@ function createRootApi(context: ApiContext): SectionNavApi {
     },
     rootKeyDown(event, root) {
       if (!options.navigationKeys) return
-      moveLinkRowFocus(event, root, () => entriesOf(row?.list ?? root).map(targetOf))
+      moveLinkRowFocus(event, root, '[data-slot="section-nav-list"]', () =>
+        entriesOf(row?.list ?? root).map(targetOf),
+      )
     },
   }
 }

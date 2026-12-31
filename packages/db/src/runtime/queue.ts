@@ -56,7 +56,7 @@ export interface QueueTable {
   /** `CREATE TABLE IF NOT EXISTS` and its index, once per table object. */
   ensure(): Promise<void>
   insert(task: string, payload: string, delaySeconds: number): Promise<string>
-  /** Up to `limit` due rows, locked for `LOCK_MS` and their `attempts` and `claims` raised, in one transaction. */
+  /** Up to `limit` due rows, locked for `LOCK_MS` and their `attempts` and `claims` raised, all or none. */
   claim(limit: number): Promise<ClaimedRow[]>
   /** Extends the lock; `false` when another claim took the row, or its run has ended. */
   renew(row: ClaimedRow): Promise<boolean>
@@ -192,14 +192,30 @@ export function createQueueTable(
       const at = now()
       const lock = db.dialect === "sqlite" ? "" : " FOR UPDATE SKIP LOCKED"
       const count = Math.max(1, Math.floor(limit))
-      return db.transaction(async (tx: Transaction) => {
-        const due = await all(
-          tx,
-          `SELECT id, task, payload, attempts, claims FROM ${t} WHERE failed_at IS NULL AND run_at <= ? AND (locked_until IS NULL OR locked_until <= ?) ORDER BY run_at, created_at LIMIT ${count}${lock}`,
-          [at, at],
+      // the order each database reads from the index (failed_at, run_at): any other sorts every due row for each claim
+      const order = db.dialect === "mysql" ? "run_at" : "failed_at, run_at, created_at"
+      const select = (columns: string) =>
+        `SELECT ${columns} FROM ${t} WHERE failed_at IS NULL AND run_at <= ? AND (locked_until IS NULL OR locked_until <= ?) ORDER BY ${order} LIMIT ${count}${lock}`
+      const inOrder = (rows: Record<string, unknown>[]) =>
+        rows.sort((a, b) => Number(a.run_at) - Number(b.run_at) || Number(a.created_at) - Number(b.created_at))
+      if (db.dialect === "postgres") {
+        const taken = await all(
+          db,
+          `WITH due AS MATERIALIZED (${select("id")}) UPDATE ${t} AS q SET locked_until = ?, attempts = q.attempts + 1, claims = q.claims + 1 FROM due WHERE q.id = due.id RETURNING q.id, q.task, q.payload, q.attempts, q.claims, q.run_at, q.created_at`,
+          [at, at, at + LOCK_MS],
         )
+        return inOrder(taken).map((found) => ({
+          id: String(found.id),
+          task: String(found.task),
+          payload: String(found.payload),
+          attempts: Number(found.attempts),
+          claim: Number(found.claims),
+        }))
+      }
+      return db.transaction(async (tx: Transaction) => {
+        const due = await all(tx, select("id, task, payload, attempts, claims, run_at, created_at"), [at, at])
         const claimed: ClaimedRow[] = []
-        for (const found of due) {
+        for (const found of inOrder(due)) {
           const id = String(found.id)
           await write(
             tx,

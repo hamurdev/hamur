@@ -10,6 +10,7 @@ import type { FollowReading, FollowState } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
+import { isScrollKey } from './editable-target'
 import { Timeout } from './popups/timeout'
 import { resolveScrollPadding, suspendScrollAnchoring } from './scroll-anchoring'
 
@@ -436,7 +437,12 @@ export class FollowController extends EndFollowController {
     // An instant jump already reached the target. A smooth one has more scroll events to come.
     if (Math.abs(state.target - state.position) < 1) return
     this.destination = state.target
-    for (const type of ['wheel', 'pointerdown', 'keydown', 'scrollend'] as const) {
+    this.interrupts.push(
+      addEventListener(viewport, 'keydown', (event) => {
+        if (!event.defaultPrevented && isScrollKey(event)) this.finishJump()
+      }),
+    )
+    for (const type of ['wheel', 'pointerdown', 'scrollend'] as const) {
       this.interrupts.push(addEventListener(viewport, type, this.finishJump, { passive: true }))
     }
   }

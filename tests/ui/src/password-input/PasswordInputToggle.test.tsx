@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Field } from '@base-ui/react/field'
 import { PasswordInput } from '@base-ui/react/password-input'
-import { createRenderer } from '#test-utils'
-import { screen, waitFor } from '@mui/internal-test-utils'
+import { createRenderer, isJSDOM } from '#test-utils'
+import { act, screen, waitFor } from '@mui/internal-test-utils'
 import { Password, focus, input, toggle, wait } from './fixtures'
 
 /**
@@ -184,6 +184,18 @@ describe('<PasswordInput.Toggle />', () => {
       await user.click(toggle())
       expect(input()).toHaveAttribute('type', 'text')
       expect(input()).toHaveFocus()
+    })
+
+    it.skipIf(isJSDOM)('leaves a virtual click on the Toggle after a right click', async () => {
+      const { userEvent } = await import('vitest/browser')
+      await render(<Password />)
+      await focus(toggle())
+      await act(() => userEvent.click(toggle(), { button: 'right' }))
+      expect(toggle()).toHaveFocus()
+      expect(input()).toHaveAttribute('type', 'password')
+      await act(() => toggle().click())
+      expect(input()).toHaveAttribute('type', 'text')
+      expect(toggle()).toHaveFocus()
     })
 
     it('toggles once on one touch tap and keeps focus on the Input', async () => {

@@ -163,6 +163,10 @@ const CALLS: Array<[string, (q: CollectionQueryBuilder) => Promise<unknown>]> = 
   ["id > a number: another type", (q) => q.where("id", ">", 5).order("id", "ASC").all()],
   ["order by date, v and b", (q) => q.order("date", "ASC").order("v", "DESC").order("b", "ASC").all()],
   ["skip without limit", (q) => q.order("s", "ASC").skip(195).all()],
+  ["skip and limit in id order", (q) => q.where("n", "IS NOT NULL").skip(20).limit(7).all()],
+  ["order by id DESC, skip and limit", (q) => q.order("id", "DESC").skip(20).limit(7).all()],
+  ["order by b, then id DESC", (q) => q.order("b", "ASC").order("id", "DESC").all()],
+  ["order by id.x: null under a column, then id", (q) => q.order("id.x", "DESC").limit(7).all()],
   ["order by tags.0: a path never indexes an array", (q) => q.order("tags.0", "DESC").all()],
   ['o LIKE "%","%": an array\'s JSON has no spaces', (q) => q.where("o", "LIKE", '%","%').all()],
   ['o LIKE "{"b":1%": an object\'s JSON', (q) => q.where("o", "LIKE", '{"b":1%').all()],
@@ -303,6 +307,29 @@ function suite(dialect: Dialect, open: () => Backend, skip?: string): void {
         const { values } = toSql(query, table())[sqlFragment](dialect, 1)
         expect(values.length).toBeLessThan(BIND_LIMIT[dialect])
         expect(await answer(query)).toEqual(inMemory(query))
+      }
+    })
+
+    test("ids of any text come in code point order", async () => {
+      const ids = `${TABLE}_ids`
+      const rows = ["a", "B", "b", "A", "a b", "a-b", "ab", "é", "e", "z", "Z", "ｚ", "😀", "10", "9", "_"].map((id) =>
+        entry(id, {}),
+      )
+      await backend.run(`DROP TABLE IF EXISTS ${ids}`)
+      try {
+        const create = CREATE[dialect].replace(TABLE, ids)
+        await backend.run(dialect === "mysql" ? `${create} COLLATE utf8mb4_bin` : create)
+        for (const { id } of rows) await backend.run(INSERT[dialect].replace(TABLE, ids), [id, null, "{}"])
+        for (const order of [undefined, "ASC", "DESC"] as const) {
+          const query: CollectionQuery = { skip: 2, limit: 11, order: [["id", order ?? "ASC"]] }
+          const found = runQuery("things", { type: "data" }, rows, query) as ContentEntry[]
+          const { text, values } = toSql(order ? query : { skip: 2, limit: 11 }, { ...table(), name: ids })[
+            sqlFragment
+          ](dialect, 1)
+          expect((await backend.all(text, values)).map(({ id }) => id)).toEqual(found.map(({ id }) => id))
+        }
+      } finally {
+        await backend.run(`DROP TABLE IF EXISTS ${ids}`)
       }
     })
 
@@ -454,6 +481,35 @@ test("on sqlite the primary key gives the rows before and after an id in order",
     }
   } finally {
     await backend.close()
+  }
+})
+
+test("on sqlite the primary key gives the id order, so a limit ends the read, and another order is sorted", () => {
+  const db = new Database(":memory:")
+  try {
+    db.run(
+      "CREATE TABLE keyed (site TEXT NOT NULL, id TEXT NOT NULL, path TEXT, data TEXT NOT NULL, PRIMARY KEY (site, id))",
+    )
+    const site = createSqlFragment((_, first) => ({ text: `site = ?${first}`, values: ["a"] }))
+    const isSorted = (query: CollectionQuery) => {
+      const { text, values } = toSql(query, {
+        name: "keyed",
+        dialect: "sqlite",
+        columns: { ...COLUMNS, stem: "id" },
+        data: "data",
+        conditions: [site],
+      })[sqlFragment]("sqlite", 1)
+      const steps = db.prepare(`EXPLAIN QUERY PLAN ${text}`).all(...(values as string[])) as Array<{ detail: string }>
+      return steps.some(({ detail }) => detail.includes("TEMP B-TREE"))
+    }
+    expect(isSorted({ limit: 10 })).toBe(false)
+    expect(isSorted({ limit: 10, skip: 5, where: [{ join: "AND", field: "n", operator: "=", value: 1 }] })).toBe(false)
+    expect(isSorted({ limit: 10, order: [["id", "DESC"]] })).toBe(false)
+    expect(isSorted({ limit: 10, order: [["stem", "ASC"]] })).toBe(false)
+    expect(isSorted({ limit: 10, order: [["path", "ASC"]] })).toBe(true)
+    expect(isSorted({ limit: 10, order: [["id.x", "ASC"]] })).toBe(true)
+  } finally {
+    db.close()
   }
 })
 

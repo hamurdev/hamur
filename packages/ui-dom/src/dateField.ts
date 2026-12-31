@@ -234,15 +234,17 @@ export class DateFieldController {
   #getConfig(params: DateFieldControllerParams) {
     const key = [
       params.kind,
-      params.locale,
+      !params.resolveConfig && params.locale,
       params.hourCycle,
       params.granularity,
       params.step,
       params.forceLeadingZeros,
       params.largestUnit,
     ].join('|')
-    // Only a duration's limit and words depend on these: the numbers stay as they are.
-    const literalKey = params.resolveConfig ? `${params.max}|${params.unitDisplay}` : ''
+    // A duration's locale changes the words and digits without changing the segments.
+    const literalKey = params.resolveConfig
+      ? [params.locale, params.max, params.unitDisplay].join('|')
+      : ''
     if (!this.#config || key !== this.#configKey || literalKey !== this.#literalKey) {
       this.#config = params.resolveConfig
         ? params.resolveConfig(params)
@@ -405,7 +407,7 @@ export class DateFieldController {
   }
 
   #handleReset(event: Event) {
-    const initial = this.#initial ?? null
+    const initial = normalizeFieldValue(this.model().config, this.#initial)
     // Ask before discarding the draft. A canceled reset must keep unfinished digits too.
     if (
       initial === this.#synced ||

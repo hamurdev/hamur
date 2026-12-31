@@ -62,6 +62,50 @@ test.each(APPS)(
   120_000,
 )
 
+test("the links function of the authorization guide reads only the shares of the checked document", async () => {
+  await Bun.write(
+    join(roots.full!, "shares.test.ts"),
+    `
+      import { Database } from "bun:sqlite"
+      import { expect, mock, test } from "bun:test"
+
+      const db = new Database(":memory:")
+      db.run("create table shares (document_id text, user_id text)")
+      db.run("insert into shares values ('1', 'bob'), ('2', 'bob'), ('3', 'eve')")
+      let read = 0
+      mock.module("@hamur/db/server", () => ({
+        useDatabase: () => ({
+          sql: async (parts, ...values) => {
+            const rows = db.query(parts.join("?")).all(...values)
+            read += rows.length
+            return rows
+          },
+        }),
+      }))
+      const { shareLinks } = await import("./server/shares.ts")
+
+      const linked = async (id) => {
+        read = 0
+        const links = await shareLinks({
+          principal: { type: "User", id: "bob" },
+          resourceType: "Document",
+          resource: id && { type: "Document", id },
+        })
+        return { read, ids: links.map((link) => link.resource.id).sort() }
+      }
+
+      test("links", async () => {
+        expect(await linked("2")).toEqual({ read: 1, ids: ["2"] })
+        expect(await linked("3")).toEqual({ read: 0, ids: [] })
+        expect(await linked()).toEqual({ read: 2, ids: ["1", "2"] })
+      })
+    `,
+  )
+  const result = await run(roots.full!, [process.execPath, "test", "shares.test.ts"])
+  expect(result.stdout).toContain("1 pass")
+  expect(result.code).toBe(0)
+}, 120_000)
+
 test("the policy tests of the authorization guide pass", async () => {
   const result = await run(roots.full!, [process.execPath, "test", "test/documents.test.ts"])
   expect(result.stdout).toContain("4 pass")
