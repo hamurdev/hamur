@@ -25,7 +25,7 @@ import {
   mergeClassNames,
   mergePropsN,
   styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/props'
 import type { Props, PropsInput, StateAttributesMapping } from '@hamur/ui-core'
 import { fromSolidName } from './props'
 import { applyRefs } from './refs'

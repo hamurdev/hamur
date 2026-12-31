@@ -7,7 +7,7 @@ import {
   inject,
 } from '@angular/core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { isColorPickerPartNamed } from '@hamur/ui-dom'
+import { isColorPickerPartNamed } from '@hamur/ui-dom/colorPicker'
 import {
   colorPickerPrimitive,
   getColorPickerPopupInitialFocus,

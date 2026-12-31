@@ -1,4 +1,4 @@
-import { getSwipeReleaseVelocity, recordDragSample } from '@hamur/ui-core'
+import { getSwipeReleaseVelocity, recordDragSample } from '@hamur/ui-core/swipe'
 import type { SwipeDragSample, SwipePoint } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerWindow } from '@hamur/ui-utils/owner'

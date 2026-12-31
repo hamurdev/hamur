@@ -1,5 +1,5 @@
 <script lang="ts" generics="Value">
-  import { stringifyAsValue } from '@hamur/ui-core'
+  import { stringifyAsValue } from '@hamur/ui-core/value-label'
   import { wheelPickerColumnPrimitive as primitive } from '@hamur/ui-dom/wheel-picker'
   import { wheelPickerPrehydrationScript } from '@hamur/ui-dom/wheel-picker-prehydration'
   import { useCSPContext } from '../internals/csp.svelte'

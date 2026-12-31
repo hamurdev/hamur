@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { MediaPlayerTimeType } from '@hamur/ui-core'
-import { warnOnButtonMismatch } from '@hamur/ui-dom'
+import { warnOnButtonMismatch } from '@hamur/ui-core/primitive/button-mismatch'
 import type { MediaPlayerController } from '@hamur/ui-dom'
 import {
   getMediaPlayerErrorText,

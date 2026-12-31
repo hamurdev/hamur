@@ -16,7 +16,7 @@ import { defineParts } from '../internals/primitive'
 import type { Elements, PartHooks } from '../internals/primitive'
 import { fallbackText } from '../internals/text'
 
-export { getMessageThreadRowKey, getMessageThreadRows } from '@hamur/ui-core'
+export { getMessageThreadRowKey, getMessageThreadRows } from '@hamur/ui-core/message-thread'
 export type { MessageThreadRow, MessageThreadRowsOptions } from '@hamur/ui-core'
 
 type DateHost = HTMLElement & { date: Date | number; format?: Intl.DateTimeFormatOptions }

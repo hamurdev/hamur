@@ -1,7 +1,6 @@
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   canMoveSchedulerEvent,
-  formatSchedulerTime,
   getSchedulerAgendaData,
   getSchedulerEventElementId,
   getSchedulerEventLabel,
@@ -20,11 +19,12 @@ import {
   getSchedulerSlotProps,
   getSchedulerSlotState,
   getSchedulerTabStop,
-  isLocaleRtl,
   isSchedulerEmpty,
   resolveSchedulerModel,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/scheduler'
+import { formatTimeOfDay as formatSchedulerTime } from '@hamur/ui-core/time-of-day'
+import { isLocaleRtl } from '@hamur/ui-core/date'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   ChangeEventDetails,
   DateString,
@@ -47,13 +47,9 @@ import type {
   SchedulerViewChangeReason,
   TimeString,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  names,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, names } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, PartContext } from '@hamur/ui-core/primitive/index'
 import { observeTriggerText } from './clipboard'
 import { eventsAfterParts } from './keys-after-rows'

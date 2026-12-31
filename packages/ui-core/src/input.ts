@@ -1,5 +1,7 @@
 import { REASONS } from './events'
-import { defineOptions, definePrimitive, fieldControl, opt } from './primitive'
+import { defineOptions, opt } from './primitive/options'
+import { definePrimitive } from './primitive/define'
+import { fieldControl } from './primitive/capabilities'
 import type { ResolvedOptions } from './primitive'
 import type { PartTree } from './primitive'
 

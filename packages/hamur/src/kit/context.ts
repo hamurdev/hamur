@@ -59,6 +59,7 @@ export interface KitState {
   ruleScan: { filling: number; live: number }
   /** What `addTemplate` was given, before `templates:extend` runs: a generated door is read earlier. */
   templates: TemplateInput[]
+  failedTemplates?: Map<string, unknown>
   /** `addDevServerHandler` calls in call order; only `hamur dev` reads them. */
   devHandlers: Array<{ route: string; handler: DevHandler; module?: string; adapter?: string }>
   /** The `on` handlers of `useDevChannel()`, and the runner's way to send a text to every page or every devtools socket; `hamur dev` fills `broadcast`. */

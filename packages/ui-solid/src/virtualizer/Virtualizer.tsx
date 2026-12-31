@@ -11,7 +11,7 @@ import {
 } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { styleToString } from '@hamur/ui-core'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   VirtualizerActiveItem,
   VirtualizerAlign,
@@ -24,8 +24,8 @@ import type {
   VirtualizerSizeEstimate,
   VirtualizerSnapshot,
 } from '@hamur/ui-core'
-import { optionKeys } from '@hamur/ui-core/primitive/index'
-import { getVirtualizerHeaderProps } from '@hamur/ui-dom'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
+import { getVirtualizerHeaderProps } from '@hamur/ui-dom/virtualizer'
 import type {
   VirtualizerItemProps,
   VirtualizerRow,

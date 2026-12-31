@@ -5,7 +5,7 @@
     getColorPickerTriggerProps,
   } from '@hamur/ui-dom/color-picker'
   import type { ColorPickerApi } from '@hamur/ui-dom/color-picker'
-  import { isColorPickerPartNamed } from '@hamur/ui-dom'
+  import { isColorPickerPartNamed } from '@hamur/ui-dom/colorPicker'
   import { useBaseUiId, useIdScope } from '../internals/internals.svelte'
   import { useSelect } from '../internals/primitive.svelte'
   import PopoverTrigger from '../popover/parts/PopoverTrigger.svelte'

@@ -1,7 +1,5 @@
 import {
   CAROUSEL_CONTROL_REASONS,
-  REASONS,
-  SCROLL_EDGE_TOLERANCE_PX,
   createCarouselChangeDetails,
   createCarouselPlayingChangeDetails,
   getCarouselAutoplayControlName,
@@ -18,13 +16,14 @@ import {
   getCarouselTabName,
   getCarouselValueFromScroll,
   getCarouselModel,
-  getMaxScrollOffset,
   isCarouselAxisReversed,
   isCarouselSlideInert,
   measureCarouselSlide,
   normalizeCarouselScrollOffset,
   reduceCarouselRotation,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/carousel'
+import { REASONS } from '@hamur/ui-core/events'
+import { SCROLL_EDGE_TOLERANCE_PX, getMaxScrollOffset } from '@hamur/ui-core/scroll-edges'
 import type {
   CarouselAlign,
   CarouselChangeEventDetails,
@@ -42,7 +41,9 @@ import type {
   CarouselSlidesPerMove,
   Props,
 } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, ResolvedOptions, PartTree } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

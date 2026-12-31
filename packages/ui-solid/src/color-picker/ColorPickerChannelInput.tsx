@@ -1,13 +1,13 @@
 import { createMemo, merge, omit, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   getColorChannelFormatOptions,
   getColorChannelState,
   setColorPickerChannel,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/colorPicker'
 import type { ColorChannel, ColorPickerChangeReason } from '@hamur/ui-core'
-import { createColorPickerPartDetails } from '@hamur/ui-dom'
+import { createColorPickerPartDetails } from '@hamur/ui-dom/colorPicker'
 import type { ColorPickerApi } from '@hamur/ui-dom/color-picker'
 import { FieldRootContext, LabelableRootContext } from '../internals/field'
 import { NumberFieldRoot } from '../number-field/NumberFieldRoot'

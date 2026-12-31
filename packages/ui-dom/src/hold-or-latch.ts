@@ -1,4 +1,5 @@
-import { isComposingKeyEvent, getHoldEndAction } from '@hamur/ui-core'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { getHoldEndAction } from '@hamur/ui-core/hold-or-latch'
 import type { HoldEndAction, HoldEndCause, HoldInterruptions } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
@@ -31,8 +32,8 @@ interface Hold {
  */
 export class HoldOrLatchController {
   private hold: Hold | null = null
-  /** Whether the click that follows the pointer's press was already acted on. */
-  private ownsClick = false
+  /** Only the pointer that started the hold has a release click to suppress. */
+  private clickOwner: number | undefined
   private stopKeyUp: (() => void) | null = null
 
   constructor(private readonly getParams: () => HoldOrLatchParams) {}
@@ -42,11 +43,12 @@ export class HoldOrLatchController {
   }
 
   pointerDown(event: PointerEvent, button: HTMLElement) {
-    this.ownsClick = false
+    if (this.hold) return
+    this.clickOwner = undefined
     const params = this.getParams()
     if (!params.enabled || event.button !== 0 || event.defaultPrevented) return
-    if (this.hold || !params.canStart) return
-    this.ownsClick = true
+    if (!params.canStart) return
+    this.clickOwner = event.pointerId
     const { clientX, clientY, pointerId } = event
     const doc = ownerDocument(button)
     const own = (next: PointerEvent) => next.pointerId === pointerId
@@ -60,11 +62,13 @@ export class HoldOrLatchController {
         doc,
         'pointercancel',
         (next) => own(next) && this.end('pointercancel', next),
+        true,
       ),
       addEventListener(
         button,
         'lostpointercapture',
         (next) => own(next) && this.end('lostpointercapture', next),
+        true,
       ),
     ]
     this.begin(event, button, stops, { pointerId })
@@ -117,8 +121,11 @@ export class HoldOrLatchController {
 
   /** Whether a click toggles: not the one that ends a press which was already acted on. */
   click(event: MouseEvent): boolean {
-    if (event.detail === 0 || !this.ownsClick) return true
-    this.ownsClick = false
+    if (event.detail === 0) return true
+    if (this.hold) return false
+    if (this.clickOwner === undefined) return true
+    if ('pointerId' in event && event.pointerId !== this.clickOwner) return true
+    this.clickOwner = undefined
     return false
   }
 
@@ -126,6 +133,7 @@ export class HoldOrLatchController {
   end(cause: HoldEndCause, event?: Event): boolean {
     const { hold } = this
     if (!hold) return false
+    if (cause === 'pointercancel') this.clickOwner = undefined
     this.drop()
     const { active, interruptions, onEnd } = this.getParams()
     const heldFor = performance.now() - hold.since
@@ -142,7 +150,7 @@ export class HoldOrLatchController {
   dispose() {
     this.drop()
     this.releaseKeyUp()
-    this.ownsClick = false
+    this.clickOwner = undefined
   }
 
   private releaseKeyUp() {
@@ -160,7 +168,7 @@ export class HoldOrLatchController {
     stops.push(
       addEventListener(win, 'blur', (next) => this.end('blur', next)),
       // A long press opens the context menu, which takes the pointer away.
-      addEventListener(win, 'contextmenu', (next) => next.preventDefault()),
+      addEventListener(button, 'contextmenu', (next) => next.preventDefault()),
     )
     this.hold = {
       since: performance.now(),

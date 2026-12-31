@@ -9,7 +9,7 @@ import type {
   InfiniteScrollOrientation,
   InfiniteScrollRootState as CoreInfiniteScrollRootState,
 } from '@hamur/ui-core'
-import { optionKeys } from '@hamur/ui-core/primitive/index'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
 import { infiniteScrollPrimitive, infiniteScrollTags } from '@hamur/ui-dom/infinite-scroll'
 import type { InfiniteScrollApi } from '@hamur/ui-dom/infinite-scroll'
 import type { PartProps } from '../internals/Element'

@@ -7,8 +7,8 @@ import {
   getTagRemoveAriaProps,
   getTagRowProps,
   isTagRemovable,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tag-list'
+import { toNativeEvent } from '@hamur/ui-core/events'
 import type {
   ChangeEventDetails,
   GridListDropPosition,
@@ -19,7 +19,8 @@ import type {
   TagKeyAction,
   TagListKind,
 } from '@hamur/ui-core'
-import { opt, pressable } from '@hamur/ui-core/primitive/index'
+import { opt } from '@hamur/ui-core/primitive/options'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { PartContext } from '@hamur/ui-core/primitive/index'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'

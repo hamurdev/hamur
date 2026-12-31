@@ -16,7 +16,8 @@ import {
   watch,
 } from 'vue'
 import type { Component, InjectionKey, PropType, VNode } from 'vue'
-import { formatDayNumber, getCalendarPeriodText, getWeekdayName, parseDate } from '@hamur/ui-core'
+import { formatDayNumber, getWeekdayName, parseDate } from '@hamur/ui-core/date'
+import { getCalendarPeriodText } from '@hamur/ui-core/calendar'
 import type { CalendarUnit } from '@hamur/ui-core'
 import type { AnyInstance, Primitive } from '@hamur/ui-core/primitive/index'
 import { resolveCalendarCellUnit } from '@hamur/ui-dom/calendar'

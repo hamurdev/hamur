@@ -1,8 +1,7 @@
 import { getComputedStyle } from '@floating-ui/utils/dom'
+import { REASONS } from '@hamur/ui-core/events'
+import { STICKY_FOCUS_PADDING, STICKY_PADDING } from '@hamur/ui-core/sticky'
 import {
-  REASONS,
-  STICKY_FOCUS_PADDING,
-  STICKY_PADDING,
   createActiveSectionPin,
   getActiveSection,
   getActiveSectionPosition,
@@ -10,8 +9,9 @@ import {
   resolveScrollInset,
   scrollActiveSectionPin,
   settleActiveSectionPin,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/active-section'
 import type { ActiveSectionPin, ActiveSectionScroll } from '@hamur/ui-core'
+import { resolveScrollPadding } from './scroll-anchoring'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { getTarget } from '@hamur/ui-utils/shadowDom'
@@ -94,7 +94,7 @@ function readScrollPadding(scroller: Element) {
   const style = getComputedStyle(scroller)
   // Sticky drops the padding while focus is in a layer, as it is in a list inside one.
   const isDropped = style.getPropertyValue(STICKY_FOCUS_PADDING).trim() !== ''
-  return resolveScrollInset(
+  return resolveScrollPadding(
     isDropped ? style.getPropertyValue(STICKY_PADDING.top) : (style.scrollPaddingTop ?? ''),
     scroller.clientHeight,
   )

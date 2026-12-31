@@ -2,7 +2,7 @@ import { liveAnnouncerPrimitive, liveAnnouncerTags } from '@hamur/ui-dom/live-an
 import { defineParts } from '../internals/primitive'
 import { ELEMENT_PREFIX } from '../internals/prefix'
 
-export { announce } from '@hamur/ui-dom'
+export { announce } from '@hamur/ui-dom/live-announcer'
 
 export type { AnnounceOptions, LiveAnnouncerPoliteness } from '@hamur/ui-core'
 

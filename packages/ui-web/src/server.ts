@@ -2,7 +2,7 @@
  * The server entry (02 · Web Components, Server): the attributes a part writes, for a server
  * template. An element upgraded over markup that holds them writes none of them again.
  */
-import { createInstance } from '@hamur/ui-core/primitive/index'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
 import type {
   OptionsOf,
   Primitive,
@@ -50,8 +50,5 @@ export {
   getSidebarPrehydrationScript,
   renderFragment,
 } from '@hamur/ui-dom/server-dom'
-export {
-  getColorModeRootAttributes,
-  readAnnouncementBannerStorage,
-  readColorModeCookie,
-} from '@hamur/ui-core'
+export { getColorModeRootAttributes, readColorModeCookie } from '@hamur/ui-core/color-mode'
+export { readAnnouncementBannerStorage } from '@hamur/ui-core/announcement-banner'

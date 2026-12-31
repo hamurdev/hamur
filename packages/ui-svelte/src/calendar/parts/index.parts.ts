@@ -18,7 +18,7 @@ export { default as GridRow } from '../CalendarGridRow.svelte'
 export {
   getCalendarMonthOptions as getMonthOptions,
   getCalendarYearOptions as getYearOptions,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/calendar'
 export type {
   CalendarRootProps,
   CalendarRootState,

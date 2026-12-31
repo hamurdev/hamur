@@ -1,16 +1,17 @@
 import {
   LIVE_ANNOUNCER_CLEAR_DELAY,
   LIVE_ANNOUNCER_MOUNT_DELAY,
+} from '@hamur/ui-core/live-announcer'
+import {
   LOADING_OVERLAY_DEFAULTS,
-  REASONS,
-  createGenericEventDetails,
   createLoadingOverlayTiming,
   getLoadingOverlayLabels,
   getLoadingOverlayWait,
   getLoadingOverlayWarnings,
   isLoadingOverlayBlocked,
   reduceLoadingOverlayTiming,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/loading-overlay'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
 import type {
   LoadingOverlayBlockedChangeEventDetails,
   LoadingOverlayLabels,
@@ -19,7 +20,8 @@ import type {
   LoadingOverlayTimingInput,
   PresenceTransitionStatus,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument } from '@hamur/ui-utils/owner'
@@ -175,10 +177,10 @@ function createLoadingOverlayRuntime(context: {
 
   const announceLoading = () => {
     if (announced || statusSince === null) return
-    const text = getLoadingOverlayLabels(options.labels).loading
     // A region that was just added is not read yet.
     const wait = statusSince + LIVE_ANNOUNCER_MOUNT_DELAY - performance.now()
     const say = () => {
+      const text = getLoadingOverlayLabels(options.labels).loading
       announced = text !== ''
       status.announce(text)
     }
@@ -303,9 +305,10 @@ function createLoadingOverlayRuntime(context: {
     else hide()
   }
 
-  const stop = () => {
-    for (const timer of [clock, speech, checks]) timer.clear()
-    frame.cancel()
+  // The Status and Overlay can stay bound across a Root rebind.
+  const stopRoot = () => {
+    clock.clear()
+    checks.clear()
     abort?.abort()
     exit.cancel()
   }
@@ -323,17 +326,17 @@ function createLoadingOverlayRuntime(context: {
       const before = getFocused(root)
       const target = resolveFocusOption(options.finalFocus ?? true, '')
       const isDone =
-        target === true
-          ? hold?.give()
-          : target
-            ? giveFocus(target)
-            : getFocused(root) !== before || isFocusLost(before)
+        target === true ? hold?.give() : target ? giveFocus(target) : getFocused(root) !== before
       return isDone || focusWithTabIndex(root)
     },
   }
 
   return {
-    stop,
+    stop() {
+      stopRoot()
+      speech.clear()
+      frame.cancel()
+    },
     attachRoot(element, watchProps) {
       root = element
       regionsByRoot.set(element, region)
@@ -343,7 +346,7 @@ function createLoadingOverlayRuntime(context: {
       if (state.visible) check()
       return () => {
         stopProps?.()
-        stop()
+        stopRoot()
         regionsByRoot.delete(element)
         if (root === element) root = null
       }

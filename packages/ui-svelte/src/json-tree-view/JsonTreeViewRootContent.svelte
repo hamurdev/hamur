@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { JsonTreeViewNode } from '@hamur/ui-core'
-  import { checkJsonTreeViewParts } from '@hamur/ui-dom'
+  import { checkJsonTreeViewParts } from '@hamur/ui-dom/json-tree-view'
   import type { JsonTreeViewApi } from '@hamur/ui-dom/json-tree-view'
   import { useInstance, useSelect } from '../internals/primitive.svelte'
   import Virtualizer from '../virtualizer/parts/VirtualizerRoot.svelte'

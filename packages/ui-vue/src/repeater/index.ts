@@ -13,7 +13,7 @@ import {
   watch,
 } from 'vue'
 import type { InjectionKey, PropType, VNode } from 'vue'
-import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core'
+import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core/repeater'
 import type {
   RepeaterActions,
   RepeaterButtonState as CoreRepeaterButtonState,

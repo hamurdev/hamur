@@ -3,7 +3,7 @@ import {
   animatedImageTags,
   bindAnimatedImagePicture,
 } from '@hamur/ui-dom/animated-image'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import { keyOf } from '../internals/composite'
 import { changeEvents } from '../internals/events'
 import { defineParts } from '../internals/primitive'

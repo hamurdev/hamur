@@ -2,7 +2,7 @@
 import * as ReactDOM from 'react-dom'
 import { platform } from '@hamur/ui-utils/platform'
 import { ownerDocument } from '@hamur/ui-utils/owner'
-import { shouldRenderScrubCursor } from '@hamur/ui-core'
+import { shouldRenderScrubCursor } from '@hamur/ui-core/number-field'
 import { numberFieldPrimitive, numberFieldTags } from '@hamur/ui-dom/number-field'
 import { instanceContext, usePart, useRootInstance } from '../../internals/primitive'
 import type { BaseUIComponentProps } from '../../internals/types'

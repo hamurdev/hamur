@@ -9,15 +9,14 @@ import {
   getWeekOfValue,
   getWeekPress,
   getWeekRowState,
-  getWeekStart,
   getWeekStatusMessage,
-  isValidDate,
   isValidMinimalDays,
   isWeekNavigationKey,
   resolveWeekCalendarModel,
   resolveWeekCalendarRule,
   snapWeekValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/weekCalendar'
+import { getWeekStart, isValidDate } from '@hamur/ui-core/date'
 import type {
   DateString,
   MonthString,

@@ -1,6 +1,6 @@
 import { getMeterValueChildren, meterPrimitive, meterTags } from '@hamur/ui-core/meter'
 import type { MeterOptions } from '@hamur/ui-core/meter'
-import { getRangeLocale } from '@hamur/ui-core'
+import { getRangeLocale } from '@hamur/ui-core/range'
 import { createBareParts } from '../primitive'
 import { rangeRoot, rangeValue } from '../range'
 

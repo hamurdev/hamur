@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { getSchedulerHeaderCellText } from '@hamur/ui-core'
+import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { usePart, useSelect } from '../../internals/primitive'
 import { selectSchedulerModel, useSchedulerInstance } from '../root/SchedulerRoot'

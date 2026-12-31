@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getVirtualizerHeaderProps } from '@hamur/ui-dom'
+  import { getVirtualizerHeaderProps } from '@hamur/ui-dom/virtualizer'
   import type { VirtualizerRow } from '@hamur/ui-dom'
   import {
     getVirtualizerPartLayout,

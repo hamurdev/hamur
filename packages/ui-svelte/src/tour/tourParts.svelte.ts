@@ -1,5 +1,5 @@
 import { untrack } from 'svelte'
-import { awakeApi as runtime } from '@hamur/ui-core/primitive/index'
+import { awakeApi as runtime } from '@hamur/ui-core/primitive/instance'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { tourChildArgs } from '@hamur/ui-dom/tour-primitive'
 import type { TourOptions, TourRuntime } from '@hamur/ui-dom/tour-primitive'

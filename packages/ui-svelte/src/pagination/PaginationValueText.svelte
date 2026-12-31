@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getPaginationValueText, getPaginationValues } from '@hamur/ui-core'
+  import { getPaginationValueText, getPaginationValues } from '@hamur/ui-core/pagination'
   import { getPaginationPrimitiveModel } from '@hamur/ui-dom/pagination'
   import { useSelect } from '../internals/primitive.svelte'
   import { usePaginationInstance } from './paginationParts.svelte'

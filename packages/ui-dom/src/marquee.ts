@@ -1,6 +1,5 @@
 import {
   MARQUEE_ANIMATION_NAME,
-  REASONS,
   createMarqueePlayingChangeDetails,
   getMarqueeLabels,
   getMarqueePlayControlName,
@@ -21,7 +20,8 @@ import {
   isMarqueeViewportSizedByContent,
   reduceMarqueePlayback,
   resolveMarqueeLoopCount,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/marquee'
+import { REASONS } from '@hamur/ui-core/events'
 import type {
   MarqueeLabels,
   MarqueeOrientation,
@@ -33,7 +33,9 @@ import type {
   Props,
   TextDirection,
 } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

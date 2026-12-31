@@ -18,7 +18,7 @@ import type {
   ImageCropperWheelZoom,
   FieldRootState,
 } from '@hamur/ui-core'
-import { optionKeys } from '@hamur/ui-core/primitive/index'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
 import {
   ImageCropperFieldLink,
   getImageCropperValueKey,
