@@ -195,6 +195,26 @@ describe("plans", () => {
     expect(plans.groups.get(operation.selectionSet.selections[0] as FieldNode)).toHaveLength(8)
   })
 
+  test("the plan store reports what a run adds to it, and nothing for what it drops with the request", async () => {
+    const { run, plans } = await setup({})
+    let bytes = 0
+    Object.assign(plans, { onGrow: (added: number) => (bytes += added) })
+    const names = ["a", "b", "c", "d"]
+    const source = `query(${names.map((name) => `$${name}: Boolean!`).join(" ")}) {
+      user { name }
+      ${names.map((name) => `user @include(if: $${name}) { name ${name}: name }`).join("\n")}
+    }`
+    const runAll = async () => {
+      for (let bits = 0; bits < 16; bits++)
+        await run(source, Object.fromEntries(names.map((name, index) => [name, !!(bits & (1 << index))])))
+    }
+    await runAll()
+    const kept = bytes
+    expect(kept).toBeGreaterThan(0)
+    await runAll()
+    expect(bytes).toBe(kept)
+  })
+
   test("an input field or variable named like a member of Object.prototype is absent until it is given", async () => {
     const schema = buildSchema([
       {
