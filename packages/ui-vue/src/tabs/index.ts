@@ -3,10 +3,13 @@ import type {
   TabActivationDirection,
   TabMetadata,
   TabValue,
+  TabsActionState,
   TabsChangeEventDetails,
   TabsChangeEventReason,
   TabsOrientation,
+  TabsState,
 } from '@hamur/ui-core'
+import { tabsDataAttributes } from '@hamur/ui-core/tabs'
 import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom/tabs-prehydration'
 import { rovingCompositeRoot } from '@hamur/ui-dom/roving-focus'
 import { tabsPrimitive, tabsTags } from '@hamur/ui-dom/tabs'
@@ -41,12 +44,7 @@ export interface TabsTabSize {
   height: number
 }
 
-export interface TabsRootState {
-  /** The component orientation. */
-  orientation: TabsOrientation
-  /** The direction used for tab activation. */
-  tabActivationDirection: TabActivationDirection
-}
+export interface TabsRootState extends TabsState, TabsActionState {}
 export type TabsListState = TabsRootState
 export interface TabsTabState extends TabsRootState {
   disabled: boolean
@@ -195,12 +193,7 @@ export const TabsIndicator = parts.Indicator
 /** A panel displayed when the corresponding tab is active. Renders a `<div>` element. */
 export const TabsPanel = parts.Panel
 
-export const TabsRootDataAttributes = {
-  /** Indicates the direction of the activation (based on the layout). */
-  activationDirection: 'data-activation-direction',
-  /** Indicates the orientation of the tabs. */
-  orientation: 'data-orientation',
-} as const
+export const TabsRootDataAttributes = tabsDataAttributes
 export const TabsListDataAttributes = TabsRootDataAttributes
 export const TabsIndicatorDataAttributes = TabsRootDataAttributes
 export const TabsIndicatorCssVars = {
