@@ -112,10 +112,22 @@ describe("a pull request from a fork", () => {
   })
 })
 
-test("main and then the oldest pull request goes first in check, each job on the runner started for its run", () => {
+test("main and then the oldest pull request goes first in every workflow a pull request or a push starts", () => {
+  const started = jobs.filter(
+    ({ at, workflow, job }) =>
+      ["push", "pull_request"].some((event) => event in (workflow.on as Record<string, unknown>)) &&
+      labels(job)[0]!.startsWith("nscloud-") &&
+      !at.startsWith("ui-verify.yml "),
+  )
+  expect(started.map(({ at }) => at)).toContain("preview.yml select")
+  for (const { at, job } of started)
+    expect(labels(job)[0], at).toEndWith(";job.priority=${{ github.event.pull_request.number || 1 }}")
+})
+
+test("each job of check runs on the runner started for its run", () => {
   const { workflow } = workflows.find(({ file }) => file === "check.yml")!
   for (const [name, job] of Object.entries(workflow.jobs)) {
-    expect(labels(job)[0], name).toEndWith("-with-features;job.priority=${{ github.event.pull_request.number || 1 }}")
+    expect(labels(job)[0], name).toContain("-with-features;")
     expect(labels(job), name).toContain("namespace-features:github.run-id=${{ github.run_id }}")
   }
 })
@@ -137,7 +149,8 @@ describe("ui verify", () => {
   })
 
   test("gives pull request jobs priority without changing the pool for main or scheduled runs", () => {
-    const priority = "${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}"
+    const priority =
+      "${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}"
     const pr = ["gate", "verify", "plan", "tests", "showcase-ssr", "site-size", "nuxt", "verified"]
     for (const [name, job] of Object.entries(workflow.jobs)) {
       expect(labels(job)[0]!.endsWith(priority), name).toBe(pr.includes(name))
