@@ -27,3 +27,26 @@ it('reports and measures only actual accordion changes', async () => {
   expect(onValueChange).toHaveBeenCalledOnce()
   expect(beforeWrite).toHaveBeenCalledOnce()
 })
+
+it('projects only the first value into single-mode slots without changing the input', async () => {
+  const { testHost } = await loadKernel()
+  const { createInstance } = await import('@hamur/ui-core/primitive/index')
+  const { accordionPrimitive, accordionItemPrimitive } = await import('../../src/accordion')
+  const host = testHost.host()
+  const value = ['a', 'b']
+  const root = createInstance(accordionPrimitive, { host, options: { value } })
+  const item = createInstance(accordionItemPrimitive, { host, options: { root, value: 'b' } })
+  const trigger = item.part('trigger')
+  const panel = item.part('panel')
+  expect(root.part('root').evaluate({}).state).toMatchObject({ value: ['a'] })
+  expect(item.part('root').evaluate({}).state).toMatchObject({
+    value: ['a'],
+    open: false,
+    hidden: true,
+  })
+  expect(trigger.evaluate({}).attrs['aria-expanded']).toBe('false')
+  expect(panel.evaluate({}).present).toBe(false)
+  root.update({ value, multiple: true })
+  expect(trigger.evaluate({}).attrs['aria-expanded']).toBe('true')
+  expect(value).toEqual(['a', 'b'])
+})

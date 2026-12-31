@@ -179,6 +179,18 @@ test("two navigations into the same unread segment share one request, and only t
   }
 })
 
+test("destroy stops a navigation waiting for its route segment", async () => {
+  const served = serve({ blog: blog() })
+  const release = served.hold()
+  const { navigator, painted, history } = await lazyNavigator()
+  const pending = navigator.navigate("/blog/a")
+  await until(() => served.asked.length === 1)
+  navigator.destroy()
+  release()
+  await pending
+  expect([history.location, painted]).toEqual(["http://localhost/", []])
+})
+
 test("a navigation that waits for a file does not apply after a newer navigation", async () => {
   const served = serve({ blog: blog() })
   const release = served.hold()

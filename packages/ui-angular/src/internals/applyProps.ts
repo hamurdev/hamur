@@ -1,4 +1,4 @@
-import { ATTRIBUTE_NAMES } from '@hamur/ui-core'
+import { ATTRIBUTE_NAMES } from '@hamur/ui-core/props'
 import type { Props } from '@hamur/ui-core'
 import { writeClassAndStyle } from '@hamur/ui-dom/primitive/attributes'
 

@@ -59,7 +59,7 @@ try {
   const { runDev } = await import("./runner.ts")
   await runDev(
     options,
-    { config: start!.config, files: go },
+    { ...start!, files: go },
     {
       onSignals() {
         process.off("SIGINT", end)

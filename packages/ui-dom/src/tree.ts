@@ -1,19 +1,14 @@
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import { compareItemEquality, defaultItemEquality } from '@hamur/ui-core/item-equality'
 import {
-  REASONS,
-  compareItemEquality,
-  defaultItemEquality,
   getTreeItemState,
   getTreeLabels,
   isTreeDirty,
   isTreeFilled,
-  styleToString,
-  createChangeEventDetails,
   createTreeModel,
   createTreeModelFromItems,
   createTreeValueMatcher,
-  getListboxRangeValue,
-  getListboxToggleAllValue,
   getTreeAnnouncement,
   getTreeAriaProps,
   getTreeCascadeChanges,
@@ -27,16 +22,17 @@ import {
   getTreeMoveValidity,
   getTreeRemovalTarget,
   getTreeRowSelectionData,
-  getTreeSelectFilter,
   getTreeSelectedValues,
   getTreeSiblingsToExpand,
   getTreeTabStop,
   isTreeExpandSiblingsKey,
   normalizeTreeCascadeValue,
   projectTreeCascadeValue,
-  stringifyAsLabel,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tree'
+import { styleToString } from '@hamur/ui-core/props'
+import { getListboxRangeValue, getListboxToggleAllValue } from '@hamur/ui-core/listbox'
+import { getTreeSelectFilter } from '@hamur/ui-core/tree-select'
+import { stringifyAsLabel } from '@hamur/ui-core/value-label'
 import type {
   ChangeEventDetails,
   ItemEqualityComparer,
@@ -74,13 +70,9 @@ import {
   toggleBranch,
 } from './child-loader'
 import { autoScrollOnDrag } from './drag-auto-scroll'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  linked,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   Context,
@@ -662,9 +654,25 @@ export class TreeController {
     return this.snapshot
   }
 
-  private getNodeText(node: TreeNode) {
-    const registration = this.getRegistration(node.value)
-    const meta = registration?.getMeta()
+  /** `getRegistration` for a pass over every row. A custom comparer can't be indexed. */
+  private registrationLookup(): (value: unknown) => Registration | undefined {
+    const find = (value: unknown) => this.getRegistration(value)
+    if (this.getParams().isItemEqualToValue !== defaultItemEquality) {
+      return find
+    }
+    const byValue = new Map<unknown, Registration>()
+    for (const entry of this.registrations.values()) {
+      const { value } = entry.getMeta()
+      if (entry.element.isConnected && !byValue.has(value)) {
+        byValue.set(value, entry)
+      }
+    }
+    // A Map reads -0 as 0; Object.is does not.
+    return (value) => (value === 0 ? find(value) : byValue.get(value))
+  }
+
+  private getNodeText(node: TreeNode, find = (value: unknown) => this.getRegistration(value)) {
+    const meta = find(node.value)?.getMeta()
     if (meta?.label) {
       return meta.label
     }
@@ -1662,7 +1670,8 @@ export class TreeController {
   private runTypeahead(event: TreeKeyboardEvent, node: TreeNode) {
     const snapshot = this.getSnapshot()
     this.typeaheadRows = snapshot.rows
-    this.labelsList = snapshot.rows.map((row) => this.getNodeText(row.node))
+    const find = this.registrationLookup()
+    this.labelsList = snapshot.rows.map((row) => this.getNodeText(row.node, find))
     this.typeaheadIndex = snapshot.rowIndex.get(node) ?? -1
     this.typeahead.onKeyDown(event)
   }
@@ -2347,6 +2356,10 @@ export interface TreeBox {
   view: () => { state: TreeView; options: TreeOptions }
   live: boolean
   parts: TreeParts
+  /** The Items whose Group renders a panel. */
+  shown: Set<string>
+  /** How many Group panels are attached; unset until the first flush. */
+  bound?: number
   registry: VirtualizerRegistry | undefined
   commit: TreeControllerParams['commit'] | undefined
   commitExpanded: TreeControllerParams['commitExpanded'] | undefined
@@ -2559,6 +2572,8 @@ export function createTreeApi(context: Context<any, any>): TreeApi {
     if (!box.controller?.removalPending) context.set('revision', state().revision + 1)
   }
   box.flushItems = () => {
+    // Forgives a panel that a discarded render never attached.
+    box.bound = box.shown.size
     if (!pendingItems.delete(controller)) return
     if (!instance.destroyed) box.bump?.()
   }
@@ -3154,6 +3169,7 @@ export const treeState = (options: TreeOptions) => ({
     view: undefined as never,
     live: false,
     parts: { items: new Map(), texts: new Map(), contents: new Map(), groups: new Map() },
+    shown: new Set(),
     registry: undefined,
     commit: undefined,
     commitExpanded: undefined,
@@ -3249,6 +3265,9 @@ const GROUP: CollapsibleKind = {
 
 const groupApi = /* @__PURE__ */ collapsibleApi(GROUP)
 
+const groupBox = (state: unknown) =>
+  ((state as TreeGroupView).root?.state as TreeView | undefined)?.box
+
 /**
  * A Tree.Group as a primitive: the group element of one item (`panel`, the `collapsible`
  * capability's slot, Collapsible's runtime), open while the item is expanded. Its size is
@@ -3283,9 +3302,13 @@ export const treeGroupPrimitive = /* @__PURE__ */ definePrimitive({
       attachPanel(el, part) {
         groupElements.set(context.instance, el)
         const stop = api.attachPanel(el, part)
-        ;((context.state as TreeGroupView).root?.state as TreeView | undefined)?.box.flushItems?.()
+        const box = groupBox(context.state)
+        // The groups of one commit all render before the first attaches: the last one flushes.
+        if (box && ++box.bound! >= box.shown.size) box.flushItems!()
         return () => {
           stop()
+          if (box?.shown.delete((context.options as { row?: TreeItemRow }).row?.key as string))
+            box.bound!--
           if (groupElements.get(context.instance) === el) groupElements.delete(context.instance)
         }
       },
@@ -3321,7 +3344,12 @@ export const treeGroupPrimitive = /* @__PURE__ */ definePrimitive({
           )
         },
       },
-      present: (state, options, props) => panelRenderOf(GROUP, state, options, props).shouldRender,
+      present: (state, options, props) => {
+        const { shouldRender } = panelRenderOf(GROUP, state, options, props)
+        if (shouldRender)
+          groupBox(state)?.shown.add((options as { row?: TreeItemRow }).row?.key as string)
+        return shouldRender
+      },
       bind: (el, part) => (part.api as CollapsibleApi).attachPanel(el as HTMLElement, part),
       state: (state, options, props) => ({
         open: isGroupOpen(state as never, options),

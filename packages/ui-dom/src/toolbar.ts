@@ -4,7 +4,9 @@ import {
   getToolbarSeparatorOrientation,
 } from '@hamur/ui-core/toolbar'
 import type { ToolbarItemMetadata, ToolbarOrientation } from '@hamur/ui-core/toolbar'
-import { defineOptions, definePrimitive, opt, pressable } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Keyed, PartContext, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { rovingFocusRoot, rovingFocusSlots } from './roving-focus'
 import type { RovingFocusRootApi, RovingFocusSlotsApi } from './roving-focus'

@@ -1,4 +1,5 @@
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { ResolvedOptions, StateView } from '@hamur/ui-core/primitive/index'
 import { retainedRuntime } from './popups/popupRuntime'
 import type { PopupRenderer } from './popups/popupRuntime'

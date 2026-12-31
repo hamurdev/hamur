@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core'
+import { getRepeaterLabels, getRepeaterLimitText } from '@hamur/ui-core/repeater'
 import type {
   RepeaterActions,
   RepeaterCanMove,

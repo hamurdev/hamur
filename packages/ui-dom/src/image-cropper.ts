@@ -1,12 +1,9 @@
 import { DragOwner, followDrag } from './hold-drag'
 import {
   IMAGE_CROPPER_MISSING_ALT_WARNING,
-  REASONS,
   clampImageCropperCrop,
   clampImageCropperZoom,
   getImageCropperZoomRange,
-  createChangeEventDetails,
-  createGenericEventDetails,
   createImageCropperChangeDetails,
   getImageCropperDetails,
   getImageCropperDuplicateHandleWarning,
@@ -27,11 +24,9 @@ import {
   placeImageCropperCrop,
   resizeImageCropperCrop,
   roundImageCropperCrop,
-  toNativeEvent,
   transformImageCropperCrop,
   getImageCropperImagePoint,
   clampImageCropperPan,
-  createFieldFocusTracker,
   getImageCropperAreaProps,
   getImageCropperAreaState,
   getImageCropperFormValue,
@@ -46,10 +41,17 @@ import {
   getImageCropperRootState,
   getImageCropperViewportProps,
   getImageCropperViewportState,
-  getLiveRegionProps,
-  styleToString,
-  visuallyHiddenInput,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/image-cropper'
+import {
+  REASONS,
+  createChangeEventDetails,
+  createGenericEventDetails,
+  toNativeEvent,
+} from '@hamur/ui-core/events'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
+import { getLiveRegionProps } from '@hamur/ui-core/live-announcer'
+import { styleToString } from '@hamur/ui-core/props'
+import { visuallyHiddenInput } from '@hamur/ui-core/checked-control'
 import type {
   ImageCropperAspectRatio,
   ImageCropperChangeEventDetails,
@@ -76,14 +78,9 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import {
-  FIELD_STATE,
-  defineOptions,
-  definePrimitive,
-  names as declaredNames,
-  opt,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { FIELD_STATE } from '@hamur/ui-core/primitive/capabilities'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, names as declaredNames, ref } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   AttrNames,

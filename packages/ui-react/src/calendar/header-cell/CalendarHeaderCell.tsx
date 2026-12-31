@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
 import type { BaseUIComponentProps } from '../../internals/types'
-import { getWeekdayName } from '@hamur/ui-core'
+import { getWeekdayName } from '@hamur/ui-core/date'
 import { usePart, useSelect } from '../../internals/primitive'
 import { selectCalendarLocale, useCalendarInstance } from '../../internals/calendar/calendar'
 

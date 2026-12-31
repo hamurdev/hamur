@@ -466,7 +466,6 @@ export function buildContexts(values: HandlerValues, installers: HandlerInstalle
     functionTerminals: new WeakMap(),
     routeHandlers: new WeakMap(),
     functionCaches: new WeakMap(),
-    liveOwners: new WeakMap(),
     leftOut: (raw, event) => leftOut(errorsContext, raw, event),
     report: reportError,
     normalizeError: (raw) => normalizeError(errorsContext, raw),

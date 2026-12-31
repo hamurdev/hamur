@@ -161,8 +161,10 @@ export function pumpEventStream(
   const release = () => {
     if (finished || (!reader && !iterator)) return
     finished = true
-    if (reader) void reader.cancel().catch(() => {})
-    else
+    if (reader) {
+      void reader.cancel().catch(() => {})
+      reader.releaseLock()
+    } else
       void Promise.resolve()
         .then(() => iterator!.return?.())
         .catch((error: unknown) => reportError(event, error, "stream", { handled: false }))
@@ -213,6 +215,14 @@ export function pumpEventStream(
   return stream.send()
 }
 
+async function runCleanup(event: HamurEvent, callback: () => unknown): Promise<void> {
+  try {
+    await callback()
+  } catch (error) {
+    await reportError(event, error, "stream", { handled: false }).catch(() => {})
+  }
+}
+
 /** `onGone` runs once when the response is cancelled or the request aborts, never after `close()`. */
 export function openEventStream(
   event: HamurEvent,
@@ -235,13 +245,6 @@ export function openEventStream(
     for (const resolve of resolvers) resolve()
   }
   const closedCallbacks: Array<() => void> = []
-  const runClosed = (callback: () => void) => {
-    try {
-      callback()
-    } catch (error) {
-      void reportError(event, error, "stream", { handled: false })
-    }
-  }
   const signal = event.request.signal
   const gone = () => {
     if (closed) return
@@ -250,7 +253,7 @@ export function openEventStream(
     signal?.removeEventListener("abort", aborted)
     wake()
     onGone?.()
-    for (const callback of closedCallbacks.splice(0)) runClosed(callback)
+    for (const callback of closedCallbacks.splice(0)) void runCleanup(event, callback)
   }
   const aborted = () => {
     if (closed) return
@@ -269,7 +272,7 @@ export function openEventStream(
     signal?.removeEventListener("abort", aborted)
     wake()
     controller.close()
-    for (const callback of closedCallbacks.splice(0)) runClosed(callback)
+    for (const callback of closedCallbacks.splice(0)) void runCleanup(event, callback)
   }
   if (signal?.aborted) queueMicrotask(aborted)
   else signal?.addEventListener("abort", aborted, { once: true })
@@ -299,7 +302,7 @@ export function openEventStream(
     },
     close,
     onClosed(callback) {
-      if (closed) queueMicrotask(() => runClosed(callback))
+      if (closed) queueMicrotask(() => void runCleanup(event, callback))
       else closedCallbacks.push(callback)
     },
     ready,
@@ -352,13 +355,6 @@ export function createStream(
   const abortCallbacks: Array<() => void> = []
   const sleepers = new Set<{ timer: ReturnType<typeof setTimeout>; resolve: () => void }>()
   const report = (error: unknown) => void reportError(event, error, "stream", { handled: false }).catch(() => {})
-  const runAbort = (callback: () => void) => {
-    try {
-      callback()
-    } catch (error) {
-      report(error)
-    }
-  }
   const gone = () => {
     if (aborted || ended) return
     aborted = true
@@ -369,7 +365,7 @@ export function createStream(
     }
     sleepers.clear()
     wake()
-    for (const callback of abortCallbacks.splice(0)) runAbort(callback)
+    for (const callback of abortCallbacks.splice(0)) void runCleanup(event, callback)
   }
   const onSignal = () => {
     if (aborted || ended) return
@@ -428,7 +424,7 @@ export function createStream(
       })
     },
     onAbort(callback) {
-      if (aborted) queueMicrotask(() => runAbort(callback))
+      if (aborted) queueMicrotask(() => void runCleanup(event, callback))
       else if (!ended) abortCallbacks.push(callback)
     },
     get aborted() {

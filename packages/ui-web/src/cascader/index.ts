@@ -1,6 +1,6 @@
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import type { CascaderColumn } from '@hamur/ui-core/cascader'
-import { getTreeHiddenInputs } from '@hamur/ui-dom'
+import { getTreeHiddenInputs } from '@hamur/ui-dom/tree'
 import {
   CASCADER_ICON,
   CASCADER_ITEM_ICON,

@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom'
+import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom/tabs-prehydration'
 import { PrehydrationScript } from '../../internals/PrehydrationScript'
 import { usePart } from '../../internals/primitive'
 import type { BaseUIComponentProps } from '../../internals/types'

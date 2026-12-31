@@ -6,24 +6,23 @@ import {
   HEADER_ROW_SHIFT,
   HEADER_SCROLL_POLICIES,
   HEADER_STATIC_HEIGHT,
-  REASONS,
-  STICKY_AVAILABLE_HEIGHT,
-  STICKY_OFFSET,
-  createChangeEventDetails,
-  createScrollDirectionState,
   getHeaderLayout,
   getHeaderPolicies,
   getHeaderWarnings,
   isHeaderRowCompact,
-  reduceScrollDirection,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/header'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+import { STICKY_AVAILABLE_HEIGHT, STICKY_OFFSET } from '@hamur/ui-core/sticky'
+import { createScrollDirectionState, reduceScrollDirection } from '@hamur/ui-core/scroll-direction'
 import type {
   ChangeEventDetails,
   HeaderPosition,
   HeaderScrollPolicy,
   ScrollDirectionState,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, realm } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { realm } from '@hamur/ui-core/primitive/env'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { error } from '@hamur/ui-utils/error'

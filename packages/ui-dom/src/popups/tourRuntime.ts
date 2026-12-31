@@ -1,11 +1,10 @@
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import {
-  createChangeEventDetails,
   getTourBlocker,
   getTourStartStepId,
   getTourStepIndex,
   getTourStepValue,
-  REASONS,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/tour'
 import type { TourStepChangeReason } from '@hamur/ui-core'
 import { isElement, isHTMLElement } from '@floating-ui/utils/dom'
 import {

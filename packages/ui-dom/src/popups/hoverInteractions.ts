@@ -1,7 +1,7 @@
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { mergeCleanups } from '@hamur/ui-utils/mergeCleanups'
 import { contains } from '@hamur/ui-utils/shadowDom'
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import type { HoverIntent, HoverIntentTriggerOptions } from './hoverIntent'
 import { getNodeChildren } from './nodes'
 import { Timeout } from './timeout'

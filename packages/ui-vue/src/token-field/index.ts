@@ -56,7 +56,7 @@ export {
   createTokenFieldToken,
   isTokenFieldToken,
   getTokenFieldText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/token-field'
 export type { TokenFieldTokenProps } from '@hamur/ui-dom/token-field'
 
 export type TokenFieldRootChangeEventDetails = TokenFieldChangeEventDetails

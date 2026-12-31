@@ -1,4 +1,4 @@
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import { getBackdropClipPath, shouldTouchOpenLockScroll } from './anchoredScrollLock'
 import { createAnimationsFinished } from './animations'
 import { Dismiss, DISMISS_CAPTURE_KEYS } from './dismiss'

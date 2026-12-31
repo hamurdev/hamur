@@ -1,11 +1,16 @@
 import type {
   AccordionChangeEventDetails,
   AccordionItemState,
-  AccordionOrientation,
   AccordionRootState,
 } from '@hamur/ui-core'
-import { accordionItemPrimitive, accordionPrimitive } from '@hamur/ui-dom/accordion'
-import type { AccordionApi, AccordionView } from '@hamur/ui-dom/accordion'
+import { getAccordionValue } from '@hamur/ui-core/accordion'
+import { inject, type InjectionKey, type ShallowRef } from 'vue'
+import {
+  accordionItemPrimitive,
+  accordionItemState,
+  accordionPrimitive,
+} from '@hamur/ui-dom/accordion'
+import type { AccordionApi, AccordionRootFlags, AccordionView } from '@hamur/ui-dom/accordion'
 import { useBaseUiId } from '../internals'
 import { injectInstance, useOption } from '../primitive'
 
@@ -19,19 +24,12 @@ export interface AccordionRootContextValue {
   readonly value: any[]
 }
 
-interface RootOptions {
-  disabled?: boolean
-  hiddenUntilFound?: boolean
-  keepMounted?: boolean
-  orientation: AccordionOrientation
-}
-
-const selectRoot = (state: AccordionView, options: RootOptions) => ({
+const selectRoot = (state: AccordionView, options: AccordionRootFlags) => ({
   disabled: Boolean(options.disabled),
   hiddenUntilFound: options.hiddenUntilFound ?? false,
   keepMounted: options.keepMounted ?? false,
   orientation: options.orientation,
-  value: state.value as any[],
+  value: getAccordionValue(state.value, options.multiple),
 })
 
 /** The nearest `Accordion.Root`'s context; it throws outside one. */
@@ -77,32 +75,7 @@ export interface AccordionItemContextValue {
   readonly triggerId: string | undefined
 }
 
-interface ItemView {
-  root:
-    | {
-        state: AccordionView
-        options: RootOptions
-      }
-    | undefined
-  element: Element | undefined
-  mounted: boolean
-}
-
-const selectItem = (state: ItemView, options: { value: unknown; disabled?: boolean }) => {
-  const value = (state.root?.state.value ?? []) as any[]
-  const open = value.includes(options.value)
-  return {
-    open,
-    state: {
-      value,
-      disabled: Boolean(options.disabled || state.root?.options.disabled),
-      orientation: state.root?.options.orientation ?? 'vertical',
-      hidden: !open && !state.mounted,
-      index: (state.element && state.root?.state.itemIndex.get(state.element)) ?? -1,
-      open,
-    } as AccordionItemState,
-  }
-}
+export const triggerIdKey: InjectionKey<ShallowRef<string | undefined>> = Symbol()
 
 /** The nearest `Accordion.Item`'s context; it throws outside one. */
 export function useAccordionItemContext(): AccordionItemContextValue {
@@ -113,16 +86,19 @@ export function useAccordionItemContext(): AccordionItemContextValue {
     )
   }
   const defaultTriggerId = useBaseUiId().value
-  const view = useOption(instance, selectItem)
+  const triggerId = inject(triggerIdKey)
+  const view = useOption(instance, accordionItemState)
   return {
     defaultTriggerId,
     get open() {
       return view.value.open
     },
     get state() {
-      return view.value.state
+      return view.value
     },
     setTriggerId() {},
-    triggerId: undefined,
+    get triggerId() {
+      return triggerId?.value
+    },
   }
 }

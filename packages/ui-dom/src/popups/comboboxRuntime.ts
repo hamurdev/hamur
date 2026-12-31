@@ -6,28 +6,28 @@ import { visuallyHiddenInput } from '@hamur/ui-utils/visuallyHidden'
 import { platform } from '@hamur/ui-utils/platform'
 import {
   claimComboboxSelectedIndex,
-  createChangeEventDetails,
   createCollatorItemFilter,
   createExternalWindow,
   filterComboboxItems,
-  findItemIndex,
-  findSelectionIndex,
-  flattenLeafItems,
   getClearedSelection,
   getComboboxFieldStringValue,
   isClearVisible,
-  isGroupedItems,
   resolveClearedQueryHighlight,
   resolveFilterQuery,
   resolveHighlightSync,
   resolveInputAfterUnmount,
   resolveTypedQueryHighlight,
-  REASONS,
   shouldClearHighlightForRemovedChip,
   shouldCommitItemMouseUp,
+} from '@hamur/ui-core/combobox'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { findItemIndex, findSelectionIndex } from '@hamur/ui-core/item-equality'
+import {
+  flattenLeafItems,
+  isGroupedItems,
   stringifyAsLabel,
   stringifyAsValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/value-label'
 import type {
   ChangeEventDetails,
   FilterItemToString,

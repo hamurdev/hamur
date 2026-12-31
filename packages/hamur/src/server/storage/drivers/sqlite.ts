@@ -69,7 +69,14 @@ export function sqliteDriver(options: SqliteDriverOptions): StorageDriver & { di
       }
     }
   }
-  const under = `(?1 = '' OR key = ?1 OR substr(key, 1, length(?1) + 1) = ?1 || ':' OR (substr(?1, -1) = ':' AND substr(key, 1, length(?1)) = ?1))`
+  // ';' follows ':' in BINARY order, so what is below a prefix is one range of the primary key; a UTF-16le
+  // database orders by bytes, not code points, so the ':' is checked too. One lookup each, since an OR sorts or scans
+  const under = (prefix: string): string[] => {
+    if (prefix === "") return ["?1 = ''"]
+    if (prefix.endsWith(":"))
+      return ["key >= ?1 AND key < substr(?1, 1, length(?1) - 1) || ';' AND substr(key, length(?1), 1) = ':'"]
+    return ["key = ?1", "key >= ?1 || ':' AND key < ?1 || ';' AND substr(key, length(?1) + 1, 1) = ':'"]
+  }
   const live = `(expires IS NULL OR expires > ?2)`
   const expired = `(expires IS NOT NULL AND expires <= ?4)`
   const current = `CAST(CAST(value AS TEXT) AS INTEGER)`
@@ -127,13 +134,16 @@ export function sqliteDriver(options: SqliteDriverOptions): StorageDriver & { di
       open().query(`DELETE FROM "${table}" WHERE key = ?1`).run(key)
     },
     async getKeys(prefix) {
+      const selects = under(prefix).map((where) => `SELECT key FROM "${table}" WHERE ${where} AND ${live}`)
       return open()
-        .query<{ key: string }, [string, number]>(`SELECT key FROM "${table}" WHERE ${under} AND ${live} ORDER BY key`)
+        .query<{ key: string }, [string, number]>(`${selects.join(" UNION ALL ")} ORDER BY key`)
         .all(prefix, Date.now())
         .map((row) => row.key)
     },
     async clear(prefix) {
-      open().query(`DELETE FROM "${table}" WHERE ${under}`).run(prefix)
+      open().transaction(() => {
+        for (const where of under(prefix)) open().query(`DELETE FROM "${table}" WHERE ${where}`).run(prefix)
+      })()
     },
     async getMeta(key) {
       const row = open()

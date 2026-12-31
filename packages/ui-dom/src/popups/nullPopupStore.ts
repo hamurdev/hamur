@@ -1,4 +1,4 @@
-import { Store } from '@hamur/ui-core'
+import { Store } from '@hamur/ui-core/store'
 
 /** A store that ignores writes, for detached triggers while no Root is attached. */
 export class NullPopupStore<

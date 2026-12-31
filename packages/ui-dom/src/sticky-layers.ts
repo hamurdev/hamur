@@ -1,6 +1,6 @@
 import { getComputedStyle, getParentNode, isElement } from '@floating-ui/utils/dom'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   STICKY_AVAILABLE_HEIGHT,
   STICKY_COVERED,
   STICKY_FOCUS_PADDING,
@@ -17,7 +17,7 @@ import {
   isStickyInView,
   isStickyOverflowing,
   isStickyStuck,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/sticky'
 import type { StickySide } from '@hamur/ui-core'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

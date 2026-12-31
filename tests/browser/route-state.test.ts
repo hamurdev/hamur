@@ -37,6 +37,16 @@ browserDescribe("useRoute status, error and renderMode", () => {
 
     if (library === "html") return
 
+    if (library === "preact")
+      browserTest("showError during a shallow update reaches the error page", target, async (page) => {
+        await page.goto("/route-status")
+        await page.click("Missing tab")
+        await page.waitForText("404 Missing tab")
+        expect(await page.heading()).toBe("Conformance error page")
+        expect(page.documents).toHaveLength(1)
+        expect(page.problems()).toEqual([])
+      })
+
     browserTest(
       "a client navigation to a page whose read sets a status gives the status the document gives",
       target,

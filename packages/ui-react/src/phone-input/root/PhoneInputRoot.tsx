@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { useMergedRefs } from '@hamur/ui-utils/useMergedRefs'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { optionKeys } from '@hamur/ui-core/primitive/index'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
 import type {
   PhoneInputChangeEventReason,
   PhoneInputCountryChangeEventReason,

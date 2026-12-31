@@ -1112,6 +1112,25 @@ describe("error", () => {
 })
 
 describe("useAsyncData", () => {
+  test("a refresh during the first render puts the replacement in HTML and the payload", async () => {
+    const asyncData = createAsyncData({ ssr: true })
+    let runs = 0
+    const Page = () => {
+      const entry = useAsyncData<string>("k", async () => {
+        const run = ++runs
+        await Bun.sleep(run === 1 ? 30 : 10)
+        return `v${run}`
+      })
+      if (runs === 1) void entry.refresh()
+      return h("p", null, `${entry.status} ${entry.data}`)
+    }
+    const app = { asyncData } as unknown as AppContext
+    const output = (await render(context([{ id: "p", component: Page }], { app }))).body
+    await asyncData.settled()
+    expect(asyncData.dump()).toEqual({ k: { data: "v2" } })
+    expect(output).toContain("success v2")
+  })
+
   test("the server waits for a lazy entry and dumps it", async () => {
     const asyncData = createAsyncData({ ssr: true })
     const Page = () => {

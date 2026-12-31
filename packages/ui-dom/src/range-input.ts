@@ -1,4 +1,4 @@
-import { prepareEvent } from '@hamur/ui-core'
+import { prepareEvent } from '@hamur/ui-core/props'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { retype, writeAttributes, writeShownValue } from './primitive/attributes'
 import type { BindOptions } from './primitive/index'

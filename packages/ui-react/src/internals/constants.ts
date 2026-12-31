@@ -10,7 +10,7 @@ export {
   BASE_UI_SWIPE_IGNORE_SELECTOR,
   LEGACY_SWIPE_IGNORE_ATTRIBUTE,
   LEGACY_SWIPE_IGNORE_SELECTOR,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/swipe'
 
 /**
  * Used for dropdowns that usually strictly prefer top/bottom placements and
