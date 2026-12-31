@@ -124,12 +124,11 @@ const usable = (set: KeySet, ttl: number): boolean => Date.now() < set.fetchedAt
  * `refreshesAhead` is false.
  */
 async function current(source: Source, state: UriState): Promise<KeySet> {
+  if (!state.set || !fresh(state.set, source.ttl)) await adoptStored(source, state)
   if (state.set && fresh(state.set, source.ttl)) {
     if (aging(state.set, source.ttl) && refreshesAhead()) refreshInBackground(source, state)
     return state.set
   }
-  await adoptStored(source, state)
-  if (state.set && fresh(state.set, source.ttl)) return state.set
   if (
     state.set &&
     usable(state.set, source.ttl) &&

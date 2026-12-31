@@ -857,6 +857,14 @@ describe("JWKS", () => {
     const { promise, resolve } = Promise.withResolvers<Response>()
     return { answer: () => promise, resolve }
   }
+  /** Runs `work` in a request and waits for what it left running. */
+  const settled = async (work: () => Promise<unknown>) => {
+    const kept: Promise<unknown>[] = []
+    const event = createEvent(new Request("http://localhost/"))
+    event.waitUntil = (promise) => void kept.push(promise)
+    await sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())!.run({ event }, work)
+    await Promise.all(kept)
+  }
 
   test("past 80% of the TTL one fetch runs in the background while the set in hand answers, and a key it no longer lists is refused", async () => {
     const start = new Date("2026-11-05T08:00:00Z")
@@ -901,16 +909,14 @@ describe("JWKS", () => {
     process.on("unhandledRejection", note)
     try {
       at(start, 480)
-      await verifyJWT(valid, jwks, ES256)
-      await until(() => jwks.count() === 2)
-      await Bun.sleep(20)
+      await settled(() => verifyJWT(valid, jwks, ES256))
+      expect(jwks.count()).toBe(2)
       at(start, 539)
-      await verifyJWT(valid, jwks, ES256)
-      await Bun.sleep(20)
+      await settled(() => verifyJWT(valid, jwks, ES256))
       expect(jwks.count()).toBe(2)
       at(start, 540)
-      await verifyJWT(valid, jwks, ES256)
-      await until(() => jwks.count() === 3)
+      await settled(() => verifyJWT(valid, jwks, ES256))
+      expect(jwks.count()).toBe(3)
       await Bun.sleep(20)
       expect(rejections).toEqual([])
     } finally {
@@ -929,9 +935,8 @@ describe("JWKS", () => {
     await verifyJWT(withdrawn, jwks, ES256)
     answer = () => new Response("down", { status: 503 })
     at(start, 590)
-    await verifyJWT(withdrawn, jwks, ES256)
-    await until(() => jwks.count() === 2)
-    await Bun.sleep(20)
+    await settled(() => verifyJWT(withdrawn, jwks, ES256))
+    expect(jwks.count()).toBe(2)
     const slow = held()
     answer = slow.answer
     at(start, 654)
@@ -971,8 +976,22 @@ describe("JWKS", () => {
       keys: [await publicJwk(second, "k2")],
     })
     at(start, 480)
-    await verifyJWT(valid, jwks, ES256)
-    await Bun.sleep(20)
+    await settled(() => verifyJWT(valid, jwks, ES256))
+    expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
+    expect(jwks.count()).toBe(1)
+  })
+
+  test("a process that takes a stored set past 80% of its TTL refreshes it in the background", async () => {
+    const start = new Date("2026-11-05T12:15:00Z")
+    setSystemTime(start)
+    const k1 = await publicJwk(first, "k1")
+    const k2 = await publicJwk(second, "k2")
+    const jwks = route(() => Response.json({ keys: [k2] }))
+    const digest = new Bun.CryptoHasher("sha256").update(jwks.jwksUri).digest("hex")
+    await useStorage("cache").setItem(`jwks:${digest}`, { fetchedAt: start.getTime(), keys: [k1] })
+    at(start, 480)
+    await settled(async () => expect(await verifyJWT(await token(first, "k1"), jwks, ES256)).toBeObject())
+    expect(jwks.count()).toBe(1)
     expect(await verifyJWT(await token(second, "k2"), jwks, ES256)).toBeObject()
     expect(jwks.count()).toBe(1)
   })
