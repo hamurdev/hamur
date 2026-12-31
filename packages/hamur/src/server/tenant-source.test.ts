@@ -958,6 +958,27 @@ describe("a kept answer near its end", () => {
     expect(ids).toHaveLength(3)
   })
 
+  test("of siteOfTenant does not come back after byId found no tenant, once its miss has ended", async () => {
+    for (const missMaxAge of [5, 0]) {
+      let answer: Answer | undefined = C
+      const ids: string[] = []
+      const { resolver } = slow({ missMaxAge, byId: async (id) => (ids.push(id), answer) })
+      at(20)
+      expect(await resolver.byId("c")).toMatchObject({ name: "C" })
+      answer = undefined
+      at(41)
+      expect(await resolver.byId("c")).toMatchObject({ name: "C" })
+      await turns()
+      expect([missMaxAge, await resolver.byId("c")]).toEqual([missMaxAge, undefined])
+      at(47)
+      expect([missMaxAge, await resolver.byId("c")]).toEqual([missMaxAge, undefined])
+      expect(ids).toHaveLength(missMaxAge ? 3 : 4)
+      answer = C
+      at(53)
+      expect(await resolver.byId("c")).toMatchObject({ name: "C" })
+    }
+  })
+
   function handlerOf(runtime: string, lookup: TenantSource["lookup"], byId?: TenantSource["byId"]) {
     return createAppHandler({
       routes: [],

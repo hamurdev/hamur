@@ -124,6 +124,7 @@ export function createTenantResolver(options: {
   }
 
   const missId = (id: string): undefined => {
+    primaryHosts.delete(id)
     bounded(missedIds, id, MISSED_HOSTS)
     missedIds.set(id, Date.now() + missMaxAge)
     return undefined
