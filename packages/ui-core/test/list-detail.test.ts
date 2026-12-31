@@ -68,6 +68,12 @@ describe('getListDetailFocusMove', () => {
       move: 'detail',
     },
     {
+      name: 'within the retained detail when a control disappears',
+      given: { from: 'a', to: 'a', focus: 'detail', lost: true },
+      move: 'detail',
+    },
+    { name: 'within the retained list when a row disappears', given: { lost: true }, move: 'list' },
+    {
       name: 'nowhere from the pane a narrower layout keeps',
       given: { from: 'a', to: 'a', focus: 'detail' },
       move: null,
