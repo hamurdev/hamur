@@ -427,7 +427,7 @@ A directory is an item with `children`. Its title is, first found: `title` in th
 
 ### `queryCollectionItemSurroundings`
 
-`queryCollectionItemSurroundings(name, path, { before?, after?, fields? })` returns `[...previous, ...next]` around the page with that `path`, in the collection's order (its `order`, else source order, which honours number prefixes). `before` and `after` default to 1 and are non-negative integers; the result has `before + after` items, `null` where the collection ends or the path is unknown. Each item is `{ id, path, ...fields }`.
+`queryCollectionItemSurroundings(name, path, { before?, after?, fields? })` returns `[...previous, ...next]` around the page with that `path`, in the collection's order (its `order`, else source order, which honours number prefixes). `before` and `after` default to 1 and are non-negative integers; the result has `before + after` items, `null` where the collection ends or the path is unknown. Each item is `{ id, path, ...fields }`. In a collection of rows (`store: "db"` without `source`) that has no `order`, only the entry and its neighbours are read from the database; every other collection is read whole.
 
 ```ts
 import { queryCollectionItemSurroundings } from "@hamur/content/query"
@@ -497,7 +497,7 @@ A `QueryCondition` is `{ field, operator, value? }`, a `QueryGroup` is `{ where:
 
 ### `POST /_hamur/content/query`
 
-The endpoint of `content.clientQuery: "api"`, not served on a static preset. The body is `{ collection, query }` with `query` a `CollectionQuery`; the answer is the result as JSON: the entries, or the number for `count`. To a reader whom `read` of the collection keeps out it answers `[]` or `0`; with `signIn: true` in the body, which a page sends, one who is signed out gets a 401. It checks the query strictly and answers 400 `{ message }` for:
+The endpoint of `content.clientQuery: "api"`, not served on a static preset. The body is `{ collection, query }` with `query` a `CollectionQuery`; the answer is the result as JSON: the entries, or the number for `count`. To a reader whom `read` of the collection keeps out it answers `[]` or `0`; with `signIn: true` in the body, which a page sends, one who is signed out gets a 401. `queryCollectionItemSurroundings` adds `around: { path, before, after }` for a collection of rows without an `order`, and the answer is then `{ previous, next }`, the entries on each side alone. It checks the query strictly and answers 400 `{ message }` for:
 
 | Case                                                                                                  | Message                                                                               |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -694,7 +694,7 @@ What a module that keeps the rows of the collections with `store: "db"` builds o
 
 ### `setDbStore`
 
-`setDbStore(store: DbStore)`: the store `queryCollection` (both forms), `POST /_hamur/content/query`, REST and GraphQL run a query of a collection with `store: "db"` on. `@hamur/content` checks the query first (the limits of `CollectionQuery`, any field name), adds the collection's `order` when the query has none, and applies `select` and the page access rules to the entries the store returns, whose fields may be getters, so a field no query asks for is never made. When the app has an access rule, a query of a page collection reaches the store without `skip`, `limit` and `count`, and with `path` beside the fields of its `select`, and `@hamur/content` applies them to the pages the request may read.
+`setDbStore(store: DbStore)`: the store `queryCollection` (both forms), `POST /_hamur/content/query`, REST and GraphQL run a query of a collection with `store: "db"` on. `@hamur/content` checks the query first (the limits of `CollectionQuery`, any field name), adds the collection's `order` when the query has none, and applies `select` and the page access rules to the entries the store returns, whose fields may be getters, so a field no query asks for is never made. When the app has an access rule, a query of a page collection reaches the store without `skip`, `limit` and `count`, and with `path` beside the fields of its `select`, and `@hamur/content` applies them to the pages the request may read. `queryCollectionItemSurroundings` of a collection without an `order` asks the store for the entry by its `path` and for the entries before and after its `id`, ordered by `id` and with a `limit`; under an access rule it asks on, at most 1,000 entries at a time, until enough of them are pages the request may read.
 
 ### `DbStore`
 

@@ -162,6 +162,8 @@ const CALLS: Array<[string, (q: CollectionQueryBuilder) => Promise<unknown>]> = 
   ["author.name.first is null under a string", (q) => q.where("author.name.first", "IS NULL").count()],
   ["path LIKE on a column", (q) => q.where("path", "LIKE", "/THINGS/E01%").all()],
   ["id >= on a column, order by path DESC", (q) => q.where("id", ">=", "e190").order("path", "DESC").all()],
+  ["id < on a column, order by id DESC", (q) => q.where("id", "<", "e100").order("id", "DESC").limit(3).all()],
+  ["id > a number: another type", (q) => q.where("id", ">", 5).order("id", "ASC").all()],
   ["order by date, v and b", (q) => q.order("date", "ASC").order("v", "DESC").order("b", "ASC").all()],
   ["skip without limit", (q) => q.order("s", "ASC").skip(195).all()],
   ["skip and limit in id order", (q) => q.where("n", "IS NOT NULL").skip(20).limit(7).all()],
@@ -611,6 +613,25 @@ test("a fragment is made for its table's dialect", () => {
   const fragment = toSql({}, { name: TABLE, dialect: "mysql", columns: COLUMNS, data: "data", conditions: [] })
   expect((fragment as unknown as { dialect: Dialect }).dialect).toBe("mysql")
   expect(fragment[sqlFragment]("mysql", 1).text).toStartWith("SELECT `id` AS `id`, `path` AS `path`, `data` FROM")
+})
+
+test("on sqlite the primary key gives the rows before and after an id in order", async () => {
+  const backend = sqliteBackend()
+  try {
+    await backend.run(CREATE.sqlite)
+    const table: SqlTable = { name: TABLE, dialect: "sqlite", columns: COLUMNS, data: "data", conditions: [] }
+    for (const [operator, direction] of [
+      ["<", "DESC"],
+      [">", "ASC"],
+    ] as const) {
+      const query = await capture((q) => q.where("id", operator, "e100").order("id", direction).limit(1).all())
+      const { text, values } = toSql(query, table)[sqlFragment]("sqlite", 1)
+      const plan = (await backend.all(`EXPLAIN QUERY PLAN ${text}`, values)).map(({ detail }) => detail)
+      expect(plan).toEqual([`SEARCH ${TABLE} USING INDEX sqlite_autoindex_${TABLE}_1 (id${operator}?)`])
+    }
+  } finally {
+    await backend.close()
+  }
 })
 
 test("on sqlite the primary key gives the id order, so a limit ends the read, and another order is sorted", () => {

@@ -77,6 +77,16 @@ test('under "api" no collection imports a chunk', () => {
   expect(clientModule(CONFIG, "api")).not.toContain("import(")
 })
 
+test("the client module names the store of a collection of rows alone, not of files and rows", () => {
+  const collections = {
+    posts: { type: "page" as const, store: "db" as const },
+    docs: { type: "page" as const, source: "docs/*.md", store: "db" as const },
+  }
+  const client = clientModule({ collections }, "api")
+  expect(client).toContain('    "posts": {"type":"page","expose":true,"store":"db"},')
+  expect(client).toContain('    "docs": {"type":"page","expose":true},')
+})
+
 test("with content.raw on the client module carries app.baseURL", () => {
   expect(clientModule(CONFIG, "api", undefined, "/docs/")).toContain('  raw: "/docs/",\n')
   expect(clientModule(CONFIG, "api")).not.toContain("raw:")
