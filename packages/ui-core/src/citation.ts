@@ -82,7 +82,9 @@ export function getCitationLabels(labels: Partial<CitationLabels> | undefined): 
 
 /** Replaces each `{name}` of the template; an unknown name stays as written. */
 export function formatCitationLabel(template: string, values: Record<string, number | string>) {
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => String(values[key] ?? match))
+  return template.replace(/\{(\w+)\}/g, (match, key: string) =>
+    Object.hasOwn(values, key) ? String(values[key] ?? match) : match,
+  )
 }
 
 /** The number of a source: its position in `sources`, from 1. `undefined` for an unknown id. */
