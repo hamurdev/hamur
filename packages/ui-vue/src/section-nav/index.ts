@@ -1,4 +1,4 @@
-import { getSectionNavPrehydrationScript } from '@hamur/ui-dom'
+import { getSectionNavPrehydrationScript } from '@hamur/ui-dom/section-nav-prehydration'
 import {
   sectionNavItemPrimitive,
   sectionNavItemTags,

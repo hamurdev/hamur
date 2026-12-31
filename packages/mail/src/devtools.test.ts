@@ -2,26 +2,39 @@ import { afterEach, expect, test } from "bun:test"
 import { mkdir, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 import { createContext } from "../../hamur/src/build/context.ts"
+import { writeDevBunfig } from "../../hamur/src/dev/bunfig.ts"
+import { openDevConfig } from "../../hamur/src/dev/plan.ts"
+import { runDev } from "../../hamur/src/dev/runner.ts"
+import { baseline } from "../../hamur/src/dev/stamps.ts"
 import { kitState } from "../../hamur/src/kit/context.ts"
-import { createApp, linkPackages, type FakeApp } from "../../../tests/utils/app.ts"
+import { createApp, linkPackages } from "../../../tests/utils/app.ts"
 import module from "./index.ts"
 import { posix } from "../../../tests/utils/paths.ts"
 
 const DEFINE_CONFIG = JSON.stringify(join(import.meta.dir, "../../hamur/src/config/use.ts"))
 
-const apps: FakeApp[] = []
+const cleanup: Array<() => Promise<void>> = []
 
 afterEach(async () => {
-  for (const app of apps.splice(0)) await app.cleanup()
+  for (const close of cleanup.splice(0).reverse()) await close()
 })
 
-async function appOf(): Promise<FakeApp> {
+async function mailApp(serve = false) {
   const config = `import mail from "@hamur/mail";
 import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() => ({ framework: "fake", preset: "bun", use: [mail({ from: "Acme <hello@acme.dev>" })], site: { url: "https://acme.dev" } }));`
   const app = await createApp({ "app/pages/index.ts": `export default () => "home";` }, config)
-  apps.push(app)
+  cleanup.push(app.cleanup)
   await linkPackages(app.root)
-  return app
+  const options = { rootDir: app.root, overrides: { use: [module()] } }
+  if (serve) {
+    await writeDevBunfig(app.root, join(app.root, ".hamur/dev"))
+    const parts = await runDev(options, await openDevConfig(options, await baseline(options)), { embedded: true })
+    cleanup.push(parts.close)
+    return { app, dev: parts.hamur }
+  }
+  const dev = await createContext({ ...options, dev: true })
+  cleanup.push(() => dev.hooks.callHook("close"))
+  return { app, dev }
 }
 
 const record = (subject: string) =>
@@ -40,8 +53,7 @@ const record = (subject: string) =>
   })
 
 test("hamur dev registers the mail tab, its RPCs and the dev door; a build has none of them", async () => {
-  const app = await appOf()
-  const dev = await createContext({ rootDir: app.root, dev: true, overrides: { use: [module()] } })
+  const { app, dev } = await mailApp()
   const tab = kitState(dev).devtools.tabs.find(({ name }) => name === "mail")!
   expect(tab.module).toBe("mail")
   expect(tab.view).toEqual({ type: "module", entry: join(import.meta.dir, "devtools.ts") })
@@ -58,8 +70,7 @@ test("hamur dev registers the mail tab, its RPCs and the dev door; a build has n
 })
 
 test("mail:list and mail:message read the outbox, and a name outside it is refused", async () => {
-  const app = await appOf()
-  const dev = await createContext({ rootDir: app.root, dev: true, overrides: { use: [module()] } })
+  const { app, dev } = await mailApp()
   const dir = join(app.root, ".hamur/mail")
   await mkdir(dir, { recursive: true })
   await writeFile(join(dir, "2026-12-03T10-00-00.000Z-1.json"), record("Welcome"))
@@ -83,20 +94,38 @@ test("mail:list and mail:message read the outbox, and a name outside it is refus
 })
 
 test("the outbox pushes devtools:mail to the devtools sockets when a message lands", async () => {
-  const app = await appOf()
-  const dev = await createContext({ rootDir: app.root, dev: true, overrides: { use: [module()] } })
-  const pushed: string[] = []
-  kitState(dev).devChannel.broadcast = (text, to) => void pushed.push(`${to}:${text}`)
+  const { app, dev } = await mailApp(true)
+  const pushed = Promise.withResolvers<string>()
+  kitState(dev).devChannel.broadcast = (text, to) => pushed.resolve(`${to}:${text}`)
   const dir = join(app.root, ".hamur/mail")
   await writeFile(join(dir, "2026-12-03T10-00-00.000Z-1.json"), record("Welcome"))
-  for (let wait = 0; wait < 40 && !pushed.length; wait++) await Bun.sleep(50)
-  expect(pushed[0]).toStartWith('devtools:{"type":"custom","event":"devtools:mail"')
-  expect(pushed[0]).toContain('"subject":"Welcome"')
+  const event = await pushed.promise
+  expect(event).toStartWith('devtools:{"type":"custom","event":"devtools:mail"')
+  expect(event).toContain('"subject":"Welcome"')
+
+  const edited = Promise.withResolvers<string>()
+  kitState(dev).devChannel.broadcast = (text) => edited.resolve(text)
+  await writeFile(join(dir, "2026-12-03T10-00-00.000Z-1.json"), record("Updated"))
+  expect(await edited.promise).toContain('"subject":"Updated"')
 })
 
+test("the outbox reports a message written as another directory watch opens", async () => {
+  const { app, dev } = await mailApp(true)
+  const pushed = Promise.withResolvers<string>()
+  kitState(dev).devChannel.broadcast = (text) => pushed.resolve(text)
+  const file = join(app.root, ".hamur/mail/2026-12-03T10-00-00.000Z-1.json")
+  const changed = Promise.withResolvers<void>()
+  dev.hooks.hook("dev:change", (change) => {
+    if (change.file === file) changed.resolve()
+  })
+  await mkdir(join(app.root, "notes"))
+  await writeFile(file, record("Welcome"))
+  expect(await pushed.promise).toContain('"subject":"Welcome"')
+  await changed.promise
+}, 2_000)
+
 test("mail:render posts the template and props to the dev door and answers its html and text", async () => {
-  const app = await appOf()
-  const dev = await createContext({ rootDir: app.root, dev: true, overrides: { use: [module()] } })
+  const { dev } = await mailApp()
   const render = kitState(dev).devtools.rpc.get("mail:render")!
   await expect(render.call({ template: "Welcome" })).rejects.toThrow("not serving yet")
   const seen: Array<{ path: string; body: unknown }> = []

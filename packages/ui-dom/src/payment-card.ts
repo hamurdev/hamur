@@ -1,11 +1,8 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   PAYMENT_CARD_BRANDS,
   PAYMENT_CARD_CONTROLLED_WARNING,
   PAYMENT_CARD_DEFAULTS,
-  REASONS,
-  createChangeEventDetails,
-  createGenericEventDetails,
   detectPaymentCardBrand,
   editPaymentCardCode,
   editPaymentCardExpiry,
@@ -19,8 +16,9 @@ import {
   getPaymentCardExpiryModel,
   getPaymentCardInputEdit,
   getPaymentCardNumberModel,
-  resolveMaskedInputComplete,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/payment-card'
+import { REASONS, createChangeEventDetails, createGenericEventDetails } from '@hamur/ui-core/events'
+import { resolveMaskedInputComplete } from '@hamur/ui-core/masked-input'
 import type {
   ChangeEventDetails,
   PaymentCardBrandInfo,
@@ -29,14 +27,9 @@ import type {
   PaymentCardError,
   PaymentCardLabels,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInput,
-  linked,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInput } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   FieldControlApi,

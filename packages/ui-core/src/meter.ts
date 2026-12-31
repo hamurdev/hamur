@@ -1,5 +1,6 @@
 import type { PartTree } from './primitive'
-import { defineOptions, definePrimitive, opt, ref } from './primitive'
+import { defineOptions, opt } from './primitive/options'
+import { definePrimitive, ref } from './primitive/define'
 import type { ResolvedOptions } from './primitive'
 import type { Props } from './props'
 import {

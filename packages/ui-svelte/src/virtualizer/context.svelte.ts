@@ -4,7 +4,7 @@ import {
   createVirtualizerHost,
   createVirtualizerRegistry,
   withVirtualizerHighlight,
-} from '@hamur/ui-dom'
+} from '@hamur/ui-dom/virtualizer-host'
 import type {
   VirtualizerHost,
   VirtualizerHostConfiguration,

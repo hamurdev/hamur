@@ -12,7 +12,8 @@ import {
   watch,
 } from 'vue'
 import type { ComputedRef, InjectionKey, PropType } from 'vue'
-import { handleHiddenInputInvalid, styleToString } from '@hamur/ui-core'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   ChangeEventDetails,
   FieldRootState,
@@ -20,7 +21,7 @@ import type {
   TreeOrientation,
 } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { TreeNameCheck, getTreeHiddenInputs } from '@hamur/ui-dom'
+import { TreeNameCheck, getTreeHiddenInputs } from '@hamur/ui-dom/tree'
 import type { TreeHighlightDetails } from '@hamur/ui-dom'
 import {
   TreeFieldLink,

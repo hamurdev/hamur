@@ -1,5 +1,5 @@
 import { h } from 'vue'
-import { HEADER_CSS } from '@hamur/ui-core'
+import { HEADER_CSS } from '@hamur/ui-core/header'
 import type { HeaderScrollPolicy } from '@hamur/ui-core'
 import {
   headerPrimitive,

@@ -5,7 +5,6 @@ import { ConfigError, shownPath } from "../config/errors.ts"
 import { kitState } from "../kit/context.ts"
 import type { DevHandler } from "../kit/dev.ts"
 import { buildLogger } from "../log/index.ts"
-import { stripBase } from "../shared/url.ts"
 import { crossSiteResponse } from "./hosts.ts"
 import { openInEditorEndpoint } from "../runtime/overlay.ts"
 import { withOverlay } from "./overlay.ts"
@@ -46,7 +45,11 @@ export function matchesRoute(route: string, path: string): boolean {
   return path === prefix || path.startsWith(`${prefix}/`)
 }
 
-/** The first handler whose route matches and that returns a `Response`; one that throws answers 500. */
+export function matchingHandlers(entries: DevHandlerEntry[], path: string | undefined): DevHandlerEntry[] {
+  return path === undefined ? [] : entries.filter(({ route }) => matchesRoute(route, path))
+}
+
+/** Run the selected handlers in registration order until one answers. */
 export async function serveDevHandler(
   entries: DevHandlerEntry[],
   request: Request,
@@ -54,16 +57,8 @@ export async function serveDevHandler(
   isCrossSite: (request: Request) => boolean = () => false,
 ): Promise<Response | undefined> {
   if (!entries.length) return undefined
-  const path = stripBase(new URL(request.url).pathname, baseURL)
-  if (path === undefined) return undefined
-  const unsafe = !SAFE_METHODS.has(request.method)
-  let checked = false
+  if (!SAFE_METHODS.has(request.method) && isCrossSite(request)) return crossSiteResponse(new URL(request.url).pathname)
   for (const { route, handler, source } of entries) {
-    if (!matchesRoute(route, path)) continue
-    if (unsafe && !checked) {
-      checked = true
-      if (isCrossSite(request)) return crossSiteResponse(new URL(request.url).pathname)
-    }
     try {
       const response = await handler(
         request.method === "GET" || request.method === "HEAD" || request.body === null ? request : request.clone(),

@@ -1,4 +1,4 @@
-import { createItemCollection } from '@hamur/ui-core'
+import { createItemCollection } from '@hamur/ui-core/combobox'
 import type { ItemCollection } from '@hamur/ui-core'
 
 export type ComboboxPrimitiveValue = string | number | bigint | boolean

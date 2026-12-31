@@ -24,5 +24,5 @@ export type {
   VoiceRecorderRootLabels,
 } from './types'
 
-export { DEFAULT_VOICE_RECORDER_LABELS } from '@hamur/ui-core'
+export { DEFAULT_VOICE_RECORDER_LABELS } from '@hamur/ui-core/voice-recorder'
 export type { VoiceRecording, VoiceRecorderMode, VoiceRecorderTimeType } from '@hamur/ui-core'

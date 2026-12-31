@@ -1,12 +1,12 @@
 import { Fragment, computed, createTextVNode, defineComponent, h, inject, provide } from 'vue'
 import type { ComputedRef, InjectionKey, PropType, VNode } from 'vue'
+import { getDefaultLabelId } from '@hamur/ui-core/slider'
 import {
-  getDefaultLabelId,
   hasNullItemLabel,
-  hasSelectedValue,
   resolveSelectedLabel,
   resolveSelectedLabels,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/value-label'
+import { hasSelectedValue } from '@hamur/ui-core/select'
 import {
   isSelectItemSelected,
   selectIconGlyph,

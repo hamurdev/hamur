@@ -20,6 +20,7 @@ import {
   HAMUR_W2033,
 } from "../../shared/diagnostics/texts/server.ts"
 import { ambientPayloadTypes, parse, stringify, transport } from "../../shared/serialize.ts"
+import { BATCH_CONCURRENCY, mapLimited } from "../../shared/map-limited.ts"
 import { memoryDriver, memoryStore, type MemoryResponse } from "./drivers/memory.ts"
 import { readFilesAsValues } from "./files.ts"
 import { itemKey, META, normalizeKey, underPrefix } from "./keys.ts"
@@ -166,29 +167,6 @@ function expiry(options: SetItemOptions | undefined): number | undefined {
   if (ttl === undefined) return undefined
   if (typeof ttl !== "number" || !(ttl > 0) || !Number.isFinite(ttl)) throw new DiagnosticError(HAMUR_E2214, {})
   return Math.ceil(Date.now() + ttl * 1000)
-}
-
-/** Calls kept in flight by the fallback of a batch on a driver without `getItems`/`setItems`. */
-const BATCH_CONCURRENCY = 16
-
-/** `Promise.all` of `work` over `items` with at most `BATCH_CONCURRENCY` in flight, in order; after a failure nothing new starts and the failure of the lowest index is thrown. */
-async function mapLimited<T, R>(items: T[], work: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length)
-  const failures = new Map<number, unknown>()
-  let next = 0
-  const lane = async () => {
-    while (!failures.size && next < items.length) {
-      const i = next++
-      try {
-        results[i] = await work(items[i]!)
-      } catch (error) {
-        failures.set(i, error)
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(BATCH_CONCURRENCY, items.length) }, lane))
-  if (failures.size) throw failures.get(Math.min(...failures.keys()))
-  return results
 }
 
 /** Runs both and gives both results; when both fail, the first's failure is the one thrown, so an error names the caller's key and not its `<key>$`. */
@@ -504,6 +482,17 @@ async function recordOf(driver: StorageDriver, key: string): Promise<MetaRecord 
   return bytes === undefined ? undefined : (parse(decoder.decode(bytes)) as MetaRecord)
 }
 
+/** Keep the driver in use until both reads finish, preserving the first error to arrive. */
+async function readWithRecord<T>(driver: StorageDriver, key: string, item: Promise<T>) {
+  const reads = [item, recordOf(driver, key)] as const
+  try {
+    return await Promise.all(reads)
+  } catch (error) {
+    await Promise.allSettled(reads)
+    throw error
+  }
+}
+
 const recordBytes = (key: string, record: MetaRecord) => encoder.encode(stringify(record, key + META))
 
 const putRecord = (driver: StorageDriver, key: string, record: MetaRecord) =>
@@ -596,7 +585,7 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
       const meta = await driver.getMeta(key)
       return meta === undefined ? null : meta.expires
     }
-    const [found, record] = await Promise.all([driver.hasItem(key), recordOf(driver, key)])
+    const [found, record] = await readWithRecord(driver, key, driver.hasItem(key))
     return found ? record?.expires : null
   }
 
@@ -736,12 +725,13 @@ function buildStorage(driver: StorageDriver, mount?: string): Storage {
     getMeta: (key) =>
       traced(mount, "getMeta", async () => {
         const normalized = itemKey(key)
-        const [native, record] = await Promise.all([
+        const [native, record] = await readWithRecord(
+          driver,
+          normalized,
           driver.getMeta
             ? driver.getMeta(normalized)
             : driver.hasItem(normalized).then((found) => (found ? {} : undefined)),
-          recordOf(driver, normalized),
-        ])
+        )
         if (native === undefined) return {}
         return { ...record?.fields, ...(driver.getMeta ? {} : withExpiry(record?.expires)), ...native }
       }),

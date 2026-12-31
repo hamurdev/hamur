@@ -105,9 +105,9 @@
     "to": 101448
   },
   "vue/week-picker": {
-    "decision": "183",
-    "from": 119832,
-    "to": 121044
+    "decision": "1706",
+    "from": 117650,
+    "to": 120072
   },
   "vue/year-picker": {
     "decision": "817",
@@ -130,24 +130,24 @@
     "to": 107079
   },
   "svelte/date-picker": {
-    "decision": "817",
-    "from": 110164,
-    "to": 111478
+    "decision": "1706",
+    "from": 109010,
+    "to": 110680
   },
   "svelte/date-range-picker": {
-    "decision": "817",
-    "from": 109791,
-    "to": 111059
+    "decision": "1706",
+    "from": 108738,
+    "to": 110259
   },
   "svelte/month-picker": {
-    "decision": "817",
-    "from": 109345,
-    "to": 110571
+    "decision": "1706",
+    "from": 108304,
+    "to": 109655
   },
   "svelte/month-range-picker": {
-    "decision": "817",
-    "from": 109803,
-    "to": 111067
+    "decision": "1706",
+    "from": 108760,
+    "to": 110255
   },
   "svelte/popover": {
     "decision": "183",
@@ -170,14 +170,14 @@
     "to": 90655
   },
   "svelte/year-picker": {
-    "decision": "817",
-    "from": 109346,
-    "to": 110578
+    "decision": "1706",
+    "from": 108301,
+    "to": 109654
   },
   "svelte/year-range-picker": {
-    "decision": "817",
-    "from": 109804,
-    "to": 111069
+    "decision": "1706",
+    "from": 108765,
+    "to": 110259
   },
   "angular/popover": {
     "decision": "84",
@@ -430,9 +430,9 @@
     "to": 15902
   },
   "angular/toggle": {
-    "decision": "257",
-    "from": 24338,
-    "to": 24762
+    "decision": "1586",
+    "from": 24437,
+    "to": 24687
   },
   "solid/toggle": {
     "decision": "210",
@@ -630,9 +630,9 @@
     "to": 35352
   },
   "next-react/data-table": {
-    "decision": "819",
-    "from": 33339,
-    "to": 33865
+    "decision": "1825",
+    "from": 33228,
+    "to": 33814
   },
   "next-react/date-field": {
     "decision": "817",
@@ -705,14 +705,14 @@
     "to": 37758
   },
   "next-react/infinite-scroll": {
-    "decision": "819",
-    "from": 22800,
-    "to": 23109
+    "decision": "1827",
+    "from": 22662,
+    "to": 22909
   },
   "next-react/json-tree-view": {
-    "decision": "819",
-    "from": 65613,
-    "to": 66472
+    "decision": "1706",
+    "from": 66299,
+    "to": 66973
   },
   "next-react/listbox": {
     "decision": "819",
@@ -955,9 +955,9 @@
     "to": 44316
   },
   "next-react/virtualizer": {
-    "decision": "782",
-    "from": 26162,
-    "to": 27483
+    "decision": "1706",
+    "from": 26929,
+    "to": 27221
   },
   "next-react/visually-hidden": {
     "decision": "183",
@@ -1070,9 +1070,9 @@
     "to": 35644
   },
   "vue/data-table": {
-    "decision": "819",
-    "from": 32188,
-    "to": 32952
+    "decision": "1825",
+    "from": 32317,
+    "to": 32806
   },
   "vue/date-field": {
     "decision": "819",
@@ -1150,9 +1150,9 @@
     "to": 23811
   },
   "vue/json-tree-view": {
-    "decision": "819",
-    "from": 69507,
-    "to": 70429
+    "decision": "1820",
+    "from": 69701,
+    "to": 70421
   },
   "vue/listbox": {
     "decision": "819",
@@ -1440,9 +1440,9 @@
     "to": 42626
   },
   "svelte/angle-slider": {
-    "decision": "183",
-    "from": 13899,
-    "to": 27372
+    "decision": "1706",
+    "from": 26815,
+    "to": 27105
   },
   "svelte/autocomplete": {
     "decision": "819",
@@ -1515,9 +1515,9 @@
     "to": 35967
   },
   "svelte/data-table": {
-    "decision": "819",
-    "from": 33481,
-    "to": 34017
+    "decision": "1825",
+    "from": 33443,
+    "to": 33857
   },
   "svelte/date-field": {
     "decision": "817",
@@ -1595,9 +1595,9 @@
     "to": 24068
   },
   "svelte/json-tree-view": {
-    "decision": "819",
-    "from": 65914,
-    "to": 66732
+    "decision": "1820",
+    "from": 66023,
+    "to": 66794
   },
   "svelte/listbox": {
     "decision": "819",
@@ -1825,9 +1825,9 @@
     "to": 42635
   },
   "svelte/toggle-group": {
-    "decision": "210",
-    "from": 19880,
-    "to": 21123
+    "decision": "1586",
+    "from": 21182,
+    "to": 21401
   },
   "svelte/tooltip": {
     "decision": "183",
@@ -1845,9 +1845,9 @@
     "to": 45377
   },
   "svelte/virtualizer": {
-    "decision": "782",
-    "from": 28518,
-    "to": 29825
+    "decision": "1706",
+    "from": 29261,
+    "to": 29661
   },
   "svelte/visually-hidden": {
     "decision": "183",
@@ -1930,9 +1930,9 @@
     "to": 99838
   },
   "angular/composite": {
-    "decision": "257",
-    "from": 24876,
-    "to": 25336
+    "decision": "1706",
+    "from": 25507,
+    "to": 25775
   },
   "angular/context-menu": {
     "decision": "819",
@@ -2300,9 +2300,9 @@
     "to": 33664
   },
   "solid/data-table": {
-    "decision": "819",
-    "from": 33000,
-    "to": 33574
+    "decision": "1825",
+    "from": 32975,
+    "to": 33725
   },
   "solid/date-field": {
     "decision": "817",
@@ -2625,9 +2625,9 @@
     "to": 44614
   },
   "solid/virtualizer": {
-    "decision": "782",
-    "from": 27465,
-    "to": 28767
+    "decision": "1706",
+    "from": 28159,
+    "to": 28463
   },
   "solid/visually-hidden": {
     "decision": "183",
@@ -2800,9 +2800,9 @@
     "to": 38598
   },
   "angular/data-table": {
-    "decision": "819",
-    "from": 35776,
-    "to": 36275
+    "decision": "1825",
+    "from": 35638,
+    "to": 36211
   },
   "angular/editable": {
     "decision": "210",
@@ -2925,9 +2925,9 @@
     "to": 23758
   },
   "web/data-table": {
-    "decision": "819",
-    "from": 34051,
-    "to": 34473
+    "decision": "1825",
+    "from": 33846,
+    "to": 34446
   },
   "web/date-picker": {
     "decision": "817",
@@ -3220,9 +3220,9 @@
     "to": 19152
   },
   "web/json-tree-view": {
-    "decision": "819",
-    "from": 67939,
-    "to": 68754
+    "decision": "1820",
+    "from": 68061,
+    "to": 68753
   },
   "web/table-of-contents": {
     "decision": "923",
@@ -3230,34 +3230,34 @@
     "to": 20732
   },
   "next-react/log": {
-    "decision": "784",
-    "from": 20956,
-    "to": 21447
+    "decision": "1586",
+    "from": 20605,
+    "to": 21143
   },
   "vue/log": {
-    "decision": "784",
-    "from": 46907,
-    "to": 47408
+    "decision": "1586",
+    "from": 21152,
+    "to": 21675
   },
   "svelte/log": {
-    "decision": "784",
-    "from": 21693,
-    "to": 22157
+    "decision": "1586",
+    "from": 21516,
+    "to": 22050
   },
   "angular/log": {
-    "decision": "784",
-    "from": 24152,
-    "to": 24622
+    "decision": "1586",
+    "from": 23820,
+    "to": 24399
   },
   "solid/log": {
-    "decision": "784",
-    "from": 21300,
-    "to": 21809
+    "decision": "1586",
+    "from": 20996,
+    "to": 21544
   },
   "web/log": {
-    "decision": "784",
-    "from": 22056,
-    "to": 22455
+    "decision": "1586",
+    "from": 21788,
+    "to": 22070
   },
   "next-react/prompt-input": {
     "decision": "801",
@@ -3350,9 +3350,9 @@
     "to": 32131
   },
   "web/prompt-input": {
-    "decision": "819",
-    "from": 31544,
-    "to": 31917
+    "decision": "1706",
+    "from": 31137,
+    "to": 31479
   },
   "vue/treegrid": {
     "decision": "819",
@@ -3485,9 +3485,9 @@
     "to": 33630
   },
   "vue/section-nav": {
-    "decision": "819",
-    "from": 19659,
-    "to": 19861
+    "decision": "1586",
+    "from": 19342,
+    "to": 19737
   },
   "vue/sticky": {
     "decision": "819",
@@ -3560,9 +3560,9 @@
     "to": 22885
   },
   "svelte/availability-grid": {
-    "decision": "819",
-    "from": 32910,
-    "to": 33260
+    "decision": "1706",
+    "from": 32568,
+    "to": 33047
   },
   "svelte/swipe-actions": {
     "decision": "819",
@@ -3585,9 +3585,9 @@
     "to": 57488
   },
   "solid/availability-grid": {
-    "decision": "819",
-    "from": 31755,
-    "to": 32130
+    "decision": "1706",
+    "from": 31439,
+    "to": 31800
   },
   "solid/swipe-actions": {
     "decision": "819",
@@ -3738,5 +3738,50 @@
     "decision": "819",
     "from": 99442,
     "to": 100787
+  },
+  "next-react/message-thread": {
+    "decision": "1586",
+    "from": 27798,
+    "to": 28318
+  },
+  "next-react/section-nav": {
+    "decision": "1586",
+    "from": 18679,
+    "to": 19063
+  },
+  "vue/message-thread": {
+    "decision": "1586",
+    "from": 28489,
+    "to": 28982
+  },
+  "svelte/message-thread": {
+    "decision": "1586",
+    "from": 29169,
+    "to": 29723
+  },
+  "svelte/section-nav": {
+    "decision": "1586",
+    "from": 19421,
+    "to": 19819
+  },
+  "angular/message-thread": {
+    "decision": "1586",
+    "from": 31597,
+    "to": 32125
+  },
+  "angular/section-nav": {
+    "decision": "1586",
+    "from": 20921,
+    "to": 21323
+  },
+  "solid/message-thread": {
+    "decision": "1586",
+    "from": 28286,
+    "to": 28774
+  },
+  "solid/section-nav": {
+    "decision": "1586",
+    "from": 19210,
+    "to": 19595
   }
 }

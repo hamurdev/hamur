@@ -1,6 +1,6 @@
 import { merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { formatAngleSliderValue } from '@hamur/ui-core'
+import { formatAngleSliderValue } from '@hamur/ui-core/angle-slider'
 import { angleSliderPrimitive, getAngleSliderValue } from '@hamur/ui-dom/angle-slider'
 import type { PartProps } from '../internals/Element'
 import { usePart, useRootInstance, useSelect } from '../internals/primitive'

@@ -2,7 +2,8 @@ import { diagnostic, DiagnosticError } from "../shared/diagnostics/index.ts"
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, join, relative, sep } from "node:path"
 import { shownPath } from "../config/errors.ts"
-import { resolveAsset, SCRIPT_KINDS } from "./assets.ts"
+import { checkBrowserFile, browserFile, type BrowserFile } from "./import-guard.ts"
+import { resolveAsset, SCRIPT_KINDS, type AssetUrl } from "./assets.ts"
 import { assetName, sha256Hex } from "./asset-name.ts"
 import type { HamurContext } from "./context.ts"
 import { isTyped } from "./import-attributes.ts"
@@ -290,11 +291,7 @@ function moduleText(
  * `browser` server build imports the copied file natively, as a `WebAssembly.Module`. There a package's default import of the plain
  * form is that module, as Workers have it.
  */
-export function wasmPlugin(
-  hamur: HamurContext,
-  url: (file: string) => Promise<string>,
-  side: BuildTarget,
-): Bun.BunPlugin {
+export function wasmPlugin(hamur: HamurContext, url: AssetUrl, side: BuildTarget): Bun.BunPlugin {
   const { rootDir } = hamur.options
   return {
     name: WASM_NAMESPACE,
@@ -336,7 +333,7 @@ export function wasmPlugin(
         },
       )
 
-      const compiled = async (file: string, bytes: Uint8Array): Promise<Compiled> => {
+      const compiled = async (file: BrowserFile, bytes: Uint8Array): Promise<Compiled> => {
         if (side === "client") return { head: [], module: `WebAssembly.compileStreaming(fetch(${q(await url(file))}))` }
         if (hamur.options.dev)
           return {
@@ -371,9 +368,9 @@ export function wasmPlugin(
       build.onLoad({ filter: /.*/, namespace: WASM_NAMESPACE }, async (args) => {
         const path = namespaceFile(rootDir, args.path)
         const at = path.lastIndexOf("?")
-        const file = at === -1 ? path : path.slice(0, at)
+        const file = checkBrowserFile(hamur, at === -1 ? path : path.slice(0, at), { target: side })
         const form = at === -1 ? "esm" : path.slice(at + 1)
-        const bytes = await Bun.file(file).bytes()
+        const bytes = await browserFile(file).bytes()
         const face = readWasmFile(hamur, file, bytes)
         return { contents: moduleText(hamur, file, form, face, await compiled(file, bytes)), loader: "js" }
       })

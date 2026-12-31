@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ownerDocument } from '@hamur/ui-utils/owner'
   import { platform } from '@hamur/ui-utils/platform'
-  import { shouldRenderScrubCursor } from '@hamur/ui-core'
+  import { shouldRenderScrubCursor } from '@hamur/ui-core/number-field'
   import Part from '../internals/Part.svelte'
   import { usePart } from '../internals/primitive.svelte'
   import { useNumberFieldScrubAreaContext } from './context'

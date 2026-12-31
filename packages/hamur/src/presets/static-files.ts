@@ -5,6 +5,8 @@ import { embeddedFile, type StaticFile } from "../shared/static.ts"
 import type { PublicAssets } from "./public-assets.ts"
 
 type Table = PublicAssets["files"]
+// A second write within one timestamp tick keeps the version, so a file changed just now has none.
+const SETTLED_MS = 2000
 const codings: Record<string, string> = { ".br": "br", ".zst": "zstd", ".gz": "gzip" }
 
 function listed(table: Table, path: string) {
@@ -52,6 +54,11 @@ export function diskFiles(
           size: info.size,
           mtimeMs: info.mtimeMs,
           ...known(table, path, info.size),
+          ...(Date.now() - info.ctimeMs < SETTLED_MS
+            ? {}
+            : {
+                disk: { path: file, version: `${info.dev}:${info.ino}:${info.size}:${info.mtimeMs}:${info.ctimeMs}` },
+              }),
           open: (range) => open(file, info.size, range),
         }
       } catch {

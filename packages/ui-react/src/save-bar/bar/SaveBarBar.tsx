@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { STICKY_CSS } from '@hamur/ui-core'
+import { STICKY_CSS } from '@hamur/ui-core/sticky'
 import { useCSPContext } from '../../internals/csp-context/CSPContext'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { saveBarParts } from '../root/SaveBarRoot'

@@ -6,13 +6,13 @@
   import type { PaginationRootProps } from '../types'
   import { paginationPrimitive as primitive } from '@hamur/ui-dom/pagination'
 
-  let { value = $bindable(), value: valueProp, defaultValue, onValueChange, pageSize = $bindable(), pageSize: pageSizeProp, defaultPageSize, onPageSizeChange, totalPages, itemCount, siblingCount, boundaryCount, fixedItems, hasNextPage, getPageHref, disabled, focusMode, orientation, loopFocus, labels, ref = $bindable(null), ...rest }: PaginationRootProps = $props()
+  let { value = $bindable(), value: valueProp, defaultValue, onValueChange, pageSize = $bindable(), pageSize: pageSizeProp, defaultPageSize, onPageSizeChange, totalPages, itemCount, siblingCount, boundaryCount, fixedItems, hasNextPage, getPageHref, disabled, focusMode, orientation, loopFocus, labels, 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby, ref = $bindable(null), ...rest }: PaginationRootProps = $props()
   const uid = $props.id()
   const options = () => ({ value: valueProp, defaultValue, onValueChange: (next: any, details: any) => { onValueChange?.(next, details); if (!details.isCanceled) value = next }, pageSize: pageSizeProp, defaultPageSize, onPageSizeChange: (next: any, details: any) => { onPageSizeChange?.(next, details); if (!details.isCanceled) pageSize = next }, totalPages, itemCount, siblingCount, boundaryCount, fixedItems, hasNextPage, getPageHref, disabled, focusMode, orientation, loopFocus, labels })
   const instance = usePrimitive(primitive, options, uid)
   provideInstance(instance)
   const hooked = usePaginationRoot(instance, uid, options, () => rest)
-  const part = usePart('pagination', 'root', () => ({ 'aria-label': rest['aria-label'], 'aria-labelledby': rest['aria-labelledby'] }), hooked, { ref: (node) => (ref = node) })
+  const part = usePart('pagination', 'root', () => ({ 'aria-label': ariaLabel, 'aria-labelledby': ariaLabelledby }), hooked, { ref: (node) => (ref = node) })
 </script>
 
 <Part {part} tag="nav" />

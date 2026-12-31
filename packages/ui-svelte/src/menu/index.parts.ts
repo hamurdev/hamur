@@ -1,6 +1,6 @@
 export * from './parts/index.parts'
 export { MenuHandle as Handle, createMenuHandle as createHandle } from '@hamur/ui-dom/menu'
-export { getFilter as useFilter } from '@hamur/ui-dom'
+export { getFilter as useFilter } from '@hamur/ui-dom/filter'
 export type {
   MenuRootProps,
   MenuRootActions,

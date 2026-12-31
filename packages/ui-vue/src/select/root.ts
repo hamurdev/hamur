@@ -1,13 +1,9 @@
 import { h, inject, nextTick, onMounted, onUpdated, provide, shallowRef, watch } from 'vue'
 import type { ComputedRef, InjectionKey, ShallowRef, VNode } from 'vue'
-import {
-  getSerializedSelectValue,
-  handleHiddenInputInvalid,
-  hasSelectedValue,
-  isGroupedItems,
-  stringifyAsValue,
-  styleToString,
-} from '@hamur/ui-core'
+import { getSerializedSelectValue, hasSelectedValue } from '@hamur/ui-core/select'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { isGroupedItems, stringifyAsValue } from '@hamur/ui-core/value-label'
+import { styleToString } from '@hamur/ui-core/props'
 import { SelectFieldLink, getSelectCollection, selectValueOf } from '@hamur/ui-dom/select'
 import type { SelectRuntime } from '@hamur/ui-dom/popups/selectRuntime'
 import {

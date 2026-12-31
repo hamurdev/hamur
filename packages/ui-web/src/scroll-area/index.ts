@@ -1,4 +1,4 @@
-import { DISABLE_SCROLLBAR_CLASS_NAME, DISABLE_SCROLLBAR_CSS } from '@hamur/ui-core'
+import { DISABLE_SCROLLBAR_CLASS_NAME, DISABLE_SCROLLBAR_CSS } from '@hamur/ui-core/scroll-area'
 import { scrollAreaPrimitive, scrollAreaTags } from '@hamur/ui-dom/scroll-area'
 import { keyOf } from '../internals/composite'
 import { isRtl } from '../internals/field'

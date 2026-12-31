@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
-import { getMediaPlayerSeekValueText } from '@hamur/ui-core'
-import { getMediaPlayerSeekValues } from '@hamur/ui-dom'
+import { getMediaPlayerSeekValueText } from '@hamur/ui-core/media-player'
+import { getMediaPlayerSeekValues } from '@hamur/ui-dom/media-player'
 import { SliderThumb } from '../../slider/thumb/SliderThumb'
 import { useMediaPlayerView } from '../root/MediaPlayerRoot'
 

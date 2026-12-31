@@ -1,4 +1,4 @@
-import { pickTabOffsets, resolveTranslateLength } from '@hamur/ui-core'
+import { pickTabOffsets, resolveTranslateLength } from '@hamur/ui-core/tabs'
 import type { TabIndicatorGeometry } from '@hamur/ui-core'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 import { getParentNode, isHTMLElement, isLastTraversableNode } from '@floating-ui/utils/dom'

@@ -2,7 +2,7 @@ import { defineDevtoolsApp } from "hamur/app"
 
 export default defineDevtoolsApp({
   async init(canvas, ctx) {
-    // In a detached panel ctx.page belongs to the opening tab. The notes RPC also works without a page.
+    // The notes RPC works even while the opening tab reloads and ctx.page is undefined.
     canvas.style.color = "var(--fg)"
     const input = document.createElement("input")
     const add = Object.assign(document.createElement("button"), { textContent: "Add" })

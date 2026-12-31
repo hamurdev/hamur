@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { chmod, cp, link, mkdtemp, readFile, stat, utimes, writeFile } from "node:fs/promises"
+import { chmod, cp, link, mkdtemp, readFile, stat, symlink, utimes, writeFile } from "node:fs/promises"
 import { X509Certificate } from "node:crypto"
 import { networkInterfaces, tmpdir } from "node:os"
 import { dirname, join } from "node:path"
@@ -177,6 +177,38 @@ import { defineConfig } from ${DEFINE_CONFIG}\nexport default defineConfig(() =>
   await until(read, (body) => body.v === "two", "the restarted server", output)
   expect(output()).toContain("modules/m.ts changed, restarting")
 }, 60_000)
+
+for (const dir of ["layers/base/modules", "modules"]) {
+  test(`saving ${dir}/deep.ts used only by another module restarts a linked app`, async () => {
+    const entry = dir === "modules" ? "./modules/parent.ts" : "./layers/base/hamur.config.ts"
+    const deep = (value: string) =>
+      `import { defineModule } from "hamur/kit";
+export default defineModule({ meta: { name: "deep" }, setup(_, hamur) { hamur.options.runtimeConfig.public.v = "${value}" } });`
+    const root = await app({
+      "hamur.config.ts": `import entry from "${entry}";
+import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({ framework: "html", use: [entry()] }));`,
+      "layers/base/hamur.config.ts": `import parent from "./modules/parent.ts";
+import { defineConfig } from ${DEFINE_CONFIG}
+export default defineConfig(() => ({ use: [parent()] }));`,
+      [`${dir}/parent.ts`]: `import deep from "./deep.ts";
+import { defineModule } from "hamur/kit";
+export default defineModule({ meta: { name: "parent" }, use: [deep()] });`,
+      [`${dir}/deep.ts`]: deep("one"),
+      "/api/v": `import { useRuntimeConfig } from "hamur/server"; export default (event) => useRuntimeConfig(event).public.v;`,
+    })
+    const link = `${root}-link`
+    await symlink(root, link, "junction")
+    roots.push(link)
+    const dev = spawnDev(link, { port: 0 })
+    const base = await localOf(dev)
+    const read = async () => (await fetch(`${base}/api/v`)).text()
+    expect(await read()).toBe("one")
+    await writeFile(join(root, dir, "deep.ts"), deep("two"))
+    await until(read, (value) => value === "two", "the restarted server", dev.output)
+    expect(dev.output()).toContain(`${dir}/deep.ts changed, restarting`)
+  }, 60_000)
+}
 
 test("a package installed while hamur dev runs resolves after one restart on the same port", async () => {
   const { root, base, output } = await start({
@@ -1816,3 +1848,33 @@ test.skipIf(process.platform === "win32")(
   },
   120_000,
 )
+
+test("an edit to a static import of the app or a layer config restarts dev", async () => {
+  const { root, base, output } = await start({
+    "hamur.config.ts": `import { defineConfig } from ${DEFINE_CONFIG}
+import { title } from "./settings"
+import layer from "./base/hamur.config.ts"
+export default defineConfig(() => ({ framework: "html", use: [layer()], runtimeConfig: { public: { title } } }))`,
+    "settings.ts": 'export const title = "first"',
+    "base/hamur.config.ts": `import { defineConfig } from ${DEFINE_CONFIG}
+import { color } from "./color.ts"
+export default defineConfig(() => ({ runtimeConfig: { public: { color } } }))`,
+    "base/color.ts": 'export const color = "blue"',
+    "/api/settings": `import { useRuntimeConfig } from "hamur/server"
+export default event => useRuntimeConfig(event).public`,
+  })
+  const read = async () => (await (await fetch(`${base}/api/settings`)).json()) as { title: string; color: string }
+  expect(await read()).toEqual({ title: "first", color: "blue" })
+  await writeFile(join(root, "settings.ts"), 'export const title = "second"')
+  await until(read, (body) => body.title === "second", "the app setting", output)
+  await writeFile(join(root, "base/color.ts"), "export const color =")
+  await until(
+    async () => output(),
+    (text) => text.includes("fix the error and save"),
+    "the layer import error",
+    output,
+  )
+  await writeFile(join(root, "base/color.ts"), 'export const color = "red"')
+  await until(read, (body) => body.color === "red", "the layer setting", output)
+  expect(await read()).toEqual({ title: "second", color: "red" })
+}, 60_000)

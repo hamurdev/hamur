@@ -94,6 +94,8 @@ export interface PartsSpec {
         }
         /** Internal slot props of the root that the author sets as attributes: read from the root's rest props. */
         slotFromRest?: string[]
+        /** Attributes the root slot writes itself. Bind them separately so rest cannot override its output. */
+        slotAttributes?: string[]
         /** Internal boolean slot props of the root that say whether the author named it (`aria-label` or `aria-labelledby` in its rest props). */
         slotNamed?: string[]
         /** Slots whose hook also gets the part's `$props.id()` (a part with no `key` prop that names its id). */
@@ -1092,7 +1094,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   },
   breadcrumb: {
     typedRef: true,
-    slotFromRest: ['aria-label', 'aria-labelledby'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     hooks: {
       list: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
       item: { from: '../breadcrumbParts.svelte', name: 'useBreadcrumbPart' },
@@ -1109,7 +1111,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   },
   pagination: {
     typedRef: ['ellipsis', 'value', 'status', 'pageSize'],
-    slotFromRest: ['aria-label', 'aria-labelledby'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     tagged: ['item', 'first', 'previous', 'next', 'last'],
     hooks: {
       root: { from: '../paginationParts.svelte', name: 'usePaginationRoot' },
@@ -2852,7 +2854,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
       "export { default as GridHeader } from '../CalendarGridHeader.svelte'",
       "export { default as GridBody } from '../CalendarGridBody.svelte'",
       "export { default as GridRow } from '../CalendarGridRow.svelte'",
-      "export { getCalendarMonthOptions as getMonthOptions, getCalendarYearOptions as getYearOptions } from '@hamur/ui-core'",
+      "export { getCalendarMonthOptions as getMonthOptions, getCalendarYearOptions as getYearOptions } from '@hamur/ui-core/calendar'",
       calendarTypes('Calendar', [
         ...CALENDAR_ROOT_TYPES,
         ...CALENDAR_PART_TYPES,
@@ -2969,7 +2971,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
       "export { default as GridHeader } from '../WeekCalendarGridHeader.svelte'",
       "export { default as GridBody } from '../WeekCalendarGridBody.svelte'",
       "export { default as GridRow } from '../WeekCalendarGridRow.svelte'",
-      "export { ISO_WEEK_RULE, formatWeekString, getWeekOfDate, getWeekRule, getWeekStart, getWeeksInWeekYear, parseWeekString } from '@hamur/ui-core'",
+      "export { ISO_WEEK_RULE, formatWeekString, getWeekOfDate, getWeekRule, getWeekStart, getWeeksInWeekYear, parseWeekString } from '@hamur/ui-core/date'",
       "export type { WeekCalendarRootProps, WeekCalendarRootSharedProps, WeekCalendarRootState, WeekCalendarRootChangeEventReason, WeekCalendarRootChangeEventDetails, WeekCalendarRootVisibleMonthChangeEventReason, WeekCalendarRootVisibleMonthChangeEventDetails } from '../types'",
       "export type { WeekCalendarPrevButtonProps, WeekCalendarPrevButtonState, WeekCalendarNextButtonProps, WeekCalendarNextButtonState, WeekCalendarHeadingProps, WeekCalendarGridProps, WeekCalendarGridState, WeekCalendarGridData } from '../types'",
       "export type { WeekCalendarWeekNumberHeaderCellProps, WeekCalendarHeaderCellProps, WeekCalendarRowProps, WeekCalendarRowState, WeekCalendarWeekNumberProps, WeekCalendarWeekNumberState, WeekCalendarCellProps, WeekCalendarCellState, WeekCalendarDayProps, WeekCalendarDayState } from '../types'",

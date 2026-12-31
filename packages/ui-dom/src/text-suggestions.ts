@@ -1,14 +1,13 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  isComposingKeyEvent,
-  REASONS,
-  createChangeEventDetails,
   getMentionInputKeyAction,
   getMentionInputStatusText,
   isSameMentionInputQuery,
-  resolveAutocompleteFilter,
   shouldEndSpacedQuery,
   shouldOpenMentionInput,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/mention-input'
+import { resolveAutocompleteFilter } from '@hamur/ui-core/autocomplete'
 import type {
   ChangeEventDetails,
   MentionInputChangeReason,
