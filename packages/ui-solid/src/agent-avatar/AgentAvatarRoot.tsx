@@ -1,4 +1,3 @@
-import { createComponent, merge, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type {
   AgentAvatarLabelOverrides,
@@ -9,8 +8,8 @@ import type {
 } from '@hamur/ui-core'
 import { agentAvatarPrimitive, agentAvatarTags } from '@hamur/ui-dom/agent-avatar'
 import type { PartProps } from '../internals/Element'
-import { createParts, useRootInstance } from '../internals/primitive'
-import { usePartState } from '../internals/triggerText'
+import { createParts } from '../internals/primitive'
+import { rootWithStatus } from '../internals/children'
 
 export const agentAvatarParts = createParts(agentAvatarPrimitive, agentAvatarTags)
 
@@ -19,22 +18,7 @@ export const agentAvatarParts = createParts(agentAvatarPrimitive, agentAvatarTag
  * status region as its last child. Renders a `<div>` element.
  */
 export function AgentAvatarRoot(props: AgentAvatarRootProps): JSX.Element {
-  return createComponent(
-    agentAvatarParts.Root,
-    merge(props, {
-      get children() {
-        const content = props.children
-        return untrack(() => [
-          typeof content === 'function'
-            ? content(
-                usePartState(useRootInstance(agentAvatarPrimitive, 'AgentAvatar'), 'root') as never,
-              )
-            : content,
-          createComponent(agentAvatarParts.Status, {}),
-        ])
-      },
-    }) as never,
-  )
+  return rootWithStatus(agentAvatarParts, props)
 }
 
 export interface AgentAvatarRootState extends AgentAvatarPartState {}
