@@ -21498,7 +21498,9 @@ async function hydrated(page: Page) {
       const due: Map<number, number> = (window as any).showcaseTimers
       do await new Promise((done) => requestAnimationFrame(done))
       while ([...due.values()].some((at) => at <= last))
-      await new Promise((done) => requestIdleCallback(done))
+      // Headless Chromium may never call an idle callback that has no timeout.
+      const timeout = Math.max(1, last - performance.now())
+      await new Promise((done) => requestIdleCallback(done, { timeout }))
     }, horizon)
     await orFail(idle, end - Date.now(), 'the page never went idle: no frame or no idle time came')
   } while (pending.size)
