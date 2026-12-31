@@ -1,3 +1,4 @@
+import { getComputedStyle } from '@floating-ui/utils/dom'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 
@@ -16,16 +17,17 @@ export function isPageScroller(scroller: Element) {
 
 /** Where `scroller` is, as `reduceScrollDirection` and its callers measure a distance. */
 export function readScroll(scroller: Element): ScrollReading {
-  const maxScroll = scroller.scrollHeight - scroller.clientHeight
+  const { scrollTop, scrollHeight, clientHeight } = scroller
+  const maxScroll = scrollHeight - clientHeight
   // A column-reverse container starts at its end, with 0 there and negative values above.
-  const isReversed =
-    ownerWindow(scroller).getComputedStyle(scroller).flexDirection === 'column-reverse'
-  return { scrollTop: isReversed ? maxScroll + scroller.scrollTop : scroller.scrollTop, maxScroll }
+  const { flexDirection, display } = getComputedStyle(scroller)
+  const isReversed = flexDirection === 'column-reverse' && display.endsWith('flex')
+  return { scrollTop: isReversed ? maxScroll + scrollTop : scrollTop, maxScroll }
 }
 
 type ScrollWatcher = (event: Event) => void
 
-const sources = new WeakMap<EventTarget, { watchers: Set<ScrollWatcher>; stop: () => void }>()
+const sources = new WeakMap<EventTarget, [watchers: Set<ScrollWatcher>, stop: () => void]>()
 
 // Not batched: a browser fires `scroll` at most once a frame.
 export function watchScroll(scroller: Element, fn: ScrollWatcher): () => void {
@@ -34,12 +36,13 @@ export function watchScroll(scroller: Element, fn: ScrollWatcher): () => void {
   if (!source) {
     const watchers = new Set<ScrollWatcher>()
     const notify = (event: Event) => {
-      for (const watcher of Array.from(watchers)) if (watchers.has(watcher)) watcher(event)
+      const snapshot = [...watchers]
+      for (const watcher of snapshot) if (watchers.has(watcher)) watcher(event)
     }
-    source = { watchers, stop: addEventListener(target, 'scroll', notify, { passive: true }) }
+    source = [watchers, addEventListener(target, 'scroll', notify, { passive: true })]
     sources.set(target, source)
   }
-  const { watchers, stop } = source
+  const [watchers, stop] = source
   // Its own function, so one passed twice is called and stopped twice.
   const watcher: ScrollWatcher = (event) => fn(event)
   watchers.add(watcher)
