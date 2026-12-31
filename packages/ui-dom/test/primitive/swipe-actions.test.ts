@@ -436,6 +436,19 @@ describe.skipIf(!isJSDOM)('swipeActionsPrimitive', () => {
   })
 
   describe('full swipe', () => {
+    it('does not click either action when release crosses the armed side', () => {
+      const onClick = vi.fn()
+      const row = render({
+        pin: { fullSwipe: true, onClick },
+        remove: { fullSwipe: true, onClick },
+      })
+      drag(row.link, [-100, -250])
+      expect(row.root.dataset.fullSwipe).toBe('end')
+      pointer(row.link, 'pointerup', { x: FROM + 250, time: 2200 })
+      expect(row.root.dataset.fullSwipe).toBeUndefined()
+      expect(onClick).not.toHaveBeenCalled()
+    })
+
     it('arms past the threshold, disarms on the way back and clicks once on release', () => {
       const onClick = vi.fn()
       const row = render({ remove: { fullSwipe: true, onClick } })
@@ -587,6 +600,36 @@ describe.skipIf(!isJSDOM)('swipeActionsPrimitive', () => {
         ['end', 'trigger-press'],
         [null, 'trigger-press'],
       ])
+    })
+
+    it.each(['start', 'end'])(
+      'keeps the newly opened side when no action can receive focus and the trigger is at %s',
+      (side) => {
+        const row = render({
+          options: { defaultOpenSide: 'end' },
+          trigger: { side },
+          pin: { disabled: true },
+        })
+        row.archive.focus()
+        expect(active()).toBe(row.archive)
+        row.instance.api.actions.open('start')
+        expect(row.openSide()).toBe('start')
+        expect(active()).toBe(side === 'start' ? row.trigger : row.root)
+      },
+    )
+
+    it.each(['trigger', 'imperative'])('does not open an absent side by %s', (method) => {
+      const onOpenSideChange = vi.fn()
+      const row = render({
+        start: false,
+        trigger: { side: 'start' },
+        options: { onOpenSideChange },
+      })
+      if (method === 'trigger') click(row.trigger)
+      else row.instance.api.actions.open('start')
+      expect(row.openSide()).toBeNull()
+      expect(row.trigger.getAttribute('aria-expanded')).toBe('false')
+      expect(onOpenSideChange).not.toHaveBeenCalled()
     })
 
     it('opens the start side with `side`', () => {
@@ -848,6 +891,24 @@ describe.skipIf(!isJSDOM)('swipeActionsPrimitive', () => {
   })
 
   describe('disabled', () => {
+    it('keeps content clicks and focus intact while the disabled row is open', () => {
+      const onOpenSideChange = vi.fn()
+      const row = render({
+        options: { disabled: true, defaultOpenSide: 'end', onOpenSideChange },
+      })
+      const onClick = vi.fn()
+      row.link.addEventListener('click', onClick)
+      pointer(row.link, 'pointerdown', { x: 100 })
+      row.link.focus()
+      pointer(row.link, 'pointerup', { x: 100 })
+      expect(click(row.link).defaultPrevented).toBe(false)
+      expect(onClick).toHaveBeenCalledTimes(1)
+      expect(active()).toBe(row.link)
+      expect(row.openSide()).toBe('end')
+      expect(row.offset()).toBe('-160px')
+      expect(onOpenSideChange).not.toHaveBeenCalled()
+    })
+
     it('takes no swipe and disables the buttons', () => {
       const row = render({ options: { disabled: true } })
       swipe(row.link, -150)
@@ -895,6 +956,28 @@ describe.skipIf(!isJSDOM)('swipeActionsPrimitive', () => {
       await tick()
       expect(onOpenSideChangeComplete.mock.calls).toEqual([['end']])
     })
+  })
+
+  it('warns when a named action loses its text after mount', async () => {
+    const row = render()
+    await tick()
+    expect(console.warn).not.toHaveBeenCalled()
+    row.archive.textContent = ''
+    await Promise.resolve()
+    await tick()
+    expect(vi.mocked(console.warn).mock.calls.flat().join('\n')).toContain('no accessible name')
+  })
+
+  it('warns when the label referenced by an action loses its text', async () => {
+    const row = render()
+    row.archive.textContent = ''
+    row.archive.setAttribute('aria-labelledby', row.trigger.id)
+    await tick()
+    expect(console.warn).not.toHaveBeenCalled()
+    row.trigger.textContent = ''
+    await Promise.resolve()
+    await tick()
+    expect(vi.mocked(console.warn).mock.calls.flat().join('\n')).toContain('no accessible name')
   })
 
   it('warns for an unnamed action and a second full swipe action', async () => {

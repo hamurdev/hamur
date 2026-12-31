@@ -1,10 +1,25 @@
 import { createSignal, flush } from 'solid-js'
 import { render } from '@solidjs/testing-library'
 import { CSPProvider } from '../src/csp-provider'
-import { Tabs } from '../src/tabs'
+import {
+  Tabs,
+  TabsIndicatorDataAttributes,
+  TabsListDataAttributes,
+  TabsPanelDataAttributes,
+  TabsRootDataAttributes,
+  TabsTabDataAttributes,
+} from '../src/tabs'
 import { enableReactivityDiagnostics, takeReactivityDiagnostics } from './diagnostics'
 
 describe('Tabs', () => {
+  it('exports the pending attribute for every part', () => {
+    expect(TabsRootDataAttributes.pending).toBe('data-pending')
+    expect(TabsListDataAttributes.pending).toBe('data-pending')
+    expect(TabsIndicatorDataAttributes.pending).toBe('data-pending')
+    expect(TabsPanelDataAttributes.pending).toBe('data-pending')
+    expect(TabsTabDataAttributes.pending).toBe('data-pending')
+  })
+
   it('links every tab to the panel with its value as the tabs render', () => {
     const { container } = render(() => (
       <Tabs.Root>

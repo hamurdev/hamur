@@ -23,7 +23,7 @@ export function MenuList(props: MenuListProps): JSX.Element {
     'list',
     merge(props, {
       get named() {
-        return Boolean(props['aria-label'] || props['aria-labelledby'])
+        return props['aria-labelledby']?.trim() || props['aria-label']
       },
     }) as UsePartProps,
     'div',

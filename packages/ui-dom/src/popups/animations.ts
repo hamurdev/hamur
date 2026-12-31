@@ -104,7 +104,7 @@ function waitForElementAnimations(
 const noop = () => {}
 
 /** Collects lookups made in the same task and serves them in a microtask. */
-function createMicrotaskQueue<T>(flush: (items: T[]) => void) {
+export function createMicrotaskQueue<T>(flush: (items: T[]) => void) {
   let pending: T[] = []
   return (item: T) => {
     if (!pending.length) {

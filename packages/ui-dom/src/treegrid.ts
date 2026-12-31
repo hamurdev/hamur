@@ -1,3 +1,4 @@
+import { NameCheck } from './name-check'
 import { RegistrationOrder, sectionOf } from './document-order'
 import {
   REASONS,
@@ -52,6 +53,7 @@ import {
   getRowCells,
   handleCellControlKey,
   isCellElement,
+  restoreRemovedCellFocus,
 } from './cell-controls'
 import { hasTextSelectionIn, isInsideControl } from './surface-press'
 import {
@@ -280,6 +282,9 @@ export class TreegridController {
   private snapshotKey: unknown[] = []
   private tabStopNode: { key: unknown[]; node: TreeNode | null } | null = null
   private elements: { key: unknown[]; map: Map<TreeNode, HTMLElement> } | null = null
+  // Keyed by the array `order.read()` returns: it is replaced whenever the rows are read again.
+  private sections = new WeakMap<RowRegistration[], Record<TreegridSection, RowRegistration[]>>()
+  private gridRows: { key: unknown[]; rows: GridRow[] } | null = null
   private remembered: Remembered | null = null
   private focusedRow: HTMLElement | null = null
   private focusedCell: HTMLElement | null = null
@@ -405,11 +410,7 @@ export class TreegridController {
   /** Registers a mounted row; returns the cleanup for when it unmounts. */
   registerRow = (element: HTMLElement, getMeta: () => TreegridRowMeta) => {
     this.registrations.set(element, { element, getMeta })
-    this.order.invalidate()
-    if (this.pending) {
-      this.pendingTimeout.start(0, () => this.flushPending())
-    }
-    this.scheduleNotify()
+    this.rowChanged()
     return () => {
       const doc = ownerDocument(element)
       const wasFocused = contains(element, activeElement(doc)) || this.focusedRow === element
@@ -433,6 +434,9 @@ export class TreegridController {
   /** A mounted row's meta changed: read it again. */
   rowChanged() {
     this.order.invalidate()
+    if (this.pending) {
+      this.pendingTimeout.start(0, () => this.flushPending())
+    }
     this.scheduleNotify()
   }
 
@@ -468,6 +472,11 @@ export class TreegridController {
 
   cellRemoved(cell: HTMLElement) {
     this.cellTargets.delete(cell)
+    if (cell === this.focusedCell) {
+      restoreRemovedCellFocus(cell, this.focusedRow, this.registrations, () =>
+        this.focusAfterRemoval(),
+      )
+    }
   }
 
   private matches(a: unknown, b: unknown) {
@@ -478,8 +487,17 @@ export class TreegridController {
     )
   }
 
-  private getSection(section: TreegridSection) {
-    return this.order.read().filter((entry) => entry.getMeta().section === section)
+  private getSection(section: TreegridSection): RowRegistration[] {
+    const list = this.order.read()
+    let found = this.sections.get(list)
+    if (!found) {
+      found = { header: [], body: [], footer: [] }
+      for (const entry of list) {
+        found[entry.getMeta().section].push(entry)
+      }
+      this.sections.set(list, found)
+    }
+    return found[section]
   }
 
   private findRow(target: EventTarget | null): RowRegistration | undefined {
@@ -652,6 +670,11 @@ export class TreegridController {
   private getGridRows(): GridRow[] {
     const snapshot = this.getSnapshot()
     const elements = this.getBodyElements(snapshot)
+    // `elements` is a new map for every new snapshot and order revision.
+    const key = [elements, this.order.read()]
+    if (this.gridRows && key.every((entry, index) => entry === this.gridRows!.key[index])) {
+      return this.gridRows.rows
+    }
     const result: GridRow[] = []
     const push = (section: TreegridSection) =>
       this.getSection(section).forEach((entry, position) =>
@@ -667,6 +690,7 @@ export class TreegridController {
       }),
     )
     push('footer')
+    this.gridRows = { key, rows: result }
     return result
   }
 
@@ -755,9 +779,15 @@ export class TreegridController {
   }
 
   private findGridRow(stop: { section: TreegridSection; position: number }) {
-    return this.getGridRows().find(
-      (row) => row.section === stop.section && row.position === stop.position,
-    )
+    const rows = this.getGridRows()
+    const header = this.getSection('header').length
+    const before = {
+      header: 0,
+      body: header,
+      footer: header + this.getSnapshot().rows.length,
+    }
+    const row = rows[before[stop.section] + stop.position]
+    return row?.section === stop.section ? row : undefined
   }
 
   /** The element that takes focus for the tab stop: the row, or the cell's target. */
@@ -910,6 +940,10 @@ export class TreegridController {
     if (this.tabEntry.isRedirected(target) || !target || this.isInNested(target)) {
       return
     }
+    this.rememberFocus(target)
+  }
+
+  private rememberFocus(target: Element) {
     const entry = this.findRow(target)
     if (!entry) {
       this.setFocused(null, null)
@@ -1017,6 +1051,8 @@ export class TreegridController {
     if (!target) {
       return
     }
+    // Recycling the active row or cell does not fire another focusin.
+    if (active === target) this.rememberFocus(target)
     if (pending.restore) {
       target.focus({ preventScroll: true })
     } else {
@@ -1964,23 +2000,9 @@ const NAME_WARNING =
   '`aria-labelledby` to <Treegrid.Root>, so screen readers can announce it.'
 
 /** The development warning for a treegrid without an accessible name, a tick after mount. */
-export class TreegridNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the grid (aria-label, aria-labelledby, the Caption). */
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class TreegridNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 

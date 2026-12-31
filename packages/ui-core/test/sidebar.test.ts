@@ -109,6 +109,18 @@ describe('widths', () => {
 
 describe('getSidebarSeparatorValues', () => {
   const labels = DEFAULT_SIDEBAR_LABELS
+  it('includes a wide collapsed rail in the accessible range', () => {
+    const values = getSidebarSeparatorValues({
+      open: false,
+      collapsedTo: 'rail',
+      width: 64,
+      bounds: { min: 32, max: 64 },
+      railWidth: 72,
+      labels,
+    })
+    expect(values).toEqual({ now: 72, min: 32, max: 72, text: labels.collapsed })
+  })
+
   it('is the width while expanded', () => {
     expect(
       getSidebarSeparatorValues({
@@ -157,6 +169,54 @@ describe('getSidebarResizeKeyAction', () => {
     step: 8,
     largeStep: 64,
   }
+  it('resizes from the visible width after a smaller viewport caps it', () => {
+    expect(getSidebarResizeKeyAction({ ...base, key: 'ArrowLeft', width: 600 })).toEqual({
+      type: 'width',
+      width: 472,
+    })
+  })
+
+  it.each([
+    { key: 'Home', width: 193, deltaX: -500 },
+    { key: 'End', width: 480, deltaX: 500 },
+  ])('uses the same whole pixel for $key, dragging and the separator', ({ key, width, deltaX }) => {
+    const range = getSidebarWidthBounds({ minWidth: '19.24%', maxWidth: 480.6, metrics })
+    const action = getSidebarResizeKeyAction({ ...base, key, bounds: range })
+    expect(action).toEqual({ type: 'width', width })
+    const drag = getSidebarDragWidth({
+      ...base,
+      bounds: range,
+      startWidth: base.width,
+      deltaX,
+      collapseThreshold: null,
+    })
+    expect(drag.width).toBe(width)
+    const values = getSidebarSeparatorValues({
+      ...base,
+      width: drag.width,
+      bounds: range,
+      collapsedTo: 'rail',
+      railWidth: 0,
+      labels: DEFAULT_SIDEBAR_LABELS,
+    })
+    expect(values).toMatchObject({ min: 193, max: 480, now: width })
+  })
+
+  it.each([
+    { narrow: 'ArrowLeft', widen: 'ArrowRight' },
+    { narrow: 'PageDown', widen: 'PageUp' },
+  ])('rounds a half-pixel step equally for $narrow and $widen', ({ narrow, widen }) => {
+    const options = { ...base, step: 1.5, largeStep: 1.5 }
+    expect(getSidebarResizeKeyAction({ ...options, key: narrow })).toEqual({
+      type: 'width',
+      width: 254,
+    })
+    expect(getSidebarResizeKeyAction({ ...options, key: widen })).toEqual({
+      type: 'width',
+      width: 258,
+    })
+  })
+
   it.each([
     { key: 'ArrowRight', shiftKey: false, side: 'start', rtl: false, width: 264 },
     { key: 'ArrowLeft', shiftKey: false, side: 'start', rtl: false, width: 248 },
@@ -200,6 +260,13 @@ describe('getSidebarDragWidth', () => {
     bounds,
     collapseThreshold: null,
   }
+  it('starts a drag at the visible width when the stored width exceeds the bounds', () => {
+    expect(getSidebarDragWidth({ ...drag, startWidth: 600, deltaX: -8 })).toEqual({
+      width: 472,
+      collapse: false,
+    })
+  })
+
   it('widens toward the page', () => {
     expect(getSidebarDragWidth({ ...drag, deltaX: 40 })).toEqual({ width: 296, collapse: false })
     expect(getSidebarDragWidth({ ...drag, side: 'end', deltaX: 40 })).toEqual({
@@ -244,6 +311,18 @@ describe('storage', () => {
       width: 300,
     })
     expect(parseSidebarStorage('{"collapsedTo":"hidden"}')).toEqual({ collapsedTo: 'hidden' })
+  })
+
+  it('preserves a zero width through JSON and cookie storage', () => {
+    const zeroWidth = { open: true, collapsedTo: 'rail' as const, width: 0 }
+    expect(parseSidebarStorage(serializeSidebarStorage(zeroWidth))).toEqual(zeroWidth)
+    const cookie = getSidebarCookie('sidebar', zeroWidth)
+    expect(readSidebarStorage(cookie.split(';')[0], 'sidebar')).toEqual(zeroWidth)
+  })
+
+  it('rejects negative and non-finite widths while preserving valid fields', () => {
+    expect(parseSidebarStorage('{"open":true,"width":-1}')).toEqual({ open: true })
+    expect(parseSidebarStorage('{"open":true,"width":1e999}')).toEqual({ open: true })
   })
 
   it('reads the state from a Cookie header', () => {

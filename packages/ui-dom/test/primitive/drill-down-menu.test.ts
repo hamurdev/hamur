@@ -213,6 +213,36 @@ describe('drillDownMenuPrimitive', () => {
       expect(document.querySelectorAll('[role^="menu"]')).toHaveLength(0)
     })
 
+    it('names each Back from its own visible contents and follows the current labels', async () => {
+      const { instance, levels } = t.menu()
+      const icon = levels[1].child('back', 'button', {})
+      const arrow = document.createElement('span')
+      arrow.textContent = '←'
+      arrow.setAttribute('aria-hidden', 'true')
+      icon.append(arrow)
+      await tick()
+      expect(icon.getAttribute('aria-label')).toBe('Back')
+      expect(byId('back-men').hasAttribute('aria-label')).toBe(false)
+      arrow.removeAttribute('aria-hidden')
+      await tick()
+      expect(icon.hasAttribute('aria-label')).toBe(false)
+      arrow.hidden = true
+      await tick()
+      instance.update({ labels: { back: 'Previous' } })
+      expect(icon.getAttribute('aria-label')).toBe('Previous')
+      expect(byId('back-men').hasAttribute('aria-label')).toBe(false)
+    })
+
+    it('respects explicit references independently of other Back buttons', async () => {
+      const { levels } = t.menu()
+      const back = levels[1].child('back', 'button', { 'aria-labelledby': 'title-men' })
+      const blank = levels[1].child('back', 'button', { 'aria-label': ' ' })
+      await tick()
+      expect(back.getAttribute('aria-labelledby')).toBe('title-men')
+      expect(back.hasAttribute('aria-label')).toBe(false)
+      expect(blank.getAttribute('aria-label')).toBe('Back')
+    })
+
     it('names a Back with no text by the label, and not one with a text', async () => {
       t.menu(
         { labels: { back: 'Previous' } },
@@ -257,6 +287,18 @@ describe('drillDownMenuPrimitive', () => {
       press('open-men-again')
       press('back-men')
       expect(focused()).toBe('open-men-again')
+    })
+
+    it('preserves the original opener when a Trigger returns to an ancestor', () => {
+      const { levels } = t.menu()
+      levels[0].row({ trigger: 'men' }, 'second')
+      levels[2].row({ trigger: 'men' }, 'ancestor')
+      press('second')
+      press('open-shoes')
+      press('ancestor')
+      expect(focused()).toBe('open-shoes')
+      press('back-men')
+      expect(focused()).toBe('second')
     })
 
     it('goes to Back in a Level with no Title', () => {
@@ -620,6 +662,26 @@ describe('drillDownMenuPrimitive', () => {
       expect(live()).toEqual(['level-root'])
     })
 
+    it.each([
+      { direction: 'ltr', name: 'ArrowLeft' },
+      { direction: 'rtl', name: 'ArrowRight' },
+      { direction: 'ltr', name: 'Escape' },
+    ])('leaves $name from a nested $direction menu to that menu', ({ direction, name }) => {
+      const outer = t.menu({ defaultPath: ['men'] })
+      const inner = t.menu({}, { parent: outer.levels[1].element, levels: [{}] })
+      outer.root.style.direction = direction
+      inner.root.style.direction = direction
+      const link = inner.levels[0].row({ link: 'inside' })
+      link.focus()
+      expect(key(link, name)).toBe(true)
+      expect(outer.instance.state.path).toEqual(['men'])
+      expect(focused()).toBe('inside')
+
+      byId('all-men').focus()
+      expect(key(byId('all-men'), name)).toBe(false)
+      expect(outer.instance.state.path).toEqual([])
+    })
+
     it('ignores a key something inside it handled', () => {
       const { levels } = t.menu({ defaultPath: ['men'] })
       const inner = document.createElement('button')
@@ -744,6 +806,18 @@ describe('drillDownMenuPrimitive', () => {
       byId('level-men').getAnimations = () => []
       level({ value: 'sale' })
       await vi.waitFor(() => expect(onPathChangeComplete.mock.calls).toEqual([[['sale']]]))
+    })
+
+    it('does not complete a new slide when only the ancestors change', () => {
+      vi.stubGlobal('BASE_UI_ANIMATIONS_DISABLED', true)
+      const onPathChangeComplete = vi.fn()
+      const { instance } = t.menu({ path: ['men', 'shoes'], onPathChangeComplete })
+      byId('back-shoes').focus()
+      instance.update({ path: ['shoes'], onPathChangeComplete })
+      expect(focused()).toBe('back-shoes')
+      expect(onPathChangeComplete).not.toHaveBeenCalled()
+      instance.update({ path: [], onPathChangeComplete })
+      expect(onPathChangeComplete.mock.calls).toEqual([[[]]])
     })
 
     it('runs at once without animations, and not on mount', () => {

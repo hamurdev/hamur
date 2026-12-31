@@ -43,7 +43,7 @@ Grid (APG date picker grid), the gridcell as the focus holder
 | MonthGrid              | `role="grid"` named by the year, the visible month `aria-selected`, `data-has-selection` on a month that holds a selected date | the month view is a grid of its own and shows where the value is                               |
 
 - `locale` defaults to `'en-US'`, not the browser's, so the server render and the client agree. It sets the month and weekday names, the digits (`ar-EG` renders `١٢`), the first day of the week and the weekend; `firstDayOfWeek` overrides the first day. An RTL locale swaps the arrow keys; set `dir` on the Root (or use DirectionProvider) to lay the grid out right to left.
-- `today` is read from the clock after mount unless you pass it, so a server render has no `data-today` until then. Pass `today` from the server (every example pins `today="2026-11-07"`) to render it all; `timeZone` decides what today is when it is read.
+- `today` is read from the clock after mount unless you pass it, so a server render has no `data-today` until then. Pass `today` from the server (every example pins `today="2026-11-07"`) to render it all; `timeZone` determines when the date changes. A mounted calendar follows local midnight in that zone. An explicit `today` stays fixed until you change it.
 - Target size: the examples make each day cell and the Previous and Next buttons 32 by 32 CSS px or more (the cell is 36), above the 24 by 24 of WCAG 2.5.8. Keep that size in your own styles.
 - Every state has a cue that is not only a colour: `[data-selected]` is filled, `[data-today]` has a bar under the number, `[data-unavailable]` is struck through, `[data-outside-month]` is smaller, and focus (`:focus-visible` or `[data-highlighted]`) has its own ring.
 

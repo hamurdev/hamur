@@ -1,21 +1,14 @@
 'use client'
 import type * as React from 'react'
 import { usePart } from '../../internals/primitive'
+import { unwrapLazyRenderProp } from '../../internals/useRenderElement'
 import { resolveRenderedAriaLabel } from '../../internals/resolveRenderedAriaLabel'
 import { useMenuInstance } from '../root/MenuRoot'
 import type { BaseUIComponentProps } from '../../internals/types'
 
-const LAZY = Symbol.for('react.lazy')
-type Lazy = { $$typeof?: symbol; _payload?: unknown; _init?: (payload: unknown) => unknown }
-/** A Server Component's `render` element reaches the client as a `react.lazy` wrapper. */
-function resolveLazy(render: unknown) {
-  const lazy = render as Lazy | undefined
-  return lazy?.$$typeof === LAZY && lazy._init ? lazy._init(lazy._payload) : render
-}
-
 function MenuListPart(given: MenuList.Props) {
-  const props = { ...given, render: resolveLazy(given.render) } as MenuList.Props
-  const named = Boolean(resolveRenderedAriaLabel(props as never))
+  const props = { ...given, render: unwrapLazyRenderProp(given.render) }
+  const named = resolveRenderedAriaLabel(props as never)
   return usePart(useMenuInstance(), 'list', { ...props, named }, 'div')
 }
 

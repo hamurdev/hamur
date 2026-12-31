@@ -55,8 +55,9 @@ export function recordScrollAnchors(
   limit: number,
 ): { index: number; records: ScrollAnchorRecord[] } {
   const box = scroller.getBoundingClientRect()
-  const isPast = (element: HTMLElement) => {
-    const rect = element.getBoundingClientRect()
+  const scale = verticalScale(scroller, box)
+  const position = scroller.scrollTop
+  const isPast = (element: HTMLElement, rect = element.getBoundingClientRect()) => {
     return rect.bottom <= box.top || (rect.height === 0 && element.getClientRects().length === 0)
   }
   let index = Math.min(Math.max(0, hint), Math.max(0, elements.length - 1))
@@ -71,23 +72,31 @@ export function recordScrollAnchors(
   for (let at = index; at < elements.length && records.length < limit; at += 1) {
     const rect = elements[at].getBoundingClientRect()
     if (rect.top >= box.bottom && records.length > 0) break
-    if (!isPast(elements[at])) {
+    if (!isPast(elements[at], rect)) {
       records.push({
         element: elements[at],
-        offset: rect.top - box.top,
-        position: scroller.scrollTop,
+        offset: (rect.top - box.top) / scale,
+        position,
       })
     }
   }
   return { index, records }
 }
 
+// Rectangles include transforms and zoom. scrollTop is in the scroller's layout pixels.
+function verticalScale(scroller: HTMLElement, box: DOMRect) {
+  return box.height / scroller.offsetHeight || 1
+}
+
 function place(element: HTMLElement, space: ScrollAnchorSpace) {
   const { scroller, vertical } = space
   if (!vertical || !scroller) return { offset: readOffset(element, space), position: undefined }
-  // Rectangles include transforms and zoom. scrollTop is in the scroller's layout pixels.
+  return verticalPlace(element, scroller)
+}
+
+function verticalPlace(element: HTMLElement, scroller: HTMLElement) {
   const box = scroller.getBoundingClientRect()
-  const scale = box.height / scroller.offsetHeight || 1
+  const scale = verticalScale(scroller, box)
   const offset = (element.getBoundingClientRect().top - box.top) / scale
   return { offset, position: scroller.scrollTop }
 }
@@ -155,10 +164,9 @@ export function keepScrollAnchor(
   scroller: HTMLElement,
   anchored: boolean,
 ): { grown: number; moved: number } {
-  const position = scroller.scrollTop
+  const { offset, position } = verticalPlace(record.element, scroller)
   const from = record.position ?? position
-  const grown =
-    readOffset(record.element, { scroller, vertical: true }) + position - record.offset - from
+  const grown = offset + position - record.offset - from
   let moved = readerMovement(scroller, from, position)
   if (Math.abs(grown) >= 0.5) {
     // Equal even while Log suspends anchoring: a layout read before the new Items bound was anchored.

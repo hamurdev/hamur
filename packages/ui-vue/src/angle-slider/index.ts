@@ -2,6 +2,7 @@ import { createTextVNode, h } from 'vue'
 import type { Component, PropType, VNode } from 'vue'
 import { REASONS } from '@hamur/ui-core/events'
 import { formatAngleSliderValue } from '@hamur/ui-core/angle-slider'
+
 import type { ChangeEventDetails, FieldRootState } from '@hamur/ui-core'
 import {
   angleSliderPrimitive,
@@ -129,6 +130,7 @@ const callAll = (handler: unknown, event: Event) => {
 
 /** `aria-label`, `aria-labelledby` and `aria-describedby` are internal props of the input: it reads them from its attributes. */
 const inputLife: PartLife = (_instance, props, attrs) => ({
+  attrs: withoutAttrs(attrs, ['aria-labelledby']),
   props: new Proxy(props, {
     get: (target, key) =>
       key === 'ariaLabel'

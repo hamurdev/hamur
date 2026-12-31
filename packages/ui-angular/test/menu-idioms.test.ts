@@ -11,6 +11,84 @@ const opened = async (user: { click(element: Element): Promise<void> }, id = 'tr
 }
 
 describe('Menu idioms', () => {
+  it('restores the trigger after a bound label clears and respects an explicit label id', async () => {
+    @Component({
+      imports: [Menu],
+      template: `<span id="heading">Tools</span>
+        <ng-container hamurMenuRoot>
+          <button hamurMenuTrigger data-testid="trigger">Actions</button>
+          <ng-template hamurMenuPortal>
+            <div hamurMenuPositioner>
+              <div
+                hamurMenuPopup
+                data-testid="popup"
+                [attr.aria-label]="label()"
+                [attr.aria-labelledby]="labelledBy()"
+              >
+                <div hamurMenuItem>Rename</div>
+              </div>
+            </div>
+          </ng-template>
+        </ng-container>`,
+    })
+    class Host {
+      label = signal('Commands')
+      labelledBy = signal<string | null>('heading')
+    }
+    const { user, component, flush } = await render(Host)
+    await opened(user)
+    const popup = screen.getByTestId('popup')
+    expect(popup).toHaveAccessibleName('Tools')
+    component.labelledBy.set(null)
+    await flush()
+    expect(popup).toHaveAccessibleName('Commands')
+    component.label.set('  ')
+    await flush()
+    await waitFor(() => expect(popup).toHaveAccessibleName('Actions'))
+    const trigger = screen.getByTestId('trigger')
+    expect(popup).toHaveAttribute('aria-labelledby', trigger.id)
+    component.labelledBy.set('heading')
+    await flush()
+    expect(popup).toHaveAccessibleName('Tools')
+    component.label.set('Options')
+    await flush()
+    expect(popup).toHaveAttribute('aria-labelledby', 'heading')
+    component.labelledBy.set(null)
+    await flush()
+    expect(popup).toHaveAccessibleName('Options')
+  })
+
+  it('falls back to the trigger when a list loses its explicit label id', async () => {
+    @Component({
+      selector: 'menu-list-name',
+      imports: [Menu],
+      template: `<span id="heading">Tools</span>
+        <ng-container hamurMenuRoot>
+          <button hamurMenuTrigger data-testid="trigger">Actions</button>
+          <ng-template hamurMenuPortal>
+            <div hamurMenuPositioner>
+              <div hamurMenuPopup data-testid="popup">
+                <div hamurMenuList [aria-labelledby]="labelledBy()">
+                  <div hamurMenuItem>Rename</div>
+                </div>
+              </div>
+            </div>
+          </ng-template>
+        </ng-container>`,
+    })
+    class Host {
+      labelledBy = signal<string | null>('heading')
+    }
+    const { user, component, flush } = await render(Host)
+    await opened(user)
+    const list = screen.getByRole('menu')
+    expect(list).toHaveAccessibleName('Tools')
+    component.labelledBy.set(null)
+    await flush()
+    await waitFor(() => expect(list).toHaveAccessibleName('Actions'))
+    expect(list).toHaveAttribute('aria-labelledby', screen.getByTestId('trigger').id)
+  })
+
   it('exposes the state through exportAs and applies className and styleFn to the parts', async () => {
     @Component({
       imports: [Menu],

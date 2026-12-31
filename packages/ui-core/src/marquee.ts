@@ -55,7 +55,7 @@ export function isMarqueePlayControlNamed(options: {
   labelledBy: string | undefined
   text: string
 }) {
-  return options.label != null || options.labelledBy != null || options.text.trim() !== ''
+  return Boolean(options.label?.trim() || options.labelledBy?.trim() || options.text.trim())
 }
 
 export interface MarqueeRootActions {

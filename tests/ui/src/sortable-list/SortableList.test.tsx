@@ -298,6 +298,18 @@ describe.skipIf(!ported)('<SortableList />', () => {
       expect(root().querySelectorAll('[hidden]')).toHaveLength(0)
     })
 
+    it('keeps the names of icon buttons when the app supplies blank labels', async () => {
+      await render(
+        <Basic
+          staticOrder="forward"
+          handleProps={() => ({ 'aria-label': '  ' })}
+          moveProps={() => ({ 'aria-labelledby': '  ' })}
+        />,
+      )
+      expect(handle(APPLES)).toHaveAttribute('aria-label', 'Reorder Apples')
+      expect(move(APPLES, 'next')).toHaveAttribute('aria-label', 'Move Apples down')
+    })
+
     it('replaces the Handle’s name by the app’s aria-label and aria-labelledby', async () => {
       await render(
         <Basic
@@ -343,15 +355,15 @@ describe.skipIf(!ported)('<SortableList />', () => {
       expect(move(ELDERBERRIES, 'previous').getAttribute('aria-disabled')).not.toBe('true')
     })
 
-    it('names the MoveButtons “left” and “right” in a horizontal list and a grid', async () => {
+    it('names horizontal moves by direction and grid moves by list order', async () => {
       const first = await render(<Horizontal />)
       expect(move(BANANAS, 'previous')).toHaveAttribute('aria-label', `Move ${BANANAS} left`)
       expect(move(BANANAS, 'next')).toHaveAttribute('aria-label', `Move ${BANANAS} right`)
       first.unmount()
 
       await render(<Grid />)
-      expect(move(BANANAS, 'previous')).toHaveAttribute('aria-label', `Move ${BANANAS} left`)
-      expect(move(BANANAS, 'next')).toHaveAttribute('aria-label', `Move ${BANANAS} right`)
+      expect(move(CHERRIES, 'next')).toHaveAttribute('aria-label', `Move ${CHERRIES} later`)
+      expect(move(DATES, 'previous')).toHaveAttribute('aria-label', `Move ${DATES} earlier`)
     })
 
     it('swaps the MoveButtons’ left and right names under a rtl DirectionProvider', async () => {

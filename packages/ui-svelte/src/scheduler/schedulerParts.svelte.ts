@@ -1,3 +1,4 @@
+import { bindActions } from '@hamur/ui-dom/actions-ref'
 import { getContext, setContext, untrack } from 'svelte'
 import type { SchedulerActions } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
@@ -71,11 +72,7 @@ export function useSchedulerRoot(
   })
   $effect(() => {
     const target = rest().actionsRef as { current: SchedulerActions | null } | undefined
-    if (!target) return undefined
-    target.current = api.controller.actions
-    return () => {
-      if (target.current === api.controller.actions) target.current = null
-    }
+    return bindActions(target, api.controller.actions, 'next')
   })
   return () => {
     const { actionsRef: _actionsRef, ...own } = rest()

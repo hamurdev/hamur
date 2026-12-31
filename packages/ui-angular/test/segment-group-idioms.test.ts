@@ -386,6 +386,28 @@ describe('SegmentGroup idioms', () => {
     expect(screen.getByTestId('week')).not.toHaveAttribute('aria-labelledby')
   })
 
+  it('restores the Field name when a bound label reference becomes blank', async () => {
+    const reference = signal('custom')
+    @Component({
+      imports: [SegmentGroup, Field],
+      template: `<div hamurFieldRoot>
+        <label hamurFieldLabel>Calendar view</label>
+        <span id="custom">Time scale</span>
+        <div hamurSegmentGroupRoot data-testid="root" [attr.aria-labelledby]="reference()">
+          ${ITEMS}
+        </div>
+      </div>`,
+    })
+    class Host {
+      reference = reference
+    }
+    await render(Host)
+    expect(root()).toHaveAccessibleName('Time scale')
+    reference.set('  ')
+    await flush()
+    expect(root()).toHaveAccessibleName('Calendar view')
+  })
+
   it('renders the Indicator only while a segment is checked, as a presentation element', async () => {
     const value = signal<string | null>(null)
     @Component({

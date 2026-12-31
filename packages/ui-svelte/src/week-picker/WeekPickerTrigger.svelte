@@ -14,13 +14,7 @@
    * A button that shows the chosen week and opens the popup. Inside a Field it is named by the
    * Field's label and its own text. Renders a `<button>`.
    */
-  let {
-    disabled: disabledProp,
-    onfocus,
-    onblur,
-    ref = $bindable(null),
-    ...rest
-  }: WeekPickerTriggerProps = $props()
+  let { onfocus, onblur, ref = $bindable(null), ...rest }: WeekPickerTriggerProps = $props()
 
   const instance = useWeekPickerInstance()
   const model = useSelect(instance, selectWeekPickerModel)
@@ -34,11 +28,7 @@
 
   const attrs = $derived.by(() => {
     void [model.value, field.value, labelledBy.value]
-    const { disabled, ...attributes } = getWeekPickerTriggerAttrs(instance, {
-      'aria-label': rest['aria-label'] as string | undefined,
-      'aria-labelledby': rest['aria-labelledby'] as string | undefined,
-      disabled: disabledProp,
-    })
+    const { disabled, ...attributes } = getWeekPickerTriggerAttrs(instance, rest)
     return { disabled: disabled as boolean | undefined, attributes }
   })
 </script>
@@ -46,6 +36,7 @@
 <PopoverTrigger
   {...attrs.attributes}
   {...(rest as PopoverTriggerProps)}
+  aria-labelledby={attrs.attributes['aria-labelledby'] as string | undefined}
   onfocus={(event: FocusEvent) => {
     ;(onfocus as ((event: FocusEvent) => void) | undefined)?.(event)
     weekPickerApi(instance).triggerFocus()

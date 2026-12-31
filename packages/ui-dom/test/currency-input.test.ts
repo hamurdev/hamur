@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { platform } from '@hamur/ui-utils/platform'
 import { reset as resetWarnings } from '@hamur/ui-utils/warn'
-import { CurrencyInputController, warnCurrencyInputInputProps } from '../src/currency-input'
+import {
+  CurrencyInputController,
+  currencyInputPrimitive,
+  warnCurrencyInputInputProps,
+} from '../src/currency-input'
 import type { CurrencyInputControllerParams } from '../src/currency-input'
 
 // The platform is a module namespace, which a browser lets nobody spy on.
@@ -254,6 +258,36 @@ describe('CurrencyInputController', () => {
     expect(request.mock.calls[0][1].reason).toBe('input-paste')
   })
 
+  it('reads a native replacement after a prevented Backspace', () => {
+    const { state, beforeInput, nativeInput, typeText } = setup()
+    typeText('123')
+    beforeInput('deleteContentBackward')
+    expect(state.value).toBe('12')
+    nativeInput('1234.5', 'insertReplacementText')
+    expect(state.value).toBe('1234.5')
+  })
+
+  it('reports a native paste with the same reason as an intercepted paste', () => {
+    const { request, nativeInput } = setup()
+    nativeInput('12.50', 'insertFromPaste')
+    expect(request.mock.calls[0][1].reason).toBe('input-paste')
+  })
+
+  it('preserves a partial decimal and undo when format keys are reordered', () => {
+    const { input, typeText, set, beforeInput } = setup({
+      format: { minimumFractionDigits: 2, maximumFractionDigits: 2 },
+    })
+    typeText('123.')
+    expect(input.value).toBe('$123.')
+    set({ format: { maximumFractionDigits: 2, minimumFractionDigits: 2 } })
+    expect(input.value).toBe('$123.')
+    beforeInput('historyUndo')
+    expect(input.value).toBe('$12')
+    set({ format: { maximumFractionDigits: 0 } })
+    beforeInput('historyUndo')
+    expect(input.value).toBe('$12')
+  })
+
   it('reads an autofill without beforeinput', () => {
     const { input, state, request, nativeInput } = setup()
     nativeInput('1234.5')
@@ -334,7 +368,7 @@ describe('CurrencyInputController', () => {
   })
 
   it('formats a value from outside and clears the history', () => {
-    const { input, state, typeText, render, key } = setup()
+    const { input, state, typeText, render, key, blur, params } = setup({ controlled: true })
     typeText('5')
     state.value = '123'
     render()
@@ -342,6 +376,8 @@ describe('CurrencyInputController', () => {
     key({ code: 'KeyZ', key: 'z', ctrlKey: true })
     key({ code: 'KeyZ', key: 'z', metaKey: true })
     expect(input.value).toBe('$123.00')
+    blur()
+    expect(params().onCommit).not.toHaveBeenCalled()
   })
 
   it('rewrites the text with a new currency and keeps the caret on the same digit', () => {
@@ -403,6 +439,38 @@ describe('CurrencyInputController', () => {
     expect(hidden.value).toBe('1234.5')
   })
 
+  it.each([
+    { text: '$12a', min: undefined },
+    { text: '−$12', min: 0 },
+    { text: '-12', min: 0 },
+  ])('restores the previous amount when registration rejects $text', ({ text, min }) => {
+    const request = vi.fn()
+    const params = baseParams({ value: '5', min, request })
+    const controller = new CurrencyInputController(() => params)
+    const input = document.createElement('input')
+    input.value = text
+    document.body.append(input)
+    controller.registerInput(input)
+    controller.connect()
+    expect(request).not.toHaveBeenCalled()
+    expect(input.value).toBe('$5.00')
+    controller.dispose()
+  })
+
+  it('accepts a negative amount before registration when negatives are allowed', () => {
+    const request = vi.fn()
+    const params = baseParams({ request })
+    const controller = new CurrencyInputController(() => params)
+    const input = document.createElement('input')
+    input.value = '−$12'
+    document.body.append(input)
+    controller.registerInput(input)
+    controller.connect()
+    expect(request).toHaveBeenCalledTimes(1)
+    expect(request).toHaveBeenCalledWith('-12', expect.objectContaining({ reason: 'input-change' }))
+    controller.dispose()
+  })
+
   it('reports a text typed before registration once and keeps a server spelling silent', () => {
     const request = vi.fn()
     const typed = new CurrencyInputController(() => baseParams({ request }))
@@ -435,6 +503,43 @@ describe('CurrencyInputController', () => {
     controller.connect()
     expect(controller.model().inputMode).toBe('text')
     controller.dispose()
+  })
+
+  it.each(['same', 'new'])('keeps the %s input pair after stale cleanup', async (node) => {
+    const { loadKernel } = await import('../../ui-core/test/primitive/kernel')
+    const { kernel, testHost } = await loadKernel()
+    const change = vi.fn()
+    const instance = kernel.createInstance(currencyInputPrimitive, {
+      host: testHost.host(),
+      options: { currency: 'USD', locale: 'en-US', onValueChange: change },
+    })
+    const api = instance.api
+    const form = document.createElement('form')
+    const input = document.createElement('input')
+    const hidden = document.createElement('input')
+    const previous = (el: HTMLInputElement) =>
+      node === 'same' ? el : document.createElement('input')
+    const releaseInput = api.attachInput(previous(input))
+    const releaseHidden = api.attachHidden(previous(hidden))
+    form.append(input, hidden)
+    document.body.append(form)
+    const detachInput = api.attachInput(input)
+    const detachHidden = api.attachHidden(hidden)
+    const detachRoot = api.attachRoot()
+    releaseInput()
+    releaseHidden()
+    input.focus()
+    input.dispatchEvent(
+      new InputEvent('beforeinput', { inputType: 'insertText', data: '5', cancelable: true }),
+    )
+    expect(input.value).toBe('$5')
+    form.reset()
+    vi.runAllTimers()
+    expect(change.mock.calls.at(-1)?.[1].reason).toBe('form-reset')
+    detachInput()
+    detachHidden()
+    detachRoot()
+    instance.destroy()
   })
 
   it('writes the range attributes and the Symbol text', () => {

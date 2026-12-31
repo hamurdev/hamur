@@ -41,8 +41,7 @@ export interface SearchFieldClearProps
     NativeButtonProps,
     Omit<BaseUIComponentProps<'button', SearchFieldClearState>, 'type' | 'form' | 'disabled'> {
   /**
-   * Whether the clear button stays mounted while there is nothing to clear, with `data-visible`
-   * absent.
+   * Whether to keep the clear button mounted and `inert` when there is nothing to clear.
    * @default false
    */
   keepMounted?: boolean | undefined

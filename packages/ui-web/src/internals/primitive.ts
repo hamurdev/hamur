@@ -401,6 +401,7 @@ class PartElement extends Base {
   }
 
   attributeChangedCallback(name: string, before: string | null, after: string | null) {
+    if (this.#config.hooks?.changed?.(this, name, after)) return this.#refreshProps()
     if (before !== after) this.#schedule()
     // An author can explicitly set the name that the part generated.
     else if (this.#props && this.#config.hooks?.liveProps && name in this.#props)
@@ -444,8 +445,7 @@ class PartElement extends Base {
           host: this,
           refresh: () => this.#schedule(),
           evaluate: () => ({ present: true, attrs: {} }) as never,
-          bindPart: (native, element, props, nativeHooks = config.partHooks[native]) =>
-            this.#bindTarget(instance, this.#ids, native, element, props, nativeHooks),
+          bindPart: this.#bindNative(instance, this.#ids),
         }) || undefined
     this.#passing = true
     try {
@@ -587,6 +587,11 @@ class PartElement extends Base {
     }
   }
 
+  #bindNative(instance: AnyInstance, ids: string) {
+    return (slot: string, el: HTMLElement, props: Props, hooks = this.#config.partHooks[slot]) =>
+      this.#bindTarget(instance, ids, slot, el, props, hooks)
+  }
+
   #bindTarget(
     instance: AnyInstance,
     ids: string,
@@ -622,8 +627,7 @@ class PartElement extends Base {
       host: this,
       refresh: () => this.#schedule(),
       evaluate: (tracker) => handle.evaluate(binding.props, tracker),
-      bindPart: (native, element, nativeProps, nativeHooks = this.#config.partHooks[native]) =>
-        this.#bindTarget(instance, ids, native, element, nativeProps, nativeHooks),
+      bindPart: this.#bindNative(instance, ids),
     })
     const teardown = () => {
       if (this.#own?.binding === binding) this.#own = undefined
@@ -859,7 +863,7 @@ class PartElement extends Base {
 
   /** A controller reports the reset itself. Other controls restore their defaults silently. */
   formResetCallback() {
-    if (this.#pending) this.#settle()
+    this.#settle()
     if (!this.#instance || !this.#form || this.#form.held) return
     const { primitive, hooks } = this.#config
     const keys = this.#form.reset()
@@ -875,8 +879,8 @@ class PartElement extends Base {
   }
 
   /** The browser restores a form's state (back navigation, autofill): the controlled values. */
-  formStateRestoreCallback(state: unknown) {
-    const pending = this.#form?.restore(state, this.#pending)
+  formStateRestoreCallback(state: unknown, mode?: string) {
+    const pending = this.#form?.restore(state, this.#pending, mode)
     if (!pending) return
     this.#pending = pending
     this.#flush()
@@ -1050,6 +1054,8 @@ export type Elements<P extends Primitive, T> = {
  * before they are written (a style the part adds after the author's).
  */
 export interface PartHooks {
+  /** Read the part props immediately when an author updates an attribute it also writes. */
+  changed?(host: HTMLElement, name: string, value: string | null): boolean
   formReset?(host: HTMLElement): void
   /**
    * `host` is the part's own element (`element` is the control it wraps, or itself); `refresh`

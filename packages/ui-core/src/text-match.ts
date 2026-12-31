@@ -39,19 +39,9 @@ const WHITESPACE = /[^\S\ufeff]/
 // Accents of the alphabets that are read without them. The vowel signs of Indic scripts and the
 // voicing marks of kana are marks too, but another letter without them.
 const ACCENTS =
-  /(?!\u3099|\u309a)(?=\p{M})[\p{Script=Inherited}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Cyrillic}]/gu
+  /(?![\u20e3\u3099\u309a])(?=\p{M})[\p{Script=Inherited}\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Cyrillic}]/gu
 // Not seen: the soft hyphen, zero width spaces and joins of words, and variation selectors.
-const INVISIBLE = /\u00ad|\u200b|\u2060|\ufeff|\p{Variation_Selector}/gu
-
-const lowerCaseIn = (locale: string | undefined) => {
-  if (!locale) return (text: string) => text.toLowerCase()
-  try {
-    'I'.toLocaleLowerCase(locale)
-  } catch {
-    return (text: string) => text.toLowerCase()
-  }
-  return (text: string) => text.toLocaleLowerCase(locale)
-}
+const INVISIBLE = /[\u00ad\u200b\u2060\ufeff\p{Variation_Selector}]/gu
 
 // What folding may change the length of: all but ASCII, and a run of whitespace.
 const RESIZED = /[^\x21-\x7e\s]|\ufeff|\s\s/
@@ -59,9 +49,9 @@ const RESIZED = /[^\x21-\x7e\s]|\ufeff|\s\s/
 const KEPT_LENGTH = 500_000
 
 /** Folds texts, and keeps the ones that take long. */
-function createFold(options: TextMatchOptions) {
+function createFold(options: TextMatchOptions, locale: string | undefined) {
   const { caseSensitive, accentSensitive } = options
-  const lower = lowerCaseIn(options.locale)
+  const lower = (text: string) => (locale ? text.toLocaleLowerCase(locale) : text.toLowerCase())
   const known = new Map<string, string>()
   const kept = new Map<string, Folded>()
   let keptLength = 0
@@ -69,7 +59,7 @@ function createFold(options: TextMatchOptions) {
     let folded = known.get(character)
     if (folded === undefined) {
       // Lower case first: Turkish dotted capital I is a single letter only while composed.
-      folded = character.normalize('NFC')
+      folded = character.normalize()
       if (!caseSensitive) folded = lower(folded).replace(/ς/g, 'σ')
       folded = folded.normalize('NFD').replace(INVISIBLE, '')
       if (!accentSensitive) folded = folded.replace(ACCENTS, '')
@@ -127,29 +117,49 @@ function createFold(options: TextMatchOptions) {
   }
 }
 
-const WORD_CHARACTER = /[\p{L}\p{N}\p{M}_]/u
-
 /** Tells where the segments of a text start and end, with one segmenter for every text. */
-function createBoundaries(granularity: 'grapheme' | 'word', locale: string | undefined) {
-  let segmenter: Intl.Segmenter | undefined
-  if (typeof Intl !== 'undefined' && typeof Intl.Segmenter === 'function') {
-    try {
-      segmenter = new Intl.Segmenter(locale, { granularity })
-    } catch {
-      segmenter = new Intl.Segmenter(undefined, { granularity })
-    }
-  }
+function createBoundaries(granularity: 'grapheme' | 'word', locale?: string) {
+  const segmenter = globalThis.Intl?.Segmenter
+    ? new Intl.Segmenter(locale, { granularity })
+    : undefined
   return (text: string): ((at: number) => boolean) => {
-    if (!segmenter) {
-      if (granularity === 'grapheme') return () => true
-      return (at) =>
-        !WORD_CHARACTER.test(text[at - 1] ?? '') || !WORD_CHARACTER.test(text[at] ?? '')
-    }
+    let flags: Set<number> | undefined
     let segments: Intl.Segments | undefined
     return (at) => {
       if (at <= 0 || at >= text.length) return true
-      segments ??= segmenter.segment(text)
-      return segments.containing(at)?.index === at
+      if (
+        granularity === 'grapheme' &&
+        text.charCodeAt(at) < 0x300 &&
+        text.charCodeAt(at - 1) < 0x300
+      ) {
+        return true
+      }
+      if (segmenter) {
+        segments ??= segmenter.segment(text)
+        return segments.containing(at)?.index === at
+      }
+      // Read up to two units on each side so supplementary letters stay whole.
+      const next = text.slice(at, at + 2)
+      if (granularity === 'word') {
+        const word = /^[\p{L}\p{N}\p{M}_]/u
+        const before = [...text.substring(at - 2, at)].pop()!
+        return !word.test(before) || !word.test(next)
+      }
+      if (
+        /^[\p{M}\p{Gr_Ext}\p{EMod}\u200d\udc00-\udfff]/u.test(next) ||
+        text[at - 1] === '\u200d'
+      ) {
+        return false
+      }
+      // A modern Hangul vowel or final consonant can compose with up to two preceding jamo.
+      if (/^[\u1161-\u11c2]/.test(next)) {
+        const before = text.substring(at - 2, at).normalize()
+        return (before + text[at]).normalize().length > before.length
+      }
+      if (!/\p{RI}/u.test(next)) return true
+      // Only a boundary inside a pair would split a flag.
+      flags ??= new Set(Array.from(text.matchAll(/\p{RI}{2}/gu), (m) => m.index + 2))
+      return !flags.has(at)
     }
   }
 }
@@ -163,10 +173,16 @@ export type TextFinder = (text: string, limit?: number) => TextMatch[]
 export function createTextMatcher(
   options: Omit<TextMatchOptions, 'limit'> = {},
 ): (query: string) => TextFinder {
-  const { wholeWord, locale } = options
-  const fold = createFold(options)
+  // Validate once so casing and segmentation fall back together for an invalid locale.
+  let locale = options.locale || undefined
+  try {
+    if (locale) 'I'.toLocaleLowerCase(locale)
+  } catch {
+    locale = undefined
+  }
+  const fold = createFold(options, locale)
   const graphemesOf = createBoundaries('grapheme', locale)
-  const wordsOf = wholeWord ? createBoundaries('word', locale) : undefined
+  const wordsOf = options.wholeWord ? createBoundaries('word', locale) : undefined
 
   const findInBlock = (
     block: string,
@@ -180,18 +196,15 @@ export function createTextMatcher(
     if (from === -1) return
     const isGrapheme = graphemesOf(block)
     const isWord = wordsOf?.(block)
-    // Only characters past Latin join with their neighbors.
-    const isWhole = (at: number) =>
-      !(block.charCodeAt(at) >= 0x300 || block.charCodeAt(at - 1) >= 0x300) || isGrapheme(at)
     while (from !== -1 && matches.length < limit) {
       const last = from + wanted.length - 1
-      const start = starts ? starts[from] : from
-      const end = ends ? ends[last] : last + 1
+      const start = starts?.[from] ?? from
+      const end = ends?.[last] ?? last + 1
       const found =
         start !== -1 &&
         end !== -1 &&
-        isWhole(start) &&
-        isWhole(end) &&
+        isGrapheme(start) &&
+        isGrapheme(end) &&
         (!isWord || (isWord(start) && isWord(end)))
       if (found) matches.push([offset + start, offset + end])
       from = text.indexOf(wanted, from + (found ? wanted.length : 1))
@@ -225,13 +238,12 @@ export const findTextMatches = (
   { limit, ...options }: TextMatchOptions = {},
 ): TextMatch[] => createTextMatcher(options)(query)(text, limit)
 
-const isLowSurrogate = (code: number) => code >= 0xdc00 && code <= 0xdfff
-
 /**
  * The text around a match, up to `length` characters on each side and no further than its block,
  * cut between words where there are any.
  */
 export function getTextMatchContext(text: string, [start, end]: TextMatch, length = 30) {
+  const isBoundary = createBoundaries('grapheme')(text)
   let from = start === 0 ? 0 : text.lastIndexOf(TEXT_BREAK, start - 1) + 1
   const nextBreak = text.indexOf(TEXT_BREAK, end)
   let to = nextBreak === -1 ? text.length : nextBreak
@@ -239,12 +251,12 @@ export function getTextMatchContext(text: string, [start, end]: TextMatch, lengt
     const cut = start - length
     const space = text.slice(cut - 1, start).search(WHITESPACE)
     from = space === -1 ? cut : cut + space
-    if (isLowSurrogate(text.charCodeAt(from))) from += 1
+    while (from < start && !isBoundary(from)) from += 1
   }
   if (to - end > length) {
     const space = text.slice(end, end + length + 1).search(/[^\S\ufeff][\S\ufeff]*$/)
     to = end + (space === -1 ? length : space)
-    if (isLowSurrogate(text.charCodeAt(to))) to -= 1
+    while (to > end && !isBoundary(to)) to -= 1
   }
   return text
     .slice(from, to)

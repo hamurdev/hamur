@@ -1,7 +1,7 @@
 import { isHamurError } from "../../app/error.ts"
 import { DiagnosticError } from "../../shared/diagnostic-link.ts"
 import { HAMUR_E2383 } from "../../shared/diagnostics/texts/server.ts"
-import { reportError, useLogger, type HamurEvent } from "../event.ts"
+import type { HamurEvent } from "../event.ts"
 import { clearMemo } from "../memo.ts"
 import { toResponse } from "../handler.ts"
 import { openEventStream } from "../stream.ts"
@@ -16,6 +16,7 @@ import {
   type ExecutionResult,
   type Path,
 } from "./execute.ts"
+import { reportUnexpected, type OnGraphQLError } from "./report-unexpected.ts"
 import type { FieldResolver, SubscriptionLoader } from "./resolvers.ts"
 
 /** A request error of 6.2.3.1: `errors` and no `data`. */
@@ -171,7 +172,7 @@ export interface ServeSubscriptionOptions {
   /** Milliseconds between `: ping` comments (`server.graphql.heartbeat`); `false` turns them off. */
   heartbeat?: number | false
   /** The server `error` hook: receives every unexpected error, as for a query. */
-  onError?: (error: unknown, event: HamurEvent) => void | Promise<void>
+  onError?: OnGraphQLError
 }
 
 /** The body of one `next` event: errors masked, unexpected ones logged and handed to `onError`. */
@@ -180,14 +181,7 @@ async function bodyOf(
   { event, maskErrors, onError }: ServeSubscriptionOptions,
 ): Promise<Record<string, unknown>> {
   if (!result.errors) return { data: (result as ExecutionResult).data }
-  for (const error of result.errors) {
-    if (!error.unexpected) continue
-    try {
-      await (onError ?? ((cause, caller) => reportError(caller, cause, "graphql")))(error.cause ?? error, event)
-    } catch (hookError) {
-      useLogger(event).error(hookError, undefined, { phase: "hook" })
-    }
-  }
+  await reportUnexpected(result.errors, event, onError)
   const errors = result.errors.map((error) => formatError(error, { maskErrors }))
   return "data" in result ? { errors, data: result.data } : { errors }
 }

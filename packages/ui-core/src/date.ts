@@ -1,3 +1,5 @@
+import { getGregorianFormatter as getFormatter } from './date-formatter'
+
 /**
  * The date engine of Calendar: proleptic Gregorian arithmetic on ISO 8601 strings, and the
  * locale data the calendar needs (`Intl`). It never reads the clock; "today" is always an input.
@@ -117,16 +119,12 @@ export function formatYear(year: number): YearString {
 // `setUTCFullYear` past 275760-09-13 is an Invalid Date.
 export const MAX_YEAR = 275759
 
-const DATE_PATTERN = /^(\d{4,})-(\d{2})-(\d{2})$/
-const MONTH_PATTERN = /^(\d{4,})-(\d{2})(?:-(\d{2}))?$/
+const DATE_PATTERN = /^(\d{4}|[1-9]\d{4,5})-(\d{2})-(\d{2})$/
 const STRICT_MONTH_PATTERN = /^\d{4,}-\d{2}$/
 const YEAR_PATTERN = /^\d{4,}$/
 
-/**
- * Parses `YYYY-MM-DD`. Returns `null` for anything else, including a day the month does not have
- * (`2026-02-30`) and year 0.
- */
-export function parseDate(value: unknown): CalendarDate | null {
+// Week padding may precede year one or extend beyond the last date Intl can format.
+function readDate(value: unknown, strict = false): CalendarDate | null {
   if (typeof value !== 'string') {
     return null
   }
@@ -137,30 +135,24 @@ export function parseDate(value: unknown): CalendarDate | null {
   const year = Number(match[1])
   const month = Number(match[2])
   const day = Number(match[3])
-  if (year < 1 || month < 1 || month > 12 || day < 1 || day > getDaysInMonth(year, month)) {
+  if (month < 1 || month > 12 || day < 1 || day > getDaysInMonth(year, month)) {
     return null
   }
+  if (strict && (!year || year * 10000 + month * 100 + day > 275760_09_13)) return null
   return { year, month, day }
+}
+
+/** Parses a calendar day from `0001-01-01` through the last UTC date, `275760-09-13`. */
+export function parseDate(value: unknown): CalendarDate | null {
+  return readDate(value, true)
 }
 
 /** Parses `YYYY-MM`, or a full date (the day is dropped). Returns `null` for anything else. */
 export function parseMonth(value: unknown): { year: number; month: number } | null {
-  if (typeof value !== 'string') {
-    return null
-  }
-  const match = MONTH_PATTERN.exec(value)
-  if (!match) {
-    return null
-  }
-  if (match[3] !== undefined && parseDate(value) === null) {
-    return null
-  }
-  const year = Number(match[1])
-  const month = Number(match[2])
-  if (year < 1 || month < 1 || month > 12) {
-    return null
-  }
-  return { year, month }
+  const date = parseDate(
+    typeof value === 'string' && STRICT_MONTH_PATTERN.test(value) ? `${value}-01` : value,
+  )
+  return date && { year: date.year, month: date.month }
 }
 
 export function isValidDate(value: unknown): value is DateString {
@@ -209,8 +201,8 @@ export function compareDates(a: string, b: string) {
 export const MIN_DATE = '0001-01-01' as DateString
 
 function shift(date: DateString, apply: (parsed: CalendarDate) => CalendarDate): DateString {
-  const parsed = parseDate(date)
-  if (!parsed) {
+  const parsed = readDate(date)
+  if (!parsed?.year) {
     return date
   }
   const next = apply(parsed)
@@ -243,7 +235,7 @@ export function addYears(date: DateString, years: number): DateString {
 
 /** The day of the week of a date: 0 is Sunday. */
 export function getDayOfWeek(date: DateString): Weekday {
-  const parsed = parseDate(date)
+  const parsed = readDate(date)
   if (!parsed) {
     return 0
   }
@@ -253,8 +245,8 @@ export function getDayOfWeek(date: DateString): Weekday {
 
 /** The number of days from `a` to `b` (negative when `b` is earlier). */
 export function differenceInDays(a: DateString, b: DateString) {
-  const first = parseDate(a)
-  const second = parseDate(b)
+  const first = readDate(a)
+  const second = readDate(b)
   return first && second ? toEpochDay(second) - toEpochDay(first) : 0
 }
 
@@ -266,7 +258,7 @@ export function startOfWeek(date: DateString, firstDayOfWeek: number): DateStrin
 
 /** The last date of the week that contains `date`. */
 export function endOfWeek(date: DateString, firstDayOfWeek: number): DateString {
-  return addDays(startOfWeek(date, firstDayOfWeek), 6)
+  return addDays(date, (firstDayOfWeek + 6 - getDayOfWeek(date)) % 7)
 }
 
 export function startOfMonth(date: string): DateString {
@@ -289,7 +281,8 @@ export function getMonthOf(date: string): MonthString | null {
 
 /** Adds months to a month string. */
 export function addMonthsToMonth(month: MonthString, months: number): MonthString {
-  return getMonthOf(addMonths(`${month}-01` as DateString, months)) ?? month
+  const shifted = readDate(addMonths(`${month}-01` as DateString, months))
+  return shifted ? formatMonth(shifted) : month
 }
 
 /** Whole months from month `a` to month `b`. */
@@ -442,27 +435,6 @@ export function isLocaleRtl(locale: string): boolean {
   }
 }
 
-const formatterCache = new Map<string, Intl.DateTimeFormat>()
-
-function getFormatter(locale: string, options: Intl.DateTimeFormatOptions) {
-  const gregorianOptions: Intl.DateTimeFormatOptions = {
-    ...options,
-    calendar: 'gregory',
-    timeZone: 'UTC',
-  }
-  const key = `${locale}|${JSON.stringify(gregorianOptions)}`
-  let formatter = formatterCache.get(key)
-  if (!formatter) {
-    try {
-      formatter = new Intl.DateTimeFormat(locale, gregorianOptions)
-    } catch {
-      formatter = new Intl.DateTimeFormat('en-US', gregorianOptions)
-    }
-    formatterCache.set(key, formatter)
-  }
-  return formatter
-}
-
 /** A `Date` at UTC midnight, so formatting in UTC never shifts the day. */
 function toUtcDate({ year, month, day }: CalendarDate) {
   const date = new Date(0)
@@ -487,6 +459,15 @@ export function formatDateRange(formatter: Intl.DateTimeFormat, start: Date, end
     return formatter.formatRange(start, end).replace(/[\u2009\u202f]/g, ' ')
   }
   return `${formatter.format(start)} – ${formatter.format(end)}`
+}
+
+/** An inclusive day range using the same calendar and time zone as single days. */
+export function formatDayRange(locale: string, range: DateRange): string {
+  const start = parseDate(range.start)
+  const end = parseDate(range.end)
+  if (!start || !end) return ''
+  const formatter = getFormatter(locale, { year: 'numeric', month: 'long', day: 'numeric' })
+  return formatDateRange(formatter, toUtcDate(start), toUtcDate(end))
 }
 
 /** `November – December 2026` for several months. */
@@ -633,23 +614,25 @@ export function getWeekStart(date: DateString, rule: WeekRule): DateString {
 }
 
 function getFirstWeekStart(weekYear: number, rule: WeekRule): DateString {
+  // The clipped first row belongs to year one even when it has fewer than minimalDays.
+  if (weekYear === 1) return MIN_DATE
   return getWeekStart(formatDate({ year: weekYear, month: 1, day: rule.minimalDays }), rule)
 }
 
 export function getWeekOfDate(date: DateString, rule: WeekRule): Week {
   const start = getWeekStart(date, rule)
-  const weekYear = parseDate(addDays(start, 7 - rule.minimalDays))?.year ?? 1
+  const weekYear = readDate(addDays(start, 7 - rule.minimalDays))?.year ?? 1
   return {
     start,
-    end: addDays(start, 6),
+    end: endOfWeek(start, rule.firstDay),
     weekYear,
-    week: Math.floor(differenceInDays(getFirstWeekStart(weekYear, rule), start) / 7) + 1,
+    week: Math.ceil(differenceInDays(getFirstWeekStart(weekYear, rule), start) / 7) + 1,
   }
 }
 
 export function getWeeksInWeekYear(weekYear: number, rule: WeekRule): number {
-  return (
-    differenceInDays(getFirstWeekStart(weekYear, rule), getFirstWeekStart(weekYear + 1, rule)) / 7
+  return Math.ceil(
+    differenceInDays(getFirstWeekStart(weekYear, rule), getFirstWeekStart(weekYear + 1, rule)) / 7,
   )
 }
 

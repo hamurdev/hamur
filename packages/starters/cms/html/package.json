@@ -16,13 +16,13 @@
     "postinstall": "hamur typegen"
   },
   "dependencies": {
-    "@hamur/adapter-html": "0.8.3",
-    "@hamur/auth": "0.8.3",
-    "@hamur/blob": "0.8.3",
-    "@hamur/cms": "0.8.3",
-    "@hamur/content": "0.8.3",
-    "@hamur/db": "0.8.3",
-    "hamur": "0.8.3"
+    "@hamur/adapter-html": "0.8.4",
+    "@hamur/auth": "0.8.4",
+    "@hamur/blob": "0.8.4",
+    "@hamur/cms": "0.8.4",
+    "@hamur/content": "0.8.4",
+    "@hamur/db": "0.8.4",
+    "hamur": "0.8.4"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

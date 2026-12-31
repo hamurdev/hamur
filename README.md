@@ -24,22 +24,28 @@
 
 Focus, keyboard, ARIA and state written once, below the framework, with a thin adapter for React, Vue, Svelte, Angular and Solid, and Web Components for plain HTML. No styles. Every adapter runs the same behavior tests, and [Compare](https://hamur.dev/compare) shows all of them side by side.
 
-<p>
-  <a href="https://www.npmjs.com/package/@hamur/ui-react"><img alt="npm version" src="https://img.shields.io/npm/v/@hamur/ui-react?label=npm&style=flat&labelColor=161616&color=e8590c" /></a>
-  <a href="https://www.npmjs.com/package/@hamur/ui-react"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@hamur/ui-react?label=downloads&style=flat&labelColor=161616&color=e8590c" /></a>
-</p>
+|                | Package                                                           | Version                                                                                                                                                                             | Downloads                                                                                                                                                                               |
+| -------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| React          | [`@hamur/ui-react`](https://npmx.dev/package/@hamur/ui-react)     | [![@hamur/ui-react version](https://img.shields.io/npm/v/@hamur/ui-react?label=npm&style=flat&labelColor=161616&color=e8590c)](https://www.npmjs.com/package/@hamur/ui-react)       | [![@hamur/ui-react downloads](https://img.shields.io/npm/dm/@hamur/ui-react?label=downloads&style=flat&labelColor=161616&color=e8590c)](https://npmx.dev/package/@hamur/ui-react)       |
+| Vue            | [`@hamur/ui-vue`](https://npmx.dev/package/@hamur/ui-vue)         | [![@hamur/ui-vue version](https://img.shields.io/npm/v/@hamur/ui-vue?label=npm&style=flat&labelColor=161616&color=e8590c)](https://www.npmjs.com/package/@hamur/ui-vue)             | [![@hamur/ui-vue downloads](https://img.shields.io/npm/dm/@hamur/ui-vue?label=downloads&style=flat&labelColor=161616&color=e8590c)](https://npmx.dev/package/@hamur/ui-vue)             |
+| Svelte         | [`@hamur/ui-svelte`](https://npmx.dev/package/@hamur/ui-svelte)   | [![@hamur/ui-svelte version](https://img.shields.io/npm/v/@hamur/ui-svelte?label=npm&style=flat&labelColor=161616&color=e8590c)](https://www.npmjs.com/package/@hamur/ui-svelte)    | [![@hamur/ui-svelte downloads](https://img.shields.io/npm/dm/@hamur/ui-svelte?label=downloads&style=flat&labelColor=161616&color=e8590c)](https://npmx.dev/package/@hamur/ui-svelte)    |
+| Angular        | [`@hamur/ui-angular`](https://npmx.dev/package/@hamur/ui-angular) | [![@hamur/ui-angular version](https://img.shields.io/npm/v/@hamur/ui-angular?label=npm&style=flat&labelColor=161616&color=e8590c)](https://www.npmjs.com/package/@hamur/ui-angular) | [![@hamur/ui-angular downloads](https://img.shields.io/npm/dm/@hamur/ui-angular?label=downloads&style=flat&labelColor=161616&color=e8590c)](https://npmx.dev/package/@hamur/ui-angular) |
+| Solid          | [`@hamur/ui-solid`](https://npmx.dev/package/@hamur/ui-solid)     | [![@hamur/ui-solid version](https://img.shields.io/npm/v/@hamur/ui-solid?label=npm&style=flat&labelColor=161616&color=e8590c)](https://www.npmjs.com/package/@hamur/ui-solid)       | [![@hamur/ui-solid downloads](https://img.shields.io/npm/dm/@hamur/ui-solid?label=downloads&style=flat&labelColor=161616&color=e8590c)](https://npmx.dev/package/@hamur/ui-solid)       |
+| Web Components | [`@hamur/ui-web`](https://npmx.dev/package/@hamur/ui-web)         | [![@hamur/ui-web version](https://img.shields.io/npm/v/@hamur/ui-web?label=npm&style=flat&labelColor=161616&color=e8590c)](https://www.npmjs.com/package/@hamur/ui-web)             | [![@hamur/ui-web downloads](https://img.shields.io/npm/dm/@hamur/ui-web?label=downloads&style=flat&labelColor=161616&color=e8590c)](https://npmx.dev/package/@hamur/ui-web)             |
+| Nuxt           | [`@hamur/ui-nuxt`](https://npmx.dev/package/@hamur/ui-nuxt)       | [![@hamur/ui-nuxt version](https://img.shields.io/npm/v/@hamur/ui-nuxt?label=npm&style=flat&labelColor=161616&color=e8590c)](https://www.npmjs.com/package/@hamur/ui-nuxt)          | [![@hamur/ui-nuxt downloads](https://img.shields.io/npm/dm/@hamur/ui-nuxt?label=downloads&style=flat&labelColor=161616&color=e8590c)](https://npmx.dev/package/@hamur/ui-nuxt)          |
 
 ```sh
 npm i @hamur/ui-react
 ```
 
-Or `@hamur/ui-vue`, `@hamur/ui-svelte`, `@hamur/ui-angular`, `@hamur/ui-solid` or `@hamur/ui-web`.
+Replace `ui-react` with the package of your framework. All packages are on [npmx](https://npmx.dev/org/hamur).
 
 ### Server &nbsp;·&nbsp; [server.hamur.dev](https://server.hamur.dev)
 
 <p>
   <a href="https://www.npmjs.com/package/hamur"><img alt="npm version" src="https://img.shields.io/npm/v/hamur?label=npm&style=flat&labelColor=161616&color=e8590c" /></a>
   <a href="https://www.npmjs.com/package/hamur"><img alt="npm downloads" src="https://img.shields.io/npm/dm/hamur?label=downloads&style=flat&labelColor=161616&color=e8590c" /></a>
+  <a href="https://npmx.dev/package/hamur"><img alt="hamur on npmx" src="https://img.shields.io/badge/npmx-view-e8590c?style=flat&labelColor=161616" /></a>
   <a href="https://github.com/productdevbook/hamur/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/productdevbook/hamur?label=stars&style=flat&labelColor=161616&color=e8590c" /></a>
   <a href="https://github.com/productdevbook/hamur/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/npm/l/hamur?label=license&style=flat&labelColor=161616&color=e8590c" /></a>
   <a href="https://discord.hamur.dev"><img alt="Discord" src="https://img.shields.io/badge/Discord-join-e8590c?style=flat&labelColor=161616" /></a>

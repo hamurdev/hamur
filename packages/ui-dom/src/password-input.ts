@@ -34,20 +34,6 @@ export interface PasswordInputControllerParams {
   change(visible: boolean, details: PasswordInputChangeEventDetails): void
 }
 
-interface SavedSelection {
-  start: number | null
-  end: number | null
-  direction: 'forward' | 'backward' | 'none' | null
-}
-
-function readSelection(input: HTMLInputElement): SavedSelection {
-  return {
-    start: input.selectionStart,
-    end: input.selectionEnd,
-    direction: input.selectionDirection,
-  }
-}
-
 function isHTMLElement(element: Element | null): element is HTMLElement {
   return element != null && typeof (element as HTMLElement).focus === 'function'
 }
@@ -66,17 +52,15 @@ export class PasswordInputController {
   private form: HTMLFormElement | null = null
   private readonly formReset = new FormReset((event) => this.hide(REASONS.formReset, event))
   private listeners: AbortController | null = null
-  private connected = false
-  private pointerPress = false
+  private submitTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor(private getParams: () => PasswordInputControllerParams) {}
 
   /** Attaches the listeners. Call on mount; `dispose()` detaches them and keeps the elements. */
   connect() {
-    if (this.connected) {
+    if (this.listeners) {
       return
     }
-    this.connected = true
     this.bind()
     this.checkToggleInLabel()
   }
@@ -85,8 +69,9 @@ export class PasswordInputController {
     if (element === this.input) {
       return
     }
+    clearTimeout(this.submitTimer)
     this.input = element
-    if (this.connected) {
+    if (this.listeners) {
       this.bind()
     }
   }
@@ -96,8 +81,7 @@ export class PasswordInputController {
       return
     }
     this.toggle = element
-    this.pointerPress = false
-    if (this.connected) {
+    if (this.listeners) {
       this.bind()
       this.checkToggleInLabel()
     }
@@ -105,26 +89,52 @@ export class PasswordInputController {
 
   /** Re-binds the form listeners when `input.form` changed (the `form` attribute, a move). */
   update() {
-    if (this.connected && (this.input?.form ?? null) !== this.form) {
+    if (this.listeners && (this.input?.form ?? null) !== this.form) {
       this.bind()
     }
   }
 
   private bind() {
     this.listeners?.abort()
-    this.listeners = null
     const { input, toggle } = this
     this.form = input?.form ?? null
-    if (!this.connected) {
-      return
-    }
-    const listeners = new AbortController()
-    const { signal } = listeners
-    this.listeners = listeners
+    this.listeners = new AbortController()
+    const { signal } = this.listeners
     if (toggle) {
-      toggle.addEventListener('pointerdown', this.handlePointerDown, { signal })
-      toggle.addEventListener('keydown', this.handleKeyDown, { signal })
-      toggle.addEventListener('click', this.handleClick, { signal })
+      let pointer: number | null = null
+      const clear = () => {
+        pointer = null
+      }
+      const release = (event: PointerEvent) => {
+        if (
+          event.pointerId === pointer &&
+          (event.type === 'pointercancel' || !event.composedPath().includes(toggle))
+        ) {
+          clear()
+        }
+      }
+      const doc = ownerDocument(toggle)
+      doc.addEventListener('pointerup', release, { capture: true, signal })
+      doc.addEventListener('pointercancel', release, { capture: true, signal })
+      toggle.addEventListener(
+        'pointerdown',
+        (event) => {
+          if (!input || this.getParams().disabled) return
+          if (event.button === 0) pointer ??= event.pointerId
+          if (isFocused(input)) event.preventDefault()
+        },
+        { signal },
+      )
+      toggle.addEventListener('keydown', clear, { signal })
+      toggle.addEventListener(
+        'click',
+        (event) => {
+          const pressed = pointer !== null || event.detail > 0
+          clear()
+          if (pressed && input && !this.getParams().disabled && !isFocused(input)) input.focus()
+        },
+        { signal },
+      )
     }
     if (input) signal.onabort = onFormSubmit(input, () => input.form, this.handleSubmit)
     this.formReset.sync(input)
@@ -157,14 +167,14 @@ export class PasswordInputController {
     if (input.type === type) {
       return
     }
-    const selection = readSelection(input)
+    const { selectionStart, selectionEnd, selectionDirection } = input
     const doc = ownerDocument(input)
     const focused = activeElement(doc)
     input.type = type
-    if (selection.start == null || selection.end == null) {
+    if (selectionStart == null || selectionEnd == null) {
       return
     }
-    input.setSelectionRange(selection.start, selection.end, selection.direction ?? undefined)
+    input.setSelectionRange(selectionStart, selectionEnd, selectionDirection ?? undefined)
     const after = activeElement(doc)
     if (after !== focused && isHTMLElement(focused)) {
       focused.focus({ preventScroll: true })
@@ -182,34 +192,15 @@ export class PasswordInputController {
   // Listeners
   // -------------------------------------------------------------------------------------------
 
-  private handlePointerDown = (event: PointerEvent) => {
-    const { input } = this
-    if (!input || this.getParams().disabled) {
-      return
-    }
-    this.pointerPress = true
-    if (isFocused(input)) {
-      event.preventDefault()
-    }
-  }
-
-  private handleKeyDown = () => {
-    this.pointerPress = false
-  }
-
-  private handleClick = (event: MouseEvent) => {
-    const pointer = this.pointerPress || event.detail > 0
-    this.pointerPress = false
-    const { input } = this
-    if (!pointer || !input || this.getParams().disabled || isFocused(input)) {
-      return
-    }
-    input.focus()
-  }
-
   private handleSubmit = (event: Event) => {
     if (this.hide(REASONS.formSubmit, event)) {
       this.applyVisible(false)
+      if (!this.listeners || !this.getParams().visible) return
+      // Keep the mask through dispatch, even between native submit listeners.
+      clearTimeout(this.submitTimer)
+      this.submitTimer = setTimeout(() => {
+        if (event.defaultPrevented) this.applyVisible(this.getParams().visible)
+      }, 0)
     }
   }
 
@@ -233,12 +224,11 @@ export class PasswordInputController {
   }
 
   dispose() {
-    this.connected = false
+    clearTimeout(this.submitTimer)
     this.listeners?.abort()
     this.listeners = null
     this.form = null
     this.formReset.dispose()
-    this.pointerPress = false
   }
 }
 
@@ -530,13 +520,18 @@ export function keepPasswordSelection(input: HTMLInputElement) {
   let kept:
     | { type: string; start: number; end: number; direction: 'forward' | 'backward' | 'none' }
     | undefined
-  let watching = false
+  let until = 0
+  const stop = () => {
+    until = 0
+    kept = undefined
+  }
   const onSelection = () => {
-    if (doc.activeElement !== input || input.selectionStart == null) return
+    if (!isFocused(input) || input.selectionStart == null) return
     const start = input.selectionStart
     const end = input.selectionEnd ?? start
+    const watching = performance.now() < until
     if (watching && kept && input.type !== kept.type && start === end && kept.start !== kept.end) {
-      watching = false
+      until = 0
       input.setSelectionRange(kept.start, kept.end, kept.direction)
     } else if (!watching) {
       kept = { type: input.type, start, end, direction: input.selectionDirection ?? 'none' }
@@ -545,15 +540,15 @@ export function keepPasswordSelection(input: HTMLInputElement) {
   const observer = new MutationObserver(() => {
     if (input.type === type) return
     type = input.type
-    watching = true
-    setTimeout(() => {
-      watching = false
-    }, 300)
+    until = performance.now() + 300
   })
   observer.observe(input, { attributes: true, attributeFilter: ['type'] })
+  const events = ['pointerdown', 'keydown', 'beforeinput']
+  for (const event of events) input.addEventListener(event, stop)
   doc.addEventListener('selectionchange', onSelection)
   return () => {
     observer.disconnect()
+    for (const event of events) input.removeEventListener(event, stop)
     doc.removeEventListener('selectionchange', onSelection)
   }
 }

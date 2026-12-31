@@ -5,13 +5,13 @@ import { Frame, Timeout } from './popups/timeout'
 import { isTouchLikePointerType } from './press-and-hold'
 
 export class DragOwner {
-  private readonly controller = new AbortController()
-  readonly signal = this.controller.signal
+  readonly #controller = new AbortController()
+  readonly signal = this.#controller.signal
 
   constructor(readonly pointerId: number) {}
 
   abort() {
-    this.controller.abort()
+    this.#controller.abort()
   }
 
   owns(event: Pick<PointerEvent, 'pointerId'>) {
@@ -118,7 +118,7 @@ export interface HoldDragParams<Data extends object = object> {
 export class HoldDrag<Data extends object = object> {
   /** The gesture going on. */
   gesture: HoldDragGesture<Data> | null = null
-  private readonly holdTimeout = new Timeout()
+  readonly #holdTimeout = new Timeout()
   private readonly frame = new Frame()
   private listeners: DragOwner | null = null
 
@@ -148,16 +148,16 @@ export class HoldDrag<Data extends object = object> {
     this.listeners = new DragOwner(event.pointerId)
     const { signal } = this.listeners
     const doc = ownerDocument(capture)
-    followDrag(doc, signal, this.handleMove, this.handleEnd)
-    this.listeners.capture(capture, this.handleEnd)
-    doc.addEventListener('keydown', this.handleKeyDown, { signal, capture: true })
-    doc.addEventListener('selectstart', this.handleSelectStart, { signal })
+    followDrag(doc, signal, this.#handleMove, this.#handleEnd)
+    this.listeners.capture(capture, this.#handleEnd)
+    doc.addEventListener('keydown', this.#handleKeyDown, { signal, capture: true })
+    doc.addEventListener('selectstart', this.#handleSelectStart, { signal })
     if (touch) {
       doc.addEventListener('touchmove', this.handleTouchMove, { signal, passive: false })
     }
     if (gesture.needsHold) {
-      this.holdTimeout.start(this.params.holdDelay(), () => {
-        if (this.gesture !== gesture) return
+      this.#holdTimeout.start(this.params.holdDelay(), () => {
+        if (this.gesture !== gesture || gesture.canceled) return
         gesture.held = true
         if (this.params.threshold === 0) this.begin(gesture)
       })
@@ -172,7 +172,7 @@ export class HoldDrag<Data extends object = object> {
     if (!gesture) return
     this.listeners?.abort()
     this.listeners = null
-    this.holdTimeout.clear()
+    this.#holdTimeout.clear()
     this.frame.cancel()
     this.gesture = null
     this.params.onEnd?.(gesture)
@@ -182,6 +182,7 @@ export class HoldDrag<Data extends object = object> {
   cancel() {
     if (!this.gesture) return
     this.gesture.canceled = true
+    this.#holdTimeout.clear()
     this.frame.cancel()
   }
 
@@ -224,7 +225,7 @@ export class HoldDrag<Data extends object = object> {
     if (this.gesture === gesture && !gesture.canceled) this.frame.request(this.tick)
   }
 
-  private readonly handleMove = (event: PointerEvent) => {
+  readonly #handleMove = (event: PointerEvent) => {
     const { gesture } = this
     if (!gesture || !this.listeners?.owns(event) || gesture.canceled) return
     gesture.lastX = event.clientX
@@ -242,7 +243,7 @@ export class HoldDrag<Data extends object = object> {
     }
   }
 
-  private readonly handleEnd = (event: PointerEvent) => {
+  readonly #handleEnd = (event: PointerEvent) => {
     const { gesture } = this
     if (!gesture || !this.listeners?.owns(event)) return
     this.end()
@@ -250,7 +251,7 @@ export class HoldDrag<Data extends object = object> {
     else this.params.onCancel(gesture, event)
   }
 
-  private readonly handleKeyDown = (event: KeyboardEvent) => {
+  readonly #handleKeyDown = (event: KeyboardEvent) => {
     const { gesture } = this
     if (event.key !== 'Escape' || !gesture?.started || gesture.canceled) return
     if (event.defaultPrevented || isComposingKeyEvent(event)) return
@@ -260,7 +261,7 @@ export class HoldDrag<Data extends object = object> {
     this.params.onEscape(gesture, event)
   }
 
-  private readonly handleSelectStart = (event: Event) => {
+  readonly #handleSelectStart = (event: Event) => {
     if (this.gesture?.started && !this.gesture.canceled) event.preventDefault()
   }
 

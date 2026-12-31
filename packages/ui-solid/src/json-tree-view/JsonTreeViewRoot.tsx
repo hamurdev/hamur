@@ -103,12 +103,12 @@ export function JsonTreeViewRoot(props: JsonTreeViewRootProps): JSX.Element {
     (children) => checkJsonTreeViewParts({ part: 'Root', value: children }),
   )
 
-  const nameCheck = new TreeNameCheck()
-  onCleanup(() => nameCheck.dispose())
-  createEffect(
-    () => props['aria-labelledby'] ?? props['aria-label'],
-    (accessibleName) => nameCheck.check(accessibleName),
-  )
+  if (process.env.NODE_ENV !== 'production') {
+    const nameCheck = new TreeNameCheck()
+    onCleanup(() => nameCheck.dispose())
+    const name = () => TreeNameCheck.source(props)
+    createEffect(name, (value) => nameCheck.check(value))
+  }
 
   const template = () =>
     typeof props.children === 'function' ? props.children : (renderNothing as never)

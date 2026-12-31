@@ -1056,6 +1056,62 @@ describe('<Sticky />', () => {
         expect(hiddenMarks(bar())).toEqual([true, true])
       })
 
+      it('reveals after a fractional layout shift across the top coverage without scrolling', async () => {
+        const element = document.createElement('div')
+        element.style.cssText = 'position:absolute;top:20.75px;height:40px;width:10px'
+        document.body.append(element)
+        try {
+          await render(<Reveal revealTarget={element} />)
+          await laidOut()
+          expect(hiddenMarks(bar())).toEqual([true, true])
+          element.style.top = '20.5px'
+          await waitFor(() => {
+            expect(hiddenMarks(bar())).toEqual([false, false])
+          })
+          element.style.top = '20.75px'
+          await waitFor(() => {
+            expect(hiddenMarks(bar())).toEqual([true, true])
+          })
+        } finally {
+          element.remove()
+        }
+      })
+
+      it.each([
+        { name: 'resizes', width: 10, initial: '', height: 10 },
+        { name: 'becomes visible', width: 10, initial: 'display:none', height: 40 },
+        { name: 'moves while horizontally clipped', width: 5, initial: '', height: 40 },
+      ])(
+        'updates when a nested target $name without scrolling',
+        async ({ width, initial, height }) => {
+          const container = document.createElement('div')
+          container.style.cssText = `position:absolute;top:0;left:0;height:100px;width:${width}px;overflow:hidden`
+          const element = document.createElement('div')
+          element.style.cssText = `position:absolute;top:20.75px;height:40px;width:10px;${initial}`
+          container.append(element)
+          document.body.append(container)
+          try {
+            const onRevealedChange = vi.fn()
+            await render(<Reveal revealTarget={element} barProps={{ onRevealedChange }} />)
+            await laidOut()
+            expect(hiddenMarks(bar())).toEqual([true, true])
+            element.style.display = 'block'
+            element.style.height = `${height}px`
+            element.style.top = `${60.25 - height}px`
+            await waitFor(() => {
+              expect(hiddenMarks(bar())).toEqual([false, false])
+            })
+            element.style.top = `${60.75 - height}px`
+            await waitFor(() => {
+              expect(hiddenMarks(bar())).toEqual([true, true])
+            })
+            expect(onRevealedChange.mock.calls.map(([value]) => value)).toEqual([true, false])
+          } finally {
+            container.remove()
+          }
+        },
+      )
+
       it('takes an element as the target', async () => {
         const element = document.createElement('div')
         element.style.cssText = 'position:absolute;top:100px;height:40px;width:10px'

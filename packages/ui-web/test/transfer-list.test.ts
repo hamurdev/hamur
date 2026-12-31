@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
+import { changesOnReset } from './reset-events'
 import { userEvent } from 'vitest/browser'
 import '../src/transfer-list/index'
 
@@ -73,6 +74,23 @@ describe('TransferList form association', () => {
     ).toEqual(ITEMS)
   })
 
+  it('reports the reset when moved to an external form in the same task', async () => {
+    const container = mount(['beta'])
+    await tick()
+    const form = container.querySelector('form')!
+    moveAll(container).click()
+    await tick()
+    expect(shown(container, 'source')).toEqual([])
+    const owner = container.appendChild(document.createElement('form'))
+    owner.id = 'external'
+    const changes = changesOnReset(form, 'transfer-list')
+    container.querySelector('hamur-transfer-list')!.setAttribute('form', owner.id)
+    owner.reset()
+    await tick()
+    expect(changes).toEqual([['beta']])
+    expect(submitted(owner)).toEqual([['chosen', 'beta']])
+  })
+
   it('goes back to its first value on reset', async () => {
     const container = mount(['beta'])
     await tick()
@@ -122,6 +140,62 @@ describe('TransferList selection and moves', () => {
       ['chosen', 'alpha'],
       ['chosen', 'gamma'],
     ])
+  })
+
+  it('preserves the position when the moved option becomes disabled', async () => {
+    const container = mount([])
+    await tick()
+    const root = container.querySelector('hamur-transfer-list')!
+    let chosen: string[] = []
+    Object.assign(root, { isItemDisabled: (item: string) => chosen.includes(item) })
+    root.addEventListener('valuechange', (event) => {
+      chosen = (event as CustomEvent).detail.value
+    })
+    await tick()
+    const middle = option(container, 'source', 'beta')
+    middle.focus()
+    expect(middle).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await tick()
+    expect(shown(container, 'source')).toEqual(['alpha', 'gamma'])
+    expect(option(container, 'target', 'beta')).toHaveAttribute('aria-disabled', 'true')
+    expect(option(container, 'source', 'gamma')).toHaveFocus()
+  })
+
+  it('skips disabled options and returns focus to the list when none are enabled', async () => {
+    const container = mount([])
+    await tick()
+    Object.assign(container.querySelector('hamur-transfer-list')!, {
+      isItemDisabled: (item: string) => item === 'beta',
+    })
+    await tick()
+    option(container, 'source', 'alpha').focus()
+    await userEvent.keyboard('{Enter}')
+    await tick()
+    expect(option(container, 'source', 'gamma')).toHaveFocus()
+    await userEvent.keyboard('{Enter}')
+    await tick()
+    expect(shown(container, 'source')).toEqual(['beta'])
+    expect(
+      container.querySelector('hamur-transfer-list-source hamur-transfer-list-list'),
+    ).toHaveFocus()
+  })
+
+  it('returns focus to the empty list when dragging its last option away', async () => {
+    const container = mount(['beta', 'gamma'])
+    await tick()
+    Object.assign(container.querySelector('hamur-transfer-list')!, { allowDrag: true })
+    await tick()
+    const item = option(container, 'source', 'alpha')
+    const target = container.querySelector('hamur-transfer-list-target hamur-transfer-list-list')!
+    const init = { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() }
+    item.dispatchEvent(new DragEvent('dragstart', init))
+    target.dispatchEvent(new DragEvent('drop', init))
+    await tick()
+    expect(shown(container, 'source')).toEqual([])
+    expect(
+      container.querySelector('hamur-transfer-list-source hamur-transfer-list-list'),
+    ).toHaveFocus()
   })
 
   it('moves the focused option to the other list with Enter, and back with Delete', async () => {

@@ -11,18 +11,21 @@ import {
   getCalendarHeatmapGridLabel,
   getCalendarHeatmapInvalidKeys,
   getCalendarHeatmapLayout,
+  getCalendarHeatmapRange,
+  getCalendarHeatmapLevelCount,
   getCalendarHeatmapLegend,
   getCalendarHeatmapMonthHeaderAttributes,
   getCalendarHeatmapMonthText,
   getCalendarHeatmapRootState,
   getCalendarHeatmapWeekdayHeaderAttributes,
   getCalendarHeatmapWeekdayText,
+  isCalendarHeatmapDayInRange,
   isCalendarHeatmapRangeInverted,
   resolveCalendarHeatmapModel,
 } from '@hamur/ui-core/calendar-heatmap'
 import { REASONS } from '@hamur/ui-core/events'
 import {
-  getCalendarFocusTarget,
+  getCalendarDayFocusTarget,
   getCalendarPress,
   getCalendarStatusMessage,
   isCalendarNavigationKey,
@@ -53,7 +56,10 @@ import { ownerWindow } from '@hamur/ui-utils/owner'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import { createCalendarChangeDetails, getTodayDate } from './calendar'
+import { heatLegendText } from './heat-legend'
+import { createCalendarChangeDetails } from './calendar'
+import { calendarToday, watchCalendarToday } from './calendar-today'
+import type { CalendarClock } from './calendar-today'
 import type { CalendarKeyboardEvent } from './calendar'
 
 export type {
@@ -80,7 +86,7 @@ export type {
 type ChangeReason = typeof REASONS.pointer | typeof REASONS.keyboard
 
 export interface CalendarHeatmapControllerParams extends CalendarHeatmapInput {
-  /** Reports a new value; the adapter builds the event details and commits unless canceled. */
+  /** Reports a new value. Return false when the change is canceled, which ends a range. */
   commit(value: CalendarHeatmapValue, reason: ChangeReason, event: Event): void
   /** The day that has focus changed; `null` when focus left the grid. */
   onHighlightChange?: ((date: DateString | null) => void) | undefined
@@ -94,157 +100,164 @@ const CELL_SELECTOR = '[role="gridcell"][data-date]:not([data-padding])'
  * `getParams`. `onUpdate` signals a change every Cell reads; `onHover` one only ActiveDay reads.
  */
 export class CalendarHeatmapController {
-  private interaction: CalendarInteraction = {
+  #interaction: CalendarInteraction = {
     anchor: null,
     hovered: null,
     activeDate: null,
     focusedDate: null,
     status: '',
   }
-  private pointer: DateString | null = null
-  private cache: {
+  #pointer: DateString | null = null
+  #cache: {
     params: CalendarHeatmapControllerParams
     interaction: CalendarInteraction
     model: CalendarHeatmapModel
   } | null = null
-  private grid: HTMLElement | null = null
+  #grid: HTMLElement | null = null
 
   /** Called after a change the Cells read: the selection, the preview, the focus, the status. */
   onUpdate: (() => void) | undefined
   /** Called after the hovered day changed. */
   onHover: (() => void) | undefined
 
-  constructor(private readonly getParams: () => CalendarHeatmapControllerParams) {}
+  readonly #getParams: () => CalendarHeatmapControllerParams
+
+  constructor(getParams: () => CalendarHeatmapControllerParams) {
+    this.#getParams = getParams
+  }
 
   setGrid(element: HTMLElement | null) {
-    this.grid = element
+    this.#grid = element
   }
 
   model(): CalendarHeatmapModel {
-    const params = this.getParams()
-    if (this.cache && this.cache.params === params && this.cache.interaction === this.interaction) {
-      return this.cache.model
+    const params = this.#getParams()
+    const cache = this.#cache
+    if (cache?.params === params && cache.interaction === this.#interaction) {
+      return cache.model
     }
-    const model = resolveCalendarHeatmapModel(params, this.interaction)
-    this.cache = { params, interaction: this.interaction, model }
+    const model = resolveCalendarHeatmapModel(params, this.#interaction)
+    const { anchor, status } = this.#interaction
+    if ((status && model.selectionMode !== 'range') || (anchor && !model.calendar.anchor)) {
+      this.#interaction = { ...this.#interaction, anchor: null, hovered: null, status: '' }
+    }
+    this.#cache = { params, interaction: this.#interaction, model }
     return model
   }
 
   /** The day the pointer is over, `null` when it is over none. */
   get hovered() {
-    return this.pointer
+    return this.#pointer
   }
 
   /** The text of the range status region. */
   get status() {
-    return this.interaction.status
+    return this.#interaction.status
   }
 
-  private update(next: Partial<CalendarInteraction>) {
-    this.interaction = { ...this.interaction, ...next }
+  #update(next: Partial<CalendarInteraction>) {
+    this.#interaction = { ...this.#interaction, ...next }
     this.onUpdate?.()
   }
 
-  private findCell(date: string): HTMLElement | null {
-    if (!this.grid) return null
-    for (const element of this.grid.querySelectorAll<HTMLElement>(CELL_SELECTOR)) {
-      if (element.getAttribute('data-date') === date) return element
-    }
-    return null
+  #findCell(date: DateString) {
+    // Both navigation and highlightDate supply validated ISO dates.
+    return this.#grid?.querySelector<HTMLElement>(`${CELL_SELECTOR}[data-date="${date}"]`)
   }
 
-  private cellDate(target: EventTarget | null): DateString | null {
+  #cellDate(target: EventTarget | null): DateString | null {
     const date = closest(target as Node | null, CELL_SELECTOR)?.getAttribute('data-date')
     return isValidDate(date) ? date : null
   }
 
   onKeyDown = (event: CalendarKeyboardEvent) => {
-    const native = event.nativeEvent ?? (event as unknown as Event)
-    const model = this.model()
-    if (event.key === 'Escape') {
-      if (model.calendar.anchor) {
+    if (event.altKey || event.metaKey) return
+    const { key } = event
+    const { calendar, orientation, rtl } = this.model()
+    if (key === 'Escape') {
+      if (calendar.anchor) {
         event.preventDefault()
         event.stopPropagation()
-        this.update({
+        this.#update({
           anchor: null,
           hovered: null,
-          status: getCalendarStatusMessage(model.calendar, { type: 'cancel' }),
+          status: getCalendarStatusMessage(calendar, { type: 'cancel' }),
         })
       }
       return
     }
-    const from = this.cellDate(event.target)
-    if (!from) return
-    if (event.key === 'Enter' || event.key === ' ') {
-      if (event.altKey || event.ctrlKey || event.metaKey) return
+    const from = this.#cellDate(event.target)
+    if (!from || (event.ctrlKey && key !== 'Home' && key !== 'End')) return
+    if (key === 'Enter' || key === ' ') {
       event.preventDefault()
-      this.press(from, native, REASONS.keyboard)
+      this.press(from, event.nativeEvent ?? (event as unknown as Event), REASONS.keyboard)
       return
     }
-    if (!isCalendarNavigationKey(event.key)) return
-    const edge = event.key === 'Home' || event.key === 'End'
-    if (event.altKey || event.metaKey || (event.ctrlKey && !edge)) return
+    if (!isCalendarNavigationKey(key)) return
     event.preventDefault()
-    const key = getCalendarHeatmapCalendarKey(event.key, model.orientation, model.rtl)
-    const target = getCalendarFocusTarget(model.calendar, from, key, event.shiftKey, event.ctrlKey)
+    const mapped = getCalendarHeatmapCalendarKey(key, orientation, rtl)
+    const target = getCalendarDayFocusTarget(calendar, from, mapped, event.shiftKey, event.ctrlKey)
     if (!target) return
-    this.update({ activeDate: target, hovered: null })
-    this.findCell(target)?.focus()
+    this.#update({ activeDate: target, hovered: null })
+    this.#findCell(target)?.focus()
   }
 
   /** A day was pressed: a click (`pointer`) or Enter and Space on it (`keyboard`). */
   press(date: DateString, event: Event, reason: ChangeReason) {
-    const model = this.model()
-    const press = getCalendarPress(model.calendar, date)
+    const { calendar, selectionMode } = this.model()
+    const press = getCalendarPress(calendar, date)
     if (!press) return
+    // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
+    const accepted: unknown =
+      press.commit &&
+      this.#getParams().commit((press.value ?? null) as CalendarHeatmapValue, reason, event)
     const status = !press.commit
-      ? getCalendarStatusMessage(model.calendar, { type: 'start', date })
-      : model.selectionMode === 'range'
-        ? getCalendarStatusMessage(model.calendar, {
-            type: 'commit',
-            value: press.value as { start: string; end: string },
-          })
-        : this.interaction.status
-    this.update({ anchor: press.anchor, hovered: null, activeDate: date, status })
-    if (press.commit) {
-      this.getParams().commit((press.value ?? null) as CalendarHeatmapValue, reason, event)
-    }
+      ? getCalendarStatusMessage(calendar, { type: 'start', date })
+      : selectionMode === 'range'
+        ? getCalendarStatusMessage(
+            calendar,
+            accepted === false
+              ? { type: 'cancel' }
+              : { type: 'commit', value: press.value as { start: string; end: string } },
+          )
+        : this.#interaction.status
+    this.#update({ anchor: press.anchor, hovered: null, activeDate: date, status })
   }
 
   onCellFocus(date: DateString) {
-    const changed = this.interaction.focusedDate !== date
-    this.update({ activeDate: date, focusedDate: date })
-    if (changed) this.getParams().onHighlightChange?.(date)
+    const changed = this.#interaction.focusedDate !== date
+    this.#update({ activeDate: date, focusedDate: date })
+    if (changed) this.#getParams().onHighlightChange?.(date)
   }
 
   onCellHover(date: DateString | null) {
-    if (this.pointer === date) return
-    this.pointer = date
+    if (this.#pointer === date) return
+    this.#pointer = date
     this.onHover?.()
-    if (this.interaction.anchor && this.interaction.hovered !== date) {
-      this.update({ hovered: date })
+    if (this.#interaction.anchor && this.#interaction.hovered !== date) {
+      this.#update({ hovered: date })
     }
   }
 
   /** Focus left the grid. */
   onBlur() {
-    if (this.interaction.focusedDate != null) {
-      this.update({ focusedDate: null })
-      this.getParams().onHighlightChange?.(null)
+    if (this.#interaction.focusedDate != null) {
+      this.#update({ focusedDate: null })
+      this.#getParams().onHighlightChange?.(null)
     }
   }
 
   /** Moves the tab stop to `date`, and focus with it while focus is inside the grid (`highlightedDate`). */
   highlightDate(date: string | null | undefined) {
     if (!isValidDate(date)) return
-    if (this.interaction.activeDate !== date) this.update({ activeDate: date })
-    if (this.interaction.focusedDate != null && this.interaction.focusedDate !== date) {
-      this.findCell(date)?.focus()
+    if (this.#interaction.activeDate !== date) this.#update({ activeDate: date })
+    if (this.#interaction.focusedDate != null && this.#interaction.focusedDate !== date) {
+      this.#findCell(date)?.focus()
     }
   }
 
   dispose() {
-    this.grid = null
+    this.#grid = null
     this.onUpdate = undefined
     this.onHover = undefined
   }
@@ -255,8 +268,7 @@ export interface CalendarHeatmapBox {
   controller?: CalendarHeatmapController | undefined
   params?: CalendarHeatmapControllerParams | undefined
   key?: unknown[] | undefined
-  today?: { zone: string | undefined; date: DateString } | undefined
-  commit?: ((value: CalendarHeatmapValue, reason: ChangeReason, event: Event) => void) | undefined
+  commit?: CalendarHeatmapControllerParams['commit'] | undefined
   highlight?: ((date: DateString | null) => void) | undefined
   scroll?: (() => void) | undefined
   checked?: unknown[] | undefined
@@ -273,6 +285,7 @@ export interface CalendarHeatmapState {
   /** Raised each time the hovered day changes. */
   readonly hover: number
   readonly hydrated: boolean
+  readonly clock?: CalendarClock
   /** The Captions bound: while one is, it names the Grid. */
   readonly captioned: number
   /** The ids of the LegendItems bound, by level. */
@@ -312,49 +325,17 @@ export interface CalendarHeatmapApi {
 
 const flag = (value: unknown) => (value ? '' : undefined)
 
-function todayOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) {
-  if (options.today != null) return options.today
-  if (!state.hydrated) return null
-  const { box } = state
-  if (!box.today || box.today.zone !== options.timeZone) {
-    box.today = { zone: options.timeZone, date: getTodayDate(options.timeZone) }
-  }
-  return box.today.date
-}
-
 /** The controller's params, the same object while what they read holds. */
 function paramsOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) {
   const { box } = state
-  checkOptions(options, box)
-  const today = todayOf(state, options)
-  const key = [
-    state.revision,
-    state.value,
+  const today = calendarToday(state, options)
+  checkOptions(options, box, today)
+  const params = {
+    value: state.value,
     today,
-    options.data,
-    options.start,
-    options.end,
-    options.locale,
-    options.firstDayOfWeek,
-    options.orientation,
-    options.levels,
-    options.getLevel,
-    options.getAriaValueText,
-    options.selectionMode,
-    options.labels,
-    options.direction,
-    // Not a param: a new one makes the Root evaluate again and move the tab stop.
-    options.highlightedDate,
-  ]
-  if (box.params && box.key?.every((part, index) => Object.is(part, key[index]))) {
-    return box.params
-  }
-  box.key = key
-  box.params = {
     data: options.data,
     start: options.start,
     end: options.end,
-    today,
     locale: options.locale,
     firstDayOfWeek: options.firstDayOfWeek,
     orientation: options.orientation,
@@ -362,9 +343,18 @@ function paramsOf(state: CalendarHeatmapState, options: CalendarHeatmapOptions) 
     getLevel: options.getLevel,
     getAriaValueText: options.getAriaValueText,
     selectionMode: options.selectionMode,
-    value: state.value,
     labels: options.labels,
     rtl: options.direction === 'rtl',
+  }
+  const key: unknown[] = Object.values(params)
+  // A new highlightedDate makes the Root evaluate again and move the tab stop.
+  key.push(state.revision, options.highlightedDate)
+  if (box.params && box.key?.every((part, index) => Object.is(part, key[index]))) {
+    return box.params
+  }
+  box.key = key
+  box.params = {
+    ...params,
     commit: (value, reason, event) => box.commit?.(value, reason, event),
     onHighlightChange: (date) => box.highlight?.(date),
   }
@@ -425,10 +415,13 @@ export const getCalendarHeatmapWeekdayLabel = (
   weekday?: number,
 ) => getCalendarHeatmapWeekdayText(calendarHeatmapModel(state, options), weekday)
 
+export function getCalendarHeatmapLevelText(model: CalendarHeatmapModel, level?: number) {
+  return heatLegendText(model, level, getCalendarHeatmapLegend)
+}
+
 /** The text a LegendItem renders without children: the values its level covers. */
 export function getCalendarHeatmapLevelLabel(state: unknown, options: unknown, level?: number) {
-  const levels = getCalendarHeatmapLegend(calendarHeatmapModel(state, options))
-  return typeof level === 'number' ? (levels[level]?.text ?? '') : ''
+  return getCalendarHeatmapLevelText(calendarHeatmapModel(state, options), level)
 }
 
 /** The text of the status region: what a range press announces. */
@@ -438,9 +431,13 @@ export function calendarHeatmapStatus(state: unknown, options: unknown) {
 }
 
 /** Development checks of the options: invalid data, an inverted range, too few levels. */
-function checkOptions(options: CalendarHeatmapOptions, box: CalendarHeatmapBox) {
+function checkOptions(
+  options: CalendarHeatmapOptions,
+  box: CalendarHeatmapBox,
+  today: string | null | undefined,
+) {
   if (process.env.NODE_ENV === 'production') return
-  const key = [options.data, options.start, options.end, options.levels]
+  const key = [options.data, options.start, options.end, options.levels, today]
   if (box.checked?.every((part, index) => Object.is(part, key[index]))) return
   box.checked = key
   const invalid = getCalendarHeatmapInvalidKeys(options.data)
@@ -452,19 +449,31 @@ function checkOptions(options: CalendarHeatmapOptions, box: CalendarHeatmapBox) 
       ),
     )
   }
-  if (isCalendarHeatmapRangeInverted(options.start, options.end)) {
+  if (isCalendarHeatmapRangeInverted(options.start, options.end ?? today)) {
     warn(CALENDAR_HEATMAP_WARNINGS.invertedRange)
+  } else if (
+    (options.end ?? today) != null &&
+    !getCalendarHeatmapRange(options.start, options.end, today)
+  ) {
+    warn(CALENDAR_HEATMAP_WARNINGS.invalidRange)
   }
-  if (!(Math.floor(Number(options.levels)) >= 2)) warn(CALENDAR_HEATMAP_WARNINGS.levels)
+  if (Math.floor(options.levels) !== getCalendarHeatmapLevelCount(options.levels))
+    warn(CALENDAR_HEATMAP_WARNINGS.levels)
 }
 
 interface CellProps {
   date?: string | undefined
 }
 
+function inRangeDate(state: unknown, options: unknown, props: CellProps) {
+  const { date } = props
+  return isCalendarHeatmapDayInRange(calendarHeatmapModel(state, options), date) ? date : null
+}
+
 function cellDay(state: unknown, options: unknown, props: CellProps) {
   const model = calendarHeatmapModel(state, options)
-  const date = (isValidDate(props.date) ? props.date : '0001-01-01') as DateString
+  // Padding can extend beyond the supported calendar. Keep its own date and leave it inert.
+  const date = (typeof props.date === 'string' ? props.date : '') as DateString
   return { model, day: getCalendarHeatmapDayState(model, date) }
 }
 
@@ -596,12 +605,14 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
     revision: 0,
     hover: 0,
     hydrated: false,
+    clock: {} as CalendarClock,
     captioned: 0,
     legend: {} as Readonly<Record<number, string>>,
     box: {} as CalendarHeatmapBox,
   }),
   client: () => ({ hydrated: true }),
   api: (context): CalendarHeatmapApi => {
+    watchCalendarToday(context)
     const { instance } = context
     const view = () =>
       [
@@ -612,7 +623,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
     paramsOf(...view())
     const controller = controllerOf(box)
     box.commit = (value, reason, event) => {
-      context.change('value', value as never, {
+      return context.change('value', value as never, {
         reason: reason as never,
         event,
         shared: createCalendarChangeDetails(reason, event) as never,
@@ -668,7 +679,7 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
         'data-empty': (state, options) =>
           flag(calendarHeatmapModel(state, options).stats.count === 0),
       },
-      state: (state, options) => getCalendarHeatmapState(state, options),
+      state: getCalendarHeatmapState,
     }),
     viewport: slot({
       attrs: {
@@ -801,9 +812,8 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
           () => false,
           (state, options, props) => {
             const { date } = props as CellProps
-            if (!isValidDate(date)) return undefined
             const model = calendarHeatmapModel(state, options)
-            if (!model.range || date < model.range.start || date > model.range.end) return undefined
+            if (!isCalendarHeatmapDayInRange(model, date)) return undefined
             const { level } = getCalendarHeatmapDayLevel(model, date)
             return (state as unknown as CalendarHeatmapState).legend[level]
           },
@@ -816,15 +826,17 @@ export const calendarHeatmapPrimitive = /* @__PURE__ */ definePrimitive({
           ;(api as CalendarHeatmapApi).controller.press(date, event, REASONS.pointer)
         },
         focus(_, { api, props, state, options }) {
-          const { date } = props as CellProps
-          if (!isValidDate(date) || cellDay(state, options, props as CellProps).day.padding) return
-          ;(api as CalendarHeatmapApi).controller.onCellFocus(date)
+          const date = inRangeDate(state, options, props as CellProps)
+          if (date) (api as CalendarHeatmapApi).controller.onCellFocus(date)
         },
         pointerenter(_, { api, props, state, options }) {
-          const { date } = props as CellProps
-          const padding =
-            !isValidDate(date) || cellDay(state, options, props as CellProps).day.padding
-          ;(api as CalendarHeatmapApi).controller.onCellHover(padding ? null : (date as DateString))
+          const date = inRangeDate(state, options, props as CellProps)
+          ;(api as CalendarHeatmapApi).controller.onCellHover(date)
+        },
+        pointerleave(event, { api }) {
+          // A neighboring Cell takes over on entry. Leaving the Grid is handled by the Grid.
+          if (closest((event as PointerEvent).relatedTarget as Node | null, CELL_SELECTOR)) return
+          ;(api as CalendarHeatmapApi).controller.onCellHover(null)
         },
       },
       bind: (_, part) => checkLevel(part),

@@ -43,12 +43,10 @@ import type {
   PartTree,
   ResolvedOptions,
 } from '@hamur/ui-core/primitive/index'
-import { styleToString } from '@hamur/ui-core/props'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
-import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus, liveStatusAttributes } from './bound-live-status'
 import { Timeout } from './popups/timeout'
 
 export interface CameraCaptureStatusChangeEventDetails {
@@ -228,7 +226,7 @@ function createCameraCaptureRuntime(context: {
   state: object
   options: object
   set(key: string, value: unknown): void
-  change(key: string, value: unknown, init: { reason: string; event: Event }): void
+  change(key: string, value: unknown, init: { reason: string; event: Event }): boolean
 }): CameraCaptureApi & { dispose(): void } {
   const { instance } = context
   const state = context.state as CameraCaptureView
@@ -239,6 +237,7 @@ function createCameraCaptureRuntime(context: {
   let track: MediaStreamTrack | null = null
   let stopTrackListeners: (() => void) | undefined
   let stopDeviceListener: (() => void) | undefined
+  let deviceListVersion = 0
   /** Counts the cameras asked for and let go: what an older one still brings is dropped. */
   let generation = 0
   /** The one call of `getUserMedia` that has not settled, and the generation it is for. */
@@ -247,7 +246,7 @@ function createCameraCaptureRuntime(context: {
   let requestKey = ''
   let isSwitching = false
   let requestedDevice: string | null = null
-  let changeEvent: Event | undefined
+  let choice: { value: string; event: Event } | undefined
   let photo: File | null = null
   let isEncoding = false
   let confirming: { reason: CameraCaptureCaptureReason; event: Event | undefined } | null = null
@@ -262,7 +261,7 @@ function createCameraCaptureRuntime(context: {
   let movedTo: Element | null = null
   const parts = new Set<{ part: CameraCapturePart | 'device'; element: HTMLElement }>()
   const observed = new Set<Element>()
-  const status = new LiveStatus()
+  const status = new BoundLiveStatus()
   const muted = new Timeout()
   const detection = new Timeout()
   const place = new Timeout()
@@ -390,7 +389,7 @@ function createCameraCaptureRuntime(context: {
       deviceId,
       constraints: options.constraints,
     })
-  const keyOf = () => JSON.stringify(constraintsOf(state.deviceId))
+  const keyOf = (deviceId = state.deviceId) => JSON.stringify(constraintsOf(deviceId))
 
   const settleRequest = (current: { owner: number }, given: MediaStream | null, error: unknown) => {
     request = null
@@ -415,7 +414,11 @@ function createCameraCaptureRuntime(context: {
     open(deviceId)
       .catch((error: unknown) => {
         const isCurrent = current.owner === generation
-        if (deviceId && isCurrent && isCameraCaptureDeviceMissing(error)) return open(null)
+        if (deviceId && isCurrent && isCameraCaptureDeviceMissing(error)) {
+          // A new explicit choice cannot take over a prompt for the fallback camera.
+          current.key = keyOf(null)
+          return open(null)
+        }
         throw error
       })
       .then(
@@ -449,12 +452,13 @@ function createCameraCaptureRuntime(context: {
   }
 
   const refreshDevices = () => {
-    const owner = root
+    // An earlier devicechange may resolve after a newer one or after a remount.
+    const version = ++deviceListVersion
     mediaDevices()
       ?.enumerateDevices?.()
       .then(
         (all) => {
-          if (!root || root !== owner) return
+          if (!root || version !== deviceListVersion) return
           const devices = all
             .filter((device) => device.kind === 'videoinput')
             .map(({ deviceId, label }) => ({ deviceId, label }))
@@ -473,11 +477,12 @@ function createCameraCaptureRuntime(context: {
 
   const connectVideo = () => {
     if (!video || !stream || video.srcObject === stream) return
+    const element = video
     const playing = stream
-    video.srcObject = playing
-    video.play()?.catch((error: unknown) => {
+    element.srcObject = playing
+    element.play()?.catch((error: unknown) => {
       const isCutShort = (error as Error | undefined)?.name === 'AbortError'
-      if (video?.srcObject === playing && !isCutShort) fail('failed', error)
+      if (video === element && element.srcObject === playing && !isCutShort) fail('failed', error)
     })
   }
 
@@ -570,7 +575,7 @@ function createCameraCaptureRuntime(context: {
   }
 
   const restart = () => {
-    const event = changeEvent
+    const event = choice?.value === state.deviceId ? choice.event : undefined
     isSwitching ||= requestedDevice !== state.deviceId
     release()
     move({ type: 'restart' }, event ? REASONS.inputChange : REASONS.none, event, '', {
@@ -733,7 +738,7 @@ function createCameraCaptureRuntime(context: {
     } else if (state.activeDeviceId && state.deviceId && state.deviceId !== requestedDevice) {
       context.set('activeDeviceId', null)
     }
-    changeEvent = undefined
+    choice = undefined
     detect()
   }
 
@@ -780,6 +785,8 @@ function createCameraCaptureRuntime(context: {
     dropPhoto()
     stopDeviceListener?.()
     stopDeviceListener = undefined
+    deviceListVersion += 1
+    choice = undefined
     observer?.disconnect()
     observer = null
     place.clear()
@@ -836,6 +843,8 @@ function createCameraCaptureRuntime(context: {
         addEventListener(element, type as 'resize', readFrame),
       )
       connectVideo()
+      if (state.ready && state.status === 'live' && element.readyState < 2)
+        context.set('ready', false)
       return () => {
         for (const each of stops) each()
         element.srcObject = null
@@ -843,8 +852,7 @@ function createCameraCaptureRuntime(context: {
       }
     },
     attachStatus(element) {
-      status.setStatusElement(element)
-      return () => status.setStatusElement(null)
+      return status.bind(element)
     },
     attachPart(part, element, watchProps) {
       const entry = { part, element }
@@ -874,8 +882,10 @@ function createCameraCaptureRuntime(context: {
     },
     selectDevice(select, event) {
       const { value } = select
-      changeEvent = event
-      context.change('deviceId', value, { reason: REASONS.inputChange, event })
+      choice = { value, event }
+      if (!context.change('deviceId', value, { reason: REASONS.inputChange, event })) {
+        choice = undefined
+      }
       // Shown again until a controlled `deviceId` follows.
       if (state.deviceId !== value) select.value = getSelectedDevice(state)
     },
@@ -1158,12 +1168,7 @@ export const cameraCapturePrimitive = /* @__PURE__ */ definePrimitive({
       state: partState,
     }),
     status: slot({
-      attrs: {
-        role: 'status',
-        'aria-live': 'polite',
-        'aria-atomic': 'true',
-        style: /* @__PURE__ */ styleToString(visuallyHidden as Record<string, unknown>),
-      },
+      attrs: liveStatusAttributes,
       bind: (el, part) => part.api.attachStatus(el as HTMLElement),
     }),
   }),

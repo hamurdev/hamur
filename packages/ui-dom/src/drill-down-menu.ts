@@ -15,7 +15,7 @@ import {
   truncateDrillDownMenuPath,
 } from '@hamur/ui-core/drill-down-menu'
 import { REASONS } from '@hamur/ui-core/events'
-import { VERTICAL_LIST_KEYS, getListKeyTarget } from '@hamur/ui-core/list-keys'
+import { VERTICAL_LIST_KEYS } from '@hamur/ui-core/list-keys'
 import type {
   DrillDownMenuActivationDirection,
   DrillDownMenuLabels,
@@ -41,8 +41,9 @@ import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/sha
 import { warn } from '@hamur/ui-utils/warn'
 import { NON_EDITABLE_INPUT_TYPES } from './cell-controls'
 import { isEditableTarget } from './editable-target'
+import { hasNamedContent } from './named-content'
 import { afterCurrentAnimations } from './popups/animations'
-import { tabbable } from './popups/tabbable'
+import { isFocusable, tabbable } from './popups/tabbable'
 import { Timeout } from './popups/timeout'
 import { focusWithTabIndex } from './temporary-focus'
 
@@ -338,7 +339,8 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
     const asked = requested && isSameDrillDownMenuPath(requested.path, next) ? requested : undefined
     requested = undefined
     const direction = getDrillDownMenuDirection(previous, next)
-    if (direction !== 'none') set('activationDirection', direction)
+    if (direction === 'none') return check()
+    set('activationDirection', direction)
     const leaving = levelOf(getDrillDownMenuActive(previous))
     const incoming = levelOf(getDrillDownMenuActive(next))
     const active = root ? focusedIn(root) : null
@@ -349,7 +351,7 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
       leaving: leaving === incoming ? undefined : leaving,
       fresh: direction === 'forward',
     }
-    if (direction !== 'none' && (asked || inside || focus)) {
+    if (asked || inside || focus) {
       focus = {
         returnTo: asked && getDrillDownMenuLeft(previous, next),
         from: inside ? active : (asked ?? focus!).from,
@@ -380,16 +382,11 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
     if (!focused || !level || closest(focused, LEVEL) !== level) return false
     const fromTitle = focused.matches(TITLE)
     if (!fromTitle && !focused.matches(ROW)) return false
-    // A disabled trigger can retain focus. Keep its position for arrows, never for Home or End.
-    const origin = VERTICAL_LIST_KEYS.includes(event.key) ? focused : null
-    const rows = within(level, fromTitle ? `${ROW},${TITLE}` : ROW).filter(
-      (each) =>
-        (each === origin || !each.matches(':disabled')) &&
-        !closest(each, '[inert],[hidden]') &&
-        (each.checkVisibility?.() ?? true),
-    )
-    const next = getListKeyTarget(event.key, rows.indexOf(focused), rows.length, VERTICAL_LIST_KEYS)
-    if (next !== null) rows[next].focus()
+    const rows = within(level, fromTitle ? `${ROW},${TITLE}` : ROW)
+    // Scan only as far as the first focusable row. Even a disabled row can be the arrow origin.
+    if (event.key === 'End' || event.key === VERTICAL_LIST_KEYS[0]) rows.reverse()
+    const start = VERTICAL_LIST_KEYS.includes(event.key) ? rows.indexOf(focused) + 1 : 0
+    rows.find((row, index) => index >= start && isFocusable(row))?.focus()
     return true
   }
 
@@ -486,7 +483,7 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
       check()
     },
     open(value, from, reason, event, trigger) {
-      openers.set(value, trigger)
+      if (!state.path.includes(value)) openers.set(value, trigger)
       return request(pushDrillDownMenuPath(state.path, from, value), reason, event, trigger)
     },
     back(reason, event, value, trigger) {
@@ -499,7 +496,8 @@ function createRootApi({ instance, state, options, set, change }: RootContext): 
     rootKeyDown(event, element) {
       if (event.defaultPrevented) return
       const target = getTarget(event) as Element | null
-      const trigger = target && closest(target, TRIGGER)
+      if (!target || closest(target, '[data-slot="drill-down-menu"]') !== element) return
+      const trigger = closest(target, TRIGGER)
       const own = trigger && triggers.has(trigger) ? trigger : null
       const action = getDrillDownMenuKeyAction({
         key: event.key,
@@ -587,8 +585,6 @@ export interface DrillDownMenuLevelView {
   readonly menu: Linked<typeof drillDownMenuPrimitive> | undefined
   /** Whether the Title is bound: the List is named by it only then. */
   readonly titles: number
-  /** Whether the bound Back has no text. */
-  readonly unnamedBack: boolean
 }
 
 interface TriggerProps {
@@ -635,17 +631,42 @@ function createLevelApi(context: {
       return () => set('titles', state.titles - 1)
     },
     attachBack(element) {
+      const menu = state.menu?.instance
+      if (!menu) return () => {}
+      const label = 'aria-label'
+      let fallback: string
+      let written: string | null = null
       const read = () => {
-        const unnamed = !element.textContent?.trim()
-        if (unnamed !== state.unnamedBack) set('unnamedBack', unnamed)
+        const current = element.getAttribute(label)
+        if (current?.trim() && current !== written) {
+          written = null
+          return
+        }
+        const named = element.getAttribute('aria-labelledby')?.trim() || hasNamedContent(element)
+        written = named ? null : fallback
+        if (current === written) return
+        if (written === null) element.removeAttribute(label)
+        else element.setAttribute(label, written)
       }
-      read()
+      const stop = menu.watch((tracker) => {
+        const options = menu.view(tracker).options as unknown as DrillDownMenuOptions
+        fallback = getDrillDownMenuLabels(options.labels).back
+        read()
+      })
       menuOf(state)?.attachTarget()
-      const Mutations = (ownerWindow(element) as typeof globalThis).MutationObserver
-      if (!Mutations) return () => {}
-      const observer = new Mutations(read)
-      observer.observe(element, { subtree: true, childList: true, characterData: true })
-      return () => observer.disconnect()
+      const observer = new (ownerWindow(element) as typeof globalThis).MutationObserver(read)
+      observer.observe(element, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+        attributeFilter: [label, 'hidden', 'aria-hidden', 'aria-labelledby', 'alt', 'title'],
+      })
+      return () => {
+        stop()
+        observer.disconnect()
+        if (written !== null && element.getAttribute(label) === written)
+          element.removeAttribute(label)
+      }
     },
   }
 }
@@ -673,7 +694,6 @@ export const drillDownMenuLevelPrimitive = /* @__PURE__ */ definePrimitive({
       initial: options.menu,
     } as unknown as ReturnType<typeof linked<typeof drillDownMenuPrimitive>>,
     titles: 0,
-    unnamedBack: false,
   }),
   api: (context): DrillDownMenuLevelApi => createLevelApi(context as never),
   slots: (slot) => ({
@@ -694,12 +714,7 @@ export const drillDownMenuLevelPrimitive = /* @__PURE__ */ definePrimitive({
         'aria-labelledby': /* @__PURE__ */ opt.string({ internal: true }),
       },
       attrs: {
-        // A server cannot tell whether the Back has a text: the label names it once it binds.
-        'aria-label': (state, _, props) =>
-          props['aria-label'] ??
-          (state.unnamedBack && props['aria-labelledby'] == null
-            ? getDrillDownMenuLabels(state.menu?.options.labels).back
-            : undefined),
+        'aria-label': (_, __, props) => props['aria-label'],
         'aria-labelledby': (_, __, props) => props['aria-labelledby'],
       },
       press: ({ el, state, options }, event) => {

@@ -1,3 +1,4 @@
+import { bindActions } from '@hamur/ui-dom/actions-ref'
 import {
   ElementRef,
   InjectionToken,
@@ -101,9 +102,9 @@ export function injectSchedulerRoot(owner: Owner): PartHooks {
     injectOptimistic(root, owner, 'view', 'value'),
   ]
   statuses.set(host, injectSlotElement(root, 'status', 'div').element)
-  effect(() => {
-    const actionsRef = owner['actionsRef']() as { current: unknown } | undefined
-    if (actionsRef) untracked(() => (actionsRef.current = apiOf(root).controller.actions))
+  effect((cleanup) => {
+    const ref = owner['actionsRef']()
+    cleanup(untracked(() => bindActions(ref, apiOf(root).controller.actions, 'next')))
   })
   // After every render, as React's commit: focus waiting for a part, the initial scroll and the warnings.
   afterEveryRender(() => apiOf(root).sync())

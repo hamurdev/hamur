@@ -6,6 +6,7 @@ import {
   STICKY_OFFSET,
   STICKY_PADDING,
   STICKY_TARGET_WARNING,
+  getStickyTargetEdge,
   isStickyTargetPassed,
 } from '@hamur/ui-core/sticky'
 import type { ChangeEventDetails } from '@hamur/ui-core'
@@ -93,6 +94,7 @@ function createStickyApi(context: {
       const win = ownerWindow(element) as Window & typeof globalThis
       const checks = new Timeout()
       const focus = new Timeout()
+      let disposed = false
 
       const setHidden = (
         hidden: boolean,
@@ -105,6 +107,7 @@ function createStickyApi(context: {
       }
 
       const layer = addStickyLayer(element, { side: options.side }, (facts, change) => {
+        if (disposed) return
         instance.batch(() => {
           set('offset', facts.offset)
           set('availableHeight', facts.availableHeight)
@@ -116,53 +119,68 @@ function createStickyApi(context: {
               createChangeEventDetails(change.reason, change.event, element),
             )
           }
-          reveal(change.reason, change.event)
+          if (!disposed) reveal(change.reason, change.event)
         })
       })
 
       let target: Element | null = null
-      let observer: IntersectionObserver | undefined
-      let observed = ''
+      let observer: IntersectionObserver | MutationObserver | undefined
+      let observed: string | Node | undefined
       const unobserve = () => {
         observer?.disconnect()
         observer = undefined
-        observed = ''
+        observed = undefined
       }
-
-      const getCovered = () =>
-        options.side === 'top'
-          ? (layer.facts?.offset ?? 0)
-          : getStickyOffsets(layer.scroller).paddingTop
-
-      const observe = () => {
+      const changed = (_: unknown, source: IntersectionObserver | MutationObserver) => {
+        if (observer === source) reveal(REASONS.none)
+      }
+      const observe = (covered: number, height: number) => {
+        if (!win.IntersectionObserver || !target) return
         const { scroller } = layer
-        const covered = getCovered()
-        const margin = `${-Math.round(covered)}px ${FAR} ${FAR} ${FAR}`
-        if (!win.IntersectionObserver || !target || margin === observed) return
+        const root = isPageScroller(scroller) ? doc : scroller
+        // Browsers round rootMargin to whole pixels. Track the remaining fraction
+        // as a ratio of the target so a layout shift can cross it without a scroll.
+        const edge = getStickyTargetEdge(covered)
+        const margin = Math.floor(edge)
+        // The predicate includes equality, but an intersection exits strictly below
+        // its threshold. Nudge past the edge even after float32 ratio rounding.
+        const threshold = height ? Math.min(1, (edge - margin + 1e-6) / height) : 0
+        const key = `${margin}:${threshold}`
+        if (key === observed && observer && 'root' in observer && observer.root === root) return
         unobserve()
-        observed = margin
-        observer = new win.IntersectionObserver(() => reveal(REASONS.none), {
-          root: isPageScroller(scroller) ? doc : scroller,
-          rootMargin: margin,
-        })
+        observed = key
+        const init = {
+          root,
+          rootMargin: `${-margin}px ${FAR} ${FAR} ${FAR}`,
+          // Horizontal clipping in a nested scroller must not reduce the vertical ratio.
+          scrollMargin: `0px ${FAR}`,
+          threshold: [0, threshold],
+        }
+        observer = new win.IntersectionObserver(changed, init)
         observer.observe(target)
       }
 
       const reveal = (reason: StickyRevealedChangeDetails['reason'], event?: Event) => {
         const given = options.revealTarget
-        if (given === undefined) {
-          unobserve()
-          target = null
-          setHidden(false, reason, event)
-          return
-        }
         const next = typeof given === 'function' ? given() : given
-        const current = next?.isConnected && next.getClientRects().length > 0 ? next : null
+        const current = next?.isConnected ? next : null
+        if (current !== target || !given) unobserve()
         if (current !== target) {
-          unobserve()
           target = current
+          // Even a target without a box can become visible without a scroll or a render.
+          layer.update({ resizeTarget: target })
         }
-        observe()
+        if (given === undefined) return setHidden(false, reason, event)
+        const { scroller } = layer
+        if (given && !current) {
+          const scope = scroller.contains(element) ? scroller : element.getRootNode()
+          if (observed !== scope) {
+            unobserve()
+            observed = scope
+            observer = new win.MutationObserver(changed)
+            observer.observe(scope, { childList: true, subtree: true })
+          }
+        }
         if (!current && process.env.NODE_ENV !== 'production' && !checks.isStarted()) {
           // A tick later: a target after this element in the tree mounts after it.
           checks.start(0, () => {
@@ -171,16 +189,21 @@ function createStickyApi(context: {
             if (late !== undefined && !found?.isConnected) warn(STICKY_TARGET_WARNING)
           })
         }
-        const { scroller } = layer
-        const edge = isPageScroller(scroller)
-          ? 0
-          : scroller.getBoundingClientRect().top + scroller.clientTop
-        const isPassed =
-          current !== null &&
-          isStickyTargetPassed(current.getBoundingClientRect().bottom - edge, getCovered())
+        let isPassed = false
+        const visible = current && current.getClientRects().length > 0
+        if (visible) {
+          const edge = isPageScroller(scroller)
+            ? 0
+            : scroller.getBoundingClientRect().top + scroller.clientTop
+          const covered =
+            options.side === 'top' ? (layer.facts?.offset ?? 0) : getStickyOffsets(scroller).top
+          const rect = current.getBoundingClientRect()
+          observe(covered, rect.height)
+          isPassed = isStickyTargetPassed(rect.bottom - edge, covered)
+        }
         // `inert` would drop focus to the body: the element stays until focus leaves it.
         if (!isPassed && contains(element, activeElement(doc))) return
-        setHidden(!isPassed, current ? reason : REASONS.targetMissing, event)
+        setHidden(!isPassed, visible ? reason : REASONS.targetMissing, event)
       }
 
       const stops = [
@@ -191,8 +214,9 @@ function createStickyApi(context: {
           layer.update({ side, stack, scrollPadding, reduced: hidden ? Infinity : 0 })
         }),
         instance.watch((tracker) => {
-          const given = (instance.view(tracker).options as StickyOptions).revealTarget
-          if (given !== undefined || state.hidden) layer.refreshSoon()
+          // Clearing the option must release its observers even when the bar is already shown.
+          void (instance.view(tracker).options as StickyOptions).revealTarget
+          layer.refreshSoon()
         }),
         context.onCommit(() => {
           if (options.revealTarget !== undefined && layer.facts) reveal(REASONS.none)
@@ -204,6 +228,7 @@ function createStickyApi(context: {
         }),
       ]
       return () => {
+        disposed = true
         for (const stop of stops) stop()
         unobserve()
         checks.clear()

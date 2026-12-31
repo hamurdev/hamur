@@ -86,6 +86,22 @@ describe('<TagGroup />', () => {
       expect(screen.getByRole('row', { name: '42' })).toBeInTheDocument()
     })
 
+    it('keeps the remove action in the name when its label is blank', async () => {
+      await render(
+        <TagGroup.Root aria-label="Filters" onRemove={vi.fn()}>
+          <TagGroup.Tag value="bug">
+            <TagGroup.TagContent>
+              <TagGroup.TagText>Bug</TagGroup.TagText>
+              <TagGroup.TagRemove aria-label="   " data-testid="remove-bug">
+                ×
+              </TagGroup.TagRemove>
+            </TagGroup.TagContent>
+          </TagGroup.Tag>
+        </TagGroup.Root>,
+      )
+      expect(screen.getByRole('button', { name: 'Remove Bug' })).toBe(remove('bug'))
+    })
+
     it('sets aria-disabled on every TagRemove when the Root has no onRemove', async () => {
       await expect(async () => {
         await render(<Filters options={{ remove: true }} />)
@@ -228,6 +244,34 @@ describe('<TagGroup />', () => {
   })
 
   describe('removal', () => {
+    it('leaves the empty group without a tabindex when onRemove moves focus outside', async () => {
+      const onRemove = vi.fn(() => button('After').focus())
+      const { user } = await render(<Filters tags={['open']} rootProps={{ onRemove }} />)
+      await focus(tag('open'))
+      await user.keyboard('{Delete}')
+      await settle()
+      expect(tags()).toEqual([])
+      expect(button('After')).toHaveFocus()
+      expect(group()).not.toHaveAttribute('tabindex')
+    })
+
+    it.each([{ deferred: false }, { deferred: true }])(
+      'preserves focus moved to another tag by onRemove (deferred: $deferred)',
+      async ({ deferred }) => {
+        const onRemove = () => {
+          if (deferred) queueMicrotask(() => tag('open').focus())
+          else tag('open').focus()
+        }
+        const { user } = await render(<Filters rootProps={{ onRemove }} />)
+        await focus(tag('bug'))
+        await user.keyboard('{Delete}')
+        await settle()
+        expect(queryTag('bug')).toBe(null)
+        expect(tag('open')).toHaveFocus()
+        expect(tag('open')).toHaveAttribute('tabindex', '0')
+      },
+    )
+
     it.each([{ key: 'Delete' }, { key: 'Backspace' }])(
       '$key on a tag calls onRemove with it, reason keyboard, and focus goes to the next tag',
       async ({ key }) => {

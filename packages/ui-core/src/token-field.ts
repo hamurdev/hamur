@@ -230,7 +230,7 @@ export function getTokenFieldRun(value: TokenFieldValue, position: number) {
       start = at + 1
       text = ''
     } else {
-      text = segment.text
+      text += segment.text
     }
     at += lengthOf(segment)
   }
@@ -308,18 +308,38 @@ export function mapTokenFieldSelection(
     if (a.length - position <= after) return b.length - (a.length - position)
     return Math.min(position, b.length - after)
   }
-  return { anchor: map(selection.anchor), focus: map(selection.focus) }
+  // Positions count UTF-16 units. Expand a range outwards and keep a collapsed
+  // caret after the character when a replacement joins units across its position.
+  const snap = (position: number, other: number) => {
+    const mapped = map(position)
+    const run = getTokenFieldRun(next, mapped)
+    if (mapped <= run.start || mapped >= run.end) return mapped
+    const { start, end } = characterAt(run, mapped)
+    return mapped === start || position < other ? start : end
+  }
+  const anchor = snap(selection.anchor, selection.focus)
+  return {
+    anchor,
+    focus: selection.anchor === selection.focus ? anchor : snap(selection.focus, selection.anchor),
+  }
 }
 
 export type TokenFieldDeletionUnit = 'character' | 'word' | 'line'
 
-type SegmenterLike = { segment(text: string): Iterable<{ segment: string; isWordLike?: boolean }> }
-
-const segmenterOf = (granularity: 'grapheme' | 'word', locale: Intl.LocalesArgument) =>
-  new Intl.Segmenter(locale as string | undefined, { granularity }) as unknown as SegmenterLike
+function characterAt(
+  run: ReturnType<typeof getTokenFieldRun>,
+  position: number,
+  locale?: Intl.LocalesArgument,
+) {
+  const { index, segment } = new Intl.Segmenter(locale)
+    .segment(run.text)
+    .containing(position - run.start)!
+  const start = run.start + index
+  return { start, end: start + segment.length }
+}
 
 function getWordLength(line: string, backward: boolean, locale: Intl.LocalesArgument) {
-  const words = Array.from(segmenterOf('word', locale).segment(line))
+  const words = Array.from(new Intl.Segmenter(locale, { granularity: 'word' }).segment(line))
   if (backward) words.reverse()
   let length = 0
   let kind: boolean | undefined
@@ -362,14 +382,15 @@ export function getTokenFieldDeletion(params: {
   }
   if (getTokenAt(value, backward ? position - 1 : position)) return range(1)
   const run = getTokenFieldRun(value, position)
+  if (unit === 'character') {
+    return characterAt(run, backward ? position - 1 : position, params.locale)
+  }
   const text = backward
     ? run.text.slice(0, position - run.start)
     : run.text.slice(position - run.start)
   if (backward ? text.endsWith('\n') : text.startsWith('\n')) return range(1)
   const line = backward ? text.slice(text.lastIndexOf('\n') + 1) : text.split('\n', 1)[0]
-  if (unit === 'word') return range(getWordLength(line, backward, params.locale))
-  const graphemes = Array.from(segmenterOf('grapheme', params.locale).segment(line))
-  return range((backward ? graphemes.at(-1)! : graphemes[0]).segment.length)
+  return range(getWordLength(line, backward, params.locale))
 }
 
 /** The deletion an `inputType` asks for, or `null` for one that names its range another way. */

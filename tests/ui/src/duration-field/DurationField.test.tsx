@@ -3,7 +3,7 @@ import { DurationField } from '@base-ui/react/duration-field'
 import { Field } from '@base-ui/react/field'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { createRenderer, pasteText } from '#test-utils'
-import { screen } from '@mui/internal-test-utils'
+import { act, screen, waitFor } from '@mui/internal-test-utils'
 import { settle } from '../neutral/timing'
 import {
   blur,
@@ -129,6 +129,21 @@ describe('<DurationField />', () => {
   })
 
   describe('typing', () => {
+    it('keeps an unfinished minute when the locale changes', async () => {
+      const onValueChange = vi.fn()
+      const { user, setProps } = await render(<DurationForm rootProps={{ onValueChange }} />)
+      await focus('minute')
+      await user.keyboard('2')
+      expect(seg('minute')).toHaveValue('02')
+      await setProps({ rootProps: { locale: 'de-DE', onValueChange } })
+      expect(seg('minute')).toHaveFocus()
+      await user.keyboard('3')
+      expect(seg('minute')).toHaveValue('23')
+      expect(texts().join('')).toContain(unitText(23, 'minute', 'de-DE'))
+      expect(submitted()).toBe('PT23M')
+      expect(reported(onValueChange)).toEqual([['PT23M', 'type']])
+    })
+
     it('reports one value typed across the segments', async () => {
       const onValueChange = vi.fn()
       const { user } = await render(<DurationForm rootProps={{ onValueChange }} />)
@@ -304,6 +319,27 @@ describe('<DurationField />', () => {
       await focus('hour')
       await pasteText(seg('hour'), text)
       expect(reported(onValueChange)).toEqual([[value, 'paste']])
+    })
+
+    it('checks pasted ISO and clock hours against the same segment limit', async () => {
+      const onValueChange = vi.fn()
+      await render(<Duration rootProps={{ max: 'PT24H', defaultValue: 'PT1H', onValueChange }} />)
+      await focus('hour')
+      await pasteText(seg('hour'), '25:00')
+      await pasteText(seg('hour'), 'PT1500M')
+      expect(reported(onValueChange)).toEqual([])
+      expect(seg('hour')).toHaveValue('1')
+      await pasteText(seg('hour'), 'PT1440M')
+      expect(reported(onValueChange)).toEqual([['PT24H', 'paste']])
+    })
+
+    it('pastes Han decimal digits into the focused segment', async () => {
+      const onValueChange = vi.fn()
+      await render(<Duration rootProps={{ locale: 'zh-Hans-u-nu-hanidec', onValueChange }} />)
+      await focus('minute')
+      await pasteText(seg('minute'), '〇五')
+      expect(reported(onValueChange).at(-1)).toEqual(['PT5M', 'type'])
+      expect(seg('minute')).toHaveValue('〇五')
     })
 
     it('reads a decimal fraction of a second', async () => {
@@ -519,6 +555,23 @@ describe('<DurationField />', () => {
       await focus('minute')
       await user.keyboard('05')
       expect(hidden().validity.valueMissing).toBe(false)
+    })
+
+    it('reports the reset value balanced to the current largest unit', async () => {
+      const onValueChange = vi.fn()
+      const rootProps = { defaultValue: 'PT1H30M', onValueChange }
+      const { user, setProps } = await render(<DurationForm rootProps={rootProps} />)
+      await setProps({ rootProps: { ...rootProps, largestUnit: 'minutes' } })
+      expect(submitted()).toBe('PT90M')
+      await focus('minute')
+      await user.keyboard('{ArrowUp}')
+      expect(submitted()).toBe('PT91M')
+      await act(async () => document.querySelector('form')!.reset())
+      await waitFor(() => expect(submitted()).toBe('PT90M'))
+      expect(reported(onValueChange)).toEqual([
+        ['PT91M', 'step'],
+        ['PT90M', 'none'],
+      ])
     })
 
     it('submits the string and returns to defaultValue on a form reset', async () => {

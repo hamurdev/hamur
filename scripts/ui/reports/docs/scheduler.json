@@ -4577,7 +4577,10 @@
               "name": "actionsRef",
               "via": "prop"
             },
-            "web": null
+            "web": {
+              "name": "actionsRef",
+              "via": "property"
+            }
           }
         }
       ],
@@ -5240,12 +5243,6 @@
   ],
   "otherExports": [],
   "parity": [
-    {
-      "id": "web:Root:actionsRef:missing",
-      "message": "web Root lacks `actionsRef`",
-      "allowed": "The generated manifest declares no attribute, property or event for it on this part: a prop of the React adapters that the web element does not take as an option.",
-      "tracked": null
-    },
     {
       "id": "angular:GridContent:extra",
       "message": "angular has a GridContent part, React does not",

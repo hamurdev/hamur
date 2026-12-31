@@ -2,6 +2,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { mount } from './mount'
+import type { AvailabilityGridApi } from '../../src/availability-grid'
 
 async function load() {
   const k = await loadKernel()
@@ -58,7 +59,9 @@ describe('availabilityGridPrimitive', () => {
     }
     const form = document.createElement('form')
     document.body.append(form)
-    const root = part('root', 'div', {}, form)
+    const mountedRoot = mount(instance as never, 'root', { tag: 'div', container: () => form })
+    cleanups.push(mountedRoot.unmount)
+    const root = mountedRoot.element
     const table = part('grid', 'table', {}, root)
     const captionElement = caption ? part('caption', 'caption', {}, table) : null
     const layout = s.getAvailabilityGridData(instance.state, instance.options)
@@ -91,6 +94,7 @@ describe('availabilityGridPrimitive', () => {
       update,
       form,
       root,
+      unmountRoot: mountedRoot.unmount,
       table,
       captionElement,
       dayButtons,
@@ -137,6 +141,20 @@ describe('availabilityGridPrimitive', () => {
     cells.flat().flatMap((cell) => (cell.hasAttribute(attribute) ? [cell.id] : []))
 
   describe('semantics', () => {
+    it('shares legend bounds across items and refreshes the text when labels change', () => {
+      const { instance, update } = render({ labels: { levelEmpty: 'None' } })
+      const model = s.availabilityGridModel(instance.state, instance.options)
+      const empty = vi.fn(() => 'None')
+      Object.defineProperty(model.labels, 'levelEmpty', { get: empty })
+      const label = (level: number) =>
+        s.getAvailabilityGridLevelText(instance.state, instance.options, level)
+      expect(label(0)).toBe('None')
+      expect(label(1)).toBe('1')
+      expect(empty).toHaveBeenCalledOnce()
+      update({ labels: { levelEmpty: 'Nobody' } })
+      expect(label(0)).toBe('Nobody')
+    })
+
     it('renders a grid of named slots with one tab stop', () => {
       const { table, cells, root } = render({ value: [range(2, '09:30', '10:30')] })
       expect(table.getAttribute('role')).toBe('grid')
@@ -270,12 +288,16 @@ describe('availabilityGridPrimitive', () => {
     })
 
     it('removes when the first slot was selected, whatever it passes', () => {
-      const { cells, value } = render({ defaultValue: [range(1, '09:00', '10:00')] })
+      const { cells, value, status } = render({ defaultValue: [range(1, '09:00', '10:00')] })
       fire(cells[0][1], 'pointerdown', [0, 1])
       fire(document, 'pointermove', [0, 3])
       expect(cells[0][3].getAttribute('data-preview')).toBe('remove')
       fire(document, 'pointerup', [0, 3])
       expect(value()).toEqual([range(1, '09:00', '09:30')])
+      flushStatus()
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        'Removed Monday, 9:30 AM to 10:00 AM',
+      )
     })
 
     it('adds over a selected slot with paintMode add, changing nothing already added', () => {
@@ -525,6 +547,55 @@ describe('availabilityGridPrimitive', () => {
       expect(status.textContent!.replace(/\u202f/g, ' ')).toContain('9:00 AM to 10:30 AM')
     })
 
+    it.each([
+      { name: 'before', delay: 100 },
+      { name: 'after', delay: 500 },
+    ])('clears a rectangle shrunk to one slot $name the announcement', ({ delay }) => {
+      const { cells, status, value } = render()
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      vi.advanceTimersByTime(delay)
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        delay < 300 ? '' : 'Added Monday, 9:00 AM to 10:00 AM',
+      )
+      key('ArrowUp', { shiftKey: true })
+      flushStatus()
+      expect(value()).toEqual([range(1, '09:00', '09:30')])
+      expect(status.textContent).toBe('')
+    })
+
+    it('does not announce a canceled keyboard rectangle', () => {
+      const onValueChange = vi.fn((_: Value, details: { cancel(): void }) => details.cancel())
+      const { cells, status, value } = render({ onValueChange })
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      flushStatus()
+      expect(onValueChange).toHaveBeenCalledOnce()
+      expect(value()).toEqual([])
+      expect(status.textContent).toBe('')
+    })
+
+    it('does not announce a keyboard rectangle replaced before the delay', () => {
+      const { cells, changes, status, update } = render({ value: [] })
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      update({ value: changes[0].value })
+      update({ value: [range(3, '11:00', '11:30')] })
+      flushStatus()
+      expect(status.textContent).toBe('')
+    })
+
+    it('announces only newly selected minutes across a keyboard rectangle', () => {
+      const { cells, status } = render({ defaultValue: [range(1, '09:15', '10:00')] })
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      key('ArrowDown', { shiftKey: true })
+      flushStatus()
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        'Added Monday, 9:00 AM to 9:15 AM. Added Monday, 10:00 AM to 10:30 AM',
+      )
+    })
+
     it('announces only paintable times when extending across an unavailable slot', () => {
       const { cells, status } = render({
         isSlotUnavailable: (_: unknown, time: string) => time === '09:30',
@@ -532,7 +603,10 @@ describe('availabilityGridPrimitive', () => {
       cells[0][0].focus()
       key('ArrowDown', { shiftKey: true })
       flushStatus()
-      expect(status.textContent).toBe('')
+      expect(document.activeElement).toBe(cells[0][1])
+      expect(cells[0][0].getAttribute('aria-selected')).toBe('true')
+      expect(cells[0][1].hasAttribute('aria-selected')).toBe(false)
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe('Added Monday, 9:00 AM to 9:30 AM')
       key('ArrowDown', { shiftKey: true })
       flushStatus()
       expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
@@ -599,6 +673,21 @@ describe('availabilityGridPrimitive', () => {
       expect(document.activeElement).toBe(cells[0][0])
       key('ArrowDown')
       expect(document.activeElement).toBe(cells[0][1])
+    })
+
+    it.each([
+      { name: 'Home', day: 0, row: 0 },
+      { name: 'End', day: 2, row: 0 },
+      { name: 'PageUp', day: 0, row: 1 },
+    ])('moves from a newly read-only header to a slot with $name', ({ name, day, row }) => {
+      const { cells, dayButtons, timeButtons, update } = render()
+      const header = name === 'PageUp' ? timeButtons[3] : dayButtons[1]
+      header.focus()
+      update({ readOnly: true })
+      expect(document.activeElement).toBe(header)
+      key(name)
+      expect(document.activeElement).toBe(cells[day][row])
+      expect(cells[day][row].tabIndex).toBe(0)
     })
 
     it('takes a disabled grid out of the tab order', () => {
@@ -786,6 +875,49 @@ describe('availabilityGridPrimitive', () => {
       expect(field.setFocused).toHaveBeenLastCalledWith(false)
       expect(field.setTouched.mock.calls).toEqual([[true]])
       expect(field.validation.commit.mock.calls).toEqual([[[]]])
+    })
+
+    it('releases Field focus without validating a blur queued before unmount', async () => {
+      const { cells, field, unmountRoot } = inField()
+      cells[0][0].focus()
+      cells[0][0].blur()
+      unmountRoot()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(field.setFocused.mock.calls).toEqual([[true], [false]])
+      expect(field.setTouched).not.toHaveBeenCalled()
+      expect(field.validation.commit).not.toHaveBeenCalled()
+    })
+
+    it('tracks a replacement root even when the previous root unbinds later', async () => {
+      const { cells, field, instance, unmountRoot } = inField()
+      cells[0][0].focus()
+      const next = mount(instance as never, 'root', { tag: 'div' })
+      cleanups.push(next.unmount)
+      const button = next.element.appendChild(document.createElement('button'))
+      button.focus()
+      unmountRoot()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(field.setFocused.mock.calls).toEqual([[true], [false], [true]])
+      expect(field.validation.commit).not.toHaveBeenCalled()
+      button.blur()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(field.setFocused).toHaveBeenLastCalledWith(false)
+      expect(field.validation.commit).toHaveBeenCalledOnce()
+    })
+
+    it('keeps focus tracking when a still-focused root is rebound', async () => {
+      const { cells, field, instance, root } = inField()
+      const { controller } = instance.api as unknown as AvailabilityGridApi
+      cells[0][0].focus()
+      const first = controller.attachRoot(root)
+      const second = controller.attachRoot(root)
+      first()
+      expect(field.setFocused).toHaveBeenLastCalledWith(true)
+      expect(field.setTouched).not.toHaveBeenCalled()
+      cells[0][0].blur()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(field.validation.commit).toHaveBeenCalledOnce()
+      second()
     })
 
     it('focuses the tab stop on a press of the label, not of a control in it', () => {

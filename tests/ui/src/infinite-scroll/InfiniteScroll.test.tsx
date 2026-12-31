@@ -794,6 +794,16 @@ describe.skipIf(!ported)('<InfiniteScroll />', () => {
       },
     )
 
+    it('focuses the first new Article when the Trigger loads the final page', async () => {
+      const source = createSource({ total: 20 })
+      const { user } = await render(<Posts source={source} />)
+      await clickTrigger(user)
+      expect(activeElement()).toBe(trigger())
+      await finish(source)
+      expect(sentinel()).toHaveAttribute('data-status', 'ended')
+      expect(activeElement()).toBe(post(11))
+    })
+
     it('counts and focuses only end additions when a start load finishes first', async () => {
       const source = createSource({ first: 11, total: 50, mode: 'promise' })
       const actionsRef: { current: any } = { current: null }

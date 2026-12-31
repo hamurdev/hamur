@@ -5,6 +5,10 @@ import { bindPart } from '../../src/primitive'
 import { mount } from './mount'
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+const pressKey = (key: string) =>
+  document.activeElement!.dispatchEvent(
+    new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }),
+  )
 
 describe('the calendar primitives in the DOM', () => {
   let k: Awaited<ReturnType<typeof loadKernel>>
@@ -30,10 +34,11 @@ describe('the calendar primitives in the DOM', () => {
     vi.restoreAllMocks()
   })
 
-  const create = (primitive: unknown, options: Record<string, unknown>) => {
+  const create = (primitive: unknown, given: Record<string, unknown>) => {
+    const { 'aria-label': label, ...options } = given
     const instance = k.kernel.createInstance(primitive as never, {
       host: k.testHost.host(),
-      options: { 'aria-label': 'Date', locale: 'en-US', today: '2026-11-07', ...options },
+      options: { locale: 'en-US', today: '2026-11-07', ...options },
     })
     const render = (
       slot: string,
@@ -41,7 +46,9 @@ describe('the calendar primitives in the DOM', () => {
       props: Record<string, unknown> = {},
       parent?: Element,
     ) => {
-      const part = mount(instance as never, slot, { tag, props, container: () => parent })
+      const attrs =
+        slot === 'root' ? { 'aria-label': typeof label === 'string' ? label : 'Date' } : undefined
+      const part = mount(instance as never, slot, { tag, props, attrs, container: () => parent })
       unmounts.push(part.unmount)
       return part.element
     }
@@ -81,6 +88,7 @@ describe('the calendar primitives in the DOM', () => {
     })
     await flush()
     expect(root.getAttribute('role')).toBe('group')
+    expect(root.getAttribute('aria-label')).toBe('Date')
     expect(root.getAttribute('data-view')).toBe('day')
     expect(grid.getAttribute('role')).toBe('grid')
     expect(grid.getAttribute('aria-label')).toBe('November 2026')
@@ -94,6 +102,36 @@ describe('the calendar primitives in the DOM', () => {
     expect(other.getAttribute('tabindex')).toBe('-1')
     expect(cells.get('2026-11-07')!.hasAttribute('data-today')).toBe(true)
   })
+
+  it.each(['Calendar', 'WeekCalendar'])(
+    '%s checks both trimmed names on its root',
+    async (name) => {
+      const { weekCalendarPrimitive } = await import('../../src/week-calendar')
+      const { reset } = await import('@hamur/ui-utils/warn')
+      reset()
+      unmounts.push(reset)
+      const warning = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const primitive = name === 'Calendar' ? dom.layer.calendarPrimitive : weekCalendarPrimitive
+      const render = (label: string, labelledBy: string) => {
+        const { instance } = create(primitive, {})
+        const root = mount(instance, 'root', {
+          tag: 'div',
+          attrs: { 'aria-label': label, 'aria-labelledby': labelledBy },
+        })
+        unmounts.push(root.unmount)
+      }
+      document.body.innerHTML = '<span id="title">Dates</span>'
+      render('Date', '')
+      render('  ', 'title')
+      await flush()
+      expect(warning).not.toHaveBeenCalled()
+      render('  ', '  ')
+      await flush()
+      expect(warning).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining(`${name} has no accessible name`),
+      )
+    },
+  )
 
   it('selects a date on a cell click with reason pointer and mirrors it into the hidden input', async () => {
     const onValueChange = vi.fn()
@@ -197,6 +235,87 @@ describe('the calendar primitives in the DOM', () => {
     expect(end.getAttribute('name')).toBe('stay-end')
     expect(end.getAttribute('value')).toBe('2026-11-12')
     expect(cells.get('2026-11-08')!.hasAttribute('data-in-range')).toBe(true)
+  })
+
+  it('starts a fresh keyboard range after a canceled one and announces the cancel', async () => {
+    const onValueChange = vi.fn().mockImplementationOnce((_, details) => details.cancel())
+    const { instance, cells, hidden, end } = dayCalendar(dom.range.rangeCalendarPrimitive, {
+      onValueChange,
+      name: 'stay',
+    })
+    await flush()
+    const status = () => dom.layer.calendarStatus(instance.state, instance.options)
+    ;(cells.get('2026-11-03') as HTMLElement).focus()
+    pressKey('Enter')
+    const start = status()
+    expect(start).toContain('November 3, 2026')
+    pressKey('ArrowRight')
+    await flush()
+    expect(document.activeElement).toBe(cells.get('2026-11-04'))
+    pressKey(' ')
+    await flush()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(hidden.getAttribute('value')).toBe('')
+    expect(end.getAttribute('value')).toBe('')
+    expect(status()).toBe('Range selection canceled')
+
+    pressKey('Enter')
+    await flush()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(status()).toContain('November 4, 2026')
+    pressKey('ArrowDown')
+    await flush()
+    expect(document.activeElement).toBe(cells.get('2026-11-11'))
+    pressKey('Enter')
+    await flush()
+    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-11-04', end: '2026-11-11' })
+    expect(status()).toContain('November 11, 2026')
+  })
+
+  it('forgets a pending endpoint outside the bounds even when the bounds widen again', async () => {
+    const onValueChange = vi.fn()
+    const options = { onValueChange, today: '2026-11-07', locale: 'en-US' }
+    const { instance, cells } = dayCalendar(dom.range.rangeCalendarPrimitive, options)
+    await flush()
+    const status = () => dom.layer.calendarStatus(instance.state, instance.options)
+    ;(cells.get('2026-11-03') as HTMLElement).click()
+    expect(status()).toContain('November 3, 2026')
+    instance.update({ ...options, min: '2026-11-08' } as never)
+    await flush()
+    expect(status()).toBe('')
+    instance.update(options as never)
+    await flush()
+    ;(cells.get('2026-11-12') as HTMLElement).click()
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(status()).toContain('November 12, 2026')
+  })
+
+  it('stays open in a date picker after a canceled range and closes on acceptance', async () => {
+    const { dateRangePickerPrimitive } = await import('../../src/date-range-picker')
+    const { getPickerCalendarProps } = await import('../../src/picker-primitive')
+    const setOpen = vi.fn()
+    const onValueChange = vi.fn().mockImplementationOnce((_, details) => details.cancel())
+    const { instance } = create(dateRangePickerPrimitive, {
+      onValueChange,
+      open: true,
+      popover: { getPopup: () => null, setOpen },
+    })
+    unmounts.push(() => instance.destroy())
+    const { cells } = dayCalendar(
+      dom.range.rangeCalendarPrimitive,
+      getPickerCalendarProps(instance, false),
+    )
+    await flush()
+    ;(cells.get('2026-11-03') as HTMLElement).click()
+    ;(cells.get('2026-11-08') as HTMLElement).click()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(setOpen).not.toHaveBeenCalled()
+    ;(cells.get('2026-11-10') as HTMLElement).click()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    ;(cells.get('2026-11-12') as HTMLElement).click()
+    expect(onValueChange).toHaveBeenCalledTimes(2)
+    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-11-10', end: '2026-11-12' })
+    expect(setOpen.mock.calls[0][0]).toBe(false)
   })
 
   it('renders no end input outside a range', async () => {

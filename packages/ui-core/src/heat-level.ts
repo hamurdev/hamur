@@ -8,16 +8,26 @@ export const HEAT_LEVELS = 5
 /** Maps a value to its level, `0` to `levels - 1`; `max` is the largest value of the scale. */
 export type GetHeatLevel = (value: number, context: { max: number; levels: number }) => number
 
-/** `levels` read as an integer of at least 2. */
+/**
+ * Defaults to 5. The legend creates an entry per level, so a rounded-down count outside
+ * 2 through 65535 falls back to the smallest usable scale of 2.
+ */
 export function getHeatLevelCount(levels: number | undefined) {
-  const count = Math.floor(Number(levels ?? HEAT_LEVELS))
-  return Number.isFinite(count) && count >= 2 ? count : 2
+  const count = Math.floor(levels ?? HEAT_LEVELS)
+  return count >= 2 && count <= 65535 ? count : 2
+}
+
+// Multiply first so exact boundaries survive the conversion in either direction.
+function scale(value: number, max: number, span: number) {
+  if (value === max) return span
+  const product = value * span
+  return Number.isFinite(product) ? product / max : (value / max) * span
 }
 
 /** The default mapping: 0 at or below 0, else linear to the largest value. */
 export function getDefaultHeatLevel(value: number, max: number, levels: number) {
   if (!(value > 0) || !(max > 0)) return 0
-  return Math.min(levels - 1, 1 + Math.floor((value / max) * (levels - 1)))
+  return Math.min(levels - 1, 1 + Math.floor(scale(value, max, levels - 1)))
 }
 
 /**
@@ -31,7 +41,7 @@ export function getHeatLevel(
   getLevel?: GetHeatLevel,
 ): { level: number; clamped: boolean } {
   if (!getLevel) return { level: getDefaultHeatLevel(value, max, levels), clamped: false }
-  const raw = Math.round(Number(getLevel(value, { max, levels })))
+  const raw = Math.round(getLevel(value, { max, levels }))
   const level = Number.isFinite(raw) ? Math.min(levels - 1, Math.max(0, raw)) : 0
   return { level, clamped: level !== raw }
 }
@@ -78,28 +88,24 @@ export function getHeatLegend({
   integer,
   getLevel,
 }: HeatLegendInput): HeatLegendLevel[] {
-  const known = !getLevel && top > 0 && (!integer || Number.isSafeInteger(top))
-  const levelOf = (value: number) => getDefaultHeatLevel(value, top, levels)
-  return Array.from({ length: levels }, (_, index) => {
-    if (index === 0) return { level: 0, min: null, max: 0 }
-    if (!known) return { level: index, min: null, max: null }
-    const low = ((index - 1) * top) / (levels - 1)
-    const high = index === levels - 1 ? top : (index * top) / (levels - 1)
-    let min = low
-    let max = high
+  levels = getHeatLevelCount(levels)
+  const known = !getLevel && top > 0 && (integer ? Number.isSafeInteger(top) : Number.isFinite(top))
+  let max = 0
+  return Array.from({ length: levels }, (_, level) => {
+    if (!level || !known) return { level, min: null, max: level ? null : 0 }
+    const min = integer ? max + 1 : max
     if (integer) {
-      let first = Math.max(1, Math.ceil(low))
-      while (first > 1 && levelOf(first - 1) >= index) first -= 1
-      while (first <= top && levelOf(first) < index) first += 1
-      let last = index === levels - 1 ? top : Math.max(first, Math.ceil(high) - 1)
-      while (last > first && levelOf(last) > index) last -= 1
-      while (last < top && levelOf(last + 1) === index) last += 1
-      if (first > last || levelOf(first) !== index || levelOf(last) !== index) {
-        return { level: index, min: null, max: null, empty: true }
+      // Search only the remaining integers. The upper midpoint advances even for adjacent bounds.
+      let upper = top
+      while (max < upper) {
+        const mid = max + Math.ceil((upper - max) / 2)
+        if (getDefaultHeatLevel(mid, top, levels) <= level) max = mid
+        else upper = mid - 1
       }
-      min = first
-      max = last
+      if (min > max) return { level, min: null, max: null, empty: true }
+    } else {
+      max = scale(level, levels - 1, top)
     }
-    return { level: index, min, max }
+    return { level, min, max }
   })
 }

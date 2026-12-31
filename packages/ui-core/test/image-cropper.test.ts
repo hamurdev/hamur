@@ -10,6 +10,7 @@ import {
   getImageCropperHandleProps,
   getImageCropperImageProps,
   getImageCropperInitialCrop,
+  getImageCropperInstructionsProps,
   getImageCropperKeyAction,
   getImageCropperLabels,
   getImageCropperModel,
@@ -275,6 +276,36 @@ describe('image-cropper', () => {
       expect(crop.height).toBeCloseTo(47.14045, 4)
     })
 
+    it.each([
+      { aspectRatio: { min: 2, max: 3 }, boundary: 2 },
+      { aspectRatio: { min: 0.25, max: 0.5 }, boundary: 0.5 },
+    ])('fits the largest rotated initial crop at ratio $boundary', ({ aspectRatio, boundary }) => {
+      const geometry = { imageSize: { width: 100, height: 100 }, rotation: 45 }
+      const settings = { ...geometry, initialCoverage: 1 }
+      const bounded = getImageCropperConstraints({ ...geometry, aspectRatio })
+      const locked = getImageCropperConstraints({ ...geometry, aspectRatio: boundary })
+      const crop = getImageCropperInitialCrop({ ...settings, constraints: bounded })
+      const expected = getImageCropperInitialCrop({ ...settings, constraints: locked })
+      expect(crop.width).toBeCloseTo(expected.width, 6)
+      expect(crop.height).toBeCloseTo(expected.height, 6)
+      expect(crop.x).toBeCloseTo(expected.x, 6)
+      expect(crop.y).toBeCloseTo(expected.y, 6)
+      expect(crop.width + crop.height).toBeCloseTo(100 * Math.SQRT2, 6)
+      expect(crop.width / crop.height).toBeCloseTo(boundary, 6)
+    })
+
+    it('preserves the unconstrained initial crop when its ratio is within the bounds', () => {
+      const geometry = { imageSize: { width: 100, height: 100 }, rotation: 45 }
+      const bounded = getImageCropperConstraints({
+        ...geometry,
+        aspectRatio: { min: 0.5, max: 2 },
+      })
+      const unconstrained = getImageCropperConstraints(geometry)
+      expect(getImageCropperInitialCrop({ ...geometry, constraints: bounded })).toEqual(
+        getImageCropperInitialCrop({ ...geometry, constraints: unconstrained }),
+      )
+    })
+
     it('limits the ratio to a range', () => {
       const constraints = getImageCropperConstraints({
         imageSize,
@@ -289,6 +320,35 @@ describe('image-cropper', () => {
         constraints,
       )
       expect(result.width).toBe(400)
+    })
+
+    it.each([
+      { edge: 'right', width: 100, height: 10, expected: { width: 24, height: 10 } },
+      { edge: 'bottom', width: 10, height: 100, expected: { width: 10, height: 24 } },
+    ] as const)(
+      'keeps the active minimum on the $edge edge below the other floor',
+      ({ edge, width, height, expected }) => {
+        const constraints = getImageCropperConstraints({ imageSize, rotation: 0, scale: 1 })
+        const crop = { x: 100, y: 100, width, height }
+        expect(resizeImageCropperCrop(crop, edge, -200, -200, constraints)).toEqual({
+          ...crop,
+          ...expected,
+        })
+      },
+    )
+
+    it('keeps a positive fixed area and scale at zero coverage', () => {
+      const model = getImageCropperModel(state(), {
+        ...options,
+        fixedArea: true,
+        initialCoverage: 0,
+      })
+      expect(model.fixedSize!.width).toBeGreaterThan(0)
+      expect(model.fixedSize!.height).toBeGreaterThan(0)
+      expect(model.view!.scale).toBeGreaterThan(0)
+      expect(Number.isFinite(model.view!.scale)).toBe(true)
+      expect(model.zoomRange.min).toBeGreaterThan(0)
+      expect(model.zoomRange.max).toBeGreaterThanOrEqual(model.zoomRange.min)
     })
 
     it('applies the screen floor of 24 CSS px, capped at the image', () => {
@@ -563,6 +623,24 @@ describe('image-cropper', () => {
       })
       expect(getImageCropperRootProps({ labels, labelledBy: 'l' })['aria-label']).toBe(undefined)
     })
+
+    it.each([
+      { fixedArea: false, shortcuts: 'Plus = - _', instructions: 'Zoom only' },
+      { fixedArea: true, shortcuts: undefined, instructions: '' },
+    ])(
+      'advertises only available read-only keys with fixedArea $fixedArea',
+      ({ fixedArea, shortcuts, instructions }) => {
+        const readOnly = getImageCropperModel(state(), { ...options, fixedArea, readOnly: true })
+        const labels = getImageCropperLabels({ areaInstructionsReadOnly: 'Zoom only' })
+        const props = getImageCropperAreaProps(readOnly, {
+          labels,
+          labelledBy: undefined,
+          describedBy: 'i',
+        })
+        expect(props['aria-keyshortcuts']).toBe(shortcuts)
+        expect(getImageCropperInstructionsProps(readOnly, labels, 'i').children).toBe(instructions)
+      },
+    )
 
     it('makes the Area a named slider over x with the shortcuts of the mode', () => {
       const props = getImageCropperAreaProps(model, {

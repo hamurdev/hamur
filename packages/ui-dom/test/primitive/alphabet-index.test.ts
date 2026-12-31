@@ -4,6 +4,10 @@ import { loadKernel } from '../../../ui-core/test/primitive/kernel'
 import { createSections } from '../section-layout'
 import { mount } from './mount'
 
+const conceal = (item: HTMLElement) => {
+  item.style.visibility = 'hidden'
+}
+
 async function loadAlphabetIndex() {
   const k = await loadKernel()
   const kernel = await import('@hamur/ui-core/primitive/index')
@@ -430,16 +434,20 @@ describe('alphabetIndexPrimitive', () => {
 
     it.each([
       { name: 'forward', pressed: 'B', hidden: 'C' },
+      { name: 'with a retained box', pressed: 'B', hidden: 'C', change: conceal },
       { name: 'backward', pressed: 'G', hidden: 'F' },
-    ])('skips hidden letters when resolving an empty letter $name', async ({ pressed, hidden }) => {
-      const { items, bubble } = await setup()
-      hide(items[hidden])
-      pointer('pointerdown', items[pressed], { clientY: middleOf(pressed) })
-      expect(bubble.style.getPropertyValue('--alphabet-index-item-center')).toBe('70px')
-      pointer('pointerup', document, { clientY: middleOf(pressed) })
-      expect(changes.at(-1)).toEqual(['D', 'item-press'])
-      expect(layout.size.top).toBe(1600)
-    })
+    ])(
+      'skips hidden letters when resolving an empty letter $name',
+      async ({ pressed, hidden, change = hide }) => {
+        const { items, bubble } = await setup()
+        change(items[hidden])
+        pointer('pointerdown', items[pressed], { clientY: middleOf(pressed) })
+        expect(bubble.style.getPropertyValue('--alphabet-index-item-center')).toBe('70px')
+        pointer('pointerup', document, { clientY: middleOf(pressed) })
+        expect(changes.at(-1)).toEqual(['D', 'item-press'])
+        expect(layout.size.top).toBe(1600)
+      },
+    )
 
     it('ignores a press when all enabled letters are hidden', async () => {
       const { items, bubble } = await setup({}, { letters: ['A', 'B'] })
@@ -450,6 +458,7 @@ describe('alphabetIndexPrimitive', () => {
 
     it.each([
       { name: 'hidden', change: hide },
+      { name: 'invisible', change: conceal },
       { name: 'removed', change: (item: HTMLElement) => item.remove() },
     ])('cancels a tap when its letter is $name before release', async ({ change }) => {
       const { items, bubble } = await setup()
@@ -514,6 +523,19 @@ describe('alphabetIndexPrimitive', () => {
         expect(document.activeElement).toBe(sections.C)
       },
     )
+
+    it('allows a standalone pointer click after a canceled press', async () => {
+      const { items } = await setup()
+      pointer('pointerdown', items.C, { clientY: middleOf('C') })
+      pointer('pointercancel', document)
+      expect(layout.size.top).toBe(0)
+      expect(changes).toEqual([['A', 'scroll']])
+
+      items.D.dispatchEvent(clickOf())
+      expect(layout.size.top).toBe(1600)
+      expect(changes.at(-1)).toEqual(['D', 'item-press'])
+      expect(document.activeElement).toBe(document.body)
+    })
 
     it('still jumps by key and assistive technology after a press with no click', async () => {
       const { items } = await setup()

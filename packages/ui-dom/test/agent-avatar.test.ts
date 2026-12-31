@@ -296,6 +296,18 @@ describe('AgentAvatarController', () => {
     expect(canvas.height).toBe(120)
   })
 
+  it('samples the state once per paint so timing and pose share one snapshot', () => {
+    const read = vi.fn(defaultParams)
+    const controller = new s.AgentAvatarController(read)
+    const canvas = document.createElement('canvas')
+    stops.push(controller.attach(canvas))
+    expect(read).toHaveBeenCalledTimes(1)
+    controller.invalidate()
+    expect(read).toHaveBeenCalledTimes(2)
+    runFrame(1000)
+    expect(read).toHaveBeenCalledTimes(3)
+  })
+
   it('paints still once and subscribes to nothing', () => {
     const loop = s.getAgentAvatarLoop(document)
     const { controller } = setup({ motion: 'still' })
@@ -346,6 +358,47 @@ describe('AgentAvatarController', () => {
     params.state = 'error'
     controller.invalidate()
     expect(context.clearRect.mock.calls.length).toBe(before + 1)
+  })
+
+  it('rereads the theme when resizing a still face without scheduling frames', () => {
+    let resize!: () => void
+    stubWindow(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback
+        }
+        observe() {}
+        disconnect() {}
+      },
+    )
+    let color = 'red'
+    stubWindow('getComputedStyle', () => ({ getPropertyValue: () => color }))
+    setup({ motion: 'still' })
+    expect(context.fillStyle).toBe('red')
+    color = 'blue'
+    box.width += 20
+    resize()
+    expect(context.fillStyle).toBe('blue')
+    expect(frames.size).toBe(0)
+  })
+
+  it.each([
+    { state: 'done', other: 'error' },
+    { state: 'error', other: 'done' },
+  ])('only animates a fresh $state after still motion', ({ state, other }) => {
+    const { params, controller } = setup({ state, motion: 'still' })
+    params.motion = 'full'
+    controller.invalidate()
+    runFrame(1000)
+    runFrame(1016)
+    expect(context.translate).toHaveBeenLastCalledWith(60, 40)
+    params.state = other
+    controller.invalidate()
+    params.state = state
+    controller.invalidate()
+    runFrame(1032)
+    expect(context.translate).not.toHaveBeenLastCalledWith(60, 40)
   })
 
   it('leaves the loop when the motion becomes still and joins it again after', () => {
@@ -431,6 +484,25 @@ describe('agentAvatarPrimitive', () => {
     root: part(instance, 'root', { tag: 'div' }).element,
     face: part(instance, 'face', { tag: 'canvas' }).element,
     status: part(instance, 'status', { tag: 'div' }).element,
+  })
+
+  it('resolves gaze changes without reading the look object on every frame', () => {
+    stubMatchMedia(false)
+    const x = vi.fn(() => 0.5)
+    const gaze = () => ({
+      get x() {
+        return x()
+      },
+    })
+    const instance = create({ look: gaze() })
+    parts(instance)
+    expect(x).toHaveBeenCalled()
+    x.mockClear()
+    runFrame(1000)
+    runFrame(1016)
+    expect(x).not.toHaveBeenCalled()
+    change(instance, { look: gaze() })
+    expect(x).toHaveBeenCalled()
   })
 
   it('sets the attributes of the Root', () => {
@@ -576,6 +648,26 @@ describe('agentAvatarPrimitive', () => {
       vi.advanceTimersByTime(1)
       expect(status.textContent).toBe('Ada is thinking')
     })
+
+    it.each([
+      { state: 'error', label: '', text: 'Ada had an error', delay: 0 },
+      { state: 'error', label: '  ', text: 'Ada had an error', delay: 0 },
+      { state: 'reviewing', label: '', text: 'Ada, reviewing', delay: 1000 },
+      { state: 'reviewing', label: '  ', text: 'Ada, reviewing', delay: 1000 },
+    ])(
+      'names and announces $state with a blank label "$label"',
+      ({ state, label, text, delay }) => {
+        const instance = create({ name: 'Ada', labels: { [state]: label } })
+        const { root, status } = parts(instance)
+        change(instance, { state })
+        expect(root.getAttribute('aria-label')).toBe(text)
+        if (delay > 0) {
+          expect(status.textContent).toBe('')
+          vi.advanceTimersByTime(delay)
+        }
+        expect(status.textContent).toBe(text)
+      },
+    )
 
     it('uses announceDelay', () => {
       const { instance, status } = setup({ announceDelay: 200 })

@@ -13,6 +13,7 @@ import {
   endOfWeek,
   formatDate,
   formatDayNumber,
+  formatDayRange,
   formatFullDate,
   formatMonth,
   formatMonthName,
@@ -90,6 +91,9 @@ describe('date engine', () => {
       { name: 'one-digit month and day', value: '2026-1-1' },
       { name: 'a leading space', value: ' 2026-01-01' },
       { name: 'a trailing space', value: '2026-01-01 ' },
+      { name: 'the first day beyond the UTC date limit', value: '275760-09-14' },
+      { name: 'a year that loses precision', value: '99999999999999999999-01-01' },
+      { name: 'an unnecessary leading zero', value: '00001-01-01' },
       { name: 'year 0', value: '0000-01-01' },
       { name: 'a three-digit year', value: '999-01-01' },
       { name: 'a negative year', value: '-2026-01-01' },
@@ -250,6 +254,11 @@ describe('date engine', () => {
       expect(startOfWeek(d('2027-01-01'), 1)).toBe('2026-12-28')
       expect(endOfWeek(d('2026-12-31'), 0)).toBe('2027-01-02')
     })
+
+    it('does not count missing days before year one twice', () => {
+      expect(endOfWeek(d('0001-01-01'), 0)).toBe('0001-01-06')
+      expect(endOfWeek(d('0001-01-01'), 2)).toBe('0001-01-01')
+    })
   })
 
   describe('differences', () => {
@@ -372,6 +381,14 @@ describe('date engine', () => {
       expect(formatDayNumber('ar-EG', 31)).toBe('٣١')
     })
 
+    it('formats day ranges in UTC with a Gregorian calendar and a safe locale fallback', () => {
+      const range = { start: d('2026-12-31'), end: d('2027-01-01') }
+      const text = 'December 31, 2026 – January 1, 2027'
+      expect(formatDayRange('en-US-u-ca-buddhist', range)).toBe(text)
+      expect(formatDayRange('not a locale!', range)).toBe(text)
+      expect(formatDayRange('en-US', { ...range, end: d('2027-02-29') })).toBe('')
+    })
+
     it('formats a range of months', () => {
       expect(normalize(formatMonthRange('en-US', '2026-11', '2026-12'))).toBe(
         'November – December 2026',
@@ -402,6 +419,17 @@ describe('date engine', () => {
     it('returns an empty string for an invalid date or month', () => {
       expect(formatFullDate('en-US', d('2026-02-30'))).toBe('')
       expect(formatMonthName('en-US', '2026-13' as any)).toBe('')
+    })
+
+    it('formats the last UTC day but rejects unrepresentable dates before calling Intl', () => {
+      const last = d('275760-09-13')
+      const beyond = d('275760-09-14')
+      expect(formatFullDate('en-US', last)).toContain('September 13')
+      expect(formatFullDate('en-US', beyond)).toBe('')
+      expect(formatDayRange('en-US', { start: last, end: beyond })).toBe('')
+      expect(formatMonthName('en-US', '275760-10')).toBe('')
+      expect(formatMonthRange('en-US', '275760-09', '275761-01')).toBe('')
+      expect(addDays(beyond, -1)).toBe(last)
     })
 
     it('falls back to en-US for an invalid locale', () => {

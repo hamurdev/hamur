@@ -370,19 +370,16 @@ export class LongPressController {
       options,
     )
     if (swallowClick) {
-      doc.addEventListener(
-        'click',
-        (event) => {
-          // A keyboard, a screen reader or a script clicks without a press.
-          if (event.detail === 0 || !isSamePointer(down, event)) {
-            return
-          }
-          event.preventDefault()
-          event.stopImmediatePropagation()
-          this.clearAftermath()
-        },
-        options,
-      )
+      const handleClick = (event: MouseEvent) => {
+        // A keyboard, a screen reader or a script clicks without a press.
+        if (event.detail === 0 || !isSamePointer(down, event)) {
+          return
+        }
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        doc.removeEventListener('click', handleClick, options)
+      }
+      doc.addEventListener('click', handleClick, options)
     }
     doc.addEventListener(
       'pointerdown',

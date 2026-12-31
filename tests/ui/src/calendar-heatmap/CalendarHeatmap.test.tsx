@@ -38,7 +38,10 @@ describe('CalendarHeatmap', () => {
         `4 on ${fullDate('2026-03-10')}, today`,
       )
       expect(cell('2026-03-10')).toHaveAttribute('aria-current', 'date')
-      expect(cell('2026-03-05')).toHaveAttribute('aria-label', `No data on ${fullDate('2026-03-05')}`)
+      expect(cell('2026-03-05')).toHaveAttribute(
+        'aria-label',
+        `No data on ${fullDate('2026-03-05')}`,
+      )
       expect(cell('2026-03-05')).toHaveAttribute('data-empty')
     })
 
@@ -197,7 +200,9 @@ describe('CalendarHeatmap', () => {
   describe('selection', () => {
     it('selects a day on click and Enter, with explicit aria-selected', async () => {
       const onValueChange = vi.fn()
-      const { user } = await render(<Heatmap rootProps={{ selectionMode: 'single', onValueChange }} />)
+      const { user } = await render(
+        <Heatmap rootProps={{ selectionMode: 'single', onValueChange }} />,
+      )
       expect(cell('2026-03-05')).toHaveAttribute('aria-selected', 'false')
       await user.click(cell('2026-03-05'))
       expect(onValueChange.mock.calls[0][0]).toBe('2026-03-05')
@@ -247,11 +252,16 @@ describe('CalendarHeatmap', () => {
 
     it('selects a range in two presses, announced in a status region, and Escape cancels', async () => {
       const onValueChange = vi.fn()
-      const { user } = await render(<Heatmap rootProps={{ selectionMode: 'range', onValueChange }} />)
+      const { user } = await render(
+        <Heatmap rootProps={{ selectionMode: 'range', onValueChange }} />,
+      )
       expect(grid()).toHaveAttribute('aria-multiselectable', 'true')
       const status = screen.getByRole('status')
       await user.click(cell('2026-03-03'))
       expect(onValueChange).not.toHaveBeenCalled()
+      expect(status.textContent).toContain('March 3, 2026')
+      await key(cell('2026-03-03'), 'Escape', { altKey: true })
+      await key(cell('2026-03-03'), 'Escape', { metaKey: true })
       expect(status.textContent).toContain('March 3, 2026')
       await key(cell('2026-03-03'), 'Escape')
       expect(status.textContent).not.toContain('March 3, 2026')
@@ -319,7 +329,9 @@ describe('CalendarHeatmap', () => {
     it('reads today after mount when neither end nor today is given', async () => {
       await render(<Heatmap rootProps={{ start: undefined, end: undefined, today: undefined }} />)
       await act(async () => {})
-      expect(grid().querySelectorAll('[role="gridcell"]:not([data-padding])').length).toBeGreaterThan(360)
+      expect(
+        grid().querySelectorAll('[role="gridcell"]:not([data-padding])').length,
+      ).toBeGreaterThan(360)
     })
   })
 })

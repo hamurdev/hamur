@@ -45,6 +45,12 @@ import {
 const calls = (spy: { mock: { calls: any[][] } }) => spy.mock.calls.map((call) => call[0])
 const reasons = (spy: { mock: { calls: any[][] } }) => spy.mock.calls.map((call) => call[1].reason)
 
+function touch(type: string, pointerId = 2) {
+  trigger().dispatchEvent(
+    new PointerEvent(type, { bubbles: true, pointerId, pointerType: 'touch', detail: 1 }),
+  )
+}
+
 describe('<VoiceRecorder />', () => {
   const { render, renderToString } = createRenderer()
   let media: ReturnType<typeof installMedia>
@@ -604,6 +610,25 @@ describe('<VoiceRecorder />', () => {
       expect(reasons(onValueChange)).toEqual(['release'])
     })
 
+    it('keeps recording when a competing touch releases after a short press', async () => {
+      await hold({ minDuration: 0 })
+      await press()
+      await act(async () => {
+        touch('pointerdown')
+      })
+      await pointer('pointerup')
+      expect(root()).not.toHaveAttribute('data-holding')
+      expect(statusOf()).toBe('recording')
+      media.advance(1000)
+      await act(async () => {
+        touch('pointerup')
+        touch('click')
+      })
+      expect(statusOf()).toBe('recording')
+      await click(trigger())
+      await reach('recorded')
+    })
+
     it('stays on after a release sooner than 500 ms, and the next press stops it', async () => {
       await hold({ minDuration: 0 })
       await press()
@@ -682,6 +707,26 @@ describe('<VoiceRecorder />', () => {
       await wait(50)
 
       expect(statusOf()).toBe('recording')
+    })
+
+    it('keeps the original release click suppressed after locking and a canceled second touch', async () => {
+      await hold({ minDuration: 0 })
+      await press()
+      media.advance(600)
+      await pointer('pointermove', 100, 40)
+      expect(root()).not.toHaveAttribute('data-holding')
+      expect(statusOf()).toBe('recording')
+      await act(async () => {
+        touch('pointerdown')
+        touch('pointercancel')
+      })
+      await pointer('pointerup')
+      await act(async () => {
+        touch('click', 1)
+      })
+      expect(statusOf()).toBe('recording')
+      await click(trigger())
+      await reach('recorded')
     })
 
     it('goes on hands-free after a pointercancel', async () => {

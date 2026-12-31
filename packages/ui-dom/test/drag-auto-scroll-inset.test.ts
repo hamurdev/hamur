@@ -34,6 +34,24 @@ describe('autoScrollOnDrag: inset', () => {
     expect(getDragScrollport(element, 'inline')).toBe(null)
   })
 
+  it('scrolls the nearest rendered ancestor of a slotted drag handle', () => {
+    const host = document.createElement('div')
+    const shadow = host.attachShadow({ mode: 'open' })
+    scroller.append(host)
+    host.append(element)
+    const inner = document.createElement('div')
+    inner.style.overflowX = 'auto'
+    Object.defineProperties(inner, {
+      clientWidth: { value: 100 },
+      scrollWidth: { value: 300 },
+    })
+    inner.getBoundingClientRect = () => new DOMRect(0, 0, 100, 100)
+    inner.append(document.createElement('slot'))
+    shadow.append(inner)
+    expect(getDragScrollport(element, 'inline')?.container).toBe(inner)
+    expect(getDragScrollport(element, 'block')?.container).toBe(scroller)
+  })
+
   it('measures the start edge from what covers it', () => {
     const event = { clientX: 50, clientY: 145 }
     autoScrollOnDrag(element, event, 'block')

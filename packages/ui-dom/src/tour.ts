@@ -475,7 +475,7 @@ interface Pending {
 export class TourController {
   private pending: Pending | null = null
   private travel: 1 | -1 = 1
-  private failedId: string | null = null
+  #failed: DomTourStep | null = null
   private focusedBeforeOpen: Element | null = null
   private listeners: AbortController | null = null
   private listenerDocument: Document | null = null
@@ -486,6 +486,9 @@ export class TourController {
     floating: HTMLElement
     stop: () => void
   } | null = null
+  #shown: DomTourStep | undefined
+  #padding: number | undefined
+  #radius: TourSpotlightRadius | undefined
   private previousSteps: readonly DomTourStep[] | null = null
 
   constructor(private getParams: () => TourControllerParams) {}
@@ -509,7 +512,7 @@ export class TourController {
       return false
     }
     this.travel = from !== -1 && info.index < from ? -1 : 1
-    this.failedId = null
+    this.#failed = null
     if (!controlled) {
       this.getParams().setStep(id)
     }
@@ -574,7 +577,7 @@ export class TourController {
       this.requestStep(start, reason, event, trigger)
     }
     this.travel = 1
-    this.failedId = null
+    this.#failed = null
     const params = this.getParams()
     this.focusedBeforeOpen = activeElement(
       ownerDocument(trigger ?? params.triggerElement ?? params.popupElement ?? null),
@@ -664,18 +667,30 @@ export class TourController {
       }
       return
     }
-    if (requestedStepId === view.shownStepId) {
+    const step = steps[index]
+    if (this.pending?.id === requestedStepId) {
+      this.pending.retry(step)
+      return
+    }
+    const shown = this.#shown
+    if (
+      requestedStepId === view.shownStepId &&
+      shown &&
+      shown.target === step.target &&
+      shown.spotlight === step.spotlight
+    ) {
       if (this.pending) {
         this.cancelPending()
         params.setView({ resolving: false })
       }
+      if (
+        this.#padding !== getTourStepValue(step.spotlightPadding, params.spotlightPadding) ||
+        this.#radius !== getTourStepValue(step.spotlightRadius, params.spotlightRadius)
+      )
+        this.measure()
       return
     }
-    if (this.pending?.id === requestedStepId) {
-      this.pending.retry(steps[index])
-      return
-    }
-    if (requestedStepId === this.failedId) {
+    if (this.#failed?.id === step.id && this.#failed.target === step.target) {
       return
     }
     if (params.controlled && view.shownStepId != null) {
@@ -744,7 +759,7 @@ export class TourController {
           }
         })
       })
-      pending.observer.observe(root, { childList: true, subtree: true })
+      pending.observer.observe(root, { childList: true, subtree: true, attributes: true })
     }
     pending.timeout.start(timeout, () => {
       const current = getTourStepIndex(this.getParams().steps, step.id)
@@ -769,7 +784,7 @@ export class TourController {
       return
     }
     if (action.type === 'close') {
-      this.failedId = step.id
+      this.#failed = step
       if (params.view.resolving) {
         params.setView({ resolving: false })
       }
@@ -777,7 +792,7 @@ export class TourController {
       return
     }
     if (action.type === 'keep') {
-      this.failedId = step.id
+      this.#failed = step
       params.setView({ resolving: false })
       if (!params.controlled && params.view.shownStepId != null) {
         params.setStep(params.view.shownStepId)
@@ -789,7 +804,19 @@ export class TourController {
       this.show(step, null, null)
       return
     }
-    this.failedId = step.id
+    this.#failed = step
+    if (params.controlled && params.view.resolving) params.setView({ resolving: false })
+  }
+
+  #measureSpotlight(
+    step: DomTourStep,
+    params: TourControllerParams,
+    target: TourResolvedTarget | null,
+    spotlight: TourResolvedTarget | null,
+  ) {
+    this.#padding = getTourStepValue(step.spotlightPadding, params.spotlightPadding)
+    this.#radius = getTourStepValue(step.spotlightRadius, params.spotlightRadius)
+    return measureTourSpotlight(target, spotlight, this.#padding, this.#radius)
   }
 
   private show(
@@ -798,15 +825,22 @@ export class TourController {
     spotlight: TourResolvedTarget | null,
   ) {
     this.cancelPending()
-    this.failedId = null
+    this.#failed = null
     const params = this.getParams()
-    scrollTourTarget(target, getTourStepValue<TourScrollTarget>(step.scrollTarget, true))
-    const { centered, hole } = measureTourSpotlight(
-      target,
-      spotlight,
-      getTourStepValue(step.spotlightPadding, params.spotlightPadding),
-      getTourStepValue(step.spotlightRadius, params.spotlightRadius),
-    )
+    this.#shown = step
+    const { view } = params
+    if (
+      view.shownStepId === step.id &&
+      view.target === target &&
+      view.spotlightElement === spotlight &&
+      !view.resolving
+    ) {
+      this.measure()
+      return
+    }
+    if (view.shownStepId !== step.id || view.target !== target)
+      scrollTourTarget(target, getTourStepValue<TourScrollTarget>(step.scrollTarget, true))
+    const { centered, hole } = this.#measureSpotlight(step, params, target, spotlight)
     const doc = getTargetDocument(target)
     params.setView({
       shownStepId: step.id,
@@ -898,11 +932,11 @@ export class TourController {
     if (!step) {
       return
     }
-    const { centered, hole } = measureTourSpotlight(
+    const { centered, hole } = this.#measureSpotlight(
+      step,
+      params,
       view.target,
       view.spotlightElement,
-      getTourStepValue(step.spotlightPadding, params.spotlightPadding),
-      getTourStepValue(step.spotlightRadius, params.spotlightRadius),
     )
     const doc = getTargetDocument(view.target)
     const viewport = doc ? getTourViewport(doc) : view.viewport
@@ -941,7 +975,14 @@ export class TourController {
       this.handleTab(event, params)
       return
     }
-    if (!params.keyboardNavigation || params.view.resolving) {
+    if (
+      !params.keyboardNavigation ||
+      params.view.resolving ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    ) {
       return
     }
     const eventTarget = getTarget(event) as Element | null

@@ -93,6 +93,34 @@ describe('calendar core', () => {
       expect(result.today).toBe(null)
     })
 
+    it.each([
+      {
+        bound: '2024-02',
+        start: '2024-02-01',
+        end: '2024-02-29',
+        before: '2024-01-31',
+        after: '2024-03-01',
+      },
+      {
+        bound: '2026',
+        start: '2026-01-01',
+        end: '2026-12-31',
+        before: '2025-12-31',
+        after: '2027-01-01',
+      },
+    ])(
+      'expands $bound to inclusive day bounds for selection and navigation',
+      ({ bound, start, end, before, after }) => {
+        const result = model({ min: bound, max: bound })
+        expect(getCalendarPress(result, d(before))).toBe(null)
+        expect(getCalendarPress(result, d(after))).toBe(null)
+        expect(getCalendarPress(result, d(start))?.value).toBe(start)
+        expect(getCalendarPress(result, d(end))?.value).toBe(end)
+        expect(getCalendarFocusTarget(result, d(start), 'ArrowLeft')).toBe(null)
+        expect(getCalendarFocusTarget(result, d(end), 'ArrowRight')).toBe(null)
+      },
+    )
+
     it('sorts and dedupes the selected dates and drops invalid ones', () => {
       const result = model({
         mode: 'multiple',
@@ -105,6 +133,48 @@ describe('calendar core', () => {
       const result = model({ mode: 'range', value: { start: '2026-11-10', end: '2026-11-03' } })
       expect(result.range).toEqual({ start: '2026-11-03', end: '2026-11-10' })
       expect(result.dates).toEqual([])
+    })
+
+    describe.each([
+      { unit: 'day', part: 'Date', first: '2026-03-03', last: '2026-03-08' },
+      { unit: 'month', part: 'Month', first: '2026-03', last: '2026-08' },
+      { unit: 'year', part: 'Year', first: '2026', last: '2028' },
+    ] as const)('a pending $unit range', ({ unit, part, first, last }) => {
+      const input = { mode: 'range', unit } as const
+      const pending = { anchor: first, hovered: last }
+
+      it('keeps the start only inside the current bounds', () => {
+        expect(model({ ...input, min: first }, pending).previewEnd).toBe(last)
+        const narrowed = model({ ...input, min: last }, pending)
+        expect(narrowed.anchor).toBe(null)
+        expect(narrowed.previewEnd).toBe(null)
+        expect(model({ ...input, max: first }, { anchor: last }).anchor).toBe(null)
+      })
+
+      it.each(['Disabled', 'Unavailable'])('drops a start now marked %s', (rule) => {
+        const updated = model(
+          {
+            ...input,
+            [`is${part}${rule}`]: (value: string, anchor?: string | null) =>
+              value === first && anchor == null,
+          },
+          pending,
+        )
+        expect(getCalendarPress(updated, d(last))).toEqual({ commit: false, anchor: last })
+        expect(updated.anchor).toBe(null)
+        expect(updated.previewEnd).toBe(null)
+      })
+
+      it('keeps a valid start when the same value cannot be an end or the root is disabled', () => {
+        const options = {
+          ...input,
+          [`is${part}Unavailable`]: (value: string, anchor: string | null) => value === anchor,
+        }
+        expect(model({ ...options, disabled: true }, pending).anchor).toBe(first)
+        const result = model(options, pending)
+        expect(getCalendarPress(result, d(first))).toBe(null)
+        expect(getCalendarPress(result, d(last))?.value).toEqual({ start: first, end: last })
+      })
     })
 
     it('keeps the anchor only in range mode and previews to the hovered, else focused, else anchor day', () => {
@@ -179,6 +249,26 @@ describe('calendar core', () => {
   })
 
   describe('getCalendarGrid', () => {
+    it.each([
+      { firstDayOfWeek: 0, leading: 1, next: '0001-01-07' },
+      { firstDayOfWeek: 2, leading: 6, next: '0001-01-02' },
+    ])(
+      'aligns January of year one with weekday $firstDayOfWeek',
+      ({ firstDayOfWeek, leading, next }) => {
+        const current = model({ visibleMonth: '0001-01', firstDayOfWeek })
+        const { weeks, month } = getCalendarGrid(current)
+        expect(weeks[0][leading].date).toBe('0001-01-01')
+        expect(weeks[1][0].date).toBe(next)
+        expect(new Set(weeks[0].map((day) => day.date)).size).toBe(7)
+        for (const cell of weeks[0].slice(0, leading)) {
+          expect(cell).toMatchObject({ day: '', hidden: true, outsideMonth: true })
+          const day = getCalendarDayState(current, cell.date, month)
+          expect(day).toMatchObject({ hidden: true, disabled: true, tabStop: false })
+          expect(getCalendarPress(current, cell.date)).toBeNull()
+        }
+      },
+    )
+
     it.each([
       {
         name: 'November 2026, Sunday first',
@@ -589,6 +679,12 @@ describe('calendar core', () => {
       expect(state('2026-11-07')).toMatchObject({ selected: false, inRange: false })
     })
 
+    it('rejects a range with redundant leading zeros in the years', () => {
+      const result = model({ mode: 'range', value: { start: '02026-11-03', end: '02026-11-06' } })
+      expect(result.range).toBeNull()
+      expect(getCalendarDayState(result, d('2026-11-04')).selected).toBe(false)
+    })
+
     it('flags the pending range from the anchor to the preview end, either way', () => {
       const result = model({ mode: 'range' }, { anchor: d('2026-11-10'), hovered: d('2026-11-07') })
       const state = (date: string) => getCalendarDayState(result, d(date))
@@ -603,14 +699,17 @@ describe('calendar core', () => {
       expect(state('2026-11-08').selected).toBe(false)
     })
 
-    it('hides an outside day another visible month shows and gives it no tab stop', () => {
-      const result = model({ visibleMonths: 2 }, { activeDate: d('2026-12-01') })
+    it('gives only the visible copy of a focused day a highlight and a tab stop', () => {
+      const date = d('2026-12-01')
+      const result = model({ visibleMonths: 2 }, { activeDate: date, focusedDate: date })
       expect(result.tabStop).toBe('2026-12-01')
-      expect(getCalendarDayState(result, d('2026-12-01'), '2026-11')).toMatchObject({
+      expect(getCalendarDayState(result, date, '2026-11')).toMatchObject({
+        highlighted: false,
         hidden: true,
         tabStop: false,
       })
-      expect(getCalendarDayState(result, d('2026-12-01'), '2026-12')).toMatchObject({
+      expect(getCalendarDayState(result, date, '2026-12')).toMatchObject({
+        highlighted: true,
         hidden: false,
         tabStop: true,
       })
@@ -676,6 +775,37 @@ describe('calendar core', () => {
         ['2026-11-07', '2026-11-09'],
       )
       expect(getCalendarSelectedDates('range', { start: '2026-11-09' })).toEqual([])
+    })
+
+    it('exposes just one selected cell after switching from multiple to single', () => {
+      const value = ['2026-11-09', 'nope', '2026-11-07', '2026-11-09']
+      const multiple = model({ mode: 'multiple', value })
+      const single = model({ mode: 'single', value })
+      const selected = (result: typeof single) =>
+        getCalendarGrid(result)
+          .weeks.flat()
+          .filter(
+            ({ date }) =>
+              getCalendarCellAriaProps(getCalendarDayState(result, date))['aria-selected'],
+          )
+          .map(({ date }) => date)
+      expect(selected(multiple)).toEqual(['2026-11-07', '2026-11-09'])
+      expect(selected(single)).toEqual(['2026-11-07'])
+      expect(getCalendarPress(single, d('2026-11-09'))?.value).toBe('2026-11-09')
+    })
+
+    it.each([
+      { unit: 'day' as const, first: '2026-11-07', last: '2026-11-09' },
+      { unit: 'month' as const, first: '2026-03', last: '2026-11' },
+      { unit: 'year' as const, first: '2026', last: '2027' },
+    ])('uses the earliest valid $unit for a single selection', ({ unit, first, last }) => {
+      const value = [last, null, first, last]
+      expect(getCalendarSelectedDates('single', value, unit)).toEqual([first])
+      expect(getCalendarFieldValue('single', value, unit)).toBe(first)
+      expect(getCalendarFormEntries('single', value, 'period', unit)).toEqual([
+        { key: first, name: 'period', value: first },
+      ])
+      expect(isCalendarValueEqual('single', value, first, unit)).toBe(true)
     })
 
     it('gives the Field value and the filled flag', () => {

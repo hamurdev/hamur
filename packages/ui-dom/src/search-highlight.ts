@@ -28,14 +28,12 @@ import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
-import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains } from '@hamur/ui-utils/shadowDom'
-import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import type { BoundRoot } from './bound-root'
 import { createTextHighlight } from './highlight-registry'
 import type { TextHighlight } from './highlight-registry'
-import { LiveStatus } from './live-status'
+import { BoundLiveStatus, liveStatusAttributes } from './bound-live-status'
 import { Frame, Timeout } from './popups/timeout'
 import { getFolds, revealNode } from './reveal'
 import { getOrCreate } from './root-input'
@@ -47,7 +45,7 @@ import {
   scrollRangeIntoView,
 } from './scroll-range'
 import { searchFieldPrimitive } from './search-field'
-import { createTextRange, forgetText, getTextOffset, walkText } from './text-walk'
+import { createTextRange, forgetText, getTextOffset, isTextExcluded, walkText } from './text-walk'
 import type { TextWalkCache, WalkedText } from './text-walk'
 
 export interface SearchHighlightActions {
@@ -212,7 +210,7 @@ function createSearchHighlightRuntime(context: {
   const { instance } = context
   const state = context.state as SearchHighlightView
   const options = context.options as SearchHighlightOptions
-  const status = new LiveStatus()
+  const status = new BoundLiveStatus()
   const pause = new Timeout()
   const settle = new Timeout()
   const frame = new Frame()
@@ -249,15 +247,13 @@ function createSearchHighlightRuntime(context: {
   /** Whether the Content changed since it was searched. */
   let dirty = false
 
-  const isSearching = () => isSearchHighlightQuery(state.query, options.minLength)
-
   const readInputs = () => [
     state.query,
+    isSearched(state, options),
     options.caseSensitive,
     options.accentSensitive,
     options.wholeWord,
     options.locale,
-    options.minLength,
     options.maxMatches,
     options.source,
   ]
@@ -303,10 +299,15 @@ function createSearchHighlightRuntime(context: {
       : Math.max(0, Math.floor(maxMatches))
   }
 
+  // A virtual row update should not rescan the entire source unless Content eligibility changed.
+  const excluded = () =>
+    !!(options.source && content && isTextExcluded(content, WALK.ignoreAttribute))
+  let sourceExcluded = false
+
   const readRows = () => {
     rows = new Map()
     const { source } = options
-    if (!content || !source || !isSearching()) return
+    if (!content || !source || !matches.length) return
     const find = createFinder()
     const maxMatches = getMaxMatches()
     for (const element of content.querySelectorAll('[data-index]')) {
@@ -340,7 +341,8 @@ function createSearchHighlightRuntime(context: {
     dirty = false
     walked = null
     ranges = []
-    if (!content || !isSearching()) {
+    sourceExcluded = excluded()
+    if (!content || sourceExcluded || !inputs[1]) {
       cache = new WeakMap()
       matcher = undefined
       return { found: [] as Match[], limited: false }
@@ -349,15 +351,17 @@ function createSearchHighlightRuntime(context: {
     const found: Match[] = []
     // One more than the cap tells whether it was hit.
     const limit = maxMatches + 1
+    const collect = (text: string, row: number) => {
+      const each = find(text, limit - found.length)
+      each.forEach(([start, end], ordinal) => found.push({ start, end, row, ordinal }))
+    }
     if (source) {
       for (let row = 0; row < source.count && found.length < limit; row += 1) {
-        const each = find(source.getText(row), limit - found.length)
-        each.forEach(([start, end], ordinal) => found.push({ start, end, row, ordinal }))
+        collect(source.getText(row), row)
       }
     } else {
       walked = read ?? walkText(content, { ...WALK, cache })
-      const each = find(walked.text, limit)
-      each.forEach(([start, end], ordinal) => found.push({ start, end, row: 0, ordinal }))
+      collect(walked.text, 0)
     }
     const limited = found.length > maxMatches
     if (limited) found.length = maxMatches
@@ -653,7 +657,7 @@ function createSearchHighlightRuntime(context: {
     status.announce(
       getSearchHighlightAnnouncement(
         options.labels,
-        { index, count: state.count, limited: state.limited },
+        state,
         getTextMatchContext(text, [match.start, match.end]),
       ),
     )
@@ -666,7 +670,7 @@ function createSearchHighlightRuntime(context: {
 
   /** Reads the Content again; the data of a `source` is the same. */
   const update = () => {
-    if (options.source) {
+    if (options.source && sourceExcluded === excluded()) {
       dirty = false
       mutation.cancel()
       readRows()
@@ -682,7 +686,7 @@ function createSearchHighlightRuntime(context: {
   }
 
   const goTo = (index: number, reason: StepReason, event?: Event, trigger?: Element) => {
-    if (!Number.isInteger(index) || index < 0 || index >= matches.length) return
+    if (!attached || !content || !Number.isInteger(index) || !matches[index]) return
     instance.batch(() => {
       request = { index, kind: 'step' }
       if (!changeIndex(index, reason, event, trigger)) {
@@ -703,16 +707,14 @@ function createSearchHighlightRuntime(context: {
 
   /** After each commit of the Root: what the search reads may have changed, and the index. */
   const sync = () => {
-    if (!attached || !content) return
+    if (!attached) return
     const next = readInputs()
-    const queryChanged = next[0] !== inputs[0]
-    if (next.some((value, index) => !Object.is(value, inputs[index]))) {
-      const onlySource = next.every(
-        (value, index) => index === next.length - 1 || Object.is(value, inputs[index]),
-      )
-      searchContent(onlySource ? 'content' : 'query')
-      if (queryChanged) {
-        if (isSearching()) announceResults()
+    const changed = next.findIndex((value, index) => !Object.is(value, inputs[index]))
+    if (changed !== -1) {
+      // The query and its eligibility come first. The source is last.
+      if (content) searchContent(changed === next.length - 1 ? 'content' : 'query')
+      if (changed < 2) {
+        if (content && next[1]) announceResults()
         else {
           pause.clear()
           status.clear()
@@ -720,6 +722,7 @@ function createSearchHighlightRuntime(context: {
       }
       return
     }
+    if (!content) return
     if (marks && marks.name !== options.highlightName) paint()
     show()
   }
@@ -813,8 +816,7 @@ function createSearchHighlightRuntime(context: {
       }
     },
     attachStatus(element) {
-      status.setStatusElement(element)
-      return () => status.setStatusElement(null)
+      return status.bind(element)
     },
   }
 }
@@ -877,7 +879,7 @@ const searchAttrs = {
   'data-searching': (state: SearchHighlightView, options: SearchHighlightOptions) =>
     on(isSearched(state, options)),
   'data-no-results': (state: SearchHighlightView, options: SearchHighlightOptions) =>
-    on(state.searched && state.count === 0 && isSearched(state, options)),
+    on(state.searched && state.count === 0 && !state.limited && isSearched(state, options)),
 }
 
 export interface SearchHighlightStepProps {
@@ -991,12 +993,7 @@ export const searchHighlightPrimitive = /* @__PURE__ */ definePrimitive({
       state: /* @__PURE__ */ stepState(1),
     }),
     status: slot({
-      attrs: {
-        role: 'status',
-        'aria-live': 'polite',
-        'aria-atomic': 'true',
-        style: /* @__PURE__ */ styleToString(visuallyHidden as Record<string, unknown>),
-      },
+      attrs: liveStatusAttributes,
       bind: (el, part) => part.api.attachStatus(el as HTMLElement),
     }),
   }),

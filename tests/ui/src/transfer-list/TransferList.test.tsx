@@ -379,7 +379,12 @@ describe.skipIf(!ported)('<TransferList />', () => {
 
     it('moves the focused Item with Enter when nothing is selected', async () => {
       const onValueChange = vi.fn()
-      const { user } = await render(<Basic rootProps={{ onValueChange }} />)
+      const { user } = await render(
+        <Basic
+          items={[SUNROOF, FRONT, HITCH]}
+          rootProps={{ onValueChange, isItemDisabled: isFrontDisabled }}
+        />,
+      )
       await focus(option(SUNROOF))
       expect(selectedIn('source')).toEqual([])
 
@@ -388,6 +393,32 @@ describe.skipIf(!ported)('<TransferList />', () => {
       expect(shown('target')).toEqual([SUNROOF])
       expect(shown('source')).not.toContain(SUNROOF)
       expect(details(onValueChange).items).toEqual([SUNROOF])
+      expect(option(HITCH)).toHaveFocus()
+
+      await user.keyboard('{Enter}')
+      expect(shown('source')).toEqual([FRONT])
+      expect(list('source')).toHaveFocus()
+    })
+
+    it('keeps the original position when the parent disables the moved Item', async () => {
+      let chosen: unknown[] = []
+      const { user } = await render(
+        <Controlled
+          items={[LEATHER, SUNROOF, HITCH]}
+          onValueChange={(value) => {
+            chosen = value
+          }}
+          rootProps={{ isItemDisabled: (item: unknown) => chosen.includes(item) }}
+        />,
+      )
+      await focus(option(SUNROOF))
+      expect(option(SUNROOF)).toHaveFocus()
+
+      await user.keyboard('{Enter}')
+
+      expect(shown('source')).toEqual([LEATHER, HITCH])
+      expect(option(SUNROOF)).toHaveAttribute('aria-disabled', 'true')
+      expect(option(HITCH)).toHaveFocus()
     })
 
     it('moves focus to the next remaining Item, else the previous one, else the empty List', async () => {
@@ -1888,13 +1919,16 @@ describe.skipIf(!ported)('<TransferList />', () => {
   describe.skipIf(isJSDOM)('drag', () => {
     it('moves the selection when a selected Item is dropped on Chosen, reason drop', async () => {
       const onValueChange = vi.fn()
-      const { user } = await render(<Draggable rootProps={{ onValueChange }} />)
+      const { user } = await render(
+        <Draggable items={[LEATHER, FRONT, RACK, SUNROOF]} rootProps={{ onValueChange }} />,
+      )
       await user.click(option(LEATHER))
       await user.click(option(FRONT))
 
       await dragItem(option(LEATHER), list('target'), 'end')
 
       expect(shown('target')).toEqual([RACK, SUNROOF, LEATHER, FRONT])
+      expect(list('source')).toHaveFocus()
       expect(details(onValueChange)).toMatchObject({
         reason: 'drop',
         action: 'moveToTarget',

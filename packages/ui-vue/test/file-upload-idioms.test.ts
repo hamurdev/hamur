@@ -277,7 +277,7 @@ describe('FileUpload: the idioms of the File Upload before the primitive', () =>
     expect(rejected.hasAttribute('data-rejected')).toBe(true)
     expect(byId(rejected, 'item-big.txt').hasAttribute('data-rejected')).toBe(true)
     const error = byId(rejected, 'error-big.txt')
-    expect(error.textContent).toContain('smaller than 10')
+    expect(error.textContent).toContain('File must be at most 10')
     expect(byId(rejected, 'remove-big.txt').getAttribute('aria-describedby')).toBe(error.id)
     expect(byId(container, 'list').hasAttribute('data-empty')).toBe(true)
   })

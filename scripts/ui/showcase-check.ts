@@ -31,7 +31,7 @@
  *     [--browser chromium|webkit|all]
  */
 import { withTypescript6 } from './lib/sources'
-import { chromium, type Locator, type Page } from '@playwright/test'
+import { chromium, type Locator, type Page, type Request } from '@playwright/test'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { AsyncLocalStorage } from 'node:async_hooks'
@@ -39,6 +39,7 @@ import { availableParallelism } from 'node:os'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
 import { resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { acquire, priorityOf, yieldIfWanted } from './lib/lock.ts'
 import { selectionSince } from './showcase-select.ts'
 
@@ -8174,7 +8175,12 @@ const interactions: Record<string, (page: Page) => Promise<string>> = {
     const atMin = await inside()
     await page.keyboard.press('End')
     await rangeValue(page, 0, '100')
-    await page.waitForTimeout(50)
+    await until(
+      page,
+      async () => Math.abs((await inside())[1]) <= 1,
+      true,
+      () => 'at 100 the thumb does not reach the right edge',
+    )
     const atMax = await inside()
     // Edge alignment: the thumb's edge meets the control's edge at the minimum and maximum.
     if (Math.abs(atMin[0]) > 1) throw new Error(`at 0 the thumb is ${atMin[0]}px from the left`)
@@ -8728,7 +8734,7 @@ const interactions: Record<string, (page: Page) => Promise<string>> = {
       { timeout: 3000 },
     )
     // A swipe to the right dismisses it.
-    await page.waitForTimeout(350)
+    await settled(page, '.drawer')
     const d = (await drawer.boundingBox())!
     const y = d.y + d.height / 2
     await page.mouse.move(d.x + 40, y)
@@ -14105,7 +14111,10 @@ const interactions: Record<string, (page: Page) => Promise<string>> = {
     const errors = await page
       .locator('.host .file-upload-list[data-rejected] .file-upload-error')
       .evaluateAll((els) => (els as unknown as SegmentNode[]).map((el) => el.textContent ?? ''))
-    if (!/smaller than 1\sMB/.test(errors[0] ?? '') || errors[1] !== 'File type not accepted')
+    if (
+      !/^File must be at most 1\sMB$/.test(errors[0] ?? '') ||
+      errors[1] !== 'File type not accepted'
+    )
       throw new Error(`the rejections read ${errors.join(' | ')}`)
     const preview = page.locator('.host .file-upload-tile .file-upload-preview')
     await until(
@@ -17867,7 +17876,7 @@ const interactions: Record<string, (page: Page) => Promise<string>> = {
     await page.reload()
     await items.filter({ hasText: 'autumn menu' }).waitFor({ timeout: 10000 })
     // The stored state is painted before hydration: the button works only after it.
-    await page.waitForLoadState('networkidle')
+    await hydrated(page)
     if ((await items.count()) !== 1) throw new Error('the dismissed message came back on reload')
     await reset.click()
     await items.filter({ hasText: 'Orders pause' }).waitFor({ timeout: 3000 })
@@ -21420,6 +21429,86 @@ const markHost = (controls: string) => {
   mark()
 }
 
+/** Keeps every pending timeout of the page with the time it is due, for `hydrated`. */
+const markTimers = () => {
+  const due = new Map<number, number>()
+  const { setTimeout } = window
+  window.setTimeout = ((handler: TimerHandler, ms = 0, ...args: unknown[]) => {
+    if (typeof handler !== 'function') return setTimeout(handler, ms, ...args)
+    const id: number = setTimeout(() => {
+      due.delete(id)
+      handler(...args)
+    }, ms)
+    due.set(id, performance.now() + ms)
+    return id
+  }) as typeof window.setTimeout
+  // Either of the two clears a timeout.
+  for (const name of ['clearTimeout', 'clearInterval'] as const) {
+    const clear = window[name]
+    window[name] = (id) => {
+      due.delete(id as number)
+      clear(id as number)
+    }
+  }
+  ;(window as any).showcaseTimers = due
+}
+
+const requestsOf = new WeakMap<Page, Set<Request>>()
+
+const trackRequests = (page: Page) => {
+  const pending = new Set<Request>()
+  requestsOf.set(page, pending)
+  page.on('request', (request) => pending.add(request))
+  page.on('requestfinished', (request) => pending.delete(request))
+  page.on('requestfailed', (request) => pending.delete(request))
+}
+
+/** `work`, or a failure with `message` once `ms` passed: `page.evaluate` has no time limit. */
+async function orFail(work: Promise<unknown>, ms: number, message: string) {
+  const done = new AbortController()
+  const late = sleep(Math.max(0, ms), undefined, { signal: done.signal }).then(() => {
+    throw new Error(message)
+  })
+  await Promise.race([work, late]).finally(() => done.abort())
+}
+
+/** A problem that a timer brings this long after hydration still fails the example. */
+const LATE_TIMER_MS = 500
+
+/**
+ * Waits for every island of the page to report that it hydrated, then until no request is in
+ * flight and no timer is due within `LATE_TIMER_MS`.
+ */
+async function hydrated(page: Page) {
+  await page
+    .waitForFunction(() => {
+      const taps = (window as any)['__hamur_taps']
+      const islands = [...document.querySelectorAll('hamur-island')]
+      return islands.length > 0 && islands.every((island) => taps?.done.has(island))
+    })
+    .catch(() => {
+      throw new Error('the island never hydrated: it sent no signal in 30 s')
+    })
+  const horizon = await page.evaluate((ms) => performance.now() + ms, LATE_TIMER_MS)
+  const pending = requestsOf.get(page)!
+  const end = Date.now() + 30_000
+  do {
+    while (pending.size) {
+      if (Date.now() > end) throw new Error(`a request never finished: ${[...pending][0].url()}`)
+      await sleep(10)
+    }
+    const idle = page.evaluate(async (last) => {
+      const due: Map<number, number> = (window as any).showcaseTimers
+      do await new Promise((done) => requestAnimationFrame(done))
+      while ([...due.values()].some((at) => at <= last))
+      // Headless Chromium may never call an idle callback that has no timeout.
+      const timeout = Math.max(1, last - performance.now())
+      await new Promise((done) => requestIdleCallback(done, { timeout }))
+    }, horizon)
+    await orFail(idle, end - Date.now(), 'the page never went idle: no frame or no idle time came')
+  } while (pending.size)
+}
+
 /**
  * Loads the example's page of the built showcase and waits for its island to hydrate. With `strict`
  * it throws on a hydration warning or error, or an example the client rendered again: at least
@@ -21439,8 +21528,9 @@ async function loaded(
   if (!response || response.status() !== 200)
     throw new Error(`${url} answered ${response?.status()}`)
   await page.addStyleTag({ content: HARNESS_CSS })
-  // The island has no signal that it hydrated: its chunks load, then it hydrates at once.
-  await page.waitForLoadState('networkidle')
+  // Playwright's clock replaces the page's timers, so a clocked page waits for a silent network.
+  if (clockedComponents.has(url.split('/').pop()!)) await page.waitForLoadState('networkidle')
+  else await hydrated(page)
   const state = await page.evaluate((controls) => {
     const server = (window as any).showcaseServer as
       | {
@@ -21616,6 +21706,7 @@ for (const viewport of [
 ].filter(({ name }) => !onlyViewports.length || onlyViewports.includes(name))) {
   const context = await browser.newContext({ viewport, colorScheme: 'dark' })
   await context.addInitScript(markHost, INTERACTIVE)
+  await context.addInitScript(markTimers)
   const checkOne = async ({ framework, component }: (typeof selected)[number]) => {
     const lines: string[] = []
     // Playwright's clock is the context's: a clocked page gets a context of its own.
@@ -21625,6 +21716,7 @@ for (const viewport of [
     await own?.addInitScript(markHost, INTERACTIVE)
     const page = await (own ?? context).newPage()
     if (own) await page.clock.install({ time: TIMER_CLOCK_START })
+    trackRequests(page)
     const errors: string[] = []
     const warnings: string[] = []
     page.on('pageerror', (e) => errors.push(e.message))

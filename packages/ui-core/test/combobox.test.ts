@@ -362,6 +362,13 @@ describe('combobox highlight', () => {
     ).toEqual({ kind: 'report-item', value: 'c', index: 2 })
   })
 
+  it.each([-1, -2])('clears a negative highlight index of %i', (activeIndex) => {
+    expect(resolveHighlightSync({ ...base, activeIndex })).toEqual({
+      kind: 'report-none',
+      clearActive: true,
+    })
+  })
+
   it('drops a highlight past the end of the list and highlights the first item on request', () => {
     expect(resolveHighlightSync({ ...base, activeIndex: 3 })).toEqual({
       kind: 'report-none',

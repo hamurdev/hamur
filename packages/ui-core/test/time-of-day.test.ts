@@ -9,6 +9,13 @@ describe('time of day', () => {
     )
   })
 
+  it('validates seconds before dropping sub-minute precision', () => {
+    expect(parseTimeOfDay('09:30:59.999')).toBe(570)
+    expect(parseTimeOfDay('24:00:00.000')).toBe(1440)
+    expect(parseTimeOfDay('09:30:60')).toBeNull()
+    expect(parseTimeOfDay('24:00:00.001')).toBeNull()
+  })
+
   it('writes the minutes back', () => {
     expect([0, 570, 1439, 1440].map(toTimeOfDay)).toEqual(['00:00', '09:30', '23:59', '24:00'])
   })

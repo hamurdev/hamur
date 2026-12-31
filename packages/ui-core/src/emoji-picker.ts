@@ -158,7 +158,9 @@ export const DEFAULT_EMOJI_PICKER_LABELS: EmojiPickerLabels = {
 }
 
 /** The texts with the given ones replacing the defaults; an `undefined` override is ignored. */
-export function getEmojiPickerLabels(labels: EmojiPickerLabelsInput | undefined): EmojiPickerLabels {
+export function getEmojiPickerLabels(
+  labels: EmojiPickerLabelsInput | undefined,
+): EmojiPickerLabels {
   const result: EmojiPickerLabels = {
     ...DEFAULT_EMOJI_PICKER_LABELS,
     skinTones: { ...DEFAULT_EMOJI_PICKER_LABELS.skinTones },
@@ -238,12 +240,15 @@ const MARKS = /\p{M}/gu
 
 /** A text as search compares it: decomposed, without marks, lower case in the data's locale. */
 export function normalizeEmojiText(text: string, locale?: string | undefined) {
-  const decomposed = text.normalize('NFD').replace(MARKS, '')
+  const canonical = text.normalize('NFC')
+  // Turkish dotted I must still have its dot when lowercased.
+  let lower: string
   try {
-    return decomposed.toLocaleLowerCase(locale)
+    lower = canonical.toLocaleLowerCase(locale)
   } catch {
-    return decomposed.toLowerCase()
+    lower = canonical.toLowerCase()
   }
+  return lower.normalize('NFD').replace(MARKS, '')
 }
 
 export interface SearchEmojiOptions {
@@ -297,7 +302,7 @@ function matchesWord(haystack: string, word: string) {
 
 /** The recent list with `value` moved to the front, without duplicates, cut to `limit`. */
 export function addRecent(list: readonly string[], value: string, limit: number) {
-  const next = [value, ...list.filter((entry) => entry !== value)]
+  const next = Array.from(new Set([value, ...list]))
   return next.slice(0, Math.max(0, Math.floor(limit)))
 }
 
@@ -385,16 +390,14 @@ export function normalizeEmojiPickerColumns(columns: number | undefined) {
   return value >= 1 ? value : EMOJI_PICKER_DEFAULT_COLUMNS
 }
 
-function visibleGroupIds(data: EmojiData, groups: readonly string[] | undefined) {
-  if (!groups) {
-    return data.groups
-  }
-  const byId = new Map(data.groups.map((group) => [group.id, group]))
-  const result: EmojiDataGroup[] = []
-  for (const id of groups) {
-    const group = byId.get(id)
-    if (group) {
-      result.push(group)
+// Consume each entry once, in the order of the requested groups or recent values.
+function takeInOrder<T>(entries: Map<string, T>, keys: readonly string[]) {
+  const result: T[] = []
+  for (const key of keys) {
+    const entry = entries.get(key)
+    if (entry !== undefined) {
+      result.push(entry)
+      entries.delete(key)
     }
   }
   return result
@@ -410,7 +413,9 @@ function draftGroups(options: EmojiPickerModelOptions): DraftGroup[] {
   const { data } = options
   const support = options.support ?? EMOJI_PICKER_FULL_SUPPORT
   const labels = options.labels ?? DEFAULT_EMOJI_PICKER_LABELS
-  const allowed = visibleGroupIds(data, options.groups)
+  const allowed = options.groups
+    ? takeInOrder(new Map(data.groups.map((group) => [group.id, group])), options.groups)
+    : data.groups
   const allowedIds = new Set(allowed.map((group) => group.id))
   const query = (options.search ?? '').trim()
   if (query !== '') {
@@ -442,13 +447,7 @@ function draftGroups(options: EmojiPickerModelOptions): DraftGroup[] {
         byValue.set(getEmojiValue(entry), entry)
       }
     }
-    const entries: EmojiDataEntry[] = []
-    for (const value of recent) {
-      const entry = byValue.get(value)
-      if (entry) {
-        entries.push(entry)
-      }
-    }
+    const entries = takeInOrder(byValue, recent)
     if (entries.length > 0) {
       drafts.push({ id: EMOJI_PICKER_RECENT_GROUP, label: labels.recent, entries })
     }
@@ -648,7 +647,7 @@ export function getEmojiPickerSearchKeyAction(options: {
   disabled: boolean
 }): EmojiPickerSearchKeyAction {
   const { key, composing } = options
-  if (composing) {
+  if (composing || options.disabled) {
     return 'none'
   }
   if (key === 'ArrowDown') {
@@ -696,29 +695,6 @@ export interface EmojiPickerWindow {
   after: number
   /** The height of everything. */
   total: number
-}
-
-interface Entry {
-  group: number
-  row: number
-}
-
-function layoutEntries(model: Pick<EmojiPickerModel, 'groups'>, rowHeight: number, labelHeight: number) {
-  const entries: Entry[] = []
-  const offsets: number[] = []
-  let offset = 0
-  model.groups.forEach((group, groupIndex) => {
-    entries.push({ group: groupIndex, row: -1 })
-    offsets.push(offset)
-    offset += labelHeight
-    group.rows.forEach((_, rowIndex) => {
-      entries.push({ group: groupIndex, row: rowIndex })
-      offsets.push(offset)
-      offset += rowHeight
-    })
-  })
-  offsets.push(offset)
-  return { entries, offsets, total: offset }
 }
 
 /** The offset of a row from the top of the list, for scrolling it into view. */
@@ -790,12 +766,21 @@ export function getEmojiPickerWindow(options: {
   keepRow?: number | null | undefined
 }): EmojiPickerWindow {
   const { model, rowHeight, labelHeight } = options
-  const { entries, offsets, total } = layoutEntries(model, rowHeight, labelHeight)
+  const offsets: number[] = []
+  let total = 0
+  for (const group of model.groups) {
+    offsets.push(total)
+    total += labelHeight
+    for (let index = 0; index < group.rows.length; index += 1) {
+      offsets.push(total)
+      total += rowHeight
+    }
+  }
   const ledger = {
-    offsetOf: (index: number) => offsets[Math.min(index, offsets.length - 1)] ?? total,
+    offsetOf: (index: number) => offsets[index] ?? total,
     indexAtOffset(offset: number) {
       let low = 0
-      let high = entries.length - 1
+      let high = offsets.length - 1
       while (low < high) {
         const mid = (low + high + 1) >> 1
         if (offsets[mid]! <= offset) {
@@ -813,51 +798,45 @@ export function getEmojiPickerWindow(options: {
     overscanPx: options.overscan ?? rowHeight * 4,
     minRows: options.minRows ?? 12,
     direction: 'none',
-    count: entries.length,
+    count: offsets.length,
     ledger,
   })
-  const shown = new Set<number>()
-  for (let index = range.start; index < range.end; index += 1) {
-    shown.add(index)
-  }
-  if (options.keepRow != null) {
-    entries.forEach((entry, index) => {
-      if (entry.row >= 0 && model.groups[entry.group]!.rows[entry.row]!.index === options.keepRow) {
-        shown.add(index)
-      }
-    })
-  }
   const result: EmojiPickerGroup[] = []
   let before = 0
   let gap = 0
-  model.groups.forEach((group, groupIndex) => {
-    const own: number[] = []
-    entries.forEach((entry, index) => {
-      if (entry.group === groupIndex && entry.row >= 0 && shown.has(index)) {
-        own.push(entry.row)
-      }
+  let position = 0
+  for (const group of model.groups) {
+    position += 1 // The label has its own entry in the range.
+    const rows: EmojiPickerRow[] = []
+    let previous = -1
+    group.rows.forEach((row, index) => {
+      const at = position + index
+      if ((at < range.start || at >= range.end) && row.index !== options.keepRow) return
+      const copy = { ...row }
+      // A focused row can sit on either side of the window within the same group.
+      const skipped = index - previous - 1
+      if (previous === -1 || skipped > 0) copy.before = skipped * rowHeight
+      rows.push(copy)
+      previous = index
     })
+    position += group.rows.length
     const groupHeight = labelHeight + group.rows.length * rowHeight
-    if (own.length === 0) {
+    if (rows.length === 0) {
       if (result.length === 0) {
         before += groupHeight
       } else {
         gap += groupHeight
       }
-      return
+      continue
     }
     if (gap > 0) {
-      const rows = result[result.length - 1]!.rows
-      rows[rows.length - 1]!.after! += gap
+      const prior = result[result.length - 1]!.rows
+      prior[prior.length - 1]!.after! += gap
       gap = 0
     }
-    const first = Math.min(...own)
-    const last = Math.max(...own)
-    const rows = group.rows.slice(first, last + 1).map((row) => ({ ...row }))
-    rows[0]!.before = first * rowHeight
-    rows[rows.length - 1]!.after = (group.rows.length - 1 - last) * rowHeight
+    rows[rows.length - 1]!.after = (group.rows.length - 1 - previous) * rowHeight
     result.push({ ...group, rows })
-  })
+  }
   return { groups: result, before, after: gap, total }
 }
 
@@ -893,6 +872,9 @@ export function getEmojiPickerCellAriaProps(options: {
   }
 }
 
-export function getEmojiPickerSkinToneAriaProps(tone: EmojiPickerSkinTone, labels: EmojiPickerLabels) {
+export function getEmojiPickerSkinToneAriaProps(
+  tone: EmojiPickerSkinTone,
+  labels: EmojiPickerLabels,
+) {
   return { role: 'radio', 'aria-label': labels.skinTones[tone] }
 }

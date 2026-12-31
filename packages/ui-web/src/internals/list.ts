@@ -11,13 +11,15 @@ import {
   stringifyAsValue,
 } from '@hamur/ui-core/value-label'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
+import { controlLabelHooks } from '@hamur/ui-dom/author-labels'
 import { interactWithLabel } from '@hamur/ui-dom/label'
+import type { NameCheck } from '@hamur/ui-dom/name-check'
 import { markInitialLiveRegionText } from '@hamur/ui-dom/popups/filterDropdown'
 import { keyOf } from './composite'
 import { FIELD, FIELDSET, LABELABLE, contextOf, followContext } from './form'
 import { labelRuns } from './field'
 import type { Labelable } from './field'
-import { hasChildren } from './primitive'
+import { hasChildren, writtenOf } from './primitive'
 import type { PartHooks } from './primitive'
 
 type Props = Record<string, any>
@@ -58,14 +60,11 @@ export const withRootOptions = (hooks: PartHooks, rootTag?: string): PartHooks =
   },
 })
 
-/** A trigger or input with no `id` of its own is the root's control: it takes the control's id. */
-export const controlHooks = (rootTag: string): PartHooks => ({
-  options(host) {
-    const control = host.firstElementChild
-    if (control && !control.id) control.id = controlIdOf(host, rootTag) ?? ''
-    return {}
-  },
-})
+export const controlHooks: PartHooks = /* @__PURE__ */ controlLabelHooks(
+  writtenOf,
+  keyOf,
+  (element) => (contextOf(element, LABELABLE)?.value as Labelable | undefined)?.registerControlId,
+)
 
 /** An item's key, and its value: the `value` property, else the attribute (a string). */
 export const itemHooks: PartHooks = {
@@ -219,8 +218,9 @@ export const labelHooks = (
   control?: (instance: AnyInstance) => HTMLElement | null | undefined,
 ): PartHooks => ({
   options(host) {
-    if (!host.id) host.id = `base-ui-${keyOf(host)}`
-    return {}
+    if (!host.id.trim()) host.id = `base-ui-${keyOf(host)}`
+    // Rebind the label registration when the part's id observer sees a new id.
+    return { key: host.id }
   },
   bind(_, instance, { host }) {
     const id = host.id
@@ -239,6 +239,7 @@ export const labelHooks = (
       host.removeEventListener('click', focus)
       scope?.setLabelId((current) => (current === id ? undefined : current))
       own?.(instance, undefined)
+      labelRuns.get(instance)?.()
     }
   },
 })
@@ -302,21 +303,17 @@ export const valueHooks = (
  * A list with no accessible name warns in development (`Check`, a ListboxNameCheck or a
  * TreeNameCheck), once its Field's label had its chance.
  */
-export const named = (
-  Check: new () => { check(name: unknown): void; dispose(): void },
-  hooks: PartHooks,
-): PartHooks => ({
+export const named = (Check: new () => NameCheck, hooks: PartHooks): PartHooks => ({
   ...hooks,
   bind(element, instance, part) {
     const stop = hooks.bind?.(element, instance, part)
     const { host } = part
     const check = new Check()
     const run = () =>
-      check.check(
-        (contextOf(host, LABELABLE)?.value as Labelable | undefined)?.labelId ??
-          (contextOf(host, FIELDSET)?.value as { legendId?: string } | undefined)?.legendId ??
-          host.getAttribute('aria-labelledby') ??
-          host.getAttribute('aria-label'),
+      check.checkElement(
+        host,
+        (contextOf(host, LABELABLE)?.value as Labelable | undefined)?.labelId,
+        (contextOf(host, FIELDSET)?.value as { legendId?: string } | undefined)?.legendId,
       )
     run()
     const follows = [LABELABLE, FIELDSET].map((key) => followContext(host, key, run))

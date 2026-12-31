@@ -21,7 +21,9 @@ import {
 import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
   emptyFieldParts,
+  granularityFromStep,
   isFieldComplete,
+  parseTime,
   partsFromValue,
   resolveFieldConfig,
   valueFromParts,
@@ -153,6 +155,16 @@ const viewOf = (instance: AnyInstance) =>
 /** The option a time picker's popup focuses when it opens: the tab stop of its first listbox. */
 const TIME_PICKER_INITIAL_FOCUS_SELECTOR = '[role="option"][tabindex="0"]'
 
+/** Without an explicit precision, the field must be able to represent its step base. */
+function pickerGranularity(options: PickerOptions) {
+  if (options.granularity) return options.granularity
+  const min = parseTime(options.min)
+  const step = granularityFromStep(options.step)
+  if (min?.millisecond || step === 'millisecond') return 'millisecond'
+  if (min?.second || step === 'second') return 'second'
+  return min?.minute ? 'minute' : step
+}
+
 /** A time picker's field configuration: its cycle, segments and steps, as the field resolves them. */
 export function timePickerConfigOf(state: unknown, options: unknown): FieldConfig {
   const { box } = state as PickerState
@@ -160,13 +172,13 @@ export function timePickerConfigOf(state: unknown, options: unknown): FieldConfi
   return remember(
     box,
     'config',
-    [opts.locale, opts.hourCycle, opts.granularity, opts.step, opts.forceLeadingZeros],
+    [opts.locale, opts.hourCycle, opts.granularity, opts.step, opts.min, opts.forceLeadingZeros],
     () =>
       resolveFieldConfig({
         kind: 'time',
         locale: opts.locale,
         hourCycle: opts.hourCycle,
-        granularity: opts.granularity,
+        granularity: pickerGranularity(opts),
         step: opts.step,
         forceLeadingZeros: opts.forceLeadingZeros,
       }),
@@ -242,7 +254,7 @@ function timeFieldProps(
         min: options.min,
         max: options.max,
         hourCycle: options.hourCycle,
-        granularity: options.granularity,
+        granularity: timePickerConfigOf(state, options).granularity,
         step: options.step,
         locale: options.locale,
         forceLeadingZeros: options.forceLeadingZeros,
@@ -344,7 +356,7 @@ const withStop = (
 ): TimePickerListboxView => {
   const wanted = state.highlight[type]
   const stop =
-    wanted !== undefined && list.some((option) => option.key === wanted)
+    wanted !== undefined && list.some((option) => option.key === wanted && !option.unavailable)
       ? wanted
       : getTimePickerInitialKey(config, list, {
           time: fieldTimeOf(state, options),
@@ -458,6 +470,7 @@ export function getTimePickerColumnView(
       parts.hour,
       parts.minute,
       parts.second,
+      parts.millisecond,
       parts.dayPeriod,
       view.highlight[type],
       opts.min,

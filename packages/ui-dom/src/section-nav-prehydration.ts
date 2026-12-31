@@ -12,7 +12,7 @@ export function getSectionNavPrehydrationScript(
   const scroll = options.scrollActiveIntoView ?? SECTION_NAV_DEFAULTS.scrollActiveIntoView
   return getIndicatorPrehydrationScript({
     container: 'ul,ol,[role="list"]',
-    find: 'Array.prototype.find.call(e.querySelectorAll("[aria-current][data-active]"),function(o){return!o.closest("[hidden]")})',
+    find: 'Array.prototype.find.call(e.querySelectorAll("[aria-current][data-active]"),function(o){return!o.closest("[hidden]")&&o.closest("ul,ol,[role=list]")===e})',
     marker: 'data-active',
     prefix: '--active-link-',
     follow: true,

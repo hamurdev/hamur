@@ -1081,6 +1081,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   'agent-avatar': {
     typedRef: ['face'],
     hidden: ['status'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     content: { root: { from: '../AgentAvatarRootContent.svelte', name: 'AgentAvatarRootContent' } },
   },
   'qr-code': {
@@ -3661,6 +3662,13 @@ const ARIA_NAME_INPUTS = {
   ariaLabelledBy: { type: 'string | undefined', initial: 'undefined', alias: 'aria-labelledby' },
 }
 
+const MENU_NAME = {
+  hooks: { from: '../menuParts', name: 'injectMenuName' },
+  inputs: {
+    labelledBy: { ...ARIA_NAME_INPUTS.ariaLabelledBy, type: 'string | null | undefined' },
+  },
+}
+
 const OPTIONAL_NUMBER = {
   from: '../colorPickerParts',
   name: 'toOptionalNumber',
@@ -5204,6 +5212,7 @@ const ANGULAR_NAMES: Record<
   },
   'agent-avatar': {
     root: {
+      inputs: ARIA_NAME_INPUTS,
       hooks: { from: '../agentAvatarParts', name: 'injectAgentAvatarRoot' },
       afterContent: { from: '../agentAvatarParts', name: 'appendAgentAvatarStatus' },
     },
@@ -7559,11 +7568,11 @@ const ANGULAR_NAMES: Record<
       injected: { node: { from: '../menuParts', name: 'injectMenuPositionerNode' } },
     },
     popup: {
-      hooks: { from: '../menuParts', name: 'injectMenuPopup' },
+      ...MENU_NAME,
       own: ['initialFocus'],
-      inputs: { id: { type: 'string | undefined', initial: 'undefined' } },
+      inputs: { id: { type: 'string | undefined', initial: 'undefined' }, ...MENU_NAME.inputs },
     },
-    list: { hooks: { from: '../menuParts', name: 'injectMenuList' } },
+    list: MENU_NAME,
     item: {
       hooks: { from: '../menuParts', name: 'injectMenuItem' },
       inputs: { id: { type: 'string | undefined', initial: 'undefined' } },
@@ -8773,14 +8782,22 @@ const ANGULAR_NAMES: Record<
     },
     list: {
       providers: [fileUploadHook('provideFileUploadList')],
-      injected: { files: { ...fileUploadHook('injectFileUploadFiles'), owner: true } },
+      injected: {
+        files: { ...fileUploadHook('injectFileUploadFiles'), owner: true },
+        rejections: { ...fileUploadHook('injectFileUploadRejections'), owner: true },
+      },
     },
     item: {
       hooks: fileUploadHook('injectFileUploadItem'),
       providers: [fileUploadHook('provideFileUploadItem')],
-      own: ['file'],
+      own: ['file', 'rejection'],
       inputs: {
         file: { type: 'File', initial: '', required: true, doc: 'The file the item shows.' },
+        rejection: {
+          type: "import('@hamur/ui-core').FileUploadRejection | undefined",
+          initial: 'undefined',
+          doc: 'The record from a rejected list’s rejections() when the same file occurs more than once.',
+        },
       },
     },
     itemPreview: {

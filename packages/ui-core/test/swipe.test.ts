@@ -15,6 +15,15 @@ import {
   updateSwipeCancelBaseline,
 } from '../src/swipe'
 
+const scroller = (scrollTop: number) => ({
+  scrollTop,
+  scrollLeft: 0,
+  scrollHeight: 300,
+  clientHeight: 100,
+  scrollWidth: 100,
+  clientWidth: 100,
+})
+
 describe('swipe', () => {
   it.each([
     { direction: 'up', expected: -5 },
@@ -51,6 +60,11 @@ describe('swipe', () => {
       expect(applyDirectionalDamping(-49, 0, allowance).x).toBe(-7)
     })
 
+    it('never amplifies a fractional movement on a blocked axis or direction', () => {
+      const allowance = getSwipeAllowance(['down'])
+      expect(applyDirectionalDamping(0.25, -0.5, allowance)).toEqual({ x: 0.25, y: -0.5 })
+    })
+
     it('keeps both ways of an axis allowed in both', () => {
       const allowance = getSwipeAllowance(['down', 'up'])
       expect(applyDirectionalDamping(0, -100, allowance).y).toBe(-100)
@@ -58,14 +72,20 @@ describe('swipe', () => {
   })
 
   describe('canSwipeFromScrollEdge', () => {
-    const scroller = (scrollTop: number) => ({
-      scrollTop,
-      scrollLeft: 0,
-      scrollHeight: 300,
-      clientHeight: 100,
-      scrollWidth: 100,
-      clientWidth: 100,
-    })
+    it.each([
+      { position: 0.4, delta: 10, expected: true },
+      { position: 199.6, delta: -10, expected: true },
+      { position: 1, delta: 10, expected: false },
+      { position: 199, delta: -10, expected: false },
+    ])(
+      'tolerates less than one pixel at either edge ($position)',
+      ({ position, delta, expected }) => {
+        const box = { ...scroller(position), scrollLeft: position, scrollWidth: 300 }
+        const all = getSwipeAllowance(['down', 'up', 'left', 'right'])
+        expect(canSwipeFromScrollEdge(box, 0, delta, all)).toBe(expected)
+        expect(canSwipeFromScrollEdge(box, delta, 0, all)).toBe(expected)
+      },
+    )
 
     it('allows a downward swipe at the top and an upward one at the bottom', () => {
       const both = getSwipeAllowance(['down', 'up'])
@@ -73,6 +93,46 @@ describe('swipe', () => {
       expect(canSwipeFromScrollEdge(scroller(50), 0, 10, both)).toBe(false)
       expect(canSwipeFromScrollEdge(scroller(200), 0, -10, both)).toBe(true)
       expect(canSwipeFromScrollEdge(scroller(50), 0, -10, both)).toBe(false)
+    })
+
+    it.each([
+      { scrollLeft: 0, scrollTop: 50, x: 30, y: 1, expected: true },
+      { scrollLeft: 50, scrollTop: 0, x: 30, y: 1, expected: false },
+      { scrollLeft: 0, scrollTop: 50, x: 1, y: 30, expected: false },
+      { scrollLeft: 50, scrollTop: 0, x: 1, y: 30, expected: true },
+      { scrollLeft: 0, scrollTop: 50, x: 10, y: 10, expected: true },
+      { scrollLeft: 50, scrollTop: 0, x: 10, y: 10, expected: false },
+    ])(
+      'checks the dominant axis for ($x, $y) at ($scrollLeft, $scrollTop)',
+      ({ scrollLeft, scrollTop, x, y, expected }) => {
+        const scroll = { ...scroller(scrollTop), scrollLeft, scrollWidth: 300 }
+        expect(canSwipeFromScrollEdge(scroll, x, y, getSwipeAllowance(['right', 'down']))).toBe(
+          expected,
+        )
+      },
+    )
+
+    it('checks the dominant axis at the leftward and upward swipe edges', () => {
+      const allowance = getSwipeAllowance(['left', 'up'])
+      const scroll = { ...scroller(50), scrollLeft: 200, scrollWidth: 300 }
+      expect(canSwipeFromScrollEdge(scroll, -30, -1, allowance)).toBe(true)
+      expect(canSwipeFromScrollEdge(scroll, -1, -30, allowance)).toBe(false)
+      expect(canSwipeFromScrollEdge(scroll, -10, -10, allowance)).toBe(true)
+    })
+
+    it('uses the only enabled axis even when movement across it is larger', () => {
+      const scroll = { ...scroller(0), scrollLeft: 0, scrollWidth: 300 }
+      expect(canSwipeFromScrollEdge(scroll, 30, 1, getSwipeAllowance(['down']))).toBe(true)
+      expect(canSwipeFromScrollEdge(scroll, 1, 30, getSwipeAllowance(['right']))).toBe(true)
+      expect(canSwipeFromScrollEdge(scroll, 30, 0, getSwipeAllowance(['down']))).toBe(null)
+      expect(canSwipeFromScrollEdge(scroll, 0, 30, getSwipeAllowance(['right']))).toBe(null)
+    })
+
+    it('refuses a disallowed dominant direction despite eligible movement on the other axis', () => {
+      const allowance = getSwipeAllowance(['right', 'down'])
+      expect(canSwipeFromScrollEdge(scroller(0), -30, 1, allowance)).toBe(false)
+      expect(canSwipeFromScrollEdge(scroller(0), 1, -30, allowance)).toBe(false)
+      expect(canSwipeFromScrollEdge(scroller(0), 0, 0, allowance)).toBe(null)
     })
 
     it('refuses a direction that is not allowed', () => {
@@ -107,6 +167,35 @@ describe('swipe', () => {
       const state = { lastSample: null, hasStationarySample: false, velocity: { x: 0, y: 0 } }
       recordDragSample(state, { x: 1, y: 1 }, null)
       expect(state.lastSample).toBe(null)
+    })
+
+    it.each([90, 100])('ignores a sample whose time does not advance (%i)', (time) => {
+      const state = {
+        lastSample: { x: 10, y: 0, time: 100 },
+        hasStationarySample: false,
+        velocity: { x: 1, y: 0 },
+      }
+      recordDragSample(state, { x: 200, y: 0 }, time)
+      recordDragSample(state, { x: 20, y: 0 }, 110)
+      expect(state.velocity).toEqual({ x: 1, y: 0 })
+    })
+
+    it.each([
+      { x: 20, y: 40, vx: 0, vy: 1 },
+      { x: 40, y: 20, vx: 1, vy: 0 },
+      { x: 20, y: 20, vx: 2, vy: 2 },
+    ])('uses both axes of the last moving interval at ($x, $y)', ({ x, y, vx, vy }) => {
+      const result = getSwipeReleaseVelocity({
+        startTime: 50,
+        endTime: 120,
+        deltaX: x,
+        deltaY: y,
+        dragOffset: { x, y },
+        lastSample: { x: 20, y: 20, time: 100 },
+        lastVelocity: { x: 2, y: 2 },
+      })
+      expect(result.releaseVelocityX).toBe(vx)
+      expect(result.releaseVelocityY).toBe(vy)
     })
 
     it('averages over the gesture and reads the release from the last sample', () => {

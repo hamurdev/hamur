@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getCalendarHeatmapLegend, getCalendarHeatmapMonthText, getCalendarHeatmapWeekdayText } from '@hamur/ui-core/calendar-heatmap'
+  import { getCalendarHeatmapMonthText, getCalendarHeatmapWeekdayText } from '@hamur/ui-core/calendar-heatmap'
+  import { getCalendarHeatmapLevelText } from '@hamur/ui-dom/calendar-heatmap'
   import { useSelect } from '../internals/primitive.svelte'
   import { selectCalendarHeatmapModel, useCalendarHeatmapInstance } from './calendarHeatmapParts.svelte'
 
@@ -21,9 +22,7 @@
       ? getCalendarHeatmapMonthText(model.value, month)
       : weekday !== undefined
         ? getCalendarHeatmapWeekdayText(model.value, weekday)
-        : level !== undefined
-          ? (getCalendarHeatmapLegend(model.value)[level]?.text ?? '')
-          : '',
+        : getCalendarHeatmapLevelText(model.value, level),
   )
 </script>
 

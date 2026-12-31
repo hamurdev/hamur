@@ -452,7 +452,16 @@ export function createSpotlightCommandOptions(spotlight: AnyInstance) {
       onOpenChange,
       spotlight,
     }
-    if (last && Object.keys(next).every((key) => Object.is(next[key], last![key]))) return last
+    if (last) {
+      const previous = last
+      const keys = Object.keys(next)
+      if (
+        keys.length === Object.keys(previous).length &&
+        keys.every((key) => Object.hasOwn(previous, key) && Object.is(next[key], previous[key]))
+      ) {
+        return previous
+      }
+    }
     last = next
     return next
   }

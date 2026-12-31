@@ -1,5 +1,46 @@
 # Changelog
 
+## 0.9.2 (2026-12-31)
+
+Large trees and tables respond much faster, and more than 100 fixes for focus, screen readers, dates, forms and touch.
+
+### Improvements
+
+- DataTable: an arrow key or a checked row updates only the rows and cells it touches. With 1,000 rows, an arrow key takes about 30 ms instead of 780 on a slow device.
+- Treegrid: selecting, moving and collapsing no longer slow down with the square of the rows. Selecting all of 2,000 rows is about 10 times as fast.
+- Tree: typing a letter in a large tree is faster.
+
+### Fixes
+
+- Names: a blank label, or a reference to an empty element, no longer hides the generated or Field name in fields, menus, breadcrumbs, lists, trees and buttons.
+- Forms: a control follows the form its `form` attribute names, on reset and on submit.
+- Calendars and pickers: canceling a range change announces "Range selection canceled" and ends the pending range. Today follows midnight and the time zone.
+- CalendarHeatmap accepts at most 65,535 days, and its scale at most 65,535 levels.
+- Scheduler: events keep their local hour in month view, and dates are announced across midnight.
+- TimePicker keeps the focus when its columns change, and takes its precision from the step.
+- DurationField: pasted fractions of a second are read, and a paste over the limit is refused.
+- MaskedInput and CurrencyInput keep the value and the selection through paste, overwrite and mask changes.
+- Autocomplete and InlineCompletion keep the completion of the last key press.
+- Select: browser autofill matches a value before a label.
+- Slider: Home, End and the arrow keys keep decimal limits exact.
+- FileUpload: every rejected file has its own row and its own dismissal, files with the same name are told apart by their path, and the size message says "at most".
+- Accordion: single mode shows one open item, and asking for the state an item already has reports no change.
+- Tabs: `null` keeps no tab selected.
+- Splitter keeps the limits of every panel when the keyboard or the container resizes it.
+- Header, Sticky, TableOfContents, Section Nav and AlphabetIndex follow layout changes, and keep the chosen section until the reader scrolls.
+- Virtualizer, InfiniteScroll and Scheduler find their scroll container through shadow roots and slots.
+- SortableList, TransferList and Repeater keep duplicate entries and the original objects when items move.
+- Toast: a toast that reuses an id gets its own time on screen.
+- SwipeActions run only the action of the side where the swipe ends, and Tour leaves arrow keys with a modifier alone.
+- Log, MessageThread, LiveAnnouncer and LoadingOverlay no longer announce stale messages or lose waiting ones.
+- AnnouncementBanner, ListDetail and DrillDownMenu return the focus to a visible element.
+- VoiceRecorder: a second finger no longer stops a recording.
+- ImageCropper starts a rotated image with the largest crop that fits.
+- SearchHighlight and TokenField no longer split emoji and combined characters.
+- TruncatedText opens its popup when the focus arrives before the text is measured.
+- Select: the root element keeps its `id` and the trigger has its own; both had the same `id` before. Look the trigger up inside the root if you found it by that `id`.
+- Control state survives moving an element in the document.
+
 ## 0.9.1 (2026-12-28)
 
 Fixes for touch, languages, screen readers and canceled changes, and large trees that mount much faster.

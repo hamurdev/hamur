@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { reset as resetWarnings } from '@hamur/ui-utils/warn'
 import { SORTABLE_LIST_STEP_STATUS_DELAY } from '@hamur/ui-core'
 import { SortableListController } from '../src/sortable-list'
@@ -226,6 +226,21 @@ describe('SortableListController', () => {
     expect(document.activeElement).toBe(t.handle('Cherries'))
   })
 
+  it('preserves focus moved outside by onValueChange before the reordered items render', () => {
+    const t = setup({
+      setValue: (value) => {
+        t.state.value = value
+        t.after.focus()
+      },
+    })
+    t.handle('Bananas').focus()
+    t.key('Bananas', { key: 'ArrowDown', altKey: true })
+    expect(document.activeElement).toBe(t.after)
+    t.render()
+    expect(t.state.value).toEqual(['Apples', 'Cherries', 'Bananas'])
+    expect(document.activeElement).toBe(t.after)
+  })
+
   it('leaves focus where the app moved it when the moved item is gone', () => {
     const t = setup({
       setValue: (value) => {
@@ -240,6 +255,104 @@ describe('SortableListController', () => {
     vi.advanceTimersByTime(20)
 
     expect(document.activeElement).toBe(t.after)
+  })
+
+  it('leaves focus outside when a controlled move does not rerender the items', () => {
+    const setValue = vi.fn()
+    const t = setup({ setValue })
+    t.handle('Bananas').focus()
+    t.key('Bananas', { key: 'ArrowDown', altKey: true })
+    expect(setValue).toHaveBeenCalledOnce()
+    t.after.focus()
+    vi.advanceTimersByTime(20)
+    expect(document.activeElement).toBe(t.after)
+  })
+
+  it('cancels the grab when the moving item becomes disabled', () => {
+    const t = setup()
+    t.handle('Apples').focus()
+    t.key('Apples', { key: 'Enter' })
+    t.key('Apples', { key: 'ArrowDown' })
+    expect(t.controller.getSnapshot().sorting).toBe(true)
+    const unregister = t.controller.registerItem(t.item('Apples'), 'Apples', () => true)
+    t.controller.afterRender(t.state.value)
+    vi.advanceTimersByTime(SORTABLE_LIST_STEP_STATUS_DELAY)
+    expect(t.controller.getSnapshot().sorting).toBe(false)
+    expect(t.status.textContent).toBe('Move canceled, Apples back at position 1 of 3')
+    expect(t.setValue).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(t.handle('Apples'))
+    unregister()
+  })
+
+  it.each([
+    { kind: 'keyboard', disabled: true },
+    { kind: 'pointer', disabled: true },
+    { kind: 'keyboard', disabled: false },
+  ])(
+    'rechecks a $kind move after the old registration leaves (replacement disabled: $disabled)',
+    async ({ kind, disabled }) => {
+      const t = setup({
+        comparer: (a, b) => (a.id ?? a) === (b.id ?? b),
+        itemToStringLabel: (item) => item.name ?? item,
+      })
+      onTestFinished(() => t.controller.dispose())
+      const old = { id: 1, name: 'Apples' }
+      const next = { id: 1, name: 'Gala' }
+      t.state.value = [old, 'Bananas', 'Cherries']
+      t.render()
+      const element = t.item(old)
+      const unregister = t.controller.registerItem(element, old, () => false)
+      if (kind === 'keyboard') {
+        t.key(old, { key: 'Enter' })
+        t.key(old, { key: 'ArrowDown' })
+      } else {
+        const handle = t.handle(old)
+        const props = t.controller.getHandleProps(old, { disabled: false })
+        handle.addEventListener('pointerdown', props.onPointerDown)
+        const pointer = { pointerId: 1, pointerType: 'mouse', isPrimary: true }
+        handle.dispatchEvent(new PointerEvent('pointerdown', pointer))
+        document.dispatchEvent(new PointerEvent('pointermove', { ...pointer, clientY: 10 }))
+      }
+      expect(t.controller.getSnapshot().sorting).toBe(true)
+      const replacement = document.createElement('li')
+      element.after(replacement)
+      t.controller.registerItem(replacement, next, () => disabled)
+      t.state.value = [next, 'Bananas', 'Cherries']
+      t.controller.afterRender(t.state.value)
+      unregister()
+      element.remove()
+      await Promise.resolve()
+      expect(t.controller.getSnapshot().sorting).toBe(!disabled)
+      expect(t.setValue).not.toHaveBeenCalled()
+      if (disabled) {
+        expect(t.status.textContent).toBe('Move canceled, Gala back at position 1 of 3')
+        expect(element.style.getPropertyValue('--sortable-item-translate-y')).toBe('')
+      }
+    },
+  )
+
+  it('uses the current value for allowed steps and announcements during a grab', () => {
+    const t = setup({
+      comparer: (a, b) => (a.id ?? a) === (b.id ?? b),
+      itemToStringLabel: (item) => item.name ?? item,
+      canMove: ({ item, to }) => item !== 'Apples' || to !== 1,
+    })
+    t.handle('Apples').focus()
+    t.key('Apples', { key: 'Enter' })
+    expect(t.status.textContent).toContain('Apples picked up')
+    const update = (name: string) => {
+      t.state.value = [{ id: 'Apples', name }, 'Bananas', 'Cherries']
+      t.controller.afterRender(t.state.value)
+    }
+    update('Gala')
+    t.key('Apples', { key: 'ArrowDown' })
+    update('Pink Lady')
+    vi.advanceTimersByTime(SORTABLE_LIST_STEP_STATUS_DELAY)
+    expect(t.status.textContent).toBe('Pink Lady, position 2 of 3')
+    t.key('Apples', { key: 'Escape' })
+    expect(t.status.textContent).toBe('Move canceled, Pink Lady back at position 1 of 3')
+    expect(t.setValue).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(t.handle('Apples'))
   })
 
   it('cancels a grab when the value changes from outside', () => {
@@ -299,6 +412,14 @@ describe('SortableListController', () => {
     expect(
       messages.filter((message: string) => message.includes("not in the Root's value")),
     ).toHaveLength(1)
+  })
+
+  it.each([1.5, NaN])('refuses an invalid imperative index %s before canMove', (to) => {
+    const canMove = vi.fn(() => true)
+    const t = setup({ canMove })
+    expect(t.controller.move('Bananas', to)).toBe(false)
+    expect(canMove).not.toHaveBeenCalled()
+    expect(t.setValue).not.toHaveBeenCalled()
   })
 
   it('refuses an imperative move that canMove refuses or that is out of range', () => {

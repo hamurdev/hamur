@@ -4,6 +4,8 @@ import {
   durationFromMilliseconds,
   durationToMilliseconds,
   formatDurationLong,
+  getDurationListFormat,
+  getDurationNumberFormat,
   getDurationSeparator,
 } from '../src/duration'
 import type { DurationLargestUnit } from '../src/duration'
@@ -78,6 +80,65 @@ describe('duration: the string and its milliseconds', () => {
   it('reads the longest string it writes back', () => {
     const text = durationFromMilliseconds(Number.MAX_SAFE_INTEGER)
     expect(durationToMilliseconds(text)).toBe(Number.MAX_SAFE_INTEGER)
+  })
+})
+
+describe('duration: formatter cache', () => {
+  it.each([
+    { kind: 'inherited', options: Object.create({ minimumIntegerDigits: 2 }), region: 'US' },
+    {
+      kind: 'hidden',
+      options: Object.defineProperty({}, 'minimumIntegerDigits', { value: 2 }),
+      region: 'GB',
+    },
+    { kind: 'custom JSON', options: { minimumIntegerDigits: 2, toJSON: () => ({}) }, region: 'IE' },
+  ])('keeps $kind options independent of the default in either order', ({ options, region }) => {
+    const plainFirst = `en-${region}`
+    const specialFirst = `en-${region}-x-reverse`
+    expect(getDurationNumberFormat(plainFirst, {}).format(5)).toBe('5')
+    expect(getDurationNumberFormat(plainFirst, options).format(5)).toBe('05')
+    expect(getDurationNumberFormat(specialFirst, options).format(5)).toBe('05')
+    expect(getDurationNumberFormat(specialFirst, {}).format(5)).toBe('5')
+  })
+
+  it('lets Intl read an accessor once per call without priming the ordinary cache', () => {
+    let digits = 1
+    const options = {
+      get minimumIntegerDigits() {
+        return ++digits
+      },
+    }
+    expect(getDurationNumberFormat('en-CA', options).format(5)).toBe('05')
+    expect(getDurationNumberFormat('en-CA', options).format(5)).toBe('005')
+    expect(getDurationNumberFormat('en-CA', { minimumIntegerDigits: 2 }).format(5)).toBe('05')
+  })
+
+  it('reuses equivalent options in either order and picks up changes in place', () => {
+    const options = { useGrouping: false, minimumIntegerDigits: 2 }
+    const original = getDurationNumberFormat('en-AU', options)
+    const reordered = { minimumIntegerDigits: 2, useGrouping: false }
+    expect(getDurationNumberFormat('en-AU', reordered)).toBe(original)
+    options.minimumIntegerDigits = 3
+    expect(getDurationNumberFormat('en-AU', options).format(5)).toBe('005')
+    expect(original.format(5)).toBe('05')
+  })
+
+  it('reuses the formatters when only the displayed amount changes', () => {
+    const locale = 'en-NZ'
+    const number = vi.spyOn(Intl, 'NumberFormat')
+    try {
+      expect(formatDurationLong(balanceDuration(5000, 'hours'), locale)).toBe('5 seconds')
+      expect(formatDurationLong(balanceDuration(6000, 'hours'), locale)).toBe('6 seconds')
+      expect(number).toHaveBeenCalledTimes(1)
+    } finally {
+      number.mockRestore()
+    }
+  })
+
+  it('falls back to English for an unsupported locale', () => {
+    expect(getDurationNumberFormat('zz-ZZ', {}).resolvedOptions().locale).toBe('en-US')
+    expect(getDurationListFormat('zz-ZZ', 'long').resolvedOptions().locale).toBe('en-US')
+    expect(getDurationSeparator('zz-ZZ')).toBe(getDurationSeparator('en-US'))
   })
 })
 

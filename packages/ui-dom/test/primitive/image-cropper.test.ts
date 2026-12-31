@@ -45,13 +45,17 @@ describe('imageCropperPrimitive in the DOM', () => {
     unmounts.push(part.unmount)
     return part
   }
+  // The browser must not deliver a failed network request after the mocked load.
+  const source =
+    'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"/>'
+
   /** A Root with its hidden input, a Viewport holding the Image and the Area, and the Status. */
-  const crop = (options: Record<string, unknown> = {}) => {
+  const crop = (options: Record<string, unknown> = {}, src = source) => {
     const instance = create(options)
     const root = render(instance, 'root', 'div').element
     const input = render(instance, 'hiddenInput', 'input').element as HTMLInputElement
     const viewport = render(instance, 'viewport', 'div', {}, root).element
-    const image = render(instance, 'image', 'img', { src: 'photo.png' }, viewport).element
+    const image = render(instance, 'image', 'img', { src }, viewport).element
     const area = render(instance, 'area', 'div', {}, viewport)
     render(instance, 'instructions', 'span', {}, area.element)
     const handle = render(instance, 'handle', 'div', { position: 'right' }, area.element)
@@ -60,7 +64,7 @@ describe('imageCropperPrimitive in the DOM', () => {
   }
 
   it('renders the Root as a named group and holds back the Area until the image is measured', async () => {
-    const { root, image, area, input, status } = crop()
+    const { root, image, area, input, status } = crop({}, 'photo.png')
     await flush()
     expect(root.getAttribute('role')).toBe('group')
     expect(root.getAttribute('aria-label')).toBe('Image cropper')
@@ -108,6 +112,42 @@ describe('imageCropperPrimitive in the DOM', () => {
     expect(onValueChange).toHaveBeenCalledTimes(calls)
   })
 
+  it.each([
+    { key: 'Home', x: -480, endpoint: 'aria-valuemin' },
+    { key: 'End', x: 720, endpoint: 'aria-valuemax' },
+  ])(
+    'reports unrestricted $key coordinates to the form and slider',
+    async ({ key, x, endpoint }) => {
+      layout()
+      const onValueChange = vi.fn()
+      const { area, input } = crop({ restrictToImage: false, onValueChange })
+      await flush()
+      expect(area.element.isConnected).toBe(true)
+      expect(area.element.getAttribute('aria-valuenow')).toBe('120')
+      area.element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await flush()
+      expect(onValueChange.mock.calls.at(-1)![0].x).toBe(x)
+      expect(JSON.parse(input.value).x).toBe(x)
+      expect(area.element.getAttribute(endpoint)).toBe(String(x))
+      expect(area.element.getAttribute('aria-valuenow')).toBe(String(x))
+      expect(area.element.getAttribute('aria-valuetext')).toContain(`${x} pixels from the left`)
+
+      onValueChange.mockClear()
+      area.element.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))
+      await flush()
+      expect(onValueChange).not.toHaveBeenCalled()
+    },
+  )
+
+  it('allows native touch gestures throughout a disabled cropper', async () => {
+    layout()
+    const { viewport, area, handle } = crop({ disabled: true })
+    await flush()
+    for (const element of [viewport, area.element, handle.element]) {
+      expect(element.getAttribute('style')).toMatch(/touch-action:\s*auto/)
+    }
+  })
+
   it('hides every Handle from the accessibility tree with no role and no tab index', async () => {
     layout()
     const { instance, area, handle } = crop()
@@ -137,6 +177,7 @@ describe('imageCropperPrimitive in the DOM', () => {
     )
     expect(warn).not.toHaveBeenCalled()
     area.element.append(detached)
+    expect(second.isConnected).toBe(true)
     ;(instance.api as unknown as { controller: { update(): void } }).controller.update()
     expect(warn).toHaveBeenCalledTimes(1)
     expect(String(warn.mock.calls[0][0])).toContain('bottom')

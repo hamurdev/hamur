@@ -139,6 +139,18 @@ const runtimeOf = (api: unknown) => api as MenuRuntime
 
 const disabledOf = (state: View, props: { disabled?: boolean }) =>
   Boolean(props.disabled) || state.disabled
+
+// Adapters resolve render-element precedence. Both menu roles ignore blank labels.
+type MenuName = { named?: string | boolean | null; labelledBy?: string | undefined }
+const nameProps = {
+  named: /* @__PURE__ */ opt.value<MenuName['named']>({ internal: true }),
+  labelledBy: /* @__PURE__ */ opt.value<string>({ internal: true }),
+}
+const menuLabelledBy = (state: View, _: Options, { named, labelledBy }: MenuName) => {
+  if (labelledBy?.trim()) return labelledBy
+  return (typeof named === 'string' ? named.trim() : named) ? undefined : state.labelledBy
+}
+
 const itemProps = (closeOnClick: boolean) => ({
   key: /* @__PURE__ */ opt.id({ internal: true }),
   filterGroup: filterGroup(),
@@ -404,7 +416,7 @@ function menuSlots(slot: any, kind: MenuKind) {
       props: {
         finalFocus: /* @__PURE__ */ opt.value(),
         initialFocus: /* @__PURE__ */ opt.value(),
-        named: /* @__PURE__ */ opt.boolean({ default: false, internal: true }),
+        ...nameProps,
       },
       attrs: {
         // A filterable popup is a dialog holding the input; a `list` part takes the menu role.
@@ -417,8 +429,8 @@ function menuSlots(slot: any, kind: MenuKind) {
             ? 'horizontal'
             : undefined,
         // An `aria-label` of the consumer's names the popup instead (`named`).
-        'aria-labelledby': (state: View, _: Options, props: { named: boolean }) =>
-          props.named || (state.listPresent && !state.filterable) ? undefined : state.labelledBy,
+        'aria-labelledby': (state: View, _: Options, props: MenuName) =>
+          state.listPresent && !state.filterable ? undefined : menuLabelledBy(state, _, props),
         'data-rootownerid': (state: View) => state.rootId,
         style: starting,
         ...openAttrs,
@@ -610,14 +622,13 @@ function menuSlots(slot: any, kind: MenuKind) {
     }),
     groupLabel: slot({ attrs: { role: 'presentation', 'aria-hidden': 'true' } }),
     list: slot({
-      props: { named: /* @__PURE__ */ opt.boolean({ default: false, internal: true }) },
+      props: nameProps,
       attrs: {
         role: 'menu',
         tabindex: '-1',
         'aria-orientation': (_: View, options: Options) =>
           options.orientation === 'horizontal' ? 'horizontal' : undefined,
-        'aria-labelledby': (state: View, _: Options, props: { named: boolean }) =>
-          props.named ? undefined : state.labelledBy,
+        'aria-labelledby': menuLabelledBy,
       },
       on: {
         keydown: (event: KeyboardEvent, part: any) =>

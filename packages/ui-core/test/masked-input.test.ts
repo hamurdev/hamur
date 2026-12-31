@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   MaskedInputHistory,
+  conformMaskedInput,
   conformMaskedInputText,
   formatMaskedInput,
   formatMaskedInputValue,
@@ -15,6 +16,7 @@ import {
 } from '../src'
 import type { MaskedInputMask, MaskedInputTokens } from '../src'
 
+const letterOrDigitMask = (value: string) => (value.startsWith('A') ? 'aa' : '99')
 const PHONE = '(999) 999-9999'
 const PLATE_TOKENS: MaskedInputTokens = {
   A: { pattern: /[A-Z]/, transform: (char) => char.toUpperCase() },
@@ -161,6 +163,21 @@ describe('formatMaskedInputValue', () => {
   })
 })
 
+describe('conformMaskedInput', () => {
+  it('resolves a longer mask before truncating the incoming value', () => {
+    expect(conformMaskedInput('123456', (value) => (value.length > 3 ? '999999' : '999'))).toBe(
+      '123456',
+    )
+  })
+
+  it('chooses letter slots from the normalized incoming value', () => {
+    expect(formatMaskedInput('AB', letterOrDigitMask)).toBe('AB')
+    expect(
+      conformMaskedInput('#AB', letterOrDigitMask, { normalizeValue: (text) => text.slice(1) }),
+    ).toBe('AB')
+  })
+})
+
 describe('conformMaskedInputText', () => {
   it('fills the slots with fitting characters', () => {
     expect(conformMaskedInputText('5551234567', parts(PHONE))).toEqual({
@@ -302,6 +319,30 @@ describe('getMaskedInputEdit', () => {
     })
   })
 
+  it.each(['insertText', 'insertFromPaste'])(
+    'preserves selected digits when %s contains only a recognized literal',
+    (inputType) => {
+      expect(edit('12-34', [3, 5], inputType, '-', { mask: '99-99' })).toEqual({
+        value: '1234',
+        text: '12-34',
+        selectionStart: 3,
+        selectionEnd: 5,
+        rejected: false,
+        attempted: '12--',
+      })
+    },
+  )
+
+  it('still replaces selected digits when a pasted literal is followed by digits', () => {
+    expect(edit('12-34', [3, 5], 'insertFromPaste', '-56', { mask: '99-99' })).toMatchObject({
+      value: '1256',
+      text: '12-56',
+      selectionStart: 5,
+      selectionEnd: 5,
+      rejected: false,
+    })
+  })
+
   it('consumes a typed literal without moving the caret', () => {
     expect(edit('(555', 4, 'insertText', ')')).toMatchObject({
       value: '555',
@@ -424,6 +465,15 @@ describe('getMaskedInputPattern', () => {
     expect(getMaskedInputPattern(parts('#', { '#': { pattern: /[a-z]/i } }))).toBeUndefined()
   })
 
+  it.each(['raw', 'formatted'] as const)('requires every optional slot in %s values', (form) => {
+    const mask = parts(['🟢', /\d?/, /\d?/, '!'])
+    const pattern = getMaskedInputPattern(mask, form)
+    const regexp = new RegExp(`^(?:${pattern})$`, 'v')
+    const value = (raw: string) => (form === 'raw' ? raw : formatMaskedInputValue(raw, mask).text)
+    expect(regexp.test(value('1'))).toBe(false)
+    expect(regexp.test(value('12'))).toBe(true)
+  })
+
   it('matches nothing incomplete and leaves the empty value to required', () => {
     const regexp = new RegExp(`^(?:${getMaskedInputPattern(parts(PHONE))})$`, 'v')
     expect(regexp.test('555')).toBe(false)
@@ -436,6 +486,23 @@ describe('keyboard hints', () => {
   it('is numeric when every slot is a digit slot, literals aside', () => {
     expect(getMaskedInputMode(parts(PHONE))).toBe('numeric')
     expect(getMaskedInputMode(parts('AB-9999', { A: undefined, B: undefined }))).toBe('numeric')
+  })
+
+  it.each([
+    { pattern: /\d/, mode: 'numeric' },
+    { pattern: /[0-9]/, mode: 'numeric' },
+    { pattern: /[1-5]/, mode: 'numeric' },
+    { pattern: /[0-9#]/, mode: 'text' },
+    { pattern: /[0-9Ω]/, mode: 'text' },
+  ])('uses $mode for $pattern', ({ pattern, mode }) => {
+    const mask = parseMaskedInputMask([pattern])
+    expect(mask.digitOnly).toBe(mode === 'numeric')
+    expect(getMaskedInputMode(mask.parts)).toBe(mode)
+  })
+
+  it('keeps digit normalization for slots that also accept symbols', () => {
+    const mask = parts([/[0-9#]/, /[0-9#]/])
+    expect(conformMaskedInputText('١#', mask).value).toBe('1#')
   })
 
   it('is text when a slot takes letters', () => {

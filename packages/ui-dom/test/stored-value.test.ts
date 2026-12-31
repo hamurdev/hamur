@@ -92,6 +92,14 @@ it('sends a cookie value to the other tabs and drops a malformed one', () => {
   expect(second.onReceive).toHaveBeenCalledTimes(1)
 })
 
+it('does not send a rejected cookie write to another tab', () => {
+  const first = watch({ storage: 'cookie' })
+  const second = watch({ storage: 'cookie' })
+  vi.spyOn(document, 'cookie', 'set').mockImplementation(() => {})
+  expect(first.stored.write('7')).toBe(false)
+  expect(second.onReceive).not.toHaveBeenCalled()
+})
+
 it('survives storage that throws, and then does not read it back', () => {
   localStorage.setItem(KEY, '1')
   const { stored, onReceive } = watch()

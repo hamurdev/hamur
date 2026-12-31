@@ -3196,6 +3196,12 @@
   "otherExports": [],
   "parity": [
     {
+      "id": "angular:Item:rejection:extra",
+      "message": "angular Item declares `rejection`, which React does not",
+      "allowed": "An Angular author writes the `@for` over the List's `rejections()`, so the Item takes the record it shows as an input; the other adapters' List renders the Items and passes each its record through context.",
+      "tracked": null
+    },
+    {
       "id": "web:Root:inputRef:missing",
       "message": "web Root lacks `inputRef`",
       "allowed": "The generated manifest declares no attribute, property or event for it on this part: a prop of the React adapters that the web element does not take as an option.",

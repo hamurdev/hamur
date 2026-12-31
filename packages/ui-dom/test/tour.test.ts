@@ -397,6 +397,95 @@ describe('TourController', () => {
     expect(onStepChange).not.toHaveBeenCalled()
   })
 
+  it('remeasures changed spotlight padding', () => {
+    const target = { getBoundingClientRect: () => rect(100, 100, 50, 40) }
+    const { state, commit } = setup({ steps: [{ id: 'one', target }] })
+    expect(state.view.hole?.rect.x).toBe(92)
+    state.steps = [{ id: 'one', target, spotlightPadding: 5, spotlightRadius: 2 }]
+    commit()
+    expect(state.view.hole?.rect.x).toBe(95)
+    expect(state.view.hole?.radii.topLeft).toBe(2)
+  })
+
+  it('moves the description and inside set when a shown step changes target', () => {
+    const { state, insideElements, commit } = setup()
+    const a = document.getElementById('a')!
+    const b = document.getElementById('b')!
+    expect(a.getAttribute('aria-describedby')).toBe('note desc')
+    expect(insideElements.has(a)).toBe(true)
+    state.steps = [{ id: 'one', target: '#b' }]
+    commit()
+    expect(state.view.target).toBe(b)
+    expect(a.getAttribute('aria-describedby')).toBe('note')
+    expect(b.getAttribute('aria-describedby')).toBe('desc')
+    expect(insideElements.has(a)).toBe(false)
+    expect(insideElements.has(b)).toBe(true)
+    state.steps = [{ id: 'one', target: '#b', spotlight: false }]
+    commit()
+    expect(state.view.spotlightElement).toBeNull()
+  })
+
+  it('stops waiting when a controlled owner ignores the skip request', () => {
+    vi.useFakeTimers()
+    const { state, commit, onStepChange, controller } = setup({ controlled: true })
+    state.steps[1] = { id: 'two', target: '#missing' }
+    state.step = 'two'
+    commit()
+    expect(state.view.resolving).toBe(true)
+    vi.advanceTimersByTime(3000)
+    commit()
+    expect(onStepChange).toHaveBeenCalledWith(
+      'three',
+      expect.objectContaining({ reason: 'target-missing' }),
+    )
+    expect(state.view.resolving).toBe(false)
+    expect(controller.next('next-press')).toBe(true)
+  })
+
+  it('retries a failed controlled step when the owner replaces its target', () => {
+    const { state, commit, onStepChange } = setup({ controlled: true, targetTimeout: 0 })
+    state.steps[1] = { id: 'two', target: '#missing' }
+    state.step = 'two'
+    commit()
+    commit()
+    expect(state.view.shownStepId).toBe('one')
+    expect(onStepChange).toHaveBeenCalledTimes(1)
+    state.steps[1] = { id: 'two', target: '#b' }
+    commit()
+    expect(state.view.shownStepId).toBe('two')
+    expect(state.view.target).toBe(document.getElementById('b'))
+  })
+
+  it('finds an existing target when its selector starts matching', async () => {
+    vi.useFakeTimers()
+    const { state, commit } = setup()
+    state.steps[1] = { id: 'two', target: '[data-ready]' }
+    state.step = 'two'
+    commit()
+    expect(state.view.resolving).toBe(true)
+    const b = document.getElementById('b')!
+    b.setAttribute('data-ready', '')
+    await Promise.resolve()
+    vi.advanceTimersByTime(20)
+    expect(state.view.target).toBe(b)
+    expect(state.view.resolving).toBe(false)
+  })
+
+  it.each(['ArrowLeft', 'ArrowRight'])('leaves %s to a toolbar inside the target', (key) => {
+    const { onStepChange } = setup({
+      step: 'two',
+      steps: [
+        { id: 'one', target: '#b' },
+        { id: 'two', target: '#a' },
+        { id: 'three', target: null },
+      ],
+    })
+    const button = document.getElementById('a-inner')!
+    document.getElementById('a')!.setAttribute('role', 'toolbar')
+    expect(keydown(button, key).defaultPrevented).toBe(false)
+    expect(onStepChange).not.toHaveBeenCalled()
+  })
+
   it('keeps showing the current step while the next target resolves, then switches', () => {
     vi.useFakeTimers()
     const { controller, state, act } = setup({
@@ -633,6 +722,24 @@ describe('TourController', () => {
       rtl.act(() => keydown(rtl.popup, 'ArrowLeft'))
       expect(rtl.onStepChange).toHaveBeenLastCalledWith('two', expect.anything())
     })
+
+    it.each(['altKey', 'ctrlKey', 'metaKey', 'shiftKey'] as const)(
+      'leaves arrow shortcuts with %s to the browser or application',
+      (modifier) => {
+        const { state, onStepChange, popup, act } = setup({ step: 'two' })
+        const target = document.getElementById('b')!
+        for (const element of [popup, target]) {
+          for (const key of ['ArrowLeft', 'ArrowRight']) {
+            act(() => {
+              const event = keydown(element, key, { [modifier]: true })
+              expect(event.defaultPrevented).toBe(false)
+            })
+            expect(state.view.shownStepId).toBe('two')
+            expect(onStepChange).not.toHaveBeenCalled()
+          }
+        }
+      },
+    )
 
     it('does nothing at the ends and never closes', () => {
       const { onStepChange, setOpen, popup, act } = setup({ step: 'three' })

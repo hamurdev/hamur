@@ -749,6 +749,21 @@ describe.skipIf(!ported)('<Scheduler />', () => {
       expect(heading().textContent).toBe(monthText(date))
     })
 
+    it('releases the previous actions ref on replacement and unmount', async () => {
+      const first: ActionsRef = { current: null }
+      const second: ActionsRef = { current: null }
+      const { setProps, unmount } = await render(<Week rootProps={{ actionsRef: first }} />)
+      await settle()
+      expect(first.current?.next).toBeTypeOf('function')
+      await setProps({ rootProps: { actionsRef: second } })
+      await settle()
+      expect(second.current?.next).toBeTypeOf('function')
+      expect(first.current).toBeNull()
+      await act(async () => unmount())
+      await settle()
+      expect(second.current).toBeNull()
+    })
+
     it('changes the date with actionsRef’s next, previous, today and goTo with imperative-action', async () => {
       const actionsRef: ActionsRef = { current: null }
       const onDateChange = vi.fn()
@@ -1042,6 +1057,23 @@ describe.skipIf(!ported)('<Scheduler />', () => {
       expect(tabStops()).toEqual([`slot-${TUE('09:00')}`])
     })
 
+    it('returns to an earlier available slot when today’s last slot is unavailable', async () => {
+      const now = TUE('13:30')
+      await render(
+        <Week
+          events={[]}
+          rootProps={{ now, isSlotUnavailable: (start: string) => start === now }}
+        />,
+      )
+
+      expect(screen.getByRole('gridcell', { name: slotName(now) })).toHaveAttribute(
+        'aria-disabled',
+        'true',
+      )
+      const first = screen.getByRole('gridcell', { name: slotName(TUE('08:00')) })
+      expect(gridcells().filter((element) => element.tabIndex === 0)).toEqual([first])
+    })
+
     it('puts the tab stop on today’s first visible slot when now is outside the window', async () => {
       await render(<Week rootProps={{ now: TUE('16:00') }} />)
 
@@ -1119,6 +1151,25 @@ describe.skipIf(!ported)('<Scheduler />', () => {
         expect(slot(TUE('09:30'))).toHaveFocus()
       })
       expect(values(onDateChange)).toEqual(['2026-11-17', TODAY])
+    })
+
+    it('keeps focus on the tab stop when the next page has an unavailable slot', async () => {
+      const blocked = '2026-11-17T09:30'
+      await render(
+        <Week
+          events={[]}
+          rootProps={{ isSlotUnavailable: (start: string) => start === blocked }}
+        />,
+      )
+      await focus(screen.getByRole('gridcell', { name: slotName(TUE('09:30')) }))
+
+      await pressKey('PageDown')
+
+      const closed = await screen.findByRole('gridcell', { name: slotName(blocked) })
+      expect(closed).toHaveAttribute('aria-disabled', 'true')
+      const next = screen.getByRole('gridcell', { name: slotName('2026-11-17T10:00') })
+      await waitFor(() => expect(next).toHaveFocus())
+      expect(gridcells().filter((element) => element.tabIndex === 0)).toEqual([next])
     })
 
     it('skips unavailable slots', async () => {

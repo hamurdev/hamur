@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { HOLD_OR_LATCH_DELAY } from '@hamur/ui-core'
 import { HoldOrLatchController } from '../src/hold-or-latch'
+
+const pointer = (type: string, target: EventTarget, init: PointerEventInit = {}) =>
+  target.dispatchEvent(
+    new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, ...init }),
+  )
 
 describe('HoldOrLatchController', () => {
   let button: HTMLButtonElement
@@ -42,10 +48,6 @@ describe('HoldOrLatchController', () => {
     vi.useRealTimers()
   })
 
-  const pointer = (type: string, target: EventTarget, init: PointerEventInit = {}) =>
-    target.dispatchEvent(
-      new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, ...init }),
-    )
   const key = (type: string, name: string, init: KeyboardEventInit = {}, target = button) =>
     target.dispatchEvent(
       new KeyboardEvent(type, { bubbles: true, cancelable: true, key: name, ...init }),
@@ -56,7 +58,7 @@ describe('HoldOrLatchController', () => {
     pointer('pointerdown', button)
     expect(params.onStart).toHaveBeenCalledTimes(1)
     expect(controller.isHeld()).toBe(true)
-    vi.advanceTimersByTime(500)
+    vi.advanceTimersByTime(HOLD_OR_LATCH_DELAY)
     pointer('pointerup', document)
     expect(params.onEnd.mock.calls.map((call) => call.slice(0, 2))).toEqual([['stop', 'release']])
     expect(controller.isHeld()).toBe(false)
@@ -66,7 +68,7 @@ describe('HoldOrLatchController', () => {
 
   it('latches on a sooner release and swallows only its own click', () => {
     pointer('pointerdown', button)
-    vi.advanceTimersByTime(499)
+    vi.advanceTimersByTime(HOLD_OR_LATCH_DELAY - 1)
     pointer('pointerup', document)
     expect(params.onEnd.mock.calls[0]!.slice(0, 2)).toEqual(['latch', 'release'])
     expect(click(1)).toBe(false)
@@ -127,11 +129,71 @@ describe('HoldOrLatchController', () => {
     }
     expect(controller.isHeld()).toBe(true)
     expect(params.onStart).toHaveBeenCalledTimes(1)
-    vi.advanceTimersByTime(500)
+    vi.advanceTimersByTime(HOLD_OR_LATCH_DELAY)
     pointer('pointerup', button)
     expect(params.onEnd.mock.calls[0].slice(0, 2)).toEqual(['stop', 'release'])
     expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 1 }))).toBe(false)
     expect(click(1)).toBe(true)
+  })
+
+  it('ignores a competing press released after the original hold', () => {
+    pointer('pointerdown', button)
+    pointer('pointerdown', button, { pointerId: 2 })
+    vi.advanceTimersByTime(HOLD_OR_LATCH_DELAY)
+    pointer('pointerup', button)
+    expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 1 }))).toBe(false)
+    pointer('pointerup', button, { pointerId: 2 })
+    expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 2 }))).toBe(false)
+    expect(params.onStart).toHaveBeenCalledTimes(1)
+    expect(params.onEnd.mock.calls.map((call) => call.slice(0, 2))).toEqual([['stop', 'release']])
+    expect(click(0)).toBe(true)
+  })
+
+  it.each(['pointercancel', 'pointerup', 'blur', 'dispose', 'reuse'])(
+    'releases the competing pointer after %s',
+    (cause) => {
+      pointer('pointerdown', button)
+      pointer('pointerdown', button, { pointerId: 2 })
+      pointer('pointerup', button)
+      expect(click(1)).toBe(false)
+      if (cause === 'dispose') controller.dispose()
+      else if (cause === 'blur') window.dispatchEvent(new Event('blur'))
+      else if (cause === 'reuse') {
+        params.canStart = false
+        pointer('pointerdown', button, { pointerId: 2 })
+      } else {
+        pointer(cause, document, { pointerId: 2 })
+        if (cause === 'pointerup') vi.advanceTimersByTime(0)
+      }
+      expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 2 }))).toBe(true)
+    },
+  )
+
+  it('leaves a later press to its own mouse click after a lock', () => {
+    pointer('pointerdown', button)
+    controller.drop()
+    params.canStart = false
+    pointer('pointerdown', button, { pointerId: 2 })
+    pointer('pointerup', button, { pointerId: 2 })
+    expect(click(1)).toBe(true)
+    pointer('pointerup', button)
+    expect(controller.click(new PointerEvent('click', { detail: 1, pointerId: 1 }))).toBe(false)
+  })
+
+  it('allows the context menu during a keyboard hold', () => {
+    key('keydown', ' ')
+    expect(controller.isHeld()).toBe(true)
+    expect(pointer('contextmenu', button)).toBe(true)
+  })
+
+  it('only ends an Enter hold when the initiating key is released', () => {
+    key('keydown', 'Enter', { code: 'Enter' })
+    key('keydown', 'Enter', { code: 'NumpadEnter' })
+    expect(key('keyup', 'Enter', { code: 'NumpadEnter' })).toBe(true)
+    expect(controller.isHeld()).toBe(true)
+    expect(key('keyup', 'Enter', { code: 'Enter' })).toBe(false)
+    expect(controller.isHeld()).toBe(false)
+    expect(params.onEnd).toHaveBeenCalledTimes(1)
   })
 
   it('does not consume the release click for a different pointer', () => {
@@ -170,6 +232,19 @@ describe('HoldOrLatchController', () => {
     expect(params.onMove.mock.calls[0]!.slice(0, 2)).toEqual([-30, 10])
   })
 
+  it('keeps the hold when a descendant loses pointer capture', () => {
+    const child = button.appendChild(document.createElement('span'))
+    pointer('pointerdown', button)
+    pointer('lostpointercapture', child)
+    expect(controller.isHeld()).toBe(true)
+    expect(params.onEnd).not.toHaveBeenCalled()
+    pointer('lostpointercapture', button)
+    expect(controller.isHeld()).toBe(false)
+    expect(params.onEnd.mock.calls.map((call) => call.slice(0, 2))).toEqual([
+      ['stop', 'lostpointercapture'],
+    ])
+  })
+
   it('does what the component says for an interruption', () => {
     pointer('pointerdown', button)
     pointer('pointercancel', document)
@@ -192,7 +267,7 @@ describe('HoldOrLatchController', () => {
     expect(key('keydown', ' ')).toBe(false)
     expect(key('keydown', ' ', { repeat: true })).toBe(false)
     expect(params.onStart).toHaveBeenCalledTimes(1)
-    vi.advanceTimersByTime(600)
+    vi.advanceTimersByTime(HOLD_OR_LATCH_DELAY + 100)
     key('keyup', 'a')
     expect(controller.isHeld()).toBe(true)
     expect(key('keyup', ' ', {}, other)).toBe(false)

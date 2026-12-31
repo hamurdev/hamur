@@ -1,3 +1,4 @@
+import { bindActions } from '@hamur/ui-dom/actions-ref'
 import { createTextVNode, h, inject, onMounted, onUpdated, provide, useId, watchEffect } from 'vue'
 import type { InjectionKey, PropType, VNode } from 'vue'
 import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
@@ -201,9 +202,9 @@ const schedulerRoot: RootCapability<{
     const sync = () => api.sync()
     onMounted(sync)
     onUpdated(sync)
-    watchEffect(() => {
-      const actionsRef = props.actionsRef as { current: SchedulerActions | null } | undefined
-      if (actionsRef) actionsRef.current = api.controller.actions
+    watchEffect((cleanup) => {
+      const ref = props.actionsRef as { current: SchedulerActions | null } | undefined
+      cleanup(bindActions(ref, api.controller.actions, 'next'))
     })
     return {
       attrs(rest) {

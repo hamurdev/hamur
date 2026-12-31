@@ -128,6 +128,75 @@ describe("ui verify", () => {
     })
   })
 
+  test("gives pull request jobs priority without changing the pool for main or scheduled runs", () => {
+    const priority = "${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}"
+    const pr = ["gate", "verify", "plan", "tests", "showcase-ssr", "site-size", "nuxt", "verified"]
+    for (const [name, job] of Object.entries(workflow.jobs)) {
+      expect(labels(job)[0]!.endsWith(priority), name).toBe(pr.includes(name))
+    }
+  })
+
+  test("only a successful test matrix records the merge tree, and main still runs after-merge", () => {
+    const { verified, plan, tests } = workflow.jobs
+    const tree = verified!.steps.find((step) => step.run?.includes("HEAD^{tree}"))
+    expect(tree?.if).toBe("needs.tests.result == 'success'")
+    expect(verified!.steps.at(-1)!.with!.path).toBe("${{ runner.temp }}/verified/")
+    expect(plan!.if).toContain("needs.gate.outputs.tested != 'true'")
+    expect(tests!.if).toBe(plan!.if!)
+    expect(workflow.jobs["after-merge"]!.if).not.toContain("outputs.tested")
+  })
+
+  const passed = ".github/workflows/ui-verify.yml pull_request success head"
+  test.each([
+    ["same tree", passed, "merged", true],
+    ["changed tree", passed, "other", false],
+    ["legacy artifact", passed, "", false],
+    ["different PR revision", passed + "2", "merged", false],
+    ["another workflow", passed.replace("ui-verify", "check"), "merged", false],
+    ["failed run", passed.replace("success", "failure"), "merged", false],
+    ["missing run", "", "merged", false],
+  ] as const)("ui verify reuse: %s", async (_, source, tree, tested) => {
+    const dir = await mkdtemp(join(tmpdir(), "ui-reuse-"))
+    try {
+      const reuse = workflow.jobs.gate!.steps.find((step) => step.id === "reuse")!
+      const mocks = `
+gh() {
+  case "$1 $2" in
+    "api repos/test/commits/push/pulls") echo head ;;
+    "api repos/test/actions/artifacts?"*) echo 1 ;;
+    "api repos/test/actions/runs/1") echo "$SOURCE" ;;
+    "run download")
+      mkdir "$RUNNER_TEMP/verified"
+      echo base > "$RUNNER_TEMP/verified/base"
+      if [ -n "$TREE" ]; then echo "$TREE" > "$RUNNER_TEMP/verified/tree"; fi ;;
+    *) return 1 ;;
+  esac
+}
+git() {
+  [ "$1" = rev-parse ] && [ "$2" = 'HEAD^{tree}' ] || return 1
+  echo merged
+}
+`
+      const output = join(dir, "output")
+      const proc = Bun.spawn(["bash", "-e", "-c", mocks + reuse.run!], {
+        cwd: dir,
+        env: {
+          ...process.env,
+          RUNNER_TEMP: dir,
+          REPO: "test",
+          SHA: "push",
+          SOURCE: source,
+          TREE: tree,
+          GITHUB_OUTPUT: output,
+        },
+      })
+      expect(await proc.exited).toBe(0)
+      expect(await readFile(output, "utf8")).toBe(`skip=${tested}\ntested=${tested}\n`)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   test("drafts skip the gate and every downstream job even when a skipped gate has no outputs", () => {
     expect(workflow.jobs.gate!.if).toBe(
       "${{ !github.event.pull_request.draft && (github.event_name == 'push' || github.event_name == 'pull_request') }}",
@@ -160,12 +229,9 @@ describe("ui verify", () => {
     expect(after.if).toBe(
       "${{ !github.event.pull_request.draft && !cancelled() && github.event_name != 'pull_request' && needs.gate.outputs.inert != 'true' }}",
     )
-    const types = workflow.jobs["site-types"]!
-    expect(types.if).toContain("needs.gate.outputs.site == 'true'")
-    const left = [
-      ...workflow.jobs.verify!.steps.filter(({ if: when }) => when?.includes("needs.gate.outputs.site == 'true'")),
-      ...types.steps.filter(({ run }) => /shapes\.ts|svelte-check|tsc/.test(run ?? "")),
-    ]
+    const left = [workflow.jobs.verify!, workflow.jobs["site-size"]!].flatMap(({ steps }) =>
+      steps.filter(({ if: when }) => when?.includes("needs.gate.outputs.site == 'true'")),
+    )
     expect(left).toHaveLength(5)
     for (const { run } of left) expect(after.steps.map((step) => step.run)).toContain(run)
     const modes = (steps: typeof after.steps) =>

@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as core from '../src'
+import {
+  getWeekCalendarGrid,
+  getWeekFocusTarget,
+  resolveWeekCalendarModel,
+} from '../src/weekCalendar'
 
 const {
   ISO_WEEK_RULE,
@@ -180,6 +185,29 @@ describe.skipIf(!ported)('week arithmetic', () => {
       expect(getWeekOfDate('2027-01-01', ISO).weekYear).toBe(2026)
       expect(yearOf('2027-01-01')).toBe(2027)
     })
+  })
+
+  it('counts the partial first week once and moves between the real row starts', () => {
+    const model = resolveWeekCalendarModel({
+      locale: 'en-US',
+      firstDayOfWeek: 0,
+      minimalDays: 1,
+      visibleMonth: '0001-01',
+      value: '0001-01-06',
+    })
+    expect(getWeeksInWeekYear(1, US)).toBe(52)
+    expect(getWeekOfDate('0001-01-01', US)).toEqual({
+      start: '0001-01-01',
+      end: '0001-01-06',
+      week: 1,
+      weekYear: 1,
+    })
+    const { weeks } = getWeekCalendarGrid(model)
+    expect(weeks[0].week.start).toBe('0001-01-01')
+    expect(weeks[1].week).toMatchObject({ start: '0001-01-07', week: 2 })
+    expect(model.tabStop).toBe('0001-01-01')
+    expect(getWeekFocusTarget(model, '0001-01-01', 'ArrowDown')).toBe('0001-01-07')
+    expect(getWeekFocusTarget(model, '0001-01-07', 'ArrowUp')).toBe('0001-01-01')
   })
 
   describe('getWeeksInWeekYear', () => {

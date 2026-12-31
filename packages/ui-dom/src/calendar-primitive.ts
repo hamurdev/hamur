@@ -69,10 +69,11 @@ import {
   checkCalendarPart,
   createCalendarChangeDetails,
   getCalendarHiddenInputs,
-  getTodayDate,
   resolveCalendarCellUnit,
   runCalendarChange,
 } from './calendar'
+import { calendarToday, watchCalendarToday } from './calendar-today'
+import type { CalendarClock } from './calendar-today'
 import type { CalendarControllerParams, CalendarMonthChangeReason } from './calendar'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
@@ -105,8 +106,6 @@ export interface CalendarBox {
         visibleYear: YearString | null
       }
     | undefined
-  /** Today from the clock, for a time zone, once the client renders. */
-  today?: { zone: string | undefined; date: DateString } | undefined
   root?: HTMLElement | null | undefined
   hidden?: HTMLInputElement | null | undefined
   commit?: ((value: CalendarValue, reason: CalendarChangeReason, event: Event) => void) | undefined
@@ -134,6 +133,7 @@ export interface CalendarState {
   /** Raised each time the controller's interaction state changes. */
   readonly revision: number
   readonly hydrated: boolean
+  readonly clock?: CalendarClock
   readonly box: CalendarBox
   readonly field: FieldState
 }
@@ -268,17 +268,6 @@ const visibleYearOf = (state: CalendarState, options: CalendarOptions) =>
       ? state.pageYear
       : initialOf(state, options).visibleYear
 
-/** Today: the `today` option, else the clock's date once the client renders. */
-function todayOf(state: CalendarState, options: CalendarOptions) {
-  if (options.today != null) return options.today
-  if (!state.hydrated) return null
-  const { box } = state
-  if (!box.today || box.today.zone !== options.timeZone) {
-    box.today = { zone: options.timeZone, date: getTodayDate(options.timeZone) }
-  }
-  return box.today.date
-}
-
 /**
  * The controller's params of the state and the options, the same object while what they read
  * holds. A new revision makes new params, so every part reads the interaction state again.
@@ -290,7 +279,7 @@ function paramsOf(state: CalendarState, options: CalendarOptions) {
   const disabled = isDisabled(state, options)
   const visibleMonth = visibleMonthOf(state, options)
   const visibleYear = visibleYearOf(state, options)
-  const today = todayOf(state, options)
+  const today = calendarToday(state, options)
   const key = [
     state.revision,
     mode,
@@ -787,12 +776,12 @@ function bindRoot(el: Element, part: PartContext) {
   const controller = (part.api as CalendarApi).controller
   box.root = el as HTMLElement
   controller.setRoot(el as HTMLElement)
-  const nameCheck = new CalendarNameCheck()
+  const nameCheck = process.env.NODE_ENV !== 'production' ? new CalendarNameCheck() : null
   let highlighted: string | null | undefined
   const sync = (first: boolean) => {
     const options = part.options as CalendarOptions
     calendarModel(part.state, options)
-    nameCheck.check(el.getAttribute('aria-labelledby') ?? el.getAttribute('aria-label'))
+    nameCheck?.check(el)
     // A keyboard move into another page waits for its cells to render.
     controller.flushFocus()
     const next = getCalendarHighlightedValue(options)
@@ -806,7 +795,7 @@ function bindRoot(el: Element, part: PartContext) {
   const stop = part.watchProps?.(() => sync(false))
   return () => {
     stop?.()
-    nameCheck.dispose()
+    nameCheck?.dispose()
     if (box.root === el) {
       box.root = null
       controller.setRoot(null)
@@ -1029,10 +1018,12 @@ export function defineCalendar(name: string, unit: CalendarUnit, range: boolean)
       pageYear: undefined as string | null | undefined,
       revision: 0,
       hydrated: false,
+      clock: {} as CalendarClock,
       box: { unit, range, name: componentName } as CalendarBox,
     }),
     client: () => ({ hydrated: true }),
     api: (context): Omit<CalendarApi, 'fieldScope'> => {
+      watchCalendarToday(context)
       const { instance } = context
       const box = (context.state as unknown as CalendarState).box
       paramsOf(...viewOf(instance))
@@ -1040,7 +1031,7 @@ export function defineCalendar(name: string, unit: CalendarUnit, range: boolean)
       const options = () => viewOf(instance)[1]
       box.commit = (value, reason, event) => {
         const details = createCalendarChangeDetails(reason, event)
-        context.change('value', value as never, {
+        return context.change('value', value as never, {
           reason: details.reason as never,
           event,
           shared: details as never,

@@ -11,7 +11,7 @@ import { keeper, nativeTable, nativeTableSlots, numberOf } from '@hamur/ui-dom/n
 import { addStatus, afterCommit } from '../internals/commit'
 import { keyOf } from '../internals/composite'
 import { isRtl } from '../internals/field'
-import { authorLabels } from '../internals/labels'
+import { tableLabels, watchLabelAttributes } from '../internals/labels'
 import { ELEMENT_PREFIX } from '../internals/prefix'
 import { defineParts } from '../internals/primitive'
 import type { Elements, PartHooks } from '../internals/primitive'
@@ -61,18 +61,6 @@ function rowOf(row: HTMLElement): TreegridRowPart {
 }
 
 const keyed: PartHooks = { options: (host) => ({ key: keyOf(host) }) }
-
-/**
- * The author's `aria-label` and `aria-labelledby` on the table, read once it is there; a name set
- * on the Root element itself, its own slot prop, stays.
- */
-function tableLabels(host: HTMLElement) {
-  const table = host.firstElementChild
-  if (!table) return {}
-  return Object.fromEntries(
-    Object.entries(authorLabels(table)).filter(([, value]) => value !== undefined),
-  )
-}
 
 /** Whether two visible rows show the same: the row part a Row hands its parts changes only when it does. */
 const sameRow = (a: TreeRow | undefined, b: TreeRow) =>
@@ -184,18 +172,14 @@ const parts: Elements<typeof treegridPrimitive, typeof treegridTags> = definePar
           let bindings: ReturnType<typeof bindNative> | undefined
           const rows = bindRows(element, host, instance, () => bindings?.rescan())
           bindings = bindNative(element, host, instance, bindPart, rows.paint)
-          const labels = new MutationObserver(refresh)
-          labels.observe(element, {
-            attributes: true,
-            attributeFilter: ['aria-label', 'aria-labelledby'],
-          })
+          const stopLabels = watchLabelAttributes(element, refresh)
           const sync = () => (instance.api as unknown as TreegridApi).sync()
           const stop = afterCommit(host, instance, sync)
           queueMicrotask(() => {
             if (!instance.destroyed && host.isConnected) sync()
           })
           return () => {
-            labels.disconnect()
+            stopLabels()
             stop()
             rows.stop()
             bindings?.stop()

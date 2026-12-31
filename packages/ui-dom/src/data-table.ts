@@ -1,3 +1,4 @@
+import { NameCheck } from './name-check'
 import { RegistrationOrder, sectionOf } from './document-order'
 import {
   REASONS,
@@ -35,6 +36,7 @@ import {
   getRowCells,
   handleCellControlKey,
   isCellElement,
+  restoreRemovedCellFocus,
 } from './cell-controls'
 import { hasTextSelectionIn, isInsideControl } from './surface-press'
 import { RowSelection } from './row-selection'
@@ -111,6 +113,8 @@ export interface DataTableControllerParams {
   /** The total columns when they are windowed or sparse (`columnCount`): rows may differ then. */
   getColumnCount?: (() => number | undefined) | undefined
   getValue(): unknown
+  /** Called when the focused cell changes, in place of notifying the subscribers. */
+  onFocusChange?: (() => void) | undefined
   /** Reports a new value; returns whether it was applied (not canceled). */
   commit(value: unknown, reason: DataTableCommitReason, event: Event): boolean
   getSort(): DataTableSort
@@ -256,9 +260,9 @@ export class DataTableController {
   }
 
   /**
-   * Raised each time the registry, a cell's measure or the focused cell changes: what the parts
-   * render besides the props, so a renderer that re-renders on a notification can skip one that
-   * comes after it already rendered the change.
+   * Raised each time the registry, a cell's measure or (without `onFocusChange`) the focused cell
+   * changes: what the parts render besides the props, so a renderer that re-renders on a
+   * notification can skip one that comes after it already rendered the change.
    */
   get changes() {
     return this.changeCount
@@ -376,10 +380,9 @@ export class DataTableController {
   cellRemoved(cell: HTMLElement) {
     this.cellTargets.delete(cell)
     if (cell === this.focusedCell) {
-      const row = this.focusedRow
-      queueMicrotask(() => {
-        if (row && this.rowRegistrations.has(row) && !row.contains(cell)) this.focusAfterRemoval()
-      })
+      restoreRemovedCellFocus(cell, this.focusedRow, this.rowRegistrations, () =>
+        this.focusAfterRemoval(),
+      )
     }
   }
 
@@ -715,6 +718,32 @@ export class DataTableController {
     return at(first, 0)
   }
 
+  /**
+   * The focused cell, its row, the cell holding the tab stop and the mounted rows whose selection
+   * differs between two values.
+   */
+  getMarkedElements(previous?: unknown, next?: unknown) {
+    const { multiple, isRowEqualToValue } = this.getParams()
+    const stop = this.getTabStop()
+    const marked = [
+      this.focusedCell,
+      this.focusedRow,
+      stop && getDataTableRowCells(stop.row)[stop.column],
+    ]
+    if (!Object.is(previous, next)) {
+      for (const { element, getMeta } of this.rowRegistrations.values()) {
+        const { value } = getMeta()
+        if (
+          isListboxItemSelected(previous, value, multiple, isRowEqualToValue) !==
+          isListboxItemSelected(next, value, multiple, isRowEqualToValue)
+        ) {
+          marked.push(element)
+        }
+      }
+    }
+    return marked
+  }
+
   /** The element that takes focus for the tab stop: the cell's target. */
   getTabStopTarget(): HTMLElement | null {
     const stop = this.getTabStop()
@@ -909,8 +938,13 @@ export class DataTableController {
     }
     this.focusedCell = cell
     this.focusedRow = cell?.parentElement ?? null
-    this.changeCount += 1
-    this.notify()
+    const { onFocusChange } = this.getParams()
+    if (onFocusChange) {
+      onFocusChange()
+    } else {
+      this.changeCount += 1
+      this.notify()
+    }
   }
 
   private focusElement(element: HTMLElement) {
@@ -1560,23 +1594,9 @@ const NAME_WARNING =
   '`aria-labelledby` to <DataTable.Root>, so screen readers can announce it.'
 
 /** The development warning for a table without an accessible name, a tick after mount. */
-export class DataTableNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the table (aria-label, aria-labelledby, the Caption). */
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class DataTableNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 

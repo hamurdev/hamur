@@ -143,6 +143,27 @@ describe('the keys', () => {
     expect(focusText()).toBe('Issues')
   })
 
+  it('does not enter a nested navigation or take its keys when the inner row has them off', () => {
+    const { links, list } = navs.nav(SECTIONS)
+    const inner = navs.nav([{ text: 'Nested' }], { options: { navigationKeys: false } })
+    const wrapper = document.createElement('li')
+    wrapper.append(inner.root)
+    list.insertBefore(wrapper, links[1].item)
+    links[0].anchor.focus()
+    press('ArrowRight')
+    expect(focusText()).toBe('Issues')
+    inner.links[0].anchor.focus()
+    expect(press('Home')).toBe(true)
+    expect(focusText()).toBe('Nested')
+
+    const more = document.createElement('button')
+    more.textContent = 'More'
+    wrapper.append(more)
+    links[0].anchor.focus()
+    press('ArrowRight')
+    expect(document.activeElement).toBe(more)
+  })
+
   it('finds the Items inside an element that wraps them', () => {
     const { links, list } = navs.nav(SECTIONS)
     const wrapper = document.createElement('div')
@@ -177,6 +198,43 @@ describe('the development warnings', () => {
     navs.nav(SECTIONS)
     await tick()
     expect(hasWarning(SECTION_NAV_ACTIVE_WARNING)).toBe(false)
+  })
+
+  it('does not count the active Link of a nested navigation', async () => {
+    const { links } = navs.nav(SECTIONS)
+    navs.nav(SECTIONS, { parent: links[1].item })
+    await tick()
+    expect(hasWarning(SECTION_NAV_ACTIVE_WARNING)).toBe(false)
+  })
+
+  it('checks landmark references without using its own content as the name', async () => {
+    const { root } = navs.nav(SECTIONS, { named: false })
+    root.setAttribute('aria-labelledby', 'missing empty')
+    const label = document.createElement('span')
+    label.id = 'empty'
+    document.body.append(label)
+    await tick()
+    expect(hasWarning(SECTION_NAV_ROOT_NAME_WARNING)).toBe(true)
+  })
+
+  it('accepts a referenced hidden label and a visible image beside hidden text', async () => {
+    const { root, links } = navs.nav([{}], { named: false })
+    root.setAttribute('aria-labelledby', 'missing name')
+    const label = document.createElement('span')
+    label.id = 'name'
+    label.hidden = true
+    label.textContent = 'Sections'
+    document.body.append(label)
+    links[0].anchor.innerHTML = '<span hidden>count</span><img alt="Code">'
+    await tick()
+    expect(warnings).toEqual([])
+  })
+
+  it.each(['hidden', 'aria-hidden="true"'])('ignores a Link’s %s text', async (attr) => {
+    const { links } = navs.nav([{}])
+    links[0].anchor.innerHTML = `<span ${attr}>Code</span>`
+    await tick()
+    expect(hasWarning(SECTION_NAV_LINK_NAME_WARNING)).toBe(true)
   })
 
   it('warns about a Root with no name', async () => {

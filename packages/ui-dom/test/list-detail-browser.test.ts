@@ -237,6 +237,34 @@ describe.skipIf(typeof document === 'undefined')('ListDetail in a browser', () =
     expect(document.activeElement).toBe(outside)
   })
 
+  it.each([
+    { pane: 'detail', value: 'a', rule: 'display: none' },
+    { pane: 'list', value: null, rule: 'display: none' },
+    { pane: 'detail', value: 'a', rule: 'visibility: hidden' },
+    { pane: 'list', value: null, rule: 'visibility: hidden' },
+  ])('repairs focus when the narrower $pane uses $rule', async ({ value, rule }) => {
+    const { input, title, list, item, setWidth } = await setup(800, {
+      css: `@container (max-width: 400px) { .wide-only { ${rule} } }`,
+      options: { value },
+    })
+    const control = value ? input : item('b')
+    control.classList.add('wide-only')
+    control.focus()
+    expect(document.activeElement).toBe(control)
+    await setWidth(300)
+    expect(document.activeElement).toBe(value ? title : list)
+  })
+
+  it('repairs focus when a new selection disables the focused field', async () => {
+    const { input, title, update } = await setup(800, { options: { value: 'a' } })
+    input.focus()
+    expect(document.activeElement).toBe(input)
+    update({ value: 'b' })
+    input.disabled = true
+    await frames()
+    expect(document.activeElement).toBe(title)
+  })
+
   it('moves nothing after a blur, and repairs the focus of a hidden Back', async () => {
     const { root, item, back, title, setWidth } = await setup(800, {
       options: { defaultValue: 'b' },

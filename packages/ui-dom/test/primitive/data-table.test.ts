@@ -31,8 +31,33 @@ describe('dataTablePrimitive in the DOM', () => {
     return part.element
   }
 
+  it.each([
+    { label: '  ', reference: '', expected: 'caption' },
+    { label: 'People', reference: ' ', expected: null },
+    { label: '', reference: 'external', expected: 'external' },
+  ])(
+    'names a div root with label "$label" and reference "$reference"',
+    ({ label, reference, expected }) => {
+      const instance = k.kernel.createInstance(dt.dataTablePrimitive, {
+        host: k.testHost.host(),
+        options: { items: [] },
+      })
+      const root = render(instance, 'root', 'div', {
+        'aria-label': label,
+        'aria-labelledby': reference,
+      })
+      const caption = render(instance, 'caption', 'div', { key: 'caption' }, root)
+      caption.textContent = 'People'
+      const id = expected === 'caption' ? caption.id : expected
+      expect(root.getAttribute('aria-labelledby')).toBe(id)
+    },
+  )
+
   /** A Root with a Caption, a Header row of sortable ColumnHeaders and one body Row per value. */
-  function dataTable(options: Record<string, unknown> = {}, { checkboxes = false } = {}) {
+  function dataTable(
+    options: Record<string, unknown> = {},
+    { checkboxes = false, people = PEOPLE } = {},
+  ) {
     const instance = k.kernel.createInstance(dt.dataTablePrimitive, {
       host: k.testHost.host(),
       options,
@@ -59,7 +84,7 @@ describe('dataTablePrimitive in the DOM', () => {
     const tbody = render(instance, 'body', 'tbody', { key: 'body' }, root)
     const rows: Record<string, HTMLElement> = {}
     const checks: Record<string, HTMLElement> = {}
-    for (const value of PEOPLE) {
+    for (const value of people) {
       const part = {
         key: value,
         section: 'body',
@@ -164,5 +189,57 @@ describe('dataTablePrimitive in the DOM', () => {
     expect(triggers.name.hasAttribute('disabled')).toBe(true)
     triggers.name.click()
     expect(onSortChange).not.toHaveBeenCalled()
+  })
+
+  /** The rows and cells whose info is asked for during `act`, after a table of 20 rows bound. */
+  async function evaluated(act: (table: ReturnType<typeof dataTable>) => void) {
+    const people = Array.from({ length: 20 }, (_, index) => `p${index}`)
+    const table = dataTable(
+      { grid: true, selectable: true, multiple: true },
+      { checkboxes: true, people },
+    )
+    const { controller } = table.instance.api
+    table.rows.p3.querySelector('th')!.focus()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const rows = vi.spyOn(controller, 'getRowInfo')
+    const cells = vi.spyOn(controller, 'getCellInfo')
+    act(table)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const names = (calls: unknown[][]) =>
+      new Set(
+        calls.map(
+          ([element]) => (element as HTMLElement).closest('tr')!.querySelector('th')!.textContent!,
+        ),
+      )
+    return { rows: names(rows.mock.calls), cells: names(cells.mock.calls) }
+  }
+
+  it('evaluates only the rows a key moves between', async () => {
+    const work = await evaluated(({ rows }) => {
+      rows.p3
+        .querySelector('th')!
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+    })
+    expect(document.activeElement!.textContent).toBe('p4')
+    expect([...work.rows].toSorted()).toEqual(['p3', 'p4'])
+    expect([...work.cells].toSorted()).toEqual(['p3', 'p4'])
+  })
+
+  it('evaluates nothing again for a notification after a key, with nothing else changed', async () => {
+    const work = await evaluated(({ instance, rows }) => {
+      rows.p3
+        .querySelector('th')!
+        .dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+      const controller = (instance.api as { controller: { notify(): void } }).controller
+      vi.mocked(controller as any).getRowInfo.mockClear()
+      controller.notify()
+    })
+    expect([...work.rows]).toEqual([])
+  })
+
+  it('evaluates only the row that is checked', async () => {
+    const work = await evaluated(({ checks }) => checks.p7.click())
+    // The tab stop stays on p3, which is evaluated with it.
+    expect([...work.rows].toSorted()).toEqual(['p3', 'p7'])
   })
 })
