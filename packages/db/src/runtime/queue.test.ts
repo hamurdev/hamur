@@ -381,6 +381,110 @@ test("the worker runs at most concurrency rows at once, and stop waits for the r
   expect((await rows(db)).length).toBe(7)
 })
 
+/** `db` with each statement of `run` recorded; `ran` is called after one was written. */
+function recorded(db: Database, ran: () => void = () => {}) {
+  const statements: number[] = []
+  const run = async (strings: TemplateStringsArray, ...values: never[]) => {
+    statements.push(values.length)
+    const result = await db.run(strings, ...values)
+    ran()
+    return result
+  }
+  return { statements, database: { ...db, run } as unknown as Database }
+}
+
+const jobs = (count: number, payload = (index: number) => String(index)) =>
+  Array.from({ length: count }, (_, index) => ({ task: "count", payload: payload(index), delaySeconds: 0 }))
+
+test("insertAll writes up to 500 rows in a statement, each with its own delay", async () => {
+  const db = sqlite(":memory:")
+  const { statements, database } = recorded(db)
+  const { state, now } = clock()
+  const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 }, now)
+  const settled = await queue.insertAll([...jobs(1200), { task: "later", payload: "1200", delaySeconds: 60 }])
+  expect(statements).toEqual([2500, 2500, 500, 500, 5])
+  expect(settled.length).toBe(1201)
+  expect(settled.every(({ status }) => status === "fulfilled")).toBe(true)
+
+  const due = await queue.claim(2000)
+  expect(due.map((row) => Number(row.payload)).sort((a, b) => a - b)).toEqual(
+    Array.from({ length: 1200 }, (_, index) => index),
+  )
+  expect(new Set(due.map((row) => row.id)).size).toBe(1200)
+  state.now += 60_000
+  expect((await queue.claim(4)).map((row) => [row.task, row.payload])).toEqual([["later", "1200"]])
+  expect(await queue.insertAll([])).toEqual([])
+})
+
+test("insertAll keeps the payloads of one statement within 1 MB, and a longer one goes alone", async () => {
+  const { statements, database } = recorded(sqlite(":memory:"))
+  const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 })
+  const sizes = [...Array<number>(6).fill(200_000), 2_000_000, ...Array<number>(6).fill(1)]
+  await queue.insertAll(jobs(sizes.length, (index) => "x".repeat(sizes[index]!)))
+  expect(statements).toEqual([25, 5, 5, 25, 5])
+  expect((await queue.claim(20)).map((row) => row.payload.length).sort((a, b) => a - b)).toEqual(
+    sizes.toSorted((a, b) => a - b),
+  )
+})
+
+test("a row the database refuses fails alone, and the others of its statement are inserted", async () => {
+  const db = sqlite(":memory:")
+  const { statements, database } = recorded(db)
+  const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 })
+  await queue.ensure()
+  await db.exec(
+    "CREATE TRIGGER refuse BEFORE INSERT ON _hamur_queue WHEN NEW.payload = '3' BEGIN SELECT RAISE(ABORT, 'payload 3 is refused'); END",
+  )
+  const settled = await queue.insertAll(jobs(5))
+  expect(
+    settled.map((entry) => (entry.status === "rejected" ? (entry.reason as Error).message : entry.status)),
+  ).toEqual(["fulfilled", "fulfilled", "fulfilled", "payload 3 is refused", "fulfilled"])
+  expect(statements).toEqual([25, 5, 5, 5, 5, 5])
+  expect((await queue.claim(10)).map((row) => row.payload).sort()).toEqual(["0", "1", "2", "4"])
+})
+
+test("inserts of every size share a few statement texts", async () => {
+  const { statements, database } = recorded(sqlite(":memory:"))
+  const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 })
+  for (let count = 1; count <= 160; count++) await queue.insertAll(jobs(count))
+  expect([...new Set(statements)].sort((a, b) => a - b)).toEqual([5, 25, 125, 500])
+})
+
+test("rows whose answer was lost are not inserted a second time", async () => {
+  for (const lost of [
+    { code: "ERR_POSTGRES_CONNECTION_CLOSED" },
+    { code: "08006" },
+    { code: "ERR_POSTGRES_SERVER_ERROR", errno: "57P01" },
+    { code: "EPIPE", errno: -32 },
+    { code: "PROTOCOL_CONNECTION_LOST" },
+    { errno: 2013 },
+  ]) {
+    const count = 5
+    const error = Object.assign(new Error("connection lost"), lost)
+    const db = sqlite(":memory:")
+    const { statements, database } = recorded(db, () => {
+      throw error
+    })
+    const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 })
+    expect(await queue.insertAll(jobs(count))).toEqual(Array(count).fill({ status: "rejected", reason: error }))
+    expect(statements).toEqual([count * 5])
+    expect((await rows(db)).length).toBe(count)
+  }
+})
+
+test("insertAll inside a transaction rejects each row, as insert does", async () => {
+  const db = sqlite(":memory:")
+  const queue = createQueueTable(() => db, { table: "_hamur_queue", maxAttempts: 3 })
+  await queue.ensure()
+  await db.transaction(async () => {
+    const one = await queue.insert("count", "0", 0).catch((error: Error) => error.message)
+    expect(one).toContain("db.run was called inside db.transaction")
+    const settled = await queue.insertAll(jobs(2))
+    expect(settled.map((entry) => entry.status === "rejected" && (entry.reason as Error).message)).toEqual([one, one])
+  })
+  expect(await rows(db)).toEqual([])
+})
+
 interface Target {
   name: string
   dialect: Dialect
