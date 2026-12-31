@@ -13,6 +13,7 @@ import {
   getEmojiPickerModel,
   getEmojiPickerRowAriaProps,
   getEmojiPickerRowOffset,
+  getEmojiPickerSearchKeyAction,
   getEmojiPickerStatusText,
   getEmojiPickerTarget,
   getEmojiPickerWindow,
@@ -36,6 +37,29 @@ describe('searchEmoji', () => {
   it('folds case and marks, so "turkiye" finds a name written with a dot or a diaeresis', () => {
     expect(names(searchEmoji(emojiFixture, 'TÜRKIYE'))).toEqual(['flag: Türkiye'])
     expect(names(searchEmoji(emojiFixture, 'turkiye'))).toEqual(['flag: Türkiye'])
+  })
+
+  it('preserves dotted and dotless I when folding Turkish names', () => {
+    const data = {
+      locale: 'tr',
+      emojis: ['İstanbul', 'Isparta'].map((name) => ({
+        emoji: name,
+        name,
+        group: 'places',
+        version: 1,
+      })),
+    }
+    expect(names(searchEmoji(data, 'i'))).toEqual(['İstanbul'])
+    expect(names(searchEmoji(data, 'ı'))).toEqual(['Isparta'])
+    expect(names(searchEmoji({ ...data, locale: 'bad_locale' }, 'istanbul'))).toEqual(['İstanbul'])
+  })
+
+  it.each(['tr', 'az'])('matches canonically equivalent dotted and accented I in %s', (locale) => {
+    const name = 'MİLLÎ'
+    const entry = { emoji: '🏆', name, group: 'activities', version: 1 }
+    const data = { locale, emojis: [entry] }
+    expect(names(searchEmoji(data, name))).toEqual([name])
+    expect(names(searchEmoji(data, name.normalize('NFD')))).toEqual([name])
   })
 
   it('keeps the data order and returns everything for an empty query', () => {
@@ -144,7 +168,13 @@ describe('version and flags', () => {
     })
     expect(model.cells.some((cell) => cell.name === 'melting face')).toBe(false)
     expect(model.groups.some((group) => group.id === 'flags')).toBe(false)
-    expect(getEmojiPickerCategories({ data: emojiFixture, columns: 8, support: { version: 13, flags: false } }).map((category) => category.id)).toEqual(['smileys', 'people', 'food', 'custom'])
+    expect(
+      getEmojiPickerCategories({
+        data: emojiFixture,
+        columns: 8,
+        support: { version: 13, flags: false },
+      }).map((category) => category.id),
+    ).toEqual(['smileys', 'people', 'food', 'custom'])
   })
 })
 
@@ -155,6 +185,10 @@ describe('addRecent', () => {
     expect(addRecent([], 'a', 0)).toEqual([])
   })
 
+  it('removes earlier duplicates before limiting the list', () => {
+    expect(addRecent(['a', 'a', 'b', 'c'], 'c', 3)).toEqual(['c', 'a', 'b'])
+  })
+
   it('does not change the list it is given', () => {
     const list = ['a', 'b']
     addRecent(list, 'b', 5)
@@ -162,15 +196,34 @@ describe('addRecent', () => {
   })
 })
 
+describe('getEmojiPickerSearchKeyAction', () => {
+  it('allows Down from a read-only field and ignores it from a disabled field', () => {
+    const field = { key: 'ArrowDown', value: '', readOnly: true, composing: false }
+    expect(getEmojiPickerSearchKeyAction({ ...field, disabled: false })).toBe('enter-grid')
+    expect(getEmojiPickerSearchKeyAction({ ...field, disabled: true })).toBe('none')
+  })
+})
+
 describe('getEmojiPickerModel', () => {
   it('lists the groups in data order with their rows and one-based ARIA indices across groups', () => {
     const model = getEmojiPickerModel({ data: emojiFixture, columns: 5 })
-    expect(model.groups.map((group) => group.id)).toEqual(['smileys', 'people', 'food', 'flags', 'custom'])
+    expect(model.groups.map((group) => group.id)).toEqual([
+      'smileys',
+      'people',
+      'food',
+      'flags',
+      'custom',
+    ])
     expect(model.groups[0]!.rows.map((row) => row.cells.length)).toEqual([5, 5, 2])
     expect(model.groups[1]!.rows[0]!.index).toBe(3)
     expect(getEmojiPickerRowAriaProps(model.groups[1]!.rows[0]!)['aria-rowindex']).toBe('4')
     const cell = model.groups[1]!.rows[0]!.cells[2]!
-    const aria = getEmojiPickerCellAriaProps({ cell, selectable: false, selected: false, locale: 'en' })
+    const aria = getEmojiPickerCellAriaProps({
+      cell,
+      selectable: false,
+      selected: false,
+      locale: 'en',
+    })
     expect(aria['aria-colindex']).toBe('3')
     expect(aria['aria-label']).toBe(cell.name)
     expect(aria['aria-selected']).toBeUndefined()
@@ -184,8 +237,16 @@ describe('getEmojiPickerModel', () => {
   it('marks every cell selected or not when the picker is selectable', () => {
     const model = getEmojiPickerModel({ data: emojiFixture, columns: 5 })
     const cell = model.cells[0]!
-    expect(getEmojiPickerCellAriaProps({ cell, selectable: true, selected: false, locale: 'en' })['aria-selected']).toBe('false')
-    expect(getEmojiPickerCellAriaProps({ cell, selectable: true, selected: true, locale: 'en' })['aria-selected']).toBe('true')
+    expect(
+      getEmojiPickerCellAriaProps({ cell, selectable: true, selected: false, locale: 'en' })[
+        'aria-selected'
+      ],
+    ).toBe('false')
+    expect(
+      getEmojiPickerCellAriaProps({ cell, selectable: true, selected: true, locale: 'en' })[
+        'aria-selected'
+      ],
+    ).toBe('true')
   })
 
   it('applies the skin tone to the cells with variants only', () => {
@@ -199,12 +260,34 @@ describe('getEmojiPickerModel', () => {
     expect(model.groups.map((group) => group.id)).toEqual([EMOJI_PICKER_RESULTS_GROUP])
     expect(model.groups[0]!.label).toBe(DEFAULT_EMOJI_PICKER_LABELS.searchResults)
     expect(model.cells.every((cell) => /smil/.test(`${cell.name} ${cell.entry.tags}`))).toBe(true)
-    expect(getEmojiPickerModel({ data: emojiFixture, columns: 4, search: 'qqqq' }).cells).toHaveLength(0)
+    expect(
+      getEmojiPickerModel({ data: emojiFixture, columns: 4, search: 'qqqq' }).cells,
+    ).toHaveLength(0)
   })
 
   it('limits and orders the groups with `groups`', () => {
-    const model = getEmojiPickerModel({ data: emojiFixture, columns: 8, groups: ['food', 'smileys', 'nope'] })
+    const model = getEmojiPickerModel({
+      data: emojiFixture,
+      columns: 8,
+      groups: ['food', 'smileys', 'nope'],
+    })
     expect(model.groups.map((group) => group.id)).toEqual(['food', 'smileys'])
+  })
+
+  it('uses the first occurrence of each requested group and recent value', () => {
+    const options = {
+      data: emojiFixture,
+      columns: 8,
+      groups: ['food', 'food', 'custom'],
+      recent: ['🍕', '🍕', 'party-parrot'],
+    }
+    const model = getEmojiPickerModel(options)
+    expect(model.groups.map((group) => group.id)).toEqual(['recent', 'food', 'custom'])
+    const categories = getEmojiPickerCategories(options)
+    expect(categories.map((group) => group.id)).toEqual(['recent', 'food', 'custom'])
+    expect(model.groups[0]!.count).toBe(2)
+    expect(model.rows[0]!.cells.map((cell) => cell.value)).toEqual(['🍕', 'party-parrot'])
+    expect(new Set(model.cells.map((cell) => cell.key)).size).toBe(model.cells.length)
   })
 
   it('puts a recent group first, without a query, from the values it can find', () => {
@@ -214,8 +297,16 @@ describe('getEmojiPickerModel', () => {
       recent: ['🍕', 'party-parrot', 'unknown'],
     })
     expect(model.groups[0]!.id).toBe(EMOJI_PICKER_RECENT_GROUP)
-    expect(names(model.groups[0]!.rows[0]!.cells.map((cell) => cell.entry))).toEqual(['pizza', 'party parrot'])
-    const searching = getEmojiPickerModel({ data: emojiFixture, columns: 8, recent: ['🍕'], search: 'pizza' })
+    expect(names(model.groups[0]!.rows[0]!.cells.map((cell) => cell.entry))).toEqual([
+      'pizza',
+      'party parrot',
+    ])
+    const searching = getEmojiPickerModel({
+      data: emojiFixture,
+      columns: 8,
+      recent: ['🍕'],
+      search: 'pizza',
+    })
     expect(searching.groups.map((group) => group.id)).toEqual([EMOJI_PICKER_RESULTS_GROUP])
   })
 
@@ -235,14 +326,29 @@ describe('getEmojiPickerModel', () => {
 
 describe('keys', () => {
   const model = getEmojiPickerModel({ data: createLargeEmojiFixture(1, 20), columns: 8 })
-  const target = (move: Parameters<typeof getEmojiPickerTarget>[0]['move'], from: number, pageRows?: number) =>
-    getEmojiPickerTarget({ move, from, model, pageRows })
+  const target = (
+    move: Parameters<typeof getEmojiPickerTarget>[0]['move'],
+    from: number,
+    pageRows?: number,
+  ) => getEmojiPickerTarget({ move, from, model, pageRows })
 
   it('reads the keys of a grid and swaps Left and Right in right-to-left', () => {
-    expect(getEmojiPickerKeyMove({ key: 'ArrowRight', modifiers: none, direction: 'ltr' })).toBe('next')
-    expect(getEmojiPickerKeyMove({ key: 'ArrowRight', modifiers: none, direction: 'rtl' })).toBe('previous')
-    expect(getEmojiPickerKeyMove({ key: 'Home', modifiers: none, direction: 'ltr' })).toBe('lineStart')
-    expect(getEmojiPickerKeyMove({ key: 'End', modifiers: { ...none, ctrlKey: true }, direction: 'ltr' })).toBe('last')
+    expect(getEmojiPickerKeyMove({ key: 'ArrowRight', modifiers: none, direction: 'ltr' })).toBe(
+      'next',
+    )
+    expect(getEmojiPickerKeyMove({ key: 'ArrowRight', modifiers: none, direction: 'rtl' })).toBe(
+      'previous',
+    )
+    expect(getEmojiPickerKeyMove({ key: 'Home', modifiers: none, direction: 'ltr' })).toBe(
+      'lineStart',
+    )
+    expect(
+      getEmojiPickerKeyMove({
+        key: 'End',
+        modifiers: { ...none, ctrlKey: true },
+        direction: 'ltr',
+      }),
+    ).toBe('last')
     expect(getEmojiPickerKeyMove({ key: 'a', modifiers: none, direction: 'ltr' })).toBeNull()
   })
 
@@ -284,7 +390,9 @@ describe('keys', () => {
     expect(isEmojiPickerPrintableKey('😀', none)).toBe(true)
     expect(isEmojiPickerPrintableKey(' ', none)).toBe(false)
     expect(isEmojiPickerPrintableKey('Enter', none)).toBe(false)
-    expect(isEmojiPickerPrintableKey('a', { ctrlKey: true, metaKey: false, altKey: false })).toBe(false)
+    expect(isEmojiPickerPrintableKey('a', { ctrlKey: true, metaKey: false, altKey: false })).toBe(
+      false,
+    )
   })
 })
 
@@ -310,9 +418,52 @@ describe('getEmojiPickerWindow', () => {
   })
 
   it('keeps a row alive that is far from the window', () => {
-    const window = getEmojiPickerWindow({ model, offset: 0, viewport: 300, ...heights, keepRow: 120 })
+    const window = getEmojiPickerWindow({
+      model,
+      offset: 0,
+      viewport: 300,
+      ...heights,
+      keepRow: 120,
+    })
     expect(window.groups.flatMap((group) => group.rows).some((row) => row.index === 120)).toBe(true)
   })
+
+  it.each([
+    { visibleRow: 900, keepRow: 0 },
+    { visibleRow: 0, keepRow: 999 },
+  ])(
+    'keeps row $keepRow without rendering the gap to row $visibleRow in the same group',
+    ({ visibleRow, keepRow }) => {
+      const large = getEmojiPickerModel({ data: createLargeEmojiFixture(1, 8000), columns: 8 })
+      const offset = getEmojiPickerRowOffset(
+        large,
+        visibleRow,
+        heights.rowHeight,
+        heights.labelHeight,
+      )
+      const options = { model: large, offset, viewport: 300, ...heights }
+      const regular = getEmojiPickerWindow(options)
+      const window = getEmojiPickerWindow({ ...options, keepRow })
+      const rows = window.groups[0]!.rows
+      const indices = rows.map((row) => row.index)
+      const expected = regular.groups[0]!.rows.map((row) => row.index)
+      expect(indices).toEqual([...expected, keepRow].toSorted((a, b) => a - b))
+      expect(indices).toContain(visibleRow)
+      expect(indices).toContain(keepRow)
+      expect(indices).not.toContain(500)
+      expect(rows.length).toBeLessThan(30)
+      expect(window.total).toBe(heights.labelHeight + 1000 * heights.rowHeight)
+      let top = window.before + heights.labelHeight
+      for (const row of rows) {
+        top += row.before ?? 0
+        expect(top).toBe(
+          getEmojiPickerRowOffset(large, row.index, heights.rowHeight, heights.labelHeight),
+        )
+        top += heights.rowHeight + (row.after ?? 0)
+      }
+      expect(top + window.after).toBe(window.total)
+    },
+  )
 
   it('places the rows of the window where they are when a kept row is groups away', () => {
     const offset = getEmojiPickerRowOffset(model, 160, heights.rowHeight, heights.labelHeight)
@@ -341,13 +492,18 @@ describe('labels and status', () => {
     expect(labels.search).toBe('Ara')
     expect(labels.skinTones.dark).toBe('Koyu')
     expect(labels.skinTones.light).toBe(DEFAULT_EMOJI_PICKER_LABELS.skinTones.light)
-    expect(getEmojiPickerLabels({ search: undefined }).search).toBe(DEFAULT_EMOJI_PICKER_LABELS.search)
+    expect(getEmojiPickerLabels({ search: undefined }).search).toBe(
+      DEFAULT_EMOJI_PICKER_LABELS.search,
+    )
   })
 
   it('says how many emoji a search found, or that none, and nothing before a search', () => {
     const labels = getEmojiPickerLabels(undefined)
-    const status = (count: number, searching = true, load: 'ready' | 'loading' | 'error' = 'ready') =>
-      getEmojiPickerStatusText({ status: load, searching, count, labels })
+    const status = (
+      count: number,
+      searching = true,
+      load: 'ready' | 'loading' | 'error' = 'ready',
+    ) => getEmojiPickerStatusText({ status: load, searching, count, labels })
     expect(status(3)).toBe('3 emoji found')
     expect(status(0)).toBe('No emoji found')
     expect(status(3, false)).toBe('')
