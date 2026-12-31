@@ -171,36 +171,20 @@ function readExternalAttributes(
     own.add(name)
   }
   const out: Props = {}
-  const removed: string[] = []
+  const removed = new Set(selectorNames)
   for (const name of attributeNames) {
-    if (
-      name === 'class' ||
-      name === 'style' ||
-      name.startsWith('ng-') ||
-      name.startsWith('_ng') ||
-      selectorNames.includes(name.toLowerCase()) ||
-      own.has(name)
-    ) {
-      if (own.has(name) && name !== 'class' && name !== 'style' && !keep.has(name)) {
-        removed.push(name)
-      }
-      continue
-    }
-    out[REVERSE_NAMES[name] ?? name] = toPropValue(name, element.getAttribute(name))
-  }
-  // After the loop: `getAttributeNames` is a snapshot, but the removal is clearer once reading is done.
-  for (const name of removed) {
-    element.removeAttribute(name)
-  }
-  // An SVG element keeps the case of its attribute names (`hamurSignaturePadStrokes`).
-  for (const name of attributeNames) {
+    // SVG keeps the original case of selector attributes.
     if (selectorNames.includes(name.toLowerCase())) {
-      element.removeAttribute(name)
+      removed.add(name)
+    } else if (name !== 'class' && name !== 'style') {
+      if (own.has(name)) {
+        if (!keep.has(name)) removed.add(name)
+      } else if (!/^(ng-|_ng)/.test(name)) {
+        out[REVERSE_NAMES[name] ?? name] = toPropValue(name, element.getAttribute(name))
+      }
     }
   }
-  for (const name of selectorNames) {
-    element.removeAttribute(name)
-  }
+  for (const name of removed) element.removeAttribute(name)
   // Two parts on one element (`hamurAutocompleteInput hamurTagsInputInput`): the one created first
   // read the other's selector, and the attributes named like its inputs, as the consumer's
   // attributes, and would write them back.
