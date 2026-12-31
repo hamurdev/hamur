@@ -165,6 +165,12 @@ describe('what the Status says', () => {
       says: true,
     },
     {
+      name: 'an arrival held by a mandatory message with an old dismissal',
+      before: snapshot('a', ['a', 'c'], ['a']),
+      after: snapshot('c', ['a', 'c'], ['a']),
+      says: true,
+    },
+    {
       name: 'a queued arrival promoted by a dismissal',
       before: snapshot('a', ['a', 'c']),
       after: snapshot('c', ['a', 'c'], ['a']),
