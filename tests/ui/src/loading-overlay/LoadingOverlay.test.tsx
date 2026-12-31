@@ -67,6 +67,41 @@ describe.skipIf(!ported)('<LoadingOverlay />', () => {
       expect(blocked()).toBe(false)
     }
 
+    it('applies inert updates while idle and during a load', async () => {
+      const { setProps } = await render(<Scene />)
+      expect(blocked()).toBe(false)
+      await setProps({ contentProps: { inert: true } })
+      expect(blocked()).toBe(true)
+      await setProps({ contentProps: { inert: false } })
+      expect(blocked()).toBe(false)
+      await block(setProps)
+      await setProps({ contentProps: { inert: true } })
+      await tick(500)
+      await setProps({ loading: false })
+      await settle()
+      expect(blocked()).toBe(true)
+    })
+
+    it('keeps an authored inert attribute on Content after a load', async () => {
+      const { setProps } = await render(<Scene contentProps={{ inert: true }} />)
+      expect(blocked()).toBe(true)
+      await block(setProps)
+      await tick(500)
+      await setProps({ loading: false })
+      await settle()
+      expect(root()).not.toHaveAttribute('data-visible')
+      expect(blocked()).toBe(true)
+    })
+
+    it('keeps blocking until release when the author removes inert during a load', async () => {
+      const { setProps } = await render(<Scene contentProps={{ inert: true }} />)
+      expect(blocked()).toBe(true)
+      await block(setProps)
+      await setProps({ contentProps: { inert: false } })
+      expect(blocked()).toBe(true)
+      await release(setProps)
+    })
+
     describe('markup', () => {
       it('renders three divs and a status region as the last child of the Root', async () => {
         await render(<Scene rootProps={{ delay: 0 }} loading />)
@@ -762,6 +797,19 @@ describe.skipIf(!ported)('<LoadingOverlay />', () => {
       expect(find('overlay')).not.toBeNull()
       expect(find('overlay').hasAttribute('data-starting-style')).toBe(false)
       expect(find('root').querySelector('[role="status"]')!.textContent!.trim()).toBe('')
+    })
+
+    it('keeps inert after hydration and release', async () => {
+      const { container, hydrate } = await renderToString(<Toggled authored />)
+      expect(container.querySelector('[data-testid="content"]')).toHaveAttribute('inert')
+      await hydrate()
+      await settle()
+      expect(blocked()).toBe(true)
+      await act(async () => {
+        fireEvent.click(byTestId('toggle'))
+      })
+      await settle()
+      expect(blocked()).toBe(true)
     })
 
     it('hydrates without an error or a warning, and is not held', async () => {

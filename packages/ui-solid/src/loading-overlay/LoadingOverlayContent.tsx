@@ -17,7 +17,9 @@ export interface LoadingOverlayContentState extends CoreLoadingOverlayState {}
 export interface LoadingOverlayContentProps
   extends
     PartProps<LoadingOverlayContentState>,
-    Omit<JSX.HTMLAttributes<HTMLDivElement>, 'class' | 'style' | 'ref' | 'children'> {}
+    Omit<JSX.HTMLAttributes<HTMLDivElement>, 'class' | 'style' | 'ref' | 'children'> {
+  inert?: JSX.HTMLAttributes<HTMLDivElement>['inert']
+}
 
 export namespace LoadingOverlayContent {
   export type State = LoadingOverlayContentState

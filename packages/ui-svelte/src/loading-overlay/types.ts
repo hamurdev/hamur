@@ -26,8 +26,7 @@ export interface LoadingOverlayRootProps extends Omit<PartProps<LoadingOverlayRo
    */
   loading?: boolean | undefined
   /**
-   * The milliseconds before the overlay shows and the region is blocked. A shorter load shows
-   * nothing; `0` blocks at once.
+   * The delay in milliseconds before blocking. Set `0` to block immediately.
    * @default 200
    */
   delay?: number | undefined
@@ -56,6 +55,7 @@ export interface LoadingOverlayContentProps extends Omit<
   PartProps<LoadingOverlayContentState>,
   'ref'
 > {
+  inert?: PartProps<LoadingOverlayContentState>['inert']
   ref?: HTMLDivElement | null | undefined
 }
 
