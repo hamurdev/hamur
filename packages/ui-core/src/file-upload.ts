@@ -81,6 +81,10 @@ export function getFileUploadPath(file: File) {
   return paths.get(file) ?? (file as FileLike).webkitRelativePath ?? ''
 }
 
+function getFileUploadDisplayName(file: File) {
+  return getFileUploadPath(file) || file.name
+}
+
 /** The duplicate key: name, size, type, `lastModified` and the relative path. */
 export function getFileKey(file: File) {
   return JSON.stringify([
@@ -269,7 +273,7 @@ export const DEFAULT_FILE_UPLOAD_LABELS: FileUploadLabels = {
   rejected: '{count} files were not added',
   rejectedOne: '{name} was not added: {reason}',
   invalidType: 'File type not accepted',
-  tooLarge: 'File must be smaller than {maxSize}',
+  tooLarge: 'File must be at most {maxSize}',
   tooSmall: 'File must be at least {minSize}',
   tooMany: 'You can add up to {maxFiles} files',
   tooManyOne: 'You can add only one file',
@@ -596,23 +600,23 @@ export function getFileUploadAnnouncement(options: {
     parts.push(labels.cleared)
   } else if (removed.length > 0 && added.length === 0) {
     for (const file of removed) {
-      parts.push(formatFileUploadLabel(labels.removed, { name: file.name }))
+      parts.push(formatFileUploadLabel(labels.removed, { name: getFileUploadDisplayName(file) }))
     }
   }
   if (added.length === 1) {
-    parts.push(formatFileUploadLabel(labels.addedOne, { name: added[0].name }))
+    parts.push(formatFileUploadLabel(labels.addedOne, { name: getFileUploadDisplayName(added[0]) }))
   } else if (added.length > 1) {
     parts.push(
       formatFileUploadLabel(labels.added, {
         count: formatNumber(added.length, locale),
-        name: added[0].name,
+        name: getFileUploadDisplayName(added[0]),
       }),
     )
   }
   if (rejected.length === 1) {
     parts.push(
       formatFileUploadLabel(labels.rejectedOne, {
-        name: rejected[0].file.name,
+        name: getFileUploadDisplayName(rejected[0].file),
         reason: getFileUploadErrorText(rejected[0].errors),
       }),
     )
@@ -771,7 +775,7 @@ export function getFileUploadItemState(
 /** The `aria-label` of an ItemRemove: `labels.remove`, or `labels.dismiss` for a rejection. */
 export function getFileUploadRemoveLabel(model: FileUploadModel, file: File, rejected: boolean) {
   return formatFileUploadLabel(rejected ? model.labels.dismiss : model.labels.remove, {
-    name: getFileUploadPath(file) || file.name,
+    name: getFileUploadDisplayName(file),
   })
 }
 
