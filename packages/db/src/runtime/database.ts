@@ -87,6 +87,12 @@ const answered = <T>(work: Promise<T>, refused: Refused | undefined): Promise<T>
       })
     : work
 
+/** The statements of one batch on their way at a time: what a very large batch holds in memory at once. */
+const PIPELINED = 250
+
+/** Sent behind a failed statement, one of these ends its transaction and lets the statements after it commit. */
+const ENDS_TRANSACTION = /\b(?:commit|rollback|abort|prepare\s+transaction)\b|(?:^|;)\s*end\b/i
+
 const SYSTEM: Record<Dialect, string> = { sqlite: "sqlite", postgres: "postgresql", mysql: "mysql" }
 
 class SqlQuery<R> implements Query<R> {
@@ -192,8 +198,16 @@ export function createDatabase(
 
   const runAll = async (session: ConnectorSession, infos: QueryInfo[]): Promise<unknown[]> => {
     const results: unknown[] = []
-    for (const info of infos)
-      results.push(await answered(perform(session, info.kind, info.text, info.params), info.refused))
+    const together = session.pipelined && !infos.some(({ text }) => ENDS_TRANSACTION.test(text)) ? PIPELINED : 1
+    for (let start = 0; start < infos.length; start += together) {
+      const sent = infos
+        .slice(start, start + together)
+        .map((info) => answered(perform(session, info.kind, info.text, info.params), info.refused))
+      for (const settled of await Promise.allSettled(sent)) {
+        if (settled.status === "rejected") throw settled.reason
+        results.push(settled.value)
+      }
+    }
     return results
   }
 

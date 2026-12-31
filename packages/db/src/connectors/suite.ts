@@ -376,6 +376,38 @@ insert into hamur_exec (v) values ('a; -- not a comment');
         expect(await values()).toEqual(["kept"])
       })
 
+      test("no statement of a batch stays when one fails, even with a commit behind it", async () => {
+        await clear()
+        const insert = (id: number) => db.run`insert into hamur_suite (id, v) values (${id}, ${"b"})`
+        for (const rest of [[], [db.run`commit`]]) {
+          await expect(
+            db.batch([
+              insert(1),
+              insert(2),
+              db.run`insert into hamur_missing (v) values (1)`,
+              ...rest,
+              insert(3),
+              insert(1),
+            ]),
+          ).rejects.toThrow("hamur_missing")
+          expect(await values()).toEqual([])
+        }
+      })
+
+      test("each statement of a long batch sees the ones before it", async () => {
+        await clear()
+        const results = await db.batch(
+          Array.from({ length: 300 }, (_, index) =>
+            index % 2
+              ? db.first`select count(*) as n from hamur_suite`
+              : db.run`insert into hamur_suite (v) values (${"b"})`,
+          ),
+        )
+        expect(results.filter((_, index) => index % 2).map((row) => Number((row as { n: unknown }).n))).toEqual(
+          Array.from({ length: 150 }, (_, index) => index + 1),
+        )
+      })
+
       test("close inside the transaction rejects instead of waiting for itself", async () => {
         const seen = await db.transaction(async () =>
           db.close().then(
