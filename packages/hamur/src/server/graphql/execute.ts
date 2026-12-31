@@ -75,9 +75,13 @@ type Selection = Collected | WeakMap<Run, Collected>
 /** A request's variables pick which field nodes merge, so the combinations are the client's to choose. */
 const MAX_GROUP_VARIANTS = 8
 
-/** The measured heap of one planned field and of each argument it was given. */
-const PLANNED_FIELD_BYTES = 500
-const PLANNED_ARGUMENT_BYTES = 40
+/** The measured heap of the parts of a plan. */
+const FIELD_INFO_BYTES = 300
+const ARGUMENT_BYTES = 40
+const FIELD_GROUP_BYTES = 200
+const SELECTION_BYTES = 200
+/** One entry of a list, with the spare room a list grows by. */
+const LIST_ENTRY_BYTES = 12
 
 /** What is kept per cached document: the collected fields and coerced arguments of each operation. */
 export interface PlanStore {
@@ -296,6 +300,7 @@ function fieldInfo(run: Run, parentType: ObjectType, node: FieldNode): FieldInfo
     }
   }
   byType.set(parentType.name, info)
+  run.store.onGrow?.(FIELD_INFO_BYTES + ARGUMENT_BYTES * node.arguments.length)
   return info
 }
 
@@ -367,7 +372,7 @@ function collect(
     const group: FieldGroup = { key, nodes, info, kept: stored || keepsAll }
     if (!known) run.store.groups.set(first, [group])
     else if (stored) known.push(group)
-    if (group.kept) planned += PLANNED_FIELD_BYTES + PLANNED_ARGUMENT_BYTES * first.arguments.length
+    if (group.kept) planned += FIELD_GROUP_BYTES + LIST_ENTRY_BYTES * nodes.length
     out.push(group)
   }
   if (planned > 0) run.store.onGrow?.(planned)
@@ -616,6 +621,8 @@ function selection<K>(
     const collected = collect(run, type, source, undefined)
     plan = collected === DYNAMIC ? new WeakMap<Run, Collected>() : collected
     plans.set(key, plan)
+    if (!("nodes" in source) || source.kept)
+      run.store.onGrow?.(SELECTION_BYTES + (collected === DYNAMIC ? 0 : LIST_ENTRY_BYTES * collected.groups.length))
   }
   if (!(plan instanceof WeakMap)) return plan
   let fields = plan.get(run)
