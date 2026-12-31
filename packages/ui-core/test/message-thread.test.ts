@@ -122,6 +122,30 @@ describe('getMessageThreadRows', () => {
 describe('dates', () => {
   const input = { locale: 'en-US', timeZone: 'UTC', now: NOON }
   const DAY = 24 * 60 * MINUTE
+  const LIMIT = 8_640_000_000_000_000
+
+  it.each([-LIMIT - 1, LIMIT + 1, 1e20, Number.NaN, Infinity, -Infinity])(
+    'handles an invalid timestamp without dropping the message: %s',
+    (date) => {
+      const empty = { dateTime: undefined, text: '' }
+      expect(getMessageThreadDay(date, 'UTC')).toBe('')
+      expect(getMessageThreadDate({ ...input, date })).toEqual(empty)
+      expect(getMessageThreadTime({ ...input, date })).toEqual(empty)
+      expect(read([sent('a', 'Ada', date)])).toBe('(a)')
+    },
+  )
+
+  it.each([-LIMIT, LIMIT])('accepts a timestamp at the date range boundary: %s', (date) => {
+    const day = getMessageThreadDay(date, 'UTC')
+    expect(day).not.toBe('')
+    const separator = getMessageThreadDate({ ...input, date })
+    expect(separator.dateTime).toBe(day)
+    expect(separator.text).not.toBe('')
+    const time = getMessageThreadTime({ ...input, date })
+    expect(time.dateTime).toBe(new Date(date).toISOString())
+    expect(time.text).not.toBe('')
+    expect(read([sent('a', 'Ada', date)])).toBe(`[${day}] (a)`)
+  })
 
   it('reads the day in a time zone', () => {
     expect(getMessageThreadDay(Date.UTC(2026, 0, 6, 1), 'America/New_York')).toBe('2026-01-05')
@@ -177,6 +201,8 @@ describe('texts', () => {
   it('names the author of a message, and says nothing of an empty one', () => {
     expect(getMessageThreadAnnouncement(undefined, 'Ada', 'Hi {author}')).toBe('Ada: Hi {author}')
     expect(getMessageThreadAnnouncement(undefined, '', 'Hi')).toBe('Hi')
+    expect(getMessageThreadAnnouncement({ message: '' }, '', 'Hi')).toBe('')
+    expect(getMessageThreadAnnouncement({ message: '' }, 'Ada', 'Hi')).toBe('')
     expect(getMessageThreadAnnouncement(undefined, 'Ada', '')).toBe('')
     expect(getMessageThreadAnnouncement({ message: '{text} ({author})' }, 'Ada', 'Hi')).toBe(
       'Hi (Ada)',
