@@ -3,6 +3,7 @@ import { composingKey } from './event'
 import { getComputedStyle, isHTMLElement } from '@floating-ui/utils/dom'
 import { isElementDisabled } from '@hamur/ui-utils/isElementDisabled'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
+import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
 import type { CompositeChangeEventDetails, CompositeChangeReason } from '@hamur/ui-core'
@@ -10,13 +11,13 @@ import {
   findNonDisabledListIndex,
   getMaxListIndex,
   getMinListIndex,
-  isElementVisible,
   isIndexOutOfListBounds,
   isListIndexDisabled,
 } from './listIndex'
 import type { CompositeMetadata } from './compositeList'
 import type { CompositeGridNavigator } from './gridNavigation'
 import { Typeahead } from './typeahead'
+import { getParentElement } from './tabbable'
 import { ARROW_DOWN, ARROW_LEFT, ARROW_RIGHT, ARROW_UP, TYPEAHEAD_RESET_MS } from './constants'
 
 export const HOME = 'Home'
@@ -84,14 +85,11 @@ export interface CompositeRootParams {
 export function isNativeInput(
   element: EventTarget,
 ): element is HTMLElement & (HTMLInputElement | HTMLTextAreaElement) {
-  if (
+  return (
     isHTMLElement(element) &&
-    element.tagName === 'INPUT' &&
-    (element as any).selectionStart != null
-  ) {
-    return true
-  }
-  return isHTMLElement(element) && element.tagName === 'TEXTAREA'
+    (element.tagName === 'TEXTAREA' ||
+      (element.tagName === 'INPUT' && (element as HTMLInputElement).selectionStart != null))
+  )
 }
 
 const KEY_OWNING_INPUT_TYPES = new Set([
@@ -130,27 +128,28 @@ export function isKeyOwningField(element: EventTarget) {
   )
 }
 
-/**
- * A disabled-state test for the first registration that forces no style recalculation: the
- * element's own `hidden` attribute and inline `display` stand in for the computed visibility.
- */
-function isIndexDisabledWithoutStyles(
-  elements: ReadonlyArray<HTMLElement | null>,
-  index: number,
-  disabledIndices: number[] | undefined,
+function firstEnabled(
+  elements: Array<HTMLElement | null>,
+  disabled?: number[],
+  readStyles = false,
+  preferActive = false,
 ) {
-  if (disabledIndices?.includes(index)) {
-    return true
+  let first = -1
+  for (let index = 0; index < elements.length; index++) {
+    const item = elements[index]
+    if (!item || isListIndexDisabled(elements, index, disabled, readStyles)) continue
+    if (!preferActive || item.hasAttribute(ACTIVE_COMPOSITE_ITEM)) return index
+    if (first === -1) first = index
   }
-  const element = elements[index]
-  if (!element) {
-    return false
-  }
-  return (
-    element.hidden ||
-    element.style.display === 'none' ||
-    element.matches(':disabled') ||
-    (!disabledIndices && isElementDisabled(element))
+  return first
+}
+
+function scrollToItem(params: CompositeRootParams, element: HTMLElement | null) {
+  scrollIntoViewIfNeeded(
+    params.getRootElement(),
+    element,
+    params.direction ?? 'ltr',
+    params.orientation ?? 'both',
   )
 }
 
@@ -164,77 +163,105 @@ export class CompositeRootController {
   readonly elementsRef: { current: Array<HTMLElement | null> } = { current: [] }
   /** The items' labels, filled by the list when the adapter passes it on for typeahead. */
   readonly labelsRef: { current: Array<string | null> } = { current: [] }
-  private hasSetDefaultIndex = false
-  private highlightedElement: HTMLElement | null = null
-  private isMovingFocus = false
-  private isPointerPressing = false
-  private typeaheadInstance: Typeahead | null = null
-  private hiddenObserver: MutationObserver | null = null
-  private observedRoot: HTMLElement | null = null
+  #hasSetDefaultIndex = false
+  #highlightedElement: HTMLElement | null = null
+  #isMovingFocus = false
+  #isPointerPressing = false
+  #typeaheadInstance: Typeahead | null = null
+  #stopObserving: (() => void) | null = null
+  #ancestors: MutationObserver | undefined
+  #pendingHidden = false
+  #observedRoot: HTMLElement | null = null
 
   constructor(private readonly getParams: () => CompositeRootParams) {}
 
   dispose() {
-    this.typeaheadInstance?.dispose()
-    this.hiddenObserver?.disconnect()
-    this.hiddenObserver = null
-    this.observedRoot = null
+    this.#typeaheadInstance?.dispose()
+    this.#stopObserving?.()
+    this.#stopObserving = null
+    this.#pendingHidden = false
+    this.#observedRoot = null
   }
 
   /**
-   * Watches the `hidden` attributes under the Root, so a hidden tab stop can move (row 31). The
+   * Watches changes that can make the tab stop unreachable under the Root (row 31). The
    * item registration calls it; an adapter whose `dispose()` can be followed by a remount (React's
    * Strict Mode) calls it again from its mount.
    */
   observeHidden() {
     const root = this.getParams().getRootElement()
     // Items hidden before the Root bound (an Overflow List hides its Items first) raise no mutation.
-    queueMicrotask(this.moveHiddenStop)
-    if (root === this.observedRoot) {
+    queueMicrotask(this.#moveHiddenStop)
+    if (root === this.#observedRoot) {
       return
     }
-    this.hiddenObserver?.disconnect()
-    this.hiddenObserver = null
-    this.observedRoot = root
+    this.#stopObserving?.()
+    this.#stopObserving = null
+    this.#pendingHidden = false
+    this.#observedRoot = root
     if (!root || typeof MutationObserver === 'undefined') {
       return
     }
-    this.hiddenObserver = new MutationObserver(this.onHiddenChange)
+    const observer = new MutationObserver(this.#moveHiddenStop)
     // Filtered in the callback: jsdom reports nothing for an `attributeFilter` under Vitest's VM pool.
-    this.hiddenObserver.observe(root, { attributes: true, subtree: true })
+    observer.observe(root, { attributes: true, subtree: true })
+    // Chromium can release focus after the mutation callback.
+    const stop = addEventListener(root, 'focusout', () => {
+      if (this.#pendingHidden) queueMicrotask(() => this.#moveHiddenStop(null))
+    })
+    this.#stopObserving = () => {
+      observer.disconnect()
+      this.#ancestors?.disconnect()
+      this.#ancestors = undefined
+      stop()
+    }
   }
 
   /**
-   * Moves the tab stop off an item that is no longer rendered to the first rendered, enabled
-   * item, unless focus is inside the Root: a hidden tab stop would take the whole group out of
-   * the tab order.
+   * Once focus leaves the Root, move an unreachable tab stop to the first visible, enabled
+   * item so the group stays in the tab order.
    */
-  private onHiddenChange = (records: MutationRecord[]) => {
-    if (!records.some((record) => record.attributeName === 'hidden')) {
-      return
-    }
-    this.moveHiddenStop()
-  }
-
-  private moveHiddenStop = () => {
-    if (!this.hiddenObserver) {
+  #moveHiddenStop = (records?: MutationRecord[] | null) => {
+    if (!this.#stopObserving) {
       return
     }
     const { highlightedIndex, disabledIndices, getRootElement } = this.getParams()
     const root = getRootElement()
     const elements = this.elementsRef.current
     const element = elements[highlightedIndex]
-    if (!root || !element || !element.closest('[hidden]') || isElementVisible(element)) {
+    if (
+      element &&
+      records &&
+      !records.some(
+        ({ attributeName, target }) =>
+          /^(hidden|class|style|inert|disabled)$/.test(attributeName!) &&
+          (this.#pendingHidden || contains(target as Element, element)),
+      )
+    ) {
       return
     }
-    if (contains(root, activeElement(ownerDocument(root)))) {
-      return
-    }
-    const index = elements.findIndex(
-      (item, itemIndex) =>
-        item != null && !isListIndexDisabled(elements, itemIndex, disabledIndices),
+    this.#ancestors?.disconnect()
+    if (!root || !element) return
+    // A focusable aria-disabled item can still hold the stop. Avoid style reads on registration.
+    this.#pendingHidden = isListIndexDisabled(
+      elements,
+      highlightedIndex,
+      [],
+      Boolean(records || this.#pendingHidden || element.closest('[hidden]')),
     )
-    if (index !== -1 && index !== highlightedIndex) {
+    if (!this.#pendingHidden || contains(root, activeElement(ownerDocument(root)))) return
+    const index = firstEnabled(elements, disabledIndices, true)
+    // If everything is hidden, the first item to return might be a sibling.
+    this.#pendingHidden = index === -1
+    if (index === -1) {
+      // Registration alone needs no outer watch. A deferred focusout passes null.
+      if (records === undefined && !this.#ancestors) return
+      // The stop may change while an enclosing panel is hidden and no sibling can take it.
+      const observer = (this.#ancestors ??= new MutationObserver(this.#moveHiddenStop))
+      for (let parent = getParentElement(root); parent; parent = getParentElement(parent)) {
+        observer.observe(parent, { attributes: true })
+      }
+    } else if (index !== highlightedIndex) {
       this.onHighlightedIndexChange(index)
     }
   }
@@ -243,7 +270,7 @@ export class CompositeRootController {
    * Builds the change details, asks the adapter's callback when the index differs, and commits
    * unless the callback canceled. Returns the details, or `null` when canceled.
    */
-  private request(
+  #request(
     index: number,
     reason: CompositeChangeReason,
     event?: unknown,
@@ -261,33 +288,28 @@ export class CompositeRootController {
         return null
       }
     }
-    this.highlightedElement = element
+    this.#highlightedElement = element
     params.setHighlightedIndex(index)
     return details
   }
 
   /** Moves the tab stop from outside the key path (`none`). */
   onHighlightedIndexChange = (index: number, shouldScrollIntoView = false) => {
-    if (!this.request(index, 'none') || !shouldScrollIntoView) {
+    if (!this.#request(index, 'none') || !shouldScrollIntoView) {
       return
     }
     const params = this.getParams()
-    scrollIntoViewIfNeeded(
-      params.getRootElement(),
-      this.elementsRef.current[index] ?? null,
-      params.direction ?? 'ltr',
-      params.orientation ?? 'both',
-    )
+    scrollToItem(params, this.elementsRef.current[index] ?? null)
   }
 
   /** Focus entered the item at `index`, or an element inside it (`focus-in`). */
   onItemFocus = (index: number, event?: unknown) => {
     // While a key move is on its way, a focus is its own (already reported as `keyboard`) or one a
     // nested Root's move made on the same key, which must not pull the stop back.
-    if (this.isMovingFocus) {
+    if (this.#isMovingFocus) {
       return
     }
-    this.request(index, 'focus-in', event)
+    this.#request(index, 'focus-in', event)
   }
 
   onMapChange = (map: Map<Element, CompositeMetadata<any>>) => {
@@ -299,15 +321,16 @@ export class CompositeRootController {
     const { highlightedIndex, disabledIndices } = params
     const elements = this.elementsRef.current
 
-    if (this.hasSetDefaultIndex) {
+    if (this.#hasSetDefaultIndex) {
       // Items added or removed around the highlighted one shift its index.
-      const nextIndex = elements.indexOf(this.highlightedElement)
+      const nextIndex = elements.indexOf(this.#highlightedElement)
       if (nextIndex === -1) {
         const replacement = elements[highlightedIndex]
         if (!replacement || isListIndexDisabled(elements, highlightedIndex, disabledIndices)) {
-          this.onHighlightedIndexChange(getFallbackIndex(elements, disabledIndices))
+          const fallback = firstEnabled(elements, disabledIndices, true, true)
+          this.onHighlightedIndexChange(Math.max(fallback, 0))
         } else {
-          this.highlightedElement = replacement
+          this.#highlightedElement = replacement
         }
       } else if (nextIndex !== highlightedIndex) {
         this.onHighlightedIndexChange(nextIndex)
@@ -315,45 +338,39 @@ export class CompositeRootController {
       return
     }
 
-    this.hasSetDefaultIndex = true
+    this.#hasSetDefaultIndex = true
     if (params.followStartingTabStop) {
-      this.highlightedElement = elements[highlightedIndex] ?? null
+      this.#highlightedElement = elements[highlightedIndex] ?? null
     }
 
-    const sortedElements = Array.from(map.keys()) as Array<HTMLElement | null>
-    const activeItem =
-      sortedElements.find((element) => element?.hasAttribute(ACTIVE_COMPOSITE_ITEM)) ?? null
-    const activeIndex = activeItem ? (map.get(activeItem)?.index ?? -1) : -1
-    const isDisabled = (index: number) =>
-      isIndexDisabledWithoutStyles(elements, index, disabledIndices)
+    // Explicit indices can leave large gaps in the array. Only visit registered items.
+    let activeIndex = -1
+    for (const [item, metadata] of map) {
+      if (item.hasAttribute(ACTIVE_COMPOSITE_ITEM)) {
+        activeIndex = metadata.index
+        break
+      }
+    }
     // An active aria-disabled item (a checked radio) can still hold the stop. An explicit
     // empty list skips the aria-disabled check while preserving visibility and native disabled.
     const isActiveSkipped =
-      activeIndex !== -1 &&
-      isIndexDisabledWithoutStyles(elements, activeIndex, disabledIndices ?? [])
+      activeIndex !== -1 && isListIndexDisabled(elements, activeIndex, disabledIndices ?? [], false)
 
     if (activeIndex !== -1 && !isActiveSkipped) {
       this.onHighlightedIndexChange(activeIndex)
     } else if (
       isActiveSkipped ||
       isIndexOutOfListBounds(elements, highlightedIndex) ||
-      isDisabled(highlightedIndex)
+      isListIndexDisabled(elements, highlightedIndex, disabledIndices, false)
     ) {
       // A disabled item should not hold the single roving tab stop.
-      const firstEnabledIndex = elements.findIndex(
-        (element, index) => element != null && !isDisabled(index),
-      )
+      const firstEnabledIndex = firstEnabled(elements, disabledIndices)
       if (firstEnabledIndex !== -1 && firstEnabledIndex !== highlightedIndex) {
         this.onHighlightedIndexChange(firstEnabledIndex)
       }
     }
 
-    scrollIntoViewIfNeeded(
-      params.getRootElement(),
-      activeItem as HTMLElement | null,
-      params.direction ?? 'ltr',
-      params.orientation ?? 'both',
-    )
+    scrollToItem(params, elements[activeIndex] ?? null)
   }
 
   /**
@@ -363,47 +380,42 @@ export class CompositeRootController {
   onDisabledIndicesChange = () => {
     const { disabledIndices, highlightedIndex } = this.getParams()
     const elements = this.elementsRef.current
-    if (disabledIndices == null || !this.hasSetDefaultIndex || elements.length === 0) {
+    if (disabledIndices == null || !this.#hasSetDefaultIndex || elements.length === 0) {
       return
     }
-    if (isIndexDisabledWithoutStyles(elements, highlightedIndex, disabledIndices)) {
-      const firstEnabledIndex = elements.findIndex(
-        (element, index) =>
-          element != null && !isIndexDisabledWithoutStyles(elements, index, disabledIndices),
-      )
+    if (isListIndexDisabled(elements, highlightedIndex, disabledIndices, false)) {
+      const firstEnabledIndex = firstEnabled(elements, disabledIndices)
       if (firstEnabledIndex !== -1) {
         this.onHighlightedIndexChange(firstEnabledIndex)
       }
     }
   }
 
+  #eventRoot(event: { target?: EventTarget | null }) {
+    const root = this.getParams().getRootElement()
+    return root && contains(root, event.target as Element | null) ? root : null
+  }
+
   /** The Root's `keydown`: ignores a key whose target is outside the Root's element. */
   onKeyDown = (event: CompositeKeyboardEvent) => {
     if (composingKey(event)) return
-    const root = this.getParams().getRootElement()
-    if (!root || !contains(root, event.target as Element | null)) {
-      return
-    }
-    this.handleKeyDown(event)
+    if (this.#eventRoot(event)) this.#handleKeyDown(event)
   }
 
   /** A key relayed from outside the Root's element (Menubar's detached menus). */
   onRelayedKeyDown = (event: CompositeKeyboardEvent) => {
-    this.handleKeyDown(event)
+    this.#handleKeyDown(event)
   }
 
   /** The Root's focus within: selects the text of a text field that receives focus inside it. */
   onFocus = (event: CompositeFocusEvent) => {
-    const root = this.getParams().getRootElement()
-    if (!root || !contains(root, event.target as Element | null)) {
-      return
-    }
+    if (!this.#eventRoot(event)) return
     const target = getTarget((event.nativeEvent ?? event) as Event)
     // A press places the caret after the focus, so its focus leaves the selection alone.
     if (
       target == null ||
       !isNativeInput(target) ||
-      (this.isPointerPressing && this.getParams().keepCaretOnPress)
+      (this.#isPointerPressing && this.getParams().keepCaretOnPress)
     ) {
       return
     }
@@ -412,29 +424,29 @@ export class CompositeRootController {
 
   /** The Root's `pointerdown`: the focus the press makes is not a key move into a field. */
   onPointerDown = (event: { target?: EventTarget | null }) => {
-    const root = this.getParams().getRootElement()
-    if (!root || !contains(root, event.target as Element | null)) {
+    const root = this.#eventRoot(event)
+    if (!root) {
       return
     }
-    this.isPointerPressing = true
+    this.#isPointerPressing = true
     const doc = ownerDocument(root)
     const release = () => {
-      this.isPointerPressing = false
-      doc.removeEventListener('pointerup', release, true)
-      doc.removeEventListener('pointercancel', release, true)
+      this.#isPointerPressing = false
+      stopUp()
+      stopCancel()
     }
-    doc.addEventListener('pointerup', release, true)
-    doc.addEventListener('pointercancel', release, true)
+    const stopUp = addEventListener(doc, 'pointerup', release, true)
+    const stopCancel = addEventListener(doc, 'pointercancel', release, true)
   }
 
   /** The Root's focus out: ends a typeahead session when focus leaves the Root. */
   onBlur = (event: { relatedTarget?: EventTarget | null }) => {
-    this.typeaheadInstance?.onBlur(event)
+    this.#typeaheadInstance?.onBlur(event)
   }
 
-  private getTypeahead() {
-    if (!this.typeaheadInstance) {
-      this.typeaheadInstance = new Typeahead(() => {
+  #getTypeahead() {
+    if (!this.#typeaheadInstance) {
+      this.#typeaheadInstance = new Typeahead(() => {
         const params = this.getParams()
         const root = params.getRootElement()
         return {
@@ -445,17 +457,17 @@ export class CompositeRootController {
           activeIndex: params.highlightedIndex,
           selectedIndex: null,
           disabledIndices: params.disabledIndices,
-          onMatch: (index, event) => this.commitKeyboardMove(index, event, true),
+          onMatch: (index, event) => this.#commitKeyboardMove(index, event),
           onTyping: undefined,
           resetMs: TYPEAHEAD_RESET_MS,
           restarts: params.restartsTypeahead,
         }
       }, this.getParams().highlightedIndex)
     }
-    return this.typeaheadInstance
+    return this.#typeaheadInstance
   }
 
-  private handleKeyDown(event: CompositeKeyboardEvent) {
+  #handleKeyDown(event: CompositeKeyboardEvent) {
     const params = this.getParams()
     const {
       orientation = 'both',
@@ -478,14 +490,14 @@ export class CompositeRootController {
       params.typeahead &&
       !(isEnabledField && (isNativeInput(target) || isKeyOwningField(target)))
     ) {
-      this.getTypeahead().onKeyDown(event)
+      this.#getTypeahead().onKeyDown(event)
     }
 
     const isHomeOrEnd = event.key === HOME || event.key === END
     if (!COMPOSITE_KEYS.has(event.key) || (!enableHomeAndEndKeys && isHomeOrEnd)) {
       return
     }
-    if (isModifierKeySet(event, modifierKeys)) {
+    if (MODIFIER_KEYS.some((key) => !modifierKeys.includes(key) && event.getModifierState(key))) {
       return
     }
     if (!getRootElement()) {
@@ -572,20 +584,12 @@ export class CompositeRootController {
     }
 
     if (nextIndex !== highlightedIndex && !isIndexOutOfListBounds(elementsRef.current, nextIndex)) {
-      this.commitKeyboardMove(
-        nextIndex,
-        event,
-        grid != null || isHomeOrEnd || isForwardKey || isBackwardKey,
-      )
+      this.#commitKeyboardMove(nextIndex, event)
     }
   }
 
-  private commitKeyboardMove(
-    index: number,
-    event: CompositeKeyboardEvent,
-    shouldPreventDefault: boolean,
-  ) {
-    const details = this.request(index, 'keyboard', event)
+  #commitKeyboardMove(index: number, event: CompositeKeyboardEvent) {
+    const details = this.#request(index, 'keyboard', event)
     if (!details) {
       return
     }
@@ -593,23 +597,16 @@ export class CompositeRootController {
     if ((params.stopEventPropagation ?? true) && !details.isPropagationAllowed) {
       event.stopPropagation()
     }
-    if (shouldPreventDefault) {
-      event.preventDefault()
-    }
-    scrollIntoViewIfNeeded(
-      params.getRootElement(),
-      this.elementsRef.current[index] ?? null,
-      params.direction ?? 'ltr',
-      params.orientation ?? 'both',
-    )
+    event.preventDefault()
+    scrollToItem(params, this.elementsRef.current[index] ?? null)
 
     // Wait for the focus manager's `returnFocus` to run.
-    this.isMovingFocus = true
+    this.#isMovingFocus = true
     queueMicrotask(() => {
       try {
         this.elementsRef.current[index]?.focus()
       } finally {
-        this.isMovingFocus = false
+        this.#isMovingFocus = false
       }
     })
   }
@@ -693,35 +690,6 @@ export class MixedToggleClickHandler {
       },
     }
   }
-}
-
-function getFallbackIndex(elements: Array<HTMLElement | null>, disabledIndices?: number[]) {
-  let fallbackIndex = -1
-  for (let index = 0; index < elements.length; index += 1) {
-    const element = elements[index]
-    if (!element || isListIndexDisabled(elements, index, disabledIndices)) {
-      continue
-    }
-    if (element.hasAttribute(ACTIVE_COMPOSITE_ITEM)) {
-      return index
-    }
-    if (fallbackIndex === -1) {
-      fallbackIndex = index
-    }
-  }
-  return Math.max(fallbackIndex, 0)
-}
-
-function isModifierKeySet(event: CompositeKeyboardEvent, ignoredModifierKeys: ModifierKey[]) {
-  for (const key of MODIFIER_KEYS) {
-    if (ignoredModifierKeys.includes(key)) {
-      continue
-    }
-    if (event.getModifierState(key)) {
-      return true
-    }
-  }
-  return false
 }
 
 export function scrollIntoViewIfNeeded(

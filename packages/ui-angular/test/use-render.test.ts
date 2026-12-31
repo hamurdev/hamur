@@ -71,6 +71,36 @@ describe('useRender smoke', () => {
     expect(calls).toEqual([element, null])
   })
 
+  it('releases the previous refs on replacement, disable and destruction', async () => {
+    const first = { current: null as HTMLElement | null }
+    const calls: (HTMLElement | null)[] = []
+    const refs = signal<UseRenderRef<HTMLElement>[]>([first])
+    const enabled = signal(true)
+    @Component({
+      imports: [TestRender],
+      template: `<span testRender [refs]="refs()" [enabled]="enabled()" data-testid="el"></span>`,
+    })
+    class Host {
+      refs = refs
+      enabled = enabled
+    }
+    const result = await render(Host)
+    const element = screen.getByTestId('el')
+    expect(first.current).toBe(element)
+    refs.set([(value) => calls.push(value)])
+    await flush()
+    expect(first.current).toBeNull()
+    expect(calls).toEqual([element])
+    enabled.set(false)
+    await flush()
+    expect(calls).toEqual([element, null])
+    enabled.set(true)
+    await flush()
+    expect(calls).toEqual([element, null, element])
+    result.unmount()
+    expect(calls).toEqual([element, null, element, null])
+  })
+
   it('converts the state to data attributes, which the props override', async () => {
     const state = signal<Record<string, unknown>>({ active: true, index: 42, count: 0 })
     @Component({
