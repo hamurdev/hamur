@@ -225,6 +225,45 @@ describe('scheduler', () => {
   })
 
   describe('slots', () => {
+    it.each([Infinity, Number.NaN, 0.1])('uses default steps for unusable minutes %s', (value) => {
+      const week = model({
+        slotDuration: value,
+        snapDuration: value,
+        largeStep: value,
+        defaultEventDuration: value,
+      })
+      expect(week.slots).toEqual(model().slots)
+      expect(week).toMatchObject({
+        slotDuration: 30,
+        snapDuration: 15,
+        largeStep: 60,
+        defaultEventDuration: 60,
+      })
+      expect(getSchedulerDefaultSelection(week, '2026-11-10T08:00').end).toBe('2026-11-10T09:00')
+    })
+
+    it('uses the same whole-minute steps for generated slots and keyboard navigation', () => {
+      const week = model({ slotDuration: 1.5, maxTime: '08:07' })
+      const rows = getSchedulerGridData(week).rows
+      expect(rows.map((row) => row.time)).toEqual(['08:00', '08:02', '08:04', '08:06'])
+      expect(getSchedulerKeyTarget(week, rows[1].slots[0].start, 'ArrowDown')).toEqual({
+        slot: rows[2].slots[0].start,
+      })
+    })
+
+    it('uses the default slot size for layout with a non-finite duration', () => {
+      const segments = getSchedulerSegments(
+        [event('a', '2026-11-10T09:15', '2026-11-10T10:15')],
+        ['2026-11-10'] as DateString[],
+        { minTime: '08:00', maxTime: '14:00' },
+      )
+      const [layout] = layoutSchedulerSegments(segments, {
+        minTime: '08:00',
+        slotDuration: Infinity,
+      })
+      expect(layout).toMatchObject({ offset: 0.5, span: 2 })
+    })
+
     it('rounds a window that is not a multiple of slotDuration up', () => {
       expect(getSchedulerSlots({ minTime: '08:00', maxTime: '14:15', slotDuration: 30 })).toEqual(
         expect.objectContaining({ min: 480, max: 855, rowCount: 13 }),

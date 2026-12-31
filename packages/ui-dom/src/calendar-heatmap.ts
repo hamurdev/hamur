@@ -25,7 +25,7 @@ import {
 } from '@hamur/ui-core/calendar-heatmap'
 import { REASONS } from '@hamur/ui-core/events'
 import {
-  getCalendarFocusTarget,
+  getCalendarDayFocusTarget,
   getCalendarPress,
   getCalendarStatusMessage,
   isCalendarNavigationKey,
@@ -56,6 +56,7 @@ import { ownerWindow } from '@hamur/ui-utils/owner'
 import { closest, contains } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
+import { heatLegendText } from './heat-legend'
 import { createCalendarChangeDetails } from './calendar'
 import { calendarToday, watchCalendarToday } from './calendar-today'
 import type { CalendarClock } from './calendar-today'
@@ -170,28 +171,23 @@ export class CalendarHeatmapController {
   }
 
   onKeyDown = (event: CalendarKeyboardEvent) => {
+    if (event.altKey || event.metaKey) return
     const { key } = event
-    const model = this.model()
+    const { calendar, orientation, rtl } = this.model()
     if (key === 'Escape') {
-      if (model.calendar.anchor) {
+      if (calendar.anchor) {
         event.preventDefault()
         event.stopPropagation()
         this.#update({
           anchor: null,
           hovered: null,
-          status: getCalendarStatusMessage(model.calendar, { type: 'cancel' }),
+          status: getCalendarStatusMessage(calendar, { type: 'cancel' }),
         })
       }
       return
     }
     const from = this.#cellDate(event.target)
-    if (
-      !from ||
-      event.altKey ||
-      event.metaKey ||
-      (event.ctrlKey && key !== 'Home' && key !== 'End')
-    )
-      return
+    if (!from || (event.ctrlKey && key !== 'Home' && key !== 'End')) return
     if (key === 'Enter' || key === ' ') {
       event.preventDefault()
       this.press(from, event.nativeEvent ?? (event as unknown as Event), REASONS.keyboard)
@@ -199,14 +195,8 @@ export class CalendarHeatmapController {
     }
     if (!isCalendarNavigationKey(key)) return
     event.preventDefault()
-    const mapped = getCalendarHeatmapCalendarKey(key, model.orientation, model.rtl)
-    const target = getCalendarFocusTarget(
-      model.calendar,
-      from,
-      mapped,
-      event.shiftKey,
-      event.ctrlKey,
-    )
+    const mapped = getCalendarHeatmapCalendarKey(key, orientation, rtl)
+    const target = getCalendarDayFocusTarget(calendar, from, mapped, event.shiftKey, event.ctrlKey)
     if (!target) return
     this.#update({ activeDate: target, hovered: null })
     this.#findCell(target)?.focus()
@@ -214,18 +204,18 @@ export class CalendarHeatmapController {
 
   /** A day was pressed: a click (`pointer`) or Enter and Space on it (`keyboard`). */
   press(date: DateString, event: Event, reason: ChangeReason) {
-    const model = this.model()
-    const press = getCalendarPress(model.calendar, date)
+    const { calendar, selectionMode } = this.model()
+    const press = getCalendarPress(calendar, date)
     if (!press) return
     // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
     const accepted: unknown =
       press.commit &&
       this.#getParams().commit((press.value ?? null) as CalendarHeatmapValue, reason, event)
     const status = !press.commit
-      ? getCalendarStatusMessage(model.calendar, { type: 'start', date })
-      : model.selectionMode === 'range'
+      ? getCalendarStatusMessage(calendar, { type: 'start', date })
+      : selectionMode === 'range'
         ? getCalendarStatusMessage(
-            model.calendar,
+            calendar,
             accepted === false
               ? { type: 'cancel' }
               : { type: 'commit', value: press.value as { start: string; end: string } },
@@ -425,17 +415,8 @@ export const getCalendarHeatmapWeekdayLabel = (
   weekday?: number,
 ) => getCalendarHeatmapWeekdayText(calendarHeatmapModel(state, options), weekday)
 
-const legends = new WeakMap<CalendarHeatmapModel, ReturnType<typeof getCalendarHeatmapLegend>>()
-
-/** All LegendItems share one set of bounds and formatted labels per resolved model. */
 export function getCalendarHeatmapLevelText(model: CalendarHeatmapModel, level?: number) {
-  if (typeof level !== 'number') return ''
-  let levels = legends.get(model)
-  if (!levels) {
-    levels = getCalendarHeatmapLegend(model)
-    legends.set(model, levels)
-  }
-  return levels[level]?.text ?? ''
+  return heatLegendText(model, level, getCalendarHeatmapLegend)
 }
 
 /** The text a LegendItem renders without children: the values its level covers. */

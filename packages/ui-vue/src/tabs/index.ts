@@ -16,7 +16,7 @@ import { tabsPrimitive, tabsTags } from '@hamur/ui-dom/tabs'
 import type { TabsApi } from '@hamur/ui-dom/tabs'
 import { CompositeRootKey } from '../composite'
 import { useDirection } from '../direction'
-import { useBaseUiId } from '../internals'
+import { rootRefOf, useBaseUiId } from '../internals'
 import { usePrehydrationScript } from '../prehydration'
 import { createParts, useOption } from '../primitive'
 import type { PartLife, RootCapability } from '../primitive'
@@ -139,13 +139,7 @@ const itemLife =
         return (props.id ?? attrs.id ?? generated.value) as string
       },
     }
-    expose?.({
-      rootRef: {
-        get current() {
-          return (element() as HTMLElement | undefined) ?? null
-        },
-      },
-    })
+    expose?.({ rootRef: rootRefOf(element) })
     return {
       props: new Proxy(props, {
         get(target, name, receiver) {

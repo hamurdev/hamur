@@ -60,3 +60,28 @@ it.each([
     expect(hidden()).toEqual(after)
   },
 )
+
+it('announces new messages after replacing the Status before detaching its predecessor', async () => {
+  const { root } = await upgrade('[]')
+  const previous = document.createElement(`${TAG}-status`)
+  root.append(previous)
+  root.items = ITEMS
+  await settle()
+  expect(previous.textContent).toBe('')
+
+  const status = document.createElement(`${TAG}-status`)
+  previous.before(status)
+  previous.remove()
+  await settle()
+  expect(status.getAttribute('role')).toBe('status')
+
+  const late = document.createElement(`${TAG}-item`)
+  late.setAttribute('value', 'late')
+  late.textContent = 'Maintenance at ten.'
+  root.querySelector(`${TAG}-region`)!.append(late)
+  root.items = [...ITEMS, { value: 'late', priority: 2 }]
+  await settle()
+  expect(late.hidden).toBe(false)
+  expect(status.textContent).toBe('Maintenance at ten.')
+  expect(previous.textContent).toBe('')
+})

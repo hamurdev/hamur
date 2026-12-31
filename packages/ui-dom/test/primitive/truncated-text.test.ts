@@ -376,6 +376,27 @@ describe('TruncatedText through bindPart', () => {
       expect(element.getAttribute('tabindex')).toBe(stop)
     })
 
+    it.each(['slider', 'spinbutton'])(
+      'uses the parent %s for keyboard focus without adding a nested tab stop',
+      async (role) => {
+        const { instance, element, host } = setup(
+          {},
+          { around: `<div role="${role}" tabindex="0" data-at></div>` },
+        )
+        const control = host.querySelector<HTMLElement>('[data-at]')!
+        await size(element, 100)
+        expect(cut(element)).toBe(true)
+        expect(element.hasAttribute('tabindex')).toBe(false)
+        control.focus()
+        expect(document.activeElement).toBe(control)
+        expect(instance.state.open).toBe(true)
+        expect(s.getTruncatedTextPopupText(instance.state)).toBe(LONG)
+        control.blur()
+        await frame()
+        expect(instance.state.open).toBe(false)
+      },
+    )
+
     it('keeps its tab stop as a cell, which it made focusable itself', async () => {
       const { element } = setup({}, { tag: 'td' })
       await size(element, 100)

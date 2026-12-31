@@ -6,6 +6,18 @@ function isTextSelectionControl(target: Element): target is HTMLInputElement | H
   return target.tagName === 'INPUT' || target.tagName === 'TEXTAREA'
 }
 
+function getExpandedControlSelection(doc: Document, rootElement: HTMLElement) {
+  const activeEl = activeElement(doc)
+  if (activeEl && contains(rootElement, activeEl) && isTextSelectionControl(activeEl)) {
+    const { selectionStart, selectionEnd } = activeEl
+    if (selectionStart != null && selectionEnd != null && selectionStart < selectionEnd) {
+      return { control: activeEl, end: selectionEnd }
+    }
+  }
+
+  return null
+}
+
 function hasExpandedSelectionWithinTarget(selection: Selection, target: Element): boolean {
   const anchorElement = isElement(selection.anchorNode)
     ? selection.anchorNode
@@ -26,12 +38,8 @@ export function shouldIgnoreSwipeForTextSelection(
   doc: Document,
   rootElement: HTMLElement,
 ): boolean {
-  const activeEl = activeElement(doc)
-  if (activeEl && contains(rootElement, activeEl) && isTextSelectionControl(activeEl)) {
-    const { selectionStart, selectionEnd } = activeEl
-    if (selectionStart != null && selectionEnd != null && selectionStart < selectionEnd) {
-      return true
-    }
+  if (getExpandedControlSelection(doc, rootElement)) {
+    return true
   }
 
   const selection = doc.getSelection?.()
@@ -45,6 +53,12 @@ export function shouldIgnoreSwipeForTextSelection(
 /** Clears a text selection that began or ends inside `element` when a pointer swipe starts. */
 export function clearSelectionWithin(element: HTMLElement | null) {
   const doc = ownerDocument(element)
+  const controlSelection = element && getExpandedControlSelection(doc, element)
+  if (controlSelection) {
+    const { control, end } = controlSelection
+    control.setSelectionRange(end, end)
+  }
+
   const selection = doc.getSelection?.()
   if (!selection || selection.isCollapsed) {
     return

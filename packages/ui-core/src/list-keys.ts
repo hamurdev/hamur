@@ -13,8 +13,8 @@ export const isListKey = (key: string, axis: ListKeyAxis) =>
 
 /**
  * The index a key moves focus to from the item at `index` (`-1` for none): the previous and the next
- * item on the axis with no wrap, swapped by `rtl`, Home the first, End the last. With focus on no item
- * both arrows go to the first. `null` for another key, an empty list or no move.
+ * item on the axis with no wrap, Left and Right swapped by `rtl`, Home the first, End the last.
+ * With focus on no item both arrows go to the first. `null` for another key, an empty list or no move.
  */
 export function getListKeyTarget(
   key: string,
@@ -27,6 +27,9 @@ export function getListKeyTarget(
   let next = index
   if (key === 'Home') next = 0
   else if (key === 'End') next = count - 1
-  else if (arrow >= 0) next = index < 0 ? 0 : index + (arrow > 0 === rtl ? -1 : 1)
+  else if (arrow >= 0) {
+    const reverse = rtl && axis[0] === 'ArrowLeft'
+    next = index < 0 ? 0 : index + (arrow > 0 === reverse ? -1 : 1)
+  }
   return next === index || next < 0 || next >= count ? null : next
 }
