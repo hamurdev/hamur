@@ -31,6 +31,23 @@ describe('treeSelectPrimitive in the DOM', () => {
     return part
   }
 
+  it.each([
+    { reference: undefined, expected: 'field-label' },
+    { reference: ' ', expected: 'field-label' },
+    { reference: 'external', expected: 'external' },
+  ])('names the tree with reference "$reference"', ({ reference, expected }) => {
+    const instance = k.kernel.createInstance(treeSelect.treeSelectPrimitive, {
+      host: k.testHost.host(),
+      options: { items: [] },
+    })
+    instance.api.setNames('field-label', undefined)
+    const { element } = render(instance, 'tree', 'div', {
+      'aria-label': '',
+      'aria-labelledby': reference,
+    })
+    expect(element.getAttribute('aria-labelledby')).toBe(expected)
+  })
+
   /** An open tree select whose popover is a spy, with the items `a` and `b` in its tree. */
   const files = (options: Record<string, unknown> = {}) => {
     const setOpen = vi.fn()

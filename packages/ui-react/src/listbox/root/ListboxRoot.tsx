@@ -86,8 +86,7 @@ const listboxRoot: RootCapability = (instance, options, props) => {
     required: required as boolean,
     itemToStringValue,
   })
-  const accessibleName =
-    labelable.labelId ?? fieldset?.legendId ?? props['aria-labelledby'] ?? props['aria-label']
+  const accessibleName = ListboxNameCheck.source(props, labelable.labelId, fieldset?.legendId)
   const state = React.useMemo(
     () => ({ collection: items ?? [], groups: null, activeItem: null, columns: null }),
     [items],

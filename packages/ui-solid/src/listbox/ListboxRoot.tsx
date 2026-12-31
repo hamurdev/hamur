@@ -100,13 +100,12 @@ const listboxRoot: RootCapability = (instance, options, props) => {
     () => untrack(() => link.sync(input)),
   )
 
-  const nameCheck = new ListboxNameCheck()
-  onCleanup(() => nameCheck.dispose())
-  createEffect(
-    () =>
-      labelable.labelId ?? fieldset?.legendId ?? props['aria-labelledby'] ?? props['aria-label'],
-    (accessibleName) => nameCheck.check(accessibleName),
-  )
+  if (process.env.NODE_ENV !== 'production') {
+    const nameCheck = new ListboxNameCheck()
+    onCleanup(() => nameCheck.dispose())
+    const name = () => ListboxNameCheck.source(props, labelable.labelId, fieldset?.legendId)
+    createEffect(name, (value) => nameCheck.check(value))
+  }
 
   const disabled = () => Boolean(field.disabled || options.disabled)
   const name = () => field.name ?? options.name

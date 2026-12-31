@@ -133,8 +133,7 @@ const treeRoot: RootCapability = (instance, options, props) => {
   let inputElement: HTMLInputElement | null = null
   const nameCheck = new TreeNameCheck()
   onCleanup(() => nameCheck.dispose())
-  const accessibleName = () =>
-    labelable.labelId ?? fieldset?.legendId ?? props['aria-labelledby'] ?? props['aria-label']
+  const accessibleName = () => TreeNameCheck.source(props, labelable.labelId, fieldset?.legendId)
   const disabled = () => Boolean(field.disabled || options.disabled)
   const name = () => field.name ?? options.name
   const hidden = createMemo(() => {

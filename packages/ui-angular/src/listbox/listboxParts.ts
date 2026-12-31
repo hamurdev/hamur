@@ -185,15 +185,13 @@ export function injectListboxRoot(owner: Owner): PartHooks {
     },
   })
 
-  const nameCheck = new ListboxNameCheck()
-  afterRenderEffect(() => {
-    const labelledBy = labelable.labelId() ?? fieldset?.legendId()
-    nameCheck.check(
-      labelledBy || host.getAttribute('aria-labelledby') || host.getAttribute('aria-label'),
-    )
-  })
-  inject(DestroyRef).onDestroy(() => nameCheck.dispose())
-
+  if (process.env.NODE_ENV !== 'production') {
+    const nameCheck = new ListboxNameCheck()
+    afterRenderEffect(() => {
+      nameCheck.checkElement(host, labelable.labelId(), fieldset?.legendId())
+    })
+    inject(DestroyRef).onDestroy(() => nameCheck.dispose())
+  }
   const optimistic = injectOptimistic(root, owner, 'value')
   const hostActive = derived(
     root,

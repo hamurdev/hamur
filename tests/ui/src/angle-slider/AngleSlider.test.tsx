@@ -157,6 +157,16 @@ describe('<AngleSlider />', () => {
       expect(valuePart()).toHaveAttribute('aria-live', 'polite')
     })
 
+    it('keeps the Label as the input name when the Thumb labels are blank', async () => {
+      const { rerender } = await render(<Basic thumbProps={{ 'aria-label': 'Hue' }} />)
+      expect(screen.getByRole('slider', { name: 'Hue' })).toBe(input())
+
+      await rerender(<Basic thumbProps={{ 'aria-label': ' ', 'aria-labelledby': '  ' }} />)
+
+      expect(input()).toHaveAttribute('aria-labelledby', label().id)
+      expect(screen.getByRole('slider', { name: 'Rotation' })).toBe(input())
+    })
+
     it("names the input by the Thumb's aria-label instead of the Label", async () => {
       await render(<Basic thumbProps={{ 'aria-label': 'Hue' }} />)
 
@@ -892,6 +902,14 @@ describe('<AngleSlider />', () => {
       expect(input().getAttribute('aria-labelledby')?.split(' ')).toContain(fieldLabel.id)
       expect(input().getAttribute('aria-describedby')?.split(' ')).toContain(description.id)
       expect(root()).toHaveAttribute('aria-labelledby', fieldLabel.id)
+    })
+
+    it('keeps the Field label when the root label reference is blank', async () => {
+      await render(<InField rootProps={{ 'aria-labelledby': '  ' }} />)
+
+      const fieldLabel = screen.getByTestId('field-label')
+      expect(input()).toHaveAttribute('aria-labelledby', fieldLabel.id)
+      expect(screen.getByRole('slider', { name: 'Heading' })).toBe(input())
     })
 
     it('takes the name and the disabled state of Field.Root', async () => {
