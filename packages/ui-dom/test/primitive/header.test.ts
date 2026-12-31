@@ -686,7 +686,12 @@ describe('headerPrimitive', () => {
     })
 
     it('measures and releases a Row from a second copy of dom', async () => {
-      const other = await loadHeader()
+      const loaded = await loadHeader()
+      // Browser mode keeps one instance of a module across `vi.resetModules()`, not across queries.
+      const copy: typeof import('../../src/header') = await import(
+        '../../src/header?copy' as '../../src/header'
+      )
+      const other = { ...loaded, headerRowPrimitive: copy.headerRowPrimitive }
       expect(other.headerRowPrimitive).not.toBe(s.headerRowPrimitive)
       const { element } = await header([{ height: 60 }])
       const row = document.createElement('div')
