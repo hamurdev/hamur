@@ -159,6 +159,12 @@ test("a passing failure of DeleteObjects does not end its use", async () => {
   try {
     s3.control.deleteObjects = xmlError(503, "SlowDown")
     await expect(both()).rejects.toMatchObject({ code: "SlowDown", status: 503 })
+    s3.control.deleteObjects = xmlError(400, "RequestTimeout")
+    expect((await deletesOf(both)).sort()).toEqual([
+      "DELETE /test/again/a",
+      "DELETE /test/again/b",
+      "POST /test?delete=",
+    ])
     s3.control.deleteObjects = undefined
     s3.control.deny = true
     await expect(both()).rejects.toThrow("S3 DELETE s3://test/again/")

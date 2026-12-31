@@ -10,6 +10,8 @@ const META_PREFIX = "x-amz-meta-"
 const CONCURRENCY = 16
 /** DeleteObjects takes at most 1000 keys in one request. */
 const DELETE_BATCH = 1000
+/** Refusals of DeleteObjects that say nothing about the service itself, so the next delete asks again. */
+const PASSING = new Set(["RequestTimeout", "OperationAborted", "NoSuchBucket"])
 /** Keys XML cannot hold, or whose edge spaces or line ends an XML parser may drop and so name another object. */
 const NOT_IN_XML = /[\0-\x1f\ufffe\uffff]|^\s|\s$/
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }
@@ -177,8 +179,8 @@ export const openS3Driver: OpenDriver<S3Config> = (config, secret) => {
     await response.body?.cancel()
   }
 
-  /** The error of the first key that was not deleted, or `"refused"` when the service does not take this request. */
-  async function deleteMany(keys: string[]): Promise<Error | "refused" | undefined> {
+  /** The error of the first key that was not deleted, or `"refused"` when the service does not take this request, `"passing"` when it may take the next. */
+  async function deleteMany(keys: string[]): Promise<Error | "refused" | "passing" | undefined> {
     const objects = keys.map((key) => `<Object><Key>${xmlEscape(key)}</Key></Object>`).join("")
     const body = new TextEncoder().encode(`<Delete><Quiet>true</Quiet>${objects}</Delete>`)
     const response = await send("POST", "", {
@@ -191,7 +193,8 @@ export const openS3Driver: OpenDriver<S3Config> = (config, secret) => {
     if (!response.ok && status !== 501 && (status < 400 || status >= 500 || status === 408 || status === 429))
       throw await failure("POST", "", response)
     const text = await response.text()
-    if (!response.ok || !/<DeleteResult[\s/>]/.test(text)) return "refused"
+    if (!response.ok || !/<DeleteResult[\s/>]/.test(text))
+      return PASSING.has(xmlTag(text, "Code") ?? "") ? "passing" : "refused"
     for (const error of xmlTags(text, "Error")) {
       const code = xmlTag(error, "Code") ?? ""
       if (code === "NoSuchKey") continue
@@ -296,13 +299,16 @@ export const openS3Driver: OpenDriver<S3Config> = (config, secret) => {
       const single = keys.filter((key) => NOT_IN_XML.test(key))
       const many = keys.filter((key) => !NOT_IN_XML.test(key))
       let refused = !takesMany
+      let passing = false
       let failed: Error | undefined
       for (let at = 0; at < many.length; at += DELETE_BATCH) {
         const group = many.slice(at, at + DELETE_BATCH)
-        const answer = refused || group.length === 1 ? undefined : await deleteMany(group)
+        const alone = refused || passing || group.length === 1
+        const answer = alone ? undefined : await deleteMany(group)
         if (answer === "refused") refused = true
+        else if (answer === "passing") passing = true
         else failed ??= answer
-        if (refused || group.length === 1) single.push(...group)
+        if (refused || passing || group.length === 1) single.push(...group)
       }
       await withLimit(single, deleteOne)
       if (refused) takesMany = false
