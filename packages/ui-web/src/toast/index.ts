@@ -1,6 +1,7 @@
 import { createToastManagerCore } from '@hamur/ui-core/toast'
 import { generateId } from '@hamur/ui-utils/generateId'
 import {
+  bindToastAction,
   keepLast,
   placeToasts,
   toastManagerOf,
@@ -48,8 +49,9 @@ const owner: PartHooks = {
 /** A part of a toast: the toast its owner has, read again when the owner is given another. */
 function within(
   tags: string[],
-  sync?: (element: HTMLElement, toast: Props, host: Props) => void,
+  sync?: (element: HTMLElement, toast: Props) => void | (() => void),
   observe = false,
+  key?: string,
 ) {
   return {
     options(host: HTMLElement) {
@@ -59,19 +61,26 @@ function within(
     bind(element, _, { host, refresh }) {
       const parent = ownerOf(host, ...tags)
       if (!parent) return
+      let toast = parent.toast ?? {}
+      let cleanup = sync?.(element, toast)
       const run = () => {
-        sync?.(element, parent.toast ?? {}, host)
+        const next = parent.toast ?? {}
+        if (!key || next[key] !== toast[key]) {
+          cleanup?.()
+          cleanup = sync?.(element, next)
+          toast = next
+        }
         refresh()
       }
       if (!followers.has(parent)) followers.set(parent, new Set())
       followers.get(parent)!.add(run)
-      sync?.(element, parent.toast ?? {}, host)
       // The author's own content comes and goes: the part shows the toast's text when there is none.
       const observer = observe ? new MutationObserver(run) : undefined
       observer?.observe(element, { childList: true, subtree: true, characterData: true })
       return () => {
         observer?.disconnect()
         followers.get(parent)?.delete(run)
+        cleanup?.()
       }
     },
   } satisfies PartHooks
@@ -118,33 +127,13 @@ function label(own: 'title' | 'description'): PartHooks {
   }
 }
 
-const listeners = new WeakMap<Element, Map<string, EventListener>>()
-
-const copy = (control: HTMLElement, props: Props) => {
-  const held = listeners.get(control) ?? new Map<string, EventListener>()
-  listeners.set(control, held)
-  for (const name in props) {
-    const value = props[name]
-    if (name === 'children' || value === undefined) continue
-    if (typeof value === 'function' && /^on[A-Z]/.test(name)) {
-      const type = name.slice(2).toLowerCase()
-      if (held.get(type) === value) continue
-      if (held.has(type)) control.removeEventListener(type, held.get(type)!)
-      held.set(type, value)
-      control.addEventListener(type, value)
-    } else if (name === 'className') control.setAttribute('class', String(value))
-    else control.setAttribute(name, value === true ? '' : String(value))
-  }
-}
-
-/** The action: the toast's `actionProps` on the author's button, which is hidden without content. */
-const action = within([ROOT], (control, toast) => {
-  const props = (toast.actionProps ?? {}) as Props
-  copy(control, props)
-  if (typeof props.children === 'string' && control.textContent !== props.children)
-    control.textContent = props.children
-  control.toggleAttribute('hidden', !control.childNodes.length)
-})
+// Height measurements replace the toast object. Rewriting the action's text would trigger another.
+const action = within(
+  [ROOT],
+  (control, toast) => bindToastAction(control, toast.actionProps ?? {}),
+  false,
+  'actionProps',
+)
 
 const viewport: PartHooks = {
   bind(element, instance, { host }) {

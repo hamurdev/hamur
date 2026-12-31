@@ -27,6 +27,7 @@ import {
   getTimerUnits,
   guardTimerMs,
   isTimerActionAvailable,
+  isTimerTriggerNamed,
   normalizeTimerInterval,
   parseTimerTarget,
   quantizeTimerMs,
@@ -293,7 +294,7 @@ describe('timer', () => {
       expect(getTimerSmallestUnit(60000)).toBe('minutes')
       expect(getTimerSmallestUnit(1000)).toBe('seconds')
       expect(getTimerSmallestUnit(100)).toBe('milliseconds')
-      expect([999, 100, 99, 10, 9].map(getTimerFractionDigits)).toEqual([1, 1, 2, 2, 3])
+      expect([999, 100, 99, 10, 9].map(getTimerFractionDigits)).toEqual([3, 1, 3, 2, 3])
     })
 
     it.each([
@@ -321,6 +322,9 @@ describe('timer', () => {
         largestUnit: 'hours' as const,
       },
       { name: 'a stopwatch past an hour', ms: 3600000, reference: 0, text: '1:00:00' },
+      { name: 'quarter seconds', ms: 750, reference: 0, text: '0:00.75', interval: 250 },
+      { name: 'partial seconds', ms: 1500, reference: 0, text: '0:01.5', interval: 1500 },
+      { name: 'partial minutes', ms: 90000, reference: 0, text: '1:30', interval: 90000 },
       { name: 'tenths', ms: 299900, reference: 300000, text: '4:59.9', interval: 100 },
       { name: 'overtime', ms: -5000, reference: 300000, text: '-0:05' },
     ])('draws $name as $text', ({ ms, reference, text, interval, largestUnit }) => {
@@ -360,6 +364,19 @@ describe('timer', () => {
           fractionDigits: 1,
         }),
       ).toBe('9')
+    })
+
+    it.each([
+      { interval: 250, fraction: '25' },
+      { interval: 1500, fraction: '5' },
+      { interval: 16, fraction: '016' },
+    ])('keeps the significant digits in a $interval ms segment', ({ interval, fraction }) => {
+      const shown = formatTimerSegment(getTimerUnits(interval, 'days'), 'milliseconds', {
+        first: false,
+        fractionDigits: getTimerFractionDigits(interval),
+        locale: 'en-US',
+      })
+      expect(shown).toBe(fraction)
     })
 
     it('names a unit for its value', () => {
@@ -445,6 +462,27 @@ describe('timer', () => {
     expect(getTimerProgress(5000, { ...options, duration: undefined })).toBe(null)
   })
 
+  describe('Trigger accessible names', () => {
+    it.each([
+      { label: undefined, labelledBy: undefined, text: '' },
+      { label: '', labelledBy: undefined, text: '' },
+      { label: '  ', labelledBy: undefined, text: '' },
+      { label: undefined, labelledBy: '', text: '' },
+      { label: undefined, labelledBy: ' \t ', text: '' },
+      { label: ' ', labelledBy: '\n', text: ' \t ' },
+    ])('ignores blank naming sources: %o', (options) => {
+      expect(isTimerTriggerNamed(options)).toBe(false)
+    })
+
+    it.each([
+      { label: ' Start timer ', labelledBy: undefined, text: '' },
+      { label: '', labelledBy: ' timer-label ', text: '' },
+      { label: ' ', labelledBy: '', text: ' Start timer ' },
+    ])('recognizes a meaningful naming source: %o', (options) => {
+      expect(isTimerTriggerNamed(options)).toBe(true)
+    })
+  })
+
   it('names a Trigger by the action it performs', () => {
     const options = {
       status: 'idle',
@@ -459,6 +497,7 @@ describe('timer', () => {
     expect(getTimerTriggerName('toggle', { ...options, status: 'paused' })).toBe('Resume')
     expect(getTimerTriggerName('toggle', { ...options, status: 'completed' })).toBe('Restart')
     expect(getTimerTriggerName('add', options)).toBe('Add 1 minute')
+    expect(getTimerTriggerName('add', { ...options, amount: -60000 })).toBe('Add 0 seconds')
     expect(getTimerTriggerName('reset', options)).toBe('Reset')
   })
 
