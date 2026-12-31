@@ -1,3 +1,5 @@
+import { syncExternalValue } from './primitive/external-value'
+import { nameSource } from './name-check'
 import {
   DEFAULT_FIELD_LABELS,
   getFieldSegmentAriaProps,
@@ -331,8 +333,9 @@ const valueTextIdOf = (state: SegmentFieldView) =>
 
 /** The group's name: the author's `aria-labelledby`, else the label or the Root, then the value text. */
 function groupLabelledBy(state: SegmentFieldView, options: SegmentFieldOptions) {
-  if (options['aria-labelledby'] !== undefined) return options['aria-labelledby']
-  const named = state.names.labelledBy ?? (options['aria-label'] ? rootIdOf(state) : undefined)
+  if (options['aria-labelledby']?.trim()) return options['aria-labelledby']
+  const named =
+    state.names.labelledBy ?? (options['aria-label']?.trim() ? rootIdOf(state) : undefined)
   const valueText = valueTextIdOf(state)
   return named ? (valueText ? `${named} ${valueText}` : named) : undefined
 }
@@ -343,7 +346,7 @@ const segmentLabelledBy = (state: SegmentFieldView, options: SegmentFieldOptions
 
 /** The accessible name the development check looks for. */
 const accessibleName = (state: SegmentFieldView, options: SegmentFieldOptions) =>
-  state.names.labelledBy ?? options['aria-labelledby'] ?? options['aria-label']
+  nameSource(state.names.labelledBy, options['aria-labelledby'], options['aria-label'])
 
 const ROOT_STATE_ATTRS = {
   'data-disabled': (state: SegmentFieldView, options: SegmentFieldOptions) =>
@@ -636,9 +639,9 @@ export function defineSegmentField<
       controller.onUpdate = () =>
         context.set('revision' as never, (viewOf(instance)[0].revision + 1) as never)
       context.own(() => controller.dispose())
-      return {
+      const api = {
         controller,
-        setNames(next) {
+        setNames(next: SegmentFieldNames) {
           const current = viewOf(instance)[0].names
           if (
             current.labelledBy !== next.labelledBy ||
@@ -649,6 +652,7 @@ export function defineSegmentField<
           }
         },
       }
+      return syncExternalValue(api, context.change, () => controller.resync())
     },
     slots: (slot) => ({
       root: slot({

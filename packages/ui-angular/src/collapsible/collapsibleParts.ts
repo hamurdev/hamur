@@ -5,7 +5,8 @@ import {
   getCollapsiblePanelAnimationOverride,
 } from '@hamur/ui-dom/collapsible'
 import { injectDefaultInputs } from '../internals/defaultInputs'
-import { derived, injectRoot, instanceOf } from '../internals/primitive'
+import { panelId, registrar, type PanelIdOwner } from '../internals/panelIds'
+import { injectRoot, instanceOf } from '../internals/primitive'
 import type { PartHooks } from '../internals/primitive'
 
 export interface CollapsibleRootDefaultInputs {
@@ -45,26 +46,6 @@ export const injectOpenChange = (owner: Owner) => (open: boolean, details: unkno
 
 export const injectDefaultPanelId = () => `${injectRoot(collapsiblePrimitive).id}-panel`
 
-export function injectPanelId(owner: Owner) {
-  const controls = derived(
-    injectRoot(collapsiblePrimitive),
-    (instance, tracker) =>
-      instance.part('trigger' as never, {}).evaluate({}, tracker).attrs['aria-controls'],
-  )
-  return computed(() => (controls().value as string | undefined) ?? owner.defaultPanelId)
-}
-
-export function injectSetPanelIdState() {
-  const root = injectRoot(collapsiblePrimitive)
-  let current: string | null | undefined
-  let off: (() => void) | undefined
-  return (update: (current: string | null | undefined) => string | null | undefined) => {
-    off?.()
-    current = update(current)
-    off = current
-      ? instanceOf(root)
-          .part('panel' as never, {})
-          .register(current)
-      : undefined
-  }
-}
+export const injectPanelId = (owner: PanelIdOwner) =>
+  panelId(owner, injectRoot(collapsiblePrimitive))
+export const injectSetPanelIdState = () => registrar(injectRoot(collapsiblePrimitive))

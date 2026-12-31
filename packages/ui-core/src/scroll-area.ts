@@ -157,8 +157,8 @@ export interface ScrollAreaMeasurement {
   scrollTop: number
   scrollLeft: number
   rtl: boolean
-  /** The corner size the last layout produced. */
-  cornerSize: Size
+  /** The corner size the last layout produced, or null when no corner is mounted. */
+  cornerSize: Size | null
   scrollbarX: ScrollbarMeasurement | null
   scrollbarY: ScrollbarMeasurement | null
   /** The thumbs' margin along their axis; 0 without a thumb. */
@@ -218,8 +218,8 @@ export function computeScrollAreaLayout(m: ScrollAreaMeasurement): ScrollAreaLay
   const hiddenState = getHiddenState(m)
   const scrollbarYHidden = hiddenState.y
   const scrollbarXHidden = hiddenState.x
-  const ratioX = m.clientWidth / m.scrollWidth
-  const ratioY = m.clientHeight / m.scrollHeight
+  const ratioX = m.clientWidth / (m.scrollWidth || 1)
+  const ratioY = m.clientHeight / (m.scrollHeight || 1)
   const maxScrollLeft = Math.max(0, m.scrollWidth - m.clientWidth)
   const maxScrollTop = Math.max(0, m.scrollHeight - m.clientHeight)
 
@@ -245,22 +245,15 @@ export function computeScrollAreaLayout(m: ScrollAreaMeasurement): ScrollAreaLay
 
   // Only subtract corner size from scrollbar dimensions if the corner hasn't been sized yet.
   // Once sized, the layout will already account for it.
-  const cornerNotYetSized = m.cornerSize.width === 0 && m.cornerSize.height === 0
-  const cornerWidthOffset = cornerNotYetSized ? nextCornerWidth : 0
-  const cornerHeightOffset = cornerNotYetSized ? nextCornerHeight : 0
-
-  const scrollbarXOffset = scrollbarX?.paddingOffset ?? 0
-  const scrollbarYOffset = scrollbarY?.paddingOffset ?? 0
-
-  const idealNextWidth = nextWidth - scrollbarXOffset - m.thumbXOffset
-  const idealNextHeight = nextHeight - scrollbarYOffset - m.thumbYOffset
-
-  const maxNextWidth = scrollbarX
-    ? Math.min(scrollbarX.offsetWidth - cornerWidthOffset, idealNextWidth)
-    : idealNextWidth
-  const maxNextHeight = scrollbarY
-    ? Math.min(scrollbarY.offsetHeight - cornerHeightOffset, idealNextHeight)
-    : idealNextHeight
+  const cornerNotYetSized = m.cornerSize?.width === 0 && m.cornerSize.height === 0
+  const trackWidth =
+    (scrollbarX?.offsetWidth ?? nextWidth) - (cornerNotYetSized ? nextCornerWidth : 0)
+  const trackHeight =
+    (scrollbarY?.offsetHeight ?? nextHeight) - (cornerNotYetSized ? nextCornerHeight : 0)
+  const insetX = (scrollbarX?.paddingOffset ?? 0) + m.thumbXOffset
+  const insetY = (scrollbarY?.paddingOffset ?? 0) + m.thumbYOffset
+  const maxNextWidth = Math.min(trackWidth, nextWidth) - insetX
+  const maxNextHeight = Math.min(trackHeight, nextHeight) - insetY
 
   const clampedNextWidth = Math.max(MIN_THUMB_SIZE, maxNextWidth * ratioX)
   const clampedNextHeight = Math.max(MIN_THUMB_SIZE, maxNextHeight * ratioY)
@@ -272,8 +265,7 @@ export function computeScrollAreaLayout(m: ScrollAreaMeasurement): ScrollAreaLay
       maxScroll: maxScrollTop,
       content: m.scrollHeight,
       size: clampedNextHeight,
-      maxThumbOffset:
-        scrollbarY.offsetHeight - clampedNextHeight - scrollbarYOffset - m.thumbYOffset,
+      maxThumbOffset: Math.max(0, trackHeight - clampedNextHeight - insetY),
     })
     thumbY = { size: clampedNextHeight, sizeOverride, translate: offset }
   }
@@ -287,7 +279,7 @@ export function computeScrollAreaLayout(m: ScrollAreaMeasurement): ScrollAreaLay
       maxScroll: maxScrollLeft,
       content: m.scrollWidth,
       size: clampedNextWidth,
-      maxThumbOffset: scrollbarX.offsetWidth - clampedNextWidth - scrollbarXOffset - m.thumbXOffset,
+      maxThumbOffset: Math.max(0, trackWidth - clampedNextWidth - insetX),
     })
     thumbX = { size: clampedNextWidth, sizeOverride, translate: rtl ? -offset : offset }
   }
@@ -348,6 +340,8 @@ export function getThumbDragScrollPosition(options: {
 export function getTrackPressScrollPosition(options: {
   /** The press position along the track, relative to the track's start edge. */
   pointerPosition: number
+  /** Padding and thumb margin at the physical top or left, symmetric by default. */
+  startOffset?: number
   thumbSize: number
   thumbOffset: number
   scrollbarOffset: number
@@ -358,7 +352,8 @@ export function getTrackPressScrollPosition(options: {
   rtl: boolean
 }): number | null {
   const { thumbSize, thumbOffset, scrollbarOffset } = options
-  const clickPosition = options.pointerPosition - thumbSize / 2 - scrollbarOffset + thumbOffset / 2
+  const start = options.startOffset ?? (scrollbarOffset + thumbOffset) / 2
+  const clickPosition = options.pointerPosition - thumbSize / 2 - start
   const maxThumbOffset = getMaxThumbOffset({
     trackSize: options.trackSize,
     thumbSize,

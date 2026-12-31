@@ -505,15 +505,20 @@ export class CalendarController {
     if (!press) {
       return
     }
-    if (press.commit && model.mode === 'range') {
-      // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
-      const accepted: unknown = this.getParams().commit(press.value ?? null, reason, event)
-      if (accepted === false) return
-    }
+    // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
+    const accepted: unknown =
+      press.commit &&
+      model.mode === 'range' &&
+      this.getParams().commit(press.value ?? null, reason, event)
     const status = !press.commit
       ? getCalendarStatusMessage(model, { type: 'start', date })
       : model.mode === 'range'
-        ? getCalendarStatusMessage(model, { type: 'commit', value: press.value as DateRange })
+        ? getCalendarStatusMessage(
+            model,
+            accepted === false
+              ? { type: 'cancel' }
+              : { type: 'commit', value: press.value as DateRange },
+          )
         : this.interaction.status
     this.update({ anchor: press.anchor, hovered: null, activeDate: date, status })
     if (press.commit && model.mode !== 'range') {

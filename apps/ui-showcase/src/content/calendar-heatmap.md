@@ -10,7 +10,7 @@ Use valid calendar days for `start` and `end`. Write years with four digits or, 
 
 When you omit both `today` and `end`, the range advances at midnight in `timeZone` or the browser’s local zone. Pass `today` to show the same range on the server and on the first browser render.
 
-In range mode, canceling the second selection in `onValueChange` keeps the first day pending. The next selection can complete the range. Changing the bounds to exclude that first day clears it.
+In range mode, canceling the second selection in `onValueChange` ends the range and keeps the value. The next selection starts a new range. Changing the bounds to exclude that first day clears it.
 
 ## Pattern
 

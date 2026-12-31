@@ -60,6 +60,17 @@ describe('<Breadcrumb.Link />', () => {
     }
   })
 
+  it('removes both current-page markers when a Link stops being active', async () => {
+    const { setProps } = await render(<Trail linkProps={{ active: true }} />)
+    const link = screen.getByTestId('link-0')
+    expect(link).toHaveAttribute('aria-current', 'page')
+    expect(link).toHaveAttribute('data-active')
+    await setProps({ linkProps: { active: false } })
+    expect(screen.getByTestId('link-0')).toBe(link)
+    expect(link).not.toHaveAttribute('aria-current')
+    expect(link).not.toHaveAttribute('data-active')
+  })
+
   it('keeps an aria-current the app gives over the one active sets', async () => {
     await render(<Trail linkProps={{ active: true, 'aria-current': 'location' }} />)
     expect(screen.getByTestId('link-0')).toHaveAttribute('aria-current', 'location')

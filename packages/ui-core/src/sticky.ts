@@ -85,8 +85,12 @@ export function isStickyOverflowing(height: number, available: number) {
   return height > available + TOLERANCE
 }
 
+export function getStickyTargetEdge(covered: number) {
+  return covered + TOLERANCE
+}
+
 export function isStickyTargetPassed(bottom: number, covered: number) {
-  return bottom <= covered + TOLERANCE
+  return bottom <= getStickyTargetEdge(covered)
 }
 
 export interface StickyPlacement extends StickyLayerExtent {

@@ -7,7 +7,8 @@ async function loadImageCompare() {
   const k = await loadKernel()
   const kernel = await import('@hamur/ui-core/primitive/index')
   const module = await import('../../src/image-compare')
-  return { ...k, kernel, ...module }
+  const { reset } = await import('@hamur/ui-utils/warn')
+  return { ...k, kernel, ...module, reset }
 }
 
 const box = (left: number, top: number, width: number, height: number) =>
@@ -58,6 +59,7 @@ describe('imageComparePrimitive', () => {
     for (const unmount of unmounts.splice(0).toReversed()) unmount()
     document.body.innerHTML = ''
     vi.restoreAllMocks()
+    s.reset()
   })
 
   const part = (...args: Parameters<typeof mount>) => {
@@ -275,10 +277,21 @@ describe('imageComparePrimitive', () => {
     expect(changes).toEqual([])
   })
 
-  it('warns in development when the input has no name', async () => {
+  it.each([
+    { name: 'absent', label: undefined },
+    { name: 'blank', label: '  ' },
+  ])('warns in development when the input label is $name', async ({ label }) => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    render({}, { 'aria-label': undefined })
+    render({}, { 'aria-label': label, 'aria-labelledby': label })
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('ImageCompare'))
+  })
+
+  it('accepts a name written after binding in the same commit', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const { input } = render({}, { 'aria-label': undefined })
+    input.setAttribute('aria-labelledby', 'comparison')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(warn).not.toHaveBeenCalled()
   })
 })

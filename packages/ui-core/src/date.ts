@@ -1,3 +1,5 @@
+import { getGregorianFormatter as getFormatter } from './date-formatter'
+
 /**
  * The date engine of Calendar: proleptic Gregorian arithmetic on ISO 8601 strings, and the
  * locale data the calendar needs (`Intl`). It never reads the clock; "today" is always an input.
@@ -431,27 +433,6 @@ export function isLocaleRtl(locale: string): boolean {
   } catch {
     return false
   }
-}
-
-const formatterCache = new Map<string, Intl.DateTimeFormat>()
-
-function getFormatter(locale: string, options: Intl.DateTimeFormatOptions) {
-  const gregorianOptions: Intl.DateTimeFormatOptions = {
-    ...options,
-    calendar: 'gregory',
-    timeZone: 'UTC',
-  }
-  const key = `${locale}|${JSON.stringify(gregorianOptions)}`
-  let formatter = formatterCache.get(key)
-  if (!formatter) {
-    try {
-      formatter = new Intl.DateTimeFormat(locale, gregorianOptions)
-    } catch {
-      formatter = new Intl.DateTimeFormat('en-US', gregorianOptions)
-    }
-    formatterCache.set(key, formatter)
-  }
-  return formatter
 }
 
 /** A `Date` at UTC midnight, so formatting in UTC never shifts the day. */

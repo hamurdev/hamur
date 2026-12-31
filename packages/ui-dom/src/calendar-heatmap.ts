@@ -85,7 +85,7 @@ export type {
 type ChangeReason = typeof REASONS.pointer | typeof REASONS.keyboard
 
 export interface CalendarHeatmapControllerParams extends CalendarHeatmapInput {
-  /** Reports a new value. Return false to keep a pending range when the change is canceled. */
+  /** Reports a new value. Return false when the change is canceled, which ends a range. */
   commit(value: CalendarHeatmapValue, reason: ChangeReason, event: Event): void
   /** The day that has focus changed; `null` when focus left the grid. */
   onHighlightChange?: ((date: DateString | null) => void) | undefined
@@ -217,19 +217,19 @@ export class CalendarHeatmapController {
     const model = this.model()
     const press = getCalendarPress(model.calendar, date)
     if (!press) return
-    if (press.commit) {
-      const value = (press.value ?? null) as CalendarHeatmapValue
-      // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
-      const accepted: unknown = this.#getParams().commit(value, reason, event)
-      if (accepted === false) return
-    }
+    // A standalone adapter may return nothing. The primitive reports cancellation explicitly.
+    const accepted: unknown =
+      press.commit &&
+      this.#getParams().commit((press.value ?? null) as CalendarHeatmapValue, reason, event)
     const status = !press.commit
       ? getCalendarStatusMessage(model.calendar, { type: 'start', date })
       : model.selectionMode === 'range'
-        ? getCalendarStatusMessage(model.calendar, {
-            type: 'commit',
-            value: press.value as { start: string; end: string },
-          })
+        ? getCalendarStatusMessage(
+            model.calendar,
+            accepted === false
+              ? { type: 'cancel' }
+              : { type: 'commit', value: press.value as { start: string; end: string } },
+          )
         : this.#interaction.status
     this.#update({ anchor: press.anchor, hovered: null, activeDate: date, status })
   }

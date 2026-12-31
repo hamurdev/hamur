@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { commands } from 'vitest/browser'
 import { defaultKey } from '@hamur/ui-core/primitive/index'
 import { pickerScope } from '../src/internals/color-picker-scope'
@@ -27,6 +27,12 @@ const jobs = JSON.parse(await node.ssrHtmlInput()) as {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 it.each(jobs)('renders every state of $component as a template', async ({ component, states }) => {
+  // Keep playback at its initial position even when a frame runs between the two settles.
+  // The observer must still catch redundant writes to the progress segment during upgrade.
+  if (component === 'stories') {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(0)
+    onTestFinished(() => clock.mockRestore())
+  }
   const build = builders[component]
   expect(build, `no web builder for ${component}`).toBeDefined()
   const html: Record<string, string> = {}

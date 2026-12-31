@@ -492,6 +492,56 @@ describe('TagGroup: the idioms of the Tag Group before the primitive', () => {
     clearLogs()
   })
 
+  it('keeps the remove action after hydration', async () => {
+    const label = ref<string | null | undefined>('Delete')
+    const action = ref('Supprimer')
+    const render = () =>
+      h('div', [
+        h(
+          TagGroup.Root,
+          { 'aria-label': 'Filters', labels: { remove: action.value }, onRemove: () => {} },
+          () => [
+            h(TagGroup.Tag, { value: 'bug' }, () => [
+              h(TagGroup.TagContent, () => [
+                h(TagGroup.TagText, () => 'Bug'),
+                h(
+                  TagGroup.TagRemove,
+                  { 'aria-label': label.value, 'data-testid': 'button' },
+                  () => 'x',
+                ),
+              ]),
+            ]),
+          ],
+        ),
+      ])
+    const html = await renderToString(createSSRApp({ render }))
+    const container = document.createElement('div')
+    container.innerHTML = html
+    document.body.append(container)
+    const button = byId(container, 'button')
+    expect(button.getAttribute('aria-label')).toBe('Delete')
+    const app = createSSRApp({ render })
+    app.mount(container)
+    cleanups.push(() => (app.unmount(), container.remove()))
+    await settle()
+    expect(byId(container, 'button')).toBe(button)
+    label.value = '  '
+    await settle()
+    expect(button.getAttribute('aria-label')).toBe('Supprimer')
+    action.value = 'Quitar'
+    await settle()
+    expect(button.getAttribute('aria-label')).toBe('Quitar')
+    label.value = 'Clear'
+    await settle()
+    expect(button.getAttribute('aria-label')).toBe('Clear')
+    label.value = null
+    await settle()
+    expect(button.getAttribute('aria-label')).toBe('Quitar')
+    label.value = undefined
+    await settle()
+    expect(button.getAttribute('aria-label')).toBe('Quitar')
+  })
+
   it('renders on the server with the first enabled tag as the tab stop and hydrates without a log', async () => {
     const html = await renderToString(createSSRApp({ render: serverRender }))
     expect(html).toContain('role="status"')

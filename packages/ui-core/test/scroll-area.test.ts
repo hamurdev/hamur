@@ -150,6 +150,58 @@ describe('computeScrollAreaLayout', () => {
     expect(layout.thumbSize.height).toBe(MIN_THUMB_SIZE)
   })
 
+  it.each([
+    { name: 'undersized', trackSize: 12, paddingOffset: 0, thumbOffset: 0 },
+    { name: 'exactly fitting', trackSize: 16, paddingOffset: 0, thumbOffset: 0 },
+    { name: 'heavily padded', trackSize: 40, paddingOffset: 22, thumbOffset: 6 },
+  ])('keeps thumbs stationary on $name tracks', ({ trackSize, paddingOffset, thumbOffset }) => {
+    for (const progress of [-0.1, 0, 0.5, 1, 1.1]) {
+      const vertical = computeScrollAreaLayout({
+        ...measurement,
+        scrollTop: progress * 800,
+        scrollbarY: { offsetWidth: 10, offsetHeight: trackSize, paddingOffset },
+        thumbYOffset: thumbOffset,
+      })
+      expect(vertical.thumbY?.size).toBe(MIN_THUMB_SIZE)
+      expect(vertical.thumbY?.translate).toBe(0)
+
+      for (const rtl of [false, true]) {
+        const horizontal = computeScrollAreaLayout({
+          ...measurement,
+          rtl,
+          scrollHeight: 200,
+          clientWidth: 200,
+          scrollWidth: 1000,
+          scrollLeft: progress * (rtl ? -800 : 800),
+          scrollbarY: null,
+          scrollbarX: { offsetWidth: trackSize, offsetHeight: 10, paddingOffset },
+          thumbXOffset: thumbOffset,
+        })
+        expect(horizontal.thumbX?.size).toBe(MIN_THUMB_SIZE)
+        expect(horizontal.thumbX?.translate).toBeCloseTo(0, 10)
+      }
+    }
+  })
+
+  it('positions both thumbs consistently before and after the corner takes space', () => {
+    const initial = {
+      ...measurement,
+      scrollTop: 800,
+      scrollWidth: 800,
+      scrollLeft: 200,
+      scrollbarX: { offsetWidth: 400, offsetHeight: 12, paddingOffset: 0 },
+    }
+    const before = computeScrollAreaLayout(initial)
+    const after = computeScrollAreaLayout({
+      ...initial,
+      cornerSize: before.cornerSize,
+      scrollbarX: { ...initial.scrollbarX, offsetWidth: 390 },
+      scrollbarY: { offsetWidth: 10, offsetHeight: 188, paddingOffset: 0 },
+    })
+    expect(before.thumbY).toEqual(after.thumbY)
+    expect(before.thumbX).toEqual(after.thumbX)
+  })
+
   it('sizes the corner from the scrollbars only when both axes overflow', () => {
     const both = computeScrollAreaLayout({
       ...measurement,
@@ -228,6 +280,7 @@ describe('pointer math', () => {
       rtl: false,
     }
     // The thumb centers on the press: 80 of 160px, half of the 800px scrollable.
+    expect(getTrackPressScrollPosition({ ...base, scrollbarOffset: 20 })).toBe(400)
     expect(getTrackPressScrollPosition(base)).toBe(400)
     expect(getTrackPressScrollPosition({ ...base, rtl: true })).toBe(-400)
     // The vertical track ignores the direction.

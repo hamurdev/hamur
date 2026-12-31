@@ -289,8 +289,8 @@ export interface SortableListRootProps<Item = any> extends Omit<
    */
   itemToStringValue?: ((item: Item) => string) | undefined
   /**
-   * Whether an item may be moved to a place. A refused place is never a target: keys and
-   * MoveButtons pass over it, and a drag keeps the last allowed place.
+   * Whether a position is allowed. Keys and MoveButtons skip refused positions.
+   * A drag searches back toward its starting position for the nearest allowed one.
    */
   canMove?: ((details: SortableListCanMoveDetails<Item>) => boolean) | undefined
   /**
@@ -328,8 +328,8 @@ export interface SortableListRootProps<Item = any> extends Omit<
    */
   form?: string | undefined
   /**
-   * The texts of the names, the instructions and the announcements. `{name}`, `{position}` and
-   * `{count}` are filled in; an empty string turns a text off.
+   * Names, instructions and announcements with `{name}`, `{position}` and `{count}` placeholders.
+   * An empty string turns a text off. Grids use `moveEarlier` and `moveLater` for row wraps too.
    */
   labels?: Partial<SortableListRoot.Labels> | undefined
   /**

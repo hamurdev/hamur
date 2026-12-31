@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
+import type { VirtualizerKeysListener } from '../../src/virtualizer-host'
 import { DATE, renderThread } from '../message-thread-fixture'
 import type { MessageGiven } from '../message-thread-fixture'
 
@@ -15,13 +16,16 @@ const two: MessageGiven[] = [{ author: 'Ada' }, {}]
 describe.skipIf(!isJSDOM)('messageThreadPrimitive', () => {
   let k: Awaited<ReturnType<typeof loadKernel>>
   let thread: typeof import('../../src/message-thread')
+  let resetWarnings: () => void
   let unmount: (() => void) | undefined
   let warn: ReturnType<typeof vi.spyOn>
   beforeAll(async () => {
     k = await loadKernel()
     thread = await import('../../src/message-thread')
+    resetWarnings = (await import('@hamur/ui-utils/warn')).reset
   })
   beforeEach(() => {
+    resetWarnings()
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], now: DATE })
     warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
@@ -104,6 +108,22 @@ describe.skipIf(!isJSDOM)('messageThreadPrimitive', () => {
       expect(said()).toEqual(['Grace: Done.'])
     })
 
+    it('does not announce an older message inserted after a reorder', async () => {
+      const { messages, content, message, said, state } = await render({
+        messages: [{}, {}, {}],
+        options: { defaultFollowing: false },
+      })
+      content.prepend(messages[2].element)
+      await microtasks()
+      message('older', { before: messages[1].element })
+      await announced()
+      expect(said()).toEqual([])
+      expect(state.unread).toBe(0)
+      message('new')
+      await announced()
+      expect(said()).toEqual(['Grace: Text new'])
+    })
+
     it('is silent for the first, the own and the older messages', async () => {
       const { message, messages, said } = await render()
       message('own', { own: true })
@@ -165,6 +185,100 @@ describe.skipIf(!isJSDOM)('messageThreadPrimitive', () => {
       await announced(5000)
       expect(said()).toEqual([])
     })
+
+    it('drops the queued wait when the same element is rebound to a different message', async () => {
+      const { instance, content, said } = await render()
+      const element = document.createElement('article')
+      const author = document.createElement('span')
+      author.textContent = 'Grace'
+      element.append(author)
+      content.append(element)
+      const create = (messageId: string, pending: boolean) =>
+        k.kernel.createInstance(thread.messageThreadMessagePrimitive, {
+          host: k.testHost.host(),
+          options: { messageId, pending, root: instance, own: !pending } as never,
+        }).api
+      const reply = create('reply', true)
+      const stopAuthor = reply.attachPart('authorElement', author)
+      const detach = reply.attachMessage(element)
+      // Recycle the root before the queued wait starts, while the old author is still bound.
+      await Promise.resolve()
+      detach()
+      element.setAttribute('aria-label', 'Replacement')
+      const release = create('replacement', false).attachMessage(element)
+      try {
+        await announced()
+        expect(said()).toEqual([])
+      } finally {
+        release()
+        stopAuthor()
+      }
+    })
+
+    it.each(['key removed', 'virtualizer replaced'] as const)(
+      'forgets a pending arrival that returns as history (%s)',
+      async (change) => {
+        const host = await import('../../src/virtualizer-host')
+        const { viewport, content, message, messages, said, state } = await render({
+          options: { defaultFollowing: false },
+        })
+        let keys = ['0', '1']
+        const listeners = new Set<VirtualizerKeysListener>()
+        const connect = () => {
+          const handle = {
+            enabled: true,
+            anchor: 'end',
+            getScrollElement: () => viewport,
+            getKeys: () => keys,
+            getRowKey: (element: Element) => element.id.slice(2),
+            getRowElement: (key: string) => content.querySelector(`#m-${key}`),
+            readEnd: () => null,
+            scrollToEnd() {},
+            scrollToIndex() {},
+            setFollower() {},
+            keepTail() {},
+            subscribeKeys(listener: VirtualizerKeysListener) {
+              listeners.add(listener)
+              return () => listeners.delete(listener)
+            },
+          }
+          host.setVirtualizerElement(content, handle as never)
+          host.publishVirtualizer(content)
+        }
+        const update = (next: string[]) => {
+          const previous = keys
+          keys = next
+          for (const listener of listeners) listener(previous, keys)
+        }
+        connect()
+        try {
+          update(['0', '1', 'a'])
+          if (change === 'key removed') {
+            update(['0', '1'])
+            update(['a', '0', '1'])
+          } else {
+            keys = ['a', '0', '1']
+            connect()
+          }
+          expect(state.following).toBe(false)
+          message('a', {
+            pending: true,
+            author: 'Ada',
+            own: true,
+            announce: true,
+            before: messages[0].element,
+          })
+          update([...keys, 'b'])
+          message('b', { pending: true })
+          await announced()
+          expect(said()).toEqual(['Grace is replying'])
+          expect(state.following).toBe(false)
+        } finally {
+          host.setVirtualizerElement(content, null)
+          host.publishVirtualizer(content)
+        }
+      },
+    )
 
     it('says no wait for a reply that is done before the delay', async () => {
       const { message, said } = await render()
@@ -376,6 +490,19 @@ describe.skipIf(!isJSDOM)('messageThreadPrimitive', () => {
       })
     })
 
+    it.each([false, true])('handles arrivals after a count-only change (own: %s)', async (own) => {
+      const { messages, message, said, state } = await render({
+        messages: [{}, { branches: { branch: 0, branchCount: 2 } }],
+        options: { defaultFollowing: false },
+      })
+      messages[1].updateBranches({ branchCount: 3 })
+      message('new', { own })
+      await announced()
+      expect(state.following).toBe(own)
+      expect(state.unread).toBe(own ? 0 : 1)
+      if (!own) expect(said()).toContain('Grace: Text new')
+    })
+
     it('says the reply that is written for a branch that was added', async () => {
       const branches = { branch: 0, branchCount: 1 }
       const { messages, message, said } = await render({
@@ -520,7 +647,7 @@ describe.skipIf(!isJSDOM)('messageThreadPrimitive', () => {
       content.insertBefore(messages[1].element, messages[0].element)
       expect(document.activeElement).toBe(document.body)
       await microtasks()
-      expect(document.activeElement).toBe(messages[1].element)
+      expect(document.activeElement).toBe(messages[1].actions)
     })
 
     it('leaves the focus alone that had left the message before', async () => {

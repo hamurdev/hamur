@@ -85,8 +85,7 @@ const createText = (key: string, type: string, text: string): RollingNumberText 
 })
 
 /** The parts outside the run, keyed by type and occurrence. */
-function createTexts(parts: readonly Intl.NumberFormatPart[]) {
-  const seen: Record<string, number> = {}
+function createTexts(parts: readonly Intl.NumberFormatPart[], seen: Record<string, number>) {
   return parts.map(({ type, value }) => {
     const index = (seen[type] = (seen[type] ?? -1) + 1)
     return createText(`${type}:${index}`, type, value)
@@ -163,12 +162,13 @@ export function getRollingNumberView(
     const start = found < 0 ? parts.length : found
     let end = start
     while (end < parts.length && RUN_TYPES.has(parts[end].type)) end += 1
+    const seen = {}
     view = {
       ...rest,
       plain: false,
-      before: createTexts(parts.slice(0, start)),
+      before: createTexts(parts.slice(0, start), seen),
       number: createRun(parts.slice(start, end)),
-      after: createTexts(parts.slice(end)),
+      after: createTexts(parts.slice(end), seen),
     }
   }
   views.set(formatter, { value, view })
@@ -295,8 +295,16 @@ export function startRollingNumber(view: RollingNumberView): RollingNumberView {
 
 /** The view once the glyphs of the digit `key` have finished: the old one is gone. */
 export function finishRollingNumberDigit(view: RollingNumberView, key: string): RollingNumberView {
+  return finishRollingNumberDigits(view, (place) => place.key === key)
+}
+
+/** Remove outgoing glyphs that finished in the same frame and settle their separators once. */
+export function finishRollingNumberDigits(
+  view: RollingNumberView,
+  finished: (digit: RollingNumberDigit) => boolean,
+): RollingNumberView {
   const number = view.number.flatMap((place): RollingNumberPlace[] => {
-    if (place.key !== key || !isDigit(place)) return [place]
+    if (!isDigit(place) || !finished(place)) return [place]
     const glyph = getCurrentGlyph(place)
     return glyph ? [{ ...place, changing: false, glyphs: [{ ...glyph, status: undefined }] }] : []
   })

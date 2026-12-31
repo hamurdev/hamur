@@ -249,7 +249,7 @@ describe('the calendar heatmap primitive in the DOM', () => {
     expect(cells.get('2026-03-06')!.hasAttribute('data-range-end')).toBe(true)
   })
 
-  it('keeps the first endpoint without announcing a canceled range', async () => {
+  it('starts a fresh range after a canceled one and announces the cancel', async () => {
     const onValueChange = vi.fn().mockImplementationOnce((_, details) => details.cancel())
     const { instance, cells } = render({ selectionMode: 'range', onValueChange })
     await flush()
@@ -266,16 +266,20 @@ describe('the calendar heatmap primitive in the DOM', () => {
     key(canceled, ' ')
     await flush()
     expect(onValueChange).toHaveBeenCalledOnce()
-    expect(status()).toBe(start)
-    expect(canceled.hasAttribute('data-preview')).toBe(true)
+    expect(status()).toBe('Range selection canceled')
+    expect(canceled.hasAttribute('data-preview')).toBe(false)
     expect(canceled.hasAttribute('data-range-end')).toBe(false)
+    key(canceled, 'Enter')
+    await flush()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(status()).toContain('March 10, 2026')
     key(canceled, 'ArrowDown')
     await flush()
     const last = cells.get('2026-03-11')!
     expect(document.activeElement).toBe(last)
     key(last, 'Enter')
     await flush()
-    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-03-03', end: '2026-03-11' })
+    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-03-10', end: '2026-03-11' })
     expect(status()).toContain('March 11, 2026')
   })
 

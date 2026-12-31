@@ -28,7 +28,7 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
-import { mergeInDocumentOrder } from './document-order'
+import { mergeInDocumentOrder, pruneMissing } from './document-order'
 import { EndFollowController, scrollToInstantly } from './follow'
 import { Timeout } from './popups/timeout'
 import { readText } from './read-text'
@@ -109,6 +109,17 @@ const setRef = (ref: ActionsRef, value: LogActions | null) => {
   else if (ref) ref.current = value
 }
 
+/** A mounted row can be the registered item itself, or a wrapper around it. */
+export function registeredInRow(
+  row: Element | null | undefined,
+  items: ReadonlyMap<Element, unknown>,
+) {
+  if (!row?.isConnected) return undefined
+  if (items.has(row)) return row
+  for (const element of items.keys()) if (contains(row, element)) return element
+  return undefined
+}
+
 /** The text of an Item as it is announced (`readText`), without what `data-log-ignore` marks. */
 export const getLogItemText = (root: Element) =>
   readText(
@@ -165,8 +176,19 @@ export interface LogExtension {
   actions?: ((actions: LogActions) => LogActions) | undefined
   /** A development warning in the component's words. */
   warning?: ((message: string) => string) | undefined
+  /** Shares the mounted order before unread counts and announcements are decided. */
+  onItems?: (previous: HTMLElement[] | null, ordered: HTMLElement[], added: HTMLElement[]) => void
   /** Whether a Virtualizer's row is an Item; every row is by default. */
   isItemKey?: ((key: string) => boolean) | undefined
+}
+
+function hasLogName(element: HTMLElement) {
+  if (element.getAttribute('aria-label')?.trim() || element.ariaLabelledByElements?.length) {
+    return true
+  }
+  const root = element.getRootNode() as Document | ShadowRoot
+  const ids = element.getAttribute('aria-labelledby')
+  return Boolean(ids?.split(/\s+/).some((id) => id && root.getElementById?.(id)))
 }
 
 /** Log's api over a primitive's context that has Log's options and state. */
@@ -174,6 +196,7 @@ export function createLogApi(
   context: Context<any, any>,
   {
     actions: extendActions,
+    onItems,
     warning = (message) => message,
     isItemKey = () => true,
   }: LogExtension = {},
@@ -208,7 +231,7 @@ export function createLogApi(
   /** The Items counted in `unread` that are still in the log. */
   const arrived = new Set<Entry>()
   /** What is announced next, with what identifies it: a row's key, else the Item. */
-  const batch = new Map<Entry, Entry>()
+  const batch = new Set<Entry>()
   /** What was still pending when its Item went, or when its batch was announced. */
   const unfinished = new Set<Entry>()
   const batchTimeout = new Timeout()
@@ -338,13 +361,6 @@ export function createLogApi(
   // -------------------------------------------------------------------------------------------
   // The Items
 
-  const order = () => {
-    const list = (known ?? []).filter((each) => items.has(each) && !fresh.has(each))
-    const added = Array.from(fresh).filter((each) => items.has(each))
-    fresh.clear()
-    return mergeInDocumentOrder(list, added)
-  }
-
   const identify = (entry: Entry) =>
     typeof entry === 'string' ? entry : (virtual()?.getRowKey(entry) ?? entry)
 
@@ -353,12 +369,9 @@ export function createLogApi(
     for (const entry of entries) {
       const props = typeof entry === 'string' ? undefined : items.get(entry)?.()
       if (props && (props.announce === false || props.pending)) continue
-      // A windowed row is in the batch by its key already.
-      if (props && virtual() && Array.from(batch.keys(), itemOf).includes(entry as Element))
-        continue
       const identity = identify(entry)
       unfinished.delete(identity)
-      batch.set(entry, identity)
+      batch.add(identity)
     }
     if (batch.size > 0 && !batchTimeout.isStarted()) {
       batchTimeout.start(options.announceDelay, announceBatch)
@@ -368,33 +381,37 @@ export function createLogApi(
   const applyChange = (previous: readonly Entry[], next: readonly Entry[], quiet: boolean) => {
     const { added, dropped, trimmed, replaced, reset } = diffLogItems(previous, next)
     for (const entry of [...dropped, ...trimmed]) unfinished.delete(entry)
+    const finished = replaced.filter(([entry]) => unfinished.delete(entry))
     if (next.length === 0 && previous.length > 0) cleared = true
     const refilled = cleared && next.length > 0
     if (refilled) cleared = false
+    // A previous batch may still contain rows trimmed before this change.
+    if (reset || refilled || !next.length) {
+      batch.clear()
+      batchTimeout.clear()
+      unfinished.clear()
+      arrived.clear()
+      set('unread', 0)
+      if (!quiet && next.length) {
+        change(true, REASONS.imperativeAction)
+        follow.sync()
+      }
+      return
+    }
     if (quiet) {
       const gone = [...dropped, ...trimmed, ...replaced.map(([entry]) => entry)]
       for (const entry of gone) batch.delete(entry)
+      if (!batch.size) batchTimeout.clear()
       const counted = gone.filter((entry) => arrived.delete(entry)).length
       if (counted > 0) set('unread', Math.max(0, state.unread - counted))
-      return
-    }
-    if (reset || refilled) {
-      batch.clear()
-      arrived.clear()
-      set('unread', 0)
-      change(true, REASONS.imperativeAction)
-      follow.sync()
       return
     }
     const retracted = new Set(dropped)
     const successors = new Map(replaced)
     const waiting = Array.from(batch)
     batch.clear()
-    for (const [entry, identity] of waiting) {
-      if (retracted.has(identity)) continue
-      const successor = successors.get(identity)
-      if (successor === undefined) batch.set(entry, identity)
-      else batch.set(successor, successor)
+    for (const entry of waiting) {
+      if (!retracted.has(entry)) batch.add(successors.get(entry) ?? entry)
     }
     for (const [entry, successor] of replaced) if (arrived.delete(entry)) arrived.add(successor)
     if (!state.following) {
@@ -402,16 +419,27 @@ export function createLogApi(
       // The oldest that were trimmed stay in the count.
       for (const entry of trimmed) arrived.delete(entry)
       for (const entry of added) arrived.add(entry)
-      set('unread', next.length === 0 ? 0 : unread + added.length)
+      set('unread', unread + added.length)
     }
-    const finished = replaced.filter(([entry]) => unfinished.delete(entry))
+    // A renderer may rebind the last queued item in the same update. Keep its deadline.
     enqueue([...finished.map(([, successor]) => successor), ...added])
+    if (!batch.size) batchTimeout.clear()
   }
 
   const readItems = () => {
     const previous = known
-    known = order()
-    if (previous === null || virtual()) return
+    const list = (previous ?? []).filter((each) => items.has(each) && !fresh.has(each))
+    const added = previous ? Array.from(fresh) : (Array.from(items.keys()) as HTMLElement[])
+    fresh.clear()
+    known = mergeInDocumentOrder(list, added)
+    onItems?.(previous, known, added)
+    if (!previous) {
+      // Replaying the bindings keeps unread identities, except those removed while detached.
+      const lost = pruneMissing(arrived, virtual()?.getKeys() ?? known)
+      if (lost) set('unread', state.unread - lost)
+      return
+    }
+    if (virtual()) return
     const appended =
       known.length >= previous.length && previous.every((each, index) => known![index] === each)
     applyChange(previous, known, silent)
@@ -454,16 +482,12 @@ export function createLogApi(
   }
 
   /** The Item an entry is, `undefined` for a row that is not mounted. */
-  const itemOf = (entry: Entry) => {
-    if (typeof entry !== 'string') return entry
-    const row = handle?.getRowElement(entry)
-    if (!row?.isConnected) return undefined
-    return items.has(row) ? row : Array.from(items.keys()).find((each) => row.contains(each))
-  }
+  const itemOf = (entry: Entry) =>
+    typeof entry === 'string' ? registeredInRow(handle?.getRowElement(entry), items) : entry
 
   const announceBatch = () => {
-    const identities = Array.from(batch.values())
-    const entries = Array.from(batch.keys(), itemOf).filter((item, index, all) => {
+    const identities = Array.from(batch)
+    const entries = identities.map(itemOf).filter((item, index, all) => {
       if (item && all.indexOf(item) !== index) return false
       const props = item && items.get(item)?.()
       if (props?.pending && virtual()) unfinished.add(identities[index])
@@ -533,10 +557,7 @@ export function createLogApi(
       if (!viewport) return
       const warnings = getLogWarnings({
         announce: options.announce as LogAnnounce,
-        named: Boolean(
-          viewport.getAttribute('aria-label')?.trim() ||
-          viewport.getAttribute('aria-labelledby')?.trim(),
-        ),
+        named: hasLogName(viewport),
         filled: content !== null && viewport.scrollHeight > viewport.clientHeight,
         items: items.size,
         virtual: virtual() !== null,
@@ -588,6 +609,7 @@ export function createLogApi(
         known = null
         cleared = false
         silent = false
+        unfinished.clear()
         batch.clear()
         batchTimeout.clear()
         emptyTimeout.clear()
@@ -628,11 +650,24 @@ export function createLogApi(
       const stop = part.watchProps?.(() => {
         const was = pending
         pending = Boolean(props().pending)
-        if (was && !pending && attached) enqueue([item])
+        // resync can run on either side of the update in the same commit.
+        if (was && !pending && attached) {
+          const identity = identify(item)
+          const cancel = () => {
+            if (batch.delete(identity) && !batch.size) batchTimeout.clear()
+          }
+          if (silent) cancel()
+          else {
+            enqueue([item])
+            queueMicrotask(() => {
+              if (silent) cancel()
+            })
+          }
+        }
       })
       return () => {
         stop?.()
-        if (props().pending && !virtual()) unfinished.add(item)
+        if (attached && props().pending && !virtual()) unfinished.add(item)
         items.delete(item)
         fresh.delete(item)
         schedule()

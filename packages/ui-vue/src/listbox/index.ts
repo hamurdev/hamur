@@ -100,17 +100,16 @@ const listboxRoot: RootCapability = {
         columns: null,
       }),
     )
-    const nameCheck = new ListboxNameCheck()
-    const checkName = () =>
-      nameCheck.check(
-        labelable.labelId.value ??
-          fieldset?.legendId.value ??
-          attrs['aria-labelledby'] ??
-          attrs['aria-label'],
-      )
-    onMounted(checkName)
-    onUpdated(checkName)
-    onBeforeUnmount(() => nameCheck.dispose())
+    if (process.env.NODE_ENV !== 'production') {
+      const nameCheck = new ListboxNameCheck()
+      const checkName = () =>
+        nameCheck.check(
+          ListboxNameCheck.source(attrs, labelable.labelId.value, fieldset?.legendId.value),
+        )
+      onMounted(checkName)
+      onUpdated(checkName)
+      onBeforeUnmount(() => nameCheck.dispose())
+    }
     const { validation } = field
     const setHiddenInput = (element: any) => {
       validation.inputRef.current = element

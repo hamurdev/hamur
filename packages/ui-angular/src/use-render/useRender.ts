@@ -1,12 +1,4 @@
-import {
-  DestroyRef,
-  ElementRef,
-  computed,
-  effect,
-  inject,
-  isSignal,
-  untracked,
-} from '@angular/core'
+import { ElementRef, computed, effect, inject, isSignal, untracked } from '@angular/core'
 import type { Signal } from '@angular/core'
 import { getStateAttributes } from '@hamur/ui-core/props'
 import type { Props, StateAttributesMapping } from '@hamur/ui-core'
@@ -82,14 +74,14 @@ export function useRender<
 ): UseRenderReturnValue<RenderedElementType> {
   const target = params.element ?? inject<ElementRef<RenderedElementType>>(ElementRef)
   const element = target instanceof ElementRef ? target.nativeElement : target
-  const enabled = computed(() => resolve(params.enabled) !== false)
+  const rendered = computed(() => (resolve(params.enabled) === false ? null : element))
 
   useHostProps({
     element,
     state: () => ({}),
     // The state attributes are merged here, not by `useHostProps`, so the mapping can be an input.
     props: () =>
-      enabled()
+      rendered()
         ? [
             getStateAttributes(resolve(params.state) ?? {}, resolve(params.stateAttributesMapping)),
             resolve(params.props) ?? {},
@@ -97,31 +89,23 @@ export function useRender<
         : [],
   })
 
-  const refs: UseRenderRef<RenderedElementType>[] = []
-  const callRefs = (value: RenderedElementType | null) => {
-    for (const ref of refs) {
-      if (typeof ref === 'function') {
-        ref(value)
-      } else {
-        ref.current = value
+  effect((onCleanup) => {
+    if (!rendered()) return
+    const ref = params.ref
+    const next = isSignal(ref) ? ref() : ref
+    if (!next) return
+    const refs = [next].flat() as UseRenderRef<RenderedElementType>[]
+    const apply = (value: RenderedElementType | null) => {
+      for (const entry of refs) {
+        if (typeof entry === 'function') entry(value)
+        else entry.current = value
       }
     }
-  }
-  effect(() => {
-    const ref = params.ref
-    const next = enabled() ? (isSignal(ref) ? ref() : ref) : undefined
-    untracked(() => {
-      callRefs(null)
-      refs.length = 0
-      if (next) {
-        refs.push(...(Array.isArray(next) ? next : [next]))
-        callRefs(element)
-      }
-    })
+    untracked(() => apply(element))
+    onCleanup(() => apply(null))
   })
-  inject(DestroyRef).onDestroy(() => callRefs(null))
 
-  return computed(() => (enabled() ? element : null))
+  return rendered
 }
 
 export interface UseRenderState {}

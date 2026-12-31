@@ -126,6 +126,15 @@ describe('slots', () => {
     ])
   })
 
+  it.each([
+    { min: '09:00:30', max: '09:01:30' },
+    { min: '23:59:30.125', max: '00:00:30.125' },
+  ])('keeps the precision of the step base $min', ({ min, max }) => {
+    const slots = getTimeSlots({ min, max, step: 60 })
+    expect(slots).toEqual([min, max])
+    expect(slots.every((time) => isTimeAllowed(time, { min, max }))).toBe(true)
+  })
+
   it('carries seconds when the step is not whole minutes', () => {
     expect(getTimeSlots({ min: '09:00', max: '09:01', step: 30 })).toEqual([
       '09:00:00',
@@ -137,7 +146,7 @@ describe('slots', () => {
   it("offers a range's ends after the start, through midnight when overnight", () => {
     const slots = getTimeSlots({ step: 3600 * 6 })
     expect(getTimeRangeEndSlots(slots, '12:00', false)).toEqual(['18:00'])
-    expect(getTimeRangeEndSlots(slots, '12:00', true)).toEqual(['18:00', '00:00', '06:00'])
+    expect(getTimeRangeEndSlots(slots, '12:00', true)).toEqual(['18:00', '00:00', '06:00', '12:00'])
   })
 })
 
@@ -206,6 +215,30 @@ describe('the Columns', () => {
     expect(minutes.find((option) => option.value === 31)?.unavailable).toBe(true)
   })
 
+  it('keeps a selected isolated second reachable when unavailable options are hidden', () => {
+    const config = resolveFieldConfig({ kind: 'time', locale: 'en-US', granularity: 'second' })
+    const options = {
+      isTimeUnavailable: (time: string) => time !== '09:15:30',
+      hideUnavailable: true,
+    }
+    const parts = { ...emptyFieldParts(), hour: 9, minute: 15, second: 30, dayPeriod: 0 }
+    expect(keys(getTimeColumnOptions(config, parts, 'hour', options))).toContain('9')
+    expect(keys(getTimeColumnOptions(config, parts, 'minute', options))).toEqual(['15'])
+    expect(keys(getTimeColumnOptions(config, parts, 'second', options))).toEqual(['30'])
+    expect(keys(getTimeColumnOptions(config, parts, 'dayPeriod', options))).toContain('0')
+  })
+
+  it('checks every second when the bounds fit the sampling budget', () => {
+    const config = resolveFieldConfig({ kind: 'time', locale: 'en-GB', granularity: 'second' })
+    const options = {
+      min: '09:15:00',
+      max: '09:15:59',
+      isTimeUnavailable: (time: string) => time !== '09:15:30',
+      hideUnavailable: true,
+    }
+    expect(keys(getTimeColumnOptions(config, emptyFieldParts(), 'hour', options))).toEqual(['9'])
+  })
+
   it('keeps minutes available while the hour is empty', () => {
     const minutes = getTimeColumnOptions(config24, emptyFieldParts(), 'minute', {
       min: '09:00',
@@ -218,6 +251,14 @@ describe('the Columns', () => {
 describe('initial focus', () => {
   const list = (value: string | null) =>
     getTimeListOptions(config24, getTimeSlots({ step: 3600 }), { value, min: '06:00' })
+
+  it('skips an unavailable selection in the List and Columns', () => {
+    const hours = getTimeColumnOptions(config24, { ...emptyFieldParts(), hour: 5 }, 'hour', {
+      min: '06:00',
+    })
+    expect(getTimePickerInitialKey(config24, list('05:00'), { time: '05:00' })).toBe('06:00')
+    expect(getTimePickerInitialKey(config24, hours, { time: '05:00' })).toBe('6')
+  })
 
   it('starts on the selected option', () => {
     expect(getTimePickerInitialKey(config24, list('10:00'), { now: '15:20' })).toBe('10:00')

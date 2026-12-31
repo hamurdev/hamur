@@ -176,7 +176,7 @@
           "type": "boolean",
           "default": "false",
           "required": false,
-          "description": "Whether the clear button stays mounted while there is nothing to clear, with `data-visible`\nabsent.",
+          "description": "Whether to keep the clear button mounted and `inert` when there is nothing to clear.",
           "kind": "prop",
           "frameworks": {
             "react": {

@@ -140,7 +140,7 @@
                 "text": "boolean"
               },
               "default": "false",
-              "description": "Whether the clear button stays mounted while there is nothing to clear."
+              "description": "Whether to keep the clear button mounted and `inert` when there is nothing to clear."
             },
             {
               "name": "disabled",
@@ -171,7 +171,7 @@
                 "text": "boolean"
               },
               "default": "false",
-              "description": "Whether the clear button stays mounted while there is nothing to clear.",
+              "description": "Whether to keep the clear button mounted and `inert` when there is nothing to clear.",
               "attribute": "keep-mounted",
               "reflects": true
             },

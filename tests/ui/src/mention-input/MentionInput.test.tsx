@@ -1859,6 +1859,35 @@ describe.skipIf(!ported)('<MentionInput />', () => {
       expect(onSubmit).toHaveBeenCalledTimes(1)
     })
 
+    it('follows a new external form owner after mount and respects cancellation', async () => {
+      const owner = document.body.appendChild(document.createElement('form'))
+      owner.id = 'external'
+      onTestFinished(() => owner.remove())
+      const rootProps = { defaultValue: 'Hi' }
+      const { setProps } = await render(<InField rootProps={rootProps} />)
+      const ancestor = screen.getByTestId('form') as HTMLFormElement
+      const field = input()
+      expect(field.form).toBe(ancestor)
+      await setProps({ rootProps: { ...rootProps, form: owner.id } })
+      expect(input()).toBe(field)
+      expect(field.form).toBe(owner)
+      await focus()
+      await caretAtEnd()
+      await type(' @al')
+      expect(isOpen()).toBe(true)
+
+      await act(async () => ancestor.reset())
+      await afterReset()
+      expect(field.value).toBe('Hi @al')
+      const reset = () => act(async () => owner.reset())
+      expect(await cancelledReset(reset)).toBe(1)
+      expect(isOpen()).toBe(true)
+      await reset()
+      await afterReset()
+      expect(field.value).toBe('Hi')
+      expect(isOpen()).toBe(false)
+    })
+
     it('restores defaultValue on a form reset and ends the query', async () => {
       const onValueChange = vi.fn()
       const onQueryChange = vi.fn()

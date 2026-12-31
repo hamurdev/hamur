@@ -1,4 +1,6 @@
+import { NameCheck } from './name-check'
 import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
+
 import {
   compareItemEquality,
   defaultItemEquality,
@@ -24,8 +26,6 @@ import type {
 } from '@hamur/ui-core/primitive/index'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { ACTIVE_COMPOSITE_ITEM } from './popups/compositeRoot'
-import { warn } from '@hamur/ui-utils/warn'
-import { Timeout } from './popups/timeout'
 import { eventsAfterParts } from './keys-after-rows'
 import { ListboxEngine, listboxRoot } from './listbox-engine'
 import type {
@@ -184,23 +184,9 @@ const NAME_WARNING =
  * The development warning for a listbox without an accessible name. A Field.Label registers its
  * id after the first commit, so the warning waits a tick and is dropped if a name shows up.
  */
-export class ListboxNameCheck {
-  private timeout = new Timeout()
-
-  /** Call after every commit with whatever names the listbox (label id, legend id, aria-*). */
-  check(accessibleName: unknown) {
-    if (process.env.NODE_ENV === 'production') {
-      return
-    }
-    if (accessibleName) {
-      this.timeout.clear()
-      return
-    }
-    this.timeout.start(0, () => warn(NAME_WARNING))
-  }
-
-  dispose() {
-    this.timeout.clear()
+export class ListboxNameCheck extends NameCheck {
+  constructor() {
+    super(process.env.NODE_ENV !== 'production' ? NAME_WARNING : '')
   }
 }
 

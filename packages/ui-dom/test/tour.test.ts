@@ -634,6 +634,24 @@ describe('TourController', () => {
       expect(rtl.onStepChange).toHaveBeenLastCalledWith('two', expect.anything())
     })
 
+    it.each(['altKey', 'ctrlKey', 'metaKey', 'shiftKey'] as const)(
+      'leaves arrow shortcuts with %s to the browser or application',
+      (modifier) => {
+        const { state, onStepChange, popup, act } = setup({ step: 'two' })
+        const target = document.getElementById('b')!
+        for (const element of [popup, target]) {
+          for (const key of ['ArrowLeft', 'ArrowRight']) {
+            act(() => {
+              const event = keydown(element, key, { [modifier]: true })
+              expect(event.defaultPrevented).toBe(false)
+            })
+            expect(state.view.shownStepId).toBe('two')
+            expect(onStepChange).not.toHaveBeenCalled()
+          }
+        }
+      },
+    )
+
     it('does nothing at the ends and never closes', () => {
       const { onStepChange, setOpen, popup, act } = setup({ step: 'three' })
       act(() => keydown(popup, 'ArrowRight'))

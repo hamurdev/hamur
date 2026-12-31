@@ -6,13 +6,17 @@ A [TimeField](time-field) with a popup that picks a time: the field is the prima
 
 It is the [DatePicker](date-picker) with the unit changed. The `Control` is the field's group and the element the popup is anchored to; `Input`, `Segment` and `Clear` are the TimeField parts; `Portal`, `Positioner`, `Popup` and `Close` are the Popover's, so `open`, `onOpenChange`, `actionsRef`, `modal`, `initialFocus` and `finalFocus` behave as they do there.
 
-The popup holds one of two layouts. `List` is a listbox of the times from `min` (else `00:00`) by its `step` (in seconds, 15 minutes by default) through `max`; a `min` later than `max` runs through midnight, as a night shift does. A function child receives the options to render `Option` yourself. `Columns` holds a `Column` listbox per segment of the field, in the field's order and with the field's hour cycle: a 24-hour locale has no AM/PM column. A press in a column sets that segment and moves to the next column; the time is committed once every segment is set.
+The popup holds one of two layouts. `List` is a listbox of the times from `min` (else `00:00`) by its `step` (in seconds, 30 minutes by default) through `max`; a `min` later than `max` runs through midnight, as a night shift does. A function child receives the options to render `Option` yourself. `Columns` holds a `Column` listbox per segment of the field, in the field's order and with the field's hour cycle: a 24-hour locale has no AM/PM column. A press in a column sets that segment and moves to the next column; the time is committed once every segment is set.
 
-The list opens on the chosen time, else on the first time at or after `now`. `isTimeUnavailable` marks the times it rules out unavailable, and the field invalid when one is typed; `hideUnavailable` on `List` or `Column` leaves them out. `closeOnSelect` (on by default) closes the popup when a time or a preset is chosen. `Preset` sets a time.
+The list opens on the chosen time if available. Otherwise it looks for an available time at or after the field value, then at or after `now`, then falls back to the first available time. `isTimeUnavailable` marks the times it rules out unavailable, and the field invalid when one is typed; `hideUnavailable` on `List` or `Column` leaves them out. `closeOnSelect` (on by default) closes the popup when a time or a preset is chosen. `Preset` sets a time.
+
+For second or millisecond precision, broad time ranges in Columns sample `isTimeUnavailable` at minute boundaries and can miss isolated available instants. Use `List` with a narrow range and a matching `step` for sparse slots.
 
 An `Option` sets `data-selected`, `data-highlighted` and `data-unavailable`; `List` sets `data-empty` when no time is left.
 
-Not in this version: a clock face, a duration, a time zone, seconds in the list without `granularity="second"`.
+The field and list infer precision from the Root’s `step` and `min` when `granularity` is omitted. For a list with sub-minute steps, set `granularity="second"` to show seconds.
+
+Not in this version: a clock face, a duration, a time zone.
 
 ## Pattern
 

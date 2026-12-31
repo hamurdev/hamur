@@ -732,6 +732,22 @@ describe('<TableOfContents />', () => {
   })
 
   describe('prop: focusTarget', () => {
+    it.skipIf(!isChromium())('focuses a section revealed by fragment navigation', async () => {
+      await show(<Doc />)
+      const target = heading('two')
+      const details = document.createElement('details')
+      target.before(details)
+      details.append(target)
+      try {
+        expect(target.checkVisibility()).toBe(false)
+        await follow(link('two'))
+        await waitFor(() => expect(details.open).toBe(true))
+        await waitFor(() => expect(target).toHaveFocus())
+      } finally {
+        details.replaceWith(target)
+      }
+    })
+
     it('makes the section focusable until it loses focus', async () => {
       await show(<Doc />)
       expect(heading('two')).not.toHaveAttribute('tabindex')
@@ -1064,6 +1080,23 @@ describe('<TableOfContents />', () => {
       await waitFor(() => expect(current()).toEqual(['one']))
       expect(item('one')).toHaveAttribute('data-active')
       expect(item('two')).not.toHaveAttribute('data-active')
+    })
+
+    it('leaves a link to another page inactive even when its fragment matches defaultValue', async () => {
+      const { container, hydrate } = await renderToString(
+        <Doc
+          ids={['one']}
+          rootProps={{ defaultValue: 'one' }}
+          linkProps={{ href: '/elsewhere#one' }}
+        />,
+      )
+
+      expect(current(container)).toEqual([])
+      expect(container.querySelector('a')).not.toHaveAttribute('data-active')
+      await hydrate()
+      await laidOut()
+      expect(current()).toEqual([])
+      expect(link('one')).not.toHaveAttribute('data-active')
     })
 
     it('marks nothing without a defaultValue', async () => {

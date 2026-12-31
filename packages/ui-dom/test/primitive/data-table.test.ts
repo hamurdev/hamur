@@ -31,6 +31,28 @@ describe('dataTablePrimitive in the DOM', () => {
     return part.element
   }
 
+  it.each([
+    { label: '  ', reference: '', expected: 'caption' },
+    { label: 'People', reference: ' ', expected: null },
+    { label: '', reference: 'external', expected: 'external' },
+  ])(
+    'names a div root with label "$label" and reference "$reference"',
+    ({ label, reference, expected }) => {
+      const instance = k.kernel.createInstance(dt.dataTablePrimitive, {
+        host: k.testHost.host(),
+        options: { items: [] },
+      })
+      const root = render(instance, 'root', 'div', {
+        'aria-label': label,
+        'aria-labelledby': reference,
+      })
+      const caption = render(instance, 'caption', 'div', { key: 'caption' }, root)
+      caption.textContent = 'People'
+      const id = expected === 'caption' ? caption.id : expected
+      expect(root.getAttribute('aria-labelledby')).toBe(id)
+    },
+  )
+
   /** A Root with a Caption, a Header row of sortable ColumnHeaders and one body Row per value. */
   function dataTable(
     options: Record<string, unknown> = {},

@@ -139,7 +139,12 @@ export function canSwipeFromScrollEdge(
     (delta > 0 && scrollOffset <= 0 && allowTowardStart) ||
     (delta < 0 && scrollOffset >= Math.max(0, maxScrollOffset) && allowTowardEnd)
 
-  if (hasVertical && deltaY !== 0) {
+  const candidate = hasHorizontal && hasVertical ? getCandidateSwipeDirection(deltaX, deltaY) : null
+  if (
+    hasVertical &&
+    deltaY !== 0 &&
+    (candidate === null || candidate === 'up' || candidate === 'down')
+  ) {
     return canSwipeOnAxis(
       deltaY,
       scroll.scrollTop,

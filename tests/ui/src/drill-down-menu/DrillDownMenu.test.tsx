@@ -13,6 +13,7 @@ import {
   SLIDE,
   back,
   byTestId,
+  flushResizeObservers,
   focus,
   heightVariable,
   level,
@@ -22,7 +23,6 @@ import {
   mockLayout,
   positions,
   press,
-  resizeLevel,
   root,
   title,
   trigger,
@@ -515,6 +515,32 @@ describe('<DrillDownMenu />', () => {
       expect(link('all-men')).toHaveFocus()
     })
 
+    it('skips rows hidden by visibility when moving with arrows and Home', async () => {
+      const hidden = { style: { visibility: 'hidden' } }
+      await render(<Menu linkProps={hidden} triggerProps={hidden} />)
+      await focus(trigger('men-again'))
+
+      await press(trigger('men-again'), 'ArrowDown')
+      expect(link('kids')).toHaveFocus()
+      await press(link('kids'), 'ArrowUp')
+      expect(trigger('men-again')).toHaveFocus()
+      await press(trigger('men-again'), 'Home')
+      expect(trigger('sale')).toHaveFocus()
+    })
+
+    it('moves past links without an href until they become focusable', async () => {
+      await render(<Menu />)
+      link('women').removeAttribute('href')
+      link('kids').removeAttribute('href')
+      await focus(trigger('men'))
+
+      await press(trigger('men'), 'End')
+      expect(trigger('men-again')).toHaveFocus()
+      link('women').tabIndex = -1
+      await press(trigger('men-again'), 'ArrowDown')
+      expect(link('women')).toHaveFocus()
+    })
+
     it('moves from the Title, where focus lands, to the rows around it', async () => {
       await render(<Menu rootProps={{ defaultPath: ['men'] }} />)
 
@@ -739,7 +765,7 @@ describe('<DrillDownMenu />', () => {
 
     it('writes the active Level height on the Viewport, through a change of Level and of its content', async () => {
       mockLayout()
-      const { user } = await render(<Menu levelProps={sized({ root: 120, men: 80 })} />)
+      const { user, setProps } = await render(<Menu levelProps={sized({ root: 120, men: 80 })} />)
       await waitFor(() => {
         expect(heightVariable()).toBe('120px')
       })
@@ -749,10 +775,14 @@ describe('<DrillDownMenu />', () => {
         expect(heightVariable()).toBe('80px')
       })
 
-      await resizeLevel('men', 150)
+      await setProps({ levelProps: sized({ root: 120, men: 150 }) })
+      await flushResizeObservers()
       await waitFor(() => {
         expect(heightVariable()).toBe('150px')
       })
+      await frames(2)
+      expect(level('men').offsetHeight).toBe(150)
+      expect(heightVariable()).toBe('150px')
     })
 
     it('writes nothing for a Level with no height', async () => {

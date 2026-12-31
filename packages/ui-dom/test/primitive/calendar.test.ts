@@ -237,7 +237,7 @@ describe('the calendar primitives in the DOM', () => {
     expect(cells.get('2026-11-08')!.hasAttribute('data-in-range')).toBe(true)
   })
 
-  it('keeps a canceled keyboard range pending until the next accepted endpoint', async () => {
+  it('starts a fresh keyboard range after a canceled one and announces the cancel', async () => {
     const onValueChange = vi.fn().mockImplementationOnce((_, details) => details.cancel())
     const { instance, cells, hidden, end } = dayCalendar(dom.range.rangeCalendarPrimitive, {
       onValueChange,
@@ -257,14 +257,18 @@ describe('the calendar primitives in the DOM', () => {
     expect(onValueChange).toHaveBeenCalledOnce()
     expect(hidden.getAttribute('value')).toBe('')
     expect(end.getAttribute('value')).toBe('')
-    expect(status()).toBe(start)
+    expect(status()).toBe('Range selection canceled')
 
+    pressKey('Enter')
+    await flush()
+    expect(onValueChange).toHaveBeenCalledOnce()
+    expect(status()).toContain('November 4, 2026')
     pressKey('ArrowDown')
     await flush()
     expect(document.activeElement).toBe(cells.get('2026-11-11'))
     pressKey('Enter')
     await flush()
-    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-11-03', end: '2026-11-11' })
+    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-11-04', end: '2026-11-11' })
     expect(status()).toContain('November 11, 2026')
   })
 
@@ -286,7 +290,7 @@ describe('the calendar primitives in the DOM', () => {
     expect(status()).toContain('November 12, 2026')
   })
 
-  it('retries the same range in a date picker after cancellation and closes on acceptance', async () => {
+  it('stays open in a date picker after a canceled range and closes on acceptance', async () => {
     const { dateRangePickerPrimitive } = await import('../../src/date-range-picker')
     const { getPickerCalendarProps } = await import('../../src/picker-primitive')
     const setOpen = vi.fn()
@@ -306,9 +310,11 @@ describe('the calendar primitives in the DOM', () => {
     ;(cells.get('2026-11-08') as HTMLElement).click()
     expect(onValueChange).toHaveBeenCalledOnce()
     expect(setOpen).not.toHaveBeenCalled()
+    ;(cells.get('2026-11-10') as HTMLElement).click()
+    expect(onValueChange).toHaveBeenCalledOnce()
     ;(cells.get('2026-11-12') as HTMLElement).click()
     expect(onValueChange).toHaveBeenCalledTimes(2)
-    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-11-03', end: '2026-11-12' })
+    expect(onValueChange.mock.calls[1][0]).toEqual({ start: '2026-11-10', end: '2026-11-12' })
     expect(setOpen.mock.calls[0][0]).toBe(false)
   })
 

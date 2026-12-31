@@ -1,7 +1,7 @@
 {
   "accordion": {
-    "core": 159,
-    "dom": 577,
+    "core": 163,
+    "dom": 583,
     "packages": {
       "react-next": {
         "lines": 402,
@@ -11,7 +11,7 @@
         "eventKey": 0
       },
       "vue": {
-        "lines": 264,
+        "lines": 255,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -25,7 +25,7 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 455,
+        "lines": 435,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -48,8 +48,8 @@
     }
   },
   "agent-avatar": {
-    "core": 476,
-    "dom": 627,
+    "core": 480,
+    "dom": 609,
     "packages": {
       "react-next": {
         "lines": 138,
@@ -73,21 +73,21 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 130,
+        "lines": 123,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 153,
+        "lines": 137,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "web": {
-        "lines": 23,
+        "lines": 21,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -145,7 +145,7 @@
   },
   "alphabet-index": {
     "core": 60,
-    "dom": 754,
+    "dom": 758,
     "packages": {
       "react-next": {
         "lines": 226,
@@ -193,7 +193,7 @@
   },
   "angle-slider": {
     "core": 210,
-    "dom": 922,
+    "dom": 916,
     "packages": {
       "react-next": {
         "lines": 520,
@@ -203,7 +203,7 @@
         "eventKey": 0
       },
       "vue": {
-        "lines": 251,
+        "lines": 252,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -240,8 +240,8 @@
     }
   },
   "animated-image": {
-    "core": 204,
-    "dom": 521,
+    "core": 209,
+    "dom": 566,
     "packages": {
       "react-next": {
         "lines": 198,
@@ -265,7 +265,7 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 248,
+        "lines": 246,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -279,7 +279,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 81,
+        "lines": 48,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -288,7 +288,7 @@
     }
   },
   "announcement-banner": {
-    "core": 181,
+    "core": 182,
     "dom": 855,
     "packages": {
       "react-next": {
@@ -337,7 +337,7 @@
   },
   "autocomplete": {
     "core": 80,
-    "dom": 240,
+    "dom": 255,
     "packages": {
       "react-next": {
         "lines": 666,
@@ -384,8 +384,8 @@
     }
   },
   "availability-grid": {
-    "core": 941,
-    "dom": 1523,
+    "core": 977,
+    "dom": 1497,
     "packages": {
       "react-next": {
         "lines": 572,
@@ -480,8 +480,8 @@
     }
   },
   "bottom-navigation": {
-    "core": 168,
-    "dom": 549,
+    "core": 173,
+    "dom": 536,
     "packages": {
       "react-next": {
         "lines": 195,
@@ -528,8 +528,8 @@
     }
   },
   "breadcrumb": {
-    "core": 198,
-    "dom": 203,
+    "core": 200,
+    "dom": 207,
     "packages": {
       "react-next": {
         "lines": 218,
@@ -553,7 +553,7 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 358,
+        "lines": 352,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -720,8 +720,8 @@
     }
   },
   "camera-capture": {
-    "core": 304,
-    "dom": 1274,
+    "core": 310,
+    "dom": 1280,
     "packages": {
       "react-next": {
         "lines": 643,
@@ -752,7 +752,7 @@
         "eventKey": 0
       },
       "solid": {
-        "lines": 772,
+        "lines": 757,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -769,7 +769,7 @@
   },
   "carousel": {
     "core": 769,
-    "dom": 1991,
+    "dom": 2000,
     "packages": {
       "react-next": {
         "lines": 723,
@@ -817,7 +817,7 @@
   },
   "cascader": {
     "core": 349,
-    "dom": 2444,
+    "dom": 2438,
     "packages": {
       "react-next": {
         "lines": 1449,
@@ -1040,7 +1040,7 @@
         "eventKey": 0
       },
       "solid": {
-        "lines": 275,
+        "lines": 258,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -1081,7 +1081,7 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 197,
+        "lines": 179,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -1488,8 +1488,8 @@
     }
   },
   "currency-input": {
-    "core": 1820,
-    "dom": 939,
+    "core": 1846,
+    "dom": 941,
     "packages": {
       "react-next": {
         "lines": 506,
@@ -1537,7 +1537,7 @@
   },
   "data-table": {
     "core": 292,
-    "dom": 1566,
+    "dom": 1587,
     "packages": {
       "react-next": {
         "lines": 1105,
@@ -1584,8 +1584,8 @@
     }
   },
   "date-field": {
-    "core": 1500,
-    "dom": 1057,
+    "core": 1483,
+    "dom": 1033,
     "packages": {
       "react-next": {
         "lines": 445,
@@ -1873,7 +1873,7 @@
   },
   "drawer": {
     "core": 429,
-    "dom": 3295,
+    "dom": 3297,
     "packages": {
       "react-next": {
         "lines": 956,
@@ -1921,7 +1921,7 @@
   },
   "drill-down-menu": {
     "core": 181,
-    "dom": 886,
+    "dom": 901,
     "packages": {
       "react-next": {
         "lines": 271,
@@ -1968,7 +1968,7 @@
     }
   },
   "duration-field": {
-    "core": 256,
+    "core": 287,
     "dom": 68,
     "packages": {
       "react-next": {
@@ -2017,7 +2017,7 @@
   },
   "editable": {
     "core": 269,
-    "dom": 1457,
+    "dom": 1453,
     "packages": {
       "react-next": {
         "lines": 702,
@@ -2048,7 +2048,7 @@
         "eventKey": 0
       },
       "solid": {
-        "lines": 784,
+        "lines": 773,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -2064,7 +2064,7 @@
     }
   },
   "emoji-picker": {
-    "core": 826,
+    "core": 810,
     "dom": 1713,
     "packages": {
       "react-next": {
@@ -2208,18 +2208,18 @@
     }
   },
   "file-upload": {
-    "core": 748,
-    "dom": 2336,
+    "core": 758,
+    "dom": 2357,
     "packages": {
       "react-next": {
-        "lines": 987,
+        "lines": 986,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "vue": {
-        "lines": 491,
+        "lines": 484,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -2233,21 +2233,21 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 786,
+        "lines": 781,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 1160,
+        "lines": 1158,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "web": {
-        "lines": 229,
+        "lines": 230,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -2449,7 +2449,7 @@
   },
   "grid-list": {
     "core": 462,
-    "dom": 2372,
+    "dom": 2360,
     "packages": {
       "react-next": {
         "lines": 762,
@@ -2497,7 +2497,7 @@
   },
   "header": {
     "core": 116,
-    "dom": 590,
+    "dom": 619,
     "packages": {
       "react-next": {
         "lines": 123,
@@ -2545,7 +2545,7 @@
   },
   "hotkeys": {
     "core": 273,
-    "dom": 329,
+    "dom": 327,
     "packages": {
       "react-next": {
         "lines": 3,
@@ -2593,7 +2593,7 @@
   },
   "image-compare": {
     "core": 171,
-    "dom": 765,
+    "dom": 758,
     "packages": {
       "react-next": {
         "lines": 325,
@@ -2640,7 +2640,7 @@
     }
   },
   "image-cropper": {
-    "core": 2053,
+    "core": 2088,
     "dom": 2972,
     "packages": {
       "react-next": {
@@ -2672,7 +2672,7 @@
         "eventKey": 0
       },
       "solid": {
-        "lines": 880,
+        "lines": 870,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -2689,7 +2689,7 @@
   },
   "infinite-scroll": {
     "core": 300,
-    "dom": 1474,
+    "dom": 1527,
     "packages": {
       "react-next": {
         "lines": 582,
@@ -2836,14 +2836,14 @@
     "dom": 948,
     "packages": {
       "react-next": {
-        "lines": 662,
+        "lines": 658,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "vue": {
-        "lines": 529,
+        "lines": 523,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -2857,7 +2857,7 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 992,
+        "lines": 994,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -2881,7 +2881,7 @@
   },
   "lightbox": {
     "core": 472,
-    "dom": 1932,
+    "dom": 1970,
     "packages": {
       "react-next": {
         "lines": 751,
@@ -2977,7 +2977,7 @@
   },
   "list-detail": {
     "core": 92,
-    "dom": 744,
+    "dom": 747,
     "packages": {
       "react-next": {
         "lines": 219,
@@ -3001,7 +3001,7 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 217,
+        "lines": 199,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -3025,17 +3025,17 @@
   },
   "listbox": {
     "core": 249,
-    "dom": 789,
+    "dom": 776,
     "packages": {
       "react-next": {
-        "lines": 683,
+        "lines": 682,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "vue": {
-        "lines": 391,
+        "lines": 390,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -3049,14 +3049,14 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 679,
+        "lines": 678,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 647,
+        "lines": 646,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -3073,10 +3073,10 @@
   },
   "live-announcer": {
     "core": 31,
-    "dom": 258,
+    "dom": 285,
     "packages": {
       "react-next": {
-        "lines": 26,
+        "lines": 25,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -3121,7 +3121,7 @@
   },
   "loading-overlay": {
     "core": 132,
-    "dom": 504,
+    "dom": 544,
     "packages": {
       "react-next": {
         "lines": 154,
@@ -3169,7 +3169,7 @@
   },
   "log": {
     "core": 166,
-    "dom": 887,
+    "dom": 921,
     "packages": {
       "react-next": {
         "lines": 272,
@@ -3217,7 +3217,7 @@
   },
   "marquee": {
     "core": 298,
-    "dom": 1359,
+    "dom": 1362,
     "packages": {
       "react-next": {
         "lines": 415,
@@ -3241,7 +3241,7 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 461,
+        "lines": 459,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -3264,8 +3264,8 @@
     }
   },
   "masked-input": {
-    "core": 1022,
-    "dom": 853,
+    "core": 1062,
+    "dom": 900,
     "packages": {
       "react-next": {
         "lines": 401,
@@ -3552,8 +3552,8 @@
     }
   },
   "message-thread": {
-    "core": 355,
-    "dom": 1354,
+    "core": 343,
+    "dom": 1375,
     "packages": {
       "react-next": {
         "lines": 706,
@@ -3985,7 +3985,7 @@
   },
   "number-field": {
     "core": 918,
-    "dom": 1704,
+    "dom": 1713,
     "packages": {
       "react-next": {
         "lines": 880,
@@ -4128,7 +4128,7 @@
     }
   },
   "pagination": {
-    "core": 403,
+    "core": 398,
     "dom": 738,
     "packages": {
       "react-next": {
@@ -5040,8 +5040,8 @@
     }
   },
   "rolling-number": {
-    "core": 276,
-    "dom": 472,
+    "core": 283,
+    "dom": 496,
     "packages": {
       "react-next": {
         "lines": 109,
@@ -5089,45 +5089,45 @@
   },
   "save-bar": {
     "core": 138,
-    "dom": 1033,
+    "dom": 1047,
     "packages": {
       "react-next": {
-        "lines": 265,
+        "lines": 262,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "vue": {
-        "lines": 121,
+        "lines": 120,
         "addEventListener": 0,
         "setTimeout": 1,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "svelte": {
-        "lines": 223,
+        "lines": 221,
         "addEventListener": 0,
         "setTimeout": 1,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "angular": {
-        "lines": 232,
+        "lines": 230,
         "addEventListener": 0,
         "setTimeout": 1,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 274,
+        "lines": 271,
         "addEventListener": 0,
         "setTimeout": 1,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "web": {
-        "lines": 77,
+        "lines": 54,
         "addEventListener": 0,
         "setTimeout": 1,
         "requestAnimationFrame": 0,
@@ -5136,8 +5136,8 @@
     }
   },
   "scheduler": {
-    "core": 2091,
-    "dom": 1495,
+    "core": 2034,
+    "dom": 1468,
     "packages": {
       "react-next": {
         "lines": 1194,
@@ -5147,35 +5147,35 @@
         "eventKey": 0
       },
       "vue": {
-        "lines": 478,
+        "lines": 479,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "svelte": {
-        "lines": 1004,
+        "lines": 1001,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "angular": {
-        "lines": 1372,
+        "lines": 1373,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 1174,
+        "lines": 1173,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "web": {
-        "lines": 456,
+        "lines": 458,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -5184,8 +5184,8 @@
     }
   },
   "scroll-area": {
-    "core": 423,
-    "dom": 1160,
+    "core": 421,
+    "dom": 1155,
     "packages": {
       "react-next": {
         "lines": 458,
@@ -5233,10 +5233,10 @@
   },
   "search-field": {
     "core": 202,
-    "dom": 710,
+    "dom": 721,
     "packages": {
       "react-next": {
-        "lines": 386,
+        "lines": 385,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -5250,21 +5250,21 @@
         "eventKey": 0
       },
       "svelte": {
-        "lines": 358,
+        "lines": 357,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "angular": {
-        "lines": 230,
+        "lines": 231,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 421,
+        "lines": 420,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -5280,8 +5280,8 @@
     }
   },
   "search-highlight": {
-    "core": 182,
-    "dom": 1032,
+    "core": 183,
+    "dom": 1037,
     "packages": {
       "react-next": {
         "lines": 343,
@@ -5329,7 +5329,7 @@
   },
   "section-nav": {
     "core": 103,
-    "dom": 549,
+    "dom": 557,
     "packages": {
       "react-next": {
         "lines": 160,
@@ -5377,7 +5377,7 @@
   },
   "segment-group": {
     "core": 67,
-    "dom": 651,
+    "dom": 658,
     "packages": {
       "react-next": {
         "lines": 374,
@@ -5394,21 +5394,21 @@
         "eventKey": 0
       },
       "svelte": {
-        "lines": 397,
+        "lines": 395,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "angular": {
-        "lines": 267,
+        "lines": 266,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 450,
+        "lines": 448,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -5424,7 +5424,7 @@
     }
   },
   "select": {
-    "core": 478,
+    "core": 482,
     "dom": 1980,
     "packages": {
       "react-next": {
@@ -5520,7 +5520,7 @@
     }
   },
   "sidebar": {
-    "core": 361,
+    "core": 370,
     "dom": 1730,
     "packages": {
       "react-next": {
@@ -5617,7 +5617,7 @@
   },
   "skip-nav-link": {
     "core": 44,
-    "dom": 159,
+    "dom": 175,
     "packages": {
       "react-next": {
         "lines": 32,
@@ -5664,8 +5664,8 @@
     }
   },
   "slider": {
-    "core": 603,
-    "dom": 1927,
+    "core": 581,
+    "dom": 1930,
     "packages": {
       "react-next": {
         "lines": 850,
@@ -5712,8 +5712,8 @@
     }
   },
   "sortable-list": {
-    "core": 544,
-    "dom": 2125,
+    "core": 539,
+    "dom": 2113,
     "packages": {
       "react-next": {
         "lines": 641,
@@ -5751,7 +5751,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 180,
+        "lines": 179,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -5760,8 +5760,8 @@
     }
   },
   "splitter": {
-    "core": 908,
-    "dom": 1625,
+    "core": 935,
+    "dom": 1630,
     "packages": {
       "react-next": {
         "lines": 358,
@@ -5857,7 +5857,7 @@
   },
   "stepper": {
     "core": 394,
-    "dom": 2226,
+    "dom": 2216,
     "packages": {
       "react-next": {
         "lines": 769,
@@ -5904,8 +5904,8 @@
     }
   },
   "sticky": {
-    "core": 95,
-    "dom": 284,
+    "core": 98,
+    "dom": 306,
     "packages": {
       "react-next": {
         "lines": 104,
@@ -5953,7 +5953,7 @@
   },
   "stories": {
     "core": 202,
-    "dom": 1146,
+    "dom": 1173,
     "packages": {
       "react-next": {
         "lines": 366,
@@ -6001,7 +6001,7 @@
   },
   "swipe-actions": {
     "core": 205,
-    "dom": 995,
+    "dom": 988,
     "packages": {
       "react-next": {
         "lines": 228,
@@ -6097,7 +6097,7 @@
   },
   "table-of-contents": {
     "core": 44,
-    "dom": 426,
+    "dom": 434,
     "packages": {
       "react-next": {
         "lines": 156,
@@ -6144,8 +6144,8 @@
     }
   },
   "tabs": {
-    "core": 411,
-    "dom": 872,
+    "core": 421,
+    "dom": 874,
     "packages": {
       "react-next": {
         "lines": 540,
@@ -6155,7 +6155,7 @@
         "eventKey": 0
       },
       "vue": {
-        "lines": 311,
+        "lines": 304,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -6176,7 +6176,7 @@
         "eventKey": 0
       },
       "solid": {
-        "lines": 429,
+        "lines": 424,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -6193,7 +6193,7 @@
   },
   "tag-group": {
     "core": 34,
-    "dom": 564,
+    "dom": 565,
     "packages": {
       "react-next": {
         "lines": 398,
@@ -6241,7 +6241,7 @@
   },
   "tags-input": {
     "core": 421,
-    "dom": 1744,
+    "dom": 1740,
     "packages": {
       "react-next": {
         "lines": 705,
@@ -6289,7 +6289,7 @@
   },
   "textarea-autosize": {
     "core": 95,
-    "dom": 474,
+    "dom": 479,
     "packages": {
       "react-next": {
         "lines": 106,
@@ -6384,7 +6384,7 @@
     }
   },
   "time-picker": {
-    "core": 546,
+    "core": 556,
     "dom": 17,
     "packages": {
       "react-next": {
@@ -6480,7 +6480,7 @@
     }
   },
   "timer": {
-    "core": 590,
+    "core": 591,
     "dom": 1415,
     "packages": {
       "react-next": {
@@ -6528,8 +6528,8 @@
     }
   },
   "toast": {
-    "core": 341,
-    "dom": 1705,
+    "core": 326,
+    "dom": 1708,
     "packages": {
       "react-next": {
         "lines": 913,
@@ -6672,7 +6672,7 @@
     }
   },
   "token-field": {
-    "core": 573,
+    "core": 595,
     "dom": 1858,
     "packages": {
       "react-next": {
@@ -6817,7 +6817,7 @@
   },
   "tour": {
     "core": 555,
-    "dom": 974,
+    "dom": 981,
     "packages": {
       "react-next": {
         "lines": 1083,
@@ -6865,7 +6865,7 @@
   },
   "transfer-list": {
     "core": 357,
-    "dom": 1142,
+    "dom": 1134,
     "packages": {
       "react-next": {
         "lines": 1008,
@@ -6913,10 +6913,10 @@
   },
   "tree": {
     "core": 1285,
-    "dom": 3192,
+    "dom": 3215,
     "packages": {
       "react-next": {
-        "lines": 1077,
+        "lines": 1076,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -6930,21 +6930,21 @@
         "eventKey": 0
       },
       "svelte": {
-        "lines": 896,
+        "lines": 895,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "angular": {
-        "lines": 1005,
+        "lines": 1004,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 1131,
+        "lines": 1130,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -6961,7 +6961,7 @@
   },
   "tree-select": {
     "core": 97,
-    "dom": 789,
+    "dom": 792,
     "packages": {
       "react-next": {
         "lines": 968,
@@ -7009,7 +7009,7 @@
   },
   "treegrid": {
     "core": 328,
-    "dom": 1936,
+    "dom": 1949,
     "packages": {
       "react-next": {
         "lines": 1274,
@@ -7057,7 +7057,7 @@
   },
   "truncated-text": {
     "core": 114,
-    "dom": 907,
+    "dom": 926,
     "packages": {
       "react-next": {
         "lines": 396,
@@ -7177,7 +7177,7 @@
         "eventKey": 0
       },
       "angular": {
-        "lines": 135,
+        "lines": 119,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -7201,7 +7201,7 @@
   },
   "virtualizer": {
     "core": 562,
-    "dom": 2279,
+    "dom": 2266,
     "packages": {
       "react-next": {
         "lines": 536,
@@ -7393,10 +7393,10 @@
   },
   "week-picker": {
     "core": 48,
-    "dom": 762,
+    "dom": 767,
     "packages": {
       "react-next": {
-        "lines": 551,
+        "lines": 548,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -7410,7 +7410,7 @@
         "eventKey": 0
       },
       "svelte": {
-        "lines": 533,
+        "lines": 524,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -7441,7 +7441,7 @@
   },
   "wheel-picker": {
     "core": 231,
-    "dom": 1209,
+    "dom": 1207,
     "packages": {
       "react-next": {
         "lines": 297,
@@ -7794,14 +7794,14 @@
         "eventKey": 0
       },
       "svelte": {
-        "lines": 1176,
+        "lines": 1173,
         "addEventListener": 2,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "angular": {
-        "lines": 1178,
+        "lines": 1179,
         "addEventListener": 3,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -7815,7 +7815,7 @@
         "eventKey": 0
       },
       "web": {
-        "lines": 1174,
+        "lines": 1179,
         "addEventListener": 3,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
@@ -7824,8 +7824,8 @@
     }
   },
   "internals": {
-    "core": 10145,
-    "dom": 50502,
+    "core": 10265,
+    "dom": 51031,
     "packages": {
       "react-next": {
         "lines": 5137,
@@ -7835,35 +7835,35 @@
         "eventKey": 0
       },
       "vue": {
-        "lines": 5774,
+        "lines": 5778,
         "addEventListener": 1,
         "setTimeout": 0,
         "requestAnimationFrame": 3,
         "eventKey": 0
       },
       "svelte": {
-        "lines": 3431,
+        "lines": 3426,
         "addEventListener": 3,
         "setTimeout": 0,
         "requestAnimationFrame": 1,
         "eventKey": 0
       },
       "angular": {
-        "lines": 4917,
+        "lines": 4891,
         "addEventListener": 5,
         "setTimeout": 1,
         "requestAnimationFrame": 1,
         "eventKey": 1
       },
       "solid": {
-        "lines": 4678,
+        "lines": 4680,
         "addEventListener": 8,
         "setTimeout": 0,
         "requestAnimationFrame": 1,
         "eventKey": 0
       },
       "web": {
-        "lines": 4598,
+        "lines": 4595,
         "addEventListener": 15,
         "setTimeout": 1,
         "requestAnimationFrame": 0,

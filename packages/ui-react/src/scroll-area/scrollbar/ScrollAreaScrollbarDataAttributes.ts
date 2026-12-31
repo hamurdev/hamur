@@ -8,7 +8,7 @@ export const orientation = 'data-orientation'
  */
 export const hovering = 'data-hovering'
 /**
- * Present when the user scrolls inside the scroll area.
+ * Present during user scrolling, including all scrolling in touch mode.
  */
 export const scrolling = 'data-scrolling'
 /**

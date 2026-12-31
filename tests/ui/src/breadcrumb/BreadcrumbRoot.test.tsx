@@ -50,6 +50,17 @@ describe('<Breadcrumb.Root />', () => {
       expect(screen.getByRole('navigation', { name: 'Fil d’Ariane' })).toBe(root())
     })
 
+    it('updates and resets the mounted landmark name', async () => {
+      const { setProps } = await render(<Trail rootProps={{ labels: { root: 'Trail' } }} />)
+      const landmark = root()
+      expect(landmark).toHaveAttribute('aria-label', 'Trail')
+      await setProps({ rootProps: { labels: { root: 'Navigation' } } })
+      expect(landmark).toHaveAttribute('aria-label', 'Navigation')
+      await setProps({ rootProps: {} })
+      expect(root()).toBe(landmark)
+      expect(landmark).toHaveAttribute('aria-label', 'Breadcrumb')
+    })
+
     it('ignores an undefined labels.root override', async () => {
       await render(<Trail rootProps={{ labels: { root: undefined } }} />)
       expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toBe(root())

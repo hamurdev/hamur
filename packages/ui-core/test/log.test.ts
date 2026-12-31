@@ -150,6 +150,11 @@ describe('getLogAnnouncements', () => {
 })
 
 describe('getLogJumpLabel', () => {
+  it('uses a nonblank jump label when the unread label contains only spaces', () => {
+    expect(getLogJumpLabel({ unread: '  ', jumpToEnd: 'Latest' }, 4)).toBe('Latest')
+    expect(getLogJumpLabel({ unread: '  ', jumpToEnd: '  ' }, 4)).toBe('Jump to latest')
+  })
+
   it('says where it goes, or how many are new', () => {
     expect(getLogJumpLabel(undefined, 0)).toBe('Jump to latest')
     expect(getLogJumpLabel(undefined, 4)).toBe('4 new')

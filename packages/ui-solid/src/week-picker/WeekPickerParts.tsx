@@ -70,7 +70,7 @@ export function WeekPickerTrigger(props: WeekPickerTriggerProps) {
   })
   const part = merge(
     omit(follow(attrs), 'disabled'),
-    omit(props, 'onFocus', 'onBlur', 'disabled'),
+    omit(props, 'onFocus', 'onBlur', 'disabled', 'aria-labelledby'),
     {
       get disabled() {
         return attrs().disabled as boolean | undefined
@@ -200,7 +200,7 @@ export function WeekPickerPopup(props: WeekPickerPopupProps) {
         return attrs()['aria-label']
       },
     },
-    omit(props, 'onFocusOut', 'initialFocus', 'finalFocus'),
+    omit(props, 'onFocusOut', 'initialFocus', 'finalFocus', 'aria-label'),
     {
       get initialFocus() {
         return attrs().initialFocus

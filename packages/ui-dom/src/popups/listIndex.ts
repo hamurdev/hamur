@@ -523,6 +523,8 @@ export function isListIndexDisabled(
   list: ReadonlyArray<HTMLElement | null>,
   index: number,
   disabledIndices?: DisabledIndices,
+  // Registration must not force a style recalculation.
+  readStyles = true,
 ) {
   const isExplicitlyDisabled =
     typeof disabledIndices === 'function'
@@ -538,14 +540,16 @@ export function isListIndexDisabled(
     return false
   }
 
-  if (!isElementVisible(element)) {
+  if (
+    readStyles ? !isElementVisible(element) : element.hidden || element.style.display === 'none'
+  ) {
     return true
   }
 
-  // A natively disabled element can never receive focus, so it must always be
+  // Native disabled controls and inert subtrees cannot receive focus, so they must be
   // skipped, even when `disabledIndices` marks it as enabled. Only
   // `aria-disabled` items can be focusable-while-disabled.
-  if (element.matches(':disabled')) {
+  if (element.matches(':disabled') || closest(element, '[inert]')) {
     return true
   }
 

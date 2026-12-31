@@ -3,26 +3,42 @@ import {
   DEFAULT_SCHEDULER_LABELS,
   REASONS,
   addMinutes,
+  applySchedulerGrabKey,
+  applySchedulerPointerDelta,
   extendSchedulerSelection,
+  formatSchedulerDay,
   formatSchedulerMinutes,
+  fromSchedulerMinutes,
+  getSchedulerAnnouncement,
+  getSchedulerDefaultSelection,
+  getSchedulerEventElementId,
   getSchedulerEventLabel,
   getSchedulerGridData,
   getSchedulerKeyTarget,
   getSchedulerMoreLabel,
   getSchedulerNavigation,
   getSchedulerRange,
+  getSchedulerRangeSlots,
   getSchedulerSegments,
+  getSchedulerSlotEnd,
   getSchedulerSlotLabel,
   getSchedulerSlots,
   getSchedulerTabStop,
+  isSchedulerDateOnly,
+  isSameSchedulerRange,
   isSchedulerEmpty,
   isSchedulerRangeAvailable,
+  isSchedulerRangeInView,
+  isSchedulerSlotInRange,
+  isSchedulerSlotUnavailable,
   layoutSchedulerSegments,
   moveSchedulerEvent,
   parseSchedulerTime,
+  placeSchedulerEvent,
   resizeSchedulerEvent,
   resolveSchedulerModel,
   snapSchedulerMinutes,
+  toSchedulerMinutes,
 } from '../src'
 import type { DateString, DateTimeString, SchedulerEvent, SchedulerModelInput } from '../src'
 
@@ -61,6 +77,70 @@ describe('scheduler', () => {
     expect(REASONS.todayPress).toBe('today-press')
   })
 
+  it('moves a timed event by whole dates in month view, preserving hours outside the week window', () => {
+    const range = { start: '2026-11-10T18:00', end: '2026-11-10T19:00' }
+    const next = { start: '2026-11-11T18:00', end: '2026-11-11T19:00' }
+    const month = model({ view: 'month', events: [event('late', range.start, range.end)] })
+    expect(month.segments).toHaveLength(1)
+    expect(applySchedulerPointerDelta(month, range, 'move', 1, 0)).toEqual(next)
+    expect(applySchedulerGrabKey(month, range, 'move', { type: 'days', delta: 1 })).toEqual(next)
+    expect(placeSchedulerEvent(month, range, 'move', '2026-11-11')).toEqual(next)
+    expect(placeSchedulerEvent(month, range, 'resize-end', '2026-11-11')).toBeNull()
+    expect(applySchedulerPointerDelta(month, range, 'move', 0, 5)).toBeNull()
+    expect(isSchedulerRangeInView(model(), next)).toBe(false)
+    expect(placeSchedulerEvent(model(), range, 'move', '2026-11-11')).toBeNull()
+  })
+
+  it('bounds the last slot for selection, availability, overlap and end resizing', () => {
+    const start = '2026-11-10T14:00'
+    const end = '2026-11-10T14:15'
+    const week = model({ maxTime: '14:15', isSlotUnavailable: (_, to) => to > end })
+    const selection = getSchedulerDefaultSelection(week, start)
+    expect(selection).toEqual({ start, end })
+    expect(isSchedulerRangeInView(week, selection)).toBe(true)
+    expect(getSchedulerSlotEnd(week, start)).toBe(end)
+    expect(isSchedulerSlotUnavailable(week, start)).toBe(false)
+    const outside = { start: end, end: '2026-11-10T14:20' }
+    expect(isSchedulerSlotInRange(week, start, outside)).toBe(false)
+    expect(getSchedulerRangeSlots(week, outside)).toEqual([])
+    const range = { start: '2026-11-10T13:00', end: start }
+    expect(placeSchedulerEvent(week, range, 'resize-end', start)).toEqual({
+      start: range.start,
+      end,
+    })
+  })
+
+  it('distinguishes all-day ranges from timed midnight ranges', () => {
+    const days = { start: '2026-11-10', end: '2026-11-11' }
+    const timed = { start: '2026-11-10T00:00', end: '2026-11-11T00:00' }
+    expect(isSameSchedulerRange(days, timed)).toBe(false)
+    expect(isSameSchedulerRange(timed, { ...timed, end: '2026-11-10T24:00' })).toBe(true)
+  })
+
+  it('generates distinct event references for punctuation and literal escapes', () => {
+    const ids = ['a:b', 'a/b', 'a_b', 'a_3a_b'].map((id) =>
+      getSchedulerEventElementId('cal', id, '2026-11-10'),
+    )
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('announces the end date overnight and distinguishes moves a week apart', () => {
+    const range = { start: '2026-11-10T22:00', end: '2026-11-11T02:00' }
+    const labels = DEFAULT_SCHEDULER_LABELS
+    const locale = 'en-US'
+    const selected = getSchedulerAnnouncement({ type: 'selected', range }, labels, locale)
+    expect(selected).toContain(formatSchedulerDay(locale, range.start))
+    expect(selected).toContain(formatSchedulerDay(locale, range.end))
+    const previous = moveSchedulerEvent(range, 0, -7)
+    const moved = getSchedulerAnnouncement(
+      { type: 'moved', title: 'Call', previous, range },
+      labels,
+      locale,
+    )
+    expect(moved).toContain(formatSchedulerDay(locale, previous.start))
+    expect(moved).toContain(formatSchedulerDay(locale, range.start))
+  })
+
   it('checks timed month drops against occupied days up to the exclusive end', () => {
     const month = model({ view: 'month', isSlotUnavailable: (day) => day === '2026-11-11' })
     const start = '2026-11-10T10:00' as DateTimeString
@@ -86,6 +166,24 @@ describe('scheduler', () => {
       expect(addMinutes('2026-11-10T23:30' as DateTimeString, 60)).toBe('2026-11-11T00:30')
       expect(addMinutes('2026-12-31T23:00' as DateTimeString, 120)).toBe('2027-01-01T01:00')
       expect(addMinutes('2026-11-10T00:15' as DateTimeString, -30)).toBe('2026-11-09T23:45')
+    })
+
+    it('keeps the first minute of year 10000 reversible across the year boundary', () => {
+      const midnight = toSchedulerMinutes('9999-12-31T23:59')! + 1
+      expect(fromSchedulerMinutes(midnight)).toBe('10000-01-01T00:00')
+      expect(toSchedulerMinutes('10000-01-01')).toBe(midnight)
+      expect(toSchedulerMinutes('10000-01-01 09:30')).toBe(midnight + 570)
+      expect(addMinutes('10000-01-01T00:00', -1)).toBe('9999-12-31T23:59')
+      expect(toSchedulerMinutes('275760-09-13')).toBe(100_000_000 * 1440)
+      expect(toSchedulerMinutes('275760-09-14')).toBeNull()
+      expect(toSchedulerMinutes('10000-01-01X09:30')).toBeNull()
+    })
+
+    it('excludes the midnight ending a month selection across year 10000', () => {
+      const month = model({ view: 'month', date: '10000-01-01' })
+      expect(
+        getSchedulerRangeSlots(month, { start: '9999-12-31T23:00', end: '10000-01-02T00:00' }),
+      ).toEqual(['9999-12-31', '10000-01-01'])
     })
 
     it('snaps to the nearest step', () => {
@@ -262,6 +360,29 @@ describe('scheduler', () => {
   })
 
   describe('model', () => {
+    it('keeps timed and all-day slots, navigation and labels on a six-digit year', () => {
+      const date = '100000-01-01'
+      const day = model({
+        view: 'day',
+        date,
+        today: date,
+        now: '100000-01-01T09:10',
+        events: [
+          event('meeting', '100000-01-01T09:00', '100000-01-01T10:00'),
+          event('holiday', date, '100000-01-02'),
+        ],
+      })
+      expect(isSchedulerDateOnly(date)).toBe(true)
+      expect(day.slotSegments.get(date)?.[0].id).toBe('holiday')
+      expect(day.slotSegments.get('100000-01-01T09:00')?.[0].id).toBe('meeting')
+      expect(getSchedulerTabStop(day, null)).toBe('100000-01-01T09:00')
+      expect(getSchedulerGridData(day).now?.date).toBe(date)
+      expect(getSchedulerKeyTarget(day, '100000-01-01T09:00', 'ArrowDown')).toEqual({
+        slot: '100000-01-01T09:30',
+      })
+      expect(formatSchedulerDay('en-US', '100000-01-01T09:00')).toBe('Saturday, January 1')
+    })
+
     it('puts the tab stop on today’s slot holding now, else today’s first slot', () => {
       expect(getSchedulerTabStop(model({ now: '2026-11-10T09:10' as DateTimeString }), null)).toBe(
         '2026-11-10T09:00',
@@ -269,6 +390,29 @@ describe('scheduler', () => {
       expect(getSchedulerTabStop(model(), null)).toBe('2026-11-10T08:00')
       expect(getSchedulerTabStop(model({ today: '2026-12-01' as DateString }), null)).toBe(
         '2026-11-08T08:00',
+      )
+    })
+
+    it('finds an open time on another day and keeps an entry point when fully booked', () => {
+      const now = '2026-11-10T09:10'
+      const open = '2026-11-11T09:30'
+      const week = model({ now, isSlotUnavailable: (start) => start !== open })
+      expect(getSchedulerTabStop(week, null)).toBe(open)
+      expect(getSchedulerTabStop(model({ now, isSlotUnavailable: () => true }), null)).toBe(
+        '2026-11-10T09:00',
+      )
+    })
+
+    it('skips unavailable times in row order from both ends of a week', () => {
+      const week = model({
+        isSlotUnavailable: (start) => start === '2026-11-08T08:00' || start === '2026-11-14T13:30',
+      })
+      const from = '2026-11-10T09:00'
+      expect(getSchedulerKeyTarget(week, from, 'Home', { ctrlKey: true })?.slot).toBe(
+        '2026-11-09T08:00',
+      )
+      expect(getSchedulerKeyTarget(week, from, 'End', { ctrlKey: true })?.slot).toBe(
+        '2026-11-13T13:30',
       )
     })
 

@@ -1,3 +1,4 @@
+import { bindActions } from '@hamur/ui-dom/actions-ref'
 import { createComponent, createEffect, merge, omit, untrack } from 'solid-js'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import {
@@ -52,9 +53,7 @@ const schedulerRoot: RootCapability = (instance, options, props) => {
   )
   createEffect(
     () => options.actionsRef as { current: SchedulerActions | null } | undefined,
-    (actionsRef) => {
-      if (actionsRef) actionsRef.current = api.controller.actions
-    },
+    (ref) => bindActions(ref, api.controller.actions, 'next'),
   )
   return {
     props: merge(omit(props, 'actionsRef'), {

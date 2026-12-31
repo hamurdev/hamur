@@ -343,6 +343,37 @@ describe('<WheelPicker />', () => {
       }
     })
 
+    it.skipIf(!isJSDOM).each([
+      { name: 'reassigned', replace: false },
+      { name: 'replaced', replace: true },
+    ])('submits the $name input during a pending scroll', async ({ replace }) => {
+      const onValueChange = vi.fn()
+      const app = (form: string, name?: string) => (
+        <div>
+          <form id="first" data-testid="first" />
+          <form id="second" data-testid="second" />
+          <Picker hour={{ form, name, onValueChange }} />
+        </div>
+      )
+      const { rerender } = await mount(app('first', 'hour'))
+      const column = hours()
+      await scrollOn(column, 3.4)
+      if (replace) await rerender(app('first'))
+      await rerender(app('second', 'hour'))
+      expect(hours()).toBe(column)
+      await dispatch(byTestId('first'), new Event('submit', { bubbles: true, cancelable: true }))
+      expect(onValueChange).not.toHaveBeenCalled()
+
+      const second = byTestId('second') as HTMLFormElement
+      let submitted: unknown
+      second.addEventListener('submit', () => {
+        submitted = new FormData(second).get('hour')
+      })
+      await dispatch(second, new Event('submit', { bubbles: true, cancelable: true }))
+      expect(submitted).toBe('10')
+      expect(values(onValueChange)).toEqual(['10'])
+    })
+
     it.skipIf(!isJSDOM)(
       'submits what a controlled owner keeps, not what it was asked',
       async () => {
@@ -755,6 +786,41 @@ describe('<WheelPicker />', () => {
       expect(reasons(onValueChange)).toEqual(['keyboard', 'none'])
       expect(selected(hours())).toBe('09')
       expect(read('hour')).toBe('09')
+    })
+
+    it('uses the updated form owner after detaching and reattaching a column', async () => {
+      const app = (form?: string) => (
+        <div>
+          <form data-testid="form">
+            <Picker hour={{ name: 'hour', form }} />
+          </form>
+          <form id="other" data-testid="other" />
+        </div>
+      )
+      const { rerender } = await mount(app())
+      const reset = async (id: string) => {
+        await act(async () => (byTestId(id) as HTMLFormElement).reset())
+        await flush()
+      }
+      await click(option(hours(), '12'))
+      expect(read('hour')).toBe('12')
+      await rerender(app(''))
+      await flush()
+      expect(read('hour')).toBeNull()
+      expect(selected(hours())).toBe('12')
+      await reset('form')
+      expect(selected(hours())).toBe('12')
+      await rerender(app('other'))
+      await flush()
+      expect(new FormData(byTestId('other') as HTMLFormElement).get('hour')).toBe('12')
+      await reset('other')
+      expect(selected(hours())).toBe('09')
+      await click(option(hours(), '12'))
+      await rerender(app())
+      await flush()
+      expect(read('hour')).toBe('12')
+      await reset('form')
+      expect(selected(hours())).toBe('09')
     })
 
     it('resets through the replacement owner in the same task', async () => {

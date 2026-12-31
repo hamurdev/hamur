@@ -169,6 +169,7 @@ export function isAnnouncementBannerArrival(
   if (before.dismissed.includes(current) && !after.dismissed.includes(current)) return false
   const isPromoted =
     before.current !== null &&
+    !before.dismissed.includes(before.current) &&
     after.dismissed.includes(before.current) &&
     before.values.includes(current)
   return !isPromoted

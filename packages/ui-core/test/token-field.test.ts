@@ -91,6 +91,15 @@ describe('the value', () => {
     expect(getTokenFieldRun(value, 4)).toEqual({ start: 4, end: 6, text: 'cd' })
   })
 
+  it('joins adjacent texts into one run between tokens at every caret position', () => {
+    const value = [text('before'), ann, text('ab'), text(''), text('cd'), bob, text('after')]
+    const normalized = normalizeTokenFieldValue(value)
+    for (let position = 7; position <= 11; position += 1) {
+      expect(getTokenFieldRun(value, position)).toEqual({ start: 7, end: 11, text: 'abcd' })
+      expect(getTokenFieldRun(value, position)).toEqual(getTokenFieldRun(normalized, position))
+    }
+  })
+
   it('finds tokens and line breaks in a range', () => {
     expect(hasTokenFieldStructure([text('ab'), ann], 0, 2)).toBe(false)
     expect(hasTokenFieldStructure([text('ab'), ann], 1, 3)).toBe(true)
@@ -115,6 +124,17 @@ describe('the value', () => {
 })
 
 describe('the caret after the value was replaced', () => {
+  it.each(['😀', 'e\u0301', '👩‍👩‍👧'])('keeps the caret after the whole %s', (character) => {
+    const next = [text(`${character}x`)]
+    const caret = mapTokenFieldSelection([text('abc')], next, at(1))
+    expect(caret).toEqual(at(character.length))
+  })
+
+  it('keeps the direction of a selection expanded to whole graphemes after a token', () => {
+    const next = [ann, text('😀'), text('e\u0301x')]
+    expect(mapTokenFieldSelection([ann, text('abcd')], next, at(4, 2))).toEqual(at(5, 1))
+  })
+
   it.each([
     { name: 'text added before it', next: [text('xxabcd')], from: 3, to: 5 },
     { name: 'text added after it', next: [text('abcdxx')], from: 2, to: 2 },
@@ -150,6 +170,13 @@ describe('deletions', () => {
     expect(remove([ann], 1, 'word', false)).toEqual([1, 1])
   })
 
+  it.each([true, false])(
+    'removes a whole grapheme at an interior caret, backward %s',
+    (backward) => {
+      expect(remove([ann, text('😀x')], 2, 'character', backward)).toEqual([1, 3])
+    },
+  )
+
   it('removes a whole grapheme', () => {
     const family = '👩‍👩‍👧'
     expect(remove([text(`a${family}`)], 1 + family.length, 'character')).toEqual([
@@ -163,6 +190,28 @@ describe('deletions', () => {
     expect(remove([text('one two ')], 8, 'word')).toEqual([4, 8])
     expect(remove([text('one two')], 3, 'word', false)).toEqual([3, 7])
     expect(remove([text('one '), ann, text('two')], 8, 'word')).toEqual([5, 8])
+  })
+
+  it('deletes across adjacent texts as one continuous run', () => {
+    const value = [text('ab'), text('cd')]
+    const normalized = normalizeTokenFieldValue(value)
+    expect(remove(value, 4, 'word')).toEqual([0, 4])
+    expect(remove(value, 3, 'character', false)).toEqual([3, 4])
+    for (const unit of ['character', 'word'] as const) {
+      for (const backward of [true, false]) {
+        for (let position = 0; position <= 4; position += 1) {
+          expect(remove(value, position, unit, backward)).toEqual(
+            remove(normalized, position, unit, backward),
+          )
+        }
+      }
+    }
+  })
+
+  it('removes a whole grapheme split across adjacent texts', () => {
+    const value = [ann, text('e'), text('\u0301'), bob]
+    expect(remove(value, 3, 'character')).toEqual([1, 3])
+    expect(remove(value, 1, 'character', false)).toEqual([1, 3])
   })
 
   it('removes one word of a text without spaces', () => {
@@ -323,6 +372,17 @@ describe('the query', () => {
       end: 7,
     })
     expect(query([text('@b'), ann, text('o')], 4)).toBeNull()
+  })
+
+  it('finds a query across adjacent texts with or without a trigger', () => {
+    const value = [ann, text('@'), text('b'), text('o'), bob]
+    const normalized = normalizeTokenFieldValue(value)
+    expect(query(value, 4)).toEqual({ trigger: '@', text: 'bo', start: 1, end: 4 })
+    expect(query(value, 4, null)).toEqual({ trigger: '', text: '@bo', start: 1, end: 4 })
+    for (let position = 1; position <= 4; position += 1) {
+      expect(query(value, position)).toEqual(query(normalized, position))
+      expect(query(value, position, null)).toEqual(query(normalized, position, null))
+    }
   })
 
   it('needs a caret', () => {

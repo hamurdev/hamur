@@ -215,9 +215,9 @@ export function getInfiniteScrollRootMargin(
 export function getInfiniteScrollAnnouncement(
   kind: InfiniteScrollAnnouncementKind,
   labels: InfiniteScrollLabels,
-  values: { count?: number } = {},
+  { count }: { count?: number } = {},
 ) {
-  return formatTagListLabel(labels[kind], values)
+  return formatTagListLabel(labels[kind], { count })
 }
 
 export interface InfiniteScrollRootState {

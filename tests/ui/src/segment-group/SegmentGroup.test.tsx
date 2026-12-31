@@ -134,6 +134,13 @@ describe.skipIf(!ported)('<SegmentGroup />', () => {
       expect(screen.getByRole('radiogroup', { name: 'View' })).toBe(root())
     })
 
+    it('keeps the Field label when the root label reference is blank', async () => {
+      await render(<Basic rootProps={{ 'aria-labelledby': '  ' }} />)
+
+      expect(root()).toHaveAttribute('aria-labelledby', byTestId('label').id)
+      expect(screen.getByRole('radiogroup', { name: 'View' })).toBe(root())
+    })
+
     it('renders three radios named by their text, with aria-checked true on Week only', async () => {
       await render(<Basic />)
 
@@ -522,6 +529,23 @@ describe.skipIf(!ported)('<SegmentGroup />', () => {
   })
 
   describe('form reset', () => {
+    it('keeps an empty form reference detached until the attribute is removed', async () => {
+      const onValueChange = vi.fn()
+      const { user, setProps } = await render(<InForm rootProps={{ form: '', onValueChange }} />)
+      await user.click(month())
+      expect(checkedLabels()).toEqual(['Month'])
+      expect(formValue()).toBe(null)
+      await resetForm(form())
+      expect(checkedLabels()).toEqual(['Month'])
+      expect(values(onValueChange)).toEqual(['month'])
+
+      await setProps({ rootProps: { onValueChange } })
+      expect(formValue()).toBe('month')
+      await resetForm(form())
+      expect(checkedLabels()).toEqual(['Week'])
+      expect(values(onValueChange)).toEqual(['month', 'week'])
+    })
+
     it('resets through the replacement owner in the same task', async () => {
       const original = document.body.appendChild(document.createElement('form'))
       original.id = 'owner'
@@ -770,7 +794,7 @@ describe.skipIf(!ported)('<SegmentGroup />', () => {
     })
 
     it('hydrates without a mismatch and gives the checked Item the tab stop', async () => {
-      const { hydrate } = await renderToString(<Basic />)
+      const { hydrate } = await renderToString(<Basic rootProps={{ 'aria-labelledby': '  ' }} />)
 
       await expect(async () => {
         await expect(async () => {

@@ -6,6 +6,7 @@ import {
   STICKY_OFFSET,
   STICKY_PADDING,
   STICKY_TARGET_WARNING,
+  getStickyTargetEdge,
   isStickyTargetPassed,
 } from '@hamur/ui-core/sticky'
 import type { ChangeEventDetails } from '@hamur/ui-core'
@@ -121,29 +122,35 @@ function createStickyApi(context: {
       })
 
       let target: Element | null = null
-      let observer: IntersectionObserver | undefined
-      let observed = ''
+      let observer: IntersectionObserver | MutationObserver | undefined
+      let observed: string | Node | undefined
       const unobserve = () => {
         observer?.disconnect()
         observer = undefined
-        observed = ''
+        observed = undefined
       }
-
-      const getCovered = () =>
-        options.side === 'top'
-          ? (layer.facts?.offset ?? 0)
-          : getStickyOffsets(layer.scroller).paddingTop
-
-      const observe = () => {
+      const changed = (_: unknown, source: IntersectionObserver | MutationObserver) => {
+        if (observer === source) reveal(REASONS.none)
+      }
+      const observe = (covered: number, height: number) => {
+        if (!win.IntersectionObserver || !target) return
         const { scroller } = layer
-        const covered = getCovered()
-        const margin = `${-Math.round(covered)}px ${FAR} ${FAR} ${FAR}`
-        if (!win.IntersectionObserver || !target || margin === observed) return
+        const root = isPageScroller(scroller) ? doc : scroller
+        // Browsers round rootMargin to whole pixels. Track the remaining fraction
+        // as a ratio of the target so a layout shift can cross it without a scroll.
+        const edge = getStickyTargetEdge(covered)
+        const margin = Math.floor(edge)
+        // The predicate includes equality, but an intersection exits strictly below
+        // its threshold. Nudge past the edge even after float32 ratio rounding.
+        const threshold = height ? Math.min(1, (edge - margin + 1e-6) / height) : 0
+        const key = `${margin}:${threshold}`
+        if (key === observed && observer && 'root' in observer && observer.root === root) return
         unobserve()
-        observed = margin
-        observer = new win.IntersectionObserver(() => reveal(REASONS.none), {
-          root: isPageScroller(scroller) ? doc : scroller,
-          rootMargin: margin,
+        observed = key
+        observer = new win.IntersectionObserver(changed, {
+          root,
+          rootMargin: `${-margin}px ${FAR} ${FAR} ${FAR}`,
+          threshold: [0, threshold],
         })
         observer.observe(target)
       }
@@ -158,11 +165,20 @@ function createStickyApi(context: {
         }
         const next = typeof given === 'function' ? given() : given
         const current = next?.isConnected && next.getClientRects().length > 0 ? next : null
-        if (current !== target) {
+        if (current !== target || given === null) {
           unobserve()
           target = current
         }
-        observe()
+        const { scroller } = layer
+        if (given && !next?.isConnected) {
+          const scope = scroller.contains(element) ? scroller : element.getRootNode()
+          if (observed !== scope) {
+            unobserve()
+            observed = scope
+            observer = new win.MutationObserver(changed)
+            observer.observe(scope, { childList: true, subtree: true })
+          }
+        }
         if (!current && process.env.NODE_ENV !== 'production' && !checks.isStarted()) {
           // A tick later: a target after this element in the tree mounts after it.
           checks.start(0, () => {
@@ -171,13 +187,17 @@ function createStickyApi(context: {
             if (late !== undefined && !found?.isConnected) warn(STICKY_TARGET_WARNING)
           })
         }
-        const { scroller } = layer
-        const edge = isPageScroller(scroller)
-          ? 0
-          : scroller.getBoundingClientRect().top + scroller.clientTop
-        const isPassed =
-          current !== null &&
-          isStickyTargetPassed(current.getBoundingClientRect().bottom - edge, getCovered())
+        let isPassed = false
+        if (current) {
+          const edge = isPageScroller(scroller)
+            ? 0
+            : scroller.getBoundingClientRect().top + scroller.clientTop
+          const covered =
+            options.side === 'top' ? (layer.facts?.offset ?? 0) : getStickyOffsets(scroller).top
+          const rect = current.getBoundingClientRect()
+          observe(covered, rect.height)
+          isPassed = isStickyTargetPassed(rect.bottom - edge, covered)
+        }
         // `inert` would drop focus to the body: the element stays until focus leaves it.
         if (!isPassed && contains(element, activeElement(doc))) return
         setHidden(!isPassed, current ? reason : REASONS.targetMissing, event)

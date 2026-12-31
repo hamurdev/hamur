@@ -1534,13 +1534,23 @@ expectedLogs.carousel = [
     ),
   },
 ]
+expectedLogs['scroll-area'] = [
+  ...(expectedLogs['scroll-area'] ?? []),
+  {
+    match: /^hamur-scroll-area-(?:viewport|scrollbar|thumb): the upgrade wrote style again$/,
+    states: () => true,
+    reason: WEB_LAYOUT_MEASURED(
+      'the Viewport is measured, also while its content has no size: the overflow variables, the scrollbar offsets and the thumb sizes are written',
+    ),
+  },
+]
 expectedLogs.splitter = [
   {
     match:
-      /^(?:hamur-splitter-panel: the upgrade wrote (?:style|inert)|hamur-splitter-separator: the upgrade wrote (?:aria-value(?:now|min|max|text)|data-at-(?:min|max))) again$/,
+      /^(?:hamur-splitter-panel: the upgrade wrote (?:style|inert|data-collapsed)|hamur-splitter-separator: the upgrade wrote (?:aria-value(?:now|min|max|text)|data-at-(?:min|max))) again$/,
     states: () => true,
     reason: WEB_LAYOUT_MEASURED(
-      "the Root lays the Panels out from their measured box: each Panel's flex, a collapsed Panel's `inert` and a Separator's values follow the measured sizes",
+      "the Root lays the Panels out from their measured box: each Panel's flex, a collapsed Panel's `inert` and `data-collapsed` and a Separator's values follow the measured sizes",
     ),
   },
 ]

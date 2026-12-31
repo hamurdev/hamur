@@ -6,8 +6,6 @@ import {
   h,
   inject,
   onMounted,
-  onScopeDispose,
-  onUpdated,
   provide,
   useId,
   watch,
@@ -49,7 +47,7 @@ import type {
   TreeRootExpandedChangeEventDetails,
   TreeRootHighlightEventDetails,
 } from '../tree/index'
-import { treeHostOf, useTreeRows } from '../tree/shared'
+import { treeHostOf, useTreeName, useTreeRows } from '../tree/shared'
 
 export type {
   TreeItemContentState as JsonTreeViewItemContentState,
@@ -268,11 +266,7 @@ export const JsonTreeViewRoot = /* @__PURE__ */ defineComponent({
 
     onMounted(() => checkJsonTreeViewParts({ part: 'Root', value: slots.default }))
 
-    const nameCheck = new TreeNameCheck()
-    const check = () => nameCheck.check(attrs['aria-labelledby'] ?? attrs['aria-label'])
-    onMounted(check)
-    onUpdated(check)
-    onScopeDispose(() => nameCheck.dispose())
+    useTreeName(() => TreeNameCheck.source(attrs))
 
     const template = (node: JsonTreeViewNode): VNodeChild =>
       (slots.default?.(node) ?? null) as VNodeChild

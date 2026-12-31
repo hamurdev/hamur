@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { loadKernel } from '../../../ui-core/test/primitive/kernel'
+import type { AnimatedImageApi } from '../../src/animated-image'
 import { mount } from './mount'
 
 async function loadAnimatedImage() {
@@ -385,6 +386,55 @@ describe('animatedImagePrimitive', () => {
       const { still, button } = render({}, { srcSet: 'cat.gif 1x' })
       button.click()
       expect([still.width, still.height]).toEqual([40, 20])
+    })
+
+    const retainStill = () => {
+      stubImage(true, 40)
+      const drawImage = stubCanvas()
+      const instance = create({ defaultPlaying: false })
+      const img = document.createElement('img')
+      const api = instance.api as unknown as AnimatedImageApi
+      const detach = api.attachImage(img, { props: {} })
+      const detachStill = api.attachStill(document.createElement('canvas'))
+      unmounts.push(detachStill)
+      const visible = () => instance.part('still').evaluate().attrs['data-visible'] !== undefined
+      return { api, img, detach, detachStill, drawImage, visible }
+    }
+
+    it('hides a retained Still when the Image detaches and draws its replacement', () => {
+      const { api, detach, drawImage, visible } = retainStill()
+      expect(visible()).toBe(true)
+      detach()
+      expect(visible()).toBe(false)
+      stubImage(false, 0)
+      const next = document.createElement('img')
+      unmounts.push(api.attachImage(next, { props: {} }))
+      expect(visible()).toBe(false)
+      stubImage(true, 60)
+      api.settleImage('loaded')
+      expect(visible()).toBe(true)
+      expect(drawImage).toHaveBeenLastCalledWith(next, 0, 0, 60, 30)
+    })
+
+    it('keeps the drawn frame when the same loading Image is rebound', () => {
+      const { api, img, detach, drawImage, visible } = retainStill()
+      expect(drawImage).toHaveBeenCalledTimes(1)
+      stubImage(false, 0)
+      detach()
+      unmounts.push(api.attachImage(img, { props: {} }))
+      expect(visible()).toBe(true)
+      expect(drawImage).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not reuse the frame on a new Still after rebinding a loading Image', () => {
+      const { api, img, detach, detachStill, visible } = retainStill()
+      expect(visible()).toBe(true)
+      detach()
+      detachStill()
+      stubImage(false, 0)
+      unmounts.push(api.attachImage(img, { props: {} }))
+      unmounts.push(api.attachStill(document.createElement('canvas')))
+      expect(visible()).toBe(false)
     })
 
     it('does not show the frame of an image that another one replaced', () => {

@@ -4,7 +4,9 @@ import type { schedulerPrimitive as primitive } from '@hamur/ui-dom/scheduler-pr
 
 declare global {
   interface HTMLElementTagNameMap {
-    'hamur-scheduler': RootElement<typeof primitive>
+    'hamur-scheduler': RootElement<typeof primitive> & {
+      actionsRef?: { current: import('@hamur/ui-core').SchedulerActions | null }
+    }
     'hamur-scheduler-status': PartElementOf<typeof primitive, 'status'>
     'hamur-scheduler-heading': PartElementOf<typeof primitive, 'heading'>
     'hamur-scheduler-prev-button': PartElementOf<typeof primitive, 'prevButton'>
