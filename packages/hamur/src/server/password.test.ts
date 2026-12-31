@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test"
 import { readdir, readFile, writeFile } from "node:fs/promises"
 import { scryptSync } from "node:crypto"
+import { availableParallelism } from "node:os"
 import { join } from "node:path"
 import { pathToFileURL } from "node:url"
 import { createApp, type FakeApp } from "../../../../tests/utils/app.ts"
@@ -25,6 +26,8 @@ import {
   type PasswordBackend,
   type PasswordHashConfig,
 } from "./password/index.ts"
+import { limitWork } from "./password/limit.ts"
+import nodeBackend, { hashesAtOnce } from "./password/node.ts"
 import jsBackend, { pbkdf2Sha256 } from "./password/pbkdf2.ts"
 import { scrypt } from "./password/scrypt.ts"
 import subtleBackend, { pbkdf2Subtle } from "./password/subtle.ts"
@@ -233,6 +236,113 @@ describe("hashPassword and verifyPassword", () => {
   })
 })
 
+describe("hashes at once", () => {
+  const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
+
+  test("limitWork runs up to its limit, starts the rest in order, and a work that throws or rejects frees its place", async () => {
+    const run = limitWork(2)
+    const started: number[] = []
+    const ends: Array<() => void> = []
+    const work = (id: number) =>
+      run(() => {
+        started.push(id)
+        return new Promise<number>((resolve) => ends.push(() => resolve(id)))
+      })
+    const first = [work(1), work(2)]
+    const throws = run(() => {
+      started.push(3)
+      throw new Error("sync")
+    })
+    const rejects = run(async () => {
+      started.push(4)
+      throw new Error("async")
+    })
+    const last = [work(5), work(6)]
+    const failed = Promise.allSettled([throws, rejects])
+    await turn()
+    expect(started).toEqual([1, 2])
+    ends[0]!()
+    expect((await failed).map((result) => (result as PromiseRejectedResult).reason.message)).toEqual(["sync", "async"])
+    await turn()
+    expect(started).toEqual([1, 2, 3, 4, 5])
+    ends[1]!()
+    await turn()
+    expect(started).toEqual([1, 2, 3, 4, 5, 6])
+    for (const end of ends) end()
+    expect(await Promise.all([...first, ...last])).toEqual([1, 2, 5, 6])
+  })
+
+  test("the limit leaves one thread of the pool free and follows UV_THREADPOOL_SIZE and the CPUs", () => {
+    expect([1, 2, 4, 8, 64].map((cpus) => hashesAtOnce(undefined, cpus, false))).toEqual([1, 2, 3, 3, 3])
+    expect([1, 2, 4, 8, 64].map((cpus) => hashesAtOnce(undefined, cpus, true))).toEqual([1, 1, 3, 7, 63])
+    const sizes = ["many", "0", "1", "2", "6", "128"]
+    expect(sizes.map((size) => hashesAtOnce(size, 8, false))).toEqual([1, 1, 1, 1, 5, 8])
+    expect(sizes.map((size) => hashesAtOnce(size, 8, true))).toEqual([7, 7, 7, 1, 5, 8])
+  })
+
+  test("hashPassword and verifyPassword of every algorithm share one limit on bun and node", async () => {
+    const limit = hashesAtOnce(process.env.UV_THREADPOOL_SIZE, availableParallelism(), true)
+    let running = 0
+    let most = 0
+    let calls = 0
+    const counted = async <T>(answer: T): Promise<T> => {
+      calls++
+      most = Math.max(most, ++running)
+      await turn()
+      running--
+      return answer
+    }
+    const spies = [
+      spyOn(crypto.subtle, "deriveBits").mockImplementation(() => counted(new ArrayBuffer(32))),
+      spyOn(Bun.password, "hash").mockImplementation(() => counted("")),
+      spyOn(Bun.password, "verify").mockImplementation(() => counted(true)),
+    ]
+    const count = limit + 3
+    const times = (work: () => Promise<unknown>) => Array.from({ length: count }, work)
+    const argon2 = "$argon2id$v=19$m=65536,t=2,p=1$c2FsdHNhbHRzYWx0$aGFzaGhhc2hoYXNoaGFzaA"
+    try {
+      configurePasswordHash(DEFAULT, nodeBackend)
+      const node = [...times(() => hashPassword(PASSWORD)), ...times(() => verifyPassword(NODE_HASH, PASSWORD))]
+      configurePasswordHash({ algorithm: "argon2id", iterations: 600_000 }, bunBackend)
+      const bun = [...times(() => hashPassword(PASSWORD)), ...times(() => verifyPassword(argon2, PASSWORD))]
+      await Promise.all([...node, ...bun])
+    } finally {
+      for (const spy of spies) spy.mockRestore()
+    }
+    expect({ calls, most }).toEqual({ calls: 4 * count, most: limit })
+  })
+
+  test("the node module computes scrypt natively with the bytes of the JavaScript one, n ≥ 2^16 with r = 1 included", async () => {
+    const salt = crypto.getRandomValues(new Uint8Array(16))
+    for (const [n, r, p, length] of [
+      [2, 1, 1, 16],
+      [1024, 8, 16, 64],
+      [2 ** 15, 1, 2, 128],
+      [2 ** 16, 1, 1, 64],
+    ] as const)
+      expect(hex(await nodeBackend.scrypt!(bytes("Şifre"), salt, n, r, p, length))).toBe(
+        hex(await scrypt(bytes("Şifre"), salt, n, r, p, length)),
+      )
+  }, 30_000)
+
+  test("verifyPassword asks the module's scrypt when it has one", async () => {
+    const asked: number[][] = []
+    configurePasswordHash(DEFAULT, {
+      ...nodeBackend,
+      scrypt: (password, salt, n, r, p, length) => {
+        asked.push([n, r, p, length])
+        return nodeBackend.scrypt!(password, salt, n, r, p, length)
+      },
+    })
+    expect(await verifyPassword(NUXT_HASH, PASSWORD)).toBe(true)
+    expect(await verifyPassword(NUXT_HASH, "wrong")).toBe(false)
+    expect(asked).toEqual([
+      [16384, 8, 1, 64],
+      [16384, 8, 1, 64],
+    ])
+  })
+})
+
 describe("bounds of a stored string", () => {
   const PW = "hunter2-hunter2"
   const pw = bytes(PW)
@@ -313,7 +423,9 @@ describe("bounds of a stored string", () => {
     await accepted(at64, jsBackend)
     await refused(over64, jsBackend)
     await accepted(over64, subtleBackend)
+    await accepted(scryptString(2 ** 17, 8, 1), nodeBackend)
     await refused(scryptString(2 ** 17, 9, 1), subtleBackend)
+    await refused(scryptString(2 ** 17, 9, 1), nodeBackend)
     await refused(scryptString(2 ** 17, 9, 1), bunBackend)
   }, 60_000)
 
@@ -416,7 +528,7 @@ describe("config and exports", () => {
     expect(entry("bun", "argon2id")).toContain(
       `configurePasswordHash({"algorithm":"argon2id","iterations":600000}, passwordBackend);`,
     )
-    for (const preset of ["node", "vercel", "netlify"]) expect(entry(preset)).toContain("/password/subtle.ts")
+    for (const preset of ["node", "vercel", "netlify"]) expect(entry(preset)).toContain("/password/node.ts")
     expect(entry("cloudflare")).toContain("/password/pbkdf2.ts")
     expect(entry("static")).toContain(
       `configurePasswordHash({"algorithm":"pbkdf2-sha256","iterations":600000}, undefined);`,
@@ -517,6 +629,8 @@ describe("built presets", () => {
     expect(cloudflare).not.toContain("Bun.password")
     for (const code of [bun, node]) expect(code).not.toContain("sha256Compress")
     expect(cloudflare).toContain("sha256Compress")
+    for (const code of [bun, node]) expect(code).toContain("availableParallelism")
+    for (const name of ["availableParallelism", "node:crypto"]) expect(cloudflare).not.toContain(name)
   })
 
   test("a hash made by the node build verifies on the bun build and on the cloudflare build, and back", async () => {
