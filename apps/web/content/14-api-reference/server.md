@@ -2231,6 +2231,8 @@ On Postgres and MySQL each resource of a template link is a bound value or more,
 
 A row that could not be loaded as an entity (`NULL` in the column of a required attribute the policies read) is not selected.
 
+An index serves the condition when every policy that can permit compares a column with a value. [Index a list](/authorization#index-a-list) says which policies and column types, and which index to add.
+
 ### `redact`
 
 Drops the fields of a value that the request's principal may not see. Each field is guarded by an action of its own.

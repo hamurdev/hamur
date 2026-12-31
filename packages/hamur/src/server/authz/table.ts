@@ -51,6 +51,22 @@ const POSTGRES_ID_TYPES: Record<string, { cast: string; holds(id: string): boole
   ["uuid", { cast: "UUID", holds: (id: string) => UUID.test(id) }],
 ])
 
+/** MySQL compares these with a text as numbers; only this text, without leading zeros, is what the column's value reads as. */
+const MYSQL_INTEGER = /^(?:tiny|small|medium|big)?int(?:\([0-9]+\))?(?: unsigned)?$/
+const isMysqlInteger = (text: string) =>
+  /^(?:0|-?[1-9][0-9]{0,19})$/.test(text) && BigInt(text) >= -(2n ** 63n) && BigInt(text) < 2n ** 64n
+const MYSQL_TEXT = /^(?:(?:var)?char\([0-9]+\)|(?:tiny|medium|long)?text) (utf8mb4|utf8mb3|utf8|latin1|ascii)$/
+const ASCII = /^[\0-\x7f]*$/
+
+/** Whether `column = text` holds on MySQL wherever a column of this type reads as exactly `text`, and never fails. */
+function mysqlSeeks(type: string, text: string): boolean {
+  if (MYSQL_INTEGER.test(type)) return isMysqlInteger(text)
+  // PAD_CHAR_TO_FULL_LENGTH reads a char with its padding, which a NO PAD collation compares without.
+  if (type.startsWith("char") && text.endsWith(" ")) return false
+  const charset = MYSQL_TEXT.exec(type)?.[1]
+  return charset === "utf8mb4" || (charset !== undefined && ASCII.test(text))
+}
+
 export function checkIdentifier(name: unknown, what: string): string {
   if (typeof name !== "string" || !IDENTIFIER.test(name))
     throw new DiagnosticError(HAMUR_E2308, { what, name: String(JSON.stringify(name)) })
@@ -62,6 +78,8 @@ export class SqlWriter {
   readonly dialect: Dialect
   readonly values: Array<string | bigint> = []
   readonly #first: number
+  /** The placeholders of the values `#share` bound. */
+  readonly #shared = new Map<string | bigint, string>()
 
   constructor(dialect: Dialect, firstIndex: number) {
     this.dialect = dialect
@@ -77,8 +95,17 @@ export class SqlWriter {
   }
 
   bind(value: string | bigint): string {
+    const shared = this.#shared.get(value)
+    if (shared !== undefined) return shared
     this.values.push(value)
     return this.dialect === "postgres" ? `$${this.#first + this.values.length - 1}` : "?"
+  }
+
+  /** Binds a value that is written again later: on postgres by its number. SQLite has one too, but `better-sqlite3` binds only a bare `?` in order. */
+  #share(value: string): string {
+    const placeholder = this.bind(value)
+    if (this.dialect === "postgres") this.#shared.set(value, placeholder)
+    return placeholder
   }
 
   /** A column as the text its entity holds. */
@@ -132,13 +159,33 @@ export class SqlWriter {
     return `${column} IN (${own.map((value) => `CAST(${this.bindText(value)} AS ${typed.cast})`).join(", ")})`
   }
 
+  /**
+   * Writes a condition that holds wherever `isText` does and that an index serves, on the column or, on SQLite, on its text;
+   * `undefined` where that is not sure. `type` is the column's, of `TableSource.columnTypes`.
+   */
+  seekText(column: string, values: readonly string[], type: string | undefined): (() => string) | undefined {
+    const isOne = (own: string, bind: (value: string) => string) => () =>
+      values.length === 1 ? `${own} = ${bind(values[0]!)}` : `${own} IN (${this.#list(values, bind)})`
+    // A row may hold an integer, a REAL or a blob that reads as the text, so only an index on the text finds them all.
+    if (this.dialect === "sqlite") return isOne(this.text(column), (value) => this.#share(value))
+    if (type === undefined) return undefined
+    if (this.dialect === "mysql")
+      return values.every((value) => mysqlSeeks(type, value)) ? isOne(column, (value) => this.bind(value)) : undefined
+    const text = (value: string) => `CAST(${this.#share(value)} AS TEXT)`
+    if (type === "text" || type === "character varying") return isOne(this.text(column), text)
+    const typed = POSTGRES_ID_TYPES[type]
+    if (!typed || !values.every((value) => typed.holds(value))) return undefined
+    // The cast to its own type is no cast, and keeps a query valid whose alias names the column as a text.
+    return isOne(`CAST(${column} AS ${type})`, (value) => `CAST(${text(value)} AS ${typed.cast})`)
+  }
+
   /** D1 binds at most 100 values per statement; SQLite's JSON text ends at a NUL, so a value with one is bound alone. */
   #list(values: readonly string[], bind: (value: string) => string): string {
     if (this.dialect !== "sqlite") return values.map(bind).join(", ")
     const whole = values.filter((value) => !value.includes("\0"))
-    const list = `SELECT value FROM json_each(${this.bind(JSON.stringify(whole))})`
+    const list = `SELECT value FROM json_each(${bind(JSON.stringify(whole))})`
     const rest = values.filter((value) => value.includes("\0"))
-    return [list, ...rest.map((value) => `SELECT ${this.bind(value)}`)].join(" UNION ALL ")
+    return [list, ...rest.map((value) => `SELECT ${bind(value)}`)].join(" UNION ALL ")
   }
 }
 
@@ -292,12 +339,29 @@ export class TableSource {
     })}`
   }
 
+  /**
+   * The types of the table's columns by name, read once. SQLite has none to go by, since a column holds a value of any type, and
+   * inside `db.transaction` the read is refused: the next call outside one reads them.
+   */
+  async columnTypes(): Promise<ReadonlyMap<string, string> | undefined> {
+    const database = this.#database()
+    return database.dialect === "sqlite" ? undefined : this.#typesOf(database, this.table).catch(() => undefined)
+  }
+
   /** The value is cached, never the query: on Workers a request cannot wait for another's. */
   async #typesOf(database: TableDatabase, table: string): Promise<ReadonlyMap<string, string>> {
     const known = this.#columnTypes.get(table)
     if (known) return known
     const rows = await database.sql`${createSqlFragment((dialect, firstIndex) => {
       const sql = new SqlWriter(dialect, firstIndex)
+      if (dialect === "mysql") {
+        const [name, schema] = table.split(".").reverse()
+        const inSchema = `table_schema = ${schema === undefined ? "DATABASE()" : sql.bind(schema)}`
+        return {
+          text: `SELECT column_name AS k, CONCAT_WS(' ', column_type, character_set_name) AS t FROM information_schema.columns WHERE ${inSchema} AND table_name = ${sql.bind(name!)} AND ${sql.isText("table_name", [name!])}`,
+          values: sql.values,
+        }
+      }
       return {
         text: `SELECT CAST(attname AS TEXT) AS k, format_type(atttypid, NULL) AS t FROM pg_attribute WHERE attrelid = to_regclass(${sql.bindText(sql.name(table))}) AND attnum > 0`,
         values: sql.values,
