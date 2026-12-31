@@ -254,6 +254,15 @@ describe('CurrencyInputController', () => {
     expect(request.mock.calls[0][1].reason).toBe('input-paste')
   })
 
+  it('reads a native replacement after a prevented Backspace', () => {
+    const { state, beforeInput, nativeInput, typeText } = setup()
+    typeText('123')
+    beforeInput('deleteContentBackward')
+    expect(state.value).toBe('12')
+    nativeInput('1234.5', 'insertReplacementText')
+    expect(state.value).toBe('1234.5')
+  })
+
   it('reads an autofill without beforeinput', () => {
     const { input, state, request, nativeInput } = setup()
     nativeInput('1234.5')

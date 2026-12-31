@@ -1360,6 +1360,20 @@ describe.skipIf(!ported)('<MaskedInput />', () => {
   })
 
   describe('function mask', () => {
+    it('expands a full card mask and submits every digit after a leading insertion', async () => {
+      const onValueChange = vi.fn()
+      await render(<Card form="native" rootProps={{ defaultValue: AMEX, onValueChange }} />)
+      expect(input().value).toBe(AMEX_TEXT)
+      await focus(input())
+      await select(input(), 0)
+      await typeKeys(input(), '4')
+
+      expect(input().value).toBe('4378 2822 4631 0005')
+      expect(selection(input())).toEqual([1, 1])
+      expect(values(onValueChange)).toEqual(['4' + AMEX])
+      expect(entries(form())).toEqual([['card', '4' + AMEX]])
+    })
+
     it('formats a Visa number 4-4-4-4 and an American Express number 4-6-5', async () => {
       await render(<Card />)
       await render(<Card suffix="-amex" />)
