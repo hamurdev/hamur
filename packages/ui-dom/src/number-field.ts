@@ -1,3 +1,4 @@
+import { syncExternalValue } from './primitive/external-value'
 import { DragOwner, followDrag } from './hold-drag'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
@@ -679,6 +680,7 @@ export interface NumberFieldApi {
 
 interface NumberFieldRuntime {
   readonly api: NumberFieldApi
+  resetEdit(): void
   destroy(): void
 }
 
@@ -1253,6 +1255,11 @@ function createNumberFieldRuntime(context: NumberFieldContext): NumberFieldRunti
   }
   return {
     api,
+    resetEdit() {
+      pendingCommit = false
+      pendingCaret = lastChanged = null
+      sync()
+    },
     destroy() {
       for (const controller of steppers.values()) controller.dispose()
       steppers.clear()
@@ -1379,7 +1386,7 @@ export const numberFieldPrimitive = /* @__PURE__ */ definePrimitive({
     if (!runtime) runtimes.set(instance, (runtime = createNumberFieldRuntime(context as never)))
     const kept = runtime
     context.own(() => releaseRuntime(instance, kept))
-    return runtime.api
+    return syncExternalValue(runtime.api, context.change, runtime.resetEdit)
   },
   slots: (slot) => ({
     root: slot({

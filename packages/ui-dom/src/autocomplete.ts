@@ -1,5 +1,7 @@
+import { syncExternalValue } from './primitive/external-value'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 import {
+  REASONS,
   getAutocompleteBehavior,
   resolveAutocompleteFilter,
   resolveAutocompleteInputValue,
@@ -49,6 +51,10 @@ interface AutocompleteView extends ComboboxView {
 const behaviorOf = (options: Flags) =>
   getAutocompleteBehavior(options.mode as AutocompleteMode, options.readOnly)
 const typed = (state: ComboboxView) => String(state.value ?? '')
+
+// A new keyboard highlight supersedes the pending cleanup, even for the same label.
+// A highlight reported by the render itself must still yield to the controlled value.
+const pendingCleanup = /* @__PURE__ */ new WeakMap<object, () => void>()
 
 /** Autocomplete is a combobox without a selection: its value is the input's. */
 export const autocompleteKind: ComboboxKind = {
@@ -106,7 +112,10 @@ export const autocompleteKind: ComboboxKind = {
       reason: details.reason,
       itemToStringValue: options.itemToStringValue,
     })
-    if (completion !== undefined) kernel.set('inlineValue', completion)
+    if (completion !== undefined) {
+      if (details.reason === REASONS.keyboard) pendingCleanup.delete(kernel)
+      kernel.set('inlineValue', completion)
+    }
   },
   // A controlled value, or inline completion turned off, drops the completion once the change has
   // rendered (upstream's passive effect), after the highlight it reports.
@@ -121,22 +130,26 @@ export const autocompleteKind: ComboboxKind = {
         last !== undefined && next.some((entry, index) => !Object.is(entry, last![index]))
       last = next
       if (!changed || (!controlled && inline)) return
-      runtime.afterEffects(() => {
-        // A later render can enable inline completion again before this commit.
-        const current = kernel.options
+      const clear = () => {
+        if (pendingCleanup.get(kernel) !== clear) return
+        pendingCleanup.delete(kernel)
         if (
           shouldDropInlineCompletion({
-            isControlled: current.value !== undefined,
-            enableInline: behaviorOf(current).enableInline,
+            isControlled: controlled,
+            enableInline: inline,
             pendingInlineInputValue: (kernel.instance.state as AutocompleteView).inlineValue,
           })
         ) {
           kernel.set('inlineValue', '')
         }
-      })
+      }
+      pendingCleanup.set(kernel, clear)
+      runtime.afterEffects(clear)
     })
   },
 }
+
+const makeRuntime = /* @__PURE__ */ comboboxApi(autocompleteKind)
 
 /**
  * Autocomplete as a primitive (BN-490): the Combobox's runtime and parts without a selection, the
@@ -148,7 +161,11 @@ export const autocompletePrimitive = /* @__PURE__ */ definePrimitive({
   uses: /* @__PURE__ */ comboboxUses(autocompleteKind),
   state: (options: Flags) => ({ ...comboboxState(options), inlineValue: '' }),
   asleep: popupPrimitiveAsleep,
-  api: /* @__PURE__ */ comboboxApi(autocompleteKind),
+  api(context) {
+    return syncExternalValue(makeRuntime(context), context.change, () => {
+      context.set('inlineValue', '')
+    })
+  },
   slots: (slot) => ({
     ...comboboxSlots(slot, autocompleteKind),
     value: slot({
