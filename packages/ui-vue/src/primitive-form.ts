@@ -25,6 +25,7 @@ import type {
 } from '@hamur/ui-dom/primitive/fieldControl'
 import { useDirection } from './direction'
 import {
+  rootRefOf,
   useGeneratedId,
   useFieldContext,
   useFieldsetContext,
@@ -111,11 +112,7 @@ export const formControl: RootCapability<{ inputRef?: InputRef | undefined }> = 
     const labelable = useLabelableContext()
     const link = new FieldControlLink(instance)
     const inputRef = { current: null as HTMLInputElement | null }
-    const controlRef = {
-      get current() {
-        return (instance.state.controlElement as HTMLElement | undefined) ?? null
-      },
-    }
+    const controlRef = rootRefOf(() => instance.state.controlElement as HTMLElement | undefined)
     const setInput = (element: Element | undefined) => {
       const input = (element as HTMLInputElement | undefined) ?? null
       inputRef.current = input
@@ -363,11 +360,7 @@ export function rootControl(
       extra.init?.(props, sync)
       commitEagerly(instance, extra.eager ?? 'change', () => extra.active?.(props) ?? true)
       let root: Element | undefined
-      const rootRef = {
-        get current() {
-          return (root as HTMLElement | undefined) ?? null
-        },
-      }
+      const rootRef = rootRefOf(() => root)
       const control = formControl.setup(instance, props, attrs, (exposed) =>
         expose({
           ...exposed,

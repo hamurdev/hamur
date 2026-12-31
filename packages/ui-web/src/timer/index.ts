@@ -53,7 +53,7 @@ const parts = defineParts(timerPrimitive, timerTags, {
           drawn.append(...own)
           element.append(spoken, drawn)
         }
-        const authored = adopted ? drawn.childElementCount > 0 : own.length > 0
+        const authored = drawn.childElementCount > 0 || (!adopted && drawn.textContent?.trim())
         const stop = instance.watch((tracker) => {
           const { state, options } = instance.view(tracker)
           const shown = getTimerValueText(state as never, options as never)

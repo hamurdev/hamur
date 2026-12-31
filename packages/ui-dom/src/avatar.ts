@@ -328,9 +328,8 @@ export const avatarPrimitive = /* @__PURE__ */ definePrimitive({
           on(props.keepMounted && state.imageLoadingStatus === 'loading'),
         'data-error': (state, _, props) =>
           on(props.keepMounted && state.imageLoadingStatus === 'error'),
-        // Until the image is displayable the fallback owns the accessible name.
-        'aria-hidden': (state, _, props) =>
-          props.keepMounted && state.imageLoadingStatus !== 'loaded' ? 'true' : undefined,
+        // The fallback owns the accessible name even while an old image animates out.
+        'aria-hidden': (state) => (state.imageLoadingStatus !== 'loaded' ? 'true' : undefined),
         'data-starting-style': (state) => on(state.transitionStatus === 'starting'),
         'data-ending-style': (state, _, props) =>
           on(!props.keepMounted && state.transitionStatus === 'ending'),

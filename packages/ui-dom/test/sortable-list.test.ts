@@ -226,6 +226,21 @@ describe('SortableListController', () => {
     expect(document.activeElement).toBe(t.handle('Cherries'))
   })
 
+  it('preserves focus moved outside by onValueChange before the reordered items render', () => {
+    const t = setup({
+      setValue: (value) => {
+        t.state.value = value
+        t.after.focus()
+      },
+    })
+    t.handle('Bananas').focus()
+    t.key('Bananas', { key: 'ArrowDown', altKey: true })
+    expect(document.activeElement).toBe(t.after)
+    t.render()
+    expect(t.state.value).toEqual(['Apples', 'Cherries', 'Bananas'])
+    expect(document.activeElement).toBe(t.after)
+  })
+
   it('leaves focus where the app moved it when the moved item is gone', () => {
     const t = setup({
       setValue: (value) => {

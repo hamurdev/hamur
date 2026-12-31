@@ -370,6 +370,55 @@ describe('keys', () => {
 })
 
 describe('presses', () => {
+  it.each(['ltr', 'rtl'] as const)(
+    'selects the whole star on a coordinate-free click in %s',
+    (direction) => {
+      const rating = setup({ step: 0.5, direction })
+      const star = rating.items[2]
+      rect(star)
+      expect(star.getAttribute('aria-label')).toBe('3 stars')
+      star.click()
+      expect(rating.model.value).toBe(3)
+      expect(rating.onValueChange).toHaveBeenCalledTimes(1)
+      expect(rating.onValueChange).toHaveBeenCalledWith(
+        3,
+        expect.objectContaining({ reason: 'item-press' }),
+      )
+      rating.controller.dispose()
+    },
+  )
+
+  it.each(['ltr', 'rtl'] as const)(
+    'preserves a checked fractional value on a coordinate-free click in %s',
+    (direction) => {
+      const rating = setup({ value: 2.5, step: 0.5, direction })
+      const star = rating.items[2]
+      rect(star)
+      expect(star.getAttribute('aria-label')).toBe('2.5 stars')
+      star.click()
+      expect(rating.model.value).toBe(2.5)
+      expect(rating.onValueChange).not.toHaveBeenCalled()
+      rating.controller.dispose()
+    },
+  )
+
+  it.each(['ltr', 'rtl'] as const)(
+    'clears a checked fractional value on a coordinate-free click with allowClear in %s',
+    (direction) => {
+      const rating = setup({ value: 2.5, step: 0.5, direction, allowClear: true })
+      const star = rating.items[2]
+      rect(star)
+      star.click()
+      expect(rating.model.value).toBeNull()
+      expect(rating.onValueChange).toHaveBeenCalledTimes(1)
+      expect(rating.onValueChange).toHaveBeenCalledWith(
+        null,
+        expect.objectContaining({ reason: 'item-press' }),
+      )
+      rating.controller.dispose()
+    },
+  )
+
   it('reads the position in the star: 25% of star 3 is 2.5, 75% is 3', () => {
     const { items, onValueChange } = setup({ step: 0.5 })
     rect(items[2])

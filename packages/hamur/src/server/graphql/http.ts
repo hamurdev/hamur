@@ -2,7 +2,7 @@ import { mediaMatch, parseAcceptHeader, type AcceptEntry } from "../../shared/ac
 import { createError, isHamurError } from "../../app/error.ts"
 import type { ResolvedGraphQLConfig } from "../../config/graphql.ts"
 import { readBodyBytes } from "../body.ts"
-import { reportError, useLogger, type HamurEvent } from "../event.ts"
+import { useLogger, type HamurEvent } from "../event.ts"
 import { errorJson, toResponse } from "../handler.ts"
 import { once } from "../in-flight.ts"
 import type { DocumentNode, OperationDefinitionNode } from "./ast.ts"
@@ -12,6 +12,7 @@ import { formatError, MASKED_MESSAGE, type ErrorLike } from "./errors.ts"
 import { checkCost, checkStaticLimits } from "./limits.ts"
 import type { GraphQLSyntaxError } from "./lexer.ts"
 import type { parse } from "./parser.ts"
+import { reportUnexpected, type OnGraphQLError } from "./report-unexpected.ts"
 import { loadSchema, type CompactSchema, type GraphQLSchema } from "./schema.ts"
 import { loadResolvers, type GraphQLResolverModules } from "./resolvers.ts"
 import type { validate } from "./validate.ts"
@@ -37,7 +38,7 @@ export interface CreateGraphQLOptions {
   /** The module `subscribe.ts`; passed only when the schema has a subscription root. */
   subscriptions?: typeof import("./subscribe.ts")
   /** Receives every error that is neither a `GraphQLError` nor a `HamurError`: the server `error` hook. */
-  onError?: (error: unknown, event: HamurEvent) => void | Promise<void>
+  onError?: OnGraphQLError
   dev: boolean
 }
 
@@ -360,17 +361,7 @@ function createEndpoint(options: CreateGraphQLOptions, compileQuery: CompileQuer
     const result = await execute(args)
 
     const errors = result.errors?.map((error) => formatError(error, { maskErrors: config.maskErrors }))
-    for (const error of result.errors ?? []) {
-      if (!error.unexpected) continue
-      try {
-        await (options.onError ?? ((cause, caller) => reportError(caller, cause, "graphql")))(
-          error.cause ?? error,
-          event,
-        )
-      } catch (hookError) {
-        useLogger(event).error(hookError, undefined, { phase: "hook" })
-      }
-    }
+    if (result.errors) await reportUnexpected(result.errors, event, options.onError)
     return send(event, media, 200, errors ? { errors, data: result.data } : { data: result.data })
   }
 

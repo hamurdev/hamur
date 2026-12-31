@@ -1074,6 +1074,53 @@ describe('storiesPrimitive', () => {
       expect(audio.values.paused).toBe(false)
     })
 
+    it.each([
+      { name: 'a hidden item', index: 1, defaultPlaying: true },
+      { name: 'a stopped item', index: 0, defaultPlaying: false },
+    ])('pauses already-playing media inserted into $name', async ({ index, defaultPlaying }) => {
+      const t = render({ defaultPlaying }, [{ media: {} }, 'B'])
+      const audio = fakeMedia(document.createElement('audio'), { paused: false })
+      t.items[index].append(audio.element)
+      await settleContent()
+      expect(audio.values.paused).toBe(true)
+      expect(audio.values.muted).toBe(true)
+    })
+
+    it('follows native mute on secondary media without accepting changes from hidden media', async () => {
+      const onMutedChange = vi.fn()
+      const t = render({ defaultMuted: false, onMutedChange }, [{ media: {} }, { media: {} }])
+      const audio = fakeMedia(document.createElement('audio'))
+      t.items[0].append(audio.element)
+      await settleContent()
+      expect(t.mute.getAttribute('aria-label')).toBe('Mute')
+      audio.values.muted = true
+      audio.fire('volumechange')
+      expect(t.mute.getAttribute('aria-label')).toBe('Unmute')
+      expect(t.root.hasAttribute('data-muted')).toBe(true)
+      expect(t.media[0]!.values.muted).toBe(true)
+      t.media[0]!.fire('volumechange')
+      const hidden = t.media[1]!
+      hidden.values.muted = false
+      hidden.fire('volumechange')
+      expect(hidden.values.muted).toBe(true)
+      expect(onMutedChange).toHaveBeenCalledTimes(1)
+      click(t.mute)
+      expect(audio.values.muted).toBe(false)
+    })
+
+    it('restores a controlled mute when a native change is not accepted', () => {
+      const onMutedChange = vi.fn()
+      const t = render({ muted: true, onMutedChange }, [{ media: {} }])
+      const video = t.media[0]!
+      video.values.muted = false
+      video.fire('volumechange')
+      expect(video.values.muted).toBe(true)
+      video.fire('volumechange')
+      expect(onMutedChange).toHaveBeenCalledTimes(1)
+      expect(onMutedChange.mock.calls[0][0]).toBe(false)
+      expect(t.mute.getAttribute('aria-label')).toBe('Unmute')
+    })
+
     it('synchronizes a native mute change across items and the MuteButton', () => {
       const t = render({}, [{ media: {} }, { media: {} }])
       expect(t.mute.getAttribute('aria-label')).toBe('Unmute')

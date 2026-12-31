@@ -81,6 +81,37 @@ describe('Toast removal', () => {
 describe.skipIf(isJSDOM)('Toast hover', () => {
   const { render } = createRenderer()
 
+  it('exposes an urgent toast while it has pointer focus without keeping it expanded', async () => {
+    const { userEvent } = await import('vitest/browser')
+    const outside = document.createElement('button')
+    outside.style.cssText = 'position:fixed;top:80px;left:260px;width:50px;height:50px'
+    document.body.append(outside)
+    onTestFinished(async () => {
+      outside.remove()
+      await resetBrowserPointer()
+    })
+    const manager = Toast.createToastManager()
+    await render(<Scene manager={manager} />)
+    await act(async () => {
+      manager.add({ title: 'urgent', priority: 'high', timeout: 0 })
+    })
+    const toast = byTestId('urgent')
+    expect(toast).toHaveAttribute('aria-hidden', 'true')
+    await act(async () => {
+      await userEvent.click(byTestId('title-urgent'))
+    })
+    expect(toast).toHaveFocus()
+    expect(toast).not.toHaveAttribute('aria-hidden')
+    expect(byTestId('viewport')).toHaveAttribute('data-expanded')
+    await act(async () => {
+      await userEvent.hover(outside)
+    })
+    expect(byTestId('viewport')).not.toHaveAttribute('data-expanded')
+    expect(toast).toHaveFocus()
+    await act(async () => toast.blur())
+    expect(toast).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('keeps a hovered toast open after the pointer moved while the last toast left', async () => {
     const { userEvent } = await import('vitest/browser')
     const disabled = globalThis.BASE_UI_ANIMATIONS_DISABLED

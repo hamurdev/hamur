@@ -1,5 +1,13 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import * as dom from '../src/index'
+
+vi.mock('../src/popups/popupRuntime', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/popups/popupRuntime')>()
+  return {
+    ...actual,
+    retainedRuntime: () => (context: { runtime: unknown }) => context.runtime,
+  }
+})
 
 const api = dom as Record<string, any>
 
@@ -32,6 +40,45 @@ describe.skipIf(api.popconfirmPrimitive == null || api.popoverPrimitive == null)
 
       expect(typeof slots.cancel.press).toBe('function')
       expect(typeof slots.confirm.press).toBe('function')
+    })
+
+    it('prevents native default actions on repeated Confirm presses while pending', async () => {
+      let resolve!: () => void
+      const confirmation = new Promise<void>((done) => {
+        resolve = done
+      })
+      const onConfirm = vi.fn(() => confirmation)
+      const setOpen = vi.fn()
+      const context = {
+        runtime: {
+          store: { state: {}, select: () => true, subscribe: vi.fn() },
+          setOpen,
+        },
+        options: { onConfirm },
+        instance: { destroyed: false },
+        set: vi.fn(),
+        own: vi.fn(),
+      }
+      const part = {
+        api: api.popconfirmPrimitive.definition.api(context),
+        props: { disabled: false, nativeButton: false },
+      }
+      const { confirm } = evaluate(api.popconfirmPrimitive)
+      const first = new Event('click', { cancelable: true })
+      const repeated = new Event('click', { cancelable: true })
+
+      confirm.press(part, first)
+      expect(first.defaultPrevented).toBe(false)
+      expect(context.set).toHaveBeenCalledWith('pending', true)
+      confirm.press(part, repeated)
+      expect(repeated.defaultPrevented).toBe(true)
+      expect(onConfirm).toHaveBeenCalledTimes(1)
+      expect(setOpen).not.toHaveBeenCalled()
+
+      resolve()
+      await confirmation
+      expect(context.set).toHaveBeenLastCalledWith('pending', false)
+      expect(setOpen).toHaveBeenCalledTimes(1)
     })
 
     it('has the Trigger props of Popover without openOnHover, delay and closeDelay', () => {

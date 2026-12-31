@@ -612,11 +612,25 @@ async function send(binding: string, message: QueueMessage, delay: number): Prom
 
 export type QueueSender = (message: QueueMessage, delay: number) => Promise<void>
 
+/** A message with its delay in seconds. */
+export interface QueueEntry {
+  message: QueueMessage
+  delay: number
+}
+
+/** Sends several messages together; each settles at its own place, so one that fails is named and the others are queued. */
+export type QueueBulkSender = (entries: readonly QueueEntry[]) => Promise<PromiseSettledResult<void>[]>
+
+/** What `prepareEnqueue` returns; `entry` is set where `setQueueSender` has the sender. */
+export type PreparedRun = (() => Promise<void>) & { entry?: QueueEntry }
+
 let queueSender: QueueSender | undefined
+let queueBulkSender: QueueBulkSender | undefined
 
 /** The vercel entry with `tasks.queue` publishes `enqueue`'s messages, and the `db` driver inserts them on bun and node; the prerender still runs them in process. */
-export function setQueueSender(send: QueueSender | undefined): void {
+export function setQueueSender(send: QueueSender | undefined, sendAll?: QueueBulkSender): void {
   queueSender = send
+  queueBulkSender = sendAll
 }
 
 /** Why `delay` cannot be kept in process here, or `undefined` where a timer is kept. */
@@ -642,7 +656,7 @@ export function prepareEnqueue<N extends TaskName>(
   name: N,
   payload: TaskPayload<N>,
   options: { delay?: number } = {},
-): () => Promise<void> {
+): PreparedRun {
   const delay = options.delay ?? 0
   if (!(typeof delay === "number" && Number.isInteger(delay) && delay >= 0 && delay <= MAX_DELAY)) {
     throw new DiagnosticError(HAMUR_E2412, {
@@ -660,10 +674,17 @@ export function prepareEnqueue<N extends TaskName>(
     return () => send(binding, message, delay)
   }
   const sender = table.prerender ? undefined : queueSender
-  if (sender) return () => sender(message, delay)
+  if (sender) return Object.assign(() => sender(message, delay), { entry: { message, delay } })
   const refusal = delay > 0 ? delayRefusal(runtime) : undefined
   if (refusal) throw new DiagnosticError(HAMUR_E2413, { problem: refusal })
   return async () => runInProcess(name, text, delay)
+}
+
+/** Queues runs `prepareEnqueue` checked, together where the queue takes several at once; the results are in the order of `runs`. */
+export async function enqueueAll(runs: readonly PreparedRun[]): Promise<PromiseSettledResult<void>[]> {
+  const entries = runs.flatMap(({ entry }) => (entry ? [entry] : []))
+  if (queueBulkSender && entries.length === runs.length) return queueBulkSender(entries)
+  return Promise.allSettled(runs.map((run) => run()))
 }
 
 function runInProcess(name: string, text: string, delay: number): void {
