@@ -13,10 +13,10 @@
     "postinstall": "hamur typegen"
   },
   "dependencies": {
-    "@hamur/adapter-react": "0.8.3",
-    "@hamur/adapter-solid": "0.8.3",
-    "@hamur/adapter-vue": "0.8.3",
-    "hamur": "0.8.3"
+    "@hamur/adapter-react": "0.8.4",
+    "@hamur/adapter-solid": "0.8.4",
+    "@hamur/adapter-vue": "0.8.4",
+    "hamur": "0.8.4"
   },
   "devDependencies": {
     "@babel/core": "^8.1.4",
