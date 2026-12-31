@@ -221,6 +221,13 @@ const LIST_INDEXES: Record<Dialect, Array<{ unique: boolean; columns: string[] }
   ],
 }
 
+/** The indexes of the sweep of `cms:due`, partial ones, which MySQL has not. */
+const SWEEP_INDEXES: Record<Dialect, Array<{ unique: boolean; columns: string[] }>> = {
+  sqlite: [index("tenant_id"), index("unpublish_at")],
+  postgres: [index("tenant_id"), index("unpublish_at")],
+  mysql: [],
+}
+
 /** Milliseconds for a test that applies every file again, which MySQL syncs to disk one statement at a time. */
 const MIGRATE_TIMEOUT = 60_000
 
@@ -307,7 +314,11 @@ async function readBack(db: Database): Promise<void> {
     expect((await columnsOf(db, table)).sort(), `${table} columns`).toEqual([...shape.columns].sort())
     expect(await primaryKeyOf(db, table), `${table} primary key`).toEqual(shape.primaryKey)
     const found = await indexesOf(db, table)
-    const wanted = [...(INDEXES[table] ?? []), ...(table === "cms_entries" ? LIST_INDEXES[db.dialect] : [])]
+    const wanted = [
+      ...(INDEXES[table] ?? []),
+      ...(table === "cms_entries" ? [...LIST_INDEXES[db.dialect], ...SWEEP_INDEXES[db.dialect]] : []),
+      ...(table === "cms_media" && db.dialect === "postgres" ? [index("tenant_id", "created_at", "id")] : []),
+    ]
     const lookup = table === "cms_domains" && db.dialect === "mysql" ? 1 : 0
     expect(found.length, `${table} indexes`).toBe(wanted.length + lookup)
     for (const index of wanted)
