@@ -1,7 +1,6 @@
 import { syncExternalValue } from './primitive/external-value'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 import {
-  REASONS,
   getAutocompleteBehavior,
   resolveAutocompleteFilter,
   resolveAutocompleteInputValue,
@@ -9,6 +8,7 @@ import {
   resolveInlineCompletion,
   shouldDropInlineCompletion,
 } from '@hamur/ui-core/autocomplete'
+import { REASONS } from '@hamur/ui-core/events'
 import type { AutocompleteMode } from '@hamur/ui-core'
 import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
