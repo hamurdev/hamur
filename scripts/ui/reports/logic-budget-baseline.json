@@ -5147,35 +5147,35 @@
         "eventKey": 0
       },
       "vue": {
-        "lines": 478,
+        "lines": 479,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "svelte": {
-        "lines": 1004,
+        "lines": 1001,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "angular": {
-        "lines": 1372,
+        "lines": 1373,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "solid": {
-        "lines": 1174,
+        "lines": 1173,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,
         "eventKey": 0
       },
       "web": {
-        "lines": 456,
+        "lines": 458,
         "addEventListener": 0,
         "setTimeout": 0,
         "requestAnimationFrame": 0,

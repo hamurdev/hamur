@@ -63,18 +63,12 @@ const schedulerCustomElementRef = [
   '<Scheduler /> > semantics > renders the Root as a div with role="group" named by the Heading, an h2 with aria-live="polite" and aria-atomic="true"',
 ]
 
-/** `actionsRef` is a React ref the element has no prop for (`noActionsRef`); the Root sets an `actionsRef` property's `current`. */
-const schedulerNoActionsRef = [
+/** The fixture writes the Grid's and the Agenda's content in a children function (`noChildrenFunction`), which the adapter drops: the web Grid and Agenda render their own content, which has none of the fixture's test ids, classes (the browser layout of `CSS`), event content or MoreButtons. */
+const schedulerNoChildrenFunction = [
   '<Scheduler /> > grab > focuses an Event with actionsRef.focusEvent',
-  '<Scheduler /> > grab > moves with actionsRef.moveEvent, with imperative-action',
-  '<Scheduler /> > now > scrolls with actionsRef.scrollToTime',
   '<Scheduler /> > ranges > changes the date with actionsRef’s next, previous, today and goTo with imperative-action',
   '<Scheduler /> > ranges > changes the view with actionsRef.setView with imperative-action',
   '<Scheduler /> > selection > selects and clears with actionsRef’s selectRange and clearSelection, with imperative-action',
-]
-
-/** The fixture writes the Grid's and the Agenda's content in a children function (`noChildrenFunction`), which the adapter drops: the web Grid and Agenda render their own content, which has none of the fixture's test ids, classes (the browser layout of `CSS`), event content or MoreButtons. */
-const schedulerNoChildrenFunction = [
   '<Scheduler /> > a grabbed event the app removes > ends the grab, says so and changes nothing on a click on a Slot',
   '<Scheduler /> > a grabbed event the app removes > goes on with the grab when another event is removed',
   '<Scheduler /> > click-to-place > cancels on a click outside the Grid',
@@ -311,7 +305,6 @@ export const pickersDivergences = [
   ...noChildrenFunction,
   ...schedulerServerRendering,
   ...schedulerCustomElementRef,
-  ...schedulerNoActionsRef,
   ...schedulerNoChildrenFunction,
 ]
 
