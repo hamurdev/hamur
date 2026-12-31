@@ -1013,3 +1013,23 @@ test("an unknown key in a page's meta.rules fails the build naming the page", as
     ),
   )
 })
+
+test.each(["setup", "hooks"])("a module can remove a callback registered through %s", async (source) => {
+  const made = await createApp(page)
+  apps.push(made)
+  const calls: string[] = []
+  const first = () => void calls.push("first")
+  const removed = () => void calls.push("removed")
+  const last = () => void calls.push("last")
+  const mod = defineModule({
+    meta: { name: "listener" },
+    hooks: { "modules:done": source === "hooks" ? [first, removed] : first },
+    setup(_, hamur) {
+      if (source === "setup") hamur.hooks.hook("modules:done", removed)
+      hamur.hooks.hook("modules:done", last)
+      hamur.hooks.removeHook("modules:done", removed)
+    },
+  })
+  await createContext({ rootDir: made.root, overrides: { use: [mod()] } })
+  expect(calls).toEqual(["first", "last"])
+})

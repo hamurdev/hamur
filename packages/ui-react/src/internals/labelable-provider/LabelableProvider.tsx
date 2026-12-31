@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { mergeDescribedBy, pickControlId } from '@hamur/ui-core'
+import { mergeDescribedBy, pickControlId } from '@hamur/ui-core/labelable'
 import { useStableCallback } from '@hamur/ui-utils/useStableCallback'
 import { useRefWithInit } from '@hamur/ui-utils/useRefWithInit'
 import type { HTMLProps } from '../types'

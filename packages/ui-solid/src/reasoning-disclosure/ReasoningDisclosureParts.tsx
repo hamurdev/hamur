@@ -1,6 +1,6 @@
 import { createComponent, createMemo, merge, omit } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { styleToString } from '@hamur/ui-core'
+import { styleToString } from '@hamur/ui-core/props'
 import type { ReasoningDisclosureRunStatus } from '@hamur/ui-core'
 import {
   getReasoningDisclosurePanelAnimationOverride,

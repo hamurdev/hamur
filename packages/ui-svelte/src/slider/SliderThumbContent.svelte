@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { sliderThumbPrehydrationScript } from '@hamur/ui-dom'
+  import { sliderThumbPrehydrationScript } from '@hamur/ui-dom/slider-prehydration'
   import { getSliderThumbIndex, getSliderViewValues } from '@hamur/ui-dom/slider'
   import { useCSPContext } from '../internals/csp.svelte'
   import { useIsHydrating } from '../internals/internals.svelte'

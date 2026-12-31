@@ -7,7 +7,7 @@ import type {
   SegmentGroupOrientation,
   SegmentIndicatorActivationDirection,
 } from '@hamur/ui-core'
-import { segmentGroupIndicatorPrehydrationScript } from '@hamur/ui-dom'
+import { segmentGroupIndicatorPrehydrationScript } from '@hamur/ui-dom/segment-group-prehydration'
 import { radioGroupPrimitive } from '@hamur/ui-dom/radio-group'
 import {
   segmentGroupItemPrimitive,

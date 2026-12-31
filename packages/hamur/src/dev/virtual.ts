@@ -91,6 +91,9 @@ export interface ReloadSocket {
 }
 
 export interface DevVirtual {
+  policyError?: string | undefined
+  /** A hot update closes the overlay even when the policy still fails. */
+  sendPolicyError(socket?: ReloadSocket): void
   dir: string
   plugin: BunPlugin
   /** Writes every client virtual module whose source changed; returns the ids written. */
@@ -111,7 +114,7 @@ export interface DevVirtual {
   /** Tells every open page whether the server is rebuilding or failed to, for the badge. */
   status(state: "ok" | "building" | "failed"): void
   /** Sends a `{ type: "custom" }` message text to every page that loaded the client entry, or with `"devtools"` to every devtools socket. */
-  broadcast(text: string, to?: DevChannelTarget): void
+  broadcast(text: string, to?: DevChannelTarget | "all"): void
   /** Handles a message a page sent on the reload socket: a `custom` one goes to the handlers of `useDevChannel().on`, a `console` one of at most `CONSOLE_MAX_BYTES` to `onConsole`, a `bundle` one is answered `stale` when the page runs an older client bundle, a `hydration` one of at most `HYDRATION_MAX_BYTES` to `onHydration` unless `devServer.hydrationMismatch` is `false`. */
   message(socket: ReloadSocket, raw: string | Uint8Array): void
   /** Makes the browser send the reads of the current page again and update the page without a reload. */
@@ -130,7 +133,7 @@ const WEBMCP = "#hamur/webmcp"
 const reloadMessage = (stamp?: string): string =>
   JSON.stringify(stamp === undefined ? { type: "reload" } : { type: "reload", stamp })
 export const RELOAD_ENDPOINT = "/_hamur/reload"
-// Pages reload once the files renamed with the client entry have reached Bun's dev bundler; sooner, the page's request rebundles the shell while the old page is alive and Bun warns about the update to index.html.
+// Without the wait a page can navigate before Bun has the new bundle ready and load twice.
 const RELOAD_DELAY = 200
 
 /** The text `client.send(name, value)` sends to the page; a name or data the dev channel does not take throws. */
@@ -512,7 +515,7 @@ export function createDevVirtual(
       : hamur.vfs.source(id, "client", path)
   }
 
-  // Bun.write writes, then truncates; Bun's dev watcher may bundle on the first event and hold the rest until another file changes (As built).
+  // Bun.write writes, then truncates. Stage each file so the bundler only reads complete changes.
   async function writeFiles(files: Map<string, string>): Promise<void> {
     for (const [name, contents] of files) await Bun.write(join(staging, name), contents)
     for (const name of files.keys()) mkdirSync(dirname(join(dir, name)), { recursive: true })
@@ -604,7 +607,7 @@ export function createDevVirtual(
     },
     broadcast(text, to = "pages") {
       if (to === "devtools") for (const socket of devtoolsSockets) socket.send(text)
-      else for (const socket of sockets) if (!socket.data.bare) socket.send(text)
+      else for (const socket of sockets) if (to === "all" || !socket.data.bare) socket.send(text)
     },
     message(socket, raw) {
       if (socket.data.devtools) return
@@ -656,8 +659,12 @@ export function createDevVirtual(
       if (socket.data.devtools) return void devtoolsSockets.add(socket)
       sockets.add(socket)
       socket.send(reloadMessage(String(reloads)))
-      // Bun 1.4.4's dev watcher can hold a change that lands while it bundles another until the next file event: a page built before the latest reload asks for one.
-      if (socket.data.reload !== String(reloads)) void tick().catch(() => {})
+      this.sendPolicyError(socket)
+    },
+    sendPolicyError(socket) {
+      if (!this.policyError) return
+      if (socket) socket.send(this.policyError)
+      else this.broadcast(this.policyError, "all")
     },
     close(socket) {
       devtoolsSockets.delete(socket)

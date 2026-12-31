@@ -149,6 +149,49 @@ describe("route leave and update guards", () => {
     expect(location.href).toBe("http://localhost/a/1?x=1#top")
   })
 
+  for (const wait of ["guard", "blocker", "component"]) {
+    test(`destroy stops a shallow navigation waiting for a ${wait}`, async () => {
+      const entered = Promise.withResolvers<void>()
+      const gate = Promise.withResolvers<void>()
+      const pause = () => {
+        entered.resolve()
+        return gate.promise
+      }
+      const index = page("index", "/")
+      if (wait === "component")
+        index.component = async () => {
+          await pause()
+          return { default: "index" }
+        }
+      const { navigator, updates } = setup(async () => routesAnswer({}), {
+        routes: [index],
+        route: {
+          name: "index",
+          path: "/",
+          fullPath: "/",
+          params: {},
+          query: {},
+          search: {},
+          hash: "",
+          meta: {},
+          matched: [],
+        },
+      })
+      if (wait === "guard") navigator.routeGuard("update", "index", pause)
+      if (wait === "blocker")
+        navigator.block(async () => {
+          await pause()
+          return false
+        })
+      const pending = navigator.navigate("/?tab=2", { shallow: true })
+      await entered.promise
+      navigator.destroy()
+      gate.resolve()
+      await pending
+      expect([location.href, updates]).toEqual(["http://localhost/", []])
+    })
+  }
+
   test("a guard that throws ends in a full load of the target when there is no error page", async () => {
     const { navigator } = guardSetup("/a/1")
     const original = console.error

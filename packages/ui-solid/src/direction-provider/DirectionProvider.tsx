@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { directionProviderPrimitive, directionProviderTags } from '@hamur/ui-core'
+import { directionProviderPrimitive, directionProviderTags } from '@hamur/ui-core/direction'
 import type { TextDirection } from '@hamur/ui-core'
 import { createParts } from '../internals/primitive'
 

@@ -74,7 +74,7 @@ function setup(input: Partial<SchedulerModelInput> = {}) {
   grid.addEventListener('focusin', (event) => controller.handleFocusIn(event))
   grid.addEventListener('focusout', (event) => controller.handleFocusOut(event))
   controller.mount(root)
-  return { controller, params, slots, root }
+  return { controller, params, slots, root, grid }
 }
 
 let warnSpy: ReturnType<typeof vi.spyOn>
@@ -90,6 +90,24 @@ afterEach(() => {
 })
 
 describe('SchedulerController', () => {
+  it('aligns a time slot below percentage scroll padding and the grid border', () => {
+    const { controller, slots, grid } = setup()
+    grid.style.overflowY = 'auto'
+    grid.style.scrollPaddingTop = '25%'
+    Object.defineProperties(grid, {
+      clientHeight: { value: 200 },
+      clientTop: { value: 2 },
+      scrollTop: { value: 0, writable: true },
+    })
+    const slot = slots.get('2026-11-10T10:00')!
+    grid.getBoundingClientRect = () => new DOMRect(0, 0, 100, 204)
+    slot.getBoundingClientRect = () => new DOMRect(0, 152, 100, 30)
+    expect(grid.scrollTop).toBe(0)
+    controller.scrollToTime('10:00')
+    expect(grid.scrollTop).toBe(100)
+    controller.dispose()
+  })
+
   it('asks for the next and the previous day with the buttons’ reasons', () => {
     const { controller, params } = setup()
 
@@ -166,5 +184,68 @@ describe('SchedulerController', () => {
     const messages = warnSpy.mock.calls.map((call) => String(call[0]))
     expect(messages.filter((message) => /Base UI:.*\bid\b/.test(message))).toHaveLength(1)
     controller.dispose()
+  })
+
+  describe('wall clock', () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(new Date('2026-11-10T23:59:30Z'))
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('updates both date and time immediately when the page becomes visible', () => {
+      const { controller, params, root } = setup()
+      Object.assign(params, { nowProp: false, todayProp: false, timeZone: 'UTC' })
+      controller.mount(root)
+      try {
+        expect(controller.getSnapshot().today).toBe('2026-11-10')
+        vi.setSystemTime(new Date('2026-11-11T08:03:00Z'))
+        document.dispatchEvent(new Event('visibilitychange'))
+        expect(controller.getSnapshot()).toMatchObject({
+          today: '2026-11-11',
+          now: '2026-11-11T08:03',
+        })
+      } finally {
+        controller.dispose()
+      }
+    })
+
+    it('keeps the automatic day current when only now is supplied', () => {
+      const { controller, params, root } = setup()
+      Object.assign(params, { todayProp: false, timeZone: 'UTC' })
+      controller.mount(root)
+      try {
+        expect(controller.getSnapshot().today).toBe('2026-11-10')
+        vi.advanceTimersByTime(30_000)
+        expect(controller.getSnapshot()).toMatchObject({ today: '2026-11-11', now: null })
+      } finally {
+        controller.dispose()
+      }
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('reflects a changed zone and clock overrides on sync', () => {
+      const { controller, params } = setup()
+      try {
+        Object.assign(params, { todayProp: false, nowProp: false, timeZone: 'UTC' })
+        controller.sync()
+        expect(controller.getSnapshot().today).toBe('2026-11-10')
+        params.timeZone = 'Asia/Tokyo'
+        controller.sync()
+        expect(controller.getSnapshot()).toMatchObject({
+          today: '2026-11-11',
+          now: '2026-11-11T08:59',
+        })
+        params.nowProp = true
+        params.todayProp = true
+        controller.sync()
+        expect(vi.getTimerCount()).toBe(0)
+      } finally {
+        controller.dispose()
+      }
+    })
   })
 })

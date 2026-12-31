@@ -4,7 +4,7 @@
     placeAfterPortalNode,
     placeTriggerGuardAfterPortalNode,
   } from '@hamur/ui-dom/popups/portalOwner'
-  import { styleToString } from '@hamur/ui-core'
+  import { styleToString } from '@hamur/ui-core/props'
   import FocusGuard from './FocusGuard.svelte'
   import Part from './Part.svelte'
   import type { PopupPortal } from './primitive-popup.svelte'

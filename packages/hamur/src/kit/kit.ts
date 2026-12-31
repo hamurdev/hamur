@@ -1087,7 +1087,7 @@ export function addRouteRules(rules: Record<string, RouteRule>): void {
     Object.entries(rules).map(([pattern, rule]) => [pattern, finiteRouteRule(copyRule(rule) as RouteRule)]),
   )
   state.routeRules.push({ rules: copied, ...(scan ? { scan: state.ruleScan.filling } : {}) })
-  hamur.routeRules = routeRuleTable(hamur)
+  if (state.ruleScan.filling === state.ruleScan.live) hamur.routeRules = routeRuleTable(hamur)
 }
 
 /** A rule is kept apart from the object the module holds; a `RegExp` of `cors.origin` stays a `RegExp`. */
@@ -1109,7 +1109,9 @@ const VERSION_FILE_RULE: RouteRuleTable = { "/_version.json": { headers: { "cach
 export function routeRuleTable(hamur: HamurContext, routes: RouteRecord[] = hamur.routes): Readonly<RouteRuleTable> {
   const config = hamur.options.routeRules
   const { routeRules, ruleScan } = kitState(hamur)
-  const added = routeRules.filter(({ scan }) => scan === undefined || scan === ruleScan.live).map(({ rules }) => rules)
+  const added = routeRules
+    .filter(({ scan }) => scan === undefined || scan === ruleScan.filling)
+    .map(({ rules }) => rules)
   const pages = pageRuleSources(routes, hamur.options.rootDir)
   const worker: RouteRuleTable = {
     ...(hasServiceWorker(hamur.options) ? SERVICE_WORKER_RULE : {}),
@@ -1167,11 +1169,11 @@ const profileNames = (hamur: HamurContext) => [
 const ACCESS_KEYS = ["basicAuth", "ipRestriction", "rateLimit"] as const
 
 /** The build fails on a `meta.rules` the config's checks refuse, and logs each page rule a config rule on the same pattern overrides. */
-export function reportPageRules(hamur: HamurContext): void {
+export function reportPageRules(hamur: HamurContext, routes = hamur.routes): void {
   const config = hamur.options.routeRules
   const logger = buildLogger("hamur")
   const validate = ruleValidator(hamur)
-  for (const route of mainRecords(hamur.routes)) {
+  for (const route of mainRecords(routes)) {
     if (!route.rules) continue
     const shown = slashPath(relative(hamur.options.rootDir, route.file))
     for (const pattern of pageRulePatterns(route, shown)) {
@@ -1191,8 +1193,7 @@ export function useLogger(tag = "hamur"): Logger {
 }
 
 /** Adds the layouts, route middleware and app plugins modules registered through the kit to the scanned ones. */
-export function addKitSources(hamur: HamurContext): void {
-  const state = kitState(hamur)
+export function addKitSources(hamur: HamurContext, state = kitState(hamur)): void {
   const layouts = new Set(hamur.layouts.map((layout) => layout.name))
   hamur.layouts.push(...state.layouts.filter((layout) => !layouts.has(layout.name)))
   hamur.middleware = [...state.middleware]
@@ -1203,6 +1204,7 @@ async function writeTemplateFiles(
   hamur: HamurContext,
   templates: TemplateInput[],
   filter: (template: { filename: string }) => boolean,
+  failed?: Map<string, unknown>,
 ): Promise<void> {
   const batch = templates.map((template) => {
     const id = templateId(template.filename)
@@ -1216,15 +1218,17 @@ async function writeTemplateFiles(
   checkTemplateTargets(hamur.options.buildDir, targets)
   for (const { template, id, file } of batch) {
     if (!template.write || !filter(template)) continue
-    await mkdir(dirname(file), { recursive: true })
-    await writeTemplate(
-      file,
-      await template.getContents(hamur, {
-        id,
-        path: file,
-        importPath: (target) => importPath(file, target),
-      }),
-    )
+    try {
+      await mkdir(dirname(file), { recursive: true })
+      const module = { id, path: file, importPath: (target: string) => importPath(file, target) }
+      await writeTemplate(file, await template.getContents(hamur, module))
+      kitState(hamur).failedTemplates?.delete(file)
+    } catch (error) {
+      if (!failed) throw error
+      failed.set(file, error)
+      buildLogger().error(error)
+      continue
+    }
     if (hamur.options.debug?.templates)
       buildLogger("hamur").info("template " + relative(hamur.options.rootDir, file).split(sep).join("/"))
   }
@@ -1234,8 +1238,9 @@ async function writeTemplateFiles(
 export function writeTemplates(
   hamur: HamurContext,
   filter: (template: { filename: string }) => boolean = () => true,
+  failed?: Map<string, unknown>,
 ): Promise<void> {
-  return writeTemplateFiles(hamur, hamur.templates as TemplateInput[], filter)
+  return writeTemplateFiles(hamur, hamur.templates, filter, failed)
 }
 
 /** The build reads a handler's `route` from the doors before the scan ends, so a generated door's folder is on disk first; its `getContents` sees `options`, not the scan. */

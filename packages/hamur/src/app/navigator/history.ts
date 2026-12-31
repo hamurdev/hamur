@@ -359,7 +359,6 @@ export function createHistory(context: HistoryContext) {
         undefined,
         undefined,
         undefined,
-        undefined,
         uaTransition ? undefined : direction,
       ).catch((error) => logClient("error", error))
     else if (mask) void showEntryState().catch((error) => logClient("error", error))

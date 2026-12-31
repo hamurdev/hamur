@@ -26,6 +26,10 @@ export interface BreadcrumbCollapseOptions {
   itemsAfterCollapse?: number | undefined
 }
 
+function hasCollapseThreshold(value: number | undefined): value is number {
+  return value != null && !Number.isNaN(value)
+}
+
 function toCount(value: number, min: number) {
   return Number.isFinite(value) ? Math.max(min, Math.floor(value)) : min
 }
@@ -41,7 +45,7 @@ export function getBreadcrumbCollapse(
   itemsBeforeCollapse: number = 1,
   itemsAfterCollapse: number = 1,
 ): BreadcrumbCollapse | null {
-  if (maxItems == null || Number.isNaN(maxItems)) {
+  if (!hasCollapseThreshold(maxItems)) {
     return null
   }
   const total = toCount(count, 0)
@@ -62,7 +66,7 @@ export function getBreadcrumbCollapse(
  */
 export function getBreadcrumbCollapseWarning(options: BreadcrumbCollapseOptions): string | null {
   const { maxItems, itemsBeforeCollapse = 1, itemsAfterCollapse = 1 } = options
-  if (maxItems == null) {
+  if (!hasCollapseThreshold(maxItems)) {
     return null
   }
   const kept = toCount(itemsBeforeCollapse, 0) + toCount(itemsAfterCollapse, 1)
@@ -102,16 +106,10 @@ export const DEFAULT_BREADCRUMB_LABELS: BreadcrumbLabels = {
 export function getBreadcrumbLabels(
   labels: Partial<BreadcrumbLabels> | undefined,
 ): BreadcrumbLabels {
-  const result = { ...DEFAULT_BREADCRUMB_LABELS }
-  if (labels) {
-    for (const key of Object.keys(labels) as (keyof BreadcrumbLabels)[]) {
-      const value = labels[key]
-      if (value !== undefined) {
-        result[key] = value
-      }
-    }
+  return {
+    root: labels?.root ?? DEFAULT_BREADCRUMB_LABELS.root,
+    ellipsis: labels?.ellipsis ?? DEFAULT_BREADCRUMB_LABELS.ellipsis,
   }
-  return result
 }
 
 /** The ellipsis label with `{count}` replaced by the number of hidden levels. */

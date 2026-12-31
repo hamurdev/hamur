@@ -1,20 +1,15 @@
 import {
   PASSWORD_INPUT_TOGGLE_IN_LABEL_WARNING,
-  REASONS,
   createPasswordInputChangeDetails,
   getPasswordInputLabels,
   getPasswordInputType,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/password-input'
+import { REASONS } from '@hamur/ui-core/events'
 import type { PasswordInputChangeEventDetails, PasswordInputLabels } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  linked,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked, ref } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, Linked, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { FormReset, onFormSubmit } from './form-reset'
 import { getOrCreate, registerInputIdFromApi, registerInputIdFromPart } from './root-input'

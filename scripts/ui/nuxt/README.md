@@ -7,5 +7,6 @@ What `bun scripts/ui/nuxt-check.ts` builds `@hamur/ui-nuxt` into, beside the sta
   `HAMUR_NUXT_SSR=false` builds it with `ssr: false`. `HAMUR_NUXT_BEFORE=@vueuse/nuxt` lists that module before
   `@hamur/ui-nuxt`: the check does so with `@nuxtjs/color-mode` and `@vueuse/nuxt`, whose `useColorMode` has to win.
 - `fixture/app/plugins/hamur-check.client.ts` marks `<html data-hydrated>` once Nuxt is ready, which the check waits for.
-- `fixture/modules/hamur-check.ts` writes hidden client source maps, which the check reads for the starter's tree-shaking, and
+- `fixture/modules/hamur-check.ts` writes hidden client source maps when `HAMUR_NUXT_SOURCEMAPS` is set, as the check does for the
+  starter, whose tree-shaking it reads from them, and
   keeps Vue's hydration mismatch details in the production build. The check copies both into the starter too.

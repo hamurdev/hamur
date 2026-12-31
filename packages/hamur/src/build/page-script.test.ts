@@ -6,6 +6,7 @@ import type { HeadInput, PageScript } from "../app/index.ts"
 import { build as buildOutput } from "./build.ts"
 import { buildClient } from "./client.ts"
 import { createContext, type HamurContext } from "./context.ts"
+import { checkBrowserFile } from "./import-guard.ts"
 import { importsPlugin } from "./imports.ts"
 import { pageScriptGuard, pageScriptJob } from "./page-script.ts"
 import { pageScriptChanged, pageScriptInputs, queryPlugin } from "./query.ts"
@@ -270,7 +271,7 @@ const DENY_CONFIG = `import { defineConfig } from ${DEFINE_CONFIG}\nexport defau
 
 async function refusedBy(app: FakeApp): Promise<Array<[importer: string, specifier: string, reason: string]>> {
   const hamur = await createContext({ rootDir: app.root })
-  const job = pageScriptJob(hamur, join(app.root, "app/copy.ts"))
+  const job = pageScriptJob(hamur, checkBrowserFile(hamur, join(app.root, "app/copy.ts")))
   const guard = pageScriptGuard(job)
   const result = await Bun.build({
     ...job.build,

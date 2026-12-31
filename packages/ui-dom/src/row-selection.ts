@@ -3,8 +3,8 @@ import {
   getListboxToggleAllValue,
   getListboxValueAfterPress,
   isListboxItemSelected,
-  isSelectedValueDirty,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/listbox'
+import { isSelectedValueDirty } from '@hamur/ui-core/item-equality'
 import type { ItemEqualityComparer } from '@hamur/ui-core'
 
 /**

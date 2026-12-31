@@ -1,5 +1,5 @@
 import { ElementRef, afterEveryRender, effect, inject, untracked } from '@angular/core'
-import { defaultItemEquality } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import { tagGroupPrimitive } from '@hamur/ui-dom/tag-group'
 import type { TagGroupApi } from '@hamur/ui-dom/tag-group'
 import { injectDirection } from '../internals/direction'

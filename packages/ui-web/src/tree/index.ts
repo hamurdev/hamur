@@ -1,4 +1,4 @@
-import { TreeNameCheck, getTreeHiddenInputs } from '@hamur/ui-dom'
+import { TreeNameCheck, getTreeHiddenInputs } from '@hamur/ui-dom/tree'
 import {
   TreeFieldLink,
   treeControllerOf,

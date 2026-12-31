@@ -1,13 +1,11 @@
 /// <reference path="../env.d.ts" />
-import type { DevtoolsPage } from "hamur/app"
-import { DEVTOOLS_HOOK } from "hamur/adapter/dev"
 import { views } from "#hamur/devtools-views"
 import { SETTINGS_ICON } from "../icons.ts"
-import type { ToolbarControl } from "../toolbar/element.ts"
 import { isTyping, matchesShortcut, parseShortcut } from "../toolbar/shortcut.ts"
 import { onDevtoolsEvent, startView, viewContext } from "../view-context.ts"
 import { PANEL_CONFIG_ID, type PanelConfig } from "./document.ts"
 import { groupTabs } from "./groups.ts"
+import { detached, framed, pageHook, WINDOW_PREFIX } from "./page.ts"
 import {
   MAX_SCALE,
   MIN_SCALE,
@@ -33,18 +31,7 @@ const config = JSON.parse(document.getElementById(PANEL_CONFIG_ID)!.textContent!
 const nav = document.querySelector<HTMLElement>("[data-tabs]")!
 const content = document.querySelector<HTMLElement>("[data-content]")!
 const settingsButton = document.querySelector<HTMLButtonElement>("[data-settings]")!
-const framed = window.parent !== window
-const PREFIX = "hamur-devtools-"
-const own = !framed && window.name.startsWith(PREFIX)
 
-function pageHook(): (DevtoolsPage & { toolbar?: ToolbarControl }) | undefined {
-  const host = framed ? window.parent : own ? window.opener : null
-  try {
-    if (host && !host.closed) return host[DEVTOOLS_HOOK]
-  } catch {
-    // The opening tab has navigated to a different origin.
-  }
-}
 let page = pageHook()
 let settings = readSettings()
 let tabs: PanelTab[] = []
@@ -189,7 +176,7 @@ function render(): void {
   unmount()
   if (!selected)
     return void content.replaceChildren(element("p", { className: UI.notice }, "No devtools tabs are registered."))
-  if (own && NEEDS_PAGE_DOCUMENT.has(selected.name)) {
+  if (detached && NEEDS_PAGE_DOCUMENT.has(selected.name)) {
     const top = header(selected.icon, selected.title)
     mounted = { name: selected.name, count: top.count }
     content.replaceChildren(top.node, element("p", { className: UI.notice }, "Open the panel in the page for this tab"))
@@ -352,9 +339,7 @@ if (shortcut && framed) {
     (event) => {
       if (!matchesShortcut(event, shortcut) || isTyping(event)) return
       event.preventDefault()
-      ;(window.parent as unknown as Record<string, { toolbar?: { close(): void } } | undefined>)[
-        DEVTOOLS_HOOK
-      ]?.toolbar?.close()
+      toolbarOf()?.close()
     },
     true,
   )
@@ -368,7 +353,7 @@ if (windowButton) {
     const url = `${config.baseURL}_hamur/devtools/${current() ? `#/${current()}` : ""}`
     const toolbar = toolbarOf()
     if (!toolbar) return
-    toolbar.windowName ??= PREFIX + crypto.getRandomValues(new Uint32Array(4)).join("-")
+    toolbar.windowName ??= WINDOW_PREFIX + crypto.getRandomValues(new Uint32Array(4)).join("-")
     if (window.parent.open(url, toolbar.windowName, "popup,width=1100,height=760")) toolbar.close()
   }
 }
@@ -422,7 +407,7 @@ window.addEventListener("storage", () => {
 })
 
 applySettings()
-if (own) {
+if (detached) {
   const watch = setInterval(() => {
     const next = pageHook()
     if (next?.toolbar) next.toolbar.windowName ??= window.name

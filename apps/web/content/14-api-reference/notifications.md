@@ -190,7 +190,10 @@ create table notifications (
   created_at text not null
 );
 create index notifications_recipient on notifications (recipient_type, recipient_id, created_at);
+create index notifications_unread on notifications (recipient_type, recipient_id, created_at) where read_at is null;
 ```
+
+The `notifications_unread` index holds only the unread rows, so the unread list and marking all as read do not go through the read ones: add it to a table that lacks it with a new migration, and leave it out on MySQL, which has no partial index.
 
 On MySQL, use `varchar(255)` for the columns of the key and the index. Keep the two dates as text: they hold ISO 8601.
 

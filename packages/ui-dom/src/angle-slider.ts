@@ -5,11 +5,6 @@ import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
 import {
   ANGLE_SLIDER_LABEL_WARNING,
-  REASONS,
-  SLIDER_COMPOSITE_KEYS,
-  SLIDER_KEYS,
-  createFieldFocusTracker,
-  createGenericEventDetails,
   getAnglePositions,
   getAngleSliderAriaValueText,
   getAngleSliderIndicatorStyle,
@@ -19,13 +14,18 @@ import {
   getAngleSliderRootStyle,
   getAngleSliderThumbStyle,
   getAngleSliderValueAtPointer,
-  getColorWheelValueAtPointer,
-  getRangeLocale,
   normalizeAngle,
   snapAngle,
-  styleToString,
-} from '@hamur/ui-core'
-import { defineOptions, definePrimitive, fieldControl, opt } from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/angle-slider'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { SLIDER_COMPOSITE_KEYS, SLIDER_KEYS } from '@hamur/ui-core/slider'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
+import { getColorWheelValueAtPointer } from '@hamur/ui-core/colorPicker'
+import { getRangeLocale } from '@hamur/ui-core/range'
+import { styleToString } from '@hamur/ui-core/props'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   AttrNames,

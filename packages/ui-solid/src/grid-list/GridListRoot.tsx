@@ -9,7 +9,7 @@ import type {
   GridListMoveDetails,
   GridListOrientation,
 } from '@hamur/ui-core'
-import { createVirtualizerHost } from '@hamur/ui-dom'
+import { createVirtualizerHost } from '@hamur/ui-dom/virtualizer-host'
 import type { GridListHighlightDetails } from '@hamur/ui-dom'
 import { gridListPrimitive, gridListTags } from '@hamur/ui-dom/grid-list'
 import type { GridListApi } from '@hamur/ui-dom/grid-list'

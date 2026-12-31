@@ -1,4 +1,4 @@
-import { createComponent, merge, omit, onSettled, untrack, useContext } from "solid-js"
+import { createComponent, createEffect, merge, omit, untrack, useContext } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { FormSubmitArgs, RouteLocation } from "hamur/app"
 import { enhance } from "hamur/app"
@@ -63,26 +63,28 @@ export function Form<N extends string = string>(props: FormProps<N>): JSX.Elemen
   const base = useContext(AppStateContext)
   let element: HTMLFormElement | undefined
   const status = createFormStatus()
-  onSettled(() =>
-    enhance(element!, {
-      onSubmit: (args) => props.onSubmit?.(args),
-      ...(typeof props.action === "function" && base
-        ? {
-            call: (input: Record<string, unknown>, formData: FormData) => {
-              status.submitted(formData)
-              return runFunctionForm(
-                untrack(base).app,
-                props.action as never,
-                input,
-                formData,
-                () => routerFrom(untrack(base).router).refresh(),
-                status,
-                { refresh: props.refresh, instance: props.instance },
-              )
-            },
-          }
-        : {}),
-    }),
+  createEffect(
+    () => typeof props.action === "function",
+    (posts) =>
+      enhance(element!, {
+        onSubmit: (args) => props.onSubmit?.(args),
+        ...(posts && base
+          ? {
+              call: (input: Record<string, unknown>, formData: FormData) => {
+                status.submitted(formData)
+                return runFunctionForm(
+                  untrack(base).app,
+                  props.action as never,
+                  input,
+                  formData,
+                  () => routerFrom(untrack(base).router).refresh(),
+                  status,
+                  { refresh: props.refresh, instance: props.instance },
+                )
+              },
+            }
+          : {}),
+      }),
   )
   const target = () => {
     const action = props.action

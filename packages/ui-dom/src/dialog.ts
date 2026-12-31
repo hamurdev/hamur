@@ -1,11 +1,7 @@
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
-import {
-  defineBehavior,
-  definePrimitive,
-  defineOptions,
-  opt,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
+import { defineBehavior } from '@hamur/ui-core/primitive/behavior'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { ResolvedOptions, StateView } from '@hamur/ui-core/primitive/index'
 import { createDialogRuntime } from './popups/dialogRuntime'
 import { topLayerGroup } from './popups/popup-features'

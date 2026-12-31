@@ -1,9 +1,7 @@
 import {
   FLOATING_PANEL_BOUNDARY_ERROR,
-  REASONS,
   clampFloatingPanelPosition,
   clampFloatingPanelSize,
-  createChangeEventDetails,
   getFloatingPanelAbilities,
   getFloatingPanelCentredPosition,
   getFloatingPanelKeyAction,
@@ -18,7 +16,8 @@ import {
   resizeFloatingPanelByKey,
   sanitizeFloatingPanelPosition,
   sanitizeFloatingPanelSize,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/floating-panel'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import type {
   ChangeEventDetails,
   FloatingPanelBoundaryKind,
@@ -38,9 +37,10 @@ import {
   DEFAULT_FLOATING_PANEL_LABELS,
   getFloatingPanelLabels,
   getFloatingPanelToggleProps,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/floating-panel'
 import type { FloatingPanelLabels } from '@hamur/ui-core'
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { ResolvedOptions, StateView, PartTree } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { getClipboardTriggerText } from './clipboard'

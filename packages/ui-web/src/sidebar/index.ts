@@ -12,7 +12,7 @@ import { instanceOf, provideInstance } from '../internals/composite'
 import { defineParts } from '../internals/primitive'
 import { tagRole } from '../internals/text'
 
-export { readSidebarStorage } from '@hamur/ui-core'
+export { readSidebarStorage } from '@hamur/ui-core/sidebar'
 
 // The root is defined first: a group or an item reads its sidebar's instance when it upgrades.
 const root = defineParts(sidebarPrimitive, sidebarTags, {

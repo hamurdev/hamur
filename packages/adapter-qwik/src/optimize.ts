@@ -51,7 +51,9 @@ const realOf = (dir: string): string => {
   try {
     return realpathSync(dir)
   } catch {
-    return dir
+    // The dev filter is built before the Markdown and SVG folders exist.
+    const parent = dirname(dir)
+    return parent === dir ? dir : join(realOf(parent), basename(dir))
   }
 }
 

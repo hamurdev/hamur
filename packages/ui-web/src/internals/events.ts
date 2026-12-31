@@ -1,4 +1,4 @@
-import { changeKey } from '@hamur/ui-core/primitive/index'
+import { changeKey } from '@hamur/ui-core/primitive/options'
 import { silent } from './primitive'
 
 type Props = Record<string, any>

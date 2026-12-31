@@ -1,7 +1,7 @@
 import { computed, createTextVNode, onUpdated } from 'vue'
 import type { VNode } from 'vue'
 import type { VirtualElement } from '@floating-ui/dom'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import type {
   TourOpenChangeReason,
   TourStep as CoreTourStep,

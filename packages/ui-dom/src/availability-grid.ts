@@ -1,9 +1,7 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   AVAILABILITY_CELL_ATTRIBUTES,
   AVAILABILITY_GRID_DEFAULTS,
-  REASONS,
-  createFieldFocusTracker,
   getAvailabilityActiveCell,
   getAvailabilityBand,
   getAvailabilityCellAttributes,
@@ -19,15 +17,16 @@ import {
   getAvailabilitySlot,
   getAvailabilitySlotKey,
   getAvailabilitySlotState,
-  getLiveRegionProps,
   isAvailabilitySlotUnavailable,
   isSameAvailability,
   isSameAvailabilitySlot,
   normalizeAvailabilityRanges,
   resolveAvailabilityGridModel,
-  styleToString,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/availability-grid'
+import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
+import { getLiveRegionProps } from '@hamur/ui-core/live-announcer'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   AvailabilityActiveCell,
   AvailabilityDay,
@@ -46,14 +45,9 @@ import type {
   AvailabilitySlot,
   AvailabilitySlotState,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  keyed,
-  names,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, keyed, names } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type {
   AnyInstance,
   AttrNames,

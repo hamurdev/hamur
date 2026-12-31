@@ -1,6 +1,6 @@
 import type { ComboboxStore } from '../store'
 
-export { getChipNavigationKeys, getIndexAfterChipRemoval } from '@hamur/ui-core'
+export { getChipNavigationKeys, getIndexAfterChipRemoval } from '@hamur/ui-core/combobox'
 
 /**
  * Commits the highlighted item by clicking it, tagging the originating event so the item's

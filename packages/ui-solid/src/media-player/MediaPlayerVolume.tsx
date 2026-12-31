@@ -1,5 +1,5 @@
 import { createMemo, merge, omit } from 'solid-js'
-import { getMediaPlayerVolumeValues } from '@hamur/ui-dom'
+import { getMediaPlayerVolumeValues } from '@hamur/ui-dom/media-player'
 import { SliderRoot } from '../slider/SliderRoot'
 import type { SliderRootProps } from '../slider/SliderRoot'
 import type {
