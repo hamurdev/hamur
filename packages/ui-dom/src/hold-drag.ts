@@ -157,7 +157,7 @@ export class HoldDrag<Data extends object = object> {
     }
     if (gesture.needsHold) {
       this.holdTimeout.start(this.params.holdDelay(), () => {
-        if (this.gesture !== gesture) return
+        if (this.gesture !== gesture || gesture.canceled) return
         gesture.held = true
         if (this.params.threshold === 0) this.begin(gesture)
       })
@@ -182,6 +182,7 @@ export class HoldDrag<Data extends object = object> {
   cancel() {
     if (!this.gesture) return
     this.gesture.canceled = true
+    this.holdTimeout.clear()
     this.frame.cancel()
   }
 
