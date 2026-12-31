@@ -124,6 +124,10 @@ test("main and then the oldest pull request goes first in every workflow a pull 
     expect(labels(job)[0], at).toEndWith(";job.priority=${{ github.event.pull_request.number || 1 }}")
 })
 
+test("no job of a cancelled run waits for a runner, which would hold back the next run of its pull request", () => {
+  expect(jobs.filter(({ job }) => /\balways\(\)/.test(job.if ?? "")).map(({ at }) => at)).toEqual([])
+})
+
 test("each job of check runs on the runner started for its run", () => {
   const { workflow } = workflows.find(({ file }) => file === "check.yml")!
   for (const [name, job] of Object.entries(workflow.jobs)) {
