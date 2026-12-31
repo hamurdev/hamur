@@ -12,21 +12,32 @@ export function registeredByValue<
   return undefined
 }
 
+/** Drops missing items (or virtual row keys) from a tracked set and returns how many left. */
+export function pruneMissing<T>(tracked: Set<T>, items: readonly T[]) {
+  const size = tracked.size
+  if (size) {
+    const present = new Set(items)
+    for (const item of tracked) if (!present.has(item)) tracked.delete(item)
+  }
+  return size - tracked.size
+}
+
 const follows = (a: Element, b: Element) =>
   (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
+
+export const sortInDocumentOrder = <T extends Element>(items: T[]) =>
+  items.sort((a, b) => (follows(a, b) ? -1 : 1))
 
 /**
  * The elements of `list`, in document order already, with the ones of `added` in their places. What
  * was added at either end is not compared with the rest.
  */
 export function mergeInDocumentOrder<T extends Element>(list: T[], added: T[]): T[] {
-  added.sort((a, b) => (follows(a, b) ? -1 : 1))
+  sortInDocumentOrder(added)
   if (added.length === 0) return list
   if (list.length === 0 || follows(list[list.length - 1], added[0])) return list.concat(added)
   if (follows(added[added.length - 1], list[0])) return added.concat(list)
-  const all = list.concat(added)
-  all.sort((a, b) => (follows(a, b) ? -1 : 1))
-  return all
+  return sortInDocumentOrder(list.concat(added))
 }
 
 function observe(root: Node, moved: (node: Node) => boolean, change: () => void) {
