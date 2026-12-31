@@ -87,6 +87,43 @@ describe('carouselPrimitive', () => {
     expect(first.getAttribute('role')).toBe('group')
   })
 
+  it('stops on focus after an ignored control press and an external start', () => {
+    const reasons: string[] = []
+    const options = {
+      autoplay: true,
+      playing: false,
+      onPlayingChange: (_: boolean, details: { reason: string }) => reasons.push(details.reason),
+    }
+    const instance = create(options)
+    const api = instance.api as unknown as import('../../src/carousel').CarouselApi
+    const root = part(instance, 'root', { tag: 'div' }).element
+    const control = part(instance, 'autoplayControl', { tag: 'button', container: () => root })
+    ;(control.element as HTMLElement).click()
+    api.sync()
+    expect(root.hasAttribute('data-playing')).toBe(false)
+    instance.update({ ...options, playing: true } as never)
+    api.sync()
+    expect(root.hasAttribute('data-playing')).toBe(true)
+    ;(control.element as HTMLElement).focus()
+    expect(reasons).toEqual(['autoplay-press', 'focus-in'])
+  })
+
+  it('waits for the bound Root to check reduced motion in its own window', () => {
+    const frame = document.createElement('iframe')
+    document.body.append(frame)
+    Object.defineProperty(frame.contentWindow, 'matchMedia', {
+      value: (query: string) => ({ matches: query === '(prefers-reduced-motion: reduce)' }),
+    })
+    const instance = create({ autoplay: true })
+    const api = instance.api as unknown as import('../../src/carousel').CarouselApi
+    api.sync()
+    const control = part(instance, 'autoplayControl', { tag: 'button' }).element
+    expect(control.hasAttribute('data-playing')).toBe(true)
+    const root = part(instance, 'root', { container: () => frame.contentDocument!.body })
+    expect(root.element.ownerDocument).toBe(frame.contentDocument)
+    expect(control.hasAttribute('data-playing')).toBe(false)
+  })
+
   it('sets actionsRef once the Root is bound and clears it on unbind', () => {
     const actionsRef = { current: null as { next(): void } | null }
     const instance = create({ actionsRef })
