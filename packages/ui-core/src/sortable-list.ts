@@ -5,6 +5,7 @@ import { fieldValidityMapping } from './field'
 import { compareItemEquality, defaultItemEquality } from './item-equality'
 import type { ItemEqualityComparer } from './item-equality'
 import { getListMoveToIndex } from './list-reorder'
+import { formatPositionLabel, type PositionLabelValues } from './position-label'
 import type { Props, StateAttributesMapping } from './props'
 import { formatTagListLabel } from './tag-list'
 
@@ -513,17 +514,17 @@ export function getSortableListMoveLabel(
 
 export function getSortableListHandleLabel(
   labels: SortableListLabels,
-  values: { name: string; position: number; count: number },
+  values: PositionLabelValues,
 ) {
-  return formatTagListLabel(labels.handle, values)
+  return formatPositionLabel(labels.handle, values)
 }
 
 export function getSortableListAnnouncement(
   kind: SortableListAnnouncementKind,
   labels: SortableListLabels,
-  values: { name: string; position: number; count: number },
+  values: PositionLabelValues,
 ) {
-  return formatTagListLabel(labels[kind], values)
+  return formatPositionLabel(labels[kind], values)
 }
 
 function booleanAttribute(name: string) {
