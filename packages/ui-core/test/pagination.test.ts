@@ -239,6 +239,8 @@ describe('clampPaginationPage', () => {
     { page: 3.7, totalPages: 10, expected: 3 },
     { page: Number.NaN, totalPages: 10, expected: 1 },
     { page: 4, totalPages: 0, expected: 1 },
+    { page: 4, totalPages: 2.9, expected: 2 },
+    { page: 4, totalPages: Number.NaN, expected: 1 },
     { page: 400, totalPages: null, expected: 400 },
     { page: -1, totalPages: null, expected: 1 },
   ])('$page of $totalPages is $expected', ({ page, totalPages, expected }) => {
@@ -346,6 +348,29 @@ describe('labels', () => {
     )
   })
 
+  it('keeps inherited placeholders literal, including keys on Object.prototype', () => {
+    const values = Object.create({ page: 9 })
+    const template = '{page} {constructor} {toString} {__proto__}'
+    expect(formatPaginationLabel(template, values)).toBe(template)
+  })
+
+  it('displays zero without changing the internal first-page fallback', () => {
+    const current = model({ totalPages: 0 })
+    expect(current.page).toBe(1)
+    expect(getPaginationValueText(current)).toBe('Page 0 of 0')
+    expect(getPaginationStatusMessage(current)).toBe('Page 0 of 0')
+  })
+
+  it('does not expose a different page’s items to custom templates', () => {
+    const current = model({
+      value: 5,
+      totalPages: 10,
+      itemCount: 25,
+      labels: { value: '{page}/{totalPages}: {start}–{end}' },
+    })
+    expect(getPaginationValueText(current)).toBe('5/10: 0–0')
+  })
+
   it('names an Item, Value and Status from the model', () => {
     const current = model({ value: 3 })
     expect(getPaginationItemLabel(current, 7)).toBe('Page 7')
@@ -357,6 +382,34 @@ describe('labels', () => {
     const current = model({ value: 10, totalPages: undefined, itemCount: 95 })
     expect(getPaginationStatusMessage(current)).toBe('Showing 91–95 of 95')
     expect(getPaginationValueText(current)).toBe('Page 10 of 10')
+  })
+
+  it.each([
+    { value: 3, expected: 'Showing 21–25 of 25' },
+    { value: 4, expected: 'Page 4 of 10' },
+    { value: 5, expected: 'Page 5 of 10' },
+  ])(
+    'announces the correct status on page $value with conflicting totals',
+    ({ value, expected }) => {
+      const current = model({ value, totalPages: 10, itemCount: 25, pageSize: 10 })
+      expect(getPaginationStatusMessage(current)).toBe(expected)
+      expect(getPaginationValueText(current)).toBe(`Page ${value} of 10`)
+    },
+  )
+
+  it('uses the overridden page status when the displayed page has no matching range', () => {
+    const current = model({
+      value: 5,
+      totalPages: 10,
+      itemCount: 25,
+      labels: { status: 'Current page {page}/{totalPages}' },
+    })
+    expect(getPaginationStatusMessage(current)).toBe('Current page 5/10')
+  })
+
+  it('preserves the empty item range when there are no items', () => {
+    const current = model({ totalPages: undefined, itemCount: 0 })
+    expect(getPaginationStatusMessage(current)).toBe('Showing 0–0 of 0')
   })
 
   it('drops the total while it is unknown', () => {

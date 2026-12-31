@@ -6,6 +6,7 @@ import {
   getSortableListAnnouncement,
   getSortableListColumns,
   getSortableListEdgeTarget,
+  getSortableListHandleLabel,
   getSortableListKeyTarget,
   getSortableListMove,
   getSortableListMoveButtonTarget,
@@ -373,6 +374,27 @@ describe('labels', () => {
     )
     expect(getSortableListMoveLabel('last', 'grid', 'ltr', labels, 'Apples')).toBe(
       'Move Apples to end',
+    )
+  })
+
+  it('reads the declared fields from getters and leaves unrelated placeholders alone', () => {
+    class Row {
+      extra = 'private'
+      get name() {
+        return 'Apples'
+      }
+      get position() {
+        return 2
+      }
+      get count() {
+        return 5
+      }
+    }
+    const row = new Row()
+    const custom = { ...labels, handle: '{position}/{count}: {name} {extra}' }
+    expect(getSortableListHandleLabel(custom, row)).toBe('2/5: Apples {extra}')
+    expect(getSortableListAnnouncement('dropped', labels, row)).toBe(
+      'Apples dropped, position 2 of 5',
     )
   })
 
