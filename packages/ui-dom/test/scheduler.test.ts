@@ -166,6 +166,15 @@ describe('SchedulerController', () => {
     controller.dispose()
   })
 
+  it('scrolls to the full hour of a supplied now with an extended year', () => {
+    const { controller, root } = setup({ now: '10000-01-01T10:15' })
+    controller.dispose()
+    const scroll = vi.spyOn(controller, 'scrollToTime')
+    controller.mount(root)
+    expect(scroll).toHaveBeenCalledWith('10:00')
+    controller.dispose()
+  })
+
   it('moves focus between slots with the arrow keys', () => {
     const { controller, slots } = setup()
     slots.get('2026-11-10T09:00')!.focus()
