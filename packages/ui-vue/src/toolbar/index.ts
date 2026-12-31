@@ -12,7 +12,7 @@ import { isToolbarItemDisabled, toolbarPrimitive, toolbarTags } from '@hamur/ui-
 import type { ToolbarApi } from '@hamur/ui-dom/toolbar'
 import { CompositeRootKey } from '../composite'
 import { useDirection } from '../direction'
-import { useBaseUiId } from '../internals'
+import { rootRefOf, useBaseUiId } from '../internals'
 import { createParts, useOption } from '../primitive'
 import type { PartLife, RootCapability } from '../primitive'
 import { ToolbarGroupKey, ToolbarRootKey, useToolbarGroupContext } from './context'
@@ -109,13 +109,7 @@ const itemLife =
     const toolbarDisabled = useOption(instance, selectDisabled)
     const group = useToolbarGroupContext()
     const key = useBaseUiId().value
-    expose?.({
-      rootRef: {
-        get current() {
-          return (element() as HTMLElement | undefined) ?? null
-        },
-      },
-    })
+    expose?.({ rootRef: rootRefOf(element) })
     const disabled = () =>
       isToolbarItemDisabled(undefined, { disabled: toolbarDisabled.value } as never, {
         groupDisabled: group?.disabled,

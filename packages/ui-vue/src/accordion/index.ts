@@ -13,7 +13,7 @@ import type {
   AccordionRootState,
   AccordionValue,
 } from '@hamur/ui-core'
-import { useBaseUiId } from '../internals'
+import { rootRefOf, useBaseUiId } from '../internals'
 import type { IdleTransitionStatus } from '../internals'
 import { createBareParts, injectInstance } from '../primitive'
 import type { PartLife, RootCapability } from '../primitive'
@@ -58,12 +58,6 @@ const accordionItem: RootCapability = {
   },
   setup: () => ({ attrs: (rest) => rest, after: () => [] }),
 }
-
-const rootRefOf = (element: () => Element | undefined) => ({
-  get current() {
-    return (element() as HTMLElement | undefined) ?? null
-  },
-})
 
 /** The trigger's `id` is the author's unless empty, else the generated one that labels the panel. */
 const triggerLife: PartLife = (_instance, _props, attrs, element, expose) => {
