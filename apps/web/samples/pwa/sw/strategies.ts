@@ -1,15 +1,16 @@
-import { baseURL, precache } from "#hamur/service-worker"
+import { baseURL, immutable, precache } from "#hamur/service-worker"
 
 declare const self: ServiceWorkerGlobalScope
 
 const IMAGES = "images-v1"
+const built = new Set(immutable.map(({ url }) => new URL(url, location.origin).href))
 
 // Registered before precache(), which answers every other same-origin GET; stopping the event keeps a second respondWith from throwing.
 self.addEventListener("fetch", (event) => {
   const { request } = event
   if (request.method !== "GET") return
   const url = new URL(request.url)
-  if (url.origin !== location.origin) return
+  if (url.origin !== location.origin || built.has(url.href)) return
 
   if (request.destination === "image") {
     event.stopImmediatePropagation()

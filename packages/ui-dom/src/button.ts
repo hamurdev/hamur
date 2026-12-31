@@ -1,1 +1,1 @@
-export { warnOnButtonMismatch } from '@hamur/ui-core'
+export { warnOnButtonMismatch } from '@hamur/ui-core/primitive/button-mismatch'

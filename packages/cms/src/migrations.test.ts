@@ -202,6 +202,25 @@ const INDEXES: Record<string, Array<{ unique: boolean; columns: string[] }>> = {
   ],
 }
 
+const index = (...columns: string[]) => ({ unique: false, columns })
+
+/** The indexes of `cms_entries` for the admin's lists, which only MySQL and SQLite order behind `trashed_at`; an expression reads back as SQLite's `null` or not at all. */
+const LIST_INDEXES: Record<Dialect, Array<{ unique: boolean; columns: string[] }>> = {
+  sqlite: [
+    index("tenant_id", "collection", "hidden", "trashed_at", "null", "id"),
+    index("tenant_id", "hidden", "trashed_at", "updated_at", "id"),
+    index("tenant_id", "hidden", "trashed_at", "published_at", "id"),
+    index("tenant_id", "hidden", "trashed_at", "updated_at", "id"),
+  ],
+  postgres: [index("tenant_id", "collection", "updated_at", "id"), index("tenant_id", "collection", "id")],
+  mysql: [
+    index("tenant_id", "collection", "hidden", "trashed_at", "id"),
+    index("tenant_id", "hidden", "trashed_at", "updated_at", "id"),
+    index("tenant_id", "status", "hidden", "trashed_at", "published_at", "id"),
+    index("tenant_id", "review", "hidden", "trashed_at", "updated_at", "id"),
+  ],
+}
+
 /** Milliseconds for a test that applies every file again, which MySQL syncs to disk one statement at a time. */
 const MIGRATE_TIMEOUT = 60_000
 
@@ -288,7 +307,7 @@ async function readBack(db: Database): Promise<void> {
     expect((await columnsOf(db, table)).sort(), `${table} columns`).toEqual([...shape.columns].sort())
     expect(await primaryKeyOf(db, table), `${table} primary key`).toEqual(shape.primaryKey)
     const found = await indexesOf(db, table)
-    const wanted = INDEXES[table] ?? []
+    const wanted = [...(INDEXES[table] ?? []), ...(table === "cms_entries" ? LIST_INDEXES[db.dialect] : [])]
     const lookup = table === "cms_domains" && db.dialect === "mysql" ? 1 : 0
     expect(found.length, `${table} indexes`).toBe(wanted.length + lookup)
     for (const index of wanted)

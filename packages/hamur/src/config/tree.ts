@@ -1,5 +1,6 @@
 import { realpath } from "node:fs/promises"
 import { basename, dirname, join, sep } from "node:path"
+import { fromRealPath } from "../build/paths.ts"
 import { diagnostic } from "../shared/diagnostics/index.ts"
 import { merge } from "../shared/merge.ts"
 import { withDriverPaths } from "../storage/built-in.ts"
@@ -249,7 +250,9 @@ async function visitLayer(walk: Walk, layer: unknown, list: List): Promise<void>
   }
   walk.problems.push(...removedKeyProblems(value, prefix))
   const config = withDriverPaths(value, dirname(file))
-  walk.layers.push({ config, file, root, shown })
+  // Find the package before following the app's spelling. The link can sit under an unrelated package.json.
+  const appPath = fromRealPath([walk.rootDir])
+  walk.layers.push({ config, file: appPath(file), root: appPath(root), shown })
   walk.stack.push({ key: real, label: typeof config.name === "string" ? config.name : basename(root) })
   await visit(walk, [{ uses: config.use, at: "use", from: shown, prefix, file }])
   walk.stack.pop()

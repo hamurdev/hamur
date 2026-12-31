@@ -1,4 +1,4 @@
-import { isToggleGroupDisabled, isToggleGroupValueInitialized } from '@hamur/ui-core'
+import { isToggleGroupDisabled, isToggleGroupValueInitialized } from '@hamur/ui-core/toggle-group'
 import type { ChangeEventDetails, REASONS } from '@hamur/ui-core'
 import type { ToggleGroupApi } from '@hamur/ui-core/toggle-group'
 import { toggleGroupPrimitive } from '@hamur/ui-dom/toggle-group'

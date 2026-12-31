@@ -11,7 +11,7 @@ import {
 import type { Accessor } from 'solid-js'
 import { isServer } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
-import { getPaginationValueText, getPaginationValues } from '@hamur/ui-core'
+import { getPaginationValueText, getPaginationValues } from '@hamur/ui-core/pagination'
 import type {
   ChangeEventDetails as CoreChangeEventDetails,
   PaginationChangeReason,

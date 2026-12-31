@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getLightboxLabels, getLightboxPositionText } from '@hamur/ui-core'
+  import { getLightboxLabels, getLightboxPositionText } from '@hamur/ui-core/lightbox'
   import type { LightboxItem, LightboxLabels } from '@hamur/ui-core'
   import { useInstance, useSelect } from '../internals/primitive.svelte'
   import type { LightboxValueState } from './types'

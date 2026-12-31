@@ -1,10 +1,9 @@
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   SIDEBAR_CLOSE_MISSING_WARNING,
   SIDEBAR_DEFAULTS,
   SIDEBAR_FOCUS_LOST_WARNING,
   clampSidebarWidth,
-  createChangeEventDetails,
   getSidebarDragWidth,
   getSidebarLabels,
   getSidebarNavIndex,
@@ -18,7 +17,7 @@ import {
   parseSidebarStorage,
   pickSidebarFocusTarget,
   serializeSidebarStorage,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/sidebar'
 import type {
   ChangeEventDetails,
   SidebarCollapsedTo,
@@ -32,15 +31,10 @@ import type {
   SidebarWidthBounds,
   SidebarWidthChangeEventDetails,
 } from '@hamur/ui-core'
-import {
-  createInstance,
-  defineOptions,
-  definePrimitive,
-  linked,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   ChangeInit,

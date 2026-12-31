@@ -1,6 +1,6 @@
 import { createComponent, Show } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { STICKY_CSS } from '@hamur/ui-core'
+import { STICKY_CSS } from '@hamur/ui-core/sticky'
 import { useCSPContext } from '../csp-provider'
 import type { PartProps } from '../internals/Element'
 import { saveBarParts } from './SaveBarRoot'

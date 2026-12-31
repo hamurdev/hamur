@@ -11,7 +11,11 @@ export type {
   CurrencyInputRootState,
   CurrencyInputSymbolState,
 } from './parts'
-export { formatCurrencyInput, parseCurrencyInput, getCurrencyFractionDigits } from '@hamur/ui-core'
+export {
+  formatCurrencyInput,
+  parseCurrencyInput,
+  getCurrencyFractionDigits,
+} from '@hamur/ui-core/currency-input'
 export type {
   CurrencyInputFormat,
   CurrencyInputFormatOptions,

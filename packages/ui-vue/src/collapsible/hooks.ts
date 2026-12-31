@@ -8,9 +8,9 @@ import {
   resolveCollapsiblePanelId,
   toggleCollapsible,
   unregisterCollapsiblePanelId,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/collapsible'
 import type { CollapsibleChangeEventDetails, PanelDimensions } from '@hamur/ui-core'
-import { CollapsiblePanelController } from '@hamur/ui-dom'
+import { CollapsiblePanelController } from '@hamur/ui-dom/collapsible'
 import type { CollapsiblePanelParams, CollapsiblePanelSnapshot } from '@hamur/ui-dom'
 import { useAnimationsFinished, useOpenChangeComplete } from '../animations'
 import { useBaseUiId, useEffectOn, useIdleTransitionStatus } from '../internals'

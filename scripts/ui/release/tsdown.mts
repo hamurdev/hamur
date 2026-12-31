@@ -23,7 +23,7 @@ export function packageConfig(options: {
     target: 'es2022',
     outDir: 'dist',
     clean: true,
-    dts: { sourcemap: false },
+    dts: process.env.UI_BUILD_NO_DTS ? false : { sourcemap: false },
     sourcemap: false,
     // Keep `.js`: the publish manifest maps subpaths to `./<path>.js`.
     fixedExtension: false,

@@ -1,4 +1,4 @@
-import { BASE_UI_SWIPE_IGNORE_SELECTOR, LEGACY_SWIPE_IGNORE_SELECTOR } from '@hamur/ui-core'
+import { BASE_UI_SWIPE_IGNORE_SELECTOR, LEGACY_SWIPE_IGNORE_SELECTOR } from '@hamur/ui-core/swipe'
 import type {
   AnyInstance,
   SwipeDirection,

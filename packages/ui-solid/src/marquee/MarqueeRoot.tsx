@@ -8,7 +8,7 @@ import {
   useContext,
 } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { MARQUEE_CSS } from '@hamur/ui-core'
+import { MARQUEE_CSS } from '@hamur/ui-core/marquee'
 import type {
   MarqueeLabels,
   MarqueeOrientation,

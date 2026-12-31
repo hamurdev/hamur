@@ -39,7 +39,7 @@ export type {
   FloatingPanelStageChangeEventDetails,
   FloatingPanelStore,
 } from './types'
-export { DEFAULT_FLOATING_PANEL_LABELS } from '@hamur/ui-core'
+export { DEFAULT_FLOATING_PANEL_LABELS } from '@hamur/ui-core/floating-panel'
 export type {
   FloatingPanelGeometryChangeReason,
   FloatingPanelLabels,

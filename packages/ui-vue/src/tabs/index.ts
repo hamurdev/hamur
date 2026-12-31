@@ -10,7 +10,7 @@ import type {
   TabsState,
 } from '@hamur/ui-core'
 import { tabsDataAttributes } from '@hamur/ui-core/tabs'
-import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom'
+import { tabsIndicatorPrehydrationScript } from '@hamur/ui-dom/tabs-prehydration'
 import { rovingCompositeRoot } from '@hamur/ui-dom/roving-focus'
 import { tabsPrimitive, tabsTags } from '@hamur/ui-dom/tabs'
 import type { TabsApi } from '@hamur/ui-dom/tabs'

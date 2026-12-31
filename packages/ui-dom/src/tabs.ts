@@ -1,4 +1,4 @@
-import { findTabKey, getTabActivationDirection } from '@hamur/ui-core'
+import { findTabKey, getTabActivationDirection } from '@hamur/ui-core/tabs'
 import type { TabActivationDirection, TabsOrientation, TabValue } from '@hamur/ui-core'
 import {
   findFirstEnabledTabValue,
@@ -17,13 +17,9 @@ import type {
 import type { ChangeAction } from '@hamur/ui-core/action'
 import { REASONS } from '@hamur/ui-core/events'
 import type { ChangeEventDetails } from '@hamur/ui-core/events'
-import {
-  defineOptions,
-  definePrimitive,
-  keyed,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, keyed } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   ChangeDetails,

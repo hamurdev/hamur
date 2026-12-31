@@ -4,7 +4,7 @@ import {
   mergeClassNames,
   mergeProps as coreMergeProps,
   mergePropsN as coreMergePropsN,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/props'
 import type { WithBaseUIEvent } from '../internals/types'
 
 type PropsOf<T extends React.ElementType> = WithBaseUIEvent<React.ComponentPropsWithRef<T>>

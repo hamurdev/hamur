@@ -1,4 +1,4 @@
-import { ATTRIBUTE_NAMES, EVENT_NAMES, styleToString } from '@hamur/ui-core'
+import { ATTRIBUTE_NAMES, EVENT_NAMES, styleToString } from '@hamur/ui-core/props'
 import type { Props } from '@hamur/ui-core'
 
 /** Marks where user attributes merge in a `props` array. Defaults to the end. */

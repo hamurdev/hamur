@@ -4,7 +4,7 @@
  * the Field's parts take the labelable scope they sit in (the Field's or a Field.Item's), a key and
  * an id as slot props. The web counterpart of a framework's Field, Fieldset and Form contexts.
  */
-import { mergeDescribedBy, pickControlId } from '@hamur/ui-core'
+import { mergeDescribedBy, pickControlId } from '@hamur/ui-core/labelable'
 import type { FormApi, FormContextValue } from '@hamur/ui-core/form'
 import type { FieldsetApi } from '@hamur/ui-core/fieldset'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'

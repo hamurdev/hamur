@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test"
 import * as zlib from "node:zlib"
 import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib"
 import { throughPlatform } from "../runtime/handler/platform-steps.ts"
+import { answerFile, staticHeaders } from "../shared/static.ts"
 import { acceptedCodings } from "../shared/accept.ts"
 import { compressionSteps, negotiate, packedCache, SYNC_COMPRESS_LIMIT } from "./encode.ts"
 import { holdBody, markBufferedBody, markReadyBody } from "../server/handler.ts"
@@ -235,6 +236,27 @@ test("a streamed answer whose first chunk is under the threshold reaches the cli
   let at = 0
   for (const part of parts) (whole.set(part, at), (at += part.length))
   expect(new TextDecoder().decode(brotliDecompressSync(whole))).toBe("<p>shell</p><p>rest</p>")
+})
+
+test("a file's If-Match accepts its own tag and the negotiated coding's tag", async () => {
+  const file = { size: HTML.length, mtimeMs: 1, etag: '"file"', open: () => HTML }
+  const answer = throughPlatform(compressionSteps(OPTIONS), (request) =>
+    answerFile(request, file, staticHeaders("index.html", file)),
+  )
+  const ask = (match: string, method = "GET") =>
+    answer(new Request("http://x/", { method, headers: { "accept-encoding": "gzip", "if-match": match } }))
+  const match = await ask('"file-gzip"')
+  expect(match.status).toBe(200)
+  expect(match.headers.get("etag")).toBe('"file-gzip"')
+  expect(await text(match, gunzipSync)).toBe(HTML)
+  expect((await ask('"file-gzip"', "HEAD")).status).toBe(200)
+  for (const tag of ['"file-br"', 'W/"file-gzip"', 'W/"file"', '"old-gzip"', '"old"'])
+    expect((await ask(tag)).status).toBe(412)
+  expect((await ask('"file"')).status).toBe(200)
+  expect((await ask('"file"', "HEAD")).status).toBe(200)
+  file.size = 3
+  expect((await ask('"file"', "HEAD")).status).toBe(200)
+  expect((await ask('"file-gzip"', "HEAD")).status).toBe(200)
 })
 
 test("a strong ETag gains -<coding> when compressed; a weak one and an uncompressed answer keep theirs", async () => {

@@ -1,7 +1,7 @@
 import type { ChangeAction } from './action'
 import { REASONS } from './events'
 import type { ChangeEventDetails } from './events'
-import { defineOptions, opt } from './primitive'
+import { defineOptions, opt } from './primitive/options'
 import type { ChangeDetails, Primitive } from './primitive'
 import type { Props } from './props'
 import type { RovingFocus } from './roving-focus'

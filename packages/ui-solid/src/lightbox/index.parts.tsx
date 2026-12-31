@@ -1,7 +1,7 @@
 import { For, createComponent, merge, untrack } from 'solid-js'
 import type { Accessor } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getLightboxLabels, getLightboxPositionText } from '@hamur/ui-core'
+import { getLightboxLabels, getLightboxPositionText } from '@hamur/ui-core/lightbox'
 import type {
   ImageLoadingStatus,
   LightboxChangeEventDetails,

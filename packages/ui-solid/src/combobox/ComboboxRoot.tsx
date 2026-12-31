@@ -12,13 +12,9 @@ import {
 import type { JSX } from '@solidjs/web'
 import type { ActionDetails } from '@hamur/ui-core'
 import { visuallyHiddenInput, visuallyHiddenInputPinned } from '@hamur/ui-utils/visuallyHidden'
-import {
-  flattenLeafItems,
-  handleHiddenInputInvalid,
-  isGroupedItems,
-  stringifyAsValue,
-} from '@hamur/ui-core'
-import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom'
+import { flattenLeafItems, isGroupedItems, stringifyAsValue } from '@hamur/ui-core/value-label'
+import { handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
+import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import {
   ComboboxFieldLink,
   comboboxKind,
