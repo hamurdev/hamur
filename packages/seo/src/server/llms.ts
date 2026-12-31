@@ -14,7 +14,7 @@ import { llmsFullText, llmsText, type LlmsPage } from "../llms/text.ts"
 import { pageInfo } from "../runtime/markdown.ts"
 import type { SitemapUrl } from "../sitemap/xml.ts"
 import { render } from "./render.ts"
-import { sitemapLoop, sitemapUrls } from "./sitemap.ts"
+import { sitemapUrls } from "./sitemap.ts"
 import { diagnostic, disableIdleTimeout, tenantKey } from "hamur/server/internal"
 import { HAMUR_W6412 } from "../diagnostics/HAMUR_W6412.ts"
 
@@ -33,10 +33,6 @@ interface Files {
 const failed = (event: HamurEvent, message: string, status = 500): Response => {
   useLogger(event).child({ name: "seo" }).error(message)
   return new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8" } })
-}
-
-class Unlisted {
-  constructor(readonly response: Response) {}
 }
 
 // A render can finish on microtasks alone. setTimeout(0) waits a millisecond; workerd has no setImmediate without nodejs_compat.
@@ -75,10 +71,7 @@ function listed(urls: readonly SitemapUrl[], origin: string): Array<{ path: stri
 }
 
 const cachedFiles = defineCachedFunction(
-  async (event: HamurEvent, origin: string): Promise<Files> => {
-    const urls = await sitemapUrls(event)
-    // thrown, so the cache keeps nothing
-    if (urls instanceof Response) throw new Unlisted(urls)
+  async (event: HamurEvent, origin: string, urls: SitemapUrl[]): Promise<Files> => {
     const site = useSiteConfig(event)
     const pages = listed(urls, origin)
     if (pages.length > MANY && !warned.has(origin)) {
@@ -112,7 +105,6 @@ const cachedFiles = defineCachedFunction(
   {
     maxAge: 600,
     swr: false,
-    staleIfError: 0,
     // a long list renders past the default 30 s
     maxResolveTime: 600,
     getKey: (event, origin) =>
@@ -123,14 +115,12 @@ const cachedFiles = defineCachedFunction(
 async function files(event: HamurEvent): Promise<Files | Response> {
   const { url: origin } = useSiteConfig(event)
   if (origin === undefined) return failed(event, NEEDS_URL)
-  const loop = sitemapLoop(event)
-  if (loop) return loop
+  const urls = await sitemapUrls(event)
+  if (urls instanceof Response) return urls
   disableIdleTimeout(event)
   try {
-    return await cachedFiles(event, origin)
+    return await cachedFiles(event, origin, urls)
   } catch (error) {
-    // one fill can answer several requests, and a body is read once
-    if (error instanceof Unlisted) return error.response.clone()
     return failed(event, `@hamur/seo: /llms.txt failed: ${error instanceof Error ? error.message : String(error)}`)
   }
 }

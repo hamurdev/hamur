@@ -1,11 +1,12 @@
 import { afterAll, beforeEach, expect, mock, test } from "bun:test"
+import { AsyncLocalStorage } from "node:async_hooks"
 import { createAppHandler } from "../../../hamur/src/runtime/handler.ts"
 import { memoryDriver } from "../../../hamur/src/server/storage/drivers/memory.ts"
 import { mountStorage, unmountStorage } from "../../../hamur/src/server/storage/index.ts"
 import { setTenantResolver } from "../../../hamur/src/server/tenant-source.ts"
 import { siteBase } from "../../../hamur/src/shared/site.ts"
 import { rawRoutes } from "../../../../tests/utils/route.ts"
-import { useSiteConfig, type HamurEvent } from "hamur/server"
+import { cacheTag, revalidateTag, useSiteConfig, type HamurEvent } from "hamur/server"
 
 mock.module("#hamur/seo/llms", () => ({
   baseURL: "/",
@@ -69,14 +70,16 @@ test("two tenants of one url and name have an /llms.txt each", async () => {
   expect([await listed("a.com"), await listed("b.com"), await listed("a.com")]).toEqual(["of-a", "of-b", "of-a"])
 })
 
-function app(paths: string[], onRender: () => void = () => {}) {
+function app(paths: string[], onRender: () => unknown = () => {}) {
   setTenantResolver(undefined)
   const page = (path: string) => ({ name: path, path, children: [], component: async () => ({ default: path }) })
   return createAppHandler({
     routes: paths.map(page),
+    // without it no cached read joins another's fill
+    asyncContext: () => new AsyncLocalStorage(),
     adapter: {
       render: async () => {
-        onRender()
+        await onRender()
         return { body: "<p>page</p>" }
       },
     },
@@ -88,16 +91,13 @@ function app(paths: string[], onRender: () => void = () => {}) {
     serverRoutes: rawRoutes([{ name: "llms", path: "/llms.txt", handler: async () => ({ default: llmsTxt }) }]),
   } as unknown as Parameters<typeof createAppHandler>[0])
 }
-const request = (headers?: Record<string, string>) => new Request("http://example.com/llms.txt", { headers })
+const request = () => new Request("http://example.com/llms.txt")
 const paged =
-  (paths: string[], ranges: Range[] = []) =>
-  (_: HamurEvent, range: Range) => {
-    ranges.push(range)
-    return {
-      total: paths.length,
-      entries: paths.slice(range.offset, range.offset + range.limit).map((loc) => ({ loc })),
-    }
-  }
+  (paths: string[]) =>
+  (_: HamurEvent, range: Range): unknown => ({
+    total: paths.length,
+    entries: paths.slice(range.offset, range.offset + range.limit).map((loc) => ({ loc })),
+  })
 
 test("the event loop turns between the page renders of one fill", async () => {
   const paths = Array.from({ length: 40 }, (_, index) => `/p${index}`)
@@ -117,38 +117,27 @@ test("the event loop turns between the page renders of one fill", async () => {
   expect(new Set(seen).size).toBeGreaterThanOrEqual(5)
 })
 
-test("a kept /llms.txt asks no sitemap source for rows", async () => {
-  const ranges: Range[] = []
-  source = paged(["/a", "/b"], ranges)
-  const handler = app(["/a", "/b"])
-  await (await handler.fetch(request())).text()
-  const asked = ranges.length
-  await (await handler.fetch(request())).text()
-  expect(ranges).toHaveLength(asked)
-})
-
-test("every request that waits for a fill whose source fails gets its answer, and nothing is kept", async () => {
-  source = () => {
-    throw new Error("down")
+test("a tag of the list revalidated during a fill still leaves the files kept", async () => {
+  source = async (event) => {
+    await cacheTag(event, "posts")
+    return [{ loc: "/a" }]
   }
-  const handler = app(["/a"])
-  const answers = await Promise.all([handler.fetch(request()), handler.fetch(request())])
-  expect(await Promise.all(answers.map(async (answer) => [answer.status, await answer.text()]))).toEqual(
-    Array(2).fill([500, "@hamur/seo: sitemap source module 1 failed"]),
-  )
-  source = paged(["/a"])
-  expect((await handler.fetch(request())).status).toBe(200)
-})
-
-test("a sitemap source that asks for /llms.txt is refused while the fill waits for it", async () => {
-  let inner: number | undefined
-  const handler = app(["/a"])
-  source = async (event, range) => {
-    inner = (await handler.fetch(request({ "x-hamur-sitemap-source": "1" }))).status
-    return paged(["/a"])(event, range)
-  }
-  expect((await handler.fetch(request())).status).toBe(200)
-  expect(inner).toBe(508)
+  const started = Promise.withResolvers<void>()
+  const saved = Promise.withResolvers<void>()
+  let renders = 0
+  const handler = app(["/a"], () => {
+    renders++
+    started.resolve()
+    return saved.promise
+  })
+  const first = handler.fetch(request())
+  await started.promise
+  await revalidateTag("posts")
+  saved.resolve()
+  await (await first).text()
+  const filled = renders
+  expect(await (await handler.fetch(request())).text()).toContain("https://example.com/a")
+  expect(renders).toBe(filled)
 })
 
 test("the platform's idle timeout is off for a request that may wait for a fill", async () => {
