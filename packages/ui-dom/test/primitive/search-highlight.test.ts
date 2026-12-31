@@ -174,6 +174,21 @@ describe.skipIf(!isJSDOM)('searchHighlightPrimitive', () => {
     expect(status.textContent).toBe('')
   })
 
+  it.each([0, 500])('clears announcements when minLength stops a search after %i ms', (delay) => {
+    const { type, status, update, countText } = render('<p>cat cat</p>')
+    type('cat')
+    expect(countText()).toBe('1/2')
+    vi.advanceTimersByTime(delay)
+    expect(status.textContent).toBe(delay ? '2 results' : '')
+    update({ minLength: 4 })
+    vi.advanceTimersByTime(500)
+    expect(countText()).toBe('')
+    expect(status.textContent).toBe('')
+    update({ minLength: 3 })
+    vi.advanceTimersByTime(500)
+    expect(status.textContent).toBe('2 results')
+  })
+
   it('does not announce the results after a step', () => {
     const { type, press, status } = render('<p>cat</p>')
     type('cat')
@@ -296,6 +311,33 @@ describe.skipIf(!isJSDOM)('searchHighlightPrimitive', () => {
       expect(instance.state.count).toBe(1)
     },
   )
+
+  it('does not step through detached matches while the Content is being replaced', () => {
+    const { type, press, instance, status, removeContent, addContent } = render('<p>cat cat</p>')
+    type('cat')
+    expect(instance.state.index).toBe(0)
+    removeContent()
+    press('Enter')
+    expect(instance.state.index).toBe(0)
+    expect(status.textContent).toBe('')
+    addContent()
+    press('Enter')
+    expect(status.textContent).toBe('2 of 2: cat cat')
+  })
+
+  it('clears a spoken result on Escape even when the Content is absent', () => {
+    const { type, press, status, removeContent, input } = render('<p>cat cat</p>')
+    input.focus()
+    type('cat')
+    vi.advanceTimersByTime(500)
+    expect(status.textContent).toBe('2 results')
+    removeContent()
+    vi.advanceTimersByTime(10)
+    press('Escape')
+    expect(input.value).toBe('')
+    expect(document.activeElement).toBe(input)
+    expect(status.textContent).toBe('')
+  })
 
   it('lets go of a Content that is taken away, and searches the next one', async () => {
     const onCountChange = vi.fn()
@@ -427,6 +469,25 @@ describe.skipIf(!isJSDOM)('searchHighlightPrimitive', () => {
     type('a')
     expect(instance.state).toMatchObject({ count, limited })
     expect(marked()).toHaveLength(count)
+  })
+
+  it.each([0, -1])('distinguishes capped and absent matches with maxMatches %i', (maxMatches) => {
+    const { type, instance, countText, root, status } = render('<p>cat cat</p>', { maxMatches })
+    type('cat')
+    expect(instance.state).toMatchObject({ index: -1, count: 0, limited: true })
+    expect(marked()).toEqual([])
+    expect(countText()).toBe('0+')
+    expect(root.hasAttribute('data-searching')).toBe(true)
+    expect(root.hasAttribute('data-no-results')).toBe(false)
+    vi.advanceTimersByTime(500)
+    expect(status.textContent).toBe('0+ results')
+
+    type('dog')
+    expect(instance.state).toMatchObject({ index: -1, count: 0, limited: false })
+    expect(countText()).toBe('No results')
+    expect(root.hasAttribute('data-no-results')).toBe(true)
+    vi.advanceTimersByTime(500)
+    expect(status.textContent).toBe('No results')
   })
 
   it('reports that there are more than maxMatches, and that there are not', async () => {
@@ -614,6 +675,22 @@ describe.skipIf(!isJSDOM)('searchHighlightPrimitive', () => {
       })
       return { ...rendered, scrollToIndex }
     }
+
+    it.each(['hidden', 'inert', 'data-search-highlight-ignore'])(
+      'stops searching and marking while the virtual Content is %s',
+      async (attribute) => {
+        const { type, content, instance } = renderRows()
+        type('cat')
+        expect(instance.state.count).toBe(4)
+        expect(marked()).toEqual(['cat'])
+        await mutate(() => content.setAttribute(attribute, ''))
+        expect(instance.state.count).toBe(0)
+        expect(marked()).toEqual([])
+        await mutate(() => content.removeAttribute(attribute))
+        expect(instance.state.count).toBe(4)
+        expect(marked()).toEqual(['cat'])
+      },
+    )
 
     it('counts every row and marks the rendered ones', () => {
       const { type, instance } = renderRows()
