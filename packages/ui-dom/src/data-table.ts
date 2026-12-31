@@ -729,7 +729,7 @@ export class DataTableController {
       this.focusedRow,
       stop && getDataTableRowCells(stop.row)[stop.column],
     ]
-    if (previous !== next) {
+    if (!Object.is(previous, next)) {
       for (const { element, getMeta } of this.rowRegistrations.values()) {
         const { value } = getMeta()
         if (
