@@ -8,6 +8,7 @@ import {
   createMaskedInputInvalidDetails,
   fitMaskedInputValue,
   formatMaskedInputValue,
+  getMaskedInputCandidate,
   getMaskedInputEdit,
   getMaskedInputFallback,
   getMaskedInputGuide,
@@ -28,6 +29,7 @@ import { REASONS } from '@hamur/ui-core/events'
 import type {
   MaskedInputChangeEventDetails,
   MaskedInputCompleteEventDetails,
+  MaskedInputEdit,
   MaskedInputFormValue,
   MaskedInputHistorySnapshot,
   MaskedInputInvalidEventDetails,
@@ -122,22 +124,21 @@ export function warnMaskedInputInputProps(props: Record<string, unknown>) {
 }
 
 export class MaskedInputController {
-  private resolutions = new Map<string, MaskedInputParsedMask>()
-  private resolutionSource: {
+  #resolutions = new Map<string, MaskedInputParsedMask>()
+  #resolutionSource: {
     mask: MaskedInputMaskProp
     tokens: string
     transforms: Transforms
   } | null = null
-  private configSignature: string | null = null
-  private placeholderSignature: string | null = null
-  private fitted: { source: string; params: MaskedInputControllerParams; value: string } | null =
-    null
-  private cache: {
+  #configSignature: string | null = null
+  #placeholderSignature: string | null = null
+  #fitted: { source: string; params: MaskedInputControllerParams; value: string } | null = null
+  #cache: {
     params: MaskedInputControllerParams
     version: number
     model: MaskedInputModel
   } | null = null
-  private readonly engine: FormattedInputController<
+  readonly #engine: FormattedInputController<
     string,
     MaskedInputParsedMask,
     MaskedInputChangeEventDetails,
@@ -145,16 +146,16 @@ export class MaskedInputController {
   >
 
   constructor(private readonly getParams: () => MaskedInputControllerParams) {
-    this.engine = new FormattedInputController(getParams, {
+    this.#engine = new FormattedInputController(getParams, {
       controlledWarning: MASKED_INPUT_CONTROLLED_WARNING,
       noInputWarning: MASKED_INPUT_NO_INPUT_WARNING,
       view: () => this.model(),
-      edit: (base, inputType, data) => this.edit(base, inputType, data),
-      fallback: (options) => this.fallback(options),
-      focusText: (snapshot) => this.focusText(snapshot),
-      blurText: (snapshot) => this.blurText(snapshot),
+      edit: (base, inputType, data) => this.#edit(base, inputType, data),
+      fallback: (options) => this.#fallback(options),
+      focusText: (snapshot) => this.#focusText(snapshot),
+      blurText: (snapshot) => this.#blurText(snapshot),
       historyKey: (snapshot) => snapshot.value,
-      fromHistory: (snapshot) => this.fromHistory(snapshot),
+      fromHistory: (snapshot) => this.#fromHistory(snapshot),
       outside: () => {
         const model = this.model()
         return createMaskedInputChangeDetails(
@@ -164,48 +165,48 @@ export class MaskedInputController {
           model.complete,
         )
       },
-      reset: (event) => this.reset(event),
+      reset: (event) => this.#reset(event),
       changeDetails: (reason, event, result) => {
         const formatted = formatMaskedInputValue(result.value, result.context.parts)
         return createMaskedInputChangeDetails(reason, event, formatted.text, formatted.complete)
       },
       invalidDetails: (reason, event) => createMaskedInputInvalidDetails(reason, event),
       applied: (result, before, reason, event, changed) =>
-        this.applied(result, before, reason, event, changed),
+        this.#applied(result, before, reason, event, changed),
     })
   }
 
   connect() {
-    this.engine.connect()
+    this.#engine.connect()
   }
 
   registerInput = (element: HTMLInputElement | null) => {
-    this.engine.registerInput(element)
+    this.#engine.registerInput(element)
   }
 
   registerHidden = (element: HTMLInputElement | null) => {
-    this.engine.registerHidden(element)
+    this.#engine.registerHidden(element)
   }
 
   dispose() {
-    this.engine.dispose()
+    this.#engine.dispose()
   }
 
   flush() {
-    this.engine.flush()
+    this.#engine.flush()
   }
 
   model(): MaskedInputModel {
     const params = this.getParams()
-    const version = this.engine.version
-    if (this.cache && this.cache.params === params && this.cache.version === version) {
-      return this.cache.model
+    const version = this.#engine.version
+    if (this.#cache && this.#cache.params === params && this.#cache.version === version) {
+      return this.#cache.model
     }
-    this.syncConfig(params)
-    const value = this.fit(params)
-    const mask = this.resolve(value)
+    this.#syncConfig(params)
+    const value = this.#fit(params)
+    const mask = this.#resolve(value)
     const formatted = formatMaskedInputValue(value, mask.parts)
-    const focused = this.engine.focused
+    const focused = this.#engine.focused
     const showRaw = params.formatOnBlur && focused
     const placeholderChar = getMaskedInputPlaceholderChar(params.placeholderChar)
     const model: MaskedInputModel = {
@@ -222,92 +223,98 @@ export class MaskedInputController {
       guide: getMaskedInputGuide(value, mask.parts, placeholderChar, showRaw),
       mask,
     }
-    this.cache = { params, version, model }
+    this.#cache = { params, version, model }
     return model
   }
 
-  private syncConfig(params: MaskedInputControllerParams) {
+  #syncConfig(params: MaskedInputControllerParams) {
     // A replacement transform changes the fitted value. Keep the history signature
     // structural so passing an inline transform on each render doesn't erase undo.
     const transforms: Transforms = []
     const tokens = tokensSignature(params.tokens, transforms)
-    const source = this.resolutionSource
+    const source = this.#resolutionSource
     if (
       !source ||
       source.mask !== params.mask ||
       source.tokens !== tokens ||
       transforms.some((transform, index) => transform !== source.transforms[index])
     ) {
-      this.resolutionSource = { mask: params.mask, tokens, transforms }
-      this.resolutions.clear()
-      this.fitted = null
+      this.#resolutionSource = { mask: params.mask, tokens, transforms }
+      this.#resolutions.clear()
+      this.#fitted = null
     }
-    const maskSignature = typeof params.mask === 'function' ? 'function' : this.resolve('').key
+    const maskSignature = typeof params.mask === 'function' ? 'function' : this.#resolve('').key
     const signature = `${maskSignature}\u0000${tokens}`
-    if (signature !== this.configSignature) {
-      if (this.configSignature !== null) {
-        this.engine.clearHistory()
+    if (signature !== this.#configSignature) {
+      if (this.#configSignature !== null) {
+        this.#engine.clearHistory()
       }
-      this.configSignature = signature
+      this.#configSignature = signature
       if (process.env.NODE_ENV !== 'production') {
-        for (const message of this.resolve('').warnings) {
+        for (const message of this.#resolve('').warnings) {
           warn(message)
         }
       }
     }
     if (
       process.env.NODE_ENV !== 'production' &&
-      params.placeholderChar !== this.placeholderSignature
+      params.placeholderChar !== this.#placeholderSignature
     ) {
-      this.placeholderSignature = params.placeholderChar
+      this.#placeholderSignature = params.placeholderChar
       if (Array.from(params.placeholderChar ?? '').length !== 1) {
         warn(getMaskedInputPlaceholderCharWarning(params.placeholderChar))
       }
     }
   }
 
-  private resolve(value: string): MaskedInputParsedMask {
+  #resolve(value: string): MaskedInputParsedMask {
     const params = this.getParams()
     const key = typeof params.mask === 'function' ? value : ''
-    let mask = this.resolutions.get(key)
+    let mask = this.#resolutions.get(key)
     if (!mask) {
       mask = resolveMaskedInputMask(params.mask, params.tokens, value)
-      if (this.resolutions.size >= RESOLUTION_LIMIT) {
-        this.resolutions.clear()
+      if (this.#resolutions.size >= RESOLUTION_LIMIT) {
+        this.#resolutions.clear()
       }
-      this.resolutions.set(key, mask)
+      this.#resolutions.set(key, mask)
     }
     return mask
   }
 
-  private settle<Result extends { value: string }>(
+  #settle<Result extends { value: string; rejected: boolean }>(
     current: string,
     run: (mask: MaskedInputParsedMask) => Result,
+    seed: string,
   ) {
     const params = this.getParams()
     const settled = settleMaskedInputMask(
       (candidate) =>
         candidate === current
-          ? this.resolve(candidate)
+          ? this.#resolve(candidate)
           : resolveMaskedInputMask(params.mask, params.tokens, candidate),
-      current,
+      seed,
       run,
     )
+    // A refused second pass belongs to the original mask, including its completion state.
+    if (settled.result.rejected && settled.result.value === current) {
+      settled.mask = this.#resolve(current)
+      return settled
+    }
     if (settled.unstable && process.env.NODE_ENV !== 'production') {
       warn(MASKED_INPUT_UNSTABLE_MASK_WARNING)
     }
-    this.remember(settled.result.value, settled.mask)
+    this.#remember(settled.result.value, settled.mask)
     return settled
   }
 
-  private remember(value: string, mask: MaskedInputParsedMask) {
+  #remember(value: string, mask: MaskedInputParsedMask) {
     if (typeof this.getParams().mask === 'function') {
-      this.resolutions.set(value, mask)
+      this.#resolutions.set(value, mask)
     }
   }
 
-  private fit(params: MaskedInputControllerParams) {
-    const fitted = this.fitted
+  #fit(params: MaskedInputControllerParams) {
+    const fitted = this.#fitted
     if (
       fitted &&
       fitted.source === params.value &&
@@ -316,7 +323,7 @@ export class MaskedInputController {
       return fitted.value
     }
     const settled = settleMaskedInputMask(
-      (candidate) => this.resolve(candidate),
+      (candidate) => this.#resolve(candidate),
       params.value,
       (mask) => ({
         value: fitMaskedInputValue(params.value, mask.parts, {
@@ -324,87 +331,110 @@ export class MaskedInputController {
         }),
       }),
     )
-    this.remember(settled.result.value, settled.mask)
-    this.fitted = { source: params.value, params, value: settled.result.value }
+    this.#remember(settled.result.value, settled.mask)
+    this.#fitted = { source: params.value, params, value: settled.result.value }
     return settled.result.value
   }
 
-  private editParts(mask: MaskedInputParsedMask): readonly MaskedInputPart[] {
+  #editParts(mask: MaskedInputParsedMask): readonly MaskedInputPart[] {
     const params = this.getParams()
-    return params.formatOnBlur && this.engine.focused
+    return params.formatOnBlur && this.#engine.focused
       ? getMaskedInputSlotParts(mask.parts)
       : mask.parts
   }
 
-  private edit(
+  #edit(
     base: FormattedInputSnapshot<string>,
     inputType: string,
     data: string | null,
   ): FormattedInputResult<string, MaskedInputParsedMask> {
     const params = this.getParams()
     const current = base.value
-    const first = this.resolve(current)
-    const firstParts = this.editParts(first)
-    const settled = this.settle(current, (mask) => {
-      const parts = this.editParts(mask)
-      let { text, selectionStart, selectionEnd } = base
-      if (mask.key !== first.key) {
-        const toRaw = (offset: number) => mapMaskedInputCaret(offset, current, firstParts, true)
-        const fromRaw = (offset: number) => mapMaskedInputCaret(offset, current, parts, false)
-        text = formatMaskedInputValue(current, parts).text
-        selectionStart = fromRaw(toRaw(selectionStart))
-        selectionEnd = fromRaw(toRaw(selectionEnd))
-      }
-      return (
-        getMaskedInputEdit({
-          text,
-          selectionStart,
-          selectionEnd,
+    const first = this.#resolve(current)
+    const firstParts = this.#editParts(first)
+    const insert = MASKED_INPUT_INSERT_TYPES.has(inputType)
+    const normalized = insert && params.normalizeValue ? params.normalizeValue(data ?? '') : data
+    const candidate =
+      typeof params.mask === 'function' && insert && normalized
+        ? getMaskedInputCandidate(normalized, first.parts, base, firstParts, params.overwrite)
+        : current
+    let previous: MaskedInputEdit | null = null
+    const settled = this.#settle(
+      current,
+      (mask) => {
+        // A refused transition must not retry the edit under the old mask.
+        if (previous?.rejected && previous.value === current) return previous
+        previous = getMaskedInputEdit({
+          ...base,
           inputType,
           data,
-          parts,
+          normalizeValue: () => normalized ?? '',
+          sourceParts: firstParts,
+          parts: mask.key === first.key ? firstParts : this.#editParts(mask),
           inputParts: mask.parts,
           overwrite: params.overwrite,
-          normalizeValue: params.normalizeValue,
-        }) ?? {
-          value: current,
-          text: base.text,
-          selectionStart: base.selectionStart,
-          selectionEnd: base.selectionEnd,
-          rejected: false,
-          attempted: base.text,
-        }
-      )
-    })
+        })!
+        return previous
+      },
+      candidate,
+    )
     const edit = settled.result
     return {
       value: edit.value,
       text: edit.text,
       selectionStart: edit.selectionStart,
       selectionEnd: edit.selectionEnd,
-      invalid: edit.rejected && MASKED_INPUT_INSERT_TYPES.has(inputType) ? edit.attempted : null,
+      invalid: edit.rejected && insert ? edit.attempted : null,
       context: settled.mask,
     }
   }
 
-  private fallback(
+  #fallback(
     options: FormattedInputFallbackOptions<string>,
   ): FormattedInputFallbackResult<string, MaskedInputParsedMask> {
     const params = this.getParams()
-    const { value: current, text, caret, typed } = options
-    const settled = this.settle(current, (mask) => {
-      const fallback = getMaskedInputFallback({
-        text,
-        caret,
-        typed,
-        parts: this.editParts(mask),
-        inputParts: mask.parts,
-        normalizeValue: params.normalizeValue,
-      })
-      return { ...fallback, selectionStart: fallback.caret, selectionEnd: fallback.caret }
-    })
+    const { value: current, text, caret, typed, previousText, inputType } = options
+    const start = caret - (text.length - previousText.length)
+    if (
+      inputType === 'insertText' &&
+      start >= 0 &&
+      start < caret &&
+      text.slice(0, start) + text.slice(caret) === previousText
+    ) {
+      const base = {
+        value: current,
+        text: previousText,
+        selectionStart: start,
+        selectionEnd: start,
+      }
+      return {
+        ...this.#edit(base, inputType, text.slice(start, caret)),
+        reason: REASONS.inputChange,
+      }
+    }
+    const normalized = params.normalizeValue ? params.normalizeValue(text) : text
+    const candidate =
+      typeof params.mask === 'function'
+        ? getMaskedInputCandidate(normalized, this.#resolve(current).parts)
+        : current
+    const settled = this.#settle(
+      current,
+      (mask) => {
+        const fallback = getMaskedInputFallback({
+          text,
+          caret,
+          typed,
+          normalizeValue: () => normalized,
+          parts: this.#editParts(mask),
+          inputParts: mask.parts,
+        })
+        return { ...fallback, selectionStart: fallback.caret, selectionEnd: fallback.caret }
+      },
+      candidate,
+    )
     const next = settled.result
-    const shorter = Array.from(next.value).length < Array.from(current).length
+    const shorter =
+      !inputType.startsWith('insert') && Array.from(next.value).length < Array.from(current).length
     return {
       value: next.value,
       text: next.text,
@@ -416,12 +446,12 @@ export class MaskedInputController {
     }
   }
 
-  private focusText(snapshot: FormattedInputSnapshot<string>) {
+  #focusText(snapshot: FormattedInputSnapshot<string>) {
     if (!this.getParams().formatOnBlur) {
       return null
     }
     const { value } = snapshot
-    const { parts } = this.resolve(value)
+    const { parts } = this.#resolve(value)
     return {
       text: value,
       selectionStart: mapMaskedInputCaret(snapshot.selectionStart, value, parts, true),
@@ -429,19 +459,19 @@ export class MaskedInputController {
     }
   }
 
-  private blurText(snapshot: FormattedInputSnapshot<string>) {
+  #blurText(snapshot: FormattedInputSnapshot<string>) {
     if (!this.getParams().formatOnBlur) {
       return null
     }
     const { value } = snapshot
-    return formatMaskedInputValue(value, this.resolve(value).parts).text
+    return formatMaskedInputValue(value, this.#resolve(value).parts).text
   }
 
-  private fromHistory(
+  #fromHistory(
     snapshot: MaskedInputHistorySnapshot,
   ): FormattedInputResult<string, MaskedInputParsedMask> {
-    const mask = this.resolve(snapshot.value)
-    const parts = this.editParts(mask)
+    const mask = this.#resolve(snapshot.value)
+    const parts = this.#editParts(mask)
     return {
       value: snapshot.value,
       text: formatMaskedInputValue(snapshot.value, parts).text,
@@ -452,11 +482,11 @@ export class MaskedInputController {
     }
   }
 
-  private reset(event: Event) {
+  #reset(event: Event) {
     const params = this.getParams()
     const model = this.model()
     const settled = settleMaskedInputMask(
-      (candidate) => this.resolve(candidate),
+      (candidate) => this.#resolve(candidate),
       params.defaultValue,
       (mask) => ({
         value: fitMaskedInputValue(params.defaultValue, mask.parts, {
@@ -468,7 +498,7 @@ export class MaskedInputController {
     if (value === model.value) {
       return null
     }
-    this.remember(value, settled.mask)
+    this.#remember(value, settled.mask)
     const formatted = formatMaskedInputValue(value, settled.mask.parts)
     return {
       value,
@@ -481,7 +511,7 @@ export class MaskedInputController {
     }
   }
 
-  private applied(
+  #applied(
     result: FormattedInputResult<string, MaskedInputParsedMask>,
     before: FormattedInputSnapshot<string>,
     reason: FormattedInputChangeReason,
@@ -494,7 +524,7 @@ export class MaskedInputController {
     const formatted = formatMaskedInputValue(result.value, result.context.parts)
     const wasComplete = formatMaskedInputValue(
       before.value,
-      this.resolve(before.value).parts,
+      this.#resolve(before.value).parts,
     ).complete
     if (resolveMaskedInputComplete({ complete: formatted.complete, wasComplete, reason })) {
       this.getParams().onComplete(

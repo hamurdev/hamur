@@ -33,13 +33,14 @@ import {
   createBoundAttributes,
   joinIds,
   registerAddedStyle,
+  writeClassAndStyle,
   keepAuthoredStyles,
   readAuthoredAttributes,
   targetsOf,
 } from '@hamur/ui-dom/primitive/attributes'
 import { bindPart, isHeld } from '@hamur/ui-dom/primitive/index'
 import type { BindOptions, Unbind } from '@hamur/ui-dom/primitive/index'
-import { createAppliedProps, toCssName, toCssValue, writeClasses } from './applyProps'
+import { createAppliedProps, toCssName, toCssValue } from './applyProps'
 import { forgetExternalAttributes } from './hostProps'
 import { plainPart } from './plainPart'
 import { useDisabledGuard } from './disabledGuard'
@@ -561,7 +562,7 @@ export function injectPart(
           style[toCssName(key)] = toCssValue(key, value)
         }
       }
-      writeClasses(element, added, classes, style)
+      writeClassAndStyle(element, added, classes, style)
     })
   })
 

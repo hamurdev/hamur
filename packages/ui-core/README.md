@@ -1233,7 +1233,8 @@ of a shorter range makes) and
 `sticky.ts` holds the decisions of Sticky, a component upstream does not have, and of the layers that
 share a scroll container: `STICKY_DEFAULTS`, the names of the variables and marks, what a layer covers
 (`getStickyExtent` pinned, `getStickyCover` now, `getStickyTotal` for a side: the largest extent),
-the inset with every earlier layer in view (`getStickyReservedInset`), the tests `isStickyStuck`,
+the inset with every earlier layer in view (`getStickyReservedInset`), the reveal threshold with its
+tolerance (`getStickyTargetEdge`), the tests `isStickyStuck`,
 `isStickyOverflowing`, `isStickyTargetPassed` and `isStickyInView`, and the scroll padding
 (`getStickyScrollPadding`). `STICKY_CSS` is the style element an adapter renders with the CSP nonce: it
 drops the scroll padding of a container while one of its own layers, or a popup in a portal, holds

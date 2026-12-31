@@ -1,5 +1,6 @@
 import { InjectionToken } from '@angular/core'
 import type { Signal } from '@angular/core'
+import type { FileUploadRejection } from '@hamur/ui-core'
 import type { FileUploadPartItem } from '@hamur/ui-dom/file-upload'
 
 /** What a List shares with its Items. */
@@ -8,6 +9,7 @@ export interface FileUploadListContextValue {
   rejected: Signal<boolean>
   /** The files of the list. */
   files: Signal<readonly File[]>
+  rejections: Signal<readonly FileUploadRejection[]>
 }
 
 export const FILE_UPLOAD_LIST = new InjectionToken<FileUploadListContextValue>(

@@ -42,7 +42,7 @@
               "type": {
                 "text": "\"hour\" | \"minute\" | \"second\" | \"millisecond\""
               },
-              "description": "The finest segment shown: the minute, or finer when `step` needs it."
+              "description": "The finest segment shown. By default, the field infers it from `step` or uses minutes."
             },
             {
               "name": "step",
@@ -50,7 +50,7 @@
               "type": {
                 "text": "number"
               },
-              "description": "How far an arrow key moves, in seconds: a whole number of one segment's unit, within it."
+              "description": "The arrow key increment in seconds. It must fit one visible segment in whole units."
             },
             {
               "name": "unit-display",
@@ -187,7 +187,7 @@
               "type": {
                 "text": "\"hour\" | \"minute\" | \"second\" | \"millisecond\""
               },
-              "description": "The finest segment shown: the minute, or finer when `step` needs it.",
+              "description": "The finest segment shown. By default, the field infers it from `step` or uses minutes.",
               "attribute": "granularity",
               "reflects": true
             },
@@ -197,7 +197,7 @@
               "type": {
                 "text": "number"
               },
-              "description": "How far an arrow key moves, in seconds: a whole number of one segment's unit, within it.",
+              "description": "The arrow key increment in seconds. It must fit one visible segment in whole units.",
               "attribute": "step",
               "reflects": true
             },

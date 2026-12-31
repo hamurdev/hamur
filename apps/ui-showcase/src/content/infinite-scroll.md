@@ -37,7 +37,7 @@ A side in error never loads by itself: its `Error` renders, the error is announc
 
 - Name the `Feed` and give each `Article` an `aria-labelledby` that points at its title (WCAG 4.1.2).
 - Keep a way to reach what follows the feed: `Control+End` moves past it, and `maxAutoLoads` or manual mode stops the feed from growing under a reader who is looking for the footer (WCAG 2.4.1, 2.2.2).
-- A load never moves focus. After a `Trigger` load, focus moves to the first new `Article`, since the `Trigger` is now above it (WCAG 2.4.3, 3.2.1).
+- An automatic load leaves focus where it is. If focus stays on a `Trigger` during its load, it moves to the first new `Article` in document order, including on the final page (WCAG 2.4.3, 3.2.1).
 - `labels` overrides the loading, loaded, error and end messages; an empty string silences one.
 - Server rendering: the parts, the Articles with their places, the Triggers and the state parts for the flags passed come from the first render; no observer or timer runs on the server.
 - Screen readers: how VoiceOver, NVDA and JAWS read the feed, its busy state and the status messages has not been tested by hand.
@@ -47,7 +47,7 @@ A side in error never loads by itself: its `Error` renders, the error is announc
 1. Each `Article` is a tab stop only while it is the current one; `Tab` leaves the `Feed` for the next control, and `Page Down` and `Page Up` move between the `Article`s.
 2. A control inside an `Article` keeps its place in the tab order.
 3. The `Trigger` comes after the `Feed` (or before it, for the start side) and is reached by `Tab`.
-4. When a `Trigger` ends its own side, focus goes to the outermost `Article` instead of falling to the page.
+4. When a focused `Trigger` disappears without adding any items, focus moves to the outermost `Article` on that side.
 
 ## Or something else
 

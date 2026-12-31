@@ -656,6 +656,16 @@
             "reason": "ARIA 1.3's attribute, which Svelte's element types do not list yet and React takes from @types/react"
           }
         ],
+        "angular": [
+          {
+            "name": "aria-label",
+            "reason": "inherited from @types/react, undocumented upstream"
+          },
+          {
+            "name": "aria-labelledby",
+            "reason": "inherited from @types/react, undocumented upstream"
+          }
+        ],
         "solid": [
           {
             "name": "class",

@@ -65,6 +65,8 @@ function webHooks(tag: string): Record<string, string> {
     }
   if (name === 'save-bar')
     return { actionsRef: "{ current: import('@hamur/ui-core').SaveBarActions | null }" }
+  if (name === 'scheduler')
+    return { actionsRef: "{ current: import('@hamur/ui-core').SchedulerActions | null }" }
   if (name === 'color-picker-area-thumb' || name === 'color-picker-channel-slider-thumb')
     return {
       getAriaValueText:

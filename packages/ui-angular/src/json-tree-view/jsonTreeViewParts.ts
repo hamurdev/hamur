@@ -17,6 +17,7 @@ import {
 } from '@angular/core'
 import type { Provider, Signal, TemplateRef, ViewContainerRef, WritableSignal } from '@angular/core'
 import { isJsonTreeViewContainerType } from '@hamur/ui-core/json-tree-view'
+
 import type { JsonTreeViewNode, JsonTreeViewType } from '@hamur/ui-core'
 import { TreeNameCheck } from '@hamur/ui-dom/tree'
 import { checkJsonTreeViewParts } from '@hamur/ui-dom/json-tree-view'
@@ -276,13 +277,15 @@ export function injectJsonTreeViewRoot(owner: Owner): PartHooks {
     })
   })
 
-  const nameCheck = new TreeNameCheck()
-  afterRenderEffect(() => {
-    void model()
-    nameCheck.check(host.getAttribute('aria-labelledby') || host.getAttribute('aria-label'))
-  })
+  if (process.env.NODE_ENV !== 'production') {
+    const nameCheck = new TreeNameCheck()
+    afterRenderEffect(() => {
+      void model()
+      nameCheck.checkElement(host)
+    })
+    inject(DestroyRef).onDestroy(() => nameCheck.dispose())
+  }
   inject(DestroyRef).onDestroy(() => {
-    nameCheck.dispose()
     destroyWindow()
     rootViews.clear()
   })

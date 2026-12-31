@@ -28,6 +28,36 @@ describe('animated image labels', () => {
     })
   })
 
+  it.each([
+    { playing: true, fallback: 'Stop animation', custom: 'Freeze' },
+    { playing: false, fallback: 'Play animation', custom: 'Resume' },
+  ])('ignores blank names while playing is $playing', ({ playing, fallback, custom }) => {
+    const options = {
+      playing,
+      label: undefined,
+      labelledBy: undefined,
+      text: '',
+      labels: undefined,
+    }
+    for (const blank of ['', ' \t\n ']) {
+      expect(getAnimatedImagePlayControlLabel({ ...options, label: blank })).toBe(fallback)
+      expect(getAnimatedImagePlayControlLabel({ ...options, labelledBy: blank })).toBe(fallback)
+      expect(
+        getAnimatedImagePlayControlLabel({ ...options, labels: { pause: blank, play: blank } }),
+      ).toBe(fallback)
+      const unnamed = { ...options, label: blank, labelledBy: blank, text: blank }
+      expect(
+        getAnimatedImagePlayControlLabel({
+          ...unnamed,
+          labels: { pause: 'Freeze', play: 'Resume' },
+        }),
+      ).toBe(custom)
+      expect(getAnimatedImagePlayControlLabel({ ...unnamed, label: ' GIF ' })).toBe(' GIF ')
+      expect(getAnimatedImagePlayControlLabel({ ...unnamed, labelledBy: 'name' })).toBeUndefined()
+      expect(getAnimatedImagePlayControlLabel({ ...unnamed, text: custom })).toBeUndefined()
+    }
+  })
+
   it('names the control by what a press does unless the app names it', () => {
     const none = { label: undefined, labelledBy: undefined, text: ' ', labels: undefined }
     expect(getAnimatedImagePlayControlLabel({ ...none, playing: true })).toBe('Stop animation')
@@ -105,6 +135,12 @@ describe('animated image still', () => {
 
   it.each([
     { name: 'stopped', facts: stopped, still: true, hidden: true },
+    {
+      name: 'stopped with a retained canvas after detaching the image',
+      facts: { ...stopped, drawsStill: false, imageLoadingStatus: 'idle' },
+      still: false,
+      hidden: false,
+    },
     { name: 'playing', facts: { ...stopped, playing: true }, still: false, hidden: false },
     {
       name: 'stopped with no canvas',
@@ -169,14 +205,14 @@ describe('animated image still', () => {
     })
   })
 
-  it('keeps the canvas small enough to be drawn', () => {
-    const { width, height } = getAnimatedImageStillSize({
-      naturalWidth: 8000,
-      naturalHeight: 4000,
-      density: 2,
-    })
-    expect(width * height).toBeLessThanOrEqual(4096 * 4096)
-    expect(width / height).toBeCloseTo(2, 2)
+  it.each([
+    { naturalWidth: 8000, naturalHeight: 4000, density: 2 },
+    { naturalWidth: 6000, naturalHeight: 4000, density: 1 },
+    { naturalWidth: 4000, naturalHeight: 6000, density: 1 },
+  ])('caps the canvas for $naturalWidth by $naturalHeight', (options) => {
+    const { width, height } = getAnimatedImageStillSize(options)
+    expect(width * height).toBeLessThanOrEqual(16_000_000)
+    expect(width / height).toBeCloseTo(options.naturalWidth / options.naturalHeight, 2)
   })
 
   it.each([

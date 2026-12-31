@@ -708,7 +708,6 @@
   "scheduler": {
     "angular:GridContent:extra": "Angular templates cannot take a function child, so the Grid's model comes from `<ng-template hamurSchedulerGridContent let-grid>` (or the Grid's `children` input and `data()` signal), as Calendar's GridContent (docs/design/log/scheduler.md, As built: Angular).",
     "angular:AgendaContent:extra": "Angular templates cannot take a function child, so the Agenda's model comes from `<ng-template hamurSchedulerAgendaContent let-agenda>` (or the Agenda's `children` input and `data()` signal) (docs/design/log/scheduler.md, As built: Angular).",
-    "web:Root:actionsRef:missing": "The generated manifest declares no attribute, property or event for it on this part: a prop of the React adapters that the web element does not take as an option.",
     "web:Status:extra": "A slot of the primitive the React docs list no part for: `defineParts` makes an element for every slot, the React docs list the parts the adapters export."
   },
   "search-field": {
@@ -1215,6 +1214,7 @@
     "web:Validity": "The generated manifest (`custom-elements.json`) declares no element for this part: the package defines it without option descriptors of its own, so this data has no web names for it."
   },
   "file-upload": {
+    "angular:Item:rejection:extra": "An Angular author writes the `@for` over the List's `rejections()`, so the Item takes the record it shows as an input; the other adapters' List renders the Items and passes each its record through context.",
     "web:Root:inputRef:missing": "The generated manifest declares no attribute, property or event for it on this part: a prop of the React adapters that the web element does not take as an option.",
     "web:Input:extra": "A slot of the primitive the React docs list no part for: `defineParts` makes an element for every slot, the React docs list the parts the adapters export.",
     "web:Status:extra": "A slot of the primitive the React docs list no part for: `defineParts` makes an element for every slot, the React docs list the parts the adapters export."

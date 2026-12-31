@@ -177,6 +177,17 @@ describe.skipIf(!ported)('<Marquee />', () => {
       expect(playControl()).toHaveAccessibleName('Hold the partners')
     })
 
+    it('names an icon control even with blank label attributes', async () => {
+      await render(
+        <Basic
+          count={0}
+          contentProps={{ render: undefined }}
+          playControlProps={{ 'aria-label': '', 'aria-labelledby': '  ' }}
+        />,
+      )
+      expect(playControl()).toHaveAccessibleName(PAUSE)
+    })
+
     it('renames the PlayControl with labels', async () => {
       await render(<Labels />)
 
@@ -474,6 +485,14 @@ describe.skipIf(!ported)('<Marquee />', () => {
       expect(values(onPlayingChange)).toEqual([false])
       expect(root()).toHaveAttribute('data-playing')
       expect(playControl()).toHaveAccessibleName(PAUSE)
+    })
+
+    it('ignores hover after the owner accepts a PlayControl start', async () => {
+      await render(<Controlled initial={false} count={0} contentProps={{ render: undefined }} />)
+      await press(playControl())
+      expect(root()).toHaveAttribute('data-playing')
+      await holdWithMouse(root())
+      expect(root()).not.toHaveAttribute('data-paused')
     })
 
     it('follows a controlled playing set from outside', async () => {

@@ -2,7 +2,6 @@ import { isElement } from '@floating-ui/utils/dom'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
-import { warn } from '@hamur/ui-utils/warn'
 import {
   IMAGE_COMPARE_LABEL_WARNING,
   getImageCompareAriaValueText,
@@ -29,7 +28,7 @@ import type {
 } from '@hamur/ui-core/primitive/index'
 import { INTERACTIVE_SELECTOR } from './interactive'
 import { matchesFocusVisible } from './popups/element'
-import { Timeout } from './popups/timeout'
+import { NameCheck } from './name-check'
 import { restoreFocusVisible } from './slider'
 
 export type ImageCompareChangeReason =
@@ -334,24 +333,18 @@ function createImageCompareRuntime(context: {
     },
     attachInput(el, part) {
       input = el as HTMLInputElement
-      const named = new Timeout()
-      const hasName = () => el.hasAttribute('aria-label') || el.hasAttribute('aria-labelledby')
+      const named =
+        process.env.NODE_ENV === 'production'
+          ? undefined
+          : new NameCheck(IMAGE_COMPARE_LABEL_WARNING)
       const sync = () => {
-        if (process.env.NODE_ENV === 'production') return
-        if (hasName()) {
-          named.clear()
-          return
-        }
-        // A tick later, so a label that an adapter writes after the first commit counts.
-        named.start(0, () => {
-          if (!hasName()) warn(IMAGE_COMPARE_LABEL_WARNING)
-        })
+        named?.checkElement(el)
       }
       const stop = part.watchProps?.(sync)
       sync()
       return () => {
         stop?.()
-        named.clear()
+        named?.dispose()
         if (input === el) input = null
       }
     },

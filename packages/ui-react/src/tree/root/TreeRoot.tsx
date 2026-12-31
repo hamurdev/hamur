@@ -132,8 +132,7 @@ const treeRoot: RootCapability = (instance, options, props) => {
     required,
     itemToStringValue,
   })
-  const accessibleName =
-    labelable.labelId ?? fieldset?.legendId ?? props['aria-labelledby'] ?? props['aria-label']
+  const accessibleName = TreeNameCheck.source(props, labelable.labelId, fieldset?.legendId)
   const rows = useTreeRows(instance, items)
   const state = React.useMemo(
     () => ({ collection: rows, groups: null, activeItem: null, columns: null }),

@@ -7,7 +7,7 @@ import {
 import { authoredLabels, useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
 import { useContent } from '../internals/content'
 import { useObservedAttribute } from '../internals/labelableHooks'
-import { createRoot, tokenOf } from '../internals/primitive'
+import { injectRoot } from '../internals/primitive'
 import type { PartHooks } from '../internals/primitive'
 
 /** Writes `text` into the host unless the template gave the host content of its own. */
@@ -35,10 +35,7 @@ export function injectBreadcrumbRoot(_owner?: object): PartHooks {
 
 /** Outside a Root a part renders on a detached instance of its own; only the Collection needs a Root. */
 export function injectBreadcrumbPart(_owner?: object): PartHooks {
-  return {
-    root:
-      inject(tokenOf(breadcrumbPrimitive), { optional: true }) ?? createRoot(breadcrumbPrimitive),
-  }
+  return { root: injectRoot(breadcrumbPrimitive, true) }
 }
 
 export function injectBreadcrumbSeparator(owner?: object): PartHooks {

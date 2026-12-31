@@ -23,7 +23,7 @@ import type {
   ImageLoadingStatus,
 } from '@hamur/ui-core'
 import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
-import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { definePrimitive, ref, slotMark } from '@hamur/ui-core/primitive/define'
 import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { ownerWindow } from '@hamur/ui-utils/owner'
@@ -99,7 +99,7 @@ function createAnimatedImageRuntime(context: {
   const report = createAvatarStatusChangeFilter()
   let image: HTMLImageElement | null = null
   let imagePart: ImagePart | null = null
-  let lastImage: HTMLImageElement | null = null
+  let lastImage: WeakRef<HTMLImageElement> | undefined
   let canvas: HTMLCanvasElement | null = null
   let startedStopped = false
   let wasPlaying = state.playing
@@ -260,12 +260,12 @@ function createAnimatedImageRuntime(context: {
       image = element
       imagePart = part
       const readStillSrc = () => set('drawsStill', !part.props.stillSrc)
-      readStillSrc()
-      if (element !== lastImage) {
-        lastImage = element
+      if (element !== lastImage?.deref()) {
+        lastImage = new WeakRef(element)
         set('stillDrawn', false)
         set('animationShown', isGivenAnimation())
       }
+      readStillSrc()
       readImage()
       check()
       const stopProps = part.watchProps?.(readStillSrc)
@@ -541,4 +541,51 @@ export const animatedImageTree: PartTree = {
       { part: 'Still' },
     ],
   },
+}
+
+function write(element: Element, attrs: Record<string, string | undefined>) {
+  for (const [name, value] of Object.entries(attrs)) {
+    if (value !== undefined && element.getAttribute(name) !== value) {
+      element.setAttribute(name, value)
+    }
+  }
+}
+
+/**
+ * The `<picture>` around the author's `<img>` and the `<source>` before it: native elements, since a
+ * custom element between them would take the `<img>` out of the picture's source selection.
+ */
+export function bindAnimatedImagePicture(
+  image: HTMLElement,
+  instance: AnyInstance,
+  stillSrc: string | null,
+) {
+  let picture = image.parentElement!
+  const slot = slotMark(animatedImagePrimitive, 'source')['data-slot']
+  const existing = picture.querySelector(`:scope > source[data-slot="${slot}"]`)
+  if (!stillSrc) {
+    existing?.remove()
+    return undefined
+  }
+  if (picture.localName !== 'picture') {
+    picture = image.ownerDocument.createElement('picture')
+    image.before(picture)
+    picture.append(image)
+  }
+  write(picture, instance.part('picture' as never).evaluate({} as never).attrs)
+  const source = existing ?? image.ownerDocument.createElement('source')
+  const handle = instance.part('source' as never)
+  return instance.watch((tracker) => {
+    const { present, attrs } = handle.evaluate({ stillSrc } as never, tracker)
+    // An authored source wins over img.src, even after the reduced-motion source is released.
+    const override =
+      !(instance.view(tracker).state as AnimatedImageView).playing &&
+      picture.querySelector(`:scope > source:not([data-slot="${slot}"])`)
+    if (!present && !override) {
+      source.remove()
+      return
+    }
+    write(source, override ? { ...attrs, media: 'all' } : attrs)
+    if (picture.querySelector(':scope > source') !== source) picture.prepend(source)
+  })
 }

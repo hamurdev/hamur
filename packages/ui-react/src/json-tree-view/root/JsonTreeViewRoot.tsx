@@ -98,13 +98,9 @@ export function JsonTreeViewRoot(
     checkJsonTreeViewParts({ part: 'Root', value: children })
   }, [children])
 
-  const accessibleName =
-    (elementProps as Record<string, unknown>)['aria-labelledby'] ??
-    (elementProps as Record<string, unknown>)['aria-label']
+  const accessibleName = TreeNameCheck.source(elementProps)
   const nameCheck = useRefWithInit(() => new TreeNameCheck()).current
-  React.useEffect(() => {
-    nameCheck.check(accessibleName)
-  }, [nameCheck, accessibleName])
+  React.useEffect(() => nameCheck.check(accessibleName), [nameCheck, accessibleName])
   React.useEffect(() => () => nameCheck.dispose(), [nameCheck])
 
   const template = typeof children === 'function' ? children : renderNothing

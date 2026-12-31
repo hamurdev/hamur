@@ -12,6 +12,7 @@ export function mount(
   {
     tag = 'span',
     props = {} as Record<string, unknown>,
+    attrs = {} as Record<string, string>,
     container = undefined as (() => Element | null | undefined) | undefined,
     /** Calls `update` after each evaluation, as a renderer does for a part with `watchProps`. */
     commits = false,
@@ -21,6 +22,7 @@ export function mount(
   const element = document.createElement(tag)
   const id = (props.id as string | undefined) ?? `${slot}-generated`
   element.id = id
+  for (const [name, value] of Object.entries(attrs)) element.setAttribute(name, value)
   const rendered = { renders: 0, unbind: undefined as Unbind | undefined }
   const unregister = handle.register(id)
   const stop = handle.watch(

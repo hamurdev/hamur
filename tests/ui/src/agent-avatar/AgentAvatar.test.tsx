@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createRenderer } from '#test-utils'
-import { screen } from '@mui/internal-test-utils'
+import { createRenderer, isJSDOM } from '#test-utils'
+import { screen, waitFor } from '@mui/internal-test-utils'
 import {
   Basic,
   Decorative,
@@ -16,6 +16,12 @@ import {
   tick,
   useAnnouncementTimers,
 } from './fixtures'
+
+async function facePixels() {
+  const canvas = root().querySelector('canvas')!
+  await waitFor(() => expect(canvas.width * canvas.height).toBeGreaterThan(0))
+  return canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data
+}
 
 /**
  * The behavior tests of AgentAvatar. Upstream has no such component, so this file is the spec: it
@@ -82,6 +88,36 @@ describe('<AgentAvatar />', () => {
       expect(root()).toHaveAttribute('aria-label', 'Research assistant')
     })
 
+    it('follows the authored label from custom to blank and back', async () => {
+      const { setProps } = await render(<Named rootProps={{ 'aria-label': 'Writer' }} />)
+      expect(root()).toHaveAttribute('aria-label', 'Writer')
+      await setProps({ rootProps: { 'aria-label': '  ', state: 'done' } })
+      expect(root()).toHaveAttribute('aria-label', 'Researcher is done')
+      await setProps({ rootProps: { 'aria-label': 'New name' } })
+      expect(root()).toHaveAttribute('aria-label', 'New name')
+    })
+
+    it('follows a labelledby change through blank', async () => {
+      const { setProps } = await render(<Named rootProps={{ 'aria-labelledby': 'ref' }} />)
+      expect(root()).toHaveAttribute('aria-labelledby', 'ref')
+      expect(root()).not.toHaveAttribute('aria-label')
+      await setProps({ rootProps: { 'aria-labelledby': '  ' } })
+      expect(root()).toHaveAttribute('aria-label', 'Researcher is idle')
+      expect(root()).not.toHaveAttribute('aria-labelledby')
+    })
+
+    it('drops the status and restores it when decorative changes', async () => {
+      const { setProps } = await render(<Named />)
+      expect(region()).toHaveAttribute('role', 'status')
+      await setProps({ rootProps: { decorative: true } })
+      expect(root()).not.toHaveAttribute('aria-label')
+      expect(region()).toHaveAttribute('hidden')
+      expect(region()).not.toHaveAttribute('role')
+      await setProps({ rootProps: { decorative: false } })
+      expect(region()).not.toHaveAttribute('hidden')
+      expect(region()).toHaveAttribute('role', 'status')
+    })
+
     it('follows the state', async () => {
       await render(<Switch states={['idle', 'error']} rootProps={{ name: 'Ada' }} />)
 
@@ -101,6 +137,21 @@ describe('<AgentAvatar />', () => {
       expect(face()).toHaveAttribute('aria-hidden', 'true')
       expect(face()).not.toHaveAttribute('role')
       expect(face().parentElement).toBe(root())
+    })
+
+    it.skipIf(isJSDOM)('paints a different face when the state changes in still mode', async () => {
+      await render(
+        <Switch
+          states={['error']}
+          rootProps={{ motion: 'still', style: { width: '80px', height: '80px' } }}
+        />,
+      )
+      const idle = await facePixels()
+      expect(idle.some((value, i) => i % 4 === 3 && value > 0)).toBe(true)
+      await setState('error')
+      const error = await facePixels()
+      expect(error.length).toBe(idle.length)
+      expect(error.some((value, i) => i % 4 === 3 && value > 0 && value !== idle[i])).toBe(true)
     })
 
     it('writes data-state and data-motion', async () => {
@@ -284,7 +335,9 @@ describe('<AgentAvatar />', () => {
 
   describe('server rendering', () => {
     it('renders the Root, the Face and the empty status region', async () => {
-      const { container } = await renderToString(<Named rootProps={{ state: 'thinking' }} />)
+      const { container } = await renderToString(
+        <Named rootProps={{ state: 'thinking', 'aria-label': ' ' }} />,
+      )
       const server = (testId: string) =>
         container.querySelector<HTMLElement>(`[data-testid="${testId}"]`)!
 

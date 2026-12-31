@@ -4,7 +4,8 @@ import type {
   ListDetailStackedChangeReason,
   ListDetailValueChangeReason,
 } from '@hamur/ui-core'
-import {
+export {
+  ListDetail,
   ListDetailRoot,
   ListDetailList,
   ListDetailItem,
@@ -13,16 +14,6 @@ import {
   ListDetailBack,
   ListDetailEmpty,
 } from './parts'
-
-export {
-  ListDetailRoot,
-  ListDetailList,
-  ListDetailItem,
-  ListDetailDetail,
-  ListDetailTitle,
-  ListDetailBack,
-  ListDetailEmpty,
-}
 export type {
   ListDetailRootState,
   ListDetailListState,
@@ -36,14 +27,3 @@ export type { ListDetailStackedChangeEventDetails }
 export type ListDetailStackedChangeEventReason = ListDetailStackedChangeReason
 export type ListDetailRootChangeEventReason = ListDetailValueChangeReason
 export type ListDetailRootChangeEventDetails = ChangeEventDetails<ListDetailRootChangeEventReason>
-
-/** Every part of the list detail, for `imports: [ListDetail]`. */
-export const ListDetail = [
-  ListDetailRoot,
-  ListDetailList,
-  ListDetailItem,
-  ListDetailDetail,
-  ListDetailTitle,
-  ListDetailBack,
-  ListDetailEmpty,
-] as const

@@ -55,6 +55,22 @@ describe('reduceScrollDirection', () => {
     expect([76, 72, 68].map((at) => read(at, MAX + 900 - at * 5))).toEqual([true, true, false])
   })
 
+  it.each([
+    { name: 'reaching the end', end: MAX },
+    { name: 'the range shrinking to the reader', end: 300 },
+    { name: 'the reader being clamped to the new end', end: 200 },
+  ])('starts fresh travel after $name reveals the bar', ({ end }) => {
+    const [away] = scroll([0, 300])
+    expect(away.hidden).toBe(true)
+    const shown = reduceScrollDirection(away, input(end, { max: end }))
+    expect(shown.hidden).toBe(false)
+    const more = { max: end + 500 }
+    const loaded = reduceScrollDirection(shown, input(end, more))
+    const near = reduceScrollDirection(loaded, input(end + SIZE, more))
+    expect(near.hidden).toBe(false)
+    expect(reduceScrollDirection(near, input(end + SIZE + 1, more)).hidden).toBe(true)
+  })
+
   it('keeps the bar as it is when only the range changes', () => {
     const [shown] = scroll([0, 40])
     expect(reduceScrollDirection(shown, input(40, { max: 2000 }))).toEqual({ ...shown, max: 2000 })

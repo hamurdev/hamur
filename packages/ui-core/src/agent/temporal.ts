@@ -120,9 +120,9 @@ export function commitTemporal(
 ) {
   if (kind === 'week-picker') return api.pick(next, details)
   if (kind.endsWith('-picker')) return api[action](next, details)
+  if (kind.endsWith('-field')) return api['~change']('value', next, details)
   const params = api.controller.getParams()
   if (kind === 'scheduler') return params[action](next, details)
-  if (kind.endsWith('-field')) return params.commit(next, details)
   if (kind === 'availability-grid') return params.setValue(next, REASONS.none, details.event)
   return action === 'setView'
     ? params.setView(next, REASONS.none, details.event)

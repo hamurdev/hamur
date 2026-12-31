@@ -81,14 +81,32 @@ describe('breadcrumbPrimitive in the DOM', () => {
     expect(String(warn.mock.calls[0][0])).toContain('Breadcrumb.Separator')
   })
 
-  it('refreshes landmark and ellipsis labels after in-place updates and resets', () => {
+  it('isolates default landmark and ellipsis labels between consumers', () => {
+    const labels = breadcrumb.getBreadcrumbOptionLabels({})
+    labels.root = 'Changed'
+    labels.ellipsis = 'More'
+    expect(breadcrumb.getBreadcrumbOptionLabels({})).toEqual({
+      root: 'Breadcrumb',
+      ellipsis: 'Show hidden levels',
+    })
+    expect(render(create(), 'root').getAttribute('aria-label')).toBe('Breadcrumb')
+    const entries = breadcrumb.getBreadcrumbCollectionEntries({}, ['a', 'b', 'c', 'd'], {
+      maxItems: 3,
+    })
+    expect(entries[1]).toMatchObject({ type: 'ellipsis', label: 'Show hidden levels' })
+  })
+
+  it('updates a mounted landmark and reads in-place collection label edits and resets', () => {
     const labels: { root?: string; ellipsis?: string } = {
       root: 'Trail',
       ellipsis: 'Show {count}',
     }
     const options = { labels }
+    const instance = create()
+    const landmark = render(instance, 'root')
     const checkLabels = (root: string, ellipsis: string) => {
-      expect(render(create(options), 'root').getAttribute('aria-label')).toBe(root)
+      instance.update({ labels: { ...labels } })
+      expect(landmark.getAttribute('aria-label')).toBe(root)
       const entries = breadcrumb.getBreadcrumbCollectionEntries(
         options,
         ['a', 'b', 'c', 'd', 'e'],

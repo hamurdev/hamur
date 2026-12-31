@@ -56,6 +56,14 @@ export const isUntilFound = (element: Element) =>
 const isInline = (display: string) =>
   display === '' || display === 'contents' || display === 'ruby' || display.startsWith('inline')
 
+export function isTextExcluded(element: Element, ignoreAttribute?: string) {
+  return (
+    element.hasAttribute('inert') ||
+    (element.hasAttribute('hidden') && !isUntilFound(element)) ||
+    (ignoreAttribute !== undefined && element.hasAttribute(ignoreAttribute))
+  )
+}
+
 /**
  * Reads the text of `root`. What is not rendered is left out (`hidden`, `display: none`,
  * `visibility: hidden`), and so is what is `inert` or ignored, which breaks the text where it
@@ -69,18 +77,10 @@ export function walkText(
   const read = (element: Element): TextPiece => {
     const { localName } = element
     if (UNRENDERED.has(localName)) return NOTHING
-    const isFolded = isUntilFound(element)
     const { display, visibility } = win.getComputedStyle(element)
     // A browser without `until-found` does not render it.
-    if (display === 'none' && !isFolded) return NOTHING
-    if (
-      BREAKS.has(localName) ||
-      element.hasAttribute('inert') ||
-      (element.hasAttribute('hidden') && !isFolded) ||
-      (ignoreAttribute !== undefined && element.hasAttribute(ignoreAttribute))
-    ) {
-      return BREAK
-    }
+    if (display === 'none' && !isUntilFound(element)) return NOTHING
+    if (BREAKS.has(localName) || isTextExcluded(element, ignoreAttribute)) return BREAK
     const isVisible = visibility === '' || visibility === 'visible'
     const isBlock = element !== root && !isInline(display)
     const piece: (Text | TextPiece | null)[] = isBlock ? [null] : []

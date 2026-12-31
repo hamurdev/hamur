@@ -4,6 +4,7 @@ import '../src/field/index'
 import '../src/listbox/index'
 import '../src/select/index'
 import '../src/combobox/index'
+import '../src/autocomplete/index'
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 20))
 
@@ -20,6 +21,95 @@ async function mount(html: string) {
 }
 
 const entries = (form: HTMLFormElement) => [...new FormData(form).entries()]
+
+async function mountAutocompleteForm(value: string) {
+  const page = document.createElement('div')
+  page.innerHTML = `
+    <form>
+      <hamur-autocomplete name="fruit" mode="both">
+        <hamur-autocomplete-input><input aria-label="Fruit" /></hamur-autocomplete-input>
+        <hamur-autocomplete-portal>
+          <hamur-autocomplete-positioner>
+            <hamur-autocomplete-popup>
+              <hamur-autocomplete-list>
+                <hamur-autocomplete-item value="apple">Apple</hamur-autocomplete-item>
+                <hamur-autocomplete-item value="banana">Banana</hamur-autocomplete-item>
+              </hamur-autocomplete-list>
+            </hamur-autocomplete-popup>
+          </hamur-autocomplete-positioner>
+        </hamur-autocomplete-portal>
+      </hamur-autocomplete>
+    </form>`
+  const root = page.querySelector('hamur-autocomplete')! as HTMLElement & {
+    value: string
+    onItemHighlighted: () => void
+    formStateRestoreCallback(state: string, mode: 'restore' | 'autocomplete'): void
+  }
+  root.value = value
+  document.body.append(page)
+  await tick()
+  return { root, form: page.querySelector('form')!, input: page.querySelector('input')! }
+}
+
+describe('Autocomplete form restoration', () => {
+  it('updates the form once for an ordinary edit', async () => {
+    const { root, form, input } = await mountAutocompleteForm('')
+    const edits: unknown[] = []
+    root.addEventListener('valuechange', (event) => edits.push((event as CustomEvent).detail.value))
+    await userEvent.type(input, 'p')
+    await tick()
+    expect(root.value).toBe('p')
+    expect(entries(form)).toEqual([['fruit', 'p']])
+    expect(input).toHaveAttribute('aria-expanded', 'true')
+    expect(edits).toEqual(['p'])
+  })
+
+  it.each(['', 'insertReplacementText'])('submits inputType="%s" once', async (inputType) => {
+    const { root, form, input } = await mountAutocompleteForm('apple')
+    const edits: unknown[] = []
+    root.addEventListener('valuechange', (event) => edits.push((event as CustomEvent).detail.value))
+    expect(input.value).toBe('apple')
+    input.value = 'banana'
+    input.dispatchEvent(new InputEvent('input', { bubbles: true, inputType }))
+    await tick()
+    expect(edits).toEqual(['banana'])
+    expect(input).toHaveAttribute('aria-expanded', 'false')
+    expect(entries(form)).toEqual([['fruit', 'banana']])
+    form.reset()
+    await tick()
+    expect(input.value).toBe('apple')
+    expect(entries(form)).toEqual([['fruit', 'apple']])
+    expect(edits).toEqual(['banana'])
+  })
+
+  it.each(['reset', 'history', 'property', 'same'])(
+    'drops an inline suggestion after %s',
+    async (action) => {
+      const { root, form, input } = await mountAutocompleteForm('a')
+      const edits: string[] = []
+      root.addEventListener('valuechange', () => edits.push('value'))
+      root.onItemHighlighted = () => edits.push('highlight')
+      await userEvent.click(input)
+      await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+      await tick()
+      expect(input.value).toBe('apple')
+      expect(root.value).toBe('a')
+      expect(edits).toContain('highlight')
+      edits.length = 0
+      if (action === 'reset') form.reset()
+      else if (action === 'history') {
+        root.value = 'queued'
+        root.formStateRestoreCallback('["orange"]', 'restore')
+      } else root.value = action === 'same' ? 'a' : 'orange'
+      await tick()
+      const expected = action === 'same' || action === 'reset' ? 'a' : 'orange'
+      expect(root.value).toBe(expected)
+      expect(input.value).toBe(expected)
+      expect(entries(form)).toEqual([['fruit', expected]])
+      expect(edits).toEqual([])
+    },
+  )
+})
 
 describe('Listbox', () => {
   it('reads the value of an item from its attribute and submits it with the form', async () => {

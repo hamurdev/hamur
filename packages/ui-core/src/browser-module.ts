@@ -25,7 +25,12 @@ export function browserModule<T>(load: () => Promise<T>): BrowserModule<T> {
         loaded = new Promise<T>((resolve, reject) => {
           start = () => {
             try {
-              resolve(load())
+              const result = load()
+              if (result === loaded) {
+                reject(new TypeError('Circular browser module load'))
+                return
+              }
+              resolve(result)
             } catch (error) {
               reject(error)
             }

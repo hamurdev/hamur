@@ -40,13 +40,15 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { warn } from '@hamur/ui-utils/warn'
-import { FormReset } from './form-reset'
+import { labelReference } from './blank-label-fallback'
+import { DynamicFormReset, formOwner } from './form-reset'
 import { getControlById } from './label'
 import { LiveStatus } from './live-status'
 import { Timeout } from './popups/timeout'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
 import type { GroupFieldInput, GroupFieldKind } from './primitive/groupField'
+import { hasAccessibleName } from './read-text'
 import { supportsFieldSizing } from './textarea-autosize'
 
 /**
@@ -105,7 +107,7 @@ export class EditableController {
   private preview: HTMLElement | null = null
   private input: EditableInputElement | null = null
   private label: HTMLElement | null = null
-  private readonly formReset = new FormReset(() => this.handleReset())
+  private readonly formReset = new DynamicFormReset(() => this.handleReset())
   private readonly editTriggers = new Set<HTMLElement>()
   private readonly session = new EditSession()
   private readonly status = new LiveStatus()
@@ -134,7 +136,7 @@ export class EditableController {
   // -------------------------------------------------------------------------------------------
 
   /** Registers the Root: focus inside it is tracked, and leaving it is a blur. */
-  setRootElement(element: HTMLElement | null) {
+  setRootElement(element: HTMLElement | null, form?: () => string | undefined) {
     if (element === this.root) {
       return
     }
@@ -143,11 +145,11 @@ export class EditableController {
       this.root.removeEventListener('focusout', this.handleFocusOut)
     }
     this.root = element
+    this.formReset.follow(element, () => element && formOwner(element, form?.()))
     if (element) {
       element.addEventListener('focusin', this.handleFocusIn)
       element.addEventListener('focusout', this.handleFocusOut)
     }
-    this.syncForm()
   }
 
   setPreviewElement(element: HTMLElement | null) {
@@ -220,12 +222,6 @@ export class EditableController {
     } finally {
       this.returningFocus = false
     }
-  }
-
-  /** Listens for the `reset` of the form the Root belongs to. */
-  private syncForm() {
-    const form = this.root ? (closest(this.root, 'form') as HTMLFormElement | null) : null
-    this.formReset.watch(form, this.root)
   }
 
   /** Follows the Field label: a press on it focuses the tab stop and starts nothing. */
@@ -788,8 +784,7 @@ export class EditableController {
       input &&
       !params.labelId &&
       (input.labels?.length ?? 0) === 0 &&
-      !input.hasAttribute('aria-label') &&
-      !input.hasAttribute('aria-labelledby')
+      !hasAccessibleName(input, { fromContent: false })
     ) {
       warn(
         '<Editable.Input> has no accessible name, so a screen reader announces an unnamed text ' +
@@ -1337,7 +1332,7 @@ export const editablePrimitive = /* @__PURE__ */ definePrimitive({
         const checks = new Timeout()
         let actions: EditableFlags['actionsRef']
         let disabled = isDisabled(part.state as EditableView, part.options as EditableFlags)
-        controller.setRootElement(el as HTMLElement)
+        controller.setRootElement(el as HTMLElement, () => (part.options as EditableFlags).form)
         const sync = () => {
           const options = part.options as EditableFlags
           controller.sync()
@@ -1401,7 +1396,7 @@ export const editablePrimitive = /* @__PURE__ */ definePrimitive({
           ['fieldLabel', 'preview'],
           undefined,
           (_: EditableView, options: EditableFlags, props: { 'aria-label'?: string }) =>
-            isInteractive(options) && props['aria-label'] === undefined,
+            isInteractive(options) && !labelReference(props['aria-label']),
         ),
         'aria-describedby': /* @__PURE__ */ ref(
           'fieldDescription',

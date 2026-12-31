@@ -170,7 +170,7 @@
       "dataAttributes": [
         {
           "name": "data-scrolling",
-          "description": "Present when the user scrolls inside the scroll area."
+          "description": "Present during user scrolling, including all scrolling in touch mode."
         },
         {
           "name": "data-has-overflow-x",
@@ -526,7 +526,7 @@
       "dataAttributes": [
         {
           "name": "data-scrolling",
-          "description": "Present when the user scrolls inside the scroll area."
+          "description": "Present during user scrolling, including all scrolling in touch mode."
         },
         {
           "name": "data-has-overflow-x",
@@ -788,7 +788,7 @@
         },
         {
           "name": "data-scrolling",
-          "description": "Present when the user scrolls inside the scroll area."
+          "description": "Present during user scrolling, including all scrolling in touch mode."
         },
         {
           "name": "data-has-overflow-x",
@@ -978,7 +978,7 @@
         },
         {
           "name": "data-scrolling",
-          "description": "Present when the user scrolls inside the scroll area."
+          "description": "Present during user scrolling, including all scrolling in touch mode."
         },
         {
           "name": "data-slot",
@@ -1129,7 +1129,7 @@
       "dataAttributes": [
         {
           "name": "data-scrolling",
-          "description": "Present when the user scrolls inside the scroll area."
+          "description": "Present during user scrolling, including all scrolling in touch mode."
         },
         {
           "name": "data-has-overflow-x",

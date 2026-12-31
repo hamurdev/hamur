@@ -463,6 +463,34 @@ describe('FileUploadDropzoneController', () => {
     expect(data.dropEffect).toBe('none')
   })
 
+  it('refreshes the verdict together with dropEffect when room changes during a drag', () => {
+    const t = setup({ multiple: true, maxFiles: 1, defaultValue: [file('current.pdf')] })
+    const data = transfer([file('next.pdf')])
+    t.zoneElement.dispatchEvent(dragEvent('dragenter', data))
+    expect(t.zoneState.verdict).toBe('reject')
+    expect(data.dropEffect).toBe('none')
+    t.controller.clear()
+    t.zoneElement.dispatchEvent(dragEvent('dragover', data))
+    expect(data.dropEffect).toBe('copy')
+    expect(t.zoneState.verdict).toBe('accept')
+  })
+
+  it('allows the only matching file in a mixed drag to replace the current file', () => {
+    const current = file('current.png', { type: 'image/png' })
+    const t = setup({ accept: 'image/*', defaultValue: [current] })
+    const image = file('next.png', { type: 'image/png' })
+    const pdf = file('other.pdf', { type: 'application/pdf' })
+    const data = transfer([pdf, image])
+    data.dropEffect = 'none'
+    t.zoneElement.dispatchEvent(dragEvent('dragover', data))
+    expect(t.zoneState.verdict).toBe('unknown')
+    expect(data.dropEffect).toBe('copy')
+    expect(t.value).toEqual([current])
+    t.zoneElement.dispatchEvent(dragEvent('drop', data))
+    expect(t.value[0]).toBe(image)
+    expect(t.rejections).toMatchObject([{ file: pdf, errors: [{ code: 'file-invalid-type' }] }])
+  })
+
   it('adds dropped files with reason drop, and leaves a drop without files to the browser', () => {
     const t = setup()
     const a = file('a.pdf')

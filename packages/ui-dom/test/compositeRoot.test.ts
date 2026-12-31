@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { activeElement } from '@hamur/ui-utils/shadowDom'
 import type { CompositeChangeEventDetails } from '@hamur/ui-core'
 import { getCompositeDisabledIndices } from '@hamur/ui-core'
 import {
@@ -178,6 +179,17 @@ function buttons(label: string) {
   const item = document.createElement('button')
   item.textContent = label
   return item
+}
+
+function nestedComposite() {
+  const outer = setup({ orientation: 'horizontal', enableHomeAndEndKeys: true })
+  const inner = setup({ orientation: 'vertical', enableHomeAndEndKeys: true })
+  outer.items[1].append(inner.root)
+  const child = document.createElement('button')
+  child.tabIndex = -1
+  inner.items[0].append(child)
+  child.focus()
+  return { outer, inner, child }
 }
 
 describe('CompositeRootController', () => {
@@ -756,8 +768,18 @@ describe('CompositeRootController', () => {
       expect(state.highlightedIndex).toBe(0)
     })
 
-    it('skips an item the disabled indices skip', () => {
+    it('skips an explicitly disabled item without reading its styles', () => {
       const { items, state } = setup({ items: fruits, typeahead: true, disabledIndices: [1] })
+      const read = vi.spyOn(window, 'getComputedStyle')
+      press(items[0], 'b')
+      expect(state.highlightedIndex).toBe(2)
+      expect(read.mock.calls.some(([element]) => element === items[1])).toBe(false)
+    })
+
+    it('includes focusable aria-disabled items but skips native disabled buttons', () => {
+      const { items, state } = setup({ items: fruits, typeahead: true, createItem: buttons })
+      items[1].setAttribute('disabled', '')
+      items[2].setAttribute('aria-disabled', 'true')
       press(items[0], 'b')
       expect(state.highlightedIndex).toBe(2)
     })
@@ -904,6 +926,117 @@ describe('CompositeRootController', () => {
     })
   })
 
+  it('only watches enclosing panels while a tab stop change awaits an available item', async () => {
+    const observe = vi.spyOn(MutationObserver.prototype, 'observe')
+    const { ancestor, items, controller } = setup({
+      createItem(label) {
+        const button = buttons(label)
+        button.hidden = true
+        return button
+      },
+    })
+    await flushFocus()
+    controller.observeHidden()
+    await flushFocus()
+    const watching = () => observe.mock.calls.findIndex(([node]) => node === ancestor)
+    expect(watching()).toBe(-1)
+
+    items[1].hidden = false
+    await flushFocus()
+    expect(items[1].tabIndex).toBe(0)
+    ancestor.hidden = true
+    items[1].hidden = true
+    await flushFocus()
+    expect(watching()).toBeGreaterThanOrEqual(0)
+    const observer = observe.mock.contexts[watching()]
+    if (!(observer instanceof MutationObserver)) throw new Error('Missing ancestor observer')
+    const disconnect = vi.spyOn(observer, 'disconnect')
+    ancestor.hidden = false
+    items[2].hidden = false
+    await flushFocus()
+    expect(items[2].tabIndex).toBe(0)
+    expect(disconnect).toHaveBeenCalled()
+
+    items[2].hidden = true
+    await flushFocus()
+    disconnect.mockClear()
+    controller.dispose()
+    expect(disconnect).toHaveBeenCalled()
+    observe.mockClear()
+    controller.observeHidden()
+    await flushFocus()
+    expect(watching()).toBe(-1)
+  })
+
+  describe.skipIf(isJSDOM)('nested keyboard routing', () => {
+    it('sends shared navigation keys to the nested root before the outer one', async () => {
+      const { userEvent } = await import('vitest/browser')
+      const { outer, inner, child } = nestedComposite()
+      expect(document.activeElement).toBe(child)
+      expect(outer.items[1].tabIndex).toBe(0)
+      await userEvent.keyboard('{End}')
+      expect(document.activeElement).toBe(inner.items[2])
+      await userEvent.keyboard('{Home}')
+      expect(document.activeElement).toBe(inner.items[0])
+      await userEvent.keyboard('{ArrowDown}')
+      expect(document.activeElement).toBe(inner.items[1])
+      await userEvent.keyboard('{ArrowRight}')
+      expect(document.activeElement).toBe(outer.items[2])
+    })
+
+    it.each(['shadow host', 'slot wrapper'])(
+      'restores the nested tab stop when a hidden %s returns',
+      async (kind) => {
+        const { userEvent } = await import('vitest/browser')
+        const { outer, inner, child } = nestedComposite()
+        const host = outer.items[1]
+        const shadow = host.attachShadow({ mode: 'open' })
+        let panel = host
+        if (kind === 'shadow host') {
+          shadow.append(inner.root)
+        } else {
+          panel = document.createElement('div')
+          shadow.append(panel)
+          panel.append(document.createElement('slot'))
+        }
+        child.focus()
+        expect(activeElement(document)).toBe(child)
+        panel.hidden = true
+        inner.items[0].hidden = true
+        await vi.waitFor(() => expect(activeElement(document)).toBe(document.body))
+        await flushFocus()
+        panel.hidden = false
+        await flushFocus()
+        expect(inner.items[1].tabIndex).toBe(0)
+        host.focus()
+        await userEvent.keyboard('{Tab}')
+        expect(activeElement(document)).toBe(inner.items[1])
+      },
+    )
+
+    it.each(['hidden', 'inert', 'style'])(
+      'restores tab access after a nested group changes inside an unavailable parent (%s)',
+      async (attribute) => {
+        const { userEvent } = await import('vitest/browser')
+        const { outer, inner, child } = nestedComposite()
+        expect(document.activeElement).toBe(child)
+        expect(outer.items[1].tabIndex).toBe(0)
+        outer.items[1].setAttribute(attribute, attribute === 'style' ? 'display: none' : '')
+        inner.items[0].hidden = true
+        await vi.waitFor(() => expect(document.activeElement).toBe(document.body))
+        expect(outer.items[0].tabIndex).toBe(0)
+        await flushFocus()
+        outer.items[1].removeAttribute(attribute)
+        await flushFocus()
+        outer.items[0].focus()
+        await userEvent.keyboard('{ArrowRight}')
+        expect(document.activeElement).toBe(outer.items[1])
+        await userEvent.keyboard('{Tab}')
+        expect(document.activeElement).toBe(inner.items[1])
+      },
+    )
+  })
+
   describe('a hidden tab stop', () => {
     it('moves to the first rendered, enabled item when its item gets hidden', async () => {
       const { items, state, requests } = setup({ highlightedIndex: 0, createItem: buttons })
@@ -916,6 +1049,141 @@ describe('CompositeRootController', () => {
       expect(items[2].getAttribute('tabindex')).toBe('0')
       expect(requests.at(-1)?.details.reason).toBe('none')
     })
+
+    it('recovers when all items were hidden and another item returns first', async () => {
+      const { items, state } = setup({ createItem: buttons })
+      await flushFocus()
+      expect(items[0].tabIndex).toBe(0)
+      for (const item of items) item.style.display = 'none'
+      await flushFocus()
+      expect(state.highlightedIndex).toBe(0)
+      items[2].style.display = ''
+      await flushFocus()
+      expect(items.map((item) => item.tabIndex)).toEqual([-1, -1, 0])
+    })
+
+    it.each(['style', 'class'])(
+      'recovers the only tab stop after a %s change hides it',
+      async (attribute) => {
+        const { items, state, root, requests } = setup({
+          createItem: buttons,
+          disabledIndices: [1],
+        })
+        const style = document.createElement('style')
+        style.textContent = '.hidden-item { visibility: hidden }'
+        root.append(style)
+        await flushFocus()
+        expect(items[0].tabIndex).toBe(0)
+
+        if (attribute === 'style') items[0].style.display = 'none'
+        else items[0].className = 'hidden-item'
+        await flushFocus()
+
+        expect(state.highlightedIndex).toBe(2)
+        expect(items.map((item) => item.tabIndex)).toEqual([-1, -1, 0])
+        expect(requests.at(-1)?.details.reason).toBe('none')
+        expect(root.contains(document.activeElement)).toBe(false)
+      },
+    )
+
+    it.skipIf(isJSDOM)(
+      'keeps the group reachable by Tab when a wrapper hides the first item',
+      async () => {
+        const { userEvent } = await import('vitest/browser')
+        const { root, items } = setup({ createItem: buttons })
+        const before = document.createElement('button')
+        root.before(before)
+        const wrapper = document.createElement('div')
+        items[0].before(wrapper)
+        wrapper.append(items[0])
+        before.focus()
+        await flushFocus()
+        expect(items[0].tabIndex).toBe(0)
+
+        wrapper.style.display = 'none'
+        await flushFocus()
+        await userEvent.keyboard('{Tab}')
+        expect(document.activeElement).toBe(items[1])
+      },
+    )
+
+    it.each(['inert', 'disabled'])(
+      'recovers when the first available button loses %s',
+      async (attribute) => {
+        const { items } = setup({
+          createItem(label) {
+            const button = buttons(label)
+            button.setAttribute(attribute, '')
+            return button
+          },
+        })
+        await flushFocus()
+        expect(items[2].tabIndex).toBe(-1)
+        items[2].removeAttribute(attribute)
+        await flushFocus()
+        expect(items.map((item) => item.tabIndex)).toEqual([-1, -1, 0])
+      },
+    )
+
+    it.skipIf(isJSDOM).each([
+      { attribute: 'hidden', wrap: 'item' },
+      { attribute: 'hidden', wrap: 'fieldset' },
+      { attribute: 'inert', wrap: 'item' },
+      { attribute: 'inert', wrap: 'fieldset' },
+      { attribute: 'inert', wrap: 'shadow host' },
+      { attribute: 'disabled', wrap: 'item' },
+      { attribute: 'disabled', wrap: 'fieldset' },
+    ])(
+      'restores keyboard access when $attribute changes on the $wrap',
+      async ({ attribute, wrap }) => {
+        const { userEvent } = await import('vitest/browser')
+        const { root, items } = setup({ createItem: buttons, disabledIndices: [] })
+        const before = document.createElement('button')
+        root.before(before)
+        let target = items[0]
+        if (wrap !== 'item') {
+          target = document.createElement(wrap === 'shadow host' ? 'div' : 'fieldset')
+          items[0].before(target)
+          const parent = wrap === 'shadow host' ? target.attachShadow({ mode: 'open' }) : target
+          parent.append(items[0])
+        }
+        before.focus()
+        await userEvent.keyboard('{Tab}')
+        expect(activeElement(document)).toBe(items[0])
+        target.setAttribute(attribute, '')
+        await vi.waitFor(() => expect(activeElement(document)).toBe(document.body))
+        before.focus()
+        await userEvent.keyboard('{Tab}')
+        expect(activeElement(document)).toBe(items[1])
+        await userEvent.keyboard('{ArrowLeft}')
+        expect(activeElement(document)).toBe(items[2])
+        target.removeAttribute(attribute)
+        await userEvent.keyboard('{ArrowRight}')
+        expect(activeElement(document)).toBe(items[0])
+      },
+    )
+
+    it('does not read styles for CSS changes outside the current tab stop and its ancestors', async () => {
+      const { items } = setup({ createItem: buttons })
+      await flushFocus()
+      const read = vi.spyOn(window, 'getComputedStyle')
+      items[2].style.display = 'none'
+      await flushFocus()
+      expect(read).not.toHaveBeenCalled()
+    })
+
+    it.skipIf(isJSDOM)(
+      'recovers after the browser drops focus when an item disappears',
+      async () => {
+        const { items, state } = setup({ createItem: buttons })
+        await flushFocus()
+        items[0].focus()
+        expect(document.activeElement).toBe(items[0])
+        items[0].style.display = 'none'
+        await vi.waitFor(() => expect(document.activeElement).toBe(document.body))
+        expect(state.highlightedIndex).toBe(1)
+      },
+    )
 
     // A browser takes the focus from an element that gets hidden.
     it.skipIf(!isJSDOM)('stays on the item that holds focus when it gets hidden', async () => {

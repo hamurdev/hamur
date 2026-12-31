@@ -270,12 +270,16 @@ describe('availabilityGridPrimitive', () => {
     })
 
     it('removes when the first slot was selected, whatever it passes', () => {
-      const { cells, value } = render({ defaultValue: [range(1, '09:00', '10:00')] })
+      const { cells, value, status } = render({ defaultValue: [range(1, '09:00', '10:00')] })
       fire(cells[0][1], 'pointerdown', [0, 1])
       fire(document, 'pointermove', [0, 3])
       expect(cells[0][3].getAttribute('data-preview')).toBe('remove')
       fire(document, 'pointerup', [0, 3])
       expect(value()).toEqual([range(1, '09:00', '09:30')])
+      flushStatus()
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        'Removed Monday, 9:30 AM to 10:00 AM',
+      )
     })
 
     it('adds over a selected slot with paintMode add, changing nothing already added', () => {
@@ -525,6 +529,55 @@ describe('availabilityGridPrimitive', () => {
       expect(status.textContent!.replace(/\u202f/g, ' ')).toContain('9:00 AM to 10:30 AM')
     })
 
+    it.each([
+      { name: 'before', delay: 100 },
+      { name: 'after', delay: 500 },
+    ])('clears a rectangle shrunk to one slot $name the announcement', ({ delay }) => {
+      const { cells, status, value } = render()
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      vi.advanceTimersByTime(delay)
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        delay < 300 ? '' : 'Added Monday, 9:00 AM to 10:00 AM',
+      )
+      key('ArrowUp', { shiftKey: true })
+      flushStatus()
+      expect(value()).toEqual([range(1, '09:00', '09:30')])
+      expect(status.textContent).toBe('')
+    })
+
+    it('does not announce a canceled keyboard rectangle', () => {
+      const onValueChange = vi.fn((_: Value, details: { cancel(): void }) => details.cancel())
+      const { cells, status, value } = render({ onValueChange })
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      flushStatus()
+      expect(onValueChange).toHaveBeenCalledOnce()
+      expect(value()).toEqual([])
+      expect(status.textContent).toBe('')
+    })
+
+    it('does not announce a keyboard rectangle replaced before the delay', () => {
+      const { cells, changes, status, update } = render({ value: [] })
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      update({ value: changes[0].value })
+      update({ value: [range(3, '11:00', '11:30')] })
+      flushStatus()
+      expect(status.textContent).toBe('')
+    })
+
+    it('announces only newly selected minutes across a keyboard rectangle', () => {
+      const { cells, status } = render({ defaultValue: [range(1, '09:15', '10:00')] })
+      cells[0][0].focus()
+      key('ArrowDown', { shiftKey: true })
+      key('ArrowDown', { shiftKey: true })
+      flushStatus()
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
+        'Added Monday, 9:00 AM to 9:15 AM. Added Monday, 10:00 AM to 10:30 AM',
+      )
+    })
+
     it('announces only paintable times when extending across an unavailable slot', () => {
       const { cells, status } = render({
         isSlotUnavailable: (_: unknown, time: string) => time === '09:30',
@@ -532,7 +585,10 @@ describe('availabilityGridPrimitive', () => {
       cells[0][0].focus()
       key('ArrowDown', { shiftKey: true })
       flushStatus()
-      expect(status.textContent).toBe('')
+      expect(document.activeElement).toBe(cells[0][1])
+      expect(cells[0][0].getAttribute('aria-selected')).toBe('true')
+      expect(cells[0][1].hasAttribute('aria-selected')).toBe(false)
+      expect(status.textContent!.replace(/\u202f/g, ' ')).toBe('Added Monday, 9:00 AM to 9:30 AM')
       key('ArrowDown', { shiftKey: true })
       flushStatus()
       expect(status.textContent!.replace(/\u202f/g, ' ')).toBe(
@@ -599,6 +655,21 @@ describe('availabilityGridPrimitive', () => {
       expect(document.activeElement).toBe(cells[0][0])
       key('ArrowDown')
       expect(document.activeElement).toBe(cells[0][1])
+    })
+
+    it.each([
+      { name: 'Home', day: 0, row: 0 },
+      { name: 'End', day: 2, row: 0 },
+      { name: 'PageUp', day: 0, row: 1 },
+    ])('moves from a newly read-only header to a slot with $name', ({ name, day, row }) => {
+      const { cells, dayButtons, timeButtons, update } = render()
+      const header = name === 'PageUp' ? timeButtons[3] : dayButtons[1]
+      header.focus()
+      update({ readOnly: true })
+      expect(document.activeElement).toBe(header)
+      key(name)
+      expect(document.activeElement).toBe(cells[day][row])
+      expect(cells[day][row].tabIndex).toBe(0)
     })
 
     it('takes a disabled grid out of the tab order', () => {

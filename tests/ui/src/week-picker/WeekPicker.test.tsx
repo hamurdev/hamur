@@ -115,6 +115,15 @@ describe.skipIf(!ported)('<WeekPicker />', () => {
       expect(trigger()).toHaveAccessibleName('Week of the report')
     })
 
+    it.each([
+      { prop: 'aria-label', blank: '' },
+      { prop: 'aria-labelledby', blank: '  ' },
+    ])('keeps the Field name for a blank $prop', async ({ prop, blank }) => {
+      await render(<Picker triggerProps={{ [prop]: blank }} />)
+      expectNamedByLabelAndText(trigger(), 'Choose week')
+      expect(trigger()).toHaveAccessibleName(`${LABEL} Choose week`)
+    })
+
     it('names the Trigger by its text outside a Field', async () => {
       await render(<Picker field={false} />)
       expect(trigger()).toHaveAccessibleName('Choose week')
@@ -167,6 +176,30 @@ describe.skipIf(!ported)('<WeekPicker />', () => {
       expect(popup).toHaveAccessibleName('Choose week')
       expect(popup).not.toHaveAttribute('aria-modal', 'true')
       expect(screen.getByRole('group', { name: 'Choose week' })).not.toBe(null)
+    })
+
+    it.each([
+      { prop: 'aria-label', blank: '' },
+      { prop: 'aria-labelledby', blank: '  ' },
+    ])('keeps the popup label for a blank $prop', async ({ prop, blank }) => {
+      const { user } = await render(
+        <Picker rootProps={{ labels: { popup: 'Pick a week' } }} popupProps={{ [prop]: blank }} />,
+      )
+      expect(await open(user)).toHaveAccessibleName('Pick a week')
+    })
+
+    it('keeps an authored reference on the Trigger and an authored label on the popup', async () => {
+      const { user } = await render(
+        <div>
+          <span id="choose-week">Report period</span>
+          <Picker
+            triggerProps={{ 'aria-labelledby': 'choose-week' }}
+            popupProps={{ 'aria-label': 'Reporting calendar' }}
+          />
+        </div>,
+      )
+      expect(trigger()).toHaveAccessibleName('Report period')
+      expect(await open(user)).toHaveAccessibleName('Reporting calendar')
     })
 
     it("shows the value's month and focuses its row", async () => {

@@ -204,6 +204,13 @@ export const DEFAULT_MASKED_INPUT_TOKENS: Readonly<Record<string, MaskedInputTok
 const ASCII_DIGITS = Array.from('0123456789')
 const ASCII_LETTERS = Array.from('abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ')
 
+// A slot that normalizes digits may also accept symbols absent from a numeric keyboard.
+const DIGIT_PATTERN = /^(?:\\d|\d|\[(?:\\d|\d(?:-\d)?)+\])$/
+
+function isDigitSlot(slot: MaskedInputSlot) {
+  return slot.digit && !slot.transform && DIGIT_PATTERN.test(slot.pattern.source)
+}
+
 function isOneCodePoint(text: string) {
   return text !== '' && Array.from(text).length === 1
 }
@@ -341,7 +348,7 @@ export function parseMaskedInputMask(
     key,
     parts,
     slotCount: slots.length,
-    digitOnly: slots.length > 0 && slots.every((slot) => slot.digit),
+    digitOnly: slots.length > 0 && slots.every(isDigitSlot),
     upperOnly: letters.length > 0 && letters.every((slot) => slot.upper),
     warnings,
   }
@@ -441,6 +448,7 @@ function conformChars(
   input: readonly string[],
   parts: readonly MaskedInputPart[],
   startSlot: number,
+  keepRejected = false,
 ): Conformed {
   const { slots, partIndexes } = getSlots(parts)
   const chars: string[] = []
@@ -473,6 +481,7 @@ function conformChars(
     }
     if (!consumed) {
       if (accepted === null) {
+        if (keepRejected) chars.push(char)
         rejected = true
       } else {
         chars.push(accepted)
@@ -483,6 +492,26 @@ function conformChars(
     filled.push(chars.length)
   }
   return { chars, rejected, filled }
+}
+
+/** Remove known literals but retain input that could fit an expanded or different mask. */
+export function getMaskedInputCandidate(
+  text: string,
+  parts: readonly MaskedInputPart[],
+  edit?: MaskedInputHistorySnapshot,
+  sourceParts = parts,
+  overwrite = false,
+) {
+  if (!edit) return conformChars(Array.from(text), parts, 0, true).chars.join('')
+  const chars = Array.from(edit.value)
+  const { slotOffsets } = formatMaskedInputValue(edit.value, sourceParts)
+  const start = slotIndexAt(slotOffsets, chars.length, edit.selectionStart)
+  const end = slotIndexAt(slotOffsets, chars.length, edit.selectionEnd)
+  // Only the incoming text can contain new literals. Never reparse the shifted display.
+  const inserted = conformChars(Array.from(text), parts, start, true).chars
+  if (!inserted.length) return edit.value
+  const tail = overwrite && start === end ? start + inserted.length : end
+  return [...chars.slice(0, start), ...inserted, ...chars.slice(tail)].join('')
 }
 
 function fitChars(
@@ -586,6 +615,8 @@ export const MASKED_INPUT_DELETE_TYPES: ReadonlySet<string> = new Set([
 ])
 
 export interface MaskedInputEditOptions {
+  /** The mask used to display the selection before a dynamic mask changed. */
+  sourceParts?: readonly MaskedInputPart[] | undefined
   /** The full mask for incoming text when the field displays only its slots. */
   inputParts?: readonly MaskedInputPart[] | undefined
   text: string
@@ -629,15 +660,16 @@ function groupBounds(partIndexes: readonly number[], index: number) {
 }
 
 export function getMaskedInputEdit(options: MaskedInputEditOptions): MaskedInputEdit | null {
-  const { inputType, parts } = options
+  const { inputType, parts, sourceParts = parts } = options
   const isInsert = MASKED_INPUT_INSERT_TYPES.has(inputType)
   if (!isInsert && !MASKED_INPUT_DELETE_TYPES.has(inputType)) {
     return null
   }
   const value =
-    readMaskedInputValue(options.text, parts) ?? conformMaskedInputText(options.text, parts).value
+    readMaskedInputValue(options.text, sourceParts) ??
+    conformMaskedInputText(options.text, sourceParts).value
   const chars = Array.from(value)
-  const formatted = formatMaskedInputValue(value, parts)
+  const formatted = formatMaskedInputValue(value, sourceParts)
   const { text, slotOffsets } = formatted
   const clamp = (offset: number) => Math.max(0, Math.min(text.length, offset))
   let start = clamp(options.selectionStart)
@@ -645,14 +677,11 @@ export function getMaskedInputEdit(options: MaskedInputEditOptions): MaskedInput
   if (start > end) {
     ;[start, end] = [end, start]
   }
-  const { partIndexes } = getSlots(parts)
+  const { partIndexes } = getSlots(sourceParts)
   const count = chars.length
-  const selected: number[] = []
-  for (let index = 0; index < count; index += 1) {
-    if (slotOffsets[index] >= start && slotOffsets[index] < end) {
-      selected.push(index)
-    }
-  }
+  const slot = slotIndexAt(slotOffsets, count, start)
+  const after = slotIndexAt(slotOffsets, count, end)
+  const selected = slot !== after
 
   const unchanged = (rejected: boolean, attempted = text): MaskedInputEdit => ({
     value,
@@ -679,21 +708,19 @@ export function getMaskedInputEdit(options: MaskedInputEditOptions): MaskedInput
     }
   }
   const remove = (from: number, to: number, caret?: number) => {
-    const tail = fitChars(chars.slice(to + 1), parts, from, true) ?? []
-    return result([...chars.slice(0, from), ...tail], from, caret)
+    let prefix = chars.slice(0, from)
+    // Only the old mask knows which slots the user selected. Fit the survivors to the new one.
+    if (sourceParts !== parts) {
+      prefix = fitChars(prefix, parts, 0, true) ?? []
+      caret = undefined
+    }
+    const tail = fitChars(chars.slice(to + 1), parts, prefix.length, true) ?? []
+    return result([...prefix, ...tail], prefix.length, caret)
   }
 
   if (isInsert) {
     const data = options.data ?? ''
     const attempted = text.slice(0, start) + data + text.slice(end)
-    let base = chars
-    let slot: number
-    if (selected.length > 0) {
-      slot = selected[0]
-      base = [...chars.slice(0, slot), ...chars.slice(selected[selected.length - 1] + 1)]
-    } else {
-      slot = slotIndexAt(slotOffsets, count, start)
-    }
     const normalized = options.normalizeValue ? options.normalizeValue(data) : data
     const conformed = conformChars(Array.from(normalized), options.inputParts ?? parts, slot)
     const inserted = conformed.chars
@@ -701,22 +728,22 @@ export function getMaskedInputEdit(options: MaskedInputEditOptions): MaskedInput
       if (conformed.rejected) {
         return unchanged(true, attempted)
       }
-      if (selected.length === 0) {
+      if (data || !selected) {
         return unchanged(false, attempted)
       }
-      return remove(selected[0], selected[selected.length - 1], start)
+      return remove(slot, after - 1, start)
     }
-    let next: string[]
-    if (options.overwrite && selected.length === 0) {
-      next = [...base.slice(0, slot), ...inserted, ...base.slice(slot + inserted.length)]
-    } else {
-      const tail = fitChars(base.slice(slot), parts, slot + inserted.length, false)
-      if (tail === null) {
-        return unchanged(true, attempted)
-      }
-      next = [...base.slice(0, slot), ...inserted, ...tail]
-    }
-    const nextValue = next.join('')
+    const prefix = chars.slice(0, slot)
+    const overwrite = options.overwrite && !selected
+    const tail = chars.slice(overwrite ? slot + inserted.length : after)
+    // An insertion must not silently discard existing characters when a mask changes.
+    const before = sourceParts === parts ? prefix : fitChars(prefix, parts, 0, false)
+    const rest =
+      overwrite && sourceParts === parts
+        ? tail
+        : fitChars(tail, parts, slot + inserted.length, false)
+    if (!before || !rest) return unchanged(true, attempted)
+    const nextValue = [...before, ...inserted, ...rest].join('')
     const nextFormatted = formatMaskedInputValue(nextValue, parts)
     const last = slot + inserted.length - 1
     const caret = nextFormatted.slotOffsets[last] + inserted[inserted.length - 1].length
@@ -731,21 +758,15 @@ export function getMaskedInputEdit(options: MaskedInputEditOptions): MaskedInput
   }
 
   if (start !== end) {
-    if (selected.length === 0) {
+    if (!selected) {
       return { ...unchanged(false), selectionEnd: start }
     }
-    return remove(selected[0], selected[selected.length - 1], start)
+    return remove(slot, after - 1, start)
   }
 
   const backward = inputType.endsWith('Backward')
   if (backward) {
-    let index = -1
-    for (let candidate = count - 1; candidate >= 0; candidate -= 1) {
-      if (slotOffsets[candidate] < start) {
-        index = candidate
-        break
-      }
-    }
+    const index = slot - 1
     if (index < 0) {
       return unchanged(false)
     }
@@ -762,7 +783,7 @@ export function getMaskedInputEdit(options: MaskedInputEditOptions): MaskedInput
   if (inputType === 'deleteByCut' || inputType === 'deleteByDrag') {
     return unchanged(false)
   }
-  const index = slotIndexAt(slotOffsets, count, start)
+  const index = slot
   if (index >= count) {
     return unchanged(false)
   }
@@ -827,6 +848,7 @@ export function getMaskedInputPattern(
   }
   const items = formValue === 'raw' ? getMaskedInputSlotParts(parts) : parts.slice(0, last + 1)
   let pattern = ''
+  let acceptsEmpty = false
   let index = 0
   while (index < items.length) {
     const part = items[index]
@@ -838,6 +860,7 @@ export function getMaskedInputPattern(
     if (part.source === null) {
       return undefined
     }
+    acceptsEmpty ||= part.pattern.test('')
     let next = index + 1
     while (next < items.length) {
       const candidate = items[next]
@@ -850,12 +873,14 @@ export function getMaskedInputPattern(
     pattern += run === 1 ? `(?:${part.source})` : `(?:${part.source}){${run}}`
     index = next
   }
+  // The editor fills one code point per slot even if a token also matches the empty string.
+  if (acceptsEmpty) pattern = `(?=[\\s\\S]{${items.length}}$)${pattern}`
   return compilesWithV(`^(?:${pattern})$`) ? pattern : undefined
 }
 
 export function getMaskedInputMode(parts: readonly MaskedInputPart[]): 'numeric' | 'text' {
   const slots = getMaskedInputSlotParts(parts) as MaskedInputSlot[]
-  return slots.length > 0 && slots.every((slot) => slot.digit) ? 'numeric' : 'text'
+  return slots.length > 0 && slots.every(isDigitSlot) ? 'numeric' : 'text'
 }
 
 export function getMaskedInputAutoCapitalize(
@@ -1055,11 +1080,12 @@ export function conformMaskedInput(
   mask: MaskedInputMaskProp,
   options: MaskedInputFunctionOptions = {},
 ) {
-  return settleMaskedInputMask(
-    (candidate) => resolveMaskedInputMask(mask, options.tokens, candidate),
-    '',
-    (resolved) =>
-      conformMaskedInputText(text, resolved.parts, { normalizeValue: options.normalizeValue }),
+  const normalized = options.normalizeValue ? options.normalizeValue(text) : text
+  const resolve = (candidate: string) => resolveMaskedInputMask(mask, options.tokens, candidate)
+  const candidate =
+    typeof mask === 'function' ? getMaskedInputCandidate(normalized, resolve('').parts) : ''
+  return settleMaskedInputMask(resolve, candidate, (resolved) =>
+    conformMaskedInputText(normalized, resolved.parts),
   ).result.value
 }
 

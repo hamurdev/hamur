@@ -30,7 +30,7 @@ import { resolveKeyboardInputTarget } from './drawer-touch'
 import { moveLinkRowFocus } from './link-row'
 import { tabbable } from './popups/tabbable'
 import { Timeout } from './popups/timeout'
-import { readText } from './read-text'
+import { hasAccessibleName } from './read-text'
 import { readScroll, watchScroll } from './scroll-direction'
 
 export type BottomNavigationScrollContainer = Element | null | (() => Element | null)
@@ -126,7 +126,9 @@ function createRootApi(context: {
         warn(BOTTOM_NAVIGATION_ROOTS_WARNING)
       }
 
-      const write = (value?: string) => {
+      const write = () => {
+        // Only the most recently attached Root owns the document variable.
+        const value = [...heights.values()].at(-1)
         if (
           shared.written &&
           (style.getPropertyValue(name) !== shared.written || style.getPropertyPriority(name))
@@ -143,14 +145,13 @@ function createRootApi(context: {
       const measure = () => {
         if (state.collapsed) return
         height = root.offsetHeight
-        const value = `${height}px`
-        heights.set(root, value)
-        write(value)
+        heights.set(root, `${height}px`)
+        write()
       }
       const Observer = (win as typeof globalThis).ResizeObserver
       if (Observer) {
         const observer = new Observer(measure)
-        observer.observe(root)
+        observer.observe(root, { box: 'border-box' })
         stops.push(() => observer.disconnect())
       }
       stops.push(
@@ -173,10 +174,8 @@ function createRootApi(context: {
           stopScroll?.()
           stopScroll = undefined
           scroll = null
-          if (mode === 'never') {
-            if (state.collapsed) set('collapsed', false)
-            return
-          }
+          if (state.collapsed) set('collapsed', false)
+          if (mode === 'never') return
           const container = typeof given === 'function' ? given() : given
           const scroller = container ?? doc.scrollingElement ?? html
           const input = (): BottomNavigationScrollInput => ({
@@ -185,7 +184,6 @@ function createRootApi(context: {
             ...readScroll(scroller),
           })
           scroll = createBottomNavigationScrollState(input())
-          if (state.collapsed) set('collapsed', false)
           stopScroll = watchScroll(scroller, () => {
             if (!scroll) return
             scroll = reduceBottomNavigationScroll(scroll, input())
@@ -201,29 +199,31 @@ function createRootApi(context: {
 
       let width = win.innerWidth
       let largest = win.innerHeight
-      const keyboard = (focused: EventTarget | null, geometryChanged = false) => {
-        if (win.innerWidth !== width) {
-          width = win.innerWidth
-          largest = win.innerHeight
-        }
-        largest = Math.max(largest, win.innerHeight)
+      const keyboard = (focused: EventTarget | null, event?: Event) => {
+        const field = resolveKeyboardInputTarget(focused)
+        const editable = field !== null && !field.matches('[readonly]')
+        // A window resize before focus is the new baseline, even at the same width.
+        largest =
+          win.innerWidth !== width || (!editable && event?.type === 'resize')
+            ? win.innerHeight
+            : Math.max(largest, win.innerHeight)
+        width = win.innerWidth
         const viewport = win.visualViewport
         const virtual = (
           win.navigator as { virtualKeyboard?: { boundingRect?: DOMRect | undefined } }
         ).virtualKeyboard
-        const field = resolveKeyboardInputTarget(focused)
         const open = isBottomNavigationKeyboardOpen({
-          editable: field !== null && !field.matches('[readonly]'),
+          editable,
           layoutHeight: win.innerHeight,
           largestLayoutHeight: largest,
           visualHeight: viewport ? viewport.height : null,
           scale: viewport ? viewport.scale : 1,
           keyboardHeight: virtual?.boundingRect?.height ?? 0,
         })
-        const next = open ?? (geometryChanged ? false : state.keyboardOpen)
+        const next = open ?? (event?.type === 'geometrychange' ? false : state.keyboardOpen)
         if (next !== state.keyboardOpen) set('keyboardOpen', next)
       }
-      const read = (event?: Event) => keyboard(activeElement(doc), event?.type === 'geometrychange')
+      const read = (event?: Event) => keyboard(activeElement(doc), event)
       stops.push(
         addEventListener(doc, 'focusin', (event) => keyboard(getTarget(event))),
         addEventListener(doc, 'focusout', (event) => keyboard(event.relatedTarget)),
@@ -239,9 +239,9 @@ function createRootApi(context: {
       if (virtual) stops.push(addEventListener(virtual, 'geometrychange', read))
       read()
 
-      const checks = new Timeout()
+      const checks = process.env.NODE_ENV !== 'production' ? new Timeout() : undefined
       const check = () => {
-        if (process.env.NODE_ENV === 'production') return
+        if (!checks) return
         checks.start(0, () => {
           const items = itemsOf(root)
           const active = items.filter((item) => item.querySelector(ACTIVE_LINK)).length
@@ -271,10 +271,10 @@ function createRootApi(context: {
 
       return () => {
         for (const stop of stops) stop()
-        checks.clear()
+        checks?.clear()
         if (!heights.delete(root)) return
         if (!heights.size) roots.delete(doc)
-        write([...heights.values()].at(-1))
+        write()
       }
     },
     rootKeyDown(event, element) {
@@ -323,53 +323,38 @@ export interface BottomNavigationItemApi {
   attachText(key: 'labels' | 'badges'): () => void
 }
 
-function hasNameContent(element: Element) {
-  if (element.getAttribute('aria-label')?.trim() || element.getAttribute('title')?.trim())
-    return true
-  if (element.tagName === 'IMG' && element.getAttribute('alt')?.trim()) return true
-  // Start at the children: a referenced Label names the Link even when hidden itself.
-  let named = false
-  const text = readText(element.childNodes, (child) => {
-    if (child.getAttribute('data-slot') === 'bottom-navigation-item-badge') return true
-    if (child.getAttribute('aria-label')?.trim()) named = true
-    return false
-  })
-  return named || Boolean(text)
-}
-
-function hasLinkName(element: Element) {
-  const ids = element.getAttribute('aria-labelledby')?.trim()
-  if (ids) {
-    const root = element.getRootNode() as Document | ShadowRoot
-    for (const id of ids.split(/\s+/)) {
-      const label = root.getElementById?.(id)
-      if (label && hasNameContent(label)) return true
-    }
-  }
-  return hasNameContent(element)
-}
-
 function watchLinkWarnings(element: Element) {
   const checks = new Timeout()
   // The Label can bind after the Link, or change without a change to the Link's props.
   const check = () =>
     checks.start(0, () => {
+      observer?.disconnect()
       if (!element.isConnected) return
+      observe(element)
       const facts = {
         anchor: element.tagName === 'A',
         href: element.hasAttribute('href'),
-        named: hasLinkName(element),
+        named: hasAccessibleName(element, { skipSlot: 'bottom-navigation-item-badge', observe }),
       }
       for (const message of getBottomNavigationLinkWarnings(facts)) warn(message)
     })
   const Mutations = (ownerWindow(element) as typeof globalThis).MutationObserver
   const observer = Mutations && new Mutations(check)
-  observer?.observe(element, {
-    subtree: true,
-    childList: true,
-    characterData: true,
-    attributeFilter: ['aria-label', 'aria-labelledby', 'aria-hidden', 'title', 'alt', 'href'],
-  })
+  const observe = (node: Element) =>
+    observer?.observe(node, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributeFilter: [
+        'id',
+        'aria-label',
+        'aria-labelledby',
+        'aria-hidden',
+        'title',
+        'alt',
+        'href',
+      ],
+    })
   check()
   return () => {
     observer?.disconnect()

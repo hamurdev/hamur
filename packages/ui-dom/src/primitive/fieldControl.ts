@@ -283,14 +283,14 @@ export class FieldControlLink {
   private last: FieldControlParams | undefined
   private value: unknown = UNSET
   private track: ((focused: boolean) => void) | undefined
-  private hadExplicitId = false
-  private controlIdRegistered = false
-  private readonly released: Partial<Record<Reference, [string | undefined, () => void]>> = {}
+  #hadExplicitId = false
+  #controlIdRegistered = false
+  readonly #released: Partial<Record<Reference, [string | undefined, () => void]>> = {}
   private readonly source = Symbol()
-  private readonly controlSource = Symbol()
+  readonly #controlSource = Symbol()
   private readonly controlRef: { readonly current: HTMLElement | null }
   private readonly native: NativeControl
-  private registered: [unknown[], (() => void) | void] | undefined
+  #registered: [unknown[], (() => void) | void] | undefined
 
   constructor(private readonly instance: AnyInstance) {
     this.native = new NativeControl(instance, () => this.params)
@@ -323,7 +323,8 @@ export class FieldControlLink {
       defaultControlId
     // A label of the hidden input names the control when the input is the labelable element.
     const fromInput = fieldControl.labelable(this.instance.options) !== fieldControl.slot
-    const hasAriaLabel = fieldControl.ariaLabelWins && Boolean(input.ariaLabel?.trim())
+    const labelledBy = input.labelledBy?.trim() || undefined
+    const hasAriaLabel = fieldControl.ariaLabelWins && input.ariaLabel?.trim()
     return {
       ...input,
       fieldState: fieldStateOf(field, id, controlId),
@@ -331,8 +332,8 @@ export class FieldControlLink {
         field.disabled || input.disabled || fieldControl.disabled?.(state, this.instance.options),
       ),
       defaultControlId,
-      named: input.labelledBy ?? (hasAriaLabel ? undefined : labelable.labelId),
-      findLabel: fromInput && !(input.labelledBy || labelable.labelId || hasAriaLabel),
+      named: labelledBy ?? (hasAriaLabel ? undefined : labelable.labelId),
+      findLabel: fromInput && !(labelledBy || labelable.labelId || hasAriaLabel),
       generatedLabelId: fromInput ? `${controlId}-label` : `${id}-label`,
       describedBy: labelable.getDescriptionProps({})['aria-describedby'],
       grouped: fieldControl.grouped?.(state) ?? false,
@@ -371,7 +372,7 @@ export class FieldControlLink {
       last?.labelable.registerControlId !== labelable.registerControlId ||
       last?.labelable.resetControlId !== labelable.resetControlId
     ) {
-      this.syncControlId(next)
+      this.#syncControlId(next)
     }
     if (was && was.registerFieldControl !== field.registerFieldControl) {
       was.registerFieldControl(this.source, undefined)
@@ -413,14 +414,14 @@ export class FieldControlLink {
       fieldValueChanged(this.instance, next, next.name, next.value)
     }
     this.value = next.value
-    if (next.grouped && this.capability.groupBlur) this.syncGroupBlur(next, was)
-    this.registerInput(field)
+    if (next.grouped && this.capability.groupBlur) this.#syncGroupBlur(next, was)
+    this.#registerInput(field)
     // Every commit: a `<label>` can be mounted or removed with no input of this root changing.
     this.fallback = next.findLabel
       ? getAriaLabelledBy(state.inputElement, next.generatedLabelId)
       : undefined
-    this.register('fieldLabel', next.named ?? this.fallback)
-    this.register('fieldDescription', next.describedBy)
+    this.#register('fieldLabel', next.named ?? this.fallback)
+    this.#register('fieldDescription', next.describedBy)
   }
 
   /** The control's `focus`: the field is focused while the control owns it. */
@@ -467,21 +468,21 @@ export class FieldControlLink {
   }
 
   /** `groupBlur`'s Field side: filled when the value holds as it mounts, no input ref. */
-  private syncGroupBlur(next: FieldControlParams, was: FieldLike | undefined) {
+  #syncGroupBlur(next: FieldControlParams, was: FieldLike | undefined) {
     const { field } = next
     if (was?.setFilled !== field.setFilled && next.value) field.setFilled(true)
     const ref = field.validation.inputRef
     if (ref && this.input && ref.current === this.input) ref.current = null
   }
 
-  private registerInput(field: FieldLike) {
+  #registerInput(field: FieldLike) {
     const registration = this.capability.registration?.(this.instance.state, this.instance.options)
     const input = this.input
     const register = field.validation.registerInput
     const key = [input, registration?.value, register, registration !== undefined]
-    if (this.registered?.[0].every((part, index) => Object.is(part, key[index]))) return
-    this.registered?.[1]?.()
-    this.registered = [
+    if (this.#registered?.[0].every((part, index) => Object.is(part, key[index]))) return
+    this.#registered?.[1]?.()
+    this.#registered = [
       key,
       registration && input
         ? field.validation.registerInput?.(input, {
@@ -496,50 +497,50 @@ export class FieldControlLink {
     const params = this.params
     if (!params || !this.last) return
     this.focused(false)
-    this.registered?.[1]?.()
-    this.registered = undefined
-    this.unregisterControlId()
+    this.#registered?.[1]?.()
+    this.#registered = undefined
+    this.#unregisterControlId()
     params.field.registerFieldControl(this.source, undefined)
     for (const reference of ['fieldLabel', 'fieldDescription'] as const) {
-      this.released[reference]?.[1]()
-      this.released[reference] = undefined
+      this.#released[reference]?.[1]()
+      this.#released[reference] = undefined
     }
     this.last = undefined
   }
 
-  private syncControlId({ labelable, controlId, defaultControlId, owns }: FieldControlParams) {
+  #syncControlId({ labelable, controlId, defaultControlId, owns }: FieldControlParams) {
     if (!labelable.registerControlId || !owns) {
-      this.unregisterControlId()
+      this.#unregisterControlId()
       return
     }
     let id: string | null | undefined
     if (controlId !== undefined) {
-      this.hadExplicitId = true
+      this.#hadExplicitId = true
       id = controlId
-    } else if (this.hadExplicitId) {
+    } else if (this.#hadExplicitId) {
       id = defaultControlId
     } else {
       // An id-less replacement claims the scope's fallback, so an explicit id is not retained.
       labelable.resetControlId()
       return
     }
-    this.controlIdRegistered = true
-    labelable.registerControlId(this.controlSource, id)
+    this.#controlIdRegistered = true
+    labelable.registerControlId(this.#controlSource, id)
   }
 
-  private unregisterControlId() {
+  #unregisterControlId() {
     const register = this.params?.labelable.registerControlId
-    if (this.controlIdRegistered && register) {
-      this.controlIdRegistered = false
-      register(this.controlSource, undefined)
+    if (this.#controlIdRegistered && register) {
+      this.#controlIdRegistered = false
+      register(this.#controlSource, undefined)
     }
   }
 
-  private register(reference: Reference, id: string | undefined) {
-    const current = this.released[reference]
+  #register(reference: Reference, id: string | undefined) {
+    const current = this.#released[reference]
     if (current && current[0] === id) return
     current?.[1]()
-    this.released[reference] = [id, this.instance.part(reference as never).register(id)]
+    this.#released[reference] = [id, this.instance.part(reference as never).register(id)]
   }
 }
 
