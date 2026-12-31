@@ -9,8 +9,12 @@ export function isFocused(element: Element) {
 
 /** Lets `element` take focus until it loses it; returns the removal, for one that never got it. */
 export function addTemporaryTabIndex(element: HTMLElement): () => void {
-  if (element.hasAttribute('tabindex')) return () => {}
-  element.setAttribute('tabindex', '-1')
+  return installTabIndex(element) ?? (() => {})
+}
+
+function installTabIndex(element: HTMLElement) {
+  if (element.hasAttribute('tabindex')) return undefined
+  element.tabIndex = -1
   const remove = () => {
     element.removeEventListener('blur', remove)
     if (element.getAttribute('tabindex') === '-1') element.removeAttribute('tabindex')
@@ -26,8 +30,8 @@ export function addTemporaryTabIndex(element: HTMLElement): () => void {
 export function focusWithTabIndex(element: HTMLElement) {
   element.focus({ preventScroll: true })
   if (isFocused(element)) return true
-  if (element.hasAttribute('tabindex')) return false
-  const remove = addTemporaryTabIndex(element)
+  const remove = installTabIndex(element)
+  if (!remove) return false
   element.focus({ preventScroll: true, focusVisible: false } as FocusOptions)
   if (isFocused(element)) return true
   remove()
