@@ -15,7 +15,7 @@ import type {
 import type { ContentEntry } from "../types.ts"
 
 const queryOf = <T, K extends string = string>(event: HamurEvent | undefined, name: string, asApp = false) =>
-  createQuery<T, K>((query) => queryStore(store, name, query, eventFor(event, name), { asApp }))
+  createQuery<T, K>((query, around) => queryStore(store, name, query, eventFor(event, name), { asApp, around }))
 
 type Collections = keyof HamurContentCollections | keyof HamurRunTimeCollections
 

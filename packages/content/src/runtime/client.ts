@@ -5,6 +5,7 @@ import {
   QUERY_PATH,
   QueryError,
   runQuery,
+  type Around,
   type CollectionQuery,
   type CollectionQueryBuilder,
   type QueriedCollection,
@@ -30,7 +31,12 @@ export interface ClientQueryConfig {
 }
 
 /** `POST <baseURL>_hamur/content/query`; a 400 is the engine's refusal. */
-export async function postQuery(body: { collection: string; query: CollectionQuery; signIn?: true }): Promise<unknown> {
+export async function postQuery(body: {
+  collection: string
+  query: CollectionQuery
+  signIn?: true
+  around?: Around
+}): Promise<unknown> {
   try {
     return await $fetch<unknown>(QUERY_PATH, { method: "POST", body, retry: 0 })
   } catch (error) {
@@ -80,6 +86,14 @@ export function createClientQuery(
     const { load } = collection
     if (config.mode === "local" && load)
       return createQuery<T>(async (query) => runQuery(name, collection, await entries(name, load), query))
-    return createQuery<T>((query) => post({ collection: name, query, ...(signIn ? { signIn } : {}) }))
+    const { store, order } = collection
+    return createQuery<T>((query, around) =>
+      post({
+        collection: name,
+        query,
+        ...(signIn ? { signIn } : {}),
+        ...(around && store === "db" && !order ? { around } : {}),
+      }),
+    )
   }
 }

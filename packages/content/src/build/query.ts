@@ -17,7 +17,7 @@ import { resolveRaw } from "./raw.ts"
 import { HAMUR_E5332 } from "../diagnostics/HAMUR_E5332.ts"
 import { HAMUR_E5333 } from "../diagnostics/HAMUR_E5333.ts"
 import { HAMUR_E5393 } from "../diagnostics/HAMUR_E5393.ts"
-import { buildsRows, dbCollections, runTimeMixed, runTimeRows } from "./db.ts"
+import { buildsRows, dbCollections, rowsOnly, runTimeMixed, runTimeRows } from "./db.ts"
 import { closedCollections } from "./read.ts"
 import { isOpen } from "../runtime/grant.ts"
 
@@ -32,7 +32,7 @@ export function resolveClientQuery(value: unknown, preset: string): "api" | "loc
 }
 
 /**
- * `#hamur/content/client`: every collection's name, type, exposure and order; under `"local"` an exposed one imports its chunk, or in
+ * `#hamur/content/client`: every collection's name, type, exposure and order, and `store` of one that is rows alone; under `"local"` an exposed one imports its chunk, or in
  * `hamur dev` fetches it from `devLoad`'s module. Bun drops the import from the server build, which reads the store. A collection of
  * `asked` has no chunk: the browser asks the endpoint. One of `signed` is marked `basicAuth`: the browser does not query it.
  * One whose `read` is not `"everyone"` is marked `closed` and has no chunk either; with `login` the module holds `auth.redirect.login`.
@@ -46,12 +46,14 @@ export function clientModule(
   signed?: ReadonlySet<string>,
   login = false,
 ): string {
-  const collections = Object.entries(config.collections).map(([name, { type, expose = true, order, read }]) => {
+  const collections = Object.entries(config.collections).map(([name, collection]) => {
+    const { type, expose = true, order, read } = collection
     const closed = !isOpen({ read })
     const meta = JSON.stringify({
       type,
       expose,
       ...(order ? { order } : {}),
+      ...(rowsOnly(collection) ? { store: "db" } : {}),
       ...(signed?.has(name) ? { basicAuth: true } : {}),
       ...(closed ? { closed } : {}),
     })

@@ -15,7 +15,7 @@ type Values = ReturnType<SqlFragment[typeof sqlFragment]>["values"]
 export interface SqlTable {
   name: string
   dialect: Dialect
-  /** Entry field to column, `{ id: "id", path: "path", locale: "locale" }`; a column holds text or NULL. */
+  /** Entry field to column, `{ id: "id", path: "path", locale: "locale" }`; a column holds text or NULL, that of `id` never NULL. */
   columns: Readonly<Record<string, string>>
   /** The JSON column every other field is read from, holding the entry's `JSON.stringify`. */
   data: string
@@ -383,6 +383,7 @@ class Writer {
       case ">=":
       case "<":
       case "<=":
+        if (typeof value === "string" && this.isId(field)) return `(${this.key(operand, value).join(` ${operator} `)})`
         return this.ordered(operand, value, operator)
       case "IN":
       case "NOT IN": {
@@ -434,8 +435,15 @@ class Writer {
     return `(${out})`
   }
 
+  /** The field is the `id` column, never NULL and always text, so the column alone compares and orders it, which an index on it serves. */
+  isId(field: string): boolean {
+    const { columns } = this.table
+    return Object.hasOwn(columns, field) && columns[field] === columns.id
+  }
+
   /** Null first ascending, then the type order, numbers by value and text in code point order. */
   orderBy(field: string, direction: QueryDirection): string {
+    if (this.isId(field)) return `${this.binary(this.quote(this.table.columns.id!))} ${direction}`
     const operand = this.operand(field)
     return [
       `COALESCE(${operand.rank()}, 0)`,
@@ -461,7 +469,8 @@ class Writer {
     ]
     if (where.length) text += ` WHERE ${where.join(" AND ")}`
     if (query.count) return text
-    const order = [...(query.order ?? []), ["id", "ASC"] as const]
+    const order = [...(query.order ?? [])]
+    if (!order.some(([field]) => this.isId(field))) order.push(["id", "ASC"])
     text += ` ORDER BY ${order.map(([field, direction]) => this.orderBy(field, direction)).join(", ")}`
     if (query.limit !== undefined) text += ` LIMIT ${this.param(query.limit, "bigint")}`
     else if (query.skip)

@@ -491,10 +491,25 @@ export interface QueriedCollection {
   read?: CollectionDefinition["read"]
 }
 
+/** The entry a query asks the neighbours of, by its path, and how many on each side. */
+export interface Around {
+  path: string
+  before: number
+  after: number
+}
+
+/** The entries next to an `Around`, in the collection's order; none where the path is unknown. */
+export interface Neighbours {
+  previous: Record<string, unknown>[]
+  next: Record<string, unknown>[]
+}
+
 /** What a request from outside may read of a page collection. */
 export interface QueryAccess {
   /** Throws the refusal of the page at `path`. */
   enforce(path: string): Promise<void>
+  /** Keeps the answer out of every cache on the way, whatever it holds, so its headers do not tell that a page was left out. */
+  unstored(): void
   /** The entries whose page the request may read; `undefined` for all. */
   visible(entries: readonly ContentEntry[]): Promise<((entry: ContentEntry) => boolean) | undefined>
   /** Whether the app has an access rule, so `visible` may leave an entry out; without one a query keeps `skip`, `limit` and `count` in SQL. */
@@ -559,17 +574,71 @@ export async function queryRows(
   const ordered = query.order || query.count || !collection.order ? query : { ...query, order: [collection.order] }
   const filtered = page && access!.restricted()
   const { count, skip = 0, limit, select, ...all } = ordered
-  const found = await rows.query(grant, filtered ? all : ordered, event).catch((error: unknown) => {
-    throw error instanceof QueryError && !error.message.startsWith("queryCollection(")
-      ? new QueryError(`queryCollection(${shown(name)}): ${error.message}`)
-      : error
-  })
+  const found = await readRows(rows, grant, filtered ? all : ordered, event)
   if (typeof found === "number") return found
   const visible = filtered ? await access!.visible(found) : undefined
   const readable = visible ? found.filter(visible) : found
   if (filtered && count) return readable.length
   const window = filtered ? readable.slice(skip, limit === undefined ? undefined : skip + limit) : readable
   return window.map((entry) => (select ? pick(entry, select) : { ...entry }))
+}
+
+const readRows = (rows: DbStore, grant: ReadGrant, query: CollectionQuery, event?: HamurEvent) =>
+  rows.query(grant, query, event).catch((error: unknown) => {
+    throw error instanceof QueryError && !error.message.startsWith("queryCollection(")
+      ? new QueryError(`queryCollection(${shown(grant.collection)}): ${error.message}`)
+      : error
+  })
+
+/** The most rows one read of neighbours takes. */
+const NEIGHBOURS_READ = 1000
+
+/**
+ * `queryRows` for the neighbours of `around` alone, which only a `select` in `id` order, that of a collection without `order`, can
+ * find without reading the collection: the entry by its path, then the rows before and after its `id`. A page the request may not
+ * read is passed over, and has no neighbours itself. Any other query answers all its entries.
+ */
+async function rowsAround(
+  grant: ReadGrant,
+  collection: QueriedCollection,
+  value: unknown,
+  { path, before, after }: Around,
+  event?: HamurEvent,
+  access?: QueryAccess,
+): Promise<Neighbours | Awaited<ReturnType<typeof queryRows>>> {
+  const { collection: name } = grant
+  const { select, ...rest } = checkQuery(value, undefined, name)
+  // Not every database takes a text with a NUL or half a surrogate pair as a value.
+  if (collection.order || Object.keys(rest).length || path.includes("\0") || !path.isWellFormed())
+    return queryRows(grant, collection, value, event, access)
+  const rows = rowStore(name)
+  const filtered = access !== undefined && collection.type === "page" && access.restricted()
+  if (filtered) access.unstored()
+  const read = async (field: string, operator: QueryOperator, value: string, limit: number, order?: QueryDirection) => {
+    const query: CollectionQuery = {
+      where: [{ join: "AND", field, operator, value }],
+      ...(order ? { order: [["id", order]] } : {}),
+      limit,
+      ...(select && !filtered ? { select } : {}),
+    }
+    const found = (await readRows(rows, grant, query, event)) as ContentEntry[]
+    const visible = filtered ? await access.visible(found) : undefined
+    return { readable: visible ? found.filter(visible) : found, last: found.length < limit ? undefined : found.at(-1) }
+  }
+  const [own] = (await read("path", "=", path, 1)).readable
+  if (!own) return { previous: [], next: [] }
+  const nearest = async (count: number, operator: "<" | ">", order: QueryDirection) => {
+    const near: ContentEntry[] = []
+    let from: ContentEntry | undefined = own
+    for (let size = count; from && near.length < count; size *= 2) {
+      const { readable, last } = await read("id", operator, from.id, Math.min(size, NEIGHBOURS_READ), order)
+      for (const entry of readable.slice(0, count - near.length)) near.push(entry)
+      from = last
+    }
+    return near.map((entry) => (select ? pick(entry, select) : { ...entry }))
+  }
+  const [previous, next] = await Promise.all([nearest(before, "<", "DESC"), nearest(after, ">", "ASC")])
+  return { previous: previous.reverse(), next }
 }
 
 const rowStore = (name: string): DbStore =>
@@ -615,6 +684,8 @@ export interface QueryReader {
   asApp?: boolean
   /** A reader who is signed out gets a 401 in place of no entries. */
   signIn?: boolean
+  /** Asks for the neighbours of an entry alone; what cannot find them so answers every entry. */
+  around?: Around | undefined
 }
 
 /** The server's run of a query: any collection, exposed or not; `event` is the request a handler names. */
@@ -623,24 +694,39 @@ export async function queryStore(
   name: string,
   query: unknown,
   event?: HamurEvent,
-  { asApp = false, signIn = false }: QueryReader = {},
+  { asApp = false, signIn = false, around }: QueryReader = {},
 ): Promise<unknown> {
   const reader = { as: asApp ? "app" : "reader", signIn } as const
   if (!Object.hasOwn(store.collections, name)) {
     const made = event && (await dbStore()?.collection?.(name, event))
     if (!made) fail(`unknown collection ${shown(name)}`)
     const grant = await grantFor(event, name, made, reader)
-    return typeof grant === "string" ? closedAnswer(name, query) : queryRows(grant, made, query, event)
+    if (typeof grant === "string") return closedAnswer(name, query)
+    return around ? rowsAround(grant, made, query, around, event) : queryRows(grant, made, query, event)
   }
   const collection = store.collections[name]!
   const grant = await grantFor(event, name, collection, reader)
   if (typeof grant === "string") return closedAnswer(name, query)
-  if (collection.store === "db") return queryRows(grant, collection, query, event)
+  if (collection.store === "db")
+    return around ? rowsAround(grant, collection, query, around, event) : queryRows(grant, collection, query, event)
   const read = await readFor(store, grant, query, event)
   return runQuery(name, collection, read.entries, read.query)
 }
 
-/** What `POST /_hamur/content/query` answers for its body `{ collection, query, signIn? }`; a query for one page by its path is refused as the page is. */
+function checkAround(value: unknown): Around {
+  if (!isRecord(value)) fail(`around must be { path, before, after } (got ${shown(value)})`)
+  const { path, before, after, ...rest } = value as Record<string, unknown>
+  for (const key of Object.keys(rest)) fail(`unknown key ${shown(key)}; around is { path, before, after }`)
+  if (typeof path !== "string") fail(`around.path must be a string (got ${shown(path)})`)
+  nonNegative(before, "around.before")
+  nonNegative(after, "around.after")
+  return { path, before, after } as Around
+}
+
+/**
+ * What `POST /_hamur/content/query` answers for its body `{ collection, query, signIn?, around? }`; a query for one page by its path is
+ * refused as the page is.
+ */
 export async function answerQuery(
   store: ContentStore,
   body: unknown,
@@ -648,9 +734,10 @@ export async function answerQuery(
   event?: HamurEvent,
 ): Promise<unknown> {
   if (!isRecord(body)) fail("the body must be { collection, query }")
-  const { collection, query, signIn, ...rest } = body as Record<string, unknown>
+  const { collection, query, signIn, around: sent, ...rest } = body as Record<string, unknown>
   for (const key of Object.keys(rest)) fail(`unknown key ${shown(key)}; the body is { collection, query }`)
   if (signIn !== undefined && typeof signIn !== "boolean") fail(`signIn must be a boolean (got ${shown(signIn)})`)
+  const around = sent === undefined ? undefined : checkAround(sent)
   if (typeof collection !== "string") fail(`collection must be a string (got ${shown(collection)})`)
   const name = collection as string
   const meta = Object.hasOwn(store.collections, name)
@@ -659,7 +746,10 @@ export async function answerQuery(
   if (!meta.expose) fail(`collection ${shown(name)} is not exposed`)
   const grant = await grantFor(event, name, meta, { signIn: signIn === true })
   if (typeof grant === "string") return closedAnswer(name, query ?? {})
-  if (meta.store === "db") return queryRows(grant, meta, query ?? {}, event, access)
+  if (meta.store === "db")
+    return around
+      ? rowsAround(grant, meta, query ?? {}, around, event, access)
+      : queryRows(grant, meta, query ?? {}, event, access)
   const { entries, query: asked } = await readFor(store, grant, query ?? {}, event)
   if (!access || meta.type !== "page") return runQuery(name, meta, entries, asked)
   const path = askedPath(query)
@@ -759,9 +849,18 @@ function groupBuilder(clauses: QueryClause[]): QueryGroupBuilder {
   return builder
 }
 
-/** The builder over `run`, which takes the checked-later query object and answers what the engine answers. */
+const neighbourReads = new WeakMap<object, (around: Around | undefined) => Promise<unknown>>()
+
+/** What `all()` of a builder of `createQuery` answers, or the `Neighbours` of `around` where its engine finds them alone. */
+export const queryAround = (builder: object, around: Around | undefined): Promise<unknown> =>
+  neighbourReads.get(builder)!(around)
+
+/**
+ * The builder over `run`, which takes the checked-later query object and answers what the engine answers; asked for the neighbours of
+ * `around`, it may answer them alone.
+ */
 export function createQuery<T = ContentEntry, K extends string = string>(
-  run: (query: CollectionQuery) => Promise<unknown>,
+  run: (query: CollectionQuery, around?: Around) => Promise<unknown>,
 ): CollectionQueryBuilder<T, never, K> {
   const where: QueryClause[] = []
   const state: {
@@ -771,9 +870,9 @@ export function createQuery<T = ContentEntry, K extends string = string>(
     skip?: number
     locale?: string
   } = {}
-  const execute = async (query: CollectionQuery): Promise<unknown> => {
+  const execute = async (query: CollectionQuery, around?: Around): Promise<unknown> => {
     try {
-      return await run(query)
+      return await run(query, around)
     } catch (error) {
       throw prefixed(error)
     }
@@ -830,5 +929,6 @@ export function createQuery<T = ContentEntry, K extends string = string>(
   builder.where = chain(clauseAdder(where, "AND"))
   builder.andWhere = builder.where
   builder.orWhere = chain(clauseAdder(where, "OR"))
+  neighbourReads.set(builder, (around) => execute(listed(), around))
   return builder as unknown as CollectionQueryBuilder<T, never, K>
 }
