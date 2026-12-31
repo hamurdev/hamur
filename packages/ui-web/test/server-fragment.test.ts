@@ -7,6 +7,7 @@ import '../src/slider/index'
 import '../src/listbox/index'
 import '../src/splitter/index'
 import '../src/camera-capture/index'
+import '../src/loading-overlay/index'
 
 const server = commands as unknown as {
   renderFragment(html: string, entries: string[]): Promise<string>
@@ -112,6 +113,60 @@ const families: { name: string; entries: string[]; html: string; later?: RegExp 
 ]
 
 describe('renderFragment', () => {
+  it.each([false, true])(
+    'preserves only authored inert after a blocked LoadingOverlay hydrates (authored=%s)',
+    async (authored) => {
+      const html = await server.renderFragment(
+        '<hamur-loading-overlay loading>' +
+          `<hamur-loading-overlay-content${authored ? ' inert' : ''}>Order</hamur-loading-overlay-content>` +
+          '<hamur-loading-overlay-overlay>Loading</hamur-loading-overlay-overlay>' +
+          '</hamur-loading-overlay>',
+        ['loading-overlay'],
+      )
+      const host = document.createElement('div')
+      host.innerHTML = html
+      const root = host.querySelector('hamur-loading-overlay')!
+      const content = host.querySelector('hamur-loading-overlay-content')!
+      expect(content.hasAttribute('inert')).toBe(true)
+      document.body.append(host)
+      await settle()
+      expect(content.inert).toBe(true)
+      root.removeAttribute('loading')
+      await settle()
+      expect(content.inert).toBe(authored)
+    },
+  )
+
+  it.each([
+    { authored: false, during: 'start' },
+    { authored: true, during: 'start' },
+    { authored: false, during: 'release' },
+    { authored: true, during: 'release' },
+  ])(
+    'honors a same-turn inert change during $during (authored=$authored)',
+    async ({ authored, during }) => {
+      const host = mount(
+        '<hamur-loading-overlay delay="0" min-duration="0">' +
+          `<hamur-loading-overlay-content${authored ? ' inert' : ''}>Order</hamur-loading-overlay-content>` +
+          '<hamur-loading-overlay-overlay>Loading</hamur-loading-overlay-overlay>' +
+          '</hamur-loading-overlay>',
+      )
+      const root = host.querySelector('hamur-loading-overlay')!
+      const content = host.querySelector('hamur-loading-overlay-content')!
+      await settle()
+      expect(content.inert).toBe(authored)
+      root.setAttribute('loading', '')
+      if (during === 'start') content.inert = !authored
+      await settle()
+      expect(content.inert).toBe(true)
+      root.removeAttribute('loading')
+      if (during === 'release') content.inert = !authored
+      expect(content.inert).toBe(true)
+      await settle()
+      expect(content.inert).toBe(!authored)
+    },
+  )
+
   it.each(families)(
     'writes the attributes the $name elements have once upgraded',
     async ({ html, entries, later }) => {
