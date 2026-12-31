@@ -1,12 +1,7 @@
 import {
   DEFAULT_TRANSFER_LIST_LABELS,
-  REASONS,
   TRANSFER_LIST_ACTIONS,
   TRANSFER_LIST_FILTER_STATUS_DELAY,
-  compareItemEquality,
-  createChangeEventDetails,
-  createCollatorItemFilter,
-  getListPosition,
   getTransferListActionLabel,
   getTransferListActionSides,
   getTransferListAnnouncement,
@@ -16,13 +11,16 @@ import {
   getTransferListSelectionOnSide,
   getTransferListShown,
   getTransferListSides,
-  getTreeDropPosition,
-  isComposingKeyEvent,
   isTransferListActionApplicable,
-  mergeTagListLabels,
-  serializeValue,
-  toNativeEvent,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/transfer-list'
+import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import { compareItemEquality } from '@hamur/ui-core/item-equality'
+import { createCollatorItemFilter } from '@hamur/ui-core/combobox'
+import { getListPosition } from '@hamur/ui-core/list-reorder'
+import { getTreeDropPosition } from '@hamur/ui-core/tree'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { mergeTagListLabels } from '@hamur/ui-core/tag-list'
+import { serializeValue } from '@hamur/ui-core/radio'
 import type {
   ChangeEventDetails,
   ItemEqualityComparer,

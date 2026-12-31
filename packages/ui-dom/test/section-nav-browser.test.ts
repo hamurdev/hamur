@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createInstance } from '@hamur/ui-core/primitive/index'
 import { overflowListPrimitive } from '../src/overflow-list'
+import { getIndicatorPrehydrationScript } from '../src/indicator-prehydration'
 import { getSectionNavPrehydrationScript } from '../src/section-nav-prehydration'
 import { createNavs, frame } from './primitive/section-nav-fixture'
 
@@ -368,7 +369,25 @@ describe.skipIf(typeof document === 'undefined')('SectionNav in a browser', () =
   })
 
   describe('before hydration', () => {
-    async function load({ options = {}, rtl = false, after = '', bar: placed = '' } = {}) {
+    it('includes the scroll helper only when enabled', () => {
+      const options = {
+        container: 'ul',
+        find: 'e.querySelector("a")',
+        marker: 'data-active',
+        prefix: '--active-link-',
+      }
+      expect(getIndicatorPrehydrationScript({ ...options, scroll: true })).toContain('scrollTo(')
+      const fixed = getIndicatorPrehydrationScript({ ...options, scroll: false })
+      expect(fixed).not.toContain('scrollTo(')
+    })
+
+    async function load({
+      options = {},
+      rtl = false,
+      after = '',
+      bar: placed = '',
+      padding = '',
+    } = {}) {
       const page = document.createElement('iframe')
       page.width = '600'
       document.body.append(page)
@@ -381,7 +400,7 @@ describe.skipIf(typeof document === 'undefined')('SectionNav in a browser', () =
         .join('')
       doc.open()
       doc.write(
-        `<!doctype html><html dir="${rtl ? 'rtl' : 'ltr'}"><style>${CSS}</style><nav><ul class="strip placed">${rows}` +
+        `<!doctype html><html dir="${rtl ? 'rtl' : 'ltr'}"><style>${CSS}</style><nav><ul class="strip placed" style="scroll-padding-right:${padding}">${rows}` +
           `<li id="bar" class="${placed}" role="presentation" aria-hidden="true" hidden></li>` +
           `<script>${getSectionNavPrehydrationScript(options)}</script>${after}</ul></nav></html>`,
       )
@@ -416,6 +435,13 @@ describe.skipIf(typeof document === 'undefined')('SectionNav in a browser', () =
         expect(link.right).toBeLessThanOrEqual(list.right + 1)
       },
     )
+
+    it('uses the row width for percentage scroll padding', async () => {
+      const { list, rects } = await load({ padding: '25%' })
+      const [, link, row] = rects
+      const gap = row.right - list.clientLeft - link.right
+      expect(Math.abs(gap - list.clientWidth / 4)).toBeLessThan(1)
+    })
 
     it('leaves the row at its start with scrollActiveIntoView off', async () => {
       const { list, bar } = await load({ options: { scrollActiveIntoView: false } })

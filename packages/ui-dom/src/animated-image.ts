@@ -1,7 +1,5 @@
 import {
   ANIMATED_IMAGE_REDUCED_MOTION_QUERY,
-  REASONS,
-  createAvatarStatusChangeFilter,
   getAnimatedImageDensity,
   getAnimatedImagePlayControlLabel,
   getAnimatedImagePlaybackChange,
@@ -11,7 +9,9 @@ import {
   getAnimatedImageWarnings,
   isAnimatedImageHidden,
   isAnimatedImageStillVisible,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/animated-image'
+import { REASONS } from '@hamur/ui-core/events'
+import { createAvatarStatusChangeFilter } from '@hamur/ui-core/avatar'
 import type {
   AnimatedImageImageState,
   AnimatedImageLabels,
@@ -22,7 +22,9 @@ import type {
   AnimatedImageStillState,
   ImageLoadingStatus,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 import { warn } from '@hamur/ui-utils/warn'

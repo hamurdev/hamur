@@ -1,6 +1,7 @@
 import { defineComponent, h } from 'vue'
 import type { VNode, VNodeChild } from 'vue'
-import { RANGE_PRESENTATION_TEXT, styleToString } from '@hamur/ui-core'
+import { RANGE_PRESENTATION_TEXT } from '@hamur/ui-core/range'
+import { styleToString } from '@hamur/ui-core/props'
 import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import type { AnyInstance, Primitive, SlotName } from '@hamur/ui-core/primitive/index'
 import { injectInstance, useBarePart } from './primitive'

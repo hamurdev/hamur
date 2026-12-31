@@ -7,19 +7,12 @@ import { eventInternals, eventStage } from "../../server/event.ts"
 import { hasFetchRecord } from "../../server/fetch-log.ts"
 import { markProxyAnswer } from "../../server/fetch.ts"
 import { SAFE_METHODS } from "../../server/origin.ts"
-import { callerOf, peekRequestId } from "../../server/telemetry/request-id.ts"
+import { peekRequestId } from "../../server/telemetry/request-id.ts"
 import { endSessions } from "../../server/session.ts"
 import { isStreamBody } from "../../server/telemetry/trace.ts"
+import { withoutFileLifetime } from "../../shared/file-error.ts"
 import { hasNonce } from "../../shared/prerender.ts"
-import {
-  keptByNone,
-  cdnCacheControl,
-  cdnMayKeep,
-  isStorable,
-  privateReplacement,
-  sharedPastRule,
-  withCdnTags,
-} from "./cdn.ts"
+import { cdnCacheControl, keptBack, keptByNone, isStorable, withCdnTags } from "./cdn.ts"
 import { NOINDEX_VALUE } from "./document.ts"
 import { withSessionsWritten, report } from "./errors.ts"
 import { runsCode, functionLabelOf, routeOf } from "./match.ts"
@@ -32,15 +25,13 @@ import {
   withSecurityHeaders,
   mergedVary,
   ruleHeaders,
-  withSessionHeaderUse,
+  withSessionVary,
   warnNonceCache,
   withETag,
   timedBody,
   afterSent,
 } from "./response.ts"
 import { withServerTiming, endRequestSpan } from "./tracing.ts"
-
-const CACHE_TAG_HEADERS = ["cache-tag", "netlify-cache-tag", "vercel-cache-tag", "surrogate-key"]
 
 async function settle({ context, event, request }: Pass, response: Response): Promise<Response> {
   endSessions(event)
@@ -79,10 +70,10 @@ function policyHeaders({ context, state, event, url }: Pass, response: Response)
   ) {
     response = withHeaders(response, [["x-robots-tag", NOINDEX_VALUE]])
   }
-  return response
+  return withoutFileLifetime(response, context.delivery.cdnContext.cdnCacheHeader)
 }
 
-async function applyHeaders(pass: Pass, response: Response): Promise<Response> {
+function applyHeaders(pass: Pass, response: Response): Response {
   const { context, event, request, state, url } = pass
   state.sent = true
   state.answered = true
@@ -95,47 +86,9 @@ async function applyHeaders(pass: Pass, response: Response): Promise<Response> {
     response = withHeaders(response, [[BUILD_HEADER, context.build]])
   if (state.negotiated) response = withHeaders(response, [["vary", varyAccept(response.headers.get("vary"))]])
   response = policyHeaders(pass, response)
-  response = withSessionHeaderUse(response, event)
+  response = withSessionVary(response, event)
   if (hasNonce(response)) warnNonceCache(context.delivery.responseContext, rule, url.pathname)
-  const replacement = privateReplacement(event, response)
-  if (state.shell && !state.file) response = keptByNone(context.delivery.cdnContext, response, event)
-  if (
-    hasNonce(response) ||
-    context.delivery.cdnContext.cdnTagHeader !== undefined ||
-    replacement ||
-    state.noStore ||
-    state.checked ||
-    eventInternals(event).draft?.enabled ||
-    callerOf(request)
-  ) {
-    if (cdnMayKeep(context.delivery.cdnContext, response, event)) {
-      if (context.delivery.cdnContext.cdnTagHeader)
-        response = withCdnTags(context.delivery.cdnContext, response, event, request)
-    } else {
-      state.keptByNone = true
-      response = keptByNone(context.delivery.cdnContext, response, event, replacement ? CACHE_TAG_HEADERS : [])
-    }
-  }
-  return withETag(context.delivery.responseContext, response, event, request)
-}
-
-async function beforeResponse(pass: Pass, response: Response): Promise<Response> {
-  const { context, event, state } = pass
-  if (!mayRunHook(context.setupContext.hooks, "beforeResponse")) return response
-  const wasPrivateReplacement = privateReplacement(event, response)
-  try {
-    await context.setupContext.hooks.callHook("beforeResponse", event, response)
-  } catch (error) {
-    await report(context.errorsContext, error, event, "hook", { handled: false })
-  }
-  // The hook can read private data or change the cache headers.
-  if (wasPrivateReplacement || privateReplacement(event, response))
-    return keptByNone(context.delivery.cdnContext, response, event, CACHE_TAG_HEADERS)
-  const privateAnswer =
-    state.keptByNone && !state.readNoStore && !hasNonce(response)
-      ? sharedPastRule(context.delivery.cdnContext, response, event)
-      : !cdnMayKeep(context.delivery.cdnContext, response, event)
-  return privateAnswer ? keptByNone(context.delivery.cdnContext, response, event) : response
+  return response
 }
 
 function recordRequest({ context, event, request, url, state }: Pass, response: Response): Response {
@@ -197,7 +150,21 @@ function finish(pass: Pass, answer: Response): Response {
 
 export async function finishResponse(pass: Pass, response: Response): Promise<Response> {
   response = await settle(pass, response)
-  response = await applyHeaders(pass, response)
-  response = await beforeResponse(pass, response)
+  response = applyHeaders(pass, response)
+  const { context, event, request } = pass
+  const { cdnContext, responseContext } = context.delivery
+  const why = keptBack(cdnContext, response, event)
+  response = why ? keptByNone(cdnContext, response, why) : withCdnTags(cdnContext, response, event, request)
+  response = await withETag(responseContext, response, event, request)
+  if (mayRunHook(context.setupContext.hooks, "beforeResponse")) {
+    try {
+      await context.setupContext.hooks.callHook("beforeResponse", event, response)
+    } catch (error) {
+      await report(context.errorsContext, error, event, "hook", { handled: false })
+    }
+    // The hook can remove a cookie or the sharing header on a guarded answer.
+    const after = why === "visitor" ? why : (keptBack(cdnContext, response, event) ?? why)
+    if (after) response = keptByNone(cdnContext, response, after)
+  }
   return finish(pass, response)
 }

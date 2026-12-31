@@ -7,7 +7,7 @@ import {
   inject,
   untracked,
 } from '@angular/core'
-import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core'
+import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
 import type { ComboboxRuntime } from '@hamur/ui-dom/popups/comboboxRuntime'
 import {
   getTokenFieldHTML,

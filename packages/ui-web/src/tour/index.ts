@@ -1,4 +1,4 @@
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import {
   createTourHandle,
   TourHandle,

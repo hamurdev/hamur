@@ -14,11 +14,11 @@
 import { armRoutedEvent, endRoutedDispatch } from '@hamur/ui-dom/popups/dismiss'
 import {
   changeKey,
-  createInstance,
   defaultKey,
   isAttributeOption as isAttribute,
   parseAttribute as parse,
-} from '@hamur/ui-core/primitive/index'
+} from '@hamur/ui-core/primitive/options'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
 import type {
   AnyInstance,
   OptionDescriptor,

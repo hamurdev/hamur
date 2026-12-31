@@ -9,7 +9,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { defaultItemEquality } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import type { GroupFieldInput } from '@hamur/ui-dom/primitive/groupField'
 import {
   TREE_SELECT_ICON,

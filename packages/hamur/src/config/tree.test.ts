@@ -157,6 +157,59 @@ import { defineConfig } from ${USE}\nexport default defineConfig(() => ({ framew
   ])
 })
 
+test("a local layer reached through the app link and its real path uses the app's spelling once", async () => {
+  const dir = await files({
+    "unrelated/package.json": "{}",
+    "workspace/app/layers/base/hamur.config.ts": layer("{}"),
+  })
+  const app = join(dir, "workspace/app")
+  const rootDir = join(dir, "unrelated/link")
+  await symlink(app, rootDir, "junction")
+  await symlink(join(app, "layers/base"), join(app, "alias"), "junction")
+  await Bun.write(
+    join(app, "hamur.config.ts"),
+    `import base from "./alias/hamur.config.ts";
+import again from ${JSON.stringify(join(app, "layers/base/hamur.config.ts"))};
+import { defineConfig } from ${USE}
+export default defineConfig(() => ({ framework: "x", use: [base(), again()] }));`,
+  )
+  const config = await loadConfig({ rootDir })
+  const root = join(rootDir, "layers/base")
+  expect(config.layers).toHaveLength(1)
+  expect(config.layers[0]).toMatchObject({
+    rootDir: root,
+    srcDir: join(root, "app"),
+    serverDir: join(root, "server"),
+    publicDir: join(root, "public"),
+  })
+})
+
+test("layers outside a linked app keep their own roots, including a workspace and a link in the app", async () => {
+  const dir = await files({
+    "app/package.json": "{}",
+    "app-base/hamur.config.ts": layer("{}"),
+    "workspace/package.json": '{ "name": "workspace", "exports": "./hamur.config.ts" }',
+    "workspace/hamur.config.ts": layer("{}"),
+    "other/hamur.config.ts": layer("{}"),
+    "app/hamur.config.ts": `import base from "../app-base/hamur.config.ts";
+import workspace from "workspace";
+import other from "./other/hamur.config.ts";
+import { defineConfig } from ${USE}
+export default defineConfig(() => ({ framework: "x", use: [base(), workspace(), other()] }));`,
+  })
+  const rootDir = join(dir, "link")
+  await symlink(join(dir, "app"), rootDir, "junction")
+  await mkdir(join(rootDir, "node_modules"))
+  await symlink(join(dir, "workspace"), join(rootDir, "node_modules/workspace"), "junction")
+  await symlink(join(dir, "other"), join(rootDir, "other"), "junction")
+  const config = await loadConfig({ rootDir })
+  expect(config.layers.map((entry) => entry.rootDir)).toEqual([
+    join(dir, "app-base"),
+    join(dir, "workspace"),
+    join(dir, "other"),
+  ])
+})
+
 test("a module and a layer made by a second copy of hamur are recognised by their Symbol.for brand", async () => {
   const dir = await files({
     "copy/made.ts": `export const copy = Object.assign((options) => Object.freeze({ "~use": copy, options: options ?? {} }), { meta: { name: "copied" } });

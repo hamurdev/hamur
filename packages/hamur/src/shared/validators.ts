@@ -37,6 +37,20 @@ function httpDate(value: string): number {
   return time.toUTCString() === value ? time.getTime() : NaN
 }
 
+/** RFC 9110 §13.2.2: an existing file must pass If-Match (strong comparison) or, in its absence, If-Unmodified-Since. */
+export function filePreconditionFailed(request: Headers, answer: Headers, file: { mtimeMs: number }): boolean {
+  const match = request.get("if-match")
+  if (match !== null) {
+    if (match.trim() === "*") return false
+    const etag = answer.get("etag")
+    if (!etag?.startsWith('"')) return true
+    for (const tag of entityTags(match)) if (tag === etag) return false
+    return true
+  }
+  const since = request.get("if-unmodified-since")
+  return since !== null && Math.floor(file.mtimeMs / 1000) * 1000 > httpDate(since)
+}
+
 /** RFC 9110 §13.1.2–3: If-None-Match takes precedence, and * matches any existing representation. */
 export function validatorsMatch(request: Pick<Headers, "get">, answer: Headers): boolean {
   const tags = request.get("if-none-match")

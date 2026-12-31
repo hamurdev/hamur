@@ -369,6 +369,7 @@ async function imported(files: Record<string, string>, markdown: { html?: boolea
     options: {
       rootDir: root,
       srcDir: join(root, "app"),
+      serverDir: join(root, "server"),
       layers: [],
       buildDir: join(root, ".hamur"),
       markdown,
@@ -527,6 +528,7 @@ async function withImages(files: Record<string, string>, extra: { routes?: unkno
     options: {
       rootDir: root,
       srcDir: join(root, "app"),
+      serverDir: join(root, "server"),
       layers: [],
       buildDir: join(root, ".hamur"),
       markdown: {},

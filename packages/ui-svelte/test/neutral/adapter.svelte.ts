@@ -21,7 +21,7 @@ import { PromptInput } from '../../src/prompt-input'
 import { SortableList } from '../../src/sortable-list'
 import { Treegrid } from '../../src/treegrid'
 import { Virtualizer } from '../../src/virtualizer'
-import { getVirtualizerValueKey } from '@hamur/ui-dom'
+import { getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import {
   commitEffects,
   createConverter,

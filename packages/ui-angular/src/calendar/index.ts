@@ -78,7 +78,7 @@ export type {
   CalendarVisibleYearChangeEvent,
   CalendarYearGridContentContext,
 } from './types'
-export { getCalendarMonthOptions, getCalendarYearOptions } from '@hamur/ui-core'
+export { getCalendarMonthOptions, getCalendarYearOptions } from '@hamur/ui-core/calendar'
 
 /** The parts both day calendars share, after their Root. */
 export const CALENDAR_PARTS = [

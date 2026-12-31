@@ -1,4 +1,6 @@
-import { dispatchClickWithModifiers, makeEventPreventable, realm } from '@hamur/ui-core'
+import { dispatchClickWithModifiers } from '@hamur/ui-core/events'
+import { makeEventPreventable } from '@hamur/ui-core/props'
+import { realm } from '@hamur/ui-core/primitive/env'
 import type { AnyInstance, BoundPart, PartHandle, SlotRecord } from '@hamur/ui-core'
 import { afterCurrentAnimations, onFrame } from '../popups/animations'
 

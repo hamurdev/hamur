@@ -13,7 +13,7 @@ import {
   ApplicationRef,
 } from '@angular/core'
 import type { Provider } from '@angular/core'
-import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core'
+import { getHiddenInputStyle, handleHiddenInputInvalid } from '@hamur/ui-core/checked-control'
 import type { TransferListActionName, TransferListSide } from '@hamur/ui-core'
 import { getListboxHiddenInputs } from '@hamur/ui-dom/listbox'
 import {

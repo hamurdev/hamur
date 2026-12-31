@@ -1678,6 +1678,7 @@ function setupNavigator({
     },
     destroy() {
       state.destroyed = true
+      state.counter++
       clearNavigateTarget(navigator)
       if (islandHost()?.navigator === navigator) setIslandHost(undefined)
       if (activeStore === errorStore) setErrorStore(undefined)
@@ -1696,6 +1697,7 @@ function setupNavigator({
       chunkQueue.clear()
       for (const cleanup of cleanups.splice(0)) cleanup()
       listeners.clear()
+      if (!settled()) setState({ state: "idle" })
       for (const waiter of [...waiters]) waiter()
       disposeAnnouncers(app)
     },

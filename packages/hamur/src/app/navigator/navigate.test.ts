@@ -224,6 +224,17 @@ test("a navigation that starts while a resumed page rebuilds its route waits for
   expect(from.at(-1)).toBe("about")
 })
 
+test("a resumed page destroyed while its error page loads never paints the error", async () => {
+  const { app, navigator, loaded, updates } = resumedIndex({})
+  const store = app.error!
+  store.show(createError({ status: 409 }))
+  expect(loaded).toEqual(["error"])
+  navigator.destroy()
+  await settle()
+  expect(updates).toEqual([])
+  expect(store.get()).toBeUndefined()
+})
+
 test("showError on a resumed page loads the error page and paints it", async () => {
   const { app, loaded, updates } = resumedIndex({ title: "Home" })
   setErrorStore(app.error)

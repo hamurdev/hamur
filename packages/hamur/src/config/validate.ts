@@ -50,6 +50,7 @@ import {
   BUILD_CONFIG,
   BUN_COMPILE_CONFIG,
   closedSectionProblems,
+  type ConfigProblems,
   CLOUDFLARE_CONFIG,
   CLOUDFLARE_PAGES_CONFIG,
   CSP_DIRECTIVE_NAME,
@@ -300,13 +301,6 @@ export const EXPERIMENTAL_MOVED: Readonly<Record<string, string>> = {
 /** Keys that were removed: the key under `experimental`, then the version that removed it and what replaces it. */
 export const EXPERIMENTAL_REMOVED: Readonly<Record<string, { version: string; replacement: string }>> = {}
 
-/** The problems of `site`. */
-function siteProblems(config: HamurConfig): string[] {
-  const problems: string[] = []
-  closedSectionProblems("site", SITE_CONFIG, config.site, config as Record<string, unknown>, problems)
-  return problems
-}
-
 /** The keys `parseMarkdown` and the build read; later keys are checked by the items that build them. */
 function markdownProblems(value: unknown, config: HamurConfig, problems: string[]): void {
   if (value === undefined) return
@@ -385,9 +379,9 @@ function highlightProblems(value: unknown, problems: string[]): void {
 }
 
 /** Type and enum problems of the merged config, one line each. Defaults are valid, so a line always names a user value. */
-export function validateConfig(config: HamurConfig): string[] {
+export function validateConfig(config: HamurConfig, problems: ConfigProblems = []): string[] {
   const root = config as Record<string, unknown>
-  const problems: string[] = [
+  problems.push(
     ...removedImportKeyProblems(config),
     ...(root.appConfig !== undefined ? [REMOVED_APP_CONFIG] : []),
     ...(root.alias !== undefined ? [REMOVED_ALIAS] : []),
@@ -396,8 +390,8 @@ export function validateConfig(config: HamurConfig): string[] {
       ? [REMOVED_KEYED_COMPOSABLES]
       : []),
     ...removedEnvProblems(config),
-    ...siteProblems(config),
-  ]
+  )
+  closedSectionProblems("site", SITE_CONFIG, config.site, root, problems)
   const at = (path: string) => valueAt(config, path)
 
   topLevelProblems("agentRules", root, problems)
@@ -508,14 +502,13 @@ export function validateConfig(config: HamurConfig): string[] {
       ? Object.keys(cache.profiles).filter((name) => PROFILE_NAME.test(name))
       : []
   if (at("routeRules") !== undefined)
-    problems.push(
-      ...routeRuleProblems(
-        at("routeRules"),
-        at("server.maxRequestBodySize"),
-        at("app"),
-        [...Object.keys(BUILTIN_CACHE_PROFILES), ...profiles],
-        pagesFolderOf(at("srcDir"), at("dir.pages")),
-      ),
+    routeRuleProblems(
+      at("routeRules"),
+      at("server.maxRequestBodySize"),
+      at("app"),
+      [...Object.keys(BUILTIN_CACHE_PROFILES), ...profiles],
+      pagesFolderOf(at("srcDir"), at("dir.pages")),
+      problems,
     )
   topLevelProblems("ignore", root, problems)
   topLevelProblems("ignorePrefix", root, problems)
@@ -656,10 +649,14 @@ export function routeRuleProblems(
   app: unknown,
   profiles: readonly string[] = Object.keys(BUILTIN_CACHE_PROFILES),
   pagesFolder = "app/pages",
+  problems: ConfigProblems = [],
 ): string[] {
-  if (!isObject(rules)) return [`routeRules must be an object of patterns to rules (got ${show(rules)})`]
+  if (!isObject(rules)) {
+    problems.push(`routeRules must be an object of patterns to rules (got ${show(rules)})`)
+    return problems
+  }
   const { baseURL, caseSensitive }: Record<string, unknown> = isObject(app) ? app : {}
-  const problems: string[] = []
+  const start = problems.length
   for (const [key, value] of Object.entries(rules)) {
     const problem = routeRuleKeyProblem(key)
     if (problem) {
@@ -677,13 +674,13 @@ export function routeRuleProblems(
       problems.push(`${at} must be an object (got ${show(value)})`)
       continue
     }
-    problems.push(...ruleProblems(key, at, value, maxRequestBodySize, [], profiles, pagesFolder))
+    ruleProblems(key, at, value, maxRequestBodySize, [], profiles, pagesFolder, problems)
   }
-  if (!problems.length && caseSensitive === false)
+  if (problems.length === start && caseSensitive === false)
     for (const [key, value] of Object.entries(rules))
       for (const rule of (Array.isArray(value) ? value : [value]) as RuleEntry[])
         problems.push(...ownPathProblems(key, rule, baseURL))
-  if (!problems.length) {
+  if (problems.length === start) {
     try {
       for (const key of cookieKeyConflicts(rules as RouteRuleTable, "varies", caseSensitive !== false))
         problems.push(
@@ -822,14 +819,16 @@ function ruleProblems(
   captures: string[],
   profiles: readonly string[],
   pagesFolder: string,
+  problems: ConfigProblems = [],
 ): string[] {
-  const problems: string[] = []
   const scope = { pattern, at, rule, captures, profiles, maxRequestBodySize }
   for (const name of Object.keys(ROUTE_RULE_KEYS) as Array<keyof typeof ROUTE_RULE_KEYS>) {
     const value = rule[name]
     if (value === undefined) continue
+    const start = problems.length
     ROUTE_RULE_KEYS[name].check?.(value, `${at}.${name}`, problems, scope)
     ROUTE_RULE_CHECKS[name]?.(value, `${at}.${name}`, problems, scope)
+    if (problems.paths) for (let i = start; i < problems.length; i++) problems.paths[i] = ["routeRules", pattern, name]
   }
   if ("appMiddleware" in rule)
     problems.push(`${at}.appMiddleware was removed; put the middleware in ${folderConfigOf(pattern, pagesFolder)}`)

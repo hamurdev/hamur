@@ -1,16 +1,17 @@
 import { getComputedStyle, isShadowRoot } from '@floating-ui/utils/dom'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   TABLE_OF_CONTENTS_DEFAULTS,
   getTableOfContentsDuplicateWarning,
   getTableOfContentsLabels,
   getTableOfContentsTargetWarning,
   getTableOfContentsValue,
-  isSkipNavLinkActivation,
-  resolveScrollInset,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/table-of-contents'
+import { isSkipNavLinkActivation } from '@hamur/ui-core/skip-nav-link'
 import type { TableOfContentsLabels } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, linked, opt } from '@hamur/ui-core/primitive/index'
+import { resolveScrollPadding } from './scroll-anchoring'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   ChangeDetails,
@@ -174,8 +175,8 @@ function createRootApi(context: Context<typeof tableOfContentsOptions, {}>): Tab
         const size = root.clientHeight
         const start = root.getBoundingClientRect().top + root.clientTop
         const { top, bottom } = link.getBoundingClientRect()
-        const before = top - start - resolveScrollInset(style.scrollPaddingTop, size)
-        const after = bottom - start - size + resolveScrollInset(style.scrollPaddingBottom, size)
+        const before = top - start - resolveScrollPadding(style.scrollPaddingTop, size)
+        const after = bottom - start - size + resolveScrollPadding(style.scrollPaddingBottom, size)
         if (before < 0) root.scrollTop += before
         else if (after > 0) root.scrollTop += Math.min(after, before)
       }

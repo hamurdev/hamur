@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { createVirtualizerHost, createVirtualizerRegistry } from '@hamur/ui-dom'
+import { createVirtualizerHost, createVirtualizerRegistry } from '@hamur/ui-dom/virtualizer-host'
 import type {
   VirtualizerHost,
   VirtualizerHostConfiguration,

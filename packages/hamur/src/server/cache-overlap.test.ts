@@ -87,7 +87,7 @@ async function setup(prefix = false) {
       produce,
       (promise) => void waits.push(promise),
       (error) => void errors.push(error),
-      () => store,
+      () => (store ? "store" : "own"),
       undefined,
       undefined,
       [],

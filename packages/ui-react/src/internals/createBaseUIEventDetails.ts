@@ -1,7 +1,7 @@
 import {
   createChangeEventDetails as coreCreateChangeEventDetails,
   createGenericEventDetails as coreCreateGenericEventDetails,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/events'
 import type { REASONS } from './reasons'
 
 interface ReasonToEventMap {

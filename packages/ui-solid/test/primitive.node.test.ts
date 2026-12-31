@@ -14,7 +14,7 @@ describe('the Solid renderer source', () => {
     expect(specifiers.length).toBeGreaterThan(0)
     for (const specifier of specifiers) {
       expect(specifier).toMatch(
-        /^(solid-js|@solidjs\/web|@hamur\/ui-core|@hamur\/ui-(core|dom)\/primitive\/index|\.\/(props|keydownDeferral|release|useRegistered))$/,
+        /^(solid-js|@solidjs\/web|@hamur\/ui-core\/props|@hamur\/ui-core\/primitive\/(index|instance|options)|@hamur\/ui-dom\/primitive\/index|\.\/(props|keydownDeferral|release|useRegistered))$/,
       )
     }
   })

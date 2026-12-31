@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getCarouselValueText } from '@hamur/ui-core'
+  import { getCarouselValueText } from '@hamur/ui-core/carousel'
   import { getCarouselStateModel } from '@hamur/ui-dom/carousel'
   import { useInstance, useSelect } from '../internals/primitive.svelte'
   import type { CarouselValueState } from './types'

@@ -1,6 +1,6 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  isComposingKeyEvent,
-  REASONS,
   WHEEL_PICKER_DEFAULT_VISIBLE_COUNT,
   WHEEL_PICKER_DEFAULTS,
   WHEEL_PICKER_INDICATOR_STYLE,
@@ -11,9 +11,6 @@ import {
   WHEEL_PICKER_VALUE_KEYS,
   WHEEL_PICKER_VISIBLE_COUNT,
   areWheelPickerItemsEqual,
-  compareItemEquality,
-  defaultItemEquality,
-  findItemIndex,
   getWheelPickerColumnStyle,
   getWheelPickerIndex,
   getWheelPickerKeyTarget,
@@ -21,11 +18,16 @@ import {
   getWheelPickerRestIndex,
   matchesWheelPickerLabel,
   pairWheelPickerLabels,
-  stringifyAsLabel,
-  stringifyAsValue,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/wheel-picker'
+import {
+  compareItemEquality,
+  defaultItemEquality,
+  findItemIndex,
+} from '@hamur/ui-core/item-equality'
+import { stringifyAsLabel, stringifyAsValue } from '@hamur/ui-core/value-label'
 import type { ItemEqualityComparer, WheelPickerChangeReason } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, linked, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
 import type {
   AnyInstance,
   Context,

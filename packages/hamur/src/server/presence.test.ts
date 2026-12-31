@@ -130,6 +130,18 @@ test("a join whose member would make the members here more than 16 MiB of JSON, 
   big.stop.abort()
 })
 
+test("an abort during a presence join releases the topic and drops the first list", async () => {
+  const topics = new PresenceTopics()
+  const stop = new AbortController()
+  const lists = readPresence(stop.signal, (push) => {
+    const leave = topics.join("room:joining", { id: "ada" }, push)
+    stop.abort()
+    return leave
+  })
+  expect(topics.size).toBe(0)
+  expect((await lists.next()).done).toBe(true)
+})
+
 test("a leave that throws still ends the waiting reads", async () => {
   const lists = readPresence(new AbortController().signal, () => () => {
     throw new Error("the request is over")

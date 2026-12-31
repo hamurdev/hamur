@@ -1,7 +1,7 @@
 import { createComponent, onSettled, untrack } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type { FloatingPanelStage } from '@hamur/ui-core'
-import { awakeApi } from '@hamur/ui-core/primitive/index'
+import { awakeApi } from '@hamur/ui-core/primitive/instance'
 import { floatingPanelPrimitive } from '@hamur/ui-dom/floating-panel'
 import type { FloatingPanelRuntime } from '@hamur/ui-dom/floating-panel'
 import type { DialogPopupState } from '../dialog/context'

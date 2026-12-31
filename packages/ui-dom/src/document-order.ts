@@ -1,4 +1,4 @@
-import { compareItemEquality } from '@hamur/ui-core'
+import { compareItemEquality } from '@hamur/ui-core/item-equality'
 import type { ItemEqualityComparer } from '@hamur/ui-core'
 
 export function registeredByValue<

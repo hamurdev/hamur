@@ -1288,6 +1288,8 @@ describe("hashed assets as Bun.serve routes", () => {
   }
   const variants = {
     routed: "",
+    plain: "compress: false",
+    unregistered: "compress: false, staticRoutesMax: 0",
     handler: `staticRoutesMax: 0`,
     capped: `staticRoutesMax: 10`,
     ruled: ``,
@@ -1352,10 +1354,55 @@ describe("hashed assets as Bun.serve routes", () => {
     }
   })
 
+  test("a registered file without compression answers like the handler", async () => {
+    const path = entry("plain")
+    const first = await answer("plain", path)
+    const etag = Object.fromEntries(first.headers).etag!
+    const stale = { "if-unmodified-since": new Date(0).toUTCString() }
+    const cases: [RequestInit, number][] = [
+      [{}, 200],
+      [{ method: "HEAD" }, 200],
+      [{ headers: { "if-match": '"x"' } }, 412],
+      [{ headers: stale }, 412],
+      [{ headers: { ...stale, "if-match": "*" } }, 200],
+      [{ headers: { "if-match": '"x"', "if-none-match": "*" } }, 412],
+      [{ headers: { "if-none-match": etag } }, 304],
+      [{ headers: { range: "bytes=2-5" } }, 206],
+      [{ headers: { range: "bytes=-0" } }, 416],
+    ]
+    for (const [init, status] of cases) {
+      const handled = await answer("unregistered", path, init)
+      const routed = await answer("plain", path, init)
+      const headers = Object.fromEntries(routed.headers)
+      expect(routed.status).toBe(status)
+      if (status === 412 || status === 416) {
+        expect(headers["cache-control"]).toBeUndefined()
+        expect(headers.etag).toBeUndefined()
+      }
+      expect(routed).toEqual(handled)
+      expect(headers["x-content-type-options"]).toBe("nosniff")
+      if (init.method === "HEAD") expect(headers["content-length"]).toBe(String(first.body.length))
+    }
+    expect((await seen("plain"))[path]).toBeUndefined()
+  })
+
   test("the routed server answers the shared file without the handler and the route chunk with it", async () => {
     expect((await seen("routed"))[entry("routed")]).toBeUndefined()
     expect((await seen("routed"))[routeChunk("routed")]).toBeGreaterThan(0)
     expect((await seen("handler"))[entry("routed")]).toBeGreaterThan(0)
+  })
+
+  test.each(["routed", "handler"])("%s: an unsatisfiable range of the client entry", async (name) => {
+    const path = entry(name)
+    const full = await answer(name, path)
+    const size = full.body.length
+    const short = await answer(name, path, { headers: { range: `bytes=${size}-` } })
+    const headers = Object.fromEntries(short.headers)
+    expect([short.status, short.body.length, headers["content-range"]]).toEqual([416, 0, `bytes */${size}`])
+    expect(headers["x-content-type-options"]).toBe("nosniff")
+    expect(headers["cache-control"]).toBeUndefined()
+    expect(headers.etag).toBeUndefined()
+    expect(await answer(name, path)).toEqual(full)
   })
 
   test("HEAD matches the handler's HEAD", async () => {

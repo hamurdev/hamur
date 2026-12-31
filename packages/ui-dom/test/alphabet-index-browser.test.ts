@@ -170,8 +170,10 @@ describe.skipIf(typeof document === 'undefined')('AlphabetIndex in a browser', (
     { sizes = LETTERS.map(() => 20), before = 0, after = 0 } = {},
   ) => {
     const { root, ...rendered } = render(scroller, { sections: false })
+    // The tracker observes the scroller's direct children while the rows are measured.
+    root.style.height = '100%'
     if (before) box(`height:${before}px`, root)
-    const element = box('', root)
+    const element = box('height:0', root)
     if (after) box(`height:${after}px`, root)
     const spacer = box('position:relative', element)
     const layer = box('position:absolute;inset:0 0 auto', spacer)
@@ -205,8 +207,9 @@ describe.skipIf(typeof document === 'undefined')('AlphabetIndex in a browser', (
     const drawn = new Map<string, Drawn>()
     // As a keyed renderer draws: an element that stays is never moved, so it keeps the focus.
     const draw = () => {
-      const { sections, totalSize, windowOffset } = controller.getRenderSnapshot()
-      spacer.style.height = `${totalSize}px`
+      const { sections, spacerSize, windowOffset } = controller.getRenderSnapshot()
+      spacer.style.height = `${spacerSize}px`
+      element.style.marginBottom = spacer.style.height
       layer.style.transform = `translateY(${windowOffset}px)`
       const groups = sections.map((section) => {
         const letter = LETTERS[section.group]

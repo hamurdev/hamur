@@ -1,6 +1,6 @@
 import type { Middleware, VirtualElement } from '@floating-ui/dom'
 import { isElement } from '@floating-ui/utils/dom'
-import { findLineIndex, getInlineReferenceRect, getLineRects } from '@hamur/ui-core'
+import { findLineIndex, getInlineReferenceRect, getLineRects } from '@hamur/ui-core/inline-rect'
 import type { ClientRectsReference, InlineRectPoint } from '@hamur/ui-core'
 import type { RefLike } from './types'
 

@@ -2330,7 +2330,10 @@ ancestor (shadow-safe `closest`), the one sharing the deepest ancestor with the 
 its document (shadow-safe `activeElement`, ancestors walked through shadow hosts), the most recently
 mounted on a tie, and warns once in development when there is none. The message joins that part's
 batch for its politeness (an identical one once), written in a microtask, or 200 ms after the
-mount for a younger part: the region's children become one `div` per message, the last one marked
+mount for a younger part. If the region becomes hidden or inert during that delay, the queued
+messages move to an accessible region with the same politeness, preserving call order and the
+new region's mount delay. Unmounting still drops the queue. The region's children become one
+`div` per message, the last one marked
 with `LIVE_REGION_MARKER` when `getLiveRegionText` says the batch repeats; each region empties 7000
 ms after its last write (`Timeout`). `getLiveRegionText(text, lastText, regionText)` in
 `live-status.ts` is the repeat rule `LiveStatus.announce` uses too.

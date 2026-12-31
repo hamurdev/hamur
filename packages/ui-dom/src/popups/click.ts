@@ -1,5 +1,5 @@
 import { getTarget } from '@hamur/ui-utils/shadowDom'
-import { createChangeEventDetails, REASONS } from '@hamur/ui-core'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import { isTypeableElement } from './element'
 import { isMouseLikePointerType, isReactEvent, isVirtualPointerEvent } from './event'
 import { Frame, Timeout } from './timeout'

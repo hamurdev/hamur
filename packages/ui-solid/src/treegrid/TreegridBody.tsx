@@ -2,7 +2,7 @@ import { createComponent, createEffect, createMemo, For, merge, untrack } from '
 import type { Accessor } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import type { TreeRow } from '@hamur/ui-core'
-import { getVirtualizerValueKey } from '@hamur/ui-dom'
+import { getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import type { TreegridOptions } from '@hamur/ui-dom/treegrid-primitive'
 import type { PartProps } from '../internals/Element'
 import {
