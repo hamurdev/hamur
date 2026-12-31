@@ -110,6 +110,10 @@ const OWNERS = [
 // Browsers snap a padding to a layout unit, and the computed value is the one before.
 const EDGE_ROUNDING = 0.04
 
+/** The focus event a target sent before anything listened for it. */
+const focusOf = (target: Element) =>
+  Object.defineProperty(new FocusEvent('focus'), 'target', { value: target })
+
 const parentOf = (element: Element): Node | null =>
   element.assignedSlot ?? element.parentNode ?? null
 
@@ -223,7 +227,9 @@ const owners = new WeakMap<Element, (text: OwnedText) => Membership>()
 function createOwner(owner: Element) {
   const texts = new Set<OwnedText>()
   let lead: OwnedText | null = null
-  let focus: Event
+  let focus: Event | undefined
+  // Whether the focus the owner has now reached a cut Text.
+  let reached = false
   let handOver = false
   let queued = false
   const cut = () =>
@@ -237,8 +243,9 @@ function createOwner(owner: Element) {
   const show = () => {
     lead = cut().at(0) ?? null
     if (!lead) return
+    reached = true
     handOver = false
-    lead.follow(focus, strings)
+    lead.follow((focus ??= focusOf(owner)), strings)
   }
   // Texts measured or removed together count once all of them are.
   const update = () => {
@@ -246,7 +253,7 @@ function createOwner(owner: Element) {
     queued = true
     queueMicrotask(() => {
       queued = false
-      if (!handOver) lead?.refresh()
+      if (reached && !handOver) lead?.refresh()
       else if (activeElement(ownerDocument(owner)) === owner) show()
     })
   }
@@ -260,12 +267,15 @@ function createOwner(owner: Element) {
       addEventListener(owner, 'focus', (event: Event) => {
         for (const text of Array.from(texts)) text.measure()
         focus = event
+        reached = false
         handOver = false
         show()
       }),
       addEventListener(owner, 'blur', (event: Event) => {
         for (const text of Array.from(texts)) if (text === lead || text.open()) text.follow(event)
         lead = null
+        focus = undefined
+        reached = false
       }),
     )
   let stop: (() => void) | undefined
@@ -311,6 +321,8 @@ function createTruncatedTextRuntime(kernel: PopupKernel) {
     whole: '',
     shared: null as (() => string) | null,
     measured: false,
+    /** Whether the focus the Text itself has now found it cut. */
+    focused: false,
   }
   let tooltip: TooltipRuntime | null = null
 
@@ -452,6 +464,7 @@ function createTruncatedTextRuntime(kernel: PopupKernel) {
         syncTooltip()
       })
       text.membership?.measured(led)
+      if (truncated && changed && !text.membership) queueMicrotask(() => focusLate(element))
       const { open, defaultOpen, disabled: off } = options() as Props
       if (first && truncated && !off && open === undefined && defaultOpen) {
         ensure().store.set('open', true as never)
@@ -465,11 +478,19 @@ function createTruncatedTextRuntime(kernel: PopupKernel) {
     }
   }
 
+  function focusLate(element: HTMLElement) {
+    if (text.element !== element || text.focused) return
+    if (activeElement(ownerDocument(element)) !== element) return
+    instance.batch(() => textEvent('focus', focusOf(element)))
+  }
+
   function textEvent(type: string, event: Event) {
     const element = text.element
     if (!element) return
     if (type === 'pointerenter' && !state.open) text.shared = null
     if (type === 'pointerenter' || type === 'focus') text.observation?.measure()
+    if (type === 'blur') text.focused = false
+    else if (type === 'focus' && state.truncated && !options().disabled) text.focused = true
     if (tooltip || (state.truncated && !options().disabled)) {
       ensure().triggerEvent(type, event, element, textPart.props)
     }
