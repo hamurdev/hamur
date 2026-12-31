@@ -3,6 +3,7 @@ import type { VNode } from 'vue'
 import type { AgentAvatarPartState } from '@hamur/ui-core'
 import { agentAvatarPrimitive, agentAvatarTags } from '@hamur/ui-dom/agent-avatar'
 import { createBareParts } from '../primitive'
+import { labelledRoot } from '../labelledLife'
 import type { Parts } from '../primitive'
 
 export { AGENT_AVATAR_STATES } from '@hamur/ui-core/agent-avatar'
@@ -32,10 +33,9 @@ export const AgentAvatarFaceDataAttributes = DATA_ATTRIBUTES
 
 const parts: Parts<typeof agentAvatarPrimitive, typeof agentAvatarTags> =
   /* @__PURE__ */ createBareParts(agentAvatarPrimitive, agentAvatarTags, {
-    props: { ariaLabel: String, ariaLabelledby: String },
-    setup: () => ({
-      attrs: (attrs) => attrs,
-      after: () => [],
+    ...labelledRoot,
+    setup: (...args) => ({
+      ...labelledRoot.setup!(...args),
       end: (): VNode[] => [h(parts.Status)],
     }),
   })
