@@ -270,7 +270,7 @@ export class CompositeRootController {
    * Builds the change details, asks the adapter's callback when the index differs, and commits
    * unless the callback canceled. Returns the details, or `null` when canceled.
    */
-  #request(
+  private request(
     index: number,
     reason: CompositeChangeReason,
     event?: unknown,
@@ -295,7 +295,7 @@ export class CompositeRootController {
 
   /** Moves the tab stop from outside the key path (`none`). */
   onHighlightedIndexChange = (index: number, shouldScrollIntoView = false) => {
-    if (!this.#request(index, 'none') || !shouldScrollIntoView) {
+    if (!this.request(index, 'none') || !shouldScrollIntoView) {
       return
     }
     const params = this.getParams()
@@ -309,7 +309,7 @@ export class CompositeRootController {
     if (this.#isMovingFocus) {
       return
     }
-    this.#request(index, 'focus-in', event)
+    this.request(index, 'focus-in', event)
   }
 
   onMapChange = (map: Map<Element, CompositeMetadata<any>>) => {
@@ -589,7 +589,7 @@ export class CompositeRootController {
   }
 
   #commitKeyboardMove(index: number, event: CompositeKeyboardEvent) {
-    const details = this.#request(index, 'keyboard', event)
+    const details = this.request(index, 'keyboard', event)
     if (!details) {
       return
     }
