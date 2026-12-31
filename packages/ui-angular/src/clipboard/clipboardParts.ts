@@ -1,5 +1,5 @@
 import { ElementRef, inject } from '@angular/core'
-import { getClipboardInputValue } from '@hamur/ui-core'
+import { getClipboardInputValue } from '@hamur/ui-core/clipboard'
 import type { ClipboardValue } from '@hamur/ui-core'
 import { clipboardPrimitive } from '@hamur/ui-dom/clipboard'
 import { useContent } from '../internals/content'

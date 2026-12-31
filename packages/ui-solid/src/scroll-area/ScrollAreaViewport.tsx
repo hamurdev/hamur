@@ -1,6 +1,6 @@
 import { createComponent } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { DISABLE_SCROLLBAR_CLASS_NAME } from '@hamur/ui-core'
+import { DISABLE_SCROLLBAR_CLASS_NAME } from '@hamur/ui-core/scroll-area'
 import type { PartProps } from '../internals/Element'
 import { withProps } from '../internals/withProps'
 import { ScrollAreaViewportContextProvider } from './context'

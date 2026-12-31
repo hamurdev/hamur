@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getMediaPlayerSnapshot } from '@hamur/ui-dom/media-player-primitive'
-  import { getMediaPlayerSeekValues } from '@hamur/ui-dom'
+  import { getMediaPlayerSeekValues } from '@hamur/ui-dom/media-player'
   import type { MediaPlayerApi } from '@hamur/ui-dom/media-player-primitive'
   import SliderRoot from '../slider/parts/SliderRoot.svelte'
   import type { SliderRootChangeEventDetails, SliderRootCommitEventDetails } from '../slider/types'

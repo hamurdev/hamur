@@ -1,6 +1,6 @@
 import { Fragment, Text, createTextVNode, onMounted, onUpdated, shallowRef } from 'vue'
 import type { VNode } from 'vue'
-import { getRatingValueText } from '@hamur/ui-core'
+import { getRatingValueText } from '@hamur/ui-core/rating'
 import type {
   ChangeEventDetails,
   FieldRootState,

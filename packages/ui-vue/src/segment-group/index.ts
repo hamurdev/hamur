@@ -7,13 +7,13 @@ import type {
   SegmentIndicatorActivationDirection,
 } from '@hamur/ui-core'
 import { radioGroupPrimitive } from '@hamur/ui-dom/radio-group'
+import { segmentGroupIndicatorPrehydrationScript } from '@hamur/ui-dom/segment-group-prehydration'
 import {
-  segmentGroupIndicatorPrehydrationScript,
   segmentGroupItemPrimitive,
   segmentGroupItemTags,
   segmentGroupPrimitive,
   segmentGroupTags,
-} from '@hamur/ui-dom'
+} from '@hamur/ui-dom/segment-group'
 import { LabelableKey, useLabelableContext } from '../internals'
 import { usePrehydrationScript } from '../prehydration'
 import { formControl } from '../primitive-form'

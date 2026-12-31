@@ -1,6 +1,7 @@
 import { booleanAttribute, computed, inject } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { getAccordionValue, type AccordionChangeEventDetails } from '@hamur/ui-core'
+import { getAccordionValue } from '@hamur/ui-core/accordion'
+import type { AccordionChangeEventDetails } from '@hamur/ui-core'
 import {
   accordionItemPrimitive,
   accordionPrimitive,

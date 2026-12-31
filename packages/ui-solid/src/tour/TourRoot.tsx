@@ -1,6 +1,6 @@
 import { createComponent, createEffect, createMemo, merge } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { awakeApi as runtime } from '@hamur/ui-core/primitive/index'
+import { awakeApi as runtime } from '@hamur/ui-core/primitive/instance'
 import type {
   TourLabels,
   TourMissingTarget,

@@ -2,7 +2,7 @@ import { agentAvatarPrimitive, agentAvatarTags } from '@hamur/ui-dom/agent-avata
 import { defineParts } from '../internals/primitive'
 import { ownParts } from '../internals/own-parts'
 
-export { AGENT_AVATAR_STATES } from '@hamur/ui-core'
+export { AGENT_AVATAR_STATES } from '@hamur/ui-core/agent-avatar'
 export type {
   AgentAvatarLabelOverrides,
   AgentAvatarLabels,

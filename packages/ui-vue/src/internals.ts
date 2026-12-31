@@ -17,18 +17,16 @@ import {
   watchPostEffect,
 } from 'vue'
 import type { ComputedRef, InjectionKey, Ref } from 'vue'
+import { createControllableState } from '@hamur/ui-core/controllable-state'
 import {
-  createControllableState,
   createFieldFocusTracker,
   DEFAULT_VALIDITY_STATE,
   FieldValidation,
-  getAriaLabelledBy,
   getCombinedFieldValidityData,
   getFormError,
   hasFormError,
-  mergeDescribedBy,
-  pickControlId,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/field'
+import { getAriaLabelledBy, mergeDescribedBy, pickControlId } from '@hamur/ui-core/labelable'
 import type {
   FieldControlRegistration,
   FieldRootState,
@@ -41,7 +39,7 @@ import type {
   ReactiveHost,
   Ref as CoreRef,
 } from '@hamur/ui-core'
-import { whenAnimationsFinished } from '@hamur/ui-dom'
+import { whenAnimationsFinished } from '@hamur/ui-dom/animations-finished'
 import { flushStyles } from '@hamur/ui-dom/popups/timeout'
 import type { FieldApi, FieldScope } from '@hamur/ui-dom/field'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'

@@ -1,9 +1,8 @@
+import { REASONS, toNativeEvent } from '@hamur/ui-core/events'
+import { createFieldFocusTracker } from '@hamur/ui-core/field'
 import {
-  REASONS,
-  createFieldFocusTracker,
   getColorAreaState,
   getColorAreaValueAtPointer,
-  getColorChannelGradient,
   getColorChannelState,
   getColorChannelValueAtPointer,
   getColorPickerFormValue,
@@ -12,17 +11,19 @@ import {
   getColorPickerTriggerLabel,
   getColorPickerValue,
   getColorWheelAngle,
-  getColorWheelGradient,
   getColorWheelThumbPosition,
   getColorWheelValueAtPointer,
-  parseColor,
-  reconcileWorkingColor,
   setColorAreaValue,
   setColorPickerChannel,
-  styleToString,
-  toNativeEvent,
+} from '@hamur/ui-core/colorPicker'
+import {
+  getColorChannelGradient,
+  getColorWheelGradient,
+  parseColor,
+  reconcileWorkingColor,
   toWorkingColor,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/color'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   Color,
   ColorAreaState,
@@ -37,15 +38,10 @@ import type {
   WorkingColor,
   WorkingColorSpace,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInputStyle,
-  linked,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInputStyle } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   AttrNames,

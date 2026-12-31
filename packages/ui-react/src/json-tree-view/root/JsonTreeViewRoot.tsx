@@ -11,7 +11,8 @@ import type {
   TreeRow,
 } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { TreeNameCheck, checkJsonTreeViewParts } from '@hamur/ui-dom'
+import { TreeNameCheck } from '@hamur/ui-dom/tree'
+import { checkJsonTreeViewParts } from '@hamur/ui-dom/json-tree-view'
 import { jsonTreeViewPrimitive } from '@hamur/ui-dom/json-tree-view'
 import type { JsonTreeViewApi, JsonTreeViewView } from '@hamur/ui-dom/json-tree-view'
 import { treePrimitive } from '@hamur/ui-dom/tree'

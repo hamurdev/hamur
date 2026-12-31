@@ -4,7 +4,8 @@ import {
   isAvatarFallbackVisible,
 } from '@hamur/ui-core/avatar'
 import type { ImageLoadingStatus } from '@hamur/ui-core/avatar'
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance, Context, StateView } from '@hamur/ui-core/primitive/index'
 import { getTarget } from '@hamur/ui-utils/shadowDom'
 import { createAnimationsFinished } from './popups/animations'

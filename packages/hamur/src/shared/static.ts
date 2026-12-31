@@ -1,4 +1,5 @@
-import { validatorsMatch } from "./validators.ts"
+import { fileError } from "./file-error.ts"
+import { filePreconditionFailed, validatorsMatch } from "./validators.ts"
 import { tryDecodeSegment } from "../router/pattern.ts"
 import { acceptedCodings } from "./accept.ts"
 import { stripBase } from "./url.ts"
@@ -12,6 +13,17 @@ export interface StaticFile {
   etag?: string
   /** Codings of the precompressed variants the table lists; set (possibly empty) only for a file the table lists. */
   encodings?: string[]
+  /** The file on disk and a `version` that differs for other content; unset where nothing can tell. */
+  disk?: { path: string; version: string }
+}
+
+/** The file whose whole content is the body of an answer, for a `GET` of a file with `disk`. */
+export type WholeFile = NonNullable<StaticFile["disk"]> & { size: number }
+
+const wholeFiles = new WeakMap<Response, WholeFile>()
+
+export function wholeFileOf(response: Response): WholeFile | undefined {
+  return wholeFiles.get(response)
 }
 
 export interface StaticOptions {
@@ -181,7 +193,7 @@ export function staticHeaders(path: string, file: StaticFile, assetsPath = "", g
   })
 }
 
-interface FileTemplate {
+export interface FileTemplate {
   body: StaticFile
   headers: Headers
 }
@@ -250,7 +262,8 @@ export async function servePublic(
   const templates = source?.path === path && listed && embedded.has(body) ? source.templates : undefined
   const key = templates ? `${guarded}:${assetsPath !== "" && path.startsWith(assetsPath)}:${encoding ?? ""}` : ""
   const template = templates?.get(key)
-  if (template?.body === body) return answerFile(request, body, template)
+  const encoded = encoding !== undefined
+  if (template?.body === body) return answerFile(request, body, template, encoded)
 
   const headers = staticHeaders(path, body, assetsPath, guarded)
   if (varies) headers.set("vary", "Accept-Encoding")
@@ -258,48 +271,54 @@ export async function servePublic(
     headers.set("content-encoding", encoding)
     headers.set("etag", `${etagOf(file.etag ? file : body).slice(0, -1)}-${encoding}"`)
   }
-  if (!templates) return answerFile(request, body, headers)
+  if (!templates) return answerFile(request, body, headers, encoded)
   if (!encoding) headers.set("accept-ranges", "bytes")
   headers.set("content-length", String(body.size))
   const prepared = { body, headers }
   templates.set(key, prepared)
-  return answerFile(request, body, prepared)
+  return answerFile(request, body, prepared, encoded)
 }
 
-/** The answer for a file whose headers are set: 304, `HEAD`, a precompressed body whole (`content-encoding` set), 206 or 416 for the `Range` of a `GET`, else 200. Shared by public files and `serveStatic`. */
-export async function answerFile(request: Request, file: StaticFile, init: Headers | FileTemplate): Promise<Response> {
+/** The answer for a file whose headers are set: 412, 304, `HEAD`, a precompressed body whole (`content-encoding` set), 206 or 416 for the `Range` of a `GET`, else 200. Shared by public files and `serveStatic`. */
+export async function answerFile(
+  request: Request,
+  file: StaticFile,
+  init: Headers | FileTemplate,
+  encoded?: boolean,
+): Promise<Response> {
   const prepared = "body" in init
   let headers = prepared ? init.headers : init
-  if (validatorsMatch(request.headers, headers)) {
-    if (prepared) {
-      headers = new Headers(headers)
-      headers.delete("content-length")
-      headers.delete("accept-ranges")
-    }
-    headers.delete("content-type")
-    headers.delete("content-encoding")
-    return new Response(null, { status: 304, headers })
-  }
-  const encoded = headers.has("content-encoding")
-  const ranged = !encoded && request.method === "GET" && !request.headers.has("if-range")
-  const range = ranged ? parseRange(request.headers.get("range"), file.size) : undefined
+  const incoming = request.headers
+  const failed = filePreconditionFailed(incoming, headers, file)
+  if (failed || validatorsMatch(incoming, headers))
+    return emptyFileResponse(prepared ? new Headers(headers) : headers, failed ? 412 : 304)
+  encoded ??= headers.has("content-encoding")
+  const requested = !encoded && request.method === "GET" && incoming.get("range")
+  const range = requested && !incoming.has("if-range") ? parseRange(requested, file.size) : undefined
   if (!prepared && !encoded) headers.set("accept-ranges", "bytes")
-  if (range && prepared) {
-    headers = new Headers(headers)
-    headers.delete("content-length")
-  }
-  if (range === "unsatisfiable") {
-    headers.delete("content-type")
-    headers.set("content-range", `bytes */${file.size}`)
-    return new Response(null, { status: 416, headers })
-  }
   if (range) {
+    if (prepared) headers = new Headers(headers)
+    if (range === "unsatisfiable") {
+      headers.set("content-range", `bytes */${file.size}`)
+      return emptyFileResponse(headers, 416)
+    }
     headers.set("content-range", `bytes ${range.start}-${range.end}/${file.size}`)
     headers.set("content-length", String(range.end - range.start + 1))
     return new Response(await file.open(range), { status: 206, headers })
   }
   if (!prepared) headers.set("content-length", String(file.size))
-  return new Response(request.method === "HEAD" ? null : await file.open(), { headers })
+  if (request.method === "HEAD") return new Response(null, { headers })
+  const response = new Response(await file.open(), { headers })
+  if (file.disk) wholeFiles.set(response, { ...file.disk, size: file.size })
+  return response
+}
+
+function emptyFileResponse(headers: Headers, status: 304 | 412 | 416): Response {
+  headers.delete("content-length")
+  headers.delete("content-type")
+  headers.delete("content-encoding")
+  if (status !== 416) headers.delete("accept-ranges")
+  return status === 304 ? new Response(null, { status, headers }) : fileError(status, headers)
 }
 
 /** One `bytes=` range of a file of `size` bytes; undefined when the header is absent, malformed or lists several ranges (the caller sends the whole file). */

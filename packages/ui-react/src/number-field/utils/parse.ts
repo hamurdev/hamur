@@ -22,4 +22,4 @@ export {
   getNumberLocaleDetails,
   isNumeralChar,
   parseNumber,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/number-parse'

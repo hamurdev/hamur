@@ -8,7 +8,7 @@ import type { AnnouncementBannerItemView } from '@hamur/ui-dom/announcement-bann
 import { instanceOf, provideInstance } from '../internals/composite'
 import { defineParts } from '../internals/primitive'
 
-export { readAnnouncementBannerStorage } from '@hamur/ui-core'
+export { readAnnouncementBannerStorage } from '@hamur/ui-core/announcement-banner'
 
 type Attrs = Record<string, string | undefined>
 

@@ -1,5 +1,5 @@
 import { animatedImagePrimitive, animatedImageTags } from '@hamur/ui-dom/animated-image'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { keyOf } from '../internals/composite'
 import { changeEvents } from '../internals/events'

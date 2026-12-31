@@ -79,7 +79,7 @@ export type { MenuFilterValueChangeEvent } from './MenuFilterProvider'
 export { MenuSeparator } from './MenuSeparator'
 export type { MenuSeparatorState } from './MenuSeparator'
 export { MenuSubmenuRoot } from './MenuSubmenuRoot'
-export { getFilter as useMenuFilter } from '@hamur/ui-dom'
+export { getFilter as useMenuFilter } from '@hamur/ui-dom/filter'
 export { MenuHandle, createMenuHandle } from './context'
 /** What `ContextMenu`'s generated parts call: another entry point imports them from here. */
 export { provideMenuRoot, rootHooks } from './menuParts'
