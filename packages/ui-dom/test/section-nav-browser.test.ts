@@ -83,6 +83,57 @@ describe.skipIf(typeof document === 'undefined')('SectionNav in a browser', () =
       expectOver(nav, 1)
     })
 
+    it('measures only its own active Link when an inner row mounted first', async () => {
+      const inner = strip(0, { count: 1 })
+      const outer = strip(1, { count: 2 })
+      outer.links[0].item.append(inner.root)
+      await frame()
+      expectOver(inner, 0)
+      expectOver(outer, 1)
+      outer.links[1].setActive(false)
+      await frame()
+      expect(outer.bar.hidden).toBe(true)
+      expectOver(inner, 0)
+    })
+
+    it('follows changes to a fixed-size List’s gap', async () => {
+      const nav = strip(1, { count: 2, options: { scrollActiveIntoView: false } })
+      await frame()
+      expectOver(nav, 1)
+      const before = nav.links[1].anchor.offsetLeft
+      nav.list.style.gap = '40px'
+      await frame()
+      expect(nav.links[1].anchor.offsetLeft).toBe(before + 40)
+      expectOver(nav, 1)
+    })
+
+    it('uses the first active Link in document order after moving an Item', async () => {
+      const nav = strip(0, { count: 2 })
+      nav.links[1].setActive(true)
+      await frame()
+      expectOver(nav, 0)
+      nav.list.prepend(nav.links[1].item)
+      await frame()
+      expectOver(nav, 1)
+    })
+
+    it('does not measure another row when a Link becomes active', async () => {
+      const first = strip(0, { count: 2 })
+      const other = strip(0, { count: 2 })
+      await frame()
+      await frame()
+      const read = vi.spyOn(other.list, 'clientWidth', 'get')
+      try {
+        first.links[0].setActive(false)
+        first.links[1].setActive(true)
+        await frame()
+        expectOver(first, 1)
+        expect(read).not.toHaveBeenCalled()
+      } finally {
+        read.mockRestore()
+      }
+    })
+
     it('moves to another active Link in one step, with no resize mark', async () => {
       const nav = strip(0, { count: 2 })
       await frame()
@@ -458,6 +509,16 @@ describe.skipIf(typeof document === 'undefined')('SectionNav in a browser', () =
       const { list, bar } = await load({ options: { scrollActiveIntoView: false } })
       expect(bar.hidden).toBe(false)
       expect(list.scrollLeft).toBe(0)
+    })
+
+    it('ignores a nested navigation’s active Link before hydration', () => {
+      const outer = navs.nav(sections(-1, 1), { indicator: false })
+      navs.nav(sections(0, 1), { parent: outer.links[0].item })
+      outer.bar.hidden = true
+      const script = document.createElement('script')
+      script.textContent = getSectionNavPrehydrationScript()
+      outer.list.append(outer.bar, script)
+      expect(outer.bar.hidden).toBe(true)
     })
 
     it('leaves the Indicator to the part that binds before the first frame', async () => {
