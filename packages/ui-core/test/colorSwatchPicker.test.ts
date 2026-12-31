@@ -61,6 +61,47 @@ describe('getColorSwatchPickerModel', () => {
     })
   })
 
+  it('keeps selection and the tab stop on the arrow destination for equivalent colors', () => {
+    const items = [{ value: '#ff0000' }, { value: '#F00' }, { value: 'rgb(255 0 0)' }]
+    for (const index of [0, 1, 2]) {
+      const next = swatchKey('ArrowRight', index, { items })
+      expect(next).toBe((index + 1) % items.length)
+      const model = getColorSwatchPickerModel({ items, value: items[next!].value })
+      expect(model).toEqual({ checkedIndex: next, tabStopIndex: next })
+    }
+  })
+
+  it('prefers an enabled exact match over a disabled equivalent color', () => {
+    const items = [{ value: '#ff0000', disabled: true }, { value: '#0000ff' }, { value: '#F00' }]
+    expect(getColorSwatchPickerModel({ items, value: '#F00' })).toEqual({
+      checkedIndex: 2,
+      tabStopIndex: 2,
+    })
+    expect(getColorSwatchPickerModel({ items, value: '#ff0000' })).toEqual({
+      checkedIndex: 0,
+      tabStopIndex: 1,
+    })
+  })
+
+  it('uses the first identical match and falls back to the first parsed match', () => {
+    const items = [{ value: '#ff0000' }, { value: '#F00' }, { value: '#F00' }]
+    expect(getColorSwatchPickerModel({ items, value: '#F00' })).toEqual({
+      checkedIndex: 1,
+      tabStopIndex: 1,
+    })
+    expect(getColorSwatchPickerModel({ items, value: 'rgb(255 0 0)' })).toEqual({
+      checkedIndex: 0,
+      tabStopIndex: 0,
+    })
+  })
+
+  it('does not select an exact string that fails to parse', () => {
+    expect(getColorSwatchPickerModel({ items: [{ value: 'nope' }], value: 'nope' })).toEqual({
+      checkedIndex: -1,
+      tabStopIndex: 0,
+    })
+  })
+
   it('moves the tab stop off a disabled checked item', () => {
     const items = ITEMS.map((item, i) => (i === 1 ? { ...item, disabled: true } : item))
     expect(getColorSwatchPickerModel({ value: '#ff0000', items })).toEqual({
