@@ -183,7 +183,7 @@ export type SortableListMoveButtonState = SlotStateOf<typeof PRIMITIVE, 'moveBut
   },
 })
 export class SortableListMoveButton {
-  /** Where the button moves its Item: one place back or forward, or to the start or the end. */
+  /** Moves the Item to the previous or next allowed position, or to the first or last allowed position. */
   readonly to = input.required<NonNullable<SlotPropsOf<typeof PRIMITIVE, 'moveButton'>['to']>>()
   /** Whether the component renders a native `<button>` element when replacing it via the `render` prop. */
   readonly nativeButton = input<boolean, unknown>(true, { transform: booleanAttribute })

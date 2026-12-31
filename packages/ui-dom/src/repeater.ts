@@ -1318,7 +1318,7 @@ export const repeaterPrimitive = /* @__PURE__ */ definePrimitive({
               props.to,
               options.orientation,
               options.direction,
-              labelsOf(options),
+              options.labels,
               nameOf(state, options, props.item),
             ),
           ),
