@@ -10,15 +10,15 @@ import {
   signal,
   untracked,
 } from '@angular/core'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   getColorChannelFormatOptions,
   getColorChannelState,
   setColorPickerChannel,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/colorPicker'
 import type { ColorChannel, ColorPickerChangeReason } from '@hamur/ui-core'
-import { slotMark } from '@hamur/ui-core/primitive/index'
-import { createColorPickerPartDetails } from '@hamur/ui-dom'
+import { slotMark } from '@hamur/ui-core/primitive/define'
+import { createColorPickerPartDetails } from '@hamur/ui-dom/colorPicker'
 import { numberFieldPrimitive } from '@hamur/ui-dom/number-field'
 import { injectColorPickerRootContext } from '../internals/colorPickerContext'
 import { providePrimitive } from '../internals/primitive'

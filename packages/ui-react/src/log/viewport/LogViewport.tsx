@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { getLogPrehydrationScript } from '@hamur/ui-dom'
+import { getLogPrehydrationScript } from '@hamur/ui-dom/log-prehydration'
 import { PrehydrationScript } from '../../internals/PrehydrationScript'
 import { usePart } from '../../internals/primitive'
 import type { UsePartProps } from '../../internals/primitive'

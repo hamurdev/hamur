@@ -87,9 +87,91 @@ export interface UseFetchOptions<T = unknown, R = T, K extends keyof T & string 
   key?: string
 }
 
-// Keys whose first call ran in a render that has not committed yet, with the promise it suspended on: a suspended render
-// is retried with fresh refs and must call use() with that promise again, or React warns about a conditional use().
-const mounting = new WeakMap<object, Map<string, Promise<void> | undefined>>()
+// Keys whose first call ran in a render that has not committed yet, with the promises it suspended on: a suspended render
+// is retried with fresh refs and must call use() with them again, or React warns about a conditional use().
+const mounting = new WeakMap<object, Map<string, Promise<void>[] | undefined>>()
+
+// Without a boundary React replays the whole page each time a promise it suspended on settles, so the calls of a
+// browser share one wait. It ends when every run has ended. A run that is slow or never ends, maybe behind a boundary
+// of its own, holds the others for a frame once one has ended, or for as long as the first renders took when that was a
+// long task, as ending the wait sooner costs one more replay.
+const FRAME = 16
+const LONG_TASK = 50
+
+interface SharedWait {
+  promise: Promise<void>
+  add(run: Promise<void>): void
+}
+
+const waits = new WeakMap<object, SharedWait>()
+// First renders of a call, which tell whether React is still rendering the page, also when it starts no run.
+let firstRenders = 0
+
+// The queue React's scheduler posts to, so a turn comes after the render that is already scheduled.
+const turn = () =>
+  new Promise<void>((done) => {
+    const { port1, port2 } = new MessageChannel()
+    port1.onmessage = () => {
+      port1.close()
+      done()
+    }
+    port2.postMessage(null)
+  })
+
+function sharedWait(store: object): SharedWait {
+  const current = waits.get(store)
+  if (current) return current
+  const runs = new Set<Promise<void>>()
+  let left = 0
+  const born = performance.now()
+  let rendering = 0
+  let discovered = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let resolve!: () => void
+  // React reads `status` and `value` before it suspends, and counts a promise without them toward its limit of retries.
+  const promise: Promise<void> & { status: string; value?: undefined } = Object.assign(
+    new Promise<void>((done) => (resolve = done)),
+    { status: "pending" },
+  )
+  const end = () => {
+    clearTimeout(timer)
+    waits.delete(store)
+    promise.status = "fulfilled"
+    promise.value = undefined
+    resolve()
+  }
+  const check = () => {
+    if (!discovered || waits.get(store) !== wait) return
+    if (!left) end()
+    else if (left < runs.size) timer ??= setTimeout(end, rendering > LONG_TASK ? rendering : FRAME)
+  }
+  const wait: SharedWait = {
+    promise,
+    add(run) {
+      if (runs.has(run)) return
+      runs.add(run)
+      left++
+      void run.then(() => {
+        left--
+        check()
+      })
+    },
+  }
+  waits.set(store, wait)
+  // React renders the siblings of a suspended component, which start their runs, only while nothing it waits for has settled.
+  void (async () => {
+    await turn()
+    let seen: number
+    do {
+      seen = firstRenders
+      await turn()
+    } while (firstRenders > seen)
+    rendering = performance.now() - born
+    discovered = true
+    check()
+  })()
+  return wait
+}
 
 export function useAsyncData<I, R, T = R, K extends keyof T & string = never, D = T>(
   fn: Handler<I, R>,
@@ -180,20 +262,29 @@ function keyedAsyncData<T, R, K extends keyof T & string, D>(
   }, [store, key])
   const shown = useRef(false)
   if (!shown.current) {
-    if (entry.status === "pending" && entry.promise && (isServer || (!lazy && server !== false)))
-      pending.set(
-        key,
-        import.meta.server !== false && isServer
-          ? entry.promise.then(async () => {
-              let run
-              while ((run = store.get(key)?.promise)) await run
-            })
-          : entry.promise,
-      )
+    const run = entry.status === "pending" && (isServer || (!lazy && server !== false)) ? entry.promise : undefined
+    if (import.meta.server !== false && isServer) {
+      if (run)
+        pending.set(key, [
+          run.then(async () => {
+            let next
+            while ((next = store.get(key)?.promise)) await next
+          }),
+        ])
+    } else {
+      firstRenders++
+      if (run) {
+        const wait = sharedWait(store)
+        wait.add(run)
+        const used = pending.get(key)
+        if (!used) pending.set(key, [wait.promise])
+        else if (!used.includes(wait.promise)) used.push(wait.promise)
+      }
+    }
     const suspended = pending.get(key)
     if (suspended) {
       if (inLazyPart && isServer) lazyWaiting.add(store)
-      use(suspended)
+      for (const promise of suspended) use(promise)
     }
   }
   shown.current = true

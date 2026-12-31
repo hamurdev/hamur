@@ -1,4 +1,5 @@
-import { makeEventPreventable, realm } from '@hamur/ui-core'
+import { makeEventPreventable } from '@hamur/ui-core/props'
+import { realm } from '@hamur/ui-core/primitive/env'
 import type { BoundPart } from '@hamur/ui-core'
 import { lifetimeOf, actFor, agentTools, createBridge } from '@hamur/ui-core/agent/index'
 import type {

@@ -1,7 +1,7 @@
 'use client'
 import * as React from 'react'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { flattenLeafItems, isGroupedItems, stringifyAsValue } from '@hamur/ui-core'
+import { flattenLeafItems, isGroupedItems, stringifyAsValue } from '@hamur/ui-core/value-label'
 import { ComboboxFieldLink } from '@hamur/ui-dom/combobox-primitive'
 import type { ComboboxKind } from '@hamur/ui-dom/combobox-primitive'
 import type { ComboboxRuntime } from '@hamur/ui-dom/popups/comboboxRuntime'

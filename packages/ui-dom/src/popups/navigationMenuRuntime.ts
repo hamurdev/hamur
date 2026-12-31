@@ -2,13 +2,12 @@ import { composingKey } from './event'
 import { isHTMLElement } from '@floating-ui/utils/dom'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
+import { createChangeEventDetails, REASONS } from '@hamur/ui-core/events'
 import {
-  createChangeEventDetails,
   getNavigationMenuActivationDirection,
   NAVIGATION_MENU_TRIGGER_IDENTIFIER,
-  REASONS,
   shouldSkipNavigationMenuAutoSizeSync,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/navigation-menu'
 import type { AnyInstance } from '@hamur/ui-core'
 import {
   getHandleCloseContext,

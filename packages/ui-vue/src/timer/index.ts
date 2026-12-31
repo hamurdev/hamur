@@ -1,6 +1,6 @@
 import { createTextVNode, h, onMounted, onUpdated, shallowRef, watch } from 'vue'
 import type { VNode } from 'vue'
-import { getTimerUnits } from '@hamur/ui-core'
+import { getTimerUnits } from '@hamur/ui-core/timer'
 import type {
   TimerAction,
   TimerCompleteEventDetails,
@@ -13,7 +13,7 @@ import type {
   TimerValueChangeEventDetails,
   TimerValueChangeReason,
 } from '@hamur/ui-core'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import {
   getTimerSegmentLabelText,
   getTimerSegmentText,

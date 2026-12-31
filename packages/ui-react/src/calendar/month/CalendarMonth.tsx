@@ -2,7 +2,7 @@
 import * as React from 'react'
 import type { CalendarPeriodPartState } from '@hamur/ui-core'
 import type { BaseUIComponentProps } from '../../internals/types'
-import { getCalendarPeriodText } from '@hamur/ui-core'
+import { getCalendarPeriodText } from '@hamur/ui-core/calendar'
 import { CalendarCellContext } from '../day/CalendarCellContext'
 import { usePart, useSelect } from '../../internals/primitive'
 import { selectCalendarLocale, useCalendarInstance } from '../../internals/calendar/calendar'

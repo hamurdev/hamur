@@ -5700,6 +5700,85 @@ test("a nested read can supply a tag version while cacheTag is creating its coun
   }
 })
 
+describe("creating the counters of many new tags", () => {
+  const tags = Array.from({ length: 20 }, (_, i) => `many:${i}`)
+  const keyOf = async (tag: string) => "tags:" + (await sha256(tag))
+
+  function mountCounters(before: (key: string, call: number) => Promise<void>) {
+    const index = memoryDriver()
+    const seen = { calls: 0, live: 0, peak: 0 }
+    mountStorage("cache:tags", {
+      ...index,
+      async increment(key, by, expires) {
+        seen.peak = Math.max(seen.peak, ++seen.live)
+        try {
+          await before(key, ++seen.calls)
+          return await index.increment!(key, by, expires)
+        } finally {
+          seen.live--
+        }
+      },
+    })
+    return { seen }
+  }
+
+  afterEach(() => unmountStorage("cache:tags"))
+
+  test("16 are created at once, and one made since the read is taken as it is", async () => {
+    const last = await keyOf(tags.at(-1)!)
+    const { seen } = mountCounters(async (_key, call) => {
+      if (call === 1) await useStorage("cache:tags").setItem(last, 7)
+      await Bun.sleep(1)
+    })
+    let runs = 0
+    const read = defineCachedFunction(() => ++runs, { base: freshBase(), maxAge: 60, tags })
+    expect(await read()).toBe(1)
+    expect(seen.peak).toBe(16)
+    expect(seen.calls).toBe(tags.length * 2 - 1)
+    expect(await useStorage("cache:tags").getItem(last)).toBe(7)
+    expect(await read()).toBe(1)
+  })
+
+  test("a revalidation while they are created leaves the entry unstored", async () => {
+    mountCounters(async (_key, call) => {
+      if (call === 16) await revalidateTag(tags.at(-1)!)
+    })
+    let runs = 0
+    const read = defineCachedFunction(() => ++runs, { base: freshBase(), maxAge: 60, tags })
+    expect(await read()).toBe(1)
+    expect(await read()).toBe(2)
+  })
+
+  test.each([{ name: "the tags option" }, { name: "cacheTag" }])(
+    "a creation that fails with $name reports once, leaves no call running and stores nothing",
+    async ({ name }) => {
+      sharedRequestContext(() => new AsyncLocalStorage<RequestStore>())
+      let down = true
+      const lost = new Error("connection lost")
+      const { seen } = mountCounters(async (_key, call) => {
+        if (down && call === 3) throw lost
+        await Bun.sleep(5)
+      })
+      let runs = 0
+      const base = freshBase()
+      const fn = defineCachedFunction(() => ++runs, { base, maxAge: 60, tags })
+      const handler = cachedHandler(async (e) => (await cacheTag(e, ...tags), String(++runs)), { base, maxAge: 60 })
+      const read = async () => (name === "cacheTag" ? Number(await (await runHandler(handler, event())).text()) : fn())
+      const errors = spyOn(console, "error").mockImplementation(() => {})
+      try {
+        expect(await read()).toBe(1)
+        expect(seen).toMatchObject({ calls: 16, live: 0 })
+        expect(errors).toHaveBeenCalledTimes(1)
+        down = false
+        expect(await read()).toBe(2)
+        expect(await read()).toBe(2)
+      } finally {
+        errors.mockRestore()
+      }
+    },
+  )
+})
+
 test("GET and HEAD store the empty variant digest after their own key", async () => {
   const base = freshBase()
   const handler = cachedHandler(

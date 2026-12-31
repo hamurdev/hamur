@@ -13,13 +13,13 @@ import {
 } from 'vue'
 import type { InjectionKey, PropType, VNode } from 'vue'
 import { error } from '@hamur/ui-utils/error'
+import { getDefaultLabelId } from '@hamur/ui-core/slider'
+import { hasComboboxValue } from '@hamur/ui-core/combobox'
 import {
-  getDefaultLabelId,
-  hasComboboxValue,
   hasNullItemLabel,
   resolveSelectedLabel,
   resolveSelectedLabels,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/value-label'
 import {
   comboboxKind,
   comboboxPrimitive,

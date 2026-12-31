@@ -26,7 +26,7 @@ export {
   getSignatureStrokePath,
   isSignatureEmpty,
   signatureToSVG,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/signature-pad'
 export type {
   SignatureBounds,
   SignatureExportOptions,
@@ -35,7 +35,7 @@ export type {
   SignatureStroke,
   SignatureStrokeWidths,
 } from '@hamur/ui-core'
-export { signatureToBlob, signatureToDataURL } from '@hamur/ui-dom'
+export { signatureToBlob, signatureToDataURL } from '@hamur/ui-dom/signature-pad'
 
 export interface SignaturePadRootState extends FieldRootState {
   /** Whether there are no strokes. */

@@ -38,6 +38,109 @@ test("without order the collection's order applies, else source order", async ()
   expect(await ids(things())).toEqual(["a", "b", "c", "d", "e", "f"])
 })
 
+const PAGES = [
+  entry("a", { path: "/one", date: "2024-01-02", tag: "x" }),
+  entry("b", { path: "/two", date: "2024-01-03" }),
+  entry("c", { path: "/one", date: "2024-01-02", tag: "y" }),
+  entry("d", { date: "2024-01-01" }),
+  entry("e", { path: "/three", tag: "x" }),
+]
+const at = (path: unknown, join: "AND" | "OR" = "AND") => ({ join, field: "path", operator: "=" as const, value: path })
+const tagged = { join: "AND" as const, field: "tag", operator: "=" as const, value: "y" }
+const ASKED: Array<[CollectionQuery, string[] | number]> = [
+  [{ where: [at("/one")] }, ["a", "c"]],
+  [{ where: [at("/one")], limit: 1 }, ["a"]],
+  [{ where: [at("/one"), tagged] }, ["c"]],
+  [{ where: [tagged, at("/one")] }, ["c"]],
+  [{ where: [at("/one"), at("/two")] }, []],
+  [{ where: [at("/one"), at("/two", "OR")] }, ["a", "b", "c"]],
+  [{ where: [at("/none")] }, []],
+  [{ where: [at("/one")], count: true }, 2],
+  [{ where: [at("/one")], order: [["tag", "DESC"]] }, ["c", "a"]],
+  [{ order: [["date", "ASC"]] }, ["e", "d", "a", "c", "b"]],
+  [{ order: [["date", "DESC"]] }, ["b", "a", "c", "d", "e"]],
+  [{ order: [["date", "DESC"]], skip: 1, limit: 2 }, ["a", "c"]],
+  [{ order: [["date", "DESC"]], skip: 9 }, []],
+  [{ order: [["date", "DESC"]], limit: 0 }, []],
+  [{ order: [["date", "DESC"]], count: true }, 5],
+  [{ limit: 2 }, ["a", "b"]],
+]
+
+test("a query answers the same however often its entries were asked, and each reader gets what it may see", () => {
+  const entries = [...PAGES]
+  const answer = (query: CollectionQuery, hidden?: string) => {
+    const visible = hidden === undefined ? undefined : (one: ContentEntry) => one.id !== hidden
+    const found = runQuery("pages", { type: "page" }, entries, query, visible)
+    return typeof found === "number" ? found : found.map((one) => one.id)
+  }
+  for (let round = 0; round < 3; round++)
+    for (const [query, expected] of ASKED) {
+      expect(answer(query)).toEqual(expected)
+      expect(answer(query, "a")).toEqual(
+        typeof expected === "number" ? expected - 1 : runIds([...PAGES].slice(1), query),
+      )
+    }
+  expect(entries).toEqual(PAGES)
+})
+
+const runIds = (entries: ContentEntry[], query: CollectionQuery) =>
+  (runQuery("pages", { type: "page" }, entries, query) as ContentEntry[]).map((one) => one.id)
+
+test("a caller that changes what it got changes no later answer", () => {
+  const entries = [entry("a", { path: "/a", meta: { seen: false } })]
+  for (const query of [{ where: [at("/a")] }, { order: [["id", "ASC"]] }] satisfies CollectionQuery[])
+    for (let round = 0; round < 4; round++) {
+      const found = runQuery("pages", { type: "page" }, entries, query) as Array<{ meta: { seen: boolean } }>
+      expect(found).toEqual([expect.objectContaining({ meta: { seen: false } })])
+      found[0]!.meta.seen = true
+      found.pop()
+    }
+})
+
+/** 100 entries that count how often `field` is read. */
+function counted(field: "path" | "date") {
+  const reads = { count: 0 }
+  const entries = Array.from({ length: 100 }, (_, i) => {
+    const one = entry(String(i), {})
+    Object.defineProperty(one, field, {
+      enumerable: true,
+      get: () => (reads.count++, `/${String((i * 37) % 100).padStart(2, "0")}`),
+    })
+    return one
+  })
+  const read = (query: CollectionQuery) => {
+    reads.count = 0
+    runQuery("pages", { type: "page" }, entries, query)
+    return reads.count
+  }
+  return read
+}
+
+test("entries asked by path again are not searched again", () => {
+  const read = counted("path")
+  const query = { where: [at("/05")], limit: 1 }
+  expect(read(query)).toBeGreaterThanOrEqual(100)
+  read(query)
+  expect(read(query)).toBeLessThan(5)
+  expect(read({ where: [at("/06")], limit: 1 })).toBeLessThan(5)
+})
+
+test("an order asked again is not sorted again, and a ninth order takes no other one's place", () => {
+  const read = counted("date")
+  const ordered = (more: number): CollectionQuery => ({
+    order: [["date", "DESC"], ...Array.from({ length: more }, () => ["id", "ASC"] as [string, "ASC"])],
+    limit: 2,
+  })
+  const orders = Array.from({ length: 9 }, (_, more) => ordered(more))
+  for (const query of orders) {
+    expect(read(query)).toBeGreaterThan(100)
+    read(query)
+  }
+  for (const query of orders.slice(0, 8)) expect(read(query)).toBeLessThan(5)
+  expect(read(orders[8]!)).toBeGreaterThan(100)
+  expect(read(orders[0]!)).toBeLessThan(5)
+})
+
 test("skip, limit, first and count", async () => {
   expect((await things().where("b", "=", false).first())?.id).toBe("b")
   expect(await things().where("s", "=", "nope").first()).toBeUndefined()

@@ -1,17 +1,13 @@
+import { FOLLOW_THRESHOLD, getFollowDistance, getFollowReaderMove } from '@hamur/ui-core/follow'
+import { LIVE_ANNOUNCER_CLEAR_DELAY } from '@hamur/ui-core/live-announcer'
+import { LOG_IGNORE_ATTRIBUTE } from '@hamur/ui-core/log'
 import {
-  FOLLOW_THRESHOLD,
-  LIVE_ANNOUNCER_CLEAR_DELAY,
-  LOG_IGNORE_ATTRIBUTE,
   REASONING_DISCLOSURE_DEFAULTS,
   REASONING_DISCLOSURE_KEEP_MOUNTED_WARNING,
   REASONING_DISCLOSURE_PANEL_HEIGHT_VAR,
   REASONING_DISCLOSURE_PANEL_WIDTH_VAR,
   REASONING_DISCLOSURE_STATUSES,
-  REASONS,
-  createGenericEventDetails,
   createReasoningDisclosurePolicy,
-  getFollowDistance,
-  getFollowReaderMove,
   getReasoningDisclosureCloseDelay,
   getReasoningDisclosureElapsed,
   getReasoningDisclosureMessage,
@@ -19,11 +15,12 @@ import {
   getReasoningDisclosureTime,
   getReasoningDisclosureTimeText,
   getReasoningDisclosureWarnings,
-  isKeepMountedIgnored,
   reduceReasoningDisclosure,
   startReasoningDisclosureClock,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/reasoning-disclosure'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
+import { isKeepMountedIgnored } from '@hamur/ui-core/accordion'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type {
   FollowReading,
   ReasoningDisclosureClock,
@@ -32,7 +29,9 @@ import type {
   ReasoningDisclosureLabels,
   ReasoningDisclosureRunStatus,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt, pressable, ref } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Behavior,

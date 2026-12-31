@@ -1,4 +1,4 @@
-import { getVirtualizerHeaderProps } from '@hamur/ui-dom'
+import { getVirtualizerHeaderProps } from '@hamur/ui-dom/virtualizer'
 import type { VirtualizerItemChannel, VirtualizerRow } from '@hamur/ui-dom'
 import {
   getVirtualizerPartLayoutStyles,

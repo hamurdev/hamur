@@ -1,8 +1,8 @@
 import { getContext, setContext, untrack } from 'svelte'
-import { defaultItemEquality } from '@hamur/ui-core'
+import { defaultItemEquality } from '@hamur/ui-core/item-equality'
 import type { CascaderColumn } from '@hamur/ui-core'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
-import { warnCascaderPartOutsideRoot } from '@hamur/ui-dom'
+import { warnCascaderPartOutsideRoot } from '@hamur/ui-dom/cascader'
 import { CascaderFieldLink } from '@hamur/ui-dom/cascader'
 import type {
   CascaderApi,

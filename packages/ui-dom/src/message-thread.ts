@@ -3,9 +3,7 @@ import {
   MESSAGE_THREAD_DEFAULTS,
   MESSAGE_THREAD_INITIAL_POSITION,
   MESSAGE_THREAD_UNREAD_KEY,
-  REASONS,
   clampMessageThreadBranch,
-  diffLogItems,
   getMessageThreadAnnouncement,
   getMessageThreadBranchCount,
   getMessageThreadBranchLabel,
@@ -20,17 +18,14 @@ import {
   getMessageThreadWarnings,
   isMessageThreadMessageKey,
   isMessageThreadTailReplaced,
-  visuallyHiddenCssText,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/message-thread'
+import { REASONS } from '@hamur/ui-core/events'
+import { diffLogItems } from '@hamur/ui-core/log'
+import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import type { MessageThreadDateText, MessageThreadLabels } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  linked,
-  opt,
-  pressable,
-  ref,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, linked, ref } from '@hamur/ui-core/primitive/define'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type {
   AnyInstance,
   Context,

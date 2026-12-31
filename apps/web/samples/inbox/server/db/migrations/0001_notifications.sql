@@ -9,3 +9,4 @@ create table notifications (
 );
 
 create index notifications_recipient on notifications (recipient_type, recipient_id, created_at);
+create index notifications_unread on notifications (recipient_type, recipient_id, created_at) where read_at is null;

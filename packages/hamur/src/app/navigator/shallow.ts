@@ -10,7 +10,6 @@ export type Shallow = (
   match: TableMatch,
   commit?: () => void,
   cancel?: (route: ResolvedRoute) => Promise<boolean>,
-  failed?: (error: unknown) => void,
   done?: () => void,
   direction?: string,
   record?: Attempt,
@@ -47,15 +46,12 @@ export function createShallow(host: NavigatorHost): Shallow {
     renderTree,
     viewTransitionFor,
     runUpdate,
-    appError,
-    logRenderFailure,
-    showErrorPage,
     routeHooks,
     pageReads,
     state,
   } = host
 
-  return async function shallow(id, url, match, commit, cancel, failed, done, direction, record) {
+  return async function shallow(id, url, match, commit, cancel, done, direction, record) {
     const stale = () => id !== state.counter
     const reload = (error: unknown) => {
       if (stale()) return
@@ -97,12 +93,11 @@ export function createShallow(host: NavigatorHost): Shallow {
     state.currentRoute = route
     if (pageOf(url.href) !== state.rendered) state.shownPayload = withoutFormState(state.shownPayload)
     state.rendered = pageOf(url.href)
-    state.shownDuringUpdate = undefined
     const headChanged = syncHead(url, metaHeads(route), false, match.chain.at(-1)?.files)
     const closing = state.interception
     if (closing) pageReads()?.uncovered()
     state.interception = undefined
-    try {
+    const update = () => {
       const tree = outlets(
         renderTree(match, modules, extras[0], extras[1], extras[2], extras[3], route),
         match,
@@ -113,23 +108,13 @@ export function createShallow(host: NavigatorHost): Shallow {
       const view = direction ? viewTransitionFor(route, previous, {}) : undefined
       let painting: Promise<void> | undefined
       const paintOnce = () =>
-        (painting ??= (async () => {
-          const painted = runUpdate(updateContext(url, route, tree, state.shownPayload), false)
-          if (painted) await painted
-        })())
+        (painting ??= (async () => runUpdate(updateContext(url, route, tree, state.shownPayload), false))())
       if (view) features.viewTransitions!.startViewTransition(document, paintOnce, view.types, direction!)
-      await paintOnce()
-      if (stale()) return
-      if (closing && !state.destroyed) host.settleStyles(id, [], true)
-    } catch (error) {
-      const deliberate = error === state.shownDuringUpdate
-      state.shownDuringUpdate = undefined
-      failed?.(error)
-      appError(error, "render")
-      if (!deliberate) logRenderFailure(error)
-      if (!showErrorPage(error, url)) loadDocument(url.href)
-      return
+      return paintOnce()
     }
+    // resumeShown has already loaded the navigation engine.
+    if ((await features.navigate!.paint(host, url, stale, update, record)) === "failed" || stale()) return
+    if (closing) host.settleStyles(id, [], true)
     if (headChanged) (app.head as Partial<Head> | undefined)?.apply?.()
     done?.()
     routeHooks({ records: match.chain, modules, route, search: url.search })

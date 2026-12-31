@@ -1,6 +1,6 @@
 'use client'
 import type * as React from 'react'
-import { isSearchHighlightQuery } from '@hamur/ui-core'
+import { isSearchHighlightQuery } from '@hamur/ui-core/search-highlight'
 import type { SearchHighlightState } from '@hamur/ui-core'
 import { searchHighlightCountText, searchHighlightPrimitive } from '@hamur/ui-dom/search-highlight'
 import type { BaseUIComponentProps } from '../../internals/types'

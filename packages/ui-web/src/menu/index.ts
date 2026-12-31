@@ -1,4 +1,4 @@
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import { createMenuHandle, MenuHandle, menuPrimitive, menuTags } from '@hamur/ui-dom/menu-base'
 import { definePopup } from '../internals/popup'
 import type { PopupEntry } from '../internals/popup'

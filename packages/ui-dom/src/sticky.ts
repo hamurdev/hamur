@@ -1,17 +1,17 @@
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import {
-  REASONS,
   STICKY_AVAILABLE_HEIGHT,
   STICKY_COVERED,
   STICKY_DEFAULTS,
   STICKY_OFFSET,
   STICKY_PADDING,
   STICKY_TARGET_WARNING,
-  createChangeEventDetails,
   getStickyTargetEdge,
   isStickyTargetPassed,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/sticky'
 import type { ChangeEventDetails } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'

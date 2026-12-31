@@ -1,11 +1,7 @@
 import { weekCalendarTreeOf } from './date-tree'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   WEEK_CALENDAR_WARNINGS,
-  formatDayNumber,
-  getCalendarGridAriaProps,
-  getCalendarHeaderCellAriaProps,
-  getCalendarHeading,
   getWeekCalendarFieldValue,
   getWeekCalendarGrid,
   getWeekCalendarInitialMonth,
@@ -17,14 +13,17 @@ import {
   getWeekRowAriaProps,
   getWeekRowPartState,
   getWeekRowState,
-  getWeekStart,
-  getWeekdayName,
   isWeekCalendarValueEqual,
-  parseDate,
   resolveWeekCalendarRule,
   snapWeekValue,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/weekCalendar'
+import { formatDayNumber, getWeekStart, getWeekdayName, parseDate } from '@hamur/ui-core/date'
+import {
+  getCalendarGridAriaProps,
+  getCalendarHeaderCellAriaProps,
+  getCalendarHeading,
+} from '@hamur/ui-core/calendar'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   DateString,
   MonthString,
@@ -39,13 +38,9 @@ import type {
   WeekRowState,
   WeekRuleName,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  names,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, names } from '@hamur/ui-core/primitive/define'
+import { fieldControl } from '@hamur/ui-core/primitive/capabilities'
 import type { AnyInstance, FieldState, PartContext } from '@hamur/ui-core/primitive/index'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import {

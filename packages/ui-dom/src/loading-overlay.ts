@@ -1,16 +1,17 @@
 import {
   LIVE_ANNOUNCER_CLEAR_DELAY,
   LIVE_ANNOUNCER_MOUNT_DELAY,
+} from '@hamur/ui-core/live-announcer'
+import {
   LOADING_OVERLAY_DEFAULTS,
-  REASONS,
-  createGenericEventDetails,
   createLoadingOverlayTiming,
   getLoadingOverlayLabels,
   getLoadingOverlayWait,
   getLoadingOverlayWarnings,
   isLoadingOverlayBlocked,
   reduceLoadingOverlayTiming,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/loading-overlay'
+import { REASONS, createGenericEventDetails } from '@hamur/ui-core/events'
 import type {
   LoadingOverlayBlockedChangeEventDetails,
   LoadingOverlayLabels,
@@ -19,7 +20,8 @@ import type {
   LoadingOverlayTimingInput,
   PresenceTransitionStatus,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { AnyInstance, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { styleToString } from '@hamur/ui-core/props'
 import { ownerDocument } from '@hamur/ui-utils/owner'

@@ -8,12 +8,13 @@ import { DiagnosticError, diagnostic } from "../shared/diagnostics/index.ts"
 import { mapImport } from "./imports.ts"
 import { clientOutDir } from "./client.ts"
 import type { HamurContext } from "./context.ts"
+import { cssPath } from "./css-imports.ts"
 import { noteRead } from "./build-reads.ts"
 import { readImageMeta } from "./image-size.ts"
 import { namespaceFile, namespacePath } from "./paths.ts"
 import { importUses, isTyped } from "./import-attributes.ts"
 import { publicFileAt } from "../kit/assets.ts"
-import { assetName, publicPath, sha256Hex } from "./asset-name.ts"
+import { assetName, emittedUrl, sha256Hex } from "./asset-name.ts"
 import { parseSvg } from "./svg.ts"
 import type { ChainStep } from "./transform-chain.ts"
 import { relativeFileImports, type BuildTarget } from "./vfs.ts"
@@ -74,29 +75,6 @@ export function resolveAsset(hamur: HamurContext, path: string, resolveDir: stri
   }
 }
 
-/** A CSS `url()` that starts with one `/` names a file served from `publicDir`, a layer's or a `publicAssets` entry, and stays that URL below `app.baseURL`. */
-function publicCssUrl(hamur: HamurContext, path: string, importer: string, resolveDir: string): string | undefined {
-  if (publicFileAt(hamur, path)) return `${hamur.options.app.baseURL.replace(/\/+$/, "")}${path}`
-  if (resolveAsset(hamur, path, resolveDir)) return undefined
-  throw new DiagnosticError(
-    "HAMUR_E1349",
-    diagnostic("HAMUR_E1349", { path }),
-    importer ? { at: shownPath(hamur.options.rootDir, importer) } : undefined,
-  )
-}
-
-const CSS_RELATIVE = /^(?![a-zA-Z][a-zA-Z0-9+.-]*:|[/#]|\.\.?\/)/
-
-/** A CSS `url()` names a file next to the stylesheet unless it has a scheme or starts with `/`, `#`, `./` or `../`; only when no such file exists does it resolve as a package or an `imports` entry. */
-function resolveCssUrl(hamur: HamurContext, path: string, resolveDir: string): { file?: string; bare: boolean } {
-  if (CSS_RELATIVE.test(path)) {
-    try {
-      return { file: Bun.resolveSync(`./${path}`, resolveDir || hamur.options.rootDir), bare: true }
-    } catch {}
-  }
-  return { file: resolveAsset(hamur, path, resolveDir), bare: false }
-}
-
 /** The SVG component modules of `?component`, by file; written under `<buildDir>/svg` so the adapter's compile plugin reads them as files. */
 export function svgModules(hamur: HamurContext) {
   const modules = new Map<string, { mtimeMs: number; path: Promise<string> }>()
@@ -151,31 +129,55 @@ export function assetPlugin(
     name,
     setup(build) {
       const metas = new Map<string, { mtimeMs: number; header: ReturnType<typeof readImageMeta> }>()
-      build.onResolve(
-        { filter: extensionFilter([...ASSET_EXTENSIONS, ...hamur.options.build.assetsInclude]) },
-        async ({ path, resolveDir, kind, importer, with: attributes }) => {
-          if (kind === "url-token") {
-            if (path.startsWith("//")) return undefined
-            if (path.startsWith("/")) {
-              const url = publicCssUrl(hamur, path, importer, resolveDir)
-              if (url !== undefined) return { path: url, external: true }
-            }
-            const { file, bare } = resolveCssUrl(hamur, path, resolveDir)
-            if (!file || !isAbsolute(file)) return undefined
-            const checked = checkBrowserFile(hamur, file, { importer, form: "url()" })
-            if (emitCss) {
-              noteRead(hamur, checked)
-              const limit = hamur.options.build.assetsInlineLimit
-              if (limit <= 0 || browserFile(checked).size > limit)
-                return { path: await url(checked, file, { importer }), external: true }
-            }
-            return bare || checked !== file ? { path: checked } : undefined
-          }
-          if (!SCRIPT_KINDS.has(kind) || isTyped(attributes)) return undefined
+      const asset = extensionFilter([...ASSET_EXTENSIONS, ...hamur.options.build.assetsInclude])
+      const clientGraph = target === "client" && build.config?.metafile
+      // Without a client metafile, include extensionless URLs too. Leave scripts and Bun's
+      // absolute CSS reload entries alone: a preprocessor's generated stylesheet need not exist on disk.
+      const filter =
+        hamur.options.dev || (target === "client" && !clientGraph)
+          ? /.[?#]|^(?!(?:[a-z]:)?[\\/].*\.css$)(?!.*\.[cm]?[jt]sx?$)/i
+          : new RegExp(`${asset.source}|.[?#]`, "i")
+      const nested = "hamur:css-url"
+      build.onResolve({ filter }, async (args) => {
+        const { path, resolveDir, kind, importer, with: attributes } = args
+        if (kind !== "url-token") {
+          if (!asset.test(path) || !SCRIPT_KINDS.has(kind) || isTyped(attributes)) return undefined
           const file = resolveAsset(hamur, path, resolveDir)
           return file ? { path: namespacePath(hamur.options.rootDir, file), namespace: ASSET_NAMESPACE } : undefined
-        },
-      )
+        }
+        if (attributes?.[nested]) return undefined
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/\/)/i.test(path)) return undefined
+        const dir = resolveDir || hamur.options.rootDir
+        const local = cssPath(path, dir)
+        if (local.startsWith("/") && publicFileAt(hamur, local))
+          return { path: hamur.options.app.baseURL.replace(/\/+$/, "") + path, external: true }
+        // Bun tries a literal filename before dropping a suffix. It treats #imports as fragments.
+        const emit = emitCss && asset.test(path) && local === path
+        let result: Bun.OnResolveResult | undefined
+        if (!path.startsWith("#")) {
+          if (clientGraph && !emit && !local.startsWith("/")) return undefined
+          // Only the nested resolution should skip this hook. Other plugins own their pluginData.
+          result = await build.resolve(path, { ...args, with: { ...attributes, [nested]: "true" } })
+        }
+        if (result?.errors?.length && local.startsWith("/") && asset.test(local))
+          throw new DiagnosticError(
+            "HAMUR_E1349",
+            diagnostic("HAMUR_E1349", { path }),
+            importer ? { at: shownPath(hamur.options.rootDir, importer) } : undefined,
+          )
+        if (result && (result.external || result.namespace !== "file")) return result
+        const file = result ? result.path : resolveAsset(hamur, local, dir)
+        if (!file || !isAbsolute(file)) return undefined
+        const checked = checkBrowserFile(hamur, file, { importer, form: "url()" })
+        // Bun keeps fragments on inline URLs and handles files outside the asset list itself.
+        if (emit) {
+          noteRead(hamur, checked)
+          const limit = hamur.options.build.assetsInlineLimit
+          if (limit <= 0 || browserFile(checked).size > limit)
+            return { path: await url(checked, file, { importer }), external: true }
+        }
+        return result && { ...result, path: checked }
+      })
       const placeholders = new Map<string, { mtimeMs: number; url: Promise<string> }>()
       const placeholder = (file: BrowserFile): Promise<string> => {
         const mtimeMs = statSync(file).mtimeMs
@@ -257,7 +259,7 @@ export function buildAssetUrl(hamur: HamurContext): AssetUrl {
     sources.set(fileName, (sources.get(fileName) ?? new Set<string>()).add(file))
     const output = Bun.file(join(clientOutDir(hamur), fileName))
     if (!(await output.exists())) await Bun.write(output, bytes)
-    return `${publicPath(hamur)}${fileName}`
+    return emittedUrl(hamur, fileName)
   }
 }
 
@@ -272,7 +274,7 @@ export function buildAssetPlugin(hamur: HamurContext, emit = buildAssetUrl(hamur
 
 /** Dev: `<baseURL><buildAssetsDir><name>-<hash of the path below rootDir>.<ext>`, stable across edits of the file. */
 export function devAssetUrl(hamur: HamurContext, file: string): string {
-  return `${publicPath(hamur)}${encodeURIComponent(assetName(file, sha256Hex(relative(hamur.options.rootDir, file))))}`
+  return emittedUrl(hamur, assetName(file, sha256Hex(relative(hamur.options.rootDir, file))))
 }
 
 const PREPROCESSORS: Record<string, [language: string, library: string]> = {

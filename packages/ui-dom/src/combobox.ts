@@ -1,13 +1,6 @@
 import { composingKey } from './popups/event'
 import {
   INITIAL_LAST_HIGHLIGHT,
-  REASONS,
-  createChangeEventDetails,
-  createControllableState,
-  createGenericEventDetails,
-  findRenderedLabelMatchIndex,
-  findSelectionIndex,
-  findSerializedMatchIndex,
   getBackspaceRemovalIndex,
   getChipKeyAction,
   getEscapeClear,
@@ -15,10 +8,16 @@ import {
   getInputChipFocusIndex,
   isTypedInput,
   nextLastHighlight,
-  selectedValueIncludes,
   shouldFillInputOnSelection,
+} from '@hamur/ui-core/combobox'
+import { REASONS, createChangeEventDetails, createGenericEventDetails } from '@hamur/ui-core/events'
+import { createControllableState } from '@hamur/ui-core/controllable-state'
+import {
+  findRenderedLabelMatchIndex,
+  findSerializedMatchIndex,
   toggleSelectedItem,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/select'
+import { findSelectionIndex, selectedValueIncludes } from '@hamur/ui-core/item-equality'
 import type {
   ChangeEventDetails,
   ChipKeyAction,

@@ -3,7 +3,6 @@ import {
   MASKED_INPUT_INSERT_TYPES,
   MASKED_INPUT_NO_INPUT_WARNING,
   MASKED_INPUT_UNSTABLE_MASK_WARNING,
-  REASONS,
   createMaskedInputChangeDetails,
   createMaskedInputCompleteDetails,
   createMaskedInputInvalidDetails,
@@ -24,7 +23,8 @@ import {
   resolveMaskedInputComplete,
   resolveMaskedInputMask,
   settleMaskedInputMask,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/masked-input'
+import { REASONS } from '@hamur/ui-core/events'
 import type {
   MaskedInputChangeEventDetails,
   MaskedInputCompleteEventDetails,
@@ -38,13 +38,9 @@ import type {
   MaskedInputTokens,
 } from '@hamur/ui-core'
 import { warn } from '@hamur/ui-utils/warn'
-import {
-  defineOptions,
-  definePrimitive,
-  fieldControl,
-  hiddenInputStyle,
-  opt,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { fieldControl, hiddenInputStyle } from '@hamur/ui-core/primitive/capabilities'
 import type {
   FieldControlApi,
   FieldState,

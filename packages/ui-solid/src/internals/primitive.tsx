@@ -21,8 +21,9 @@ import {
 import type { Component } from 'solid-js'
 import { assign, dynamic, getNextElement, insert, isServer, runHydrationEvents } from '@solidjs/web'
 import type { JSX } from '@solidjs/web'
-import { parseStyleText, styleToString } from '@hamur/ui-core'
-import { createInstance, optionKeys } from '@hamur/ui-core/primitive/index'
+import { parseStyleText, styleToString } from '@hamur/ui-core/props'
+import { createInstance } from '@hamur/ui-core/primitive/instance'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
 import type {
   AnyInstance,
   Instance,

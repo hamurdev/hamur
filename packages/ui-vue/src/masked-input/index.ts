@@ -1,5 +1,9 @@
 import { h } from 'vue'
-import { MASKED_INPUT_ROOT_ONLY_PROPS, conformMaskedInput, formatMaskedInput } from '@hamur/ui-core'
+import {
+  MASKED_INPUT_ROOT_ONLY_PROPS,
+  conformMaskedInput,
+  formatMaskedInput,
+} from '@hamur/ui-core/masked-input'
 import type {
   MaskedInputChangeEventDetails,
   MaskedInputCompleteEventDetails,

@@ -1,4 +1,4 @@
-import { LINK_ROW_KEYS, getLinkRowKeyTarget } from '@hamur/ui-core'
+import { LINK_ROW_KEYS, getLinkRowKeyTarget } from '@hamur/ui-core/link-row'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest } from '@hamur/ui-utils/shadowDom'
 

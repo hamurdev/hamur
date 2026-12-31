@@ -1,7 +1,5 @@
 import {
   DEFAULT_CITATION_LABELS,
-  REASONS,
-  createChangeEventDetails,
   formatCitationLabel,
   formatCitationNumbers,
   getCitationEntryId,
@@ -13,8 +11,8 @@ import {
   getCitationReferenceIndex,
   getCitationUnknownSourceWarning,
   getCitedSources,
-  isModifiedClick,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/citation'
+import { REASONS, createChangeEventDetails, isModifiedClick } from '@hamur/ui-core/events'
 import type {
   CitationLabels,
   CitationNavigateDetails,
@@ -22,7 +20,8 @@ import type {
   CitationReferences,
   CitationSource,
 } from '@hamur/ui-core'
-import { defineOptions, definePrimitive, keyed, opt } from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive, keyed } from '@hamur/ui-core/primitive/define'
 import type { Context, Keyed, PartTree, ResolvedOptions } from '@hamur/ui-core/primitive/index'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains, getTarget } from '@hamur/ui-utils/shadowDom'

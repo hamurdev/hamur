@@ -2,7 +2,7 @@
 import * as React from 'react'
 import type { CalendarDayPartState } from '@hamur/ui-core'
 import type { BaseUIComponentProps } from '../../internals/types'
-import { formatDayNumber, parseDate } from '@hamur/ui-core'
+import { formatDayNumber, parseDate } from '@hamur/ui-core/date'
 import { useCalendarGridContext } from '../grid/CalendarGridContext'
 import { CalendarCellContext } from './CalendarCellContext'
 import { usePart, useSelect } from '../../internals/primitive'

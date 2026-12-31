@@ -1,5 +1,5 @@
 import { createComponent, createMemo, createUniqueId, merge, untrack, useContext } from 'solid-js'
-import { getSchedulerHeaderCellText } from '@hamur/ui-core'
+import { getSchedulerHeaderCellText } from '@hamur/ui-core/scheduler'
 import {
   schedulerGridOf,
   schedulerModelOf,

@@ -3,7 +3,7 @@ import {
   autocompletePrimitive,
   autocompleteTags,
 } from '@hamur/ui-dom/autocomplete'
-import { getFilter } from '@hamur/ui-dom'
+import { getFilter } from '@hamur/ui-dom/filter'
 import { defineCombobox } from '../internals/combobox'
 import { ELEMENT_PREFIX } from '../internals/prefix'
 
