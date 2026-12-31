@@ -399,6 +399,32 @@ describe('<TimePicker />', () => {
       expect(option('1', 'dayPeriod')).toHaveAttribute('aria-disabled', 'true')
     })
 
+    it.each([
+      { granularity: 'second', morning: '09:00:00', evening: '21:15:30' },
+      { granularity: 'millisecond', morning: '09:00:00.000', evening: '21:15:30.000' },
+    ])('completes a $granularity time between samples with a period pick', async (slot) => {
+      const onValueChange = vi.fn()
+      const { user } = await render(
+        <Picker
+          list={false}
+          columns
+          rootProps={{
+            granularity: slot.granularity,
+            isTimeUnavailable: (time: string) => time !== slot.morning && time !== slot.evening,
+            onValueChange,
+          }}
+        />,
+      )
+      await user.click(trigger())
+      await screen.findByRole('dialog')
+      await user.click(option('9', 'hour'))
+      await user.click(option('15', 'minute'))
+      await user.click(option('30', 'second'))
+      expect(onValueChange).not.toHaveBeenCalled()
+      await user.click(option('1', 'dayPeriod'))
+      expect(onValueChange.mock.calls[0]?.[0]).toBe(slot.evening)
+    })
+
     it('shows no AM/PM column in a 24-hour locale', async () => {
       const { user } = await render(<Picker list={false} columns rootProps={{ locale: 'en-GB' }} />)
       await user.click(trigger())

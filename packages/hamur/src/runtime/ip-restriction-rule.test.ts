@@ -91,6 +91,63 @@ test("rules merge by key: a site-wide deny and a path's allow both apply under t
   expect((await get("/", { headers: { accept: "text/html" } }, "192.0.2.66")).status).toBe(403)
 })
 
+/** `list`, with a count of the entries read from it. */
+function counted(list: string[]) {
+  const count = { reads: 0 }
+  const proxy = new Proxy(list, {
+    get(target, name, receiver) {
+      if (typeof name === "string" && /^\d+$/.test(name)) count.reads++
+      return Reflect.get(target, name, receiver)
+    },
+  })
+  return { list: proxy, count }
+}
+
+test("the lists of the rules are read for the first request of a path only", async () => {
+  const everywhere = counted(["10.0.0.0/8", "2001:db8::/32"])
+  const file = counted(["2001:db8::/32", "10.0.0.0/8"])
+  const allowed = counted(["10.0.0.0/8", "192.0.2.0/24"])
+  const { get } = setup({
+    "/**": { ipRestriction: { deny: everywhere.list } },
+    "/admin/**": { ipRestriction: { allow: allowed.list } },
+    "/admin/file.txt": { ipRestriction: { deny: file.list } },
+    "/admin.html": { ipRestriction: { deny: file.list } },
+  })
+  const paths = ["/", "/open.txt", "/admin", "/admin/", "/admin/index.html", "/admin/items", "/admin/file.txt"]
+  const statuses = async (address: string) => {
+    const found: number[] = []
+    for (const path of paths) found.push((await get(path, {}, address)).status)
+    return found
+  }
+  const passed = await statuses("192.0.2.1")
+  expect(passed).not.toContain(403)
+  const reads = () => [everywhere, file, allowed].map(({ count }) => count.reads)
+  const first = reads()
+  expect(first.every((count) => count > 0)).toBe(true)
+  expect(await statuses("192.0.2.1")).toEqual(passed)
+  expect(await statuses("10.1.2.3")).toEqual(paths.map(() => 403))
+  expect(await statuses("::ffff:10.1.2.3")).toEqual(paths.map(() => 403))
+  expect(await statuses("2001:db8::1")).toEqual(paths.map(() => 403))
+  expect((await statuses("198.51.100.1")).slice(2)).toEqual(paths.slice(2).map(() => 403))
+  expect(reads()).toEqual(first)
+})
+
+test("rules that share a list keep their own other list", async () => {
+  const shared = ["192.0.2.0/24"]
+  const { get } = setup({
+    "/admin/items": { ipRestriction: { allow: shared } },
+    "/admin/file.txt": { ipRestriction: { deny: shared } },
+    "/open.txt": { ipRestriction: { allow: shared, deny: ["192.0.2.66"] } },
+  })
+  const statuses = async (address: string) =>
+    Promise.all(
+      ["/admin/items", "/admin/file.txt", "/open.txt"].map(async (path) => (await get(path, {}, address)).status),
+    )
+  expect(await statuses("192.0.2.1")).toEqual([200, 403, 200])
+  expect(await statuses("192.0.2.66")).toEqual([200, 403, 403])
+  expect(await statuses("198.51.100.1")).toEqual([403, 200, 403])
+})
+
 test("a deny-only rule refuses a request with no address and one whose x-forwarded-for does not parse", async () => {
   const { get } = setup(DENIED, { requestIP: { xForwardedFor: true } })
   expect((await get("/admin/items")).status).toBe(403)

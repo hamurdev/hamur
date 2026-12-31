@@ -134,7 +134,7 @@ export class CurrencyInputController {
   private editState: { value: string | null; state: CurrencyInputState } | null = null
   private shown: { value: string | null; state: CurrencyInputState } | null = null
   private ownVersion = 0
-  private edited = false
+  private edited: string | null | undefined
   private configSignature: string | null = null
   private caretFrom: CurrencyInputText | null = null
   private fitted: { source: unknown; config: CurrencyInputConfig; value: string | null } | null =
@@ -179,6 +179,7 @@ export class CurrencyInputController {
       invalidDetails: (reason, event) => createCurrencyInputInvalidDetails(reason, event),
       applied: (result, _before, reason, _event, changed) => this.applied(result, reason, changed),
       writtenBack: () => {
+        this.edited = undefined
         this.editState = null
         this.ownVersion += 1
       },
@@ -200,7 +201,7 @@ export class CurrencyInputController {
 
   dispose() {
     this.connected = false
-    this.edited = false
+    this.edited = undefined
     this.caretFrom = null
     this.engine.dispose()
   }
@@ -221,6 +222,7 @@ export class CurrencyInputController {
       }
     }
     this.engine.flush()
+    if (this.edited !== undefined && this.edited !== this.model().value) this.edited = undefined
   }
 
   model(): CurrencyInputModel {
@@ -292,6 +294,7 @@ export class CurrencyInputController {
       format: params.format,
       currencyPlacement: params.currencyPlacement,
     })
+    const format = params.format
     const signature = JSON.stringify({
       currency: params.currency,
       locale: Array.isArray(params.locale)
@@ -299,7 +302,15 @@ export class CurrencyInputController {
         : params.locale == null
           ? null
           : String(params.locale),
-      format: params.format ?? {},
+      format: [
+        format?.currencyDisplay,
+        format?.currencySign,
+        format?.useGrouping,
+        format?.minimumFractionDigits,
+        format?.maximumFractionDigits,
+        format?.roundingMode,
+        format?.numberingSystem,
+      ],
       placement: params.currencyPlacement,
       fixed: params.fixedDecimalEntry,
     })
@@ -426,6 +437,8 @@ export class CurrencyInputController {
     const settings = this.options()
     const { config } = settings
     const state = this.currentState(previousText)
+    const reason =
+      options.inputType === 'insertFromPaste' ? REASONS.inputPaste : REASONS.inputChange
     const keep = (
       invalid: string | null,
       written: string,
@@ -436,12 +449,17 @@ export class CurrencyInputController {
       selectionEnd: options.previousSelectionEnd,
       invalid,
       context: state,
-      reason: REASONS.inputChange,
+      reason,
     })
     if (options.registration) {
       const read = readCurrencyInputText(text, config)
       const model = this.model()
-      if (!read.state || getCurrencyInputValue(read.state) === current) {
+      if (
+        !read.state ||
+        read.rejected ||
+        (read.state.negative && !settings.negativesAllowed) ||
+        getCurrencyInputValue(read.state) === current
+      ) {
         return { ...keep(null, model.text), selectionStart: 0, selectionEnd: 0 }
       }
       const next = getCurrencyInputState(getCurrencyInputValue(read.state), config, {
@@ -481,12 +499,12 @@ export class CurrencyInputController {
       selectionEnd: result.caret,
       invalid: null,
       context: result.state,
-      reason: value === null ? REASONS.inputClear : REASONS.inputChange,
+      reason: value === null ? REASONS.inputClear : reason,
     }
   }
 
   private focusText(snapshot: FormattedInputSnapshot<string | null>) {
-    this.edited = false
+    this.edited = undefined
     const params = this.getParams()
     const model = this.model()
     if (!params.formatOnBlur && !model.config.accounting) {
@@ -509,8 +527,8 @@ export class CurrencyInputController {
     const state = getCurrencyInputBlurState(this.currentState(snapshot.text), model.config)
     this.editState = { value: snapshot.value, state }
     this.ownVersion += 1
-    if (this.edited) {
-      this.edited = false
+    if (this.edited === snapshot.value) {
+      this.edited = undefined
       this.getParams().onCommit(
         snapshot.value,
         createCurrencyInputCommitDetails(
@@ -570,7 +588,7 @@ export class CurrencyInputController {
         reason === REASONS.inputClear ||
         reason === REASONS.inputPaste)
     ) {
-      this.edited = true
+      this.edited = result.value
     }
   }
 }
@@ -812,10 +830,21 @@ export const currencyInputPrimitive = /* @__PURE__ */ definePrimitive({
       },
     }
     const controller = currencyControllerOf(runtime)
-    const attach = (key: 'inputElement' | 'controlElement', element: HTMLElement) => {
-      context.set(key, element as never)
-      return () => {
-        if ((context.state as Record<string, unknown>)[key] === element) context.set(key, undefined)
+    const attach = (
+      key: 'inputElement' | 'controlElement',
+      register: (input: HTMLInputElement | null) => void,
+    ) => {
+      let version = 0
+      return (element: HTMLInputElement) => {
+        const binding = ++version
+        register(element)
+        context.set(key, element as never)
+        return () => {
+          if (binding !== version) return
+          version++
+          register(null)
+          context.set(key, undefined)
+        }
       }
     }
     const enter = new Timeout()
@@ -831,22 +860,8 @@ export const currencyInputPrimitive = /* @__PURE__ */ definePrimitive({
         controller.flush()
         return () => controller.dispose()
       },
-      attachInput(element: HTMLInputElement) {
-        controller.registerInput(element)
-        const release = attach('controlElement', element)
-        return () => {
-          release()
-          controller.registerInput(null)
-        }
-      },
-      attachHidden(element: HTMLInputElement) {
-        controller.registerHidden(element)
-        const release = attach('inputElement', element)
-        return () => {
-          release()
-          controller.registerHidden(null)
-        }
-      },
+      attachInput: attach('controlElement', controller.registerInput),
+      attachHidden: attach('inputElement', controller.registerHidden),
       keydown(event: KeyboardEvent) {
         const field = api().fieldScope() as never
         const form = api().fieldForm() as never

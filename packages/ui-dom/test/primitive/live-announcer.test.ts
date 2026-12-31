@@ -145,6 +145,33 @@ describe('LiveAnnouncer registration', () => {
     },
   )
 
+  it('keeps the previous clear deadline when a fallback collects the next batch', async () => {
+    const fallback = mount()
+    const current = mount()
+    announce('Saved')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(current.polite.textContent).toBe('Saved')
+
+    await vi.advanceTimersByTimeAsync(1000)
+    current.root.hidden = true
+    announce('First')
+    current.root.hidden = false
+    announce('Second')
+    current.root.hidden = true
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fallback.polite.textContent).toBe('FirstSecond')
+    current.root.hidden = false
+
+    await vi.advanceTimersByTimeAsync(5999)
+    expect(current.polite.textContent).toBe('Saved')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(current.polite.textContent).toBe('')
+    expect(fallback.polite.textContent).toBe('FirstSecond')
+    announce('Saved')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(current.polite.textContent).toBe('Saved')
+  })
+
   it('clears stale speech from the surviving region when its sibling changes', async () => {
     const { attach, root, polite } = mount()
     announce('Saved')

@@ -420,6 +420,41 @@ for (const target of targets) {
         expect(await found()).toBe(1)
       })
 
+      test.skipIf(target.dialect !== "postgres")("a prefix searches an index, without a scan", async () => {
+        const { db, table, driver } = await fresh()
+        await driver.setItems(Array.from({ length: 5000 }, (_, i) => ({ key: `k:${i}`, value: encode("v") })))
+        await db.exec(`ANALYZE "${table}"`)
+        const spies = [spyOn(db, "sql"), spyOn(db, "run")]
+        expect(await driver.getKeys("k:12:")).toEqual([])
+        expect(await driver.getKeys("k:12")).toEqual(["k:12"])
+        await driver.clear("none:")
+        await driver.clear("none")
+        const statements = spies.flatMap((spy) => spy.mock.calls as unknown as [TemplateStringsArray, ...unknown[]][])
+        for (const spy of spies) spy.mockRestore()
+        expect(statements).toHaveLength(4)
+        for (const [parts, ...params] of statements) {
+          const raw = [`EXPLAIN ${parts[0]}`, ...parts.slice(1)]
+          const plan = await db.sql<{ "QUERY PLAN": string }>(Object.assign(raw, { raw }), ...(params as never[]))
+          expect(plan.map((row) => row["QUERY PLAN"]).join("\n")).not.toContain("Seq Scan")
+        }
+      })
+
+      test.skipIf(target.dialect !== "postgres")("only an empty table is given the prefix index", async () => {
+        const { db, table } = await fresh()
+        await db.exec(
+          `CREATE TABLE "${table}" ("key" TEXT PRIMARY KEY, "value" BYTEA NOT NULL, "expires" BIGINT, "mtime" BIGINT)`,
+        )
+        await db.exec(`INSERT INTO "${table}" VALUES ('a:1', 'x', NULL, NULL)`)
+        const text = `SELECT 1 FROM pg_indexes WHERE tablename = '${table}' AND indexname = '${table}_prefix_idx'`
+        const found = async () => (await db.sql(Object.assign([text], { raw: [text] }) as never)).length
+        const first = dbStorageDriver(() => db, { table })
+        expect(await first.getKeys("a:")).toEqual(["a:1"])
+        expect(await found()).toBe(0)
+        await first.clear("")
+        await dbStorageDriver(() => db, { table }).getKeys("")
+        expect(await found()).toBe(1)
+      })
+
       test("every 128th write deletes a bounded number of expired rows", async () => {
         const { db, table, driver } = await fresh()
         for (let i = 0; i < 120; i++) await driver.setItem(`gone:${i}`, encode("x"), Date.now() - 1000)

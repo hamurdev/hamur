@@ -1047,6 +1047,9 @@ rectangle in the instance's state and the release commits it once, on the value 
 slot is the one nearest to the pointer, so a drag that leaves the grid paints to its edge. A keyboard
 rectangle (Shift and the arrows) paints each step over the value it started from. The preview, the
 tab stop and the focused slot are keyed state, so a drag renders only the slots it changes.
+Only the latest Root binding owns focus tracking. Detaching a focused Root reports
+`onFocusChange(false, true)` to release Field focus without marking the Field touched or
+validating a blur. A normal blur still reports `onFocusChange(false)`.
 `getAvailabilityGridData` gives a Grid's layout, `getAvailabilityGridActiveCell` what ActiveCell
 shows, and the `get…Text` helpers the default texts. `test/primitive/availability-grid.test.ts`
 covers it in jsdom and `test/availability-grid-browser.test.ts` with layout.
@@ -2340,6 +2343,10 @@ new region's mount delay. Unmounting still drops the queue. The region's childre
 with `LIVE_REGION_MARKER` when `getLiveRegionText` says the batch repeats; each region empties 7000
 ms after its last write (`Timeout`). `getLiveRegionText(text, lastText, regionText)` in
 `live-status.ts` is the repeat rule `LiveStatus.announce` uses too.
+
+Widgets with a Status slot can return the cleanup from `BoundLiveStatus.bind(element)` in
+`bound-live-status.ts`. If a renderer binds the slot again before the previous cleanup runs,
+the earlier cleanup leaves the new region attached, even when both bindings use the same node.
 
 `liveAnnouncerPrimitive`, `liveAnnouncerTags` and `liveAnnouncerDocs` (BN-525) are Live Announcer as
 a primitive: a visually hidden `root` and the `polite` (`role="status"`) and `assertive`

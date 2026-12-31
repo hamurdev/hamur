@@ -365,6 +365,18 @@ describe.skipIf(isJSDOM)('Log layout', () => {
         expect(viewport.style.getPropertyValue('overflow-anchor')).toBe(anchoring)
       })
 
+      it('keeps the same line while older items load in a scaled viewport', async () => {
+        const { line, lines, viewport } = await render({ style: style + ';transform:scale(0.5)' })
+        await scrollTo(viewport, 400)
+        const seen = lines[22].element
+        const before = seen.getBoundingClientRect().top
+        viewport.scrollTop = 370
+        for (let index = 0; index < 5; index += 1) line(undefined, {}, true)
+        await frames()
+        expect(viewport.scrollTop).toBe(470)
+        expect(seen.getBoundingClientRect().top - before).toBeCloseTo(15, 0)
+      })
+
       it('keeps the lines on a prepend whose layout was read before', async () => {
         const { line, lines, viewport } = await render({ style })
         await scrollTo(viewport, 400)
@@ -1063,6 +1075,27 @@ describe.skipIf(isJSDOM)('Log layout', () => {
       viewport.scrollTo({ top: 430, behavior: 'instant' })
       follow.read()
       expect(onFollowingChange).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      { key: 'Shift', prevented: false },
+      { key: 'PageDown', prevented: true },
+    ])('ignores $key when it cannot scroll during a smooth jump', async ({ key, prevented }) => {
+      const { viewport, onFollowingChange } = await smoothJump()
+      const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key })
+      if (prevented) event.preventDefault()
+      viewport.dispatchEvent(event)
+      await vi.waitFor(() => expect(viewport.scrollTop).toBe(460), { timeout: 2000 })
+      await frames()
+      expect(onFollowingChange).not.toHaveBeenCalled()
+    })
+
+    it('releases when a keyboard scroll interrupts a smooth jump in its direction', async () => {
+      const { viewport, onFollowingChange } = await smoothJump()
+      viewport.dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown' }))
+      viewport.scrollTo({ top: 100, behavior: 'instant' })
+      await frames()
+      expect(onFollowingChange.mock.calls.map(([next]) => next)).toEqual([false])
     })
 
     it('releases when the reader interrupts a smooth jump in its direction', async () => {

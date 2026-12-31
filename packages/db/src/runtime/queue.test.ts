@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import openBunSql from "../connectors/bun-sql.ts"
 import openBunSqlite from "../connectors/bun-sqlite.ts"
-import type { Database, Dialect } from "../types.ts"
+import type { Database, Dialect, Transaction } from "../types.ts"
 import { createDatabase } from "./database.ts"
 import { backoff, createQueueTable, LOCK_MS, startQueueWorker, type ClaimedRow, type QueueWorker } from "./queue.ts"
 
@@ -381,6 +381,110 @@ test("the worker runs at most concurrency rows at once, and stop waits for the r
   expect((await rows(db)).length).toBe(7)
 })
 
+/** `db` with each statement of `run` recorded; `ran` is called after one was written. */
+function recorded(db: Database, ran: () => void = () => {}) {
+  const statements: number[] = []
+  const run = async (strings: TemplateStringsArray, ...values: never[]) => {
+    statements.push(values.length)
+    const result = await db.run(strings, ...values)
+    ran()
+    return result
+  }
+  return { statements, database: { ...db, run } as unknown as Database }
+}
+
+const jobs = (count: number, payload = (index: number) => String(index)) =>
+  Array.from({ length: count }, (_, index) => ({ task: "count", payload: payload(index), delaySeconds: 0 }))
+
+test("insertAll writes up to 500 rows in a statement, each with its own delay", async () => {
+  const db = sqlite(":memory:")
+  const { statements, database } = recorded(db)
+  const { state, now } = clock()
+  const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 }, now)
+  const settled = await queue.insertAll([...jobs(1200), { task: "later", payload: "1200", delaySeconds: 60 }])
+  expect(statements).toEqual([2500, 2500, 500, 500, 5])
+  expect(settled.length).toBe(1201)
+  expect(settled.every(({ status }) => status === "fulfilled")).toBe(true)
+
+  const due = await queue.claim(2000)
+  expect(due.map((row) => Number(row.payload)).sort((a, b) => a - b)).toEqual(
+    Array.from({ length: 1200 }, (_, index) => index),
+  )
+  expect(new Set(due.map((row) => row.id)).size).toBe(1200)
+  state.now += 60_000
+  expect((await queue.claim(4)).map((row) => [row.task, row.payload])).toEqual([["later", "1200"]])
+  expect(await queue.insertAll([])).toEqual([])
+})
+
+test("insertAll keeps the payloads of one statement within 1 MB, and a longer one goes alone", async () => {
+  const { statements, database } = recorded(sqlite(":memory:"))
+  const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 })
+  const sizes = [...Array<number>(6).fill(200_000), 2_000_000, ...Array<number>(6).fill(1)]
+  await queue.insertAll(jobs(sizes.length, (index) => "x".repeat(sizes[index]!)))
+  expect(statements).toEqual([25, 5, 5, 25, 5])
+  expect((await queue.claim(20)).map((row) => row.payload.length).sort((a, b) => a - b)).toEqual(
+    sizes.toSorted((a, b) => a - b),
+  )
+})
+
+test("a row the database refuses fails alone, and the others of its statement are inserted", async () => {
+  const db = sqlite(":memory:")
+  const { statements, database } = recorded(db)
+  const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 })
+  await queue.ensure()
+  await db.exec(
+    "CREATE TRIGGER refuse BEFORE INSERT ON _hamur_queue WHEN NEW.payload = '3' BEGIN SELECT RAISE(ABORT, 'payload 3 is refused'); END",
+  )
+  const settled = await queue.insertAll(jobs(5))
+  expect(
+    settled.map((entry) => (entry.status === "rejected" ? (entry.reason as Error).message : entry.status)),
+  ).toEqual(["fulfilled", "fulfilled", "fulfilled", "payload 3 is refused", "fulfilled"])
+  expect(statements).toEqual([25, 5, 5, 5, 5, 5])
+  expect((await queue.claim(10)).map((row) => row.payload).sort()).toEqual(["0", "1", "2", "4"])
+})
+
+test("inserts of every size share a few statement texts", async () => {
+  const { statements, database } = recorded(sqlite(":memory:"))
+  const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 })
+  for (let count = 1; count <= 160; count++) await queue.insertAll(jobs(count))
+  expect([...new Set(statements)].sort((a, b) => a - b)).toEqual([5, 25, 125, 500])
+})
+
+test("rows whose answer was lost are not inserted a second time", async () => {
+  for (const lost of [
+    { code: "ERR_POSTGRES_CONNECTION_CLOSED" },
+    { code: "08006" },
+    { code: "ERR_POSTGRES_SERVER_ERROR", errno: "57P01" },
+    { code: "EPIPE", errno: -32 },
+    { code: "PROTOCOL_CONNECTION_LOST" },
+    { errno: 2013 },
+  ]) {
+    const count = 5
+    const error = Object.assign(new Error("connection lost"), lost)
+    const db = sqlite(":memory:")
+    const { statements, database } = recorded(db, () => {
+      throw error
+    })
+    const queue = createQueueTable(() => database, { table: "_hamur_queue", maxAttempts: 3 })
+    expect(await queue.insertAll(jobs(count))).toEqual(Array(count).fill({ status: "rejected", reason: error }))
+    expect(statements).toEqual([count * 5])
+    expect((await rows(db)).length).toBe(count)
+  }
+})
+
+test("insertAll inside a transaction rejects each row, as insert does", async () => {
+  const db = sqlite(":memory:")
+  const queue = createQueueTable(() => db, { table: "_hamur_queue", maxAttempts: 3 })
+  await queue.ensure()
+  await db.transaction(async () => {
+    const one = await queue.insert("count", "0", 0).catch((error: Error) => error.message)
+    expect(one).toContain("db.run was called inside db.transaction")
+    const settled = await queue.insertAll(jobs(2))
+    expect(settled.map((entry) => entry.status === "rejected" && (entry.reason as Error).message)).toEqual([one, one])
+  })
+  expect(await rows(db)).toEqual([])
+})
+
 interface Target {
   name: string
   dialect: Dialect
@@ -389,6 +493,7 @@ interface Target {
 }
 
 const postgres = process.env.HAMUR_TEST_POSTGRES_URL
+const mysql = process.env.HAMUR_TEST_MYSQL_URL
 const targets: Target[] = [
   { name: "sqlite", dialect: "sqlite", url: sqliteFile },
   {
@@ -397,7 +502,153 @@ const targets: Target[] = [
     url: () => postgres!,
     skip: postgres ? undefined : "HAMUR_TEST_POSTGRES_URL is not set",
   },
+  {
+    name: "mysql",
+    dialect: "mysql",
+    url: () => mysql!,
+    skip: mysql ? undefined : "HAMUR_TEST_MYSQL_URL is not set",
+  },
 ]
+
+function connect(target: Target, url: string): Database {
+  const db = createDatabase("queue", target.dialect, () =>
+    target.dialect === "sqlite"
+      ? openBunSqlite({ name: "queue", dialect: "sqlite", path: url })
+      : openBunSql({ name: "queue", dialect: target.dialect, url }),
+  )
+  opened.push(db)
+  return db
+}
+
+/** `db` whose transactions, and queries outside one, each go through `around` inside a transaction. */
+function inTransactions(
+  db: Database,
+  around: (tx: Transaction, run: (tx: Transaction) => Promise<unknown>) => Promise<unknown>,
+): Database {
+  const transaction = (run: (tx: Transaction) => Promise<unknown>) => db.transaction((tx) => around(tx, run))
+  const sql = (strings: TemplateStringsArray, ...values: never[]) =>
+    transaction(async (tx) => tx.sql(strings, ...values))
+  return { ...db, dialect: db.dialect, transaction, sql } as unknown as Database
+}
+
+const quote = (dialect: Dialect, name: string) => (dialect === "mysql" ? `\`${name}\`` : `"${name}"`)
+
+for (const target of targets) {
+  ;(target.skip ? describe.skip : describe)(
+    `a backlog on ${target.name}${target.skip ? ` (${target.skip})` : ""}`,
+    () => {
+      async function backlog(run: (db: Database, table: string) => Promise<void>) {
+        const db = connect(target, target.url())
+        const table = `hamur_queue_${process.pid}_${++files}`
+        try {
+          await run(db, table)
+        } finally {
+          if (target.dialect !== "sqlite") await db.exec(`DROP TABLE IF EXISTS ${quote(target.dialect, table)}`)
+        }
+      }
+
+      test("rows are claimed by the time they are due, then by the time they were queued", () =>
+        backlog(async (db, table) => {
+          const { state, now } = clock()
+          const queue = createQueueTable(() => db, { table, maxAttempts: 3 }, now)
+          await queue.insert("later", "undefined", 9)
+          for (const delay of [8, 7, 6, 5, 4, 3, 2, 1]) {
+            await queue.insert(`tie ${delay}`, "undefined", delay)
+            state.now += 1000
+          }
+          state.now += 10_000
+          expect((await queue.claim(20)).map((row) => row.task)).toEqual([
+            ...[8, 7, 6, 5, 4, 3, 2, 1].map((delay) => `tie ${delay}`),
+            "later",
+          ])
+        }))
+
+      if (target.dialect === "sqlite") return
+
+      async function fill(db: Database, table: string) {
+        const values = Array.from(
+          { length: 3000 },
+          (_, index) => `('${index}', 'count', '${index}', ${index}, ${index})`,
+        )
+        const name = quote(target.dialect, table)
+        await db.exec(`INSERT INTO ${name} (id, task, payload, run_at, created_at) VALUES ${values.join(", ")}`)
+        await db.exec(`ANALYZE ${target.dialect === "mysql" ? "TABLE " : ""}${name}`)
+      }
+
+      test("a claim reads the first due rows, not the whole backlog", () =>
+        backlog(async (db, table) => {
+          const plan: string[] = []
+          const explained = inTransactions(db, (tx, run) =>
+            run({
+              ...tx,
+              sql: async (strings: TemplateStringsArray, ...values: never[]) => {
+                const lines = await tx.sql(statement(`EXPLAIN ANALYZE ${strings.join("?")}`), ...values)
+                plan.push(...lines.flatMap((line) => Object.values(line).map(String)))
+                return tx.sql(strings, ...values)
+              },
+            } as unknown as Transaction),
+          )
+          const queue = createQueueTable(() => explained, { table, maxAttempts: 3 })
+          await queue.ensure()
+          await fill(db, table)
+          expect((await queue.claim(4)).length).toBe(4)
+          const read = [...plan.join("\n").matchAll(/actual time=\S+ rows=(\S+)/g)].map((match) => Number(match[1]))
+          expect(read.length).toBeGreaterThan(0)
+          expect(Math.max(...read)).toBeLessThan(50)
+        }))
+
+      if (target.dialect === "postgres")
+        test("a claim is one statement, so one round trip", () =>
+          backlog(async (db, table) => {
+            const sent: string[] = []
+            const counted = {
+              ...db,
+              dialect: db.dialect,
+              sql: (strings: TemplateStringsArray, ...values: never[]) => {
+                sent.push("sql")
+                return db.sql(strings, ...values)
+              },
+              transaction: (run: (tx: Transaction) => Promise<unknown>) => {
+                sent.push("transaction")
+                return db.transaction(run)
+              },
+            } as Database
+            const queue = createQueueTable(() => counted, { table, maxAttempts: 3 })
+            await queue.ensure()
+            await fill(db, table)
+            expect((await queue.claim(4)).map((row) => [row.payload, row.attempts, row.claim])).toEqual([
+              ["0", 1, 1],
+              ["1", 1, 1],
+              ["2", 1, 1],
+              ["3", 1, 1],
+            ])
+            expect(sent).toEqual(["sql"])
+          }))
+
+      test("a claim that has not committed leaves the rest of the backlog to another worker", () =>
+        backlog(async (db, table) => {
+          const selected = Promise.withResolvers<void>()
+          const commit = Promise.withResolvers<void>()
+          const slow = inTransactions(db, async (tx, run) => {
+            const result = await run(tx)
+            selected.resolve()
+            await commit.promise
+            return result
+          })
+          const first = createQueueTable(() => slow, { table, maxAttempts: 3 })
+          const second = createQueueTable(() => db, { table, maxAttempts: 3 })
+          await Promise.all([first.ensure(), second.ensure()])
+          await fill(db, table)
+          const held = first.claim(4)
+          await selected.promise
+          const taken = await second.claim(4).finally(() => commit.resolve())
+          const ids = [...(await held), ...taken].map((row) => row.id)
+          expect(ids.length).toBe(8)
+          expect(new Set(ids).size).toBe(8)
+        }))
+    },
+  )
+}
 
 for (const target of targets) {
   ;(target.skip ? describe.skip : describe)(
@@ -406,12 +657,7 @@ for (const target of targets) {
       test("never run one row twice (500 rows)", async () => {
         const url = target.url()
         const table = `hamur_queue_${process.pid}_${++files}`
-        const db = createDatabase("queue", target.dialect, () =>
-          target.dialect === "sqlite"
-            ? openBunSqlite({ name: "queue", dialect: "sqlite", path: url })
-            : openBunSql({ name: "queue", dialect: target.dialect, url }),
-        )
-        opened.push(db)
+        const db = connect(target, url)
         const queue = createQueueTable(() => db, { table, maxAttempts: 3 })
         for (let index = 0; index < 500; index++) await queue.insert("count", String(index), 0)
         const script = join(import.meta.dir, "queue-process.ts")
@@ -433,10 +679,10 @@ for (const target of targets) {
           const ran = outputs.flat()
           expect(ran.length).toBe(500)
           expect(new Set(ran).size).toBe(500)
-          expect(await rows(db, table)).toEqual([])
+          expect(await db.sql(statement(`SELECT id FROM ${quote(target.dialect, table)}`))).toEqual([])
         } finally {
           for (const child of children) if (child.exitCode === null) child.kill()
-          if (target.dialect !== "sqlite") await db.exec(`DROP TABLE IF EXISTS "${table}"`)
+          if (target.dialect !== "sqlite") await db.exec(`DROP TABLE IF EXISTS ${quote(target.dialect, table)}`)
         }
       }, 60_000)
     },
