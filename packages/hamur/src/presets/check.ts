@@ -94,8 +94,8 @@ export function passwordHashProblem(algorithm: string, preset: string): string |
 
 /**
  * Server entry lines that hand `server.passwordHash` and the preset's module to the password helpers: Bun.password
- * beside `deriveBits` on bun, the Hamur-written PBKDF2 on browser targets (workerd refuses more than 100 000 iterations),
- * `deriveBits` elsewhere, and none on `static`, which has no server.
+ * beside the node module on bun, the Hamur-written PBKDF2 on browser targets (workerd refuses more than 100 000 iterations),
+ * `deriveBits` and `node:crypto` elsewhere, and none on `static`, which has no server.
  */
 export function passwordEntry(options: Pick<ResolvedConfig, "preset" | "server" | "vercel">): string[] {
   const { algorithm, iterations } = options.server.passwordHash
@@ -110,7 +110,7 @@ export function passwordEntry(options: Pick<ResolvedConfig, "preset" | "server" 
         ? "bun.ts"
         : serverTargetOf(options) === "browser"
           ? "pbkdf2.ts"
-          : "subtle.ts"
+          : "node.ts"
   const configure = `configurePasswordHash(${JSON.stringify({ algorithm, iterations })}, ${module ? "passwordBackend" : "undefined"});`
   return [
     `import { configurePasswordHash } from ${JSON.stringify(join(PASSWORD, "index.ts"))};`,
