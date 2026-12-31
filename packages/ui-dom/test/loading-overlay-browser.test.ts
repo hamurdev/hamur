@@ -119,6 +119,28 @@ describe.skipIf(typeof document === 'undefined')('LoadingOverlay in a browser', 
     expect(document.activeElement).toBe(rendered.root)
   })
 
+  it.each([false, true])(
+    'keeps focus on the Root when finalFocus targets the closing Overlay with keepMounted=%s',
+    async (keepMounted) => {
+      const rendered = render(
+        {},
+        { overlay: '<button>Cancel</button>', overlayProps: { keepMounted } },
+      )
+      const cancel = rendered.overlay.querySelector('button')!
+      const focused = vi.fn()
+      cancel.addEventListener('focus', focused)
+      rendered.update({ finalFocus: () => cancel })
+      block(rendered)
+      rendered.update({ loading: false })
+      expect(focused).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(rendered.root)
+      await vi.waitFor(() => {
+        expect(keepMounted ? rendered.overlay.hidden : !rendered.overlay.isConnected).toBe(true)
+      })
+      expect(document.activeElement).toBe(rendered.root)
+    },
+  )
+
   it('stays on the Root when the element was hidden meanwhile', () => {
     const rendered = render()
     block(rendered)

@@ -145,6 +145,31 @@ describe('<SaveBar />', () => {
       expect(isShown()).toBe(false)
     })
 
+    it('releases the previous actions ref on replacement and unmount', async () => {
+      const first = actions()
+      const second = actions()
+      const { setProps, unmount } = await render(<Page root={{ actionsRef: first }} />)
+      await settle()
+      expect(first.current.isDirty()).toBe(false)
+      await setProps({ root: { actionsRef: second } })
+      await settle()
+      expect(second.current.isDirty()).toBe(false)
+      expect(first.current).toBeNull()
+      await run(() => unmount())
+      expect(second.current).toBeNull()
+    })
+
+    it('leaves a reassigned actions ref alone on unmount', async () => {
+      const ref = actions()
+      const { unmount } = await render(<Page root={{ actionsRef: ref }} />)
+      await settle()
+      expect(ref.current.isDirty()).toBe(false)
+      const other = { ...ref.current, save: vi.fn() }
+      ref.current = other
+      await run(() => unmount())
+      expect(ref.current.save).toBe(other.save)
+    })
+
     it('sees a value a script wrote with check, and makes it the baseline with commit', async () => {
       const actionsRef = actions()
       await render(<Page root={{ actionsRef }} />)

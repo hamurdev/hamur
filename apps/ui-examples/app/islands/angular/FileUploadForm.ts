@@ -28,8 +28,13 @@ import { Form } from '@hamur/ui-angular/form'
             }
           </ul>
           <ul hamurFileUploadList rejected #rejected="hamurFileUploadList" class="file-upload-list">
-            @for (file of rejected.files(); track file) {
-              <li hamurFileUploadItem [file]="file" class="file-upload-item">
+            @for (record of rejected.rejections(); track record) {
+              <li
+                hamurFileUploadItem
+                [file]="record.file"
+                [rejection]="record"
+                class="file-upload-item"
+              >
                 <span hamurFileUploadItemName class="file-upload-name"></span>
                 <span hamurFileUploadItemError class="file-upload-error"></span>
               </li>

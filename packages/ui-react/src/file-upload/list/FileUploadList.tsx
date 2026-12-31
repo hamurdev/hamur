@@ -1,15 +1,17 @@
 'use client'
 import * as React from 'react'
 import { getFileUploadId } from '@hamur/ui-core/file-upload'
-import { fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
+import {
+  fileUploadPrimitive,
+  selectFileUploadRejections,
+  selectFileUploadValue,
+  type FileUploadListEntry,
+} from '@hamur/ui-dom/file-upload'
 import type { BaseUIComponentProps } from '../../internals/types'
 import { instanceContext, usePart, useRootInstance, useSelect } from '../../internals/primitive'
 
 /** Whether the Items are placed in the list of rejections. */
-export const FileUploadListContext = React.createContext(false)
-
-const selectValue = (state: { value: readonly File[] }) => state.value
-const selectRejections = (state: { rejections: readonly { file: File }[] }) => state.rejections
+export const FileUploadListContext = React.createContext<FileUploadListEntry>(false)
 
 /**
  * The files of the value, or with `rejected` the files of the last attempt that were not added.
@@ -21,27 +23,23 @@ const selectRejections = (state: { rejections: readonly { file: File }[] }) => s
 export const FileUploadList = function FileUploadList(props: FileUploadList.Props) {
   const instance = useRootInstance(instanceContext(fileUploadPrimitive), 'FileUpload')
   const { rejected = false, children } = props
-  const value = useSelect(instance, selectValue)
-  const rejections = useSelect(instance, selectRejections)
-  const files = rejected ? rejections.map((rejection) => rejection.file) : value
+  const value = useSelect(instance, selectFileUploadValue)
+  const rejections = useSelect(instance, selectFileUploadRejections)
+  const items =
+    typeof children !== 'function'
+      ? children
+      : rejected
+        ? rejections.map((entry, index) => (
+            <FileUploadListContext.Provider key={getFileUploadId(entry)} value={entry}>
+              {children(entry.file, index)}
+            </FileUploadListContext.Provider>
+          ))
+        : value.map((file, index) => (
+            <React.Fragment key={getFileUploadId(file)}>{children(file, index)}</React.Fragment>
+          ))
   return (
     <FileUploadListContext.Provider value={rejected}>
-      {usePart(
-        instance,
-        'list',
-        {
-          ...(props as object),
-          children:
-            typeof children === 'function'
-              ? files.map((file, index) => (
-                  <React.Fragment key={getFileUploadId(file)}>
-                    {children(file, index)}
-                  </React.Fragment>
-                ))
-              : children,
-        },
-        'ul',
-      )}
+      {usePart(instance, 'list', { ...(props as object), children: items }, 'ul')}
     </FileUploadListContext.Provider>
   )
 } as unknown as React.ForwardRefExoticComponent<

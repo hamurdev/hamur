@@ -230,7 +230,7 @@ export type ToastSwipeEndResult =
   | { type: 'settle' }
 
 /**
- * The state of one toast's swipe gesture: the drag origin and baseline, the direction the user
+ * The state of one toast's swipe gesture: the drag origin and peak displacement, the direction the user
  * intends, whether it was a real swipe, the axis lock when both axes are swipeable, and a change of
  * mind. Feed it the pointer samples; it returns the drag offset and the final decision.
  */
@@ -241,7 +241,6 @@ export class ToastSwipeTracker {
   cancelled = false
 
   private dragStart: SwipePoint = { x: 0, y: 0 }
-  private baseline: SwipePoint = { x: 0, y: 0 }
   private maxDisplacement = 0
   private isFirstMove = false
   private isRealSwipe = false
@@ -252,7 +251,6 @@ export class ToastSwipeTracker {
     this.intendedDirection = undefined
     this.maxDisplacement = 0
     this.dragStart = point
-    this.baseline = point
     this.initialTransform = transform
     this.dragOffset = { x: transform.x, y: transform.y }
     this.isFirstMove = true
@@ -270,7 +268,7 @@ export class ToastSwipeTracker {
     sample: { clientX: number; clientY: number; movementX: number; movementY: number },
     directions: readonly SwipeDirection[],
   ): ToastSwipeMoveResult {
-    const { clientX, clientY, movementX, movementY } = sample
+    const { clientX, clientY } = sample
 
     if (this.isFirstMove) {
       // Adjust the starting position to the current position on the first move
@@ -279,24 +277,8 @@ export class ToastSwipeTracker {
       this.isFirstMove = false
     }
 
-    if (
-      (movementY < 0 && clientY > this.baseline.y) ||
-      (movementY > 0 && clientY < this.baseline.y)
-    ) {
-      this.baseline = { x: this.baseline.x, y: clientY }
-    }
-
-    if (
-      (movementX < 0 && clientX > this.baseline.x) ||
-      (movementX > 0 && clientX < this.baseline.x)
-    ) {
-      this.baseline = { x: clientX, y: this.baseline.y }
-    }
-
     const deltaX = clientX - this.dragStart.x
     const deltaY = clientY - this.dragStart.y
-    const cancelDeltaY = clientY - this.baseline.y
-    const cancelDeltaX = clientX - this.baseline.x
 
     const hasHorizontal = directions.includes('left') || directions.includes('right')
     const hasVertical = directions.includes('up') || directions.includes('down')
@@ -334,25 +316,26 @@ export class ToastSwipeTracker {
         candidate = deltaY > 0 ? 'down' : 'up'
       }
 
-      if (candidate && directions.includes(candidate)) {
+      if (this.isRealSwipe && candidate && directions.includes(candidate)) {
         this.intendedDirection = candidate
         this.maxDisplacement = getDisplacement(candidate, deltaX, deltaY)
         swipeDirection = candidate
       }
     } else {
       const direction = this.intendedDirection
-      const currentDisplacement = getDisplacement(direction, cancelDeltaX, cancelDeltaY)
+      const currentDisplacement = getDisplacement(direction, deltaX, deltaY)
+      this.maxDisplacement = Math.max(this.maxDisplacement, currentDisplacement)
 
-      if (currentDisplacement > TOAST_SWIPE_THRESHOLD) {
-        this.cancelled = false
-        swipeDirection = direction
-      } else if (
+      // A deliberate reversal cancels even while the offset still exceeds the dismiss threshold.
+      if (
         !(directions.includes('left') && directions.includes('right')) &&
         !(directions.includes('up') && directions.includes('down')) &&
         this.maxDisplacement - currentDisplacement >= TOAST_REVERSE_CANCEL_THRESHOLD
       ) {
-        // Mark that a change-of-mind has occurred
         this.cancelled = true
+      } else if (currentDisplacement > TOAST_SWIPE_THRESHOLD) {
+        this.cancelled = false
+        swipeDirection = direction
       }
     }
 

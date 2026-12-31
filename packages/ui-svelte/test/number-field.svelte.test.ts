@@ -10,8 +10,10 @@ async function flush() {
   await tick()
 }
 
-async function render(props: Record<string, unknown> = {}) {
-  const container = document.createElement('div')
+async function render(
+  props: Record<string, unknown> = {},
+  container: HTMLElement = document.createElement('div'),
+) {
   document.body.append(container)
   const app = mount(NumberFieldFixture, { target: container, props })
   cleanups.push(() => {
@@ -41,6 +43,20 @@ function key(input: HTMLInputElement, name: string) {
 }
 
 describe('Svelte NumberField', () => {
+  it('keeps the submitted number and its visible draft together through a native reset', async () => {
+    const form = document.createElement('form')
+    const { input } = await render({ name: 'price', defaultValue: 5 }, form)
+    input.focus()
+    type(input, '007')
+    await flush()
+    expect(input.value).toBe('007')
+    expect(new FormData(form).get('price')).toBe('7')
+    form.reset()
+    await flush()
+    expect(input.value).toBe('007')
+    expect(new FormData(form).get('price')).toBe('7')
+  })
+
   it('renders the group, the input and the stepper buttons with their attributes', async () => {
     const { get, input, increment, decrement } = await render({ defaultValue: 5, min: 0, max: 10 })
 

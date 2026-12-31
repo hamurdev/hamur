@@ -213,6 +213,50 @@ test("an early answer to a capped upload survives a later read error and a disco
   expect(counts.cancel).toBe(1)
 })
 
+test("an early answer drains an uncapped upload before closing the connection cleanly", async () => {
+  const port = freePort()
+  const server = listenNode(
+    (req, res) =>
+      nodeListener({
+        async fetch() {
+          return new Response("first")
+        },
+      })(req, res),
+    { PORT: String(port), HOST: "127.0.0.1" },
+  )
+  const socket = connect(port, "127.0.0.1")
+  try {
+    const answered = Promise.withResolvers<string>()
+    const closed = Promise.withResolvers<void>()
+    let text = ""
+    let sent = false
+    socket.setEncoding("utf8")
+    socket.on("data", (chunk) => {
+      text += chunk
+      if (!sent && text.includes("HTTP/1.1 200 OK")) {
+        sent = true
+        socket.write(Buffer.alloc(8_372_223, "a"))
+        answered.resolve(text)
+      }
+    })
+    socket.once("end", () => closed.resolve())
+    socket.write("POST /first HTTP/1.1\r\nHost: localhost\r\nContent-Length: 8388608\r\nConnection: keep-alive\r\n\r\n")
+    socket.write(Buffer.alloc(16_384, "a"))
+    expect(
+      await Promise.race([
+        answered.promise,
+        new Promise<string>((_, reject) => setTimeout(() => reject(new Error("timed out")), 15_000)),
+      ]),
+    ).toContain("200 OK")
+    await Promise.race([
+      closed.promise,
+      new Promise<void>((_, reject) => setTimeout(() => reject(new Error("timed out")), 15_000)),
+    ])
+  } finally {
+    socket.destroy()
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
+})
 test("a chunked upload over the limit cancels the handler response that arrives after the 413", async () => {
   const events: string[] = []
   const finished = Promise.withResolvers<void>()

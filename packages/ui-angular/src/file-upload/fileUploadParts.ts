@@ -10,19 +10,19 @@ import {
 } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
 import { getFileUploadErrorText } from '@hamur/ui-core/file-upload'
+import type { FileUploadRejection } from '@hamur/ui-core'
 import {
   FileUploadFieldLink,
   fileUploadPrimitive,
+  getFileUploadControlState,
   getFileUploadItemSize,
   getFileUploadListFiles,
   getFileUploadPartItemState,
+  isFileUploadClearDisabled,
+  selectFileUploadRejections,
+  selectFileUploadValue,
 } from '@hamur/ui-dom/file-upload'
-import type {
-  FileUploadApi,
-  FileUploadOptions,
-  FileUploadPartItem,
-  FileUploadView,
-} from '@hamur/ui-dom/file-upload'
+import type { FileUploadApi, FileUploadOptions, FileUploadView } from '@hamur/ui-dom/file-upload'
 import { useContent } from '../internals/content'
 import { useDisabledGuard } from '../internals/disabledGuard'
 import { injectFieldContext } from '../internals/fieldContext'
@@ -58,22 +58,14 @@ export const toAlt = (value: string | undefined) => value ?? ''
 
 const apiOf = (root: Root) => instanceOf(root).api as unknown as FileUploadApi
 
-/** Whether the files cannot change (disabled or read-only), and whether the controls stay focusable. */
-function injectLock(root: Root) {
-  const lock = injectModel(root, (state: FileUploadView, options: FileUploadOptions) => {
-    const disabled = Boolean(state.field.disabled || options.disabled)
-    return { disabled, readOnly: options.readOnly }
-  })
-  return {
-    locked: () => lock().value.disabled || lock().value.readOnly,
-    focusable: () => lock().value.readOnly && !lock().value.disabled,
-  }
-}
-
 /** Stops the consumer's press and key listeners while nothing can change the files. */
 function injectControlGuard(host: HTMLElement, root: Root, active: () => boolean = () => true) {
-  const { locked, focusable } = injectLock(root)
-  useDisabledGuard(host, () => active() && locked(), focusable)
+  const control = injectModel(root, getFileUploadControlState)
+  useDisabledGuard(
+    host,
+    () => active() && control().value.locked,
+    () => control().value.focusable,
+  )
 }
 
 const hostOf = () => inject<ElementRef<HTMLElement>>(ElementRef).nativeElement
@@ -92,7 +84,7 @@ export function injectFileUploadRoot(owner: Owner): PartHooks {
   const labelable = injectLabelable()
   const scope = plain(labelable)
   const id = useLabelableId({ id: () => owner.id() })
-  const value = injectModel(root, (state: FileUploadView) => state.value)
+  const value = injectModel(root, selectFileUploadValue)
   const input = computed(() => ({
     id: id(),
     field: own,
@@ -188,8 +180,13 @@ export function injectFileUploadFiles(owner: Owner): Signal<readonly File[]> {
   return list
 }
 
-const sameItem = (a: FileUploadPartItem, b: FileUploadPartItem) =>
-  a.key === b.key && a.file === b.file && a.rejected === b.rejected
+/** Track the record itself in a rejected list, even when two records share a File. */
+export function injectFileUploadRejections(owner: Owner): Signal<readonly FileUploadRejection[]> {
+  const records = injectModel(injectRoot(fileUploadPrimitive), selectFileUploadRejections)
+  const list = computed(() => (owner.rejected() ? records().value : []))
+  inject(FILE_UPLOAD_LIST).rejections = list
+  return list
+}
 
 export const provideFileUploadItem: Provider = {
   provide: FILE_UPLOAD_ITEM,
@@ -201,16 +198,14 @@ export function injectFileUploadItem(owner: Owner): PartHooks {
   injectRoot(fileUploadPrimitive)
   const key = newKey()
   const list = inject(FILE_UPLOAD_LIST, { optional: true })
-  const item = computed(
-    (): FileUploadPartItem => ({
-      key,
-      file: owner.file(),
-      rejected: list?.rejected() ?? false,
-    }),
-    { equal: sameItem },
-  )
+  const item = computed(() => ({
+    key,
+    file: owner.file(),
+    rejected: list?.rejected() ?? false,
+    rejection: owner.rejection(),
+  }))
   inject(FILE_UPLOAD_ITEM).item = item
-  return { props: () => ({ key, file: item().file, rejected: item().rejected }) }
+  return { props: item }
 }
 
 /** A part placed in an Item: its own key and the Item around it. */
@@ -233,9 +228,7 @@ export function injectFileUploadItemPreview(_owner: Owner): PartHooks {
   afterRenderEffect({
     read: (onCleanup) => {
       const item = part.item()
-      untracked(() => {
-        onCleanup(apiOf(root).attachPreview(item))
-      })
+      untracked(() => onCleanup(apiOf(root).attachPreview(item)))
     },
   })
   return { props: part.props }
@@ -318,16 +311,11 @@ export function injectFileUploadItemRemove(_owner: Owner): PartHooks {
 export function injectFileUploadClear(owner: Owner): PartHooks {
   const root = injectRoot(fileUploadPrimitive)
   const named = injectNamedButton()
-  const empty = injectModel(
-    root,
-    (state: FileUploadView, options: FileUploadOptions) =>
-      Boolean(state.field.disabled || options.disabled || options.readOnly) ||
-      (state.value.length === 0 && state.rejections.length === 0),
-  )
+  const empty = injectModel(root, isFileUploadClearDisabled)
   useDisabledGuard(
     hostOf(),
     () => empty().value,
     () => owner.focusableWhenDisabled(),
   )
-  return { props: (authored) => named(authored) }
+  return { props: named }
 }

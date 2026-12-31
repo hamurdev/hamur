@@ -33,7 +33,7 @@ The links are ordinary links: `Tab` and `Shift+Tab` move between them and `Enter
 - With `focusTarget` (on by default), a plain click on a Link gives a target that cannot take focus `tabindex="-1"` until it loses focus, so the next Tab goes on from the section. Show a focus style on it.
 - Turn smooth scrolling on only under `prefers-reduced-motion: no-preference`.
 - Nothing is announced while the reader scrolls.
-- The server marks `defaultValue` only: a server never sees the fragment.
+- The server marks `defaultValue` on links such as `#install`. Links with a page URL become eligible after hydration, when the browser can compare the resolved URL with the current page.
 - Screen readers: how VoiceOver, NVDA and JAWS read the examples has not been tested by hand.
 
 ## Focus order

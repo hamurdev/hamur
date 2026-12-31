@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { getPasswordInputProps, getPasswordToggleProps } from '@hamur/ui-core'
 import type { PasswordInputChangeEventDetails } from '@hamur/ui-core'
 import { reset as resetWarnings } from '@hamur/ui-utils/warn'
+import { keepPasswordSelection } from '../src/password-input'
 import { PasswordInputController } from '../src'
 
 /**
@@ -162,6 +163,39 @@ describe('PasswordInputController', () => {
       expect(document.activeElement).toBe(toggle)
     })
 
+    it.each(['pointerup', 'pointercancel'])(
+      'keeps Toggle focus after the initiating pointer abandons a press with %s',
+      (type) => {
+        const { input, toggle, onVisibleChange } = setup()
+        toggle.focus()
+        toggle.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7 }))
+        const target = type === 'pointerup' ? document.getElementById('outside')! : toggle
+        target.dispatchEvent(new PointerEvent(type, { pointerId: 7, bubbles: true }))
+        toggle.click()
+        expect(onVisibleChange).toHaveBeenCalledOnce()
+        expect(input.type).toBe('text')
+        expect(document.activeElement).toBe(toggle)
+      },
+    )
+
+    it.each(['pointerup', 'pointercancel'])(
+      'keeps a press through an unrelated %s and a release on a Toggle descendant',
+      (type) => {
+        const { input, toggle } = setup()
+        const icon = document.createElement('span')
+        toggle.append(icon)
+        toggle.focus()
+        icon.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, bubbles: true }))
+        icon.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 9, bubbles: true }))
+        const target = type === 'pointerup' ? document.getElementById('outside')! : toggle
+        target.dispatchEvent(new PointerEvent(type, { pointerId: 9, bubbles: true }))
+        icon.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, bubbles: true }))
+        toggle.click()
+        expect(input.type).toBe('text')
+        expect(document.activeElement).toBe(input)
+      },
+    )
+
     it('treats a click after an abandoned pointer press and a key as a keyboard press', () => {
       const { toggle } = setup()
       toggle.focus()
@@ -189,6 +223,31 @@ describe('PasswordInputController', () => {
   })
 
   describe('the selection', () => {
+    it.each([
+      { cause: 'browser', event: null },
+      { cause: 'pointer', event: new PointerEvent('pointerdown') },
+      { cause: 'navigation', event: new KeyboardEvent('keydown', { key: 'ArrowRight' }) },
+      { cause: 'editing', event: new InputEvent('beforeinput') },
+    ])('restores a delayed collapse only for the browser ($cause)', async ({ event }) => {
+      const { input, toggle } = setup()
+      const stop = keepPasswordSelection(input)
+      try {
+        input.focus()
+        input.setSelectionRange(2, 7, 'backward')
+        document.dispatchEvent(new Event('selectionchange'))
+        pointerClick(toggle)
+        await Promise.resolve()
+        expect(input.type).toBe('text')
+        if (event) input.dispatchEvent(event)
+        input.setSelectionRange(4, 4)
+        document.dispatchEvent(new Event('selectionchange'))
+        expect([input.selectionStart, input.selectionEnd]).toEqual(event ? [4, 4] : [2, 7])
+        if (!event) expect(input.selectionDirection).toBe('backward')
+      } finally {
+        stop()
+      }
+    })
+
     it('restores a caret after a pointer press', () => {
       const { input, toggle } = setup()
       input.focus()
@@ -264,6 +323,16 @@ describe('PasswordInputController', () => {
       const { input } = setup({ visible: true, controlled: true })
       submit(input.form!)
       expect(input.type).toBe('password')
+    })
+
+    it('follows a controlled refusal after the prevented submit has finished', async () => {
+      const { input, state } = setup({ visible: true, controlled: true })
+      input.form!.addEventListener('submit', (event) => event.preventDefault())
+      submit(input.form!)
+      expect(input.type).toBe('password')
+      await nextTask()
+      expect(state.visible).toBe(true)
+      expect(input.type).toBe('text')
     })
 
     it('keeps text when the submit hide is canceled', () => {

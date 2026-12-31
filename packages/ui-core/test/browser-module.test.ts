@@ -37,6 +37,16 @@ describe('browserModule', () => {
     expect(calls).toBe(1)
   })
 
+  it('rejects a loader that returns its own cached promise', async () => {
+    const lazy = browserModule((): Promise<string> => lazy.load())
+    const first = lazy.load()
+    expect(lazy.load()).toBe(first)
+    await expect(first).rejects.toThrow(TypeError)
+    expect(lazy.state).toBe('failed')
+    expect(lazy.module).toBeUndefined()
+    expect(lazy.load()).toBe(first)
+  })
+
   it('is ready with the module, loaded once', async () => {
     const load = vi.fn(async () => 'module')
     const lazy = browserModule(load)

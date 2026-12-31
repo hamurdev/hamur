@@ -298,6 +298,18 @@ describe.skipIf(!ported)('<SortableList />', () => {
       expect(root().querySelectorAll('[hidden]')).toHaveLength(0)
     })
 
+    it('keeps the names of icon buttons when the app supplies blank labels', async () => {
+      await render(
+        <Basic
+          staticOrder="forward"
+          handleProps={() => ({ 'aria-label': '  ' })}
+          moveProps={() => ({ 'aria-labelledby': '  ' })}
+        />,
+      )
+      expect(handle(APPLES)).toHaveAttribute('aria-label', 'Reorder Apples')
+      expect(move(APPLES, 'next')).toHaveAttribute('aria-label', 'Move Apples down')
+    })
+
     it('replaces the Handle’s name by the app’s aria-label and aria-labelledby', async () => {
       await render(
         <Basic

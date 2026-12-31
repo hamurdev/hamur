@@ -15,6 +15,85 @@ describe('getListMoveByOne', () => {
     ])
   })
 
+  it('moves only the first matching occurrence in either direction', () => {
+    const value = ['x', 'a', 'y', 'a', 'z']
+    expect(getListMoveByOne({ value, moving: ['a'], direction: 'previous' })).toEqual([
+      'a',
+      'x',
+      'y',
+      'a',
+      'z',
+    ])
+    expect(getListMoveByOne({ value, moving: ['a'], direction: 'next' })).toEqual([
+      'x',
+      'y',
+      'a',
+      'a',
+      'z',
+    ])
+  })
+
+  it('returns null when the only requested occurrence is at the edge', () => {
+    expect(
+      getListMoveByOne({ value: ['a', 'x', 'a'], moving: ['a'], direction: 'previous' }),
+    ).toBeNull()
+  })
+
+  it('moves one source occurrence per request and leaves extra duplicates in place', () => {
+    const value = ['x', 'a', 'y', 'a', 'z', 'a']
+    expect(getListMoveByOne({ value, moving: ['a', 'a'], direction: 'previous' })).toEqual([
+      'a',
+      'x',
+      'a',
+      'y',
+      'z',
+      'a',
+    ])
+    expect(getListMoveByOne({ value, moving: ['a', 'a', 'a'], direction: 'previous' })).toEqual([
+      'a',
+      'x',
+      'a',
+      'y',
+      'a',
+      'z',
+    ])
+  })
+
+  it('preserves distinct source references when matching equal keys one-to-one', () => {
+    const first = { id: 1, label: 'First' }
+    const second = { id: 1, label: 'Second' }
+    const other = { id: 2, label: 'Other' }
+    const last = { id: 3, label: 'Last' }
+    const value = [first, other, second, last]
+    const stale = { id: 1, label: 'Old' }
+    const single = getListMoveByOne({ value, moving: [stale], direction: 'next', comparer: byId })
+    expect(single?.[0]).toBe(other)
+    expect(single?.[1]).toBe(first)
+    expect(single?.[2]).toBe(second)
+    expect(single?.[3]).toBe(last)
+    const both = getListMoveByOne({
+      value,
+      moving: [stale, stale],
+      direction: 'next',
+      comparer: byId,
+    })
+    expect(both?.[0]).toBe(other)
+    expect(both?.[1]).toBe(first)
+    expect(both?.[2]).toBe(last)
+    expect(both?.[3]).toBe(second)
+  })
+
+  it('ignores unmatched requests without inserting external items', () => {
+    const value = ['x', 'a', 'y', 'a']
+    expect(getListMoveByOne({ value, moving: ['missing'], direction: 'previous' })).toBeNull()
+    expect(getListMoveByOne({ value, moving: ['missing', 'a'], direction: 'previous' })).toEqual([
+      'a',
+      'x',
+      'y',
+      'a',
+    ])
+  })
+
   it('moves a block as one', () => {
     expect(
       getListMoveByOne({ value: ['x', 'a', 'b', 'y'], moving: ['a', 'b'], direction: 'previous' }),
@@ -145,5 +224,34 @@ describe('getListPosition', () => {
     expect(getListPosition(['a', 'b'], 'b')).toBe(2)
     expect(getListPosition(['a', 'b'], 'z')).toBe(0)
     expect(getListPosition([{ id: 1 }], { id: 1 }, byId)).toBe(1)
+  })
+})
+
+describe('equal keys with distinct source items', () => {
+  const first = { id: 1 }
+  const last = { id: 1 }
+  const other = { id: 2 }
+  const value = [first, other, last]
+
+  it('moves the requested instance one step without moving its equal peer', () => {
+    const next = getListMoveByOne({ value, moving: [last], direction: 'next', comparer: byId })
+    expect(next).toBeNull()
+  })
+
+  it('moves the requested instance to an index', () => {
+    const next = getListMoveToIndex({ value, moving: [last], index: 0, comparer: byId })
+    expect(next[0]).toBe(last)
+    expect(next[1]).toBe(first)
+  })
+
+  it('reserves an exact source match before resolving stale requests', () => {
+    const next = getListMoveToIndex({ value, moving: [{ id: 1 }, first], index: 3, comparer: byId })
+    expect(next[1]).toBe(last)
+    expect(next[2]).toBe(first)
+  })
+
+  it('reports the position of the requested instance before falling back to an equal key', () => {
+    expect(getListPosition(value, last, byId)).toBe(3)
+    expect(getListPosition(value, { id: 1 }, byId)).toBe(1)
   })
 })

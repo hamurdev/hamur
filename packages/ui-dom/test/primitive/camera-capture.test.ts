@@ -312,7 +312,7 @@ describe('cameraCapturePrimitive', () => {
       { name: 'NotAllowedError', error: 'not-allowed', text: /was not allowed/ },
       { name: 'NotFoundError', error: 'not-found', text: /No camera/ },
       { name: 'NotReadableError', error: 'in-use', text: /Another app/ },
-      { name: 'AbortError', error: 'failed', text: /could not be started/ },
+      { name: 'AbortError', error: 'failed', text: /camera operation failed/ },
     ])('shows and says $name as $error, and can be tried again', async ({ name, error, text }) => {
       const onError = vi.fn()
       const rendered = render({ onError })
@@ -558,11 +558,15 @@ describe('cameraCapturePrimitive', () => {
       expect(rendered.get('preview')).toBe(null)
     })
 
-    it('fails when it cannot be encoded', async () => {
+    it('shows and announces a failure when the photo cannot be encoded', async () => {
       const { rendered, track } = await live()
       rendered.press('captureTrigger')
       encode[0](null)
       expect(rendered.root.getAttribute('data-error')).toBe('failed')
+      const { state, options } = rendered.instance
+      const text = 'The camera operation failed. Try again, or choose a file instead.'
+      expect(module.getCameraCaptureErrorText(state, options)).toBe(text)
+      expect(said(rendered)).toBe(text)
       expect(track.readyState).toBe('ended')
     })
 
@@ -736,6 +740,24 @@ describe('cameraCapturePrimitive', () => {
       expect(rendered.get('deviceSelect')).not.toBe(null)
     })
 
+    it('drops the missing camera on retry while keeping the requested frame rate', async () => {
+      const rendered = render({
+        defaultDeviceId: 'gone',
+        facingMode: 'environment',
+        constraints: { deviceId: { exact: 'gone' }, frameRate: 24 },
+      })
+      rendered.press('startTrigger')
+      expect(last().constraints.video).toEqual({ deviceId: { exact: 'gone' }, frameRate: 24 })
+      await last().refuse('OverconstrainedError', 'deviceId')
+      expect(devices.calls).toHaveLength(2)
+      expect(last().constraints.video).toEqual({
+        facingMode: { ideal: 'environment' },
+        frameRate: 24,
+      })
+      await last().grant('b', 'environment')
+      expect(statusOf(rendered)).toBe('live')
+    })
+
     it('is changed by letting the old one go first', async () => {
       const onDeviceIdChange = vi.fn()
       const onStatusChange = vi.fn()
@@ -786,6 +808,32 @@ describe('cameraCapturePrimitive', () => {
       expect((rendered.get('deviceSelect') as HTMLSelectElement).value).toBe('a')
     })
 
+    it.each([
+      { name: 'accepted', update: { deviceId: 'b' }, reason: 'input-change' },
+      { name: 'ignored', update: { facingMode: 'environment' }, reason: 'none' },
+      {
+        name: 'canceled',
+        onDeviceIdChange: (_: string, details: { cancel(): void }) => details.cancel(),
+        update: { deviceId: 'b' },
+        reason: 'none',
+      },
+    ])('reports a restart after a controlled device choice is $name', async (entry) => {
+      const onStatusChange = vi.fn()
+      const { rendered } = await live({
+        deviceId: null,
+        onDeviceIdChange: entry.onDeviceIdChange,
+        onStatusChange,
+      })
+      onStatusChange.mockClear()
+      choose(rendered, 'b')
+      expect(devices.calls).toHaveLength(1)
+      rendered.update(entry.update)
+      expect(onStatusChange).toHaveBeenCalledWith(
+        'starting',
+        expect.objectContaining({ reason: entry.reason }),
+      )
+    })
+
     it('follows a controlled `deviceId` and `facingMode`, not an equal `constraints`', async () => {
       const { rendered } = await live({ deviceId: null, constraints: { width: 640 } })
       rendered.update({ constraints: { width: 640 } })
@@ -817,22 +865,34 @@ describe('cameraCapturePrimitive', () => {
       },
     )
 
-    it.each([
-      { constraint: 'width', calls: 1, error: 'not-found' },
-      { constraint: 'deviceId', calls: 2, error: null },
-    ])(
-      'tries another camera when it is the chosen one that fails: $constraint',
-      async ({ constraint, calls, error }) => {
-        const rendered = render({
-          defaultDeviceId: 'b',
-          constraints: { width: { exact: 9000 } },
-        })
-        rendered.press('startTrigger')
-        await last().refuse('OverconstrainedError', constraint)
-        expect(devices.calls).toHaveLength(calls)
-        expect(rendered.root.getAttribute('data-error')).toBe(error)
-      },
-    )
+    it('tries another camera when the chosen deviceId cannot be satisfied', async () => {
+      const rendered = render({ defaultDeviceId: 'b' })
+      rendered.press('startTrigger')
+      await last().refuse('OverconstrainedError', 'deviceId')
+      expect(devices.calls).toHaveLength(2)
+      expect(rendered.root.getAttribute('data-error')).toBe(null)
+    })
+
+    it('reports an unsupported width without retrying or announcing a missing camera', async () => {
+      const onError = vi.fn()
+      const rendered = render({
+        defaultDeviceId: 'b',
+        constraints: { width: { exact: 9000 } },
+        labels: { failed: 'Camera settings failed' },
+        onError,
+      })
+      rendered.press('startTrigger')
+      await last().refuse('OverconstrainedError', 'width')
+      expect(devices.calls).toHaveLength(1)
+      expect(rendered.root.getAttribute('data-error')).toBe('failed')
+      expect(onError).toHaveBeenCalledWith(
+        'failed',
+        expect.objectContaining({ constraint: 'width' }),
+      )
+      const { state, options } = rendered.instance
+      expect(module.getCameraCaptureErrorText(state, options)).toBe('Camera settings failed')
+      expect(said(rendered)).toBe('Camera settings failed')
+    })
 
     it('does not try another camera after a refused permission', async () => {
       const rendered = render({ defaultDeviceId: 'b' })
@@ -983,6 +1043,17 @@ describe('cameraCapturePrimitive', () => {
       expect(document.activeElement).toBe(document.body)
       await last().grant()
       expect(document.activeElement).toBe(rendered.get('captureTrigger'))
+    })
+
+    it('ignores a pending device list after remounting the same root', async () => {
+      const pending = Promise.withResolvers<typeof devices.cameras>()
+      devices.enumerateDevices.mockReturnValueOnce(pending.promise)
+      const { rendered } = await live()
+      expect(rendered.get('deviceSelect')).toBeNull()
+      rendered.rebind()
+      pending.resolve(devices.cameras)
+      await flush()
+      expect(rendered.get('deviceSelect')).toBeNull()
     })
 
     it('leaves a DeviceSelect that goes', async () => {

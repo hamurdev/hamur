@@ -1,6 +1,6 @@
 import { EMPTY_ARRAY } from '@hamur/ui-utils/empty'
 import { contains } from '@hamur/ui-utils/shadowDom'
-import { isElementVisible, isListIndexDisabled } from './listIndex'
+import { isListIndexDisabled } from './listIndex'
 import type { DisabledIndices } from './listIndex'
 import { stopEvent } from './event'
 import { Timeout } from './timeout'
@@ -59,25 +59,26 @@ export class Typeahead {
   }
 
   onKeyDown = (event: any) => {
-    const { open, listRef, elementsRef, activeIndex, selectedIndex, disabledIndices, resetMs } =
-      this.getParams()
-    const { onMatch, onTyping, matches } = this.getParams()
-
-    function getElement(index: number) {
-      return elementsRef?.current[index]
-    }
+    const {
+      open,
+      listRef,
+      elementsRef,
+      activeIndex,
+      selectedIndex,
+      disabledIndices,
+      resetMs,
+      onMatch,
+      onTyping,
+      matches,
+    } = this.getParams()
 
     function isItemAvailable(index: number) {
-      const element = getElement(index)
-      if ((element && !isElementVisible(element)) || element?.matches(':disabled')) {
-        return false
-      }
-      // Visibility and native disabled state are handled above; pass an empty
-      // element list so `isListIndexDisabled` resolves only the explicit
-      // `disabledIndices` (array/predicate) and skips its own fallbacks.
-      // Consumers that don't pass `disabledIndices` keep matching every visible
-      // item except native disabled elements provided through `elementsRef`.
-      return disabledIndices == null || !isListIndexDisabled(EMPTY_ARRAY, index, disabledIndices)
+      // Typeahead includes focusable aria-disabled items unless explicitly skipped.
+      return !isListIndexDisabled(
+        elementsRef?.current ?? EMPTY_ARRAY,
+        index,
+        disabledIndices ?? EMPTY_ARRAY,
+      )
     }
 
     function getMatchingIndex(list: Array<string | null>, string: string, startIndex = 0) {

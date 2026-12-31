@@ -44,6 +44,14 @@ describe('splitterPrimitive in the DOM', () => {
     return { instance, root, first, separator, second }
   }
 
+  it('ignores inherited keys when reading fallback and initial sizes', () => {
+    const panels = [{ value: '__proto__', defaultSize: 30 }, { value: 'b' }]
+    const fallbackShare = splitter.getSplitterFallbackShare(panels, {}, {})
+    expect(fallbackShare).toBe(70)
+    const panel = render(create({ fallbackShare }), 'panel', { key: '__proto__', defaultSize: 30 })
+    expect(panel.style.flex).toBe('30 1 0px')
+  })
+
   it('renders the default sizes before the first layout, and the fallback share for the rest', () => {
     const instance = create({ fallbackShare: 70 })
     const panel = render(instance, 'panel', { key: 'a', defaultSize: 30 })

@@ -34,6 +34,16 @@ import {
 
 const boxed = { style: { height: 160, overflow: 'auto' } }
 
+function blockLayout() {
+  const blocks = document.createElement('style')
+  blocks.textContent = ['viewport', 'list', 'group', 'group-label', 'row']
+    .map((part) => `[data-slot="emoji-picker-${part}"]`)
+    .join(',')
+    .concat('{display:block}')
+  document.head.append(blocks)
+  onTestFinished(() => blocks.remove())
+}
+
 describe('<EmojiPicker />', () => {
   const { render, renderToString } = createRenderer()
 
@@ -600,16 +610,36 @@ describe('<EmojiPicker />', () => {
       )
     })
 
+    it.skipIf(isJSDOM)('keeps focus without rendering the gap inside a long group', async () => {
+      blockLayout()
+      await render(
+        <Picker
+          rootProps={{ data: createLargeEmojiFixture(1, 800), columns: 8, virtualized: true }}
+          viewportProps={boxed}
+          tones={false}
+        />,
+      )
+      const first = cells()[0]
+      await focus(first)
+      expect(queryCell('emoji 0-799')).toBeNull()
+      await act(async () => {
+        viewport().scrollTop = viewport().scrollHeight
+        viewport().dispatchEvent(new Event('scroll'))
+      })
+      await settle()
+      expect(document.activeElement).toBe(first)
+      const last = cell('emoji 0-799').getBoundingClientRect()
+      const box = viewport().getBoundingClientRect()
+      expect(last.top).toBeLessThan(box.bottom)
+      expect(last.bottom).toBeGreaterThan(box.top)
+      expect(rowElements().length).toBeLessThan(30)
+      expect(queryCell('emoji 0-400')).toBeNull()
+    })
+
     it.skipIf(isJSDOM)(
       'shows the group a category jumps to while an emoji groups away holds the tab stop',
       async () => {
-        const blocks = document.createElement('style')
-        blocks.textContent = ['viewport', 'list', 'group', 'group-label', 'row']
-          .map((part) => `[data-slot="emoji-picker-${part}"]`)
-          .join(',')
-          .concat('{display:block}')
-        document.head.append(blocks)
-        onTestFinished(() => blocks.remove())
+        blockLayout()
         const { user } = await render(
           <Picker
             rootProps={{ data: large, columns: 8, virtualized: true }}

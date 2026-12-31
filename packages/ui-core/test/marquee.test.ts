@@ -44,6 +44,7 @@ describe('marquee labels', () => {
   it('treats a label, a labelledby or visible text as a name', () => {
     const none = { label: undefined, labelledBy: undefined, text: '  ' }
     expect(isMarqueePlayControlNamed(none)).toBe(false)
+    expect(isMarqueePlayControlNamed({ ...none, label: ' ', labelledBy: '' })).toBe(false)
     expect(isMarqueePlayControlNamed({ ...none, text: 'Pause' })).toBe(true)
     expect(isMarqueePlayControlNamed({ ...none, label: 'x' })).toBe(true)
     expect(isMarqueePlayControlNamed({ ...none, labelledBy: 'id' })).toBe(true)

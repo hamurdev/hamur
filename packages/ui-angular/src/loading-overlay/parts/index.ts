@@ -32,15 +32,13 @@ export type LoadingOverlayRootState = SlotStateOf<typeof PRIMITIVE, 'root'>
 export class LoadingOverlayRoot implements AfterContentInit {
   /** Whether the region is busy. The component never changes it. */
   readonly loading = input<boolean, unknown>(false, { transform: booleanAttribute })
-  /** The milliseconds before the overlay shows and the region is blocked. A shorter load shows
-nothing; `0` blocks at once. */
+  /** The delay in milliseconds before blocking. Set `0` to block immediately. */
   readonly delay = input<number, unknown>(200, { transform: numberAttribute })
   /** The milliseconds the overlay stays once shown. */
   readonly minDuration = input<number, unknown>(500, { transform: numberAttribute })
   /** The announced texts, in English by default. An empty text announces nothing. */
   readonly labels = input<NonNullable<Options['labels']> | undefined>(undefined)
-  /** Determines the element to focus when the region is given back, when focus was in it or is in
-the Overlay: the element that was focused by default, `false` to leave focus on the Root. */
+  /** Restores the previous focus on release. Set `false` to leave focus on the Root. */
   readonly finalFocus = input<NonNullable<Options['finalFocus']> | undefined>(undefined)
   readonly blockedChange = output<{
     value: Parameters<NonNullable<Options['onBlockedChange']>>[0]
@@ -70,6 +68,8 @@ export type LoadingOverlayContentState = SlotStateOf<typeof PRIMITIVE, 'content'
   },
 })
 export class LoadingOverlayContent {
+  /** Keeps the region inert even when the overlay is hidden. */
+  readonly inert = input<boolean, unknown>(false, { transform: booleanAttribute })
   readonly className = input<ClassNameInput<LoadingOverlayContentState>>(undefined)
   readonly styleFn = input<StyleInput<LoadingOverlayContentState>>(undefined)
   protected readonly part = injectPart(PRIMITIVE, 'content', this)

@@ -1,10 +1,11 @@
-import { getFileUploadErrorText, getFileUploadId } from '@hamur/ui-core/file-upload'
+import { getFileUploadErrorText } from '@hamur/ui-core/file-upload'
+import type { FileUploadRejection } from '@hamur/ui-core'
 import {
   FileUploadFieldLink,
   fileUploadPrimitive,
   fileUploadTags,
   getFileUploadItemSize,
-  getFileUploadListFiles,
+  fileUploadPartItem,
   getFileUploadPartItemState,
 } from '@hamur/ui-dom/file-upload'
 import type {
@@ -149,26 +150,31 @@ const parts: Elements<typeof fileUploadPrimitive, typeof fileUploadTags> = defin
         bind(element, instance, { host }) {
           const template = host.querySelector(':scope > template') as HTMLTemplateElement | null
           if (!template) return undefined
-          const clones = new Map<string, Element[]>()
+          const clones = new Map<File | FileUploadRejection, Element[]>()
           const stop = instance.watch((tracker) => {
             const state = instance.view(tracker).state as FileUploadView
-            const files = getFileUploadListFiles(state, host.hasAttribute('rejected'))
-            const ids = new Set(files.map(getFileUploadId))
+            const rejected = host.hasAttribute('rejected')
+            const files = rejected ? state.rejections : state.value
+            const ids = new Set<File | FileUploadRejection>(files)
             for (const [id, nodes] of clones)
               if (!ids.has(id)) {
                 for (const node of nodes) node.remove()
                 clones.delete(id)
               }
             let previous: Element = template
-            for (const file of files) {
-              const id = getFileUploadId(file)
+            for (const id of files) {
               let nodes = clones.get(id)
               if (!nodes) {
                 const content = element.ownerDocument.importNode(template.content, true)
                 nodes = [...content.children]
                 for (const node of nodes)
                   for (const item of [node, ...node.querySelectorAll(ITEM)])
-                    if (item.localName === ITEM) (item as Props).file = file
+                    if (item.localName === ITEM) {
+                      const entry = rejected ? (id as FileUploadRejection) : false
+                      const file = entry ? entry.file : (id as File)
+                      ;(item as Props).file = file
+                      items.set(item, fileUploadPartItem(keyOf(item), file, entry))
+                    }
                 clones.set(id, nodes)
               }
               for (const node of nodes) {
@@ -183,12 +189,7 @@ const parts: Elements<typeof fileUploadPrimitive, typeof fileUploadTags> = defin
           }
         },
       },
-      item: {
-        options: (host) => ({
-          key: keyOf(host),
-          rejected: Boolean(host.closest(LIST)?.hasAttribute('rejected')),
-        }),
-      },
+      item: { options: (host) => ({ key: keyOf(host), ...itemOf(host) }) },
       // The preview's object URL is made once its Item is bound.
       itemPreview: itemPart({
         bind(_element, instance, { host }) {

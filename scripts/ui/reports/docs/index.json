@@ -1093,7 +1093,7 @@
       "id": "loading-overlay",
       "component": "LoadingOverlay",
       "parts": 3,
-      "props": 16,
+      "props": 17,
       "ported": [
         "vue",
         "svelte",
