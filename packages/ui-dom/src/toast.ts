@@ -529,6 +529,50 @@ export class ToastController<T extends ToastLike> {
   }
 }
 
+/** Apply only this toast's action, restoring the author's button when the action changes. */
+export function bindToastAction(control: HTMLElement, props: Record<string, unknown> = {}) {
+  const undo: (() => void)[] = []
+  function write(name: string, value: string | null) {
+    const old = control.getAttribute(name)
+    if (value === old) return
+    if (value === null) control.removeAttribute(name)
+    else control.setAttribute(name, value)
+    undo.unshift(() => {
+      if (control.getAttribute(name) !== value) return
+      if (old === null) control.removeAttribute(name)
+      else control.setAttribute(name, old)
+    })
+  }
+  for (const [key, value] of Object.entries(props)) {
+    if (value == null) continue
+    if (/^on[A-Z]/.test(key)) {
+      if (typeof value === 'function')
+        undo.push(addEventListener(control, key.slice(2).toLowerCase(), value as EventListener))
+    } else if (key === 'children') {
+      if (typeof value !== 'string' || control.textContent === value) continue
+      const nodes = [...control.childNodes]
+      control.textContent = value
+      undo.push(() => {
+        if (control.textContent === value && !control.childElementCount)
+          control.replaceChildren(...nodes)
+      })
+    } else {
+      const name = key === 'className' ? 'class' : key
+      const boolean = name === 'disabled' || name === 'hidden'
+      write(
+        name,
+        boolean && value === false
+          ? null
+          : value === true && !name.startsWith('aria-')
+            ? ''
+            : String(value),
+      )
+    }
+  }
+  if (!control.childNodes.length) write('hidden', '')
+  return mergeCleanups(...undo)
+}
+
 /** Puts each toast's nodes before `end` in the list's order, moving only what is out of place. */
 export function placeToasts(
   toasts: readonly { id: string }[],
@@ -1011,6 +1055,7 @@ type View = ToastState<RuntimeToast> & {
   readonly titles: Record<string, string>
   readonly descriptions: Record<string, string>
   readonly placements: Record<string, AnchoredPositionResult>
+  readonly focusWithin: boolean
   readonly closeFocus: Keyed<string | null>
 }
 type Part = ToastPartProps & Record<string, any>
@@ -1108,6 +1153,7 @@ export const toastPrimitive = /* @__PURE__ */ definePrimitive({
     titles: {} as Record<string, string>,
     descriptions: {} as Record<string, string>,
     placements: {} as Record<string, AnchoredPositionResult>,
+    focusWithin: false,
     closeFocus: keyed<string | null>(null),
   }),
   api: (context: any) => toastApi(context),
@@ -1145,7 +1191,7 @@ export const toastPrimitive = /* @__PURE__ */ definePrimitive({
     announcer: slot({
       attrs: { style: VISUALLY_HIDDEN },
       present: (state: View) =>
-        !state.focused && state.toasts.some((toast) => toast.priority === 'high'),
+        !state.focusWithin && state.toasts.some((toast) => toast.priority === 'high'),
     }),
     portal: slot({
       props: { container: /* @__PURE__ */ opt.value() },
@@ -1167,7 +1213,7 @@ export const toastPrimitive = /* @__PURE__ */ definePrimitive({
         'aria-labelledby': (state: View, _: unknown, props: Part) => state.titles[props.key],
         'aria-describedby': (state: View, _: unknown, props: Part) => state.descriptions[props.key],
         'aria-hidden': (state: View, _: unknown, props: Part) =>
-          props.toast.priority === 'high' && !state.focused ? 'true' : undefined,
+          props.toast.priority === 'high' && !state.focusWithin ? 'true' : undefined,
         inert: (_: View, __: unknown, props: Part) => flag(Boolean(props.toast.limited)),
         style: (state: View, _: unknown, props: Part) =>
           `${state.swipes[props.key]?.style ?? IDLE_SWIPE}--toast-index: ${indexOf(state, props)};` +

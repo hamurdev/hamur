@@ -211,6 +211,14 @@ describe('parseColor', () => {
     expect(parseColor(text)).toBe(null)
   })
 
+  it.each([
+    ['color(srgb\n1 0 0)', 'color(srgb 1 0 0)'],
+    ['color(srgb 1\n0 0)', 'color(srgb 1 0 0)'],
+    ['color(display-p3 1\r\n0 0 /\n50%)', 'color(display-p3 1 0 0 / 50%)'],
+  ])('parses multiline %j like its single-line equivalent', (multiline, singleLine) => {
+    expect(parsed(multiline)).toEqual(parsed(singleLine))
+  })
+
   it('returns null for a value that is not a string', () => {
     expect(parseColor(null)).toBe(null)
     expect(parseColor(undefined)).toBe(null)

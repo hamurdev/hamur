@@ -21,7 +21,9 @@ type Query {
   kept: String
   me: String
   nope: Int!
+  rows(count: Int!): [Row!]!
 }
+type Row { failing: String }
 type Mutation { rename(title: String!): String! }
 type Post { id: ID! title: String! author: Author! }
 type Author { name: String! }
@@ -49,6 +51,12 @@ function resolvers() {
       },
       me: (_p, _a, context) => String((context as { user?: string }).user),
       nope: () => null as never,
+      rows: (_p, { count }: { count: number }) => Array.from({ length: count }, (_, i) => ({ i })),
+    },
+    Row: {
+      failing: ({ i }: { i: number }) => {
+        throw new Error(`row ${i}`)
+      },
     },
     Mutation: {
       rename: (_p, { title }: { title: string }) => {
@@ -538,6 +546,46 @@ describe("masking", () => {
     })
     const result = await post({ query: "{ boom }" })
     expect(result.json().data).toEqual({ boom: null })
+  })
+
+  test("the errors of one answer reach the hook in order, at most 16 at a time, and the answer waits for all of them", async () => {
+    const started: string[] = []
+    let running = 0
+    let most = 0
+    const { post } = setup({
+      onError: async (error) => {
+        started.push((error as Error).message)
+        most = Math.max(most, ++running)
+        await Bun.sleep(1)
+        running--
+      },
+    })
+    const result = await post({ query: "{ rows(count: 40) { failing } }" })
+    expect(result.json().errors).toHaveLength(40)
+    expect(started).toEqual(Array.from({ length: 40 }, (_, i) => `row ${i}`))
+    expect(most).toBe(16)
+    expect(running).toBe(0)
+  })
+
+  test("a hook that throws or rejects is logged and the other errors still reach it", async () => {
+    const started: string[] = []
+    const { post } = setup({
+      onError: (error) => {
+        const { message } = error as Error
+        started.push(message)
+        if (message === "row 0") throw new Error("hook threw")
+        if (message === "row 1") return Promise.reject(new Error("hook rejected"))
+      },
+    })
+    const result = await post({ query: "{ rows(count: 40) { failing } }" })
+    expect(result.json().data.rows).toHaveLength(40)
+    expect(started).toHaveLength(40)
+    const lines = errorLog.mock.calls.map(([line]: unknown[]) => JSON.parse(String(line)))
+    expect(lines).toHaveLength(2)
+    expect(lines).toMatchObject([
+      { phase: "hook", err: { message: "hook threw" } },
+      { phase: "hook", err: { message: "hook rejected" } },
+    ])
   })
 })
 
