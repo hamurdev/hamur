@@ -32,6 +32,7 @@ import { activeElement, closest } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { FormReset } from './form-reset'
 import { Timeout } from './popups/timeout'
+import { NOOP } from '@hamur/ui-utils/empty'
 import type { PartTree } from '@hamur/ui-core/primitive/index'
 
 /**
@@ -75,84 +76,91 @@ function isFocused(element: Element) {
  * listener is on one `AbortController`, renewed when an element or the form changes.
  */
 export class SearchFieldController {
-  private input: HTMLInputElement | null = null
-  private clear: HTMLElement | null = null
-  private listeners: AbortController | null = null
-  private connected = false
-  /** The input a composition runs in: a removed one ends without `compositionend` in Chromium. */
-  private composingInput: HTMLInputElement | null = null
-  private compositionEndPending = false
-  private compositionTimeout = new Timeout()
-  private readonly formReset = new FormReset((event) => this.handleReset(event))
-  private writeBackTimeout = new Timeout()
+  #input: HTMLInputElement | null = null
+  #clear: HTMLElement | null = null
+  #listeners: AbortController | null = null
+  #connected = false
+  #composition: HTMLInputElement | null = null
+  #discarded = false
+  #compositionTimeout = new Timeout()
+  readonly #formReset = new FormReset((event) => this.#handleReset(event))
+  #writeBackTimeout = new Timeout()
 
-  constructor(private getParams: () => SearchFieldControllerParams) {}
+  readonly #getParams: () => SearchFieldControllerParams
+
+  constructor(getParams: () => SearchFieldControllerParams) {
+    this.#getParams = getParams
+  }
 
   /** Attaches the listeners. Call on mount; `dispose()` detaches them and keeps the elements. */
   connect() {
-    if (this.connected) {
+    if (this.#connected) {
       return
     }
-    this.connected = true
-    this.bind()
-    this.checkClearInLabel()
+    this.#connected = true
+    this.#bind()
+    this.#checkClearInLabel()
   }
 
-  private get composing() {
-    return this.composingInput !== null && this.composingInput === this.input
+  #endComposition(discard = false) {
+    const active = this.#composition && !this.#discarded
+    this.#discarded = discard && !!this.#composition
+    if (!this.#discarded) this.#composition = null
+    if (active) this.#getParams().setComposingValue(null)
   }
 
-  setInputElement(element: HTMLInputElement | null) {
-    if (element === this.input) {
+  setInputElement(element: HTMLInputElement | null, previous = this.#input) {
+    if (element === this.#input || previous !== this.#input) {
       return
     }
-    this.input = element
-    if (this.composingInput && element && element !== this.composingInput) {
-      this.composingInput = null
-      this.getParams().setComposingValue(null)
+    this.#input = element
+    // React can unbind and immediately bind the same node during composition.
+    if (!element && this.#composition) {
+      queueMicrotask(() => {
+        if (!this.#input) this.#endComposition()
+      })
+    } else if (element !== this.#composition) {
+      this.#endComposition()
     }
-    if (this.connected) {
-      this.bind()
+    if (this.#connected) {
+      this.#bind()
     }
   }
 
-  setClearElement(element: HTMLElement | null) {
-    if (element === this.clear) {
+  setClearElement(element: HTMLElement | null, previous = this.#clear) {
+    if (element === this.#clear || previous !== this.#clear) {
       return
     }
-    this.clear = element
-    if (this.connected) {
-      this.bind()
-      this.checkClearInLabel()
+    this.#clear = element
+    if (this.#connected) {
+      this.#bind()
+      this.#checkClearInLabel()
     }
   }
 
   /** Re-binds the reset listener when `input.form` changed (the `form` attribute, a move). */
   update() {
-    if (this.connected) {
-      this.formReset.sync(this.input)
+    if (this.#connected) {
+      this.#formReset.sync(this.#input)
     }
   }
 
-  private bind() {
-    this.listeners?.abort()
-    this.listeners = null
-    const { input, clear } = this
-    if (!this.connected) {
-      return
-    }
+  #bind() {
+    this.#listeners?.abort()
+    const input = this.#input
+    const clear = this.#clear
     const listeners = new AbortController()
     const { signal } = listeners
-    this.listeners = listeners
+    this.#listeners = listeners
     if (input) {
-      input.addEventListener('compositionstart', this.handleCompositionStart, { signal })
-      input.addEventListener('compositionend', this.handleCompositionEnd, { signal })
+      input.addEventListener('compositionstart', this.#handleCompositionStart, { signal })
+      input.addEventListener('compositionend', this.#handleCompositionEnd, { signal })
     }
     if (clear) {
-      clear.addEventListener('pointerdown', this.handleClearPress, { signal })
-      clear.addEventListener('mousedown', this.handleClearPress, { signal })
+      clear.addEventListener('pointerdown', this.#handleClearPress, { signal })
+      clear.addEventListener('mousedown', this.#handleClearPress, { signal })
     }
-    this.formReset.sync(input)
+    this.#formReset.sync(input)
   }
 
   // -------------------------------------------------------------------------------------------
@@ -161,13 +169,13 @@ export class SearchFieldController {
 
   /** Reports the change. Returns whether it was kept (not canceled). */
   request(value: string, details: SearchFieldChangeEventDetails) {
-    this.getParams().change(value, details)
+    this.#getParams().change(value, details)
     return !details.isCanceled
   }
 
   /** Whether an IME composition is in progress (never on Android). */
   isComposing() {
-    return this.composing
+    return !this.#discarded && this.#input !== null && this.#composition === this.#input
   }
 
   /**
@@ -175,10 +183,19 @@ export class SearchFieldController {
    * requested with `none` otherwise. The adapter calls it from its Input's change handler.
    */
   handleInputChange(value: string, event?: Event | undefined) {
-    const params = this.getParams()
-    if (this.composing) {
+    const params = this.#getParams()
+    if (this.isComposing()) {
       params.setComposingValue(value)
       return
+    }
+    if (this.#discarded) {
+      // A late IME input can follow compositionend even after the draft was cleared.
+      const type = (event as InputEvent | undefined)?.inputType
+      if (type?.includes('Composition')) {
+        this.#writeValueBack()
+        return
+      }
+      this.#endComposition()
     }
     if (value === params.value) {
       return
@@ -191,10 +208,10 @@ export class SearchFieldController {
    * framework's own `stopPropagation()` (React's synthetic one) stops its own ancestors too.
    */
   handleKeyDown(event: SearchFieldKeyboardEvent) {
-    const params = this.getParams()
+    const params = this.#getParams()
     const action = getSearchFieldKeyAction({
       key: event.key,
-      composing: this.isComposingKey(event),
+      composing: this.#isComposingKey(event),
       value: params.value,
       readOnly: params.readOnly,
       disabled: params.disabled,
@@ -214,60 +231,61 @@ export class SearchFieldController {
     }
   }
 
-  /** A click on the Clear (core's `getSearchFieldClearProps` filters disabled and read-only). */
+  /** A press on an enabled, visible Clear. */
   handleClearClick(event: Event | { nativeEvent?: Event; currentTarget?: EventTarget | null }) {
     const nativeEvent = toNativeEvent(event)
-    const trigger = ((event as Event).currentTarget ?? this.clear ?? undefined) as
+    const trigger = ((event as Event).currentTarget ?? this.#clear ?? undefined) as
       | Element
       | undefined
     const kept = this.request(
       '',
       createSearchFieldChangeDetails(REASONS.clearPress, nativeEvent, trigger),
     )
-    const { input } = this
-    if (kept && input && !isFocused(input)) {
+    if (!kept || !this.#connected) return
+    if (this.isComposing()) {
+      this.#endComposition(true)
+      this.#writeValueBack()
+    }
+    const input = this.#input
+    if (input && !isFocused(input)) {
       input.focus({ preventScroll: true })
     }
   }
 
-  private isComposingKey(event: SearchFieldKeyboardEvent) {
+  #isComposingKey(event: SearchFieldKeyboardEvent) {
     if (platform.os.android) {
       return false
     }
-    return composingKey(event, this.composing || this.compositionEndPending)
+    return composingKey(event, this.isComposing() || this.#compositionTimeout.isStarted())
   }
 
   // -------------------------------------------------------------------------------------------
   // Listeners
   // -------------------------------------------------------------------------------------------
 
-  private handleCompositionStart = () => {
-    const { input } = this
+  #handleCompositionStart = () => {
+    const input = this.#input
     if (platform.os.android || !input) {
       return
     }
-    this.composingInput = input
-    this.compositionTimeout.clear()
-    this.compositionEndPending = false
-    this.getParams().setComposingValue(input.value)
+    this.#discarded = false
+    this.#composition = input
+    this.#compositionTimeout.clear()
+    this.#getParams().setComposingValue(input.value)
   }
 
-  private handleCompositionEnd = (event: CompositionEvent) => {
-    const { input } = this
-    if (!this.composing || !input) {
+  #handleCompositionEnd = (event: CompositionEvent) => {
+    const input = this.#input
+    if (!this.isComposing() || !input) {
       return
     }
-    this.composingInput = null
     // WebKit fires `compositionend` before the `keydown` that ended it.
     // https://bugs.webkit.org/show_bug.cgi?id=165004
-    this.compositionEndPending = true
-    this.compositionTimeout.start(platform.engine.webkit ? 5 : 0, () => {
-      this.compositionEndPending = false
-    })
+    this.#compositionTimeout.start(platform.engine.webkit ? 5 : 0, NOOP)
     // Read before the composing value clears: a renderer may write the shown value at once.
     const next = input.value
-    const params = this.getParams()
-    params.setComposingValue(null)
+    const params = this.#getParams()
+    this.#endComposition()
     if (next === params.value) {
       return
     }
@@ -276,29 +294,30 @@ export class SearchFieldController {
     }
   }
 
-  private handleClearPress = (event: Event) => {
-    const { input } = this
+  #handleClearPress = (event: Event) => {
+    const input = this.#input
     if (input && isFocused(input)) {
       event.preventDefault()
     }
   }
 
-  private handleReset(event: Event) {
-    const { value, defaultValue } = this.getParams()
+  #handleReset(event: Event) {
+    this.#endComposition(true)
+    const { value, defaultValue } = this.#getParams()
     if (value !== defaultValue) {
       this.request(defaultValue, createSearchFieldChangeDetails(REASONS.formReset, event))
     }
-    if (!this.connected) return
+    if (!this.#connected) return
     // The write-back reads the value the adapter renders, which can come after this task.
-    this.writeBackTimeout.start(0, () => this.writeValueBack())
+    this.#writeBackTimeout.start(0, () => this.#writeValueBack())
   }
 
-  private writeValueBack() {
-    const { input } = this
-    if (!input || this.composing) {
+  #writeValueBack() {
+    const input = this.#input
+    if (!input || this.isComposing()) {
       return
     }
-    const { value } = this.getParams()
+    const { value } = this.#getParams()
     if (input.value !== value) {
       input.value = value
     }
@@ -308,27 +327,23 @@ export class SearchFieldController {
   // Development warnings
   // -------------------------------------------------------------------------------------------
 
-  private checkClearInLabel() {
+  #checkClearInLabel() {
     if (process.env.NODE_ENV === 'production') {
       return
     }
-    if (this.clear && closest(this.clear, 'label')) {
+    if (this.#clear && closest(this.#clear, 'label')) {
       warn(SEARCH_FIELD_CLEAR_IN_LABEL_WARNING)
     }
   }
 
   dispose() {
-    this.connected = false
-    this.listeners?.abort()
-    this.listeners = null
-    this.formReset.dispose()
-    if (this.composingInput) {
-      this.composingInput = null
-      this.getParams().setComposingValue(null)
-    }
-    this.compositionEndPending = false
-    this.compositionTimeout.clear()
-    this.writeBackTimeout.clear()
+    this.#connected = false
+    this.#listeners?.abort()
+    this.#listeners = null
+    this.#formReset.dispose()
+    this.#endComposition()
+    this.#compositionTimeout.clear()
+    this.#writeBackTimeout.clear()
   }
 }
 
@@ -463,19 +478,15 @@ export const searchFieldPrimitive = /* @__PURE__ */ definePrimitive({
       },
       attachInput(element) {
         controller.setInputElement(element)
-        return () => controller.setInputElement(null)
+        return () => controller.setInputElement(null, element)
       },
       attachClear(element) {
         controller.setClearElement(element)
-        return () => controller.setClearElement(null)
+        return () => controller.setClearElement(null, element)
       },
       clear(event, props) {
         const state = context.state as unknown as SearchFieldRootView
-        if (
-          isClearDisabled(options, props) ||
-          options.readOnly ||
-          !isClearVisible(state, options)
-        ) {
+        if (isClearDisabled(options, props) || !isClearVisible(state, options)) {
           return
         }
         controller.handleClearClick(event)
@@ -506,7 +517,7 @@ export const searchFieldPrimitive = /* @__PURE__ */ definePrimitive({
         }),
         keepMounted: /* @__PURE__ */ opt.boolean({
           default: false,
-          doc: 'Whether the clear button stays mounted while there is nothing to clear.',
+          doc: 'Whether to keep the clear button mounted and `inert` when there is nothing to clear.',
         }),
         disabled: /* @__PURE__ */ opt.boolean({
           default: false,
@@ -517,6 +528,7 @@ export const searchFieldPrimitive = /* @__PURE__ */ definePrimitive({
       present: (state, options, props) => isClearVisible(state, options) || props.keepMounted,
       attrs: {
         'data-visible': (state, options) => on(isClearVisible(state, options)),
+        inert: (state, options) => on(!isClearVisible(state, options)),
         'data-disabled': (_, options, props) => on(isClearDisabled(options, props)),
         'data-loading': (_, options) => on(options.loading),
         tabindex: '-1',
