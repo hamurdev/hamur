@@ -8,7 +8,7 @@ import {
   untracked,
 } from '@angular/core'
 import type { Signal } from '@angular/core'
-import { getStateAttributes } from '@hamur/ui-core'
+import { getStateAttributes } from '@hamur/ui-core/props'
 import type { Props, StateAttributesMapping } from '@hamur/ui-core'
 import { useHostProps } from '../internals/hostProps'
 

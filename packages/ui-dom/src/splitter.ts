@@ -1,10 +1,9 @@
 import { DragOwner, followDrag } from './hold-drag'
+import { REASONS } from '@hamur/ui-core/events'
 import {
-  REASONS,
   areSplitterValuesEqual,
   createSplitterChangeDetails,
   formatSplitterValueText,
-  getRangeLocale,
   getSplitterDragLayout,
   getSplitterExpandSize,
   getSplitterInitialLayout,
@@ -27,7 +26,8 @@ import {
   roundSplitterSize,
   toggleSplitterPanel,
   validateSplitterLayout,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/splitter'
+import { getRangeLocale } from '@hamur/ui-core/range'
 import type {
   Props,
   SplitterChangeEventDetails,
@@ -47,7 +47,8 @@ import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { contains } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
 import { styleToString } from '@hamur/ui-core/props'
-import { definePrimitive, defineOptions, names, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive, names } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type {
   Context,
   PartContext,

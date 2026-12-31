@@ -1,11 +1,11 @@
 import {
   LINK_CARD_LINKS_WARNING,
-  dispatchClickWithModifiers,
   getLinkCardOpenFeatures,
   getLinkCardPress,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/link-card'
+import { dispatchClickWithModifiers } from '@hamur/ui-core/events'
 import type { LinkCardState } from '@hamur/ui-core'
-import { definePrimitive } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
 import type { AnyInstance, PartTree } from '@hamur/ui-core/primitive/index'
 import { ownerWindow } from '@hamur/ui-utils/owner'
 import { platform } from '@hamur/ui-utils/platform'

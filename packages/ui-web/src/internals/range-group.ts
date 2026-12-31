@@ -1,4 +1,4 @@
-import { getRangeLocale } from '@hamur/ui-core'
+import { getRangeLocale } from '@hamur/ui-core/range'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { instanceOf, provideInstance } from './composite'
 import type { PartHooks } from './primitive'

@@ -274,13 +274,16 @@ async function bundle(
   if (hamur && label === "client" && result.metafile)
     for (const [source, input] of Object.entries(result.metafile.inputs))
       for (const edge of input.imports) {
-        if (edge.external || edge.kind !== "import-rule") continue
+        if (edge.external || (edge.kind !== "import-rule" && edge.kind !== "url-token")) continue
         const file = metafilePath(edge.path)
         if (!isFile(file)) continue
         // Bun prefixes virtual style blocks with their namespace. A real path can also contain a colon.
         const named = metafilePath(source)
         const importer = isFile(named) ? named : metafilePath(source.slice(source.indexOf(":") + 1))
-        noteRead(hamur, checkBrowserFile(hamur, file, { importer, form: "@import" }))
+        noteRead(
+          hamur,
+          checkBrowserFile(hamur, file, { importer, form: edge.kind === "url-token" ? "url()" : "@import" }),
+        )
       }
   const ignoreList = hamur?.options.build.sourcemapIgnoreList !== false
   const published = production && label === "client"

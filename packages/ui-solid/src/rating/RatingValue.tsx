@@ -1,6 +1,6 @@
 import { merge, omit } from 'solid-js'
 import type { JSX } from '@solidjs/web'
-import { getRatingValueText } from '@hamur/ui-core'
+import { getRatingValueText } from '@hamur/ui-core/rating'
 import { ratingModel, ratingPrimitive, ratingTags } from '@hamur/ui-dom/rating'
 import type { PartProps } from '../internals/Element'
 import { usePart, useRootInstance, useSelect } from '../internals/primitive'

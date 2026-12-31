@@ -6,7 +6,8 @@ import {
   isSkipNavLinkActivation,
 } from '@hamur/ui-core/skip-nav-link'
 import type { SkipNavLinkState } from '@hamur/ui-core/skip-nav-link'
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import { visuallyHiddenCssText } from '@hamur/ui-core/visually-hidden'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement } from '@hamur/ui-utils/shadowDom'

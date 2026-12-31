@@ -1,5 +1,5 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
-  isComposingKeyEvent,
   EMOJI_PICKER_DEFAULT_COLUMNS,
   EMOJI_PICKER_FLAGS_GROUP,
   EMOJI_PICKER_FULL_SUPPORT,
@@ -7,7 +7,6 @@ import {
   EMOJI_PICKER_PAGE_ROWS,
   EMOJI_PICKER_ROW_HEIGHT,
   EMOJI_PICKER_SKIN_TONES,
-  REASONS,
   createEmojiPickerSelectDetails,
   getEmojiPickerCategories,
   getEmojiPickerCategoryTarget,
@@ -24,8 +23,9 @@ import {
   getEmojiPickerWindow,
   isEmojiPickerPrintableKey,
   isEmojiPickerSelectKey,
-  styleToString,
-} from '@hamur/ui-core'
+} from '@hamur/ui-core/emoji-picker'
+import { REASONS } from '@hamur/ui-core/events'
+import { styleToString } from '@hamur/ui-core/props'
 import type {
   EmojiData,
   EmojiPickerCategory,
@@ -44,14 +44,10 @@ import type {
   EmojiPickerSupport,
   EmojiPickerWindow,
 } from '@hamur/ui-core'
-import {
-  defineOptions,
-  definePrimitive,
-  hiddenInput,
-  fieldControl,
-  opt,
-  pressable,
-} from '@hamur/ui-core/primitive/index'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { hiddenInput, fieldControl } from '@hamur/ui-core/primitive/capabilities'
+import { pressable } from '@hamur/ui-core/primitive/pressable'
 import type { Context, PartTree } from '@hamur/ui-core/primitive/index'
 import { platform } from '@hamur/ui-utils/platform'
 import { ownerDocument } from '@hamur/ui-utils/owner'

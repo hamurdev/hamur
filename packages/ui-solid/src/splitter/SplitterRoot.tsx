@@ -8,7 +8,7 @@ import type {
   SplitterSize,
   SplitterValue,
 } from '@hamur/ui-core'
-import { optionKeys } from '@hamur/ui-core/primitive/index'
+import { optionKeys } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { getSplitterFallbackShare, splitterPrimitive, splitterTags } from '@hamur/ui-dom/splitter'
 import type { SplitterApi, SplitterFallbackPanel } from '@hamur/ui-dom/splitter'

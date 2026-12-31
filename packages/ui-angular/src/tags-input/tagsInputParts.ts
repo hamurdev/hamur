@@ -11,7 +11,7 @@ import {
   numberAttribute,
   untracked,
 } from '@angular/core'
-import { DEFAULT_TAGS_INPUT_DELIMITERS } from '@hamur/ui-core'
+import { DEFAULT_TAGS_INPUT_DELIMITERS } from '@hamur/ui-core/tags-input'
 import type { TagsInputChangeDetails } from '@hamur/ui-core'
 import { writeAttributes } from '@hamur/ui-dom/primitive/attributes'
 import { joinIds } from '@hamur/ui-dom/primitive/attributes'

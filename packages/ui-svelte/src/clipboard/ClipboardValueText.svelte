@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
-  import { getClipboardInputValue } from '@hamur/ui-core'
+  import { getClipboardInputValue } from '@hamur/ui-core/clipboard'
   import { useInstance, useSelect } from '../internals/primitive.svelte'
 
   let { children }: { children?: Snippet | undefined } = $props()

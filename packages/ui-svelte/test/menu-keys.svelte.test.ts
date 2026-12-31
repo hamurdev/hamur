@@ -6,8 +6,8 @@ import MenuLongFixture from './fixtures/MenuLongFixture.svelte'
 
 const evaluations = vi.hoisted(() => ({ count: 0 }))
 
-vi.mock('@hamur/ui-core/primitive/index', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@hamur/ui-core/primitive/index')>()
+vi.mock('@hamur/ui-core/primitive/instance', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@hamur/ui-core/primitive/instance')>()
   const counted = new WeakSet<object>()
   return {
     ...actual,

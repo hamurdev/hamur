@@ -1,11 +1,11 @@
 <script lang="ts">
-  import { getMediaPlayerSeekValueText } from '@hamur/ui-core'
+  import { getMediaPlayerSeekValueText } from '@hamur/ui-core/media-player'
   import {
     getMediaPlayerLocale,
     getMediaPlayerOptionLabels,
     getMediaPlayerSnapshot,
   } from '@hamur/ui-dom/media-player-primitive'
-  import { getMediaPlayerSeekValues } from '@hamur/ui-dom'
+  import { getMediaPlayerSeekValues } from '@hamur/ui-dom/media-player'
   import SliderThumb from '../slider/parts/SliderThumb.svelte'
   import { useSelect } from '../internals/primitive.svelte'
   import { requireMediaPlayer } from './mediaPlayerParts.svelte'

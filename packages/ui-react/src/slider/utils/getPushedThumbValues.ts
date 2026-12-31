@@ -1,1 +1,1 @@
-export { getPushedThumbValues } from '@hamur/ui-core'
+export { getPushedThumbValues } from '@hamur/ui-core/slider'

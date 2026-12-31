@@ -1,7 +1,9 @@
+import { inFlight } from "hamur/server/internal"
 import type { OgImageRuntime } from "../build/templates.ts"
 import { wrapperDocument } from "../document.ts"
 import { withFonts, type OgFontData } from "../fonts.ts"
 import { isPng, type RasterJob } from "../raster/job.ts"
+import { LOAD_TIMEOUT } from "../raster/limit.ts"
 import { svgImage } from "../raster/svg.ts"
 import type { OgHtml, OgTemplateContext } from "../template.ts"
 import {
@@ -38,6 +40,23 @@ export interface OgRouteContext {
 
 const SIGNATURE = /^[0-9a-f]{64}$/
 const IMMUTABLE = "public, max-age=31536000, immutable"
+
+/** A rendered image; `unstored` is what its cache write threw, which only the request that rendered it answers. */
+type Rendered = { bytes: Uint8Array; cacheControl: string; unstored?: { error: unknown } } | undefined
+
+const renders = inFlight<Rendered>()
+const joinable = new Map<string, number>()
+
+/** `renders`, but a run older than `LOAD_TIMEOUT` is joined no more: a template or a store that never settles would hold its key for good. */
+function sharedRender(key: string, start: () => Promise<Rendered>): Promise<Rendered> {
+  let since = joinable.get(key)
+  if (since === undefined || performance.now() - since >= LOAD_TIMEOUT) joinable.set(key, (since = performance.now()))
+  return renders(`${since} ${key}`, () =>
+    start().finally(() => {
+      if (joinable.get(key) === since) joinable.delete(key)
+    }),
+  )
+}
 
 function text(status: number, body: string, head: boolean): Response {
   return new Response(head ? null : body, {
@@ -118,10 +137,14 @@ export async function answerImage(request: Request, context: OgRouteContext): Pr
   const key = `og:${s}`
   const cached = await cache?.get(key)
   if (cached) return imageAnswer(cached, head, IMMUTABLE, url.origin)
-  const template = await context.template(name, { page: file.page, origin: url.origin })
-  if (!template) return text(404, "og-image: not found", head)
-  const html = withFonts(await runTemplate(template, props, context.site, pagePathOf(file.page), name), context.fonts)
-  if (file.ext !== "html") {
+  const markup = async () => {
+    const template = await context.template(name, { page: file.page, origin: url.origin })
+    if (!template) return undefined
+    return withFonts(await runTemplate(template, props, context.site, pagePathOf(file.page), name), context.fonts)
+  }
+  const image = async (): Promise<Rendered> => {
+    const html = await markup()
+    if (html === undefined) return undefined
     const job: RasterJob = {
       html,
       width,
@@ -134,9 +157,29 @@ export async function answerImage(request: Request, context: OgRouteContext): Pr
     const png = rasterised !== undefined && isPng(rasterised) ? rasterised : undefined
     const bytes = png ?? svgImage(job, url.origin)
     const lasting = !context.dev && (png !== undefined || file.ext === "svg")
-    if (lasting) await cache?.set(key, bytes)
-    return imageAnswer(bytes, head, lasting ? IMMUTABLE : "no-store", url.origin)
+    let unstored: { error: unknown } | undefined
+    try {
+      if (lasting) await cache?.set(key, bytes)
+    } catch (error) {
+      unstored = { error }
+    }
+    return { bytes, cacheControl: lasting ? IMMUTABLE : "no-store", ...(unstored ? { unstored } : {}) }
   }
+  if (file.ext !== "html") {
+    // the template and the rasteriser read the request's origin
+    let started = context.dev
+    const made = await (context.dev
+      ? image()
+      : sharedRender(`${url.origin} ${key}`, () => {
+          started = true
+          return image()
+        }))
+    if (!made) return text(404, "og-image: not found", head)
+    if (started && made.unstored) throw made.unstored.error
+    return imageAnswer(made.bytes, head, made.cacheControl, url.origin)
+  }
+  const html = await markup()
+  if (html === undefined) return text(404, "og-image: not found", head)
   const document = wrapperDocument({ html, width, height, origin: url.origin, baseURL: context.config.baseURL })
   return new Response(head ? null : document, {
     headers: {

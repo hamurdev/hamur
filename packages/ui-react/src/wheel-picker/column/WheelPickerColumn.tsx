@@ -1,6 +1,6 @@
 'use client'
 import * as React from 'react'
-import { stringifyAsValue } from '@hamur/ui-core'
+import { stringifyAsValue } from '@hamur/ui-core/value-label'
 import {
   wheelPickerColumnPrimitive,
   wheelPickerColumnTags,

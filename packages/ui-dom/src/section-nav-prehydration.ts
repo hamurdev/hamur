@@ -1,4 +1,4 @@
-import { SECTION_NAV_DEFAULTS } from '@hamur/ui-core'
+import { SECTION_NAV_DEFAULTS } from '@hamur/ui-core/section-nav'
 import { getIndicatorPrehydrationScript } from './indicator-prehydration'
 
 /**

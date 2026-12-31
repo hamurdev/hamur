@@ -1,4 +1,4 @@
-import { conformMaskedInput, formatMaskedInput } from '@hamur/ui-core'
+import { conformMaskedInput, formatMaskedInput } from '@hamur/ui-core/masked-input'
 import { MaskedInputGuide, MaskedInputInput, MaskedInputRoot } from '../../../../src/masked-input'
 import type { PartDef } from '../../renderer'
 

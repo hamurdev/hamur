@@ -1,5 +1,5 @@
 import { ElementRef, Renderer2, computed, effect, inject, untracked } from '@angular/core'
-import { formatAngleSliderValue } from '@hamur/ui-core'
+import { formatAngleSliderValue } from '@hamur/ui-core/angle-slider'
 import { rangeInput } from '@hamur/ui-dom/range-input'
 import { angleSliderPrimitive, getAngleSliderValue } from '@hamur/ui-dom/angle-slider'
 import { appendNodes } from '../internals/dom'

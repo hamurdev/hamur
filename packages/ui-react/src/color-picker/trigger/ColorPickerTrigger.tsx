@@ -2,7 +2,7 @@
 import * as React from 'react'
 import { getColorPickerLabelledBy, getColorPickerTriggerProps } from '@hamur/ui-dom/color-picker'
 import type { ColorPickerApi } from '@hamur/ui-dom/color-picker'
-import { isColorPickerPartNamed } from '@hamur/ui-dom'
+import { isColorPickerPartNamed } from '@hamur/ui-dom/colorPicker'
 import { useIsoLayoutEffect } from '@hamur/ui-utils/useIsoLayoutEffect'
 import { useMergedRefs } from '@hamur/ui-utils/useMergedRefs'
 import { PopoverTrigger } from '../../popover/trigger/PopoverTrigger'

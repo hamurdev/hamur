@@ -1,4 +1,8 @@
-import { formatPhoneInput, getPhoneInputCountries, parsePhoneInput } from '@hamur/ui-core'
+import {
+  formatPhoneInput,
+  getPhoneInputCountries,
+  parsePhoneInput,
+} from '@hamur/ui-core/phone-input'
 import {
   PhoneInputCallingCode,
   PhoneInputFlag,

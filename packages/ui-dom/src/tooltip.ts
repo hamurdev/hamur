@@ -1,4 +1,5 @@
-import { definePrimitive, defineOptions, opt } from '@hamur/ui-core/primitive/index'
+import { definePrimitive } from '@hamur/ui-core/primitive/define'
+import { defineOptions, opt } from '@hamur/ui-core/primitive/options'
 import type { AnyInstance, ResolvedOptions, StateView } from '@hamur/ui-core/primitive/index'
 import { createDelayGroup, setDelayGroupDelay } from './popups/delayGroup'
 import type { DelayGroup } from './popups/delayGroup'

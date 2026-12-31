@@ -28,7 +28,7 @@ export type {
   FloatingPanelStage,
   FloatingPanelStageChangeReason,
 } from '@hamur/ui-core'
-export { DEFAULT_FLOATING_PANEL_LABELS } from '@hamur/ui-core'
+export { DEFAULT_FLOATING_PANEL_LABELS } from '@hamur/ui-core/floating-panel'
 
 export type FloatingPanelRootChangeEventDetails = DialogChangeEventDetails
 export type FloatingPanelRootGeometryChangeEventDetails =

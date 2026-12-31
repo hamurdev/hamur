@@ -1,1 +1,1 @@
-export { SCROLL_TIMEOUT, MIN_THUMB_SIZE } from '@hamur/ui-core'
+export { SCROLL_TIMEOUT, MIN_THUMB_SIZE } from '@hamur/ui-core/scroll-area'

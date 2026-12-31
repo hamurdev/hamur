@@ -10,7 +10,7 @@ import type {
   VoiceRecorderStatus as VoiceRecorderStatusValue,
   VoiceRecorderTimeType,
 } from '@hamur/ui-core'
-import { getClipboardTriggerText } from '@hamur/ui-dom'
+import { getClipboardTriggerText } from '@hamur/ui-dom/clipboard'
 import {
   VoiceRecorderFieldLink,
   getVoiceRecorderErrorText,
@@ -27,7 +27,7 @@ import { createParts, modelChange, useOption, withoutModels } from '../primitive
 import type { PartLife, RootCapability } from '../primitive'
 import { groupControl, useHiddenInput } from '../primitive-form'
 
-export { DEFAULT_VOICE_RECORDER_LABELS } from '@hamur/ui-core'
+export { DEFAULT_VOICE_RECORDER_LABELS } from '@hamur/ui-core/voice-recorder'
 export type { VoiceRecording, VoiceRecorderMode, VoiceRecorderTimeType } from '@hamur/ui-core'
 
 export interface VoiceRecorderRootState extends FieldRootState {

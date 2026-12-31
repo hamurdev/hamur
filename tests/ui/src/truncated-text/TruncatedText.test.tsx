@@ -1,10 +1,10 @@
 import * as React from 'react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRenderer, describeConformance, isJSDOM } from '#test-utils'
 import { act, fireEvent, screen, waitFor } from '@mui/internal-test-utils'
 import { Dialog } from '@base-ui/react/dialog'
 import { Tooltip } from '@base-ui/react/tooltip'
-import { reasons, settle, tick, useWarningClock, values } from '../neutral/timing'
+import { frames, reasons, settle, tick, useWarningClock, values } from '../neutral/timing'
 import {
   FONT,
   LONG,
@@ -67,6 +67,29 @@ const closed = () => waitFor(() => expect(popup()).toBe(null))
 /** What assistive technology reads of a middle cut, and the start and end that are seen. */
 const read = (element: Element = textElement()) => element.firstElementChild!.textContent
 const runsOf = (element: Element = textElement()) => Array.from(element.children[1].children)
+
+const report = async () => {
+  await act(async () => {
+    for (const observer of ResizeStub.made) observer.report()
+  })
+  await frames(3)
+}
+const link = (node: React.ReactNode) => (
+  <a data-testid="owner" href="#file">
+    {node}
+  </a>
+)
+const linkAround = () => screen.getByTestId('owner')
+const resizeBox = async (width: number) => {
+  screen.getByTestId('box').style.width = `${width}px`
+  await report()
+}
+const focusByKeyboard = async (target: Element) => {
+  const userEvent = await browser()
+  before().focus()
+  await real(() => userEvent.tab())
+  expect(target).toHaveFocus()
+}
 
 async function stayClosed() {
   await measured()
@@ -883,6 +906,79 @@ describe.skipIf(!ported)('<TruncatedText />', () => {
 
         expect(lines).toEqual([TEXT, second])
       })
+    })
+  })
+
+  describe.skipIf(isJSDOM)('focus that comes before the text is measured as cut', () => {
+    // Holds the reports back until `report`, so that a focus can come first.
+    beforeEach(() => {
+      ResizeStub.made = []
+      vi.stubGlobal('ResizeObserver', ResizeStub)
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('opens when the link around it has focus at the first measurement', async () => {
+      await render(<Scene wrap={link} />)
+      await settle()
+      await focusByKeyboard(linkAround())
+      expect(popup()).toBe(null)
+
+      await report()
+
+      await opened()
+    })
+
+    it('does not open again after Escape when the text fits and is cut again', async () => {
+      await render(<Scene wrap={link} />)
+      await settle()
+      await focusByKeyboard(linkAround())
+      await report()
+      await opened()
+      await escape(linkAround())
+      await closed()
+
+      await resizeBox(WIDE)
+      expect(cut()).toBe(false)
+      await resizeBox(NARROW)
+      expect(cut()).toBe(true)
+
+      await settle()
+      expect(popup()).toBe(null)
+    })
+
+    it('stays closed for a focus that is not visible', async () => {
+      await render(<Scene wrap={link} />)
+      await settle()
+      linkAround().addEventListener('click', (event) => event.preventDefault())
+      const userEvent = await browser()
+      await real(() => userEvent.click(linkAround()))
+      expect(linkAround()).toHaveFocus()
+
+      await report()
+      await settle()
+
+      expect(cut()).toBe(true)
+      expect(popup()).toBe(null)
+    })
+
+    it('opens on a focused Text that becomes cut, once', async () => {
+      await render(<Scene width={WIDE} textProps={{ tabIndex: 0 }} />)
+      await settle()
+      await report()
+      await focusByKeyboard(textElement())
+      expect(popup()).toBe(null)
+
+      await resizeBox(NARROW)
+      await opened()
+      await escape(textElement())
+      await closed()
+      await resizeBox(WIDE)
+      await resizeBox(NARROW)
+
+      await settle()
+      expect(popup()).toBe(null)
     })
   })
 

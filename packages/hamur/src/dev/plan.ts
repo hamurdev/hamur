@@ -22,7 +22,7 @@ export async function devBunfigDefines(
   return targetDefines(config, await loadEnv(config, source), "client")
 }
 
-async function configImports({ config, files }: OpenConfig): Promise<string[]> {
+async function configSources({ config, files }: OpenConfig) {
   const roots = [config.rootDir, ...config.layers.map((layer) => layer.rootDir)]
   const appPath = fromRealPath(roots)
   const imports = new Set<string>()
@@ -38,7 +38,7 @@ async function configImports({ config, files }: OpenConfig): Promise<string[]> {
       }
     }
   }
-  return [...imports]
+  return { imports: [...imports], modules: moduleFiles(config.modules).map(appPath) }
 }
 
 /** A dev start's config, read once: the plan is made of it, then the runner's context. */
@@ -69,12 +69,12 @@ export async function openDevConfig(options: RunnerOptions, known: FileStamps): 
     command: options.command,
   })
   checkDirectories(config.config)
-  const imports = await configImports(config)
+  const { imports, modules } = await configSources(config)
   const names = knownNames(options, rootDir)
   for (const layer of config.config.layers) addNames(names, layer.rootDir, rootRestartNames())
   for (const { srcDir } of sourceDirs(config.config)) addNames(names, srcDir, ["env.ts"])
   for (const file of imports) addNames(names, dirname(file), [basename(file)])
-  const named = [...restartFiles(names, options, rootDir), ...moduleFiles(config.config.modules)]
+  const named = [...restartFiles(names, options, rootDir), ...modules]
   const met = await fileStamps(named.filter((file) => !Object.hasOwn(known, file)))
   const files = Object.fromEntries(named.map((file) => [file, known[file] ?? met[file]!]))
   return { config, imports, names, files }

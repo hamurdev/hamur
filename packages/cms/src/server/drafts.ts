@@ -39,7 +39,13 @@ export async function draftsReader(
   return (collections) =>
     statement((bind, dialect, splice) => {
       if (!collections.length) return "(1 = 0)"
-      return `(collection, id) IN (SELECT e.collection, e.id FROM (SELECT tenant_id, collection, id, author, status, ${uid(dialect, "id")} AS uid FROM cms_entries WHERE tenant_id = ${bind(tenant)} AND collection IN (${collections.map(bind).join(", ")})) AS e WHERE ${splice(allowed)})`
+      const site = bind(tenant)
+      const names = collections.map(bind).join(", ")
+      // SQLite builds an IN list whole before the first row, Postgres plans it better than a condition per row. The unary +
+      // keeps the collections from choosing the index, so the statement's ORDER BY can.
+      if (dialect === "sqlite")
+        return `(tenant_id = ${site} AND +collection IN (${names}) AND EXISTS (SELECT 1 FROM (SELECT tenant_id AS tenant_id, collection AS collection, id AS id, author AS author, status AS status, ${uid(dialect, "id")} AS uid) AS e WHERE ${splice(allowed)}))`
+      return `(collection, id) IN (SELECT e.collection, e.id FROM (SELECT tenant_id, collection, id, author, status, ${uid(dialect, "id")} AS uid FROM cms_entries WHERE tenant_id = ${site} AND collection IN (${names})) AS e WHERE ${splice(allowed)})`
     })
 }
 
