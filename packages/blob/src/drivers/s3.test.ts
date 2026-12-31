@@ -79,6 +79,96 @@ test("S3 errors carry the method, key, status and code; options read from runtim
   )
 })
 
+const deletesOf = async (run: () => Promise<void>) => {
+  const from = s3.seen.length
+  await run().catch(() => {})
+  return s3.seen.slice(from)
+}
+
+test("delete sends several pathnames in DeleteObjects requests of 1000, and one pathname as a DELETE", async () => {
+  const blob = s3Store({ base: "many/" })
+  const names = Array.from({ length: 2001 }, (_, at) => `${at} & <é> "'\u{1f600}%2F+.txt`)
+  for (const name of [...names, "kept"]) s3.objects.set(`many/${name}`, new Uint8Array(1))
+  const seen = await deletesOf(() => blob.delete(names))
+  expect(seen.map((line) => line.split("many/")[0])).toEqual([
+    "POST /test?delete=",
+    "POST /test?delete=",
+    "DELETE /test/",
+  ])
+  expect([...s3.objects.keys()].filter((key) => key.startsWith("many/"))).toEqual(["many/kept"])
+  expect(await deletesOf(() => blob.delete(["kept"]))).toEqual(["DELETE /test/many/kept"])
+})
+
+test("delete keeps a DELETE for a pathname XML cannot hold or would trim", async () => {
+  const blob = s3Store({ base: "" })
+  const odd = ["a\u0001b", "a\rb", "a\nb", "a\uffffb", " a", "a "]
+  for (const name of [...odd, "a", "b"]) s3.objects.set(name, new Uint8Array(1))
+  const seen = await deletesOf(() => blob.delete([...odd, "b", "none"]))
+  expect(seen.map((line) => line.split(" ")[0])).toEqual(["POST", ...odd.map(() => "DELETE")])
+  expect([...odd, "a", "b"].filter((name) => s3.objects.delete(name))).toEqual(["a"])
+})
+
+test("a key DeleteObjects could not delete is thrown with its code after the others are deleted", async () => {
+  const blob = s3Store({ base: "lock/" })
+  const names = Array.from({ length: 1500 }, (_, at) => `${at}`)
+  for (const name of names) s3.objects.set(`lock/${name}`, new Uint8Array(1))
+  s3.control.locked.add("lock/7")
+  try {
+    await expect(blob.delete(names)).rejects.toMatchObject({
+      message: "S3 DELETE s3://test/lock/7 failed: 200 AccessDenied: Access Denied",
+      code: "AccessDenied",
+    })
+    expect([...s3.objects.keys()].filter((key) => key.startsWith("lock/"))).toEqual(["lock/7"])
+  } finally {
+    s3.control.locked.clear()
+  }
+})
+
+const xmlError = (status: number, code: string) => () =>
+  new Response(`<?xml version="1.0"?><Error><Code>${code}</Code><Message>no</Message></Error>`, { status })
+
+for (const [name, answer] of [
+  ["501 NotImplemented", xmlError(501, "NotImplemented")],
+  ["405 MethodNotAllowed", xmlError(405, "MethodNotAllowed")],
+  ["400 InvalidRequest", xmlError(400, "InvalidRequest")],
+  ["200 with an error", xmlError(200, "MalformedXML")],
+  ["200 with nothing", () => new Response("")],
+] as const)
+  test(`a service that answers DeleteObjects ${name} gets single DELETEs, and is asked once`, async () => {
+    const blob = s3Store({ base: "single/" })
+    const names = Array.from({ length: 1200 }, (_, at) => `${at}`)
+    for (const key of names) s3.objects.set(`single/${key}`, new Uint8Array(1))
+    s3.control.deleteObjects = answer
+    try {
+      const seen = await deletesOf(() => blob.delete(names))
+      expect(seen.filter((line) => line.startsWith("POST"))).toHaveLength(1)
+      expect(seen.filter((line) => line.startsWith("DELETE"))).toHaveLength(1200)
+      expect([...s3.objects.keys()].filter((key) => key.startsWith("single/"))).toEqual([])
+      expect((await deletesOf(() => blob.delete(["a", "b"]))).sort()).toEqual([
+        "DELETE /test/single/a",
+        "DELETE /test/single/b",
+      ])
+    } finally {
+      s3.control.deleteObjects = undefined
+    }
+  })
+
+test("a passing failure of DeleteObjects does not end its use", async () => {
+  const blob = s3Store({ base: "again/" })
+  const both = () => blob.delete(["a", "b"])
+  try {
+    s3.control.deleteObjects = xmlError(503, "SlowDown")
+    await expect(both()).rejects.toMatchObject({ code: "SlowDown", status: 503 })
+    s3.control.deleteObjects = undefined
+    s3.control.deny = true
+    await expect(both()).rejects.toThrow("S3 DELETE s3://test/again/")
+  } finally {
+    s3.control.deleteObjects = undefined
+    s3.control.deny = false
+  }
+  expect(await deletesOf(both)).toEqual(["POST /test?delete="])
+})
+
 test("presign PUT: the URL stores the object with its signed type under <base><pathname>, and head sees it", async () => {
   const blob = s3Store({ base: "pre/" })
   const url = await blob.presign("/up/a b.png", { method: "PUT", contentType: "image/png" })

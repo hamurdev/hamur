@@ -53,6 +53,7 @@ test("hamur/server/internal exports exactly BASE_TENANT, DiagnosticError, absolu
     "leaveCache",
     "listedRequestHost",
     "listedTenantId",
+    "md5",
     "memoized",
     "namedDriver",
     "originCheckPasses",

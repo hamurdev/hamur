@@ -1,4 +1,4 @@
-import { DiagnosticError, fetchS3 } from "hamur/server/internal"
+import { DiagnosticError, fetchS3, md5 } from "hamur/server/internal"
 import { presignS3, type S3Credentials } from "hamur/server"
 import { putStream, invalidUpload, uploadNotFound, type OpenDriver } from "../runtime/driver.ts"
 import type { BlobDriver, BlobListItem, BlobObject, BlobUploadedPart, BlobWrite, ResolvedBlobDriver } from "../types.ts"
@@ -8,6 +8,10 @@ type S3Config = Extract<ResolvedBlobDriver, { driver: "s3" }>
 
 const META_PREFIX = "x-amz-meta-"
 const CONCURRENCY = 16
+/** DeleteObjects takes at most 1000 keys in one request. */
+const DELETE_BATCH = 1000
+/** Keys XML cannot hold, or whose edge spaces or line ends an XML parser may drop and so name another object. */
+const NOT_IN_XML = /[\0-\x1f\ufffe\uffff]|^\s|\s$/
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }
 
 const xmlText = (text: string) =>
@@ -167,6 +171,39 @@ export const openS3Driver: OpenDriver<S3Config> = (config, secret) => {
     return error
   }
 
+  async function deleteOne(key: string): Promise<void> {
+    const response = await send("DELETE", key)
+    if (!response.ok && response.status !== 404) throw await failure("DELETE", key, response)
+    await response.body?.cancel()
+  }
+
+  /** The error of the first key that was not deleted, or `"refused"` when the service does not take this request. */
+  async function deleteMany(keys: string[]): Promise<Error | "refused" | undefined> {
+    const objects = keys.map((key) => `<Object><Key>${xmlEscape(key)}</Key></Object>`).join("")
+    const body = new TextEncoder().encode(`<Delete><Quiet>true</Quiet>${objects}</Delete>`)
+    const response = await send("POST", "", {
+      query: { delete: "" },
+      // S3's reference requires Content-MD5 here, whatever other checksum is sent
+      headers: { "content-type": "application/xml", "content-md5": btoa(String.fromCharCode(...md5(body))) },
+      body,
+    })
+    const { status } = response
+    if (!response.ok && status !== 501 && (status < 400 || status >= 500 || status === 408 || status === 429))
+      throw await failure("POST", "", response)
+    const text = await response.text()
+    if (!response.ok || !/<DeleteResult[\s/>]/.test(text)) return "refused"
+    for (const error of xmlTags(text, "Error")) {
+      const code = xmlTag(error, "Code") ?? ""
+      if (code === "NoSuchKey") continue
+      return Object.assign(
+        new Error(
+          `S3 DELETE s3://${credentials().bucket}/${xmlTag(error, "Key") ?? ""} failed: 200 ${code}: ${xmlTag(error, "Message") ?? ""}`,
+        ),
+        { code, status: 200 },
+      )
+    }
+  }
+
   async function withLimit<T, R>(items: T[], run: (item: T) => Promise<R>): Promise<R[]> {
     const results: R[] = new Array(items.length)
     let next = 0
@@ -179,6 +216,9 @@ export const openS3Driver: OpenDriver<S3Config> = (config, secret) => {
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, worker))
     return results
   }
+
+  /** False once the service refused DeleteObjects and then took the same keys one by one. */
+  let takesMany = true
 
   const driver: BlobDriver = {
     name: "s3",
@@ -252,12 +292,21 @@ export const openS3Driver: OpenDriver<S3Config> = (config, secret) => {
       return { blobs, hasMore: next !== undefined, ...(next ? { cursor: next } : {}), ...(folded ? { folders } : {}) }
     },
     async delete(paths) {
-      await withLimit(paths, async (pathname) => {
-        const key = `${base}${pathname}`
-        const response = await send("DELETE", key)
-        if (!response.ok && response.status !== 404) throw await failure("DELETE", key, response)
-        await response.body?.cancel()
-      })
+      const keys = paths.map((pathname) => `${base}${pathname}`)
+      const single = keys.filter((key) => NOT_IN_XML.test(key))
+      const many = keys.filter((key) => !NOT_IN_XML.test(key))
+      let refused = !takesMany
+      let failed: Error | undefined
+      for (let at = 0; at < many.length; at += DELETE_BATCH) {
+        const group = many.slice(at, at + DELETE_BATCH)
+        const answer = refused || group.length === 1 ? undefined : await deleteMany(group)
+        if (answer === "refused") refused = true
+        else failed ??= answer
+        if (refused || group.length === 1) single.push(...group)
+      }
+      await withLimit(single, deleteOne)
+      if (refused) takesMany = false
+      if (failed) throw failed
     },
     async open(pathname, etag, range) {
       const key = `${base}${pathname}`
