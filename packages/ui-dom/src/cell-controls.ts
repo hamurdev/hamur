@@ -31,6 +31,19 @@ export function getRowCells(row: Element): HTMLElement[] {
   return Array.from(row.children).filter(isCellElement) as HTMLElement[]
 }
 
+/** Wait for the DOM update so a whole row removal or a rebind keeps its own focus handling. */
+export function restoreRemovedCellFocus(
+  cell: HTMLElement,
+  row: HTMLElement | null,
+  rows: ReadonlyMap<HTMLElement, unknown>,
+  restore: () => void,
+) {
+  if (!row) return
+  queueMicrotask(() => {
+    if (rows.has(row) && !contains(row, cell)) restore()
+  })
+}
+
 /** Whether a key on `target` inside `cell` is the control's own (a text field, a select). */
 export function isEditableCellTarget(target: EventTarget | null, cell: HTMLElement) {
   return isEditableTarget(target, cell, { allowInputTypes: NON_EDITABLE_INPUT_TYPES })

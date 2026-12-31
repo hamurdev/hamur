@@ -145,6 +145,9 @@ export function checkStaticLimits(
   return errors
 }
 
+// A FieldDef belongs to one loaded schema, so a reloaded schema starts with nothing kept.
+const highestPrices = new WeakMap<Readonly<Record<string, number>>, WeakMap<FieldDef, number>>()
+
 export function operationCost(
   schema: GraphQLSchema,
   document: DocumentNode,
@@ -157,9 +160,11 @@ export function operationCost(
   const memo = new Map<SelectionSetNode, Map<string, number>>()
   const active = new Set<SelectionSetNode>()
 
-  const interfaceCosts = new Map<FieldDef, number>()
   function interfaceCost(parent: InterfaceType, field: FieldDef, own: number, fallback: number): number {
-    const known = interfaceCosts.get(field)
+    if (!options.cost) return own
+    let prices = highestPrices.get(options.cost)
+    if (!prices) highestPrices.set(options.cost, (prices = new WeakMap()))
+    const known = prices.get(field)
     if (known !== undefined) return known
     let highest = own
     for (const object of schema.possibleTypes(parent)) {
@@ -168,7 +173,7 @@ export function operationCost(
       const price = priceOf(`${object.name}.${field.name}`) ?? priceOf(namedTypeOf(implementation.type)) ?? fallback
       highest = Math.max(highest, price)
     }
-    interfaceCosts.set(field, highest)
+    prices.set(field, highest)
     return highest
   }
 

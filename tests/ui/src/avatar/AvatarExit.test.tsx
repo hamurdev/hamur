@@ -40,7 +40,7 @@ describe('<Avatar.Image /> exit', () => {
   function Person(props: { src: string }) {
     return (
       <Avatar.Root>
-        <Avatar.Image data-testid="image" src={props.src} />
+        <Avatar.Image data-testid="image" alt="Ada Brown" src={props.src} />
         <Avatar.Fallback>AB</Avatar.Fallback>
       </Avatar.Root>
     )
@@ -66,15 +66,19 @@ describe('<Avatar.Image /> exit', () => {
     await waitFor(() => {
       expect(screen.queryByTestId('image')).not.toBe(null)
     })
+    expect(screen.getByRole('img', { name: 'Ada Brown' })).toBe(screen.getByTestId('image'))
     await setProps({ src: image('blue') })
     await waitFor(() => {
       expect(screen.getByTestId('image')).toHaveAttribute('data-ending-style')
     })
+    expect(screen.getByText('AB')).toBeVisible()
+    expect(screen.queryByRole('img', { name: 'Ada Brown' })).toBeNull()
     await frames(2)
     await load()
     await waitFor(() => {
       expect(screen.getByTestId('image')).not.toHaveAttribute('data-ending-style')
     })
+    expect(screen.getByRole('img', { name: 'Ada Brown' })).toBe(screen.getByTestId('image'))
     await perform(finish)
     await frames(2)
     expect(screen.getByTestId('image')).toBeVisible()

@@ -15,7 +15,7 @@ import { pageInfo } from "../runtime/markdown.ts"
 import type { SitemapUrl } from "../sitemap/xml.ts"
 import { render } from "./render.ts"
 import { sitemapUrls } from "./sitemap.ts"
-import { diagnostic, tenantKey } from "hamur/server/internal"
+import { diagnostic, disableIdleTimeout, tenantKey } from "hamur/server/internal"
 import { HAMUR_W6412 } from "../diagnostics/HAMUR_W6412.ts"
 
 const NEEDS_URL = "@hamur/seo: /llms.txt needs site.url (set site.url or HAMUR_SITE_URL)"
@@ -35,6 +35,12 @@ const failed = (event: HamurEvent, message: string, status = 500): Response => {
   return new Response(message, { status, headers: { "content-type": "text/plain; charset=utf-8" } })
 }
 
+// A render can finish on microtasks alone. setTimeout(0) waits a millisecond; workerd has no setImmediate without nodejs_compat.
+const nextTask = () =>
+  new Promise<void>((resolve) =>
+    typeof setImmediate === "function" ? setImmediate(resolve) : void setTimeout(resolve, 0),
+  )
+
 const noindex = (headers: Headers): boolean =>
   /(^|[\s,])(noindex|none)([\s,]|$)/i.test(headers.get("x-robots-tag") ?? "")
 
@@ -45,6 +51,7 @@ async function each<T, R>(items: readonly T[], work: (item: T) => Promise<R>): P
     while (next < items.length) {
       const at = next++
       results[at] = await work(items[at]!)
+      await nextTask()
     }
   }
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, items.length) }, lane))
@@ -98,6 +105,8 @@ const cachedFiles = defineCachedFunction(
   {
     maxAge: 600,
     swr: false,
+    // a long list renders past the default 30 s
+    maxResolveTime: 600,
     getKey: (event, origin) =>
       `llms:${signature}:${tenantKey(event)}:${origin}:${useSiteConfig(event).name}:${trailingSlash}:${title}:${description}:${exclude.join(",")}`,
   },
@@ -108,6 +117,7 @@ async function files(event: HamurEvent): Promise<Files | Response> {
   if (origin === undefined) return failed(event, NEEDS_URL)
   const urls = await sitemapUrls(event)
   if (urls instanceof Response) return urls
+  disableIdleTimeout(event)
   try {
     return await cachedFiles(event, origin, urls)
   } catch (error) {

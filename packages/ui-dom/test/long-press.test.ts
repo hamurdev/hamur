@@ -411,6 +411,25 @@ describe('LongPressController', () => {
       expect(onClick).toHaveBeenCalledTimes(1)
     })
 
+    it.each([
+      { order: 'click then contextmenu', menuFirst: false },
+      { order: 'contextmenu then click', menuFirst: true },
+    ])('keeps menu protection for 500 ms after release with $order', ({ menuFirst }) => {
+      const { child, onClick } = hold()
+      if (menuFirst) {
+        expect(contextMenu(child).defaultPrevented).toBe(true)
+      }
+      vi.advanceTimersByTime(100)
+      expect(click(child, 1).defaultPrevented).toBe(true)
+      expect(onClick).toHaveBeenCalledTimes(0)
+      expect(click(child, 1).defaultPrevented).toBe(false)
+      expect(onClick).toHaveBeenCalledTimes(1)
+      vi.advanceTimersByTime(399)
+      expect(contextMenu(child).defaultPrevented).toBe(true)
+      vi.advanceTimersByTime(1)
+      expect(contextMenu(child).defaultPrevented).toBe(false)
+    })
+
     it('is swallowed after a mouse went down while the pointer was held', () => {
       const { element } = setup()
       const onClick = vi.fn()

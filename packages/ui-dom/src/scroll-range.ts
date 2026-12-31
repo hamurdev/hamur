@@ -1,8 +1,7 @@
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { mergeCleanups } from '@hamur/ui-utils/mergeCleanups'
-import { getTarget } from '@hamur/ui-utils/shadowDom'
-import { EDITABLE_SELECTOR } from './editable-target'
+import { isScrollKey } from './editable-target'
 import { isPageScroller } from './scroll-direction'
 
 /** Scrolling a range of text into view, through every scroll box around it. */
@@ -122,11 +121,6 @@ export function scrollRangeIntoView(range: Range, { insetBlock = 0 }: ScrollRang
     }
   }
 }
-
-const isScrollKey = (event: KeyboardEvent) =>
-  /^Page(Up|Down)$/.test(event.key) ||
-  (/^(ArrowUp|ArrowDown|Home|End| )$/.test(event.key) &&
-    !(getTarget(event) as Element | null)?.closest?.(EDITABLE_SELECTOR))
 
 /**
  * Calls `fn` when the reader is about to scroll: the wheel, a finger, a press (a scrollbar's too) or

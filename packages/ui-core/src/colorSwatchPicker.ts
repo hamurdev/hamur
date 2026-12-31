@@ -44,9 +44,14 @@ export function getColorSwatchPickerModel(input: {
   format?: ColorFormat | undefined
 }): ColorSwatchPickerModel {
   const { items } = input
-  const checkedIndex = items.findIndex((item) =>
-    isColorSwatchChecked(item.value, input.value, input.format),
+  const exactIndex = items.findIndex(
+    (item) =>
+      item.value === input.value && isColorSwatchChecked(item.value, input.value, input.format),
   )
+  const checkedIndex =
+    exactIndex !== -1
+      ? exactIndex
+      : items.findIndex((item) => isColorSwatchChecked(item.value, input.value, input.format))
   const enabled = (index: number) => !input.disabled && !items[index].disabled
   const tabStopIndex =
     checkedIndex !== -1 && enabled(checkedIndex)

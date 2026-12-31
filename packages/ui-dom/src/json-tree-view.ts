@@ -364,10 +364,18 @@ export class JsonTreeViewController {
     if (!root || !selection || selection.isCollapsed || selection.rangeCount === 0) {
       return false
     }
-    return (
+    if (
       contains(root, selection.anchorNode as Element | null) ||
       contains(root, selection.focusNode as Element | null)
-    )
+    ) {
+      return true
+    }
+    for (let index = 0; index < selection.rangeCount; index += 1) {
+      if (selection.getRangeAt(index).intersectsNode(root)) {
+        return true
+      }
+    }
+    return false
   }
 
   private copy(node: JsonTreeViewNode, win: Window) {
