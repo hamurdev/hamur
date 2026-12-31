@@ -736,7 +736,7 @@ A `ReadGrant` is the right to read the published entries of one collection, `{ c
 
 ### `toSql`
 
-`toSql(query: CollectionQuery, table: SqlTable): SqlFragment`: the query as one statement over `table`, every value bound, which answers what the in-memory engine answers; ties and a query without `order` keep `id` order. On sqlite and postgres a value written twice is bound once. With `table.maxValues` a query that would bind more values throws a `QueryError`, `this query is too large for D1 (140 bound values, at most 100); use fewer conditions`, which `@hamur/content` prefixes with `queryCollection("posts"): `; with `table.maxPattern`, so does a `LIKE` or `NOT LIKE` whose pattern is longer: `LIKE takes a pattern of at most 50 bytes on D1, where a "!" counts twice (got 62 bytes)`.
+`toSql(query: CollectionQuery, table: SqlTable): SqlFragment`: the query as one statement over `table`, every value bound, which answers what the in-memory engine answers; ties and a query without `order` keep `id` order. On sqlite and postgres a value written twice is bound once. A string compared with `=` or `IN` on a column of `table.columns` is also compared in the column's own collation, so that an index on it is used; on MySQL that needs a column with one collation, which a view's `CONCAT` of two collations has not. With `table.maxValues` a query that would bind more values throws a `QueryError`, `this query is too large for D1 (140 bound values, at most 100); use fewer conditions`, which `@hamur/content` prefixes with `queryCollection("posts"): `; with `table.maxPattern`, so does a `LIKE` or `NOT LIKE` whose pattern is longer: `LIKE takes a pattern of at most 50 bytes on D1, where a "!" counts twice (got 62 bytes)`.
 
 ### `SqlTable`
 

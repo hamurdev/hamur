@@ -8,6 +8,7 @@ import {
   contains,
   ipRestrictionPlan,
   parseAddress,
+  ruleRestrictionPlan,
   type IPRestrictionOptions,
   type IPRestrictionPlan,
 } from "../shared/ip-ranges.ts"
@@ -47,12 +48,7 @@ export function ipRestriction(options: IPRestrictionOptions): ServerStep {
   return async ({ event }) => check(event, plan)
 }
 
-const rulePlans = new Map<string, IPRestrictionPlan>()
-
-/** The `ipRestriction` route rule; the config load already checked the lists, and each merged rule is parsed once. */
+/** The `ipRestriction` route rule; the config load already checked the lists. */
 export function restrictByRule(event: HamurEvent, rule: IPRestrictionOptions): void {
-  const key = JSON.stringify([rule.allow, rule.deny])
-  let plan = rulePlans.get(key)
-  if (!plan) rulePlans.set(key, (plan = ipRestrictionPlan(rule)))
-  check(event, plan)
+  check(event, ruleRestrictionPlan(rule))
 }
