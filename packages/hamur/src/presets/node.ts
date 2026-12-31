@@ -46,7 +46,7 @@ function headersOf(raw: string[], headers = new Headers()): Headers {
 const hasBody = (method: string) => method !== "GET" && method !== "HEAD"
 
 /** A Web `Request` for a `node:http` request; `signal` aborts when the client goes away. */
-export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyCap, origin?: string): Request {
+export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyState, origin?: string): Request {
   const url = targetOf(req, origin)
   const method = req.method ?? "GET"
   // Fill the native request directly. Empty duplicate values need the
@@ -62,7 +62,7 @@ export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyC
     signal,
     ...(hasBody(method)
       ? {
-          body: cap ? cappedBody(req, cap) : (Readable.toWeb(req) as unknown as ReadableStream<Uint8Array>),
+          body: cap ? requestBody(req, cap) : (Readable.toWeb(req) as unknown as ReadableStream<Uint8Array>),
           duplex: "half",
         }
       : {}),
@@ -70,13 +70,17 @@ export function toRequest(req: IncomingMessage, signal: AbortSignal, cap?: BodyC
 }
 
 /** Bytes a request body may have; `onExceed` runs once, when the bytes read pass `limit`. */
-interface BodyCap {
-  limit: number
-  onExceed: () => void
-  /** Reads what is left of the body, once a request with one was made. */
+interface BodyState {
   reader?: BodyReader
+  limit?: number
+  onExceed?: () => void
   /** Set once the rest of the body is dropped: a later read fails instead of missing bytes. */
   dropped?: boolean
+}
+
+interface BodyCap extends BodyState {
+  limit: number
+  onExceed: () => void
 }
 
 interface ActiveBodyCap extends BodyCap {
@@ -104,18 +108,21 @@ const bodyReader = (req: IncomingMessage): BodyReader =>
   (Readable.toWeb(req) as unknown as ReadableStream<Uint8Array>).getReader()
 
 /** The request body as a Web stream that errors once more than `cap.limit` bytes were read; neither that nor a cancel ends `cap.reader`. */
-function cappedBody(req: IncomingMessage, cap: BodyCap): ReadableStream<Uint8Array> {
-  const reader = (cap.reader = bodyReader(req))
+function requestBody(req: IncomingMessage, state: BodyState): ReadableStream<Uint8Array> {
+  const reader = (state.reader = bodyReader(req))
   let seen = 0
+  const limit = state.limit
   return new ReadableStream<Uint8Array>({
     async pull(controller) {
-      if (cap.dropped) return controller.error(new Error("The request body was dropped after the answer was sent"))
+      if (state.dropped) return controller.error(new Error("The request body was dropped after the answer was sent"))
       const { done, value } = await reader.read()
       if (done) return controller.close()
-      seen += value.byteLength
-      if (seen > cap.limit) {
-        cap.onExceed()
-        return controller.error(new RangeError("Request body too large"))
+      if (limit !== undefined) {
+        seen += value.byteLength
+        if (seen > limit) {
+          state.onExceed!()
+          return controller.error(new RangeError("Request body too large"))
+        }
       }
       controller.enqueue(value)
     },
@@ -146,14 +153,14 @@ async function dropBody(reader: BodyReader): Promise<boolean> {
  * Once `res` is sent and the body still arrives, drops the rest: left on the socket it stalls the client's upload and the next request.
  * The connection goes on when the body ends within the bounds, and is closed when it does not.
  */
-function lingerAfter(req: IncomingMessage, res: ServerResponse, reader: BodyReader, cap?: BodyCap): void {
+function lingerAfter(req: IncomingMessage, res: ServerResponse, reader: BodyReader, state?: BodyState): void {
   // Ahead of node:http's own listener, which closes the connection of a last answer with `destroySoon`.
   res.prependOnceListener("finish", () => {
     const { socket } = res
     if (!socket || req.readableEnded) return
     // A body that has arrived whole stays readable, but may have paused the socket.
     if (req.complete) return void socket.resume()
-    if (cap) cap.dropped = true
+    if (state) state.dropped = true
     const { destroySoon } = socket
     const timer = setTimeout(() => socket.destroy(), LINGER_MS)
     const clear = () => clearTimeout(timer)
@@ -261,9 +268,10 @@ export function nodeListener(
       if (!res.writableFinished) controller.abort()
     })
     const cap = requestBodyCap(method, limit)
+    const body: BodyState | undefined = hasBody(method) ? (cap ?? {}) : undefined
     let response: Response | undefined
     try {
-      const request = toRequest(req, controller.signal, cap)
+      const request = toRequest(req, controller.signal, body)
       const afterSend = (end: () => void) =>
         res.writableFinished || res.destroyed ? end() : void res.once("finish", end).once("close", end)
       const earlyHints = (link: string[]) => {
@@ -287,13 +295,16 @@ export function nodeListener(
       })
     }
     if (!response) {
-      if (!cap?.exceeded && options.fallthrough) return options.fallthrough(req, res)
+      if (!cap?.exceeded && options.fallthrough) {
+        body?.reader?.releaseLock()
+        return options.fallthrough(req, res)
+      }
       controller.abort()
-      if (cap) return payloadTooLarge(req, res, cap)
+      if (cap?.exceeded) return payloadTooLarge(req, res, cap)
       res.destroy()
       throw new TypeError("The request handler did not return a Response")
     }
-    if (cap?.reader && !req.readableEnded) lingerAfter(req, res, cap.reader, cap)
+    if (body?.reader && !req.readableEnded) lingerAfter(req, res, body.reader, body)
     else if (limit === undefined && response.status === 413 && !req.readableEnded) {
       res.setHeader("connection", "close")
       res.once("finish", () => req.destroy())

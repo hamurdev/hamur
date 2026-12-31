@@ -306,6 +306,27 @@ describe('<DurationField />', () => {
       expect(reported(onValueChange)).toEqual([[value, 'paste']])
     })
 
+    it('checks pasted ISO and clock hours against the same segment limit', async () => {
+      const onValueChange = vi.fn()
+      await render(<Duration rootProps={{ max: 'PT24H', defaultValue: 'PT1H', onValueChange }} />)
+      await focus('hour')
+      await pasteText(seg('hour'), '25:00')
+      await pasteText(seg('hour'), 'PT1500M')
+      expect(reported(onValueChange)).toEqual([])
+      expect(seg('hour')).toHaveValue('1')
+      await pasteText(seg('hour'), 'PT1440M')
+      expect(reported(onValueChange)).toEqual([['PT24H', 'paste']])
+    })
+
+    it('pastes Han decimal digits into the focused segment', async () => {
+      const onValueChange = vi.fn()
+      await render(<Duration rootProps={{ locale: 'zh-Hans-u-nu-hanidec', onValueChange }} />)
+      await focus('minute')
+      await pasteText(seg('minute'), '〇五')
+      expect(reported(onValueChange).at(-1)).toEqual(['PT5M', 'type'])
+      expect(seg('minute')).toHaveValue('〇五')
+    })
+
     it('reads a decimal fraction of a second', async () => {
       const onValueChange = vi.fn()
       await render(<Duration rootProps={{ granularity: 'millisecond', onValueChange }} />)

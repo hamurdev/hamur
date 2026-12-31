@@ -62,8 +62,7 @@ export interface LoadingOverlayRootProps
    */
   loading?: boolean | undefined
   /**
-   * The milliseconds before the overlay shows and the region is blocked. A shorter load shows
-   * nothing; `0` blocks at once.
+   * The delay in milliseconds before blocking. Set `0` to block immediately.
    * @default 200
    */
   delay?: number | undefined
@@ -75,8 +74,7 @@ export interface LoadingOverlayRootProps
   /** The announced texts, in English by default. An empty text announces nothing. */
   labels?: Partial<LoadingOverlayLabels> | undefined
   /**
-   * Determines the element to focus when the region is given back, when focus was in it or is in
-   * the Overlay: the element that was focused by default, `false` to leave focus on the Root.
+   * Restores the previous focus on release. Set `false` to leave focus on the Root.
    */
   finalFocus?: LoadingOverlayFocusOption | undefined
   /**

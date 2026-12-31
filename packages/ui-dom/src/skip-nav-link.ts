@@ -53,12 +53,14 @@ function warnUnfocusable(targetId: string) {
 }
 
 /**
- * Calls `onRelease` once on the owner document's next `pointerup` or `pointercancel` after a
+ * Calls `onRelease` once on the owner document's next matching `pointerup` or `pointercancel` after a
  * `pointerdown` on the link. Returns the cleanup.
  */
-export function trackSkipNavLinkPress(link: Element, onRelease: () => void) {
+export function trackSkipNavLinkPress(link: Element, onRelease: () => void, pointerId?: number) {
   const doc = ownerDocument(link)
-  const release = () => {
+  const release = (event: PointerEvent) => {
+    if (pointerId !== undefined && event.pointerId !== undefined && event.pointerId !== pointerId)
+      return
     cleanup()
     onRelease()
   }
@@ -90,10 +92,12 @@ export const skipNavLinkPrimitive = /* @__PURE__ */ definePrimitive({
   options: skipNavLinkOptions,
   state: () => ({ focused: false, pressed: false }),
   api: (context) => {
-    let release: (() => void) | undefined
+    const pointers = new Map<number, () => void>()
+    let current: Element | undefined
     const stop = () => {
-      release?.()
-      release = undefined
+      for (const release of pointers.values()) release()
+      pointers.clear()
+      current = undefined
     }
     context.own(stop)
     return {
@@ -101,19 +105,31 @@ export const skipNavLinkPrimitive = /* @__PURE__ */ definePrimitive({
       focus(focused: boolean) {
         context.set('focused', focused)
       },
-      /** A pointer is pressed on the link: revealed until the document's next release. */
-      press(link: Element) {
-        stop()
+      /** Keep the link visible until every pointer pressed on it releases. */
+      press(link: Element, id: number) {
+        if (pointers.has(id)) return
+        pointers.set(
+          id,
+          trackSkipNavLinkPress(
+            link,
+            () => {
+              pointers.delete(id)
+              if (!pointers.size) context.set('pressed', false)
+            },
+            id,
+          ),
+        )
         context.set('pressed', true)
-        release = trackSkipNavLinkPress(link, () => {
-          release = undefined
-          context.set('pressed', false)
-        })
       },
-      /** The link is in the page: revealed when it already has focus; returns the detach. */
+      /** Resynchronize state when a replacement link mounts. */
       attach(link: Element) {
-        if (activeElement(ownerDocument(link)) === link) context.set('focused', true)
-        return stop
+        stop()
+        current = link
+        context.set('pressed', false)
+        context.set('focused', activeElement(ownerDocument(link)) === link)
+        return () => {
+          if (current === link) stop()
+        }
       },
     }
   },
@@ -128,7 +144,7 @@ export const skipNavLinkPrimitive = /* @__PURE__ */ definePrimitive({
       on: {
         focus: (_, { api }) => api.focus(true),
         blur: (_, { api }) => api.focus(false),
-        pointerdown: (_, { el, api }) => api.press(el),
+        pointerdown: (event, { el, api }) => api.press(el, event.pointerId),
         click(event, { el, options }) {
           if (isSkipNavLinkActivation(event) && activateSkipNavTarget(el, options.targetId)) {
             event.preventDefault()

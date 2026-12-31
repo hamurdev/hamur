@@ -1,6 +1,6 @@
 import { ATTRIBUTE_NAMES } from '@hamur/ui-core/props'
 import type { Props } from '@hamur/ui-core'
-import { writeClassAndStyle } from '@hamur/ui-dom/primitive/attributes'
+import { writeClassTokens } from '@hamur/ui-dom/primitive/attributes'
 
 /** What `applyProps` wrote to an element, so the next call can remove what is no longer set. */
 export interface AppliedProps {
@@ -50,18 +50,17 @@ export const BOOLEAN_ATTRIBUTES = new Set([
   'open',
 ])
 
-const EVENT_TYPES: Record<string, string> = { onDoubleClick: 'dblclick' }
-
 const UNITLESS = new Set(['opacity', 'zIndex', 'flex', 'flexGrow', 'flexShrink', 'order', 'zoom'])
 
 export function getEventType(propName: string) {
   const base = propName.replace(/Capture$/, '')
-  return EVENT_TYPES[base] ?? base.slice(2).toLowerCase()
+  return base === 'onDoubleClick' ? 'dblclick' : base.slice(2).toLowerCase()
 }
 
 /** The key a handler is stored under: the event type, and `:capture` for a capture handler (`onPointerDownCapture`). */
 function handlerKey(propName: string) {
-  return propName.endsWith('Capture') ? `${getEventType(propName)}:capture` : getEventType(propName)
+  const type = getEventType(propName)
+  return propName.endsWith('Capture') ? `${type}:capture` : type
 }
 
 function isHandlerName(name: string) {
@@ -202,22 +201,9 @@ function apply(
   applied.attributes = attributes
 
   // className
-  const classes = new Set<string>(
-    typeof props.className === 'string' ? props.className.split(/\s+/).filter(Boolean) : [],
-  )
-  const previous = [...applied.classes]
-  const next = [...classes]
-  const reordered =
-    previous.length !== next.length || previous.some((name, index) => name !== next[index])
-  for (const name of previous) {
-    if (reordered || !classes.has(name)) {
-      element.classList.remove(name)
-    }
-  }
-  for (const name of next) {
-    element.classList.add(name)
-  }
-  applied.classes = classes
+  const classes =
+    typeof props.className === 'string' ? props.className.split(/\s+/).filter(Boolean) : []
+  applied.classes = new Set(writeClassTokens(element, [...applied.classes], classes))
 
   // style
   // Like React's style diffing, a property is written only when its value changed since the last
@@ -278,28 +264,4 @@ export function removeListeners(element: HTMLElement, applied: AppliedProps) {
     element.removeEventListener(type, listener, capture === 'capture')
   }
   applied.listeners.clear()
-}
-
-/**
- * `writeClassAndStyle` where a class that replaces another takes its place, as a class string
- * rewritten whole does: `paused-true` stays where `paused-false` was.
- */
-export function writeClasses(
-  element: HTMLElement,
-  added: Parameters<typeof writeClassAndStyle>[1],
-  classes: string[],
-  style: Record<string, string>,
-) {
-  const gone = added.classes.filter((name) => !classes.includes(name))
-  const fresh = classes.filter((name) => !element.classList.contains(name))
-  const at =
-    gone.length && fresh.length
-      ? Array.from(element.classList).findIndex((name) => gone.includes(name))
-      : -1
-  if (at >= 0) {
-    const tokens = Array.from(element.classList)
-    tokens.splice(at, 0, ...fresh)
-    element.className = tokens.filter((name) => !gone.includes(name)).join(' ')
-  }
-  writeClassAndStyle(element, added, classes, style)
 }

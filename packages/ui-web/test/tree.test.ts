@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { userEvent } from 'vitest/browser'
 import '../src/tree/index'
 
@@ -44,6 +44,17 @@ const contentOf = (container: ParentNode, value: string) =>
 const submitted = (form: HTMLFormElement) => [...new FormData(form).entries()]
 
 describe('Tree form association', () => {
+  it('accepts a label alongside a blank label reference', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      document.body.innerHTML = '<hamur-tree aria-labelledby="  " aria-label="Files"></hamur-tree>'
+      await tick()
+      expect(warn).not.toHaveBeenCalled()
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('has no hidden input and submits the selected item under the name', async () => {
     const { form, container } = mount('readme')
     await tick()

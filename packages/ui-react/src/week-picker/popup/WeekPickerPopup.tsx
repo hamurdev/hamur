@@ -33,8 +33,8 @@ export const WeekPickerPopup = React.forwardRef(function WeekPickerPopup(
 
   return (
     <PopoverPopup
-      aria-label={attrs['aria-label'] as string | undefined}
       {...elementProps}
+      aria-label={attrs['aria-label'] as string | undefined}
       initialFocus={attrs.initialFocus as any}
       finalFocus={attrs.finalFocus as any}
       onBlur={(event: React.FocusEvent<HTMLDivElement>) => {

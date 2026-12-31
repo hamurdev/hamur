@@ -298,6 +298,8 @@ export interface FieldRules {
   getBounds(type: FieldEditableType): { min: number; max: number }
   /** The layout with the literals of the current numbers; the items never change place. */
   getLayout(parts: FieldParts): FieldLayoutItem[]
+  /** Converts locale digits outside the Unicode decimal category before typing or pasting. */
+  normalizeDigits?(text: string): string
   parsePasted(text: string): FieldParts | null
   /** The text of a whole value, for the group's name. */
   formatValue(value: string): string
@@ -307,18 +309,32 @@ export interface FieldRules {
 
 const formatterCache = new Map<string, Intl.DateTimeFormat>()
 
-function getDateTimeFormatter(locale: string, options: Intl.DateTimeFormatOptions) {
-  const key = `${locale}|${JSON.stringify(options)}`
-  let formatter = formatterCache.get(key)
+function fieldFormatter<T>(
+  cache: Map<string, T>,
+  locale: string,
+  key: string,
+  create: (locale: string) => T,
+) {
+  const id = `${locale}|${key}`
+  let formatter = cache.get(id)
   if (!formatter) {
     try {
-      formatter = new Intl.DateTimeFormat(locale, { timeZone: 'UTC', ...options })
+      formatter = create(locale)
     } catch {
-      formatter = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', ...options })
+      formatter = create('en-US')
     }
-    formatterCache.set(key, formatter)
+    cache.set(id, formatter)
   }
   return formatter
+}
+
+function getDateTimeFormatter(locale: string, options: Intl.DateTimeFormatOptions) {
+  return fieldFormatter(
+    formatterCache,
+    locale,
+    JSON.stringify(options),
+    (l) => new Intl.DateTimeFormat(l, { timeZone: 'UTC', ...options }),
+  )
 }
 
 /** The cycle the locale uses when `hourCycle` is not given. */
@@ -505,59 +521,43 @@ export function toAsciiDigits(text: string) {
   })
 }
 
+/** Read the segment digits used by the field in addition to Unicode decimal digits. */
+export function normalizeFieldDigits(config: FieldConfig, text: string) {
+  const digits = toAsciiDigits(text)
+  return config.rules?.normalizeDigits?.(digits) ?? digits
+}
+
 const numberFormatterCache = new Map<string, Intl.NumberFormat>()
 
 /** `5` as `05` in the locale's digits (`٠٥` for `ar-EG`). */
 export function formatFieldNumber(locale: string, value: number, length: number) {
-  const key = `${locale}|${length}`
-  let formatter = numberFormatterCache.get(key)
-  if (!formatter) {
-    try {
-      formatter = new Intl.NumberFormat(locale, {
-        useGrouping: false,
-        minimumIntegerDigits: length,
-      })
-    } catch {
-      formatter = new Intl.NumberFormat('en-US', {
-        useGrouping: false,
-        minimumIntegerDigits: length,
-      })
-    }
-    numberFormatterCache.set(key, formatter)
-  }
-  return formatter.format(value)
+  return fieldFormatter(
+    numberFormatterCache,
+    locale,
+    String(length),
+    (l) => new Intl.NumberFormat(l, { useGrouping: false, minimumIntegerDigits: length }),
+  ).format(value)
 }
 
 const monthNameCache = new Map<string, string[]>()
 
-/** The 12 month names of a locale in lower case. */
-export function getMonthNames(locale: string): string[] {
-  let names = monthNameCache.get(locale)
+function monthNames(locale: string, month: 'long' | 'short') {
+  const key = `${month}|${locale}`
+  let names = monthNameCache.get(key)
   if (!names) {
-    const formatter = getDateTimeFormatter(locale, { month: 'long', calendar: 'gregory' })
-    names = Array.from({ length: 12 }, (_, index) =>
-      formatter.format(Date.UTC(2026, index, 15)).toLocaleLowerCase(locale),
-    )
-    monthNameCache.set(locale, names)
+    const formatter = getDateTimeFormatter(locale, { month, calendar: 'gregory' })
+    names = Array.from({ length: 12 }, (_, index) => {
+      const name = formatter.format(Date.UTC(2026, index, 15)).toLocaleLowerCase(locale)
+      return month === 'long' ? name : name.replace(/[.\s]/g, '')
+    })
+    monthNameCache.set(key, names)
   }
   return names
 }
 
-const shortMonthNameCache = new Map<string, string[]>()
-
-function getShortMonthNames(locale: string): string[] {
-  let names = shortMonthNameCache.get(locale)
-  if (!names) {
-    const formatter = getDateTimeFormatter(locale, { month: 'short', calendar: 'gregory' })
-    names = Array.from({ length: 12 }, (_, index) =>
-      formatter
-        .format(Date.UTC(2026, index, 15))
-        .toLocaleLowerCase(locale)
-        .replace(/[.\s]/g, ''),
-    )
-    shortMonthNameCache.set(locale, names)
-  }
-  return names
+/** The 12 month names of a locale in lower case. */
+export function getMonthNames(locale: string) {
+  return monthNames(locale, 'long')
 }
 
 function getMonthLongName(locale: string, month: number) {
@@ -713,22 +713,28 @@ export function valueFromParts(config: FieldConfig, parts: FieldParts): string |
     }
     return config.kind === 'year' ? formatYear(year) : formatMonth({ year, month: parts.month! })
   }
-  const granularity = toTimeGranularity(config)
-  const time: TimeParts = {
-    hour: config.kind === 'date' ? 0 : getHour24(config, parts),
-    minute: granularityShows(granularity, 'minute') ? (parts.minute ?? 0) : 0,
-    second: granularityShows(granularity, 'second') ? (parts.second ?? 0) : 0,
-    millisecond: granularityShows(granularity, 'millisecond') ? (parts.millisecond ?? 0) : 0,
+  return formatFieldDateTime(config, parts, true)
+}
+
+// Parsed values already have a valid date. A date assembled from edited segments may not.
+function formatFieldDateTime(config: FieldConfig, parts: FieldParts, checkDate: boolean) {
+  let date = ''
+  if (config.kind !== 'time') {
+    const { year, month, day } = parts as { year: number; month: number; day: number }
+    date = `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`
+    if (checkDate && (year < 1 || year > 9999 || !parseDate(date))) return null
+    if (config.kind === 'date') return date
   }
-  if (config.kind === 'time') {
-    return formatTime(time, granularity)
-  }
-  const { year, month, day } = parts as { year: number; month: number; day: number }
-  if (year < 1 || year > 9999 || !parseDate(`${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`)) {
-    return null
-  }
-  const date = `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`
-  return config.kind === 'date' ? date : `${date}T${formatTime(time, granularity)}`
+  const time = formatTime(
+    {
+      hour: getHour24(config, parts),
+      minute: parts.minute ?? 0,
+      second: parts.second ?? 0,
+      millisecond: parts.millisecond ?? 0,
+    },
+    toTimeGranularity(config),
+  )
+  return date ? `${date}T${time}` : time
 }
 
 /** A value in any accepted form as the field's canonical string; `null` when it is not valid. */
@@ -743,23 +749,7 @@ export function normalizeFieldValue(config: FieldConfig, value: unknown): string
   if (config.rules || isFieldUnitKind(config.kind)) {
     return valueFromParts(config, parts)
   }
-  const granularity = toTimeGranularity(config)
-  const time =
-    config.kind === 'date'
-      ? null
-      : {
-          hour: getHour24(config, parts),
-          minute: parts.minute ?? 0,
-          second: parts.second ?? 0,
-          millisecond: parts.millisecond ?? 0,
-        }
-  const date = `${pad(parts.year ?? 0, 4)}-${pad(parts.month ?? 0, 2)}-${pad(parts.day ?? 0, 2)}`
-  if (config.kind === 'date') {
-    return date
-  }
-  return config.kind === 'time'
-    ? formatTime(time!, granularity)
-    : `${date}T${formatTime(time!, granularity)}`
+  return formatFieldDateTime(config, parts, false)
 }
 
 export function normalizeFieldBound(
@@ -1062,7 +1052,7 @@ export function typeCharacter(
   buffer: string,
   character: string,
 ): FieldEdit {
-  const char = toAsciiDigits(character)
+  const char = normalizeFieldDigits(config, character)
   if (/^[0-9]$/.test(char) && type !== 'dayPeriod') {
     const previous = /^\d*$/.test(buffer) ? buffer : ''
     const bounds = getSegmentBounds(config, type, parts)
@@ -1213,7 +1203,7 @@ export function isSegmentEmpty(parts: FieldParts, type: FieldEditableType) {
  * (`11/07/2026`, `07.11.2026`, `2:30 PM`): numbers are mapped to the segments in visual order.
  */
 export function parsePastedValue(config: FieldConfig, text: string): FieldParts | null {
-  const trimmed = toAsciiDigits(text).trim()
+  const trimmed = normalizeFieldDigits(config, text).trim()
   if (config.rules) {
     return config.rules.parsePasted(trimmed)
   }
@@ -1286,9 +1276,7 @@ function parsePastedUnit(config: FieldConfig, trimmed: string): FieldParts | nul
     return fill(iso.year, iso.month)
   }
   const numbers = trimmed.match(/\d+/g) ?? []
-  const words = (trimmed.match(/\p{L}+/gu) ?? []).map((word) =>
-    word.toLocaleLowerCase(config.locale),
-  )
+  const words = trimmed.match(/\p{L}+/gu) ?? []
   if (words.length === 0) {
     if (numbers.length !== 2) {
       return null
@@ -1298,16 +1286,13 @@ function parsePastedUnit(config: FieldConfig, trimmed: string): FieldParts | nul
     const month = numbers[1 - yearIndex]
     return year.length >= 4 ? fill(Number(year), Number(month)) : null
   }
-  if (numbers.length !== 1 || numbers[0].length < 4) {
+  if (words.length !== 1 || numbers.length !== 1 || numbers[0].length < 4) {
     return null
   }
-  const long = getMonthNames(config.locale)
-  const short = getShortMonthNames(config.locale)
-  const months = words.flatMap((word) => {
-    const index = long.indexOf(word) >= 0 ? long.indexOf(word) : short.indexOf(word)
-    return index >= 0 ? [index + 1] : []
-  })
-  return months.length === 1 && words.length === 1 ? fill(Number(numbers[0]), months[0]) : null
+  const word = words[0].toLocaleLowerCase(config.locale)
+  let index = getMonthNames(config.locale).indexOf(word)
+  if (index < 0) index = monthNames(config.locale, 'short').indexOf(word)
+  return fill(Number(numbers[0]), index + 1)
 }
 
 // ---------------------------------------------------------------------------------------------

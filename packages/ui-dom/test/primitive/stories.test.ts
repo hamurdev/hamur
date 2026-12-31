@@ -310,8 +310,9 @@ describe('storiesPrimitive', () => {
       const onComplete = vi.fn()
       const t = render({ duration: 1000, defaultValue: 2, onComplete })
       vi.advanceTimersByTime(1000 + FRAME)
+      expect(t.control.getAttribute('aria-label')).toBe('Play')
       click(t.control)
-      click(t.control)
+      expect(t.control.getAttribute('aria-label')).toBe('Pause')
       expect(t.progressOf(2)).toBe('0')
       vi.advanceTimersByTime(1000 + FRAME)
       expect(onComplete).toHaveBeenCalledTimes(2)
@@ -633,6 +634,21 @@ describe('storiesPrimitive', () => {
   })
 
   describe('starting and stopping', () => {
+    it('stops on focus after an ignored control press and an external start', async () => {
+      const onPlayingChange = vi.fn()
+      const t = render({ playing: false, onPlayingChange })
+      click(t.control)
+      await Promise.resolve()
+      expect(t.instance.state.playing).toBe(false)
+      t.instance.update({ count: 3, playing: true, onPlayingChange } as never)
+      expect(t.instance.state.playing).toBe(true)
+      t.next.focus()
+      expect(onPlayingChange.mock.calls.map((call) => call[1].reason)).toEqual([
+        'autoplay-press',
+        'focus-in',
+      ])
+    })
+
     it('stops for keyboard focus, until the control starts it', () => {
       const onPlayingChange = vi.fn()
       const t = render({ duration: 1000, onPlayingChange })
@@ -951,6 +967,45 @@ describe('storiesPrimitive', () => {
       expect(Number(t.progressOf(0))).toBeLessThan(1)
     })
 
+    it.each([
+      { name: 'after its end', isOver: true },
+      { name: 'while it plays', isOver: false },
+    ])('starts over with a replacement media element $name', async ({ isOver }) => {
+      const onComplete = vi.fn()
+      const t = render({ onComplete }, [{ media: {} }])
+      const original = t.media[0]!
+      await settle()
+      original.values.currentTime = isOver ? 10 : 5
+      if (isOver) {
+        Object.assign(original.values, { ended: true, paused: true })
+        original.fire('ended')
+      } else {
+        vi.advanceTimersByTime(FRAME)
+      }
+      expect(t.progressOf(0)).toBe(isOver ? '1' : '0.5')
+      expect(onComplete).toHaveBeenCalledTimes(isOver ? 1 : 0)
+
+      const element = document.createElement('video')
+      element.setAttribute('src', 'b.mp4')
+      const replacement = fakeMedia(element)
+      original.element.replaceWith(element)
+      await settleContent()
+      await settle()
+      expect(original.values.paused).toBe(true)
+      expect(t.instance.state.ended).toBe(false)
+      expect(t.progressOf(0)).toBe('0')
+      expect(replacement.play).toHaveBeenCalledTimes(1)
+      expect(replacement.values.paused).toBe(false)
+
+      replacement.values.currentTime = 3
+      vi.advanceTimersByTime(FRAME)
+      expect(t.progressOf(0)).toBe('0.3')
+      Object.assign(replacement.values, { currentTime: 10, ended: true, paused: true })
+      replacement.fire('ended')
+      expect(t.progressOf(0)).toBe('1')
+      expect(onComplete).toHaveBeenCalledTimes(isOver ? 2 : 1)
+    })
+
     it('pauses what else its item plays when it stops, not for a hold', () => {
       const t = render({}, [
         { html: '<video src="a.mp4"></video><audio src="b.mp3" tabindex="0"></audio>', media: {} },
@@ -993,6 +1048,40 @@ describe('storiesPrimitive', () => {
         video.fire('play')
         expect(video.values.paused).toBe(true)
       }
+    })
+
+    it('mutes media inserted in a hidden item after mount', async () => {
+      const t = render({}, ['A', 'B'])
+      const element = document.createElement('video')
+      const video = fakeMedia(element)
+      expect(video.values.muted).toBe(false)
+      t.items[1].append(element)
+      await settleContent()
+      expect(video.values.muted).toBe(true)
+      click(t.mute)
+      expect(video.values.muted).toBe(false)
+    })
+
+    it('keeps secondary media stopped while the group is stopped', async () => {
+      const t = render({ defaultPlaying: false }, [{ media: {} }])
+      const audio = fakeMedia(document.createElement('audio'))
+      t.items[0].append(audio.element)
+      await settleContent()
+      await audio.play()
+      expect(audio.values.paused).toBe(true)
+      click(t.control)
+      await audio.play()
+      expect(audio.values.paused).toBe(false)
+    })
+
+    it('synchronizes a native mute change across items and the MuteButton', () => {
+      const t = render({}, [{ media: {} }, { media: {} }])
+      expect(t.mute.getAttribute('aria-label')).toBe('Unmute')
+      const video = t.media[0]!
+      video.values.muted = false
+      video.fire('volumechange')
+      expect(t.mute.getAttribute('aria-label')).toBe('Mute')
+      expect(t.media[1]!.values.muted).toBe(false)
     })
 
     it('applies `muted` to every item from the MuteButton', () => {

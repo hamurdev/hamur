@@ -1,6 +1,7 @@
 import { ElementRef, InjectionToken, afterNextRender, computed, inject } from '@angular/core'
 import type { Provider, Signal } from '@angular/core'
-import { getTagPartTag, warnTagPartOutsideTag } from '@hamur/ui-dom/tag-list'
+import { useBlankLabelFallback } from '@hamur/ui-dom/blank-label-fallback'
+import { getTagPartTag, sameTag, warnTagPartOutsideTag } from '@hamur/ui-dom/tag-list'
 import type { TagPartTag } from '@hamur/ui-dom/tag-list'
 import { useContent } from './content'
 import { newKey } from './ids'
@@ -23,14 +24,6 @@ export const TAG_PART = new InjectionToken<TagPartHolder>('BaseUiTagPart')
 export const provideTagPart: Provider = { provide: TAG_PART, useFactory: () => ({}) }
 
 export { toTrueBoolean } from './defaultInputs'
-
-const sameTag = (a: TagPartTag, b: TagPartTag) =>
-  a.key === b.key &&
-  Object.is(a.value, b.value) &&
-  a.label === b.label &&
-  a.disabled === b.disabled &&
-  a.removable === b.removable &&
-  a.selectable === b.selectable
 
 /** A Tag: a part of its own key that gives the parts inside it its `TagPartTag`. */
 export function injectTag(
@@ -64,7 +57,11 @@ export function injectTagPart(component: TagComponent, slot: string): PartHooks 
   if (slot === 'tagEditInput' && !holder) {
     afterNextRender(() => warnTagPartOutsideTag(component, 'TagEditInput'))
   }
-  return { props: () => ({ key, tag: holder?.tag?.() }) }
+  return {
+    props: () => ({ key, tag: holder?.tag?.() }),
+    wrapAttr:
+      slot === 'tagRemove' ? useBlankLabelFallback(inject(ElementRef).nativeElement) : undefined,
+  }
 }
 
 /** The TagText: the value as its text unless the template gave it content. */

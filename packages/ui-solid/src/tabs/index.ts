@@ -1,3 +1,5 @@
+import { tabsDataAttributes } from '@hamur/ui-core/tabs'
+
 export * as Tabs from './index.parts'
 
 export type {
@@ -20,17 +22,10 @@ export type {
 export type { TabsIndicatorProps, TabsIndicatorState } from './TabsIndicator'
 export type { TabsPanelMetadata, TabsPanelProps, TabsPanelState } from './TabsPanel'
 
-const activationDirection = {
-  /** Indicates the direction of the activation (based on the previous active tab). */
-  activationDirection: 'data-activation-direction',
-  /** Indicates the orientation of the tabs. */
-  orientation: 'data-orientation',
-} as const
-
-export const TabsRootDataAttributes = activationDirection
-export const TabsListDataAttributes = activationDirection
+export const TabsRootDataAttributes = tabsDataAttributes
+export const TabsListDataAttributes = tabsDataAttributes
 export const TabsTabDataAttributes = {
-  ...activationDirection,
+  ...tabsDataAttributes,
   /** Present when the tab is disabled. */
   disabled: 'data-disabled',
   /** Present when the tab is active. */
@@ -39,7 +34,7 @@ export const TabsTabDataAttributes = {
 export const TabsPanelDataAttributes = {
   /** Indicates the index of the tab panel. */
   index: 'data-index',
-  ...activationDirection,
+  ...tabsDataAttributes,
   /** Present when the panel is hidden. */
   hidden: 'data-hidden',
   /** Present when the panel begins animating in. */
@@ -47,7 +42,7 @@ export const TabsPanelDataAttributes = {
   /** Present when the panel is animating out. */
   endingStyle: 'data-ending-style',
 } as const
-export const TabsIndicatorDataAttributes = activationDirection
+export const TabsIndicatorDataAttributes = tabsDataAttributes
 export const TabsIndicatorCssVariables = {
   /** Indicates the distance on the left side from the parent's container if the tab is active. */
   activeTabLeft: '--active-tab-left',

@@ -42,10 +42,12 @@ export function injectBreadcrumbEntries<Item>(
     itemsBeforeCollapse: options.itemsBeforeCollapse(),
     itemsAfterCollapse: options.itemsAfterCollapse(),
   })
-  afterRenderEffect(() => {
-    const next = collapse()
-    untracked(() => warnBreadcrumbCollapse(next))
-  })
+  if (process.env.NODE_ENV !== 'production') {
+    afterRenderEffect(() => {
+      const next = collapse()
+      untracked(() => warnBreadcrumbCollapse(next))
+    })
+  }
   return computed(() =>
     getBreadcrumbCollectionEntries(root().value as never, options.items(), collapse()),
   )
@@ -85,12 +87,7 @@ export class BreadcrumbCollection<Item = unknown> {
   readonly itemsAfterCollapse = input<number, unknown>(1, { transform: numberOr(1) })
 
   /** The entries the template renders, in order. */
-  readonly entries = injectBreadcrumbEntries<Item>({
-    items: this.items,
-    maxItems: this.maxItems,
-    itemsBeforeCollapse: this.itemsBeforeCollapse,
-    itemsAfterCollapse: this.itemsAfterCollapse,
-  })
+  readonly entries = injectBreadcrumbEntries<Item>(this)
 
   static ngTemplateContextGuard<Item>(
     _directive: BreadcrumbCollection<Item>,

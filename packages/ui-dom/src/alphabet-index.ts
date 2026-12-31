@@ -29,7 +29,7 @@ import { warn } from '@hamur/ui-utils/warn'
 import { trackActiveSection } from './active-section'
 import type { ActiveSectionTarget, ActiveSectionTracker } from './active-section'
 import { isVirtualClick, isVirtualPointerEvent, stopEvent } from './popups/event'
-import { isListIndexDisabled } from './popups/listIndex'
+import { isElementVisible, isListIndexDisabled } from './popups/listIndex'
 import { Frame, Timeout } from './popups/timeout'
 import { rovingFocusRoot, rovingFocusSlots } from './roving-focus'
 import type { RovingFocusRootApi, RovingFocusSlotsApi } from './roving-focus'
@@ -400,10 +400,13 @@ function createApi(
         const items = getItems()
         const boxes = items.map((item) => item.element.getBoundingClientRect())
         const index = getAlphabetIndexItemAt(clientY, boxes)
-        const found = resolveAlphabetIndexItem(
-          index,
-          items.map((item, at) => item.isDisabled || boxes[at].height <= 0),
-        )
+        const disabled = items.map((item, at) => item.isDisabled || boxes[at].height <= 0)
+        // A visibility-hidden item still has a box. Read styles only for potential destinations.
+        let found = resolveAlphabetIndexItem(index, disabled)
+        while (found !== -1 && !isElementVisible(items[found].element)) {
+          disabled[found] = true
+          found = resolveAlphabetIndexItem(index, disabled)
+        }
         return found === -1 ? undefined : { ...items[found], rect: boxes[found] }
       }
       const show = ({ rect, value }: { rect: DOMRect; value: string }) => {
@@ -471,7 +474,7 @@ function createApi(
             press.end()
             if (press.isScrubbing) return
             const item = getItems().find((each) => each.value === press.value)
-            if (!item || item.isDisabled || !item.element.isConnected) return
+            if (!item || item.isDisabled || !isElementVisible(item.element)) return
             if (item.element.getBoundingClientRect().height <= 0) return
             jump(press.value, REASONS.itemPress, up, item.element)
           }),
@@ -480,6 +483,7 @@ function createApi(
           doc,
           'pointercancel',
           batched<PointerEvent>((stop) => {
+            pressed.delete(stop.pointerId)
             if (isOwn(stop)) cancel(stop)
           }),
         ),

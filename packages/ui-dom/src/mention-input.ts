@@ -29,7 +29,7 @@ import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { autocompleteKind, autocompleteTags } from './autocomplete'
 import { comboboxApi, comboboxSlots, comboboxState, comboboxUses } from './combobox-primitive'
 import type { ComboboxKind, ComboboxView } from './combobox-primitive'
-import { FormReset } from './form-reset'
+import { DynamicFormReset } from './form-reset'
 import { insertText } from './insert-text'
 import type { ComboboxRuntime } from './popups/comboboxRuntime'
 import { createTextControlAnchor } from './popups/textControlAnchor'
@@ -110,7 +110,7 @@ export class MentionInputController extends SuggestionController<MentionInputCon
   private resizeObserver: ResizeObserver | null = null
   private checked = false
 
-  private readonly formReset = new FormReset((event) => this.handleReset(event))
+  private readonly formReset = new DynamicFormReset((event) => this.handleReset(event))
 
   constructor(getParams: () => MentionInputControllerParams) {
     super(getParams, {
@@ -150,7 +150,7 @@ export class MentionInputController extends SuggestionController<MentionInputCon
       options,
     )
     element.addEventListener('scroll', () => this.updateAnchor(), options)
-    this.formReset.sync(element)
+    this.formReset.follow(element, () => element.form)
     ownerWindow(element).addEventListener('resize', () => this.updateAnchor(), options)
     if (typeof ResizeObserver !== 'undefined') {
       this.resizeObserver = new ResizeObserver(() => this.updateAnchor())

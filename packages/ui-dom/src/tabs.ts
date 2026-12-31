@@ -124,8 +124,10 @@ export class TabsListObserver {
 export class TabPressTracker {
   pressing = false
   mainButton = false
+  release: (() => void) | undefined
 
   onPointerDown(event: { button: number; currentTarget: Element }) {
+    this.release?.()
     this.pressing = true
     // Secondary presses (context menu, middle click) may focus the tab, but must not activate it
     // with `activateOnFocus`.
@@ -136,14 +138,16 @@ export class TabPressTracker {
     const doc = ownerDocument(event.currentTarget)
 
     const handlePointerEnd = () => {
+      this.release = undefined
       this.pressing = false
       this.mainButton = false
-      doc.removeEventListener('pointerup', handlePointerEnd)
-      doc.removeEventListener('pointercancel', handlePointerEnd)
+      doc.removeEventListener('pointerup', handlePointerEnd, true)
+      doc.removeEventListener('pointercancel', handlePointerEnd, true)
     }
 
-    doc.addEventListener('pointerup', handlePointerEnd)
-    doc.addEventListener('pointercancel', handlePointerEnd)
+    this.release = handlePointerEnd
+    doc.addEventListener('pointerup', handlePointerEnd, true)
+    doc.addEventListener('pointercancel', handlePointerEnd, true)
   }
 }
 
@@ -237,7 +241,7 @@ interface TabsRuntime {
   readonly panels: CompositeListController
   readonly observer: TabsListObserver
   readonly frame: Frame
-  readonly elements: Set<HTMLElement>
+  readonly elements: Map<HTMLElement, [TabValue, string | undefined]>
 }
 
 const runtimes = new WeakMap<AnyInstance, TabsRuntime>()
@@ -270,13 +274,14 @@ function runtimeOf(instance: AnyInstance) {
     panels,
     observer: new TabsListObserver(),
     frame: new Frame(),
-    elements: new Set(),
+    elements: new Map(),
   }
   runtimes.set(instance, runtime)
   return runtime
 }
 
-const isActive = (state: TabsView, props: TabsPartProps) => props.value === state.value
+const isActive = (state: TabsView, props: TabsPartProps) =>
+  state.value !== null && props.value === state.value
 const tabDisabled = (_: unknown, __: unknown, props: TabsPartProps) => Boolean(props.disabled)
 const isMounted = (state: TabsView, props: TabsPartProps) =>
   isActive(state, props) || state.exiting.has(props.key)
@@ -367,7 +372,7 @@ function createApi(context: Context<typeof tabsOptions, object>): OwnApi {
         runtime.frame.request(() => {
           // The frame runs before the browser's style pass: resolve the starting style first, or a
           // renderer that removes it in a microtask makes the enter transition start from nothing.
-          for (const panel of runtime.elements)
+          for (const panel of runtime.elements.keys())
             if (panel.hasAttribute('data-starting-style')) flushStyles(panel)
           if (view().entering.value === value) set('entering', undefined)
         })
@@ -479,10 +484,12 @@ function createApi(context: Context<typeof tabsOptions, object>): OwnApi {
       }
     },
     attachTab(element) {
-      trackers.set(element, new TabPressTracker())
+      const tracker = new TabPressTracker()
+      trackers.set(element, tracker)
       const unobserve = runtime.observer.registerTabResizeObserverElement(element)
       return () => {
         unobserve()
+        tracker.release?.()
         trackers.delete(element)
       }
     },
@@ -493,7 +500,7 @@ function createApi(context: Context<typeof tabsOptions, object>): OwnApi {
       const exit = createAnimationsFinished({ getElement: () => element })
       let abort: AbortController | undefined
       let open = isActive(view(), props())
-      let registered: [TabValue, string | undefined] | undefined
+      const { elements } = runtime
       const exiting = (add: boolean) => {
         const own = props().key
         const current = view().exiting
@@ -503,28 +510,25 @@ function createApi(context: Context<typeof tabsOptions, object>): OwnApi {
         else next.delete(own)
         set('exiting', next)
       }
-      const unregister = () => {
-        if (!registered) return
-        const [value, panelId] = registered
-        registered = undefined
-        // Another panel with the same value took ownership meanwhile: its registration stays.
-        if (panelId === undefined || view().panelIds.get(value) !== panelId) return
-        const next = new Map(view().panelIds)
-        next.delete(value)
-        set('panelIds', next)
-      }
-      const register = () => {
-        const { value, id: panelId } = props()
-        if (registered && Object.is(registered[0], value) && registered[1] === panelId) return
-        unregister()
-        registered = [value, panelId]
-        if (panelId === undefined) return
-        const next = new Map(view().panelIds)
-        next.set(value, panelId)
+      // Registration order gives the newest mounted panel ownership of aria-controls.
+      const register = (mounted: boolean) => {
+        if (mounted) {
+          const { value, id: panelId } = props()
+          const previous = elements.get(element)
+          if (previous && Object.is(previous[0], value) && previous[1] === panelId) return
+          elements.delete(element)
+          elements.set(element, [value, panelId])
+        } else {
+          elements.delete(element)
+        }
+        const next = new Map<TabValue, string>()
+        for (const [value, panelId] of elements.values()) {
+          if (panelId !== undefined) next.set(value, panelId)
+        }
         set('panelIds', next)
       }
       const sync = (state: TabsView) => {
-        register()
+        register(true)
         const next = isActive(state, props())
         if (next === open) return
         open = next
@@ -538,7 +542,6 @@ function createApi(context: Context<typeof tabsOptions, object>): OwnApi {
         const signal = (abort = new AbortController()).signal
         exit.run(() => exiting(false), signal)
       }
-      runtime.elements.add(element)
       runtime.panels.register(element, {
         metadata: { key: props().key },
         index: null,
@@ -552,9 +555,8 @@ function createApi(context: Context<typeof tabsOptions, object>): OwnApi {
         stopProps?.()
         abort?.abort()
         exit.cancel()
-        unregister()
+        register(false)
         exiting(false)
-        runtime.elements.delete(element)
         runtime.panels.unregister(element)
       }
     },

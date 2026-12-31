@@ -4,6 +4,8 @@
 
 One group of timed items, such as the stories of one person: the current item is shown, a bar fills, and the next one follows. A tap on `Previous` or `Next` goes back or on without stopping the playback, and pressing and holding pauses the current item until the finger lifts. An item lasts as long as the first `video` or `audio` in it, else for its `duration`, else for the Root's (5000 ms); both props are in milliseconds, and the clock starts once the item's images have loaded.
 
+When the final item ends, the autoplay control says “Play”. Press it once to replay that item. Changing the sound through the current video or audio also updates the group’s mute button.
+
 It is inline. Put the Root in a [Dialog](dialog) for a full-screen viewer; the tray of avatars, which stories were seen and the move to the next person are your app's, through `onItemSeen`, `onComplete` and `onStartReached`. A Root is one group, and `onItemSeen` reports each index once in its lifetime: for another person, or a feed whose stories moved, mount a new Root, such as with another `key`.
 
 The platform alone is often enough. One clip needs a `video` with `controls`, or [Media Player](media-player). Pictures the reader moves through at their own pace need CSS scroll snap, or [Carousel](carousel). Use Stories only where the content has to advance by itself.

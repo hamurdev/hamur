@@ -4,7 +4,7 @@ import type { FieldRootState } from './field'
 import { fieldValidityMapping } from './field'
 import { compareItemEquality, defaultItemEquality } from './item-equality'
 import type { ItemEqualityComparer } from './item-equality'
-import { getListMoveToIndex } from './list-reorder'
+import { formatPositionLabel, type PositionLabelValues } from './position-label'
 import type { Props, StateAttributesMapping } from './props'
 import { formatTagListLabel } from './tag-list'
 
@@ -54,6 +54,9 @@ export interface SortableListLabels {
   moveDown: string
   moveLeft: string
   moveRight: string
+  /** Grid moves follow list order, including across rows. */
+  moveEarlier?: string | undefined
+  moveLater?: string | undefined
   moveToStart: string
   moveToEnd: string
 }
@@ -128,7 +131,7 @@ export const SORTABLE_LIST_INTERACTIVE_SELECTOR =
 export const DEFAULT_SORTABLE_LIST_LABELS: SortableListLabels = {
   handle: 'Reorder {name}',
   instructions:
-    'Press Space or Enter to pick up, move with the arrow keys, then press Space or Enter to drop or Escape to cancel. Alt with Up or Down Arrow moves one place.',
+    'Press Space or Enter to pick up, move with the arrow keys, then press Space or Enter to drop or Escape to cancel. Alt with Up or Down Arrow moves to the previous or next allowed position.',
   pickedUp: '{name} picked up, position {position} of {count}',
   step: '{name}, position {position} of {count}',
   dropped: '{name} dropped, position {position} of {count}',
@@ -160,32 +163,35 @@ export function getSortableListMove<Item>(options: {
   const { value, item, to } = options
   const comparer = options.comparer ?? defaultItemEquality
   const from = getSortableListIndex(value, item, comparer)
-  if (from === -1 || to < 0 || to >= value.length || to === from) {
+  if (from === -1 || !Number.isInteger(to) || to < 0 || to >= value.length || to === from) {
     return null
   }
-  return getListMoveToIndex({
-    value,
-    moving: [value[from]],
-    index: to > from ? to + 1 : to,
-    comparer,
-  })
+  // Both positions are resolved. Move the committed entry without matching it again.
+  const next = value.slice()
+  next.splice(from, 1)
+  next.splice(to, 0, value[from]!)
+  return next
 }
 
-function isAllowed<Item>(options: {
-  value: readonly Item[]
-  item: Item
-  from: number
-  to: number
-  canMove: SortableListCanMove<Item> | undefined
-}) {
-  const { value, item, from, to, canMove } = options
-  if (to < 0 || to >= value.length) {
-    return false
+function findAllowed<Item>(
+  {
+    value,
+    item,
+    from,
+    canMove,
+  }: {
+    value: readonly Item[]
+    item: Item
+    from: number
+    canMove: SortableListCanMove<Item> | undefined
+  },
+  start: number,
+  step: number,
+) {
+  for (let to = start; to >= 0 && to < value.length; to += step) {
+    if (to === from || !canMove || canMove({ item, from, to, value })) return to
   }
-  if (to === from || !canMove) {
-    return true
-  }
-  return canMove({ item, from, to, value })
+  return null
 }
 
 /**
@@ -200,18 +206,9 @@ export function getSortableListAllowedTarget<Item>(options: {
   step: number
   canMove: SortableListCanMove<Item> | undefined
 }): number | null {
-  const { value, item, from, step, canMove } = options
-  if (step === 0) {
-    return null
-  }
-  let to = (options.at ?? from) + step
-  while (to >= 0 && to < value.length) {
-    if (isAllowed({ value, item, from, to, canMove })) {
-      return to
-    }
-    to += step
-  }
-  return null
+  const { step, at = options.from } = options
+  if (!Number.isInteger(step) || step === 0 || !Number.isInteger(at)) return null
+  return findAllowed(options, at + step, step)
 }
 
 /** The first (`edge` `start`) or last allowed place of the list. */
@@ -222,15 +219,8 @@ export function getSortableListEdgeTarget<Item>(options: {
   edge: 'start' | 'end'
   canMove: SortableListCanMove<Item> | undefined
 }): number {
-  const { value, item, from, edge, canMove } = options
-  const count = value.length
-  for (let offset = 0; offset < count; offset += 1) {
-    const to = edge === 'start' ? offset : count - 1 - offset
-    if (isAllowed({ value, item, from, to, canMove })) {
-      return to
-    }
-  }
-  return from
+  const first = options.edge === 'start'
+  return findAllowed(options, first ? 0 : options.value.length - 1, first ? 1 : -1) ?? options.from
 }
 
 /** A projected place `canMove` refuses falls back toward `from` to the nearest allowed one. */
@@ -241,13 +231,12 @@ export function getSortableListAllowedProjection<Item>(options: {
   to: number
   canMove: SortableListCanMove<Item> | undefined
 }): number {
-  const { value, item, from, canMove } = options
-  let to = Math.max(0, Math.min(options.to, value.length - 1))
-  const step = to > from ? -1 : 1
-  while (to !== from && !isAllowed({ value, item, from, to, canMove })) {
-    to += step
+  const { value, from, to } = options
+  if (!Number.isInteger(from) || from < 0 || from >= value.length || !Number.isInteger(to)) {
+    return from
   }
-  return to
+  const start = Math.max(0, Math.min(to, value.length - 1))
+  return findAllowed(options, start, start > from ? -1 : 1) ?? from
 }
 
 /**
@@ -494,36 +483,42 @@ export function getSortableListMoveLabel(
   to: SortableListMoveTarget,
   orientation: SortableListOrientation,
   direction: TextDirection,
-  labels: SortableListLabels,
+  labels: Partial<SortableListLabels> | undefined,
   name: string,
 ): string {
+  const defaults = DEFAULT_SORTABLE_LIST_LABELS
+  const earlier = to === 'previous'
+  const horizontal = earlier === (direction === 'rtl') ? 'moveRight' : 'moveLeft'
   let template: string
-  if (to === 'first') {
-    template = labels.moveToStart
-  } else if (to === 'last') {
-    template = labels.moveToEnd
-  } else if (orientation === 'vertical') {
-    template = to === 'previous' ? labels.moveUp : labels.moveDown
+  if (orientation === 'grid' && (to === 'previous' || to === 'next')) {
+    // Use the authored directions as a fallback for existing translations.
+    const grid = earlier ? labels?.moveEarlier : labels?.moveLater
+    const directionLabel = labels === defaults ? undefined : labels?.[horizontal]
+    template = grid ?? directionLabel ?? (earlier ? 'Move {name} earlier' : 'Move {name} later')
   } else {
-    const earlier = to === 'previous'
-    template = earlier === (direction === 'rtl') ? labels.moveRight : labels.moveLeft
+    let key: keyof SortableListLabels
+    if (to === 'first') key = 'moveToStart'
+    else if (to === 'last') key = 'moveToEnd'
+    else if (orientation === 'vertical') key = earlier ? 'moveUp' : 'moveDown'
+    else key = horizontal
+    template = labels?.[key] ?? defaults[key]
   }
   return formatTagListLabel(template, { name })
 }
 
 export function getSortableListHandleLabel(
   labels: SortableListLabels,
-  values: { name: string; position: number; count: number },
+  values: PositionLabelValues,
 ) {
-  return formatTagListLabel(labels.handle, values)
+  return formatPositionLabel(labels.handle, values)
 }
 
 export function getSortableListAnnouncement(
   kind: SortableListAnnouncementKind,
   labels: SortableListLabels,
-  values: { name: string; position: number; count: number },
+  values: PositionLabelValues,
 ) {
-  return formatTagListLabel(labels[kind], values)
+  return formatPositionLabel(labels[kind], values)
 }
 
 function booleanAttribute(name: string) {

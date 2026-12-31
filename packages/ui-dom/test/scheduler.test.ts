@@ -121,6 +121,37 @@ describe('SchedulerController', () => {
     controller.dispose()
   })
 
+  it.skipIf(/jsdom/.test(navigator.userAgent)).each(['shadow', 'slot'])(
+    'aligns the time slot in its rendered scroll container (%s)',
+    (kind) => {
+      const { controller, slots, grid, root } = setup()
+      const host = document.createElement('div')
+      const shadow = host.attachShadow({ mode: 'open' })
+      const viewport = document.createElement('div')
+      viewport.style.cssText =
+        'height: 200px; overflow-y: auto; scroll-padding-top: 25%; border: 2px solid'
+      root.style.cssText = 'height: 100px; overflow-y: auto'
+      if (kind === 'slot') {
+        root.append(host)
+        host.append(grid)
+        shadow.append(viewport)
+        viewport.append(document.createElement('slot'))
+      } else {
+        root.append(viewport)
+        viewport.append(host)
+        shadow.append(grid)
+      }
+      for (const slot of slots.values()) slot.style.height = '150px'
+      const target = slots.get('2026-11-10T10:00')!
+      target.style.scrollMarginTop = '8px'
+      expect(viewport.scrollTop).toBe(0)
+      controller.scrollToTime('10:00')
+      expect(viewport.scrollTop).toBe(242)
+      expect(root.scrollTop).toBe(0)
+      controller.dispose()
+    },
+  )
+
   it('asks for the next and the previous day with the buttons’ reasons', () => {
     const { controller, params } = setup()
 
@@ -145,6 +176,15 @@ describe('SchedulerController', () => {
 
     const calls = vi.mocked(params.setDate).mock.calls
     expect(calls.map(([, details]) => details.reason)).toEqual(['imperative-action'])
+    controller.dispose()
+  })
+
+  it('scrolls to the full hour of a supplied now with an extended year', () => {
+    const { controller, root } = setup({ now: '10000-01-01T10:15' })
+    controller.dispose()
+    const scroll = vi.spyOn(controller, 'scrollToTime')
+    controller.mount(root)
+    expect(scroll).toHaveBeenCalledWith('10:00')
     controller.dispose()
   })
 

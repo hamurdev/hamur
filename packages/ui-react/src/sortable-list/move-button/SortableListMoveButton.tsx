@@ -27,7 +27,7 @@ export interface SortableListMoveButtonState extends CoreSortableListMoveButtonS
 export interface SortableListMoveButtonProps
   extends NativeButtonProps, BaseUIComponentProps<'button', SortableListMoveButtonState> {
   /**
-   * Where the button moves its Item: one place back or forward, or to the start or the end.
+   * Moves the Item to the previous or next allowed position, or to the first or last allowed position.
    */
   to: SortableListMoveTarget
   /**

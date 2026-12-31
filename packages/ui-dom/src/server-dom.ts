@@ -4,7 +4,13 @@
  * elements read and write when they upgrade, and the serializer. No other DOM: what a part does with the page (listeners, observers, layout) is the
  * browser's and does nothing here.
  */
-import { AUTHOR_LABELS, GENERATED_IDS, ServerElementBase, serverElementOf } from './server-base'
+import {
+  AUTHOR_LABELS,
+  GENERATED_IDS,
+  INERT_MARKER,
+  ServerElementBase,
+  serverElementOf,
+} from './server-base'
 
 const VOID = /^(?:area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/
 const RAW = /^(?:script|style|textarea|title)$/
@@ -1216,8 +1222,11 @@ export function renderFragment(html: string): string {
       const dropped = reset
         ? element.getAttributeNames()
         : [...(observed ?? []), ...AUTHOR_LABELS, ...GENERATED_IDS]
-      for (const name of dropped)
-        if (!names.has(name) && !(own && name === 'hidden')) element.removeAttribute(name)
+      for (const name of dropped) {
+        if (name === 'inert' && !reset && element.hasAttribute('data-visible')) {
+          if (names.has(name)) element.setAttribute(INERT_MARKER, '')
+        } else if (!names.has(name) && !(own && name === 'hidden')) element.removeAttribute(name)
+      }
     }
     // The element a part renders inside its own (a thumb's `input`) and the copies of a template
     // are adopted when the elements upgrade.

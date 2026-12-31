@@ -54,6 +54,7 @@ import { createMediaQuerySource } from './media-query'
 import { DialogHandle, dialogPrimitive, dialogSlots, dialogState } from './dialog'
 import type { DialogRuntime } from './dialog'
 import { LiveStatus } from './live-status'
+import { nameSource } from './name-check'
 import { afterCurrentAnimations } from './popups/animations'
 import { on } from './popups/popupSlots'
 import type { PopupPart } from './popups/popupRuntime'
@@ -383,7 +384,7 @@ const lightboxSlots = (slot: any) => {
     }),
     close: slot({
       ...base.close,
-      bind: (el: Element, part: any) => lightboxOf(part.api).nameControl(el, 'close'),
+      bind: (el: Element, part: any) => lightboxOf(part.api).nameControl(el),
     }),
     previous: slot(controlSlot('previous', { 'aria-controls': /* @__PURE__ */ ref('viewport') })),
     next: slot(controlSlot('next', { 'aria-controls': /* @__PURE__ */ ref('viewport') })),
@@ -1573,33 +1574,70 @@ function createLightboxRuntime(runtime: DialogRuntime, context: Context<any, any
 
   function bindThumbnail(element: HTMLElement, of: () => number): Cleanup {
     thumbnails.set(element, of)
-    const name = () => {
-      const text = element.textContent?.trim()
-      const alt = Array.from(element.querySelectorAll('img')).some((image) => image.alt.trim())
-      if (!text && !alt && !element.hasAttribute('aria-labelledby')) {
-        if (!element.hasAttribute('aria-label') || element.hasAttribute('data-lightbox-named')) {
-          element.setAttribute('data-lightbox-named', '')
-          element.setAttribute(
-            'aria-label',
-            getLightboxPositionText(labels().thumbnail, of(), items().length),
-          )
-        }
-      }
-    }
-    name()
+    const stop = nameControl(element, of)
     return () => {
+      stop()
       thumbnails.delete(element)
     }
   }
 
-  /** Close's name when it has no text. */
-  function nameControl(element: Element, control: 'close'): Cleanup {
-    if (
-      !element.textContent?.trim() &&
-      !element.hasAttribute('aria-label') &&
-      !element.hasAttribute('aria-labelledby')
-    ) {
-      element.setAttribute('aria-label', labels()[control])
+  /** Only maintain our fallback while the control has no name of its own. */
+  function nameControl(element: Element, of?: () => number) {
+    const label = 'aria-label'
+    const labelledBy = 'aria-labelledby'
+    let written: string | null = null
+    const clear = () => {
+      if (written !== null && element.getAttribute(label) === written)
+        element.removeAttribute(label)
+      written = null
+    }
+    const checkWrites = (records: MutationRecord[]) => {
+      if (records.some((record) => record.target === element && record.attributeName === label))
+        written = null
+    }
+    const sync = (records = observer.takeRecords()) => {
+      checkWrites(records)
+      const presentLabel = element.getAttribute(label)
+      if (presentLabel !== written) written = null
+      if (
+        nameSource(
+          presentLabel !== written && presentLabel,
+          element.getAttribute(labelledBy),
+          element.textContent,
+        ) ||
+        (of && Array.from(element.querySelectorAll('img')).some((image) => image.alt.trim()))
+      ) {
+        clear()
+        return
+      }
+      const next = of
+        ? getLightboxPositionText(labels().thumbnail, of(), items().length)
+        : labels().close
+      if (presentLabel !== next) {
+        written = next
+        element.setAttribute(label, next)
+        // The next write to this label is authored, even if it repeats our value.
+        observer.takeRecords()
+      }
+    }
+    const observer: MutationObserver = new (ownerWindow(element).MutationObserver)(sync)
+    observer.observe(element, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+      attributeFilter: [label, labelledBy, 'alt', 'data-index'],
+    })
+    const stop = context.instance.watch((tracker) => {
+      const tracked = context.instance.view(tracker).options as Options
+      void tracked.labels
+      if (of) void tracked.items
+      sync()
+    })
+    return () => {
+      stop()
+      checkWrites(observer.takeRecords())
+      observer.disconnect()
+      clear()
     }
   }
 

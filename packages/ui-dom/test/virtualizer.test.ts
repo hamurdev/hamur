@@ -262,6 +262,73 @@ describe('VirtualizerController', () => {
     })
   })
 
+  it.each(['shadow root', 'slot'])('aligns in the nearest scroller across a %s', (kind) => {
+    const { controller, element, mount } = setup({ scrollElement: null })
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const scroller = kind === 'slot' ? document.createElement('div') : host
+    if (kind === 'slot') {
+      shadow.append(scroller)
+      scroller.append(document.createElement('slot'))
+      host.append(element)
+    } else {
+      shadow.append(element)
+    }
+    scroller.style.overflowY = 'auto'
+    scroller.style.scrollPaddingTop = '10%'
+    Object.defineProperty(scroller, 'clientHeight', { value: 200 })
+    mount()
+    expect(controller.handle.getScrollElement()).toBe(scroller)
+    controller.scrollToIndex(100, { align: 'start' })
+    expect(scroller.scrollTop).toBe(3180)
+  })
+
+  it.each(['direct', 'forwarded'])('tracks %s slot reassignment', async (kind) => {
+    const { controller, element, mount } = setup({ scrollElement: null })
+    const host = document.createElement('div')
+    document.body.append(host)
+    const shadow = host.attachShadow({ mode: 'open' })
+    const nested = document.createElement('div')
+    if (kind === 'forwarded') shadow.append(nested)
+    const inner = kind === 'direct' ? shadow : nested.attachShadow({ mode: 'open' })
+    const a = document.createElement('slot')
+    const b = document.createElement('slot')
+    a.name = 'first'
+    b.name = 'second'
+    a.slot = b.slot = 'first'
+    nested.append(a, b)
+    const port = (name: string) => {
+      const scroller = document.createElement('div')
+      scroller.style.overflowY = 'auto'
+      Object.defineProperty(scroller, 'clientHeight', { value: name === 'first' ? 200 : 800 })
+      const slot = document.createElement('slot')
+      slot.name = name
+      scroller.append(slot)
+      inner.append(scroller)
+      return scroller
+    }
+    const first = port('first')
+    const second = port('second')
+    element.slot = 'first'
+    host.append(element)
+    mount()
+    expect(controller.handle.getScrollElement()).toBe(first)
+    const end = controller.getRenderSnapshot().range.end
+    element.slot = 'second'
+    if (kind === 'forwarded') {
+      await frame()
+      expect(controller.handle.getScrollElement()).toBe(first)
+      b.slot = 'second'
+    }
+    await frame()
+    expect(controller.getRenderSnapshot().range.end).toBeGreaterThan(end)
+    controller.scrollToIndex(100, { align: 'start' })
+    expect(controller.handle.getScrollElement()).toBe(second)
+    expect(first.scrollTop).toBe(0)
+    expect(second.scrollTop).toBe(3200)
+  })
+
   describe('when the page scroll lock changes', () => {
     it('keeps tracking the focused row after the scroller is rebound', async () => {
       const { controller, mount, rows, scrollTo } = setup()

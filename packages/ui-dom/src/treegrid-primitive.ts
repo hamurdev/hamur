@@ -1,3 +1,4 @@
+import { nameSource, resolveLabelledBy } from './name-check'
 import type { PartNode, PartTree } from '@hamur/ui-core/primitive/index'
 import { REASONS } from '@hamur/ui-core/events'
 import { defaultItemEquality } from '@hamur/ui-core/item-equality'
@@ -501,8 +502,11 @@ function createApi(context: Context<any, any>): TreegridApi {
         checkTreegridProps({ cascade: current.cascade, multiple: current.multiple })
       }
       const own = box.rootProps?.()
-      const accessible =
-        own?.['aria-labelledby'] ?? own?.['aria-label'] ?? box.parts.captionId ?? undefined
+      const accessible = nameSource(
+        own?.['aria-labelledby'],
+        own?.['aria-label'],
+        box.parts.captionId,
+      )
       if (name === null || accessible !== name) {
         name = accessible
         nameCheck.check(accessible)
@@ -872,8 +876,7 @@ export const treegridPrimitive = /* @__PURE__ */ definePrimitive({
         },
         'aria-label': (_, __, props) => props['aria-label'],
         'aria-labelledby': (state, _, props) =>
-          props['aria-labelledby'] ??
-          (props['aria-label'] ? undefined : partsOf(state as TreegridView).captionId),
+          resolveLabelledBy(props, partsOf(state as TreegridView).captionId),
         'data-selectable': (_, options) => flag(options.selectable),
         'data-multiple': (_, options) => flag(options.multiple),
         'data-disabled': (_, options) => flag(options.disabled),

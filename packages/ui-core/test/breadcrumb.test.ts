@@ -212,6 +212,48 @@ describe('labels', () => {
     expect(labels).toEqual({ root: 'Ekmek kırıntısı', ellipsis: 'Show hidden levels' })
   })
 
+  it.each(['', '   ', '\t\n', undefined])(
+    'falls back to accessible names for blank or missing overrides (%j)',
+    (value) => {
+      const labels = getBreadcrumbLabels({ root: value, ellipsis: value })
+      expect(getBreadcrumbRootProps(labels, false)).toEqual({ 'aria-label': 'Breadcrumb' })
+      expect(getBreadcrumbEntries(trail(4), { maxItems: 3 }, labels)[1]).toMatchObject({
+        type: 'ellipsis',
+        label: 'Show hidden levels',
+      })
+    },
+  )
+
+  it('preserves nonblank overrides independently when the other label is blank', () => {
+    const labels = { root: '  Trail  ', ellipsis: '  Show {count} more  ' }
+    expect(getBreadcrumbLabels({ ...labels, ellipsis: ' ' })).toEqual({
+      root: '  Trail  ',
+      ellipsis: 'Show hidden levels',
+    })
+    expect(getBreadcrumbLabels({ ...labels, root: '' })).toEqual({
+      root: 'Breadcrumb',
+      ellipsis: '  Show {count} more  ',
+    })
+  })
+
+  it('restores both default names after custom labels are reset to blank strings', () => {
+    const overrides = { root: 'Trail', ellipsis: 'Reveal {count}' }
+    const custom = getBreadcrumbLabels(overrides)
+    expect(getBreadcrumbRootProps(custom, false)).toEqual({ 'aria-label': 'Trail' })
+    expect(getBreadcrumbEntries(trail(4), { maxItems: 3 }, custom)[1]).toMatchObject({
+      type: 'ellipsis',
+      label: 'Reveal 2',
+    })
+    overrides.root = '   '
+    overrides.ellipsis = ''
+    const reset = getBreadcrumbLabels(overrides)
+    expect(getBreadcrumbRootProps(reset, false)).toEqual({ 'aria-label': 'Breadcrumb' })
+    expect(getBreadcrumbEntries(trail(4), { maxItems: 3 }, reset)[1]).toMatchObject({
+      type: 'ellipsis',
+      label: 'Show hidden levels',
+    })
+  })
+
   it('replaces every {count}', () => {
     expect(
       getBreadcrumbEllipsisLabel({ root: '', ellipsis: '{count} hidden, show {count}' }, 3),

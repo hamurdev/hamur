@@ -24,13 +24,14 @@ import type {
 } from '@hamur/ui-core/primitive/index'
 import { AnimationFrame } from '@hamur/ui-utils/useAnimationFrame'
 import { warn } from '@hamur/ui-utils/warn'
-import { RootFormReset } from './form-reset'
+import { DynamicFormReset, formOwner } from './form-reset'
 import { getMeasuredGeometry, isSameGeometry } from './indicator-geometry'
 import { Timeout } from './popups/timeout'
 import { radioPrimitive, radioTags } from './radio'
 import type { RadioView } from './radio'
 import { radioGroupPrimitive, radioGroupTags } from './radio-group'
 import type { RadioGroupApi, RadioGroupFlags, RadioGroupView } from './radio-group'
+import { hasAccessibleName } from './read-text'
 import { TabsListObserver, computeTabActivationDirection } from './tabs'
 
 export interface SegmentGroupControllerParams {
@@ -54,6 +55,7 @@ export interface SegmentGroupSnapshot {
 
 interface ItemEntry {
   value: unknown
+  radio: Pick<RadioView, 'inputElement'> | undefined
 }
 
 type MeasureCause = SegmentIndicatorMeasureCause | 'first'
@@ -65,29 +67,17 @@ const INITIAL_SNAPSHOT: SegmentGroupSnapshot = {
   resizing: false,
 }
 
-function getHiddenInput(item: Element) {
-  const sibling = item.nextElementSibling
-  return sibling?.tagName === 'INPUT' && (sibling as HTMLInputElement).type === 'radio'
-    ? (sibling as HTMLInputElement)
-    : null
-}
-
-function hasName(element: Element) {
-  return Boolean(
-    element.getAttribute('aria-label')?.trim() || element.getAttribute('aria-labelledby')?.trim(),
-  )
-}
-
 export class SegmentGroupController {
   private snapshot: SegmentGroupSnapshot = INITIAL_SNAPSHOT
   private readonly listeners = new Set<() => void>()
   private readonly items = new Map<HTMLElement, ItemEntry>()
   private readonly indicators = new Set<HTMLElement>()
   private readonly observer = new TabsListObserver()
-  private readonly formReset = new RootFormReset((event) => this.handleReset(event))
+  private readonly formReset = new DynamicFormReset((event) => this.handleReset(event))
   private readonly warningTimeout = new Timeout()
   private readonly itemWarningTimeout = new Timeout()
   private readonly resizingFrame = AnimationFrame.create()
+  private readonly itemsFrame = AnimationFrame.create()
   private readonly pendingNameChecks = new Set<HTMLElement>()
   private readonly warned = new Set<string>()
   private root: HTMLElement | null = null
@@ -95,7 +85,6 @@ export class SegmentGroupController {
   private ticked = false
   private disconnectObserver: (() => void) | undefined
   private removeUpdateListener: (() => void) | undefined
-  private formId: string | undefined
   private resetPending = false
   private itemsChanged = false
   private lastValue: unknown
@@ -127,27 +116,29 @@ export class SegmentGroupController {
     this.removeUpdateListener = this.observer.registerIndicatorUpdateListener(() =>
       this.measure('resize'),
     )
-    this.attachForm()
+    this.formReset.follow(root, () => root && formOwner(root, this.getParams().form))
     this.checkControlled()
     this.items.forEach((_, element) => this.checkWrapper(element))
-    this.warningTimeout.start(0, () => {
-      this.ticked = true
-      this.checkGroupName()
-      this.items.forEach((_, element) => this.checkItemName(element))
-    })
+    if (process.env.NODE_ENV !== 'production') {
+      this.warningTimeout.start(0, () => {
+        this.ticked = true
+        this.checkGroupName()
+        this.items.forEach((_, element) => this.checkItemName(element))
+      })
+    }
     this.measure('first')
   }
 
-  registerItem(element: HTMLElement, value: unknown) {
-    const entry: ItemEntry = { value }
+  registerItem(element: HTMLElement, value: unknown, radio?: Pick<RadioView, 'inputElement'>) {
+    const entry: ItemEntry = { value, radio }
     this.checkDuplicateValue(element, value)
     this.items.set(element, entry)
-    this.itemsChanged = true
+    this.markItemsChanged()
     const unobserve = this.observer.registerTabResizeObserverElement(element)
     if (this.mounted) {
       this.checkWrapper(element)
     }
-    if (this.ticked) {
+    if (process.env.NODE_ENV !== 'production' && this.ticked) {
       this.pendingNameChecks.add(element)
       this.itemWarningTimeout.start(0, () => {
         this.pendingNameChecks.forEach((pending) => this.checkItemName(pending))
@@ -159,7 +150,7 @@ export class SegmentGroupController {
       this.pendingNameChecks.delete(element)
       if (this.items.get(element) === entry) {
         this.items.delete(element)
-        this.itemsChanged = true
+        this.markItemsChanged()
       }
     }
   }
@@ -178,6 +169,7 @@ export class SegmentGroupController {
     return () => {
       this.indicators.delete(element)
       if (this.indicators.size === 0) {
+        this.itemsFrame.cancel()
         this.resizingFrame.cancel()
         this.publish(INITIAL_SNAPSHOT)
       }
@@ -186,9 +178,6 @@ export class SegmentGroupController {
 
   sync() {
     const params = this.getParams()
-    if (params.form !== this.formId && this.mounted) {
-      this.attachForm()
-    }
     if (this.resetPending) {
       this.resetPending = false
       this.syncInputs()
@@ -219,13 +208,26 @@ export class SegmentGroupController {
     this.itemWarningTimeout.clear()
     this.pendingNameChecks.clear()
     this.resizingFrame.cancel()
+    this.itemsFrame.cancel()
+    this.itemsChanged = false
     this.resetPending = false
     if (this.snapshot.resizing) {
       this.snapshot = { ...this.snapshot, resizing: false }
     }
   }
 
+  private markItemsChanged() {
+    if (this.itemsChanged) {
+      return
+    }
+    this.itemsChanged = true
+    if (this.mounted && this.indicators.size > 0) {
+      this.itemsFrame.request(() => this.sync())
+    }
+  }
+
   private measure(cause: MeasureCause) {
+    this.itemsFrame.cancel()
     const params = this.getParams()
     const previousValue = this.lastValue
     this.lastValue = params.value
@@ -308,11 +310,6 @@ export class SegmentGroupController {
     this.listeners.forEach((listener) => listener())
   }
 
-  private attachForm() {
-    this.formId = this.getParams().form
-    this.formReset.bind(this.root, this.formId)
-  }
-
   private handleReset(event: Event) {
     const { value, defaultValue, setValue } = this.getParams()
     const next = (defaultValue === undefined ? this.initialValue : defaultValue) ?? null
@@ -324,8 +321,8 @@ export class SegmentGroupController {
   }
 
   private syncInputs() {
-    this.items.forEach((_, element) => {
-      const input = getHiddenInput(element)
+    this.items.forEach(({ radio }, element) => {
+      const input = radio?.inputElement
       if (input) {
         input.checked = element.hasAttribute('data-checked')
       }
@@ -349,13 +346,21 @@ export class SegmentGroupController {
 
   private checkGroupName() {
     const root = this.root
-    if (root && !hasName(root)) {
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      root &&
+      !hasAccessibleName(root, { fromContent: false })
+    ) {
       this.warnOnce('name', GROUP_NAME_WARNING)
     }
   }
 
   private checkItemName(element: HTMLElement) {
-    if (!element.isConnected || element.textContent?.trim() || hasName(element)) {
+    if (
+      process.env.NODE_ENV === 'production' ||
+      !element.isConnected ||
+      hasAccessibleName(element)
+    ) {
       return
     }
     const value = serializeValue(this.items.get(element)?.value)
@@ -569,10 +574,10 @@ const segmentGroup: Behavior<
     return {
       controller,
       attachSegmentRoot(element, part) {
-        const unsubscribe = controller.subscribe(() =>
-          context.set('indicator' as never, controller.getSnapshot() as never),
-        )
+        const publish = () => context.set('indicator' as never, controller.getSnapshot() as never)
+        const unsubscribe = controller.subscribe(publish)
         controller.mount(element)
+        publish()
         const stop = part.watchProps?.(() => controller.sync())
         return () => {
           stop?.()
@@ -623,7 +628,7 @@ const segmentGroupItem: Behavior = {
           release?.()
           controller = next
           value = nextValue
-          release = controller?.registerItem(el as HTMLElement, value)
+          release = controller?.registerItem(el as HTMLElement, value, part.state as RadioView)
         }
         sync()
         const stop = part.watchProps?.(sync)

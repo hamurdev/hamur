@@ -103,6 +103,13 @@ class ResetBinding {
   }
 }
 
+export class DynamicFormReset extends ResetBinding {
+  /** Resolve the current owner at reset time for controls that can change forms without rebinding. */
+  follow(control: Element | null, owner: () => HTMLFormElement | null) {
+    this.listen(control?.getRootNode() ?? null, control, owner)
+  }
+}
+
 export class FormReset extends ResetBinding {
   /** Watches the form that owns `input`; `null` lets go. */
   sync(input: { readonly form: HTMLFormElement | null } | null | undefined) {
@@ -119,21 +126,21 @@ export class FormReset extends ResetBinding {
   }
 }
 
-export function formOwner(root: Element, id?: string) {
+export function formOwner(root: Element, id?: string, input?: HTMLInputElement | null) {
   const native = (root as HTMLInputElement).form
-  if (!id) return native?.tagName === 'FORM' ? native : closest(root, 'form')
-  const scope = root.getRootNode() as Document | ShadowRoot
-  const form =
-    native?.tagName === 'FORM' && native.getRootNode() === scope
-      ? native
-      : scope.getElementById?.(id)
+  // Form-associated custom elements reflect attribute changes before their next render.
+  if ((root.constructor as { formAssociated?: boolean }).formAssociated) return native
+  if (id == null) {
+    return input?.form ?? (native?.tagName === 'FORM' ? native : closest(root, 'form'))
+  }
+  if (!id) return null
+  const form = (root.getRootNode() as Document | ShadowRoot).getElementById?.(id)
   return form?.tagName === 'FORM' ? (form as HTMLFormElement) : null
 }
 
-export class RootFormReset extends ResetBinding {
-  bind(root: Element | null, id?: string) {
-    if (root && id) this.listen(root.getRootNode(), root, () => formOwner(root, id))
-    else this.listen(root && formOwner(root), root)
+export class RootFormReset extends DynamicFormReset {
+  bind(root: Element | null, id?: string, input?: HTMLInputElement | null) {
+    this.follow(root, () => root && formOwner(root, id, input))
   }
 }
 

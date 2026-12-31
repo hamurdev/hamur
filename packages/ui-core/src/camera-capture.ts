@@ -164,14 +164,19 @@ const ERRORS = new Map<unknown, CameraCaptureError>([
   ['NotReadableError', 'in-use'],
 ])
 
-/** The code of a rejected `getUserMedia`, by the error's name. */
-export const getCameraCaptureError = (error: unknown): CameraCaptureError =>
-  ERRORS.get(errorName(error)) ?? 'failed'
+const matchesDevice = (error: unknown) =>
+  ((error as { constraint?: string }).constraint || 'deviceId') === 'deviceId'
+
+/** A failed setting such as width does not mean the requested camera is missing. */
+export function getCameraCaptureError(error: unknown): CameraCaptureError {
+  const name = errorName(error)
+  if (name === 'OverconstrainedError' && !matchesDevice(error)) return 'failed'
+  return ERRORS.get(name) ?? 'failed'
+}
 
 /** Whether a request may have failed because the chosen camera is gone, so another can be tried. */
 export const isCameraCaptureDeviceMissing = (error: unknown) =>
-  getCameraCaptureError(error) === 'not-found' &&
-  ((error as { constraint?: string }).constraint || 'deviceId') === 'deviceId'
+  ERRORS.get(errorName(error)) === 'not-found' && matchesDevice(error)
 
 export interface CameraCaptureRequest {
   facingMode: CameraCaptureFacingMode
@@ -185,11 +190,13 @@ export function getCameraCaptureConstraints({
   deviceId,
   constraints,
 }: CameraCaptureRequest): MediaStreamConstraints {
+  // A retry without the missing device must not request it again through the track constraints.
+  const { deviceId: _deviceId, facingMode: _facingMode, ...track } = constraints
   return {
     audio: false,
     video: deviceId
-      ? { ...constraints, deviceId: { exact: deviceId } }
-      : { facingMode: { ideal: facingMode }, ...constraints },
+      ? { ...track, deviceId: { exact: deviceId } }
+      : { ...track, facingMode: { ideal: facingMode } },
   }
 }
 
@@ -317,7 +324,7 @@ export const DEFAULT_CAMERA_CAPTURE_LABELS: CameraCaptureLabels = {
   notFound: 'No camera was found. Connect one and try again, or choose a file instead.',
   inUse: 'Another app is using the camera. Close it and try again.',
   interrupted: 'The camera stopped. Start it again.',
-  failed: 'The camera could not be started. Try again, or choose a file instead.',
+  failed: 'The camera operation failed. Try again, or choose a file instead.',
 }
 
 /** `labels` over the English defaults; an `undefined` override is ignored, `''` is kept. */

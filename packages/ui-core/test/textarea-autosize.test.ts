@@ -1,16 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import * as core from '../src'
-
-const {
+import {
   getTextareaAutosizeBounds,
   getTextareaAutosizeExtra,
   getTextareaAutosizeInitialRows,
   getTextareaAutosizeMeasureText,
   getTextareaAutosizeOwnedStyle,
   normalizeTextareaAutosizeRows,
-} = core as Record<string, any>
-
-const ported = typeof normalizeTextareaAutosizeRows === 'function'
+} from '../src'
 
 const BORDER_BOX = {
   boxSizing: 'border-box',
@@ -20,7 +16,7 @@ const BORDER_BOX = {
   borderBottomWidth: '1px',
 }
 
-describe.skipIf(!ported)('textarea-autosize', () => {
+describe('textarea-autosize', () => {
   describe('normalizeTextareaAutosizeRows', () => {
     it.each([
       {
@@ -105,6 +101,23 @@ describe.skipIf(!ported)('textarea-autosize', () => {
         expected: 2,
       },
       { name: 'a CRLF line break', value: 'a\r\nb', minRows: 1, maxRows: Infinity, expected: 2 },
+      { name: 'a standalone CR', value: 'a\rb', minRows: 1, maxRows: Infinity, expected: 2 },
+      { name: 'consecutive CRs', value: 'a\r\rb', minRows: 1, maxRows: Infinity, expected: 3 },
+      { name: 'a trailing CR', value: 'a\r', minRows: 1, maxRows: Infinity, expected: 2 },
+      {
+        name: 'mixed CR, LF and CRLF line breaks',
+        value: 'a\rb\nc\r\nd',
+        minRows: 1,
+        maxRows: Infinity,
+        expected: 4,
+      },
+      {
+        name: 'consecutive CR line breaks under maxRows 2',
+        value: 'a\r\rb',
+        minRows: 1,
+        maxRows: 2,
+        expected: 2,
+      },
       {
         name: 'five lines with no maxRows',
         value: 'a\nb\nc\nd\ne',

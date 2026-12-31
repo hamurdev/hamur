@@ -222,6 +222,7 @@ export class CarouselController {
   })
   private pointerPressing = false
 
+  private motionChecked = false
   private rotationTimeout = new Timeout()
   private rotationDelay = 0
   private rotationStartedAt = 0
@@ -441,6 +442,8 @@ export class CarouselController {
    * (instantly the first time), and starts, freezes or stops the rotation timer.
    */
   sync() {
+    if (!this.connected) return
+    this.applyReducedMotion()
     this.align()
     this.syncRotation()
   }
@@ -551,7 +554,7 @@ export class CarouselController {
       this.getParams().setDragging(false)
     }
     if (dragging || this.gesture) {
-      this.dispatchRotation({ type: 'drag-end' })
+      this.getParams().dispatchRotation({ type: 'drag-end' })
     }
     this.settleTimeout.clear()
     this.programmatic = null
@@ -573,7 +576,7 @@ export class CarouselController {
     this.setScrolling(true)
     if (!this.programmatic && !this.gesture) {
       this.gesture = REASONS.scroll
-      this.dispatchRotation({ type: 'drag-start' })
+      this.getParams().dispatchRotation({ type: 'drag-start' })
     }
     this.startSettleFallback()
   }
@@ -597,7 +600,7 @@ export class CarouselController {
     const reason = this.gesture ?? REASONS.scroll
     if (this.gesture) {
       this.gesture = null
-      this.dispatchRotation({ type: 'drag-end' })
+      this.getParams().dispatchRotation({ type: 'drag-end' })
     }
     this.setScrolling(false)
     this.publishView()
@@ -611,7 +614,7 @@ export class CarouselController {
       const details = createCarouselValueChangeDetails(model, reason, value)
       commit(value, details)
       if (!details.isCanceled) {
-        this.dispatchRotation({ type: 'user-navigation', reason })
+        this.changePlaying({ type: 'user-navigation', reason })
         this.completedValue = value
         complete(value)
       }
@@ -683,7 +686,7 @@ export class CarouselController {
     const details = createCarouselValueChangeDetails(model, reason, target.value, event, trigger)
     commit(target.value, details)
     if (!details.isCanceled) {
-      this.dispatchRotation({ type: 'user-navigation', reason }, event)
+      this.changePlaying({ type: 'user-navigation', reason }, event)
     }
   }
 
@@ -739,7 +742,7 @@ export class CarouselController {
     this.gesture = null
     this.getParams().setDragging(true)
     this.setScrolling(true)
-    this.dispatchRotation({ type: 'drag-start' })
+    this.getParams().dispatchRotation({ type: 'drag-start' })
   }
 
   /** A mouse drag ended: the Viewport settles on a snap position. */
@@ -747,7 +750,7 @@ export class CarouselController {
     const params = this.getParams()
     const { model, orientation, rtl } = params
     params.setDragging(false)
-    this.dispatchRotation({ type: 'drag-end' })
+    this.getParams().dispatchRotation({ type: 'drag-end' })
 
     this.gesture = REASONS.drag
     if (!model.measured) {
@@ -800,22 +803,25 @@ export class CarouselController {
   // Rotation
   // -------------------------------------------------------------------------------------------
 
-  private dispatchRotation(event: CarouselRotationEvent, nativeEvent?: Event) {
-    if (this.getParams().autoplay) {
-      this.getParams().dispatchRotation(event, nativeEvent)
-    }
+  // Only playing changes require autoplay. Holds must track entry and release even while off.
+  private changePlaying(event: CarouselRotationEvent, nativeEvent?: Event) {
+    const params = this.getParams()
+    if (params.autoplay) params.dispatchRotation(event, nativeEvent)
   }
 
   /** AutoplayControl was pressed. */
   toggleRotation(event?: Event) {
-    this.dispatchRotation({ type: 'control-press' }, event)
+    this.changePlaying({ type: 'control-press' }, event)
   }
 
-  /** At mount: rotation starts stopped under `prefers-reduced-motion: reduce` (reason `initial`). */
+  /** Respect reduced motion in the Root's window the first time autoplay is enabled. */
   applyReducedMotion() {
+    if (this.motionChecked || !this.root) return
     const { autoplay, rotation } = this.getParams()
-    if (autoplay && rotation.playing && prefersCarouselReducedMotion(this.root ?? this.viewport)) {
-      this.dispatchRotation({ type: 'reduced-motion' })
+    if (!autoplay) return
+    this.motionChecked = true
+    if (rotation.playing && prefersCarouselReducedMotion(this.root)) {
+      this.changePlaying({ type: 'reduced-motion' })
     }
   }
 
@@ -849,20 +855,20 @@ export class CarouselController {
         createCarouselValueChangeDetails(model, REASONS.autoplay, step.target.value),
       )
     } else if (step.type === 'stop') {
-      this.dispatchRotation({ type: 'reached-end' })
+      this.changePlaying({ type: 'reached-end' })
     }
     this.syncRotation()
   }
 
   private handlePointerEnter = (event: PointerEvent) => {
     if (event.pointerType !== 'touch') {
-      this.dispatchRotation({ type: 'hover-start' }, event)
+      this.getParams().dispatchRotation({ type: 'hover-start' }, event)
     }
   }
 
   private handlePointerLeave = (event: PointerEvent) => {
     if (event.pointerType !== 'touch') {
-      this.dispatchRotation({ type: 'hover-end' }, event)
+      this.getParams().dispatchRotation({ type: 'hover-end' }, event)
     }
   }
 
@@ -885,7 +891,7 @@ export class CarouselController {
     }
     const target = getTarget(event) as Element | null
     if (matchesFocusVisible(target)) {
-      this.dispatchRotation({ type: 'focus-visible-in' }, event)
+      this.changePlaying({ type: 'focus-visible-in' }, event)
     }
   }
 
@@ -903,7 +909,7 @@ export class CarouselController {
 
   private handleVisibilityChange = () => {
     const hidden = this.doc?.visibilityState === 'hidden'
-    this.dispatchRotation({ type: hidden ? 'page-hidden' : 'page-visible' })
+    this.getParams().dispatchRotation({ type: hidden ? 'page-hidden' : 'page-visible' })
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1430,6 +1436,9 @@ function createApi(context: Context<any, any>): CarouselApi {
       }
     },
     sync() {
+      // A stopped commit ends the control's focus exception, including an ignored start.
+      const { playing, rotation } = state()
+      if (!playing && rotation.userStarted) set('rotation', { ...rotation, userStarted: false })
       carousel.sync()
       const model = getCarouselStateModel(state(), options())
       if (model.adjusted && model.slideCount > 0 && model !== adjusted) {

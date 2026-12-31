@@ -123,6 +123,28 @@ describe('numberFieldPrimitive', () => {
     expect(view(instance).value).toBe(5)
   })
 
+  it('keeps the draft and its pending commit when an external write is canceled', () => {
+    const onValueCommitted = vi.fn()
+    const instance = create({
+      defaultValue: 5,
+      onValueCommitted,
+      onValueChange: (value: number, details: { cancel(): void }) => {
+        if (value === 9) details.cancel()
+      },
+    })
+    const { control } = dom(instance)
+    control.value = '007'
+    control.dispatchEvent(new Event('input', { bubbles: true }))
+    expect(view(instance).typed).toBe('007')
+    const api = instance.api as unknown as {
+      '~change'(key: string, value: number, details: object): boolean
+    }
+    expect(api['~change']('value', 9, { reason: 'none' })).toBe(false)
+    expect(view(instance).typed).toBe('007')
+    control.dispatchEvent(new FocusEvent('blur'))
+    expect(onValueCommitted).toHaveBeenCalledWith(7, expect.anything())
+  })
+
   it('ignores a legacy composing arrow', () => {
     const instance = create({ defaultValue: 5 })
     const { control } = dom(instance)

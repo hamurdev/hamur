@@ -43,6 +43,46 @@ describe('LiveAnnouncer registration', () => {
     expect(node.textContent).toBe('Saved')
   })
 
+  it.each(['root', 'polite', 'assertive'] as const)(
+    'preserves both pending queues and the original mount deadline when rebinding %s',
+    async (slot) => {
+      const mounted = mount()
+      announce('Saved')
+      announce('Failed', { politeness: 'assertive' })
+      await vi.advanceTimersByTimeAsync(100)
+      cleanups.push(mounted.attach(slot, mounted[slot]))
+      if (slot === 'polite') mounted.detach()
+
+      await vi.advanceTimersByTimeAsync(99)
+      expect(mounted.polite.textContent).toBe('')
+      expect(mounted.assertive.textContent).toBe('')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(mounted.polite.textContent).toBe('Saved')
+      expect(mounted.assertive.textContent).toBe('Failed')
+    },
+  )
+
+  it.each(['root', 'polite', 'assertive'] as const)(
+    'preserves both original clear deadlines when rebinding %s',
+    async (slot) => {
+      const mounted = mount()
+      announce('Saved')
+      announce('Failed', { politeness: 'assertive' })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(mounted.polite.textContent).toBe('Saved')
+      expect(mounted.assertive.textContent).toBe('Failed')
+
+      await vi.advanceTimersByTimeAsync(1000)
+      cleanups.push(mounted.attach(slot, mounted[slot]))
+      await vi.advanceTimersByTimeAsync(5999)
+      expect(mounted.polite.textContent).toBe('Saved')
+      expect(mounted.assertive.textContent).toBe('Failed')
+      await vi.advanceTimersByTimeAsync(1)
+      expect(mounted.polite.textContent).toBe('')
+      expect(mounted.assertive.textContent).toBe('')
+    },
+  )
+
   it.each(['inert', 'hidden', 'aria-hidden'])(
     'moves held assertive messages out of a subtree that becomes %s',
     async (attribute) => {
@@ -73,6 +113,46 @@ describe('LiveAnnouncer registration', () => {
     expect(fallback.polite.textContent).toBe('')
     await vi.advanceTimersByTimeAsync(1)
     expect(fallback.polite.textContent).toBe('FirstSecond')
+  })
+
+  it('keeps call order when the fallback is ready before the hidden region', async () => {
+    const fallback = mount()
+    await vi.advanceTimersByTimeAsync(200)
+    const current = mount()
+    announce('First')
+    current.polite.hidden = true
+    announce('Second')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fallback.polite.textContent).toBe('FirstSecond')
+    current.polite.hidden = false
+    await vi.advanceTimersByTimeAsync(200)
+    expect(current.polite.textContent).toBe('')
+    expect(fallback.polite.textContent).toBe('FirstSecond')
+  })
+
+  it.each(['display: none', 'visibility: hidden'])(
+    'routes both priorities away from an ancestor with %s',
+    async (style) => {
+      const fallback = mount()
+      const current = mount()
+      current.root.style.cssText = style
+      announce('Saved')
+      announce('Warning', { politeness: 'assertive' })
+      await vi.advanceTimersByTimeAsync(200)
+      expect(fallback.polite.textContent).toBe('Saved')
+      expect(fallback.assertive.textContent).toBe('Warning')
+      expect(current.root.textContent).toBe('')
+    },
+  )
+
+  it('clears stale speech from the surviving region when its sibling changes', async () => {
+    const { attach, root, polite } = mount()
+    announce('Saved')
+    await vi.advanceTimersByTimeAsync(200)
+    expect(polite.textContent).toBe('Saved')
+    cleanups.push(attach('assertive', root.appendChild(document.createElement('div'))))
+    await vi.advanceTimersByTimeAsync(7000)
+    expect(polite.textContent).toBe('')
   })
 
   it('distinguishes hidden regions from missing announcers', () => {

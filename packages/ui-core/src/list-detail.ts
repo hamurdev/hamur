@@ -100,8 +100,8 @@ export function getListDetailFocusMove(input: ListDetailFocusInput): ListDetailP
     return focus === 'list' ? 'list' : view
   }
   if (focus === 'root') return lost ? view : null
-  if (focus !== view) return view
-  return input.from !== input.to && (lost || view === 'detail') ? view : null
+  if (lost || focus !== view) return view
+  return input.from !== input.to && view === 'detail' ? view : null
 }
 
 export const LIST_DETAIL_PANES_WARNING =

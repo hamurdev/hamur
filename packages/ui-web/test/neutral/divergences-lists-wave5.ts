@@ -421,7 +421,7 @@ const sortTransferNoChildrenFunction = [
   '<SortableList /> > markup > ignores an undefined entry of labels and keeps its English default',
   '<SortableList /> > markup > makes every Handle a tab stop, with no roving focus',
   '<SortableList /> > markup > merges the app’s aria-describedby with the instructions',
-  '<SortableList /> > markup > names the MoveButtons “left” and “right” in a horizontal list and a grid',
+  '<SortableList /> > markup > names horizontal moves by direction and grid moves by list order',
   '<SortableList /> > markup > names the first and last MoveButtons “to start” and “to end”, disabled where they do not apply',
   '<SortableList /> > markup > renders each Handle as a button of type "button" named "Reorder {name}", unpressed, with its shortcuts and touch-action none',
   '<SortableList /> > markup > renders no instructions element and no reference for an empty labels.instructions',

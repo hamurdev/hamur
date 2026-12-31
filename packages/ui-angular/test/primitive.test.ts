@@ -3,7 +3,15 @@
  * primitive: what is Angular's about it (host bindings, the consumer's own attributes, zoneless
  * change detection, outputs, DI, hydration). The conformance suite runs in `primitive-conformance`.
  */
-import { Component, Directive, computed, signal } from '@angular/core'
+import {
+  Component,
+  Directive,
+  ElementRef,
+  PendingTasks,
+  computed,
+  inject,
+  signal,
+} from '@angular/core'
 import type { Type } from '@angular/core'
 import { describe, expect, it, vi } from 'vitest'
 import { defineConformancePrimitive } from '../../../tests/ui/src/primitive/fixture'
@@ -81,6 +89,60 @@ describe('Angular renderer', () => {
       await settle()
       expect([...root.classList].slice().sort()).toEqual(['second', 'static'])
       w.stop()
+    })
+
+    it('replaces dynamic classes on an SVG host while keeping authored tokens', async () => {
+      const w = await world()
+      const App = w.host(
+        '<svg><g hamurConformanceRoot class="own" [className]="token"></g></svg>',
+        { token: (state: { checked: boolean }) => (state.checked ? 'active' : 'idle') },
+      )
+      const { container, flush: settle } = await render(App)
+      const group = container.querySelector('g')!
+      expect(group.getAttribute('class')).toBe('own idle')
+      w.instance().api.toggle()
+      await settle()
+      expect(group.getAttribute('class')).toBe('own active')
+      w.stop()
+    })
+
+    it('retains a static class after a matching dynamic token is removed', async () => {
+      const w = await world()
+      const App = w.host('<span hamurConformanceRoot class="own" [className]="token"></span>', {
+        token: (state: { checked: boolean }) => (state.checked ? 'active' : 'own idle'),
+      })
+      const { container, flush: settle } = await render(App)
+      const group = container.querySelector('span')!
+      expect(group.getAttribute('class')).toBe('own idle')
+      w.instance().api.toggle()
+      await settle()
+      expect(group.getAttribute('class')).toBe('own active')
+      w.stop()
+    })
+
+    it('leaves unchanged class tokens alone and restores a missing token on a state change', async () => {
+      const w = await world()
+      const App = w.host('<span hamurConformanceRoot class="static" className="part"></span>', {})
+      const { container, flush: settle } = await render(App)
+      const root = container.querySelector('span')!
+      expect(root.classList.contains('part')).toBe(true)
+      const changed = vi.fn()
+      const observer = new MutationObserver(changed)
+      observer.observe(root, { attributeFilter: ['class'] })
+      try {
+        w.instance().api.toggle()
+        await settle()
+        expect(root.getAttribute('aria-checked')).toBe('true')
+        expect(changed).not.toHaveBeenCalled()
+        root.classList.remove('part')
+        w.instance().api.toggle()
+        await settle()
+        expect(root.classList.contains('part')).toBe(true)
+        expect(root.classList.contains('static')).toBe(true)
+      } finally {
+        observer.disconnect()
+        w.stop()
+      }
     })
 
     it('writes class and style with classList and setProperty, keeping the consumer’s style', async () => {
@@ -355,6 +417,48 @@ describe('Angular renderer', () => {
       const item = root.querySelector('[data-key], span')!
       expect(item.id).not.toBe('')
       w.stop()
+    })
+
+    it('keeps static tokens and releases only dynamic classes after hydration', async () => {
+      const w = await world()
+      const markup = '<span hamurConformanceRoot class="own shared" [className]="token()"></span>'
+      const token = signal('shared loading')
+      let initial: string | null = null
+      @Directive({ selector: '[hamurConformanceRoot]' })
+      class ResolveToken {
+        private readonly element = inject(ElementRef<HTMLElement>)
+        private readonly pending = inject(PendingTasks)
+
+        ngAfterViewInit() {
+          this.pending.run(async () => {
+            await Promise.resolve()
+            initial = this.element.nativeElement.getAttribute('class')
+            token.set('shared idle idle')
+          })
+        }
+      }
+      const App = w.host(markup, { token }, [ResolveToken])
+      const { html, messages } = await serverRender(App)
+      expect(messages).toEqual([])
+      expect(initial).toBe('own shared loading')
+      const parsed = new DOMParser().parseFromString(html, 'text/html')
+      expect(parsed.querySelector('span')!.getAttribute('class')).toBe('own shared idle')
+      const hydrated = await hydrate(w.host(markup, { token }), html)
+      try {
+        expect(hydrated.messages).toEqual([])
+        expect(hydrated.stats).toMatch(/Angular hydrated \d+ component/)
+        const root = document.querySelector('[role="switch"]')!
+        expect(root.getAttribute('class')).toBe('own shared idle')
+        token.set('active')
+        await hydrated.app.whenStable()
+        expect(root.getAttribute('class')).toBe('own shared active')
+        token.set('')
+        await hydrated.app.whenStable()
+        expect(root.getAttribute('class')).toBe('own shared')
+      } finally {
+        hydrated.destroy()
+        w.stop()
+      }
     })
 
     it('hydrates with no NG0500, then applies the client key', async () => {

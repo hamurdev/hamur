@@ -201,6 +201,16 @@ describe('PhoneInputController', () => {
     expect(requestValue.mock.calls.at(-1)![1].reason).toBe('input-paste')
   })
 
+  it('reads a native replacement after a prevented Backspace', () => {
+    const { state, nativeInput, typeText, backspace } = setup({ country: 'TR', format: 'national' })
+    typeText('532')
+    backspace()
+    expect(state.value).toBe('+9053')
+    nativeInput('+44 7700 900123', 'insertReplacementText')
+    expect(state.country).toBe('GB')
+    expect(state.value).toBe('+447700900123')
+  })
+
   it('reads an autofill without beforeinput as one number', () => {
     const { input, state, nativeInput } = setup({ country: 'TR', format: 'national' })
     nativeInput('+44 7700 900123')
