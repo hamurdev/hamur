@@ -56,7 +56,7 @@ import { visuallyHidden } from '@hamur/ui-utils/visuallyHidden'
 import { nameSource } from './name-check'
 import { warn } from '@hamur/ui-utils/warn'
 import { INTERACTIVE_SELECTOR } from './interactive'
-import { FormReset } from './form-reset'
+import { DynamicFormReset, formOwner } from './form-reset'
 import { Frame, Timeout } from './popups/timeout'
 import type { FieldLike } from './primitive/fieldControl'
 import { GroupFieldLink } from './primitive/groupField'
@@ -145,7 +145,7 @@ export class TagsInputController {
   private root: HTMLElement | null = null
   private input: HTMLInputElement | null = null
   private editInput: HTMLInputElement | null = null
-  private readonly formReset = new FormReset(() => this.handleReset())
+  private readonly formReset = new DynamicFormReset(() => this.handleReset())
   private editing: EditSession | null = null
   private rejected: TagsInputError | null = null
   /** The input a composition runs in: a removed one ends without `compositionend` in Chromium. */
@@ -217,7 +217,7 @@ export class TagsInputController {
   // -------------------------------------------------------------------------------------------
 
   /** Registers the Root: its focus is tracked, a press on its empty area focuses the Input. */
-  setRootElement(element: HTMLElement | null) {
+  setRootElement(element: HTMLElement | null, form?: () => string | undefined) {
     if (element === this.root) {
       return
     }
@@ -226,11 +226,11 @@ export class TagsInputController {
       this.root.removeEventListener('focusout', this.handleFocusOut)
     }
     this.root = element
+    this.formReset.follow(element, () => element && formOwner(element, form?.(), this.input))
     if (element) {
       element.addEventListener('focusin', this.handleFocusIn)
       element.addEventListener('focusout', this.handleFocusOut)
     }
-    this.syncForm()
   }
 
   setListElement(element: HTMLElement | null) {
@@ -243,7 +243,6 @@ export class TagsInputController {
 
   setInputElement(element: HTMLInputElement | null) {
     this.input = element
-    this.syncForm()
   }
 
   getInputElement() {
@@ -260,15 +259,6 @@ export class TagsInputController {
 
   getStatusProps(): Props {
     return this.list.getStatusProps()
-  }
-
-  /** Listens for the `reset` of the form the Input belongs to. */
-  private syncForm() {
-    const form =
-      this.input?.form ??
-      (this.root ? (closest(this.root, 'form') as HTMLFormElement | null) : null) ??
-      null
-    this.formReset.watch(form, this.root)
   }
 
   private handleReset() {
@@ -1429,7 +1419,7 @@ function createApi(context: {
       const checks = new Timeout()
       let actions: TagsInputOptions['actionsRef']
       let disabled = isDisabled(view(), options())
-      controller.setRootElement(element)
+      controller.setRootElement(element, () => options().form)
       const sync = () => {
         const current = options()
         controller.list.syncOrder()
