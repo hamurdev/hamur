@@ -210,6 +210,17 @@ describe.skipIf(typeof document === 'undefined')('SectionNav in a browser', () =
       expect(nav.links[5].anchor.getBoundingClientRect().right).toBeCloseTo(right - 3, 0)
     })
 
+    it('keeps a Link inside the scroll padding of a strip with a bordered positioned Item', async () => {
+      const nav = strip(5)
+      nav.list.style.scrollPaddingRight = '8px'
+      const { item, anchor } = nav.links[5]
+      item.style.cssText = 'position: relative; border-left: 20px solid'
+      await frame()
+      const { left } = nav.list.getBoundingClientRect()
+      const right = left + nav.list.clientLeft + nav.list.clientWidth
+      expect(anchor.getBoundingClientRect().right).toBeCloseTo(right - 8, 0)
+    })
+
     it('scrolls to another active Link', async () => {
       const nav = strip(0)
       await frame()
