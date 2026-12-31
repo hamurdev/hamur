@@ -4,6 +4,7 @@ import { HAMUR_E2172, HAMUR_E2173, HAMUR_E2183, HAMUR_E2184 } from "../../../sha
 import { inFlight } from "../../in-flight.ts"
 import { namedDriver, readOnlyError, readsFiles, type StorageDriver } from "../index.ts"
 import { underPrefix } from "../keys.ts"
+import { memoryDriver } from "./memory.ts"
 
 export interface GithubDriverOptions {
   /** `owner/name`. */
@@ -37,11 +38,13 @@ const API_VERSION = "2022-11-28"
 const USER_AGENT = "hamur-storage-github"
 const READ_ONLY = "github driver is read-only"
 const SYMLINK = "120000"
+const HELD_BYTES = 33_554_432
 
 /**
  * A read-only view of a repository's files over the GitHub REST API with `fetch`. The tree of `<branch>:<dir>` comes from one
  * `git/trees/<branch>:<dir>?recursive=1` call and is cached for `ttl` seconds; `getKeys`, `hasItem` and `getMeta` answer from it, and
  * `getItem` fetches the file by the blob sha of that tree with the raw media type, so a listing and its contents are always one commit.
+ * A file's bytes are held by that sha, at most 32 MiB of them.
  * A path `a/b/c.json` is the key `a:b:c.json`; a file whose name contains `:` or `\` or ends in `$`, a symlink and a submodule have no key.
  * Files are read as values as values. `getMeta` gives `size` only: the Trees API has no modification time.
  */
@@ -133,6 +136,20 @@ export function githubDriver(options: GithubDriverOptions, sources: GithubSource
     return (await loading("tree", async () => (tree = await loadTree()))).entries
   }
 
+  const held = memoryDriver({ maxBytes: HELD_BYTES })
+  const fetching = inFlight<Uint8Array | undefined>()
+  async function download(key: string, sha: string): Promise<Uint8Array | undefined> {
+    const response = await get(`/repos/${repo}/git/blobs/${sha}`, "application/vnd.github.raw+json")
+    if (response.status === 404) {
+      await response.body?.cancel()
+      return undefined
+    }
+    if (!response.ok) throw await failure(response, `GET blob of ${key.replaceAll(":", "/")}`)
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    await held.setItem(sha, bytes)
+    return bytes
+  }
+
   const readOnly = async (): Promise<never> => {
     throw readOnlyError(READ_ONLY)
   }
@@ -142,13 +159,11 @@ export function githubDriver(options: GithubDriverOptions, sources: GithubSource
       async getItem(key) {
         const entry = (await entries()).get(key)
         if (!entry) return undefined
-        const response = await get(`/repos/${repo}/git/blobs/${entry.sha}`, "application/vnd.github.raw+json")
-        if (response.status === 404) {
-          await response.body?.cancel()
-          return undefined
-        }
-        if (!response.ok) throw await failure(response, `GET blob of ${key.replaceAll(":", "/")}`)
-        return new Uint8Array(await response.arrayBuffer())
+        const kept = await held.getItem(entry.sha)
+        if (kept) return kept
+        // Keyed by the file name as well, so that a failure names the file that was asked for.
+        const bytes = await fetching(`${entry.sha}:${key}`, () => download(key, entry.sha))
+        return bytes?.slice()
       },
       async hasItem(key) {
         return (await entries()).has(key)

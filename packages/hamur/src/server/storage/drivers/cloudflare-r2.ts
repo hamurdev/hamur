@@ -2,13 +2,17 @@ import { DiagnosticError } from "../../../shared/diagnostic-link.ts"
 import { HAMUR_E2172, HAMUR_E2177 } from "../../../shared/diagnostics/texts/server.ts"
 import { once } from "../../in-flight.ts"
 import { workersEnv } from "../cloudflare.ts"
-import { unwrap, wrap, wrappedMeta } from "../envelope.ts"
+import { presentKeys } from "../each-key.ts"
+import { HEADER_MAX, unwrap, wrap, wrappedMeta } from "../envelope.ts"
 import { namedDriver, type StorageDriver } from "../index.ts"
 import { underPrefix } from "../keys.ts"
 
 /** The part of an R2 bucket binding the driver uses. */
 export interface R2Bucket {
-  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>
+  get(
+    key: string,
+    options?: { range: { offset: number; length: number } },
+  ): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>
   put(key: string, value: ArrayBuffer | ArrayBufferView): Promise<unknown>
   delete(keys: string | string[]): Promise<void>
   list(options?: {
@@ -59,6 +63,17 @@ export function cloudflareR2Driver(
     return unwrap(new Uint8Array(await object.arrayBuffer()), `r2:${full(key)}`)
   }
 
+  async function hasItem(key: string): Promise<boolean> {
+    const objects = await bucket()
+    // A ranged read of an object that holds no bytes fails, with no error code to tell it by.
+    const object = await objects
+      .get(full(key), { range: { offset: 0, length: HEADER_MAX } })
+      .catch(() => objects.get(full(key)))
+    if (object === null) return false
+    const bytes = new Uint8Array(await object.arrayBuffer())
+    return wrappedMeta(bytes, bytes.length, `r2:${full(key)}`) !== undefined
+  }
+
   async function keysUnder(prefix: string): Promise<string[]> {
     const keys: string[] = []
     let cursor: string | undefined
@@ -78,15 +93,11 @@ export function cloudflareR2Driver(
     async setItem(key, value, expires) {
       await (await bucket()).put(full(key), wrap(value, expires))
     },
-    hasItem: async (key) => (await read(key)) !== undefined,
+    hasItem,
     async removeItem(key) {
       await (await bucket()).delete(full(key))
     },
-    async getKeys(prefix) {
-      const keys: string[] = []
-      for (const key of await keysUnder(prefix)) if ((await read(key)) !== undefined) keys.push(key)
-      return keys
-    },
+    getKeys: async (prefix) => presentKeys(await keysUnder(prefix), hasItem),
     async clear(prefix) {
       const keys = (await keysUnder(prefix)).map(full)
       for (let at = 0; at < keys.length; at += DELETE_BATCH)

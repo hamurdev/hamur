@@ -144,7 +144,7 @@ describe("a tenant source", () => {
     setSystemTime(start + 6_000)
     await get("http://d.com/")
     expect(count("d.com")).toBe(2)
-    setSystemTime(start + 29_000)
+    setSystemTime(start + 19_000)
     await get("http://c.com/")
     expect(count("c.com")).toBe(1)
     setSystemTime(start + 31_000)
@@ -597,7 +597,7 @@ describe("siteOfTenant with byId", () => {
     expect(await siteOfTenant("c")).toBeUndefined()
     setSystemTime(new Date("2026-12-18T00:00:11Z"))
     expect(await siteOfTenant("c")).toMatchObject({ tenant: "c" })
-    setSystemTime(new Date("2026-12-18T00:01:10Z"))
+    setSystemTime(new Date("2026-12-18T00:00:50Z"))
     expect(await siteOfTenant("c")).toMatchObject({ tenant: "c" })
     expect(ids).toEqual(["c", "c"])
     setSystemTime(new Date("2026-12-18T00:01:12Z"))
@@ -797,6 +797,270 @@ describe("a forgotten host", () => {
       expect((await resolver.byId("a"))?.tenant).toBe("a")
       expect(asked).toEqual(withById ? ["a"] : [])
     }
+  })
+})
+
+describe("a kept answer near its end", () => {
+  const START = Date.parse("2026-12-18T00:00:00Z")
+  const at = (seconds: number) => setSystemTime(START + seconds * 1000)
+  const turns = async (count = 20) => {
+    for (let i = 0; i < count; i++) await Promise.resolve()
+  }
+
+  /** A resolver whose lookups wait for `answers[n]`, the n-th of them started. */
+  function slow(more: Partial<TenantSource> = {}, background = true) {
+    const asked: string[] = []
+    const answers: Array<PromiseWithResolvers<Answer | undefined>> = []
+    const errors: string[] = []
+    const wait = (name: string) => {
+      asked.push(name)
+      const answer = Promise.withResolvers<Answer | undefined>()
+      answers.push(answer)
+      return answer.promise
+    }
+    const resolver = createTenantResolver({
+      site: resolveSite(siteBase({ url: "https://example.com" }, "production"), {}, "bun"),
+      tenants: new Map(),
+      source: { lookup: wait, ...more },
+      baseHosts: () => ["example.com"],
+      ...(background ? { background: (work: () => Promise<unknown>) => (void work(), true) } : {}),
+      warn: () => {},
+      error: (message) => void errors.push(message),
+    })
+    const first = async (answer: Answer = C) => {
+      at(0)
+      const found = resolver.resolve("c.com")
+      answers[0]!.resolve(answer)
+      await found
+    }
+    return { resolver, asked, answers, errors, wait, first }
+  }
+
+  test("is asked again by the first request in the last third of maxAge, and no request waits", async () => {
+    const { resolver, asked, answers, first } = slow()
+    await first()
+    at(19)
+    await resolver.resolve("c.com")
+    expect(asked).toHaveLength(1)
+    at(20)
+    for (let i = 0; i < 3; i++) expect(await resolver.resolve("c.com")).toMatchObject({ name: "C" })
+    expect(asked).toEqual(["c.com", "c.com"])
+    answers[1]!.resolve({ ...C, name: "New" })
+    await turns()
+    at(39)
+    expect(await resolver.resolve("c.com")).toMatchObject({ name: "New" })
+    expect(asked).toHaveLength(2)
+  })
+
+  test("is not asked again for a host nobody asks for, nor where nothing holds the lookup", async () => {
+    const quiet = slow()
+    await quiet.first()
+    at(29)
+    await turns()
+    expect(quiet.asked).toHaveLength(1)
+    const unheld = slow({}, false)
+    await unheld.first()
+    at(29)
+    expect(await unheld.resolver.resolve("c.com")).toMatchObject({ tenant: "c" })
+    expect(unheld.asked).toHaveLength(1)
+  })
+
+  test("stays until its end when the lookup fails, which is logged and tried once", async () => {
+    const { resolver, asked, answers, errors, first } = slow()
+    await first()
+    at(21)
+    await resolver.resolve("c.com")
+    answers[1]!.reject(new Error("database is down"))
+    await turns()
+    at(29)
+    for (let i = 0; i < 3; i++) expect(await resolver.resolve("c.com")).toMatchObject({ tenant: "c" })
+    expect(asked).toHaveLength(2)
+    expect(errors).toEqual(['site.tenants: the tenant source failed for host "c.com": database is down'])
+    at(30)
+    const late = resolver.resolve("c.com")
+    answers[2]!.reject(new Error("database is down"))
+    await expect(late).rejects.toThrow("database is down")
+  })
+
+  test("is not served past its end while the lookup hangs: a request joins it until its time limit", async () => {
+    jest.useFakeTimers()
+    const { resolver, asked, errors, first } = slow()
+    await first()
+    at(27)
+    expect(await resolver.resolve("c.com")).toMatchObject({ tenant: "c" })
+    jest.advanceTimersByTime(3_000)
+    at(30)
+    const joined = resolver.resolve("c.com").catch((error: Error) => error.message)
+    expect(asked).toHaveLength(2)
+    jest.advanceTimersByTime(2_000)
+    expect(await joined).toBe("the lookup did not answer in 5 seconds")
+    expect(errors).toHaveLength(1)
+    void resolver.resolve("c.com").catch(() => {})
+    expect(asked).toHaveLength(3)
+  })
+
+  test("ends at once when the lookup finds no tenant any more", async () => {
+    const { resolver, asked, answers, first } = slow()
+    await first()
+    at(20)
+    expect(await resolver.resolve("c.com")).toMatchObject({ tenant: "c" })
+    answers[1]!.resolve(undefined)
+    await turns()
+    expect(await resolver.resolve("c.com")).toBeUndefined()
+    expect(asked).toHaveLength(2)
+  })
+
+  test("does not come back when a forget overtakes the lookup, at any turn of its answer", async () => {
+    for (let turn = 0; turn < 12; turn++) {
+      const { resolver, answers, first } = slow()
+      await first({ ...C, name: "Old" })
+      at(20)
+      await resolver.resolve("c.com")
+      answers[1]!.resolve({ ...C, name: "Old" })
+      await turns(turn)
+      resolver.forget(["c.com"])
+      await turns()
+      const next = resolver.resolve("c.com")
+      answers[2]!.resolve({ ...C, name: "New" })
+      expect([turn, (await next)?.name]).toEqual([turn, "New"])
+      expect((await resolver.resolve("c.com"))?.name).toBe("New")
+    }
+  })
+
+  test("of siteOfTenant is asked again by id, once for the request's host and the id together", async () => {
+    const answers: Array<PromiseWithResolvers<Answer | undefined>> = []
+    const ids: string[] = []
+    const { resolver, asked } = slow({
+      byId(id) {
+        ids.push(id)
+        answers.push(Promise.withResolvers<Answer | undefined>())
+        return answers.at(-1)!.promise
+      },
+    })
+    at(0)
+    const found = resolver.byId("c")
+    answers[0]!.resolve(C)
+    await found
+    at(20)
+    for (let i = 0; i < 2; i++) expect(await resolver.byId("c")).toMatchObject({ name: "C" })
+    expect(await resolver.resolve("c.com")).toMatchObject({ name: "C" })
+    expect([ids, asked]).toEqual([["c", "c"], []])
+    answers[1]!.resolve({ ...C, name: "New" })
+    await turns()
+    at(39)
+    expect(await resolver.byId("c")).toMatchObject({ name: "New" })
+    at(45)
+    await resolver.byId("c")
+    expect(ids).toHaveLength(3)
+    answers[2]!.resolve(undefined)
+    await turns()
+    expect(await resolver.byId("c")).toBeUndefined()
+    expect(ids).toHaveLength(3)
+  })
+
+  test("of siteOfTenant does not come back after byId found no tenant, once its miss has ended", async () => {
+    for (const missMaxAge of [5, 0]) {
+      let answer: Answer | undefined = C
+      const ids: string[] = []
+      const { resolver } = slow({ missMaxAge, byId: async (id) => (ids.push(id), answer) })
+      at(20)
+      expect(await resolver.byId("c")).toMatchObject({ name: "C" })
+      answer = undefined
+      at(41)
+      expect(await resolver.byId("c")).toMatchObject({ name: "C" })
+      await turns()
+      expect([missMaxAge, await resolver.byId("c")]).toEqual([missMaxAge, undefined])
+      at(47)
+      expect([missMaxAge, await resolver.byId("c")]).toEqual([missMaxAge, undefined])
+      expect(ids).toHaveLength(missMaxAge ? 3 : 4)
+      answer = C
+      at(53)
+      expect(await resolver.byId("c")).toMatchObject({ name: "C" })
+    }
+  })
+
+  function handlerOf(runtime: string, lookup: TenantSource["lookup"], byId?: TenantSource["byId"]) {
+    return createAppHandler({
+      routes: [],
+      adapter: { render: async () => ({ body: "" }) },
+      rootId: "r",
+      runtime: { name: runtime },
+      asyncContext: () => new AsyncLocalStorage<RequestStore>(),
+      site: siteBase({ url: "https://example.com" }, "production"),
+      siteEnv: {},
+      tenantSource: { lookup, ...(byId ? { byId } : {}) },
+      server: { logLevel: "silent" },
+      serverRoutes: rawRoutes([
+        {
+          name: "id",
+          path: "/id",
+          handler: async () => ({ default: (event: HamurEvent) => useSiteConfig(event).tenant }),
+        },
+      ]),
+    } as unknown as Parameters<typeof createAppHandler>[0])
+  }
+
+  test("is asked again under the platform's waitUntil, and not where a function has none", async () => {
+    at(0)
+    const answers: Array<(answer: Answer) => void> = []
+    const { fetch } = handlerOf("cloudflare", () => new Promise((resolve) => answers.push(resolve)))
+    const get = async (waitUntil?: (promise: Promise<unknown>) => void) =>
+      (await fetch(new Request("http://c.com/id"), waitUntil ? { waitUntil } : {})).text()
+    const first = get()
+    while (!answers.length) await new Promise((resolve) => setTimeout(resolve, 0))
+    answers[0]!(C)
+    expect(await first).toBe("c")
+    at(20)
+    expect(await get()).toBe("c")
+    expect(answers).toHaveLength(1)
+    const held: Promise<unknown>[] = []
+    expect(await get((promise) => void held.push(promise))).toBe("c")
+    expect(answers).toHaveLength(2)
+    let ended = false
+    const all = Promise.all(held).then(() => (ended = true))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(ended).toBe(false)
+    answers[1]!(C)
+    await all
+  })
+
+  test("is asked again outside the caller's async contexts, such as an open transaction", async () => {
+    const transaction = new AsyncLocalStorage<string>()
+    const seen: unknown[] = []
+    handlerOf(
+      "bun",
+      async () => undefined,
+      async () => (seen.push(transaction.getStore()), C),
+    )
+    at(0)
+    await transaction.run("open", () => siteOfTenant("c"))
+    at(20)
+    await transaction.run("open", () => siteOfTenant("c"))
+    expect(seen).toEqual(["open", undefined])
+  })
+
+  test("is waited for by a close, after which no answer is asked again", async () => {
+    at(0)
+    const answers: Array<(answer: Answer) => void> = []
+    const handler = handlerOf("node", (host) =>
+      answers.length
+        ? new Promise((resolve) => answers.push(resolve))
+        : (answers.push(() => {}), Promise.resolve({ ...C, hosts: [host] })),
+    )
+    const get = async () => (await handler.fetch(new Request("http://c.com/id"))).text()
+    await get()
+    at(20)
+    expect(await get()).toBe("c")
+    expect(answers).toHaveLength(2)
+    let closed = false
+    const closing = Promise.resolve(handler.close!()).then(() => (closed = true))
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    expect(closed).toBe(false)
+    answers[1]!(C)
+    await closing
+    at(41)
+    expect(await get()).toBe("c")
+    expect(answers).toHaveLength(2)
   })
 })
 

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   spikes:
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-4x8-with-cache
+      - nscloud-ubuntu-24.04-amd64-4x8-with-cache;job.priority=${{ github.event.pull_request.number || 1 }}
       - nscloud-cache-tag-hamur-public
       - nscloud-cache-allow-commit-from-main
       - nscloud-cache-size-20gb

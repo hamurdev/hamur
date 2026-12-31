@@ -171,11 +171,18 @@ export interface SocketBinding {
   queued?: number
 }
 
+/** What the node socket keeps of one publish for its other subscribers: the payload, its frame, and a deflated frame per window size (`undefined` when the deflate failed). */
+export interface SharedFrame {
+  payload?: Uint8Array
+  plain?: Uint8Array
+  deflated?: Map<number, Promise<Uint8Array | undefined>>
+}
+
 /** The socket a preset hands to `socketHandlers`: Bun's `ServerWebSocket` has this shape, its topic methods included; a socket without them uses the handlers' `TopicMap`. */
 export interface PlatformSocket {
   data: SocketBinding
-  /** `compress`: the route's `compress`, which Bun reads per message. */
-  send(data: WebSocketData, compress?: boolean): unknown
+  /** `compress`: the route's `compress`, which Bun reads per message. `shared`: the same object for every socket that one publish sends `data` to. */
+  send(data: WebSocketData, compress?: boolean, shared?: SharedFrame): unknown
   /** The bytes queued and not written yet; a socket without it reports `0` and is never closed for backpressure by Hamur. */
   getBufferedAmount?(): number
   /** Sends a ping; a socket with it gets the route's idle and ping timer, one without it (cloudflare, the `hamur dev` relay) none. */
@@ -261,10 +268,13 @@ export class TopicMap {
   publish(topic: string, data: WebSocketData, sender?: PlatformSocket, json?: JsonForm, value = false): void {
     const form = json ?? topicForm(data, value)
     this.readers?.deliver(topic, { frame: data, value })
+    const asIs: SharedFrame = {}
+    const asJson: SharedFrame = {}
     for (const socket of this.#subscribers.get(topic) ?? []) {
       if (socket === sender) continue
       try {
-        socket.send(hasSchema(socket.data.hooks) ? form() : data)
+        const message = hasSchema(socket.data.hooks) ? form() : data
+        socket.send(message, undefined, message === data ? asIs : asJson)
       } catch {
         // workerd throws on a send to a socket that is closing; that subscriber must not stop the others.
       }

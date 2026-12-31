@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test"
+import { afterEach, beforeEach, describe, expect, jest, setSystemTime, test } from "bun:test"
 import { join } from "node:path"
 import { createLogger, type LogRecord } from "../../log/index.ts"
 import { createOtlpExporter, encodeTraces, parsePairs, type OtlpEnv, type OtlpOptions } from "./otlp.ts"
+import { createOtlpLogSink } from "./otlp-logs.ts"
+import { createOtlpMetricExporter } from "./otlp-metrics.ts"
 import { createBatchProcessor } from "./processor.ts"
 import { createResource, type ReadonlySpan, type SpanAttributes } from "./trace.ts"
 import { diagnostic } from "../../shared/diagnostics/index.ts"
@@ -446,5 +448,128 @@ describe("retry on the fake clock", () => {
     answers.push(new Response("", { status: 500 }))
     expect(await start()).toBe(diagnostic("HAMUR_E2421", "OTLP export dropped 1 spans: HTTP 500"))
     expect(calls).toHaveLength(2)
+  })
+})
+
+describe("a collector that gives no answer, with pause", () => {
+  const real = globalThis.fetch
+  const START = Date.parse("2026-01-01T00:00:00Z")
+  const URL = "http://collector.invalid/v1/traces"
+  let calls = 0
+  let answer: () => Promise<Response>
+
+  const silent = () => Promise.reject(new DOMException("timed out", "TimeoutError"))
+  const refused = () => Promise.reject(Object.assign(new Error("refused"), { code: "ECONNREFUSED" }))
+  const fine = async () => new Response("{}")
+  const at = (ms: number) => void setSystemTime(new Date(START + ms))
+  const dropped = (reason: string) => diagnostic("HAMUR_E2421", `OTLP export dropped 1 spans: ${reason}`)
+
+  beforeEach(() => {
+    calls = 0
+    answer = silent
+    at(0)
+    globalThis.fetch = (async () => (calls++, answer())) as unknown as typeof fetch
+  })
+  afterEach(() => {
+    globalThis.fetch = real
+    setSystemTime()
+  })
+
+  function sender(pause = true) {
+    const otlp = createOtlpExporter({ endpoint: URL }, {}, logger().log, pause)!
+    return () =>
+      otlp.export(spans(1), RESOURCE).then(
+        () => "quiet",
+        (error: Error) => error.message,
+      )
+  }
+
+  test("a timeout stops the posts for 30 s, then one is tried; only the start is reported", async () => {
+    const send = sender()
+    expect(await send()).toBe(dropped("timed out after 10000 ms; exports pause for 30 s"))
+    at(29_999)
+    expect([await send(), await send()]).toEqual(["quiet", "quiet"])
+    expect(calls).toBe(1)
+    at(30_000)
+    expect(await send()).toBe("quiet")
+    expect(calls).toBe(2)
+    at(59_999)
+    await send()
+    expect(calls).toBe(2)
+    answer = fine
+    at(60_000)
+    await send()
+    await send()
+    expect(calls).toBe(4)
+    answer = silent
+    expect(await send()).toBe(dropped("timed out after 10000 ms; exports pause for 30 s"))
+  })
+
+  test("posts that fail side by side report one start, and one of them tries again", async () => {
+    const send = sender()
+    const first = await Promise.all([send(), send()])
+    expect(first.filter((result) => result === "quiet")).toHaveLength(1)
+    expect(calls).toBe(2)
+    at(30_000)
+    await Promise.all([send(), send(), send()])
+    expect(calls).toBe(3)
+  })
+
+  test("a refused connection is retried before the pause, and tried once after it", async () => {
+    answer = refused
+    const send = sender()
+    expect(await send()).toBe(dropped("request failed (ECONNREFUSED); exports pause for 30 s"))
+    expect(calls).toBe(2)
+    at(31_000)
+    expect(await send()).toBe("quiet")
+    expect(calls).toBe(3)
+  }, 5000)
+
+  for (const status of [429, 503]) {
+    test(`a ${status} keeps the retry and starts no pause`, async () => {
+      answer = async () => new Response("", { status, headers: { "retry-after": "0" } })
+      const send = sender()
+      expect([await send(), await send()]).toEqual([dropped(`HTTP ${status}`), dropped(`HTTP ${status}`)])
+      expect(calls).toBe(4)
+    })
+  }
+
+  test("without pause every post waits for the collector", async () => {
+    const send = sender(false)
+    expect([await send(), await send()]).toEqual([
+      dropped("timed out after 10000 ms"),
+      dropped("timed out after 10000 ms"),
+    ])
+    expect(calls).toBe(2)
+  })
+
+  test("metrics pause with delta temporality, logs without their timer", async () => {
+    const snapshot = {
+      start: START,
+      time: START,
+      metrics: [{ name: "n", description: "", unit: "", type: "counter" as const, points: [] }],
+    }
+    for (const [temporality, expected] of [
+      ["delta", 1],
+      ["cumulative", 2],
+    ] as const) {
+      calls = 0
+      const otlp = createOtlpMetricExporter({ endpoint: URL }, {}, logger().log, RESOURCE, temporality)!
+      for (let i = 0; i < 2; i++) await otlp.export(snapshot).catch(() => {})
+      expect(calls).toBe(expected)
+    }
+    for (const [timer, expected] of [
+      [false, 1],
+      [true, 2],
+    ] as const) {
+      calls = 0
+      const { log } = logger()
+      const sink = createOtlpLogSink({ endpoint: URL, batch: 1 }, {}, log, { resource: RESOURCE, timer })!
+      for (let i = 0; i < 2; i++) {
+        sink.write({ level: "info", time: START, msg: "m", bindings: {}, fields: {} })
+        await sink.flush!()
+      }
+      expect(calls).toBe(expected)
+    }
   })
 })

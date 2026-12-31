@@ -195,6 +195,51 @@ describe("plans", () => {
     expect(plans.groups.get(operation.selectionSet.selections[0] as FieldNode)).toHaveLength(8)
   })
 
+  test("the plan store reports what a run adds to it, and nothing for what it drops with the request", async () => {
+    const { run, plans } = await setup({})
+    let bytes = 0
+    Object.assign(plans, { onGrow: (added: number) => (bytes += added) })
+    const names = ["a", "b", "c", "d"]
+    const source = `query(${names.map((name) => `$${name}: Boolean!`).join(" ")}) {
+      user { name }
+      ${names.map((name) => `user @include(if: $${name}) { name ${name}: name }`).join("\n")}
+    }`
+    const runAll = async () => {
+      for (let bits = 0; bits < 16; bits++)
+        await run(source, Object.fromEntries(names.map((name, index) => [name, !!(bits & (1 << index))])))
+    }
+    await runAll()
+    const kept = bytes
+    expect(kept).toBeGreaterThan(0)
+    await runAll()
+    expect(bytes).toBe(kept)
+  })
+
+  test("the plan store reports merged fields, repeated selections and each object type of a per-request selection", async () => {
+    const types = Array.from({ length: 20 }, (_, i) => `type T${i} implements Node { id: Int }`).join("\n")
+    const source = `interface Node { id: Int } ${types} type Query { nodes: [Node!]! }`
+    const schema = buildSchema([{ file: "q.graphql", document: parse(source) }]).schema!
+    const nodes = Array.from({ length: 20 }, (_, i) => ({ __typename: `T${i}` }))
+    const { run, plans } = await setup({ Query: { nodes: () => nodes } }, schema)
+    let bytes = 0
+    Object.assign(plans, { onGrow: (added: number) => (bytes += added) })
+    const added = async (query: string, variables = {}) => {
+      const before = bytes
+      delete plans.fragments
+      expect((await run(query, variables)).errors).toBeUndefined()
+      return bytes - before
+    }
+    const ids = "id ".repeat(1000)
+    const aliases = Array.from({ length: 1000 }, (_, i) => `a${i}: id`).join(" ")
+    expect(await added(`{ nodes { ${ids} } }`)).toBeGreaterThan(20 * 1000 * 8)
+    const once = await added(`{ a: nodes { ...F } } fragment F on Node { ${aliases} }`)
+    const twice = await added(`{ a: nodes { ...F } b: nodes { ...F } } fragment F on Node { ${aliases} }`)
+    expect(twice - once).toBeGreaterThan(20 * 1000 * 8)
+    const fixed = await added("query($v: Boolean!) { nodes { id } }", { v: true })
+    const dynamic = await added("query($v: Boolean!) { nodes { id @include(if: $v) } }", { v: true })
+    expect(dynamic).toBeGreaterThan(fixed / 2)
+  })
+
   test("an input field or variable named like a member of Object.prototype is absent until it is given", async () => {
     const schema = buildSchema([
       {

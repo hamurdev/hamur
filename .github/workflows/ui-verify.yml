@@ -45,7 +45,8 @@ concurrency:
 env:
   TZ: UTC
 
-# Namespace schedules a numbered priority before unnumbered jobs when capacity is scarce.
+# Namespace schedules a numbered priority before unnumbered jobs when capacity is scarce, and the lowest number first, so the
+# oldest pull request goes first here as in every workflow.
 # Keep the normal runner pools for main, nightly and manual runs.
 jobs:
   # A push to main of a pull request whose head passed this workflow on a commit of main, when main changed none of the
@@ -55,7 +56,7 @@ jobs:
   gate:
     if: ${{ !github.event.pull_request.draft && (github.event_name == 'push' || github.event_name == 'pull_request') }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
+      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -127,7 +128,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-${{ matrix.size || '8x16' }}${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
+      - nscloud-ubuntu-24.04-amd64-${{ matrix.size || '8x16' }}${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: ${{ matrix.timeout || 45 }}
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -198,7 +199,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && needs.gate.outputs.tested != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
+      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: 10
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -239,7 +240,7 @@ jobs:
     needs: [gate, plan]
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.inert != 'true' && needs.gate.outputs.tested != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -344,7 +345,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
@@ -408,7 +409,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && needs.gate.outputs.skip != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -448,7 +449,7 @@ jobs:
     needs: gate
     if: ${{ !github.event.pull_request.draft && !cancelled() && needs.gate.outputs.skip != 'true' }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
+      - nscloud-ubuntu-24.04-amd64-8x16${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: 45
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -519,7 +520,7 @@ jobs:
     needs: [gate, verify, tests, showcase-ssr, site-size, nuxt]
     if: ${{ !github.event.pull_request.draft && !cancelled() && github.event_name == 'pull_request' && (needs.gate.outputs.skip == 'true' || (needs.verify.result == 'success' && needs.tests.result == 'success' && needs.showcase-ssr.result == 'success' && needs.site-size.result == 'success' && needs.nuxt.result == 'success')) }}
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && ';job.priority=1' || '' }}
+      - nscloud-ubuntu-24.04-amd64-2x4${{ github.event_name == 'pull_request' && format(';job.priority={0}', github.event.pull_request.number) || '' }}
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -1,9 +1,11 @@
 import { expect, spyOn, test } from "bun:test"
+import { Writable } from "node:stream"
 import * as zlib from "node:zlib"
 import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib"
 import { throughPlatform } from "../runtime/handler/platform-steps.ts"
 import { answerFile, staticHeaders } from "../shared/static.ts"
 import { acceptedCodings } from "../shared/accept.ts"
+import { writeNodeBody } from "./node-body.ts"
 import { compressionSteps, negotiate, packedCache, SYNC_COMPRESS_LIMIT } from "./encode.ts"
 import { holdBody, markBufferedBody, markReadyBody } from "../server/handler.ts"
 import type { CompressCoding } from "../config/types.ts"
@@ -559,3 +561,265 @@ test("a producer error reaches a stalled gzip consumer before its next read", as
     gzip.mockRestore()
   }
 }, 2000)
+
+const CODINGS = ["gzip", "deflate", "br", "zstd"] as const
+const ENCODERS = {
+  gzip: "createGzip",
+  deflate: "createDeflate",
+  br: "createBrotliCompress",
+  zstd: "createZstdCompress",
+} as const
+const anyCoding = { threshold: 1024, encodings: [...CODINGS] }
+const row = (index: number) => `{"id":${index},"title":"Row number ${index}"}\n`
+const rows = (count: number) => Array.from({ length: count }, (_, index) => row(index)).join("")
+
+/** A body that gives one chunk per read and asks its source for none ahead. */
+const pulled = (pull: (controller: ReadableStreamDefaultController<Uint8Array>) => void | Promise<void>) =>
+  new ReadableStream<Uint8Array>({ pull }, { highWaterMark: 0 })
+
+async function encoded(body: ReadableStream<Uint8Array>, coding: CompressCoding) {
+  const create = zlib[ENCODERS[coding]] as () => zlib.Gzip
+  const calls = { writes: [] as unknown[], flushes: 0, encoder: undefined as zlib.Gzip | undefined }
+  const made = spyOn(zlib, ENCODERS[coding]).mockImplementation(((...options: []) => {
+    const encoder = (calls.encoder = create(...options))
+    const { write, flush } = encoder
+    encoder.write = ((chunk: unknown, ...rest: unknown[]) => {
+      if (chunk instanceof Uint8Array && chunk.length) calls.writes.push(chunk)
+      return Reflect.apply(write, encoder, [chunk, ...rest])
+    }) as typeof write
+    encoder.flush = ((...rest: unknown[]) => {
+      calls.flushes++
+      return Reflect.apply(flush, encoder, rest)
+    }) as typeof flush
+    return encoder
+  }) as never)
+  try {
+    return { response: await served(() => html(body), anyCoding).get({ "accept-encoding": coding }), calls }
+  } finally {
+    made.mockRestore()
+  }
+}
+
+test("small chunks that are ready together are flushed together, at each coding", async () => {
+  const clock = spyOn(performance, "now").mockReturnValue(0)
+  try {
+    for (const coding of CODINGS) {
+      let index = 0
+      const body = pulled((controller) =>
+        index < 1000 ? controller.enqueue(new TextEncoder().encode(row(index++))) : controller.close(),
+      )
+      const { response, calls } = await encoded(body, coding)
+      expect(await text(response, decoders[coding])).toBe(rows(1000))
+      expect(calls.flushes).toBeLessThan(20)
+    }
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+test("a source that takes long for each chunk is not read ahead by more than one chunk per flush", async () => {
+  let now = 0
+  const clock = spyOn(performance, "now").mockImplementation(() => now)
+  try {
+    let index = 0
+    const body = pulled((controller) => {
+      now += 1
+      if (index < 40) controller.enqueue(new TextEncoder().encode(row(index++)))
+      else controller.close()
+    })
+    const { response, calls } = await encoded(body, "br")
+    expect(await text(response, brotliDecompressSync)).toBe(rows(40))
+    expect(calls.flushes).toBeGreaterThanOrEqual(40)
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+const soFar: Record<CompressCoding, (bytes: Uint8Array) => Uint8Array> = {
+  gzip: (bytes) => gunzipSync(bytes, { finishFlush: zlib.constants.Z_SYNC_FLUSH }),
+  deflate: (bytes) => inflateSync(bytes, { finishFlush: zlib.constants.Z_SYNC_FLUSH }),
+  br: (bytes) => brotliDecompressSync(bytes, { finishFlush: zlib.constants.BROTLI_OPERATION_FLUSH }),
+  zstd: (bytes) => zstdDecompressSync(bytes, { finishFlush: zlib.constants.ZSTD_e_flush }),
+}
+
+test("a chunk that comes alone can be decoded before the next one exists, and the read left waiting gets that one", async () => {
+  for (const coding of CODINGS) {
+    let give!: (chunk: string) => void
+    let waiting = Promise.withResolvers<void>()
+    const body = pulled(async (controller) => {
+      const chunk = new Promise<string>((resolve) => (give = resolve))
+      waiting.resolve()
+      controller.enqueue(new TextEncoder().encode(await chunk))
+    })
+    const { response, calls } = await encoded(body, coding)
+    const reader = response.body!.getReader()
+    const parts: Uint8Array[] = []
+    for (let index = 0; index < 5; index++) {
+      await waiting.promise
+      waiting = Promise.withResolvers<void>()
+      give(row(index))
+      let decoded = ""
+      while (decoded !== rows(index + 1)) {
+        const part = await reader.read()
+        expect(part.done).toBe(false)
+        parts.push(part.value!)
+        decoded = new TextDecoder().decode(soFar[coding](Buffer.concat(parts)))
+      }
+      expect(calls.writes).toHaveLength(index + 1)
+    }
+    await reader.cancel()
+    expect(body.locked).toBe(false)
+  }
+})
+
+test("a source that writes each chunk into the same memory is sent as it was at each read", async () => {
+  const shared = new Uint8Array(20_000)
+  const sizes = [40, 40, 20_000, 40, 9_000, 40, 2_500, 2_500, 40]
+  let index = 0
+  const body = pulled((controller) => {
+    if (index === sizes.length) return controller.close()
+    controller.enqueue(shared.subarray(0, sizes[index]!).fill(97 + index))
+    index++
+  })
+  const { response } = await encoded(body, "gzip")
+  const expected = sizes.map((size, at) => String.fromCharCode(97 + at).repeat(size)).join("")
+  expect(await text(response, gunzipSync)).toBe(expected)
+})
+
+test("a chunk larger than what is gathered goes to the encoder as it is", async () => {
+  const large = new Uint8Array(100_000).fill(97)
+  const chunks = [new TextEncoder().encode("before"), large, new TextEncoder().encode("after")]
+  const body = pulled((controller) => {
+    const chunk = chunks.shift()
+    if (chunk) controller.enqueue(chunk)
+    else controller.close()
+  })
+  const { response, calls } = await encoded(body, "gzip")
+  expect(await text(response, gunzipSync)).toBe(`before${"a".repeat(100_000)}after`)
+  expect(calls.writes).toContain(large)
+})
+
+test("the chunks read before a failure arrive before it for a client that reads on", async () => {
+  const failure = new Error("source failed")
+  let index = 0
+  const body = pulled((controller) => {
+    if (index === 500) throw failure
+    controller.enqueue(new TextEncoder().encode(row(index++)))
+  })
+  const { response } = await encoded(body, "gzip")
+  const reader = response.body!.getReader()
+  const parts: Uint8Array[] = []
+  const all = async () => {
+    for (let part = await reader.read(); !part.done; part = await reader.read()) parts.push(part.value)
+  }
+  await expect(all()).rejects.toBe(failure)
+  expect(new TextDecoder().decode(soFar.gzip(Buffer.concat(parts)))).toBe(rows(500))
+  expect(body.locked).toBe(false)
+})
+
+/** Bodies that fail while chunks read from them wait for a client that has stopped reading. */
+const FAILING: Array<[string, (failure: Error) => { body: ReadableStream<Uint8Array>; fail(): void }]> = [
+  [
+    "during a pending read ahead",
+    (failure) => {
+      let source!: ReadableStreamDefaultController<Uint8Array>
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          source = controller
+          for (let index = 0; index < 2; index++) controller.enqueue(new TextEncoder().encode(row(index)))
+        },
+      })
+      return { body, fail: () => source.error(failure) }
+    },
+  ],
+  [
+    "during a flush whose output fills the queue",
+    (failure) => {
+      let reads = 0
+      const body = pulled((controller) => {
+        if (reads++ > 0) throw failure
+        controller.enqueue(new TextEncoder().encode(row(0)))
+      })
+      return { body, fail: () => {} }
+    },
+  ],
+]
+
+for (const [when, make] of FAILING) {
+  test(`a source that fails ${when} ends the stream without a further read`, async () => {
+    for (const coding of CODINGS) {
+      const failure = new Error("source failed")
+      const { body, fail } = make(failure)
+      const { response, calls } = await encoded(body, coding)
+      const reader = response.body!.getReader()
+      await Bun.sleep(5)
+      fail()
+      await expect(reader.closed).rejects.toBe(failure)
+      expect(calls.encoder!.destroyed).toBe(true)
+      expect(body.locked).toBe(false)
+    }
+  }, 2000)
+
+  test(`a source that fails ${when} closes the response of a stalled node client`, async () => {
+    for (const coding of CODINGS) {
+      const { body, fail } = make(new Error("source failed"))
+      const { response, calls } = await encoded(body, coding)
+      const res = new Writable({ highWaterMark: 1, write() {} })
+      const closed = Promise.withResolvers<void>()
+      res.on("close", () => closed.resolve())
+      const logged = spyOn(console, "error").mockImplementation(() => {})
+      try {
+        const sent = writeNodeBody(res, response.body!)
+        await Bun.sleep(5)
+        fail()
+        await closed.promise
+        await sent
+      } finally {
+        logged.mockRestore()
+      }
+      expect(calls.encoder!.destroyed).toBe(true)
+      expect(body.locked).toBe(false)
+    }
+  }, 2000)
+}
+
+test("cancelling right after the source failed does not reject", async () => {
+  const failed = Promise.withResolvers<void>()
+  let reads = 0
+  const body = pulled((controller) => {
+    if (reads++ === 0) return controller.enqueue(new TextEncoder().encode(row(0)))
+    failed.resolve()
+    throw new Error("source failed")
+  })
+  const { response } = await encoded(body, "gzip")
+  await failed.promise
+  await new Promise<void>((resolve) => queueMicrotask(resolve))
+  await response.body!.cancel()
+  expect(body.locked).toBe(false)
+})
+
+test("cancelling while chunks are gathered stops the source and releases it", async () => {
+  const reasons: unknown[] = []
+  let reads = 0
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        reads++
+        controller.enqueue(new TextEncoder().encode(row(reads)))
+      },
+      cancel(reason) {
+        reasons.push(reason)
+      },
+    },
+    { highWaterMark: 0 },
+  )
+  const { response } = await encoded(body, "gzip")
+  const reader = response.body!.getReader()
+  await reader.read()
+  await reader.cancel("client closed")
+  const before = reads
+  await new Promise((resolve) => setImmediate(resolve))
+  expect(reads).toBe(before)
+  expect(reasons).toEqual(["client closed"])
+  expect(body.locked).toBe(false)
+})

@@ -24,6 +24,8 @@ export function journalWal(run: (text: string) => void): void {
 
 /** What one connection, or one transaction on it, runs: text with the dialect's placeholders and the bound values in order. */
 export interface ConnectorSession {
+  /** Statements started together go out together and run in the order they started; in a transaction, none has an effect after one that failed. */
+  readonly pipelined?: boolean
   all(text: string, params: unknown[]): Promise<Record<string, unknown>[]>
   run(text: string, params: unknown[]): Promise<RunResult>
   exec(text: string): Promise<void>

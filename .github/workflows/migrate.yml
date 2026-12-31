@@ -32,7 +32,7 @@ concurrency:
 jobs:
   build:
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-4x8
+      - nscloud-ubuntu-24.04-amd64-4x8;job.priority=${{ github.event.pull_request.number || 1 }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -62,7 +62,7 @@ jobs:
     needs: build
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on:
-      - nscloud-ubuntu-24.04-amd64-4x8
+      - nscloud-ubuntu-24.04-amd64-4x8;job.priority=${{ github.event.pull_request.number || 1 }}
     timeout-minutes: 15
     env:
       HAS_CLOUDFLARE: ${{ secrets.CLOUDFLARE_API_TOKEN != '' }}

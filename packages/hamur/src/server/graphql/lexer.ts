@@ -49,6 +49,8 @@ export interface Lexer {
   readonly source: string
   token: Token
   lastToken: Token
+  /** The tokens read so far. */
+  readonly tokens: number
   advance(): Token
   lookahead(): Token
 }
@@ -152,7 +154,16 @@ export function createLexer(source: string, options: LexerOptions = {}): Lexer {
   let pending: Token | undefined
 
   const start: Token = { kind: "<SOF>", start: 0, end: 0, line: 0, column: 0, value: "" }
-  const lexer: Lexer = { source, token: start, lastToken: start, advance, lookahead }
+  const lexer: Lexer = {
+    source,
+    token: start,
+    lastToken: start,
+    get tokens() {
+      return count
+    },
+    advance,
+    lookahead,
+  }
 
   function fail(description: string, at: number): never {
     const where = locate(source, at)

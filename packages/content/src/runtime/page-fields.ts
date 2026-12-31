@@ -39,6 +39,27 @@ export interface RowFile {
 /** The fields of a page its document gives; a saved value of one is never read, as front matter cannot set it. */
 const DOCUMENT_FIELDS = ["body", "excerpt", "headings", "toc", "readingTime"] as const
 
+/** The fields of a page that no saved value sets. */
+const MADE_FIELDS: ReadonlySet<string> = new Set([...DOCUMENT_FIELDS, "extension", "navigationDirs"])
+
+/** The saved texts a field of a page is made of, each read from the document of a page that saves none. */
+const TEXTS_OF: ReadonlyMap<string, readonly SavedText[]> = new Map([
+  ["title", ["title"]],
+  ["description", ["description"]],
+  ["seo", ["title", "description"]],
+])
+
+export type SavedText = "title" | "description"
+
+/** What `rowPage` reads of a row to make `fields`: its data, its body, and the texts whose lack in the data makes it read the body too. */
+export function pageSources(fields: readonly string[]): { data: boolean; body: boolean; texts: SavedText[] } {
+  return {
+    data: fields.some((field) => !MADE_FIELDS.has(field)),
+    body: fields.some((field) => (DOCUMENT_FIELDS as readonly string[]).includes(field)),
+    texts: [...new Set(fields.flatMap((field) => TEXTS_OF.get(field) ?? []))],
+  }
+}
+
 const rootOf = (body: unknown): MdRoot =>
   Array.isArray(body) && body[0] === "root" && isRecord(body[1])
     ? (body as unknown as MdRoot)

@@ -400,6 +400,16 @@ function passes(entry: unknown, clauses: readonly QueryClause[]): boolean {
   return result
 }
 
+/** The first `end` of `entries` that pass, all of them without one. */
+function passing(entries: readonly ContentEntry[], clauses: readonly QueryClause[], end?: number): ContentEntry[] {
+  const found: ContentEntry[] = []
+  for (const entry of entries) {
+    if (found.length === end) break
+    if (passes(entry, clauses)) found.push(entry)
+  }
+  return found
+}
+
 /** Nulls first ascending, last descending; ties keep source order. */
 function sorter(order: ReadonlyArray<readonly [string, QueryDirection]>): (a: unknown, b: unknown) => number {
   return (a, b) => {
@@ -540,15 +550,18 @@ export function runQuery(
     )
   const where = query.where ?? []
   const order = query.order ?? (collection.order ? [collection.order] : [])
-  const copy = !where.length && !query.count && order.length ? sortedCopy(entries, order) : undefined
   const path = askedPath(query)
+  // The few entries at a path are cheaper to sort than a copy of all of them is to walk.
+  const copy = path === undefined && !query.count && order.length ? sortedCopy(entries, order) : undefined
   const source = copy ?? (path === undefined ? entries : atPath(entries, path))
   const readable = visible ? source.filter(visible) : source
-  const found = where.length ? readable.filter((entry) => passes(entry, where)) : readable
+  const skip = query.skip ?? 0
+  const end = query.limit === undefined ? undefined : skip + query.limit
+  // Only a copy is in order already, so only there do the first `end` that pass make the page.
+  const found = where.length ? passing(readable, where, copy ? end : undefined) : readable
   if (query.count) return found.length
   const sorted = order.length && !copy ? found.toSorted(sorter(order)) : found
-  const skip = query.skip ?? 0
-  const page = sorted.slice(skip, query.limit === undefined ? undefined : skip + query.limit)
+  const page = sorted.slice(skip, end)
   return query.select ? page.map((entry) => pick(entry, query.select!)) : page.map((entry) => structuredClone(entry))
 }
 
@@ -574,7 +587,9 @@ export async function queryRows(
   const ordered = query.order || query.count || !collection.order ? query : { ...query, order: [collection.order] }
   const filtered = page && access!.restricted()
   const { count, skip = 0, limit, select, ...all } = ordered
-  const found = await readRows(rows, grant, filtered ? all : ordered, event)
+  const needed = count ? ["path"] : select && [...select, "path"]
+  const asked = filtered ? { ...all, ...(needed ? { select: needed } : {}) } : ordered
+  const found = await readRows(rows, grant, asked, event)
   if (typeof found === "number") return found
   const visible = filtered ? await access!.visible(found) : undefined
   const readable = visible ? found.filter(visible) : found

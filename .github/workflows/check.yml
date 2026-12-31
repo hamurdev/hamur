@@ -585,7 +585,7 @@ jobs:
 
   tested:
     needs: [gate, static, check, check-macos, packed, workerd, wrangler-dev, conformance, browser, webkit]
-    if: ${{ always() && github.event_name == 'pull_request' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request' }}
     runs-on:
       - nscloud-ubuntu-24.04-amd64-2x4-with-features;job.priority=${{ github.event.pull_request.number || 1 }}
       - namespace-features:github.run-id=${{ github.run_id }}

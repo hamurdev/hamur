@@ -816,3 +816,35 @@ test("an ended span keeps its own copies of event attributes and of array values
   expect(ended[0]!.attributes).toEqual({ first: ["a"], one: ["a"], all: ["a"] })
   expect(ended[0]!.events[0]!.attributes).toEqual({ ids: ["a"], kept: 1 })
 })
+
+for (const [lifetime, expected] of [
+  ["request", 1],
+  ["process", 2],
+] as const) {
+  test(`with lifetime "${lifetime}" a silent collector is posted to ${expected} times by two requests`, async () => {
+    let posts = 0
+    const real = globalThis.fetch
+    globalThis.fetch = (async () => {
+      posts++
+      throw new DOMException("timed out", "TimeoutError")
+    }) as unknown as typeof fetch
+    try {
+      const { handler } = traced(
+        { lifetime, serverRoutes: rawRoutes([serverRoute("hello", "/api/hello", () => ({ ok: true }))]) },
+        { sample: 1, otlp: { endpoint: "http://collector.invalid/v1/traces" } },
+      )
+      for (let i = 0; i < 2; i++) {
+        const waits: Promise<unknown>[] = []
+        const response = await handler.fetch(new Request("http://localhost/api/hello"), {
+          waitUntil: (promise) => void waits.push(promise),
+        })
+        await response.text()
+        await Promise.all(waits)
+        if (lifetime === "process") await handler.close()
+      }
+      expect(posts).toBe(expected)
+    } finally {
+      globalThis.fetch = real
+    }
+  })
+}

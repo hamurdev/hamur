@@ -27,6 +27,9 @@ const REPLY = /^([2-5]\d\d)(?:([ -])([^]*))?$/
 const MAX_REPLY = 65_536
 const MAX_ERROR = 500
 const BODY_CHUNK = 65_536
+/** Commands in one write with PIPELINING: MAIL and ten recipients first, then up to twice as many each time. */
+const FIRST_BATCH = 11
+const BATCH = 100
 /** The failure after the message was sent in full: no refusal, so sending again may deliver it twice. */
 export const UNCONFIRMED = "the server did not confirm the message and may have accepted it"
 const encoder = new TextEncoder()
@@ -34,6 +37,12 @@ const encoder = new TextEncoder()
 interface Reply {
   code: number
   lines: string[]
+}
+
+/** `verb` names the command in an error; `line` may hold a secret and never reaches one. */
+interface Command {
+  verb: string
+  line: string
 }
 
 const seconds = (ms: number): string => `${ms / 1000} s`
@@ -53,6 +62,10 @@ export function messageText(raw: string): string {
 /** RFC 5321 §4.5.2, and the line that ends the message. */
 export function dataOf(raw: string): string {
   return `${messageText(raw).replace(/(^|\n)\./g, "$1..")}.\r\n`
+}
+
+function checkLine({ verb, line }: Command): void {
+  if (CONTROL.test(line)) throw new Error(`the ${verb} command holds a line break`)
 }
 
 class SmtpConnection {
@@ -104,8 +117,12 @@ class SmtpConnection {
     if (international && !this.#extensions.has("SMTPUTF8"))
       throw new Error(`the server does not offer SMTPUTF8, needed for ${JSON.stringify(international.address)}`)
     this.#addresses = [mail.envelope.from, ...mail.envelope.to]
-    await this.#command("MAIL", `MAIL FROM:<${mail.envelope.from}>${international ? " SMTPUTF8" : ""}`)
-    for (const address of mail.envelope.to) await this.#command("RCPT", `RCPT TO:<${address}>`)
+    const envelope: Command[] = [
+      { verb: "MAIL", line: `MAIL FROM:<${mail.envelope.from}>${international ? " SMTPUTF8" : ""}` },
+      ...mail.envelope.to.map((address) => ({ verb: "RCPT", line: `RCPT TO:<${address}>` })),
+    ]
+    if (this.#extensions.has("PIPELINING")) await this.#pipeline(envelope)
+    else for (const { verb, line } of envelope) await this.#command(verb, line)
     await this.#command("DATA", "DATA", 3)
     const bytes = encoder.encode(dataOf(mail.raw))
     const write = (from: number, to?: number) =>
@@ -174,9 +191,32 @@ class SmtpConnection {
     } else throw new Error("the server offers neither AUTH PLAIN nor AUTH LOGIN")
   }
 
-  /** `verb` names the command in a timeout; `line` may hold a secret and never reaches an error. */
+  /** Sends commands many to a write (RFC 2920); the first refusal, in their order, is the error. */
+  async #pipeline(commands: Command[]): Promise<void> {
+    commands.forEach(checkLine)
+    let size = FIRST_BATCH
+    for (let at = 0; at < commands.length;) {
+      const batch = commands.slice(at, at + size)
+      const start = Date.now()
+      await this.#batch(batch)
+      at += batch.length
+      // A server may hold its answers until it has done the whole write, get slower with each recipient, and still has to answer in time.
+      const each = Math.max(Date.now() - start, 1) / batch.length
+      size = Math.max(1, Math.min(BATCH, batch.length * 2, Math.floor(this.#timeout / 2 / each)))
+    }
+  }
+
+  /** Reads while it writes: a server that waits for its answers to be taken stops taking commands (RFC 2920 §3.1). */
+  async #batch(commands: Command[]): Promise<void> {
+    const writing = this.#socket.write(encoder.encode(commands.map(({ line }) => `${line}\r\n`).join("")))
+    const lost = writing.then(() => new Promise<never>(() => {}))
+    for (const { verb } of commands)
+      this.#expect(2, await this.#within(verb, () => Promise.race([this.#reply(), lost])))
+    await this.#within(commands.at(-1)!.verb, () => writing)
+  }
+
   async #command(verb: string, line: string, expected: 2 | 3 = 2): Promise<Reply> {
-    if (CONTROL.test(line)) throw new Error(`the ${verb} command holds a line break`)
+    checkLine({ verb, line })
     const reply = await this.#within(verb, async () => {
       await this.#socket.write(encoder.encode(`${line}\r\n`))
       return this.#reply()

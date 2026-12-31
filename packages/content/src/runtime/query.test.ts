@@ -64,6 +64,10 @@ const ASKED: Array<[CollectionQuery, string[] | number]> = [
   [{ order: [["date", "DESC"]], limit: 0 }, []],
   [{ order: [["date", "DESC"]], count: true }, 5],
   [{ limit: 2 }, ["a", "b"]],
+  [
+    { where: [{ join: "AND", field: "id", operator: "<>", value: "b" }], order: [["date", "DESC"]], skip: 1, limit: 2 },
+    ["c", "d"],
+  ],
 ]
 
 test("a query answers the same however often its entries were asked, and each reader gets what it may see", () => {
@@ -139,6 +143,20 @@ test("an order asked again is not sorted again, and a ninth order takes no other
   for (const query of orders.slice(0, 8)) expect(read(query)).toBeLessThan(5)
   expect(read(orders[8]!)).toBeGreaterThan(100)
   expect(read(orders[0]!)).toBeLessThan(5)
+})
+
+test("a filtered order asked again reads no further than skip and limit", () => {
+  const read = counted("date")
+  const query: CollectionQuery = {
+    where: [{ join: "AND", field: "date", operator: "IS NOT NULL" }],
+    order: [["date", "DESC"]],
+    skip: 3,
+    limit: 2,
+  }
+  read(query)
+  read(query)
+  expect(read(query)).toBeLessThan(10)
+  expect(read({ ...query, skip: 0, limit: 0 })).toBe(0)
 })
 
 test("skip, limit, first and count", async () => {
