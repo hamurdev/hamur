@@ -253,8 +253,7 @@ const resolve = (value: unknown, state: unknown) =>
 export function normalizeProps(own: Props): Props {
   let out: Props | undefined
   for (const key of Reflect.ownKeys(own)) {
-    if (typeof key !== 'string' || key.charCodeAt(2) < 65 || key.charCodeAt(2) > 90) continue
-    if (!key.startsWith('on')) continue
+    if (typeof key !== 'string' || !/^on[A-Z]/.test(key)) continue
     if (!out) {
       out = {}
       for (const copied of Reflect.ownKeys(own)) out[copied] = own[copied]
@@ -409,6 +408,9 @@ export function usePart(
   // the part's own `input` handling, so a character the state refused does not stay (React's
   // controlled input); its `change` is the `input` the part already heard.
   const textual = !options.raw && types.includes('input') && record.names.includes('value')
+  // An initially empty input needs no value attribute. Once set, dropping defaultValue
+  // from a Svelte spread can reset the browser's default to the string "null".
+  let mirrored = false
   let boundElement: Element | undefined
   const writeShown = () => {
     if (!(textual && boundElement && isTextControl(boundElement)) || isDefaultValue(current()))
@@ -417,7 +419,7 @@ export function usePart(
     if (next !== undefined && boundElement.value !== String(next)) boundElement.value = String(next)
   }
   const commitNow = () => untrack(() => unbind?.update(bound()))
-  const eagerPart = { write: () => writeShown(), commit: commitNow }
+  const eagerPart = { write: writeShown, commit: commitNow }
   const settled = () => {
     const soon = eager.get(current())
     if (soon?.on !== 'event') return
@@ -538,22 +540,15 @@ export function usePart(
     const state = viewState
     const out: Props = {}
     for (const prop of Reflect.ownKeys(own)) {
-      if (
-        prop !== 'render' &&
-        prop !== 'class' &&
-        prop !== 'className' &&
-        prop !== 'style' &&
-        !(typeof prop === 'string' && prop.startsWith('on') && types.includes(prop.slice(2)))
-      ) {
-        const handler = own[prop]
-        out[prop] =
-          pressable &&
-          typeof prop === 'string' &&
-          typeof handler === 'function' &&
-          prop.startsWith('on')
-            ? holdHandler(handler, prop.slice(2), state)
-            : handler
-      }
+      if (prop === 'render' || prop === 'class' || prop === 'className' || prop === 'style')
+        continue
+      const event = typeof prop === 'string' && prop.startsWith('on') ? prop.slice(2) : null
+      if (event !== null && types.includes(event)) continue
+      const handler = own[prop]
+      out[prop] =
+        pressable && event !== null && typeof handler === 'function'
+          ? holdHandler(handler, event, state)
+          : handler
     }
     // The author's attribute wins over the slot's, as upstream's merge did; descriptions join.
     for (const attribute of record.names) {
@@ -571,8 +566,10 @@ export function usePart(
           attribute === 'value' && native && isDefaultValue(current()) ? 'defaultValue' : attribute
         ] = value
         // A hidden input's `value` attribute is the base of the browser's step validation.
-        if (BROWSER && attribute === 'value' && capabilitySlots(current().primitive).has(slot)) {
-          out.defaultValue = value
+        // A live text input must also keep the value the primitive shows across a native reset.
+        if (BROWSER && attribute === 'value') {
+          if (!native && textual && value !== '') mirrored = true
+          if (mirrored || capabilitySlots(current().primitive).has(slot)) out.defaultValue = value
         }
       } else if (attribute === 'aria-describedby' && value)
         out[attribute] = `${own[attribute]} ${value}`

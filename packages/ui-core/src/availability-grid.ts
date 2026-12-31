@@ -7,6 +7,7 @@ import {
   isValidDate,
 } from './date'
 import type { DateString, Weekday } from './date'
+import { getGregorianFormatter } from './date-formatter'
 import {
   HEAT_LEVELS,
   formatHeatNumber,
@@ -19,7 +20,6 @@ import { formatPaginationLabel } from './pagination'
 import {
   DAY_MINUTES,
   formatTimeOfDay,
-  getWallClockFormatter,
   parseTimeOfDay,
   toTimeOfDay,
   toWallClock,
@@ -71,9 +71,9 @@ export interface AvailabilityGridLabels {
   count: string
   /** Several days in a status text. */
   days: string
-  /** Status text after several slots were added. `{days}`, `{start}` and `{end}`. */
+  /** Status text for additions not conveyed by the focused slot. `{days}`, `{start}` and `{end}`. */
   added: string
-  /** Status text after several slots were removed. */
+  /** Status text for removals not conveyed by the focused slot. */
   removed: string
   /** Status text when a drag or a keyboard rectangle is undone. */
   canceled: string
@@ -224,6 +224,10 @@ export function removeAvailabilityRanges(
   value: readonly AvailabilityRange[],
   ranges: readonly AvailabilityRange[],
 ): AvailabilityRange[] {
+  return toRanges(subtract(value, ranges))
+}
+
+function subtract(value: readonly AvailabilityRange[], ranges: readonly AvailabilityRange[]) {
   const days = toDays(value)
   for (const [day, holes] of toDays(ranges)) {
     let left = days.get(day)
@@ -240,7 +244,7 @@ export function removeAvailabilityRanges(
     }
     days.set(day, left)
   }
-  return toRanges(days)
+  return days
 }
 
 /** Whether two values cover the same minutes. */
@@ -362,7 +366,7 @@ function dayTexts(locale: string, day: AvailabilityDay) {
       long: getWeekdayName(locale, day, 'long'),
     }
   }
-  const short = getWallClockFormatter(locale, { weekday: 'short', month: 'short', day: 'numeric' })
+  const short = getGregorianFormatter(locale, { weekday: 'short', month: 'short', day: 'numeric' })
   return { short: short.format(toWallClock(day)), long: formatFullDate(locale, day) }
 }
 
@@ -515,7 +519,7 @@ export function getAvailabilityGridWarnings(model: AvailabilityGridModel): strin
       formatPaginationLabel(AVAILABILITY_GRID_WARNINGS.slot, {
         min: toTimeOfDay(min),
         max: toTimeOfDay(max),
-        duration: String(input.slotDuration),
+        duration: String(duration),
       }),
     )
   }
@@ -742,10 +746,28 @@ export function paintAvailability(
   rectangle: AvailabilityRectangle,
   paint: AvailabilityPaint,
 ): AvailabilityRange[] {
-  const ranges = getAvailabilityRectangleSlots(model, rectangle).map((slot) => rangeOf(model, slot))
-  return paint === 'add'
-    ? addAvailabilityRanges(value, ranges)
-    : removeAvailabilityRanges(value, ranges)
+  return getAvailabilityPaintResult(model, value, rectangle, paint).next
+}
+
+/** Use the same paintable slots for the value and, after a successful commit, the announcement. */
+export function getAvailabilityPaintResult(
+  model: AvailabilityGridModel,
+  value: readonly AvailabilityRange[],
+  rectangle: AvailabilityRectangle,
+  paint: AvailabilityPaint,
+) {
+  const slots = getAvailabilityRectangleSlots(model, rectangle)
+  const ranges = slots.map((slot) => rangeOf(model, slot))
+  const add = paint === 'add'
+  const next = add ? addAvailabilityRanges(value, ranges) : removeAvailabilityRanges(value, ranges)
+  return {
+    next,
+    // A focused unavailable cell cannot announce the selection of its neighbor.
+    status: (focus?: AvailabilitySlot) =>
+      slots.length === 1 && (!focus || isSameAvailabilitySlot(slots[0], focus))
+        ? ''
+        : describePaint(model, paint, add ? subtract(next, value) : subtract(value, next)),
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -787,13 +809,13 @@ export function getAvailabilityKeyTarget(
     case 'ArrowDown':
       return clamp(day, row + 1)
     case 'PageUp':
-      return { day, row: Math.max(Math.min(row, 0), row - getAvailabilityPageRows(model)) }
+      return clamp(day, Math.max(Math.min(row, 0), row - getAvailabilityPageRows(model)))
     case 'PageDown':
       return clamp(day, row + getAvailabilityPageRows(model))
     case 'Home':
-      return { day: 0, row: ctrlKey ? 0 : row }
+      return clamp(0, ctrlKey ? 0 : row)
     case 'End':
-      return { day: lastDay, row: ctrlKey ? lastRow : row }
+      return clamp(lastDay, ctrlKey ? lastRow : row)
     default:
       return null
   }
@@ -803,16 +825,15 @@ export function getAvailabilityKeyTarget(
 // Texts
 // ---------------------------------------------------------------------------------------------
 
-function timeLabels(model: AvailabilityGridModel, firstRow: number, lastRow: number) {
+function timeLabels(model: AvailabilityGridModel, row: number) {
   return {
-    start: model.rows[firstRow].label,
-    end:
-      model.rows[lastRow + 1]?.label ??
-      formatTimeOfDay(model.input.locale, model.rows[lastRow].end),
+    start: model.rows[row].label,
+    end: model.rows[row + 1]?.label ?? formatTimeOfDay(model.input.locale, model.rows[row].end),
   }
 }
 
-const joinTexts = (texts: (string | undefined)[]) => texts.filter(Boolean).join(', ')
+const joinTexts = (texts: (string | undefined)[], separator = ', ') =>
+  texts.filter(Boolean).join(separator)
 
 /** A slot's name: the day and the times, and how many are free with `responses`. */
 export function getAvailabilitySlotLabel(model: AvailabilityGridModel, slot: AvailabilitySlot) {
@@ -828,7 +849,7 @@ function slotLabel(
   return joinTexts([
     formatPaginationLabel(labels.cell, {
       day: model.days[slot.day].long,
-      ...timeLabels(model, slot.row, slot.row),
+      ...timeLabels(model, slot.row),
     }),
     model.responses
       ? formatPaginationLabel(labels.count, {
@@ -866,43 +887,61 @@ export function getAvailabilitySlotDescription(
   )
 }
 
-/** The status text of a painted rectangle; `''` for one slot, whose own state says it. */
+function consecutive(a: AvailabilityDay, b: AvailabilityDay) {
+  return typeof a === 'number'
+    ? (a + 1) % 7 === b
+    : typeof b === 'string' && toWallClock(b).getTime() - toWallClock(a).getTime() === 86_400_000
+}
+
+/** The status text of a painted rectangle; a single slot speaks for itself. */
 export function getAvailabilityPaintStatus(
   model: AvailabilityGridModel,
   rectangle: AvailabilityRectangle,
   paint: AvailabilityPaint,
 ) {
-  const { labels, days } = model
+  const slots = getAvailabilityRectangleSlots(model, rectangle)
+  return slots.length < 2
+    ? ''
+    : describePaint(model, paint, toDays(slots.map((slot) => rangeOf(model, slot))))
+}
+
+function describePaint(model: AvailabilityGridModel, paint: AvailabilityPaint, changes: Days) {
+  const { labels, days, input } = model
   const template = paint === 'add' ? labels.added : labels.removed
   if (!template) return ''
-  const describe = ({ firstDay, lastDay, firstRow, lastRow }: AvailabilityRectangle) => {
-    const first = days[firstDay].long
-    const last = days[lastDay].long
-    return formatPaginationLabel(template, {
-      days:
-        first === last ? first : formatPaginationLabel(labels.days, { start: first, end: last }),
-      ...timeLabels(model, firstRow, lastRow),
-    })
-  }
-  const slots = getAvailabilityRectangleSlots(model, rectangle)
-  if (slots.length < 2) return ''
-
-  // Slots are in day order. Extend a run across days only when both times match.
-  const spans: AvailabilityRectangle[] = []
-  const latest: AvailabilityRectangle[] = []
-  for (let i = 0; i < slots.length; i += 1) {
-    const start = slots[i]
-    while (slots[i + 1]?.day === start.day && slots[i + 1].row === slots[i].row + 1) i += 1
-    const previous = latest[start.row]
-    if (previous && previous.lastRow === slots[i].row && previous.lastDay + 1 === start.day) {
-      previous.lastDay = start.day
-    } else {
-      const span = getAvailabilityRectangle(start, slots[i])
-      spans.push(span)
-      latest[start.row] = span
+  // Keep the displayed order, grouping equal time spans only across consecutive days.
+  type Span = Interval & { first: string; last: AvailabilityGridDay }
+  const spans: Span[] = []
+  const latest: Span[] = []
+  for (const day of days) {
+    for (const { start, end } of changes.get(day.day) ?? []) {
+      const previous = latest[start]
+      if (
+        previous?.end === end &&
+        previous.last.index + 1 === day.index &&
+        consecutive(previous.last.day, day.day)
+      ) {
+        previous.last = day
+      } else {
+        const span = { first: day.long, last: day, start, end }
+        spans.push(span)
+        latest[start] = span
+      }
     }
   }
-  return spans.map(describe).filter(Boolean).join('. ')
+  return spans
+    .map(({ first, last, start, end }) =>
+      formatPaginationLabel(template, {
+        days:
+          first === last.long
+            ? first
+            : formatPaginationLabel(labels.days, { start: first, end: last.long }),
+        start: formatTimeOfDay(input.locale, start),
+        end: formatTimeOfDay(input.locale, end),
+      }),
+    )
+    .filter(Boolean)
+    .join('. ')
 }
 
 /** What ActiveCell shows: the slot under the pointer or with focus. */
@@ -928,7 +967,7 @@ export function getAvailabilityActiveCell(
     ...state,
     total: model.responses?.length ?? 0,
     available,
-    text: text + (names ? `: ${names}` : ''),
+    text: joinTexts([text, names], ': '),
   }
 }
 

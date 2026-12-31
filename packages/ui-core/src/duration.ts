@@ -1,3 +1,5 @@
+import { durationFormat } from './duration-format'
+
 /**
  * A length of time as text, shared by Timer, Media Player and Duration Field: the HTML duration
  * string (`PT1H30M`) and its milliseconds, the balance of an amount over units, and the unit words
@@ -104,45 +106,43 @@ export function durationFromMilliseconds(
   return `P${days === 0 ? '' : `${days}D`}${clock === '' ? '' : `T${clock}`}`
 }
 
-const formatterCache = new Map<string, object>()
-
-function cached<T extends object>(
-  kind: string,
-  locale: string,
-  options: object,
-  create: (locale: string) => T,
-): T {
-  const key = `${kind}|${locale}|${JSON.stringify(options)}`
-  let formatter = formatterCache.get(key) as T | undefined
-  if (!formatter) {
-    try {
-      formatter = create(locale)
-    } catch {
-      formatter = create('en-US')
-    }
-    formatterCache.set(key, formatter)
+// Intl reads hidden and inherited properties. Leave getters and custom coercion to Intl alone.
+function numberKey(options: Intl.NumberFormatOptions) {
+  if (Object.getPrototypeOf(options) !== Object.prototype) return
+  const entries = []
+  for (const name of Object.getOwnPropertyNames(options).sort()) {
+    const descriptor = Object.getOwnPropertyDescriptor(options, name)
+    if (!descriptor || !('value' in descriptor)) return
+    const { value } = descriptor
+    if (value === undefined) continue
+    if (typeof value !== 'string' && typeof value !== 'boolean' && !Number.isFinite(value)) return
+    entries.push(name, value)
   }
-  return formatter
+  return JSON.stringify(entries)
 }
 
 /** A cached `Intl.NumberFormat`, English for a locale `Intl` does not take. */
 export function getDurationNumberFormat(locale: string, options: Intl.NumberFormatOptions) {
-  return cached('number', locale, options, (l) => new Intl.NumberFormat(l, options))
+  return durationFormat(locale, numberKey(options), (l) => new Intl.NumberFormat(l, options))
 }
 
 /** A cached `Intl.ListFormat` of a unit list. */
 export function getDurationListFormat(locale: string, style: 'long' | 'short') {
-  const options = { type: 'unit', style } as const
-  return cached('list', locale, options, (l) => new Intl.ListFormat(l, options))
+  return durationFormat(locale, style, (l) => new Intl.ListFormat(l, { type: 'unit', style }))
 }
 
 function unitFormat(unit: DurationUnit, display: DurationUnitDisplay, locale: string) {
-  return getDurationNumberFormat(locale, {
-    style: 'unit',
-    unit: unit.slice(0, -1),
-    unitDisplay: display,
-    useGrouping: false,
-  })
+  return durationFormat(
+    locale,
+    `${unit}|${display}`,
+    (l) =>
+      new Intl.NumberFormat(l, {
+        style: 'unit',
+        unit: unit.slice(0, -1),
+        unitDisplay: display,
+        useGrouping: false,
+      }),
+  )
 }
 
 /** `5` with its unit: "5 minutes", "5 min", "5m". */
@@ -189,33 +189,32 @@ export function formatDurationLong(
 
 /** The locale's separator of hours, minutes and seconds: ":" in `en`, "." in `fi`. */
 export function getDurationSeparator(locale: string) {
-  const options = {
-    hour: 'numeric',
-    minute: 'numeric',
-    second: 'numeric',
-    hourCycle: 'h23',
-    timeZone: 'UTC',
-  } as const
-  const formatter = cached('time', locale, options, (l) => new Intl.DateTimeFormat(l, options))
-  const parts = formatter.formatToParts(new Date(Date.UTC(2000, 0, 1, 1, 4, 5)))
+  const formatter = durationFormat(
+    locale,
+    'time',
+    (l) =>
+      new Intl.DateTimeFormat(l, {
+        hour: 'numeric',
+        minute: 'numeric',
+        second: 'numeric',
+        hourCycle: 'h23',
+        timeZone: 'UTC',
+      }),
+  )
+  // The formatter requests only hour, minute and second, in a 24-hour cycle.
+  const parts = formatter.formatToParts(0)
   const hour = parts.findIndex((part) => part.type === 'hour')
-  const hourSeparator = parts[hour + 1]
-  const minuteSeparator = parts[hour + 3]
-  if (
-    hour >= 0 &&
-    hourSeparator?.type === 'literal' &&
-    parts[hour + 2]?.type === 'minute' &&
-    minuteSeparator?.type === 'literal' &&
-    parts[hour + 4]?.type === 'second' &&
-    hourSeparator.value === minuteSeparator.value
-  ) {
-    return hourSeparator.value
-  }
-  return ':'
+  const first = parts[hour + 1]
+  const second = parts[hour + 3]
+  return first?.type === 'literal' && first.value === second?.value ? first.value : ':'
 }
 
 /** The locale's decimal separator, between the seconds and their fraction. */
 export function getDurationDecimalSeparator(locale: string) {
-  const parts = getDurationNumberFormat(locale, { minimumFractionDigits: 1 }).formatToParts(1.5)
+  const parts = durationFormat(
+    locale,
+    'decimal',
+    (l) => new Intl.NumberFormat(l, { minimumFractionDigits: 1 }),
+  ).formatToParts(1.5)
   return parts.find((part) => part.type === 'decimal')?.value ?? '.'
 }

@@ -189,14 +189,17 @@ describe('<TagsInput />', () => {
       expect(screen.getByRole('button', { name: 'Remove vue' })).toBe(remove('vue'))
     })
 
-    it('an aria-label on TagRemove replaces the label text', async () => {
+    it.each([
+      { label: 'Delete', name: 'Delete vue' },
+      { label: '', name: 'Supprimer vue' },
+    ])('names a TagRemove "$name" with aria-label "$label"', async ({ label, name }) => {
       await render(
-        <TagsInput.Root defaultValue={['vue']}>
+        <TagsInput.Root defaultValue={['vue']} labels={{ remove: 'Supprimer' }}>
           <TagsInput.List aria-label="Topics">
             <TagsInput.Tag value="vue">
               <TagsInput.TagContent>
                 <TagsInput.TagText />
-                <TagsInput.TagRemove aria-label="Delete" data-testid="remove-vue" />
+                <TagsInput.TagRemove aria-label={label} data-testid="remove-vue" />
               </TagsInput.TagContent>
             </TagsInput.Tag>
           </TagsInput.List>
@@ -204,7 +207,7 @@ describe('<TagsInput />', () => {
         </TagsInput.Root>,
       )
 
-      expect(screen.getByRole('button', { name: 'Delete vue' })).toBe(remove('vue'))
+      expect(screen.getByRole('button', { name })).toBe(remove('vue'))
     })
 
     it('labels the List and the Input by the Field label', async () => {

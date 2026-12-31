@@ -52,7 +52,7 @@ export function createStoredValue<T>(
         // Storage can be full or blocked; `kept` says so.
       }
       kept = readRaw() === raw
-      channel?.postMessage(raw)
+      if (kept) channel?.postMessage(raw)
       return kept
     },
     watch(onReceive) {

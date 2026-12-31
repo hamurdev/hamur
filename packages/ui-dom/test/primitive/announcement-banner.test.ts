@@ -184,6 +184,16 @@ describe('what is shown', () => {
     expect(parts.outage!.close.getAttribute('aria-label')).toBe('Hide')
   })
 
+  it('hides an empty Region until an Item mounts', async () => {
+    const { region, addItem, shown } = render({ items: [{ value: 'release' }] }, { values: [] })
+    await wait()
+    expect(region.hidden).toBe(true)
+    addItem('release')
+    await wait()
+    expect(region.hidden).toBe(false)
+    expect(shown()).toEqual(['release'])
+  })
+
   it('skips an entry without an Item and warns', async () => {
     const { shown } = render({}, { values: ['release'] })
     await wait()
@@ -416,9 +426,13 @@ describe('storage', () => {
     'does not cycle through more than 50 dismissed messages with storageKey $storageKey',
     ({ storageKey }) => {
       const items = Array.from({ length: 52 }, (_, index) => ({ value: 'notice' + index }))
-      const { shown, parts } = render({ items, storageKey })
+      const { shown, parts, update } = render({ items, storageKey })
       expect(shown()).toEqual(['notice0'])
-      for (const { value } of items) parts[value]!.close.click()
+      for (const { value } of items.slice(0, 50)) parts[value]!.close.click()
+      update({ items: items.slice(1) })
+      for (const { value } of items.slice(50)) parts[value]!.close.click()
+      expect(shown()).toEqual([])
+      update({ items })
       expect(shown()).toEqual([])
       expect(stored()).toBe(
         storageKey === null ? null : JSON.stringify(items.slice(-50).map((item) => item.value)),
@@ -541,6 +555,21 @@ describe('focus', () => {
     parts.outage!.close.focus()
     fromOtherTab('["outage"]')
     expect(active()).toBe(parts.release!.element)
+  })
+
+  it('announces after focus leaves a mandatory message with a stored dismissal', async () => {
+    localStorage.setItem(KEY, '["outage"]')
+    const before = addButton('before', 'prepend')
+    const items = [{ value: 'outage', dismissible: false }]
+    const { parts, addItem, update, shown, status } = render({ items })
+    parts.outage!.element.focus()
+    addItem('late')
+    update({ items: [...items, { value: 'late', priority: 9 }] })
+    expect(shown()).toEqual(['outage'])
+    expect(await text(status)).toBe('')
+    before.focus()
+    expect(await text(status)).toBe(TEXTS.late)
+    expect(shown()).toEqual(['late'])
   })
 
   it('makes a more important message wait until it leaves', async () => {

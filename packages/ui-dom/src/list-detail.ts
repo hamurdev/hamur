@@ -5,7 +5,7 @@ import {
   getListDetailStacked,
   getListDetailView,
 } from '@hamur/ui-core/list-detail'
-import { REASONS, createChangeEventDetails, isModifiedClick } from '@hamur/ui-core/events'
+import { REASONS, createChangeEventDetails } from '@hamur/ui-core/events'
 import type {
   ListDetailBackState,
   ListDetailDetailState,
@@ -31,6 +31,7 @@ import { addEventListener } from '@hamur/ui-utils/addEventListener'
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, closest, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
+import { opensElsewhere } from './link-target'
 import { resolveFocusOption } from './popups/focusScope'
 import type { FocusOption } from './popups/focusScope'
 import { Frame, Timeout } from './popups/timeout'
@@ -99,6 +100,8 @@ interface Position {
 }
 
 const NAMEABLE = /^(?:article|aside|form|main|nav|section)$/i
+const NAME_PROHIBITED =
+  /^(?:caption|code|deletion|emphasis|generic|insertion|none|paragraph|presentation|strong|subscript|superscript)(?:\s|$)/i
 
 const PRESSABLE = 'a[href], button, input, summary'
 
@@ -112,8 +115,12 @@ const isLeaving = (element: HTMLElement) =>
 
 const isRendered = (element: Element) => element.getClientRects().length > 0
 
-/** Whether the element can keep the focus: a hidden or `inert` one loses it. */
-const isReachable = (element: Element) => isRendered(element) && !closest(element, '[inert]')
+/** A disabled or invisible control may retain its layout box after losing focus. */
+const isReachable = (element: Element) =>
+  isRendered(element) &&
+  !element.matches(':disabled') &&
+  !closest(element, '[inert]') &&
+  ownerWindow(element).getComputedStyle(element).visibility === 'visible'
 
 const readPosition = (element: Element): Position => ({
   top: element.scrollTop,
@@ -161,7 +168,6 @@ function createListDetailRuntime(context: {
   let lastInList: HTMLElement | null = null
   /** What the component focused in the Detail. */
   let entered: HTMLElement | null = null
-  let opened = state.value
   let isListShown = false
   /** The panes that are `inert` by this component. */
   const exiting = new Set<HTMLElement>()
@@ -201,29 +207,26 @@ function createListDetailRuntime(context: {
     })
   }
 
-  const readPainted = () => {
-    const { list, detail } = panes
-    if (!root || !list || !detail) return null
-    const isPainted = (element: HTMLElement) => isRendered(element) && !isLeaving(element)
-    return { root: isRendered(root), list: isPainted(list), detail: isPainted(detail) }
-  }
-
   const releaseExit = (element: HTMLElement) => {
     if (exiting.delete(element)) element.removeAttribute('inert')
   }
 
-  /** A pane that plays its exit is out of reach, as it is once hidden. */
-  const syncExit = (element: HTMLElement) => {
-    if (!isRendered(element) || !isLeaving(element)) {
+  /** A pane playing its exit is still rendered but must be inert until the transition ends. */
+  const syncPane = (element: HTMLElement) => {
+    const rendered = isRendered(element)
+    if (!rendered || !isLeaving(element)) {
       releaseExit(element)
-    } else if (!element.hasAttribute('inert')) {
+      return rendered
+    }
+    if (!element.hasAttribute('inert')) {
       exiting.add(element)
       element.setAttribute('inert', '')
     }
+    return false
   }
 
   const focusFirst = (targets: (HTMLElement | null)[]) =>
-    targets.find((element) => element?.isConnected && focusWithTabIndex(element)) ?? null
+    targets.find((element) => element && isReachable(element) && focusWithTabIndex(element)) ?? null
 
   const reveal = (element: HTMLElement | null) =>
     element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
@@ -237,7 +240,7 @@ function createListDetailRuntime(context: {
     else entered = element
   }
 
-  const returnToList = () => {
+  const returnToList = (opened: string | null) => {
     const target = resolveFocusOption(options.finalFocus ?? true, '')
     if (target === false) return
     const own = Array.from(items.keys()).filter((item) => items.get(item)!.props.value === opened)
@@ -246,7 +249,7 @@ function createListDetailRuntime(context: {
       target === true ? null : target,
       origin,
       ...own,
-      lastInList,
+      contains(panes.list, lastInList) ? lastInList : null,
       panes.list,
     ])
     if (element !== panes.list) reveal(element)
@@ -285,22 +288,23 @@ function createListDetailRuntime(context: {
   }
 
   const sync = (reason: ListDetailStackedChangeReason) => {
-    const to = state.value
-    if (to !== null) opened = to
-    const painted = readPainted()
-    const stacked = painted && getListDetailStacked(painted)
-    if (!painted || stacked === null) {
-      // The change waits for a layout, and where focus is by then is read again.
-      before = undefined
-      return
-    }
-    const from = settled
-    const changed = from !== to
-    const held = changed && before !== undefined ? before : readPlace()
-    settled = to
+    const { list, detail } = panes
+    // A hidden Root waits for a layout and reads focus again when shown.
+    const previous = before
     before = undefined
-    syncExit(panes.list!)
-    syncExit(panes.detail!)
+    if (!root || !list || !detail) return
+    const listShown = syncPane(list)
+    const stacked = getListDetailStacked({
+      root: isRendered(root),
+      list: listShown,
+      detail: syncPane(detail),
+    })
+    if (stacked === null) return
+    const from = settled
+    const to = state.value
+    const changed = from !== to
+    const held = changed && previous !== undefined ? previous : readPlace()
+    settled = to
 
     const isFirst = !state.measured
     const wasStacked = state.stacked
@@ -311,33 +315,33 @@ function createListDetailRuntime(context: {
       })
     }
 
-    const isListBack = painted.list && !isListShown
+    const isListBack = listShown && !isListShown
     if (isListBack) restoreList()
     const active = getActive()
     if (changed && stacked) {
-      if (to !== null) scrollToPosition(panes.detail!, { top: 0, left: 0 })
+      if (to !== null) scrollToPosition(detail, { top: 0, left: 0 })
       // The page stays where it is for a reader outside the Root.
       if (active === null || getPane(active)) {
         if (to === null) restoreAncestors()
-        else showStart(panes.detail!)
+        else showStart(detail)
       }
     }
     if (isListBack) {
-      for (const element of [panes.list!, ...getAncestors(root!)]) {
+      for (const element of [list, ...getAncestors(root)]) {
         positions.set(element, readPosition(element))
       }
     }
-    isListShown = painted.list
+    isListShown = listShown
 
     // Whoever moved it since the change, an `autofocus` or the app, keeps it.
     const isMoved = active !== null && active !== held?.element
-    if (held && !isMoved && (changed || !isFirst) && (changed || stacked !== wasStacked)) {
+    if (held && !isMoved && (changed || (!isFirst && stacked !== wasStacked))) {
       // The browser drops the focus of a hidden element later: it can still be the active one. Back
       // is hidden by the commit of this layout.
       const lost = !isReachable(held.element) || (!stacked && isInBack(held.element))
       const move = getListDetailFocusMove({ from, to, stacked, focus: held.pane, lost })
       if (move === 'detail') enterDetail()
-      else if (move === 'list') returnToList()
+      else if (move === 'list') returnToList(to ?? from)
     }
 
     if (stacked !== wasStacked) {
@@ -449,8 +453,9 @@ function createListDetailRuntime(context: {
       let names: MutationObserver | undefined
       if (pane === 'detail') {
         const syncName = () => {
-          const canHaveName = element.hasAttribute('role') || NAMEABLE.test(element.tagName)
-          context.set('nameable', canHaveName && !element.hasAttribute('aria-label'))
+          const role = element.getAttribute('role')?.trim()
+          const canHaveName = role ? !NAME_PROHIBITED.test(role) : NAMEABLE.test(element.tagName)
+          context.set('nameable', canHaveName && !element.getAttribute('aria-label')?.trim())
         }
         syncName()
         names = new (ownerWindow(element).MutationObserver)(syncName)
@@ -513,10 +518,6 @@ const buttonAttrs = {
 
 const isLink = (element: Element) => element.tagName === 'A' && element.hasAttribute('href')
 
-/** Whether the browser opens the link elsewhere, so this page stays as it is. */
-const opensElsewhere = (link: HTMLAnchorElement, event: MouseEvent) =>
-  isModifiedClick(event) || link.hasAttribute('download') || !/^(?:_self)?$/i.test(link.target)
-
 /** Space scrolls from a link; the binding runtime would press it as a button. */
 function leaveSpaceToLink(event: KeyboardEvent, { el }: PartContext) {
   if (event.key === ' ' && isLink(el)) {
@@ -575,8 +576,8 @@ export const listDetailPrimitive = /* @__PURE__ */ definePrimitive({
     return {
       ...runtime,
       press(value, element, event) {
-        const link = isLink(element) ? (element as HTMLAnchorElement) : null
-        if (link && opensElsewhere(link, event as MouseEvent)) return
+        const link = isLink(element)
+        if (link && opensElsewhere(element, event as MouseEvent)) return
         if (value === context.state.value) return
         const init: ChangeInit<ListDetailValueChangeReason, {}> = {
           reason: value === null ? REASONS.closePress : REASONS.itemPress,

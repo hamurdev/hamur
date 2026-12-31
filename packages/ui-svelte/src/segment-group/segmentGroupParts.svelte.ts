@@ -1,3 +1,4 @@
+import { withoutBlankLabelRef } from '@hamur/ui-dom/blank-label-fallback'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
 import { provideUnlabeledControlContext } from '../internals/internals.svelte'
 import { provideInstance, useInstance } from '../internals/primitive.svelte'
@@ -17,10 +18,7 @@ export const useSegmentGroupFlags = (_uid: string, authored: () => Props) => () 
   hasValueChangeHandler: authored().onValueChange !== undefined,
 })
 
-/**
- * A RadioGroup's Root whose Items find it as their group, and whose subtree takes no control id
- * or label from a Field: the group is the Field's control, not each Item.
- */
+/** Items inherit the group's instance. Only the group registers as a Field control. */
 export function useSegmentGroup(
   instance: AnyInstance,
   uid: string,
@@ -30,7 +28,7 @@ export function useSegmentGroup(
   const rest = useRadioGroup(instance, uid, options, restProps)
   provideInstance(instance, 'radio-group')
   provideUnlabeledControlContext()
-  return rest
+  return () => withoutBlankLabelRef(rest())
 }
 
 export function useSegmentGroupItem(

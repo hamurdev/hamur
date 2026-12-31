@@ -1,5 +1,6 @@
 import { getContext, setContext, untrack } from 'svelte'
 import type { AnyInstance } from '@hamur/ui-core/primitive/index'
+import { withoutBlankLabelRef } from '@hamur/ui-dom/blank-label-fallback'
 import { getTagPartTag, warnTagPartOutsideTag } from '@hamur/ui-dom/tag-list'
 import type { TagPartTag } from '@hamur/ui-dom/tag-list'
 import { attachRootAfterParts } from '../lateRoot.svelte'
@@ -41,17 +42,11 @@ export function useTagListPart(slotProps: () => Props, rest: () => Props, uid: s
 
 /** The TagRemove's `id` and `aria-label` join the TagText's in its name: the slot writes them. */
 export function useTagListRemove(slotProps: () => Props, rest: () => Props, uid: string): Hooked {
-  const context = useTagContext()
-  return {
-    slot: () => ({
-      ...slotProps(),
-      key: uid,
-      tag: context?.tag,
-      id: rest().id,
-      'aria-label': rest()['aria-label'],
-    }),
-    rest,
-  }
+  return useTagListPart(
+    () => ({ ...slotProps(), id: rest().id, 'aria-label': rest()['aria-label'] }),
+    () => withoutBlankLabelRef(rest(), 'aria-label'),
+    uid,
+  )
 }
 
 /** A TagEditInput outside a Tag is never present, so its binding never runs: it warns from here. */

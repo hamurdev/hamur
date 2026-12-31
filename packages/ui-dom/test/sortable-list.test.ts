@@ -399,6 +399,14 @@ describe('SortableListController', () => {
     ).toHaveLength(1)
   })
 
+  it.each([1.5, NaN])('refuses an invalid imperative index %s before canMove', (to) => {
+    const canMove = vi.fn(() => true)
+    const t = setup({ canMove })
+    expect(t.controller.move('Bananas', to)).toBe(false)
+    expect(canMove).not.toHaveBeenCalled()
+    expect(t.setValue).not.toHaveBeenCalled()
+  })
+
   it('refuses an imperative move that canMove refuses or that is out of range', () => {
     const t = setup({ canMove: ({ to }) => to !== 0 })
     expect(t.controller.move('Bananas', 0)).toBe(false)

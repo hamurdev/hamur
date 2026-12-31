@@ -8,6 +8,7 @@ import {
   listboxValueOf,
 } from '@hamur/ui-dom/listbox'
 import type { ListboxApi } from '@hamur/ui-dom/listbox'
+import { isDevelopment } from '../internals/dev'
 import { useDirection } from '../internals/direction.svelte'
 import {
   useFieldContext,
@@ -69,14 +70,13 @@ export function useListboxRoot(
     })
   }
 
-  const check = new ListboxNameCheck()
-  onDestroy(() => check.dispose())
-  $effect(() => {
-    const rest = restProps()
-    check.check(
-      labelable.labelId ?? fieldset?.legendId ?? rest['aria-labelledby'] ?? rest['aria-label'],
+  if (isDevelopment()) {
+    const check = new ListboxNameCheck()
+    onDestroy(() => check.dispose())
+    $effect(() =>
+      check.check(ListboxNameCheck.source(restProps(), labelable.labelId, fieldset?.legendId)),
     )
-  })
+  }
 
   const state = $derived({
     collection: options().items ?? NO_ITEMS,

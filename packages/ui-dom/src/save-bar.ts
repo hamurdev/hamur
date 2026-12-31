@@ -1,6 +1,7 @@
 import { LIVE_ANNOUNCER_CLEAR_DELAY } from '@hamur/ui-core/live-announcer'
 import { REASONS, createChangeEventDetails, createGenericEventDetails } from '@hamur/ui-core/events'
 import {
+  DEFAULT_SAVE_BAR_LABELS,
   SAVE_BAR_DEFAULTS,
   SAVE_BAR_DIRTY_DELAY,
   SAVE_BAR_INITIAL_STATE,
@@ -114,6 +115,11 @@ export interface SaveBarApi extends SaveBarActions {
   attachStatus(element: HTMLElement): () => void
   attachSave(element: HTMLElement): () => void
   attachDiscard(element: HTMLElement): () => void
+}
+
+export function saveBarActions(instance: AnyInstance) {
+  const { save, discard, check, commit, isDirty } = instance.api as unknown as SaveBarActions
+  return { save, discard, check, commit, isDirty }
 }
 
 const ERRORS_TIMEOUT = 100
@@ -306,7 +312,11 @@ function createSaveBarRuntime(context: {
     const wasShown = isSaveBarShown(previous)
     const isShown = isSaveBarShown(next)
     state = next
-    if (wasShown && !isShown) leaveBar()
+    if (wasShown && !isShown) {
+      leaveBar()
+      // A focus handler may already have dispatched a new edit.
+      if (state !== next) return
+    }
     instance.batch(() => {
       for (const key of ['dirty', 'pending', 'failed'] as const) {
         if (view[key] !== next[key]) context.set(key, next[key])
@@ -319,8 +329,7 @@ function createSaveBarRuntime(context: {
 
     const isSaved = events.some((each) => each.type === 'settle' && !each.failed)
     // A value changed while the save ran is still unsaved.
-    const text =
-      isSaved && dirtyForms().length > 0 ? 'dirty' : getSaveBarStatus(previous, next, isSaved)
+    const text = isSaved && readDirty() ? 'dirty' : getSaveBarStatus(previous, next, isSaved)
     if (text === 'dirty') sayDirtySoon()
     else if (text) {
       waitsToSay = false
@@ -374,6 +383,8 @@ function createSaveBarRuntime(context: {
     const isFailed = submissions.some(({ outcome }) => outcome === 'failure')
     if (submissions.length === 0) {
       // The forms went away while they were saved: there is nothing to say of them.
+      speech.clear()
+      status.clear()
       state = { ...state, pending: false }
       context.set('pending', false)
       check(REASONS.none, event)
@@ -391,7 +402,7 @@ function createSaveBarRuntime(context: {
       if (isFailed && current.own) focusInvalid(Array.from(current.submissions.keys()))
     }
     for (const release of current.releases) release()
-    current.resolve(!isFailed && submissions.length > 0 && dirtyForms().length === 0)
+    current.resolve(!isFailed && submissions.length > 0 && !readDirty())
   }
 
   const focusInvalid = (forms: readonly Tracked[]) => {
@@ -620,8 +631,13 @@ function createSaveBarRuntime(context: {
     const current = createRun(true)
     const abort = new AbortController()
     const fields = new Map(forms.map((entry) => [entry, captureFields(entry)] as const))
-    const commits = forms.map(({ baseline }) => baseline.capture())
-    const values = mergeSaveBarValues(forms.map(({ baseline }) => baseline.getValues()))
+    const entries = forms.map(({ baseline }) => baseline.getValues())
+    const values = mergeSaveBarValues(entries)
+    const commits = forms.map(({ baseline }, index) => {
+      const own = entries[index]
+      const overwritten = Object.keys(own).filter((name) => !Object.is(own[name], values[name]))
+      return baseline.capture(undefined, overwritten)
+    })
     const details: SaveBarSaveEventDetails = {
       ...createGenericEventDetails(reason, event),
       reason,
@@ -643,7 +659,7 @@ function createSaveBarRuntime(context: {
         reason,
         event,
       )
-      current.resolve(saved && dirtyForms().length === 0)
+      current.resolve(saved && !readDirty())
     }
     const succeed = (result: unknown) => {
       if (abort.signal.aborted) return
@@ -689,9 +705,8 @@ function createSaveBarRuntime(context: {
     current.submitting = false
     if (current.submissions.size < forms.length) unreported = true
     if (current.submissions.size > 0) {
-      const isAll = current.submissions.size === forms.length
       settleIfDone(event)
-      return current.promise.then((saved) => saved && isAll)
+      return current.promise
     }
     run = null
     for (const release of current.releases) release()
@@ -955,7 +970,7 @@ export const saveBarPrimitive = /* @__PURE__ */ definePrimitive({
     bar: slot({
       attrs: {
         role: 'region',
-        'aria-label': (_, options) => getSaveBarLabels(options.labels).bar || undefined,
+        'aria-label': (_, options) => options.labels?.bar?.trim() || DEFAULT_SAVE_BAR_LABELS.bar,
         inert: (state) => on(!isSaveBarShown(state)),
         'data-hidden': (state) => on(!isSaveBarShown(state)),
         ...stateAttrs,

@@ -5,7 +5,6 @@ import {
   inject,
   onBeforeUnmount,
   onMounted,
-  onScopeDispose,
   onUpdated,
   provide,
   useId,
@@ -47,7 +46,7 @@ import { assignRef } from '../style'
 import { toVueProps } from '../useRender'
 import { getHiddenInputType, useMountTransition } from '../valuePopup'
 import { provideVirtualizerHost, useVirtualizerItem } from '../virtualizer/host'
-import { treeHostOf, useTreeRows, useTreeValue } from './shared'
+import { treeHostOf, useTreeName, useTreeRows, useTreeValue } from './shared'
 
 export interface TreeRootState extends FieldRootState {
   /** Whether the user should be unable to change the selection. */
@@ -327,17 +326,9 @@ const treeRoot: RootCapability = {
       field,
       api,
     }
-    const nameCheck = new TreeNameCheck()
-    const check = () =>
-      nameCheck.check(
-        labelable.labelId.value ??
-          fieldset?.legendId.value ??
-          attrs['aria-labelledby'] ??
-          attrs['aria-label'],
-      )
-    onMounted(check)
-    onUpdated(check)
-    onScopeDispose(() => nameCheck.dispose())
+    useTreeName(() =>
+      TreeNameCheck.source(attrs, labelable.labelId.value, fieldset?.legendId.value),
+    )
     const rows = useTreeRows(instance, () => props.items as readonly unknown[] | undefined)
     provideVirtualizerHost(treeHostOf(instance, 'Tree'), () => ({
       collection: rows.value as unknown[],

@@ -158,7 +158,7 @@ export const ScrollAreaThumb = parts.Thumb
 export const ScrollAreaCorner = parts.Corner
 
 export const ScrollAreaRootDataAttributes = {
-  /** Present when the user scrolls inside the scroll area. */
+  /** Present during user scrolling, including all scrolling in touch mode. */
   scrolling: 'data-scrolling',
   /** Present when the scroll area content is wider than the viewport. */
   hasOverflowX: 'data-has-overflow-x',
@@ -185,7 +185,7 @@ export const ScrollAreaScrollbarDataAttributes = {
 export const ScrollAreaThumbDataAttributes = {
   /** Indicates the orientation of the scrollbar. */
   orientation: 'data-orientation',
-  /** Present when the user scrolls inside the scroll area. */
+  /** Present during user scrolling, including all scrolling in touch mode. */
   scrolling: 'data-scrolling',
 } as const
 export const ScrollAreaRootCssVars = {

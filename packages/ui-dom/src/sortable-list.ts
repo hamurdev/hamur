@@ -462,12 +462,11 @@ export class SortableListController {
 
   getMoveButtonLabel(item: unknown, to: SortableListMoveTarget): string | undefined {
     const params = this.getParams()
-    const labels = this.getLabels()
     const label = getSortableListMoveLabel(
       to,
       params.orientation,
       params.direction,
-      labels,
+      params.labels,
       params.itemToStringLabel(item),
     )
     return label || undefined
@@ -625,6 +624,7 @@ export class SortableListController {
       itemDisabled ||
       from === -1 ||
       to === from ||
+      !Number.isInteger(to) ||
       to < 0 ||
       to >= params.value.length
     ) {
@@ -2097,7 +2097,7 @@ export const sortableListPrimitive = /* @__PURE__ */ definePrimitive({
         key: keyProp(),
         to: /* @__PURE__ */ opt.value<SortableListMoveTarget>({
           required: true,
-          doc: 'Where the button moves its Item: one place back or forward, or to the start or the end.',
+          doc: 'Moves the Item to the previous or next allowed position, or to the first or last allowed position.',
         }),
         ...inItemProps(),
         ...nameProps(),
@@ -2111,7 +2111,7 @@ export const sortableListPrimitive = /* @__PURE__ */ definePrimitive({
                 props.to,
                 options.orientation,
                 options.direction,
-                labelsOf(options),
+                options.labels,
                 labelOf(options)(props.item),
               ) || undefined,
         'aria-labelledby': (_, __, props) => props['aria-labelledby'],

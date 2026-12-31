@@ -249,6 +249,16 @@ describe('getInfiniteScrollRootMargin', () => {
 })
 
 describe('getInfiniteScrollAnnouncement', () => {
+  it('reads a proxied count and leaves unknown or missing fields in the template', () => {
+    const labels = { ...DEFAULT_INFINITE_SCROLL_LABELS, loaded: 'Loaded {count} {extra}' }
+    const values = new Proxy<{ count?: number; extra: string }>(
+      { extra: 'private' },
+      { get: (target, key) => (key === 'count' ? 0 : Reflect.get(target, key)) },
+    )
+    expect(getInfiniteScrollAnnouncement('loaded', labels, values)).toBe('Loaded 0 {extra}')
+    expect(getInfiniteScrollAnnouncement('loaded', labels)).toBe('Loaded {count} {extra}')
+  })
+
   it('writes each default label, with the count for loaded', () => {
     expect(getInfiniteScrollAnnouncement('loading', DEFAULT_INFINITE_SCROLL_LABELS)).toBe(
       'Loading more items',

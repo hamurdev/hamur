@@ -1,7 +1,7 @@
 import { createContext, createUniqueId, merge, useContext } from 'solid-js'
 import type { JSX } from '@solidjs/web'
 import { fileUploadPrimitive } from '@hamur/ui-dom/file-upload'
-import type { FileUploadPartItem } from '@hamur/ui-dom/file-upload'
+import type { FileUploadListEntry, FileUploadPartItem } from '@hamur/ui-dom/file-upload'
 import { createPartContext } from '../internals/context'
 import { usePart, useRootInstance } from '../internals/primitive'
 import type { UsePartProps } from '../internals/primitive'
@@ -9,14 +9,7 @@ import type { UsePartProps } from '../internals/primitive'
 /** The key of the Dropzone a Trigger is placed in. */
 export const dropzoneContext = createPartContext<{ readonly key: string }>('')
 
-export interface FileUploadListContext {
-  /** Whether the list shows the last attempt's rejections. */
-  readonly rejected: boolean
-}
-
-export const FileUploadListContextProvider = createContext<FileUploadListContext>({
-  rejected: false,
-})
+export const FileUploadListContextProvider = createContext<() => FileUploadListEntry>(() => false)
 export const useFileUploadListContext = () => useContext(FileUploadListContextProvider)
 
 /** The Item a part is placed in, the `item` prop of the parts inside it. */

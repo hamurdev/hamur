@@ -1,5 +1,7 @@
 'use client'
+import { bindActions } from '@hamur/ui-dom/actions-ref'
 import * as React from 'react'
+import { useIsoLayoutEffect } from '@hamur/ui-utils/useIsoLayoutEffect'
 import type {
   SaveBarActionEventDetails,
   SaveBarActions,
@@ -9,22 +11,17 @@ import type {
   SaveBarSaveEventDetails,
   SaveBarSaveResult,
 } from '@hamur/ui-core'
-import { saveBarPrimitive, saveBarTags } from '@hamur/ui-dom/save-bar'
+import { saveBarActions, saveBarPrimitive, saveBarTags } from '@hamur/ui-dom/save-bar'
 import type { SaveBarForm } from '@hamur/ui-dom/save-bar'
 import { createParts } from '../../internals/primitive'
 import type { RootCapability } from '../../internals/primitive'
 
 const saveBarRoot: RootCapability = (instance, _options, props) => {
   const { actionsRef, ...rest } = props as SaveBarRootProps
-  return {
-    props: rest,
-    commit() {
-      if (!actionsRef) return
-      const { save, discard, check, commit, isDirty } = instance.api as unknown as SaveBarActions
-      actionsRef.current = { save, discard, check, commit, isDirty }
-    },
-    deps: [actionsRef],
-  }
+  useIsoLayoutEffect(() => {
+    return bindActions(actionsRef, saveBarActions(instance), 'save')
+  }, [actionsRef, instance])
+  return { props: rest }
 }
 
 export const saveBarParts = createParts(saveBarPrimitive, saveBarTags, saveBarRoot)

@@ -39,7 +39,7 @@ import {
 import { useBaseUiId } from './ids'
 import { applyRefs } from './refs'
 
-const text = (value: unknown) => (typeof value === 'string' ? value : undefined)
+const text = (value: unknown) => (typeof value === 'string' && value.trim() ? value : undefined)
 const NO = Symbol('no registration')
 
 export const capability =

@@ -33,6 +33,23 @@ describe('cascaderPrimitive in the DOM', () => {
     return part
   }
 
+  it.each([
+    { reference: undefined, expected: 'field-label' },
+    { reference: ' ', expected: 'field-label' },
+    { reference: 'external', expected: 'external' },
+  ])('names the tree with reference "$reference"', ({ reference, expected }) => {
+    const instance = k.kernel.createInstance(cascader.cascaderPrimitive, {
+      host: k.testHost.host(),
+      options: { items: [] },
+    })
+    instance.api.setNames('field-label', undefined)
+    const { element } = render(instance, 'columns', 'div', {
+      'aria-label': '',
+      'aria-labelledby': reference,
+    })
+    expect(element.getAttribute('aria-labelledby')).toBe(expected)
+  })
+
   /** An open cascader whose popover is a spy, with the columns of its open path rendered. */
   const places = (options: Record<string, unknown> = {}) => {
     const setOpen = vi.fn()

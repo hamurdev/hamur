@@ -149,6 +149,26 @@ describe('<TimePicker />', () => {
       ).toEqual(['22:00', '22:30', '23:00', '23:30', '00:00', '00:30', '01:00'])
     })
 
+    it('shows and submits a minimum with seconds without losing its precision', async () => {
+      const { user } = await render(
+        <form data-testid="form">
+          <Picker
+            rootProps={{ name: 'start', min: '09:00:30', max: '09:01:30' }}
+            listProps={{ step: 60 }}
+          />
+        </form>,
+      )
+      await user.click(trigger())
+      await screen.findByRole('dialog')
+      expect(option('09:00:30')).toHaveTextContent('9:00:30 AM')
+      await user.click(option('09:00:30'))
+      await waitFor(() => expect(dialog()).toBe(null))
+      expect(texts()).toEqual(['9', '00', '30', 'AM'])
+      const form = screen.getByTestId<HTMLFormElement>('form')
+      expect(new FormData(form).get('start')).toBe('09:00:30')
+      expect(form.checkValidity()).toBe(true)
+    })
+
     it('blocks submission of an unavailable time', async () => {
       await render(
         <form data-testid="form">
@@ -201,6 +221,22 @@ describe('<TimePicker />', () => {
       await user.click(trigger())
       await screen.findByRole('dialog')
       await waitFor(() => expect(option('10:30')).toHaveFocus())
+    })
+
+    it('keeps a blocked selection but opens on the next available time', async () => {
+      const { user } = await render(
+        <Picker
+          rootProps={{
+            defaultValue: '09:00',
+            isTimeUnavailable: (time: string) => time === '09:00',
+          }}
+        />,
+      )
+      await user.click(trigger())
+      await screen.findByRole('dialog')
+      expect(option('09:00')).toHaveAttribute('aria-selected', 'true')
+      expect(option('09:00')).toHaveAttribute('aria-disabled', 'true')
+      await waitFor(() => expect(option('09:30')).toHaveFocus())
     })
 
     it('focuses the selected time when there is a value', async () => {
@@ -326,6 +362,25 @@ describe('<TimePicker />', () => {
       expect(
         screen.getAllByRole('listbox').map((element) => element.getAttribute('aria-label')),
       ).toEqual(['Hours', 'Minutes', 'AM/PM'])
+    })
+
+    it('skips a previously highlighted minute when changing hours makes it unavailable', async () => {
+      const { user } = await render(
+        <Picker
+          list={false}
+          columns
+          rootProps={{ hourCycle: 24, max: '13:15', closeOnSelect: false }}
+        />,
+      )
+      await user.click(trigger())
+      await screen.findByRole('dialog')
+      await user.click(option('12', 'hour'))
+      await user.click(option('30', 'minute'))
+      expect(option('30', 'minute')).toHaveAttribute('tabindex', '0')
+      await user.click(option('13', 'hour'))
+      expect(option('30', 'minute')).toHaveAttribute('aria-disabled', 'true')
+      await waitFor(() => expect(option('10', 'minute')).toHaveFocus())
+      expect(option('30', 'minute')).toHaveAttribute('tabindex', '-1')
     })
 
     it('keeps hours and periods available for a window between whole minutes', async () => {

@@ -225,6 +225,69 @@ describe('saveBarPrimitive', () => {
       expect(isShown(rendered)).toBe(true)
     })
 
+    it('keeps application changes unsaved after a successful saveAction', async () => {
+      const saveAction = vi.fn(async () => {})
+      const rendered = await render({ options: { dirty: true, saveAction } })
+      const saved = rendered.api.save()
+      await pass()
+      expect(saveAction).toHaveBeenCalledTimes(1)
+      await expect(saved).resolves.toBe(false)
+      expect(rendered.api.isDirty()).toBe(true)
+      expect(isShown(rendered)).toBe(true)
+      expect(rendered.bar.hasAttribute('data-pending')).toBe(false)
+      expect(rendered.bar.hasAttribute('data-failed')).toBe(false)
+      expect(leave()).toBe(true)
+      expect(rendered.status.textContent).not.toBe('Changes saved')
+      await pass(1000)
+      expect(rendered.status.textContent).toBe('You have unsaved changes')
+    })
+
+    it('reports success when the app clears its changes before the save finishes', async () => {
+      const run = deferred()
+      const rendered = await render({ options: { dirty: true, saveAction: () => run.promise } })
+      const saved = rendered.api.save()
+      rendered.update({ dirty: false })
+      await pass()
+      run.resolve()
+      await pass()
+      await expect(saved).resolves.toBe(true)
+      expect(isShown(rendered)).toBe(false)
+      expect(leave()).toBe(false)
+      expect(rendered.status.textContent).toBe('Changes saved')
+    })
+
+    it('keeps a field overwritten in the shared payload dirty and commits its siblings', async () => {
+      const saveAction = vi.fn()
+      const rendered = await render({
+        html: TWO.replace('name="last"', 'name="city"'),
+        options: { ...BOTH.options, saveAction },
+      })
+      const city = rendered.field('city')
+      rendered.type('first', 'Grace')
+      rendered.type('city', 'Paris')
+      const saved = await rendered.api.save()
+      expect(saveAction.mock.calls[0][0]).toEqual({ first: 'Grace', city: 'London' })
+      expect(saved).toBe(false)
+      expect(rendered.field('first').defaultValue).toBe('Grace')
+      expect(city.defaultValue).toBe('L')
+      expect(rendered.api.isDirty()).toBe(true)
+      await reset(rendered.form('profile'))
+      expect(city.value).toBe('L')
+    })
+
+    it('keeps an edit from focus restoration visible and does not announce success', async () => {
+      const rendered = await render({ ...ONE, options: { ...ONE.options, saveAction: () => {} } })
+      rendered.type('last', 'H')
+      rendered.save.focus()
+      rendered.field('last').addEventListener('focus', () => rendered.type('last', 'New'))
+      await expect(rendered.api.save()).resolves.toBe(false)
+      await pass()
+      expect(isShown(rendered)).toBe(true)
+      expect(rendered.status.textContent).not.toBe('Changes saved')
+      await pass(1000)
+      expect(rendered.status.textContent).toBe('You have unsaved changes')
+    })
+
     it('keeps an edit made while the save ran', async () => {
       const run = deferred()
       const rendered = await render({
@@ -442,6 +505,64 @@ describe('saveBarPrimitive', () => {
       await pass()
       expect(done.mock.calls).toEqual([[true]])
       expect(rendered.status.textContent).toBe('Changes saved')
+    })
+
+    it('keeps application changes unsaved after a successful Form submission', async () => {
+      const rendered = await render({ ...ONE, options: { ...ONE.options, dirty: true } })
+      const submitAction = vi.fn(async () => {})
+      addForm(rendered.form('profile'), { submitAction }, [{ name: 'first' }])
+      rendered.type('first', 'Grace')
+      const saved = rendered.api.save()
+      await pass()
+      expect(submitAction).toHaveBeenCalledTimes(1)
+      await expect(saved).resolves.toBe(false)
+      expect(rendered.field('first').defaultValue).toBe('Grace')
+      expect(rendered.api.isDirty()).toBe(true)
+      expect(isShown(rendered)).toBe(true)
+      expect(rendered.bar.hasAttribute('data-pending')).toBe(false)
+      expect(rendered.bar.hasAttribute('data-failed')).toBe(false)
+      expect(leave()).toBe(true)
+      expect(rendered.status.textContent).not.toBe('Changes saved')
+      await pass(1000)
+      expect(rendered.status.textContent).toBe('You have unsaved changes')
+      rendered.update({ dirty: false })
+      await pass()
+      expect(isShown(rendered)).toBe(false)
+      expect(leave()).toBe(false)
+    })
+
+    it('clears the saving announcement when its pending form is removed', async () => {
+      const run = deferred()
+      const rendered = await render(ONE)
+      addForm(rendered.form('profile'), { submitAction: () => run.promise }, [{ name: 'first' }])
+      rendered.type('first', 'Grace')
+      const saved = rendered.api.save()
+      await pass()
+      expect(rendered.status.textContent).toBe('Saving')
+      rendered.update({ forms: [] })
+      await pass()
+      await expect(saved).resolves.toBe(false)
+      expect(rendered.bar.hasAttribute('data-pending')).toBe(false)
+      expect(rendered.status.textContent).toBe('')
+      run.resolve()
+      await pass()
+      expect(rendered.status.textContent).toBe('')
+    })
+
+    it('answers concurrent callers alike for managed and plain submissions', async () => {
+      const run = deferred()
+      const rendered = await render(BOTH)
+      addForm(rendered.form('profile'), { submitAction: () => run.promise }, [{ name: 'first' }])
+      rendered.form('address').addEventListener('submit', (event) => event.preventDefault())
+      rendered.type('first', 'Grace')
+      rendered.type('city', 'Paris')
+      const first = rendered.api.save()
+      const second = rendered.api.save()
+      rendered.api.commit('address')
+      run.resolve()
+      await pass()
+      expect(rendered.api.isDirty()).toBe(false)
+      expect(await Promise.all([first, second])).toEqual([true, true])
     })
 
     it('keeps a control its Form did not send unsaved', async () => {
@@ -848,6 +969,11 @@ describe('saveBarPrimitive', () => {
       runs[1].reject(new Error('offline'))
       await pass()
       expect(rendered.status.textContent).toBe('Changes could not be saved')
+    })
+
+    it('keeps a name on the region when the Bar label is blank', async () => {
+      const rendered = await render({ options: { labels: { bar: '  ' } } })
+      expect(rendered.bar.getAttribute('aria-label')).toBe('Unsaved changes')
     })
 
     it('uses `labels`, and an empty text says nothing', async () => {

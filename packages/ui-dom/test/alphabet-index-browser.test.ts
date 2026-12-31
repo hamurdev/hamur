@@ -167,13 +167,14 @@ describe.skipIf(typeof document === 'undefined')('AlphabetIndex in a browser', (
   /** A strip beside a grouped Virtualizer that draws as a keyed renderer does. */
   const renderVirtual = async (
     scroller: HTMLElement,
-    { sizes = LETTERS.map(() => 20), before = 0, after = 0 } = {},
+    { sizes = LETTERS.map(() => 20), before = 0, after = 0, shadow = false } = {},
   ) => {
     const { root, ...rendered } = render(scroller, { sections: false })
     // The tracker observes the scroller's direct children while the rows are measured.
     root.style.height = '100%'
     if (before) box(`height:${before}px`, root)
     const element = box('height:0', root)
+    if (shadow) root.attachShadow({ mode: 'open' }).append(element, document.createElement('slot'))
     if (after) box(`height:${after}px`, root)
     const spacer = box('position:relative', element)
     const layer = box('position:absolute;inset:0 0 auto', spacer)
@@ -272,6 +273,16 @@ describe.skipIf(typeof document === 'undefined')('AlphabetIndex in a browser', (
 
     return { ...rendered, header, distance }
   }
+
+  it('uses the scroll padding outside a shadow root for a virtualized group', async () => {
+    const scroller = box('height:300px;overflow:auto;scroll-padding-top:10%')
+    const { items, header, distance } = await renderVirtual(scroller, { shadow: true })
+    await browser.userEvent.click(items.H)
+    await settle()
+    expect(header('H')).toBeDefined()
+    expect(distance('H')).toBeCloseTo(30, 0)
+    expect(window.scrollY).toBe(0)
+  })
 
   it('jumps to a virtualized group that was never mounted, its header under the padding', async () => {
     const scroller = box(

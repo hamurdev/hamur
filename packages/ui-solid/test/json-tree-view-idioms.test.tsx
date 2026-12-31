@@ -287,6 +287,25 @@ describe('JsonTreeView idioms', () => {
     expect(onClick).toHaveBeenCalledTimes(1)
   })
 
+  it('checks a changing label when aria-labelledby contains only whitespace', async () => {
+    const [label, setLabel] = createSignal('Data')
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(() => (
+        <JsonTreeView.Root aria-labelledby="  " aria-label={label()} value={DATA}>
+          {template}
+        </JsonTreeView.Root>
+      ))
+      await settle()
+      expect(warn).not.toHaveBeenCalled()
+      setLabel('  ')
+      await settle()
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('no accessible name'))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
   it('warns when the Root has no accessible name and when it has no template', async () => {
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
     render(() => <JsonTreeView.Root value={{ a: 1 }}>{null as never}</JsonTreeView.Root>)

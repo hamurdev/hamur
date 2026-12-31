@@ -45,6 +45,69 @@ const handle = (container: ParentNode, value: string) =>
   )!
 const submitted = (form: HTMLFormElement) => [...new FormData(form).entries()]
 
+describe('SortableList order', () => {
+  it('uses grid names by default and respects authored translations and directions', async () => {
+    const container = mount(VALUES)
+    const root = container.querySelector('hamur-sortable-list')!
+    root.setAttribute('orientation', 'grid')
+    await tick()
+    expect(down(container, 'alpha')).toHaveAttribute('aria-label', 'Move alpha later')
+    Object.assign(root, { labels: { moveRight: 'Move {name} right' } })
+    await tick()
+    expect(down(container, 'alpha')).toHaveAttribute('aria-label', 'Move alpha right')
+    Object.assign(root, { labels: { moveLater: 'Después de {name}' } })
+    await tick()
+    expect(down(container, 'alpha')).toHaveAttribute('aria-label', 'Después de alpha')
+  })
+
+  it('reorders swapped item values while the root value stays fixed', async () => {
+    const container = mount(VALUES)
+    await tick()
+    const [a, b] = container.querySelectorAll('hamur-sortable-list-item')
+    a.setAttribute('value', 'beta')
+    b.setAttribute('value', 'alpha')
+    await tick()
+    expect(order(container)).toEqual(VALUES)
+    expect(b.getAttribute('data-index')).toBe('0')
+    expect(handle(container, 'alpha')).toHaveAttribute('aria-label', 'Reorder alpha')
+  })
+
+  it('places a late Item in the order of the Root', async () => {
+    const container = mount(VALUES)
+    await tick()
+    const item = container.querySelector('hamur-sortable-list-item')!
+    const list = item.parentElement!
+    item.remove()
+    await tick()
+    expect(order(container)).toEqual(['beta', 'gamma'])
+    list.append(item)
+    await tick()
+    expect(order(container)).toEqual(VALUES)
+  })
+
+  it('uses the same argument order for equality as the item index', async () => {
+    const container = mount(['id-gamma', 'id-alpha', 'id-beta'])
+    const root = container.querySelector('hamur-sortable-list')!
+    Object.assign(root, {
+      isItemEqualToValue: (entry: string, item: string) => entry === `id-${item}`,
+    })
+    await tick()
+    expect(order(container)).toEqual(['gamma', 'alpha', 'beta'])
+    expect(container.querySelector('hamur-sortable-list-item')).toHaveAttribute('data-index', '0')
+  })
+
+  it('refreshes order and control labels for swapped value properties', async () => {
+    const container = mount(VALUES)
+    await tick()
+    const [a, b] = container.querySelectorAll('hamur-sortable-list-item')
+    Object.assign(a, { value: 'beta' })
+    Object.assign(b, { value: 'alpha' })
+    await tick()
+    expect(container.querySelector('hamur-sortable-list-item')).toBe(b)
+    expect(b.querySelector('button')).toHaveAttribute('aria-label', 'Reorder alpha')
+  })
+})
+
 describe('SortableList form association', () => {
   it('has no hidden input and submits one entry per item in the order of its value', async () => {
     const container = mount(['gamma', 'alpha', 'beta'])

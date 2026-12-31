@@ -86,6 +86,22 @@ describe('<TagGroup />', () => {
       expect(screen.getByRole('row', { name: '42' })).toBeInTheDocument()
     })
 
+    it('keeps the remove action in the name when its label is blank', async () => {
+      await render(
+        <TagGroup.Root aria-label="Filters" onRemove={vi.fn()}>
+          <TagGroup.Tag value="bug">
+            <TagGroup.TagContent>
+              <TagGroup.TagText>Bug</TagGroup.TagText>
+              <TagGroup.TagRemove aria-label="   " data-testid="remove-bug">
+                ×
+              </TagGroup.TagRemove>
+            </TagGroup.TagContent>
+          </TagGroup.Tag>
+        </TagGroup.Root>,
+      )
+      expect(screen.getByRole('button', { name: 'Remove Bug' })).toBe(remove('bug'))
+    })
+
     it('sets aria-disabled on every TagRemove when the Root has no onRemove', async () => {
       await expect(async () => {
         await render(<Filters options={{ remove: true }} />)

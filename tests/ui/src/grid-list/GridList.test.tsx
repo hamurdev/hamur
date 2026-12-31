@@ -78,6 +78,15 @@ const link = (onClick: (event: Event) => void) => ({
   ),
 })
 
+const isItemEqualToValue = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
+
+const windowWithButton = (items: string[]) => (
+  <div>
+    <Windowed rootProps={{ items }} />
+    <button type="button">After</button>
+  </div>
+)
+
 describe('<GridList />', () => {
   const { render, renderToString } = createRenderer()
 
@@ -2035,6 +2044,47 @@ describe('<GridList />', () => {
       expect(row('r47')).toHaveAttribute('aria-rowindex', '48')
       expect(row('r40')).not.toHaveAttribute('aria-posinset')
       expect(row('r40')).not.toHaveAttribute('aria-setsize')
+    })
+
+    it.each([
+      { direction: 'next', items: MANY, target: 'r2', index: 2 },
+      { direction: 'previous', items: MANY.slice(0, 2), target: 'r0', index: 1 },
+    ])('focuses the $direction row after filtering', async ({ items, target, index }) => {
+      const { user, setProps } = await render(
+        <Windowed rootProps={{ items, isItemEqualToValue }} />,
+      )
+      await user.tab()
+      await user.keyboard('{ArrowDown}')
+      expect(row('r1')).toHaveFocus()
+      await setProps({
+        rootProps: { items: items.filter((value) => value !== 'r1'), isItemEqualToValue },
+      })
+      expect(queryRow('r1')).toBe(null)
+      await waitFor(() => expect(row(target)).toHaveFocus())
+      expect(row(target)).toHaveAttribute('tabindex', '0')
+      expect(row(target)).toHaveAttribute('aria-rowindex', String(index))
+    })
+
+    it('clears the highlight when filtering out every row', async () => {
+      const onHighlightChange = vi.fn()
+      const rootProps = { onHighlightChange, isItemEqualToValue }
+      const { user, setProps } = await render(<Windowed rootProps={rootProps} />)
+      await user.tab()
+      expect(onHighlightChange).toHaveBeenLastCalledWith('r0')
+      await setProps({ rootProps: { ...rootProps, items: [] } })
+      expect(grid()).toHaveAttribute('aria-rowcount', '0')
+      expect(onHighlightChange).toHaveBeenLastCalledWith(null)
+    })
+
+    it('keeps focus outside when filtering the last focused row', async () => {
+      const { user, rerender } = await render(windowWithButton(MANY))
+      await user.tab()
+      expect(row('r0')).toHaveFocus()
+      await focus(button('After'))
+      expect(button('After')).toHaveFocus()
+      await rerender(windowWithButton(MANY.slice(1)))
+      expect(queryRow('r0')).toBe(null)
+      expect(button('After')).toHaveFocus()
     })
 
     it('restores focus by value after sorting offscreen rows', async () => {

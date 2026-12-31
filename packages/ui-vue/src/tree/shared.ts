@@ -1,14 +1,24 @@
-import { computed, defineComponent, h, inject } from 'vue'
+import { computed, defineComponent, h, inject, onMounted, onScopeDispose, onUpdated } from 'vue'
 import type { ComputedRef, PropType } from 'vue'
 import type { ComponentInternalInstance } from 'vue'
 import type { AnyInstance, Primitive } from '@hamur/ui-core/primitive/index'
 import { pickerPopoverOf } from '@hamur/ui-dom/picker-primitive'
-import { treeValueOf } from '@hamur/ui-dom/tree'
+import { TreeNameCheck, treeValueOf } from '@hamur/ui-dom/tree'
 import type { TreeApi, TreeOptions, TreeView } from '@hamur/ui-dom/tree'
 import { createVirtualizerHost, getVirtualizerValueKey } from '@hamur/ui-dom/virtualizer-host'
 import { PopoverRoot, usePopoverRootContext } from '../popover'
 import { instanceKey } from '../primitive'
 import { useSelect } from '../primitive-form'
+
+export function useTreeName(source: () => unknown) {
+  if (process.env.NODE_ENV !== 'production') {
+    const name = new TreeNameCheck()
+    const check = () => name.check(source())
+    onMounted(check)
+    onUpdated(check)
+    onScopeDispose(() => name.dispose())
+  }
+}
 
 /** Whether the parent passed a listener for `event` (an emit has no other way to tell). */
 export function hasListener(instance: ComponentInternalInstance, event: string) {

@@ -30,19 +30,16 @@ export const WeekPickerTrigger = React.forwardRef(function WeekPickerTrigger(
   useSelect(instance, selectWeekPickerModel)
   useSelect(instance, selectField)
   useSelect(instance, selectLabelledBy)
-  const { disabled: disabledProp, onBlur, onFocus, ...elementProps } = componentProps
+  const { onBlur, onFocus, ...elementProps } = componentProps
   const ref = useMergedRefs(forwardedRef, triggerRefOf(instance))
-  const attrs = getWeekPickerTriggerAttrs(instance, {
-    'aria-label': (elementProps as Record<string, any>)['aria-label'],
-    'aria-labelledby': (elementProps as Record<string, any>)['aria-labelledby'],
-    disabled: disabledProp,
-  })
+  const attrs = getWeekPickerTriggerAttrs(instance, componentProps)
   const { disabled, ...rest } = attrs
 
   return (
     <PopoverTrigger
       {...(rest as any)}
       {...(elementProps as any)}
+      aria-labelledby={attrs['aria-labelledby'] as string | undefined}
       onFocus={(event: React.FocusEvent<HTMLButtonElement>) => {
         onFocus?.(event as any)
         weekPickerApi(instance).triggerFocus()

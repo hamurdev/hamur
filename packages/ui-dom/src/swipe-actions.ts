@@ -1,3 +1,4 @@
+import { isNamed } from './named-content'
 import { DragOwner, followDrag } from './hold-drag'
 import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
@@ -170,20 +171,6 @@ function matchesWithin(target: Element | null, container: Element, selector: str
   return false
 }
 
-const isNamed = (element: Element): boolean =>
-  ['aria-label', 'title', 'alt'].some((name) => element.getAttribute(name)?.trim()) ||
-  Boolean(
-    element
-      .getAttribute('aria-labelledby')
-      ?.split(/\s+/)
-      .some((id) => (element.getRootNode() as Document).getElementById?.(id)?.textContent?.trim()),
-  ) ||
-  Array.from(element.childNodes).some((child) =>
-    child.nodeType === 1
-      ? !(child as Element).matches('[hidden],[aria-hidden="true"]') && isNamed(child as Element)
-      : child.nodeType === 3 && Boolean(child.textContent?.trim()),
-  )
-
 let generatedIds = 0
 
 /** Closes an open row for a press, focus or an opening row at `target`, unless that is inside it. */
@@ -231,7 +218,7 @@ function createSwipeActionsRuntime(context: {
     event?: Event,
     trigger?: Element,
   ) => {
-    if (side === state.openSide) return false
+    if (side === state.openSide || (side && !boxOf(side))) return false
     if (side !== null) {
       // Before this row's own change: an app that holds one open row for the list hears it last.
       let left: SwipeActionsOpenSideChangeReason = REASONS.outsidePress
@@ -345,7 +332,12 @@ function createSwipeActionsRuntime(context: {
     if (!root) return
     const isOwn = ([, { props }]: [HTMLElement, PartContext]) => sideOf(props) === side
     const all = Array.from(triggers)
-    for (const [trigger] of [...all.filter(isOwn), ...all.filter((each) => !isOwn(each))]) {
+    for (const [trigger, { props }] of [
+      ...all.filter(isOwn),
+      ...all.filter((each) => !isOwn(each)),
+    ]) {
+      // Focusing a Trigger of the covered side would immediately close the new one.
+      if (state.openSide && sideOf(props) !== state.openSide) continue
       if (!isFocusable(trigger)) continue
       trigger.focus({ preventScroll: true })
       if (isFocused(trigger)) return
@@ -393,8 +385,8 @@ function createSwipeActionsRuntime(context: {
     const wantsFocus = focusSide === side || isCovered
     focusSide = null
     const box = boxOf(side)
-    if (wantsFocus && box)
-      (tabbable(box)[0] as HTMLElement | undefined)?.focus({ preventScroll: true })
+    const target = wantsFocus && box && tabbable(box)[0]
+    if (target) target.focus({ preventScroll: true })
     else if (isCovered) leaveActions(before)
   }
 
@@ -463,7 +455,8 @@ function createSwipeActionsRuntime(context: {
       change(release.openSide, REASONS.swipe, event)
     })
     rest()
-    if (release.fullSwipeSide) armed?.click()
+    if (armed && release.fullSwipeSide && fullSwipeOf(release.fullSwipeSide) === armed)
+      armed.click()
   }
 
   /** The first listener of the click that ends a swipe, or a press on the Content of an open row. */
@@ -643,13 +636,12 @@ function createSwipeActionsRuntime(context: {
       }
       click = null
       clickTimer.clear()
-      if (event.button !== 0) return
+      if (options.disabled || event.button !== 0) return
       const target = getTarget(event) as Element | null
       if (state.openSide !== null && !triggerAt(target)) click = 'close'
       const doc = ownerDocument(element)
       const isTouch = event.pointerType === 'touch'
       const canSwipe =
-        !options.disabled &&
         !event.defaultPrevented &&
         event.isPrimary !== false &&
         !(isTouch && isSwipeActionsEdgeTouch(event.clientX, ownerWindow(element).innerWidth)) &&
@@ -694,7 +686,7 @@ function createSwipeActionsRuntime(context: {
       recordDragSample(press.drag, { x: 0, y: 0 }, startTime)
     },
     contentFocusIn(event) {
-      if (state.openSide === null || press || click) return
+      if (options.disabled || state.openSide === null || press || click) return
       // A Trigger of the other side may have moved out of the Root with the Content.
       const trigger = triggerAt(getTarget(event) as Element | null)
       if (!trigger || sideOf(trigger.props) !== state.openSide) {

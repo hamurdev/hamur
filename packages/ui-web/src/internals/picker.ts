@@ -349,9 +349,9 @@ export function definePickerPopover(
             element.addEventListener('blur', blur)
             const stop = follow(part.host, part.refresh, (picker) => {
               const write = () => {
-                if (own['aria-labelledby'] != null) return
+                if (own['aria-labelledby']?.trim() || own['aria-label']?.trim()) return
                 const label = hooks.popup(picker, ownPopup(part.host))['aria-label']
-                writeAttrs(element, { 'aria-label': own['aria-label'] ?? label })
+                writeAttrs(element, { 'aria-label': label })
               }
               write()
               return followSelect(picker, hooks.model, write)

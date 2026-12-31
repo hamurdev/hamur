@@ -13,6 +13,7 @@ import {
   getSchedulerKeyTarget,
   getSchedulerNavigation,
   getSchedulerSegmentSlot,
+  getSchedulerTabStop,
   isSameSchedulerRange,
   isSchedulerDateOnly,
   isSchedulerRangeAvailable,
@@ -49,6 +50,7 @@ import { DragOwner, HoldDrag } from './hold-drag'
 import type { HoldDragGesture } from './hold-drag'
 import { INTERACTIVE_SELECTOR } from './interactive'
 import { getScrollAlignmentTop } from './scroll-anchoring'
+import { findScrollContainer } from './scroll-parent'
 import { LiveStatus } from './live-status'
 import { Frame, Timeout } from './popups/timeout'
 
@@ -470,7 +472,9 @@ export class SchedulerController {
 
   private getCurrentHour(): string | undefined {
     const now = this.getParams().model.now ?? this.snapshot.now
-    return now ? `${now.slice(11, 13)}:00` : undefined
+    if (!now) return undefined
+    const colon = now.indexOf(':')
+    return `${now.slice(colon - 2, colon)}:00`
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1161,7 +1165,8 @@ export class SchedulerController {
     if (!slot) {
       return
     }
-    if (this.focusSlot(slot) || final) {
+    const target = this.slots.has(slot) && getSchedulerTabStop(this.getParams().model, slot)
+    if ((target && this.focusSlot(target)) || final) {
       this.pendingFocus = null
     }
   }
@@ -1528,22 +1533,6 @@ function hasModifier(event: KeyboardEvent) {
 
 function formatMinutes(minutes: number) {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
-}
-
-/** The nearest ancestor of `element` (the Grid included) that scrolls on an axis. */
-function findScrollContainer(element: HTMLElement, axis: 'block' | 'inline'): HTMLElement | null {
-  const doc = ownerDocument(element)
-  const win = ownerWindow(element)
-  let container = element.parentElement
-  while (container && container !== doc.body && container !== doc.documentElement) {
-    const style = win.getComputedStyle(container)
-    const overflow = axis === 'inline' ? style.overflowX : style.overflowY
-    if (/(auto|scroll)/.test(overflow)) {
-      return container
-    }
-    container = container.parentElement
-  }
-  return null
 }
 
 /** The wall-clock date and time now in a time zone (the runtime's when missing). */

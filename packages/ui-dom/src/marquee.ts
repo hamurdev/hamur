@@ -26,6 +26,7 @@ import type {
   MarqueeLabels,
   MarqueeOrientation,
   MarqueePlaybackEvent,
+  MarqueePlaybackResult,
   MarqueePlaybackState,
   MarqueePlayingChangeEventDetails,
   MarqueeRootActions,
@@ -126,8 +127,7 @@ export class MarqueeController {
   private snapshot: MarqueeSnapshot
   private readonly listeners = new Set<() => void>()
   private playback: MarqueePlaybackState
-  private pendingPlaying: boolean | null = null
-  private lastPlaying: boolean
+  private pending: MarqueePlaybackResult | null = null
   private root: HTMLElement | null = null
   private viewport: HTMLElement | null = null
   private readonly contents = new Map<number, HTMLElement>()
@@ -155,7 +155,6 @@ export class MarqueeController {
   constructor(private readonly getParams: () => MarqueeControllerParams) {
     const { playing } = getParams()
     this.playback = getInitialMarqueePlaybackState(playing)
-    this.lastPlaying = playing
     this.snapshot = {
       version: 0,
       measured: false,
@@ -233,28 +232,22 @@ export class MarqueeController {
     }
   }
 
+  private syncPlaying(playing: boolean) {
+    const pending = this.pending
+    this.pending = null
+    if (playing !== this.playback.playing) {
+      const result =
+        pending?.state.playing === playing
+          ? pending
+          : reduceMarqueePlayback(this.playback, { type: 'sync', playing })
+      const { hovered, pressed } = this.playback
+      this.playback = { ...result.state, hovered, pressed }
+      if (result.restart) this.seekAll(0)
+    }
+  }
+
   sync() {
-    const params = this.getParams()
-    if (params.playing !== this.lastPlaying) {
-      const expected = this.pendingPlaying === params.playing
-      this.lastPlaying = params.playing
-      if (expected) {
-        this.playback = { ...this.playback, playing: params.playing }
-      } else {
-        const result = reduceMarqueePlayback(this.playback, {
-          type: 'sync',
-          playing: params.playing,
-        })
-        this.playback = result.state
-        if (result.restart) {
-          this.seekAll(0)
-        }
-      }
-    }
-    this.pendingPlaying = null
-    if (this.playback.playing !== params.playing) {
-      this.playback = { ...this.playback, playing: params.playing }
-    }
+    this.syncPlaying(this.getParams().playing)
     this.measure()
     this.publish()
     if (this.mounted) {
@@ -272,7 +265,8 @@ export class MarqueeController {
   }
 
   isPlayControlDisabled(snapshot: MarqueeSnapshot = this.snapshot) {
-    return this.getParams().overflowOnly && !snapshot.overflowing
+    const { overflowOnly, loopCount } = this.getParams()
+    return !canMarqueeMove(snapshot, overflowOnly, loopCount)
   }
 
   dispose() {
@@ -287,6 +281,8 @@ export class MarqueeController {
       root.removeEventListener('animationend', this.handleAnimationEnd)
     }
     this.endPress()
+    this.pending = null
+    this.playback = { ...this.playback, pressed: false, hovered: false }
     this.resizeObserver?.disconnect()
     this.resizeObserver = null
     this.observedViewport = null
@@ -301,43 +297,45 @@ export class MarqueeController {
     this.doc = null
   }
 
-  private get playing() {
-    const params = this.getParams()
-    return params.controlled ? params.playing : (this.pendingPlaying ?? params.playing)
-  }
-
   private dispatch(event: MarqueePlaybackEvent, nativeEvent?: Event, trigger?: Element) {
     const params = this.getParams()
-    const previous = { ...this.playback, playing: this.playing }
+    if (params.controlled && params.playing !== this.playback.playing) {
+      this.syncPlaying(params.playing)
+    }
+    const previous = this.playback
     const result = reduceMarqueePlayback(previous, event)
-    let next = result.state
-    let restart = result.restart
     if (result.change) {
       const details = createMarqueePlayingChangeDetails(result.change.reason, {
         event: nativeEvent,
         trigger,
       })
-      this.pendingPlaying = result.change.playing
-      this.playback = next
+      // Completion describes an animation that really ended. User starts and seeks
+      // belong to a controlled change only once the owner commits it.
+      if (params.controlled) {
+        this.pending = result
+        if (event.type === 'complete')
+          this.playback = { ...result.state, playing: previous.playing }
+      } else {
+        this.playback = result.state
+      }
       const silent = event.type === 'reduced-motion-initial' && !params.controlled
       params.setPlaying(result.change.playing, silent ? null : details)
       if (details.isCanceled) {
-        this.pendingPlaying = null
-        next = {
-          ...next,
-          playing: previous.playing,
-          userStarted: previous.userStarted,
-          completed: previous.completed,
-        }
-        restart = false
-      } else {
-        next = { ...next, playing: this.playback.playing }
+        this.pending = null
+        this.playback = previous
+      } else if (this.pending === result && event.type !== 'restart') {
+        // Preserve a restart seek until the owner renders. An ignored play
+        // must not grant an unrelated start a reduced-motion exemption.
+        queueMicrotask(() => {
+          if (this.pending === result && this.getParams().playing !== result.state.playing)
+            this.pending = null
+        })
       }
+    } else {
+      if (event.type === 'pause') this.pending = null
+      this.playback = result.state
     }
-    this.playback = next
-    if (restart) {
-      this.seekAll(0)
-    }
+    if (result.restart && this.playback === result.state) this.seekAll(0)
     this.publish()
   }
 
@@ -587,19 +585,25 @@ export class MarqueeController {
   }
 
   private updateCopiesFocus() {
+    const removeFromTabOrder = (element: Element) => {
+      const tabIndex = element.getAttribute('tabindex')
+      if (tabIndex === '-1') {
+        return
+      }
+      if (!this.managedTabIndex.has(element)) {
+        this.managedTabIndex.set(element, tabIndex)
+      }
+      element.setAttribute('tabindex', '-1')
+    }
     this.contents.forEach((content, index) => {
       if (index === 0) {
         return
       }
+      if (content.matches(FOCUSABLE_SELECTOR)) {
+        removeFromTabOrder(content)
+      }
       for (const element of content.querySelectorAll(FOCUSABLE_SELECTOR)) {
-        const tabIndex = element.getAttribute('tabindex')
-        if (tabIndex === '-1') {
-          continue
-        }
-        if (!this.managedTabIndex.has(element)) {
-          this.managedTabIndex.set(element, tabIndex)
-        }
-        element.setAttribute('tabindex', '-1')
+        removeFromTabOrder(element)
       }
     })
     this.managedTabIndex.forEach((value, element) => {
@@ -1192,7 +1196,8 @@ interface PlayControlProps {
 }
 
 const isControlDisabled = (state: MarqueeView, options: MarqueeFlags) =>
-  !options.outside && options.overflowOnly && !getMarqueeSnapshot(state).overflowing
+  !options.outside &&
+  !canMarqueeMove(getMarqueeSnapshot(state), options.overflowOnly, options.loopCount)
 
 const labelsCache = new WeakMap<object, MarqueeLabels>()
 const DEFAULT_LABELS = /* @__PURE__ */ getMarqueeLabels(undefined)
@@ -1252,15 +1257,13 @@ export const marqueePrimitive = /* @__PURE__ */ definePrimitive({
       attrs: {
         'aria-label': (state, options, props) => {
           const own = (props as PlayControlProps)['aria-label']
-          if (own !== undefined || options.outside) return own
+          if (options.outside) return own
           const named = isMarqueePlayControlNamed({
             label: own,
             labelledBy: (props as PlayControlProps)['aria-labelledby'],
             text: state.controlText ?? (props as PlayControlProps).text ?? '',
           })
-          return named
-            ? undefined
-            : getMarqueePlayControlName(labelsOf(options.labels), state.playing)
+          return named ? own : getMarqueePlayControlName(labelsOf(options.labels), state.playing)
         },
         'aria-labelledby': (_, __, props) => (props as PlayControlProps)['aria-labelledby'],
         // Enabled, the control writes no `aria-disabled` (not `"false"`).

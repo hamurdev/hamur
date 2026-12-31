@@ -1,5 +1,6 @@
 import { WEEK_PICKER_INITIAL_FOCUS_SELECTOR, WEEK_PICKER_WARNINGS } from '@hamur/ui-core/weekPicker'
 import type { Props } from '@hamur/ui-core'
+import { nameSource } from './name-check'
 import { warn } from '@hamur/ui-utils/warn'
 import { Timeout } from './popups/timeout'
 
@@ -13,8 +14,8 @@ export function getWeekPickerTriggerProps(options: {
   ariaLabel: string | undefined
   ariaLabelledBy: string | undefined
 }): Props {
-  if (options.ariaLabel != null || options.ariaLabelledBy != null) {
-    return { id: options.id }
+  if (options.ariaLabel?.trim() || options.ariaLabelledBy?.trim()) {
+    return { id: options.id, 'aria-labelledby': options.ariaLabelledBy }
   }
   return {
     id: options.id,
@@ -29,7 +30,10 @@ export function getWeekPickerPopupProps(options: {
   ariaLabelledBy: string | undefined
 }): Props {
   return {
-    'aria-label': options.ariaLabelledBy || options.ariaLabel ? options.ariaLabel : options.label,
+    'aria-label':
+      options.ariaLabelledBy?.trim() || options.ariaLabel?.trim()
+        ? options.ariaLabel
+        : options.label,
   }
 }
 
@@ -41,10 +45,11 @@ export class WeekPickerTriggerNameCheck {
       return
     }
     this.timeout.start(0, () => {
-      const named =
-        (element.textContent ?? '').trim() !== '' ||
-        element.hasAttribute('aria-label') ||
-        element.hasAttribute('aria-labelledby')
+      const named = nameSource(
+        element.textContent,
+        element.getAttribute('aria-label'),
+        element.getAttribute('aria-labelledby'),
+      )
       if (!named) {
         warn(WEEK_PICKER_WARNINGS.triggerName)
       }
