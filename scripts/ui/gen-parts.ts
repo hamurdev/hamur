@@ -1081,6 +1081,7 @@ const SVELTE_PARTS: Record<string, NonNullable<PartsSpec['svelte']>> = {
   'agent-avatar': {
     typedRef: ['face'],
     hidden: ['status'],
+    slotAttributes: ['aria-label', 'aria-labelledby'],
     content: { root: { from: '../AgentAvatarRootContent.svelte', name: 'AgentAvatarRootContent' } },
   },
   'qr-code': {
@@ -5204,6 +5205,7 @@ const ANGULAR_NAMES: Record<
   },
   'agent-avatar': {
     root: {
+      inputs: ARIA_NAME_INPUTS,
       hooks: { from: '../agentAvatarParts', name: 'injectAgentAvatarRoot' },
       afterContent: { from: '../agentAvatarParts', name: 'appendAgentAvatarStatus' },
     },

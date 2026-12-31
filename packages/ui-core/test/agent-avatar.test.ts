@@ -78,6 +78,13 @@ describe('agent avatar labels', () => {
     expect(labels.done).toBe('')
   })
 
+  it('uses the same own labels for lookup and merging', () => {
+    const labels = Object.defineProperty({}, 'reviewing', { value: '{name} reads' })
+    expect(hasAgentAvatarLabel('reviewing', labels)).toBe(true)
+    expect(getAgentAvatarName({ state: 'reviewing', name: 'Ada', labels })).toBe('Ada reads')
+    expect(getAgentAvatarLabels(labels).reviewing).toBe('{name} reads')
+  })
+
   it('keeps the keys of states of its own', () => {
     expect(getAgentAvatarLabels({ reviewing: '{name} is reviewing' }).reviewing).toBe(
       '{name} is reviewing',
@@ -167,6 +174,31 @@ describe('agent avatar name', () => {
   it('names the agent and the state when a state of its own has no label', () => {
     expect(getAgentAvatarName({ state: 'reviewing', name: 'Ada', labels: undefined })).toBe(
       'Ada, reviewing',
+    )
+  })
+
+  it.each(['', '  ', '\t\n'])('falls back for a blank state label %j', (label) => {
+    const labels = { error: label, reviewing: label }
+    expect(getAgentAvatarName({ state: 'error', name: 'Ada', labels })).toBe('Ada had an error')
+    expect(getAgentAvatarName({ state: 'reviewing', name: 'Ada', labels })).toBe('Ada, reviewing')
+    expect(getAgentAvatarLabels(labels).error).toBe(label)
+    expect(getAgentAvatarLabels(labels).reviewing).toBe(label)
+  })
+
+  it('falls back when substituting the name leaves a blank label', () => {
+    const labels = { name: '', error: ' {name} ' }
+    expect(getAgentAvatarName({ state: 'error', name: undefined, labels })).toBe(' had an error')
+  })
+
+  it('preserves surrounding whitespace in nonblank labels', () => {
+    const labels = { error: '  Help {name}  ' }
+    expect(getAgentAvatarName({ state: 'error', name: 'Ada', labels })).toBe('  Help Ada  ')
+  })
+
+  it('keeps the custom state literal when falling back', () => {
+    const state = 'reviewing {name}'
+    expect(getAgentAvatarName({ state, name: 'Ada', labels: undefined })).toBe(
+      'Ada, reviewing {name}',
     )
   })
 

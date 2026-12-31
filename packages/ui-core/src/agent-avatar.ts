@@ -89,7 +89,7 @@ export function getAgentAvatarLabels(
   const result: Record<string, string> = Object.create(null)
   Object.assign(result, DEFAULT_AGENT_AVATAR_LABELS)
   if (labels) {
-    for (const key of Object.keys(labels)) {
+    for (const key of Object.getOwnPropertyNames(labels)) {
       const value = labels[key]
       if (value !== undefined) {
         result[key] = value
@@ -120,10 +120,14 @@ export function getAgentAvatarName(options: {
 }) {
   const { state, name, labels } = options
   const agent = name || (ownLabel('name', labels) ?? DEFAULT_AGENT_AVATAR_LABELS.name)
-  const template =
-    (state !== 'name' ? ownLabel(state, labels) : undefined) ??
-    (isAgentAvatarState(state) ? DEFAULT_AGENT_AVATAR_LABELS[state] : '{name}, ' + state)
-  return template.split('{name}').join(agent)
+  const template = state !== 'name' ? ownLabel(state, labels) : undefined
+  const text = template?.split('{name}').join(agent)
+  if (text?.trim()) {
+    return text
+  }
+  return isAgentAvatarState(state)
+    ? DEFAULT_AGENT_AVATAR_LABELS[state].split('{name}').join(agent)
+    : `${agent}, ${state}`
 }
 
 /** The speed a prop gives: finite and at least 0, at most `AGENT_AVATAR_MAX_SPEED`; `1` when not a number. */

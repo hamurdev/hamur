@@ -94,3 +94,5 @@ export function adoptAttributes(
       written.set(name, value)
   }
 }
+
+export { syncAuthorLabels }
