@@ -2,6 +2,13 @@ import { createHash, createHmac } from "node:crypto"
 
 const xml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 
+const unxml = (text: string) =>
+  text
+    .replace(/&quot;/g, '"')
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
+
 const rfc3986 = (text: string) =>
   encodeURIComponent(text).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex")
@@ -173,11 +180,12 @@ function storedHeaders(request: Request): Omit<FakeS3Meta, "etag" | "lastModifie
 /**
  * A path-style S3 endpoint for bucket `test` (access key `k`, secret `s`): GET (with one `Range` and `If-Match`), PUT, HEAD, DELETE,
  * ListObjectsV2 with at most `pageSize` entries per page (default 2; fewer with `max-keys`), `delimiter` and continuation tokens holding `/`,
- * `+` and `=`, and the multipart steps (`?uploads`, `?partNumber&uploadId`, `?uploadId`), each part's size kept in `parts`;
+ * `+` and `=`, DeleteObjects (`?delete`, at most 1000 keys, `Content-MD5` required) and the multipart steps (`?uploads`, `?partNumber&uploadId`, `?uploadId`), each part's size kept in `parts`;
  * `CompleteMultipartUpload` refuses parts out of order (InvalidPartOrder) and a part not stored with the listed ETag (InvalidPart).
  * Objects keep their `Content-Type`, an MD5 `ETag`, `Last-Modified` and `x-amz-meta-*`. Every request's SigV4 signature is
  * recomputed and a wrong one refused 403 SignatureDoesNotMatch, a presigned URL's (query auth) too, and a presigned URL past its
- * `X-Amz-Expires` at `control.now()` is refused 403 AccessDenied; `control.deny` answers every request with S3's AccessDenied error.
+ * `X-Amz-Expires` at `control.now()` is refused 403 AccessDenied; `control.deny` answers every request with S3's AccessDenied error,
+ * a delete of a key in `control.locked` gets it too, and `control.deleteObjects` answers in place of DeleteObjects.
  */
 export function fakeS3({ pageSize = 2 }: { pageSize?: number } = {}) {
   const objects = new Map<string, Uint8Array>()
@@ -189,7 +197,12 @@ export function fakeS3({ pageSize = 2 }: { pageSize?: number } = {}) {
   const parts: number[] = []
   const counts = { deletes: 0 }
   const seen: string[] = []
-  const control = { deny: false, now: () => Date.now() }
+  const control: {
+    deny: boolean
+    now: () => number
+    locked: Set<string>
+    deleteObjects?: (() => Response) | undefined
+  } = { deny: false, now: () => Date.now(), locked: new Set() }
   const error = (status: number, code: string, message: string) =>
     new Response(
       `<?xml version="1.0" encoding="UTF-8"?><Error><Code>${code}</Code><Message>${xml(message)}</Message></Error>`,
@@ -257,6 +270,29 @@ export function fakeS3({ pageSize = 2 }: { pageSize?: number } = {}) {
         return new Response(listing, { headers: { "content-type": "application/xml" } })
       }
       const missing = () => error(404, "NoSuchKey", "The specified key does not exist.")
+      if (request.method === "POST" && !key && query.has("delete")) {
+        if (control.deleteObjects) return control.deleteObjects()
+        const sum = request.headers.get("content-md5")
+        if (sum === null)
+          return error(400, "MissingContentMD5", "Missing required header for this request: Content-Md5.")
+        if (sum !== createHash("md5").update(body).digest("base64"))
+          return error(400, "BadDigest", "The Content-Md5 you specified did not match what we received.")
+        const text = new TextDecoder().decode(body)
+        const keys = [...text.matchAll(/<Object><Key>([^<]*)<\/Key><\/Object>/g)].map((match) => unxml(match[1]!))
+        if (keys.length === 0 || keys.length > 1000 || /[\0-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]/.test(text))
+          return error(400, "MalformedXML", "The XML you provided was not well-formed")
+        const quiet = text.includes("<Quiet>true</Quiet>")
+        const results = keys.map((name) => {
+          if (control.locked.has(name))
+            return `<Error><Key>${xml(name)}</Key><Code>AccessDenied</Code><Message>Access Denied</Message></Error>`
+          objects.delete(name)
+          meta.delete(name)
+          return quiet ? "" : `<Deleted><Key>${xml(name)}</Key></Deleted>`
+        })
+        return new Response(`<?xml version="1.0" encoding="UTF-8"?><DeleteResult>${results.join("")}</DeleteResult>`, {
+          headers: { "content-type": "application/xml" },
+        })
+      }
       const uploadId = query.get("uploadId")
       if (request.method === "POST" && query.has("uploads")) {
         const id = `u${uploads.size + 1}/+=`
@@ -342,6 +378,7 @@ export function fakeS3({ pageSize = 2 }: { pageSize?: number } = {}) {
         }
         case "DELETE":
           counts.deletes++
+          if (control.locked.has(key)) return error(403, "AccessDenied", "Access Denied")
           objects.delete(key)
           meta.delete(key)
           return new Response(null, { status: 204 })

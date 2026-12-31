@@ -31,8 +31,10 @@ function upload(request: Request, length: number, sent: () => void): ReadableStr
 export async function fetchS3(credentials: S3Credentials, input: S3Request, silence = SILENCE_MS): Promise<Response> {
   const signed = await signS3Request(credentials, input)
   const { method } = signed
-  const uncertain =
-    method === "PUT" || method === "POST"
+  const deletesMany = method === "POST" && input.query?.delete !== undefined
+  const uncertain = deletesMany
+    ? " The server did not confirm the deletion. The objects may have been deleted."
+    : method === "PUT" || method === "POST"
       ? " The server did not confirm the write. The object may have been stored."
       : method === "DELETE"
         ? " The server did not confirm the deletion. The object may have been deleted."
@@ -88,7 +90,7 @@ export async function fetchS3(credentials: S3Credentials, input: S3Request, sile
   }
   let response: Response
   try {
-    response = await reconnect({ method, body: input.body, signal: abort.signal }, send)
+    response = await reconnect({ method, body: input.body, signal: abort.signal, replay: deletesMany }, send)
   } catch (error) {
     throw failure(error)
   }
