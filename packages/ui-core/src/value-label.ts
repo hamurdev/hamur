@@ -4,6 +4,7 @@
  * nodes, so the node type is `unknown` here.
  */
 
+import { defaultItemEquality } from './item-equality'
 import { serializeValue } from './radio'
 
 /** A value and the label shown for it. */
@@ -44,6 +45,19 @@ export function flattenLeafItems<Item>(
     : (items as readonly Item[])
 }
 
+function findLabel(items: readonly (LabeledItem | Group)[], value: unknown): unknown {
+  const matches = (item: LabeledItem) =>
+    item != null && defaultItemEquality(item.value, value) && item.label != null
+  for (const item of items) {
+    if (isGroup(item)) {
+      const match = item.items.find(matches)
+      if (match) return match.label
+    } else if (matches(item)) {
+      return item.label
+    }
+  }
+}
+
 /**
  * Checks if the items array contains an item with a null value that has a non-null label.
  */
@@ -56,13 +70,7 @@ export function hasNullItemLabel(items: ValuePopupItems): boolean {
     )
   }
 
-  const arrayItems = items as ReadonlyArray<LabeledItem> | ReadonlyArray<Group<any>>
-  const isLabeledNull = (item: LabeledItem) =>
-    item != null && item.value === null && item.label != null
-
-  return isGroupedItems(arrayItems)
-    ? arrayItems.some((group) => group.items.some(isLabeledNull))
-    : arrayItems.some(isLabeledNull)
+  return findLabel(items, null) != null
 }
 
 export function stringifyAsLabel(item: any, itemToStringLabel?: (item: any) => string) {
@@ -116,23 +124,12 @@ export function resolveSelectedLabel(
 
   // Items provided as array (flat or grouped)
   if (Array.isArray(items)) {
-    const arrayItems = items as ReadonlyArray<LabeledItem> | ReadonlyArray<Group<any>>
-    const flatItems = flattenLeafItems<LabeledItem>(arrayItems)
+    const label = findLabel(items, value)
+    if (label != null) return label
 
-    if (value == null || typeof value !== 'object') {
-      const match = flatItems.find((item) => item.value === value)
-      if (match && match.label != null) {
-        return match.label
-      }
-      return fallback()
-    }
-
-    // Object without explicit label: try matching by its `value` property
-    if ('value' in value) {
-      const match = flatItems.find((item) => item && item.value === value.value)
-      if (match && match.label != null) {
-        return match.label
-      }
+    // A wrapper's value is a fallback, even if its item appears before the object itself.
+    if (value && typeof value === 'object' && 'value' in value) {
+      return findLabel(items, value.value) ?? fallback()
     }
   }
 
