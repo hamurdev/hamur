@@ -98,6 +98,13 @@ The drivers, options and limits behind the [Storage and cache](/storage-and-cach
 - `static` runs the server on Bun while it builds, to prerender, so it takes what `bun` takes.
 - A mount whose driver the preset cannot run is a build error that names the mount. On `vercel` and `netlify` the `memory` driver is per function instance; `s3`, `netlify-blobs` (on Netlify), `vercel-blob` and `vercel-runtime-cache` (on Vercel) are shared.
 
+### The default `cache` mount
+
+- The `cache` mount you do not configure is in memory and holds at most 10000 entries and 100 MB; the oldest writes go first.
+- The counters of [tags](#on-demand-revalidation) are beside those limits and take no entry's place. A URL has four of its own, and each tag you add has two.
+- At most 200000 counters are held. One that is read stays while fewer than 100000 others are written or read after it; the ones dropped are the longest unread. An entry whose counter was dropped is computed again and is never served as fresh.
+- A `memory({ max })` mount you configure counts every counter as an entry: with `max: 10000` it holds about 2000 cached URLs. Set `max` to five times the URLs you want to keep.
+
 ### `fs`
 
 - `fs` takes three more options.

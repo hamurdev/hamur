@@ -1108,6 +1108,8 @@ export function writeMemoryResponse(name: string, key: string, entry: MemoryResp
 
 const DEFAULT_CACHE_MAX = 10_000
 const DEFAULT_CACHE_MAX_BYTES = 104_857_600
+/** Half of them are kept whatever else is written: ten for each entry, the four of its path and those of three tags of its own. */
+const DEFAULT_CACHE_TAG_RECORDS = 20 * DEFAULT_CACHE_MAX
 
 const defaults = new Map<string, () => StorageDriver>()
 const warnedInMemory = new Set<string>()
@@ -1210,13 +1212,16 @@ export async function memoryMountHalfCap(name: string): Promise<number | undefin
   })
 }
 
-/** The storage of a mount, its keys typed by `S`; a mount the config does not name is the build's default for it or in memory, and `cache` holds at most 10000 entries and 100 MB. */
+/** The storage of a mount, its keys typed by `S`; a mount the config does not name is the build's default for it or in memory, and `cache` holds at most 10000 entries and 100 MB, with at most 200000 tag records beside them. */
 export function useStorage<S extends StorageSchema = any>(name: string): Storage<S, ""> {
   const existing = mounts.get(name)
   if (existing) return existing.storage as unknown as Storage<S, "">
   const create = defaults.get(name)
   if (create) return mountStorage(name, create()) as unknown as Storage<S, "">
-  const store = memoryStore(name === "cache" ? { max: DEFAULT_CACHE_MAX, maxBytes: DEFAULT_CACHE_MAX_BYTES } : {})
+  const store =
+    name === "cache"
+      ? memoryStore({ max: DEFAULT_CACHE_MAX, maxBytes: DEFAULT_CACHE_MAX_BYTES }, DEFAULT_CACHE_TAG_RECORDS)
+      : memoryStore({})
   const { driver } = store
   const storage = mountStorage(name, driver)
   const { getItem, getItems, setItem } = storage

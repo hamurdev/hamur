@@ -6,6 +6,7 @@ import { createAppHandler, type LazyRoute } from "../runtime/handler.ts"
 import type { RequestStore } from "./context.ts"
 import { createEvent, type HamurEvent } from "./event.ts"
 import { $fetch, createFetch, setAppFetch } from "./fetch.ts"
+import { $fetch as browserFetch } from "../app/fetch.ts"
 import { FetchError, type FetchContext } from "../shared/fetch.ts"
 import { createHooks } from "../hooks/index.ts"
 import { definePlugin, type ServerHooks } from "./plugin.ts"
@@ -138,12 +139,14 @@ describe("options", () => {
     expect(data).toEqual([1])
   })
 
-  test("retry: GET retries a network error once by default, POST does not, retry overrides", async () => {
+  test("retry: a GET over the network retries a network error once by default, POST does not, retry overrides", async () => {
     let calls = 0
-    const flaky = local(async () => {
+    globalThis.fetch = (async () => {
       if (++calls % 2 === 1) throw new TypeError("connection reset")
       return Response.json({ calls })
-    })
+    }) as unknown as typeof fetch
+    const network = createFetch()
+    const flaky = (_path: string, options?: Parameters<typeof network>[1]) => network("https://service.test/x", options)
     expect(await flaky("/x")).toEqual({ calls: 2 })
     calls = 0
     await expect(flaky("/x", { method: "POST" })).rejects.toThrow("connection reset")
@@ -805,7 +808,7 @@ describe("retry", () => {
     jest.useFakeTimers()
     const { fn } = flaky([429, 200])
     const statuses: (number | undefined)[] = []
-    const pending = fn("/x", { retryDelay: (ctx) => (statuses.push(ctx.response?.status), 10) })
+    const pending = fn("/x", { retry: 1, retryDelay: (ctx) => (statuses.push(ctx.response?.status), 10) })
     await advance(10)
     expect(await pending).toEqual({ calls: 2 })
     expect(statuses).toEqual([429])
@@ -819,7 +822,7 @@ describe("retry", () => {
     await expect(b.fn("/x", { retry: 0 })).rejects.toBeInstanceOf(FetchError)
     expect(b.calls()).toBe(1)
     const c = flaky([404, 200])
-    expect(await c.fn("/x", { retryStatusCodes: [404] })).toEqual({ calls: 2 })
+    expect(await c.fn("/x", { retry: 1, retryStatusCodes: [404] })).toEqual({ calls: 2 })
   })
 
   test("a non-idempotent method is not retried on a status unless retry says so", async () => {
@@ -839,7 +842,7 @@ describe("retry", () => {
   test("Retry-After in seconds replaces retryDelay; more than 60 s throws without a retry", async () => {
     jest.useFakeTimers()
     const short = flaky([429, 200], { "retry-after": "2" })
-    const pending = short.fn("/x", { retryDelay: 0 })
+    const pending = short.fn("/x", { retry: 1, retryDelay: 0 })
     await advance(1999)
     expect(short.calls()).toBe(1)
     await advance(1)
@@ -853,7 +856,7 @@ describe("retry", () => {
     jest.useFakeTimers()
     const date = new Date(Date.now() + 3000).toUTCString()
     const { fn, calls } = flaky([503, 200], { "retry-after": date })
-    const pending = fn("/x")
+    const pending = fn("/x", { retry: 1 })
     await advance(1500)
     expect(calls()).toBe(1)
     await advance(2000)
@@ -883,6 +886,7 @@ describe("retry", () => {
       order.push(name)
     }
     const pending = send("/x", {
+      retry: 1,
       signal: controller.signal,
       onRequest: note("request"),
       onRequestError: note("request error"),
@@ -907,7 +911,7 @@ describe("retry", () => {
     jest.useFakeTimers()
     const { fn, calls } = flaky([503, 200])
     const controller = new AbortController()
-    const pending = fn("/x", { retryDelay: 10_000, signal: controller.signal }).catch((e) => e)
+    const pending = fn("/x", { retry: 1, retryDelay: 10_000, signal: controller.signal }).catch((e) => e)
     await advance(100)
     controller.abort(new Error("stop"))
     expect(((await pending) as Error).message).toBe("stop")
@@ -934,7 +938,7 @@ describe("retry", () => {
       if (++calls === 1) throw new TypeError("reset")
       return Response.json({ calls })
     })
-    const pending = f("/x", { retryDelay: 300 })
+    const pending = f("/x", { retry: 1, retryDelay: 300 })
     await advance(299)
     expect(calls).toBe(1)
     await advance(1)
@@ -1127,11 +1131,13 @@ describe("review fixes", () => {
 
   test("a non-finite retry or retryDelay falls back to the default", async () => {
     let calls = 0
-    const down = local(async () => (calls++, Promise.reject(new TypeError("down"))))
-    await expect(down("/x", { retry: Number.NaN })).rejects.toThrow("down")
+    globalThis.fetch = (async () => (calls++, Promise.reject(new TypeError("down")))) as unknown as typeof fetch
+    const down = createFetch()
+    const url = "https://service.test/x"
+    await expect(down(url, { retry: Number.NaN })).rejects.toThrow("down")
     expect(calls).toBe(2)
     calls = 0
-    await expect(down("/x", { retry: Number.NaN, retryDelay: Number.NaN, method: "POST" })).rejects.toThrow("down")
+    await expect(down(url, { retry: Number.NaN, retryDelay: Number.NaN, method: "POST" })).rejects.toThrow("down")
     expect(calls).toBe(1)
   }, 2000)
 
@@ -1242,4 +1248,91 @@ test("query options preserve empty values, repeats and the two meanings of plus"
 
 test("a second question mark belongs to the first field name", async () => {
   expect(await queryOf({ page: 2 }, "/catalog??tag=blue")).toBe("?%3Ftag=blue&page=2")
+})
+
+describe("the default retry", () => {
+  const upstream = (status = 503) => {
+    const urls: string[] = []
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      urls.push(String(input instanceof Request ? input.url : input))
+      return new Response("busy", { status })
+    }) as unknown as typeof fetch
+    return urls
+  }
+  const failing = (answer: () => Response = () => new Response("busy", { status: 503 })) => {
+    let runs = 0
+    const app = async () => (runs++, answer())
+    return { app, runs: () => runs }
+  }
+
+  test("a chain of routes calls a failing external service twice", async () => {
+    const urls = upstream()
+    const app = async (request: Request): Promise<Response> => {
+      const depth = Number(new URL(request.url).pathname.split("/").at(-1))
+      try {
+        await api(depth > 1 ? `/chain/${depth - 1}` : "https://service.test/data")
+        return new Response("ok")
+      } catch {
+        return new Response("failed", { status: 500 })
+      }
+    }
+    const api = local(app)
+    await expect(api("/chain/6")).rejects.toMatchObject({ status: 500 })
+    expect(urls).toHaveLength(2)
+  })
+
+  test("an in-process handler that throws, or asks with Retry-After, runs once", async () => {
+    let thrown = 0
+    const throwing = local(async () => {
+      thrown++
+      throw new TypeError("boom")
+    })
+    await expect(throwing("/x")).rejects.toThrow("boom")
+    expect(thrown).toBe(1)
+    const { app, runs } = failing(() => new Response("busy", { status: 503, headers: { "retry-after": "1" } }))
+    await expect(local(app)("/x")).rejects.toMatchObject({ status: 503 })
+    expect(runs()).toBe(1)
+    setAppFetch(app)
+    await expect($fetch("/x", { retry: undefined })).rejects.toMatchObject({ status: 503 })
+    expect(runs()).toBe(2)
+  })
+
+  test("retry on the call or in create runs an in-process handler again; retryStatusCodes alone does not", async () => {
+    const onCall = failing()
+    await expect(local(onCall.app)("/x", { retry: 1 })).rejects.toMatchObject({ status: 503 })
+    expect(onCall.runs()).toBe(2)
+    const onCreate = failing()
+    await expect(local(onCreate.app).create({ retry: 1 })("/x")).rejects.toMatchObject({ status: 503 })
+    expect(onCreate.runs()).toBe(2)
+    const codes = failing()
+    await expect(local(codes.app)("/x", { retryStatusCodes: [503] })).rejects.toMatchObject({ status: 503 })
+    expect(codes.runs()).toBe(1)
+  })
+
+  test("a call that leaves the process is tried twice: external, the app's own absolute URL, a binding", async () => {
+    const urls = upstream()
+    const { app, runs } = failing()
+    setAppFetch(app)
+    await expect($fetch("https://service.test/data")).rejects.toMatchObject({ status: 503 })
+    await expect($fetch("http://localhost/x")).rejects.toMatchObject({ status: 503 })
+    expect(urls).toEqual([
+      "https://service.test/data",
+      "https://service.test/data",
+      "http://localhost/x",
+      "http://localhost/x",
+    ])
+    expect(runs()).toBe(0)
+    const bound = failing()
+    const event = createEvent(new Request("http://localhost/page"), {
+      runtime: { name: "cloudflare", env: { API: { fetch: bound.app } } },
+    })
+    await expect(createFetch({ binding: "API", event })("/x")).rejects.toMatchObject({ status: 503 })
+    expect(bound.runs()).toBe(2)
+  })
+
+  test("hamur/app's $fetch in the browser tries a path twice", async () => {
+    const urls = upstream()
+    await expect(browserFetch("/x")).rejects.toMatchObject({ status: 503 })
+    expect(urls).toEqual(["/x", "/x"])
+  })
 })

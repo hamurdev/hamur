@@ -3293,7 +3293,7 @@ describe("memory driver", () => {
   test("useStorage caps an unconfigured cache mount at 10000 entries and no other name", async () => {
     const cache = useStorage("cache")
     for (let i = 0; i < 10_001; i++) await cache.setItem(`cap:${i}`, i)
-    expect((await cache.getKeys()).length).toBe(10_000)
+    expect((await cache.getKeys("cap")).length).toBe(10_000)
     expect(await cache.getItem("cap:0")).toBeUndefined()
     expect(await cache.getItem("cap:10000")).toBe(10_000)
     const other = useStorage("hamur-test-uncapped")

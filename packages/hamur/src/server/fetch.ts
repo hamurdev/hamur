@@ -487,7 +487,9 @@ export function createFetch<R = HamurFetchRoutes>({
       }
     }
 
-    const response = await call.send({ signals: [...own, fill], attempt })
+    // A failed handler has made its own attempts, so one more here doubles them at each level of a chain of routes.
+    const retry = app && binding === undefined ? 0 : undefined
+    const response = await call.send({ signals: [...own, fill], retry, attempt })
     if (app && cookies && !cookieless() && !anonymous && binding === undefined && !proxyAnswers.has(response)) {
       const lines = response.headers.getSetCookie()
       if (lines.length) cookies.forward(lines, target, method)
