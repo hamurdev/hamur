@@ -477,6 +477,25 @@ describe('TruncatedText through bindPart', () => {
       expect(element.hasAttribute('tabindex')).toBe(false)
     })
 
+    it('reopens on renewed truncation during focus unless Escape dismissed it', async () => {
+      const { instance, element } = setup()
+      await size(element, 100)
+      element.focus()
+      expect(instance.state.open).toBe(true)
+      await size(element, 2000)
+      expect(instance.state.open).toBe(false)
+      await size(element, 100)
+      expect(document.activeElement).toBe(element)
+      expect(instance.state.open).toBe(true)
+
+      element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      expect(instance.state.open).toBe(false)
+      await size(element, 2000)
+      await size(element, 100)
+      expect(document.activeElement).toBe(element)
+      expect(instance.state.open).toBe(false)
+    })
+
     it('opens on the first hover after the text became cut with no report', async () => {
       const { instance, element } = setup()
       await size(element, 100)
@@ -617,6 +636,36 @@ describe('TruncatedText through bindPart', () => {
       hover(first.element)
       expect(first.instance.state.open).toBe(true)
       expect(s.getTruncatedTextPopupText(first.instance.state)).toBe('first long string')
+    })
+
+    it('uses the next tooltip but keeps the string of a sibling held closed', async () => {
+      const first = setup({ open: false }, { around: '<a href="#a" data-at></a>', text: LONG })
+      const link = first.host.querySelector('a')!
+      const second = setup({}, { text: 'another long string' })
+      link.append(second.element)
+      await size(first.element, 100)
+      await size(second.element, 100)
+
+      link.focus()
+      expect(first.instance.state.open).toBe(false)
+      expect(second.instance.state.open).toBe(true)
+      expect(s.getTruncatedTextPopupText(second.instance.state)).toBe(
+        `${LONG} · another long string`,
+      )
+    })
+
+    it('still requests opening a controlled tooltip when it is the only one', async () => {
+      const onOpenChange = vi.fn()
+      const { host, element } = setup(
+        { open: false, onOpenChange },
+        { around: '<a href="#a" data-at></a>' },
+      )
+      await size(element, 100)
+      host.querySelector('a')!.focus()
+      expect(onOpenChange).toHaveBeenCalledWith(
+        true,
+        expect.objectContaining({ reason: 'trigger-focus' }),
+      )
     })
 
     it('opens the next cut Text of the control once the first has left', async () => {

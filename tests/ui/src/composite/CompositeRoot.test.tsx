@@ -1108,6 +1108,23 @@ describe('<Composite.Root />', () => {
       })
     })
 
+    it.each(['clear', 'edit'])(
+      'isolates registration when the app chooses to %s the map',
+      async (action) => {
+        const onMapChange = vi.fn((map: Map<Element, { disabled: boolean }>) => {
+          if (action === 'clear') map.clear()
+          else for (const entry of map.values()) entry.disabled = false
+        })
+        await render(<Group rootProps={{ onMapChange }} itemProps={{ A: SKIPPED }} />)
+        await settle()
+        expect(onMapChange).toHaveBeenCalled()
+        expect(tabStops()).toEqual(['B'])
+        await focus(item('B'))
+        await press('ArrowLeft')
+        expect(item('C')).toHaveFocus()
+      },
+    )
+
     it('calls the app’s onMapChange before the Root handles the same map', async () => {
       const order: string[] = []
       await render(
@@ -1147,7 +1164,7 @@ describe('<Composite.Root />', () => {
       { name: 'highlightedIndex', rootProps: { highlightedIndex: 1 } },
     ])('renders tabindex 0 on the item at $name on the server', async ({ rootProps }) => {
       const { container } = await renderToString(
-        <Group rootProps={rootProps} itemProps={{ C: { disabled: true } }} />,
+        <Group rootProps={rootProps} itemProps={{ A: { index: 0 }, C: { disabled: true } }} />,
       )
       const at = (label: string) => container.querySelector(`[data-testid="item-${label}"]`)
       expect(at('A')).toHaveAttribute('tabindex', '-1')
@@ -1164,14 +1181,18 @@ describe('<Composite.Root />', () => {
     })
 
     it('renders tabindex -1 on a skipped item at the default index on the server', async () => {
-      const { container } = await renderToString(<Group itemProps={{ A: SKIPPED }} />)
-      expect(container.querySelector('[data-testid="item-A"]')).toHaveAttribute('tabindex', '-1')
+      const cases = [{ itemProps: { A: SKIPPED } }, { rootProps: { disabledIndices: [0] } }]
+      for (const props of cases) {
+        const { container } = await renderToString(<Group {...props} />)
+        expect(container.querySelector('[data-testid="item-A"]')).toHaveAttribute('tabindex', '-1')
+      }
     })
 
     it('hydrates without a mismatch, a warning or an error, keeping the elements', async () => {
       const { container, hydrate } = await renderToString(
-        <Group rootProps={{ defaultHighlightedIndex: 1 }} />,
+        <Group rootProps={{ defaultHighlightedIndex: 1 }} itemProps={{ B: { index: 1 } }} />,
       )
+      expect(container.querySelectorAll('[tabindex="0"]')).toHaveLength(1)
       const second = container.querySelector('[data-testid="item-B"]')
       await expect(async () => {
         await expect(hydrate).not.toErrorDev()
