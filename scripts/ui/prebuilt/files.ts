@@ -8,4 +8,10 @@ export const needsDevServer = (code: string) =>
   )
 
 /** Files that also run after every other one, alone: they share the clipboard and the keyboard focus of the browser. */
-export const ALONE = ['tests/ui/src/token-field/TokenField.test.tsx']
+export const ALONE = [
+  'tests/ui/src/currency-input/CurrencyInput.test.tsx',
+  'tests/ui/src/masked-input/MaskedInput.test.tsx',
+  'tests/ui/src/rolling-number/RollingNumber.test.tsx',
+  'tests/ui/src/token-field/TokenField.test.tsx',
+  'tests/ui/src/truncated-text/TruncatedText.test.tsx',
+]
