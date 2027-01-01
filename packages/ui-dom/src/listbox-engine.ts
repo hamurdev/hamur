@@ -279,10 +279,12 @@ export class ListboxEngine {
       }
       this.getParams().onItemsChange?.(this.items.size)
       if (removed && !data && this.#isVirtualFocus()) {
-        // Give a Combobox time to restore its held position before reporting the removal.
-        queueMicrotask(() => {
+        const clear = () => {
           if (!this.detached && !this.#highlighted) this.leave()
-        })
+        }
+        // An input can restore its held position. A Select clears a removed row during commit.
+        if (this.getParams().leaveOnBlur === 'microtask') clear()
+        else queueMicrotask(clear)
       }
     }
   }

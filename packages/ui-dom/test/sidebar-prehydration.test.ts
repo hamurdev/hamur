@@ -49,7 +49,7 @@ describe('getSidebarPrehydrationScript', () => {
   ])('writes the stored state on the parts found by $name', ({ html }) => {
     window.localStorage.setItem('sb', '{"open":false,"collapsedTo":"hidden","width":320}')
     const { root, trigger, panel, handle } = run(html, getSidebarPrehydrationScript(local))
-    expect(root.style.getPropertyValue('--sidebar-width')).toBe('320px')
+    expect(root.style.getPropertyValue('--sidebar-width')).toBe('clamp(192px,100vw,320px)')
     for (const part of [root, panel, handle]) {
       expect(part.hasAttribute('data-open')).toBe(false)
       expect(part.hasAttribute('data-closed')).toBe(true)
@@ -67,10 +67,13 @@ describe('getSidebarPrehydrationScript', () => {
     { name: 'web elements', html: WEB },
   ])('preserves server visibility and accessibility for $name', ({ html }) => {
     it.each([
-      { stored: '{"width":320}', width: '320px' },
+      { stored: '{"width":320}', width: 'clamp(192px,100vw,320px)' },
       { stored: '{}', width: '256px' },
       { stored: '[]', width: '256px' },
-      { stored: '{"open":"false","collapsedTo":"none","width":320}', width: '320px' },
+      {
+        stored: '{"open":"false","collapsedTo":"none","width":320}',
+        width: 'clamp(192px,100vw,320px)',
+      },
     ])('ignores missing or invalid visibility in $stored', ({ stored, width }) => {
       window.localStorage.setItem('sb', stored)
       const markup = html.replace('tabindex="0"', 'tabindex="-1"')
@@ -103,16 +106,18 @@ describe('getSidebarPrehydrationScript', () => {
     },
   ])('restores $name before hydration', ({ html, nested }) => {
     it.each([
-      { width: 0, bounds: { minWidth: 0 }, expected: 0 },
-      { width: 200, bounds: { minWidth: 320.4 }, expected: 321 },
-      { width: 400, bounds: { maxWidth: '320.6px' }, expected: 320 },
-      { width: 300, bounds: { minWidth: 360, maxWidth: 240 }, expected: 360 },
-      { width: 600, bounds: { maxWidth: '80vw' }, expected: Math.min(600, window.innerWidth) },
-      { width: 2000, bounds: { maxWidth: 2000 }, expected: Math.min(2000, window.innerWidth) },
-    ])('clamps $width to $expected pixels', ({ width, bounds, expected }) => {
+      { width: 0, bounds: { minWidth: 0 }, min: 0, expected: 0 },
+      { width: 200, bounds: { minWidth: 320.4 }, min: 321, expected: 321 },
+      { width: 400, bounds: { maxWidth: '320.6px' }, min: 192, expected: 320 },
+      { width: 300, bounds: { minWidth: 360, maxWidth: 240 }, min: 360, expected: 360 },
+      { width: 600, bounds: { maxWidth: '80vw' }, min: 192, expected: 600 },
+      { width: 2000, bounds: { maxWidth: 2000 }, min: 192, expected: 2000 },
+    ])('bounds $width by the viewport and pixel limits', ({ width, bounds, min, expected }) => {
       window.localStorage.setItem('sb', JSON.stringify({ width }))
       const { root } = run(html, getSidebarPrehydrationScript({ ...local, ...bounds }))
-      expect(root.style.getPropertyValue('--sidebar-width')).toBe(`${expected}px`)
+      expect(root.style.getPropertyValue('--sidebar-width')).toBe(
+        `clamp(${min}px,100vw,${expected}px)`,
+      )
     })
 
     it('leaves a panel inside a nested sidebar of the other format untouched', () => {
@@ -129,7 +134,9 @@ describe('getSidebarPrehydrationScript', () => {
   it('keeps the stored width within pixel bounds written as strings', () => {
     window.localStorage.setItem('sb', '{"open":true,"width":200}')
     const script = getSidebarPrehydrationScript({ ...local, minWidth: '320px' })
-    expect(run(FRAMEWORK, script).root.style.getPropertyValue('--sidebar-width')).toBe('320px')
+    expect(run(FRAMEWORK, script).root.style.getPropertyValue('--sidebar-width')).toBe(
+      'clamp(320px,100vw,320px)',
+    )
   })
 
   it('ignores a malformed stored `collapsedTo` and shows the prop`s', () => {

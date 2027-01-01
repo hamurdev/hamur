@@ -218,14 +218,17 @@ function createSpotlightRuntime(runtime: DialogRuntime, extras: Extras) {
         release?.()
       }
     },
-    bindClose: (element: Element) => (diagnostics ? track(diagnostics.closes, element) : undefined),
-    bindTitle(): Cleanup {
-      if (!diagnostics) return
-      diagnostics.titles += 1
-      return () => {
-        diagnostics.titles -= 1
-      }
-    },
+    ...(diagnostics && {
+      bindClose: (element: Element) => track(diagnostics.closes, element),
+      bindTitle(): Cleanup {
+        diagnostics.titles += 1
+        return () => {
+          diagnostics.titles -= 1
+        }
+      },
+      bindCommandList: (element: Element) => track(diagnostics.lists, element),
+      bindCommandRegion: (element: Element) => track(diagnostics.regions, element),
+    }),
     bindCommandInput(element: HTMLElement) {
       extras.input = element
       return () => {
@@ -236,10 +239,6 @@ function createSpotlightRuntime(runtime: DialogRuntime, extras: Extras) {
       extras.items.set(element, part)
       return () => extras.items.delete(element)
     },
-    bindCommandList: (element: Element) =>
-      diagnostics ? track(diagnostics.lists, element) : undefined,
-    bindCommandRegion: (element: Element) =>
-      diagnostics ? track(diagnostics.regions, element) : undefined,
     /** The query the command instance shows, and its changes, held by the Root (row 30). */
     changeQuery(value: string, details: Props) {
       change(context, value, { reason: details.reason, event: details.event, shared: details })
@@ -302,8 +301,10 @@ export const spotlightPrimitive = /* @__PURE__ */ definePrimitive({
         ...popup,
         bind: (el, part) => spotlightOf(part.api).bindSpotlightPopup(el as HTMLElement, part),
       }),
-      title: slot({ ...title, bind: (_, part) => spotlightOf(part.api).bindTitle() }),
-      close: slot({ ...close, bind: (el, part) => spotlightOf(part.api).bindClose(el) }),
+      ...(process.env.NODE_ENV !== 'production' && {
+        title: slot({ ...title, bind: (_, part) => spotlightOf(part.api).bindTitle?.() }),
+        close: slot({ ...close, bind: (el, part) => spotlightOf(part.api).bindClose?.(el) }),
+      }),
     }
   },
 })
@@ -364,25 +365,28 @@ export const spotlightCommandPrimitive = /* @__PURE__ */ definePrimitive({
             release?.()
           }
         },
-        bindList(element: HTMLElement) {
-          const release = runtime.bindList(element)
-          const unbind = root()?.bindCommandList(element)
-          return () => {
-            unbind?.()
-            release?.()
-          }
-        },
-        bindEmpty(element: HTMLElement) {
-          const release = runtime.bindEmpty(element)
-          const unbind = root()?.bindCommandRegion(element)
-          return () => {
-            unbind?.()
-            release?.()
-          }
-        },
+        ...(process.env.NODE_ENV !== 'production' && {
+          bindList(element: HTMLElement) {
+            const release = runtime.bindList(element)
+            const unbind = root()?.bindCommandList?.(element)
+            return () => {
+              unbind?.()
+              release?.()
+            }
+          },
+          bindEmpty(element: HTMLElement) {
+            const release = runtime.bindEmpty(element)
+            const unbind = root()?.bindCommandRegion?.(element)
+            return () => {
+              unbind?.()
+              release?.()
+            }
+          },
+        }),
         bindStatus(element: HTMLElement, part: PopupPart) {
-          const unbind = root()?.bindCommandRegion(element)
           const stop = settleStatus(context, () => (part.props.delay as number | undefined) ?? 1000)
+          if (process.env.NODE_ENV === 'production') return stop
+          const unbind = root()?.bindCommandRegion?.(element)
           return () => {
             stop()
             unbind?.()

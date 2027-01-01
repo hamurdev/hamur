@@ -1057,8 +1057,11 @@ export function createComboboxRuntime(kernel: PopupKernel, host: ComboboxRuntime
       } else if (String(a.inputValue ?? '').trim() === '') {
         local.pendingQueryHighlight = null
         if (navigable) {
-          if (a.autoHighlight === 'always' && !pending.selection && a.selectionMode === 'none') {
-            setActive(0)
+          if (a.autoHighlight && !pending.selection && a.selectionMode === 'none') {
+            // Clearing an autocomplete query keeps the highlighted position as results return.
+            const held = local.heldIndex
+            if (a.autoHighlight === 'always') setActive(0)
+            else if (hasDerived && held != null && held < candidates.length) setActive(held)
           }
           // The items the cleared query brings back are mounted: the restored one scrolls into view.
           const restore = (waits: number) => {

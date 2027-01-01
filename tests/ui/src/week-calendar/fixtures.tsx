@@ -56,12 +56,15 @@ export function weekRange(
     calendar: 'gregory',
     timeZone: 'UTC',
   })
+  const plainSpaces = (text: string) => text.replace(/[\u2009\u202f]/g, ' ')
   if (to == null) {
-    return formatter.formatRange(utc(start), utc(end))
+    return plainSpaces(formatter.formatRange(utc(start), utc(end)))
   }
   const parts = formatter.formatRangeToParts(utc(start), utc(end))
   const separator = parts.findIndex((part) => part.source === 'endRange') - 1
-  return parts.map((part, index) => (index === separator ? ` ${to} ` : part.value)).join('')
+  return parts
+    .map((part, index) => (index === separator ? ` ${to} ` : plainSpaces(part.value)))
+    .join('')
 }
 
 export interface NameOptions {

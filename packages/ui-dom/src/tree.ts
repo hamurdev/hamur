@@ -1062,7 +1062,8 @@ export class TreeController {
   // Expansion and loading
   // -------------------------------------------------------------------------------------------
 
-  #needsLoad(node: TreeNode) {
+  /** Shared with the agent expansion action, which must also respect mounted groups. */
+  private needsLoad(node: TreeNode) {
     return this.loader.canLoad(node) && !this.getRegistration(node.value)?.getMeta().hasGroup
   }
 
@@ -1113,7 +1114,7 @@ export class TreeController {
     if (isOpen) {
       return
     }
-    if (this.#needsLoad(node)) {
+    if (this.needsLoad(node)) {
       if (this.loader.isLoading(node.value)) {
         return
       }
@@ -1177,7 +1178,7 @@ export class TreeController {
       getTreeSiblingsToExpand(snapshot.model, node, snapshot.isExpanded),
       event,
       this.getParams,
-      (sibling) => this.#needsLoad(sibling),
+      (sibling) => this.needsLoad(sibling),
     )
   }
 
@@ -1262,7 +1263,7 @@ export class TreeController {
         (selected) => {
           if (!this.getParams().disallowEmptySelection || selected.length) apply(selected)
         },
-        (entry) => this.#needsLoad(entry),
+        (entry) => this.needsLoad(entry),
       )
     }
     const result = selectionPress(params, node.value, params.isItemEqualToValue)
@@ -1307,7 +1308,7 @@ export class TreeController {
       const to = Math.max(index, targetIndex)
       const items = data.itemValues.slice(from, to + 1).filter((_, i) => !data.disabled[from + i])
       this.loader.select(checkRange(items, anchor.baseValue), commit, (entry) =>
-        this.#needsLoad(entry),
+        this.needsLoad(entry),
       )
       return
     }
@@ -1340,7 +1341,7 @@ export class TreeController {
       })
     }
     if (params.cascade) {
-      this.loader.select(selectAllBranches, commit, (entry) => this.#needsLoad(entry))
+      this.loader.select(selectAllBranches, commit, (entry) => this.needsLoad(entry))
     } else {
       const data = getTreeRowSelectionData(snapshot.rows)
       commit(
@@ -1407,7 +1408,7 @@ export class TreeController {
       params.multiple &&
       params.cascade &&
       params.cascadeValue === 'leaves' &&
-      this.#needsLoad(node) &&
+      this.needsLoad(node) &&
       !this.loader.isLoading(node.value)
     if (expandFirst) this.toggleExpanded(node.value, 'pointer', event)
     const selected = this.selectNode(node, event, 'pointer')

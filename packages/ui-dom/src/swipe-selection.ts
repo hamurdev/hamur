@@ -22,6 +22,10 @@ function within(root: HTMLElement, node: Node | null) {
   return contains(root, isElement(node) ? node : node?.parentElement)
 }
 
+function hasEndpointWithin(root: HTMLElement, selection: Selection) {
+  return within(root, selection.anchorNode) || within(root, selection.focusNode)
+}
+
 /** Whether a text selection (in an input or in the page) touches `rootElement`. */
 export function shouldIgnoreSwipeForTextSelection(
   doc: Document,
@@ -36,11 +40,7 @@ export function shouldIgnoreSwipeForTextSelection(
     return false
   }
 
-  return (
-    selection.containsNode(rootElement, true) ||
-    within(rootElement, selection.anchorNode) ||
-    within(rootElement, selection.focusNode)
-  )
+  return selection.containsNode(rootElement, true) || hasEndpointWithin(rootElement, selection)
 }
 
 /** Clears a text selection that began or ends inside `element` when a pointer swipe starts. */
@@ -55,14 +55,18 @@ export function clearSelectionWithin(element: HTMLElement | null) {
 
   const selection = doc.getSelection?.()
   if (!selection) return
-  // Firefox can hold multiple ranges. Removing one shifts the indexes of later ranges.
-  for (let i = selection.rangeCount - 1; i >= 0; i--) {
-    const range = selection.getRangeAt(i)
-    if (
-      !range.collapsed &&
-      (within(element, range.startContainer) || within(element, range.endContainer))
-    ) {
-      selection.removeRange(range)
+  if (selection.rangeCount > 1) {
+    // Firefox can hold multiple ranges. Removing one shifts the indexes of later ranges.
+    for (let i = selection.rangeCount - 1; i >= 0; i--) {
+      const range = selection.getRangeAt(i)
+      if (
+        !range.collapsed &&
+        (within(element, range.startContainer) || within(element, range.endContainer))
+      ) {
+        selection.removeRange(range)
+      }
     }
+  } else if (!selection.isCollapsed && hasEndpointWithin(element, selection)) {
+    selection.removeAllRanges()
   }
 }
