@@ -495,6 +495,19 @@ describe('<GridList />', () => {
       expect(row('notes')).toHaveFocus()
     })
 
+    it('leaves Shift+Tab to the composing text field', async () => {
+      const { user } = await render(
+        <Files options={{ extra: { photo: <input aria-label="Rename" /> } }} />,
+      )
+      const input = screen.getByRole('textbox', { name: 'Rename' })
+      await user.click(input)
+      const init = { key: 'Tab', shiftKey: true, isComposing: true }
+      expect(await fireEvent.keyDown(input, init)).toBe(true)
+      expect(input).toHaveFocus()
+      await user.tab({ shift: true })
+      expect(row('photo')).toHaveFocus()
+    })
+
     it('Shift+Tab from a row leaves the list', async () => {
       const { user } = await render(<Files before options={{ controls: true }} />)
 
@@ -546,6 +559,22 @@ describe('<GridList />', () => {
       await user.tab({ shift: true })
       expect(row('photo')).toHaveFocus()
       expect(more('slides')).not.toHaveFocus()
+    })
+
+    it('Shift+Tab from an adjacent grid lands on the selected row', async () => {
+      const { user } = await render(
+        <div>
+          <GridList.Root aria-label="Files" selectable defaultValue="photo">
+            {renderRows(['photo', 'slides'], { controls: true })}
+          </GridList.Root>
+          <GridList.Root aria-label="Other files">{renderRows(['notes'])}</GridList.Root>
+        </div>,
+      )
+
+      await focus(row('notes'))
+      expect(row('notes')).toHaveFocus()
+      await user.tab({ shift: true })
+      expect(row('photo')).toHaveFocus()
     })
 
     it('Tab from a disabled row or its control leaves the list', async () => {

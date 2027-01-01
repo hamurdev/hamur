@@ -1,3 +1,4 @@
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import { ownerDocument } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { focusable, getTabbableNearElement, tabbable } from './popups/tabbable'
@@ -15,7 +16,7 @@ import { focusable, getTabbableNearElement, tabbable } from './popups/tabbable'
 export class TabEntry {
   private root: HTMLElement | null = null
   private doc: Document | null = null
-  private entry: { backward: boolean } | null = null
+  private entry: KeyboardEvent | null = null
   /** The element a Tab entry was moved away from: its own `focusin` is not a real focus. */
   private redirectedFrom: EventTarget | null = null
 
@@ -30,6 +31,7 @@ export class TabEntry {
       this.doc.removeEventListener('keyup', this.handleKeyUp, true)
       this.doc.removeEventListener('focusin', this.handleFocusIn, true)
     }
+    this.entry = null
     this.root = element
     this.doc = element ? ownerDocument(element) : null
     if (this.doc) {
@@ -49,10 +51,12 @@ export class TabEntry {
   }
 
   private handleKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Tab' || !this.root || !this.doc) {
+    this.entry = null
+    if (event.key !== 'Tab' || !this.root || !this.doc || isComposingKeyEvent(event)) {
       return
     }
-    this.entry = contains(this.root, activeElement(this.doc)) ? null : { backward: event.shiftKey }
+    // A listener later in dispatch may cancel Tab and move focus itself.
+    if (!contains(this.root, activeElement(this.doc))) this.entry = event
   }
 
   private handleKeyUp = (event: KeyboardEvent) => {
@@ -66,10 +70,10 @@ export class TabEntry {
     this.entry = null
     const root = this.root
     const target = getTarget(event) as Element | null
-    if (!entry || !root || !target || !contains(root, target)) {
+    if (!entry || entry.defaultPrevented || !root || !target || !contains(root, target)) {
       return
     }
-    const next = this.getEntryTarget(target, entry.backward)
+    const next = this.getEntryTarget(target, entry.shiftKey)
     if (!next || next === target) {
       return
     }
@@ -126,11 +130,19 @@ export function handleItemTab(
 ) {
   const backward = event.shiftKey
   const next = getItemTabTarget({ ...options, backward })
-  const element = next === 'out' ? getTabbableOutside(options.root, backward ? -1 : 1) : next
-  if (element) {
-    event.preventDefault()
-    element.focus()
-  }
+  focusTabTarget(event, options.root, next === 'out' ? null : next)
+}
+
+/** Let an adjacent grid redirect entry to its tab stop before canceling native Tab. */
+export function focusTabTarget(
+  event: { shiftKey: boolean; preventDefault(): void },
+  root: HTMLElement,
+  next: HTMLElement | null,
+) {
+  const element = next ?? getTabbableOutside(root, event.shiftKey ? -1 : 1)
+  if (!element) return
+  element.focus()
+  event.preventDefault()
 }
 
 /**

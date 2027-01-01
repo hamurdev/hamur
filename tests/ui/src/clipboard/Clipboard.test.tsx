@@ -790,6 +790,33 @@ describe('<Clipboard />', () => {
       expect(statuses(onStatusChange)).toEqual(['copying', 'copied', 'copying', 'copied', 'idle'])
     })
 
+    it('does not reset a new write started by onStatusChange', async () => {
+      useTimeoutTimers()
+      let repeat = true
+      const onStatusChange = vi.fn((status: string) => {
+        if (status === 'copied' && repeat) {
+          repeat = false
+          trigger().click()
+        }
+      })
+      await render(<Basic rootProps={{ onStatusChange }} />)
+      const clipboard = stubClipboard({ outcome: 'pending' })
+
+      await press(trigger())
+      await clipboard.settle()
+      expect(clipboard.writeText).toHaveBeenCalledTimes(2)
+      expect(root()).toHaveAttribute('data-copying')
+      await tick(2000)
+      expect(root()).toHaveAttribute('data-copying')
+      expect(statuses(onStatusChange)).toEqual(['copying', 'copied', 'copying'])
+
+      await clipboard.settle()
+      await tick(1999)
+      expect(root()).toHaveAttribute('data-copied')
+      await tick(1)
+      expect(statuses(onStatusChange)).toEqual(['copying', 'copied', 'copying', 'copied', 'idle'])
+    })
+
     it('runs the timer of a copy from the Input', async () => {
       useTimeoutTimers()
       await render(<Basic />)
@@ -997,6 +1024,28 @@ describe('<Clipboard />', () => {
       input().setSelectionRange(0, 5)
       await copyFrom(input())
       expect(statuses(onStatusChange)).toEqual(['copied'])
+    })
+
+    it('announces only the next successful copy after a canceled native copy', async () => {
+      const onStatusChange = vi.fn()
+      const { user } = await render(<Basic rootProps={{ onStatusChange }} />)
+      stubClipboard()
+
+      await user.tab()
+      expect(input().selectionEnd).toBe(URL_VALUE.length)
+      input().addEventListener('copy', (event) => event.preventDefault(), {
+        capture: true,
+        once: true,
+      })
+      await copyFrom(input())
+      await settle()
+      expect(onStatusChange).not.toHaveBeenCalled()
+      expect(region().textContent).toBe('')
+
+      await copyFrom(input())
+      await settle()
+      expect(statuses(onStatusChange)).toEqual(['copied'])
+      expect(announced()).toBe('Copied')
     })
 
     it('ignores a native copy with an empty selection', async () => {

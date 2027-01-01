@@ -938,6 +938,29 @@ describe.skipIf(!ported)('<MaskedInput />', () => {
       expect(root()).not.toHaveAttribute('data-filled')
     })
 
+    it.each(['readOnly', 'disabled'] as const)(
+      'restores the value after %s interrupts composition without compositionend',
+      async (lock) => {
+        const onValueChange = vi.fn()
+        const { setProps } = await render(<Phone rootProps={{ onValueChange }} />)
+        await focus(input())
+        const session = composition(input())
+        await session.start()
+        await session.update('５')
+        expect(input().value).toBe('５')
+
+        await setProps({ rootProps: { onValueChange, [lock]: true } })
+        expect(input().value).toBe('')
+        expect(onValueChange).not.toHaveBeenCalled()
+
+        await setProps({ rootProps: { onValueChange, [lock]: false } })
+        await focus(input())
+        await typeKeys(input(), '9')
+        expect(input().value).toBe('(9')
+        expect(values(onValueChange)).toEqual(['9'])
+      },
+    )
+
     it('gives (555 for a compositionend with data ５５５', async () => {
       await render(<Phone />)
       await focus(input())
@@ -1166,6 +1189,40 @@ describe.skipIf(!ported)('<MaskedInput />', () => {
       expect(await keyDown(input(), { key: 'y', code: 'KeyY', ctrlKey: true })).toBe(true)
       expect(hidden().value).toBe('5955')
       expect(selection(input())).toEqual([3, 3])
+    })
+
+    it('leaves the value and undo stack intact for canceled edits and history events', async () => {
+      await render(<Phone />)
+      await focus(input())
+      await typeKeys(input(), '55')
+      const cancel = (event: Event) => event.preventDefault()
+      const options = { capture: true, once: true }
+
+      input().addEventListener('beforeinput', cancel, options)
+      await beforeInput(input(), 'insertText', { data: '9' })
+      expect(input().value).toBe('(55')
+
+      input().addEventListener('beforeinput', cancel, options)
+      await beforeInput(input(), 'historyUndo')
+      expect(input().value).toBe('(55')
+
+      input().addEventListener('keydown', cancel, options)
+      await keyDown(input(), undoKeys(false))
+      expect(input().value).toBe('(55')
+
+      expect(await keyDown(input(), undoKeys(false))).toBe(true)
+      expect(input().value).toBe('(5')
+    })
+
+    it('leaves undo to the IME even without a compositionstart event', async () => {
+      await render(<Phone />)
+      await focus(input())
+      await typeKeys(input(), '55')
+
+      expect(await keyDown(input(), { ...undoKeys(false), keyCode: 229 })).toBe(false)
+      expect(input().value).toBe('(55')
+      expect(await keyDown(input(), undoKeys(false))).toBe(true)
+      expect(input().value).toBe('(5')
     })
 
     it('undoes and redoes on historyUndo and historyRedo beforeinput and prevents them', async () => {

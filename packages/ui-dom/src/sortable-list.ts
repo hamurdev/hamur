@@ -28,6 +28,7 @@ import {
   getSortableListHandleAriaProps,
 } from '@hamur/ui-core/sortable-list'
 import { REASONS, createChangeEventDetails, toNativeEvent } from '@hamur/ui-core/events'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import {
   compareItemEquality,
   defaultItemEquality,
@@ -558,7 +559,7 @@ export class SortableListController {
       },
       onKeyUp: (raw: any) => {
         const event = toNativeEvent(raw) as KeyboardEvent
-        if (event.key === ' ' && !options.disabled) {
+        if (event.key === ' ' && !options.disabled && !isComposingKeyEvent(event)) {
           raw.preventDefault()
         }
       },
@@ -677,6 +678,7 @@ export class SortableListController {
 
   private handleKeyDown(raw: any, item: unknown) {
     const event = toNativeEvent(raw) as KeyboardEvent
+    if (event.defaultPrevented || isComposingKeyEvent(event)) return
     const params = this.getParams()
     if (params.disabled || params.readOnly) {
       return

@@ -637,6 +637,37 @@ describe.skipIf(!ported)('<TokenField />', () => {
       expect(shown()).toBe('Annに')
     })
 
+    it.each(['readOnly', 'disabled'] as const)(
+      'resumes editing after %s interrupts composition without compositionend',
+      async (lock) => {
+        const onValueChange = vi.fn()
+        const { setProps } = await render(
+          <Basic rootProps={{ value: [text('a')], onValueChange }} />,
+        )
+        await caret(1)
+        await compositionStart()
+        await compose('に')
+        expect(shown()).toBe('aに')
+        expect(lastValue(onValueChange)).toEqual([text('aに')])
+
+        const rootProps = { value: [text('new')], onValueChange }
+        await setProps({ rootProps: { ...rootProps, [lock]: true } })
+        expect(input()).toHaveAttribute('contenteditable', 'false')
+        expect(shown()).toBe('new')
+        expect(onValueChange).toHaveBeenCalledTimes(1)
+
+        await caret(3)
+        await compose('ほ')
+        expect(shown()).toBe('new')
+        expect(onValueChange).toHaveBeenCalledTimes(1)
+
+        await setProps({ rootProps: { ...rootProps, [lock]: false } })
+        await caret(3)
+        await clipboard('paste', new Data({ 'text/plain': '!' }))
+        expect(lastValue(onValueChange)).toEqual([text('new!')])
+      },
+    )
+
     it('handles no key while composing', async () => {
       await render(<People />)
       await focus()

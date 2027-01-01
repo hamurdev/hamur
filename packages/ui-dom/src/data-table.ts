@@ -28,6 +28,7 @@ import type {
 import { ownerDocument, ownerWindow } from '@hamur/ui-utils/owner'
 import { activeElement, contains, getTarget } from '@hamur/ui-utils/shadowDom'
 import { warn } from '@hamur/ui-utils/warn'
+import { composingKey } from './popups/event'
 import { Timeout } from './popups/timeout'
 import { TabEntry, getTabbableOutside, handleItemTab } from './item-controls'
 import {
@@ -1278,7 +1279,7 @@ export class DataTableController {
     if (!params.grid || event.defaultPrevented || !root || !target || !contains(root, target)) {
       return
     }
-    if (this.isInNested(target)) {
+    if (composingKey(event) || this.isInNested(target)) {
       return
     }
     const found = this.findCell(target)

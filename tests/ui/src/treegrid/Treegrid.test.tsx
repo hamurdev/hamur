@@ -4,6 +4,7 @@ import { Treegrid } from '@base-ui/react/treegrid'
 import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { createRenderer } from '#test-utils'
 import { act, fireEvent, screen, waitFor } from '@mui/internal-test-utils'
+import { composingKey } from '../neutral/composingKey'
 import {
   CHILDREN,
   FILES,
@@ -385,6 +386,30 @@ describe('<Treegrid />', () => {
       expect(open('src')).toHaveFocus()
       await user.keyboard('{F2}')
       expect(cell('src', 'actions')).toHaveFocus()
+    })
+
+    it('leaves Tab to the composing text field before moving to the next control', async () => {
+      const { user } = await render(
+        <Treegrid.Root aria-label="Files" items={['src']}>
+          <Treegrid.Body>
+            {(entry: any) => (
+              <Treegrid.Row row={entry}>
+                <Treegrid.RowHeader>Source</Treegrid.RowHeader>
+                <Treegrid.Cell>
+                  <input aria-label="Rename" />
+                  <button type="button">Save</button>
+                </Treegrid.Cell>
+              </Treegrid.Row>
+            )}
+          </Treegrid.Body>
+        </Treegrid.Root>,
+      )
+      const input = screen.getByRole('textbox', { name: 'Rename' })
+      await focus(input)
+      expect(composingKey(input, 'Tab')).toBe(true)
+      expect(input).toHaveFocus()
+      await user.keyboard('{Tab}')
+      expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus()
     })
 
     it('Tab from a row goes to its controls, then out; Shift+Tab comes back to the row', async () => {

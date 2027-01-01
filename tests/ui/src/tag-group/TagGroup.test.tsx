@@ -291,6 +291,23 @@ describe('<TagGroup />', () => {
       },
     )
 
+    it.each([
+      { key: 'Backspace', init: { isComposing: true } },
+      { key: 'Delete', init: { keyCode: 229 } },
+    ])('leaves $key to the IME while composing on a tag', async ({ key, init }) => {
+      const onRemove = vi.fn()
+      const { user } = await render(<Filters rootProps={{ onRemove }} />)
+
+      await focus(tag('bug'))
+      await fireEvent.keyDown(tag('bug'), { key, ...init })
+      expect(onRemove).not.toHaveBeenCalled()
+      expect(tag('bug')).toHaveFocus()
+
+      await user.keyboard(`{${key}}`)
+      expect(values(onRemove)).toEqual([['bug']])
+      expect(queryTag('bug')).toBe(null)
+    })
+
     it('focus goes to the previous tag after the last one is removed', async () => {
       const onRemove = vi.fn()
       const { user } = await render(<Filters rootProps={{ onRemove }} />)

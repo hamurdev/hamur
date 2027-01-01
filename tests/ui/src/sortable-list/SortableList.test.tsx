@@ -568,6 +568,24 @@ describe.skipIf(!ported)('<SortableList />', () => {
       expect(announced()).toBe('')
     })
 
+    it('leaves composing keys to the IME before and during a grab', async () => {
+      await render(<Basic staticOrder="forward" />)
+      await focus(handle(BANANAS))
+      const composing = { isComposing: true }
+
+      expect(await fireEvent.keyDown(handle(BANANAS), { key: ' ', ...composing })).toBe(true)
+      expect(await fireEvent.keyUp(handle(BANANAS), { key: ' ', ...composing })).toBe(true)
+      expect(await pressKey('Enter', composing)).toBe(true)
+      expectNotGrabbed()
+      await pressKey('Enter')
+      expect(pressed(BANANAS)).toBe('true')
+      expect(await pressKey('Escape', composing)).toBe(true)
+      expect(await pressKey('Enter', composing)).toBe(true)
+      expect(pressed(BANANAS)).toBe('true')
+      await pressKey('Escape')
+      expectNotGrabbed()
+    })
+
     it('does not handle other keys on a Handle', async () => {
       await render(<Basic />)
       await focus(handle(BANANAS))
@@ -1013,6 +1031,22 @@ describe.skipIf(!ported)('<SortableList />', () => {
   })
 
   describe('direct moves', () => {
+    it('skips an Alt+ArrowDown already canceled by a capture listener', async () => {
+      const onValueChange = vi.fn()
+      await render(<Basic staticOrder="forward" rootProps={{ value: FRUITS, onValueChange }} />)
+      await focus(handle(BANANAS))
+      list().addEventListener('keydown', preventDefault, { capture: true, once: true })
+
+      await altKey('ArrowDown')
+      await settle()
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(handle(BANANAS)).toHaveFocus()
+
+      await altKey('ArrowDown')
+      await settle()
+      expect(values(onValueChange)).toEqual([BANANAS_DOWN])
+    })
+
     it('moves one place later on Alt+ArrowDown at once: reason keyboard, from, to, announced, focus on the Handle', async () => {
       const onValueChange = vi.fn()
       await render(<Basic rootProps={{ onValueChange }} />)

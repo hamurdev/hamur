@@ -810,6 +810,31 @@ describe('<Editable />', () => {
       expect(input()).toHaveFocus()
     })
 
+    it.each([
+      { key: 'Enter', result: 'Ada' },
+      { key: 'Escape', result: NAME },
+    ])('keeps the draft when $key is prevented in capture', async ({ key, result }) => {
+      const onValueChange = vi.fn()
+      const { user } = await render(<Page rootProps={{ onValueChange }} />)
+
+      expect(preview()).toBeVisible()
+      await user.click(preview())
+      expect(input()).toHaveFocus()
+      await user.keyboard('Ada')
+      input().ownerDocument.addEventListener('keydown', (event) => event.preventDefault(), {
+        capture: true,
+        once: true,
+      })
+      expect(await fireEvent.keyDown(input(), { key })).toBe(false)
+      expect(input()).toHaveFocus()
+      expect(input().value).toBe('Ada')
+      expect(onValueChange).not.toHaveBeenCalled()
+
+      await fireEvent.keyDown(input(), { key })
+      expect(preview()).toBeVisible()
+      expect(preview().textContent).toBe(result)
+    })
+
     it.each([{ order: 'chrome' as const }, { order: 'safari' as const }])(
       'confirming a composition with Enter ($order order) commits nothing; the next Enter commits once',
       async ({ order }) => {

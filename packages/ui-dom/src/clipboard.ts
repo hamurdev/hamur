@@ -180,7 +180,7 @@ export class ClipboardController {
 
   /** The Input's native `copy`: `copied` when it copies a selection; the browser wrote it. */
   handleInputCopy(event: Event, input: HTMLInputElement) {
-    if (this.getParams().disabled || this.status === 'copying') {
+    if (event.defaultPrevented || this.getParams().disabled || this.status === 'copying') {
       return
     }
     if ((input.selectionStart ?? 0) === (input.selectionEnd ?? 0)) {
@@ -226,7 +226,10 @@ export class ClipboardController {
   private change(status: ClipboardStatus, details: object) {
     this.status = status
     const params = this.getParams()
+    const token = this.token
     params.setStatus(status, details as ClipboardStatusChangeEventDetails)
+    // onStatusChange can start another write or unmount the root.
+    if (token !== this.token) return
     if (status === 'idle') {
       this.liveStatus.clear()
       return

@@ -37,6 +37,7 @@ import type {
 import { LiveStatus } from './live-status'
 import { eventAt } from './event-at'
 import { NameCheck } from './name-check'
+import { isComposingKeyEvent } from '@hamur/ui-core/hotkeys'
 import { Timeout } from './popups/timeout'
 
 /**
@@ -469,6 +470,7 @@ export class TagListController {
     const entry = this.findTag(event.target)
     if (entry && entry.element === event.target && !params.disabled) {
       const native = toNativeEvent(event) as KeyboardEvent
+      if (isComposingKeyEvent(native)) return
       const ordered = this.getOrdered()
       const index = ordered.indexOf(entry)
       const action = getTagKeyAction({
