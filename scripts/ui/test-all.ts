@@ -1401,6 +1401,8 @@ function dedupedIn(suite: string, env: string) {
 /** Per suite and env (`vue/jsdom`), the files `--env-dedupe` left out. */
 const leftOut = new Map<string, string[]>()
 
+// Record partial suites before their last file can move to the serial lane.
+const partial = new Set<string>()
 const quarantineJobs: Job[] = []
 // `--builds-only`: no test process.
 const jobsList: Job[] = (buildsOnly ? [] : envs).flatMap((env) =>
@@ -1424,6 +1426,7 @@ const jobsList: Job[] = (buildsOnly ? [] : envs).flatMap((env) =>
             files.push(resolve(ROOT, `tests/ui/src/contracts/${env}/${kind}.test.tsx`))
       }
     }
+    if (files?.length) partial.add(`${suite.name}/${env}`)
     let list: string[] | undefined
     const held = quarantinedIn(suite.name, env)
     if (held.length) {
@@ -1499,6 +1502,8 @@ if (manifestsPlan) {
   console.log(`MANIFEST PLAN ${JSON.stringify(left)}`)
   process.exit(0)
 }
+// Component totals include serial tests and results reused entirely from a manifest.
+const testSuiteIds = new Set([...jobsList, ...quarantineJobs].map(suiteId))
 const selected = selectByManifest(jobsList)
 jobsList.splice(0, jobsList.length, ...selected)
 // Gap suites and browser runs are the long ones; start them first so they do not end the run alone.
@@ -1630,7 +1635,10 @@ function build(name: string): Promise<Outcome> {
 
 // The showcase's tsconfig extends the file `hamur typegen` writes, and Vitest reads it for every file of the app a test imports.
 const SHOWCASE = resolve(ROOT, 'apps/ui-showcase')
-if (jobsList.length && !existsSync(resolve(SHOWCASE, '.hamur/tsconfig.json'))) {
+if (
+  (jobsList.length || quarantineJobs.length) &&
+  !existsSync(resolve(SHOWCASE, '.hamur/tsconfig.json'))
+) {
   const typegen = spawnSync(
     'bun',
     [resolve(ROOT, 'packages/hamur/bin/hamur.ts'), 'typegen', SHOWCASE],
@@ -1772,10 +1780,6 @@ const lines = [
 let bad = false
 /** What set `bad`, one line each (BN-666), so `verify.ts`'s summary names the cause of exit 1. */
 const exitReasons: string[] = []
-/** Suites a narrowed run ran in part: their rows compare per component (`countByComponent`). */
-const partial = new Set(
-  jobsList.filter((job) => job.files).map((job) => `${job.suite.name}/${job.env}`),
-)
 for (const t of [...totals.values()].toSorted((a, b) => a.id.localeCompare(b.id))) {
   const base = baseline[t.id]
   const change = partial.has(t.id)
@@ -1899,8 +1903,7 @@ function countByComponent() {
     ? JSON.parse(readFileSync(BY_COMPONENT_FILE, 'utf8')).components
     : {}
   // Test suites only: a build row has no test files.
-  const suiteIds = new Set(jobsList.map((job) => `${job.suite.name}/${job.env}`))
-  const ran = [...totals.values()].filter((t) => suiteIds.has(t.id))
+  const ran = [...totals.values()].filter((t) => testSuiteIds.has(t.id))
   const rows: Record<string, Record<string, Counts>> = {}
   for (const [id, suites] of Object.entries(previous))
     for (const [suite, counts] of Object.entries(suites))
