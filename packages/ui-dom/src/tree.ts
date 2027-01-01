@@ -311,19 +311,19 @@ export class TreeController {
   #snapshot: Snapshot | null = null
   #snapshotOrder = 0
   #snapshotKey: unknown[] = []
-  private typeahead: Typeahead
+  #typeahead: Typeahead
   #labelsList: Array<string | null> = []
   #typeaheadIndex = -1
   #typeaheadRows: TreeRow[] = []
   /** The last focused item: it keeps the tab stop after focus leaves. */
-  private focusedValue: unknown = undefined
-  private hasFocus = false
-  private blurred: Element | null = null
+  #focusedValue: unknown = undefined
+  #hasFocus = false
+  #blurred: Element | null = null
   /** The highlighted item: the focused one, or TreeSelect.Input's active descendant. */
-  private highlightedValue: unknown = undefined
+  #highlightedValue: unknown = undefined
   private effects = new SelectionEffects((next) => selectionMatches(this.getParams(), next))
   private loader: ChildLoader
-  private moving: unknown[] | null = null
+  #moving: unknown[] | null = null
   #dropTarget: { value: unknown; position: TreeDropPosition } | null = null
   #dragExpand = new Timeout()
   #dragExpandValue: unknown = undefined
@@ -361,12 +361,12 @@ export class TreeController {
         onChange: () => this.touch(),
         onEmptied: () => this.invalidate(),
         getRenderedCount: (value) => {
-          const current = this.findNodeIn(this.getSnapshot().model, value)
+          const current = this.#findNodeIn(this.getSnapshot().model, value)
           return Array.isArray(current?.children) ? current.children.length : 0
         },
       }
     })
-    this.typeahead = new Typeahead(
+    this.#typeahead = new Typeahead(
       () => ({
         store: NO_STORE,
         open: false,
@@ -399,18 +399,18 @@ export class TreeController {
     return () => {
       this.#openCommit()
       const wasFocused =
-        contains(element, activeElement(ownerDocument(element))) || contains(element, this.blurred)
+        contains(element, activeElement(ownerDocument(element))) || contains(element, this.#blurred)
       const previous = this.#snapshot
       const meta = getMeta()
       this.registrations.delete(element)
-      if (!this.matches(this.focusedValue, meta.value) && !wasFocused) {
+      if (!this.matches(this.#focusedValue, meta.value) && !wasFocused) {
         this.#invalidateItems()
         return
       }
-      const node = previous ? this.findNodeIn(previous.model, meta.value) : undefined
+      const node = previous ? this.#findNodeIn(previous.model, meta.value) : undefined
       if (this.isVirtual() && node) {
         // A virtualized row scrolled away: focus comes back when it mounts again.
-        if ((wasFocused || this.hasFocus) && !this.pending && previous) {
+        if ((wasFocused || this.#hasFocus) && !this.pending && previous) {
           const index = previous.rows.findIndex((row) => row.node === node)
           if (index !== -1) {
             this.pending = { value: meta.value, restore: true }
@@ -421,9 +421,9 @@ export class TreeController {
       }
       const model = this.commitModel ?? previous?.model
       this.removed = {
-        node: model ? this.findNodeIn(model, meta.value) : undefined,
+        node: model ? this.#findNodeIn(model, meta.value) : undefined,
         model,
-        focus: wasFocused || this.hasFocus,
+        focus: wasFocused || this.#hasFocus,
         resolved: false,
       }
       this.invalidate()
@@ -475,7 +475,11 @@ export class TreeController {
     )
   }
 
-  private findNodeIn(model: TreeModel, value: unknown) {
+  #registeredNode(entry: Registration) {
+    return this.#findNodeIn(this.getModel(), entry.getMeta().value)
+  }
+
+  #findNodeIn(model: TreeModel, value: unknown) {
     return value === undefined ? undefined : model.find(value)
   }
 
@@ -633,7 +637,7 @@ export class TreeController {
       : getTreeTabStop({
           model,
           rows,
-          focused: this.focusedValue,
+          focused: this.#focusedValue,
           active: active?.getMeta().value,
           selected: checked
             ? model.nodes
@@ -698,7 +702,7 @@ export class TreeController {
 
   /** The text of an item, as typeahead and TreeSelect.Value read it. */
   getItemText(value: unknown): string | undefined {
-    const node = this.findNodeIn(this.getSnapshot().model, value)
+    const node = this.#findNodeIn(this.getSnapshot().model, value)
     if (node) {
       return this.getNodeText(node)
     }
@@ -749,7 +753,7 @@ export class TreeController {
   getItemInfo(value: unknown, contextLevel: number): TreeItemInfo {
     const params = this.getParams()
     const snapshot = this.getSnapshot(true)
-    const node = this.findNodeIn(snapshot.model, value)
+    const node = this.#findNodeIn(snapshot.model, value)
     const branch = node ? node.children !== undefined : false
     const index = node ? snapshot.rowIndex.get(node) : undefined
     const checked =
@@ -767,12 +771,12 @@ export class TreeController {
       checked,
       disabled: params.disabled || Boolean(node?.disabled),
       tabStop: Boolean(node && snapshot.tabStop === node),
-      highlighted: this.matches(this.highlightedValue, value),
+      highlighted: this.matches(this.#highlightedValue, value),
       loading: this.loader.isLoading(value),
       loadError: this.loader.hasError(value),
       match: Boolean(filter?.active && node && filter.matches.has(node)),
       hidden: Boolean(filter?.active && node && !filter.shown.has(node)),
-      moving: Boolean(this.moving?.some((entry) => this.matches(entry, value))),
+      moving: Boolean(this.#moving?.some((entry) => this.matches(entry, value))),
       dropTarget:
         this.#dropTarget && this.matches(this.#dropTarget.value, value)
           ? this.#dropTarget.position
@@ -782,24 +786,24 @@ export class TreeController {
 
   /** Whether a keyboard move is pending. */
   isMoving() {
-    return this.moving != null
+    return this.#moving != null
   }
 
   /** The value of the highlighted item (`undefined` when none). */
   getHighlightedValue() {
-    return this.highlightedValue
+    return this.#highlightedValue
   }
 
   /** The element of the highlighted item, for `aria-activedescendant`. */
   getHighlightedElement() {
-    return this.highlightedValue === undefined
+    return this.#highlightedValue === undefined
       ? null
-      : (this.getRegistration(this.highlightedValue)?.element ?? null)
+      : (this.getRegistration(this.#highlightedValue)?.element ?? null)
   }
 
   /** Stops the typing session, the loads and the timers. Items unregister themselves. */
   dispose() {
-    this.typeahead.dispose()
+    this.#typeahead.dispose()
     this.#pendingTimeout.clear()
     this.#dragExpand.clear()
     this.loader.dispose()
@@ -829,23 +833,23 @@ export class TreeController {
     }
     this.pending = null
     const value = entry.getMeta().value
-    this.hasFocus = true
-    if (this.matches(this.focusedValue, value) && this.matches(this.highlightedValue, value)) {
+    this.#hasFocus = true
+    if (this.matches(this.#focusedValue, value) && this.matches(this.#highlightedValue, value)) {
       return
     }
-    this.focusedValue = value
+    this.#focusedValue = value
     this.setHighlighted(value)
     this.touch()
   }
 
   private setHighlighted(value: unknown) {
     if (
-      this.matches(this.highlightedValue, value) ||
-      (value === undefined && this.highlightedValue === undefined)
+      this.matches(this.#highlightedValue, value) ||
+      (value === undefined && this.#highlightedValue === undefined)
     ) {
       return
     }
-    this.highlightedValue = value
+    this.#highlightedValue = value
     this.getParams().onHighlightChange?.(value === undefined ? null : value)
     this.touch()
   }
@@ -863,9 +867,9 @@ export class TreeController {
     if (event.relatedTarget == null && target) {
       const virtual = this.isVirtual()
       // A browser blurs a focused row before it is detached: its removal still moves the focus.
-      this.blurred = target
+      this.#blurred = target
       queueMicrotask(() => {
-        if (this.blurred === target) this.blurred = null
+        if (this.#blurred === target) this.#blurred = null
         if (virtual && target.isConnected) {
           this.leave()
         }
@@ -876,10 +880,10 @@ export class TreeController {
   }
 
   private leave() {
-    this.typeahead.sync()
+    this.#typeahead.sync()
     this.effects.anchor = null
     this.pending = null
-    this.hasFocus = false
+    this.#hasFocus = false
     if (this.getParams().focusMode !== 'virtual') {
       this.setHighlighted(undefined)
     }
@@ -966,7 +970,7 @@ export class TreeController {
         target = getTreeRemovalTarget(node, removed.model!, remaining)?.value
       }
     }
-    this.focusedValue = target
+    this.#focusedValue = target
     this.stateRevision += 1
   }
 
@@ -983,11 +987,11 @@ export class TreeController {
     if (
       !removed.focus ||
       this.getParams().focusMode === 'virtual' ||
-      this.focusedValue === undefined
+      this.#focusedValue === undefined
     ) {
       return
     }
-    const element = this.getRegistration(this.focusedValue)?.element
+    const element = this.getRegistration(this.#focusedValue)?.element
     if (!element) {
       return
     }
@@ -1005,10 +1009,10 @@ export class TreeController {
    */
   highlightValue(value: unknown) {
     const params = this.getParams()
-    if (value == null || (!this.hasFocus && params.focusMode !== 'virtual')) {
+    if (value == null || (!this.#hasFocus && params.focusMode !== 'virtual')) {
       return
     }
-    if (this.matches(this.highlightedValue, value)) {
+    if (this.matches(this.#highlightedValue, value)) {
       return
     }
     const rows = this.getSnapshot().rows
@@ -1040,8 +1044,8 @@ export class TreeController {
 
   /** Forgets the last focused item, so the first-entry rules pick the tab stop again. */
   resetFocus() {
-    this.focusedValue = undefined
-    this.highlightedValue = undefined
+    this.#focusedValue = undefined
+    this.#highlightedValue = undefined
     this.touch()
   }
 
@@ -1071,7 +1075,7 @@ export class TreeController {
   setExpanded(value: unknown, open: boolean, reason: TreeCommitReason, event: Event | undefined) {
     const params = this.getParams()
     const snapshot = this.getSnapshot()
-    const node = this.findNodeIn(snapshot.model, value)
+    const node = this.#findNodeIn(snapshot.model, value)
     if (!node || node.children === undefined || (params.disabled && reason !== 'none')) {
       return
     }
@@ -1100,7 +1104,7 @@ export class TreeController {
       if (applied) {
         this.announceEvent({ type: 'collapsed', name: this.getNodeText(node) })
         if (focusInside) {
-          this.focusedValue = node.value
+          this.#focusedValue = node.value
           this.touch()
           if (params.focusMode === 'virtual') {
             this.setHighlighted(node.value)
@@ -1150,7 +1154,7 @@ export class TreeController {
   private isFocusWithin(node: TreeNode) {
     const params = this.getParams()
     if (params.focusMode === 'virtual') {
-      const highlighted = this.findNodeIn(this.getSnapshot().model, this.highlightedValue)
+      const highlighted = this.#findNodeIn(this.getSnapshot().model, this.#highlightedValue)
       return Boolean(highlighted && highlighted !== node && isWithin(highlighted, node))
     }
     const element = this.getRegistration(node.value)?.element
@@ -1163,7 +1167,7 @@ export class TreeController {
 
   /** Toggles an item's expansion. */
   toggleExpanded(value: unknown, reason: TreeCommitReason, event: Event | undefined) {
-    const node = this.findNodeIn(this.getSnapshot().model, value)
+    const node = this.#findNodeIn(this.getSnapshot().model, value)
     if (!node) {
       return
     }
@@ -1186,7 +1190,7 @@ export class TreeController {
   revealForMatch(value: unknown, event: Event | undefined) {
     const params = this.getParams()
     const snapshot = this.getSnapshot()
-    const node = this.findNodeIn(snapshot.model, value)
+    const node = this.#findNodeIn(snapshot.model, value)
     if (!node) {
       return
     }
@@ -1369,13 +1373,10 @@ export class TreeController {
       return
     }
     const params = this.getParams()
-    if (params.disabled) {
-      return
-    }
-    const node = this.findNodeIn(this.getSnapshot().model, entry.getMeta().value)
-    if (!node) {
-      return
-    }
+    const node = this.#registeredNode(entry)
+    const link = isLinkElement(element)
+    if (link && (params.disabled || node?.disabled)) event.preventDefault()
+    if (params.disabled || !node || event.type === 'auxclick') return
     if (params.focusMode !== 'virtual') {
       if (!contains(element, activeElement(ownerDocument(element)))) {
         element.focus({ preventScroll: true })
@@ -1386,7 +1387,7 @@ export class TreeController {
     if (node.disabled) {
       return
     }
-    if (event.detail === 0 && isLinkElement(element) && node.children === undefined) {
+    if (event.detail === 0 && link && node.children === undefined) {
       // Enter on a link leaf follows it: the click it fires selects nothing.
       return
     }
@@ -1449,7 +1450,7 @@ export class TreeController {
     if (!this.getParams().multiple) return
     const entry = this.focusItemForPress(itemElement, rawEvent)
     if (!entry) return
-    const node = this.findNodeIn(this.getSnapshot().model, entry.getMeta().value)
+    const node = this.#registeredNode(entry)
     if (node) this.selectNode(node, toNativeEvent(rawEvent), 'pointer')
   }
 
@@ -1466,9 +1467,17 @@ export class TreeController {
     if (!entry || isEditableTarget(event.target, entry.element)) {
       return
     }
-    const node = this.findNodeIn(this.getSnapshot().model, entry.getMeta().value)
+    const node = this.#registeredNode(entry)
     if (node) {
-      this.handleKey(event, node, false)
+      if (
+        event.key === 'Enter' &&
+        isLinkElement(entry.element) &&
+        (node.disabled || this.getParams().disabled)
+      ) {
+        event.preventDefault()
+        return
+      }
+      this.#handleKey(event, node, false)
     }
   }
 
@@ -1479,9 +1488,9 @@ export class TreeController {
    */
   onInputKeyDown(event: TreeKeyboardEvent, input: HTMLInputElement): boolean {
     const params = this.getParams()
-    const rows = this.getSnapshot().rows
-    let node = this.findNodeIn(this.getSnapshot().model, this.highlightedValue)
-    if (node && !this.getSnapshot().rowIndex.has(node)) {
+    const { rows, model, rowIndex } = this.getSnapshot()
+    let node = this.#findNodeIn(model, this.#highlightedValue)
+    if (node && !rowIndex.has(node)) {
       node = undefined
     }
     const move = getTreeKeyMove(event.key, params.orientation, params.direction)
@@ -1515,19 +1524,15 @@ export class TreeController {
       }
       return false
     }
-    if (event.key.length === 1 && event.key !== '*' && !event.ctrlKey && !event.metaKey) {
-      return false
+    // Leave text editing and Select All to the input.
+    if (event.key.length === 1) {
+      if (!event.ctrlKey && !event.metaKey) return false
+      if (event.key === ' ' || event.key === '*' || event.key.toLowerCase() === 'a') return false
     }
-    if (event.key === ' ' || event.key === '*') {
-      return false
-    }
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
-      return false
-    }
-    return this.handleKey(event, node, true)
+    return this.#handleKey(event, node, true)
   }
 
-  private handleKey(event: TreeKeyboardEvent, node: TreeNode, fromInput: boolean): boolean {
+  #handleKey(event: TreeKeyboardEvent, node: TreeNode, fromInput: boolean): boolean {
     const params = this.getParams()
     if (params.disabled) {
       return false
@@ -1545,13 +1550,13 @@ export class TreeController {
         this.startMove(node.value)
         return true
       }
-      if (mod && key.toLowerCase() === 'v' && this.moving) {
+      if (mod && key.toLowerCase() === 'v' && this.#moving) {
         event.preventDefault()
         const drop = getTreeKeyboardDrop(node)
         this.completeMove(drop.target, drop.position, 'keyboard', native)
         return true
       }
-      if (key === 'Escape' && this.moving) {
+      if (key === 'Escape' && this.#moving) {
         event.preventDefault()
         event.stopPropagation()
         this.cancelMove()
@@ -1565,8 +1570,8 @@ export class TreeController {
       return true
     }
 
-    if (!fromInput && key === ' ' && this.typeahead.isTyping) {
-      this.runTypeahead(event, node)
+    if (!fromInput && key === ' ' && this.#typeahead.isTyping) {
+      this.#runTypeahead(event, node)
       return true
     }
 
@@ -1631,19 +1636,19 @@ export class TreeController {
     }
 
     if (!fromInput && (key.length === 1 || /\P{ASCII}/u.test(key)) && !mod && !event.altKey) {
-      this.runTypeahead(event, node)
+      this.#runTypeahead(event, node)
       return true
     }
     return false
   }
 
-  private runTypeahead(event: TreeKeyboardEvent, node: TreeNode) {
+  #runTypeahead(event: TreeKeyboardEvent, node: TreeNode) {
     const snapshot = this.getSnapshot()
     this.#typeaheadRows = snapshot.rows
     const find = this.#metaLookup(true)
     this.#labelsList = snapshot.rows.map((row) => this.getNodeText(row.node, find))
     this.#typeaheadIndex = snapshot.rowIndex.get(node) ?? -1
-    this.typeahead.onKeyDown(event)
+    this.#typeahead.onKeyDown(event)
   }
 
   // -------------------------------------------------------------------------------------------
@@ -1660,17 +1665,17 @@ export class TreeController {
     const selected = params.cascade
       ? []
       : getTreeSelectedValues(params.getValue(), params.multiple).filter((entry) =>
-          this.findNodeIn(snapshot.model, entry),
+          this.#findNodeIn(snapshot.model, entry),
         )
-    const focused = value ?? this.focusedValue
+    const focused = value ?? this.#focusedValue
     const items = selected.length > 0 ? selected : focused !== undefined ? [focused] : []
     const nodes = items
-      .map((entry) => this.findNodeIn(snapshot.model, entry))
+      .map((entry) => this.#findNodeIn(snapshot.model, entry))
       .filter((entry): entry is TreeNode => entry != null && !entry.disabled)
     if (nodes.length === 0) {
       return
     }
-    this.moving = nodes.map((entry) => entry.value)
+    this.#moving = nodes.map((entry) => entry.value)
     this.touch()
     this.announceEvent({ type: 'cut', names: nodes.map((entry) => this.getNodeText(entry)) })
   }
@@ -1683,7 +1688,7 @@ export class TreeController {
     event?: Event,
   ): boolean {
     const params = this.getParams()
-    const items = this.moving
+    const items = this.#moving
     if (!items) {
       return false
     }
@@ -1693,7 +1698,7 @@ export class TreeController {
       event,
     )
     if (done) {
-      this.moving = null
+      this.#moving = null
       this.touch()
     }
     return done && Boolean(params.onItemMove)
@@ -1701,10 +1706,10 @@ export class TreeController {
 
   /** Cancels a pending keyboard move. */
   cancelMove() {
-    if (!this.moving) {
+    if (!this.#moving) {
       return
     }
-    this.moving = null
+    this.#moving = null
     this.touch()
     this.announceEvent({ type: 'moveCanceled' })
   }
@@ -1722,10 +1727,10 @@ export class TreeController {
       return false
     }
     const names = details.items.map((value) => {
-      const node = this.findNodeIn(model, value)
+      const node = this.#findNodeIn(model, value)
       return node ? this.getNodeText(node) : stringifyAsLabel(value, params.itemToStringLabel)
     })
-    const targetNode = details.target == null ? undefined : this.findNodeIn(model, details.target)
+    const targetNode = details.target == null ? undefined : this.#findNodeIn(model, details.target)
     this.announceEvent({
       type: 'moved',
       names,
@@ -1740,7 +1745,7 @@ export class TreeController {
     if (!params.cascade && params.multiple && this.getSnapshot().selected(node.value)) {
       const model = this.getSnapshot().model
       return toArray(params.getValue()).filter((value) => {
-        const entry = this.findNodeIn(model, value)
+        const entry = this.#findNodeIn(model, value)
         return entry && !entry.disabled
       })
     }
@@ -1758,7 +1763,7 @@ export class TreeController {
     const nodeOf = () => {
       const element = getItemElement()
       const entry = element ? this.registrations.get(element) : undefined
-      return entry ? this.findNodeIn(this.getSnapshot().model, entry.getMeta().value) : undefined
+      return entry ? this.#registeredNode(entry) : undefined
     }
     return {
       draggable: true,
@@ -1773,7 +1778,7 @@ export class TreeController {
         const model = this.getSnapshot().model
         const text = this.#dragging
           .map((value) => {
-            const entry = this.findNodeIn(model, value)
+            const entry = this.#findNodeIn(model, value)
             return entry ? this.getNodeText(entry) : ''
           })
           .join('\n')
@@ -1785,7 +1790,7 @@ export class TreeController {
             // Some environments keep the data store read-only.
           }
         }
-        this.moving = this.#dragging
+        this.#moving = this.#dragging
         this.touch()
       },
       onDragOver: (raw: any) => {
@@ -1861,7 +1866,7 @@ export class TreeController {
     this.#dragging = null
     this.#clearDragExpand()
     this.#dropTarget = null
-    this.moving = null
+    this.#moving = null
     this.touch()
   }
 
@@ -2784,6 +2789,9 @@ const itemStateAttrs = (render: typeof renderItem | typeof renderContent) => {
   return attrs
 }
 
+const itemClick = (event: Event, part: PartContext) =>
+  treeApiOf(part).controller.onItemClick(part.el as HTMLElement, eventAt(event, part.el))
+
 const itemElementOf = (part: PartContext) => {
   const row = partRowOf(part.props as RowPartProps)
   return row ? ((part.state as TreeView).box.parts.items.get(row.key) ?? null) : null
@@ -2908,8 +2916,8 @@ export const treeSlots = (slot: any) => ({
       ...itemStateAttrs(renderItem),
     },
     on: {
-      click: (event: Event, part: PartContext) =>
-        treeApiOf(part).controller.onItemClick(part.el as HTMLElement, eventAt(event, part.el)),
+      click: itemClick,
+      auxclick: itemClick,
       focusin: (event: Event, part: PartContext) => {
         if (event.target === part.el) treeApiOf(part).controller.onItemFocus(part.el as HTMLElement)
       },

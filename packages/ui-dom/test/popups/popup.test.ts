@@ -12,6 +12,7 @@ import {
   scrollLockFeature,
 } from '../../src/index'
 import type { OpenStatus, PopupPreset } from '../../src/index'
+import { Dismiss } from '../../src/popups/dismiss'
 import { createPopup } from '../../src/popups/popup'
 import type { PopupConfig } from '../../src/popups/popup'
 import type { PopupFeature, PopupInteractionStore } from '../../src/popups/popup-features'
@@ -113,6 +114,38 @@ describe('popup layer', () => {
       await new Promise((resolve) => setTimeout(resolve, 20))
       expect(document.activeElement).not.toBe(parts.trigger.element)
     })
+  })
+
+  it('keeps an older sibling open when a document listener allows Escape to propagate', () => {
+    const connect = (layer: number) => {
+      const element = document.body.appendChild(document.createElement('button'))
+      const setOpen = vi.fn((_open: boolean, details: { allowPropagation(): void }) => {
+        details.allowPropagation()
+      })
+      const store = { context: {}, select: () => element, setOpen }
+      const dismiss = new Dismiss(() => ({
+        store,
+        tree: null,
+        enabled: true,
+        open: true,
+        escapeKey: true,
+        outsidePress: false,
+        outsidePressEvent: 'intentional',
+        referencePress: () => false,
+        bubbles: false,
+      }))
+      cleanups.push(() => dismiss.dispose(), dismiss.connect(element, layer))
+      element.addEventListener('keydown', dismiss.getFloatingProps().onKeyDown)
+      return { element, setOpen }
+    }
+    // A reconnect keeps the original layer but registers its document handler last.
+    const newer = connect(2)
+    const older = connect(1)
+    older.element.focus()
+    expect(document.activeElement).toBe(older.element)
+    escape()
+    expect(newer.setOpen).toHaveBeenCalledTimes(1)
+    expect(older.setOpen).not.toHaveBeenCalled()
   })
 
   it('closes a nested popup before its parent on Escape', async () => {

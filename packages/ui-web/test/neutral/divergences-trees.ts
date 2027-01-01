@@ -349,6 +349,7 @@ const absentPartKeepsElement = [
 /** A custom element has no `render` prop (`noRender`): an item rendered as a link, or replaced by another element. */
 const noRender = [
   '<Tree /> > links > a leaf rendered as a link follows it on Enter and selects on Space',
+  '<Tree /> > links > leaves navigation to the browser only for enabled links',
   '<Tree /> > roles and ARIA > forwards the id prop and lets render replace the element',
 ]
 
